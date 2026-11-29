@@ -1,5 +1,16 @@
 part of 'app_database.dart';
 
+const _asmrAccountHistoryPrefix = 'asmr_account_history:';
+const _asmrAccountHistoryLimit = 60;
+
+List<int> _decodeAsmrAccountHistory(String? value) {
+  if (value == null) return const [];
+  final decoded = jsonDecode(value);
+  return decoded is List
+      ? decoded.whereType<int>().take(_asmrAccountHistoryLimit).toList()
+      : const [];
+}
+
 extension AppDatabaseAsmr on AppDatabase {
   // ---- ASMR.ONE app data ----
 
@@ -143,11 +154,15 @@ extension AppDatabaseAsmr on AppDatabase {
     });
   }
 
-  Future<List<AsmrSyncOperationRecord>> loadAsmrSyncOperations() async {
+  Future<List<AsmrSyncOperationRecord>> loadAsmrSyncOperations({
+    String? accountKey,
+  }) async {
     return _runDatabaseRead((db) async {
       final rows = await db.query(
         'asmr_sync_operations',
-        orderBy: 'sort_order ASC',
+        where: accountKey == null ? null : 'account_key = ?',
+        whereArgs: accountKey == null ? null : [accountKey],
+        orderBy: 'sort_order ASC, id ASC',
       );
       return rows
           .map(
@@ -172,11 +187,12 @@ extension AppDatabaseAsmr on AppDatabase {
   }
 
   Future<void> saveAsmrSyncOperations(
-    List<AsmrSyncOperationRecord> operations,
-  ) async {
+    List<AsmrSyncOperationRecord> operations, {
+    String accountKey = '',
+  }) async {
     await _runDatabaseWrite((db) async {
       final batch = db.batch();
-      _replaceAsmrSyncOperationsInBatch(batch, operations);
+      _replaceAsmrSyncOperationsInBatch(batch, operations, accountKey);
       await batch.commit(noResult: true);
     });
   }
@@ -186,6 +202,7 @@ extension AppDatabaseAsmr on AppDatabase {
     List<AsmrWorkRecord> historyWorks,
     List<AsmrSyncOperationRecord> operations, {
     List<AsmrWorkRecord> reviewedWorks = const <AsmrWorkRecord>[],
+    String accountKey = '',
   }) async {
     await _runDatabaseWrite((db) async {
       await db.transaction((txn) async {
@@ -227,7 +244,7 @@ extension AppDatabaseAsmr on AppDatabase {
           historyById.keys.toList(growable: false),
         );
         _deleteUnreferencedAsmrWorksInBatch(batch);
-        _replaceAsmrSyncOperationsInBatch(batch, operations);
+        _replaceAsmrSyncOperationsInBatch(batch, operations, accountKey);
         await batch.commit(noResult: true);
       });
     });
@@ -236,8 +253,9 @@ extension AppDatabaseAsmr on AppDatabase {
   Future<void> saveAsmrHistoryState(
     AsmrWorkRecord work,
     List<String> historyWorkIds,
-    AsmrSyncOperationRecord? operation,
-  ) async {
+    AsmrSyncOperationRecord? operation, {
+    String accountKey = '',
+  }) async {
     await _runDatabaseWrite((db) async {
       await db.transaction((txn) async {
         final previousHistory = await txn.query(
@@ -311,9 +329,35 @@ extension AppDatabaseAsmr on AppDatabase {
         }
         _deleteUnreferencedAsmrWorksInBatch(batch, workIds: removedIds);
         if (operation != null) {
+          if (accountKey.isNotEmpty) {
+            final key = '$_asmrAccountHistoryPrefix$accountKey';
+            final rows = await txn.query(
+              'app_kv_settings',
+              columns: ['value'],
+              where: 'key = ?',
+              whereArgs: [key],
+              limit: 1,
+            );
+            final previous = _decodeAsmrAccountHistory(
+              rows.firstOrNull?['value'] as String?,
+            );
+            if (previous.firstOrNull != operation.workId) {
+              batch.insert('app_kv_settings', {
+                'key': key,
+                'value': jsonEncode([
+                  operation.workId,
+                  ...previous
+                      .where((id) => id != operation.workId)
+                      .take(_asmrAccountHistoryLimit - 1),
+                ]),
+              }, conflictAlgorithm: ConflictAlgorithm.replace);
+            }
+          }
           final lastOperation = await txn.query(
             'asmr_sync_operations',
             columns: ['sort_order'],
+            where: 'account_key = ?',
+            whereArgs: [accountKey],
             orderBy: 'sort_order DESC',
             limit: 1,
           );
@@ -322,21 +366,32 @@ extension AppDatabaseAsmr on AppDatabase {
               : (lastOperation.single['sort_order'] as int) + 1;
           batch.delete(
             'asmr_sync_operations',
-            where: 'type = ? AND work_id = ?',
-            whereArgs: [operation.type, operation.workId],
+            where: 'account_key = ? AND type = ? AND work_id = ?',
+            whereArgs: [accountKey, operation.type, operation.workId],
           );
-          _writeAsmrSyncOperationToBatch(batch, operation, nextOrder);
+          _writeAsmrSyncOperationToBatch(
+            batch,
+            operation,
+            nextOrder,
+            accountKey,
+          );
         }
         await batch.commit(noResult: true);
       });
     });
   }
 
+  Future<List<int>> loadAsmrAccountHistory(String accountKey) async =>
+      _decodeAsmrAccountHistory(
+        await loadAppSetting('$_asmrAccountHistoryPrefix$accountKey'),
+      );
+
   Future<void> saveAsmrFavoriteState(
     List<AsmrWorkRecord> works,
     bool favorite,
-    List<AsmrSyncOperationRecord> operations,
-  ) async {
+    List<AsmrSyncOperationRecord> operations, {
+    String accountKey = '',
+  }) async {
     if (works.isEmpty) return;
     await _runDatabaseWrite((db) async {
       await db.transaction((txn) async {
@@ -354,6 +409,8 @@ extension AppDatabaseAsmr on AppDatabase {
         final lastOperation = await txn.query(
           'asmr_sync_operations',
           columns: ['sort_order'],
+          where: 'account_key = ?',
+          whereArgs: [accountKey],
           orderBy: 'sort_order DESC',
           limit: 1,
         );
@@ -419,16 +476,15 @@ extension AppDatabaseAsmr on AppDatabase {
         if (!favorite) {
           _deleteUnreferencedAsmrWorksInBatch(
             batch,
-            workIds: works
-                .map((work) => work.workKey)
-                .toList(growable: false),
+            workIds: works.map((work) => work.workKey).toList(growable: false),
           );
         }
         for (final operation in operations) {
           batch.delete(
             'asmr_sync_operations',
-            where: 'work_id = ? AND type IN (?, ?, ?, ?)',
+            where: 'account_key = ? AND work_id = ? AND type IN (?, ?, ?, ?)',
             whereArgs: [
+              accountKey,
               operation.workId,
               'favoriteAdd',
               'favoriteRemove',
@@ -436,7 +492,12 @@ extension AppDatabaseAsmr on AppDatabase {
               'reviewDelete',
             ],
           );
-          _writeAsmrSyncOperationToBatch(batch, operation, operationOrder++);
+          _writeAsmrSyncOperationToBatch(
+            batch,
+            operation,
+            operationOrder++,
+            accountKey,
+          );
         }
         await batch.commit(noResult: true);
       });
@@ -448,6 +509,7 @@ extension AppDatabaseAsmr on AppDatabase {
     required bool favorite,
     required bool reviewed,
     AsmrSyncOperationRecord? operation,
+    String accountKey = '',
   }) async {
     await _runDatabaseWrite((db) async {
       await db.transaction((txn) async {
@@ -522,6 +584,8 @@ extension AppDatabaseAsmr on AppDatabase {
           final lastOperation = await txn.query(
             'asmr_sync_operations',
             columns: ['sort_order'],
+            where: 'account_key = ?',
+            whereArgs: [accountKey],
             orderBy: 'sort_order DESC',
             limit: 1,
           );
@@ -530,10 +594,15 @@ extension AppDatabaseAsmr on AppDatabase {
               : (lastOperation.single['sort_order'] as int) + 1;
           batch.delete(
             'asmr_sync_operations',
-            where: 'work_id = ?',
-            whereArgs: [operation.workId],
+            where: 'account_key = ? AND work_id = ?',
+            whereArgs: [accountKey, operation.workId],
           );
-          _writeAsmrSyncOperationToBatch(batch, operation, nextOrder);
+          _writeAsmrSyncOperationToBatch(
+            batch,
+            operation,
+            nextOrder,
+            accountKey,
+          );
         }
         await batch.commit(noResult: true);
       });
@@ -550,6 +619,11 @@ extension AppDatabaseAsmr on AppDatabase {
       batch.delete('asmr_work_tags');
       batch.delete('asmr_work_voice_actors');
       batch.delete('asmr_works');
+      batch.delete(
+        'app_kv_settings',
+        where: 'key GLOB ? OR key GLOB ?',
+        whereArgs: ['$_asmrAccountHistoryPrefix*', 'asmr_last_sync_at_v1_*'],
+      );
       await batch.commit(noResult: true);
     });
   }

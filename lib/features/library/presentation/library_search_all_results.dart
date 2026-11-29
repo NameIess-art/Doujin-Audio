@@ -37,6 +37,7 @@ class LibrarySearchAllResults extends ConsumerStatefulWidget {
     required this.detailRevision,
     this.subtitleRevision = 0,
     required this.scrollController,
+    this.physics = const ClampingScrollPhysics(),
     required this.topPadding,
     required this.isSelectionMode,
     required this.selectedPaths,
@@ -56,6 +57,7 @@ class LibrarySearchAllResults extends ConsumerStatefulWidget {
   final int detailRevision;
   final int subtitleRevision;
   final ScrollController scrollController;
+  final ScrollPhysics physics;
   final double topPadding;
   final bool isSelectionMode;
   final Set<String> selectedPaths;
@@ -97,8 +99,6 @@ class _LibrarySearchAllResultsState
     _effectiveSubtitleRevision,
     widget.queryRevision,
   );
-  final Set<String> _expandedSearchFolderPaths = <String>{};
-  List<LibrarySearchRow> _visibleSearchItems = const [];
   List<LibrarySearchRow>? _offsetRows;
   int? _offsetColumnCount;
   List<double>? _rowOffsets;
@@ -143,13 +143,6 @@ class _LibrarySearchAllResultsState
             oldWidget.subtitleRevision != widget.subtitleRevision)) {
       _pendingSearch = null;
       _clearSearchError();
-    }
-    if (widget.isSelectionMode && !oldWidget.isSelectionMode) {
-      _expandedSearchFolderPaths.clear();
-      final tree = _visibleSearchResult?.tree;
-      if (tree != null) {
-        _visibleSearchItems = projectLibrarySearchRows(tree, const {});
-      }
     }
   }
 
@@ -262,8 +255,7 @@ class _LibrarySearchAllResultsState
           snapshot: effectiveCategorySnapshot,
           hasSubtitle: hasSubtitle,
           isActive: isCurrentRequest,
-          checkTrack: (path) =>
-              subtitles.hasLocalSubtitleFile(path, includeImported: true),
+          checkTracks: subtitles.localSubtitleAvailabilityProbe(),
           workSubtitleCache: _searchIndex.workSubtitleCacheForRevision(
             structureRevision,
           ),
@@ -290,10 +282,6 @@ class _LibrarySearchAllResultsState
                 _visibleSearchKey = requestKey;
                 _pendingSearch = null;
                 _clearSearchError();
-                _expandedSearchFolderPaths
-                  ..clear()
-                  ..addAll(result.expandedFolderPaths);
-                _visibleSearchItems = result.initialRows;
               });
               widget.onTreeChanged(result.tree);
             },
@@ -328,34 +316,6 @@ class _LibrarySearchAllResultsState
     });
   }
 
-  void _handleSearchFolderExpansionChanged(FolderNode folder, bool expanded) {
-    final normalizedPath = PathMatcher.normalize(folder.path);
-    final changed = expanded
-        ? _expandedSearchFolderPaths.add(normalizedPath)
-        : _expandedSearchFolderPaths.remove(normalizedPath);
-    if (!changed) return;
-    final rows = _visibleSearchItems;
-    final start = rows.indexWhere((row) => identical(row.node, folder));
-    if (start < 0) return;
-    final depth = rows[start].depth;
-    var end = start + 1;
-    while (end < rows.length && rows[end].depth > depth) {
-      end++;
-    }
-    setState(() {
-      _visibleSearchItems = [
-        ...rows.take(start + 1),
-        if (expanded)
-          ...projectLibrarySearchRows(
-            folder.children,
-            _expandedSearchFolderPaths,
-            depth: depth + 1,
-          ),
-        ...rows.skip(end),
-      ];
-    });
-  }
-
   @override
   Widget build(BuildContext context) {
     if (widget.query.trim().isEmpty && widget.filters == emptySearchFilters) {
@@ -383,20 +343,19 @@ class _LibrarySearchAllResultsState
                 _visibleSearchKey?.$4 != widget.filters)
         ? null
         : _visibleSearchResult;
-    final tree = result?.tree;
     final hasActiveFilters = widget.filters != emptySearchFilters;
     final Widget content;
-    if (tree == null && hasCurrentError) {
-      content = AppErrorState(
-        key: const ValueKey<String>('library_search_error'),
-        title: i18n.tr('error'),
-        message: i18n.tr('operation_failed_retry'),
-        retryLabel: i18n.tr('retry'),
-        onRetry: _retrySearch,
-      );
-    } else if (tree == null) {
-      content = const SizedBox.shrink();
-    } else if (tree.isEmpty) {
+    if (result == null) {
+      content = hasCurrentError
+          ? AppErrorState(
+              key: const ValueKey<String>('library_search_error'),
+              title: i18n.tr('error'),
+              message: i18n.tr('operation_failed_retry'),
+              retryLabel: i18n.tr('retry'),
+              onRetry: _retrySearch,
+            )
+          : const SizedBox.shrink();
+    } else if (result.tree.isEmpty) {
       final hasRecoveryActions =
           (hasActiveFilters && widget.onClearFilters != null) ||
           widget.onEditSearch != null;
@@ -451,12 +410,10 @@ class _LibrarySearchAllResultsState
         ),
       );
     } else {
-      final visibleItems = _visibleSearchItems;
+      final visibleItems = result.initialRows;
       final errorItemCount = hasCurrentError ? 1 : 0;
       final canUseGrid =
-          !hasCurrentError &&
-          _expandedSearchFolderPaths.isEmpty &&
-          visibleItems.every((item) => item.depth == 0);
+          !hasCurrentError && result.expandedFolderPaths.isEmpty;
       final fixedExtents =
           !hasCurrentError && libraryTileExtentsAreFixed(context);
       final highlightQuery = searchElementHighlight(
@@ -465,33 +422,35 @@ class _LibrarySearchAllResultsState
       Widget buildSearchItem(int itemIndex) {
         final item = visibleItems[itemIndex];
         final node = item.node;
+        final isRoot = item.depth == 0;
+        final canInteract =
+            hasCurrentResult && (isRoot || !widget.isSelectionMode);
         return Padding(
           key: ValueKey<String>('search_${node.path}'),
           padding: EdgeInsets.only(left: item.depth * 8.0),
           child: ExcludeFocus(
-            excluding: !hasCurrentResult,
+            excluding: !canInteract,
             child: ExcludeSemantics(
               excluding: !hasCurrentResult,
               child: IgnorePointer(
-                ignoring: !hasCurrentResult,
+                ignoring: !canInteract,
                 child: LibraryTreeItem(
                   node: node,
                   initiallyExpanded:
                       node is FolderNode &&
-                      _expandedSearchFolderPaths.contains(
+                      result.expandedFolderPaths.contains(
                         PathMatcher.normalize(node.path),
                       ),
-                  onFolderExpansionChanged: _handleSearchFolderExpansionChanged,
                   renderChildrenInline: false,
                   searchQuery: highlightQuery,
-                  isSelectionMode: item.depth == 0 && widget.isSelectionMode,
+                  isSelectionMode: isRoot && widget.isSelectionMode,
                   isSelected: widget.selectedPaths.contains(
                     selectionKeyForLibraryNode(node),
                   ),
-                  onLongPress: item.depth == 0
+                  onLongPress: isRoot
                       ? () => widget.onEnterSelectionMode(node)
                       : null,
-                  onToggleSelect: item.depth == 0
+                  onToggleSelect: isRoot
                       ? () => widget.onToggleSelection(node)
                       : null,
                 ),
@@ -521,10 +480,10 @@ class _LibrarySearchAllResultsState
                 LibraryLikeCardMetrics.listHorizontalPadding,
                 topPadding,
                 LibraryLikeCardMetrics.listHorizontalPadding,
-                AppSearchPageScaffold.contentBottomInset(context),
+                AppSearchPageScaffold.resultsBottomInset(context),
               ),
               cacheExtent: 120,
-              physics: const ClampingScrollPhysics(),
+              physics: widget.physics,
               itemCount: itemCount,
               rowOffsets: offsets,
               itemExtentBuilder: offsets == null

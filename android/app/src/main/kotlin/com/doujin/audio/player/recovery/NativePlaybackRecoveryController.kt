@@ -35,6 +35,7 @@ internal interface NativePlaybackRecoveryHost {
         isCurrent: () -> Boolean,
         complete: (Result<NativePlaybackQueue>) -> Unit
     )
+    fun onPlaybackRecoveryAbandoned(sessionId: String)
     fun onRecoveryTimedOut(sessionId: String)
     fun publishSession(sessionId: String)
     fun persistNow()
@@ -374,7 +375,7 @@ internal class NativePlaybackRecoveryController(
             session
         )
         if (!recoverable || sessionId !in intended) {
-            clear(sessionId)
+            abandonRecovery(sessionId)
         } else {
             val recovery = recoveries.getOrPut(sessionId, ::Recovery)
             recovery.candidateFallback = recovery.candidateFallback ||
@@ -551,7 +552,7 @@ internal class NativePlaybackRecoveryController(
             return
         }
         if (!canStart) {
-            clear(sessionId)
+            abandonRecovery(sessionId)
             session.playerOrNull()?.pause()
             host.publishSession(sessionId)
             host.persistNow()
@@ -736,8 +737,13 @@ internal class NativePlaybackRecoveryController(
 
     private fun timeOut(sessionId: String) {
         host.logInfo("playback_recovery_timed_out sessionId=$sessionId durationMs=$maxRecoveryDurationMs")
-        clear(sessionId)
+        abandonRecovery(sessionId)
         host.onRecoveryTimedOut(sessionId)
+    }
+
+    private fun abandonRecovery(sessionId: String) {
+        clear(sessionId)
+        host.onPlaybackRecoveryAbandoned(sessionId)
     }
 
     fun onScreenInteractiveChanged() = rescheduleHealthCheckIfNeeded()

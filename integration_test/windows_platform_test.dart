@@ -773,6 +773,111 @@ void main() {
     },
     skip: !Platform.isWindows,
   );
+  testWidgets(
+    'Windows keeps media request headers and query parameters after queue edits',
+    (tester) async {
+      await tester.runAsync(() async {
+        MediaKit.ensureInitialized();
+        final bridge = WindowsPlaybackBridge(
+          createPlayer: () {
+            final player = Player();
+            unawaited(
+              (player.platform! as NativePlayer).setProperty('ao', 'null'),
+            );
+            return player;
+          },
+        );
+        final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+        final requests = <String, Completer<(Uri, String?)>>{
+          '/first.wav': Completer(),
+          '/second.wav': Completer(),
+        };
+        final directory = await Directory.systemTemp.createTemp(
+          'doujin_native_http_',
+        );
+        try {
+          final audio = File('${directory.path}/fixture.wav');
+          final ffmpeg = await WindowsMediaTools.instance.start('ffmpeg', [
+            '-nostdin',
+            '-v',
+            'error',
+            '-f',
+            'lavfi',
+            '-i',
+            'sine=frequency=440:sample_rate=8000:duration=20',
+            audio.path,
+          ]);
+          final drained = Future.wait([
+            ffmpeg.stdout.drain<void>(),
+            ffmpeg.stderr.drain<void>(),
+          ]);
+          expect(await ffmpeg.exitCode, 0);
+          await drained;
+          final payload = await audio.readAsBytes();
+          server.listen((request) async {
+            final received = requests[request.uri.path];
+            if (received != null && !received.isCompleted) {
+              received.complete((
+                request.uri,
+                request.headers.value('x-media-fixture'),
+              ));
+            }
+            request.response.headers.contentType = ContentType('audio', 'wav');
+            request.response.contentLength = payload.length;
+            request.response.add(payload);
+            await request.response.close();
+          });
+
+          Uri source(String name) => Uri(
+            scheme: 'http',
+            host: server.address.address,
+            port: server.port,
+            path: '/$name.wav',
+            queryParameters: {'version': '$name+fixture'},
+          );
+          Map<String, Object?> item(String name) => {
+            'uri': source(name).toString(),
+            'title': name,
+            'httpHeaders': {'X-Media-Fixture': name},
+          };
+          Future<void> expectRequest(String name) async {
+            final (uri, header) = await requests['/$name.wav']!.future.timeout(
+              const Duration(seconds: 5),
+            );
+            expect(uri.queryParameters, {'version': '$name+fixture'});
+            expect(uri.hasFragment, isFalse);
+            expect(header, name);
+          }
+
+          const session = 'native-http';
+          final prepared = await bridge.prepareSession(
+            sessionId: session,
+            uri: source('first'),
+            title: 'first',
+            queue: [item('first')],
+            autoPlay: true,
+          );
+          expect(prepared.isOk, isTrue, reason: prepared.errorOrNull);
+          await expectRequest('first');
+
+          final edited = await bridge.updateQueue(
+            session,
+            queue: [item('first'), item('second')],
+            queueRevision: 1,
+          );
+          expect(edited.isOk, isTrue, reason: edited.errorOrNull);
+          final player = bridge.playerForSession(session)!;
+          await player.jump(1);
+          await expectRequest('second');
+        } finally {
+          await bridge.dispose();
+          await server.close(force: true);
+          await directory.delete(recursive: true);
+        }
+      });
+    },
+    skip: !Platform.isWindows,
+  );
   registerWindowsVideoPlaybackTest();
   registerWindowsEndSessionTest();
   registerWindowsChapterPlaybackTest();

@@ -85,7 +85,10 @@ void main() {
         _pcmWav(seconds: 60, channelCount: 2),
         flush: true,
       );
-      await secondWav.writeAsBytes(_pcmWav(seconds: 60), flush: true);
+      await secondWav.writeAsBytes(
+        _pcmWav(seconds: 60, sampleRate: 48000),
+        flush: true,
+      );
 
       try {
         await playback.launchQueue(
@@ -334,6 +337,66 @@ void main() {
           _retainedSession(playback, sessionId).playbackRequested,
           isFalse,
         );
+
+        expect(await playback.clearAllSessions(), isTrue);
+        final directTracks = [
+          await _trackForWav(wav, 'Stereo WAV'),
+          await _trackForWav(secondWav, 'Mono WAV at a different sample rate'),
+        ];
+        expect(
+          await playback.playDirect(
+            directTracks,
+            loopMode: SessionLoopMode.crossOnce,
+          ),
+          isTrue,
+        );
+        final directId = playback.activeSessions.single.id;
+        await _waitFor(tester, () async {
+          final current = await _nativeSession(playback, directId);
+          return current.playing && current.path == wav.path;
+        }, 'stereo playback did not start through the direct entry');
+        await playback.seekSession(
+          directId,
+          const Duration(milliseconds: 59_500),
+        );
+        await _waitFor(
+          tester,
+          () async {
+            final current = await _nativeSession(playback, directId);
+            return current.playing &&
+                current.path == secondWav.path &&
+                current.position > const Duration(milliseconds: 250);
+          },
+          'native playback did not advance across the audio format change',
+        );
+
+        await playback.seekSession(
+          directId,
+          const Duration(milliseconds: 59_500),
+        );
+        await _waitFor(
+          tester,
+          () =>
+              _retainedSession(playback, directId).state.processing ==
+              PlaybackProcessingStatus.completed,
+          'the last track did not drain and finish',
+        );
+        expect(
+          await playback.playDirect(
+            directTracks,
+            startIndex: 1,
+            loopMode: SessionLoopMode.crossOnce,
+          ),
+          isTrue,
+        );
+        final replayId = playback.activeSessions.single.id;
+        await _waitFor(tester, () async {
+          final current = await _nativeSession(playback, replayId);
+          return current.playing &&
+              current.path == secondWav.path &&
+              current.position > const Duration(milliseconds: 250) &&
+              current.position < const Duration(seconds: 10);
+        }, 'the completed track did not restart from the beginning');
       } finally {
         _transitionToResumed(tester);
         await playback.clearAllSessions();
@@ -427,8 +490,11 @@ Future<NativePlaybackSnapshot> _nativeSession(
   );
 }
 
-Uint8List _pcmWav({required int seconds, int channelCount = 1}) {
-  const sampleRate = 44100;
+Uint8List _pcmWav({
+  required int seconds,
+  int channelCount = 1,
+  int sampleRate = 44100,
+}) {
   const bitsPerSample = 16;
   const bytesPerSample = bitsPerSample ~/ 8;
   final dataLength = seconds * sampleRate * channelCount * bytesPerSample;

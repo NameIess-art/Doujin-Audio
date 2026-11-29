@@ -117,30 +117,39 @@ class TestPersistenceRepository extends SqliteLibraryRepository
   Future<void> saveWorkList(String listType, List<AsmrWork> works) =>
       _asmr.saveWorkList(listType, works);
   @override
-  Future<List<AsmrSyncOperation>> loadSyncOperations() =>
-      _asmr.loadSyncOperations();
+  Future<List<AsmrSyncOperation>> loadSyncOperations({String? accountKey}) =>
+      _asmr.loadSyncOperations(accountKey: accountKey);
   @override
-  Future<void> saveSyncOperations(List<AsmrSyncOperation> operations) =>
-      _asmr.saveSyncOperations(operations);
+  Future<void> saveSyncOperations(
+    List<AsmrSyncOperation> operations, {
+    String accountKey = '',
+  }) => _asmr.saveSyncOperations(operations, accountKey: accountKey);
   @override
   Future<void> saveHistoryState({
     required AsmrWork work,
     required List<String> historyWorkKeys,
     AsmrSyncOperation? operation,
+    String accountKey = '',
   }) => _asmr.saveHistoryState(
     work: work,
     historyWorkKeys: historyWorkKeys,
     operation: operation,
+    accountKey: accountKey,
   );
+  @override
+  Future<List<int>> loadAccountHistory(String accountKey) =>
+      _asmr.loadAccountHistory(accountKey);
   @override
   Future<void> saveFavoriteState({
     required List<AsmrWork> works,
     required bool favorite,
     required List<AsmrSyncOperation> operations,
+    String accountKey = '',
   }) => _asmr.saveFavoriteState(
     works: works,
     favorite: favorite,
     operations: operations,
+    accountKey: accountKey,
   );
   @override
   Future<void> saveReviewState({
@@ -148,11 +157,13 @@ class TestPersistenceRepository extends SqliteLibraryRepository
     required bool favorite,
     required bool reviewed,
     AsmrSyncOperation? operation,
+    String accountKey = '',
   }) => _asmr.saveReviewState(
     work: work,
     favorite: favorite,
     reviewed: reviewed,
     operation: operation,
+    accountKey: accountKey,
   );
   @override
   Future<void> saveAccountSyncState({
@@ -160,11 +171,13 @@ class TestPersistenceRepository extends SqliteLibraryRepository
     required List<AsmrWork> historyWorks,
     required List<AsmrSyncOperation> operations,
     List<AsmrWork> reviewedWorks = const <AsmrWork>[],
+    String accountKey = '',
   }) => _asmr.saveAccountSyncState(
     favoriteWorks: favoriteWorks,
     historyWorks: historyWorks,
     operations: operations,
     reviewedWorks: reviewedWorks,
+    accountKey: accountKey,
   );
   @override
   Future<List<MusicTrack>> loadTracksForRecommendations() =>

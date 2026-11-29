@@ -18,12 +18,7 @@ internal class VolumeBalanceAudioProcessor : BaseAudioProcessor() {
         val channelSwapEnabled: Boolean = false,
         val frontBack: Float = 0f,
         val spatialResponses: StereoSpatialResponses? = null
-    ) {
-        val isActive: Boolean
-            get() = shouldProcessVolumeBalance(panning) ||
-                channelSwapEnabled ||
-                spatialResponses != null
-    }
+    )
 
     @Volatile
     var controls = Controls()
@@ -32,7 +27,8 @@ internal class VolumeBalanceAudioProcessor : BaseAudioProcessor() {
     private var floatScratch = FloatArray(0)
 
     override fun onConfigure(inputAudioFormat: AudioProcessor.AudioFormat): AudioProcessor.AudioFormat {
-        if (!controls.isActive) return AudioProcessor.AudioFormat.NOT_SET
+        // Media3 selects processors when it configures the PCM pipeline.
+        // Keep stereo eligible at neutral so live changes need no reprepare.
         if (inputAudioFormat.encoding != C.ENCODING_PCM_16BIT &&
             inputAudioFormat.encoding != C.ENCODING_PCM_FLOAT
         ) {
@@ -55,6 +51,9 @@ internal class VolumeBalanceAudioProcessor : BaseAudioProcessor() {
     }
 
     override fun queueInput(inputBuffer: ByteBuffer) {
+        // Media3 drains the pipeline with EMPTY_BUFFER, which is also our initial output buffer.
+        if (!inputBuffer.hasRemaining()) return
+
         val state = controls
         val outputBuffer = replaceOutputBuffer(inputBuffer.remaining())
         outputBuffer.order(inputBuffer.order())

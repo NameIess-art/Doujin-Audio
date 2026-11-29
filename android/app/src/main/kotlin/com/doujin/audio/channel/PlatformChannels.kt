@@ -109,6 +109,7 @@ internal object FileCacheMethods {
     const val RENAME_DOCUMENT = "renameDocument"
     const val RESOLVE_TRACK_COVER = "resolveTrackCover"
     const val RESOLVE_TRACK_SUBTITLE = "resolveTrackSubtitle"
+    const val CHECK_TRACK_SUBTITLES = "checkTrackSubtitles"
     const val LIST_TRACK_SUBTITLES = "listTrackSubtitles"
     const val WRITE_TRACK_SUBTITLE = "writeTrackSubtitle"
     const val RESOLVE_VIDEO_FRAME = "resolveVideoFrame"
@@ -121,4 +122,6 @@ internal object FileCacheMethods {
     const val WRITE_FILE_BYTES_TO_FOLDER = "writeFileBytesToFolder"
     const val DISCOVER_WORK_TEXTS = "discoverWorkTexts"
     const val READ_DOCUMENT_BYTES = "readDocumentBytes"
+    const val STAGE_WORK_PDF = "stageWorkPdf"
+    const val CANCEL_WORK_PDF = "cancelWorkPdf"
 }

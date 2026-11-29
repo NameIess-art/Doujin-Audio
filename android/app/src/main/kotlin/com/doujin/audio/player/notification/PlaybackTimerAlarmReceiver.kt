@@ -785,15 +785,21 @@ object PlaybackTimerAlarmScheduler {
         PendingIntent.FLAG_IMMUTABLE
     )
 
-    fun onManualPlaybackStoppedAsync(
+    fun removePlaybackTargetAsync(
         context: Context,
         sessionId: String,
+        expectedGeneration: Int? = null,
         completeTrackStopGeneration: Int? = null
     ) {
         if (sessionId.isBlank()) return
         val appContext = context.applicationContext
         executeOnTimerExecutor {
-            onManualPlaybackStopped(appContext, sessionId)
+            NativePlaybackStateStore.withTimerState {
+                if (expectedGeneration != null &&
+                    NativePlaybackStateStore.loadTimerRuntimeState(appContext)?.generation != expectedGeneration
+                ) return@executeOnTimerExecutor
+                onManualPlaybackStopped(appContext, sessionId)
+            }
             if (completeTrackStopGeneration != null) {
                 completeTimerStopAfterCurrentTracks(appContext, completeTrackStopGeneration)
             }
@@ -801,7 +807,7 @@ object PlaybackTimerAlarmScheduler {
     }
 
     fun onManualPlaybackStopped(context: Context, sessionId: String) {
-        // An explicit transport command removes a target; buffering and focus recovery do not.
+        // Explicit transport stops and terminal errors remove targets. Buffering and focus recovery do not.
         if (sessionId.isBlank()) return
         NativePlaybackStateStore.removeTimerCandidateSessionId(context, sessionId)
         val pausedSessionIds = NativePlaybackStateStore.loadPausedSessionIds(context)

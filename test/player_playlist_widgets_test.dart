@@ -13697,6 +13697,74 @@ void main() {
     await tester.pumpAndSettle();
   });
 
+  testWidgets(
+    'timeline slides its bounded window under an active drag',
+    (tester) async {
+      const playbackIndex = 120;
+      final cues = List<SubtitleCue>.generate(
+        1000,
+        (index) => SubtitleCue(
+          start: Duration(seconds: index),
+          end: Duration(seconds: index + 1),
+          text: 'Cue $index',
+        ),
+      );
+      final fixture = AppRuntimeWidgetTestFixture();
+      addTearDown(fixture.dispose);
+      await tester.pumpWidget(
+        fixture.build(
+          Center(
+            child: SizedBox(
+              width: 400,
+              height: 240,
+              child: TimelineSubtitleView(
+                cues: cues,
+                playbackSubtitleIndex: playbackIndex,
+                onSeek: (_) async {},
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final list = find.byKey(const ValueKey('subtitle_timeline_list'));
+      final dynamic state = tester.state(find.byType(TimelineSubtitleView));
+      final gesture = await tester.startGesture(tester.getCenter(list));
+      await gesture.moveBy(const Offset(0, -30));
+      await tester.pump();
+
+      int rowCount() =>
+          tester.widget<ListView>(list).childrenDelegate.estimatedChildCount!;
+      for (var i = 0; i < 144; i++) {
+        final before = state.debugFocusedIndex as int;
+        final direction = i < 72 ? 1 : -1;
+        await gesture.moveBy(Offset(0, -48.0 * direction));
+        await tester.pump(const Duration(milliseconds: 16));
+        expect(state.debugFocusedIndex, before + direction);
+        expect(rowCount(), lessThanOrEqualTo(85));
+        final cue = find.byKey(
+          ValueKey('subtitle_timeline_cue_${before + direction}'),
+        );
+        expect(
+          tester.getCenter(cue).dy,
+          closeTo(tester.getCenter(list).dy, 24),
+        );
+      }
+      await gesture.up();
+      await tester.pumpAndSettle();
+      await tester.pump(const Duration(seconds: 4));
+      await tester.pumpAndSettle();
+      final playbackCue = find.byKey(
+        const ValueKey('subtitle_timeline_cue_$playbackIndex'),
+      );
+      expect(
+        tester.getCenter(playbackCue).dy,
+        closeTo(tester.getCenter(list).dy, 0.1),
+      );
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.android),
+  );
+
   testWidgets('timeline subtitles expand beyond two lines without clipping', (
     tester,
   ) async {

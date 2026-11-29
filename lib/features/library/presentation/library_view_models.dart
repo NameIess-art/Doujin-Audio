@@ -7,6 +7,7 @@ import '../domain/library_node.dart';
 import '../application/library_scan_models.dart';
 import '../application/library_state_models.dart';
 import '../../../core/media/audio_detail.dart';
+import '../../../core/media/music_track.dart';
 import '../../../core/media/path_matcher.dart';
 import '../../../core/media/search_query_utils.dart';
 import '../domain/audio_library_category.dart';
@@ -180,7 +181,7 @@ class FilteredLibraryTreeResult {
     Set<String> expandedFolderPaths = const <String>{},
   }) : expandedFolderPaths = Set<String>.unmodifiable(expandedFolderPaths),
        initialRows = List.unmodifiable(
-         projectLibrarySearchRows(tree, expandedFolderPaths),
+         _projectLibrarySearchRows(tree, expandedFolderPaths),
        );
 
   final List<LibraryNode> tree;
@@ -191,26 +192,40 @@ class FilteredLibraryTreeResult {
   Future<FilteredLibraryTreeResult?> filterSubtitles({
     required AudioLibraryCategorySnapshot snapshot,
     required bool hasSubtitle,
-    required Future<bool> Function(String) checkTrack,
+    required Future<Set<String>> Function(List<String>) checkTracks,
     required bool Function() isActive,
     Map<String, bool>? workSubtitleCache,
     Map<String, bool>? trackSubtitleCache,
   }) async {
     if (tree.isEmpty) return this;
-    Future<bool> checkTrackCached(String trackPath) async {
-      if (trackSubtitleCache == null) return checkTrack(trackPath);
-      final key = PathMatcher.equivalenceKey(trackPath);
-      final cached = trackSubtitleCache[key];
-      if (cached != null) return cached;
-      final found = await checkTrack(trackPath);
-      if (isActive()) {
-        trackSubtitleCache[key] = found;
+    Future<bool> checkWorkTracks(Iterable<MusicTrack> tracks) async {
+      final paths = <String, String>{};
+      Future<bool> checkBatch() async {
+        final found = await checkTracks(paths.values.toList(growable: false));
+        if (!isActive()) return false;
+        for (final MapEntry(key: key, value: trackPath) in paths.entries) {
+          trackSubtitleCache?[key] = found.contains(trackPath);
+        }
+        return found.isNotEmpty;
       }
-      return found;
+
+      for (final track in tracks) {
+        if (!isActive()) return false;
+        final trackPath = track.path;
+        final key = PathMatcher.equivalenceKey(trackPath);
+        final cached = trackSubtitleCache?[key];
+        if (cached == true) return true;
+        if (cached == false) continue;
+        paths[key] = trackPath;
+        if (paths.length < 32) continue;
+        if (await checkBatch()) return true;
+        paths.clear();
+      }
+      return paths.isNotEmpty && isActive() && await checkBatch();
     }
 
     Future<bool> checkWork(LibraryNode node) async {
-      if (node is TrackNode) return checkTrackCached(node.path);
+      if (node is TrackNode) return checkWorkTracks([node.track]);
       if (node is! FolderNode) return false;
       final workKey = workSubtitleCache == null
           ? null
@@ -225,26 +240,21 @@ class FilteredLibraryTreeResult {
               .entryFor(AudioDetailTarget.libraryRootFolder(node.path))
               ?.tracks ??
           node.allTracks;
-      for (final track in tracks) {
-        if (!isActive()) return false;
-        if (await checkTrackCached(track.path)) {
-          if (workKey != null && isActive()) {
-            workSubtitleCache![workKey] = true;
-          }
-          return true;
-        }
-      }
+      final found = await checkWorkTracks(tracks);
       if (workKey != null && isActive()) {
-        workSubtitleCache![workKey] = false;
+        workSubtitleCache![workKey] = found;
       }
-      return false;
+      return found;
     }
 
     final selected = <LibraryNode>[];
     const batchSize = 8;
     for (var start = 0; start < tree.length; start += batchSize) {
       if (!isActive()) return null;
-      final batch = tree.skip(start).take(batchSize).toList(growable: false);
+      final end = start + batchSize < tree.length
+          ? start + batchSize
+          : tree.length;
+      final batch = tree.sublist(start, end);
       final matches = await Future.wait(batch.map(checkWork));
       for (var index = 0; index < batch.length; index++) {
         if (matches[index] == hasSubtitle) selected.add(batch[index]);
@@ -272,11 +282,10 @@ class FilteredLibraryTreeResult {
 
 typedef LibrarySearchRow = ({LibraryNode node, int depth});
 
-List<LibrarySearchRow> projectLibrarySearchRows(
+List<LibrarySearchRow> _projectLibrarySearchRows(
   List<LibraryNode> tree,
-  Set<String> expandedPaths, {
-  int depth = 0,
-}) {
+  Set<String> expandedPaths,
+) {
   final rows = <LibrarySearchRow>[];
   void addNode(LibraryNode node, int depth) {
     rows.add((node: node, depth: depth));
@@ -290,7 +299,7 @@ List<LibrarySearchRow> projectLibrarySearchRows(
   }
 
   for (final node in tree) {
-    addNode(node, depth);
+    addNode(node, 0);
   }
   return rows;
 }

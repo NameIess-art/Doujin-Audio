@@ -10,7 +10,7 @@ import androidx.media3.exoplayer.ExoPlayer
 internal class NativeAudioEffectsController(
     private val loadSpatialResponses: (() -> StereoSpatialResponses)? = null
 ) {
-    private val volumeBalanceAudioProcessor = VolumeBalanceAudioProcessor()
+    private var volumeBalanceAudioProcessor: VolumeBalanceAudioProcessor? = null
     private var spatialResponses: StereoSpatialResponses? = null
 
     var channelSwapEnabled: Boolean = false
@@ -25,16 +25,18 @@ internal class NativeAudioEffectsController(
         private set
 
     fun audioProcessors(): Array<AudioProcessor> {
+        // Media3 owns the processor's buffers and format on its playback thread.
+        val processor = VolumeBalanceAudioProcessor()
+        volumeBalanceAudioProcessor = processor
         syncProcessors()
-        return arrayOf(volumeBalanceAudioProcessor)
+        return arrayOf(processor)
     }
 
     fun applyChannelMap() {
         syncProcessors()
     }
 
-    fun apply(effects: NativeAudioEffects): Boolean {
-        val previouslyProcessingStereo = volumeBalanceAudioProcessor.controls.isActive
+    fun apply(effects: NativeAudioEffects) {
         if (shouldProcessFrontBack(effects.frontBack) && spatialResponses == null) {
             spatialResponses = loadSpatialResponses?.invoke()
         }
@@ -48,15 +50,12 @@ internal class NativeAudioEffectsController(
         panning = effects.panning
         frontBack = effects.frontBack
         syncProcessors()
-        // Live parameters are read per buffer; only changing pipeline membership
-        // requires the player to configure its audio processors again.
-        return previouslyProcessingStereo != volumeBalanceAudioProcessor.controls.isActive
     }
 
     fun release() {
+        volumeBalanceAudioProcessor = null
         if (!shouldProcessFrontBack(frontBack)) {
             spatialResponses = null
-            syncProcessors()
         }
     }
 
@@ -87,10 +86,7 @@ internal class NativeAudioEffectsController(
     }
 
     private fun syncProcessors() {
-        // Keep the processor active once spatial responses have been loaded for this
-        // player so dragging frontBack through or back to 0 fades smoothly to dry
-        // audio instead of triggering a player reprepare.
-        volumeBalanceAudioProcessor.controls = VolumeBalanceAudioProcessor.Controls(
+        volumeBalanceAudioProcessor?.controls = VolumeBalanceAudioProcessor.Controls(
             panning = panning,
             channelSwapEnabled = channelSwapEnabled,
             frontBack = frontBack,

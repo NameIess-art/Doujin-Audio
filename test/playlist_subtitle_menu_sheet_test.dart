@@ -1149,6 +1149,51 @@ void main() {
     },
   );
 
+  testWidgets('changing tracks while choosing a translation language skips '
+      'generation', (tester) async {
+    const audioPath = '/path/to/japanese_audio.mp3';
+    const nextPath = '/path/to/next_audio.mp3';
+    final trackPath = ValueNotifier(audioPath);
+    final service = _RecordingGenerationService(_PendingGenerationEngine());
+    final language = AppLanguageProvider();
+    addTearDown(trackPath.dispose);
+    addTearDown(service.dispose);
+    addTearDown(language.dispose);
+    await service.load(audioPath);
+    await service.load(nextPath);
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          appLanguageProviderInstanceProvider.overrideWithValue(language),
+          playbackSubtitleServiceProvider.overrideWithValue(service),
+        ],
+        child: MaterialApp(
+          home: Scaffold(
+            body: ValueListenableBuilder<String>(
+              valueListenable: trackPath,
+              builder: (_, path, _) => SubtitleMenuSheet(
+                session: _createSnapshot(trackPath: path),
+                generationUnavailableReason: () => null,
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    final translation = find.byKey(const ValueKey('subtitle_translate_tile'));
+    await tester.ensureVisible(translation);
+    await tester.tap(translation);
+    await tester.pumpAndSettle();
+    expect(find.text(language.tr('subtitle_choose_language')), findsOneWidget);
+
+    trackPath.value = nextPath;
+    await tester.pumpAndSettle();
+    await tester.tap(find.text(language.tr('subtitle_language_zh')));
+    await tester.pump(const Duration(milliseconds: 300));
+
+    expect(service.generationJob, isNull);
+  });
+
   testWidgets('SubtitleMenuSheet allows script matching for remote audio', (
     tester,
   ) async {

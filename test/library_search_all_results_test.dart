@@ -114,14 +114,14 @@ void main() {
       final withSubtitle = await result.filterSubtitles(
         snapshot: snapshot,
         hasSubtitle: true,
-        checkTrack: (path) async => path == sibling.path,
+        checkTracks: (paths) async => paths.where((p) => p == sibling.path).toSet(),
         isActive: () => true,
       );
       expect(withSubtitle, same(result));
       final withoutSubtitle = await result.filterSubtitles(
         snapshot: snapshot,
         hasSubtitle: false,
-        checkTrack: (path) async => path == sibling.path,
+        checkTracks: (paths) async => paths.where((p) => p == sibling.path).toSet(),
         isActive: () => true,
       );
       expect(withoutSubtitle?.tree, isEmpty);
@@ -189,12 +189,12 @@ void main() {
       final index = LibrarySearchIndex();
       addTearDown(index.dispose);
       final lookupStarted = Completer<void>();
-      final oldLookup = Completer<bool>();
+      final oldLookup = Completer<Set<String>>();
       var oldRequestIsActive = true;
       final old = result.filterSubtitles(
         snapshot: snapshot,
         hasSubtitle: true,
-        checkTrack: (_) {
+        checkTracks: (_) {
           lookupStarted.complete();
           return oldLookup.future;
         },
@@ -205,13 +205,13 @@ void main() {
       await lookupStarted.future;
       oldRequestIsActive = false;
       index.invalidateSubtitleCache();
-      oldLookup.complete(true);
+      oldLookup.complete({track.path});
       expect(await old, isNull);
 
       final refreshed = await result.filterSubtitles(
         snapshot: snapshot,
         hasSubtitle: true,
-        checkTrack: (_) async => false,
+        checkTracks: (_) async => const {},
         isActive: () => true,
         trackSubtitleCache: index.trackSubtitleCacheForRevision(1),
         workSubtitleCache: index.workSubtitleCacheForRevision(1),
@@ -973,17 +973,18 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('folder expansion resets on reopening submitted results', (
+  testWidgets('search shows matching audio without folder expand buttons', (
     tester,
   ) async {
     final track = testMusicTrack(
       name: 'Nested audio',
-      path: '/library/work/nested.mp3',
+      path: '/library/work/chapter/nested.mp3',
       groupKey: '/library/work',
       groupTitle: 'Work',
     );
-    final folder = FolderNode('Work', '/library/work')
+    final chapter = FolderNode('Chapter', '/library/work/chapter', depth: 1)
       ..addChildren([TrackNode(track)]);
+    final folder = FolderNode('Work', '/library/work')..addChildren([chapter]);
     var requests = 0;
     final fixture = AppRuntimeWidgetTestFixture(
       libraryTreeSnapshotBuilder: (_) async {
@@ -1009,25 +1010,28 @@ void main() {
     );
     await tester.pumpAndSettle();
     expect(find.text('Nested audio', findRichText: true), findsNothing);
-    final folderTile = tester.widget<LibraryTreeItem>(
-      find.byType(LibraryTreeItem).first,
+    final expansionIcons = find.descendant(
+      of: find.byKey(const ValueKey('library_search_results_all')),
+      matching: find.byIcon(Icons.expand_more_rounded),
     );
-    folderTile.onFolderExpansionChanged!(folder, true);
-    await tester.pumpAndSettle();
-    expect(find.text('Nested audio', findRichText: true), findsWidgets);
-    await tester.pumpWidget(const SizedBox.shrink());
+    expect(expansionIcons, findsNothing);
     await tester.pumpWidget(
       fixture.build(
         results(
           fixture: fixture,
           scrollController: scrollController,
-          query: 'Work',
+          query: 'Nested',
           onTreeChanged: (_) {},
         ),
       ),
     );
     await tester.pumpAndSettle();
-    expect(find.text('Nested audio', findRichText: true), findsNothing);
+    expect(find.text('Nested audio', findRichText: true), findsOneWidget);
+    expect(expansionIcons, findsNothing);
+    expect(
+      tester.widget<ExpansionTile>(find.byType(ExpansionTile)).enabled,
+      isFalse,
+    );
     expect(requests, 1);
     expect(tester.takeException(), isNull);
   });

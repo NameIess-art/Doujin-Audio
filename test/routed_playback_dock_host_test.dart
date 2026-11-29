@@ -12,6 +12,7 @@ import 'package:doujin_audio/app/presentation/main_screen.dart';
 import 'package:doujin_audio/app/presentation/routed_playback_dock_host.dart';
 import 'package:doujin_audio/core/ui/ui_interaction_coordinator.dart';
 import 'package:doujin_audio/core/widgets/app_bottom_sheet.dart';
+import 'package:doujin_audio/core/widgets/app_search_page.dart';
 import 'package:doujin_audio/core/widgets/app_transitions.dart';
 import 'package:doujin_audio/core/widgets/mobile_overlay_inset.dart';
 import 'package:doujin_audio/features/library/presentation/work_detail_page.dart';
@@ -205,6 +206,42 @@ void main() {
   tearDown(() {
     messenger.setMockMethodCallHandler(notificationsChannel, null);
     UiInteractionCoordinator.instance.resetForTest();
+  });
+
+  testWidgets('returning during a dock replacement starts at its visible size', (
+    tester,
+  ) async {
+    final navigator = await _pumpHost(tester, TargetPlatform.android);
+    unawaited(navigator.currentState!.push(_detailRoute(navigator)));
+    await tester.pumpAndSettle();
+    final bounds = tester.getRect(_dock);
+    final carousel = tester.state(_content);
+    final search = buildAppSearchPageRoute(
+      context: navigator.currentContext!,
+      child: const Scaffold(body: Text('Search')),
+    );
+    unawaited(
+      navigator.currentState!.pushAndRemoveUntil(
+        search,
+        (route) => route.isFirst,
+      ),
+    );
+    await tester.pump();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 80));
+    expect(search.animation!.value, inExclusiveRange(0, 1));
+    expect(tester.getRect(_dock), bounds);
+    expect(tester.state(_content), same(carousel));
+
+    navigator.currentState!.pop();
+    await tester.pump();
+    expect(tester.getRect(_dock), bounds);
+    await tester.pump(const Duration(milliseconds: 24));
+    expect(tester.getRect(_dock).width, lessThan(bounds.width));
+    await tester.pumpAndSettle();
+    expect(_dock, findsNothing);
+    await tester.pumpWidget(const SizedBox.shrink());
+    debugDefaultTargetPlatformOverride = null;
   });
 
   testWidgets('portrait dock blocks its full bottom strip and releases it', (
@@ -685,9 +722,17 @@ void main() {
               .ignoring,
           true,
         );
+        expect(
+          Focus.of(tester.element(_content)).descendantsAreFocusable,
+          isFalse,
+        );
         navigator.currentState!.pop();
         await tester.pumpAndSettle();
         expectDock();
+        expect(
+          Focus.of(tester.element(_content)).descendantsAreFocusable,
+          isTrue,
+        );
         navigator.currentState!.pop();
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 150));

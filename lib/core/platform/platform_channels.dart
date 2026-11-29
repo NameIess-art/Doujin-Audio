@@ -126,6 +126,7 @@ abstract final class FileCacheMethod {
   static const String discoverRootImages = 'discoverRootImages';
   static const String resolveTrackCover = 'resolveTrackCover';
   static const String resolveTrackSubtitle = 'resolveTrackSubtitle';
+  static const String checkTrackSubtitles = 'checkTrackSubtitles';
   static const String listTrackSubtitles = 'listTrackSubtitles';
   static const String writeTrackSubtitle = 'writeTrackSubtitle';
   static const String resolveVideoFrame = 'resolveVideoFrame';
@@ -156,6 +157,8 @@ abstract final class FileCacheMethod {
   static const String pickAudioFolder = 'pickAudioFolder';
   static const String discoverWorkTexts = 'discoverWorkTexts';
   static const String readDocumentBytes = 'readDocumentBytes';
+  static const String stageWorkPdf = 'stageWorkPdf';
+  static const String cancelWorkPdf = 'cancelWorkPdf';
 }
 
 abstract final class SubtitleOverlayMethod {

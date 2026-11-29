@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:doujin_audio/core/app_language.dart';
 import 'package:doujin_audio/core/persistence/json_document_store.dart';
 import 'package:doujin_audio/core/translation/text_translation_service.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -1087,6 +1088,76 @@ void main() {
         ),
         'llm:耳かきボイス',
       );
+    },
+  );
+
+  test(
+    'LLM prompts follow interface language and pinned requests keep their template',
+    () async {
+      final prompts = <String>[];
+      handler = (request) async {
+        final payload = jsonDecode(await utf8.decoder.bind(request).join())
+            as Map<String, dynamic>;
+        final messages =
+            (payload['messages'] as List).cast<Map<String, dynamic>>();
+        prompts.add(messages.first['content'] as String);
+        await respond(request, {
+          'choices': [
+            {
+              'message': {'content': '{"0":"translated"}'},
+            },
+          ],
+        });
+      };
+      const scene = TextTranslationScene.subtitle;
+      final settings = TranslationServiceSettings(
+        provider: TranslationProviderKind.openAiCompatible,
+        apiBaseUrl: 'http://127.0.0.1:${server.port}/v1',
+        model: 'model',
+      );
+      service.configure(settings);
+
+      Future<TextTranslationResult> translateSubtitle(
+        String source, {
+        TextTranslationRequest? request,
+      }) => service.translateInScene(
+        [source],
+        target: 'en',
+        scene: scene,
+        request: request ?? service.newRequest(),
+      );
+
+      final pinned = service.newRequest(pinConfiguration: true);
+      addTearDown(pinned.cancel);
+      final signatures = <String>{};
+      for (final (language, opening) in [
+        (AppLanguage.zh, '你是专业的同人音声'),
+        (AppLanguage.en, 'You are a professional translator'),
+        (AppLanguage.ja, 'あなたは同人音声'),
+      ]) {
+        service.setPromptLanguage(language);
+        signatures.add(service.backendSignatureFor(scene));
+        expect(service.cachedInScene('お疲れ様', 'en', scene: scene), isNull);
+        expect((await translateSubtitle('お疲れ様')).failure, isNull);
+        expect(prompts.last, startsWith(opening));
+        expect(prompts.last, contains('Target language: English'));
+      }
+      expect(signatures, hasLength(3));
+      expect((await translateSubtitle('またね', request: pinned)).failure, isNull);
+      expect(prompts.last, startsWith('你是专业的同人音声'));
+
+      service.configure(settings.copyWith(customPrompt: 'My custom prompt'));
+      final signature = service.backendSignatureFor(scene);
+      final revision = service.configurationRevision.value;
+      service.setPromptLanguage(AppLanguage.en);
+      expect(service.backendSignatureFor(scene), signature);
+      expect(service.configurationRevision.value, revision);
+      expect((await translateSubtitle('ありがとう')).failure, isNull);
+      expect(prompts.last, startsWith('My custom prompt'));
+
+      final testResult = await service.testCustomConfiguration(settings: settings);
+      expect(testResult.isSuccess, isTrue);
+      expect(prompts.last, startsWith('You are a professional translator'));
     },
   );
 

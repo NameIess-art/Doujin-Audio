@@ -28,6 +28,66 @@ import java.util.concurrent.TimeUnit
 @Config(sdk = [33], manifest = Config.NONE)
 class FileCacheMethodHandlerTest {
     @Test
+    fun `queued PDF staging is cancellable without occupying an interactive worker`() {
+        val activity = Robolectric.buildActivity(Activity::class.java).setup().get()
+        val operations = FileCacheOperations(activity.applicationContext)
+        val scanStream = FileCacheScanStreamHandler(activity, operations)
+        val executor = FileCacheTaskExecutor()
+        val handler = FileCacheMethodHandler(
+            operations = operations,
+            scanStreamHandler = scanStream,
+            taskExecutor = executor,
+            launchExportFile = { _, _, _, _ -> },
+            launchPickAudioFiles = {},
+            launchPickAudioFolder = {}
+        )
+        val transferStarted = CountDownLatch(1)
+        val finishTransfer = CountDownLatch(1)
+        val stagingFinished = CountDownLatch(1)
+        var stagingResult: Map<*, *>? = null
+        fun call(method: String, args: Map<String, String>, onResult: (Map<*, *>) -> Unit) {
+            handler.onMethodCall(MethodCall(method, args), object : MethodChannel.Result {
+                override fun success(value: Any?) = onResult(value as Map<*, *>)
+                override fun error(code: String, message: String?, details: Any?) = error("Envelope expected")
+                override fun notImplemented() = error("Known method expected")
+            })
+        }
+        try {
+            assertTrue(executor.submitTransfer({
+                transferStarted.countDown()
+                check(finishTransfer.await(5, TimeUnit.SECONDS))
+            }, {}))
+            assertTrue(transferStarted.await(3, TimeUnit.SECONDS))
+            val destination = File(activity.cacheDir, "doujin_work_pdf_cancel/document.pdf")
+            call(FileCacheMethods.STAGE_WORK_PDF, mapOf(
+                "path" to "content://pdf.test/document/manual.pdf",
+                "destination" to destination.absolutePath
+            )) {
+                stagingResult = it
+                stagingFinished.countDown()
+            }
+            call(FileCacheMethods.CANCEL_WORK_PDF, mapOf("destination" to destination.absolutePath)) {
+                assertEquals(true, it["ok"])
+            }
+            val interactive = CountDownLatch(1)
+            call(FileCacheMethods.DOCUMENT_PATH_EXISTS, mapOf("path" to "/nonexistent")) {
+                interactive.countDown()
+            }
+            assertTrue(interactive.await(3, TimeUnit.SECONDS))
+            assertEquals(1L, stagingFinished.count)
+            finishTransfer.countDown()
+            assertTrue(stagingFinished.await(3, TimeUnit.SECONDS))
+            assertEquals("document_read_cancelled", stagingResult?.get("errorCode"))
+            assertEquals(false, destination.exists())
+        } finally {
+            finishTransfer.countDown()
+            handler.shutdown()
+            scanStream.shutdown()
+            executor.shutdownNow()
+        }
+    }
+
+    @Test
     fun `startFolderScan rejects non-positive chunkSize and outer catch wraps sync errors`() {
         val activity = Robolectric.buildActivity(Activity::class.java).setup().get()
         val operations = FileCacheOperations(activity.applicationContext)

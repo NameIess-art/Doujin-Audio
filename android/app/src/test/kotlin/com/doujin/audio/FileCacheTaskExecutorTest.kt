@@ -219,6 +219,51 @@ class FileCacheTaskExecutorTest {
     }
 
     @Test
+    fun `serial duration backfill does not delay visible artwork`() {
+        val executor = FileCacheTaskExecutor()
+        val firstStarted = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        val queuedStarted = CountDownLatch(1)
+        val foregroundFinished = CountDownLatch(2)
+        val active = AtomicInteger()
+        try {
+            assertTrue(executor.submitDurationBackfill(
+                block = {
+                    active.incrementAndGet()
+                    firstStarted.countDown()
+                    release.await()
+                    active.decrementAndGet()
+                },
+                completion = {}
+            ))
+            assertTrue(firstStarted.await(5, TimeUnit.SECONDS))
+            assertTrue(executor.submitDurationBackfill(
+                block = {
+                    assertEquals(0, active.get())
+                    queuedStarted.countDown()
+                },
+                completion = {}
+            ))
+            repeat(2) {
+                assertTrue(executor.submitMetadata(
+                    block = { assertEquals(1, active.get()) },
+                    completion = {
+                        assertTrue(it is FileCacheTaskResult.Success)
+                        foregroundFinished.countDown()
+                    }
+                ))
+            }
+            assertTrue(foregroundFinished.await(5, TimeUnit.SECONDS))
+            assertEquals(1L, queuedStarted.count)
+            release.countDown()
+            assertTrue(queuedStarted.await(5, TimeUnit.SECONDS))
+        } finally {
+            release.countDown()
+            executor.shutdownNow()
+        }
+    }
+
+    @Test
     fun `shutdown is idempotent and rejects new tasks`() {
         val executor = FileCacheTaskExecutor()
         executor.shutdownNow()
@@ -227,5 +272,6 @@ class FileCacheTaskExecutorTest {
         assertFalse(executor.submit(block = { true }, completion = {}))
         assertFalse(executor.submitTransfer(block = { true }, completion = {}))
         assertFalse(executor.submitMetadata(block = { true }, completion = {}))
+        assertFalse(executor.submitDurationBackfill(block = { true }, completion = {}))
     }
 }

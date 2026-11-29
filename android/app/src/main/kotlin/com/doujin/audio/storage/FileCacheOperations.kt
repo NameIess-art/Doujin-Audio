@@ -111,6 +111,9 @@ internal class FileCacheOperations(private val context: Context) {
     fun listTrackSubtitles(trackPath: String, groupKey: String?): List<HashMap<String, String>> =
         subtitles.list(trackPath, groupKey)
 
+    fun checkTrackSubtitles(tracks: List<Pair<String, String>>): List<String> =
+        subtitles.check(tracks)
+
     fun writeTrackSubtitle(
         trackPath: String, groupKey: String?, extension: String,
         bytes: ByteArray, sourcePath: String?, overwrite: Boolean, createNew: Boolean = false, fileNameSuffix: String? = null

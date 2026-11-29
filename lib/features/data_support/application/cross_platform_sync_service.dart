@@ -39,6 +39,10 @@ const String _webDavSyncPasswordSecretKey =
 
 const int _maxCompressedSyncBytes = 32 * 1024 * 1024;
 const int _maxExpandedSyncBytes = 96 * 1024 * 1024;
+// Base64 emits four characters per group of up to three bytes. The remaining
+// bytes cover the fixed JSON keys, format marker, and SHA-256 hex digest.
+const int _maxExpandedSyncEnvelopeBytes =
+    ((_maxExpandedSyncBytes + 2) ~/ 3) * 4 + 256;
 
 class CrossPlatformSyncService extends ChangeNotifier {
   CrossPlatformSyncService({
@@ -141,7 +145,7 @@ class CrossPlatformSyncService extends ChangeNotifier {
 
   Future<CrossPlatformSyncSummary> importSyncBytes(Uint8List bytes) =>
       _runSerialized(() async {
-        final bundle = decodeSyncBytes(bytes);
+        final bundle = await _decodeSyncBytesInBackground(bytes);
         return _applyBundlesUnlocked(<CrossPlatformSyncBundle>[bundle]);
       });
 
@@ -153,7 +157,7 @@ class CrossPlatformSyncService extends ChangeNotifier {
   /// merge an Android client's bundle and return Windows's updated bundle in one round-trip.
   Future<Uint8List> exchangeSyncBytes(Uint8List peerBytes) =>
       _runSerialized(() async {
-        final peerBundle = decodeSyncBytes(peerBytes);
+        final peerBundle = await _decodeSyncBytesInBackground(peerBytes);
         await _applyBundlesUnlocked(<CrossPlatformSyncBundle>[peerBundle]);
         return _exportBytesUnlocked();
       });
@@ -205,7 +209,9 @@ class CrossPlatformSyncService extends ChangeNotifier {
         }
         builder.add(chunk);
       }
-      final remoteBundle = decodeSyncBytes(builder.takeBytes());
+      final remoteBundle = await _decodeSyncBytesInBackground(
+        builder.takeBytes(),
+      );
       return _applyBundlesUnlocked(<CrossPlatformSyncBundle>[remoteBundle]);
     } finally {
       client.close();
@@ -238,9 +244,10 @@ class CrossPlatformSyncService extends ChangeNotifier {
       final reads = await Future.wait(
         sources.map((source) async {
           try {
+            final username = source.username.trim();
             final client = _webDavClientFactory(
               baseUri: source.baseUri,
-              username: source.username,
+              username: username,
               password: source.password,
             );
             clients.add(client);
@@ -255,11 +262,13 @@ class CrossPlatformSyncService extends ChangeNotifier {
               client,
               devicesDir: devicesDir,
               sourceId: source.id,
+              username: username,
               localDeviceId: localDeviceId,
               peerMarkers: peerMarkers,
             );
             return (
               client: client,
+              username: username,
               fileUri: client.resolveRelativePath(
                 '$devicesPath/$localDeviceId.dasync',
               ),
@@ -291,13 +300,14 @@ class CrossPlatformSyncService extends ChangeNotifier {
 
       // Export once after merging every peer so each source receives the same snapshot.
       final myBytes = await _exportBytesUnlocked();
-      final uploadedFiles = <Uri>{};
+      final uploadedFiles = <(Uri, String)>{};
       for (final remote in ready) {
-        // Duplicate source entries may share the same temporary upload path.
-        if (uploadedFiles.contains(remote.fileUri)) continue;
+        // A WebDAV server may expose a private directory at the same URL per account.
+        final destination = (remote.fileUri, remote.username);
+        if (uploadedFiles.contains(destination)) continue;
         try {
           await remote.client.putBytesAtomic(remote.fileUri, myBytes);
-          uploadedFiles.add(remote.fileUri);
+          uploadedFiles.add(destination);
         } on Exception catch (error, stack) {
           AppLogService.warning(
             'webdav_sync_source_write_failed',
@@ -327,6 +337,7 @@ class CrossPlatformSyncService extends ChangeNotifier {
     WebDavClient client, {
     required Uri devicesDir,
     required String sourceId,
+    required String username,
     required String localDeviceId,
     required Map<String, String> peerMarkers,
   }) async {
@@ -335,6 +346,10 @@ class CrossPlatformSyncService extends ChangeNotifier {
     final bundles = <CrossPlatformSyncBundle>[];
     final updatedMarkers = <String, String>{};
     final prefix = sourceId.isEmpty ? '' : '$sourceId::';
+    // A source ID survives edits, but versions only describe one DAV account and directory.
+    final scope = sha256.convert(
+      utf8.encode(jsonEncode([devicesDir.removeFragment().toString(), username])),
+    );
 
     for (final entry in entries) {
       if (entry.isDirectory || !entry.name.endsWith('.dasync')) continue;
@@ -345,14 +360,25 @@ class CrossPlatformSyncService extends ChangeNotifier {
       if (peerFileId.isEmpty || peerFileId == localDeviceId) continue;
 
       final markerKey = '$prefix$peerFileId';
-      final marker = _entryVersionMarker(entry);
+      final version = _entryVersionMarker(entry);
+      final marker = version == null ? null : '$scope:$version';
       if (marker != null && peerMarkers[markerKey] == marker) continue;
-      final bytes = await client.getBytes(
-        entry.uri,
-        maxBytes: _maxCompressedSyncBytes,
-      );
-      bundles.add(decodeSyncBytes(bytes));
-      if (marker != null) updatedMarkers[markerKey] = marker;
+      try {
+        final bytes = await client.getBytes(
+          entry.uri,
+          maxBytes: _maxCompressedSyncBytes,
+        );
+        bundles.add(await _decodeSyncBytesInBackground(bytes));
+        if (marker != null) updatedMarkers[markerKey] = marker;
+      } catch (error, stack) {
+        // Malformed payload fields can also throw TypeError during decoding.
+        if (error is! Exception && error is! TypeError) rethrow;
+        AppLogService.warning(
+          'webdav_sync_peer_read_failed',
+          error: error,
+          stackTrace: stack,
+        );
+      }
     }
     return (bundles, updatedMarkers);
   }
@@ -460,7 +486,7 @@ class CrossPlatformSyncService extends ChangeNotifier {
     if (rawBytes.length >= 2 && rawBytes[0] == 0x1f && rawBytes[1] == 0x8b) {
       decodedEnvelopeBytes = _decompressGzipLimited(
         rawBytes,
-        maxBytes: _maxExpandedSyncBytes,
+        maxBytes: _maxExpandedSyncEnvelopeBytes,
       );
     } else {
       decodedEnvelopeBytes = rawBytes;
@@ -488,8 +514,15 @@ class CrossPlatformSyncService extends ChangeNotifier {
         Map<String, Object?>.from(payloadJson),
       );
     }
+    if (decodedEnvelopeBytes.length > _maxExpandedSyncBytes) {
+      throw const FormatException('sync_file_too_large');
+    }
     return CrossPlatformSyncBundle.fromPayloadJson(envelope);
   }
+
+  static Future<CrossPlatformSyncBundle> _decodeSyncBytesInBackground(
+    Uint8List bytes,
+  ) => compute(decodeSyncBytes, bytes, debugLabel: 'decode_sync_bundle');
 
   Future<T> _runSerialized<T>(Future<T> Function() action) {
     final completer = Completer<T>();
@@ -563,7 +596,7 @@ class CrossPlatformSyncService extends ChangeNotifier {
       interests: interestsJson,
       workStates: snapshot.workStates,
     );
-    return encodeSyncBundle(bundle);
+    return compute(encodeSyncBundle, bundle, debugLabel: 'encode_sync_bundle');
   }
 
   Future<CrossPlatformSyncSummary> _applyBundlesUnlocked(

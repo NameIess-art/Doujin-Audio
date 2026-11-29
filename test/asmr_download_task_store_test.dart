@@ -20,6 +20,53 @@ void main() {
       'content://com.android.externalstorage.documents/tree/primary%3AMusic';
 
   test(
+    'coalesces file outcomes and persists the final immutable snapshot',
+    () async {
+      final writes = <String?>[];
+      final store = AsmrDownloadTaskStore(
+        persistTasks: true,
+        persistenceWriter: (payload) async => writes.add(payload),
+        persistenceSnapshot: (task) => PersistedDownloadTask(
+          task: task,
+          createdOutputPaths: const {},
+          createdJsonDocuments: const {},
+        ),
+      );
+      addTearDown(store.shutdown);
+      final workId = _key(1);
+      final initial = _task(1).copyWith(totalFiles: 32);
+      store[workId] = initial;
+      store.notifyTaskChanged();
+      final snapshots = <AsmrDownloadTaskSnapshot?>[];
+      final subscription = store.taskStream(workId).listen(snapshots.add);
+      addTearDown(subscription.cancel);
+      final progress = AsmrDownloadFileProgress(initial, keepFailures: false);
+      store.setLiveFileDownloadedBytes(workId, progress.fileDownloadedBytes);
+      for (var i = 0; i < 32; i++) {
+        final file = '$i.mp3';
+        progress.completed++;
+        progress.completedFilePaths.add(file);
+        progress.fileDownloadedBytes[file] = 1;
+        store.setLiveDownloadedBytes(workId, i + 1);
+        store.recordFileOutcome(workId, progress);
+      }
+      store.flushPendingProgressNotifications();
+    await Future<void>.delayed(Duration.zero);
+      expect(snapshots.length, lessThan(32));
+      expect(snapshots.first!.completedFilePaths, isEmpty);
+      expect(snapshots.last!.completedFilePaths, hasLength(32));
+      expect(snapshots.last!.downloadedBytes, 32);
+      await store.flushPersistence();
+      final restored = decodePersistedDownloadTasks(
+        writes.single!,
+      ).tasks.single.task;
+      expect(restored.completedFiles, 32);
+      expect(restored.completedFilePaths, snapshots.last!.completedFilePaths);
+      expect(restored.fileDownloadedBytes, snapshots.last!.fileDownloadedBytes);
+    },
+  );
+
+  test(
     'HLS size estimates preserve unknown-size accounting and need progress',
     () {
       final task = _task(1).copyWith(

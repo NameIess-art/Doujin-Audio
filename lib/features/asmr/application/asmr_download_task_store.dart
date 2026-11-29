@@ -3,7 +3,6 @@ import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 
-import '../../../core/immutable_collections.dart';
 import '../../../core/media/path_matcher.dart';
 import 'asmr_download_models.dart';
 import 'asmr_download_internal_models.dart';
@@ -55,6 +54,7 @@ final class AsmrDownloadTaskStore {
   final Map<String, AsmrDownloadTaskSnapshot> _publishedTasks = {};
   final Map<String, int> _liveDownloadedBytes = {};
   final Map<String, Map<String, int>> _liveFileDownloadedBytes = {};
+  final Map<String, AsmrDownloadFileProgress> _pendingFileOutcomes = {};
   final Map<String, String> _persistedContentUriByWorkId = {};
   final Map<String, int> _persistedContentUriRefCounts = {};
   final Set<String> _pendingProgressWorkIds = {};
@@ -140,6 +140,7 @@ final class AsmrDownloadTaskStore {
     if (_shutdown) return null;
     _liveDownloadedBytes.remove(workId);
     _liveFileDownloadedBytes.remove(workId);
+    _pendingFileOutcomes.remove(workId);
     // Guard against same-workId recreation before persistence flushes seeing
     // stale durability metadata from the removed task (or an in-flight write).
     _persistence.removeTaskMetadata(workId);
@@ -215,11 +216,12 @@ final class AsmrDownloadTaskStore {
     if (_shutdown) return;
     _deferredProgressNotifyTimer?.cancel();
     _deferredProgressNotifyTimer = null;
+    final workIds = changedWorkIds == null
+        ? null
+        : <String>{...changedWorkIds, ..._pendingProgressWorkIds};
     _pendingProgressWorkIds.clear();
-    final publishedLiveWorkIds = _publishLiveProgress(changedWorkIds);
-    final changedIds = changedWorkIds == null
-        ? _allChangedTaskIds()
-        : <String>{...changedWorkIds, ...publishedLiveWorkIds};
+    _publishLiveProgress(workIds);
+    final changedIds = workIds ?? _allChangedTaskIds();
     _syncPersistedUriReferences(
       changedIds,
       forceRevision: forcePersistedUriReferenceRevision,
@@ -264,6 +266,18 @@ final class AsmrDownloadTaskStore {
     final changedWorkIds = Set<String>.of(_pendingProgressWorkIds);
     _pendingProgressWorkIds.clear();
     notifyTaskChanged(progressOnly: true, changedWorkIds: changedWorkIds);
+  }
+
+  void recordFileOutcome(String workId, AsmrDownloadFileProgress progress) {
+    if (_shutdown) return;
+    _pendingFileOutcomes[workId] = progress;
+    notifyProgressChanged(workId);
+  }
+
+  void flushFileOutcomes(String workId) {
+    if (_pendingFileOutcomes.containsKey(workId)) {
+      _publishLiveProgress({workId});
+    }
   }
 
   void recordDownloadChunk(
@@ -337,6 +351,7 @@ final class AsmrDownloadTaskStore {
   void removeLiveProgress(String workId) {
     _liveDownloadedBytes.remove(workId);
     _liveFileDownloadedBytes.remove(workId);
+    _pendingFileOutcomes.remove(workId);
   }
 
   List<String> retainOnlyLatestCompletedTask(
@@ -402,6 +417,7 @@ final class AsmrDownloadTaskStore {
     _shutdown = true;
     _liveDownloadedBytes.clear();
     _liveFileDownloadedBytes.clear();
+    _pendingFileOutcomes.clear();
     try {
       await finalWrite;
     } finally {
@@ -520,33 +536,38 @@ final class AsmrDownloadTaskStore {
     _taskIdsSnapshot = List<String>.unmodifiable(taskIds);
   }
 
-  Set<String> _publishLiveProgress([Set<String>? workIds]) {
-    final changedWorkIds = <String>{};
-    for (final workId in workIds ?? _liveDownloadedBytes.keys.toSet()) {
+  void _publishLiveProgress([Set<String>? workIds]) {
+    for (final workId in workIds ?? _liveDownloadedBytes.keys) {
       _operationObserver?.call(AsmrDownloadStoreOperation.liveProgressVisit);
       final downloadedBytes = _liveDownloadedBytes[workId];
       final task = this[workId];
+      final outcome = _pendingFileOutcomes.remove(workId);
       if (task == null || downloadedBytes == null) continue;
-      final liveFiles = _liveFileDownloadedBytes[workId];
-      final fileDownloadedBytes = liveFiles == null
-          ? task.fileDownloadedBytes
-          : immutableMap(liveFiles);
+      final fileDownloadedBytes =
+          _liveFileDownloadedBytes[workId] ?? task.fileDownloadedBytes;
       final effectiveDownloadedBytes =
           task.totalBytes > 0 &&
               !task.hasUnknownFileSizes &&
               downloadedBytes > task.totalBytes
           ? task.totalBytes
           : downloadedBytes;
-      if (task.downloadedBytes == effectiveDownloadedBytes &&
+      if (outcome == null &&
+          task.downloadedBytes == effectiveDownloadedBytes &&
           mapEquals(task.fileDownloadedBytes, fileDownloadedBytes)) {
         continue;
       }
       this[workId] = task.copyWith(
+        completedFiles: outcome?.completed,
+        skippedFiles: outcome?.skipped,
+        failedFiles: outcome?.failed,
         downloadedBytes: effectiveDownloadedBytes,
         fileDownloadedBytes: fileDownloadedBytes,
+        completedFilePaths: outcome?.completedFilePaths,
+        failedFilePaths: outcome?.failedFilePaths,
+        manuallyRetryingFilePaths: outcome?.manuallyRetryingFilePaths,
       );
-      changedWorkIds.add(workId);
+      // Byte checkpoints omit file outcomes, so commit those in the task file.
+      if (outcome != null) _persistence.scheduleStructural();
     }
-    return changedWorkIds;
   }
 }

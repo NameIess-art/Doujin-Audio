@@ -2,6 +2,7 @@ package com.doujin.audio.storage
 
 import android.content.Context
 import android.net.Uri
+import android.os.CancellationSignal
 import android.provider.DocumentsContract
 import android.webkit.MimeTypeMap
 import androidx.documentfile.provider.DocumentFile
@@ -35,6 +36,8 @@ internal class DocumentStorageOperations(
 
     fun discoverWorkTexts(folderPath: String) = workTexts.discoverWorkTexts(folderPath)
     fun readDocumentBytes(path: String) = workTexts.readDocumentBytes(path)
+    fun stageWorkPdf(path: String, destination: String, cancellation: CancellationSignal) =
+        workTexts.stageWorkPdf(path, destination, cancellation)
 
     internal fun resolveContentUri(rawFolder: String) = paths.resolveContentUri(rawFolder)
     internal fun contentUriToFilePath(contentUri: String) = paths.contentUriToFilePath(contentUri)

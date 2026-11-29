@@ -27,6 +27,16 @@ class _AiSettingsControlsState extends ConsumerState<_AiSettingsControls> {
 
   SettingsRepository get _settings => ref.read(settingsRepositoryProvider);
 
+  ({String endpoint, String apiKey, bool useSavedKey}) get _draftConnection => (
+    endpoint: _endpoint.text.trim(),
+    apiKey: _apiKey.text.trim(),
+    useSavedKey: !_clearStoredApiKey,
+  );
+
+  void _clearTestOutcome() {
+    if (_testOutcome != null) setState(() => _testOutcome = null);
+  }
+
   @override
   void initState() {
     super.initState();
@@ -35,7 +45,8 @@ class _AiSettingsControlsState extends ConsumerState<_AiSettingsControls> {
     _scope = initial.scope;
     _endpoint = TextEditingController(text: initial.apiBaseUrl);
     _model = TextEditingController(text: initial.model);
-    _prompt = TextEditingController(text: initial.customPrompt);
+    final language = ref.read(appLanguageProviderInstanceProvider).language;
+    _prompt = TextEditingController(text: initial.effectivePrompt(language));
   }
 
   @override
@@ -58,7 +69,7 @@ class _AiSettingsControlsState extends ConsumerState<_AiSettingsControls> {
         scope: _scope,
         apiBaseUrl: _endpoint.text.trim(),
         model: _model.text.trim(),
-        customPrompt: _prompt.text.trim(),
+        customPrompt: normalizeCustomTranslationPrompt(_prompt.text),
       );
 
   String _failureKey(TextTranslationFailure failure) => switch (failure) {
@@ -142,24 +153,28 @@ class _AiSettingsControlsState extends ConsumerState<_AiSettingsControls> {
   Future<void> _fetchModels() async {
     if (_fetchingModels || _saving) return;
     final i18n = ref.read(appLanguageProviderInstanceProvider);
-    final url = _endpoint.text.trim();
-    if (TranslationServiceSettings.resolveModelsUri(url) == null) {
+    final translations = ref.read(textTranslationServiceProvider);
+    final revision = translations.configurationRevision.value;
+    final connection = _draftConnection;
+    bool isCurrentDraft() =>
+        revision == translations.configurationRevision.value &&
+        _provider == TranslationProviderKind.openAiCompatible &&
+        connection == _draftConnection;
+    if (TranslationServiceSettings.resolveModelsUri(connection.endpoint) ==
+        null) {
       setState(() => _validateCustom = true);
       return;
     }
     setState(() => _fetchingModels = true);
     final List<String> models;
     try {
-      models = await ref
-          .read(textTranslationServiceProvider)
-          .fetchAvailableModels(
-            apiBaseUrl: url,
-            apiKey: _apiKey.text,
-            useSavedApiKeyIfEmpty: !_clearStoredApiKey,
-          );
+      models = await translations.fetchAvailableModels(
+        apiBaseUrl: connection.endpoint,
+        apiKey: connection.apiKey,
+        useSavedApiKeyIfEmpty: connection.useSavedKey,
+      );
     } on TextTranslationFailure catch (failure) {
-      if (!mounted) return;
-      setState(() => _fetchingModels = false);
+      if (!mounted || !isCurrentDraft()) return;
       showAppSnackBar(
         context,
         i18n.tr(_failureKey(failure)),
@@ -171,7 +186,7 @@ class _AiSettingsControlsState extends ConsumerState<_AiSettingsControls> {
         setState(() => _fetchingModels = false);
       }
     }
-    if (!mounted) return;
+    if (!mounted || !isCurrentDraft()) return;
     if (models.isEmpty) {
       showAppSnackBar(
         context,
@@ -217,7 +232,7 @@ class _AiSettingsControlsState extends ConsumerState<_AiSettingsControls> {
         ),
       ),
     );
-    if (mounted && selected != null) {
+    if (mounted && isCurrentDraft() && selected != null) {
       setState(() {
         _model.text = selected;
         _testOutcome = null;
@@ -239,17 +254,23 @@ class _AiSettingsControlsState extends ConsumerState<_AiSettingsControls> {
       setState(() => _testing = false);
       return;
     }
+    final connection = _draftConnection;
+    final i18n = ref.read(appLanguageProviderInstanceProvider);
+    final language = i18n.language;
+    final translations = ref.read(textTranslationServiceProvider);
+    final revision = translations.configurationRevision.value;
     try {
-      final i18n = ref.read(appLanguageProviderInstanceProvider);
-      final outcome = await ref
-          .read(textTranslationServiceProvider)
-          .testCustomConfiguration(
-            settings: candidate,
-            apiKey: _apiKey.text,
-            useSavedApiKeyIfEmpty: !_clearStoredApiKey,
-            target: _languageTarget(i18n.language),
-          );
-      if (mounted) {
+      final outcome = await translations.testCustomConfiguration(
+        settings: candidate,
+        apiKey: connection.apiKey,
+        useSavedApiKeyIfEmpty: connection.useSavedKey,
+        target: _languageTarget(language),
+      );
+      if (mounted &&
+          revision == translations.configurationRevision.value &&
+          connection == _draftConnection &&
+          language == i18n.language &&
+          candidate == _draftSettings(_settings.translationSettings)) {
         setState(() => _testOutcome = outcome);
       }
     } finally {
@@ -260,6 +281,17 @@ class _AiSettingsControlsState extends ConsumerState<_AiSettingsControls> {
   @override
   Widget build(BuildContext context) {
     ref.watch(appLanguageStateProvider);
+    ref.listen(appLanguageStateProvider.select((state) => state.value?.language), (
+      previous,
+      next,
+    ) {
+      _clearTestOutcome();
+      if (next != null &&
+          _prompt.text.trim().isNotEmpty &&
+          normalizeCustomTranslationPrompt(_prompt.text).isEmpty) {
+        _prompt.text = defaultAsmrTranslationPrompt(next);
+      }
+    });
     final i18n = ref.read(appLanguageProviderInstanceProvider);
     final (savedTranslation, selectedAsrId) = ref.watch(
       settingsStateProvider.select(
@@ -375,7 +407,10 @@ class _AiSettingsControlsState extends ConsumerState<_AiSettingsControls> {
                           ? null
                           : (value) {
                               if (value != null) {
-                                setState(() => _scope = value);
+                                setState(() {
+                                  _scope = value;
+                                  _testOutcome = null;
+                                });
                               }
                             },
                       items: [
@@ -401,6 +436,7 @@ class _AiSettingsControlsState extends ConsumerState<_AiSettingsControls> {
                       key: const ValueKey('translation_endpoint_field'),
                       contextMenuBuilder: buildAppEditableTextMenu,
                       controller: _endpoint,
+                      onChanged: (_) => _clearTestOutcome(),
                       enabled: !_saving,
                       autocorrect: false,
                       decoration: InputDecoration(
@@ -426,6 +462,7 @@ class _AiSettingsControlsState extends ConsumerState<_AiSettingsControls> {
                             key: const ValueKey('translation_api_key_field'),
                             contextMenuBuilder: buildAppEditableTextMenu,
                             controller: _apiKey,
+                            onChanged: (_) => _clearTestOutcome(),
                             enabled: !_saving,
                             obscureText: _obscureApiKey,
                             enableSuggestions: false,
@@ -450,9 +487,10 @@ class _AiSettingsControlsState extends ConsumerState<_AiSettingsControls> {
                                       ),
                                       onPressed: _saving
                                           ? null
-                                          : () => setState(
-                                              () => _clearStoredApiKey = true,
-                                            ),
+                                          : () => setState(() {
+                                              _clearStoredApiKey = true;
+                                              _testOutcome = null;
+                                            }),
                                       icon: const Icon(Icons.clear_rounded),
                                     ),
                                   IconButton(
@@ -501,6 +539,7 @@ class _AiSettingsControlsState extends ConsumerState<_AiSettingsControls> {
                             key: const ValueKey('translation_model_field'),
                             contextMenuBuilder: buildAppEditableTextMenu,
                             controller: _model,
+                            onChanged: (_) => _clearTestOutcome(),
                             enabled: !_saving,
                             autocorrect: false,
                             decoration: InputDecoration(
@@ -555,6 +594,7 @@ class _AiSettingsControlsState extends ConsumerState<_AiSettingsControls> {
                           key: const ValueKey('translation_prompt_field'),
                           contextMenuBuilder: buildAppEditableTextMenu,
                           controller: _prompt,
+                          onChanged: (_) => _clearTestOutcome(),
                           enabled: !_saving,
                           minLines: 3,
                           maxLines: 5,
@@ -580,7 +620,9 @@ class _AiSettingsControlsState extends ConsumerState<_AiSettingsControls> {
                                   ? null
                                   : () => setState(() {
                                       _prompt.text =
-                                          kDefaultAsmrTranslationPrompt;
+                                          defaultAsmrTranslationPrompt(
+                                            i18n.language,
+                                          );
                                       _testOutcome = null;
                                     }),
                               child: Text(
@@ -619,7 +661,7 @@ class _AiSettingsControlsState extends ConsumerState<_AiSettingsControls> {
                           _endpoint.text.trim() !=
                               savedTranslation.apiBaseUrl ||
                           _model.text.trim() != savedTranslation.model ||
-                          _prompt.text.trim() !=
+                          normalizeCustomTranslationPrompt(_prompt.text) !=
                               savedTranslation.customPrompt ||
                           _apiKey.text.trim().isNotEmpty ||
                           _clearStoredApiKey;

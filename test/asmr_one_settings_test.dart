@@ -674,6 +674,7 @@ class _BlockingAsmrPreferencesStore extends AsmrPreferencesStore {
     required List<AsmrWork> works,
     required bool favorite,
     required List<AsmrSyncOperation> operations,
+    String accountKey = '',
   }) async {
     if (works.isNotEmpty && !saveStarted.isCompleted) {
       saveStarted.complete();
@@ -683,6 +684,7 @@ class _BlockingAsmrPreferencesStore extends AsmrPreferencesStore {
       works: works,
       favorite: favorite,
       operations: operations,
+      accountKey: accountKey,
     );
   }
 }
@@ -695,6 +697,7 @@ class _FailingAsmrPreferencesStore extends AsmrPreferencesStore {
     required AsmrWork work,
     required List<String> historyWorkKeys,
     AsmrSyncOperation? operation,
+    String accountKey = '',
   }) {
     throw const FileSystemException('forced account state failure');
   }
@@ -704,6 +707,7 @@ class _FailingAsmrPreferencesStore extends AsmrPreferencesStore {
     required List<AsmrWork> works,
     required bool favorite,
     required List<AsmrSyncOperation> operations,
+    String accountKey = '',
   }) {
     throw const FileSystemException('forced account state failure');
   }

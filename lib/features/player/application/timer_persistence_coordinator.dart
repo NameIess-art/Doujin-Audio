@@ -228,11 +228,14 @@ final class TimerPersistenceCoordinator {
 
   Future<NativeTimerRuntimeLoadResult> loadNativeRuntime({
     int? expectedGeneration,
+    bool Function()? canApply,
+    void Function(int?)? onAutoResumeRestored,
   }) async {
     try {
       final map = await powerPlatformService.getNativeTimerRuntimeState();
-      if (expectedGeneration != null &&
-          !_isCurrentGeneration(expectedGeneration)) {
+      if (canApply?.call() == false ||
+          (expectedGeneration != null &&
+              !_isCurrentGeneration(expectedGeneration))) {
         return NativeTimerRuntimeLoadResult.stale;
       }
       if (map == null || map.isEmpty) {
@@ -248,6 +251,7 @@ final class TimerPersistenceCoordinator {
         map,
         removeLegacyPrefsWhenEmpty: true,
         syncNativeAfterRestore: false,
+        onAutoResumeRestored: onAutoResumeRestored,
       );
       if (expectedGeneration != null &&
           !_isCurrentGeneration(expectedGeneration)) {
@@ -268,6 +272,7 @@ final class TimerPersistenceCoordinator {
     Map<dynamic, dynamic> map, {
     required bool removeLegacyPrefsWhenEmpty,
     required bool syncNativeAfterRestore,
+    void Function(int?)? onAutoResumeRestored,
   }) async {
     final now = DateTime.now();
     final durationMs = _readMillisValue(map['timerDurationMs']);
@@ -396,19 +401,17 @@ final class TimerPersistenceCoordinator {
       }
     }
 
-    _service.autoResumeAt = autoResumeAtMs == null
+    final autoResumeAt = autoResumeAtMs == null || pausedSessionIds.isEmpty
         ? null
         : DateTime.fromMillisecondsSinceEpoch(autoResumeAtMs);
-    final autoResumeAt = _service.autoResumeAt;
+    _service.autoResumeAt = autoResumeAt;
+    onAutoResumeRestored?.call(autoResumeAt?.millisecondsSinceEpoch);
     if (autoResumeAt != null) {
-      if (autoResumeAt.isAfter(now) &&
-          _service.pausedByTimerSessionIds.isNotEmpty) {
+      if (autoResumeAt.isAfter(now)) {
         _scheduleAutoResumeTimer(autoResumeAt);
-      } else if (_service.pausedByTimerSessionIds.isNotEmpty) {
+      } else {
         await _handleAutoResumeOnPlatform(_service.timerGeneration);
         return;
-      } else {
-        _service.autoResumeAt = null;
       }
     }
 

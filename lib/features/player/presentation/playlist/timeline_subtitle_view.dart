@@ -81,6 +81,8 @@ class _TimelineSubtitleViewState extends State<TimelineSubtitleView> {
   static const int _initialWindowRadius = 30;
   static const int _windowExpansionSize = 12;
   static const int _windowExpansionThreshold = 4;
+  static const int _maximumWindowLength =
+      2 * (_initialWindowRadius + _windowExpansionSize) + 1;
   static const double _minimumItemExtent = 48;
   static const double _minimumViewportHeight = _minimumItemExtent * 2;
   static const double _textHorizontalPadding = 20;
@@ -497,6 +499,18 @@ class _TimelineSubtitleViewState extends State<TimelineSubtitleView> {
       nextEnd = min(widget.cues.length, _windowEnd + _windowExpansionSize);
     }
     if (nextStart == _windowStart && nextEnd == _windowEnd) return;
+    final maximumLength = max(
+      _maximumWindowLength,
+      2 * (threshold + _windowExpansionSize) + 1,
+    );
+    if (nextEnd - nextStart > maximumLength) {
+      // Recycle the distant edge while keeping enough rows around the viewport.
+      if (nextEnd > _windowEnd) {
+        nextStart = nextEnd - maximumLength;
+      } else {
+        nextEnd = nextStart + maximumLength;
+      }
+    }
     if (inBuildOrUpdate) {
       _windowStart = nextStart;
       _windowEnd = nextEnd;
@@ -598,7 +612,6 @@ class _TimelineSubtitleViewState extends State<TimelineSubtitleView> {
     _viewportHeight = viewportHeight;
     _leadingPadding = leadingPadding;
     _trailingPadding = trailingPadding;
-    _scheduleLayoutAlignment();
   }
 
   void _scheduleLayoutAlignment() {
@@ -769,14 +782,20 @@ class _TimelineSubtitleViewState extends State<TimelineSubtitleView> {
           ];
           _updateLayoutMetrics(itemExtents, availableHeight: availableHeight);
           if (previousCenter != null &&
-              previous!.$2 != _windowStart &&
-              _scrollController.hasClients) {
-            // Prepending measured cues must not move the subtitle under the
-            // user's finger or interrupt an in-progress scroll activity.
+              _scrollController.hasClients &&
+              previous!.$5 == availableHeight) {
+            // Rebase the scroll position before paint when the leading rows
+            // change. The dimension update also reanchors a ballistic fling.
             final shift =
                 _itemCenters[_focusedIndex - _windowStart] - previousCenter;
-            final position = _scrollController.position;
-            position.correctPixels(position.pixels + shift);
+            if (shift != 0) {
+              final position = _scrollController.position;
+              position
+                ..correctPixels(position.pixels + shift)
+                ..correctBy(0);
+            }
+          } else {
+            _scheduleLayoutAlignment();
           }
         }
         return SizedBox(

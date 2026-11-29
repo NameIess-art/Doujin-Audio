@@ -6,6 +6,7 @@ import 'package:crypto/crypto.dart';
 import 'package:path/path.dart' as path;
 
 import '../immutable_collections.dart';
+import 'path_matcher.dart';
 
 class SubtitleCue {
   const SubtitleCue({
@@ -284,6 +285,50 @@ Future<File?> findSubtitleFileForAudio(String audioPath) async {
 
 bool isTranslatedSubtitleFile(String fileName) =>
     _translatedSubtitleFilePattern.hasMatch(fileName);
+
+/// A snapshot of local sidecar names for one library subtitle search.
+class LocalSubtitleDirectoryIndex {
+  final _stemsByDirectory = <String, Future<Set<String>>>{};
+
+  Future<bool> hasSubtitle(String audioPath) async {
+    final audio = File(audioPath);
+    final directory = audio.parent;
+    final stems = await _stemsByDirectory.putIfAbsent(
+      PathMatcher.equivalenceKey(directory.path),
+      () => _readStems(directory),
+    );
+    return stems.contains(subtitleMatchStem(audioPath)) && await audio.exists();
+  }
+
+  Future<Set<String>> _readStems(Directory directory) async {
+    final stems = <String>{};
+    try {
+      await for (final entity in directory.list(followLinks: false)) {
+        if (entity is! File ||
+            !supportedSubtitleExtensions.contains(
+              path.extension(entity.path).toLowerCase(),
+            ) ||
+            isTranslatedSubtitleFile(path.basename(entity.path))) {
+          continue;
+        }
+        final stem = subtitleMatchStem(entity.path);
+        stems.add(stem);
+        // Existing sidecar matching accepts a dot, underscore or space suffix.
+        for (var index = 0; index < stem.length; index++) {
+          switch (stem.codeUnitAt(index)) {
+            case 46:
+            case 95:
+            case 32:
+              stems.add(stem.substring(0, index));
+          }
+        }
+      }
+    } on FileSystemException {
+      return const {};
+    }
+    return stems;
+  }
+}
 
 Future<List<File>> findSubtitleFilesForAudio(
   String audioPath, {

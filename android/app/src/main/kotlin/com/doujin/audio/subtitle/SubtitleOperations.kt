@@ -92,7 +92,7 @@ internal fun saveNewLocalTrackSubtitle(trackPath: String, extension: String, byt
 }
 
 internal fun <T> createNewSubtitleDocument(
-    targetName: String, listFiles: () -> List<T>, name: (T) -> String,
+    targetName: String, listFiles: () -> Iterable<T>, name: (T) -> String,
     sameDocument: (T, T) -> Boolean, create: () -> T?, write: (T) -> Boolean,
     delete: (T) -> Boolean
 ): T? {
@@ -171,7 +171,7 @@ internal fun saveLocalTrackSubtitle(
 internal class SubtitleOperations(private val context: Context, private val storage: DocumentStorageOperations) {
     private data class DocumentTrackDirectory(
         val folder: Uri,
-        val entries: List<DirectoryDocument>,
+        val entries: Iterable<DirectoryDocument>,
         val audioName: String
     )
 
@@ -189,10 +189,77 @@ internal class SubtitleOperations(private val context: Context, private val stor
             ?: storage.contentUriToFilePath(trackPath)?.let(::resolveFile)
     }
 
-    private fun documentTrackFolder(trackPath: String, groupKey: String?): DocumentTrackDirectory {
+    fun check(tracks: List<Pair<String, String>>): List<String> {
+        val directories = mutableMapOf<Uri, Map<String, DirectoryDocument>>()
+        val subtitlesByDirectory = mutableMapOf<Uri, Map<String, DirectoryDocument>>()
+        val readable = mutableMapOf<Uri, Boolean>()
+        return tracks.mapNotNull { (trackPath, groupKey) ->
+            val hasDocument = try {
+                val (folder, entries, audioName) = documentTrackFolder(trackPath, groupKey, directories)
+                val best = subtitlesByDirectory.getOrPut(folder) {
+                    indexSubtitleDocuments(entries)
+                }[subtitleStem(audioName)]
+                best != null && readable.getOrPut(best.uri) {
+                    try {
+                        context.contentResolver.openInputStream(best.uri)?.use { it.read(); true } ?: false
+                    } catch (_: Exception) {
+                        false
+                    }
+                }
+            } catch (_: Exception) {
+                false
+            }
+            val hasSubtitle = hasDocument || storage.contentUriToFilePath(trackPath)?.let { filePath ->
+                val subtitle = findFile(filePath) ?: return@let false
+                try {
+                    subtitle.inputStream().use { it.read(); true }
+                } catch (_: IOException) {
+                    false
+                }
+            } == true
+            trackPath.takeIf { hasSubtitle }
+        }
+    }
+
+    private fun indexSubtitleDocuments(entries: Iterable<DirectoryDocument>): Map<String, DirectoryDocument> {
+        val best = mutableMapOf<String, Pair<Int, DirectoryDocument>>()
+        fun include(stem: String, rank: Int, entry: DirectoryDocument) {
+            val previous = best[stem]
+            if (previous == null || rank < previous.first ||
+                (rank == previous.first &&
+                    entry.name.lowercase(Locale.US) < previous.second.name.lowercase(Locale.US))
+            ) {
+                best[stem] = rank to entry
+            }
+        }
+        for (entry in entries) {
+            if (entry.mime == DocumentsContract.Document.MIME_TYPE_DIR ||
+                entry.name.substringAfterLast('.', "").lowercase(Locale.US) !in subtitleExtensions ||
+                isTranslatedSubtitle(entry.name)
+            ) continue
+            val stem = subtitleStem(entry.name)
+            include(stem, 0, entry)
+            stem.forEachIndexed { index, character ->
+                val rank = when (character) {
+                    '.' -> 1
+                    '_' -> 2
+                    ' ' -> 3
+                    else -> return@forEachIndexed
+                }
+                include(stem.substring(0, index), rank, entry)
+            }
+        }
+        return best.mapValues { it.value.second }
+    }
+
+    private fun documentTrackFolder(
+        trackPath: String,
+        groupKey: String?,
+        directories: MutableMap<Uri, Map<String, DirectoryDocument>>? = null
+    ): DocumentTrackDirectory {
         val trackUri = storage.resolveDocumentUri(trackPath) ?: throw IOException("Cannot resolve audio document")
         val trackId = DocumentsContract.getDocumentId(trackUri)
-        var entries: List<DirectoryDocument> = emptyList()
+        var entries: Iterable<DirectoryDocument> = emptyList()
         var trackEntry: DirectoryDocument? = null
         val parent = trackDocumentFolder(groupKey, storage::resolveDocumentUri, {
             val rootUri = Uri.parse(trackPath.substringBefore("/document/", trackPath))
@@ -200,8 +267,14 @@ internal class SubtitleOperations(private val context: Context, private val stor
             DocumentsContract.buildDocumentUriUsingTree(rootUri, parentId)
         }, { folder ->
             if (folder.authority != trackUri.authority) return@trackDocumentFolder false
-            val listed = listReadableDirectoryDocuments(context, folder)
-            val matched = listed.firstOrNull { DocumentsContract.getDocumentId(it.uri) == trackId }
+            val indexed = directories?.getOrPut(folder) {
+                listReadableDirectoryDocuments(context, folder)
+                    .associateBy { DocumentsContract.getDocumentId(it.uri) }
+            }
+            val listed = indexed?.values ?: listReadableDirectoryDocuments(context, folder)
+            val matched = if (indexed == null) {
+                listed.firstOrNull { DocumentsContract.getDocumentId(it.uri) == trackId }
+            } else indexed[trackId]
             if (matched != null) {
                 entries = listed
                 trackEntry = matched
@@ -219,7 +292,7 @@ internal class SubtitleOperations(private val context: Context, private val stor
         return DocumentTrackDirectory(parent, entries, name)
     }
 
-    private fun matches(entries: List<DirectoryDocument>, audioName: String): List<DirectoryDocument> =
+    private fun matches(entries: Iterable<DirectoryDocument>, audioName: String): List<DirectoryDocument> =
         entries
             .filter { it.mime != DocumentsContract.Document.MIME_TYPE_DIR && subtitleMatchRank(audioName, it.name) < 10 }
             .sortedWith(compareBy<DirectoryDocument> { subtitleMatchRank(audioName, it.name) }.thenBy { it.name.lowercase(Locale.US) })
@@ -232,11 +305,14 @@ internal class SubtitleOperations(private val context: Context, private val stor
         return result(best.uri.toString(), best.name, text)
     }
 
-    private fun resolveFile(trackPath: String): HashMap<String, String>? {
+    private fun findFile(trackPath: String): File? {
         val track = File(trackPath)
-        val best = track.parentFile?.listFiles()?.filter { it.isFile && subtitleMatchRank(track.name, it.name) < 10 }
+        return track.parentFile?.listFiles()?.filter { it.isFile && subtitleMatchRank(track.name, it.name) < 10 }
             ?.minWithOrNull(compareBy<File> { subtitleMatchRank(track.name, it.name) }.thenBy { it.name.lowercase(Locale.US) })
-            ?: return null
+    }
+
+    private fun resolveFile(trackPath: String): HashMap<String, String>? {
+        val best = findFile(trackPath) ?: return null
         val text = try { best.readText(StandardCharsets.UTF_8) } catch (_: Exception) { return null }
         return result(best.absolutePath, best.name, text)
     }
@@ -256,7 +332,7 @@ internal class SubtitleOperations(private val context: Context, private val stor
                 MessageDigest.getInstance("SHA-256").digest(contents)
                     .joinToString("") { "%02x".format(it) } == primaryRevision
             } == true
-        fun primaryMatches(files: List<DirectoryDocument>): Boolean {
+        fun primaryMatches(files: Iterable<DirectoryDocument>): Boolean {
             val current = matches(files, audioName).firstOrNull()?.uri?.toString()
             return isSamePrimary(current) && (current == null || hasExpectedContents(current))
         }
@@ -315,7 +391,7 @@ internal class SubtitleOperations(private val context: Context, private val stor
             if (!trackPath.startsWith("content://")) return saveNewLocalTrackSubtitle(trackPath, extension, bytes, suffix)
             val (folder, initialEntries, audioName) = documentTrackFolder(trackPath, groupKey)
             var version = 1
-            var cachedBefore: List<DirectoryDocument>? = initialEntries
+            var cachedBefore: Iterable<DirectoryDocument>? = initialEntries
             while (true) {
                 val name = translatedSubtitleName(audioName, suffix, extension, version++)
                 if (cachedBefore != null && cachedBefore.any { it.name.equals(name, ignoreCase = true) }) {

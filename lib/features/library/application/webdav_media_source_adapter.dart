@@ -56,8 +56,11 @@ class WebDavMediaSourceAdapter {
     required RemoteMediaSource source,
     required WebDavClient client,
     Iterable<RemoteLibraryWork> cachedWorks = const [],
+    void Function(List<RemoteLibraryWork>)? onDirectory,
+    bool Function()? isActive,
   }) async {
     final topEntries = await client.listDirectory(client.baseUri);
+    if (isActive?.call() == false) return const [];
     final directories = topEntries
         .where(
           (e) =>
@@ -93,6 +96,7 @@ class WebDavMediaSourceAdapter {
     if (nonRjDirs.isNotEmpty) {
       final inspectLimit = nonRjDirs.length <= 12 ? nonRjDirs.length : 0;
       for (var i = 0; i < nonRjDirs.length; i++) {
+        if (isActive?.call() == false) return const [];
         final dir = nonRjDirs[i];
         if (i < inspectLimit) {
           try {
@@ -182,9 +186,17 @@ class WebDavMediaSourceAdapter {
         .toList(growable: false);
 
     final cachedById = {for (final work in cachedWorks) work.workId: work};
+    if (onDirectory != null) {
+      final directory = [
+        for (final work in visibleWorks)
+          cachedById[work.workId]?.copyWith(isPinned: work.isPinned) ?? work,
+      ]..sort((a, b) => compareNatural(a.title, b.title));
+      onDirectory(directory);
+    }
     var nextIndex = 0;
     Future<void> hydrateWorks() async {
       while (nextIndex < visibleWorks.length) {
+        if (isActive?.call() == false) return;
         final index = nextIndex++;
         final work = visibleWorks[index];
         visibleWorks[index] = await _hydrateFromFolderJson(

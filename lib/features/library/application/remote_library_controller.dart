@@ -14,6 +14,7 @@ import '../../../core/media/audio_detail.dart';
 import '../../../core/media/cross_platform_media_identity.dart';
 import '../../../core/media/dlsite_metadata.dart';
 import '../../../core/media/music_track.dart';
+import '../../../core/media/natural_sort.dart';
 import '../../../core/media/playback_media_reference.dart';
 import '../../../core/network/remote_source_headers.dart';
 import '../../../core/network/webdav_client.dart';
@@ -105,6 +106,9 @@ class RemoteLibraryController extends ChangeNotifier {
   final Map<String, Future<bool>> _inFlightProbes = <String, Future<bool>>{};
   final Map<String, Future<List<RemoteLibraryWork>>> _inFlightRefreshes =
       <String, Future<List<RemoteLibraryWork>>>{};
+  final Map<String, WebDavClient> _webDavCatalogClients = {};
+  final _catalogScopes = <String, Object>{};
+  final _catalogCacheWrites = <String, Future<void>>{};
   final Map<String, List<AsmrTrackFile>> _treesByWorkKey =
       <String, List<AsmrTrackFile>>{};
   final Map<String, MusicTrack> _activeRemoteTracksByUrl =
@@ -122,6 +126,10 @@ class RemoteLibraryController extends ChangeNotifier {
   void dispose() {
     if (_disposed) return;
     _disposed = true;
+    for (final client in _webDavCatalogClients.values) {
+      client.close(force: true);
+    }
+    _webDavCatalogClients.clear();
     super.dispose();
   }
 
@@ -505,20 +513,16 @@ class RemoteLibraryController extends ChangeNotifier {
       }
     }
 
-    _successfulProbes.remove(sourceId);
-    unawaited(_inFlightProbes.remove(sourceId));
-
-    String? effectiveSecret;
+    final previousSecret = _secretsBySourceId[sourceId];
+    final String? effectiveSecret;
     if (clearSecret) {
       effectiveSecret = null;
-      _secretsBySourceId.remove(sourceId);
       await _writeSecret(_remoteSourceSecretKey(sourceId), null);
     } else if (secret != null && secret.isNotEmpty) {
       effectiveSecret = secret.trim();
-      _secretsBySourceId[sourceId] = effectiveSecret;
       await _writeSecret(_remoteSourceSecretKey(sourceId), effectiveSecret);
     } else {
-      effectiveSecret = _secretsBySourceId[sourceId];
+      effectiveSecret = previousSecret;
     }
 
     final existingIndex = _sources.indexWhere((s) => s.id == sourceId);
@@ -544,13 +548,31 @@ class RemoteLibraryController extends ChangeNotifier {
           existing?.createdAtMs ?? DateTime.now().millisecondsSinceEpoch,
     );
 
+    if (effectiveSecret == null) {
+      _secretsBySourceId.remove(sourceId);
+    } else {
+      _secretsBySourceId[sourceId] = effectiveSecret;
+    }
+    _successfulProbes.remove(sourceId);
+    unawaited(_inFlightProbes.remove(sourceId));
+
+    final connectionChanged =
+        existing != null &&
+        (existing.type != saved.type ||
+            existing.baseUrl != saved.baseUrl ||
+            existing.username != saved.username ||
+            previousSecret != effectiveSecret);
     if (existingIndex >= 0) {
       _sources[existingIndex] = saved;
     } else {
       _sources.add(saved);
     }
+    final cacheDeletion = connectionChanged
+        ? _invalidateCatalog(sourceId)
+        : null;
     _refreshSourcesView();
     await _persistSources();
+    if (cacheDeletion != null) await cacheDeletion;
     _syncHeaderRules();
     notifyListeners();
     unawaited(
@@ -592,20 +614,29 @@ class RemoteLibraryController extends ChangeNotifier {
     }
     _pendingSourceRemovals.remove(sourceId);
     _secretsBySourceId.remove(sourceId);
+    _successfulProbes.remove(sourceId);
+    unawaited(_inFlightProbes.remove(sourceId));
+    final cacheDeletion = _invalidateCatalog(sourceId);
+    if (_selectedSourceId == sourceId) {
+      _selectedSourceId = null;
+    }
+    await cacheDeletion;
+    _syncHeaderRules();
+    notifyListeners();
+  }
+
+  Future<void> _invalidateCatalog(String sourceId) {
+    unawaited(_inFlightRefreshes.remove(sourceId));
+    _webDavCatalogClients.remove(sourceId)?.close(force: true);
+    _catalogScopes.remove(sourceId);
     _worksBySourceId.remove(sourceId);
     _loadingBySourceId.remove(sourceId);
     _errorBySourceId.remove(sourceId);
     _reachabilityBySourceId.remove(sourceId);
-    _successfulProbes.remove(sourceId);
-    unawaited(_inFlightProbes.remove(sourceId));
-    unawaited(_inFlightRefreshes.remove(sourceId));
     _treesByWorkKey.removeWhere((key, _) => key.startsWith('$sourceId::'));
-    if (_selectedSourceId == sourceId) {
-      _selectedSourceId = null;
-    }
-    await _deleteCachedWorksOnDisk(sourceId);
-    _syncHeaderRules();
-    notifyListeners();
+    return _queueCatalogCacheChange(sourceId, (file) async {
+      if (await file.exists()) await file.delete();
+    });
   }
 
   Future<List<RemoteLibraryWork>> refreshSource(String sourceId) async {
@@ -614,8 +645,12 @@ class RemoteLibraryController extends ChangeNotifier {
     if (existing != null) return existing;
     final source = sourceById(sourceId);
     if (source == null) return const <RemoteLibraryWork>[];
-    final future = _runRefreshSource(source);
+    final result = Completer<List<RemoteLibraryWork>>();
+    final future = result.future;
     _inFlightRefreshes[sourceId] = future;
+    bool isCurrent() =>
+        !_disposed && identical(_inFlightRefreshes[sourceId], future);
+    result.complete(_runRefreshSource(source, isCurrent));
     try {
       return await future;
     } finally {
@@ -627,6 +662,7 @@ class RemoteLibraryController extends ChangeNotifier {
 
   Future<List<RemoteLibraryWork>> _runRefreshSource(
     RemoteMediaSource source,
+    bool Function() isCurrent,
   ) async {
     final sourceId = source.id;
     _loadingBySourceId[sourceId] = true;
@@ -634,33 +670,80 @@ class RemoteLibraryController extends ChangeNotifier {
     notifyListeners();
 
     try {
+      final original = _worksBySourceId[sourceId];
       List<RemoteLibraryWork> works;
+      List<RemoteLibraryWork>? provisional;
       if (source.isLan) {
-        works = await _fetchLanWorks(source);
+        works = await _fetchLanWorks(source, isCurrent);
       } else {
         final client = _webDavClientFactory(
           baseUri: Uri.parse(source.baseUrl),
           username: source.username,
           password: _secretsBySourceId[source.id],
         );
+        _webDavCatalogClients[sourceId] = client;
         try {
           works = await _webDavAdapter.fetchWorks(
             source: source,
             client: client,
             cachedWorks: worksFor(sourceId),
+            isActive: isCurrent,
+            onDirectory: (directory) {
+              if (!isCurrent()) return;
+              final latestSource = sourceById(sourceId);
+              if (latestSource == null) return;
+              provisional = directory;
+              final current = worksFor(sourceId);
+              final merged = _mergeWebDavCatalog(
+                latestSource,
+                directory,
+                baseline: original ?? const [],
+                current: current,
+              );
+              if (!_worksBySourceId.containsKey(sourceId) ||
+                  !_sameWorks(current, merged)) {
+                _worksBySourceId[sourceId] = merged;
+                _reachabilityBySourceId[sourceId] = true;
+                _treesByWorkKey.removeWhere(
+                  (key, _) => key.startsWith('$sourceId::'),
+                );
+                notifyListeners();
+              }
+            },
           );
+          if (!isCurrent()) return worksFor(sourceId);
           works = await _overlayLocalSyncWorkStates(works);
         } finally {
+          if (identical(_webDavCatalogClients[sourceId], client)) {
+            _webDavCatalogClients.remove(sourceId);
+          }
           client.close();
         }
       }
-      _worksBySourceId[sourceId] = works;
+      if (!isCurrent()) return worksFor(sourceId);
+      final current = worksFor(sourceId);
+      if (provisional case final directory?) {
+        final latestSource = sourceById(sourceId);
+        if (latestSource == null) return current;
+        works = _mergeWebDavCatalog(
+          latestSource,
+          works,
+          baseline: directory,
+          current: current,
+        );
+      }
+      if (!_worksBySourceId.containsKey(sourceId) || !_sameWorks(current, works)) {
+        _worksBySourceId[sourceId] = works;
+      }
       _reachabilityBySourceId[sourceId] = true;
       _successfulProbes[sourceId] = _clock();
       _treesByWorkKey.removeWhere((key, _) => key.startsWith('$sourceId::'));
-      await _saveCachedWorksToDisk(sourceId, works);
-      return works;
+      if (!identical(original, _worksBySourceId[sourceId])) {
+        await _saveCachedWorksToDisk(sourceId, worksFor(sourceId));
+      }
+      return worksFor(sourceId);
     } catch (error, stack) {
+      if (!isCurrent()) return worksFor(sourceId);
       _errorBySourceId[sourceId] = error;
       _reachabilityBySourceId[sourceId] = false;
       _successfulProbes.remove(sourceId);
@@ -671,9 +754,107 @@ class RemoteLibraryController extends ChangeNotifier {
       );
       rethrow;
     } finally {
-      _loadingBySourceId[sourceId] = false;
-      notifyListeners();
+      if (isCurrent()) {
+        _loadingBySourceId[sourceId] = false;
+        notifyListeners();
+      }
     }
+  }
+
+  static List<RemoteLibraryWork> _mergeWebDavCatalog(
+    RemoteMediaSource source,
+    List<RemoteLibraryWork> incoming, {
+    required List<RemoteLibraryWork> baseline,
+    required List<RemoteLibraryWork> current,
+  }) {
+    final before = {for (final work in baseline) work.workId: work};
+    final latest = {for (final work in current) work.workId: work};
+    final pinned = source.pinnedWorkIds.toSet();
+    final excluded = source.excludedWorkIds.toSet();
+    final merged = <String, RemoteLibraryWork>{};
+    for (final work in incoming) {
+      final id = work.workId;
+      if (excluded.contains(id)) continue;
+      final previous = before[id];
+      final local = latest[id];
+      // A concurrent folder rename removes the old ID and creates a new one.
+      if (previous != null && local == null) continue;
+      merged[id] = _mergeWebDavWork(work, previous, local, pinned.contains(id));
+    }
+    for (final local in current) {
+      final id = local.workId;
+      if (!excluded.contains(id) && !before.containsKey(id)) {
+        merged.putIfAbsent(id, () => local);
+      }
+    }
+    return merged.values.toList()
+      ..sort((a, b) => compareNatural(a.title, b.title));
+  }
+
+  static RemoteLibraryWork _mergeWebDavWork(
+    RemoteLibraryWork incoming,
+    RemoteLibraryWork? baseline,
+    RemoteLibraryWork? local,
+    bool isPinned,
+  ) {
+    var work = incoming;
+    if (local != null) {
+      // The sidecar read can finish after a local edit. Compare each version
+      // independently so a review, pin, or discovery keeps hydrated details.
+      if (local.detailUpdatedAtMs != baseline?.detailUpdatedAtMs &&
+          local.detailUpdatedAtMs >= work.detailUpdatedAtMs &&
+          local.detailUpdatedAtMs > 0) {
+        work = work.copyWith(
+          rjCode: local.rjCode,
+          title: local.title,
+          circleName: local.circleName,
+          voiceActors: local.voiceActors,
+          tags: local.tags,
+          releaseDateMs: local.releaseDateMs,
+          durationMs: local.durationMs,
+          salesCount: local.salesCount,
+          rating: local.rating,
+          coverUrl: local.coverUrl,
+          detailUpdatedAtMs: local.detailUpdatedAtMs,
+          updatedAtMs: max(work.updatedAtMs, local.updatedAtMs),
+        );
+      }
+      if (local.reviewUpdatedAtMs != baseline?.reviewUpdatedAtMs &&
+          local.reviewUpdatedAtMs >= work.reviewUpdatedAtMs &&
+          local.reviewUpdatedAtMs > 0) {
+        work = work.copyWith(
+          listenStatus: local.listenStatus,
+          userRating: local.userRating,
+          reviewText: local.reviewText,
+          hasReviewNote: local.hasReviewNote,
+          reviewUpdatedAtMs: local.reviewUpdatedAtMs,
+        );
+      }
+    }
+    final coverUrl = work.coverUrl ?? local?.coverUrl;
+    final hasSubtitle = work.hasSubtitle || local?.hasSubtitle == true;
+    if (work.isPinned == isPinned &&
+        work.coverUrl == coverUrl &&
+        work.hasSubtitle == hasSubtitle) {
+      return work;
+    }
+    return work.copyWith(
+      isPinned: isPinned,
+      coverUrl: coverUrl,
+      hasSubtitle: hasSubtitle,
+    );
+  }
+
+  static bool _sameWorks(
+    List<RemoteLibraryWork> left,
+    List<RemoteLibraryWork> right,
+  ) {
+    if (identical(left, right)) return true;
+    if (left.length != right.length) return false;
+    for (var index = 0; index < left.length; index++) {
+      if (!left[index].hasSameContent(right[index])) return false;
+    }
+    return true;
   }
 
   Future<List<AsmrTrackFile>> ensureWorkTree(
@@ -681,18 +862,36 @@ class RemoteLibraryController extends ChangeNotifier {
     bool forceRefresh = false,
   }) async {
     await initialize();
+    final source = sourceById(work.sourceId);
+    if (source == null || _disposed) {
+      throw StateError('Remote media source ${work.sourceId} does not exist');
+    }
+    final currentWork = workByUniqueKey(work.uniqueKey);
+    work = currentWork ?? work;
+    final sourceScope = _catalogScopes.putIfAbsent(source.id, Object.new);
+    void requireCurrentWork() {
+      final currentSource = sourceById(source.id);
+      final latest = workByUniqueKey(work.uniqueKey);
+      if (_disposed ||
+          !identical(_catalogScopes[source.id], sourceScope) ||
+          currentSource == null ||
+          currentSource.excludedWorkIds.contains(work.workId) ||
+          (latest == null && currentWork != null) ||
+          (latest != null && latest.directoryUri != work.directoryUri)) {
+        throw StateError('Remote work changed while loading its files');
+      }
+    }
+
+    requireCurrentWork();
     if (!forceRefresh) {
       final cached = _treesByWorkKey[work.uniqueKey];
       if (cached != null) return cached;
-    }
-    final source = sourceById(work.sourceId);
-    if (source == null) {
-      throw StateError('Remote media source ${work.sourceId} does not exist');
     }
 
     final List<AsmrTrackFile> tree;
     if (source.isLan) {
       tree = await _fetchLanWorkTree(source, work);
+      requireCurrentWork();
     } else {
       final client = _webDavClientFactory(
         baseUri: Uri.parse(source.baseUrl),
@@ -704,15 +903,13 @@ class RemoteLibraryController extends ChangeNotifier {
           work: work,
           client: client,
         );
+        requireCurrentWork();
         tree = loaded.tree;
-        if ((work.coverUrl == null && loaded.discoveredCoverUrl != null) ||
-            (!work.hasSubtitle && loaded.hasSubtitle)) {
-          _updateCachedWorkMetadata(
-            work,
-            coverUrl: work.coverUrl ?? loaded.discoveredCoverUrl,
-            hasSubtitle: work.hasSubtitle || loaded.hasSubtitle,
-          );
-        }
+        _updateCachedWorkMetadata(
+          work,
+          coverUrl: loaded.discoveredCoverUrl,
+          hasSubtitle: loaded.hasSubtitle,
+        );
       } finally {
         client.close();
       }
@@ -1211,8 +1408,11 @@ class RemoteLibraryController extends ChangeNotifier {
     _refreshSourcesView();
     await _persistSources();
 
-    final updatedWorks = currentList
-        .map((w) => w.copyWith(isPinned: nextPinnedIds.contains(w.workId)))
+    final latest = sourceById(sourceId);
+    if (_disposed || latest == null) return;
+    final pinned = latest.pinnedWorkIds.toSet();
+    final updatedWorks = worksFor(sourceId)
+        .map((w) => w.copyWith(isPinned: pinned.contains(w.workId)))
         .toList(growable: false);
     _worksBySourceId[sourceId] = updatedWorks;
     await _saveCachedWorksToDisk(sourceId, updatedWorks);
@@ -1471,13 +1671,21 @@ class RemoteLibraryController extends ChangeNotifier {
 
   Future<List<RemoteLibraryWork>> _fetchLanWorks(
     RemoteMediaSource source,
+    bool Function() isCurrent,
   ) async {
     final baseUri = Uri.parse(source.baseUrl);
-    final json = await _getLanJson(
+    final bytes = await _getLanBytes(
       source,
       _resolveLanPath(baseUri, '/api/v1/works'),
     );
+    if (!isCurrent()) return const <RemoteLibraryWork>[];
+    final payload = (bytes: bytes, source: source, baseUri: baseUri);
+    final works = bytes.length >= 128 * 1024
+        ? await compute(_decodeLanWorks, payload)
+        : _decodeLanWorks(payload);
+    if (!isCurrent()) return const <RemoteLibraryWork>[];
     final info = await _probeLanServerInfo(baseUri);
+    if (!isCurrent()) return const <RemoteLibraryWork>[];
     if (info != null) {
       final idx = _sources.indexWhere(
         (s) => s.id == source.id && s.baseUrl == source.baseUrl,
@@ -1496,29 +1704,42 @@ class RemoteLibraryController extends ChangeNotifier {
         await _persistSources();
       }
     }
-    final rawWorks = json['works'];
+    return works;
+  }
+
+  static List<RemoteLibraryWork> _decodeLanWorks(
+    ({Uint8List bytes, RemoteMediaSource source, Uri baseUri}) payload,
+  ) {
+    final rawWorks = _decodeLanJson(payload.bytes)['works'];
     if (rawWorks is! List) return const <RemoteLibraryWork>[];
+    final pinned = payload.source.pinnedWorkIds.toSet();
     final works = <RemoteLibraryWork>[];
     for (final item in rawWorks.whereType<Map<Object?, Object?>>()) {
       works.add(
-        _lanWorkFromMap(source, baseUri, Map<String, Object?>.from(item)),
+        _lanWorkFromMap(
+          payload.source,
+          payload.baseUri,
+          Map<String, Object?>.from(item),
+          pinned: pinned,
+        ),
       );
     }
     return works;
   }
 
-  RemoteLibraryWork _lanWorkFromMap(
+  static RemoteLibraryWork _lanWorkFromMap(
     RemoteMediaSource source,
     Uri baseUri,
-    Map<String, Object?> map,
-  ) {
+    Map<String, Object?> map, {
+    Set<String>? pinned,
+  }) {
     final coverPath = map['coverPath']?.toString();
     final resolvedCover = coverPath == null || coverPath.isEmpty
         ? null
         : _resolveLanPath(baseUri, coverPath).toString();
     final workId = map['workId']?.toString() ?? '';
     final serverPinned = map['isPinned'] == true;
-    final clientPinned = source.pinnedWorkIds.contains(workId);
+    final clientPinned = pinned?.contains(workId) ?? source.pinnedWorkIds.contains(workId);
     return RemoteLibraryWork(
       sourceId: source.id,
       workId: workId,
@@ -1605,6 +1826,22 @@ class RemoteLibraryController extends ChangeNotifier {
     RemoteMediaSource source,
     Uri uri,
   ) async {
+    final bytes = await _getLanBytes(source, uri);
+    return bytes.length >= 128 * 1024
+        ? compute(_decodeLanJson, bytes)
+        : _decodeLanJson(bytes);
+  }
+
+  static Map<String, Object?> _decodeLanJson(Uint8List bytes) {
+    final decoded = jsonDecode(utf8.decode(bytes));
+    if (decoded is! Map) throw const FormatException('invalid_lan_response');
+    return Map<String, Object?>.from(decoded);
+  }
+
+  Future<Uint8List> _getLanBytes(
+    RemoteMediaSource source,
+    Uri uri,
+  ) async {
     final client = _httpClientFactory()
       ..connectionTimeout = const Duration(seconds: 12);
     try {
@@ -1627,13 +1864,11 @@ class RemoteLibraryController extends ChangeNotifier {
         await response.listen(null).cancel();
         throw HttpException('remote_source_http_${response.statusCode}');
       }
-      final body = await response
-          .timeout(const Duration(seconds: 20))
-          .transform(utf8.decoder)
-          .join();
-      final decoded = jsonDecode(body);
-      if (decoded is! Map) throw const FormatException('invalid_lan_response');
-      return Map<String, Object?>.from(decoded);
+      final body = BytesBuilder(copy: false);
+      await for (final chunk in response.timeout(const Duration(seconds: 20))) {
+        body.add(chunk);
+      }
+      return body.takeBytes();
     } finally {
       client.close();
     }
@@ -1911,35 +2146,23 @@ class RemoteLibraryController extends ChangeNotifier {
 
   void _updateCachedWorkMetadata(
     RemoteLibraryWork work, {
-    String? coverUrl,
-    bool? hasSubtitle,
+    required String? coverUrl,
+    required bool hasSubtitle,
   }) {
     final list = _worksBySourceId[work.sourceId];
     if (list == null) return;
     final idx = list.indexWhere((w) => w.workId == work.workId);
     if (idx < 0) return;
+    final latest = list[idx];
+    final nextCover = latest.coverUrl ?? coverUrl;
+    final nextSubtitle = latest.hasSubtitle || hasSubtitle;
+    if (latest.coverUrl == nextCover && latest.hasSubtitle == nextSubtitle) {
+      return;
+    }
     final updated = List<RemoteLibraryWork>.of(list);
-    updated[idx] = RemoteLibraryWork(
-      sourceId: work.sourceId,
-      workId: work.workId,
-      rjCode: work.rjCode,
-      title: work.title,
-      folderName: work.folderName,
-      circleName: work.circleName,
-      voiceActors: work.voiceActors,
-      tags: work.tags,
-      releaseDateMs: work.releaseDateMs,
-      durationMs: work.durationMs,
-      trackCount: work.trackCount,
-      salesCount: work.salesCount,
-      rating: work.rating,
-      listenStatus: work.listenStatus,
-      userRating: work.userRating,
-      hasReviewNote: work.hasReviewNote,
-      hasSubtitle: hasSubtitle ?? work.hasSubtitle,
-      coverUrl: coverUrl ?? work.coverUrl,
-      directoryUri: work.directoryUri,
-      updatedAtMs: work.updatedAtMs,
+    updated[idx] = latest.copyWith(
+      coverUrl: nextCover,
+      hasSubtitle: nextSubtitle,
     );
     _worksBySourceId[work.sourceId] = updated;
     unawaited(_saveCachedWorksToDisk(work.sourceId, updated));
@@ -1991,14 +2214,10 @@ class RemoteLibraryController extends ChangeNotifier {
   Future<void> _loadCachedWorksFromDisk(String sourceId) async {
     try {
       final file = await _catalogCacheFile(sourceId);
-      if (!await file.exists()) return;
-      final decoded = jsonDecode(await file.readAsString());
-      if (decoded is List) {
-        _worksBySourceId[sourceId] = decoded
-            .whereType<Map<Object?, Object?>>()
-            .map((m) => RemoteLibraryWork.fromJson(Map<String, Object?>.from(m)))
-            .toList(growable: false);
-      }
+      final contents = IOOverrides.current == null
+          ? await compute(_readCatalogCache, file.path)
+          : await _readCatalogCache(file.path);
+      if (contents != null && !_disposed) _worksBySourceId[sourceId] = contents;
     } on Object {
       // Ignore corrupt cache files.
     }
@@ -2007,24 +2226,56 @@ class RemoteLibraryController extends ChangeNotifier {
   Future<void> _saveCachedWorksToDisk(
     String sourceId,
     List<RemoteLibraryWork> works,
-  ) async {
-    try {
-      final file = await _catalogCacheFile(sourceId);
-      await file.writeAsString(
-        jsonEncode(works.map((w) => w.toJson()).toList(growable: false)),
-        flush: true,
-      );
-    } on Object {
-      // Best-effort cache write.
+  ) => _queueCatalogCacheChange(sourceId, (file) async {
+    if (!identical(_worksBySourceId[sourceId], works)) return;
+    final payload = (path: file.path, works: works);
+    if (IOOverrides.current == null) {
+      await compute(_writeCatalogCache, payload);
+    } else {
+      await _writeCatalogCache(payload);
     }
+  });
+
+  static Future<List<RemoteLibraryWork>?> _readCatalogCache(String filePath) async {
+    final file = File(filePath);
+    if (!await file.exists()) return null;
+    final decoded = jsonDecode(await file.readAsString());
+    if (decoded is! List) return null;
+    return decoded
+        .whereType<Map<Object?, Object?>>()
+        .map((m) => RemoteLibraryWork.fromJson(Map<String, Object?>.from(m)))
+        .toList(growable: false);
   }
 
-  Future<void> _deleteCachedWorksOnDisk(String sourceId) async {
+  static Future<void> _writeCatalogCache(
+    ({String path, List<RemoteLibraryWork> works}) payload,
+  ) async {
+    await File(payload.path).writeAsString(
+      jsonEncode(payload.works.map((w) => w.toJson()).toList(growable: false)),
+      flush: true,
+    );
+  }
+
+  Future<void> _queueCatalogCacheChange(
+    String sourceId,
+    Future<void> Function(File file) update,
+  ) async {
+    // A source edit or removal must clear the cache after earlier writes finish.
+    final previous = _catalogCacheWrites[sourceId] ?? Future<void>.value();
+    final task = previous.then((_) async {
+      try {
+        await update(await _catalogCacheFile(sourceId));
+      } on Object {
+        // Disk caching is best-effort.
+      }
+    });
+    _catalogCacheWrites[sourceId] = task;
     try {
-      final file = await _catalogCacheFile(sourceId);
-      if (await file.exists()) await file.delete();
-    } on Object {
-      // Best-effort cleanup.
+      await task;
+    } finally {
+      if (identical(_catalogCacheWrites[sourceId], task)) {
+        unawaited(_catalogCacheWrites.remove(sourceId));
+      }
     }
   }
 

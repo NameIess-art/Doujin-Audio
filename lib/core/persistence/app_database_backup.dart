@@ -739,13 +739,14 @@ Future<void> _validateRestoreSchema(
                   'review_updated_at_ms',
                 }.contains(columnName),
           'asmr_sync_operations' =>
-            version >= 21 ||
-                !const {
-                  'progress',
-                  'user_rating',
-                  'review_text',
-                  'has_review_payload',
-                }.contains(columnName),
+            (version >= 25 || columnName != 'account_key') &&
+                (version >= 21 ||
+                    !const {
+                      'progress',
+                      'user_rating',
+                      'review_text',
+                      'has_review_payload',
+                    }.contains(columnName)),
           'sessions' => version >= 7 || columnName != 'is_temporary',
           'session_audio_effects' =>
             version >= 17 || columnName != 'front_back',

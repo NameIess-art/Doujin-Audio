@@ -970,6 +970,50 @@ void main() {
     },
   );
 
+  for (final (source, path, kind) in [
+    ('local', '/work/replay.mp3', null),
+    (
+      'ASMR',
+      'https://example.com/replay.mp3',
+      MusicTrack.remoteMetadataKindAsmrOne,
+    ),
+  ]) {
+    test('direct playback restarts a completed $source track', () async {
+      final track = MusicTrack(
+        path: path,
+        displayName: 'Replay',
+        groupKey: 'work',
+        groupTitle: 'Work',
+        groupSubtitle: '',
+        isSingle: false,
+        remoteMetadataKind: kind,
+      );
+      const duration = Duration(minutes: 1);
+
+      final played = await playback.playDirect(
+        [track],
+        loopMode: SessionLoopMode.folderOnce,
+      );
+      expect(played, isTrue);
+      final session = playback.sessions.values.single;
+      commands.handleNativeSnapshot(
+        native
+            ._snapshot(
+              session.id,
+              commandId: session.transportCommandId,
+              processingState: 'completed',
+            )
+            .copyWith(position: duration, duration: duration),
+      );
+      expect(session.state.processingState, ProcessingState.completed);
+      expect(session.position, duration);
+
+      expect(await playback.playDirect([track]), isTrue);
+      expect(playback.sessions.values.single, same(session));
+      expect(native.startPositions, [Duration.zero, Duration.zero]);
+    });
+  }
+
   test(
     'remote playback resumes, records progress and isolates equal-URL accounts',
     () async {
@@ -1049,6 +1093,18 @@ void main() {
       final writeCount = recorded.length;
       await playback.flushSessionStatePersistence();
       expect(recorded, hasLength(writeCount));
+      commands.handleNativeSnapshot(
+        native
+            ._snapshot(
+              session.id,
+              commandId: session.transportCommandId,
+              processingState: 'completed',
+            )
+            .copyWith(stopAfterCurrentTrack: true),
+      );
+      expect(session.state.processingState, ProcessingState.completed);
+      expect(await playback.playDirect([alice, bob]), isTrue);
+      expect(native.startPositions.last, const Duration(seconds: 10));
     },
   );
 }

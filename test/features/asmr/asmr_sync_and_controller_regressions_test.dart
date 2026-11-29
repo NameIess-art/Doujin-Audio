@@ -71,7 +71,8 @@ class _InMemoryAsmrRepository implements AsmrPersistenceRepository {
     'reviewed': <AsmrWork>[],
     'history': <AsmrWork>[],
   };
-  List<AsmrSyncOperation> operations = <AsmrSyncOperation>[];
+  final _operationsByAccount = <String, List<AsmrSyncOperation>>{};
+  final _historyByAccount = <String, List<int>>{};
 
   Completer<void>? loadVisibleGate;
   Completer<void>? saveFavoriteGate;
@@ -123,12 +124,18 @@ class _InMemoryAsmrRepository implements AsmrPersistenceRepository {
   }
 
   @override
-  Future<List<AsmrSyncOperation>> loadSyncOperations() async =>
-      List<AsmrSyncOperation>.of(operations);
+  Future<List<AsmrSyncOperation>> loadSyncOperations({
+    String? accountKey,
+  }) async => accountKey == null
+      ? _operationsByAccount.values.expand((operations) => operations).toList()
+      : List.of(_operationsByAccount[accountKey] ?? const []);
 
   @override
-  Future<void> saveSyncOperations(List<AsmrSyncOperation> value) async {
-    operations = List<AsmrSyncOperation>.of(value);
+  Future<void> saveSyncOperations(
+    List<AsmrSyncOperation> value, {
+    String accountKey = '',
+  }) async {
+    _operationsByAccount[accountKey] = List<AsmrSyncOperation>.of(value);
   }
 
   @override
@@ -136,29 +143,43 @@ class _InMemoryAsmrRepository implements AsmrPersistenceRepository {
     required AsmrWork work,
     required List<String> historyWorkKeys,
     AsmrSyncOperation? operation,
+    String accountKey = '',
   }) async {
     final current = workLists['history'] ?? const <AsmrWork>[];
     final byKey = {for (final item in current) item.workKey: item};
     byKey[work.workKey] = work;
-    workLists['history'] = [
-      for (final key in historyWorkKeys) ?byKey[key],
-    ];
+    workLists['history'] = [for (final key in historyWorkKeys) ?byKey[key]];
     if (operation != null) {
-      operations = [
-        ...operations.where(
-          (item) =>
-              !(item.workId == operation.workId && item.type == operation.type),
-        ),
+      if (accountKey.isNotEmpty) {
+        _historyByAccount[accountKey] = [
+          operation.workId,
+          ...(_historyByAccount[accountKey] ?? const [])
+              .where((id) => id != operation.workId)
+              .take(59),
+        ];
+      }
+      _operationsByAccount[accountKey] = [
+        ...(_operationsByAccount[accountKey] ?? const <AsmrSyncOperation>[])
+            .where(
+              (item) =>
+                  !(item.workId == operation.workId &&
+                      item.type == operation.type),
+            ),
         operation,
       ];
     }
   }
 
   @override
+  Future<List<int>> loadAccountHistory(String accountKey) async =>
+      List.of(_historyByAccount[accountKey] ?? const []);
+
+  @override
   Future<void> saveFavoriteState({
     required List<AsmrWork> works,
     required bool favorite,
     required List<AsmrSyncOperation> operations,
+    String accountKey = '',
   }) async {
     if (saveFavoriteEntered != null && !saveFavoriteEntered!.isCompleted) {
       saveFavoriteEntered!.complete();
@@ -174,13 +195,14 @@ class _InMemoryAsmrRepository implements AsmrPersistenceRepository {
       ...current.where((w) => !changedKeys.contains(w.workKey)),
     ];
     final changedIds = {for (final op in operations) op.workId};
-    this.operations = [
-      ...this.operations.where(
-        (op) =>
-            !changedIds.contains(op.workId) ||
-            (op.type != AsmrSyncOperationType.favoriteAdd &&
-                op.type != AsmrSyncOperationType.favoriteRemove),
-      ),
+    _operationsByAccount[accountKey] = [
+      ...(_operationsByAccount[accountKey] ?? const <AsmrSyncOperation>[])
+          .where(
+            (op) =>
+                !changedIds.contains(op.workId) ||
+                (op.type != AsmrSyncOperationType.favoriteAdd &&
+                    op.type != AsmrSyncOperationType.favoriteRemove),
+          ),
       ...operations,
     ];
   }
@@ -191,6 +213,7 @@ class _InMemoryAsmrRepository implements AsmrPersistenceRepository {
     required bool favorite,
     required bool reviewed,
     AsmrSyncOperation? operation,
+    String accountKey = '',
   }) async {
     final currentFavorites = workLists['favorites'] ?? const <AsmrWork>[];
     workLists['favorites'] = [
@@ -203,8 +226,9 @@ class _InMemoryAsmrRepository implements AsmrPersistenceRepository {
       ...currentReviewed.where((item) => item.workKey != work.workKey),
     ];
     if (operation != null) {
-      operations = [
-        ...operations.where((item) => item.workId != operation.workId),
+      _operationsByAccount[accountKey] = [
+        ...(_operationsByAccount[accountKey] ?? const <AsmrSyncOperation>[])
+            .where((item) => item.workId != operation.workId),
         operation,
       ];
     }
@@ -216,11 +240,12 @@ class _InMemoryAsmrRepository implements AsmrPersistenceRepository {
     required List<AsmrWork> historyWorks,
     required List<AsmrSyncOperation> operations,
     List<AsmrWork> reviewedWorks = const <AsmrWork>[],
+    String accountKey = '',
   }) async {
     workLists['favorites'] = List<AsmrWork>.of(favoriteWorks);
     workLists['reviewed'] = List<AsmrWork>.of(reviewedWorks);
     workLists['history'] = List<AsmrWork>.of(historyWorks);
-    this.operations = List<AsmrSyncOperation>.of(operations);
+    _operationsByAccount[accountKey] = List<AsmrSyncOperation>.of(operations);
   }
 
   @override
@@ -234,7 +259,8 @@ class _InMemoryAsmrRepository implements AsmrPersistenceRepository {
     workLists['favorites'] = <AsmrWork>[];
     workLists['reviewed'] = <AsmrWork>[];
     workLists['history'] = <AsmrWork>[];
-    operations = <AsmrSyncOperation>[];
+    _operationsByAccount.clear();
+    _historyByAccount.clear();
   }
 }
 
@@ -325,10 +351,125 @@ class _FakeAsmrApiService extends AsmrApiService {
   }
 
   @override
-  Future<void> deleteReview({required int workId, required String token}) async {}
+  Future<void> deleteReview({
+    required int workId,
+    required String token,
+  }) async {}
 }
 
 void main() {
+  test(
+    'account changes and restart restore only the signed-in outbox',
+    () async {
+      final repo = _InMemoryAsmrRepository();
+      final prefs = AsmrPreferencesStore(repository: repo);
+      final api = _FakeAsmrApiService();
+      addTearDown(api.close);
+      final tokenStore = _MemoryAsmrTokenStore();
+      AsmrAccountSyncService create() => AsmrAccountSyncService(
+        authService: AsmrAuthService(apiService: api, tokenStore: tokenStore),
+        apiService: api,
+        preferencesStore: prefs,
+      );
+      Future<void> sync(AsmrAccountSyncService service) async {
+        final result = await service.synchronize(
+          language: AsmrContentLanguage.en,
+          cancellationToken: AsmrRequestCancellationToken(),
+        );
+        expect(result.succeeded, isTrue);
+      }
+
+      final first = create();
+      await first.initialize();
+      await first.toggleFavorite(_work(11));
+      await first.login('alice', 'secret');
+      await first.toggleFavorite(_work(21));
+      await first.recordHistory(_work(31));
+      await first.logout();
+      await first.login('bob', 'secret');
+      await first.recordHistory(_work(21));
+      await first.toggleFavorite(_work(41));
+
+      final restarted = create();
+      await restarted.initialize();
+      expect(restarted.snapshot.pendingOperations.map((op) => op.workId), [11]);
+      await restarted.restoreSession();
+      expect(restarted.snapshot.session?.userName, 'bob');
+      await sync(restarted);
+      expect(api.putCalls, [
+        (21, 'listening', 'token-bob'),
+        (41, 'marked', 'token-bob'),
+      ]);
+      final bobSyncedAt = restarted.snapshot.lastSyncAt;
+
+      api.putCalls.clear();
+      await restarted.login('alice', 'secret');
+      expect(restarted.snapshot.lastSyncAt, isNull);
+      await sync(restarted);
+      expect(api.putCalls, [
+        (21, 'marked', 'token-alice'),
+        (31, 'listening', 'token-alice'),
+      ]);
+
+      await restarted.login('bob', 'secret');
+      expect(restarted.snapshot.lastSyncAt, bobSyncedAt);
+      expect(restarted.snapshot.favoriteIds, contains(_work(11).workKey));
+      expect((await prefs.loadSyncOperations()).single.workId, 11);
+    },
+  );
+
+  test(
+    'unfavorite after restart uses only the signed-in play history',
+    () async {
+      final repo = _InMemoryAsmrRepository();
+      final prefs = AsmrPreferencesStore(repository: repo);
+      final api = _FakeAsmrApiService();
+      addTearDown(api.close);
+      final tokenStore = _MemoryAsmrTokenStore();
+      AsmrAccountSyncService create() => AsmrAccountSyncService(
+        authService: AsmrAuthService(apiService: api, tokenStore: tokenStore),
+        apiService: api,
+        preferencesStore: prefs,
+      );
+      Future<void> sync(AsmrAccountSyncService service) async {
+        final result = await service.synchronize(
+          language: AsmrContentLanguage.en,
+          cancellationToken: AsmrRequestCancellationToken(),
+        );
+        expect(result.succeeded, isTrue);
+      }
+
+      final work = _work(77);
+      api.reviewsByFilter['marked'] = [
+        AsmrReviewRecord(
+          work: work,
+          progress: 'marked',
+          updatedAt: DateTime.utc(2026),
+        ),
+      ];
+      final first = create();
+      await first.initialize();
+      await first.login('alice', 'secret');
+      await first.recordHistory(work);
+      await sync(first);
+      expect(api.putCalls, isEmpty);
+
+      final restarted = create();
+      await restarted.initialize();
+      await restarted.restoreSession();
+      await restarted.setFavorites([work], favorite: false);
+      await sync(restarted);
+      expect(api.putCalls, [(77, 'listening', 'token-alice')]);
+
+      api.putCalls.clear();
+      await restarted.login('bob', 'secret');
+      await sync(restarted);
+      await restarted.setFavorites([work], favorite: false);
+      await sync(restarted);
+      expect(api.putCalls, isEmpty);
+    },
+  );
+
   test(
     '#29 concurrent favorite write does not clobber remoteProgressByWorkId from synchronize preflight',
     () async {
@@ -693,10 +834,9 @@ void main() {
       ]).timeout(const Duration(seconds: 3));
 
       expect(callCount, 2);
-      expect(
-        catalog.worksFor(AsmrCategoryType.release).map((w) => w.id),
-        [2201],
-      );
+      expect(catalog.worksFor(AsmrCategoryType.release).map((w) => w.id), [
+        2201,
+      ]);
     },
   );
 

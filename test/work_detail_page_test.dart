@@ -8,6 +8,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math' as math;
+import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
@@ -4995,7 +4996,9 @@ void main() {
         ),
       );
       expect(foregroundImage.fit, BoxFit.contain);
-      expect(foregroundImage.cacheHeight, isNull);
+      expect(foregroundImage.cacheWidth, greaterThan(0));
+      expect(foregroundImage.cacheHeight, foregroundImage.cacheWidth);
+      expect(foregroundImage.resizePolicy, ResizeImagePolicy.fit);
       expect(foregroundImage.useDefaultCacheWidth, isFalse);
       expect(
         find.descendant(
@@ -5012,7 +5015,7 @@ void main() {
     for (final platform in [TargetPlatform.android, TargetPlatform.windows]) {
       for (final remote in [false, true]) {
         _detailTestWidgets(
-          '${remote ? 'remote' : 'local'} viewer defers original image decode during navigation on $platform',
+          '${remote ? 'remote' : 'local'} viewer defers and bounds long image decoding on $platform',
           (tester) async {
             final interaction = UiInteractionCoordinator.instance;
             interaction.resetForTest();
@@ -5025,13 +5028,23 @@ void main() {
               if (await root!.exists()) await root.delete(recursive: true);
             });
             final image = File('${root!.path}/first.png');
-            await tester.runAsync(
-              () => image.writeAsBytes(
-                base64Decode(
-                  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=',
-                ),
-              ),
-            );
+            tester.view.devicePixelRatio = 1;
+            tester.view.physicalSize = const Size(1000, 700);
+            addTearDown(tester.view.resetDevicePixelRatio);
+            addTearDown(tester.view.resetPhysicalSize);
+            await tester.runAsync(() async {
+              final recorder = ui.PictureRecorder();
+              final canvas = Canvas(recorder);
+              canvas.drawColor(Colors.blue, BlendMode.src);
+              final picture = recorder.endRecording();
+              final pixels = await picture.toImage(256, 2048);
+              picture.dispose();
+              final data = (await pixels.toByteData(
+                format: ui.ImageByteFormat.png,
+              ))!;
+              pixels.dispose();
+              await image.writeAsBytes(data.buffer.asUint8List());
+            });
             final covers = _ControlledWorkDetailCoverService()
               ..cachedCover = image.path
               ..cover.complete(image.path);
@@ -5066,22 +5079,27 @@ void main() {
             interaction.endNavigation(source);
             await tester.pump();
             expect(find.byType(Image), findsOneWidget);
-            // Finish the file read before teardown removes the temporary image
-            // on Windows, where an in-flight ImmutableBuffer holds the file.
-            var decoded = false;
-            final provider = FileImage(image);
-            final decoding = precacheImage(
-              provider,
-              tester.element(find.byType(Image)),
-            ).then((_) => decoded = true);
-            for (var attempt = 0; attempt < 100 && !decoded; attempt++) {
+            final imageWidget = find.descendant(
+              of: find.byType(RetryingFileImage),
+              matching: find.byType(Image),
+            );
+            final provider = tester.widget<Image>(imageWidget).image;
+            final rawImage = find.descendant(
+              of: imageWidget,
+              matching: find.byType(RawImage),
+            );
+            ui.Image? decoded;
+            for (var attempt = 0; attempt < 100 && decoded == null; attempt++) {
               await tester.runAsync(
                 () => Future<void>.delayed(const Duration(milliseconds: 10)),
               );
               await tester.pump();
+              if (rawImage.evaluate().isNotEmpty) {
+                decoded = tester.widget<RawImage>(rawImage).image;
+              }
             }
-            expect(decoded, isTrue);
-            await decoding;
+            expect(decoded?.width, 200);
+            expect(decoded?.height, 1600);
             await tester.pump(interaction.idleDelay);
             await tester.pumpWidget(const SizedBox.shrink());
             releaseRetainedCoverImage(provider);

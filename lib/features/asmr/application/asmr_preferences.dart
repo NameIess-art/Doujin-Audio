@@ -39,7 +39,6 @@ class AsmrPreferencesStore {
       key: '${key}_catalog',
   });
   static const String _lastSyncAtKey = 'asmr_last_sync_at_v1';
-  static const String _syncOutboxSeededKey = 'asmr_sync_outbox_seeded_v2';
   static const String _contentLanguageKey = 'asmr_content_language_v1';
   static const _searchSuggestionsKey = 'asmr_search_suggestions_v1';
 
@@ -85,7 +84,6 @@ class AsmrPreferencesStore {
       ...interestCatalogKeys.values,
       _lastSyncAtKey,
       _searchSuggestionsKey,
-      _syncOutboxSeededKey,
     ]) {
       await _repository.saveSetting(key, null);
     }
@@ -247,35 +245,47 @@ class AsmrPreferencesStore {
     await _repository.saveWorkList('history', works);
   }
 
-  Future<List<AsmrSyncOperation>> loadSyncOperations() async {
-    return _repository.loadSyncOperations();
+  Future<List<AsmrSyncOperation>> loadSyncOperations({
+    String? accountKey,
+  }) async {
+    return _repository.loadSyncOperations(accountKey: accountKey);
   }
 
-  Future<void> saveSyncOperations(List<AsmrSyncOperation> operations) async {
-    await _repository.saveSyncOperations(operations);
+  Future<void> saveSyncOperations(
+    List<AsmrSyncOperation> operations, {
+    String accountKey = '',
+  }) async {
+    await _repository.saveSyncOperations(operations, accountKey: accountKey);
   }
 
   Future<void> saveHistoryState({
     required AsmrWork work,
     required List<String> historyWorkKeys,
     AsmrSyncOperation? operation,
+    String accountKey = '',
   }) => _repository.saveHistoryState(
     work: work,
     historyWorkKeys: historyWorkKeys,
     operation: operation,
+    accountKey: accountKey,
   );
+
+  Future<List<int>> loadAccountHistory(String accountKey) =>
+      _repository.loadAccountHistory(accountKey);
 
   Future<void> saveAccountSyncState({
     required List<AsmrWork> favoriteWorks,
     required List<AsmrWork> historyWorks,
     required List<AsmrSyncOperation> operations,
     List<AsmrWork> reviewedWorks = const <AsmrWork>[],
+    String accountKey = '',
   }) {
     return _repository.saveAccountSyncState(
       favoriteWorks: favoriteWorks,
       historyWorks: historyWorks,
       operations: operations,
       reviewedWorks: reviewedWorks,
+      accountKey: accountKey,
     );
   }
 
@@ -283,10 +293,12 @@ class AsmrPreferencesStore {
     required List<AsmrWork> works,
     required bool favorite,
     required List<AsmrSyncOperation> operations,
+    String accountKey = '',
   }) => _repository.saveFavoriteState(
     works: works,
     favorite: favorite,
     operations: operations,
+    accountKey: accountKey,
   );
 
   Future<void> saveReviewState({
@@ -294,28 +306,29 @@ class AsmrPreferencesStore {
     required bool favorite,
     required bool reviewed,
     AsmrSyncOperation? operation,
+    String accountKey = '',
   }) => _repository.saveReviewState(
     work: work,
     favorite: favorite,
     reviewed: reviewed,
     operation: operation,
+    accountKey: accountKey,
   );
 
-  Future<DateTime?> loadLastSyncAt() async {
+  Future<DateTime?> loadLastSyncAt({required String accountKey}) async {
     return DateTime.tryParse(
-      await _repository.loadSetting(_lastSyncAtKey) ?? '',
+      await _repository.loadSetting('${_lastSyncAtKey}_$accountKey') ?? '',
     );
   }
 
-  Future<void> saveLastSyncAt(DateTime value) async {
-    await _repository.saveSetting(_lastSyncAtKey, value.toIso8601String());
-  }
-
-  Future<bool> isSyncOutboxSeeded() async =>
-      await _repository.loadSetting(_syncOutboxSeededKey) == 'true';
-
-  Future<void> markSyncOutboxSeeded() async {
-    await _repository.saveSetting(_syncOutboxSeededKey, 'true');
+  Future<void> saveLastSyncAt(
+    DateTime value, {
+    required String accountKey,
+  }) async {
+    await _repository.saveSetting(
+      '${_lastSyncAtKey}_$accountKey',
+      value.toIso8601String(),
+    );
   }
 
   List<AsmrCategoryType> _sanitizeCategories(List<String>? raw) {

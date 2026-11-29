@@ -224,6 +224,7 @@ internal class NativePlaybackSession(
     var lastIsPlaying: Boolean = false
     var lastPlayWhenReady: Boolean = false
     var lastPlaybackState: String = "idle"
+    private var releasedPlayerError: String? = null
     var transportCommandId: Long = 0L
     var queueRevision: Long = 0L
     private var lastPublishedSnapshot: Map<String, Any?>? = null
@@ -318,6 +319,7 @@ internal class NativePlaybackSession(
             lastIsPlaying = p.isPlaying
             lastPlayWhenReady = p.playWhenReady
             lastPlaybackState = p.playbackStateName()
+            releasedPlayerError = p.playerError?.message
             syncCurrentMediaItemFromPlayer()
             p.release()
         }
@@ -339,7 +341,7 @@ internal class NativePlaybackSession(
     fun jumpInExistingQueue(args: NativePrepareSessionArguments) {
         val p = checkNotNull(_player) { "Cannot reuse queue without an active player." }
         isTemporary = args.isTemporary
-        val requiresReprepare = audioEffects.apply(args.audioEffects)
+        audioEffects.apply(args.audioEffects)
         val targetIndex = args.queueStartIndex.coerceIn(0, queue.lastIndex)
         val target = queue[targetIndex]
         val targetPositionMs = args.startPositionMs.coerceAtLeast(0L)
@@ -368,9 +370,7 @@ internal class NativePlaybackSession(
             p.playWhenReady = false
         }
         p.seekTo(targetIndex, targetPositionMs)
-        if (requiresReprepare) {
-            reprepareCurrentMediaItem()
-        } else if (p.playbackState == Player.STATE_IDLE ||
+        if (p.playbackState == Player.STATE_IDLE ||
             p.playbackState == Player.STATE_ENDED ||
             p.playerError != null
         ) {
@@ -434,6 +434,7 @@ internal class NativePlaybackSession(
         discardedQueuePrefix: Boolean = false
     ) {
         val descriptors = queue.ifEmpty { listOf(descriptor) }
+        releasedPlayerError = null
         if (descriptors !== this.queue) {
             queueStructure = preparedQueue ?: NativePlaybackQueue(descriptors)
         }
@@ -512,13 +513,8 @@ internal class NativePlaybackSession(
     }
 
     fun applyAudioEffects(effects: NativeAudioEffects) {
-        val requiresReprepare = audioEffects.apply(effects)
-        playerOrNull()?.let { player ->
-            applyAudioEffectsToPlayer(player)
-            if (requiresReprepare) {
-                reprepareCurrentMediaItem()
-            }
-        }
+        audioEffects.apply(effects)
+        playerOrNull()?.let(::applyAudioEffectsToPlayer)
     }
 
     private fun applyVolumeToPlayer(player: ExoPlayer) {
@@ -713,6 +709,7 @@ internal class NativePlaybackSession(
 
     fun clearQueue() {
         releasePlayer()
+        releasedPlayerError = null
         queue = emptyList()
         queueStructure = NativePlaybackQueue(queue)
         currentQueueIndex = 0
@@ -885,7 +882,7 @@ internal class NativePlaybackSession(
             "transportCommandId" to transportCommandId,
             "stopAfterCurrentTrack" to (stopAfterCurrentTrack || timerStopAfterCurrentTrack || stoppedAtTrackBoundary),
             "queueRevision" to queueRevision,
-            "error" to p?.playerError?.message
+            "error" to if (p == null) releasedPlayerError else p.playerError?.message
         )
         if (discardedQueuePrefix) result["discardedQueuePrefix"] = true
         videoDimensionsSnapshot(p)?.let { (videoWidth, videoHeight) ->

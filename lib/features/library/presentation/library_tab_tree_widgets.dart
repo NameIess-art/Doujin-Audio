@@ -477,6 +477,8 @@ class _FolderNodeWidgetState extends ConsumerState<LibraryFolderNodeWidget> {
         ),
       );
     } else {
+      final canExpand =
+          widget.renderChildrenInline || widget.onFolderExpansionChanged != null;
       content = Theme(
         data: AppEntryInkWell.entryTheme(context).copyWith(
           dividerColor: Colors.transparent,
@@ -492,7 +494,8 @@ class _FolderNodeWidgetState extends ConsumerState<LibraryFolderNodeWidget> {
           initiallyExpanded: widget.initiallyExpanded,
           minTileHeight: _childFolderTileHeight,
           visualDensity: const VisualDensity(vertical: -4),
-          enabled: !widget.isSelectionMode,
+          enabled: canExpand && !widget.isSelectionMode,
+          showTrailingIcon: canExpand,
           onExpansionChanged: (expanded) {
             if (_expanded == expanded) return;
             setState(() {

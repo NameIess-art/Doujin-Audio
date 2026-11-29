@@ -3,6 +3,7 @@ import '../../core/widgets/app_transitions.dart';
 import '../../core/widgets/mobile_overlay_inset.dart';
 import 'package:flutter/foundation.dart';
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -15,6 +16,8 @@ import '../../features/library/presentation/work_detail_page.dart';
 import '../../features/player/presentation/active_session_carousel.dart';
 import '../../features/player/presentation/playlist_tab.dart';
 import '../theme/app_styles.dart' show AppSpacing;
+
+const _playbackDockRouteNames = {workDetailRouteName, appSearchRouteName};
 
 typedef RoutedPlaybackDockAppBuilder =
     Widget Function(
@@ -55,15 +58,12 @@ class _RoutedPlaybackDockHostState
     extends ConsumerState<RoutedPlaybackDockHost> {
   final _menuOverlayKey = GlobalKey<OverlayState>();
   final ValueNotifier<int> _routeRevision = ValueNotifier(0);
-  final ValueNotifier<({bool isWorkDetailRoute, bool hasPopups})>
-  _navigatorWrapState = ValueNotifier((
-    isWorkDetailRoute: false,
-    hasPopups: false,
-  ));
+  final ValueNotifier<({String? dockRouteName, bool hasPopups})>
+  _navigatorWrapState = ValueNotifier((dockRouteName: null, hasPopups: false));
   late final _RootPageRouteObserver _routeObserver;
   late final PlaybackDockGeometryController _playbackDockGeometry;
-  OverlayEntry? _routedPlaybackDockEntry;
-  PageRoute<dynamic>? _routedPlaybackDockRoute;
+  final _dockKey = GlobalKey<_RoutedPlaybackDockState>();
+  final _routedPlaybackDockEntries = <PageRoute<dynamic>, OverlayEntry>{};
   bool _routedPlaybackDockSyncScheduled = false;
   @override
   void initState() {
@@ -83,14 +83,14 @@ class _RoutedPlaybackDockHostState
       if (widget.enabled) {
         _scheduleRoutedPlaybackDockSync();
       } else {
-        _removeRoutedPlaybackDock();
+        _removeRoutedPlaybackDocks();
       }
     }
   }
 
   @override
   void dispose() {
-    _removeRoutedPlaybackDock();
+    _removeRoutedPlaybackDocks();
     _routeObserver.dispose();
     if (widget.geometry == null) _playbackDockGeometry.dispose();
     _routeRevision.removeListener(_handleRouteRevisionChanged);
@@ -101,9 +101,7 @@ class _RoutedPlaybackDockHostState
 
   void _handleRouteRevisionChanged() {
     _navigatorWrapState.value = (
-      isWorkDetailRoute:
-          _routeObserver.topRoute?.settings.name == workDetailRouteName ||
-          _routeObserver.isWorkDetailDeparting,
+      dockRouteName: _routeObserver.dockInsetRouteName,
       hasPopups: _routeObserver.hasPopups,
     );
     _syncRoutedPlaybackDock();
@@ -118,7 +116,6 @@ class _RoutedPlaybackDockHostState
   );
 
   void _scheduleRoutedPlaybackDockSync() {
-    _routedPlaybackDockEntry?.markNeedsBuild();
     if (_routedPlaybackDockSyncScheduled) return;
     _routedPlaybackDockSyncScheduled = true;
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -129,97 +126,100 @@ class _RoutedPlaybackDockHostState
 
   void _syncRoutedPlaybackDock() {
     if (!widget.enabled) {
-      _removeRoutedPlaybackDock();
+      _removeRoutedPlaybackDocks();
       return;
     }
-    final workDetailRoute = _routeObserver.lastRouteNamed(workDetailRouteName);
-    if (workDetailRoute == null) {
-      _removeRoutedPlaybackDock();
-      return;
-    }
-    if (_routedPlaybackDockRoute == workDetailRoute &&
-        _routedPlaybackDockEntry != null) {
-      return;
+    final routes = _routeObserver.dockRoutes.toSet();
+    for (final route in _routedPlaybackDockEntries.keys.toList()) {
+      if (!routes.contains(route)) _removeRoutedPlaybackDock(route);
     }
 
-    _removeRoutedPlaybackDock();
     final overlay = widget.navigatorKey.currentState?.overlay;
-    if (overlay == null || workDetailRoute.overlayEntries.isEmpty) {
-      _scheduleRoutedPlaybackDockSync();
-      return;
+    for (final route in routes) {
+      if (_routedPlaybackDockEntries.containsKey(route)) continue;
+      if (overlay == null || route.overlayEntries.isEmpty) {
+        _scheduleRoutedPlaybackDockSync();
+        continue;
+      }
+      final entry = OverlayEntry(
+        maintainState: true,
+        builder: (context) => _buildRoutedPlaybackDockOverlay(context, route),
+      );
+      final pageEntry = route.overlayEntries.last;
+      // Navigator keeps the dock beneath covering pages during transitions.
+      route.overlayEntries.add(entry);
+      _routedPlaybackDockEntries[route] = entry;
+      overlay.insert(entry, above: pageEntry);
     }
-    final entry = OverlayEntry(
-      maintainState: true,
-      builder: _buildRoutedPlaybackDockOverlay,
+    _playbackDockGeometry.setRoutedDockActive(
+      this,
+      _routedPlaybackDockEntries.isNotEmpty,
     );
-    final pageEntry = workDetailRoute.overlayEntries.last;
-    // Navigator keeps a route's entries together during rebuilds and pops.
-    // Owning the dock here leaves every covering page above it until disposal.
-    workDetailRoute.overlayEntries.add(entry);
-    _routedPlaybackDockRoute = workDetailRoute;
-    _routedPlaybackDockEntry = entry;
-    _playbackDockGeometry.setRoutedDockActive(this, true);
-    overlay.insert(entry, above: pageEntry);
   }
 
-  void _removeRoutedPlaybackDock() {
+  void _removeRoutedPlaybackDocks() {
     _playbackDockGeometry.setRoutedDockActive(this, false);
-    final entry = _routedPlaybackDockEntry;
-    final route = _routedPlaybackDockRoute;
-    _routedPlaybackDockEntry = null;
-    _routedPlaybackDockRoute = null;
+    for (final route in _routedPlaybackDockEntries.keys.toList()) {
+      _removeRoutedPlaybackDock(route);
+    }
+  }
+
+  void _removeRoutedPlaybackDock(PageRoute<dynamic> route) {
+    final entry = _routedPlaybackDockEntries.remove(route)!;
     // Popped/removed routes let Navigator remove and dispose their entries.
-    if (entry == null || route == null || !route.isActive) return;
-    if (route.overlayEntries.remove(entry)) {
+    if (route.isActive && route.overlayEntries.remove(entry)) {
       entry.remove();
       entry.dispose();
     }
   }
 
-  Widget _buildRoutedPlaybackDockOverlay(BuildContext context) {
+  Widget _buildRoutedPlaybackDockOverlay(
+    BuildContext context,
+    PageRoute<dynamic> route,
+  ) {
     final size = MediaQuery.sizeOf(context);
     final supportsRoutedDock = size.width >= 300 && size.height >= 300;
+    final isSearch = route.settings.name == appSearchRouteName;
     return Positioned.fill(
       child: RepaintBoundary(
         child: ValueListenableBuilder<int>(
           valueListenable: _routeRevision,
           builder: (context, _, _) {
-            final routeActive = _routeObserver.containsRouteNamed(
-              workDetailRouteName,
-            );
-            final routeAboveWorkDetail = _routeObserver.hasRouteAboveNamed(
-              workDetailRouteName,
-            );
-            final routeDeparting = _routeObserver.isWorkDetailDeparting;
-            final workDetail = _routedPlaybackDockRoute;
+            // Transfer the mounted carousel to the top dock route. A route
+            // without a dock can still cover it through normal overlay order.
+            if (!identical(route, _routeObserver.dockRoute)) {
+              return const SizedBox.shrink();
+            }
+            final routeDeparting = _routeObserver.isDeparting(route);
+            final sharesDock = _routeObserver.sharesDock(route);
             final openedFromPlayback =
-                workDetail != null &&
-                identical(workDetail, _routeObserver.workDetailFromPlayback);
+                !sharesDock &&
+                identical(route, _routeObserver.workDetailFromPlayback);
             final fixedDockVisible = openedFromPlayback
                 ? !routeDeparting &&
-                      !workDetail.offstage &&
-                      workDetail.animation?.status == AnimationStatus.completed
+                      !route.offstage &&
+                      route.animation?.status == AnimationStatus.completed
                 : null;
             return Consumer(
               builder: (context, ref, _) => _RoutedPlaybackDock(
+                key: _dockKey,
                 active:
-                    routeActive &&
+                    (route.isActive || routeDeparting) &&
                     supportsRoutedDock &&
                     ref.watch(
                       mainOverlayUiProvider.select(
                         (state) => state.overlaySessions.isNotEmpty,
                       ),
                     ),
-                covered: routeAboveWorkDetail,
+                covered: _routeObserver.hasRouteAbove(route),
                 departing: routeDeparting,
                 navigatorKey:
                     widget.playbackNavigatorKey ?? widget.navigatorKey,
                 currentRoute: _routeObserver.topRoute,
-                workDetailAnimation: workDetail?.animation,
+                routeAnimation: route.animation,
                 fixedDockVisible: fixedDockVisible,
-                fadeWithWorkDetail:
-                    workDetail != null &&
-                    identical(workDetail, _routeObserver.workDetailFromSearch),
+                sharesDock: sharesDock,
+                isSearch: isSearch,
                 geometry: _playbackDockGeometry,
               ),
             );
@@ -230,7 +230,7 @@ class _RoutedPlaybackDockHostState
   }
 
   Widget _wrapNavigator(BuildContext context, Widget child) {
-    return ValueListenableBuilder<({bool isWorkDetailRoute, bool hasPopups})>(
+    return ValueListenableBuilder<({String? dockRouteName, bool hasPopups})>(
       valueListenable: _navigatorWrapState,
       child: child,
       builder: (context, wrapState, navigatorChild) {
@@ -252,7 +252,7 @@ class _RoutedPlaybackDockHostState
         return Consumer(
           child: stack,
           builder: (context, ref, stackChild) {
-            if (!widget.enabled || !wrapState.isWorkDetailRoute) {
+            if (!widget.enabled || wrapState.dockRouteName == null) {
               return MobileOverlayInset(
                 bottomInset: 0.0,
                 menuOverlayKey: _menuOverlayKey,
@@ -271,12 +271,25 @@ class _RoutedPlaybackDockHostState
                 : false;
             final double routeDockInset;
             if (hasOverlaySessions) {
-              final padding = MediaQuery.paddingOf(context);
-              final dockBottom = padding.bottom > kMobileDockBottomMargin
-                  ? padding.bottom
-                  : kMobileDockBottomMargin;
-              routeDockInset =
-                  kActiveSessionCarouselDockHeight + dockBottom + 6;
+              final isSearch = wrapState.dockRouteName == appSearchRouteName;
+              final padding = isSearch
+                  ? MediaQuery.viewPaddingOf(context)
+                  : MediaQuery.paddingOf(context);
+              final dockBottom = math.max(
+                padding.bottom,
+                kMobileDockBottomMargin,
+              );
+              final keyboardInset = isSearch
+                  ? MediaQuery.viewInsetsOf(context).bottom
+                  : 0.0;
+              // The search viewport already ends at the keyboard's top edge.
+              routeDockInset = math.max(
+                0.0,
+                kActiveSessionCarouselDockHeight +
+                    dockBottom +
+                    6 -
+                    keyboardInset,
+              );
             } else {
               routeDockInset = 0.0;
             }
@@ -305,46 +318,44 @@ class _RootPageRouteObserver extends NavigatorObserver {
   >
   _routeAnimationListeners = {};
   final Set<PageRoute<dynamic>> _departingRoutes = {};
-  final Set<PageRoute<dynamic>> _departingWorkDetailRoutes = {};
+  final Set<PageRoute<dynamic>> _enteringWithDock = {};
   PageRoute<dynamic>? workDetailFromPlayback;
-  PageRoute<dynamic>? workDetailFromSearch;
   bool get hasPopups => _routes.any((route) => route is PopupRoute<dynamic>);
   bool _syncScheduled = false;
   bool _disposed = false;
 
-  PageRoute<dynamic>? get topRoute =>
-      _routes.whereType<PageRoute<dynamic>>().lastOrNull;
-  bool get isWorkDetailDeparting => _departingWorkDetailRoutes.isNotEmpty;
+  PageRoute<dynamic>? get topRoute => _routes
+      .whereType<PageRoute<dynamic>>()
+      .where((route) => !isDeparting(route))
+      .lastOrNull;
+  Iterable<PageRoute<dynamic>> get dockRoutes =>
+      _routes.whereType<PageRoute<dynamic>>().where(_hasPlaybackDock);
+  PageRoute<dynamic>? get dockRoute => dockRoutes.lastOrNull;
 
-  PageRoute<dynamic>? lastRouteNamed(String name) {
-    for (var index = _routes.length - 1; index >= 0; index--) {
-      final route = _routes[index];
-      if (route is PageRoute<dynamic> && route.settings.name == name) {
-        return route;
-      }
-    }
-    if (name == workDetailRouteName && _departingWorkDetailRoutes.isNotEmpty) {
-      return _departingWorkDetailRoutes.last;
-    }
-    return null;
+  String? get dockInsetRouteName {
+    final name = topRoute?.settings.name;
+    return _playbackDockRouteNames.contains(name)
+        ? name
+        : _departingRoutes.where(_hasPlaybackDock).lastOrNull?.settings.name;
   }
 
-  bool containsRouteNamed(String name) =>
-      _routes.any((route) => route.settings.name == name) ||
-      (name == workDetailRouteName && _departingWorkDetailRoutes.isNotEmpty);
+  bool _hasPlaybackDock(Route<dynamic> route) =>
+      _playbackDockRouteNames.contains(route.settings.name);
 
-  bool hasRouteAboveNamed(String name) {
-    final routeIndex = _routes.lastIndexWhere(
-      (route) => route.settings.name == name,
-    );
-    if (routeIndex < 0) {
-      return (name == workDetailRouteName &&
-              _departingWorkDetailRoutes.isNotEmpty) ||
-          _departingRoutes.isNotEmpty;
-    }
-    return routeIndex < _routes.length - 1 ||
-        _departingRoutes.isNotEmpty ||
-        (name != workDetailRouteName && _departingWorkDetailRoutes.isNotEmpty);
+  bool isDeparting(PageRoute<dynamic> route) =>
+      _departingRoutes.contains(route);
+
+  bool hasRouteAbove(PageRoute<dynamic> route) =>
+      _routes.indexOf(route) < _routes.length - 1;
+
+  bool sharesDock(PageRoute<dynamic> route) {
+    if (!isDeparting(route) && _enteringWithDock.contains(route)) return true;
+    final previous = _routes
+        .take(_routes.indexOf(route))
+        .whereType<PageRoute<dynamic>>()
+        .where((route) => !isDeparting(route))
+        .lastOrNull;
+    return previous != null && _hasPlaybackDock(previous);
   }
 
   void _sync() {
@@ -370,7 +381,7 @@ class _RootPageRouteObserver extends NavigatorObserver {
     }
     _routeAnimationListeners.clear();
     _departingRoutes.clear();
-    _departingWorkDetailRoutes.clear();
+    _enteringWithDock.clear();
   }
 
   void _trackAnimation(TransitionRoute<dynamic> route) {
@@ -379,11 +390,18 @@ class _RootPageRouteObserver extends NavigatorObserver {
       return;
     }
     void listener(AnimationStatus status) {
+      // HeroController temporarily reports a completed animation while
+      // measuring the incoming page offstage.
+      if (status == AnimationStatus.completed &&
+          route is ModalRoute<dynamic> &&
+          route.offstage) {
+        return;
+      }
       if (status == AnimationStatus.completed ||
           status == AnimationStatus.dismissed) {
+        _enteringWithDock.remove(route);
         if (status == AnimationStatus.dismissed) {
-          _departingRoutes.remove(route);
-          _departingWorkDetailRoutes.remove(route);
+          if (_departingRoutes.remove(route)) _routes.remove(route);
           if (route is PopupRoute<dynamic> && !route.isActive) {
             // completed waits for overlay disposal; stop tracking the popup
             // as soon as Navigator finalizes it instead.
@@ -404,11 +422,9 @@ class _RootPageRouteObserver extends NavigatorObserver {
   void _untrackAnimation(TransitionRoute<dynamic> route) {
     final listener = _routeAnimationListeners.remove(route);
     listener?.$1.removeStatusListener(listener.$2);
+    _enteringWithDock.remove(route);
     if (identical(route, workDetailFromPlayback)) {
       workDetailFromPlayback = null;
-    }
-    if (identical(route, workDetailFromSearch)) {
-      workDetailFromSearch = null;
     }
   }
 
@@ -428,13 +444,19 @@ class _RootPageRouteObserver extends NavigatorObserver {
       );
     }
     if (route case final PageRoute<dynamic> pageRoute) {
+      final source = topRoute;
+      if (source != null &&
+          _hasPlaybackDock(source) &&
+          _hasPlaybackDock(pageRoute) &&
+          pageRoute.animation?.isCompleted == false) {
+        // A stack reset can remove the source before the incoming animation
+        // finishes. The card is already expanded throughout that entrance.
+        _enteringWithDock.add(pageRoute);
+      }
       // A stack reset can already exclude playback from previousRoute.
-      if (pageRoute.settings.name == workDetailRouteName) {
-        if (topRoute is SessionDetailRoute) {
-          workDetailFromPlayback = pageRoute;
-        } else if (topRoute?.settings.name == appSearchRouteName) {
-          workDetailFromSearch = pageRoute;
-        }
+      if (pageRoute.settings.name == workDetailRouteName &&
+          source is SessionDetailRoute) {
+        workDetailFromPlayback = pageRoute;
       }
       _routes.add(pageRoute);
       _trackAnimation(pageRoute);
@@ -451,23 +473,21 @@ class _RootPageRouteObserver extends NavigatorObserver {
       _sync();
     }
     if (route is PageRoute<dynamic>) {
-      final isWorkDetail = route.settings.name == workDetailRouteName;
-      final workDetailIndex = _routes.lastIndexWhere(
-        (candidate) => candidate.settings.name == workDetailRouteName,
-      );
-      if (isWorkDetail && route.reverseTransitionDuration > Duration.zero) {
-        _departingWorkDetailRoutes.add(route);
-      } else if (workDetailIndex >= 0 &&
-          _routes.indexOf(route) > workDetailIndex &&
+      final dockIndex = _routes.indexWhere(_hasPlaybackDock);
+      if (dockIndex >= 0 &&
+          _routes.indexOf(route) >= dockIndex &&
+          route.animation?.isDismissed == false &&
           route.reverseTransitionDuration > Duration.zero) {
+        // The departing page keeps its overlay entry above the destination
+        // until its last frame. Preserve the same order for dock ownership.
         _departingRoutes.add(route);
+      } else {
+        _routes.remove(route);
       }
-      _routes.remove(route);
       _sync();
       unawaited(
         route.completed.then((_) {
-          _departingRoutes.remove(route);
-          _departingWorkDetailRoutes.remove(route);
+          if (_departingRoutes.remove(route)) _routes.remove(route);
           _untrackAnimation(route);
           _syncImmediately();
         }),
@@ -485,7 +505,6 @@ class _RootPageRouteObserver extends NavigatorObserver {
     if (route is PageRoute<dynamic>) {
       _routes.remove(route);
       _departingRoutes.remove(route);
-      _departingWorkDetailRoutes.remove(route);
       _untrackAnimation(route);
       _sync();
     }
@@ -496,7 +515,6 @@ class _RootPageRouteObserver extends NavigatorObserver {
     if (oldRoute is TransitionRoute<dynamic>) {
       _untrackAnimation(oldRoute);
       _departingRoutes.remove(oldRoute);
-      _departingWorkDetailRoutes.remove(oldRoute);
       final index = _routes.indexOf(oldRoute);
       if (index >= 0) {
         if (newRoute is TransitionRoute<dynamic>) {
@@ -516,13 +534,15 @@ class _RootPageRouteObserver extends NavigatorObserver {
 
 class _RoutedPlaybackDock extends ConsumerStatefulWidget {
   const _RoutedPlaybackDock({
+    super.key,
     required this.active,
     required this.covered,
     required this.navigatorKey,
     required this.currentRoute,
-    required this.workDetailAnimation,
+    required this.routeAnimation,
     required this.fixedDockVisible,
-    required this.fadeWithWorkDetail,
+    required this.sharesDock,
+    required this.isSearch,
     required this.geometry,
     this.departing = false,
   });
@@ -532,10 +552,11 @@ class _RoutedPlaybackDock extends ConsumerStatefulWidget {
   final bool departing;
   final GlobalKey<NavigatorState> navigatorKey;
   final Route<dynamic>? currentRoute;
-  final Animation<double>? workDetailAnimation;
+  final Animation<double>? routeAnimation;
   // Other entrances retain the motion from the main playback dock.
   final bool? fixedDockVisible;
-  final bool fadeWithWorkDetail;
+  final bool sharesDock;
+  final bool isSearch;
   final PlaybackDockGeometryController geometry;
 
   @override
@@ -545,14 +566,13 @@ class _RoutedPlaybackDock extends ConsumerStatefulWidget {
 
 class _RoutedPlaybackDockState extends ConsumerState<_RoutedPlaybackDock> {
   static const _duration = kAppFadeDuration;
-  Timer? _hideTimer;
-  late bool _visible = widget.active;
   bool _expanded = false;
   bool _expansionScheduled = false;
   bool _lastIsLandscapeDock = false;
   bool _raisedDockEntered = false;
   late bool _fixedDockShown = widget.active && widget.fixedDockVisible == true;
   (Size, Rect)? _returnGeometry;
+  double _returnProgressStart = 1;
 
   @override
   void initState() {
@@ -575,7 +595,7 @@ class _RoutedPlaybackDockState extends ConsumerState<_RoutedPlaybackDock> {
 
   void _handleGeometryChanged() {
     if (mounted &&
-        _visible &&
+        widget.active &&
         !UiInteractionCoordinator.instance.isInteracting) {
       setState(() {});
     }
@@ -590,23 +610,21 @@ class _RoutedPlaybackDockState extends ConsumerState<_RoutedPlaybackDock> {
     }
     if (widget.departing != oldWidget.departing) {
       _returnGeometry = null;
-      if (widget.departing) _expanded = false;
+      // A replacement can start returning to the main page before its
+      // entrance finishes, although the shared card was already expanded.
+      _returnProgressStart =
+          widget.departing && oldWidget.sharesDock && !widget.sharesDock
+          ? widget.routeAnimation?.value ?? 1
+          : 1;
+      if (widget.departing && !widget.sharesDock) _expanded = false;
     }
     if (!widget.active || widget.fixedDockVisible == null) {
       _fixedDockShown = false;
     } else if (widget.fixedDockVisible == true) {
       _fixedDockShown = true;
     }
-    if (widget.active == oldWidget.active) return;
-    _hideTimer?.cancel();
-    if (widget.active) {
-      _visible = true;
-      _expanded = false;
-      _scheduleExpansion();
-      return;
-    }
-    _expanded = false;
-    _visible = false;
+    if (!widget.active) _expanded = false;
+    if (widget.active && !widget.departing) _scheduleExpansion();
   }
 
   void _scheduleExpansion() {
@@ -615,7 +633,7 @@ class _RoutedPlaybackDockState extends ConsumerState<_RoutedPlaybackDock> {
         !_lastIsLandscapeDock ||
         !widget.geometry.mainDockCollapsed ||
         widget.fixedDockVisible != null ||
-        widget.fadeWithWorkDetail) {
+        widget.sharesDock) {
       return;
     }
     _expansionScheduled = true;
@@ -644,7 +662,6 @@ class _RoutedPlaybackDockState extends ConsumerState<_RoutedPlaybackDock> {
 
   @override
   void dispose() {
-    _hideTimer?.cancel();
     widget.geometry.removeListener(_handleGeometryChanged);
     super.dispose();
   }
@@ -660,39 +677,41 @@ class _RoutedPlaybackDockState extends ConsumerState<_RoutedPlaybackDock> {
         MediaQuery.orientationOf(context) == Orientation.landscape ||
         size.width >= 980;
     final supported = size.width >= 300 && size.height >= 300;
-    if (!widget.active || !_visible || !supported || sessions.isEmpty) {
+    if (!widget.active || !supported || sessions.isEmpty) {
       return const SizedBox.shrink();
     }
     final disableAnimations = MediaQuery.disableAnimationsOf(context);
     final duration = disableAnimations ? Duration.zero : _duration;
     final hasFixedEntrance = widget.fixedDockVisible != null;
-    final fixedAtBottom =
-        widget.fadeWithWorkDetail || (hasFixedEntrance && !widget.departing);
-    final searchAnimation = widget.fadeWithWorkDetail
-        ? widget.workDetailAnimation
-        : null;
+    final openedFromPlayback = hasFixedEntrance && !widget.departing;
+    final stationary = widget.sharesDock || openedFromPlayback;
+    final keyboardInset = widget.isSearch
+        ? MediaQuery.viewInsetsOf(context).bottom
+        : 0.0;
     final ignoreInput =
         widget.covered ||
-        (searchAnimation != null && !searchAnimation.isCompleted);
-    Widget reveal(Widget dock) {
-      if (searchAnimation != null && duration != Duration.zero) {
-        return FadeTransition(
-          opacity: searchAnimation.drive(CurveTween(curve: kAppFadeCurve)),
-          child: dock,
-        );
-      }
-      if (!hasFixedEntrance) return dock;
-      return AppDeferredFade(
-        visible: _fixedDockShown,
-        fadeInDuration: widget.departing ? Duration.zero : _duration,
-        child: dock,
-      );
-    }
+        widget.departing ||
+        keyboardInset > 0 ||
+        (widget.isSearch && widget.routeAnimation?.isCompleted == false);
+    Widget dockInteraction(Widget child) => IgnorePointer(
+      key: const ValueKey('routed_playback_dock_interaction'),
+      ignoring: ignoreInput,
+      child: ExcludeFocus(
+        excluding: ignoreInput,
+        child: ExcludeSemantics(excluding: ignoreInput, child: child),
+      ),
+    );
+    Widget reveal(Widget dock) => AppDeferredFade(
+      visible: !hasFixedEntrance || _fixedDockShown,
+      fadeInDuration: openedFromPlayback ? _duration : Duration.zero,
+      child: dock,
+    );
 
-    final padding = MediaQuery.paddingOf(context);
-    final bottom = padding.bottom > kMobileDockBottomMargin
-        ? padding.bottom
-        : kMobileDockBottomMargin;
+    // The platform keyboard overlays the search route's screen-aligned card.
+    final padding = widget.isSearch
+        ? MediaQuery.viewPaddingOf(context)
+        : MediaQuery.paddingOf(context);
+    final bottom = math.max(padding.bottom, kMobileDockBottomMargin);
     ref.watch(appLanguageStateProvider);
     final i18n = ref.read(appLanguageProviderInstanceProvider);
 
@@ -743,13 +762,14 @@ class _RoutedPlaybackDockState extends ConsumerState<_RoutedPlaybackDock> {
             kActiveSessionCarouselDockHeight,
           );
       final Rect dockRect;
-      if (fixedAtBottom) {
+      if (openedFromPlayback) {
         dockRect = expandedRect.shift(
           Offset(0, size.height - bottom - expandedRect.bottom),
         );
       } else {
         dockRect =
-            (_expanded && !widget.departing) ||
+            widget.sharesDock ||
+                (_expanded && !widget.departing) ||
                 !widget.geometry.mainDockCollapsed
             ? expandedRect
             : sourceRect;
@@ -758,14 +778,12 @@ class _RoutedPlaybackDockState extends ConsumerState<_RoutedPlaybackDock> {
       final dock = SizedBox(
         width: size.width,
         height: size.height,
-        child: IgnorePointer(
-          key: const ValueKey<String>('routed_playback_dock_interaction'),
-          ignoring: ignoreInput,
-          child: Stack(
+        child: dockInteraction(
+          Stack(
             fit: StackFit.expand,
             children: [
               AnimatedPositioned(
-                duration: fixedAtBottom ? Duration.zero : duration,
+                duration: stationary ? Duration.zero : duration,
                 curve: Curves.easeOutCubic,
                 left: bounds.left,
                 top: bounds.top,
@@ -776,7 +794,7 @@ class _RoutedPlaybackDockState extends ConsumerState<_RoutedPlaybackDock> {
                   child: Listener(
                     behavior: HitTestBehavior.opaque,
                     child: ClipRRect(
-                      key: const ValueKey<String>('routed_playback_dock'),
+                      key: const ValueKey('routed_playback_dock'),
                       borderRadius: dockBorderRadius,
                       child: !widget.geometry.mainDockCollapsed
                           ? RepaintBoundary(child: dockContent())
@@ -817,9 +835,9 @@ class _RoutedPlaybackDockState extends ConsumerState<_RoutedPlaybackDock> {
           ),
       size,
     );
-    final animation = fixedAtBottom
+    final animation = stationary
         ? kAlwaysCompleteAnimation
-        : widget.workDetailAnimation ??
+        : widget.routeAnimation ??
               (widget.departing
                   ? kAlwaysDismissedAnimation
                   : kAlwaysCompleteAnimation);
@@ -845,10 +863,8 @@ class _RoutedPlaybackDockState extends ConsumerState<_RoutedPlaybackDock> {
             ),
           )
         : null;
-    final dock = IgnorePointer(
-      key: const ValueKey<String>('routed_playback_dock_interaction'),
-      ignoring: ignoreInput,
-      child: AnimatedBuilder(
+    final dock = dockInteraction(
+      AnimatedBuilder(
         animation: animation,
         child: RepaintBoundary(
           child: isRaised
@@ -862,8 +878,12 @@ class _RoutedPlaybackDockState extends ConsumerState<_RoutedPlaybackDock> {
           final curve = isRaised ? Curves.easeInOutCubic : Curves.easeOutCubic;
           final progress = disableAnimations
               ? 1.0
-              : curve.transform(animation.value);
-          if (!fixedAtBottom &&
+              : curve.transform(
+                  _returnProgressStart > 0
+                      ? (animation.value / _returnProgressStart).clamp(0.0, 1.0)
+                      : animation.value,
+                );
+          if (!stationary &&
               isRaised &&
               !widget.departing &&
               animation.status != AnimationStatus.reverse) {
@@ -872,7 +892,7 @@ class _RoutedPlaybackDockState extends ConsumerState<_RoutedPlaybackDock> {
           // A completed detail page returns with the upward motion. An
           // interrupted entry retraces the fold from its current frame.
           final folding =
-              !fixedAtBottom &&
+              !stationary &&
               isRaised &&
               !(widget.departing && (_raisedDockEntered || _fixedDockShown));
           final bounds = Rect.lerp(source, target, progress)!;
@@ -937,7 +957,7 @@ class _RoutedPlaybackDockState extends ConsumerState<_RoutedPlaybackDock> {
                   child: Listener(
                     behavior: HitTestBehavior.opaque,
                     child: ClipRRect(
-                      key: const ValueKey<String>('routed_playback_dock'),
+                      key: const ValueKey('routed_playback_dock'),
                       borderRadius: dockBorderRadius,
                       child: content,
                     ),

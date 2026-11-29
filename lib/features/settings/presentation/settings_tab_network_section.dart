@@ -453,10 +453,14 @@ class _NetworkSettingsControlsState
                   spacing: AppSpacing.xs,
                   children: [
                     Expanded(
-                      child: TextButton(
+                      child: AppPillButton.outlined(
                         onPressed: _saving
                             ? null
                             : () => _applyDns(reset: true),
+                        style: ButtonStyle(
+                          minimumSize:
+                              FilledButtonTheme.of(context).style?.minimumSize,
+                        ),
                         child: Text(i18n.tr('network_reset_dns')),
                       ),
                     ),

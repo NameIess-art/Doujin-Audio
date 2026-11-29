@@ -1342,13 +1342,18 @@ void main() {
           ..addChild(
             FolderNode('Nested', '/library/Work/Disc/Nested', depth: 2),
           );
+        bool? expanded;
         await tester.pumpWidget(
           fixture.build(
             MediaQuery(
               data: const MediaQueryData(disableAnimations: true),
               child: ListView(
                 children: [
-                  LibraryTreeItem(node: folder, renderChildrenInline: false),
+                  LibraryTreeItem(
+                    node: folder,
+                    renderChildrenInline: false,
+                    onFolderExpansionChanged: (_, value) => expanded = value,
+                  ),
                 ],
               ),
             ),
@@ -1357,6 +1362,7 @@ void main() {
         await tester.pump();
         await tester.tap(find.text('Disc'));
         await tester.pump();
+        expect(expanded, isTrue);
         final arrow = find.ancestor(
           of: find.byIcon(Icons.expand_more_rounded),
           matching: find.byType(RotationTransition),
@@ -3141,18 +3147,28 @@ void main() {
   testWidgets('library search results support multi-selection mode', (
     WidgetTester tester,
   ) async {
+    const safeBottom = 20.0;
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(320, 700);
+    tester.view.padding = const FakeViewPadding(bottom: safeBottom);
+    tester.view.viewPadding = const FakeViewPadding(bottom: safeBottom);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetPadding);
+    addTearDown(tester.view.resetViewPadding);
     final fixture = AppRuntimeWidgetTestFixture();
     addTearDown(fixture.dispose);
     const folderPath = '/library/search-selection';
     fixture.runtimeGraph.library.addWatchedFolder(folderPath, notify: false);
     fixture.runtimeGraph.library.addTracks(
       <MusicTrack>[
-        testMusicTrack(
-          name: 'Selectable search work',
-          path: '$folderPath/track.mp3',
-          groupKey: folderPath,
-          groupTitle: 'Selectable search work',
-        ),
+        for (var index = 0; index < 14; index++)
+          testMusicTrack(
+            name: 'Selectable track $index',
+            path: '$folderPath/track$index.mp3',
+            groupKey: folderPath,
+            groupTitle: 'Selectable search work',
+          ),
       ],
       persist: false,
     );
@@ -3171,7 +3187,7 @@ void main() {
     await pumpAndSettleWithAsync(tester);
     await tester.enterText(
       find.byKey(const ValueKey('app_search_field')),
-      'Selectable',
+      'Selectable track',
     );
     await tester.testTextInput.receiveAction(TextInputAction.search);
     await pumpUntilFound(
@@ -3187,11 +3203,40 @@ void main() {
       of: searchFolder,
       matching: find.text('search-selection', findRichText: true),
     );
+    final firstTrack = find.byKey(
+      const ValueKey('search_$folderPath/track0.mp3'),
+    );
+    expect(firstTrack, findsOneWidget);
+    final results = find.byKey(const ValueKey('library_search_results_all'));
+    final scroll = tester.widget<ScrollView>(results).controller!;
+    final searchField = find.byKey(const ValueKey('app_search_field_shell'));
+    final headerBottom = tester.getRect(searchField).bottom;
+    expect(
+      tester.getRect(searchFolder).top - headerBottom,
+      AppPageHeaderMetrics.firstContentSpacing,
+    );
+    scroll.jumpTo(12);
+    await tester.pump();
+    final initialTop = tester.getTopLeft(searchFolder).dy;
     await tester.longPress(searchFolderTitle);
     await pumpAndSettleWithAsync(tester);
+    expect(firstTrack, findsOneWidget);
+    expect(tester.getTopLeft(searchFolder).dy, initialTop);
+    expect(scroll.offset, 12 + AppPageHeaderMetrics.secondRowOffset);
+    final batchHeader = find.byKey(
+      const ValueKey<String>('library_search_batch_selection_header'),
+    );
     expect(
-      find.byKey(
-        const ValueKey<String>('library_search_batch_selection_header'),
+      tester.getRect(batchHeader).bottom,
+      headerBottom + AppPageHeaderMetrics.secondRowOffset,
+    );
+    final exitSelection = find.byKey(
+      const ValueKey('library_search_exit_selection_button'),
+    );
+    expect(exitSelection.hitTestable(), findsOneWidget);
+    expect(
+      find.bySemanticsLabel(
+        fixture.languageProvider.tr('selected_count', {'count': '1'}),
       ),
       findsOneWidget,
     );
@@ -3209,6 +3254,9 @@ void main() {
       IconTheme.of(batchRemoveContext).color,
       Theme.of(batchRemoveContext).colorScheme.error,
     );
+    await tester.ensureVisible(batchRemoveIcon);
+    await tester.pumpAndSettle();
+    expect(batchRemoveIcon.hitTestable(), findsOneWidget);
     final batchPinButton = find.byKey(
       const ValueKey<String>('library_search_batch_pin_button'),
     );
@@ -3231,6 +3279,8 @@ void main() {
       fixture.settingsRepository.pinnedLibraryPaths,
       contains(PathMatcher.normalize(folderPath)),
     );
+    expect(tester.getTopLeft(searchFolder).dy, initialTop);
+    expect(scroll.offset, 12);
 
     await tester.longPress(searchFolderTitle);
     await pumpAndSettleWithAsync(tester);
@@ -3261,6 +3311,31 @@ void main() {
       fixture.settingsRepository.pinnedLibraryPaths,
       isNot(contains(PathMatcher.normalize(folderPath))),
     );
+    scroll.jumpTo(scroll.position.maxScrollExtent);
+    await tester.pumpAndSettle();
+    final lastTrack = find.byKey(
+      const ValueKey('search_$folderPath/track13.mp3'),
+    );
+    expect(
+      tester.getRect(results).bottom - tester.getRect(lastTrack).bottom,
+      closeTo(safeBottom + AppSpacing.md, 0.5),
+    );
+
+    tester.view.physicalSize = const Size(320, 1600);
+    await tester.pumpAndSettle();
+    scroll.jumpTo(0);
+    await tester.pumpAndSettle();
+    expect(scroll.position.maxScrollExtent, 0);
+    await tester.longPress(searchFolderTitle);
+    await pumpAndSettleWithAsync(tester);
+    expect(scroll.offset, 0);
+    expect(
+      tester.getRect(searchFolder).top - tester.getRect(batchHeader).bottom,
+      AppPageHeaderMetrics.firstContentSpacing,
+    );
+    await tester.tap(exitSelection);
+    await pumpAndSettleWithAsync(tester);
+    expect(scroll.offset, 0);
     await finishLibraryTest(tester, fixture);
   });
 

@@ -106,6 +106,7 @@ class AsmrDownloadOutputStore {
     final isSaf = PathMatcher.isContentUri(workRootPath);
 
     final filesToDelete = <String>{...?createdOutputPaths[task.work.workKey]};
+    final localFilesRemoved = <String>{};
 
     // JSON documents must be deleted with their recorded revision. A skipped
     // file, or a document changed after download, belongs to the user.
@@ -121,6 +122,9 @@ class AsmrDownloadOutputStore {
           deleted.error ?? 'Unable to delete downloaded JSON.',
           entry.key,
         );
+      }
+      if (!isSaf && deleted.status != JsonDocumentDeleteStatus.conflict) {
+        localFilesRemoved.add(entry.key);
       }
     }
 
@@ -141,70 +145,60 @@ class AsmrDownloadOutputStore {
         if (targetPath.endsWith('.doujin.part')) {
           await deleteFileIfPresent(localDownloadFile('$targetPath.etag'));
         }
+        if (!isSaf) localFilesRemoved.add(targetPath);
       }
     }
 
-    // Prune newly-empty directories on local filesystem.
-    if (!isSaf) {
-      final normalizedWorkRoot = path.normalize(path.absolute(workRootPath));
-      final normalizedDestRoot = path.normalize(
-        path.absolute(task.destinationRoot),
+    if (localFilesRemoved.isEmpty) return;
+    final workRoot = path.normalize(
+      path.absolute(stripWindowsExtendedLocalPath(workRootPath)),
+    );
+    final destination = path.normalize(
+      path.absolute(stripWindowsExtendedLocalPath(task.destinationRoot)),
+    );
+    final pruneWorkRoot =
+        !path.equals(workRoot, destination) &&
+        workRoot != path.rootPrefix(workRoot);
+    // Only ancestors of owned files may have been emptied by this cleanup.
+    final directories = <String>{};
+    for (final file in localFilesRemoved) {
+      final normalized = path.normalize(
+        path.absolute(stripWindowsExtendedLocalPath(file)),
       );
-      if (normalizedWorkRoot != normalizedDestRoot) {
-        await _pruneEmptyDirectory(localDownloadDirectory(workRootPath));
-      } else {
-        final directory = localDownloadDirectory(workRootPath);
-        if (await directory.exists()) {
-          try {
-            await for (final entity in directory.list(followLinks: false)) {
-              if (entity is Directory) {
-                await _pruneEmptyDirectory(entity);
-              }
-            }
-          } catch (_) {
-            // Directory pruning is best-effort during cleanup.
-          }
-        }
+      if (!path.isWithin(workRoot, normalized)) continue;
+      var directory = path.dirname(normalized);
+      while (!path.equals(directory, workRoot)) {
+        if (!directories.add(directory)) break;
+        directory = path.dirname(directory);
       }
+      if (pruneWorkRoot) directories.add(workRoot);
+    }
+    final deepestFirst = directories.toList()
+      ..sort((a, b) => b.length.compareTo(a.length));
+    for (final directory in deepestFirst) {
+      await _pruneEmptyDirectory(localDownloadDirectory(directory));
     }
   }
 
-  Future<bool> _pruneEmptyDirectory(Directory directory) async {
+  Future<void> _pruneEmptyDirectory(Directory directory) async {
     try {
-      if (!await directory.exists()) return true;
-      final normalized = path.normalize(
-        path.absolute(stripWindowsExtendedLocalPath(directory.path)),
-      );
-      if (normalized == path.rootPrefix(normalized)) {
-        return false;
+      if (await FileSystemEntity.type(directory.path, followLinks: false) !=
+              FileSystemEntityType.directory ||
+          !await directory.list(followLinks: false).isEmpty) {
+        return;
       }
-      var hasEntries = false;
-      await for (final entity in directory.list(followLinks: false)) {
-        if (entity is Directory) {
-          final childIsEmpty = await _pruneEmptyDirectory(entity);
-          if (!childIsEmpty) {
-            hasEntries = true;
-          }
-        } else {
-          hasEntries = true;
-        }
-      }
-      if (!hasEntries) {
-        for (var attempt = 0; attempt < 3; attempt++) {
-          try {
-            await directory.delete();
-            return true;
-          } catch (_) {
-            if (attempt < 2) {
-              await Future<void>.delayed(const Duration(milliseconds: 40));
-            }
+      for (var attempt = 0; attempt < 3; attempt++) {
+        try {
+          await directory.delete();
+          return;
+        } on FileSystemException {
+          if (attempt < 2) {
+            await Future<void>.delayed(const Duration(milliseconds: 40));
           }
         }
-        return false;
       }
-      return false;
-    } catch (_) {
-      return false;
+    } on FileSystemException {
+      // Directory pruning is best-effort during cleanup.
     }
   }
 

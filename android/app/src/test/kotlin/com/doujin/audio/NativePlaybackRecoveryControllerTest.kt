@@ -607,12 +607,14 @@ class NativePlaybackRecoveryControllerTest {
 
         environment.runFirst(2_000L)
         environment.runFirst(6_000L)
+        assertTrue(host.abandonedRecoveries.isEmpty())
         environment.runFirst(2_000L)
 
         assertFalse(controller.isIntended("player"))
         assertFalse(controller.isPending("player"))
         assertFalse(controller.shouldKeepAlive())
         assertFalse(environment.listening)
+        assertEquals(listOf("player"), host.abandonedRecoveries)
         assertEquals(listOf("player"), host.recoveryTimeouts)
         assertTrue(environment.tasks.isEmpty())
     }
@@ -633,6 +635,7 @@ class NativePlaybackRecoveryControllerTest {
         assertFalse(controller.isIntended("player"))
         assertFalse(controller.isPending("player"))
         assertFalse(environment.listening)
+        assertEquals(listOf("player"), host.abandonedRecoveries)
         assertTrue(environment.tasks.isEmpty())
     }
 
@@ -655,6 +658,7 @@ class NativePlaybackRecoveryControllerTest {
         assertEquals(0, host.requestAudioFocusCalls)
         assertFalse(controller.isIntended("player"))
         assertFalse(controller.isPending("player"))
+        assertEquals(listOf("player"), host.abandonedRecoveries)
     }
 
     @Test
@@ -1032,6 +1036,7 @@ private class FakeRecoveryHost(
     var onRequestAudioFocus: () -> Unit = {}
     var onEnsurePlayer: ((NativePlaybackSession) -> ExoPlayer)? = null
     var onHealthSample: (String, Long) -> NativePlaybackHealthSample? = { _, _ -> null }
+    val abandonedRecoveries = mutableListOf<String>()
     val recoveryTimeouts = mutableListOf<String>()
     var foregroundPlaybackAllowed = true
     var deferPreparation = false
@@ -1068,6 +1073,9 @@ private class FakeRecoveryHost(
         foregroundPlaybackAllowed
     override fun ensurePlayer(session: NativePlaybackSession): ExoPlayer =
         onEnsurePlayer?.invoke(session) ?: error("unused")
+    override fun onPlaybackRecoveryAbandoned(sessionId: String) {
+        abandonedRecoveries += sessionId
+    }
     override fun onRecoveryTimedOut(sessionId: String) {
         recoveryTimeouts += sessionId
     }

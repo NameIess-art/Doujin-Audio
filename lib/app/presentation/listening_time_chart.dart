@@ -171,8 +171,8 @@ class _ListeningTimeChartState extends State<ListeningTimeChart> {
   List<ListeningDay>? _aggregatedDays;
   ListeningInterval? _aggregatedInterval;
   DateTime? _aggregatedDay;
-  DateTime? _aggregatedSelected;
   List<ListeningPeriod> _periods = const [];
+  (DateTime, List<ListeningPeriod>)? _extendedPeriods;
   int _maximum = 1;
   MaterialLocalizations? _formattedLocalizations;
   ListeningInterval? _formattedInterval;
@@ -212,14 +212,9 @@ class _ListeningTimeChartState extends State<ListeningTimeChart> {
     final day = DateTime(now.year, now.month, now.day);
     if (!identical(_aggregatedDays, widget.days) ||
         _aggregatedInterval != _interval ||
-        _aggregatedDay != day ||
-        _aggregatedSelected != _selected) {
-      _periods = aggregateListeningPeriods(
-        widget.days,
-        _interval,
-        now: now,
-        includeDate: _selected,
-      );
+        _aggregatedDay != day) {
+      _periods = aggregateListeningPeriods(widget.days, _interval, now: now);
+      _extendedPeriods = null;
       _maximum = _periods.fold<int>(
         1,
         (value, period) => math.max(value, period.duration.inMilliseconds),
@@ -227,8 +222,25 @@ class _ListeningTimeChartState extends State<ListeningTimeChart> {
       _aggregatedDays = widget.days;
       _aggregatedInterval = _interval;
       _aggregatedDay = day;
-      _aggregatedSelected = _selected;
     }
+    final selected = _selected;
+    if (selected != null &&
+        (selected.isBefore(_periods.first.start) ||
+            !selected.isBefore(_periods.last.end))) {
+      if (_extendedPeriods?.$1 != selected) {
+        _extendedPeriods = (
+          selected,
+          aggregateListeningPeriods(
+            widget.days,
+            _interval,
+            now: now,
+            includeDate: selected,
+          ),
+        );
+      }
+      return _extendedPeriods!.$2;
+    }
+    _extendedPeriods = null;
     return _periods;
   }
 
@@ -251,17 +263,13 @@ class _ListeningTimeChartState extends State<ListeningTimeChart> {
       final controller = _scrollController;
       if (!mounted || controller == null || !controller.hasClients) return;
       final periods = _currentPeriods();
-      final selectedIndex = periods.indexWhere(
-        (period) => _containsSelection(period),
-      );
+      final selectedIndex = _selectedPeriodIndex(periods);
       final heatmap = widget.style == ListeningChartStyle.heatmap;
       final position = controller.position;
       final extent = heatmap
           ? _heatmapExtent
           : _barExtent(position.viewportDimension);
-      final periodsAfterSelection = selectedIndex < 0
-          ? 0
-          : periods.length - 1 - selectedIndex;
+      final periodsAfterSelection = periods.length - 1 - selectedIndex;
       final reversedIndex = heatmap
           ? periodsAfterSelection ~/ _heatmapRows
           : periodsAfterSelection;
@@ -284,6 +292,24 @@ class _ListeningTimeChartState extends State<ListeningTimeChart> {
       _selected != null &&
       !_selected!.isBefore(period.start) &&
       _selected!.isBefore(period.end);
+
+  int _selectedPeriodIndex(List<ListeningPeriod> periods) {
+    final selected = _selected;
+    if (selected == null) return periods.length - 1;
+    var low = 0;
+    var high = periods.length;
+    while (low < high) {
+      final middle = (low + high) ~/ 2;
+      if (selected.isBefore(periods[middle].end)) {
+        high = middle;
+      } else {
+        low = middle + 1;
+      }
+    }
+    return low < periods.length && !selected.isBefore(periods[low].start)
+        ? low
+        : periods.length - 1;
+  }
 
   Future<void> _selectDate(
     List<ListeningPeriod> periods,
@@ -321,9 +347,7 @@ class _ListeningTimeChartState extends State<ListeningTimeChart> {
     final heatmap = chartStyle == ListeningChartStyle.heatmap;
     final periods = _currentPeriods();
     final maximum = _maximum;
-    final selected = _selected == null
-        ? periods.last
-        : periods.where(_containsSelection).firstOrNull ?? periods.last;
+    final selected = periods[_selectedPeriodIndex(periods)];
     final localizations = MaterialLocalizations.of(context);
     final disableAnimations = MediaQuery.disableAnimationsOf(context);
     _syncFormatCaches(localizations, interval, i18n.locale);

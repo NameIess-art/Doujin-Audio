@@ -41,7 +41,7 @@ void main() {
                     padding: EdgeInsets.only(
                       top: AppSearchPageScaffold.controlsTopInset(
                         context,
-                        hasCategories: hasCategories,
+                        hasSecondRow: hasCategories,
                       ),
                     ),
                     children: const [

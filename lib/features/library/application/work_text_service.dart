@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
@@ -6,6 +7,7 @@ import 'package:charset/charset.dart';
 import 'package:flutter/foundation.dart';
 import 'package:markdown/markdown.dart' as md;
 import 'package:path/path.dart' as paths;
+import 'package:path_provider/path_provider.dart';
 
 import '../../../core/logging/app_log_service.dart';
 import '../../../core/media/path_matcher.dart';
@@ -289,10 +291,12 @@ String _decodeUtf16(
 
 class WorkTextService {
   static const Duration defaultDirectoryCacheTtl = Duration(seconds: 60);
+  static const int _maxRemoteDocumentBytes = 32 * 1024 * 1024;
 
   WorkTextService({
     FileCachePlatformGateway? platformGateway,
     HttpClient Function()? httpClientFactory,
+    Future<Directory> Function()? temporaryDirectory,
     Future<List<CoverImageReference>> Function(String)? discoverImages,
     Future<List<CoverImageReference>> Function(String, {required bool refresh})?
     discoverImagesWithRefresh,
@@ -302,6 +306,7 @@ class WorkTextService {
     DateTime Function()? clock,
   }) : _platformGateway = platformGateway ?? FileCachePlatformGateway.instance,
        _httpClientFactory = httpClientFactory ?? HttpClient.new,
+       _temporaryDirectory = temporaryDirectory ?? getTemporaryDirectory,
        _discoverImages = discoverImages,
        _discoverImagesWithRefresh = discoverImagesWithRefresh,
        _combineWindowsLocalDiscovery = combineWindowsLocalDiscovery,
@@ -311,6 +316,7 @@ class WorkTextService {
 
   final FileCachePlatformGateway _platformGateway;
   final HttpClient Function() _httpClientFactory;
+  final Future<Directory> Function() _temporaryDirectory;
   final Future<List<CoverImageReference>> Function(String)? _discoverImages;
   final Future<List<CoverImageReference>> Function(
     String, {
@@ -395,10 +401,7 @@ class WorkTextService {
     discover: (folder) =>
         _discoverImagesWithRefresh?.call(folder, refresh: refresh) ??
         _discoverImages?.call(folder) ??
-        _platformGateway.discoverRootImages(
-          path: folder,
-          rootFolder: folder,
-        ),
+        _platformGateway.discoverRootImages(path: folder, rootFolder: folder),
     refresh: refresh,
   );
 
@@ -714,72 +717,176 @@ class WorkTextService {
   ) async {
     final filePath = file.path.trim();
     if (filePath.startsWith('http://') || filePath.startsWith('https://')) {
-      final client = _httpClientFactory();
-      active._abort = () => client.close(force: true);
-      try {
-        try {
-          client.connectionTimeout = const Duration(seconds: 15);
-        } catch (_) {
-          // Timeout configuration is optional for custom test clients.
+      return _readRemoteDocument(file, active, (response) async {
+        final bytes = BytesBuilder(copy: false);
+        await for (final chunk in response) {
+          bytes.add(chunk);
         }
-        Object? lastError;
-        for (final url in <String>{filePath, ...file.fallbackUrls}) {
-          _checkReadActive(active);
-          final uri = Uri.tryParse(url);
-          if (uri == null || !uri.hasScheme || uri.host.isEmpty) continue;
-          HttpClientRequest? request;
-          try {
-            request = await client
-                .getUrl(uri)
-                .timeout(const Duration(seconds: 15));
-            for (final header
-                in PlaybackMediaReference.requestHeadersForUri(uri).entries) {
-              request.headers.set(header.key, header.value);
-            }
-            _checkReadActive(active);
-            final response = await request.close().timeout(
-              const Duration(seconds: 15),
-            );
-            _checkReadActive(active);
-            if (response.statusCode < 200 || response.statusCode >= 300) {
-              lastError = HttpException(
-                'Document request failed (${response.statusCode}).',
-                uri: uri,
-              );
-              await response.listen(null).cancel();
-              continue;
-            }
-            final bytesBuilder = BytesBuilder(copy: false);
-            await for (final chunk in response.timeout(
-              const Duration(seconds: 30),
-            )) {
-              _checkReadActive(active);
-              bytesBuilder.add(chunk);
-            }
-            return bytesBuilder.takeBytes();
-          } catch (error) {
-            request?.abort(error);
-            _checkReadActive(active);
-            lastError = error;
-          }
-        }
-        throw lastError ??
-            HttpException('No valid document URL.', uri: Uri.parse(filePath));
-      } on WorkTextReadCancelled {
-        rethrow;
-      } catch (error, stackTrace) {
-        AppLogService.warning(
-          'read_remote_document_bytes_failed',
-          error: error,
-          stackTrace: stackTrace,
-        );
-        rethrow;
-      } finally {
-        active._abort = null;
-        client.close(force: true);
-      }
+        return bytes.takeBytes();
+      });
     }
     return _platformGateway.readDocumentBytes(file.path);
+  }
+
+  Future<WorkPdfSource> openPdfSource(
+    WorkTextFile file, {
+    required WorkTextReadRequest request,
+  }) async {
+    _checkReadActive(request);
+    final path = file.path.trim();
+    final uri = Uri.tryParse(path);
+    final remote = uri?.scheme == 'http' || uri?.scheme == 'https';
+    final saf = uri?.scheme == 'content';
+    if (!remote && !saf) return WorkPdfSource(path);
+
+    _activeReads.add(request);
+    WorkPdfSource? source;
+    try {
+      final cache = await _temporaryDirectory();
+      _checkReadActive(request);
+      final scratch = await cache.createTemp('doujin_work_pdf_');
+      final destination = File(paths.join(scratch.path, 'document.pdf'));
+      source = WorkPdfSource(destination.path, scratch: scratch);
+      _checkReadActive(request);
+      if (remote) {
+        await _readRemoteDocument(file, request, (response) async {
+          final output = await destination.open(mode: FileMode.write);
+          try {
+            await for (final chunk in response) {
+              await output.writeFrom(chunk);
+            }
+          } finally {
+            await output.close();
+          }
+        });
+      } else {
+        request._abort = () {
+          unawaited(_platformGateway.cancelWorkPdf(destination.path));
+        };
+        final staged = await _platformGateway.stageWorkPdf(
+          path,
+          destination.path,
+        );
+        _checkReadActive(request);
+        if (!staged) {
+          throw FileSystemException('Could not read PDF document', path);
+        }
+      }
+      _checkReadActive(request);
+      return source;
+    } catch (_) {
+      await source?.release();
+      rethrow;
+    } finally {
+      request._abort = null;
+      _activeReads.remove(request);
+    }
+  }
+
+  Future<T> _readRemoteDocument<T>(
+    WorkTextFile file,
+    WorkTextReadRequest active,
+    Future<T> Function(Stream<List<int>>) read,
+  ) async {
+    final filePath = file.path.trim();
+    final client = _httpClientFactory();
+    active._abort = () => client.close(force: true);
+    try {
+      try {
+        client.connectionTimeout = const Duration(seconds: 15);
+      } catch (_) {
+        // Timeout configuration is optional for custom test clients.
+      }
+      Object? lastError;
+      for (final url in <String>{filePath, ...file.fallbackUrls}) {
+        _checkReadActive(active);
+        final uri = Uri.tryParse(url);
+        if (uri == null || !uri.hasScheme || uri.host.isEmpty) continue;
+        HttpClientRequest? request;
+        try {
+          request = await client
+              .getUrl(uri)
+              .timeout(const Duration(seconds: 15));
+          for (final header in PlaybackMediaReference.requestHeadersForUri(
+            uri,
+          ).entries) {
+            request.headers.set(header.key, header.value);
+          }
+          _checkReadActive(active);
+          final response = await request.close().timeout(
+            const Duration(seconds: 15),
+          );
+          _checkReadActive(active);
+          if (response.statusCode < 200 || response.statusCode >= 300) {
+            lastError = HttpException(
+              'Document request failed (${response.statusCode}).',
+              uri: uri,
+            );
+            await response.listen(null).cancel();
+            continue;
+          }
+          if (response.contentLength > _maxRemoteDocumentBytes) {
+            await response.listen(null).cancel();
+            throw const WorkTextDocumentTooLarge(_maxRemoteDocumentBytes);
+          }
+          return await read(_boundedRemoteDocument(response, active));
+        } catch (error) {
+          request?.abort(error);
+          _checkReadActive(active);
+          lastError = error;
+        }
+      }
+      throw lastError ??
+          HttpException('No valid document URL.', uri: Uri.parse(filePath));
+    } on WorkTextReadCancelled {
+      rethrow;
+    } catch (error, stackTrace) {
+      AppLogService.warning(
+        'read_remote_document_failed',
+        error: error,
+        stackTrace: stackTrace,
+      );
+      rethrow;
+    } finally {
+      active._abort = null;
+      client.close(force: true);
+    }
+  }
+
+  Stream<List<int>> _boundedRemoteDocument(
+    HttpClientResponse response,
+    WorkTextReadRequest active,
+  ) async* {
+    var received = 0;
+    await for (final chunk in response.timeout(const Duration(seconds: 30))) {
+      _checkReadActive(active);
+      received += chunk.length;
+      if (received > _maxRemoteDocumentBytes) {
+        throw const WorkTextDocumentTooLarge(_maxRemoteDocumentBytes);
+      }
+      yield chunk;
+    }
+  }
+}
+
+final class WorkPdfSource {
+  const WorkPdfSource(this.path, {Directory? scratch}) : _scratch = scratch;
+
+  final String path;
+  final Directory? _scratch;
+
+  Future<void> release() async {
+    final scratch = _scratch;
+    if (scratch == null) return;
+    try {
+      await scratch.delete(recursive: true);
+    } on FileSystemException catch (error, stackTrace) {
+      AppLogService.warning(
+        'remove_work_pdf_cache_failed',
+        error: error,
+        stackTrace: stackTrace,
+      );
+    }
   }
 }
 
@@ -798,4 +905,13 @@ final class WorkTextReadRequest {
 
 final class WorkTextReadCancelled implements Exception {
   const WorkTextReadCancelled();
+}
+
+final class WorkTextDocumentTooLarge implements Exception {
+  const WorkTextDocumentTooLarge(this.maxBytes);
+
+  final int maxBytes;
+
+  @override
+  String toString() => 'Document exceeds the $maxBytes byte limit.';
 }

@@ -106,3 +106,38 @@ class DownloadWriteResult {
 class DownloadCancelled implements Exception {
   const DownloadCancelled();
 }
+
+/// Mutable file accounting for one transfer execution.
+class AsmrDownloadFileProgress {
+  AsmrDownloadFileProgress(
+    AsmrDownloadTaskSnapshot task, {
+    required bool keepFailures,
+    int accountedMetadataBytes = 0,
+  }) : completed = task.completedFiles,
+       skipped = task.skippedFiles,
+       failed = keepFailures ? task.failedFiles : 0,
+       downloadedBytes = task.downloadedBytes,
+       fileDownloadedBytes = Map.of(task.fileDownloadedBytes),
+       completedFilePaths = Set.of(task.completedFilePaths),
+       failedFilePaths = keepFailures ? Set.of(task.failedFilePaths) : {},
+       manuallyRetryingFilePaths = keepFailures
+           ? Set.of(task.manuallyRetryingFilePaths)
+           : {} {
+    if (task.totalBytes > 0 && downloadedBytes > task.totalBytes) {
+      final calculated = fileDownloadedBytes.values.fold(
+        accountedMetadataBytes,
+        (sum, bytes) => sum + bytes,
+      );
+      downloadedBytes = calculated.clamp(0, task.totalBytes);
+    }
+  }
+
+  int completed;
+  int skipped;
+  int failed;
+  int downloadedBytes;
+  final Map<String, int> fileDownloadedBytes;
+  final Set<String> completedFilePaths;
+  final Set<String> failedFilePaths;
+  final Set<String> manuallyRetryingFilePaths;
+}

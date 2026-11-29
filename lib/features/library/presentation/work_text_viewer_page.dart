@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
@@ -51,7 +52,6 @@ class _WorkTextViewerPageState extends ConsumerState<WorkTextViewerPage> {
 
   bool _loading = true;
   PreparedWorkText? _document;
-  Uint8List? _pdfBytes;
   bool _loadFailed = false;
   int _loadGeneration = 0;
   bool _loadPending = false;
@@ -96,7 +96,6 @@ class _WorkTextViewerPageState extends ConsumerState<WorkTextViewerPage> {
     _readRequest = null;
     UiInteractionCoordinator.instance.cancelCommit(_loadKey);
     UiInteractionCoordinator.instance.cancelCommit(_resultKey);
-    _pdfBytes = null;
     final file = _currentFile;
     if (file == null) {
       setState(() {
@@ -129,7 +128,15 @@ class _WorkTextViewerPageState extends ConsumerState<WorkTextViewerPage> {
           return;
         }
         _loadPending = false;
-        unawaited(_readFile(_currentFile!, gen));
+        final file = _currentFile!;
+        if (file.isPdf) {
+          setState(() {
+            _readRequest = WorkTextReadRequest();
+            _loading = false;
+          });
+        } else {
+          unawaited(_readFile(file, gen));
+        }
       },
     );
   }
@@ -138,35 +145,16 @@ class _WorkTextViewerPageState extends ConsumerState<WorkTextViewerPage> {
     final request = _readRequest = WorkTextReadRequest();
     try {
       final service = ref.read(workTextServiceProvider);
-      final bytes = file.isPdf
-          ? await service.readDocumentBytes(file, request: request)
-          : null;
-      final document = file.isPdf
-          ? null
-          : await service.readPreparedDocument(
-              file,
-              encodingOverride: _encodingOverride,
-              request: request,
-            );
+      final document = await service.readPreparedDocument(
+        file,
+        encodingOverride: _encodingOverride,
+        request: request,
+      );
       _publishFileResult(gen, () {
-        if (file.isPdf) {
-          if (bytes == null || bytes.isEmpty) {
-            setState(() {
-              _loading = false;
-              _loadFailed = true;
-            });
-            return;
-          }
-          setState(() {
-            _loading = false;
-            _pdfBytes = bytes;
-          });
-        } else {
-          setState(() {
-            _loading = false;
-            _document = document;
-          });
-        }
+        setState(() {
+          _loading = false;
+          _document = document;
+        });
       });
     } on WorkTextReadCancelled {
       // A replaced document has no result to publish.
@@ -650,10 +638,12 @@ class _WorkTextViewerPageState extends ConsumerState<WorkTextViewerPage> {
             ),
           ),
         );
-      } else if (_pdfBytes case final bytes?) {
+      } else if (file.isPdf) {
         content = _WorkPdfContent(
           key: ValueKey(('text_pdf', _loadGeneration)),
-          bytes: bytes,
+          file: file,
+          service: ref.read(workTextServiceProvider),
+          request: _readRequest!,
           errorMessage: i18n.tr('text_file_load_failed'),
           retryLabel: i18n.tr('retry'),
           onRetry: _loadFile,
@@ -863,7 +853,9 @@ class _WorkTextViewerPageState extends ConsumerState<WorkTextViewerPage> {
 class _WorkPdfContent extends StatefulWidget {
   const _WorkPdfContent({
     super.key,
-    required this.bytes,
+    required this.file,
+    required this.service,
+    required this.request,
     required this.errorMessage,
     required this.retryLabel,
     required this.onRetry,
@@ -871,7 +863,9 @@ class _WorkPdfContent extends StatefulWidget {
     required this.bottomPadding,
   });
 
-  final Uint8List bytes;
+  final WorkTextFile file;
+  final WorkTextService service;
+  final WorkTextReadRequest request;
   final String errorMessage;
   final String retryLabel;
   final VoidCallback onRetry;
@@ -884,26 +878,50 @@ class _WorkPdfContent extends StatefulWidget {
 
 class _WorkPdfContentState extends State<_WorkPdfContent> {
   late final _opening = _openDocument();
+  WorkPdfSource? _source;
   PdfDocument? _document;
   PdfController? _controller;
   final _pageRenders = <Future<Object?>>{};
 
   Future<PdfController?> _openDocument() async {
-    final document = await PdfDocument.openData(widget.bytes);
-    if (!mounted) {
-      await _closeDocument(document);
-      return null;
+    final request = widget.request;
+    final service = widget.service;
+    final file = widget.file;
+    WorkPdfSource? source;
+    try {
+      final PdfDocument document;
+      if (Platform.isAndroid) {
+        source = await service.openPdfSource(file, request: request);
+        if (!mounted || request.cancelled) return null;
+        document = await PdfDocument.openFile(source.path);
+      } else {
+        // pdfx opens Windows paths with a synchronous whole-file ReadFile.
+        final bytes = await service.readDocumentBytes(file, request: request);
+        if (!mounted || request.cancelled) return null;
+        if (bytes == null || bytes.isEmpty) throw StateError('PDF is empty');
+        document = await PdfDocument.openData(bytes);
+      }
+      if (!mounted || request.cancelled) {
+        await _closeDocument(document);
+        return null;
+      }
+      _document = document;
+      _source = source;
+      // PdfView needs a resolved document because it may detach during opening.
+      return _controller = PdfController(document: Future.value(document));
+    } finally {
+      if (!identical(_source, source)) await source?.release();
     }
-    _document = document;
-    // PdfView needs a resolved document because it may detach during opening.
-    return _controller = PdfController(document: Future.value(document));
   }
 
   @override
   void dispose() {
     _controller?.dispose();
     final document = _document;
-    if (document != null) unawaited(_closeDocument(document));
+    if (document != null) {
+      final source = _source;
+      unawaited(_closeDocument(document).whenComplete(() => source?.release()));
+    }
     super.dispose();
   }
 

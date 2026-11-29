@@ -483,6 +483,7 @@ void SubtitleWindow::Paint(HDC screen) {
   const bool background_changed = background_dirty_;
   const bool was_content_dirty = content_dirty_;
   if (!background_changed && !was_content_dirty && surface_uploaded_) return;
+  const RECT previous_text_bounds = painted_text_bounds_;
   const double scale = dpi / 96.0;
   const size_t stride = surface_capacity_width_;
   bool background_painted_directly = false;
@@ -545,15 +546,32 @@ void SubtitleWindow::Paint(HDC screen) {
         SetTextColor(mask_dc_, RGB(255, 255, 255));
         DrawTextW(mask_dc_, text_.c_str(), -1, &local_rect, kTextFlags);
         GdiFlush();
+        // DrawText lays out across the window, but only pixels touched by the
+        // glyphs and their shadow need compositing.
+        RECT glyph_bounds{text_w, text_h, 0, 0};
+        for (int y = 0; y < text_h; ++y) {
+          const auto* row = coverage_ + static_cast<size_t>(y) * mask_stride;
+          const auto* first = std::find_if(row, row + text_w,
+              [](DWORD pixel) { return (pixel & 255) != 0; });
+          if (first == row + text_w) continue;
+          const auto* last = row + text_w;
+          while ((last[-1] & 255) == 0) --last;
+          glyph_bounds.left = std::min(glyph_bounds.left, static_cast<LONG>(first - row));
+          glyph_bounds.right = std::max(glyph_bounds.right, static_cast<LONG>(last - row));
+          glyph_bounds.top = std::min(glyph_bounds.top, static_cast<LONG>(y));
+          glyph_bounds.bottom = y + 1;
+        }
         const DWORD red = GetRValue(text_color_), green = GetGValue(text_color_);
         const DWORD blue = GetBValue(text_color_);
         const int shadow_dy = std::max(1, static_cast<int>(std::lround(2.0 * scale)));
         const int blur_r = std::max(1, static_cast<int>(std::lround(1.5 * scale)));
-        painted_text_bounds_.left = std::max<LONG>(0, text_rect.left - blur_r);
-        painted_text_bounds_.top = std::max<LONG>(0, text_rect.top - blur_r);
-        painted_text_bounds_.right = std::min<LONG>(width, text_rect.right + blur_r);
-        painted_text_bounds_.bottom =
-            std::min<LONG>(rows, text_rect.bottom + shadow_dy + blur_r);
+        if (!IsRectEmpty(&glyph_bounds)) {
+          painted_text_bounds_.left = std::max<LONG>(0, text_rect.left + glyph_bounds.left - blur_r);
+          painted_text_bounds_.top = std::max<LONG>(0, text_rect.top + glyph_bounds.top);
+          painted_text_bounds_.right = std::min<LONG>(width, text_rect.left + glyph_bounds.right + blur_r);
+          painted_text_bounds_.bottom = std::min<LONG>(
+              rows, text_rect.top + glyph_bounds.bottom + shadow_dy + blur_r);
+        }
         const auto sample_mask = [&](LONG mx, LONG my) -> DWORD {
           if (mx < 0 || mx >= text_w || my < 0 || my >= text_h) return 0;
           return coverage_[static_cast<size_t>(my) * mask_stride + mx] & 255;
@@ -606,10 +624,12 @@ void SubtitleWindow::Paint(HDC screen) {
   RECT bounds; GetWindowRect(window_, &bounds);
   POINT position{bounds.left, bounds.top}, source{}; SIZE size{width, rows};
   BLENDFUNCTION blend{AC_SRC_OVER, 0, 255, AC_SRC_ALPHA};
-  if (UpdateLayeredWindow(window_, screen, &position, &size, output_dc_, &source,
-      0, &blend, ULW_ALPHA)) {
-    surface_uploaded_ = true;
-  }
+  const bool partial = surface_uploaded_ && !background_changed && !resizing_;
+  RECT dirty{};
+  if (partial && !UnionRect(&dirty, &previous_text_bounds, &painted_text_bounds_)) return;
+  const UPDATELAYEREDWINDOWINFO update{sizeof(update), screen, &position, &size,
+      output_dc_, &source, 0, &blend, ULW_ALPHA, partial ? &dirty : nullptr};
+  surface_uploaded_ = UpdateLayeredWindowIndirect(window_, &update) != FALSE;
 }
 LRESULT CALLBACK SubtitleWindow::WndProc(HWND hwnd, UINT message, WPARAM wp, LPARAM lp) {
   auto self = reinterpret_cast<SubtitleWindow*>(GetWindowLongPtr(hwnd, GWLP_USERDATA));

@@ -561,6 +561,7 @@ class _SubtitleMenuSheetState extends ConsumerState<SubtitleMenuSheet> {
   }
 
   Future<void> _translateSubtitle(SubtitleLanguage language) async {
+    final trackPath = _currentTrackPath;
     final i18n = ref.read(appLanguageProviderInstanceProvider);
     if (language == SubtitleLanguage.unknown) {
       final confirmed = await showConfirmActionDialog(
@@ -572,7 +573,7 @@ class _SubtitleMenuSheetState extends ConsumerState<SubtitleMenuSheet> {
         icon: Icons.translate_rounded,
         isDestructive: false,
       );
-      if (!mounted || !confirmed) return;
+      if (!mounted || !confirmed || _currentTrackPath != trackPath) return;
     }
     final targetLanguage = await showAppDialog<String>(
       context: context,
@@ -724,12 +725,14 @@ class _SubtitleMenuSheetState extends ConsumerState<SubtitleMenuSheet> {
         );
       },
     );
-    if (!mounted || targetLanguage == null) return;
+    if (!mounted || targetLanguage == null || _currentTrackPath != trackPath) {
+      return;
+    }
     final subtitles = ref.read(playbackSubtitleServiceProvider);
     final settings = ref.read(subtitleSettingsProvider.notifier);
     final sessionId = widget.session.id;
     if (subtitles.startTranslationGeneration(
-      _currentTrackPath,
+      trackPath,
       targetLanguage,
       sourceJapaneseConfirmed: language == SubtitleLanguage.unknown,
       onApplied: () => settings.ensureSubtitlesEnabled(sessionId),

@@ -95,12 +95,15 @@ class AppSearchPageScaffold<T> extends StatefulWidget {
     MobileOverlayInset.of(context),
   );
 
+  static double resultsBottomInset(BuildContext context) =>
+      contentBottomInset(context) + AppSpacing.md;
+
   static double controlsTopInset(
     BuildContext context, {
-    bool hasCategories = true,
+    bool hasSecondRow = true,
   }) => AppPageHeaderMetrics.contentTopInset(
     context,
-    contentHeight: hasCategories
+    contentHeight: hasSecondRow
         ? AppPageHeaderMetrics.expandedContentHeight
         : AppPageHeaderMetrics.contentHeight,
   );
@@ -331,11 +334,13 @@ class _AppSearchPageScaffoldState<T> extends State<AppSearchPageScaffold<T>>
     final hasResults = widget.resultsBody != null;
     final resultsBody = widget.resultsBody ?? _retainedResultsBody;
     final showSuggestions = !hasResults || _resultsController.value < 1.0;
+    final controlsTopInset = AppSearchPageScaffold.controlsTopInset(
+      context,
+      hasSecondRow:
+          widget.categories.isNotEmpty || widget.controlsOverlay != null,
+    );
     final bodyLayerChild = PageHeaderInset(
-      topInset: AppSearchPageScaffold.controlsTopInset(
-        context,
-        hasCategories: widget.categories.isNotEmpty,
-      ),
+      topInset: controlsTopInset,
       child: NotificationListener<UserScrollNotification>(
         onNotification: (notification) {
           if (notification.metrics.axis == Axis.vertical &&
@@ -438,16 +443,13 @@ class _AppSearchPageScaffoldState<T> extends State<AppSearchPageScaffold<T>>
             top: 0,
             left: 0,
             right: 0,
-            height:
-                AppSearchPageScaffold.controlsTopInset(
-                  context,
-                  hasCategories: widget.categories.isNotEmpty,
-                ) +
-                12,
-            child: const AppPageHeaderTransition(
-              child: AppEdgeFadeMask(
-                key: ValueKey<String>('app_search_top_fade_mask'),
-                direction: AppEdgeFadeDirection.towardTop,
+            height: controlsTopInset + 12,
+            child: const IgnorePointer(
+              child: AppPageHeaderTransition(
+                child: AppEdgeFadeMask(
+                  key: ValueKey<String>('app_search_top_fade_mask'),
+                  direction: AppEdgeFadeDirection.towardTop,
+                ),
               ),
             ),
           ),

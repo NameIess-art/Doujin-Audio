@@ -69,9 +69,17 @@ Map<String, int> _daysMap(List<Map<String, Object?>> rows) => <String, int>{
 };
 
 class _CatalogWebDav extends WebDavClient {
-  _CatalogWebDav()
-    : super(baseUri: Uri.parse('https://dav.example.test/audio/'));
+  _CatalogWebDav({
+    Uri? baseUri,
+    this.beforeListing,
+    this.beforeSidecar,
+    this.beforeWorkTree,
+  }) : super(baseUri: baseUri ?? Uri.parse('https://dav.example.test/audio/'));
 
+  final Future<void>? beforeListing;
+  final Future<void>? beforeSidecar;
+  final Future<void> Function()? beforeWorkTree;
+  int listings = 0;
   int count = 120;
   int writes = 0;
   int moves = 0;
@@ -86,20 +94,36 @@ class _CatalogWebDav extends WebDavClient {
     int depth = 1,
     bool includeSelf = false,
     int maxResponseBytes = 16 * 1024 * 1024,
-  }) async => [
-    for (var i = 100000; i < 100000 + count; i++)
-      WebDavEntry(
-        uri: directoryUri.resolve('RJ$i/'),
-        name: 'RJ$i',
-        isDirectory: true,
-      ),
-  ];
+  }) async {
+    listings++;
+    if (directoryUri != baseUri) {
+      await beforeWorkTree?.call();
+      return [
+        for (final name in ['track.mp3', 'track.srt', 'cover.png'])
+          WebDavEntry(
+            uri: directoryUri.resolve(name),
+            name: name,
+            isDirectory: false,
+          ),
+      ];
+    }
+    if (beforeListing case final pending?) await pending;
+    return [
+      for (var i = 100000; i < 100000 + count; i++)
+        WebDavEntry(
+          uri: directoryUri.resolve('RJ$i/'),
+          name: 'RJ$i',
+          isDirectory: true,
+        ),
+    ];
+  }
 
   @override
   Future<Uint8List?> getBytesOrNull(
     Uri fileUri, {
     int maxBytes = 4 * 1024 * 1024,
   }) async {
+    if (beforeSidecar case final pending?) await pending;
     if (failSidecarRead) {
       throw WebDavException('Temporary failure', statusCode: 503, uri: fileUri);
     }
@@ -243,6 +267,104 @@ void main() {
     await controller.refreshSource(saved.id);
   });
 
+  for (final remove in [false, true]) {
+    test(
+      'a refresh cannot publish a ${remove ? 'removed' : 'replaced'} remote catalog',
+      () async {
+        final sync = CrossPlatformSyncService();
+        addTearDown(sync.dispose);
+        final allowOldListing = Completer<void>();
+        final oldUri = Uri.parse('https://dav.example.test/old/');
+        final newUri = Uri.parse('https://dav.example.test/new/');
+        final old = _CatalogWebDav(
+          baseUri: oldUri,
+          beforeListing: allowOldListing.future,
+        )..count = 1;
+        final replacement = _CatalogWebDav(baseUri: newUri)..count = 2;
+        final controller = RemoteLibraryController(
+          syncService: sync,
+          supportDirectoryProvider: () async => tempDir,
+          readSecret: (_) async => null,
+          writeSecret: (_, _) async {},
+          webDavClientFactory: ({required baseUri, username, password}) =>
+              baseUri == oldUri ? old : replacement,
+        );
+        addTearDown(controller.dispose);
+        Future<RemoteMediaSource> save(Uri uri, {String? id}) =>
+            controller.addOrUpdateSource(
+              id: id,
+              type: RemoteMediaSourceType.webDav,
+              name: 'NAS',
+              baseUrl: uri.toString(),
+            );
+
+        final source = await save(oldUri);
+        final first = controller.refreshSource(source.id);
+        final sameSource = controller.refreshSource(source.id);
+        final cache = File(
+          p.join(tempDir.path, 'remote_source_catalogs', '${source.id}.json'),
+        );
+        try {
+          await Future<void>.delayed(Duration.zero);
+          expect(old.listings, 1);
+          if (remove) {
+            await controller.removeSource(source.id);
+          } else {
+            await save(newUri, id: source.id);
+            final fresh = controller.refreshSource(source.id);
+            await Future<void>.delayed(Duration.zero);
+            expect(replacement.listings, 1);
+            expect(await fresh, hasLength(2));
+          }
+        } finally {
+          allowOldListing.complete();
+          await Future.wait([first, sameSource]);
+        }
+
+        if (remove) {
+          expect(controller.hasLoadedCatalog(source.id), isFalse);
+          expect(controller.sourceReachability(source.id), isNull);
+          expect(await cache.exists(), isFalse);
+        } else {
+          expect(controller.worksFor(source.id), hasLength(2));
+          final cached = await cache.readAsString();
+          expect(cached, contains(newUri.toString()));
+          expect(cached, isNot(contains(oldUri.toString())));
+        }
+      },
+    );
+  }
+
+  test(
+    'WebDAV publishes the work directory while sidecars are pending',
+    () async {
+      final releaseDetails = Completer<void>();
+      final directory = Completer<List<RemoteLibraryWork>>();
+      final client = _CatalogWebDav(beforeSidecar: releaseDetails.future)..count = 2;
+      addTearDown(client.close);
+      final source = RemoteMediaSource(
+        id: 'dav',
+        type: RemoteMediaSourceType.webDav,
+        name: 'NAS',
+        baseUrl: client.baseUri.toString(),
+        createdAtMs: 0,
+      );
+      final result = const WebDavMediaSourceAdapter().fetchWorks(
+        source: source,
+        client: client,
+        onDirectory: directory.complete,
+      );
+      try {
+        final first = await directory.future.timeout(const Duration(seconds: 2));
+        expect(first.map((work) => work.title), ['RJ100000', 'RJ100001']);
+      } finally {
+        releaseDetails.complete();
+      }
+      final finished = await result;
+      expect(finished.map((work) => work.title), everyElement('Saved title'));
+    },
+  );
+
   test(
     'WebDAV keeps metadata beyond 120 entries and across temporary errors',
     () async {
@@ -279,6 +401,174 @@ void main() {
         cachedWorks: after,
       );
       expect(stale.map((work) => work.title), everyElement('Saved title'));
+    },
+  );
+
+  test(
+    'WebDAV work tree discovery preserves a pinned review and timestamps',
+    () async {
+      final sync = CrossPlatformSyncService();
+      addTearDown(sync.dispose);
+      final client = _CatalogWebDav()
+        ..count = 1
+        ..sidecar = jsonEncode({
+          'schemaVersion': 1,
+          'type': 'audio-detail',
+          'workTitle': 'Edited title',
+          'reviewText': 'Saved review',
+          'userRating': 5,
+          'reviewUpdatedAt': '2026-11-23T00:00:00.000Z',
+          'updatedAt': '2026-11-24T00:00:00.000Z',
+        });
+      final controller = RemoteLibraryController(
+        syncService: sync,
+        supportDirectoryProvider: () async => tempDir,
+        readSecret: (_) async => null,
+        writeSecret: (_, _) async {},
+        webDavClientFactory: ({required baseUri, username, password}) => client,
+      );
+      addTearDown(controller.dispose);
+      final saved = await controller.addOrUpdateSource(
+        type: RemoteMediaSourceType.webDav,
+        name: 'NAS',
+        baseUrl: client.baseUri.toString(),
+      );
+      final work = (await controller.refreshSource(saved.id)).single;
+      expect(work.reviewText, 'Saved review');
+      expect(work.hasSubtitle, isFalse);
+      expect(work.coverUrl, isNull);
+
+      await controller.toggleWorksPinned(saved.id, [work.workId]);
+      final tree = await controller.ensureWorkTree(work);
+      expect(tree.map((entry) => entry.title), contains('track.srt'));
+
+      final latest = controller.worksFor(saved.id).single;
+      expect(latest.title, 'Edited title');
+      expect(latest.reviewText, work.reviewText);
+      expect(latest.reviewUpdatedAtMs, work.reviewUpdatedAtMs);
+      expect(latest.detailUpdatedAtMs, work.detailUpdatedAtMs);
+      expect(latest.isPinned, isTrue);
+      expect(latest.hasSubtitle, isTrue);
+      expect(latest.coverUrl, endsWith('/cover.png'));
+
+      client.sidecar = client.sidecar.replaceFirst('Edited title', 'New title');
+      final refreshed = (await controller.refreshSource(saved.id)).single;
+      expect(refreshed.title, 'New title');
+      expect(refreshed.reviewText, 'Saved review');
+      expect(refreshed.isPinned, isTrue);
+      expect(refreshed.hasSubtitle, isTrue);
+    },
+  );
+
+  test(
+    'WebDAV sidecar hydration merges pinning and discoveries made during refresh',
+    () async {
+      final sync = CrossPlatformSyncService();
+      addTearDown(sync.dispose);
+      final release = Completer<void>();
+      final client = _CatalogWebDav(beforeSidecar: release.future)
+        ..count = 1
+        ..sidecar = jsonEncode({
+          'schemaVersion': 1,
+          'type': 'audio-detail',
+          'workTitle': 'Hydrated title',
+          'reviewText': 'Hydrated review',
+          'reviewUpdatedAt': '2026-11-24T00:00:00.000Z',
+        });
+      final controller = RemoteLibraryController(
+        syncService: sync,
+        supportDirectoryProvider: () async => tempDir,
+        readSecret: (_) async => null,
+        writeSecret: (_, _) async {},
+        webDavClientFactory: ({required baseUri, username, password}) => client,
+      );
+      addTearDown(controller.dispose);
+      final saved = await controller.addOrUpdateSource(
+        type: RemoteMediaSourceType.webDav,
+        name: 'NAS',
+        baseUrl: client.baseUri.toString(),
+      );
+      final provisional = Completer<RemoteLibraryWork>();
+      void completeWhenVisible() {
+        final works = controller.worksFor(saved.id);
+        if (works.isNotEmpty && !provisional.isCompleted) {
+          provisional.complete(works.single);
+        }
+      }
+
+      controller.addListener(completeWhenVisible);
+      final hydration = controller.refreshSource(saved.id);
+      try {
+        completeWhenVisible();
+        final work = await provisional.future.timeout(
+          const Duration(seconds: 2),
+        );
+        expect(work.title, 'RJ100000');
+        await controller.toggleWorksPinned(saved.id, [work.workId]);
+        await controller.ensureWorkTree(work);
+      } finally {
+        controller.removeListener(completeWhenVisible);
+        release.complete();
+      }
+
+      final work = (await hydration).single;
+      expect(work.title, 'Hydrated title');
+      expect(work.reviewText, 'Hydrated review');
+      expect(work.isPinned, isTrue);
+      expect(work.hasSubtitle, isTrue);
+      expect(work.coverUrl, endsWith('/cover.png'));
+    },
+  );
+
+  test(
+    'WebDAV rejects a work tree that finishes after its source changes',
+    () async {
+      final sync = CrossPlatformSyncService();
+      addTearDown(sync.dispose);
+      final oldUri = Uri.parse('https://dav.example.test/old/');
+      final newUri = Uri.parse('https://dav.example.test/new/');
+      final entered = Completer<void>();
+      final release = Completer<void>();
+      final old = _CatalogWebDav(
+        baseUri: oldUri,
+        beforeWorkTree: () {
+          entered.complete();
+          return release.future;
+        },
+      )..count = 1;
+      final replacement = _CatalogWebDav(baseUri: newUri)..count = 1;
+      final controller = RemoteLibraryController(
+        syncService: sync,
+        supportDirectoryProvider: () async => tempDir,
+        readSecret: (_) async => null,
+        writeSecret: (_, _) async {},
+        webDavClientFactory: ({required baseUri, username, password}) =>
+            baseUri == oldUri ? old : replacement,
+      );
+      addTearDown(controller.dispose);
+      Future<RemoteMediaSource> save(Uri uri, {String? id}) =>
+          controller.addOrUpdateSource(
+            id: id,
+            type: RemoteMediaSourceType.webDav,
+            name: 'NAS',
+            baseUrl: uri.toString(),
+          );
+      final source = await save(oldUri);
+      final work = (await controller.refreshSource(source.id)).single;
+      final load = expectLater(
+        controller.ensureWorkTree(work),
+        throwsA(isA<StateError>()),
+      );
+      try {
+        await entered.future;
+        await save(newUri, id: source.id);
+        await controller.refreshSource(source.id);
+      } finally {
+        release.complete();
+      }
+      await load;
+      expect(controller.cachedTreeFor(work), isNull);
+      expect(controller.worksFor(source.id).single.hasSubtitle, isFalse);
     },
   );
 

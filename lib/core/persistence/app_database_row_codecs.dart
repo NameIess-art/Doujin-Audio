@@ -466,10 +466,15 @@ void _deleteUnreferencedAsmrWorksInBatch(Batch batch, {List<String>? workIds}) {
 void _replaceAsmrSyncOperationsInBatch(
   Batch batch,
   List<AsmrSyncOperationRecord> operations,
+  String accountKey,
 ) {
-  batch.delete('asmr_sync_operations');
+  batch.delete(
+    'asmr_sync_operations',
+    where: 'account_key = ?',
+    whereArgs: [accountKey],
+  );
   for (var i = 0; i < operations.length; i++) {
-    _writeAsmrSyncOperationToBatch(batch, operations[i], i);
+    _writeAsmrSyncOperationToBatch(batch, operations[i], i, accountKey);
   }
 }
 
@@ -477,6 +482,7 @@ void _writeAsmrSyncOperationToBatch(
   Batch batch,
   AsmrSyncOperationRecord operation,
   int sortOrder,
+  String accountKey,
 ) {
   batch.insert('asmr_sync_operations', {
     'type': operation.type,
@@ -488,6 +494,7 @@ void _writeAsmrSyncOperationToBatch(
     'user_rating': operation.userRating,
     'review_text': operation.reviewText,
     'has_review_payload': operation.hasReviewPayload ? 1 : 0,
+    'account_key': accountKey,
     'sort_order': sortOrder,
   });
 }

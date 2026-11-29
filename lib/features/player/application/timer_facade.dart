@@ -39,6 +39,8 @@ final class TimerFacade {
 
   final Duration resumeFadeInDuration;
   Timer? _resumeFadeTimer;
+  final _activeAutoResumes = <(int, int)>{};
+  int _autoResumeSettingsRevision = 0;
   Timer? _trackEndFadeTimer;
   final _trackEndFades = <String, double>{};
   final _pendingTrackEndFades = <String>{};
@@ -444,6 +446,7 @@ final class TimerFacade {
   }
 
   void setAutoResume(bool enabled, int hour, int minute) {
+    _autoResumeSettingsRevision++;
     _service.autoResumeEnabled = enabled;
     _service.autoResumeHour = hour;
     _service.autoResumeMinute = minute;
@@ -620,6 +623,11 @@ final class TimerFacade {
   }
 
   Future<void> _handleTimerExpiredOnPlatform(int generation) async {
+    if (_isWindows) {
+      // Task Scheduler can wake the app, but this runtime owns the pause.
+      await _applyLocalTimerExpiryFallback(generation);
+      return;
+    }
     await _persistence.pendingNativeAlarmSync;
     if (!_isCurrentGeneration(generation)) return;
     final result = await _executeTimerAction(
@@ -761,42 +769,52 @@ final class TimerFacade {
   }
 
   Future<void> _handleAutoResumeOnPlatform(int generation) async {
-    final result = await _executeTimerAction(
-      powerPlatformService.executeAutoResumeNow,
-      generation,
-    );
-    if (!_isCurrentGeneration(generation)) {
-      return;
-    }
-    if (result == TimerExecutionResult.stale) {
+    final deadline = _service.autoResumeAt?.millisecondsSinceEpoch;
+    if (deadline == null || !_isCurrentGeneration(generation)) return;
+    final occurrence = (generation, deadline);
+    // A native runtime read can retry the same overdue deadline while it is
+    // being reconciled. Let the original execution finish without waiting on it.
+    if (!_activeAutoResumes.add(occurrence)) return;
+    int? currentDeadline = deadline;
+    bool isCurrent() =>
+        _isCurrentGeneration(generation) &&
+        _service.autoResumeAt?.millisecondsSinceEpoch == currentDeadline;
+    try {
+      final result = await _executeTimerAction(
+        powerPlatformService.executeAutoResumeNow,
+        generation,
+      );
+      if (!isCurrent()) return;
+      if (result == TimerExecutionResult.failed) {
+        await _resumeTimerPausedSessions(generation, isCurrent: isCurrent);
+        return;
+      }
       final nativeRuntime = await _persistence.loadNativeRuntime(
         expectedGeneration: generation,
+        canApply: isCurrent,
+        onAutoResumeRestored: (deadline) => currentDeadline = deadline,
       );
-      if (nativeRuntime == NativeTimerRuntimeLoadResult.empty ||
-          nativeRuntime == NativeTimerRuntimeLoadResult.failed) {
-        await _resumeTimerPausedSessions(generation);
+      if (!isCurrent() || nativeRuntime == NativeTimerRuntimeLoadResult.stale) {
+        return;
       }
-      return;
+      if (result == TimerExecutionResult.stale) {
+        if (nativeRuntime == NativeTimerRuntimeLoadResult.empty ||
+            nativeRuntime == NativeTimerRuntimeLoadResult.failed) {
+          await _resumeTimerPausedSessions(generation, isCurrent: isCurrent);
+        }
+        return;
+      }
+      if (nativeRuntime == NativeTimerRuntimeLoadResult.loaded &&
+          _service.autoResumeAt?.isAfter(DateTime.now()) == true &&
+          _service.pausedByTimerSessionIds.isNotEmpty) {
+        return;
+      }
+      resetRuntimeState(restoreFadeMultiplier: false);
+      _changed();
+      unawaited(saveRuntime());
+    } finally {
+      _activeAutoResumes.remove(occurrence);
     }
-    if (result == TimerExecutionResult.failed) {
-      await _resumeTimerPausedSessions(generation);
-      return;
-    }
-    final nativeRuntime = await _persistence.loadNativeRuntime(
-      expectedGeneration: generation,
-    );
-    if (!_isCurrentGeneration(generation) ||
-        nativeRuntime == NativeTimerRuntimeLoadResult.stale) {
-      return;
-    }
-    if (nativeRuntime == NativeTimerRuntimeLoadResult.loaded &&
-        _service.autoResumeAt?.isAfter(DateTime.now()) == true &&
-        _service.pausedByTimerSessionIds.isNotEmpty) {
-      return;
-    }
-    resetRuntimeState(restoreFadeMultiplier: false);
-    _changed();
-    unawaited(saveRuntime());
   }
 
   Future<TimerExecutionResult> _executeTimerAction(
@@ -815,16 +833,19 @@ final class TimerFacade {
     }
   }
 
-  Future<void> _resumeTimerPausedSessions(int generation) async {
+  Future<void> _resumeTimerPausedSessions(
+    int generation, {
+    required bool Function() isCurrent,
+  }) async {
     if (!await _activateAudioSession()) {
-      if (!_isCurrentGeneration(generation)) return;
+      if (!isCurrent()) return;
       _changed();
       await saveRuntime();
-      if (!_isCurrentGeneration(generation)) return;
+      if (!isCurrent()) return;
       await syncNativeAlarms();
       return;
     }
-    if (!_isCurrentGeneration(generation)) return;
+    if (!isCurrent()) return;
     final sessions = _sessions().toList(growable: false);
     final resumableSessions = sessions
         .where(
@@ -835,13 +856,14 @@ final class TimerFacade {
       _service.pausedByTimerSessionIds.clear();
       _changed();
       await saveRuntime();
-      if (!_isCurrentGeneration(generation)) return;
+      if (!isCurrent()) return;
       await syncNativeAlarms();
       return;
     }
     _setFadeMultiplier(0.0);
     final resumedSessionIds = <String>[];
     for (final session in resumableSessions) {
+      if (!_service.pausedByTimerSessionIds.contains(session.id)) continue;
       var resumed = false;
       try {
         resumed = await _resumeSession(session);
@@ -852,9 +874,24 @@ final class TimerFacade {
           stackTrace: stackTrace,
         );
       }
-      if (!_isCurrentGeneration(generation)) {
+      if (!isCurrent()) {
         if (resumed) {
           resumedSessionIds.add(session.id);
+        }
+        if (_isCurrentGeneration(generation) && !_service.timerActive) {
+          // The command in flight may already have started with volume zero.
+          _setFadeMultiplier(1.0);
+          _service.pausedByTimerSessionIds.removeWhere(
+            resumedSessionIds.contains,
+          );
+          if (_service.pausedByTimerSessionIds.isEmpty) {
+            _service.autoResumeTimer?.cancel();
+            _service.autoResumeTimer = null;
+            _service.autoResumeAt = null;
+          }
+          _changed();
+          unawaited(saveRuntime());
+          unawaited(syncNativeAlarms());
         }
         for (final sessionId in resumedSessionIds) {
           final trackEndFade = _trackEndFades[sessionId];
@@ -908,11 +945,21 @@ final class TimerFacade {
     bool onlyCurrentGeneration = false,
   }) async {
     final generation = _service.timerGeneration;
+    final settingsRevision = _autoResumeSettingsRevision;
+    bool isCurrent() =>
+        _isCurrentGeneration(generation) &&
+        _autoResumeSettingsRevision == settingsRevision;
+
+    if (defaultTargetPlatform == TargetPlatform.android) {
+      await _persistence.pendingNativeAlarmSync;
+      if (!isCurrent()) return;
+    }
     final result = await _persistence.loadNativeRuntime(
       expectedGeneration: onlyCurrentGeneration ? generation : null,
+      canApply: isCurrent,
     );
     if (result == NativeTimerRuntimeLoadResult.empty &&
-        _isCurrentGeneration(generation) &&
+        isCurrent() &&
         _service.stopAfterCurrentTrack &&
         _service.timerRemaining == Duration.zero &&
         _trackEndTargets.isEmpty &&

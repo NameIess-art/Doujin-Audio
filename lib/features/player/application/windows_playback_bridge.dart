@@ -1,7 +1,9 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math';
 
+import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart' show compute;
 import 'package:media_kit/media_kit.dart';
 import 'package:media_kit_video/media_kit_video.dart';
@@ -976,12 +978,19 @@ class WindowsPlaybackBridge
         await platform.setProperty('vo', 'null');
         await platform.setProperty('vid', hasVideo ? 'auto' : 'no');
       }
+      final useNativeHttpCacheKey = platform is NativePlayer;
       final playlist = Playlist([
         if (session.stopAfterCurrentTrack)
-          _WindowsPlaybackSession.mediaFor(session.queue[session.index])
+          _WindowsPlaybackSession.mediaFor(
+            session.queue[session.index],
+            useNativeHttpCacheKey: useNativeHttpCacheKey,
+          )
         else
           for (final item in session.queue)
-            _WindowsPlaybackSession.mediaFor(item),
+            _WindowsPlaybackSession.mediaFor(
+              item,
+              useNativeHttpCacheKey: useNativeHttpCacheKey,
+            ),
       ], index: session.stopAfterCurrentTrack ? 0 : session.index);
       await player.open(playlist, play: false);
       session.nativeQueueLimited = session.stopAfterCurrentTrack;

@@ -6,7 +6,9 @@ import 'package:flutter/material.dart';
 
 import '../theme/app_styles.dart';
 import '../../core/ui/ui_interaction_coordinator.dart';
+import '../../core/widgets/app_search_page.dart';
 import '../../core/widgets/app_transitions.dart';
+import '../../features/library/presentation/work_detail_page.dart';
 import '../../features/player/presentation/playlist/session_detail_route.dart';
 import 'main_screen.dart';
 import 'main_tab_state_mixin.dart';
@@ -143,51 +145,82 @@ class WorkDetailNavigation extends ChangeNotifier {
     }
   }
 
-  void resetContent() {
+  void resetContent({Route<dynamic>? keep}) {
     menuDismiss.value?.call();
-    _removeSubpages(contentNavigatorKey.currentState, _contentRoutes);
+    _removeSubpages(
+      contentNavigatorKey.currentState,
+      _contentRoutes,
+      keep: keep,
+    );
   }
 
   Future<void> openFromMain(
     PageRoute<void> Function(BuildContext context) buildRoute, {
     required bool keepDetailPane,
+    ModalRoute<dynamic>? origin,
   }) async {
     final request = ++_request;
-    rootNavigatorKey.currentState?.popUntil((route) => route.isFirst);
-    resetContent();
+    // Keep the source detail above the main page until search takes over the
+    // same dock. Older search pages still need to release their search session.
+    final replacedDetail =
+        !keepDetailPane &&
+            origin?.isCurrent == true &&
+            origin?.settings.name == workDetailRouteName
+        ? origin
+        : null;
+    final sourceNavigator = replacedDetail?.navigator;
+    final rootNavigator = rootNavigatorKey.currentState;
+    if (!identical(sourceNavigator, rootNavigator)) {
+      rootNavigator?.popUntil((route) => route.isFirst);
+    }
+    resetContent(keep: replacedDetail);
     if (!keepDetailPane) {
-      _removeSubpages(navigatorKey.currentState, _routes);
+      _removeSubpages(navigatorKey.currentState, _routes, keep: replacedDetail);
     }
     // Dispose the previous search session before initializing the new one.
     await WidgetsBinding.instance.endOfFrame;
     if (_disposed || request != _request) return;
-    final navigator = contentNavigatorKey.currentState;
-    if (navigator == null) return;
-    final routeContext = navigator.context;
-    if (!routeContext.mounted) return;
-    await navigator.push<void>(buildRoute(routeContext));
+    final navigator = sourceNavigator ?? contentNavigatorKey.currentState;
+    if (navigator == null ||
+        !navigator.mounted ||
+        replacedDetail?.isCurrent == false) {
+      return;
+    }
+    final route = buildRoute(navigator.context);
+    if (replacedDetail == null) {
+      await navigator.push<void>(route);
+      return;
+    }
+    if (identical(navigator, navigatorKey.currentState)) {
+      _identity = null;
+      _completion = null;
+    }
+    await navigator.pushAndRemoveUntil<void>(route, (route) => route.isFirst);
   }
 
   void _removeSubpages(
     NavigatorState? navigator,
-    List<Route<dynamic>> routes,
-  ) {
+    List<Route<dynamic>> routes, {
+    Route<dynamic>? keep,
+  }) {
     if (navigator == null) return;
     for (final route in routes.skip(1).toList().reversed) {
-      navigator.removeRoute(route);
+      if (!identical(route, keep)) navigator.removeRoute(route);
     }
   }
 
   bool canOpenInPane(BuildContext context) {
     final originNavigator = Navigator.of(context);
+    final origin = readAppRoute(context);
+    final isLandscape = WorkDetailNavigationScope.isLandscapeOf(context);
     // Pages on the root stack mute the main route's navigator tickers, so
     // their details must stay on that visible stack.
-    return originNavigator == navigatorKey.currentState ||
+    return (originNavigator == navigatorKey.currentState &&
+            (isLandscape || origin?.settings.name != appSearchRouteName)) ||
         (originNavigator == contentNavigatorKey.currentState &&
-            (WorkDetailNavigationScope.isLandscapeOf(context) ||
-                readAppRoute(context)?.isFirst == true)) ||
+            (isLandscape || origin?.isFirst == true)) ||
         (originNavigator == rootNavigatorKey.currentState &&
-            readAppRoute(context)?.isFirst == true);
+            origin?.isFirst == true);
   }
 
   void updateIdentity(Object current, Object next) {

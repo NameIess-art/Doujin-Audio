@@ -6,7 +6,9 @@ import com.doujin.audio.player.session.*
 
 import androidx.media3.common.C
 import androidx.media3.common.Player
+import androidx.media3.common.audio.AudioProcessingPipeline
 import androidx.media3.common.audio.AudioProcessor
+import com.google.common.collect.ImmutableList
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Assert.assertNull
@@ -374,40 +376,19 @@ class NativePlaybackSessionStateTest {
     }
 
     @Test
-    fun `audio effects reprepare only when stereo processing enters or leaves the pipeline`() {
-        val controller = NativeAudioEffectsController()
-        assertEquals(false, controller.apply(NativeAudioEffects(skipSilenceEnabled = true)))
-        assertEquals(true, controller.apply(NativeAudioEffects(panning = 0.5f)))
-        assertEquals(false, controller.apply(NativeAudioEffects(channelSwapEnabled = true)))
-        assertEquals(false, controller.apply(NativeAudioEffects(panning = -0.5f, channelSwapEnabled = true)))
-        assertEquals(false, controller.apply(NativeAudioEffects(panning = -0.5f)))
-        assertEquals(true, controller.apply(NativeAudioEffects()))
-        assertEquals(true, controller.apply(NativeAudioEffects(panning = 0.5f, channelSwapEnabled = true)))
-        assertEquals(true, controller.apply(NativeAudioEffects()))
-    }
-
-    @Test
-    fun `subthreshold balance and unchanged effects never reprepare`() {
-        val controller = NativeAudioEffectsController()
-        val effects = NativeAudioEffects(panning = 0.0009f, skipSilenceEnabled = true)
-        assertEquals(false, controller.apply(effects))
-        assertEquals(false, controller.apply(effects))
-    }
-
-    @Test
-    fun `front back position stays in stereo pipeline until player release resets neutral bypass`() {
-        val controller = NativeAudioEffectsController { testSpatialResponses() }
-        assertTrue(controller.apply(NativeAudioEffects(frontBack = 0.5f)))
-        assertEquals(false, controller.apply(NativeAudioEffects(frontBack = -0.5f)))
+    fun `spatial responses are reused until a neutral player is released`() {
+        var loads = 0
+        val controller = NativeAudioEffectsController { loads++; testSpatialResponses() }
+        controller.apply(NativeAudioEffects(frontBack = 0.5f))
+        controller.apply(NativeAudioEffects(frontBack = -0.5f))
         assertEquals(-0.5, controller.snapshot()["frontBack"])
-        // Returning frontBack to 0 keeps the processor active so the wet-to-dry fade finishes without reprepare.
-        assertEquals(false, controller.apply(NativeAudioEffects()))
-        // Releasing the player while frontBack is neutral restores bypass for the next player.
+        controller.apply(NativeAudioEffects())
+        assertEquals(1, loads)
         controller.release()
-        assertTrue(controller.apply(NativeAudioEffects(frontBack = 0.5f)))
-        // Releasing the player while frontBack is still active keeps responses ready.
+        controller.apply(NativeAudioEffects(frontBack = 0.5f))
         controller.release()
-        assertEquals(false, controller.apply(NativeAudioEffects(frontBack = 0.25f)))
+        controller.apply(NativeAudioEffects(frontBack = 0.25f))
+        assertEquals(2, loads)
     }
 
     @Test
@@ -438,12 +419,31 @@ class NativePlaybackSessionStateTest {
     }
 
     @Test
-    fun `volume balance processor stays out of default playback path`() {
+    fun `rebuilt player keeps its PCM format when the previous processor resets`() {
+        val controller = NativeAudioEffectsController()
+        val previous = controller.audioProcessors().single()
+        controller.release()
+        controller.apply(NativeAudioEffects(channelSwapEnabled = true))
+        val current = controller.audioProcessors().single()
+        val pipeline = AudioProcessingPipeline(ImmutableList.of(current))
+        val stereo = AudioProcessor.AudioFormat(48000, 2, C.ENCODING_PCM_16BIT)
+        assertEquals(stereo, pipeline.configure(stereo))
+        pipeline.flush(AudioProcessor.StreamMetadata.DEFAULT)
+
+        previous.reset()
+        val input = ByteBuffer.allocateDirect(4).order(ByteOrder.nativeOrder())
+        input.putShort(120).putShort(-340).flip()
+        pipeline.queueInput(input)
+        val output = pipeline.output.order(ByteOrder.nativeOrder())
+        assertEquals((-340).toShort(), output.short)
+        assertEquals(120.toShort(), output.short)
+    }
+
+    @Test
+    fun `volume balance processor supports stereo and bypasses mono`() {
         val stereo16Bit = AudioProcessor.AudioFormat(48000, 2, C.ENCODING_PCM_16BIT)
         val mono16Bit = AudioProcessor.AudioFormat(48000, 1, C.ENCODING_PCM_16BIT)
 
-        val defaultProcessor = VolumeBalanceAudioProcessor()
-        assertEquals(AudioProcessor.AudioFormat.NOT_SET, defaultProcessor.configure(stereo16Bit))
         assertEquals(false, shouldProcessVolumeBalance(0f))
         assertEquals(false, shouldProcessVolumeBalance(0.0005f))
         assertEquals(true, shouldProcessVolumeBalance(0.5f))
@@ -460,23 +460,61 @@ class NativePlaybackSessionStateTest {
     }
 
     @Test
-    fun `stereo processor swaps pcm channels without affecting mono configuration`() {
-        val processor = VolumeBalanceAudioProcessor().apply {
-            controls = VolumeBalanceAudioProcessor.Controls(channelSwapEnabled = true)
-        }
+    fun `stereo pipeline can drain across seeks format changes and end of stream`() {
+        val pipeline = AudioProcessingPipeline(ImmutableList.of(VolumeBalanceAudioProcessor()))
+        val stereo = AudioProcessor.AudioFormat(48000, 2, C.ENCODING_PCM_16BIT)
+        assertEquals(stereo, pipeline.configure(stereo))
+        pipeline.flush(AudioProcessor.StreamMetadata.DEFAULT)
+
+        assertEquals(0, pipeline.output.remaining())
+        val input = ByteBuffer.allocateDirect(4).order(ByteOrder.nativeOrder())
+        input.putShort(120).putShort(-340).flip()
+        pipeline.queueInput(input)
+        val output = pipeline.output.order(ByteOrder.nativeOrder())
+        assertEquals(120.toShort(), output.short)
+        assertEquals((-340).toShort(), output.short)
+
+        pipeline.flush(AudioProcessor.StreamMetadata(250_000L))
+        assertEquals(0, pipeline.output.remaining())
+        val floatStereo = AudioProcessor.AudioFormat(44100, 2, C.ENCODING_PCM_FLOAT)
+        assertEquals(floatStereo, pipeline.configure(floatStereo))
+        pipeline.flush(AudioProcessor.StreamMetadata.DEFAULT)
+        assertEquals(0, pipeline.output.remaining())
+        val floatInput = ByteBuffer.allocateDirect(8).order(ByteOrder.nativeOrder())
+        floatInput.putFloat(0.25f).putFloat(-0.5f).flip()
+        pipeline.queueInput(floatInput)
+        pipeline.queueEndOfStream()
+        val floatOutput = pipeline.output.order(ByteOrder.nativeOrder())
+        assertEquals(0.25f, floatOutput.float)
+        assertEquals(-0.5f, floatOutput.float)
+        assertEquals(0, pipeline.output.remaining())
+        assertTrue(pipeline.isEnded)
+    }
+
+    @Test
+    fun `stereo processor can swap and return to neutral without reconfiguration`() {
+        val processor = VolumeBalanceAudioProcessor()
         val stereo16Bit = AudioProcessor.AudioFormat(48000, 2, C.ENCODING_PCM_16BIT)
         assertEquals(stereo16Bit, processor.configure(stereo16Bit))
         processor.flush()
 
-        val input = ByteBuffer.allocateDirect(4).order(ByteOrder.nativeOrder())
-        input.putShort(120)
-        input.putShort((-340).toShort())
-        input.flip()
-        processor.queueInput(input)
+        fun outputForSamples(): List<Int> {
+            val input = ByteBuffer.allocateDirect(4).order(ByteOrder.nativeOrder())
+            input.putShort(120)
+            input.putShort(-340)
+            input.flip()
+            processor.queueInput(input)
+            val output = processor.output.order(ByteOrder.nativeOrder())
+            return listOf(output.short.toInt(), output.short.toInt())
+        }
 
-        val output = processor.output.order(ByteOrder.nativeOrder())
-        assertEquals((-340).toShort(), output.short)
-        assertEquals(120.toShort(), output.short)
+        assertEquals(listOf(120, -340), outputForSamples())
+        processor.controls = VolumeBalanceAudioProcessor.Controls(channelSwapEnabled = true)
+        assertEquals(listOf(-340, 120), outputForSamples())
+        processor.controls = VolumeBalanceAudioProcessor.Controls(panning = 0.5f)
+        assertEquals(listOf(60, -340), outputForSamples())
+        processor.controls = VolumeBalanceAudioProcessor.Controls()
+        assertEquals(listOf(120, -340), outputForSamples())
     }
 
     @Test
@@ -686,9 +724,9 @@ class NativePlaybackSessionStateTest {
         assertEquals(false, shouldProcessFrontBack(0f))
         assertEquals(false, shouldProcessFrontBack(0.0005f))
         assertEquals(true, shouldProcessFrontBack(0.001f))
-        assertEquals(false, controller.apply(NativeAudioEffects(frontBack = 0.0005f)))
+        controller.apply(NativeAudioEffects(frontBack = 0.0005f))
         assertEquals(0, loaded)
-        assertEquals(true, controller.apply(NativeAudioEffects(frontBack = 0.25f)))
+        controller.apply(NativeAudioEffects(frontBack = 0.25f))
         assertEquals(1, loaded)
     }
 

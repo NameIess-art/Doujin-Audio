@@ -109,6 +109,11 @@ class LanMediaServerService extends ChangeNotifier {
   final Map<String, String> _filePathByFileId = <String, String>{};
   final Map<String, Duration> _trackDurationByPath = <String, Duration>{};
   final Set<String> _fallbackPinnedNormalizedPaths = <String>{};
+  ({
+    (int, int, int) revision,
+    Set<String> pinned,
+    Future<Uint8List> bytes,
+  })? _workCatalog;
 
   LanServerSettings get settings => _settings;
   String get accessCode => _accessCode;
@@ -275,6 +280,7 @@ class LanMediaServerService extends ChangeNotifier {
     _discoveryResponder = null;
     final server = _httpServer;
     _httpServer = null;
+    _workCatalog = null;
     if (server != null) {
       try {
         await server.close(force: force);
@@ -468,6 +474,7 @@ class LanMediaServerService extends ChangeNotifier {
   Future<Map<String, Object?>?> _serializeWork(
     String groupKey, {
     Set<String>? pinnedPaths,
+    VoidCallback? onDetailUnavailable,
   }) async {
     final tracks = _library.tracksInGroup(groupKey);
     if (tracks.isEmpty) return null;
@@ -483,6 +490,7 @@ class LanMediaServerService extends ChangeNotifier {
         detail = (await _library.loadAudioDetail(target)).detail;
       } on Object {
         detail = null;
+        onDetailUnavailable?.call();
       }
     }
 
@@ -555,23 +563,73 @@ class LanMediaServerService extends ChangeNotifier {
   }
 
   Future<void> _handleListWorks(HttpRequest request) async {
+    final revision = (
+      _library.contentRevision,
+      _library.detailCacheService.revision,
+      _library.coverGeneration,
+    );
+    final pinned = _currentPinnedNormalizedPaths();
+    final catalog = _workCatalog;
+    final future = catalog != null &&
+            catalog.revision == revision &&
+            setEquals(catalog.pinned, pinned)
+        ? catalog.bytes
+        : _buildWorkCatalog(revision, pinned);
+    final bytes = await future;
+    _writeJsonBytes(request.response, HttpStatus.ok, bytes);
+  }
+
+  Future<Uint8List> _buildWorkCatalog(
+    (int, int, int) revision,
+    Set<String> pinned,
+  ) {
+    var incomplete = false;
+    late final Future<Uint8List> bytes;
+    bytes = _serializeWorkCatalog(
+      pinned: pinned,
+      onDetailUnavailable: () => incomplete = true,
+    ).then(
+      (value) {
+        if (incomplete && identical(_workCatalog?.bytes, bytes)) {
+          _workCatalog = null;
+        }
+        return value;
+      },
+      onError: (Object error, StackTrace stack) {
+        if (identical(_workCatalog?.bytes, bytes)) _workCatalog = null;
+        Error.throwWithStackTrace(error, stack);
+      },
+    );
+    _workCatalog = (revision: revision, pinned: Set.unmodifiable(pinned), bytes: bytes);
+    return bytes;
+  }
+
+  Future<Uint8List> _serializeWorkCatalog({
+    required Set<String> pinned,
+    required VoidCallback onDetailUnavailable,
+  }) async {
     final works = <Map<String, Object?>>[];
     final groupKeys = _library.activeGroupKeys;
-    final pinnedPaths = _currentPinnedNormalizedPaths();
-
-    for (final groupKey in groupKeys) {
-      final serialized = await _serializeWork(
-        groupKey,
-        pinnedPaths: pinnedPaths,
+    const batchSize = 32;
+    for (var start = 0; start < groupKeys.length; start += batchSize) {
+      final end = min(start + batchSize, groupKeys.length);
+      final batch = await Future.wait(
+        groupKeys.getRange(start, end).map(
+          (groupKey) => _serializeWork(
+            groupKey,
+            pinnedPaths: pinned,
+            onDetailUnavailable: onDetailUnavailable,
+          ),
+        ),
       );
-      if (serialized != null) {
-        works.add(serialized);
-      }
+      works.addAll(batch.nonNulls);
+      if (end < groupKeys.length) await Future<void>.delayed(Duration.zero);
     }
 
-    _writeJson(request.response, HttpStatus.ok, <String, Object?>{
-      'works': works,
-    });
+    final body = <String, Object?>{'works': works};
+    return works.length >= batchSize
+        ? compute(_encodeJson, body)
+        : _encodeJson(body);
   }
 
   bool _ensureEditEnabled(HttpResponse response) {
@@ -1496,8 +1554,16 @@ class LanMediaServerService extends ChangeNotifier {
     HttpResponse response,
     int statusCode,
     Map<String, Object?> body,
+  ) => _writeJsonBytes(response, statusCode, _encodeJson(body));
+
+  static Uint8List _encodeJson(Map<String, Object?> body) =>
+      utf8.encode(jsonEncode(body));
+
+  static void _writeJsonBytes(
+    HttpResponse response,
+    int statusCode,
+    Uint8List encoded,
   ) {
-    final encoded = utf8.encode(jsonEncode(body));
     response
       ..statusCode = statusCode
       ..headers.set(

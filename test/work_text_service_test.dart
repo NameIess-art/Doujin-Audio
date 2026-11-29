@@ -22,12 +22,16 @@ class _FakeFileCacheGateway extends Fake implements FileCachePlatformGateway {
     this.readResult,
     this.discover,
     this.read,
+    this.stagePdf,
+    this.cancelPdf,
   });
 
   final List<Map<String, String>> discoverResult;
   final Uint8List? readResult;
   final Future<List<Map<String, String>>> Function(String)? discover;
   final Future<Uint8List?> Function()? read;
+  final Future<bool> Function(String source, String destination)? stagePdf;
+  final Future<void> Function(String destination)? cancelPdf;
   int discoverCalls = 0;
 
   @override
@@ -40,6 +44,13 @@ class _FakeFileCacheGateway extends Fake implements FileCachePlatformGateway {
   Future<Uint8List?> readDocumentBytes(String filePath) async {
     return read == null ? readResult : await read!();
   }
+
+  @override
+  Future<bool> stageWorkPdf(String source, String destination) =>
+      stagePdf!(source, destination);
+
+  @override
+  Future<void> cancelWorkPdf(String destination) => cancelPdf!(destination);
 }
 
 class _PreparationCountingService extends WorkTextService {
@@ -62,6 +73,52 @@ class _PreparationCountingService extends WorkTextService {
 }
 
 void main() {
+  test('PDF sources use local paths and release staged SAF files', () async {
+    final temp = await Directory.systemTemp.createTemp('work_pdf_test_');
+    addTearDown(() => temp.delete(recursive: true));
+    const safPath = 'content://test.provider/document/manual.pdf';
+    var stagingCalls = 0;
+    final service = WorkTextService(
+      temporaryDirectory: () async => temp,
+      platformGateway: _FakeFileCacheGateway(
+        read: () async => throw StateError('PDF read into Dart bytes'),
+        stagePdf: (source, destination) async {
+          expect(source, safPath);
+          stagingCalls++;
+          await File(destination).writeAsString('PDF data');
+          return true;
+        },
+      ),
+    );
+    addTearDown(service.dispose);
+    final local = await File.fromUri(temp.uri.resolve('local.pdf')).create();
+    final localSource = await service.openPdfSource(
+      WorkTextFile(
+        name: 'local.pdf',
+        relativePath: 'local.pdf',
+        path: local.path,
+      ),
+      request: WorkTextReadRequest(),
+    );
+    expect(localSource.path, local.path);
+    expect(stagingCalls, 0);
+    await localSource.release();
+    expect(await local.exists(), isTrue);
+
+    final staged = await service.openPdfSource(
+      const WorkTextFile(
+        name: 'manual.pdf',
+        relativePath: 'manual.pdf',
+        path: safPath,
+      ),
+      request: WorkTextReadRequest(),
+    );
+    expect(stagingCalls, 1);
+    expect(await File(staged.path).readAsString(), 'PDF data');
+    await staged.release();
+    expect(await File(staged.path).exists(), isFalse);
+  });
+
   test('a cancelled local read never starts document preparation', () async {
     final request = WorkTextReadRequest();
     final service = _PreparationCountingService(
@@ -87,6 +144,94 @@ void main() {
     expect(service.preparations, 0);
   });
 
+  test(
+    'cancelling SAF PDF staging aborts the copy and removes its cache',
+    () async {
+      final temp = await Directory.systemTemp.createTemp('work_pdf_test_');
+      addTearDown(() => temp.delete(recursive: true));
+      final staging = Completer<String>();
+      final copy = Completer<bool>();
+      final service = WorkTextService(
+        temporaryDirectory: () async => temp,
+        platformGateway: _FakeFileCacheGateway(
+          stagePdf: (_, destination) async {
+            await File(destination).writeAsString('partial PDF');
+            staging.complete(destination);
+            return copy.future;
+          },
+          cancelPdf: (destination) async {
+            expect(destination, await staging.future);
+            copy.complete(false);
+          },
+        ),
+      );
+      addTearDown(service.dispose);
+      final request = WorkTextReadRequest();
+      final reading = expectLater(
+        service.openPdfSource(
+          const WorkTextFile(
+            name: 'manual.pdf',
+            relativePath: 'manual.pdf',
+            path: 'content://test.provider/document/manual.pdf',
+          ),
+          request: request,
+        ),
+        throwsA(isA<WorkTextReadCancelled>()),
+      );
+
+      await staging.future;
+      request.cancel();
+      await reading;
+      expect(await temp.list().toList(), isEmpty);
+    },
+  );
+
+  test(
+    'remote PDF rejects an oversized response and removes its partial file',
+    () async {
+      final temp = await Directory.systemTemp.createTemp('work_pdf_test_');
+      addTearDown(() => temp.delete(recursive: true));
+      final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      addTearDown(() => server.close(force: true));
+      const limit = 32 * 1024 * 1024;
+      server.listen((request) async {
+        final response = request.response;
+        if (request.uri.path == '/declared') {
+          response.headers.contentLength = limit + 1;
+          response.add(const [0]);
+          await response.flush();
+          return;
+        }
+        final chunk = Uint8List(1024 * 1024);
+        try {
+          for (var i = 0; i <= limit ~/ chunk.length; i++) {
+            response.add(chunk);
+            await response.flush();
+          }
+          await response.close();
+        } on IOException {
+          // The viewer can close the connection as soon as it exceeds the limit.
+        }
+      });
+      final service = WorkTextService(temporaryDirectory: () async => temp);
+      addTearDown(service.dispose);
+      for (final path in ['declared', 'streamed']) {
+        await expectLater(
+          service.openPdfSource(
+            WorkTextFile(
+              name: 'manual.pdf',
+              relativePath: 'manual.pdf',
+              path: 'http://127.0.0.1:${server.port}/$path',
+            ),
+            request: WorkTextReadRequest(),
+          ),
+          throwsA(isA<WorkTextDocumentTooLarge>()),
+        );
+        expect(await temp.list().toList(), isEmpty);
+      }
+    },
+  );
+
   for (final disposeService in [false, true]) {
     test(
       'document ${disposeService ? 'disposal' : 'cancellation'} closes a streaming connection without fallback',
@@ -104,7 +249,7 @@ void main() {
         });
         server.listen((incoming) async {
           paths.add(incoming.uri.path);
-          incoming.response.contentLength = 1 << 30;
+          incoming.response.contentLength = 1024 * 1024;
           socket = await incoming.response.detachSocket();
           void closed() {
             chunks?.cancel();

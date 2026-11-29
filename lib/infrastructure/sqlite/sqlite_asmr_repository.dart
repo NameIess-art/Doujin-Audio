@@ -41,6 +41,7 @@ class SqliteAsmrRepository implements AsmrPersistenceRepository {
     }
     return compute(_worksFromRecords, records);
   }
+
   @override
   Future<void> saveWorkList(String listType, List<AsmrWork> works) async {
     final records = works.length < _asmrWorkComputeThreshold
@@ -48,31 +49,42 @@ class SqliteAsmrRepository implements AsmrPersistenceRepository {
         : await compute(_worksToRecords, works);
     await _database.saveAsmrWorkList(listType, records);
   }
+
   @override
-  Future<List<AsmrSyncOperation>> loadSyncOperations() async =>
-      (await _database.loadAsmrSyncOperations())
-          .map(_operationFromRecord)
-          .toList(growable: false);
+  Future<List<AsmrSyncOperation>> loadSyncOperations({
+    String? accountKey,
+  }) async => (await _database.loadAsmrSyncOperations(
+    accountKey: accountKey,
+  )).map(_operationFromRecord).toList(growable: false);
   @override
-  Future<void> saveSyncOperations(List<AsmrSyncOperation> operations) =>
-      _database.saveAsmrSyncOperations(
-        operations.map(_operationToRecord).toList(growable: false),
-      );
+  Future<void> saveSyncOperations(
+    List<AsmrSyncOperation> operations, {
+    String accountKey = '',
+  }) => _database.saveAsmrSyncOperations(
+    operations.map(_operationToRecord).toList(growable: false),
+    accountKey: accountKey,
+  );
   @override
   Future<void> saveHistoryState({
     required AsmrWork work,
     required List<String> historyWorkKeys,
     AsmrSyncOperation? operation,
+    String accountKey = '',
   }) => _database.saveAsmrHistoryState(
     _workToRecord(work),
     historyWorkKeys,
     operation == null ? null : _operationToRecord(operation),
+    accountKey: accountKey,
   );
+  @override
+  Future<List<int>> loadAccountHistory(String accountKey) =>
+      _database.loadAsmrAccountHistory(accountKey);
   @override
   Future<void> saveFavoriteState({
     required List<AsmrWork> works,
     required bool favorite,
     required List<AsmrSyncOperation> operations,
+    String accountKey = '',
   }) async {
     final records = works.length < _asmrWorkComputeThreshold
         ? _worksToRecords(works)
@@ -81,19 +93,23 @@ class SqliteAsmrRepository implements AsmrPersistenceRepository {
       records,
       favorite,
       operations.map(_operationToRecord).toList(growable: false),
+      accountKey: accountKey,
     );
   }
+
   @override
   Future<void> saveReviewState({
     required AsmrWork work,
     required bool favorite,
     required bool reviewed,
     AsmrSyncOperation? operation,
+    String accountKey = '',
   }) => _database.saveAsmrReviewState(
     _workToRecord(work),
     favorite: favorite,
     reviewed: reviewed,
     operation: operation == null ? null : _operationToRecord(operation),
+    accountKey: accountKey,
   );
   @override
   Future<void> saveAccountSyncState({
@@ -101,11 +117,15 @@ class SqliteAsmrRepository implements AsmrPersistenceRepository {
     required List<AsmrWork> historyWorks,
     required List<AsmrSyncOperation> operations,
     List<AsmrWork> reviewedWorks = const <AsmrWork>[],
+    String accountKey = '',
   }) async {
     final totalCount =
         favoriteWorks.length + historyWorks.length + reviewedWorks.length;
-    final (favoriteRecords, historyRecords, reviewedRecords) =
-        totalCount < _asmrWorkComputeThreshold
+    final (
+      favoriteRecords,
+      historyRecords,
+      reviewedRecords,
+    ) = totalCount < _asmrWorkComputeThreshold
         ? (
             _worksToRecords(favoriteWorks),
             _worksToRecords(historyWorks),
@@ -121,8 +141,10 @@ class SqliteAsmrRepository implements AsmrPersistenceRepository {
       historyRecords,
       operations.map(_operationToRecord).toList(growable: false),
       reviewedWorks: reviewedRecords,
+      accountKey: accountKey,
     );
   }
+
   @override
   Future<List<MusicTrack>> loadTracksForRecommendations() =>
       _database.loadTracksForRecommendations();
@@ -141,9 +163,7 @@ List<AsmrWorkRecord> _worksToRecords(List<AsmrWork> works) =>
     works.map(_workToRecord).toList(growable: false);
 
 (List<AsmrWorkRecord>, List<AsmrWorkRecord>, List<AsmrWorkRecord>)
-_workListsToRecords(
-  (List<AsmrWork>, List<AsmrWork>, List<AsmrWork>) lists,
-) => (
+_workListsToRecords((List<AsmrWork>, List<AsmrWork>, List<AsmrWork>) lists) => (
   _worksToRecords(lists.$1),
   _worksToRecords(lists.$2),
   _worksToRecords(lists.$3),

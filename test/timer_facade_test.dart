@@ -3,6 +3,7 @@ import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:doujin_audio/features/player/application/timer_facade.dart';
 import 'package:doujin_audio/features/player/application/audio_state_services.dart';
 import 'package:doujin_audio/features/player/application/playback_session.dart';
@@ -421,6 +422,58 @@ void main() {
       },
     );
 
+    testWidgets(
+      'Windows expiry and timer disposal survive a stalled Task Scheduler',
+      (tester) async {
+        const channel = MethodChannel('test/stalled_windows_alarm');
+        final messenger =
+            TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+        final reply = Completer<Object?>();
+        messenger.setMockMethodCallHandler(channel, (_) => reply.future);
+        addTearDown(() {
+          reply.complete({'ok': true, 'value': null});
+          messenger.setMockMethodCallHandler(channel, null);
+        });
+        final service = TimerService();
+        final timer = TimerFacade.create(
+          service: service,
+          powerPlatformService: PowerPlatformService(channel: channel),
+        );
+        final session = _TestSession('active')..effectivePlaying = true;
+        final paused = <String>[];
+        timer.attachRuntime(
+          hasPlayingSession: () => session.effectivePlaying,
+          sessions: () => [session],
+          pauseSession: (session) async {
+            paused.add(session.id);
+            return true;
+          },
+          activateAudioSession: () async => false,
+          resumeSession: (_) async => false,
+          onStateChanged: () {},
+          onRuntimeRestored: () {},
+          applyFadeMultiplier: (_) {},
+        );
+
+        timer.configureTimer(TimerMode.manual, const Duration(minutes: 5));
+        timer.startCountdown();
+        await tester.pump();
+        service.timerEndsAt = DateTime.now();
+        await tester.pump(const Duration(seconds: 1));
+        expect(paused, ['active']);
+
+        // The expired timer's wake-task removal follows the pending create.
+        var disposed = false;
+        final dispose = timer.dispose().then((_) => disposed = true);
+        await tester.pump(const Duration(seconds: 2));
+        expect(disposed, isFalse);
+        await tester.pump(const Duration(seconds: 2));
+        expect(disposed, isTrue);
+        await dispose;
+      },
+      variant: const TargetPlatformVariant({TargetPlatform.windows}),
+    );
+
     test('owns timer configuration, countdown, and cancellation', () async {
       final timerService = TimerService();
       final timer = TimerFacade.create(service: timerService);
@@ -685,6 +738,177 @@ void main() {
       expect(timerService.autoResumeTimer?.isActive, true);
       await _expectPersistedGeneration(7);
     });
+
+    test('exhausted native auto-resume retries clear the runtime', () async {
+      final platform = _ControlledPowerPlatformService()
+        ..autoResumeResult.complete(TimerExecutionResult.executed)
+        ..nativeRuntime.complete(<String, Object?>{
+          'generation': 7,
+          'autoResumeEnabled': false,
+          'autoResumeAtMs': null,
+          'pausedSessionIds': ['session-a'],
+        });
+      final service = TimerService()
+        ..timerGeneration = 7
+        ..autoResumeEnabled = true
+        ..autoResumeAt = DateTime.now().subtract(const Duration(minutes: 1))
+        ..pausedByTimerSessionIds.add('session-a');
+      final timer = _createTimer(service, platform);
+
+      timer.retryOverdueAutoResume();
+      await platform.nativeRuntimeReadStarted.future;
+      await Future<void>.delayed(Duration.zero);
+
+      expect(service.autoResumeEnabled, isFalse);
+      expect(service.autoResumeAt, isNull);
+      expect(service.pausedByTimerSessionIds, isEmpty);
+      expect(timer.hasArmedRuntime, isFalse);
+    });
+
+    for (final enabled in [false, true]) {
+      test('obsolete auto resume skips playback after changing settings '
+          '(enabled: $enabled)', () async {
+        final service = TimerService()
+          ..autoResumeEnabled = true
+          ..autoResumeAt = DateTime.now().subtract(const Duration(minutes: 1))
+          ..pausedByTimerSessionIds.add('session-a');
+        final platform = _ControlledPowerPlatformService()
+          ..autoResumeResult.complete(TimerExecutionResult.failed);
+        final timer = TimerFacade.create(
+          service: service,
+          powerPlatformService: platform,
+        );
+        addTearDown(timer.dispose);
+        final activationStarted = Completer<void>();
+        final activation = Completer<bool>();
+        var resumed = 0;
+        timer.attachRuntime(
+          hasPlayingSession: () => false,
+          sessions: () => [_TestSession('session-a')],
+          pauseSession: (_) async => true,
+          activateAudioSession: () {
+            activationStarted.complete();
+            return activation.future;
+          },
+          resumeSession: (_) async {
+            resumed++;
+            return true;
+          },
+          onStateChanged: () {},
+          onRuntimeRestored: () {},
+          applyFadeMultiplier: (_) {},
+        );
+
+        timer.retryOverdueAutoResume();
+        await activationStarted.future;
+        timer.setAutoResume(enabled, 8, 30);
+        final deadline = service.autoResumeAt;
+        expect(deadline == null, !enabled);
+        activation.complete(true);
+        await Future<void>.delayed(Duration.zero);
+
+        expect(resumed, 0);
+        expect(service.autoResumeAt, deadline);
+        expect(service.pausedByTimerSessionIds, ['session-a']);
+      });
+    }
+
+    test(
+      'overdue auto resume executes once while its native read is pending',
+      () async {
+        final deadline = DateTime.now().subtract(const Duration(minutes: 1));
+        final service = TimerService()
+          ..timerGeneration = 7
+          ..autoResumeEnabled = true
+          ..autoResumeAt = deadline
+          ..pausedByTimerSessionIds.add('session-a');
+        final platform = _ControlledPowerPlatformService()
+          ..autoResumeResult.complete(TimerExecutionResult.executed);
+        final timer = _createTimer(service, platform);
+
+        timer.retryOverdueAutoResume();
+        await platform.nativeRuntimeReadStarted.future;
+        timer.retryOverdueAutoResume();
+        expect(platform.autoResumeExecutions, 1);
+        platform.nativeRuntime.complete(<String, Object?>{
+          'generation': 7,
+          'autoResumeEnabled': true,
+          'autoResumeAtMs': deadline.millisecondsSinceEpoch,
+          'pausedSessionIds': ['session-a'],
+        });
+        await Future<void>.delayed(Duration.zero);
+
+        expect(platform.autoResumeExecutions, 1);
+        expect(service.autoResumeAt, isNull);
+      },
+    );
+
+    test(
+      'late native auto-resume retry leaves a disabled timer disabled',
+      () async {
+        final service = TimerService()
+          ..timerGeneration = 7
+          ..autoResumeEnabled = true
+          ..autoResumeAt = DateTime.now().subtract(const Duration(minutes: 1))
+          ..pausedByTimerSessionIds.add('session-a');
+        final platform = _ControlledPowerPlatformService()
+          ..autoResumeResult.complete(TimerExecutionResult.executed);
+        final timer = _createTimer(service, platform);
+
+        timer.retryOverdueAutoResume();
+        await platform.nativeRuntimeReadStarted.future;
+        timer.setAutoResume(false, 8, 30);
+        platform.nativeRuntime.complete(<String, Object?>{
+          'generation': 7,
+          'autoResumeEnabled': true,
+          'autoResumeAtMs': DateTime.now()
+              .add(const Duration(seconds: 30))
+              .millisecondsSinceEpoch,
+          'pausedSessionIds': ['session-a'],
+        });
+        await Future<void>.delayed(Duration.zero);
+
+        expect(service.autoResumeEnabled, isFalse);
+        expect(service.autoResumeAt, isNull);
+        expect(service.pausedByTimerSessionIds, ['session-a']);
+      },
+    );
+
+    for (final onlyCurrentGeneration in [false, true]) {
+      test(
+        'native reconciliation preserves an auto resume edit during the read '
+        '(current generation only: $onlyCurrentGeneration)',
+        () async {
+          final oldDeadline = DateTime.now().add(const Duration(minutes: 5));
+          final service = TimerService()
+            ..timerGeneration = 7
+            ..autoResumeEnabled = true
+            ..autoResumeAt = oldDeadline
+            ..pausedByTimerSessionIds.add('session-a');
+          final platform = _ControlledPowerPlatformService();
+          final timer = _createTimer(service, platform);
+
+          final reconciliation = timer.syncRuntimeFromNative(
+            onlyCurrentGeneration: onlyCurrentGeneration,
+          );
+          await platform.nativeRuntimeReadStarted.future;
+          timer.setAutoResume(false, 8, 30);
+          platform.nativeRuntime.complete(<String, Object?>{
+            'generation': 7,
+            'autoResumeEnabled': true,
+            'autoResumeHour': 7,
+            'autoResumeAtMs': oldDeadline.millisecondsSinceEpoch,
+            'pausedSessionIds': ['session-a'],
+          });
+          await reconciliation;
+
+          expect(service.autoResumeEnabled, isFalse);
+          expect(service.autoResumeAt, isNull);
+          expect(service.autoResumeHour, 8);
+          expect(service.autoResumeMinute, 30);
+        },
+      );
+    }
 
     test('expiry ignores a late native runtime', () async {
       final platform = _ControlledPowerPlatformService()
@@ -976,6 +1200,51 @@ void main() {
       },
     );
 
+    test('disabling auto resume restores audibility to a session already '
+        'starting and skips the remaining sessions', () async {
+      final service = TimerService()
+        ..autoResumeEnabled = true
+        ..autoResumeAt = DateTime.now().subtract(const Duration(minutes: 1))
+        ..pausedByTimerSessionIds.addAll(['s1', 's2']);
+      final platform = _ControlledPowerPlatformService()
+        ..autoResumeResult.complete(TimerExecutionResult.failed);
+      final timer = TimerFacade.create(
+        service: service,
+        powerPlatformService: platform,
+      );
+      addTearDown(timer.dispose);
+      final resumeStarted = Completer<void>();
+      final resumeGate = Completer<bool>();
+      final attempted = <String>[];
+      final sessionFades = <(String, double)>[];
+      timer.attachRuntime(
+        hasPlayingSession: () => false,
+        sessions: () => [_TestSession('s1'), _TestSession('s2')],
+        pauseSession: (_) async => true,
+        activateAudioSession: () async => true,
+        resumeSession: (session) {
+          attempted.add(session.id);
+          if (!resumeStarted.isCompleted) resumeStarted.complete();
+          return resumeGate.future;
+        },
+        onStateChanged: () {},
+        onRuntimeRestored: () {},
+        applyFadeMultiplier: (_) {},
+        applySessionFadeMultiplier: (id, value) =>
+            sessionFades.add((id, value)),
+      );
+
+      timer.retryOverdueAutoResume();
+      await resumeStarted.future;
+      timer.setAutoResume(false, 8, 30);
+      resumeGate.complete(true);
+      await Future<void>.delayed(Duration.zero);
+
+      expect(attempted, ['s1']);
+      expect(sessionFades, [('s1', 1.0)]);
+      expect(service.pausedByTimerSessionIds, ['s2']);
+    });
+
     test(
       'configureTimer clears stale pausedByTimerSessionIds and persists draft in trigger mode',
       () async {
@@ -1038,7 +1307,7 @@ class _TestSession extends Fake implements PlaybackSession {
   @override
   final String id;
   @override
-  bool get effectivePlaying => false;
+  bool effectivePlaying = false;
   bool requested = false;
   @override
   bool get playbackRequested => requested;
@@ -1116,6 +1385,7 @@ final class _ControlledPowerPlatformService extends PowerPlatformService {
   final nativeRuntimeReadStarted = Completer<void>();
   final nativeRuntime = Completer<Map<dynamic, dynamic>?>();
   var nativeRuntimeReads = 0;
+  var autoResumeExecutions = 0;
 
   @override
   Future<TimerExecutionResult> executeTimerExpiredNow(int generation) {
@@ -1125,6 +1395,7 @@ final class _ControlledPowerPlatformService extends PowerPlatformService {
 
   @override
   Future<TimerExecutionResult> executeAutoResumeNow(int generation) {
+    autoResumeExecutions++;
     if (!autoResumeStarted.isCompleted) autoResumeStarted.complete();
     return autoResumeResult.future;
   }

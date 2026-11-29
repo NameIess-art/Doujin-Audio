@@ -789,6 +789,26 @@ class FileCachePlatformGateway {
     return result.valueOrNull;
   }
 
+  Future<bool> stageWorkPdf(String source, String destination) async {
+    if (!_isAndroid()) return false;
+    final result = await _client.invoke<bool>(
+      FileCacheMethod.stageWorkPdf,
+      arguments: <String, Object?>{'path': source, 'destination': destination},
+      decode: (value) => value == true,
+    );
+    return result.valueOrNull ?? false;
+  }
+
+  Future<void> cancelWorkPdf(String destination) async {
+    if (!_isAndroid()) return;
+    final result = await _client.invoke<void>(
+      FileCacheMethod.cancelWorkPdf,
+      arguments: {'destination': destination},
+      decode: (_) {},
+    );
+    _logOptionalFailure(FileCacheMethod.cancelWorkPdf, result);
+  }
+
   Future<String?> resolveTrackCover({
     required String path,
     String? groupKey,
@@ -844,19 +864,28 @@ class FileCachePlatformGateway {
     return result.valueOrNull;
   }
 
-  Future<Duration?> resolveMediaDuration(String mediaPath) async {
+  Future<Duration?> resolveMediaDuration(
+    String mediaPath, {
+    bool background = false,
+  }) async {
     if (_isWindows() && !_isAndroid()) {
       return WindowsMediaTools.instance.readDuration(mediaPath);
     }
     if (!_isAndroid()) return null;
     try {
-      final result = await _client
-          .invoke<num?>(
-            FileCacheMethod.resolveMediaDuration,
-            arguments: <String, Object?>{'path': mediaPath},
-            decode: (value) => value as num?,
-          )
-          .timeout(const Duration(seconds: 8));
+      final pending = _client.invoke<num?>(
+        FileCacheMethod.resolveMediaDuration,
+        arguments: <String, Object?>{
+          'path': mediaPath,
+          if (background) 'background': true,
+        },
+        decode: (value) => value as num?,
+      );
+      // A Dart timeout cannot stop Android's underlying retriever. The serial
+      // backfill waits for its result so it doesn't queue more abandoned reads.
+      final result = await (background
+          ? pending
+          : pending.timeout(const Duration(seconds: 8)));
       if (result is NativeFailure<num?>) {
         _logOptionalFailure(FileCacheMethod.resolveMediaDuration, result);
       }
@@ -896,6 +925,24 @@ class FileCachePlatformGateway {
       decode: (value) => value as bool,
     );
     return result.valueOrNull ?? false;
+  }
+
+  Future<Set<String>> checkTrackSubtitles(
+    Map<String, String?> groupKeys,
+  ) async {
+    if (!_isAndroid() || groupKeys.isEmpty) return const {};
+    final result = await _client.invoke<List<String>>(
+      FileCacheMethod.checkTrackSubtitles,
+      arguments: <String, Object?>{
+        'paths': groupKeys.keys.toList(growable: false),
+        'groupKeys': groupKeys.values.map((key) => key ?? '').toList(),
+      },
+      decode: (value) => List<String>.from(value as List),
+    );
+    if (result is NativeFailure<List<String>>) {
+      _logOptionalFailure(FileCacheMethod.checkTrackSubtitles, result);
+    }
+    return result.valueOrNull?.toSet() ?? const {};
   }
 
   Future<List<({String sourcePath, String name})>> listTrackSubtitles({

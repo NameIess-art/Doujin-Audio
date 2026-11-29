@@ -2,12 +2,14 @@ package com.doujin.audio.storage
 
 import android.content.Context
 import android.net.Uri
+import android.os.CancellationSignal
 import android.provider.DocumentsContract
 import androidx.documentfile.provider.DocumentFile
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.IOException
 import java.io.InputStream
+import java.io.OutputStream
 import java.util.Locale
 
 private val supportedWorkDocExtensions = setOf("txt", "md", "pdf", "vtt", "webvtt", "lrc", "srt", "ass", "ssa")
@@ -95,6 +97,47 @@ internal class WorkTextDocumentReader(
             null
         }
     }
+
+    fun stageWorkPdf(path: String, destination: String, cancellation: CancellationSignal): Boolean {
+        cancellation.throwIfCanceled()
+        val uri = Uri.parse(path)
+        require(uri.scheme == "content") { "A document URI is required" }
+        val target = File(destination).canonicalFile
+        require(target.parentFile?.parentFile == context.cacheDir.canonicalFile &&
+            target.parentFile?.name?.startsWith("doujin_work_pdf_") == true &&
+            target.name == "document.pdf") { "Invalid PDF cache destination" }
+        val asset = contentResolver.openAssetFileDescriptor(uri, "r", cancellation) ?: return false
+        val input = try {
+            val declaredSize = asset.length
+            if (declaredSize > MAX_INLINE_DOCUMENT_BYTES) {
+                throw DocumentTooLargeException(MAX_INLINE_DOCUMENT_BYTES, declaredSize)
+            }
+            asset.createInputStream()
+        } catch (error: Throwable) {
+            asset.close()
+            throw error
+        }
+        try {
+            cancellation.setOnCancelListener { runCatching { input.close() } }
+            cancellation.throwIfCanceled()
+            if (!target.createNewFile()) throw IOException("PDF cache destination already exists")
+            try {
+                input.use {
+                    target.outputStream().use { output ->
+                        copyBoundedDocument(input, output, MAX_INLINE_DOCUMENT_BYTES, cancellation::throwIfCanceled)
+                    }
+                }
+            } catch (error: Throwable) {
+                target.delete()
+                cancellation.throwIfCanceled()
+                throw error
+            }
+            return true
+        } finally {
+            cancellation.setOnCancelListener(null)
+            runCatching { input.close() }
+        }
+    }
 }
 
 internal fun readLocalDocumentBytes(
@@ -113,12 +156,24 @@ internal fun readBoundedDocumentBytes(
     input: InputStream,
     maxBytes: Long = MAX_INLINE_DOCUMENT_BYTES
 ): ByteArray {
-    require(maxBytes >= 0L) { "maxBytes must be non-negative." }
     val output = ByteArrayOutputStream()
+    copyBoundedDocument(input, output, maxBytes)
+    return output.toByteArray()
+}
+
+private fun copyBoundedDocument(
+    input: InputStream,
+    output: OutputStream,
+    maxBytes: Long,
+    checkActive: () -> Unit = {}
+) {
+    require(maxBytes >= 0L) { "maxBytes must be non-negative." }
     val buffer = ByteArray(16 * 1024)
     var total = 0L
     while (true) {
+        checkActive()
         val read = input.read(buffer)
+        checkActive()
         if (read < 0) break
         total += read
         if (total > maxBytes) {
@@ -126,7 +181,6 @@ internal fun readBoundedDocumentBytes(
         }
         output.write(buffer, 0, read)
     }
-    return output.toByteArray()
 }
 
 internal fun discoverLocalWorkTexts(folderPath: String): List<Map<String, String>> {

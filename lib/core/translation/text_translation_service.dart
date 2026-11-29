@@ -9,6 +9,7 @@ import 'package:meta/meta.dart';
 import 'package:path/path.dart' as path;
 import 'package:path_provider/path_provider.dart';
 
+import '../app_language.dart';
 import '../logging/app_log_service.dart';
 import '../persistence/json_document_store.dart';
 import 'translation_service_settings.dart';
@@ -44,8 +45,14 @@ class CustomTranslationTestOutcome {
   bool get isSuccess => failure == null && sampleTranslation != null;
 }
 
+typedef _TranslationConfiguration = ({
+  TranslationServiceSettings settings,
+  String? apiKey,
+  String prompt,
+});
+
 class TextTranslationRequest {
-  ({TranslationServiceSettings settings, String? apiKey})? _configuration;
+  _TranslationConfiguration? _configuration;
   bool _cancelled = false;
   final Set<void Function()> _pendingCancellations = {};
   void Function()? _abort;
@@ -158,6 +165,7 @@ class TextTranslationService {
   final int _diskCapacity;
   TranslationServiceSettings _settings;
   String? _apiKey;
+  AppLanguage _promptLanguage = AppLanguage.zh;
   final ValueNotifier<int> _configurationRevision = ValueNotifier<int>(0);
   final _memory = <_TranslationKey, String>{};
   final _recentlyAccessed = <_TranslationKey, String>{};
@@ -192,17 +200,37 @@ class TextTranslationService {
 
   TranslationServiceSettings get settings => _settings;
 
+  _TranslationConfiguration get _configuration => (
+    settings: _settings,
+    apiKey: _apiKey,
+    prompt: _settings.effectivePrompt(_promptLanguage),
+  );
+
   bool usesCustomBackendFor(TextTranslationScene scene) =>
       _settings.usesCustomFor(scene);
 
   String backendSignatureFor(TextTranslationScene scene) =>
-      _settings.backendSignatureFor(scene);
+      _settings.backendSignatureFor(scene, prompt: _configuration.prompt);
+
+  void setPromptLanguage(AppLanguage language) {
+    if (_disposed || _promptLanguage == language) return;
+    final previousPrompt = _configuration.prompt;
+    _promptLanguage = language;
+    if (_settings.provider == TranslationProviderKind.openAiCompatible &&
+        previousPrompt != _configuration.prompt) {
+      _notifyConfigurationChanged();
+    }
+  }
 
   void configure(TranslationServiceSettings settings, [String? apiKey]) {
     final normalizedKey = _normalizeSecret(apiKey);
     if (_settings == settings && _apiKey == normalizedKey) return;
     _settings = settings;
     _apiKey = normalizedKey;
+    _notifyConfigurationChanged();
+  }
+
+  void _notifyConfigurationChanged() {
     _llmCooldownUntil = null;
     _llmCooldownFailure = null;
     if (!_disposed) {
@@ -213,7 +241,7 @@ class TextTranslationService {
   TextTranslationRequest newRequest({bool pinConfiguration = false}) {
     final request = TextTranslationRequest();
     if (pinConfiguration) {
-      request._configuration = (settings: _settings, apiKey: _apiKey);
+      request._configuration = _configuration;
     }
     request._onCancel = () => _requests.remove(request);
     if (_disposed) {
@@ -333,12 +361,13 @@ class TextTranslationService {
     final result = <String, String>{};
     final additions = <_TranslationKey, String>{};
     final epoch = _cacheEpoch;
-    final configuration =
-        request._configuration ?? (settings: _settings, apiKey: _apiKey);
+    final configuration = request._configuration ?? _configuration;
     final activeSettings = configuration.settings;
-    final activeApiKey = configuration.apiKey;
     final useCustom = activeSettings.usesCustomFor(scene);
-    final backend = activeSettings.backendSignatureFor(scene);
+    final backend = activeSettings.backendSignatureFor(
+      scene,
+      prompt: configuration.prompt,
+    );
     try {
       if (request.cancelled || _disposed) return TextTranslationResult();
       if (useCustom && !activeSettings.isCustomReady) {
@@ -387,10 +416,8 @@ class TextTranslationService {
         rollingContext = rollingContext.sublist(rollingContext.length - 4);
       }
       for (final batch in batches) {
-        final currentConfiguration =
-            activeSettings == _settings && activeApiKey == _apiKey;
         final cooldown = useCustom
-            ? (currentConfiguration ? _llmCooldownUntil : null)
+            ? (configuration == _configuration ? _llmCooldownUntil : null)
             : _cooldownUntil;
         final cooldownFailure = useCustom
             ? _llmCooldownFailure
@@ -415,8 +442,7 @@ class TextTranslationService {
                 target,
                 request,
                 contextBefore: rollingContext,
-                settings: activeSettings,
-                apiKey: activeApiKey,
+                configuration: configuration,
               )
             : await _fetchGoogle(batch, source, target, request);
         for (var index = 0; index < batch.length; index++) {
@@ -547,8 +573,11 @@ class TextTranslationService {
         target,
         request,
         contextBefore: const <String>[],
-        settings: candidate,
-        apiKey: resolvedKey,
+        configuration: (
+          settings: candidate,
+          apiKey: resolvedKey,
+          prompt: candidate.effectivePrompt(_promptLanguage),
+        ),
         recordCooldown: false,
       );
       stopwatch.stop();
@@ -696,11 +725,11 @@ class TextTranslationService {
     String target,
     TextTranslationRequest request, {
     required List<String> contextBefore,
-    required TranslationServiceSettings settings,
-    required String? apiKey,
+    required _TranslationConfiguration configuration,
     bool recordCooldown = true,
   }) async {
     if (request.cancelled || _disposed) throw const _TranslationCancelled();
+    final (:settings, :apiKey, :prompt) = configuration;
     final uri = TranslationServiceSettings.resolveChatCompletionsUri(
       settings.apiBaseUrl,
     );
@@ -748,7 +777,7 @@ class TextTranslationService {
           ? 'auto-detected source language'
           : _languageLabel(source);
       final systemPrompt =
-          '${settings.effectivePrompt}\n\n'
+          '$prompt\n\n'
           'Strict output protocol:\n'
           '- Source language: $sourceLabel\n'
           '- Target language: $targetLabel\n'
@@ -791,7 +820,7 @@ class TextTranslationService {
         throw const _TranslationError(TextTranslationFailure.unauthorized);
       }
       if (response.statusCode == HttpStatus.tooManyRequests) {
-        if (recordCooldown && settings == _settings && apiKey == _apiKey) {
+        if (recordCooldown && configuration == _configuration) {
           final delay = _resolveCooldownDelay(
             response,
             minimum: const Duration(seconds: 15),

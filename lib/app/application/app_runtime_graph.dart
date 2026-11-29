@@ -111,6 +111,7 @@ AppRuntimeGraph createAppRuntimeGraph({
   required TimerFacade timer,
   required NotificationFacade notifications,
   required SettingsRepository settings,
+  AppLanguageProvider? appLanguageProvider,
   AsmrDownloadManager? asmrDownloads,
   AsmrPlaybackSource? asmrPlaybackSource,
   MusicTrack? Function(String)? remoteTrackResolver,
@@ -155,9 +156,16 @@ AppRuntimeGraph createAppRuntimeGraph({
       ),
     ),
   );
-  settings.onTranslationSettingsChanged ??=
-      subtitles.translationService.configure;
-  subtitles.translationService.configure(settings.translationSettings);
+  final translations = subtitles.translationService;
+  void syncPromptLanguage() {
+    final language = appLanguageProvider?.language;
+    if (language != null) translations.setPromptLanguage(language);
+  }
+
+  syncPromptLanguage();
+  appLanguageProvider?.addListener(syncPromptLanguage);
+  settings.onTranslationSettingsChanged ??= translations.configure;
+  translations.configure(settings.translationSettings);
   final warmup = AudioUiWarmupCoordinator(
     library: library,
     playback: playback,
@@ -314,7 +322,10 @@ AppRuntimeGraph createAppRuntimeGraph({
     initializeListeningHistory: initializeListeningHistory,
     onBackgroundSync: onBackgroundSync,
     stopLanServer: stopLanServer,
-    disposeSecondaryData: disposeSecondaryData,
+    disposeSecondaryData: () {
+      appLanguageProvider?.removeListener(syncPromptLanguage);
+      disposeSecondaryData?.call();
+    },
   );
   playback.configureUserLaunchInitialization(
     persistenceEnabled
@@ -596,6 +607,7 @@ ProductionAppRuntime createProductionAppRuntime({
     timer: timerFacade,
     notifications: notificationFacade,
     settings: settingsRepository,
+    appLanguageProvider: appLanguageProvider,
     asmrDownloads: asmrDownloadManager,
     libraryScanLabels: () =>
         LibraryScanLabels.fromTranslator(appLanguageProvider),

@@ -495,7 +495,7 @@ class _WorkImageViewerPageState extends ConsumerState<WorkImageViewerPage>
   Widget _buildImage(
     WorkImageItem image,
     ColorScheme cs, {
-    required int maxCacheWidth,
+    required int maxDecodeSide,
   }) {
     final imagePath = image.path.trim();
     final isRemoteImage =
@@ -509,7 +509,7 @@ class _WorkImageViewerPageState extends ConsumerState<WorkImageViewerPage>
     if (isRemoteImage) {
       return _RemoteWorkImage(
         url: imagePath,
-        maxCacheWidth: maxCacheWidth,
+        maxDecodeSide: maxDecodeSide,
         loadingBuilder: loadingIndicator,
       );
     }
@@ -520,7 +520,9 @@ class _WorkImageViewerPageState extends ConsumerState<WorkImageViewerPage>
       retainInImageCache: false,
       path: imagePath,
       fit: BoxFit.contain,
-      cacheWidth: maxCacheWidth,
+      cacheWidth: maxDecodeSide,
+      cacheHeight: maxDecodeSide,
+      resizePolicy: ResizeImagePolicy.fit,
       useDefaultCacheWidth: false,
       loadingBuilder: loadingIndicator,
       fallbackBuilder: (context) => _ImageLoadErrorView(
@@ -728,9 +730,10 @@ class _WorkImageViewerPageState extends ConsumerState<WorkImageViewerPage>
         : bottomInset + 20.0;
 
     final dpr = MediaQuery.devicePixelRatioOf(context);
-    final maxCacheWidth = (mediaSize.longestSide * dpr * 1.5)
-        .round()
-        .clamp(1600, 2560);
+    final maxDecodeSide = (mediaSize.longestSide * dpr * 1.5).round().clamp(
+      1600,
+      2560,
+    );
 
     Widget wrapChrome(Widget child, {double slideOffsetY = 0}) {
       return ValueListenableBuilder<bool>(
@@ -789,11 +792,7 @@ class _WorkImageViewerPageState extends ConsumerState<WorkImageViewerPage>
                         : index == _currentIndex,
                     onToggleChrome: _toggleChrome,
                     onZoomChanged: (zoomed) => _isCurrentZoomed.value = zoomed,
-                    child: _buildImage(
-                      img,
-                      cs,
-                      maxCacheWidth: maxCacheWidth,
-                    ),
+                    child: _buildImage(img, cs, maxDecodeSide: maxDecodeSide),
                   ),
                 );
               },
@@ -1098,12 +1097,12 @@ class _ImageLoadErrorView extends ConsumerWidget {
 class _RemoteWorkImage extends ConsumerStatefulWidget {
   const _RemoteWorkImage({
     required this.url,
-    required this.maxCacheWidth,
+    required this.maxDecodeSide,
     required this.loadingBuilder,
   });
 
   final String url;
-  final int maxCacheWidth;
+  final int maxDecodeSide;
   final WidgetBuilder loadingBuilder;
 
   @override
@@ -1145,7 +1144,9 @@ class _RemoteWorkImageState extends ConsumerState<_RemoteWorkImage> {
       retryFutureBuilder: loadImage,
       onImageError: library.coverArtworkCacheService.reportArtworkReadFailure,
       fit: BoxFit.contain,
-      cacheWidth: widget.maxCacheWidth,
+      cacheWidth: widget.maxDecodeSide,
+      cacheHeight: widget.maxDecodeSide,
+      resizePolicy: ResizeImagePolicy.fit,
       useDefaultCacheWidth: false,
       loadingBuilder: widget.loadingBuilder,
       fallbackBuilder: (_) => _ImageLoadErrorView(

@@ -12,6 +12,7 @@ import '../../../app/theme/app_styles.dart';
 import '../../../core/media/natural_sort.dart';
 import '../../../core/media/path_matcher.dart';
 import '../../../core/media/search_query_utils.dart';
+import '../../../core/ui/undoable_removal_service.dart';
 import '../../../core/widgets/app_buttons.dart';
 import '../../../core/widgets/app_feedback.dart';
 import '../../../core/widgets/app_search_page.dart';
@@ -47,6 +48,14 @@ class LibrarySearchPage extends ConsumerStatefulWidget {
 }
 
 typedef _SelectionTreeKey = (int, SearchFilters, int, int, int);
+typedef _RemoteSearchKey = (
+  List<RemoteLibraryWork>,
+  Set<UndoableRemovalKey>,
+  String,
+  SearchFilters,
+  LibrarySortCriterion,
+  bool,
+);
 
 class _LibrarySearchPageState extends ConsumerState<LibrarySearchPage> {
   final _controller = TextEditingController();
@@ -58,6 +67,11 @@ class _LibrarySearchPageState extends ConsumerState<LibrarySearchPage> {
   final _resultsScrollController = WindowsSmoothScrollController(
     keepScrollOffset: false,
   );
+  late final _resultsScrollPhysics = _LibrarySearchResultsPhysics(() {
+    final shift = _pendingHeaderShift;
+    _pendingHeaderShift = 0;
+    return shift;
+  });
   final _suggestionsScrollController = WindowsSmoothScrollController(
     keepScrollOffset: false,
   );
@@ -73,9 +87,13 @@ class _LibrarySearchPageState extends ConsumerState<LibrarySearchPage> {
   bool _matchAll = true;
   int _queryRevision = 0;
   bool _isSelectionMode = false;
+  ({int queryRevision, String? sourceId, bool selecting})? _resultsHeader;
+  double _pendingHeaderShift = 0;
   Set<String> _selectedLibraryPaths = const {};
   Set<String> _selectedRemoteWorkIds = const {};
   (_SelectionTreeKey, List<LibraryNode>)? _searchSelection;
+  (_RemoteSearchKey, List<RemoteLibraryWork>)? _remoteSearch;
+  (List<RemoteLibraryWork>, List<String>, List<String>)? _remoteSuggestions;
   Future<AudioLibraryCategorySnapshot>? _categorySnapshotFuture;
   int? _categorySnapshotStructureRevision;
   int? _categorySnapshotDetailRevision;
@@ -459,6 +477,36 @@ class _LibrarySearchPageState extends ConsumerState<LibrarySearchPage> {
     super.dispose();
   }
 
+  void _updateResultsHeader(String? sourceId) {
+    final previous = _resultsHeader;
+    final current = _submittedQuery == null
+        ? null
+        : (
+            queryRevision: _queryRevision,
+            sourceId: sourceId,
+            selecting: _isSelectionMode,
+          );
+    _resultsHeader = current;
+    if (previous == null ||
+        current == null ||
+        previous.queryRevision != current.queryRevision ||
+        previous.sourceId != current.sourceId) {
+      _pendingHeaderShift = 0;
+      return;
+    }
+    if (previous.selecting == current.selecting ||
+        !_resultsScrollController.hasClients) {
+      return;
+    }
+    final position = _resultsScrollController.position;
+    if (!position.hasContentDimensions) return;
+    _pendingHeaderShift += current.selecting
+        ? AppPageHeaderMetrics.secondRowOffset
+        : -AppPageHeaderMetrics.secondRowOffset;
+    // Apply the shift against the new extents before the viewport paints.
+    position.correctBy(0);
+  }
+
   @override
   Widget build(BuildContext context) {
     ref.watch(appLanguageStateProvider);
@@ -471,17 +519,22 @@ class _LibrarySearchPageState extends ConsumerState<LibrarySearchPage> {
       remoteLibraryControllerProvider.select((c) => c.selectedSource),
     );
     final isRemote = selectedRemoteSource != null;
+    _updateResultsHeader(selectedRemoteSource?.id);
     final effectiveSelectionMode = _isSelectionMode;
     final structureRevision = libraryFacade.structureRevision;
     final detailRevision = libraryFacade.detailCacheService.revision;
     final cached = libraryFacade.categorySnapshot;
-    final topInset = effectiveSelectionMode
-        ? AppPageHeaderMetrics.contentTopInset(
-            context,
-            additionalHeight: 6 + AppPageHeaderMetrics.buttonSize,
-          )
-        : AppSearchPageScaffold.controlsTopInset(context, hasCategories: false);
+    final topInset = AppSearchPageScaffold.controlsTopInset(
+      context,
+      hasSecondRow: false,
+    );
+    final resultsTopInset = effectiveSelectionMode
+        ? topInset + AppPageHeaderMetrics.secondRowOffset
+        : topInset;
     final query = _submittedQuery;
+    final remoteResults = selectedRemoteSource != null && query != null
+        ? _visibleRemoteSearchResults(selectedRemoteSource, query)
+        : const <RemoteLibraryWork>[];
     final selectionKey = _selectionKey(libraryFacade);
     Widget scaffold = AppSearchPageScaffold<AudioLibraryCategoryType>(
       controller: _controller,
@@ -502,7 +555,7 @@ class _LibrarySearchPageState extends ConsumerState<LibrarySearchPage> {
                 ? _buildRemoteSelectionHeader(
                     i18n,
                     selectedRemoteSource,
-                    query ?? '',
+                    remoteResults,
                   )
                 : _buildSelectionHeader(i18n))
           : null,
@@ -529,7 +582,7 @@ class _LibrarySearchPageState extends ConsumerState<LibrarySearchPage> {
       resultsBody: query == null
           ? null
           : PageHeaderInset(
-              topInset: topInset,
+              topInset: resultsTopInset,
               child: HeroMode(
                 key: ValueKey(
                   isRemote
@@ -539,9 +592,9 @@ class _LibrarySearchPageState extends ConsumerState<LibrarySearchPage> {
                 enabled: false,
                 child: isRemote
                     ? _buildRemoteSearchResults(
-                        source: selectedRemoteSource,
+                        filtered: remoteResults,
                         query: query,
-                        topInset: topInset,
+                        topInset: resultsTopInset,
                       )
                     : LibrarySearchAllResults(
                         key: const ValueKey('library_search_confirmed'),
@@ -552,7 +605,8 @@ class _LibrarySearchPageState extends ConsumerState<LibrarySearchPage> {
                         detailRevision: detailRevision,
                         subtitleRevision: _subtitleRevision,
                         scrollController: _resultsScrollController,
-                        topPadding: topInset,
+                        physics: _resultsScrollPhysics,
+                        topPadding: resultsTopInset,
                         isSelectionMode: _isSelectionMode,
                         selectedPaths: _selectedLibraryPaths,
                         onEnterSelectionMode: _enterSelectionMode,
@@ -597,17 +651,29 @@ class _LibrarySearchPageState extends ConsumerState<LibrarySearchPage> {
 
   Widget _buildRemoteSuggestions(RemoteMediaSource source, double topInset) {
     final i18n = ref.read(appLanguageProviderInstanceProvider);
-    final remoteController = ref.watch(remoteLibraryControllerProvider);
+    final (works, loading, error) = ref.watch(
+      remoteLibraryControllerProvider.select(
+        (controller) => (
+          controller.worksFor(source.id),
+          controller.isLoading(source.id),
+          controller.errorFor(source.id),
+        ),
+      ),
+    );
     final history = ref.watch(
       settingsStateProvider.select(
         (state) => state.value?.librarySearchHistory ?? const <String>[],
       ),
     );
-    final works = remoteController.worksFor(source.id);
-    final isLoading = remoteController.isLoading(source.id) && works.isEmpty;
-    final error = remoteController.errorFor(source.id);
-    final voiceTerms = _rankRemoteTerms(works.map((w) => w.voiceActors));
-    final tagTerms = _rankRemoteTerms(works.map((w) => w.tags));
+    final isLoading = loading && works.isEmpty;
+    if (!identical(_remoteSuggestions?.$1, works)) {
+      _remoteSuggestions = (
+        works,
+        _rankRemoteTerms(works.map((w) => w.voiceActors)),
+        _rankRemoteTerms(works.map((w) => w.tags)),
+      );
+    }
+    final (_, voiceTerms, tagTerms) = _remoteSuggestions!;
 
     return CustomScrollView(
       key: const ValueKey('remote_library_search_suggestions'),
@@ -682,7 +748,7 @@ class _LibrarySearchPageState extends ConsumerState<LibrarySearchPage> {
                     retryLabel: i18n.tr('retry'),
                     onRetry: metadata && error != null && works.isEmpty
                         ? () => unawaited(
-                            remoteController.refreshSource(source.id),
+                            ref.read(remoteLibraryControllerProvider).refreshSource(source.id),
                           )
                         : null,
                   );
@@ -731,8 +797,12 @@ class _LibrarySearchPageState extends ConsumerState<LibrarySearchPage> {
     RemoteMediaSource source,
     String query,
   ) {
-    final remoteController = ref.watch(remoteLibraryControllerProvider);
-    final removals = ref.watch(undoableRemovalStateProvider);
+    final works = ref.watch(
+      remoteLibraryControllerProvider.select((c) => c.worksFor(source.id)),
+    );
+    final hidden = ref.watch(
+      undoableRemovalStateProvider.select((state) => state.hiddenKeys),
+    );
     final sort = ref.watch(
       settingsStateProvider.select(
         (s) => (
@@ -742,27 +812,30 @@ class _LibrarySearchPageState extends ConsumerState<LibrarySearchPage> {
         ),
       ),
     );
-    final elements = parseSearchElements(query) ?? emptySearchElements;
-    return sortRemoteLibraryWorks(
+    final key = (works, hidden, query, _filters, sort.criterion, sort.ascending);
+    final cached = _remoteSearch;
+    if (cached != null && cached.$1 == key) return cached.$2;
+    final result = sortRemoteLibraryWorks(
       filterRemoteLibraryWorks(
-        remoteController
-            .worksFor(source.id)
-            .where((w) => !removals.isHidden(remoteWorkRemovalKey(w))),
-        elements: elements,
+        hidden.isEmpty
+            ? works
+            : works.where((work) => !hidden.contains(remoteWorkRemovalKey(work))),
+        elements: _parsedSubmittedElements ?? emptySearchElements,
         filters: _filters,
       ),
       criterion: sort.criterion,
       ascending: sort.ascending,
     );
+    _remoteSearch = (key, result);
+    return result;
   }
 
   Widget _buildRemoteSearchResults({
-    required RemoteMediaSource source,
+    required List<RemoteLibraryWork> filtered,
     required String query,
     required double topInset,
   }) {
     final i18n = ref.read(appLanguageProviderInstanceProvider);
-    final filtered = _visibleRemoteSearchResults(source, query);
     final hasActiveFilters = _filters != emptySearchFilters;
 
     Widget buildCard(RemoteLibraryWork work) => RemoteWorkCardTile(
@@ -844,14 +917,14 @@ class _LibrarySearchPageState extends ConsumerState<LibrarySearchPage> {
             key: const ValueKey<String>('remote_library_search_results_all'),
             controller: _resultsScrollController,
             cacheExtent: 320,
-            physics: const ClampingScrollPhysics(),
+            physics: _resultsScrollPhysics,
             slivers: [
               SliverPadding(
                 padding: EdgeInsets.fromLTRB(
                   LibraryLikeCardMetrics.listHorizontalPadding,
                   topInset,
                   LibraryLikeCardMetrics.listHorizontalPadding,
-                  AppSearchPageScaffold.contentBottomInset(context),
+                  AppSearchPageScaffold.resultsBottomInset(context),
                 ),
                 sliver: SliverFixedExtentList.builder(
                   itemExtent: LibraryLikeCardMetrics.rootTileHeight,
@@ -1108,10 +1181,9 @@ class _LibrarySearchPageState extends ConsumerState<LibrarySearchPage> {
   Widget _buildRemoteSelectionHeader(
     AppLanguageProvider i18n,
     RemoteMediaSource source,
-    String query,
+    List<RemoteLibraryWork> visible,
   ) {
     final coreReady = ref.watch(coreRuntimeReadyProvider);
-    final visible = _visibleRemoteSearchResults(source, query);
     final selectedWorks = visible
         .where((w) => _selectedRemoteWorkIds.contains(w.workId))
         .toList(growable: false);
@@ -1188,6 +1260,38 @@ class _LibrarySearchPageState extends ConsumerState<LibrarySearchPage> {
               ),
             ),
       onExit: _exitSelectionMode,
+    );
+  }
+}
+
+class _LibrarySearchResultsPhysics extends ClampingScrollPhysics {
+  const _LibrarySearchResultsPhysics(this.takeHeaderShift, {super.parent});
+
+  final double Function() takeHeaderShift;
+
+  @override
+  _LibrarySearchResultsPhysics applyTo(ScrollPhysics? ancestor) =>
+      _LibrarySearchResultsPhysics(takeHeaderShift, parent: buildParent(ancestor));
+
+  @override
+  double adjustPositionForNewDimensions({
+    required ScrollMetrics oldPosition,
+    required ScrollMetrics newPosition,
+    required bool isScrolling,
+    required double velocity,
+  }) {
+    final shift = takeHeaderShift();
+    if (shift != 0) {
+      return (newPosition.pixels + shift).clamp(
+        newPosition.minScrollExtent,
+        newPosition.maxScrollExtent,
+      );
+    }
+    return super.adjustPositionForNewDimensions(
+      oldPosition: oldPosition,
+      newPosition: newPosition,
+      isScrolling: isScrolling,
+      velocity: velocity,
     );
   }
 }

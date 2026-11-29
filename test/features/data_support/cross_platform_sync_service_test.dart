@@ -74,6 +74,43 @@ void main() {
     isSingle: false,
   );
 
+  test(
+    'exports a legacy label for an unplayed track in a large catalog',
+    () async {
+      final database = await makeDatabase('unplayed-label');
+      await database.insertTracks([
+        track,
+        for (var index = 0; index < 260; index++)
+          MusicTrack(
+            path: 'D:/voice/RJ123456/unplayed-$index.wav',
+            displayName: 'unplayed-$index',
+            groupKey: track.groupKey,
+            groupTitle: track.groupTitle,
+            groupSubtitle: track.groupSubtitle,
+            isSingle: track.isSingle,
+          ),
+      ]);
+      await database.upsertTimeSegmentLabel(
+        const TimeSegmentLabelRecord(
+          id: 'unplayed-label',
+          trackKey: r'd:\VOICE\RJ123456\01.wav',
+          name: 'First section',
+          startMs: 10,
+          endMs: 100,
+          colorValue: 0xFF42A5F5,
+          createdAtMs: 100,
+          updatedAtMs: 100,
+        ),
+      );
+
+      final bytes = await syncService(database).exportSyncBytes();
+      final bundle = CrossPlatformSyncService.decodeSyncBytes(bytes);
+      expect(bundle.tracks, isEmpty);
+      expect(bundle.timeSegments.single.workKey, 'rj:RJ123456');
+      expect(bundle.timeSegments.single.relativePath, '01.wav');
+    },
+  );
+
   test('history deletion, undo, and replay converge across devices', () async {
     final source = await makeDatabase('history-source');
     final destination = await makeDatabase('history-destination');
@@ -597,11 +634,167 @@ void main() {
     );
   });
 
-  test('WebDAV merges peer shards across sources and skips unchanged ETags per source', () async {
-    final shards = <String, Uint8List>{};
-    final directories = {'/sync/', '/sync/.dasync/', '/other/'};
-    var peerDownloads = 0;
-    String? failedMethod;
+  test(
+    'a valid 73 MiB sync payload round-trips through its Base64 envelope',
+    () {
+      const reviewLength = 73 * 1024 * 1024;
+      final bundle = CrossPlatformSyncBundle(
+        formatVersion: CrossPlatformSyncBundle.currentFormatVersion,
+        deviceId: 'device',
+        deviceName: 'test',
+        platform: 'windows',
+        exportedAt: DateTime.utc(2026),
+        tracks: const [],
+        deviceDayLedger: const {},
+        deviceWorkDayLedger: const {},
+        history: const [],
+        timeSegments: const [],
+        deletedTimeSegments: const {},
+        interests: const {},
+        workStates: [
+          SyncWorkStateEntry(
+            workKey: 'rj:RJ123456',
+            rjCode: 'RJ123456',
+            reviewText: 'a' * reviewLength,
+          ),
+        ],
+      );
+
+      final compressed = CrossPlatformSyncService.encodeSyncBundle(bundle);
+      final restored = CrossPlatformSyncService.decodeSyncBytes(compressed);
+      expect(restored.workStates.single.reviewText.length, reviewLength);
+    },
+    skip: !const bool.fromEnvironment('LARGE_SYNC_PAYLOAD_TEST'),
+  );
+
+  test('WebDAV publishes to separate accounts at the same URL', () async {
+    final database = await makeDatabase('account-sync');
+    final baseUri = Uri.parse('https://dav.example.test/audio/');
+    final alice = _RecordingWebDavUploads(baseUri);
+    final bob = _RecordingWebDavUploads(baseUri);
+    final service = CrossPlatformSyncService(
+      repository: SqliteCrossPlatformSyncRepository(database: database),
+      webDavClientFactory: ({required baseUri, username, password}) =>
+          username == 'alice' ? alice : bob,
+    );
+    addTearDown(service.dispose);
+    await service.setWebDavSyncEnabled(true);
+
+    await service.syncWithWebDav(
+      resolveSources: () => [
+        (id: 'first', baseUri: baseUri, username: 'alice', password: 'one'),
+        (id: 'second', baseUri: baseUri, username: 'bob', password: 'two'),
+      ],
+    );
+
+    final aliceFile = alice.uploads.entries.single;
+    final bobFile = bob.uploads.entries.single;
+    expect(bobFile.key, aliceFile.key);
+    expect(bobFile.value, orderedEquals(aliceFile.value));
+  });
+
+  test(
+    'WebDAV keeps merging and publishing when individual peers fail',
+    () async {
+      final peerDatabase = await makeDatabase('valid-peer');
+      final localDatabase = await makeDatabase('partial-peer-sync');
+      await peerDatabase.importListeningBatch('batch', [
+        const ListeningDayRecord(date: '2026-11-25', totalMs: 1500, works: []),
+      ]);
+      final baseUri = Uri.parse('https://dav.example.test/audio/');
+      final client = _RecordingWebDavUploads(
+        baseUri,
+        peerBytes: await syncService(peerDatabase).exportSyncBytes(),
+        failedPeers: {'removed.dasync': null, 'invalid.dasync': Uint8List(3)},
+      );
+      final service = CrossPlatformSyncService(
+        repository: SqliteCrossPlatformSyncRepository(database: localDatabase),
+        webDavClientFactory: ({required baseUri, username, password}) => client,
+      );
+      addTearDown(service.dispose);
+      await service.setWebDavSyncEnabled(true);
+      Future<CrossPlatformSyncSummary?> sync() => service.syncWithWebDav(
+        resolveSources: () => [
+          (id: 'dav', baseUri: baseUri, username: 'reader', password: null),
+        ],
+      );
+
+      expect((await sync())?.peersMerged, 1);
+      expect(
+        _daysMap(await localDatabase.loadListeningDays())['2026-11-25'],
+        1500,
+      );
+      expect(client.uploads, hasLength(1));
+
+      client.uploads.clear();
+      expect((await sync())?.peersMerged, 0);
+      expect(client.downloads, 1);
+      expect(client.failedPeerDownloads, 4);
+      expect(client.uploads, hasLength(1));
+    },
+  );
+
+  test(
+    'WebDAV reads the peer again after a source URL or account changes',
+    () async {
+      final sourceDatabase = await makeDatabase('peer-marker-source');
+      final localDatabase = await makeDatabase('peer-marker-local');
+      final peer = syncService(sourceDatabase);
+      final original = Uri.parse('https://dav.example.test/audio/');
+      final moved = Uri.parse('https://dav.example.test/other/');
+      final accounts = <(Uri, String), _RecordingWebDavUploads>{};
+      final local = CrossPlatformSyncService(
+        repository: SqliteCrossPlatformSyncRepository(database: localDatabase),
+        webDavClientFactory: ({required baseUri, username, password}) =>
+            accounts[(baseUri, username)]!,
+      );
+      addTearDown(local.dispose);
+      await local.setWebDavSyncEnabled(true);
+
+      for (final (index, (url, username)) in [
+        (original, 'alice'),
+        (moved, 'alice'),
+        (moved, 'bob'),
+      ].indexed) {
+        final date = '2026-11-${24 + index}';
+        await sourceDatabase.importListeningBatch('batch-$index', [
+          ListeningDayRecord(date: date, totalMs: 1000, works: const []),
+        ]);
+        final client = _RecordingWebDavUploads(
+          url,
+          peerBytes: await peer.exportSyncBytes(),
+        );
+        accounts[(url, username)] = client;
+        final source = (
+          id: 'same-id',
+          baseUri: url,
+          username: username,
+          password: null,
+        );
+
+        final merged = await local.syncWithWebDav(
+          resolveSources: () => [source],
+        );
+        expect(merged?.peersMerged, 1);
+        expect(_daysMap(await localDatabase.loadListeningDays())[date], 1000);
+        expect(client.downloads, 1);
+
+        final unchanged = await local.syncWithWebDav(
+          resolveSources: () => [source],
+        );
+        expect(unchanged?.peersMerged, 0);
+        expect(client.downloads, 1);
+      }
+    },
+  );
+
+  test(
+    'WebDAV merges peer shards across sources and skips unchanged ETags per source',
+    () async {
+      final shards = <String, Uint8List>{};
+      final directories = {'/sync/', '/sync/.dasync/', '/other/'};
+      var peerDownloads = 0;
+      String? failedMethod;
 
     final webDavServer = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
     addTearDown(() => webDavServer.close(force: true));
@@ -1164,6 +1357,70 @@ void main() {
   );
 }
 
+class _RecordingWebDavUploads extends WebDavClient {
+  _RecordingWebDavUploads(
+    Uri baseUri, {
+    this.peerBytes,
+    this.failedPeers = const {},
+  }) : super(baseUri: baseUri);
+
+  final Uint8List? peerBytes;
+  final Map<String, Uint8List?> failedPeers;
+  final uploads = <Uri, Uint8List>{};
+  int downloads = 0;
+  int failedPeerDownloads = 0;
+
+  @override
+  Future<void> ensureDirectory(Uri directoryUri) async {}
+
+  @override
+  Future<List<WebDavEntry>> listDirectory(
+    Uri directoryUri, {
+    int depth = 1,
+    bool includeSelf = false,
+    int maxResponseBytes = 16 * 1024 * 1024,
+  }) async => [
+    for (final name in failedPeers.keys)
+      WebDavEntry(
+        uri: directoryUri.resolve(name),
+        name: name,
+        isDirectory: false,
+        etag: 'failed-peer-etag',
+      ),
+    if (peerBytes != null)
+      WebDavEntry(
+        uri: directoryUri.resolve('peer.dasync'),
+        name: 'peer.dasync',
+        isDirectory: false,
+        etag: 'same-etag',
+      ),
+  ];
+
+  @override
+  Future<Uint8List> getBytes(
+    Uri fileUri, {
+    int maxBytes = 64 * 1024 * 1024,
+  }) async {
+    final peer = fileUri.pathSegments.last;
+    if (failedPeers.containsKey(peer)) {
+      failedPeerDownloads++;
+      return failedPeers[peer] ??
+          (throw WebDavException(
+            'Peer removed',
+            statusCode: 404,
+            uri: fileUri,
+          ));
+    }
+    downloads++;
+    return peerBytes!;
+  }
+
+  @override
+  Future<void> putBytesAtomic(Uri fileUri, Uint8List bytes) async {
+    uploads[fileUri] = bytes;
+  }
+}
+
 class _MemoryAsmrTokenStore extends SecureAsmrTokenStore {
   _MemoryAsmrTokenStore({this.token, this.name, this.password});
 
@@ -1175,10 +1432,13 @@ class _MemoryAsmrTokenStore extends SecureAsmrTokenStore {
   Future<String?> readToken() async => token;
 
   @override
-  Future<void> writeToken(String value) async => token = value;
-
-  @override
-  Future<void> clearToken() async => token = null;
+  Future<AsmrAccountBackupSnapshot> exportBackupSnapshot() async =>
+      AsmrAccountBackupSnapshot(
+        token: token,
+        name: name,
+        password: password,
+        createdAt: DateTime.now().toUtc(),
+      );
 
   @override
   Future<Map<String, String>?> readCredentials() async {
@@ -1189,15 +1449,10 @@ class _MemoryAsmrTokenStore extends SecureAsmrTokenStore {
   }
 
   @override
-  Future<void> writeCredentials(String user, String pass) async {
-    name = user;
-    password = pass;
-  }
-
-  @override
-  Future<void> clearCredentials() async {
-    name = null;
-    password = null;
+  Future<void> replaceFromBackup(AsmrAccountBackupSnapshot snapshot) async {
+    token = snapshot.token;
+    name = snapshot.name;
+    password = snapshot.password;
   }
 }
 

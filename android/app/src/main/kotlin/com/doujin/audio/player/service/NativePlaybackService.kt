@@ -438,6 +438,10 @@ class NativePlaybackService : MediaSessionService() {
                 ) = queuePreparation.prepare(sessionId, queue, {
                     controller() === this@NativePlaybackService && isCurrent()
                 }, complete)
+                override fun onPlaybackRecoveryAbandoned(sessionId: String) {
+                    // This track can no longer reach its end. Let the other timer targets finish.
+                    timerExecution.generationFor(sessionId)?.let { removeTimerPlaybackTarget(sessionId, it) }
+                }
                 override fun onRecoveryTimedOut(sessionId: String) {
                     val session = sessionManager.get(sessionId) ?: return
                     session.playerOrNull()?.pause()
@@ -800,7 +804,7 @@ class NativePlaybackService : MediaSessionService() {
                 nativeSession.configure(args.copy(deferPlayerCreation = !args.autoPlay))
             }
             if (args.autoPlay) {
-                removeTimerTargetForManualCommand(sessionId)
+                removeTimerPlaybackTarget(sessionId)
                 playbackSuspended = false
                 focusSession(sessionId)
                 markPlaybackIntended(sessionId)
@@ -926,7 +930,7 @@ class NativePlaybackService : MediaSessionService() {
         if (session.stoppedAtTrackBoundary) {
             clearTrackStopForManualCommand(sessionId)
         } else {
-            removeTimerTargetForManualCommand(sessionId)
+            removeTimerPlaybackTarget(sessionId)
         }
         val pausedSessionIds = if (exclusive) {
             exclusivePlaybackSessionIdsToPause(
@@ -1068,12 +1072,13 @@ class NativePlaybackService : MediaSessionService() {
         return okResult(statePublisher.publishSessionState(sessionId))
     }
 
-    private fun removeTimerTargetForManualCommand(sessionId: String) {
-        val armedGeneration = timerExecution.generationFor(sessionId)
+    private fun removeTimerPlaybackTarget(sessionId: String, expectedGeneration: Int? = null) {
+        val armedGeneration = expectedGeneration ?: timerExecution.generationFor(sessionId)
         val finishedAllTargets = timerExecution.removeTargetWithoutCallback(sessionId)
-        PlaybackTimerAlarmScheduler.onManualPlaybackStoppedAsync(
+        PlaybackTimerAlarmScheduler.removePlaybackTargetAsync(
             context = this,
             sessionId = sessionId,
+            expectedGeneration = expectedGeneration,
             completeTrackStopGeneration = armedGeneration.takeIf { finishedAllTargets }
         )
     }
@@ -1085,7 +1090,7 @@ class NativePlaybackService : MediaSessionService() {
             it.stoppedAtTrackBoundary = false
             it.syncPauseAtTrackEnd()
         }
-        removeTimerTargetForManualCommand(sessionId)
+        removeTimerPlaybackTarget(sessionId)
     }
 
     fun setSpeed(sessionId: String, speed: Float): Map<String, Any?> {

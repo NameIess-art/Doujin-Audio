@@ -465,29 +465,43 @@ class AsmrDownloadManager {
     if (_disposed || _shutdownFuture != null) return;
 
     final workId = work.workKey;
-    if (!_startingTasks.add(workId)) return;
+    var workFolderName =
+        customWorkFolderName != null && customWorkFolderName.trim().isNotEmpty
+        ? customWorkFolderName.trim()
+        : buildAsmrDownloadWorkFolderName(work, folderNameFields);
+    if (!PathMatcher.isContentUri(normalizedDestination)) {
+      workFolderName = _planner.localRelativePath(workFolderName);
+    }
+    final plannedFiles = _planner.collectPlannedFiles(selectedRoots);
+    final coverFile = saveCover ? _planner.plannedCoverFile(work) : null;
+    if (coverFile != null &&
+        !_planner.hasRemoteCoverFile(plannedFiles, coverFile)) {
+      plannedFiles.add(coverFile);
+    }
+    _planner.validateLocalOutputs(plannedFiles, saveMetadata: saveMetadata);
+    final workRootPath = _planner.joinFolderPath(
+      normalizedDestination,
+      workFolderName,
+    );
+
+    while (true) {
+      if (_disposed || _shutdownFuture != null) return;
+      final removal = _taskRemovals[workId];
+      if (removal != null) {
+        // Deletion can wait for an already-started replacement to finish.
+        // Drain existing removals before taking the start slot.
+        await removal;
+        continue;
+      }
+      if (_startingTasks.contains(workId)) return;
+      _claimAvailableOutputRoot(workId, workRootPath);
+      // Releasing an old completed record can notify listeners synchronously.
+      if (!_taskRemovals.containsKey(workId)) break;
+    }
+    _startingTasks.add(workId);
     final startingCompleter = Completer<void>();
     _startingTaskFutures[workId] = startingCompleter.future;
     try {
-      var workFolderName =
-          customWorkFolderName != null && customWorkFolderName.trim().isNotEmpty
-          ? customWorkFolderName.trim()
-          : buildAsmrDownloadWorkFolderName(work, folderNameFields);
-      if (!PathMatcher.isContentUri(normalizedDestination)) {
-        workFolderName = _planner.localRelativePath(workFolderName);
-      }
-      final plannedFiles = _planner.collectPlannedFiles(selectedRoots);
-      final coverFile = saveCover ? _planner.plannedCoverFile(work) : null;
-      if (coverFile != null &&
-          !_planner.hasRemoteCoverFile(plannedFiles, coverFile)) {
-        plannedFiles.add(coverFile);
-      }
-      _planner.validateLocalOutputs(plannedFiles, saveMetadata: saveMetadata);
-      final workRootPath = _planner.joinFolderPath(
-        normalizedDestination,
-        workFolderName,
-      );
-      _claimAvailableOutputRoot(workId, workRootPath);
       final existingTask = _store[workId];
       if (existingTask != null) {
         final sameConfiguration = _planner.hasSameConfiguration(
@@ -643,31 +657,11 @@ class AsmrDownloadManager {
           ? 0
           : _audioDetailJsonCodec.encodeNew(backup).length;
 
-      final resumedTask = _store[workId]!;
-      var completed = resumedTask.completedFiles;
-      var skipped = resumedTask.skippedFiles;
-      var failed = isManualRetryRun ? resumedTask.failedFiles : 0;
-      var downloadedBytes = resumedTask.downloadedBytes;
-      final fileDownloadedBytes = Map<String, int>.from(
-        resumedTask.fileDownloadedBytes,
+      final progress = AsmrDownloadFileProgress(
+        _store[workId]!,
+        keepFailures: isManualRetryRun,
+        accountedMetadataBytes: metadataAccounted ? backupBytes : 0,
       );
-      if (resumedTask.totalBytes > 0 &&
-          downloadedBytes > resumedTask.totalBytes) {
-        final calculated = fileDownloadedBytes.values.fold<int>(
-          backup != null && metadataAccounted ? backupBytes : 0,
-          (sum, b) => sum + b,
-        );
-        downloadedBytes = calculated.clamp(0, resumedTask.totalBytes);
-      }
-      final completedFilePaths = Set<String>.from(
-        resumedTask.completedFilePaths,
-      );
-      final failedFilePaths = isManualRetryRun
-          ? Set<String>.from(resumedTask.failedFilePaths)
-          : <String>{};
-      final manuallyRetryingFilePaths = isManualRetryRun
-          ? Set<String>.from(resumedTask.manuallyRetryingFilePaths)
-          : <String>{};
 
       // Save before media becomes visible to library scans or playback.
       if (backup != null) {
@@ -690,20 +684,20 @@ class AsmrDownloadManager {
           _store[workId] = current.copyWith(
             totalBytes: current.totalBytes + byteDelta,
           );
-          if (metadataAccounted) downloadedBytes += byteDelta;
+          if (metadataAccounted) progress.downloadedBytes += byteDelta;
         }
         if (!metadataAccounted) {
           if (metadataCreated) {
-            completed++;
-            downloadedBytes += backupBytes;
+            progress.completed++;
+            progress.downloadedBytes += backupBytes;
           } else {
-            skipped++;
+            progress.skipped++;
           }
         }
         _store[workId] = _store[workId]!.copyWith(
-          completedFiles: completed,
-          skippedFiles: skipped,
-          downloadedBytes: downloadedBytes,
+          completedFiles: progress.completed,
+          skippedFiles: progress.skipped,
+          downloadedBytes: progress.downloadedBytes,
         );
         _store.notifyTaskChanged();
         // Persist ownership and counters before a pause or interrupted transfer.
@@ -713,16 +707,16 @@ class AsmrDownloadManager {
 
       _store[workId] = _store[workId]!.copyWith(
         status: AsmrDownloadTaskStatus.downloading,
-        completedFiles: completed,
-        failedFiles: failed,
-        downloadedBytes: downloadedBytes,
-        failedFilePaths: failedFilePaths,
-        manuallyRetryingFilePaths: manuallyRetryingFilePaths,
+        completedFiles: progress.completed,
+        failedFiles: progress.failed,
+        downloadedBytes: progress.downloadedBytes,
+        failedFilePaths: progress.failedFilePaths,
+        manuallyRetryingFilePaths: progress.manuallyRetryingFilePaths,
         message: 'downloading',
       );
       _store.notifyTaskChanged();
-      _store.setLiveDownloadedBytes(workId, downloadedBytes);
-      _store.setLiveFileDownloadedBytes(workId, fileDownloadedBytes);
+      _store.setLiveDownloadedBytes(workId, progress.downloadedBytes);
+      _store.setLiveFileDownloadedBytes(workId, progress.fileDownloadedBytes);
       final fileTotalBytes = _store[workId]!.fileTotalBytes;
 
       // Ensure folders
@@ -740,54 +734,38 @@ class AsmrDownloadManager {
       }
 
       if (plannedFiles.isNotEmpty) {
-        final progress = AsmrDownloadFileProgress(
-          completed: completed,
-          skipped: skipped,
-          failed: failed,
-          downloadedBytes: downloadedBytes,
-          fileDownloadedBytes: fileDownloadedBytes,
-          completedFilePaths: completedFilePaths,
-          failedFilePaths: failedFilePaths,
-          manuallyRetryingFilePaths: manuallyRetryingFilePaths,
-        );
         await _transfers.downloadFiles(
           taskSnapshot: taskSnapshot,
           plannedFiles: plannedFiles,
           progress: progress,
         );
-        completed = progress.completed;
-        skipped = progress.skipped;
-        failed = progress.failed;
-        downloadedBytes = progress.downloadedBytes;
       }
 
       _transfers.throwIfCancelled(workId);
-      final finalDownloadedBytes = failed > 0
-          ? downloadedBytes
+      final succeeded = progress.failed == 0;
+      final finalDownloadedBytes = !succeeded
+          ? progress.downloadedBytes
           : _store[workId]!.totalBytes;
       _store.setLiveDownloadedBytes(workId, finalDownloadedBytes);
-      _store.setLiveFileDownloadedBytes(workId, fileDownloadedBytes);
       _store[workId] = _store[workId]!.copyWith(
-        status: failed > 0
-            ? AsmrDownloadTaskStatus.failed
-            : AsmrDownloadTaskStatus.completed,
-        completedFiles: completed,
-        skippedFiles: skipped,
-        failedFiles: failed,
+        status: succeeded
+            ? AsmrDownloadTaskStatus.completed
+            : AsmrDownloadTaskStatus.failed,
+        completedFiles: progress.completed,
+        skippedFiles: progress.skipped,
+        failedFiles: progress.failed,
         downloadedBytes: finalDownloadedBytes,
-        fileDownloadedBytes: fileDownloadedBytes,
         fileProgressFractions: const <String, double>{},
         fileRetryAttempts: const <String, int>{},
         fileEntityTags: const <String, String>{},
-        failedFilePaths: failedFilePaths,
         manuallyRetryingFilePaths: const <String>{},
-        message: failed > 0 ? 'completed_with_failures' : 'completed',
+        message: succeeded ? 'completed' : 'completed_with_failures',
       );
-      if (failed == 0) {
+      if (succeeded) {
         _retainOnlyLatestCompletedTask(workId);
       }
       _store.notifyTaskChanged();
-      final completedTask = failed == 0 ? _store[workId] : null;
+      final completedTask = succeeded ? _store[workId] : null;
       await flushPersistence();
       if (!_disposed &&
           _shutdownFuture == null &&
@@ -953,25 +931,36 @@ class AsmrDownloadManager {
   }
 
   bool _canScheduleTask(String workId) =>
-      !_disposed && _shutdownFuture == null && !_startingTasks.contains(workId);
+      !_disposed &&
+      _shutdownFuture == null &&
+      !_startingTasks.contains(workId) &&
+      !_taskRemovals.containsKey(workId);
 
   Future<void> resumeTask(String workId) async {
     if (!_canScheduleTask(workId)) return;
     await initialize();
-    if (!_canScheduleTask(workId)) return;
-    final task = _store[workId];
-    if (task == null ||
-        (task.status != AsmrDownloadTaskStatus.paused &&
-            task.status != AsmrDownloadTaskStatus.failed)) {
+    while (_canScheduleTask(workId)) {
+      final task = _store[workId];
+      if (task == null ||
+          (task.status != AsmrDownloadTaskStatus.paused &&
+              task.status != AsmrDownloadTaskStatus.failed)) {
+        return;
+      }
+      if (_activeTasks.contains(workId)) {
+        // A failed transfer can publish its final status before its last write.
+        await _transfers.waitFor(workId);
+        continue;
+      }
+      _enqueueExistingTask(task);
       return;
     }
-    _enqueueExistingTask(task);
   }
 
   Future<bool> retryFailedFile(String workId, String relativePath) async {
     if (!_canScheduleTask(workId)) return false;
     await initialize();
     if (!_canScheduleTask(workId)) return false;
+    _store.flushFileOutcomes(workId);
     final task = _store[workId];
     final normalizedPath = relativePath.trim();
     if (task == null ||

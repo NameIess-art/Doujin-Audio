@@ -1,5 +1,7 @@
 part of 'windows_playback_bridge.dart';
 
+typedef _WindowsQueueEntryKey = (String, Object?, Object?, String?);
+
 class _WindowsPlaybackSession {
   _WindowsPlaybackSession(this.id, this.readNativePlaylist);
   final String id;
@@ -116,10 +118,48 @@ class _WindowsPlaybackSession {
     return r'\\?\' + trimmed;
   }
 
-  static Media mediaFor(Map<String, Object?> item) {
+  static final _httpCacheSigner = (() {
+    final random = Random.secure();
+    return Hmac(sha256, List<int>.generate(32, (_) => random.nextInt(256)));
+  })();
+
+  static String _httpCacheKey(Map<String, String> headers) {
+    final names = headers.keys.toList()..sort();
+    return _httpCacheSigner
+        .convert(
+          utf8.encode(
+            jsonEncode([
+              for (final name in names) [name, headers[name]],
+            ]),
+          ),
+        )
+        .toString();
+  }
+
+  static Media mediaFor(
+    Map<String, Object?> item, {
+    required bool useNativeHttpCacheKey,
+  }) {
     final reference = referenceFor(item);
+    var resource = reference.streamUrl;
+    if (useNativeHttpCacheKey && reference.httpHeaders.isNotEmpty) {
+      final uri = Uri.parse(resource);
+      if (uri.isScheme('http') || uri.isScheme('https')) {
+        // media_kit caches headers globally by full URI and uses that cache on
+        // mpv's load event. Keep the key stable across rebuilt entries with
+        // the same request headers and separate differing header sets.
+        // HTTP drops the fragment, so signed URL paths and queries stay intact.
+        final key = _httpCacheKey(reference.httpHeaders);
+        resource = uri
+            .replace(
+              fragment:
+                  '${uri.hasFragment ? '${uri.fragment}&' : ''}doujin-native=$key',
+            )
+            .toString();
+      }
+    }
     return Media(
-      reference.streamUrl,
+      resource,
       start: reference.isChapter
           ? Duration(milliseconds: reference.startMs)
           : null,
@@ -227,6 +267,20 @@ class _WindowsPlaybackSession {
   static String _queueKey(Map<String, Object?> item) =>
       (item['path'] ?? item['uri']) as String;
 
+  static _WindowsQueueEntryKey _queueEntryKey(Map<String, Object?> item) {
+    final headers = item['httpHeaders'] as Map?;
+    return (
+      _queueKey(item),
+      item['clipStartMs'],
+      item['clipEndMs'],
+      headers == null
+          ? null
+          : headers.isEmpty
+          ? ''
+          : _httpCacheKey(headers.cast<String, String>()),
+    );
+  }
+
   Future<List<int>> nativeEntryIds(Player player) async {
     final platform = player.platform;
     if (readNativePlaylist == null && platform is! NativePlayer) {
@@ -303,7 +357,10 @@ class _WindowsPlaybackSession {
     if (platform is NativePlayer) {
       // mpv keeps the current decoder. Synchronize media_kit's public queue
       // state once so later edits still operate on the same physical entries.
-      final current = mediaFor(queue[logicalIndex]);
+      final current = mediaFor(
+        queue[logicalIndex],
+        useNativeHttpCacheKey: true,
+      );
       final playlist = Playlist([current]);
       await platform.command(['playlist-clear']);
       if (await platform.getProperty('playlist-count') != '1' ||
@@ -335,26 +392,27 @@ class _WindowsPlaybackSession {
     final previousQueue = this.queue;
     final previous = previousQueue[this.index];
     final items = List<Map<String, Object?>>.of(queue);
-    final previousKey = _queueKey(previous);
+    final previousKey = _queueEntryKey(previous);
+    final itemKeys = items.map(_queueEntryKey).toList(growable: true);
     var occurrence = previousQueue
         .take(this.index)
-        .where((item) => _queueKey(item) == previousKey)
+        .where((item) => _queueEntryKey(item) == previousKey)
         .length;
     var index = -1;
     for (var i = 0; i < items.length; i++) {
-      if (_queueKey(items[i]) == previousKey && occurrence-- == 0) {
+      if (itemKeys[i] == previousKey && occurrence-- == 0) {
         index = i;
         break;
       }
     }
-    if (queueStartIndex != null &&
-        _queueKey(items[queueStartIndex]) == previousKey) {
+    if (queueStartIndex != null && itemKeys[queueStartIndex] == previousKey) {
       index = queueStartIndex;
     }
     final retainCurrent = index < 0;
     if (index < 0) {
       // Finish the removed current item with its existing decoder.
       items.insert(0, previous);
+      itemKeys.insert(0, previousKey);
       index = 0;
     }
     final player = this.player;
@@ -374,24 +432,24 @@ class _WindowsPlaybackSession {
       final addedItems = <Map<String, Object?>>[];
       opening = true;
       try {
-        final available = <(String, Object?), List<int>>{};
+        final available = <(_WindowsQueueEntryKey, Object?), List<int>>{};
         for (var i = 0; i < physicalQueue.length; i++) {
           if (i == currentToken) continue;
           available
               .putIfAbsent((
-                _queueKey(physicalQueue[i]),
+                _queueEntryKey(physicalQueue[i]),
                 physicalQueue[i]['uri'],
               ), () => [])
               .add(i);
         }
-        final cursors = <(String, Object?), int>{};
+        final cursors = <(_WindowsQueueEntryKey, Object?), int>{};
         final desired = <int?>[];
         for (var i = 0; i < items.length; i++) {
           if (i == index) {
             desired.add(currentToken);
             continue;
           }
-          final key = (_queueKey(items[i]), items[i]['uri']);
+          final key = (itemKeys[i], items[i]['uri']);
           final tokens = available[key];
           final cursor = cursors[key] ?? 0;
           if (tokens != null && cursor < tokens.length) {
@@ -454,7 +512,10 @@ class _WindowsPlaybackSession {
           var newToken = -1;
           for (var i = 0; i < desired.length; i++) {
             if (desired[i] == null) {
-              final media = mediaFor(items[i]);
+              final media = mediaFor(
+                items[i],
+                useNativeHttpCacheKey: native != null,
+              );
               if (native != null) {
                 await native.command([
                   'loadfile',

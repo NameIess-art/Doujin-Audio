@@ -441,6 +441,32 @@ class PlaybackSubtitleService extends ChangeNotifier {
     return await findSubtitleFileForAudio(trackPath) != null;
   }
 
+  Future<Set<String>> Function(List<String>) localSubtitleAvailabilityProbe() {
+    final directories = LocalSubtitleDirectoryIndex();
+    return (trackPaths) async {
+      await _settingsReady;
+      final found = <String>{};
+      final documentGroups = <String, String?>{};
+      for (final trackPath in trackPaths) {
+        final key = _trackKey(trackPath);
+        final customPath = _customPaths[key];
+        if (customPath != null && await _loadFromFile(customPath) != null) {
+          found.add(trackPath);
+        } else if (_isRemote(trackPath)) {
+          if (customPath != null || trackSync(trackPath) != null) {
+            found.add(trackPath);
+          }
+        } else if (trackPath.startsWith('content://')) {
+          documentGroups[trackPath] = _trackResolver(trackPath)?.groupKey;
+        } else if (await directories.hasSubtitle(trackPath)) {
+          found.add(trackPath);
+        }
+      }
+      found.addAll(await _fileCacheGateway.checkTrackSubtitles(documentGroups));
+      return found;
+    };
+  }
+
   SubtitleLanguage classifyCurrentSubtitle(String trackPath) {
     final track = trackSync(trackPath);
     if (track == null || track.cues.isEmpty) return SubtitleLanguage.unknown;

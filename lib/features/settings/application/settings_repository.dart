@@ -437,7 +437,7 @@ class SettingsRepository {
         final committed = value.copyWith(
           apiBaseUrl: value.apiBaseUrl.trim(),
           model: value.model.trim(),
-          customPrompt: value.customPrompt.trim(),
+          customPrompt: normalizeCustomTranslationPrompt(value.customPrompt),
           apiKeyConfigured:
               !clearApiKey &&
               (hasNewKey || previousKey?.trim().isNotEmpty == true),

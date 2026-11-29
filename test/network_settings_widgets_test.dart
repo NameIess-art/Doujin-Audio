@@ -241,13 +241,25 @@ void main() {
           i18n.tr('network_apply_dns'),
         );
         final resetDns = find.widgetWithText(
-          TextButton,
+          OutlinedButton,
           i18n.tr('network_reset_dns'),
         );
         final applyBounds = tester.getRect(applyDns);
         final resetBounds = tester.getRect(resetDns);
         expect(resetBounds.right, lessThan(applyBounds.left));
         expect(applyBounds.center.dy, closeTo(resetBounds.center.dy, 0.5));
+        expect(resetBounds.size, applyBounds.size);
+        final resetSurface = tester.widget<Material>(
+          find.descendant(of: resetDns, matching: find.byType(Material)),
+        );
+        expect(
+          resetSurface.shape,
+          isA<StadiumBorder>().having(
+            (shape) => shape.side,
+            'outline',
+            isNot(BorderSide.none),
+          ),
+        );
         await tapDnsAction(applyDns);
         await tester.pumpAndSettle();
         expect(find.text(i18n.tr('network_invalid_value')), findsOneWidget);

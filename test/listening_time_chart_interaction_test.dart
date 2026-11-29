@@ -885,8 +885,7 @@ void main() {
       await pumpChart(tester, days: days, textScale: 1.6);
       expect(days.reads, 0);
       await chooseDate(tester, earlier);
-      expect(days.reads, days.length);
-      days.reads = 0;
+      expect(days.reads, 0);
 
       await tester.ensureVisible(find.text(i18n.tr('my_interval_month')));
       await tester.tap(find.text(i18n.tr('my_interval_month')));

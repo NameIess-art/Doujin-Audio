@@ -70,6 +70,7 @@ class ElementActionMenu extends StatelessWidget {
       await navigation.openFromMain(
         buildSearchRoute,
         keepDetailPane: keepDetailPane,
+        origin: origin,
       );
       return;
     }

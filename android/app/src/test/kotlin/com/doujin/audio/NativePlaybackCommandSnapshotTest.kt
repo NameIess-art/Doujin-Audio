@@ -7,6 +7,7 @@ import android.media.audiofx.LoudnessEnhancer
 import android.os.Looper
 import androidx.media3.common.Player
 import androidx.media3.common.Timeline
+import androidx.media3.exoplayer.ExoPlaybackException
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.session.MediaSession
 import com.doujin.audio.player.common.NativePrepareSessionArguments
@@ -470,7 +471,41 @@ class NativePlaybackCommandSnapshotTest {
     }
 
     @Test
-    fun `combined stereo changes reprepare once and live changes preserve the queue`() {
+    fun `released player retains its error until preparing another track`() {
+        val error = ExoPlaybackException.createForUnexpected(
+            IllegalArgumentException("PCM renderer failed"),
+            PlaybackException.ERROR_CODE_FAILED_RUNTIME_CHECK
+        )
+        val player = Proxy.newProxyInstance(
+            ExoPlayer::class.java.classLoader,
+            arrayOf(ExoPlayer::class.java)
+        ) { _, method, _ ->
+            when (method.name) {
+                "getPlayerError" -> error
+                "getPlaybackState" -> Player.STATE_IDLE
+                "getCurrentPosition", "getBufferedPosition", "getDuration" -> 0L
+                "getCurrentMediaItemIndex" -> 0
+                "isPlaying", "getPlayWhenReady" -> false
+                else -> null
+            }
+        } as ExoPlayer
+        val session = NativePlaybackSession("failed", { _, _ -> player }, { _, _, _ -> })
+        session.ensurePlayer()
+        session.releasePlayer()
+        assertEquals(error.message, session.snapshot()["error"])
+
+        val next = NativeMediaItemDescriptor("/next.wav", "file:///next.wav", "Next", null, null)
+        session.configure(
+            descriptor = next, queue = listOf(next), queueStartIndex = 0,
+            startPositionMs = 0L, volume = 1f, speed = 1f, repeatOne = false,
+            repeatAll = false, shuffleModeEnabled = false, autoPlay = false,
+            deferPlayerCreation = true
+        )
+        assertNull(session.snapshot()["error"])
+    }
+
+    @Test
+    fun `live stereo changes preserve the queue and position`() {
         val service = Robolectric.buildService(NativePlaybackService::class.java).get()
         val sessions = ReflectionHelpers.callInstanceMethod<NativePlaybackSessionManager>(service, "getSessionManager")
         val session = sessions.getOrCreate("stereo")
@@ -490,13 +525,11 @@ class NativePlaybackCommandSnapshotTest {
         })
         try {
             service.setAudioEffects("stereo", NativeAudioEffects(panning = 0.5f, channelSwapEnabled = true))
-            assertEquals(1, queueChanges)
             assertEquals(1_234L, player.currentPosition)
             service.setAudioEffects("stereo", NativeAudioEffects(channelSwapEnabled = true))
             service.setAudioEffects("stereo", NativeAudioEffects(panning = -0.5f))
-            assertEquals(1, queueChanges)
             service.setAudioEffects("stereo", NativeAudioEffects())
-            assertEquals(2, queueChanges)
+            assertEquals(0, queueChanges)
             assertEquals(1_234L, player.currentPosition)
             assertEquals(1, player.mediaItemCount)
         } finally {

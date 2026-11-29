@@ -653,13 +653,9 @@ class _AsmrSearchPageState extends ConsumerState<AsmrSearchPage> {
           ),
         )
         .toList(growable: false);
-    final topInset = _isSelectionMode
-        ? AppPageHeaderMetrics.contentTopInset(
-            context,
-            additionalHeight: 6 + AppPageHeaderMetrics.buttonSize,
-          )
-        : AppSearchPageScaffold.controlsTopInset(context);
+    final topInset = AppSearchPageScaffold.controlsTopInset(context);
     final bottomInset = AppSearchPageScaffold.contentBottomInset(context);
+    final resultsBottomInset = AppSearchPageScaffold.resultsBottomInset(context);
     final resultsBody = _submittedQuery == null
         ? null
         : PageHeaderInset(
@@ -674,7 +670,7 @@ class _AsmrSearchPageState extends ConsumerState<AsmrSearchPage> {
                 i18n.language,
                 _showSearchPlaceholder,
                 topInset,
-                bottomInset,
+                resultsBottomInset,
               ),
               itemBuilder: (context, index) {
                 final category = kAsmrSelectableCategories[index];
@@ -689,7 +685,7 @@ class _AsmrSearchPageState extends ConsumerState<AsmrSearchPage> {
                   filters: _filters,
                   searchSession: true,
                   topInset: topInset,
-                  bottomInset: bottomInset,
+                  bottomInset: resultsBottomInset,
                   onRefresh: () => _refresh(force: true),
                   onClearFilters: _filters == emptySearchFilters
                       ? null

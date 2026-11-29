@@ -325,25 +325,54 @@ extension AppDatabaseSync on AppDatabase {
       await _snapshotDayLedgerInTxn(txn, localDeviceId);
       await _snapshotWorkDayLedgerInTxn(txn, localDeviceId);
 
-      final rjByTargetKey = await _loadTargetRjMap(txn);
-      final localIndex = await _loadLocalTrackIdentityIndex(txn, rjByTargetKey);
-
-      final existingSyncRows = await txn.query('sync_track_states');
-      final existingSyncByKey = <String, PersistedSyncTrackRow>{
-        for (final row in existingSyncRows)
-          (row['sync_key'] as String): _syncTrackRowFromDb(row),
+      final incomingTrackIdentities =
+          <(PersistedSyncTrackRow, CrossPlatformTrackIdentity)>[
+            for (final row in incomingTracks)
+              if (CrossPlatformMediaIdentity.fromWorkAndRelativePath(
+                    workKey: row.workKey,
+                    relativePath: row.relativePath,
+                  )
+                  case final identity?)
+                (row, identity),
+          ];
+      final matchingWorks = <String>{
+        for (final (_, identity) in incomingTrackIdentities) identity.workKey,
+        for (final row in incomingTimeSegments) row.workKey.trim(),
+        for (final row in incomingHistory)
+          if (row.lastPlayedAtMs > 0 && _isPortableListeningWork(row.workKey))
+            row.workKey,
       };
+      matchingWorks.remove('');
+      final localIndex = matchingWorks.isEmpty
+          ? _LocalTrackIdentityIndex(const [])
+          : await _loadLocalTrackIdentityIndex(
+              txn,
+              await _loadTargetRjMap(txn),
+              matchingWorks: matchingWorks,
+            );
+
+      final existingSyncByKey = <String, PersistedSyncTrackRow>{};
+      final syncKeys = {
+        for (final (_, identity) in incomingTrackIdentities) identity.syncKey,
+      };
+      for (final chunk in _stringChunks(syncKeys.toList(growable: false))) {
+        final placeholders = List.filled(chunk.length, '?').join(', ');
+        final rows = await txn.query(
+          'sync_track_states',
+          where: 'sync_key IN ($placeholders)',
+          whereArgs: chunk,
+        );
+        for (final row in rows) {
+          final parsed = _syncTrackRowFromDb(row);
+          existingSyncByKey[parsed.syncKey] = parsed;
+        }
+      }
 
       final updatedTrackPaths = <String>{};
       var trackStatesMerged = 0;
       final batch = txn.batch();
 
-      for (final incoming in incomingTracks) {
-        final identity = CrossPlatformMediaIdentity.fromWorkAndRelativePath(
-          workKey: incoming.workKey,
-          relativePath: incoming.relativePath,
-        );
-        if (identity == null) continue;
+      for (final (incoming, identity) in incomingTrackIdentities) {
         final currentSync = existingSyncByKey[identity.syncKey];
         final incomingPlayedAt = incoming.lastPlayedAtMs ?? 0;
         final currentSyncPlayedAt = currentSync?.lastPlayedAtMs ?? 0;
@@ -795,8 +824,13 @@ Future<PersistedCrossPlatformSyncSnapshot> _exportSyncSnapshotInTxn(
   required Iterable<String> interestSettingKeys,
 }) async {
   final deviceId = await _ensureSyncDeviceIdInTxn(txn, generateDeviceId);
+  final rawLabels = await txn.query('time_segment_labels');
   final rjByTargetKey = await _loadTargetRjMap(txn);
-  final localTrackIndex = await _loadLocalTrackIdentityIndex(txn, rjByTargetKey);
+  final localTrackIndex = await _loadLocalTrackIdentityIndex(
+    txn,
+    rjByTargetKey,
+    onlyWithSyncState: true,
+  );
 
   final trackStatesBySyncKey = <String, PersistedSyncTrackRow>{};
   final storedSyncRows = await txn.query('sync_track_states');
@@ -904,13 +938,22 @@ Future<PersistedCrossPlatformSyncSnapshot> _exportSyncSnapshotInTxn(
         row['work_key']! as String: row['updated_at_ms']! as int,
   };
 
-  final rawLabels = await txn.query('time_segment_labels');
+  final labelPaths = {
+    for (final row in rawLabels)
+      if (row['track_key'] case final String key)
+        PathMatcher.equivalenceKey(key),
+  };
+  final labelIdentities = await _loadSyncLabelTrackIdentities(
+    txn,
+    rjByTargetKey,
+    labelPaths,
+  );
   final segments = <PersistedSyncTimeSegmentRow>[];
   for (final row in rawLabels) {
     final trackKey = row['track_key'] as String? ?? '';
     final resolvedIdentity = _resolveIdentityForLabelTrackKey(
       trackKey,
-      localTrackIndex,
+      labelIdentities,
     );
     if (resolvedIdentity == null) continue;
     segments.add(
@@ -1107,10 +1150,22 @@ Future<_LocalTrackIdentityIndex> _loadLocalTrackIdentityIndex(
   DatabaseExecutor db,
   Map<String, String>? rjByTargetKey, {
   List<String>? paths,
+  Set<String>? matchingWorks,
+  bool onlyWithSyncState = false,
 }) async {
-  final where = paths == null
-      ? ''
-      : 'WHERE t.path IN (${List.filled(paths.length, '?').join(', ')})';
+  final where = switch (paths) {
+    final paths? =>
+      'WHERE t.path IN (${List.filled(paths.length, '?').join(', ')})',
+    null when onlyWithSyncState =>
+      '''
+      WHERE p.last_played_position_ms > 0 OR p.last_played_at_ms > 0
+        OR p.favorite_updated_at_ms > 0 OR p.is_favorite != 0
+    ''',
+    null => '',
+  };
+  final tracksWithPlayback = onlyWithSyncState
+      ? 'track_playback_state p JOIN tracks t ON p.path = t.path'
+      : 'tracks t LEFT JOIN track_playback_state p ON p.path = t.path';
   final rows = await db.rawQuery('''
     SELECT
       t.path,
@@ -1125,10 +1180,10 @@ Future<_LocalTrackIdentityIndex> _loadLocalTrackIdentityIndex(
       p.favorite_updated_at_ms,
       r.remote_metadata_kind,
       r.remote_metadata_json
-    FROM tracks t
-    LEFT JOIN track_playback_state p ON p.path = t.path
+    FROM $tracksWithPlayback
     LEFT JOIN track_remote_metadata r ON r.path = t.path
     $where
+    ORDER BY t.rowid
   ''', paths);
   final targetRj =
       rjByTargetKey ??
@@ -1142,6 +1197,26 @@ Future<_LocalTrackIdentityIndex> _loadLocalTrackIdentityIndex(
         },
       );
 
+  final input = (rows: rows, targetRj: targetRj, matchingWorks: matchingWorks);
+  if (rows.length >= 256) {
+    return compute(
+      _indexLocalSyncTracks,
+      input,
+      debugLabel: 'index_sync_tracks',
+    );
+  }
+  return _indexLocalSyncTracks(input);
+}
+
+_LocalTrackIdentityIndex _indexLocalSyncTracks(
+  ({
+    List<Map<String, Object?>> rows,
+    Map<String, String> targetRj,
+    Set<String>? matchingWorks,
+  })
+  input,
+) {
+  final (:rows, :targetRj, :matchingWorks) = input;
   final candidates = <_LocalTrackSyncCandidate>[];
   for (final row in rows) {
     final path = row['path'] as String;
@@ -1169,7 +1244,10 @@ Future<_LocalTrackIdentityIndex> _loadLocalTrackIdentityIndex(
       groupKey: groupKey,
       trackPath: path,
     );
-    if (workKey.isEmpty) continue;
+    if (workKey.isEmpty ||
+        (matchingWorks != null && !matchingWorks.contains(workKey))) {
+      continue;
+    }
     final rel = CrossPlatformMediaIdentity.resolveRelativeTrackPath(
       trackPath: path,
       groupKey: groupKey,
@@ -1199,12 +1277,46 @@ Future<_LocalTrackIdentityIndex> _loadLocalTrackIdentityIndex(
   return _LocalTrackIdentityIndex(candidates);
 }
 
+Future<Map<String, CrossPlatformTrackIdentity>> _loadSyncLabelTrackIdentities(
+  Transaction txn,
+  Map<String, String> rjByTargetKey,
+  Set<String> labelPaths,
+) async {
+  if (labelPaths.isEmpty) return const {};
+  // Older labels may point at an equivalent SAF URI or Windows path for a
+  // track that has never been played. Match paths before loading metadata.
+  final rows = await txn.query('tracks', columns: ['path'], orderBy: 'rowid');
+  final input = (rows, labelPaths);
+  final paths = rows.length >= 256
+      ? await compute(_syncLabelPaths, input, debugLabel: 'match_sync_labels')
+      : _syncLabelPaths(input);
+  final identities = <String, CrossPlatformTrackIdentity>{};
+  for (final chunk in _stringChunks(paths)) {
+    final index = await _loadLocalTrackIdentityIndex(
+      txn,
+      rjByTargetKey,
+      paths: chunk,
+    );
+    identities.addAll(index.byNormalizedPath);
+  }
+  return identities;
+}
+
+List<String> _syncLabelPaths((List<Map<String, Object?>>, Set<String>) input) {
+  final (rows, labelPaths) = input;
+  return [
+    for (final row in rows)
+      if (row['path'] case final String path
+          when labelPaths.contains(PathMatcher.equivalenceKey(path)))
+        path,
+  ];
+}
+
 CrossPlatformTrackIdentity? _resolveIdentityForLabelTrackKey(
   String trackKey, [
-  _LocalTrackIdentityIndex? localIndex,
+  Map<String, CrossPlatformTrackIdentity>? localIdentities,
 ]) {
-  final direct =
-      localIndex?.byNormalizedPath[PathMatcher.equivalenceKey(trackKey)];
+  final direct = localIdentities?[PathMatcher.equivalenceKey(trackKey)];
   if (direct != null) return direct;
   if (trackKey.startsWith('asmr.one:')) {
     final rest = trackKey.substring('asmr.one:'.length);

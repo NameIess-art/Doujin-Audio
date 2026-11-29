@@ -887,6 +887,7 @@ final class LibraryMetadataCoordinator {
               )
             : await FileCachePlatformGateway.instance.resolveMediaDuration(
                 track.path,
+                background: waitForIdle != null,
               );
         return duration != null && duration > Duration.zero ? duration : null;
       } catch (error, stackTrace) {
@@ -900,7 +901,7 @@ final class LibraryMetadataCoordinator {
     }
 
     final updated = <MusicTrack>[];
-    final concurrency = Platform.isWindows ? 4 : 2;
+    final concurrency = Platform.isWindows ? 4 : (waitForIdle != null ? 1 : 2);
     const commitBatchSize = 64;
     var aborted = false;
 

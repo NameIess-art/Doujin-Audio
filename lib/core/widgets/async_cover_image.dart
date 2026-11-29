@@ -711,6 +711,7 @@ class AsyncRemoteCoverImage extends StatelessWidget {
     this.alignment = Alignment.center,
     this.cacheWidth,
     this.cacheHeight,
+    this.resizePolicy = ResizeImagePolicy.exact,
     this.color,
     this.colorBlendMode,
     this.useDefaultCacheWidth = true,
@@ -733,6 +734,7 @@ class AsyncRemoteCoverImage extends StatelessWidget {
   final AlignmentGeometry alignment;
   final int? cacheWidth;
   final int? cacheHeight;
+  final ResizeImagePolicy resizePolicy;
   final Color? color;
   final BlendMode? colorBlendMode;
   final bool useDefaultCacheWidth;
@@ -771,6 +773,7 @@ class AsyncRemoteCoverImage extends StatelessWidget {
           alignment: alignment,
           cacheWidth: cacheWidth,
           cacheHeight: cacheHeight,
+          resizePolicy: resizePolicy,
           color: color,
           colorBlendMode: colorBlendMode,
           useDefaultCacheWidth: useDefaultCacheWidth,
@@ -798,6 +801,7 @@ class RetryingFileImage extends ConsumerWidget {
     this.alignment = Alignment.center,
     this.cacheWidth,
     this.cacheHeight,
+    this.resizePolicy = ResizeImagePolicy.exact,
     this.color,
     this.colorBlendMode,
     this.useDefaultCacheWidth = true,
@@ -818,6 +822,7 @@ class RetryingFileImage extends ConsumerWidget {
   final AlignmentGeometry alignment;
   final int? cacheWidth;
   final int? cacheHeight;
+  final ResizeImagePolicy resizePolicy;
   final Color? color;
   final BlendMode? colorBlendMode;
   final bool useDefaultCacheWidth;
@@ -842,12 +847,13 @@ class RetryingFileImage extends ConsumerWidget {
       useDefaultCacheWidth: useDefaultCacheWidth,
     );
     return RetryingImage(
-      retryKey: (path, effectiveCacheWidth, cacheHeight),
+      retryKey: (path, effectiveCacheWidth, cacheHeight, resizePolicy),
       onImageError: () => onImageError?.call(path),
       imageProviderBuilder: () => resizeFileImageIfNeeded(
         path: path,
         cacheWidth: effectiveCacheWidth,
         cacheHeight: cacheHeight,
+        resizePolicy: resizePolicy,
         useDefaultCacheWidth: false,
       ),
       fallbackBuilder: fallbackBuilder,
@@ -1435,15 +1441,20 @@ ImageProvider<Object> resizeFileImageIfNeeded({
   required String path,
   int? cacheWidth,
   int? cacheHeight,
+  ResizeImagePolicy resizePolicy = ResizeImagePolicy.exact,
   bool useDefaultCacheWidth = true,
 }) {
   final provider = FileImage(File(path));
-  return ResizeImage.resizeIfNeeded(
-    cacheWidth ??
-        (useDefaultCacheWidth
-            ? coverCacheWidthForResolution(CoverImageResolution.balanced)
-            : null),
-    cacheHeight,
+  final width =
+      cacheWidth ??
+      (useDefaultCacheWidth
+          ? coverCacheWidthForResolution(CoverImageResolution.balanced)
+          : null);
+  if (width == null && cacheHeight == null) return provider;
+  return ResizeImage(
     provider,
+    width: width,
+    height: cacheHeight,
+    policy: resizePolicy,
   );
 }

@@ -20,6 +20,7 @@ Future<void> _onCreate(Database db, int version) async {
   await _createQueuePathIndexes(db);
   await _createPlaybackQueueSummary(db);
   await _createAsmrTables(db);
+  await _createAsmrAccountOutboxIndex(db);
   await _createAudioDetailsTable(db);
   await _createLibraryEntriesTable(db);
   await _createTimeSegmentLabelsTable(db);
@@ -240,6 +241,16 @@ Future<void> _onUpgrade(Database db, int oldVersion, int newVersion) async {
     ''');
     await _createTimeSegmentPortableKeys(db);
     await _backfillTimeSegmentPortableKeys(db);
+  }
+  if (oldVersion < 25 && newVersion >= 25) {
+    // Older outbox rows have no recorded owner. Keep them local.
+    await _addColumnIfMissing(
+      db,
+      'asmr_sync_operations',
+      'account_key',
+      "TEXT NOT NULL DEFAULT ''",
+    );
+    await _createAsmrAccountOutboxIndex(db);
   }
 }
 
@@ -673,6 +684,7 @@ Future<void> _createAsmrTables(Database db) async {
         user_rating INTEGER,
         review_text TEXT,
         has_review_payload INTEGER NOT NULL DEFAULT 0,
+        account_key TEXT NOT NULL DEFAULT '',
         sort_order INTEGER NOT NULL DEFAULT 0
       )
     ''');
@@ -685,6 +697,11 @@ Future<void> _createAsmrTables(Database db) async {
     'ON asmr_sync_operations(sort_order)',
   );
 }
+
+Future<void> _createAsmrAccountOutboxIndex(Database db) => db.execute(
+  'CREATE INDEX IF NOT EXISTS idx_asmr_outbox_account_order '
+  'ON asmr_sync_operations(account_key, sort_order)',
+);
 
 Future<void> _createAudioDetailsTable(Database db) async {
   await db.execute('''

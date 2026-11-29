@@ -22,6 +22,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:doujin_audio/app/localization/app_language_provider.dart';
 import 'package:doujin_audio/app/presentation/app_presentation_providers.dart';
+import 'package:doujin_audio/app/presentation/element_action_menu.dart';
 import 'package:doujin_audio/main.dart';
 import 'support/runtime_test_models.dart';
 import 'package:doujin_audio/app/state/app_runtime_providers.dart';
@@ -2319,7 +2320,7 @@ void main() {
     );
   }
 
-  testWidgets('only work detail routes show a bottom playback dock', (
+  testWidgets('unrelated routes do not show a routed playback dock', (
     tester,
   ) async {
     tester.view.devicePixelRatio = 3;
@@ -2687,10 +2688,22 @@ void main() {
       expect(dock, findsOneWidget);
       expect(dock.hitTestable(), findsOneWidget);
       navigator.pop();
+      await _waitForAppShellInteractionIdle(tester);
+      final container = ProviderScope.containerOf(
+        tester.element(find.byType(MainScreen)),
+      );
+      for (var frame = 0; frame < 200; frame++) {
+        if (container.read(librarySortedSnapshotUiProvider).nodes.isNotEmpty) {
+          break;
+        }
+        await tester.pump(const Duration(milliseconds: 50));
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 10)),
+        );
+      }
+      expect(container.read(librarySortedSnapshotUiProvider).nodes, isNotEmpty);
+      await tester.pumpWidget(const SizedBox.shrink());
       await tester.pump();
-      await tester.pump(const Duration(milliseconds: 350));
-      UiInteractionCoordinator.instance.finishInteractionsForTest();
-      await tester.pump(const Duration(milliseconds: 200));
     },
   );
 
@@ -3377,9 +3390,15 @@ void main() {
   });
 
   testWidgets(
-    'search result playback card fades in place with work detail',
+    'search dock animates from home and stays above work detail transitions',
     (tester) async {
       _setLogicalTestViewSize(tester, const Size(390, 820));
+      const systemPadding = FakeViewPadding(bottom: 30);
+      tester.view.padding = systemPadding;
+      tester.view.viewPadding = systemPadding;
+      addTearDown(tester.view.resetPadding);
+      addTearDown(tester.view.resetViewPadding);
+      addTearDown(tester.view.resetViewInsets);
       await _pumpAppShell(
         tester,
         playbackTrack: testMusicTrack(
@@ -3389,7 +3408,16 @@ void main() {
           groupTitle: 'Fade search work',
         ),
       );
+      final homeCard = find.byKey(const ValueKey('mobile_dock_playback'));
+      final homeRect = tester.getRect(homeCard);
+      final card = find.byKey(const ValueKey('routed_playback_dock'));
       await tester.tap(find.byKey(const ValueKey('library_search_button')));
+      await tester.pump();
+      await tester.pump();
+      expect(tester.getRect(card), homeRect);
+      await tester.pump(const Duration(milliseconds: 80));
+      final enteringWidth = tester.getSize(card).width;
+      expect(enteringWidth, greaterThan(homeRect.width));
       await _waitForSearchRoute(tester);
       await _submitSearchQuery(tester, 'Fade search work');
       final result = find.descendant(
@@ -3399,34 +3427,151 @@ void main() {
       await pumpUntilFound(tester, result);
       await _waitForAppShellInteractionIdle(tester);
 
-      final card = find.byKey(const ValueKey('routed_playback_dock'));
-      double opacity() => tester
-          .widgetList<FadeTransition>(
+      final searchCardRect = tester.getRect(card);
+      expect(searchCardRect.width, greaterThan(enteringWidth));
+      final carousel = find.descendant(
+        of: card,
+        matching: find.byType(ActiveSessionCarousel),
+      );
+      final carouselState = tester.state(carousel);
+      final searchCardInteraction = find.byKey(
+        const ValueKey('routed_playback_dock_interaction'),
+      );
+      double resultsDockInset() =>
+          MobileOverlayInset.of(tester.element(result.first));
+      bool ignoresInput() =>
+          tester.widget<IgnorePointer>(searchCardInteraction).ignoring;
+      expect(searchCardRect.bottom, 790);
+      final reservedInset = 820 - searchCardRect.top + 6;
+      expect(resultsDockInset(), reservedInset);
+      expect(ignoresInput(), isFalse);
+
+      tester.view.padding = FakeViewPadding.zero;
+      tester.view.viewInsets = const FakeViewPadding(bottom: 300);
+      await tester.pump();
+      expect(tester.getRect(card), searchCardRect);
+      expect(searchCardRect.top, greaterThan(820 - 300));
+      expect(resultsDockInset(), 0);
+      expect(ignoresInput(), isTrue);
+
+      tester.view.resetViewInsets();
+      tester.view.padding = systemPadding;
+      await tester.pump();
+      await _waitForAppShellInteractionIdle(tester);
+      expect(tester.getRect(card), searchCardRect);
+      expect(resultsDockInset(), reservedInset);
+      expect(ignoresInput(), isFalse);
+
+      Future<void> checkDockDuringTransition() async {
+        for (var frame = 0; frame < 20; frame++) {
+          await tester.pump(const Duration(milliseconds: 16));
+          expect(card, findsOneWidget);
+          expect(tester.getRect(card), searchCardRect);
+          expect(tester.state(carousel), same(carouselState));
+          final fades = tester.widgetList<FadeTransition>(
             find.ancestor(of: card, matching: find.byType(FadeTransition)),
-          )
-          .fold(1.0, (alpha, fade) => alpha * fade.opacity.value);
+          );
+          expect(fades.map((fade) => fade.opacity.value), everyElement(1));
+          final detail = find.byType(WorkDetailPage);
+          if (detail.evaluate().isNotEmpty) {
+            final paintOrder = tester.allWidgets.toList(growable: false);
+            expect(
+              paintOrder.indexOf(tester.widget(card)),
+              greaterThan(paintOrder.indexOf(tester.widget(detail))),
+            );
+          }
+        }
+      }
 
       await tester.tap(result.first);
-      await pumpUntilFound(tester, card);
-      final cardRect = tester.getRect(card);
-      expect(opacity(), 0);
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 150));
-      expect(opacity(), inExclusiveRange(0, 1));
-      expect(tester.getRect(card), cardRect);
-      await tester.pump(kAppFadeDuration);
-      await tester.pump();
-      expect(opacity(), 1);
+      await checkDockDuringTransition();
+      expect(find.byType(WorkDetailPage), findsOneWidget);
 
       Navigator.of(tester.element(find.byType(WorkDetailPage))).pop();
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 150));
-      expect(opacity(), inExclusiveRange(0, 1));
-      expect(tester.getRect(card), cardRect);
-      await pumpUntilNotFound(tester, card);
-      expect(card, findsNothing);
+      await checkDockDuringTransition();
       expect(result, findsWidgets);
+
+      Navigator.of(tester.element(result.first)).pop();
+      await tester.pump();
+      expect(tester.getRect(card), searchCardRect);
+      await tester.pump(const Duration(milliseconds: 45));
+      expect(
+        tester.getSize(card).width,
+        inExclusiveRange(homeRect.width, searchCardRect.width),
+      );
+      await pumpUntilNotFound(tester, card);
+      expect(tester.getRect(homeCard), homeRect);
       await _waitForAppShellInteractionIdle(tester);
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.android),
+  );
+
+  testWidgets(
+    'search from a work detail tag keeps the same playback card above the page',
+    (tester) async {
+      _setLogicalTestViewSize(tester, const Size(390, 820));
+      const tag = 'Search tag from work detail';
+      final harness = await _pumpAppShell(
+        tester,
+        playbackTrack: testMusicTrack(
+          name: tag,
+          path: '/library/Search tag from work detail/track.mp3',
+          groupKey: '/library/Search tag from work detail',
+          groupTitle: tag,
+        ),
+      );
+      final main = tester.element(find.byType(MainScreen));
+      final navigation = WorkDetailNavigationScope.maybeOf(main)!;
+      const originTagKey = ValueKey('source_work_detail_tag');
+      unawaited(
+        navigation.open(
+          'work with tag',
+          (context) => buildAppPageRoute<void>(
+            context: context,
+            settings: const RouteSettings(name: workDetailRouteName),
+            child: Scaffold(
+              body: Center(
+                child: ElementActionMenu(
+                  value: tag,
+                  onCopy: () {},
+                  child: const Text(tag, key: originTagKey),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final card = find.byKey(const ValueKey('routed_playback_dock'));
+      final carousel = find.descendant(
+        of: card,
+        matching: find.byType(ActiveSessionCarousel),
+      );
+      final playingCard = tester.state(carousel);
+      final cardRect = tester.getRect(card);
+      await tester.longPress(find.byKey(originTagKey));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(harness.language.tr('element_local_search')));
+      for (var frame = 0; frame < 32; frame++) {
+        await tester.pump(const Duration(milliseconds: 16));
+        expect(tester.getRect(card), cardRect);
+        expect(tester.state(carousel), same(playingCard));
+      }
+      final result = find.descendant(
+        of: find.byKey(const ValueKey('library_search_confirmed')),
+        matching: find.text(tag, findRichText: true),
+      );
+      await pumpUntilFound(tester, result);
+      expect(find.byKey(originTagKey), findsNothing);
+      await _waitForAppShellInteractionIdle(tester);
+      await tester.tap(result.first);
+      await pumpUntilFound(tester, find.byType(WorkDetailPage));
+      expect(tester.state(carousel), same(playingCard));
+      Navigator.of(tester.element(find.byType(WorkDetailPage))).pop();
+      await tester.pumpAndSettle();
+      expect(result, findsWidgets);
+      expect(tester.state(carousel), same(playingCard));
       await tester.pumpWidget(const SizedBox.shrink());
     },
     variant: TargetPlatformVariant.only(TargetPlatform.android),
@@ -3706,9 +3851,11 @@ void main() {
     final secondWork = find.text('Second loaded work', findRichText: true);
     expect(firstWork, findsOneWidget);
     expect(secondWork, findsOneWidget);
+    final initialTop = tester.getTopLeft(firstWork).dy;
 
     await tester.longPress(firstWork);
     await tester.pumpAndSettle();
+    expect(tester.getTopLeft(firstWork).dy, initialTop);
     expect(
       find.byKey(const ValueKey<String>('asmr_search_batch_selection_header')),
       findsOneWidget,
@@ -3741,6 +3888,7 @@ void main() {
       find.byKey(const ValueKey<String>('app_search_element_summary')),
       findsOneWidget,
     );
+    expect(tester.getTopLeft(firstWork).dy, initialTop);
   });
 
   testWidgets(

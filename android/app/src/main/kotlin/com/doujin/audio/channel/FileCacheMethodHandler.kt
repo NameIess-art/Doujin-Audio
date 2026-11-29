@@ -1,17 +1,18 @@
 package com.doujin.audio.channel
 
+import android.os.CancellationSignal
+import android.os.OperationCanceledException
 import com.doujin.audio.scanner.*
 import com.doujin.audio.storage.*
 import com.doujin.audio.subtitle.subtitleDestinationName
 import com.doujin.audio.subtitle.translatedSubtitleName
 import com.doujin.audio.subtitle.SubtitleExistsException
 
-import android.os.Handler
-import android.os.Looper
 import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.RejectedExecutionException
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
@@ -84,6 +85,10 @@ internal class FileCacheTaskExecutor {
     private val metadataExecutor = Executors.newFixedThreadPool(2) { runnable ->
         Thread(runnable, "doujin-file-metadata-${threadIndex.incrementAndGet()}").apply { isDaemon = true }
     }
+    // Slow duration backfills must not occupy the workers serving visible artwork and documents.
+    private val durationBackfillExecutor = Executors.newSingleThreadExecutor { runnable ->
+        Thread(runnable, "doujin-duration-backfill").apply { isDaemon = true }
+    }
     // SAF copies can wait on a slow SD card or remote document provider for
     // minutes. Keep their queue separate from subtitle and artwork requests.
     private val transferExecutor = Executors.newSingleThreadExecutor { runnable ->
@@ -104,6 +109,11 @@ internal class FileCacheTaskExecutor {
         block: () -> T,
         completion: (FileCacheTaskResult<T>) -> Unit
     ): Boolean = submit(metadataExecutor, block, completion)
+
+    fun <T> submitDurationBackfill(
+        block: () -> T,
+        completion: (FileCacheTaskResult<T>) -> Unit
+    ): Boolean = submit(durationBackfillExecutor, block, completion)
 
     private fun <T> submit(
         target: ExecutorService,
@@ -130,6 +140,7 @@ internal class FileCacheTaskExecutor {
         if (closed.compareAndSet(false, true)) {
             executor.shutdownNow()
             metadataExecutor.shutdownNow()
+            durationBackfillExecutor.shutdownNow()
             transferExecutor.shutdownNow()
         }
     }
@@ -148,8 +159,8 @@ internal class FileCacheMethodHandler(
     private val launchPickAudioFiles: (MethodChannel.Result) -> Unit,
     private val launchPickAudioFolder: (MethodChannel.Result) -> Unit
 ) : MethodChannel.MethodCallHandler {
-    private val mainHandler = Handler(Looper.getMainLooper())
     private val closed = AtomicBoolean(false)
+    private val workPdfCopies = ConcurrentHashMap<String, CancellationSignal>()
 
     override fun onMethodCall(call: MethodCall, result: MethodChannel.Result) {
         val envelopeResult = ChannelEnvelopeResult(result)
@@ -376,7 +387,9 @@ internal class FileCacheMethodHandler(
             }
             FileCacheMethods.RESOLVE_MEDIA_DURATION -> {
                 val trackPath = arguments.requiredString("path")
-                runAsync(result, errorCode = { "media_duration_resolve_failed" }, metadata = true) {
+                val background = arguments.optionalBoolean("background", false)
+                runAsync(result, errorCode = { "media_duration_resolve_failed" },
+                    metadata = true, durationBackfill = background) {
                     operations.resolveMediaDurationMs(trackPath)
                 }
             }
@@ -404,6 +417,14 @@ internal class FileCacheMethodHandler(
                     operations.listTrackSubtitles(trackPath, groupKey)
                 }
             }
+            FileCacheMethods.CHECK_TRACK_SUBTITLES -> {
+                val paths = arguments.requiredStringList("paths")
+                val groupKeys = arguments.requiredStringList("groupKeys", allowBlank = true)
+                require(paths.size == groupKeys.size) { "paths and groupKeys must have the same length" }
+                runAsync(result, errorCode = { "subtitle_resolve_failed" }) {
+                    operations.checkTrackSubtitles(paths.zip(groupKeys))
+                }
+            }
             FileCacheMethods.WRITE_TRACK_SUBTITLE -> {
                 val write = trackSubtitleWriteAction(
                     arguments, operations::writeTrackSubtitle, operations::writeTrackSubtitle,
@@ -427,7 +448,40 @@ internal class FileCacheMethodHandler(
                     operations.readDocumentBytes(path)
                 }
             }
+            FileCacheMethods.STAGE_WORK_PDF -> {
+                val path = arguments.requiredString("path")
+                val destination = arguments.requiredString("destination")
+                stageWorkPdf(path, destination, result)
+            }
+            FileCacheMethods.CANCEL_WORK_PDF -> {
+                workPdfCopies[arguments.requiredString("destination")]?.cancel()
+                result.success(null)
+            }
             else -> result.notImplemented()
+        }
+    }
+
+    private fun stageWorkPdf(path: String, destination: String, result: MethodChannel.Result) {
+        val cancellation = CancellationSignal()
+        require(workPdfCopies.putIfAbsent(destination, cancellation) == null) {
+            "PDF staging destination already in use"
+        }
+        val accepted = !closed.get() && taskExecutor.submitTransfer(
+            block = { operations.documentStorage.stageWorkPdf(path, destination, cancellation) },
+            completion = { taskResult ->
+                workPdfCopies.remove(destination, cancellation)
+                deliver(result, { exception ->
+                    when (exception) {
+                        is DocumentTooLargeException -> "document_too_large"
+                        is OperationCanceledException -> "document_read_cancelled"
+                        else -> "read_document_failed"
+                    }
+                }, taskResult)
+            }
+        )
+        if (!accepted) {
+            workPdfCopies.remove(destination, cancellation)
+            result.error(ChannelErrorCodes.SERVICE_UNAVAILABLE, "File operations are unavailable", null)
         }
     }
 
@@ -436,6 +490,7 @@ internal class FileCacheMethodHandler(
         errorCode: (Exception) -> String = { "operation_failed" },
         transfer: Boolean = false,
         metadata: Boolean = false,
+        durationBackfill: Boolean = false,
         block: () -> Any?
     ) {
         if (closed.get()) {
@@ -447,6 +502,7 @@ internal class FileCacheMethodHandler(
         }
         val accepted = when {
             transfer -> taskExecutor.submitTransfer(block, completion)
+            durationBackfill -> taskExecutor.submitDurationBackfill(block, completion)
             metadata -> taskExecutor.submitMetadata(block, completion)
             else -> taskExecutor.submit(block, completion)
         }
@@ -477,30 +533,23 @@ internal class FileCacheMethodHandler(
         errorCode: (Exception) -> String,
         taskResult: FileCacheTaskResult<Any?>
     ) {
-        mainHandler.post {
-            if (closed.get()) {
-                result.error(
-                    ChannelErrorCodes.SERVICE_UNAVAILABLE,
-                    "File operations are unavailable",
-                    null
-                )
-                return@post
-            }
-            when (taskResult) {
-                is FileCacheTaskResult.Success -> result.success(taskResult.value)
-                is FileCacheTaskResult.Failure -> {
-                    val exception = taskResult.exception
-                    result.error(
-                        errorCode(exception),
-                        exception.message ?: "unknown error",
-                        null
-                    )
-                }
+        // Result accepts replies from any thread and encodes them synchronously.
+        if (closed.get()) {
+            result.error(ChannelErrorCodes.SERVICE_UNAVAILABLE, "File operations are unavailable", null)
+            return
+        }
+        when (taskResult) {
+            is FileCacheTaskResult.Success -> result.success(taskResult.value)
+            is FileCacheTaskResult.Failure -> {
+                val exception = taskResult.exception
+                result.error(errorCode(exception), exception.message ?: "unknown error", null)
             }
         }
     }
 
     fun shutdown() {
         closed.set(true)
+        workPdfCopies.values.forEach(CancellationSignal::cancel)
+        workPdfCopies.clear()
     }
 }

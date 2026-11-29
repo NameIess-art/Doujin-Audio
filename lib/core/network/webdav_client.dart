@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:isolate';
 import 'dart:typed_data';
 
 class WebDavException implements Exception {
@@ -148,15 +149,13 @@ class WebDavClient {
         uri: target,
       );
     }
-    final rawXml = utf8.decode(
-      await _readLimitedBytes(response, maxBytes: maxResponseBytes),
-      allowMalformed: true,
-    );
-    return parseWebDavMultistatus(
-      rawXml,
+    final bytes = await _readLimitedBytes(response, maxBytes: maxResponseBytes);
+    List<WebDavEntry> parse() => parseWebDavMultistatus(
+      utf8.decode(bytes, allowMalformed: true),
       requestUri: target,
       includeSelf: includeSelf,
     );
+    return bytes.length >= 128 * 1024 ? Isolate.run(parse) : parse();
   }
 
   Future<void> ensureDirectory(Uri directoryUri) async {

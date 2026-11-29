@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:doujin_audio/core/app_language.dart';
 import 'package:doujin_audio/core/persistence/app_preferences.dart';
 import 'package:doujin_audio/core/translation/text_translation_service.dart';
 import 'package:doujin_audio/features/player/application/playback_subtitle_service.dart';
@@ -100,6 +101,27 @@ void main() {
     },
   );
 
+  test('legacy built-in prompts use the current runtime language', () async {
+    final fixture = AppRuntimeWidgetTestFixture();
+    addTearDown(fixture.dispose);
+    final language = fixture.languageProvider;
+    final service = fixture.runtimeGraph.subtitles.translationService;
+    const scene = TextTranslationScene.subtitle;
+    final settings = TranslationServiceSettings.fromJson({
+      'provider': TranslationProviderKind.openAiCompatible.name,
+      'apiBaseUrl': kDefaultOllamaApiBaseUrl,
+      'model': 'model',
+      'customPrompt': defaultAsmrTranslationPrompt(AppLanguage.zh),
+    });
+    expect(settings.customPrompt, isEmpty);
+    await fixture.settings.setTranslationSettings(settings);
+    await language.setLanguage(AppLanguage.zh);
+    final chinese = service.backendSignatureFor(scene);
+    await language.setLanguage(AppLanguage.ja);
+    expect(service.backendSignatureFor(scene), isNot(chinese));
+    expect(fixture.settings.translationSettings.customPrompt, isEmpty);
+  });
+
   testWidgets(
     'AI & Translation settings subpage configures LLM API and speech models',
     (tester) async {
@@ -133,10 +155,15 @@ void main() {
         await pumpAndSettleWithAsync(tester);
 
         final i18n = fixture.languageProvider;
-        await tester.ensureVisible(find.text(i18n.tr('section_ai_models')));
-        await tester.tap(find.text(i18n.tr('section_ai_models')));
-        await tester.pump();
-        await tester.pump(const Duration(milliseconds: 500));
+        Future<void> openTranslationSettings() async {
+          final entry = find.text(i18n.tr('section_ai_models'));
+          await tester.ensureVisible(entry);
+          await tester.tap(entry);
+          await tester.pump();
+          await tester.pump(const Duration(milliseconds: 500));
+        }
+
+        await openTranslationSettings();
 
         final asrTile = find.byKey(const ValueKey('manage_asr_model_tile'));
         final asrDownload = find.descendant(
@@ -208,11 +235,56 @@ void main() {
           alignment: 0.5,
         );
         await tester.pumpAndSettle();
+        final pendingModels = Completer<List<String>>();
+        fakeTranslations.pendingModels = pendingModels.future;
+        await tester.tap(fetchModels);
+        await tester.pump();
+        await tester.ensureVisible(endpoint);
+        await tester.enterText(endpoint, 'http://127.0.0.1:8080/v1');
+        pendingModels.complete(const ['old-server-model']);
+        await pumpAndSettleWithAsync(tester);
+        expect(find.text('old-server-model'), findsNothing);
+
+        await tester.enterText(endpoint, kDefaultOllamaApiBaseUrl);
+        await tester.ensureVisible(fetchModels);
         await tester.tap(fetchModels);
         await pumpAndSettleWithAsync(tester);
         expect(find.text('qwen2.5:7b'), findsOneWidget);
         await tester.tap(find.text('qwen2.5:7b'));
         await tester.pumpAndSettle();
+
+        final promptField = find.byKey(
+          const ValueKey('translation_prompt_field'),
+        );
+        final defaultTemplate = find.byKey(
+          const ValueKey('translation_prompt_fill_default'),
+        );
+        String promptText() =>
+            tester.widget<TextField>(promptField).controller!.text;
+        Future<void> setInterfaceLanguage(AppLanguage language) async {
+          await tester.runAsync(() => i18n.setLanguage(language));
+          await pumpAndSettleWithAsync(tester);
+        }
+
+        final originalLanguage = i18n.language;
+        await tester.ensureVisible(defaultTemplate);
+        await tester.pumpAndSettle();
+        await tester.tap(defaultTemplate);
+        await tester.pumpAndSettle();
+        for (final language in AppLanguage.values) {
+          await setInterfaceLanguage(language);
+          expect(promptText(), defaultAsmrTranslationPrompt(language));
+        }
+        await tester.ensureVisible(promptField);
+        await tester.enterText(promptField, 'My custom prompt');
+        await setInterfaceLanguage(AppLanguage.ja);
+        expect(promptText(), 'My custom prompt');
+        await setInterfaceLanguage(originalLanguage);
+        await tester.ensureVisible(defaultTemplate);
+        await tester.pumpAndSettle();
+        await tester.tap(defaultTemplate);
+        await tester.pumpAndSettle();
+        expect(promptText(), defaultAsmrTranslationPrompt(originalLanguage));
 
         final testButton = find.byKey(
           const ValueKey('translation_test_button'),
@@ -234,6 +306,26 @@ void main() {
         );
         expect(find.textContaining('辛苦了，今天也好好休息吧。'), findsOneWidget);
 
+        final model = find.byKey(const ValueKey('translation_model_field'));
+        await tester.ensureVisible(model);
+        await tester.enterText(model, 'another-model');
+        await tester.pump();
+        expect(find.byKey(const ValueKey('translation_test_result')), findsNothing);
+        await tester.enterText(model, 'qwen2.5:7b');
+        await tester.ensureVisible(testButton);
+        final pendingTest = Completer<CustomTranslationTestOutcome>();
+        fakeTranslations.pendingTest = pendingTest.future;
+        await tester.tap(testButton);
+        await tester.pump();
+        await tester.ensureVisible(model);
+        await tester.enterText(model, 'new-model');
+        pendingTest.complete(
+          const CustomTranslationTestOutcome(sampleTranslation: 'stale test'),
+        );
+        await pumpAndSettleWithAsync(tester);
+        expect(find.byKey(const ValueKey('translation_test_result')), findsNothing);
+        await tester.enterText(model, 'qwen2.5:7b');
+
         final saveButton = find.byKey(
           const ValueKey('translation_save_button'),
         );
@@ -254,6 +346,7 @@ void main() {
           kDefaultOllamaApiBaseUrl,
         );
         expect(fixture.settings.translationSettings.model, 'qwen2.5:7b');
+        expect(fixture.settings.translationSettings.customPrompt, isEmpty);
         expect(
           fakeTranslations.usesCustomBackendFor(TextTranslationScene.subtitle),
           isTrue,
@@ -319,6 +412,34 @@ void main() {
           ),
           findsOneWidget,
         );
+        Future<void> closeTranslationSettings() async {
+          Navigator.of(tester.element(promptField)).pop();
+          await pumpAndSettleWithAsync(tester);
+          expect(promptField, findsNothing);
+        }
+
+        await closeTranslationSettings();
+        final nextLanguage = originalLanguage == AppLanguage.ja
+            ? AppLanguage.en
+            : AppLanguage.ja;
+        await setInterfaceLanguage(nextLanguage);
+        await openTranslationSettings();
+        await pumpAndSettleWithAsync(tester);
+        expect(promptText(), defaultAsmrTranslationPrompt(nextLanguage));
+        await tester.ensureVisible(promptField);
+        await tester.enterText(promptField, 'Saved custom prompt');
+        await tester.ensureVisible(saveButton);
+        await tester.pumpAndSettle();
+        await tester.tap(saveButton);
+        await pumpAndSettleWithAsync(tester);
+        expect(
+          fixture.settings.translationSettings.customPrompt,
+          'Saved custom prompt',
+        );
+        await closeTranslationSettings();
+        await openTranslationSettings();
+        await pumpAndSettleWithAsync(tester);
+        expect(promptText(), 'Saved custom prompt');
         expect(tester.takeException(), isNull);
       },
       variant: const TargetPlatformVariant({
@@ -329,12 +450,19 @@ void main() {
 }
 
 class _StubCustomTranslationService extends TextTranslationService {
+  Future<List<String>>? pendingModels;
+  Future<CustomTranslationTestOutcome>? pendingTest;
+
   @override
   Future<List<String>> fetchAvailableModels({
     required String apiBaseUrl,
     String? apiKey,
     bool useSavedApiKeyIfEmpty = false,
-  }) async => const <String>['qwen2.5:7b', 'deepseek-chat'];
+  }) async {
+    final pending = pendingModels;
+    pendingModels = null;
+    return pending ?? const <String>['qwen2.5:7b', 'deepseek-chat'];
+  }
 
   @override
   Future<CustomTranslationTestOutcome> testCustomConfiguration({
@@ -342,10 +470,15 @@ class _StubCustomTranslationService extends TextTranslationService {
     String? apiKey,
     bool useSavedApiKeyIfEmpty = false,
     String target = 'zh-CN',
-  }) async => const CustomTranslationTestOutcome(
-    sampleTranslation: '辛苦了，今天也好好休息吧。',
-    elapsedMilliseconds: 42,
-  );
+  }) async {
+    final pending = pendingTest;
+    pendingTest = null;
+    return pending ??
+        const CustomTranslationTestOutcome(
+          sampleTranslation: '辛苦了，今天也好好休息吧。',
+          elapsedMilliseconds: 42,
+        );
+  }
 }
 
 class _TestModelStore extends SubtitleModelStore {

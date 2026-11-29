@@ -4,6 +4,7 @@ import android.app.AlarmManager
 import android.content.Context
 import android.content.Intent
 import android.os.SystemClock
+import androidx.media3.common.PlaybackException
 import com.doujin.audio.player.notification.PlaybackTimerAlarmScheduler
 import com.doujin.audio.player.service.NativePlaybackService
 import com.doujin.audio.player.session.NativePlaybackStatePersistenceCoordinator
@@ -96,6 +97,55 @@ class PlaybackTimerAlarmSchedulerTest {
             )
             persistence.shutdown()
             assertTrue(persistence.awaitTermination())
+        }
+    }
+
+    @Test
+    fun `playback error drops only the failed track while waiting for track end`() {
+        for (failureIsLast in listOf(false, true)) {
+            val service = Robolectric.buildService(NativePlaybackService::class.java).get()
+            val state = timerState().copy(
+                timerEndsAtWallClockMs = null,
+                timerEndsElapsedRealtimeMs = null,
+                pausedSessionIds = listOf("A", "B"),
+                stopAfterCurrentTrack = true
+            )
+            NativePlaybackStateStore.saveTimerRuntimeState(context, state)
+            NativePlaybackStateStore.storePausedSessionIds(context, state.pausedSessionIds)
+            val execution = ReflectionHelpers.callInstanceMethod<NativePlaybackTimerExecution>(
+                service, "getTimerExecution"
+            )
+            execution.arm(state.pausedSessionIds, state.generation)
+            try {
+                if (failureIsLast) execution.onTrackEnded("B", state.generation)
+                ReflectionHelpers.callInstanceMethod<Unit>(service, "handlePlayerError",
+                    ClassParameter.from(String::class.java, "A"),
+                    ClassParameter.from(PlaybackException::class.java, PlaybackException(
+                        "Failed audio processor", null, PlaybackException.ERROR_CODE_FAILED_RUNTIME_CHECK
+                    )))
+                assertTrue(PlaybackTimerAlarmScheduler.awaitPendingForTest())
+                assertNull(execution.generationFor("A"))
+                assertEquals(listOf("B"), NativePlaybackStateStore.loadPausedSessionIds(context))
+                val afterFailure = checkNotNull(NativePlaybackStateStore.loadTimerRuntimeState(context))
+                assertEquals(listOf("B"), afterFailure.pausedSessionIds)
+                if (!failureIsLast) {
+                    assertEquals(state.generation, execution.generationFor("B"))
+                    assertTrue(afterFailure.stopAfterCurrentTrack)
+                    assertNull(afterFailure.autoResumeAtMs)
+                    execution.onTrackEnded("B", state.generation)
+                    assertTrue(PlaybackTimerAlarmScheduler.awaitPendingForTest())
+                }
+                val completed = checkNotNull(NativePlaybackStateStore.loadTimerRuntimeState(context))
+                assertEquals(listOf("B"), completed.pausedSessionIds)
+                assertFalse(completed.stopAfterCurrentTrack)
+                assertNotNull(completed.autoResumeAtMs)
+            } finally {
+                val persistence = ReflectionHelpers.callInstanceMethod<NativePlaybackStatePersistenceCoordinator>(
+                    service, "getStatePersistence"
+                )
+                persistence.shutdown()
+                assertTrue(persistence.awaitTermination())
+            }
         }
     }
 

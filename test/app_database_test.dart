@@ -41,15 +41,83 @@ void main() {
 
   tearDown(() => db.close());
 
-  test('schema starts from version 24', () {
-    expect(AppDatabase.schemaVersion, 24);
+  test('schema starts from version 25', () {
+    expect(AppDatabase.schemaVersion, 25);
+  });
+
+  test('v24 ASMR outbox restores without claiming legacy operations', () async {
+    final directory = await Directory.systemTemp.createTemp('asmr_v24_backup_');
+    addTearDown(() => directory.delete(recursive: true));
+    final legacy = await databaseFactoryFfi.openDatabase(
+      '${directory.path}/candidate.db',
+      options: OpenDatabaseOptions(singleInstance: false),
+    );
+    await AppDatabase.createSchemaForTest(legacy);
+    await legacy.execute('DROP INDEX idx_asmr_outbox_account_order');
+    await legacy.execute(
+      'ALTER TABLE asmr_sync_operations DROP COLUMN account_key',
+    );
+    await legacy.insert('asmr_sync_operations', {
+      'work_id': 10,
+      'type': 'favoriteAdd',
+      'created_at_ms': 1,
+    });
+    await legacy.setVersion(24);
+    await legacy.close();
+
+    expect(
+      await appDatabase.validateAndMigrateRestoreCandidate(legacy.path),
+      24,
+    );
+    final upgraded = await databaseFactoryFfi.openDatabase(
+      legacy.path,
+      options: OpenDatabaseOptions(singleInstance: false),
+    );
+    addTearDown(upgraded.close);
+    final restored = SqliteAsmrRepository(database: AppDatabase.test(upgraded));
+    expect(await upgraded.getVersion(), 25);
+    expect(
+      (await restored.loadSyncOperations(accountKey: '')).single.workId,
+      10,
+    );
+    expect(await restored.loadSyncOperations(accountKey: 'alice'), isEmpty);
+    expect(await restored.loadAccountHistory('alice'), isEmpty);
+
+    final work = _asmrWork(20, 'Playback history');
+    await restored.saveHistoryState(
+      work: work,
+      historyWorkKeys: [work.workKey],
+      operation: AsmrSyncOperation(
+        type: AsmrSyncOperationType.historyListening,
+        workId: 20,
+        sourceId: work.sourceId,
+        createdAt: DateTime.utc(2026),
+      ),
+      accountKey: 'alice',
+    );
+    expect(
+      (await restored.loadSyncOperations(accountKey: 'alice')).single.workId,
+      20,
+    );
+    expect(await restored.loadAccountHistory('alice'), [20]);
+    expect(await restored.loadAccountHistory('bob'), isEmpty);
+    await restored.saveSyncOperations([], accountKey: 'alice');
+    expect(await restored.loadSyncOperations(accountKey: 'alice'), isEmpty);
+    expect(await restored.loadAccountHistory('alice'), [20]);
+    expect((await restored.loadSyncOperations()).single.workId, 10);
   });
 
   test('clearAsmrTablesForTest removes all ASMR persistence rows', () async {
     final asmrRepo = SqliteAsmrRepository(database: appDatabase);
     await asmrRepo.saveVisibleCategoryNames(const <String>['release']);
     await asmrRepo.saveWorkList('favorites', <AsmrWork>[
-      _asmrWork(1, 'Work 1', isFavorite: true, voiceActors: const ['VA'], tags: const ['Tag']),
+      _asmrWork(
+        1,
+        'Work 1',
+        isFavorite: true,
+        voiceActors: const ['VA'],
+        tags: const ['Tag'],
+      ),
     ]);
     await asmrRepo.saveSyncOperations(<AsmrSyncOperation>[
       AsmrSyncOperation(

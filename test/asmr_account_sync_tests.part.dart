@@ -7,6 +7,20 @@ void registerAsmrAccountSyncTests({
   late AsmrPreferencesStore preferences;
   setUp(() => preferences = preferencesStore());
 
+  Future<void> stageFavoriteForAlice(AsmrApiService api, AsmrWork work) async {
+    final service = AsmrAccountSyncService(
+      authService: AsmrAuthService(
+        apiService: api,
+        tokenStore: _MemoryAsmrTokenStore(),
+      ),
+      apiService: api,
+      preferencesStore: preferences,
+    );
+    await service.initialize();
+    await service.login('alice', 'password');
+    await service.toggleFavorite(work);
+  }
+
   test(
     'legacy Japanese ASMR favorites and history stay local across sync and logout',
     () async {
@@ -296,7 +310,6 @@ void registerAsmrAccountSyncTests({
       await resetPrefs();
       final local = _work(id: 71, title: 'Local Favorite');
       final remote = _work(id: 72, title: 'Remote Favorite');
-      await preferences.saveFavoriteWorks(<AsmrWork>[local]);
       final api = _FakeAsmrApiService(
         remoteReviewRecords: <AsmrReviewRecord>[
           AsmrReviewRecord(
@@ -307,6 +320,7 @@ void registerAsmrAccountSyncTests({
         ],
         failPutReviewCount: 1,
       );
+      await stageFavoriteForAlice(api, local);
       final controller = createTestAsmrController(
         preferencesStore: preferences,
         apiService: api,
@@ -383,54 +397,51 @@ void registerAsmrAccountSyncTests({
   );
 
   for (final workIsCollected in [false, true]) {
-    test(
-      'ASMR sync handles a rejected upload for a '
-      '${workIsCollected ? 'collected' : 'missing'} work',
-      () async {
-        await resetPrefs();
-        final local = _work(id: 71, title: 'Local favorite');
-        final remote = _work(id: 72, title: 'Remote favorite');
-        await preferences.saveFavoriteWorks([local]);
-        const uploadError = AsmrApiException(
-          'ASMR API server error (500).',
-          statusCode: HttpStatus.internalServerError,
-        );
-        final api = _AsmrWorkLookupApi(
-          workIsCollected: workIsCollected,
-          remoteReviewRecords: [
-            AsmrReviewRecord(work: remote, progress: 'marked', updatedAt: null),
-          ],
-        )..onPutReviewWithToken = (_, _, _) async => throw uploadError;
-        final controller = createTestAsmrController(
-          preferencesStore: preferences,
+    test('ASMR sync handles a rejected upload for a '
+        '${workIsCollected ? 'collected' : 'missing'} work', () async {
+      await resetPrefs();
+      final local = _work(id: 71, title: 'Local favorite');
+      final remote = _work(id: 72, title: 'Remote favorite');
+      const uploadError = AsmrApiException(
+        'ASMR API server error (500).',
+        statusCode: HttpStatus.internalServerError,
+      );
+      final api = _AsmrWorkLookupApi(
+        workIsCollected: workIsCollected,
+        remoteReviewRecords: [
+          AsmrReviewRecord(work: remote, progress: 'marked', updatedAt: null),
+        ],
+      )..onPutReviewWithToken = (_, _, _) async => throw uploadError;
+      await stageFavoriteForAlice(api, local);
+      final controller = createTestAsmrController(
+        preferencesStore: preferences,
+        apiService: api,
+        authService: AsmrAuthService(
           apiService: api,
-          authService: AsmrAuthService(
-            apiService: api,
-            tokenStore: _MemoryAsmrTokenStore(),
-          ),
-          persistenceRepository: _FakeTestPersistenceRepository([]),
-        );
-        addTearDown(controller.dispose);
-        await controller.initialize(defaultLanguage: AsmrContentLanguage.en);
-        await controller.loginAsmrAccount('alice', 'password');
+          tokenStore: _MemoryAsmrTokenStore(),
+        ),
+        persistenceRepository: _FakeTestPersistenceRepository([]),
+      );
+      addTearDown(controller.dispose);
+      await controller.initialize(defaultLanguage: AsmrContentLanguage.en);
+      await controller.loginAsmrAccount('alice', 'password');
 
-        expect(api.workLookups, [71]);
-        final favorites = await preferences.loadFavoriteWorks();
-        final pending = await preferences.loadSyncOperations();
-        if (workIsCollected) {
-          expect(controller.syncViewState.phase, AsmrSyncPhase.failed);
-          expect(controller.syncViewState.lastError, same(uploadError));
-          expect(pending.single.workId, 71);
-          expect(pending.single.retryCount, 1);
-          expect(favorites.map((work) => work.id), [71]);
-        } else {
-          expect(controller.syncViewState.phase, AsmrSyncPhase.succeeded);
-          expect(controller.syncViewState.lastSyncAt, isNotNull);
-          expect(pending, isEmpty);
-          expect(favorites.map((work) => work.id), unorderedEquals([71, 72]));
-        }
-      },
-    );
+      expect(api.workLookups, [71]);
+      final favorites = await preferences.loadFavoriteWorks();
+      final pending = await preferences.loadSyncOperations();
+      if (workIsCollected) {
+        expect(controller.syncViewState.phase, AsmrSyncPhase.failed);
+        expect(controller.syncViewState.lastError, same(uploadError));
+        expect(pending.single.workId, 71);
+        expect(pending.single.retryCount, 1);
+        expect(favorites.map((work) => work.id), [71]);
+      } else {
+        expect(controller.syncViewState.phase, AsmrSyncPhase.succeeded);
+        expect(controller.syncViewState.lastSyncAt, isNotNull);
+        expect(pending, isEmpty);
+        expect(favorites.map((work) => work.id), unorderedEquals([71, 72]));
+      }
+    });
   }
 
   for (final progress in <String?>[
@@ -463,10 +474,10 @@ void registerAsmrAccountSyncTests({
         preferencesStore: preferences,
       );
       await service.initialize();
+      await service.login('alice', 'password');
       await service.toggleFavorite(work);
       await service.recordHistory(work);
       await service.toggleFavorite(work);
-      await service.login('alice', 'password');
 
       final result = await service.synchronize(
         language: AsmrContentLanguage.en,
@@ -605,7 +616,16 @@ void registerAsmrAccountSyncTests({
         for (var id = 1; id <= 1000; id++) _work(id: id, title: 'Saved $id'),
       ];
       await countingPreferences.saveFavoriteWorks(works);
-      await countingPreferences.saveHistoryWorks([works.first]);
+      await countingPreferences.saveHistoryState(
+        work: works.first,
+        historyWorkKeys: [works.first.workKey],
+        operation: AsmrSyncOperation(
+          type: AsmrSyncOperationType.historyListening,
+          workId: works.first.id,
+          sourceId: works.first.sourceId,
+          createdAt: DateTime.utc(2026),
+        ),
+      );
       final controller = createTestAsmrController(
         preferencesStore: countingPreferences,
         persistenceRepository: _FakeTestPersistenceRepository(const []),
@@ -925,7 +945,8 @@ void registerAsmrAccountSyncTests({
       expect(tokenStore.token, 'token-alice-fresh');
 
       api.fetchReviewAuthFailuresRemaining = 1;
-      api.beforeLogin = (_) async => throw const SocketException('login offline');
+      api.beforeLogin = (_) async =>
+          throw const SocketException('login offline');
       await controller.syncAsmrAccount(force: true);
 
       expect(controller.isAsmrAccountLoggedIn, isTrue);
@@ -976,6 +997,7 @@ void registerAsmrAccountSyncTests({
   test('ASMR sync pushes local changes before pulling remote state', () async {
     await resetPrefs();
     final api = _FakeAsmrApiService();
+    await stageFavoriteForAlice(api, _work(id: 91, title: 'Local Favorite'));
     final controller = createTestAsmrController(
       preferencesStore: preferences,
       apiService: api,
@@ -988,8 +1010,6 @@ void registerAsmrAccountSyncTests({
       ),
     );
     await controller.initialize(defaultLanguage: AsmrContentLanguage.en);
-    await controller.toggleFavorite(_work(id: 91, title: 'Local Favorite'));
-
     await controller.loginAsmrAccount('alice', 'password');
 
     final putIndex = api.calls.indexOf('put:91:marked');
@@ -1179,6 +1199,7 @@ void registerAsmrAccountSyncTests({
   test('ASMR sync drains changes added while a batch is running', () async {
     await resetPrefs();
     final api = _FakeAsmrApiService();
+    await stageFavoriteForAlice(api, _work(id: 97, title: 'Favorite'));
     late final AsmrLibraryController controller;
     controller = createTestAsmrController(
       preferencesStore: preferences,
@@ -1192,7 +1213,6 @@ void registerAsmrAccountSyncTests({
       ),
     );
     await controller.initialize(defaultLanguage: AsmrContentLanguage.en);
-    await controller.toggleFavorite(_work(id: 97, title: 'Favorite'));
     api.onPutReview = (_, _) async {
       await controller.recordHistory(_work(id: 98, title: 'History'));
     };
@@ -1665,7 +1685,11 @@ void registerAsmrAccountSyncTests({
 
     await controller.logoutAsmrAccount();
     await controller.loginAsmrAccount('bob', 'password');
-    expect(api.reviewPutTokens, contains('token-bob'));
+    expect(api.reviewPutTokens, ['token-alice']);
+    await controller.toggleFavorite(_work(id: 407, title: 'New account'));
+    await controller.syncAsmrAccount(force: true);
+    expect(api.reviewPutTokens, ['token-alice', 'token-bob']);
+    expect(api.calls, contains('put:407:marked'));
     expect(controller.asmrAccountName, 'bob');
 
     releaseOldSync.complete();
@@ -1737,7 +1761,7 @@ void registerAsmrAccountSyncTests({
         failingPreferences.releaseWrite.complete();
         await oldSync;
         expect(api.calls.length, calls);
-        expect(api.reviewPutTokens, ['token-bob']);
+        expect(api.reviewPutTokens, isEmpty);
         expect(controller.asmrAccountName, 'bob');
         expect(controller.syncViewState.phase, AsmrSyncPhase.succeeded);
         expect(controller.syncViewState.lastError, isNull);
@@ -1811,10 +1835,7 @@ void registerAsmrAccountSyncTests({
       await controller.recordHistory(_work(id: 503, title: 'After Cooldown'));
       await Future<void>.delayed(const Duration(milliseconds: 120));
       expect(api.reviewPuts, contains('503:listening'));
-      expect(
-        api.calls.where((call) => call.startsWith('fetch:')),
-        isNotEmpty,
-      );
+      expect(api.calls.where((call) => call.startsWith('fetch:')), isNotEmpty);
     },
   );
 }
@@ -1849,6 +1870,7 @@ class _CountingFavoritePreferences extends AsmrPreferencesStore {
     required List<AsmrWork> works,
     required bool favorite,
     required List<AsmrSyncOperation> operations,
+    String accountKey = '',
   }) async {
     favoriteBatches.add(works.map((work) => work.id).toList(growable: false));
     if (rejectFavoriteWrite) {
@@ -1858,6 +1880,7 @@ class _CountingFavoritePreferences extends AsmrPreferencesStore {
       works: works,
       favorite: favorite,
       operations: operations,
+      accountKey: accountKey,
     );
   }
 
@@ -1867,6 +1890,7 @@ class _CountingFavoritePreferences extends AsmrPreferencesStore {
     required List<AsmrWork> historyWorks,
     List<AsmrWork> reviewedWorks = const <AsmrWork>[],
     required List<AsmrSyncOperation> operations,
+    String accountKey = '',
   }) {
     fullAccountWrites++;
     return super.saveAccountSyncState(
@@ -1874,6 +1898,7 @@ class _CountingFavoritePreferences extends AsmrPreferencesStore {
       historyWorks: historyWorks,
       reviewedWorks: reviewedWorks,
       operations: operations,
+      accountKey: accountKey,
     );
   }
 }
@@ -1887,7 +1912,10 @@ class _LastSyncFailurePreferences extends AsmrPreferencesStore {
   final releaseWrite = Completer<void>();
 
   @override
-  Future<void> saveLastSyncAt(DateTime value) async {
+  Future<void> saveLastSyncAt(
+    DateTime value, {
+    required String accountKey,
+  }) async {
     if (blockWrite) {
       blockWrite = false;
       writeStarted.complete();
@@ -1897,6 +1925,6 @@ class _LastSyncFailurePreferences extends AsmrPreferencesStore {
       }
     }
     if (rejectWrite) throw const FileSystemException('last sync write failure');
-    await super.saveLastSyncAt(value);
+    await super.saveLastSyncAt(value, accountKey: accountKey);
   }
 }

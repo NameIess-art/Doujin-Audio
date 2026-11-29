@@ -424,6 +424,7 @@ final class AppRuntimeWidgetTestFixture {
       timer: timer,
       notifications: notifications,
       settings: settingsRepository,
+      appLanguageProvider: languageProvider,
       persistenceEnabled: persistenceEnabled,
       listeningActivity: listeningActivity,
     );

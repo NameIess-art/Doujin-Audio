@@ -94,19 +94,37 @@ class PowerPlatformService implements PowerPlatformGateway {
     required int generation,
     bool stopAfterCurrentTrack = false,
   }) async {
-    await _invokeBestEffort<void>(PowerMethod.syncPlaybackTimerAlarms, {
-      'timerMode': timerMode,
-      'timerDurationMs': timerDurationMs,
-      'timerWaitingForPlayback': timerWaitingForPlayback,
-      'timerEndsAtWallClockMs': timerEndsAtWallClockMs,
-      'autoResumeEnabled': autoResumeEnabled,
-      'autoResumeHour': autoResumeHour,
-      'autoResumeMinute': autoResumeMinute,
-      'autoResumeAtMs': autoResumeAtMs,
-      'pausedSessionIds': pausedSessionIds,
-      'generation': generation,
-      'stopAfterCurrentTrack': stopAfterCurrentTrack,
-    });
+    if (!_isAndroid && !_isWindows) return;
+    const method = PowerMethod.syncPlaybackTimerAlarms;
+    final sync = _client.invoke<void>(
+      method,
+      arguments: {
+        'timerMode': timerMode,
+        'timerDurationMs': timerDurationMs,
+        'timerWaitingForPlayback': timerWaitingForPlayback,
+        'timerEndsAtWallClockMs': timerEndsAtWallClockMs,
+        'autoResumeEnabled': autoResumeEnabled,
+        'autoResumeHour': autoResumeHour,
+        'autoResumeMinute': autoResumeMinute,
+        'autoResumeAtMs': autoResumeAtMs,
+        'pausedSessionIds': pausedSessionIds,
+        'generation': generation,
+        'stopAfterCurrentTrack': stopAfterCurrentTrack,
+      },
+      decode: (_) {},
+    );
+    // COM registration runs on the Windows runner's worker and may outlive
+    // the Dart runtime. Keep its reply from blocking playback or shutdown.
+    final result = _isWindows
+        ? await sync.timeout(
+            const Duration(seconds: 2),
+            onTimeout: () => const NativeFailure<void>(
+              'Windows Task Scheduler did not respond in time.',
+              code: NativeErrorCode.serviceUnavailable,
+            ),
+          )
+        : await sync;
+    _logFailure(method, result);
   }
 
   Future<bool> canManageAllFilesAccess() async {
@@ -252,17 +270,6 @@ class PowerPlatformService implements PowerPlatformGateway {
     );
     _logFailure(PowerMethod.setKeepScreenOn, result);
     return result.valueOrNull ?? false;
-  }
-
-  Future<T?> _invokeBestEffort<T>(String method, [Object? arguments]) async {
-    if (!_isAndroid && !_isWindows) return null;
-    final result = await _client.invoke<T?>(
-      method,
-      arguments: arguments,
-      decode: (value) => value as T?,
-    );
-    _logFailure(method, result);
-    return result.valueOrNull;
   }
 
   Future<bool> _invokeBool(

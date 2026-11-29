@@ -878,6 +878,9 @@ extension PlaybackQueuePathCoordinator on PlaybackFacade {
     final prepared = await _commandPort?.prepareSession(
       session,
       nextPath: track.path,
+      forceStartAtZero:
+          session.state.processingState == ProcessingState.completed &&
+          PathMatcher.equalsNormalized(session.currentTrackPath, track.path),
       targetQueueIndex: index,
     );
     final current = revision == _directPlayRevision && (prepared ?? true);

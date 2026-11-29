@@ -1115,16 +1115,7 @@ void main() {
             size: 1,
           ),
         ],
-        progress: AsmrDownloadFileProgress(
-          completed: 0,
-          skipped: 0,
-          failed: 0,
-          downloadedBytes: 0,
-          fileDownloadedBytes: {},
-          completedFilePaths: {},
-          failedFilePaths: {},
-          manuallyRetryingFilePaths: {},
-        ),
+        progress: AsmrDownloadFileProgress(env.task, keepFailures: false),
       );
       await expectLater(
         future.timeout(const Duration(seconds: 3)),

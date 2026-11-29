@@ -259,18 +259,7 @@ class AsmrDownloadTransferExecutor {
         progress.fileDownloadedBytes[item.relativePath] =
             result.bytesDownloaded;
 
-        _store[workId] = _store[workId]!.copyWith(
-          completedFiles: progress.completed,
-          skippedFiles: progress.skipped,
-          failedFiles: progress.failed,
-          downloadedBytes:
-              _store.liveDownloadedBytes(workId) ?? progress.downloadedBytes,
-          fileDownloadedBytes: progress.fileDownloadedBytes,
-          completedFilePaths: progress.completedFilePaths,
-          failedFilePaths: progress.failedFilePaths,
-          manuallyRetryingFilePaths: progress.manuallyRetryingFilePaths,
-        );
-        _store.notifyTaskChanged(changedWorkIds: <String>{workId});
+        _store.recordFileOutcome(workId, progress);
       }
 
       late void Function() pumpTransfers;
@@ -326,6 +315,7 @@ class AsmrDownloadTransferExecutor {
       pumpTransfers();
       await transfersDone.future;
     } finally {
+      _store.flushFileOutcomes(workId);
       _stopped.remove(workId);
       _activeFileRetryDispatchers.remove(workId);
       if (identical(_activeHttpClients[workId], client)) {
@@ -334,26 +324,4 @@ class AsmrDownloadTransferExecutor {
       client.close(force: true);
     }
   }
-}
-
-/// Local accounting for one execution; durable snapshots remain in TaskStore.
-class AsmrDownloadFileProgress {
-  AsmrDownloadFileProgress({
-    required this.completed,
-    required this.skipped,
-    required this.failed,
-    required this.downloadedBytes,
-    required this.fileDownloadedBytes,
-    required this.completedFilePaths,
-    required this.failedFilePaths,
-    required this.manuallyRetryingFilePaths,
-  });
-  int completed;
-  int skipped;
-  int failed;
-  int downloadedBytes;
-  final Map<String, int> fileDownloadedBytes;
-  final Set<String> completedFilePaths;
-  final Set<String> failedFilePaths;
-  final Set<String> manuallyRetryingFilePaths;
 }

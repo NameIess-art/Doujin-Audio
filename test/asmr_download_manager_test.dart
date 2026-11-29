@@ -863,6 +863,142 @@ void main() {
     },
   );
 
+  test('resuming a failed download waits for its final save', () async {
+    final temp = await Directory.systemTemp.createTemp('asmr_resume_failed_');
+    addTearDown(() => temp.delete(recursive: true));
+    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    addTearDown(() => server.close(force: true));
+    var requests = 0;
+    server.listen((request) async {
+      if (++requests == 1) {
+        request.response.statusCode = HttpStatus.notFound;
+      } else {
+        request.response.contentLength = 3;
+        request.response.add([1, 2, 3]);
+      }
+      await request.response.close();
+    });
+    final writeStarted = Completer<void>();
+    final releaseWrite = Completer<void>();
+    final manager = AsmrDownloadManager(
+      maxConcurrentDownloads: 2,
+      stagingDirectoryProvider: () async => temp,
+      persistenceReader: () async => null,
+      persistenceWriter: (payload) async {
+        if (payload == null || writeStarted.isCompleted) return;
+        final tasks = decodePersistedDownloadTasks(payload).tasks;
+        if (tasks.single.task.status == AsmrDownloadTaskStatus.failed) {
+          writeStarted.complete();
+          await releaseWrite.future;
+        }
+      },
+    );
+    addTearDown(() async {
+      if (!releaseWrite.isCompleted) releaseWrite.complete();
+      await manager.shutdown();
+    });
+
+    await manager.startDownload(
+      work: _work(),
+      selectedRoots: [
+        _file(
+          downloadUrl: 'http://${server.address.host}:${server.port}/Track.mp3',
+          size: 3,
+        ),
+      ],
+      destinationRoot: temp.path,
+      conflictPolicy: AsmrDownloadConflictPolicy.overwrite,
+      saveMetadata: false,
+      saveCover: false,
+    );
+    await writeStarted.future.timeout(const Duration(seconds: 5));
+    expect(manager.getTask(_key(1))?.status, AsmrDownloadTaskStatus.failed);
+    expect(manager.hasLiveTask, isTrue);
+    final resume = manager.resumeTask(_key(1));
+    await Future<void>.delayed(Duration.zero);
+    expect(manager.getTask(_key(1))?.status, AsmrDownloadTaskStatus.failed);
+    expect(requests, 1);
+
+    releaseWrite.complete();
+    await resume.timeout(const Duration(seconds: 5));
+    await _waitForTaskStatus(manager, 1, AsmrDownloadTaskStatus.completed);
+    expect(requests, 2);
+    final output = File(path.join(temp.path, 'Work', 'Track.mp3'));
+    expect(await output.readAsBytes(), [1, 2, 3]);
+  });
+
+  test('cancellation drains before the same download can be restarted', () async {
+    final temp = await Directory.systemTemp.createTemp('asmr_cancel_restart_');
+    addTearDown(() => temp.delete(recursive: true));
+    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    addTearDown(() => server.close(force: true));
+    var requests = 0;
+    server.listen((request) async {
+      requests++;
+      request.response.contentLength = 3;
+      request.response.add([1, 2, 3]);
+      await request.response.close();
+    });
+    final deletionStarted = Completer<void>();
+    final releaseDeletion = Completer<void>();
+    const destinationRoot = 'content://downloads/tree/root';
+    const oldOutput = '$destinationRoot::Work/Old.mp3';
+    final gateway = _StatefulSafGateway(
+      beforeDelete: (path) async {
+        if (path != oldOutput) return;
+        deletionStarted.complete();
+        await releaseDeletion.future;
+      },
+    )..existingPaths.add(oldOutput);
+    final manager = AsmrDownloadManager(
+      fileCacheGateway: gateway,
+      stagingDirectoryProvider: () async => temp,
+      persistTasks: false,
+    );
+    addTearDown(() async {
+      if (!releaseDeletion.isCompleted) releaseDeletion.complete();
+      await manager.shutdown();
+    });
+    final track = _file(
+      downloadUrl: 'http://${server.address.host}:${server.port}/Track.mp3',
+      size: 3,
+    );
+    final failedTask = _failedTaskSnapshot(destinationRoot).copyWith(
+      selectedRoots: [track],
+      failedFilePaths: {'Track.mp3'},
+    );
+    await manager.initialize();
+    manager.debugSetCurrentTaskForTesting(failedTask);
+    manager.debugRecordCreatedOutputPathForTesting(_key(1), oldOutput);
+
+    final cancellation = manager.cancelTask(_key(1));
+    await deletionStarted.future.timeout(const Duration(seconds: 5));
+    expect(await manager.retryFailedFile(_key(1), 'Track.mp3'), isFalse);
+    await manager.resumeTask(_key(1));
+    expect(manager.getTask(_key(1))?.status, AsmrDownloadTaskStatus.failed);
+    expect(manager.hasLiveTask, isFalse);
+
+    final restart = manager.startDownload(
+      work: _work(),
+      selectedRoots: [track],
+      destinationRoot: destinationRoot,
+      conflictPolicy: AsmrDownloadConflictPolicy.overwrite,
+      saveMetadata: false,
+      saveCover: false,
+    );
+    await Future<void>.delayed(Duration.zero);
+    expect(manager.getTask(_key(1))?.status, AsmrDownloadTaskStatus.failed);
+    expect(manager.hasLiveTask, isFalse);
+    expect(requests, 0);
+
+    releaseDeletion.complete();
+    await cancellation;
+    await restart.timeout(const Duration(seconds: 5));
+    await _waitForTaskStatus(manager, 1, AsmrDownloadTaskStatus.completed);
+    expect(gateway.existingPaths, {'$destinationRoot::Work/Track.mp3'});
+    expect(requests, 1);
+  });
+
   for (final deletionFails in [false, true]) {
     test('shutdown drains native deletion before closing store '
         '(failure: $deletionFails)', () async {
@@ -4298,44 +4434,47 @@ void main() {
   },
   );
 
-  test('deleting a task prunes empty subdirectories but keeps folder if other files exist', () async {
-    final tempDir = await Directory.systemTemp.createTemp(
-      'asmr_download_prune_sub_',
-    );
-    final workDir = Directory('${tempDir.path}${Platform.pathSeparator}Work');
-    final discDir = Directory('${workDir.path}${Platform.pathSeparator}Disc1',
+  test(
+    'deleting a task prunes only empty ancestors of its downloaded files',
+    () async {
+      final tempDir = await Directory.systemTemp.createTemp(
+        'asmr_download_prune_sub_',
       );
-    final trackFile = File('${discDir.path}${Platform.pathSeparator}Track.mp3',
+      final workDir = Directory(path.join(tempDir.path, 'Work'));
+      final discDir = Directory(path.join(workDir.path, 'Disc1'));
+      final nestedDir = Directory(path.join(discDir.path, 'Nested'));
+      final trackFile = File(path.join(nestedDir.path, 'Track.mp3'));
+      final userFile = File(path.join(workDir.path, 'user.txt'));
+      final unrelatedEmptyDir = Directory(path.join(workDir.path, 'Empty'));
+
+      await trackFile.create(recursive: true);
+      await trackFile.writeAsBytes(const <int>[1, 2, 3]);
+      await userFile.writeAsString('user content');
+      await unrelatedEmptyDir.create();
+
+      final manager = _manager();
+      manager.debugSetCurrentTaskForTesting(
+        _failedTaskSnapshot(
+          tempDir.path,
+          completedFilePaths: const {'Disc1/Nested/Track.mp3'},
+        ),
       );
-    final userFile = File('${workDir.path}${Platform.pathSeparator}user.txt');
+      manager.debugRecordCreatedOutputPathForTesting(_key(1), trackFile.path);
 
-    await trackFile.create(recursive: true);
-    await trackFile.writeAsBytes(const <int>[1, 2, 3]);
-    await userFile.create(recursive: true);
-    await userFile.writeAsString('user content');
+      try {
+        await manager.deleteTask(_key(1));
 
-    final manager = _manager();
-    manager.debugSetCurrentTaskForTesting(
-      _failedTaskSnapshot(
-        tempDir.path,
-        completedFilePaths: const {'Disc1/Track.mp3'},
-      ),
-    );
-    manager.debugRecordCreatedOutputPathForTesting(_key(1), trackFile.path);
-
-    try {
-      await manager.deleteTask(_key(1));
-
-      expect(manager.getTask(_key(1)), isNull);
-      expect(await trackFile.exists(), isFalse);
-      expect(await discDir.exists(), isFalse);
-      expect(await userFile.exists(), isTrue);
-      expect(await workDir.exists(), isTrue);
-    } finally {
-      manager.dispose();
-      if (await tempDir.exists()) await tempDir.delete(recursive: true);
-    }
-  },
+        expect(manager.getTask(_key(1)), isNull);
+        expect(await trackFile.exists(), isFalse);
+        expect(await nestedDir.exists(), isFalse);
+        expect(await discDir.exists(), isFalse);
+        expect(await userFile.exists(), isTrue);
+        expect(await unrelatedEmptyDir.exists(), isTrue);
+      } finally {
+        await manager.shutdown();
+        await tempDir.delete(recursive: true);
+      }
+    },
   );
 
   test(

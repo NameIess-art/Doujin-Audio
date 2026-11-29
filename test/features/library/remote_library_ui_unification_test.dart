@@ -658,6 +658,9 @@ void main() {
             databaseRepository: libraryRepo,
             jsonDocumentStore: DefaultJsonDocumentStore(),
             service: libraryService,
+          )..configureCoverArtworkRuntime(
+            isActiveCoverKey: (_) => false,
+            onActiveCoverChanged: () {},
           );
           libraryFacade = facade;
 

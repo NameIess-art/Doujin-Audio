@@ -39,6 +39,8 @@ import 'support/app_runtime_test_fixture.dart';
 void main() {
   AppRuntimeTestFixture.initialize();
 
+  final backgroundProbeConcurrency = Platform.isWindows ? 4 : 1;
+
   late AppRuntimeTestFixture fixture;
   late AppRuntimeGraph runtimeGraph;
   late PlaybackNotificationService notificationService;
@@ -518,9 +520,8 @@ void main() {
       addTearDown(() => root.delete(recursive: true));
       final library = runtimeGraph.library;
       library.addWatchedFolder(root.path, notify: false);
-      final expectedConcurrency = Platform.isWindows ? 4 : 2;
       final tracks = List.generate(
-        expectedConcurrency + 1,
+        backgroundProbeConcurrency + 1,
         (index) => _localDurationTrack(root.path, filename: '$index.mp3'),
       );
       library.addTracks(tracks, persist: false);
@@ -530,7 +531,7 @@ void main() {
       final backfill = library.backfillMissingLibraryDurations(
         durationReader: (trackPath) async {
           requestedPaths.add(trackPath);
-          if (requestedPaths.length == expectedConcurrency) {
+          if (requestedPaths.length == backgroundProbeConcurrency) {
             library.setInteractionPaused(true);
             firstBatch.complete();
           }
@@ -543,7 +544,7 @@ void main() {
       library.setBackgroundMode(false);
       await firstBatch.future;
       await pumpEventQueue();
-      expect(requestedPaths, hasLength(expectedConcurrency));
+      expect(requestedPaths, hasLength(backgroundProbeConcurrency));
 
       library.setInteractionPaused(false);
       await backfill;
@@ -2520,7 +2521,7 @@ void main() {
       await Future<void>.delayed(Duration.zero);
 
       expect(probes, 70);
-      expect(peak, Platform.isWindows ? 4 : 2);
+      expect(peak, backgroundProbeConcurrency);
       expect(persistedBeforeNextBatch, 64);
       expect(repository.updateDurationsCallCount, 2);
       expect(
@@ -2569,10 +2570,9 @@ void main() {
       );
       final started = Completer<void>();
       final release = Completer<void>();
-      var probes = 0;
       final backfill = library.backfillMissingLibraryDurations(
         durationReader: (trackPath) async {
-          if (++probes == 2) started.complete();
+          if (trackPath == tracks.first.path) started.complete();
           await release.future;
           if (trackPath == tracks.last.path) {
             throw StateError('unreadable media');
@@ -3333,10 +3333,9 @@ void main() {
     final target = AudioDetailTarget.libraryRootFolder(workDir.path);
     final trackPath = path.join(workDir.path, '01.mp3');
     runtimeGraph.library.addWatchedFolder(workDir.path, notify: false);
-    final expectedConcurrency = Platform.isWindows ? 4 : 2;
     runtimeGraph.library.addTracks(
       List<MusicTrack>.generate(
-        expectedConcurrency + 3,
+        backgroundProbeConcurrency + 3,
         (index) => MusicTrack(
           path: path.join(workDir.path, '0${index + 1}.mp3'),
           displayName: '0${index + 1}',
@@ -3357,7 +3356,7 @@ void main() {
     final backfill = runtimeGraph.library.backfillMissingLibraryDurations(
       durationReader: (trackPath) async {
         probedPaths.add(trackPath);
-        if (probedPaths.length == expectedConcurrency) {
+        if (probedPaths.length == backgroundProbeConcurrency) {
           durationReadStarted.complete();
         }
         await releaseDurationRead.future;
@@ -3377,7 +3376,7 @@ void main() {
     releaseDurationRead.complete();
     await backfill;
 
-    expect(probedPaths, hasLength(expectedConcurrency));
+    expect(probedPaths, hasLength(backgroundProbeConcurrency));
 
     final persisted =
         await (runtimeGraph.library.databaseRepository as AudioDetailStore)

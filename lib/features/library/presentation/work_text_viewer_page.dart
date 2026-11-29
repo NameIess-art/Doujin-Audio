@@ -642,7 +642,7 @@ class _WorkTextViewerPageState extends ConsumerState<WorkTextViewerPage> {
         content = _WorkPdfContent(
           key: ValueKey(('text_pdf', _loadGeneration)),
           file: file,
-          service: ref.read(workTextServiceProvider),
+          workTextService: ref.read(workTextServiceProvider),
           request: _readRequest!,
           errorMessage: i18n.tr('text_file_load_failed'),
           retryLabel: i18n.tr('retry'),
@@ -854,7 +854,7 @@ class _WorkPdfContent extends StatefulWidget {
   const _WorkPdfContent({
     super.key,
     required this.file,
-    required this.service,
+    required this.workTextService,
     required this.request,
     required this.errorMessage,
     required this.retryLabel,
@@ -864,7 +864,7 @@ class _WorkPdfContent extends StatefulWidget {
   });
 
   final WorkTextFile file;
-  final WorkTextService service;
+  final WorkTextService workTextService;
   final WorkTextReadRequest request;
   final String errorMessage;
   final String retryLabel;
@@ -885,18 +885,21 @@ class _WorkPdfContentState extends State<_WorkPdfContent> {
 
   Future<PdfController?> _openDocument() async {
     final request = widget.request;
-    final service = widget.service;
+    final workTextService = widget.workTextService;
     final file = widget.file;
     WorkPdfSource? source;
     try {
       final PdfDocument document;
       if (Platform.isAndroid) {
-        source = await service.openPdfSource(file, request: request);
+        source = await workTextService.openPdfSource(file, request: request);
         if (!mounted || request.cancelled) return null;
         document = await PdfDocument.openFile(source.path);
       } else {
         // pdfx opens Windows paths with a synchronous whole-file ReadFile.
-        final bytes = await service.readDocumentBytes(file, request: request);
+        final bytes = await workTextService.readDocumentBytes(
+          file,
+          request: request,
+        );
         if (!mounted || request.cancelled) return null;
         if (bytes == null || bytes.isEmpty) throw StateError('PDF is empty');
         document = await PdfDocument.openData(bytes);

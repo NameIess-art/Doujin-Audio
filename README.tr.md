@@ -10,7 +10,7 @@ ASMR, doujin ses içerikleri ve yerel medya kitaplıkları için Android / Windo
 
 [İndir](https://github.com/NameIess-art/Doujin-Audio/releases/latest) · [Değişiklik Günlüğü](release_notes.md) · [GPL-3.0](LICENSE) · [Gizlilik Bildirimi](PRIVACY.md) · [Güvenlik Bildirimi](SECURITY.md)
 
-[İndirme ve kurulum](#indirme-ve-kurulum) · [Ekran görüntüleri](#ekran-görüntüleri) · [Ana özellikler](#ana-özellikler) · [Windows kullanımı](#windows-kullanımı) · [Geliştirme ve sürümler](#geliştirme-ve-sürümler)
+[İndirme ve kurulum](#i%CC%87ndirme-ve-kurulum) · [Ekran görüntüleri](#ekran-görüntüleri) · [Ana özellikler](#ana-özellikler) · [Windows kullanımı](#windows-kullanımı) · [Geliştirme ve sürümler](#geliştirme-ve-sürümler)
 
 ## İndirme ve kurulum
 
@@ -62,12 +62,12 @@ Resmi sürümler yalnızca GitHub Releases üzerinden dağıtılır. Uygulama ma
 
 ### Altyazılar ve senaryolar
 
-- Aynı ada sahip altyazıları otomatik olarak eşleştirin veya manuel olarak ilişkilendirin. `.srt`, `.ass`, `.ssa`, `.vtt` ve `.lrc` biçimlerini destekler. Oynatma ayrıntıları, mini oynatıcı ve sistem yer paylaşımı zamanlama ayarları, tam zaman çizelgesi taraması ve dokunarak arama ile altyazıları birlikte gösterir.
+- Aynı ada sahip altyazıları otomatik olarak eşleştirin veya manuel olarak ilişkilendirin. `.srt`, `.ass`, `.ssa`, `.vtt` ve `.lrc` biçimlerini destekler. Oynatma ayrıntıları, mini oynatıcı ve sistem yer paylaşımı zamanlama ayarları, tam zaman çizelgesi taraması ve dokunarak ilgili oynatma konumuna atlama ile altyazıları birlikte gösterir.
 - Altyazı yer paylaşımlarını sürükleyin ve yazı tipini, boyutunu, rengini, arka plan opaklığını ve dış çizgisini özelleştirin. Android yer paylaşımı izni gerektirir; Windows her zaman üstte kalan ayrı bir pencere kullanır.
 - Yerel altyazıları içe aktarmak, seçilen dosyayı yeniden adlandırır ve sesin yanına taşır. Zaten bir altyazı dosyası varsa uygulama değiştirmeden önce sorar. Zaman çizelgesi öğelerini ekleyin, düzenleyin veya silin, silmeleri geri alın ve Android SAF dahil olmak üzere orijinal biçimde kaydetmeden önce çakışan zamanları kontrol edin.
 - Senaryosu olmayan yerel Japonca sesleri çevrimdışı olarak `.srt` altyazısına dönüştürün. Uygulama birincil altyazıyı değiştirmeden önce sorar, diğer altyazıları korur ve olağan SRT adı alınmışsa ayrı bir dosya adı kullanır. Ayrıca sesle eşleştirmek ve zamanlanmış bir `.lrc` oluşturmak için Japonca bir `.txt` / `.md` senaryosu seçebilirsiniz. Geçerli zaman damgalarına sahip bir `.txt` doğrudan içe aktarılabilir. Japonca altyazılar, yerel bir çeviri modeli indirmeden veya kullanmadan Google genel çevrimiçi arayüzü aracılığıyla Çince veya İngilizceye çevrilir, zaman damgaları korunur ve iki dilli "orijinal + çeviri" SRT olarak kaydedilir.
 - Her çeviri `<full-audio-filename>.translated.<target-language>.srt` (Çince için `zh-CN`, İngilizce için `en`) olarak ayrı kaydedilir; ad çakışmalarında `.2`, `.3` vb. eklenir, orijinal altyazı ve diğer çeviriler dokunulmadan bırakılır. Altyazı menüsündeki "Select subtitle" seçeneği orijinal altyazı ile her çeviri arasında geçiş yapar ve ses parçası başına seçimi hatırlar; yeni başarılı olan bir çeviri otomatik olarak etkinleştirilir.
-- Altyazı çevirisi kaynak dili açıkça Japonca olarak ayarlar ve çok satırlı orijinalleri korur; her satır istek uzunluğu sınırları içinde tam bir blok olarak çevrilir. Yeni oluşturulan SRT çevirileri, uygulama içi görüntülemeden gizlenen orijinal metin sınır işaretçileri taşır, böylece yeniden çeviri önceki çevirileri tekrar çevirmek yerine yalnızca orijinal metni işler. Oluşturulan iki dilli bir altyazıyı düzenlemek, bu sınırları korurken orijinal ve çevrilmiş satırları ayrı ayrı düzenler.
+- Altyazı çevirisi kaynak dili açıkça Japonca olarak ayarlar ve çok satırlı orijinalleri korur; her altyazı girdisi istek uzunluğu sınırları içinde tek bir blok olarak çevrilir. Yeni oluşturulan SRT çevirileri, uygulama içi görüntülemeden gizlenen orijinal metin sınır işaretçileri taşır, böylece yeniden çeviri önceki çevirileri tekrar çevirmek yerine yalnızca orijinal metni işler. Oluşturulan iki dilli bir altyazıyı düzenlemek, bu sınırları korurken orijinal ve çevrilmiş satırları ayrı ayrı düzenler.
 - Tanıma ve çeviri sonuçları yerel sesin yanına kaydedilir; çevrimiçi ses sonuçları uygulama veri dizininde saklanır. Konuşma tanıma veya senaryo tanımanın ilk kullanımı ilgili yerel modelleri isteğe bağlı olarak indirir ve doğrular; görevler arka plan işlemeyi, ilerleme görüntülemeyi ve kesintiden sonra devam etmeyi destekler. **Çevrimdışı konuşma tanıma ve senaryo tanıma şu anda 32-bit Android'de desteklenmemektedir, ancak çevrimiçi altyazı çevirisi kullanılabilir durumdadır.** Altyazı çevirisi kaynak metni Google'a gönderir ve ağ erişimi gerektirir; bu nedenle kullanılabilirlik ağ bağlantısına, hız sınırlarına ve hizmet değişikliklerine bağlıdır; başarısızlıklar veya iptaller mevcut altyazıların üzerine yazmaz.
 
 ### Yerel medya kitaplığı
@@ -102,7 +102,7 @@ Eser bilgileri; seçilen kapak, zaman çizelgesi işaretçileri ve bölüm döng
 - Bir geri sayım ayarladıktan sonra, zamanlayıcı dolduğunda her oynatma oturumunun geçerli parçası bittiğinde duraklaması için "Oynatma bittikten sonra oturumları duraklat" seçeneğini etkinleştirebilirsiniz. Duraklatmadan önce sesi kısarak kapatmayı (fade-out), önceden ayarlanmış bir zamanda otomatik sürdürmeyi ve sürdürürken sesi açmayı (fade-in) destekler.
 - Android, arka plan ve ekran kapalı oynatma için yerel bir ön plan medya hizmeti kullanır. Sistem medya bildirimi oynatma denetimlerini sağlar. Uygulama kurtarılabilir oynatma hatalarını yeniden deneyebilir ve yeniden başlatma sonrasında bekleyen zamanlayıcıları geri yükleyebilir.
 - Android Doze ve üretici arka plan kısıtlamaları uzun dinleme oturumlarını yine de etkileyebilir. İzinler ve arka plan altında pil optimizasyonunu ve arka plan izinlerini gözden geçirin. WakeLock'lar sistem kısıtlamalarını aşamaz.
-- Windows bekleyen zamanlayıcı görevlerini geçerli kullanıcının Görev Zamanlayıcısı aracılığıyla geri yükler. Uykudan uyanma donanıma ve güç ilkesine bağlıdır. **Kapatmadan uyanma ve oturum kapalıyken oynatma desteklenmez.**
+- Windows bekleyen zamanlayıcı görevlerini geçerli kullanıcının Görev Zamanlayıcısı aracılığıyla geri yükler. Uykudan uyanma donanıma ve güç ilkesine bağlıdır. **Bilgisayar kapalıyken uyandırma ve oturum kapalıyken oynatma desteklenmez.**
 
 ### Benim: dinleme istatistikleri, geçmiş ve ilgi alanları
 

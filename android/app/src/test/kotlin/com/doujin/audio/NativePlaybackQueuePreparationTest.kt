@@ -6,6 +6,42 @@ import org.junit.Test
 
 class NativePlaybackQueuePreparationTest {
     @Test
+    fun `a single deletion in ten thousand entries requires an empty one-item replacement`() {
+        val queue = List(10_000) { index ->
+            NativeMediaItemDescriptor("/$index", "file:///$index", "Track $index", null, null)
+        }
+        val edited = queue.take(5000) + queue.drop(5001)
+
+        assertEquals(
+            NativePlaybackQueueEdit.Replace(start = 5000, previousEnd = 5001, nextEnd = 5000),
+            planNativePlaybackQueueEdit(queue, edited)
+        )
+        assertNull(planNativePlaybackQueueEdit(queue, queue.toList()))
+    }
+
+    @Test
+    fun `a drag keeps duplicate items while metadata changes remain replaceable`() {
+        val a = NativeMediaItemDescriptor("/a", "file:///a", "A", null, null)
+        val b = a.copy(path = "/b")
+        val c = a.copy(path = "/c")
+        val d = a.copy(path = "/d")
+        val queue = listOf(a, b, c, b, d)
+
+        assertEquals(
+            NativePlaybackQueueEdit.Move(from = 2, to = 4),
+            planNativePlaybackQueueEdit(queue, listOf(a, b, b, d, c))
+        )
+        assertEquals(
+            NativePlaybackQueueEdit.Move(from = 4, to = 1),
+            planNativePlaybackQueueEdit(queue, listOf(a, d, b, c, b))
+        )
+        assertEquals(
+            NativePlaybackQueueEdit.Replace(start = 2, previousEnd = 3, nextEnd = 3),
+            planNativePlaybackQueueEdit(queue, listOf(a, b, c.copy(title = "Changed"), b, d))
+        )
+    }
+
+    @Test
     fun `a newer queue supersedes only its own session while another session completes`() {
         val environment = FakeQueueEnvironment()
         val preparation = NativePlaybackQueuePreparation(environment)

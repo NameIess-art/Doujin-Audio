@@ -34,8 +34,16 @@ typedef SyncAppliedCallback =
 
 const String _webDavSyncConfigPrefKey = 'cross_platform_webdav_sync_v1';
 const String _webDavPeerStatePrefKey = 'cross_platform_webdav_peers_v1';
+const String _webDavPublishedPrefKey = 'cross_platform_webdav_published_v1';
 const String _webDavSyncPasswordSecretKey =
     'cross_platform_webdav_sync_password_v1';
+
+final _syncInterestSettingKeys = <String>[
+  for (final entry in AsmrPreferencesStore.interestCatalogKeys.entries) ...[
+    entry.key,
+    entry.value,
+  ],
+];
 
 const int _maxCompressedSyncBytes = 32 * 1024 * 1024;
 const int _maxExpandedSyncBytes = 96 * 1024 * 1024;
@@ -99,6 +107,7 @@ class CrossPlatformSyncService extends ChangeNotifier {
   bool _syncing = false;
   DateTime? _lastAutoSyncAttempt;
   Future<void> _serialTail = Future<void>.value();
+  (Object, String)? _lastWebDavSnapshot;
 
   WebDavSyncSettings get webDavSettings => _webDavSettings;
   bool get isSyncing => _syncing;
@@ -144,21 +153,17 @@ class CrossPlatformSyncService extends ChangeNotifier {
   Future<Uint8List> exportSyncBytes() => _runSerialized(() => _exportBytesUnlocked());
 
   Future<CrossPlatformSyncSummary> importSyncBytes(Uint8List bytes) =>
-      _runSerialized(() async {
-        final bundle = await _decodeSyncBytesInBackground(bytes);
-        return _applyBundlesUnlocked(<CrossPlatformSyncBundle>[bundle]);
-      });
+      _runSerialized(() => _applyBundleUnlocked(bytes: bytes));
 
   Future<CrossPlatformSyncSummary> applySyncBundle(
     CrossPlatformSyncBundle bundle,
-  ) => _runSerialized(() => _applyBundlesUnlocked(<CrossPlatformSyncBundle>[bundle]));
+  ) => _runSerialized(() => _applyBundleUnlocked(bundle: bundle));
 
   /// Used by Windows `LanMediaServerService` (`POST /api/v1/sync/exchange`) to
   /// merge an Android client's bundle and return Windows's updated bundle in one round-trip.
   Future<Uint8List> exchangeSyncBytes(Uint8List peerBytes) =>
       _runSerialized(() async {
-        final peerBundle = await _decodeSyncBytesInBackground(peerBytes);
-        await _applyBundlesUnlocked(<CrossPlatformSyncBundle>[peerBundle]);
+        await _applyBundleUnlocked(bytes: peerBytes);
         return _exportBytesUnlocked();
       });
 
@@ -209,10 +214,7 @@ class CrossPlatformSyncService extends ChangeNotifier {
         }
         builder.add(chunk);
       }
-      final remoteBundle = await _decodeSyncBytesInBackground(
-        builder.takeBytes(),
-      );
-      return _applyBundlesUnlocked(<CrossPlatformSyncBundle>[remoteBundle]);
+      return _applyBundleUnlocked(bytes: builder.takeBytes());
     } finally {
       client.close();
     }
@@ -238,85 +240,190 @@ class CrossPlatformSyncService extends ChangeNotifier {
     if (sources.isEmpty) return null;
 
     final localDeviceId = await _repository.ensureDeviceId(_generateUuidV4);
-    final peerMarkers = await _loadPeerMarkers();
+    final peerMarkers = await _loadMarkers(_webDavPeerStatePrefKey);
+    final published = await _loadMarkers(_webDavPublishedPrefKey);
+    final updatedMarkers = <String, String>{};
+    final changes = _SyncChanges();
     final clients = <WebDavClient>[];
+    final ready =
+        <
+          ({WebDavClient client, Uri fileUri, String destination, bool exists})
+        >[];
     try {
-      final reads = await Future.wait(
-        sources.map((source) async {
+      try {
+        for (final source in sources) {
+          final username = source.username.trim();
+          final client = _webDavClientFactory(
+            baseUri: source.baseUri,
+            username: username,
+            password: source.password,
+          );
+          clients.add(client);
+          final devicesPath = source.id.isEmpty ? 'devices' : '.dasync/devices';
+          final devicesDir = client.resolveRelativePath(
+            devicesPath,
+            isDirectory: true,
+          );
+          final List<WebDavEntry> entries;
           try {
-            final username = source.username.trim();
-            final client = _webDavClientFactory(
-              baseUri: source.baseUri,
-              username: username,
-              password: source.password,
-            );
-            clients.add(client);
-            final devicesPath = source.id.isEmpty
-                ? 'devices'
-                : '.dasync/devices';
-            final devicesDir = client.resolveRelativePath(
-              devicesPath,
-              isDirectory: true,
-            );
-            final peerData = await _readWebDavPeerBundles(
-              client,
-              devicesDir: devicesDir,
-              sourceId: source.id,
-              username: username,
-              localDeviceId: localDeviceId,
-              peerMarkers: peerMarkers,
-            );
-            return (
-              client: client,
-              username: username,
-              fileUri: client.resolveRelativePath(
-                '$devicesPath/$localDeviceId.dasync',
-              ),
-              bundles: peerData.$1,
-              markers: peerData.$2,
-            );
+            await client.ensureDirectory(devicesDir);
+            entries = await client.listDirectory(devicesDir);
           } on Exception catch (error, stack) {
             AppLogService.warning(
               'webdav_sync_source_read_failed',
               error: error,
               stackTrace: stack,
             );
-            return null;
+            continue;
           }
-        }),
-      );
-      final ready = [for (final read in reads) ?read];
-      if (ready.isEmpty) return null;
 
-      final bundles = [for (final remote in ready) ...remote.bundles];
-      final summary = await _applyBundlesUnlocked(bundles);
-      for (final remote in ready) {
-        peerMarkers.addAll(remote.markers);
-      }
-      await AppPreferences.setString(
-        _webDavPeerStatePrefKey,
-        jsonEncode(peerMarkers),
-      );
+          final ownFileName = '$localDeviceId.dasync';
+          final fileUri = client.resolveRelativePath(
+            '$devicesPath/$ownFileName',
+          );
+          ready.add((
+            client: client,
+            fileUri: fileUri,
+            destination: _webDavAccountScope(fileUri, username),
+            exists: entries.any(
+              (entry) =>
+                  !entry.isDirectory &&
+                  entry.name == ownFileName &&
+                  entry.contentLength != 0,
+            ),
+          ));
+          final scope = _webDavAccountScope(devicesDir, username);
+          final prefix = source.id.isEmpty ? '' : '${source.id}::';
 
-      // Export once after merging every peer so each source receives the same snapshot.
-      final myBytes = await _exportBytesUnlocked();
-      final uploadedFiles = <(Uri, String)>{};
-      for (final remote in ready) {
-        // A WebDAV server may expose a private directory at the same URL per account.
-        final destination = (remote.fileUri, remote.username);
-        if (uploadedFiles.contains(destination)) continue;
-        try {
-          await remote.client.putBytesAtomic(remote.fileUri, myBytes);
-          uploadedFiles.add(destination);
-        } on Exception catch (error, stack) {
-          AppLogService.warning(
-            'webdav_sync_source_write_failed',
-            error: error,
-            stackTrace: stack,
+          // Allow one decoded peer and its database working set at a time,
+          // even when the same sync checks several independent sources.
+          for (final entry in entries) {
+            if (entry.isDirectory ||
+                !entry.name.endsWith('.dasync') ||
+                entry.name == ownFileName ||
+                entry.name == '.dasync') {
+              continue;
+            }
+            final peerId = entry.name.substring(
+              0,
+              entry.name.length - '.dasync'.length,
+            );
+            final markerKey = '$prefix$peerId';
+            final version = _entryVersionMarker(entry);
+            final marker = version == null ? null : '$scope:$version';
+            if (marker != null &&
+                (updatedMarkers[markerKey] ?? peerMarkers[markerKey]) ==
+                    marker) {
+              continue;
+            }
+
+            final currentInterests = await _repository.loadInterestSettings(
+              _syncInterestSettingKeys,
+            );
+            final _PreparedSyncBundle prepared;
+            try {
+              final bytes = await client.getBytes(
+                entry.uri,
+                maxBytes: _maxCompressedSyncBytes,
+              );
+              prepared = await _prepareIncoming(
+                localDeviceId: localDeviceId,
+                currentInterests: currentInterests,
+                bytes: bytes,
+              );
+            } catch (error, stack) {
+              // Malformed payload fields can throw TypeError during preparation.
+              if (error is! Exception && error is! TypeError) rethrow;
+              AppLogService.warning(
+                'webdav_sync_peer_read_failed',
+                error: error,
+                stackTrace: stack,
+              );
+              continue;
+            }
+            await _commitIncoming(prepared, changes);
+            if (marker != null) updatedMarkers[markerKey] = marker;
+          }
+        }
+      } finally {
+        // Only mark committed peers. If a later commit fails, the previous
+        // results still reach observers and the failed peer remains retryable.
+        await _notifySyncApplied(changes);
+        if (updatedMarkers.isNotEmpty) {
+          peerMarkers.addAll(updatedMarkers);
+          await AppPreferences.setString(
+            _webDavPeerStatePrefKey,
+            jsonEncode(peerMarkers),
           );
         }
       }
-      if (uploadedFiles.isEmpty && bundles.isEmpty) return null;
+      if (ready.isEmpty) return null;
+
+      await _beforeExport?.call();
+      final lastSnapshot = _lastWebDavSnapshot;
+      final allAtLastSnapshot =
+          lastSnapshot != null &&
+          ready.every(
+            (remote) =>
+                remote.exists &&
+                published[remote.destination] == lastSnapshot.$2,
+          );
+      final (revision, snapshot) = await _repository.exportSnapshot(
+        generateDeviceId: _generateUuidV4,
+        interestSettingKeys: _syncInterestSettingKeys,
+        skipIfRevision: allAtLastSnapshot ? lastSnapshot.$1 : null,
+      );
+      var publishedOrCurrent = snapshot == null;
+      if (snapshot != null) {
+        final knownDigests = <String?>{
+          for (final remote in ready)
+            if (remote.exists) published[remote.destination] else null,
+        };
+        final (digest, bytes) = await _encodeExport(
+          snapshot,
+          publishedDigests: knownDigests,
+        );
+        _lastWebDavSnapshot = revision == null ? null : (revision, digest);
+        final visited = <String>{};
+        var publicationChanged = false;
+        for (final remote in ready) {
+          if (visited.contains(remote.destination)) continue;
+          if (remote.exists && published[remote.destination] == digest) {
+            visited.add(remote.destination);
+            publishedOrCurrent = true;
+            continue;
+          }
+          var uploaded = false;
+          try {
+            await remote.client.putBytesAtomic(remote.fileUri, bytes!);
+            uploaded = true;
+          } on Exception catch (error, stack) {
+            AppLogService.warning(
+              'webdav_sync_source_write_failed',
+              error: error,
+              stackTrace: stack,
+            );
+          }
+          if (uploaded) {
+            visited.add(remote.destination);
+            published[remote.destination] = digest;
+            publicationChanged = true;
+            publishedOrCurrent = true;
+          } else if (!remote.exists) {
+            publicationChanged =
+                published.remove(remote.destination) != null ||
+                publicationChanged;
+          }
+        }
+        if (publicationChanged) {
+          await AppPreferences.setString(
+            _webDavPublishedPrefKey,
+            jsonEncode(published),
+          );
+        }
+      }
+
+      if (!publishedOrCurrent && changes.peersMerged == 0) return null;
       _webDavSettings = settings.copyWith(
         lastSyncedAtMs: _clock().millisecondsSinceEpoch,
       );
@@ -324,7 +431,7 @@ class CrossPlatformSyncService extends ChangeNotifier {
         _webDavSyncConfigPrefKey,
         jsonEncode(_webDavSettings.toJson()),
       );
-      return summary;
+      return changes.summary;
     } finally {
       for (final client in clients) {
         client.close();
@@ -332,56 +439,11 @@ class CrossPlatformSyncService extends ChangeNotifier {
     }
   });
 
-  Future<(List<CrossPlatformSyncBundle>, Map<String, String>)>
-  _readWebDavPeerBundles(
-    WebDavClient client, {
-    required Uri devicesDir,
-    required String sourceId,
-    required String username,
-    required String localDeviceId,
-    required Map<String, String> peerMarkers,
-  }) async {
-    await client.ensureDirectory(devicesDir);
-    final entries = await client.listDirectory(devicesDir);
-    final bundles = <CrossPlatformSyncBundle>[];
-    final updatedMarkers = <String, String>{};
-    final prefix = sourceId.isEmpty ? '' : '$sourceId::';
-    // A source ID survives edits, but versions only describe one DAV account and directory.
-    final scope = sha256.convert(
-      utf8.encode(jsonEncode([devicesDir.removeFragment().toString(), username])),
-    );
-
-    for (final entry in entries) {
-      if (entry.isDirectory || !entry.name.endsWith('.dasync')) continue;
-      final peerFileId = entry.name.substring(
-        0,
-        entry.name.length - '.dasync'.length,
-      );
-      if (peerFileId.isEmpty || peerFileId == localDeviceId) continue;
-
-      final markerKey = '$prefix$peerFileId';
-      final version = _entryVersionMarker(entry);
-      final marker = version == null ? null : '$scope:$version';
-      if (marker != null && peerMarkers[markerKey] == marker) continue;
-      try {
-        final bytes = await client.getBytes(
-          entry.uri,
-          maxBytes: _maxCompressedSyncBytes,
-        );
-        bundles.add(await _decodeSyncBytesInBackground(bytes));
-        if (marker != null) updatedMarkers[markerKey] = marker;
-      } catch (error, stack) {
-        // Malformed payload fields can also throw TypeError during decoding.
-        if (error is! Exception && error is! TypeError) rethrow;
-        AppLogService.warning(
-          'webdav_sync_peer_read_failed',
-          error: error,
-          stackTrace: stack,
-        );
-      }
-    }
-    return (bundles, updatedMarkers);
-  }
+  static String _webDavAccountScope(Uri uri, String username) => sha256
+      .convert(
+        utf8.encode(jsonEncode([uri.removeFragment().toString(), username])),
+      )
+      .toString();
 
   /// Best-effort background WebDAV sync for startup and app backgrounding.
   Future<void> maybeAutoSyncInBackground({
@@ -457,19 +519,20 @@ class CrossPlatformSyncService extends ChangeNotifier {
     }
   }
 
-  static Uint8List encodeSyncBundle(CrossPlatformSyncBundle bundle) {
-    final payloadBytes = utf8.encode(jsonEncode(bundle.toPayloadJson()));
+  static Uint8List encodeSyncBundle(CrossPlatformSyncBundle bundle) =>
+      _encodePayload(bundle.toPayloadJson());
+
+  static Uint8List _encodePayload(Map<String, Object?> payload) {
+    final payloadBytes = JsonUtf8Encoder().convert(payload);
     if (payloadBytes.length > _maxExpandedSyncBytes) {
       throw const FormatException('sync_file_too_large');
     }
     final digest = sha256.convert(payloadBytes).toString();
-    final envelope = utf8.encode(
-      jsonEncode(<String, Object?>{
-        'format': CrossPlatformSyncBundle.formatMagic,
-        'sha256': digest,
-        'payload': base64.encode(payloadBytes),
-      }),
-    );
+    final envelope = JsonUtf8Encoder().convert(<String, Object?>{
+      'format': CrossPlatformSyncBundle.formatMagic,
+      'sha256': digest,
+      'payload': base64.encode(payloadBytes),
+    });
     final compressed = gzip.encode(envelope);
     if (compressed.length > _maxCompressedSyncBytes) {
       throw const FormatException('sync_file_too_large');
@@ -520,10 +583,6 @@ class CrossPlatformSyncService extends ChangeNotifier {
     return CrossPlatformSyncBundle.fromPayloadJson(envelope);
   }
 
-  static Future<CrossPlatformSyncBundle> _decodeSyncBytesInBackground(
-    Uint8List bytes,
-  ) => compute(decodeSyncBytes, bytes, debugLabel: 'decode_sync_bundle');
-
   Future<T> _runSerialized<T>(Future<T> Function() action) {
     final completer = Completer<T>();
     _serialTail = _serialTail.then((_) async {
@@ -565,27 +624,42 @@ class CrossPlatformSyncService extends ChangeNotifier {
 
   Future<Uint8List> _exportBytesUnlocked() async {
     await _beforeExport?.call();
-    final interestSettingKeys = <String>[
-      for (final entry in AsmrPreferencesStore.interestCatalogKeys.entries) ...[
-        entry.key,
-        entry.value,
-      ],
-    ];
-    final snapshot = await _repository.exportSnapshot(
+    final (_, snapshot) = await _repository.exportSnapshot(
       generateDeviceId: _generateUuidV4,
-      interestSettingKeys: interestSettingKeys,
+      interestSettingKeys: _syncInterestSettingKeys,
     );
-    final interestsJson = buildPortableInterestsJson(
-      deviceId: snapshot.deviceId,
-      interestSettings: snapshot.interestSettings,
-    );
+    final (_, bytes) = await _encodeExport(snapshot!);
+    return bytes!;
+  }
 
+  Future<(String, Uint8List?)> _encodeExport(
+    CrossPlatformSyncSnapshot snapshot, {
+    Set<String?>? publishedDigests,
+  }) => compute(_encodeExportInWorker, (
+    snapshot: snapshot,
+    deviceName: _deviceName,
+    platform: _platformName,
+    exportedAt: _clock(),
+    publishedDigests: publishedDigests,
+  ), debugLabel: 'encode_sync_bundle');
+
+  static (String, Uint8List?) _encodeExportInWorker(
+    ({
+      CrossPlatformSyncSnapshot snapshot,
+      String deviceName,
+      String platform,
+      DateTime exportedAt,
+      Set<String?>? publishedDigests,
+    })
+    request,
+  ) {
+    final snapshot = request.snapshot;
     final bundle = CrossPlatformSyncBundle(
       formatVersion: CrossPlatformSyncBundle.currentFormatVersion,
       deviceId: snapshot.deviceId,
-      deviceName: _deviceName,
-      platform: _platformName,
-      exportedAt: _clock(),
+      deviceName: request.deviceName,
+      platform: request.platform,
+      exportedAt: request.exportedAt,
       tracks: snapshot.tracks,
       deviceDayLedger: snapshot.deviceDayLedger,
       deviceWorkDayLedger: snapshot.deviceWorkDayLedger,
@@ -593,36 +667,103 @@ class CrossPlatformSyncService extends ChangeNotifier {
       deletedHistory: snapshot.deletedHistory,
       timeSegments: snapshot.timeSegments,
       deletedTimeSegments: snapshot.deletedTimeSegments,
-      interests: interestsJson,
+      interests: buildPortableInterestsJson(
+        deviceId: snapshot.deviceId,
+        interestSettings: snapshot.interestSettings,
+      ),
       workStates: snapshot.workStates,
     );
-    return compute(encodeSyncBundle, bundle, debugLabel: 'encode_sync_bundle');
+    final payload = bundle.toPayloadJson();
+    final publishedDigests = request.publishedDigests;
+    if (publishedDigests == null) return ('', _encodePayload(payload));
+
+    final exportedAt = payload.remove('exportedAt');
+    // The snapshot collections are keyed by identity. Database row order can
+    // change independently of the data, such as after VACUUM or row replacement.
+    for (final (field, keys) in const [
+      ('tracks', ['workKey', 'relativePath']),
+      ('history', ['workKey']),
+      ('timeSegments', ['id']),
+      ('workStates', ['workKey']),
+    ]) {
+      final entries = payload[field] as List<Map<String, Object?>>?;
+      entries?.sort((a, b) {
+        for (final key in keys) {
+          final comparison = (a[key] as String).compareTo(b[key] as String);
+          if (comparison != 0) return comparison;
+        }
+        return 0;
+      });
+    }
+    late final Digest digest;
+    final digestOutput = ChunkedConversionSink<Digest>.withCallback(
+      (values) => digest = values.single,
+    );
+    final encoder = JsonUtf8Encoder().startChunkedConversion(
+      sha256.startChunkedConversion(digestOutput),
+    );
+    encoder.add(_orderedJson(payload));
+    encoder.close();
+    final fingerprint = digest.toString();
+    if (publishedDigests.length == 1 &&
+        publishedDigests.contains(fingerprint)) {
+      return (fingerprint, null);
+    }
+    payload['exportedAt'] = exportedAt;
+    return (fingerprint, _encodePayload(payload));
   }
 
-  Future<CrossPlatformSyncSummary> _applyBundlesUnlocked(
-    List<CrossPlatformSyncBundle> bundles,
-  ) async {
-    if (bundles.isEmpty) {
-      return const CrossPlatformSyncSummary(
-        trackStatesMerged: 0,
-        listeningDaysUpdated: 0,
-        timeSegmentsMerged: 0,
-        interestsChanged: false,
-        peersMerged: 0,
-      );
-    }
-    final interestSettingKeys = <String>[
-      for (final entry in AsmrPreferencesStore.interestCatalogKeys.entries) ...[
-        entry.key,
-        entry.value,
-      ],
-    ];
-    final localDeviceId = await _repository.ensureDeviceId(_generateUuidV4);
-    final currentInterests = await _repository.loadInterestSettings(
-      interestSettingKeys,
-    );
+  static Object? _orderedJson(Object? value) => switch (value) {
+    Map<String, Object?> map => {
+      for (final key in (map.keys.toList()..sort()))
+        key: _orderedJson(map[key]),
+    },
+    List<Object?> list => [for (final item in list) _orderedJson(item)],
+    _ => value,
+  };
 
-    var anyInterestsChanged = false;
+  Future<CrossPlatformSyncSummary> _applyBundleUnlocked({
+    CrossPlatformSyncBundle? bundle,
+    Uint8List? bytes,
+  }) async {
+    final changes = _SyncChanges();
+    final prepared = await _prepareIncoming(
+      localDeviceId: await _repository.ensureDeviceId(_generateUuidV4),
+      currentInterests: await _repository.loadInterestSettings(
+        _syncInterestSettingKeys,
+      ),
+      bundle: bundle,
+      bytes: bytes,
+    );
+    await _commitIncoming(prepared, changes);
+    await _notifySyncApplied(changes);
+    return changes.summary;
+  }
+
+  static Future<_PreparedSyncBundle> _prepareIncoming({
+    required String localDeviceId,
+    required Map<String, String?> currentInterests,
+    CrossPlatformSyncBundle? bundle,
+    Uint8List? bytes,
+  }) => compute(_prepareIncomingInWorker, (
+    bundle: bundle,
+    bytes: bytes,
+    localDeviceId: localDeviceId,
+    currentInterests: currentInterests,
+  ), debugLabel: 'prepare_sync_bundle');
+
+  static _PreparedSyncBundle _prepareIncomingInWorker(
+    ({
+      CrossPlatformSyncBundle? bundle,
+      Uint8List? bytes,
+      String localDeviceId,
+      Map<String, String?> currentInterests,
+    })
+    request,
+  ) {
+    final bundle = request.bundle ?? decodeSyncBytes(request.bytes!);
+    final localDeviceId = request.localDeviceId;
+    final currentInterests = request.currentInterests;
     final mergedSettingsToWrite = <String, String?>{};
 
     for (final catEntry in AsmrPreferencesStore.interestCatalogKeys.entries) {
@@ -640,29 +781,24 @@ class CrossPlatformSyncService extends ChangeNotifier {
               storedCatalogKey: catalogKey,
             );
 
-      var categoryChanged = false;
-      for (final bundle in bundles) {
-        final peerInterestJson = bundle.interests[prefKey];
-        if (peerInterestJson == null) continue;
-        final peerPrefs = AsmrTagPreferences.fromJson(
-          Map<String, dynamic>.from(peerInterestJson),
-        );
-        final peerDeviceLearned = peerPrefs.snapshotDeviceLearned(
-          bundle.deviceId,
-        );
-        final didChange = localPrefs.mergeCrossPlatformSync(
-          localDeviceId: localDeviceId,
-          incomingTags: peerPrefs.tags.values,
-          peerManualInterests: peerPrefs.manualInterests,
-          peerExcluded: peerPrefs.excluded,
-          peerSelectionUpdatedAt: peerPrefs.selectionUpdatedAt,
-          peerUpdatedAtMs: peerPrefs.updatedAtMs,
-          peerDeviceLearned: peerDeviceLearned,
-        );
-        if (didChange) categoryChanged = true;
-      }
-      if (categoryChanged) {
-        anyInterestsChanged = true;
+      final peerInterestJson = bundle.interests[prefKey];
+      if (peerInterestJson == null) continue;
+      final peerPrefs = AsmrTagPreferences.fromJson(
+        Map<String, dynamic>.from(peerInterestJson),
+      );
+      final peerDeviceLearned = peerPrefs.snapshotDeviceLearned(
+        bundle.deviceId,
+      );
+      final didChange = localPrefs.mergeCrossPlatformSync(
+        localDeviceId: localDeviceId,
+        incomingTags: peerPrefs.tags.values,
+        peerManualInterests: peerPrefs.manualInterests,
+        peerExcluded: peerPrefs.excluded,
+        peerSelectionUpdatedAt: peerPrefs.selectionUpdatedAt,
+        peerUpdatedAtMs: peerPrefs.updatedAtMs,
+        peerDeviceLearned: peerDeviceLearned,
+      );
+      if (didChange) {
         mergedSettingsToWrite[prefKey] = jsonEncode(
           localPrefs.toPreferenceJson(),
         );
@@ -672,157 +808,142 @@ class CrossPlatformSyncService extends ChangeNotifier {
       }
     }
 
-    // Consolidate multiple peer bundles into unified incoming collections.
+    // Legacy or external bundles can repeat identities within a single file.
     final tracksByKey = <String, SyncTrackStateEntry>{};
-    final dayLedgers = <String, Map<String, int>>{};
-    final workDayLedgers = <String, Map<String, Map<String, int>>>{};
     final historyByWork = <String, SyncHistoryWorkEntry>{};
     final deletedHistory = <String, int>{};
     final segmentsById = <String, SyncTimeSegmentEntry>{};
     final deletedSegments = <String, int>{};
     final workStatesByKey = <String, SyncWorkStateEntry>{};
 
-    for (final bundle in bundles) {
-      for (final w in bundle.workStates) {
-        final prev = workStatesByKey[w.workKey];
-        if (prev == null) {
-          workStatesByKey[w.workKey] = w;
-        } else {
-          final takeDetail = w.detailUpdatedAtMs > prev.detailUpdatedAtMs;
-          final takeReview = w.reviewUpdatedAtMs > prev.reviewUpdatedAtMs;
-          if (takeDetail || takeReview) {
-            workStatesByKey[w.workKey] = SyncWorkStateEntry(
-              workKey: w.workKey,
-              rjCode: w.rjCode.isNotEmpty ? w.rjCode : prev.rjCode,
-              workTitle: takeDetail ? w.workTitle : prev.workTitle,
-              circleName: takeDetail ? w.circleName : prev.circleName,
-              voiceActors: takeDetail ? w.voiceActors : prev.voiceActors,
-              tags: takeDetail ? w.tags : prev.tags,
-              releaseDateMs: takeDetail ? w.releaseDateMs : prev.releaseDateMs,
-              salesCount: takeDetail ? w.salesCount : prev.salesCount,
-              rating: takeDetail ? w.rating : prev.rating,
-              detailUpdatedAtMs: takeDetail
-                  ? w.detailUpdatedAtMs
-                  : prev.detailUpdatedAtMs,
-              listenStatus: takeReview ? w.listenStatus : prev.listenStatus,
-              userRating: takeReview ? w.userRating : prev.userRating,
-              reviewText: takeReview ? w.reviewText : prev.reviewText,
-              reviewUpdatedAtMs: takeReview
-                  ? w.reviewUpdatedAtMs
-                  : prev.reviewUpdatedAtMs,
-            );
-          }
-        }
-      }
-      for (final t in bundle.tracks) {
-        final identity = CrossPlatformMediaIdentity.fromWorkAndRelativePath(
-          workKey: t.workKey,
-          relativePath: t.relativePath,
-        );
-        if (identity == null) continue;
-        final key = identity.syncKey;
-        final prev = tracksByKey[key];
-        if (prev == null) {
-          tracksByKey[key] = t;
-          continue;
-        }
-        final takeProgress =
-            (t.lastPlayedAtMs ?? 0) > (prev.lastPlayedAtMs ?? 0);
-        final takeFavorite =
-            t.favoriteUpdatedAtMs > prev.favoriteUpdatedAtMs ||
-            (t.favoriteUpdatedAtMs == prev.favoriteUpdatedAtMs &&
-                t.isFavorite != prev.isFavorite &&
-                (t.favoriteUpdatedAtMs > 0 ? !t.isFavorite : t.isFavorite));
-        tracksByKey[key] = SyncTrackStateEntry(
-          workKey: identity.workKey,
-          relativePath: identity.relativePath,
-          positionMs: takeProgress ? t.positionMs : prev.positionMs,
-          lastPlayedAtMs: takeProgress ? t.lastPlayedAtMs : prev.lastPlayedAtMs,
-          isFavorite: takeFavorite ? t.isFavorite : prev.isFavorite,
-          favoriteUpdatedAtMs: max(
-            t.favoriteUpdatedAtMs,
-            prev.favoriteUpdatedAtMs,
-          ),
-          updatedAtMs: max(t.updatedAtMs, prev.updatedAtMs),
-        );
-      }
-      for (final dev in bundle.deviceDayLedger.entries) {
-        final map = dayLedgers.putIfAbsent(dev.key, () => <String, int>{});
-        for (final d in dev.value.entries) {
-          if (d.value > (map[d.key] ?? 0)) map[d.key] = d.value;
-        }
-      }
-      for (final dev in bundle.deviceWorkDayLedger.entries) {
-        final dates = workDayLedgers.putIfAbsent(
-          dev.key,
-          () => <String, Map<String, int>>{},
-        );
-        for (final d in dev.value.entries) {
-          final works = dates.putIfAbsent(d.key, () => <String, int>{});
-          for (final w in d.value.entries) {
-            if (w.value > (works[w.key] ?? 0)) works[w.key] = w.value;
-          }
-        }
-      }
-      for (final h in bundle.history) {
-        final prev = historyByWork[h.workKey];
-        if (prev == null || h.stateUpdatedAtMs > prev.stateUpdatedAtMs) {
-          historyByWork[h.workKey] = h;
-        }
-      }
-      for (final entry in bundle.deletedHistory.entries) {
-        if (entry.value > (deletedHistory[entry.key] ?? 0)) {
-          deletedHistory[entry.key] = entry.value;
-        }
-      }
-      for (final s in bundle.timeSegments) {
-        final prev = segmentsById[s.id];
-        if (prev == null || s.updatedAtMs > prev.updatedAtMs) {
-          segmentsById[s.id] = s;
-        }
-      }
-      for (final del in bundle.deletedTimeSegments.entries) {
-        if (del.value > (deletedSegments[del.key] ?? -1)) {
-          deletedSegments[del.key] = del.value;
+    for (final w in bundle.workStates) {
+      final prev = workStatesByKey[w.workKey];
+      if (prev == null) {
+        workStatesByKey[w.workKey] = w;
+      } else {
+        final takeDetail = w.detailUpdatedAtMs > prev.detailUpdatedAtMs;
+        final takeReview = w.reviewUpdatedAtMs > prev.reviewUpdatedAtMs;
+        if (takeDetail || takeReview) {
+          workStatesByKey[w.workKey] = SyncWorkStateEntry(
+            workKey: w.workKey,
+            rjCode: w.rjCode.isNotEmpty ? w.rjCode : prev.rjCode,
+            workTitle: takeDetail ? w.workTitle : prev.workTitle,
+            circleName: takeDetail ? w.circleName : prev.circleName,
+            voiceActors: takeDetail ? w.voiceActors : prev.voiceActors,
+            tags: takeDetail ? w.tags : prev.tags,
+            releaseDateMs: takeDetail ? w.releaseDateMs : prev.releaseDateMs,
+            salesCount: takeDetail ? w.salesCount : prev.salesCount,
+            rating: takeDetail ? w.rating : prev.rating,
+            detailUpdatedAtMs: takeDetail
+                ? w.detailUpdatedAtMs
+                : prev.detailUpdatedAtMs,
+            listenStatus: takeReview ? w.listenStatus : prev.listenStatus,
+            userRating: takeReview ? w.userRating : prev.userRating,
+            reviewText: takeReview ? w.reviewText : prev.reviewText,
+            reviewUpdatedAtMs: takeReview
+                ? w.reviewUpdatedAtMs
+                : prev.reviewUpdatedAtMs,
+          );
         }
       }
     }
-
-    final dbResult = await _repository.applyMergedSnapshot(
-      generateDeviceId: _generateUuidV4,
-      incomingTracks: tracksByKey.values.toList(growable: false),
-      incomingDeviceDayLedger: dayLedgers,
-      incomingDeviceWorkDayLedger: workDayLedgers,
-      incomingHistory: historyByWork.values.toList(growable: false),
-      incomingDeletedHistory: deletedHistory,
-      incomingTimeSegments: segmentsById.values.toList(growable: false),
-      incomingDeletedTimeSegments: deletedSegments,
-      mergedInterestSettings: mergedSettingsToWrite,
-      incomingWorkStates: workStatesByKey.values.toList(growable: false),
-    );
-
-    if (_onSyncApplied != null &&
-        (dbResult.updatedTrackPaths.isNotEmpty ||
-            dbResult.updatedDetailTargets.isNotEmpty ||
-            dbResult.listeningDaysUpdated > 0 ||
-            dbResult.timeSegmentsMerged > 0 ||
-            anyInterestsChanged ||
-            dbResult.historyChanged)) {
-      await _onSyncApplied!(
-        dbResult.updatedTrackPaths,
-        anyInterestsChanged,
-        updatedDetailTargets: dbResult.updatedDetailTargets,
+    for (final t in bundle.tracks) {
+      final identity = CrossPlatformMediaIdentity.fromWorkAndRelativePath(
+        workKey: t.workKey,
+        relativePath: t.relativePath,
+      );
+      if (identity == null) continue;
+      final key = identity.syncKey;
+      final prev = tracksByKey[key];
+      if (prev == null) {
+        tracksByKey[key] = t;
+        continue;
+      }
+      final takeProgress = (t.lastPlayedAtMs ?? 0) > (prev.lastPlayedAtMs ?? 0);
+      final takeFavorite =
+          t.favoriteUpdatedAtMs > prev.favoriteUpdatedAtMs ||
+          (t.favoriteUpdatedAtMs == prev.favoriteUpdatedAtMs &&
+              t.isFavorite != prev.isFavorite &&
+              (t.favoriteUpdatedAtMs > 0 ? !t.isFavorite : t.isFavorite));
+      tracksByKey[key] = SyncTrackStateEntry(
+        workKey: identity.workKey,
+        relativePath: identity.relativePath,
+        positionMs: takeProgress ? t.positionMs : prev.positionMs,
+        lastPlayedAtMs: takeProgress ? t.lastPlayedAtMs : prev.lastPlayedAtMs,
+        isFavorite: takeFavorite ? t.isFavorite : prev.isFavorite,
+        favoriteUpdatedAtMs: max(
+          t.favoriteUpdatedAtMs,
+          prev.favoriteUpdatedAtMs,
+        ),
+        updatedAtMs: max(t.updatedAtMs, prev.updatedAtMs),
       );
     }
+    for (final h in bundle.history) {
+      final prev = historyByWork[h.workKey];
+      if (prev == null || h.stateUpdatedAtMs > prev.stateUpdatedAtMs) {
+        historyByWork[h.workKey] = h;
+      }
+    }
+    for (final entry in bundle.deletedHistory.entries) {
+      if (entry.value > (deletedHistory[entry.key] ?? 0)) {
+        deletedHistory[entry.key] = entry.value;
+      }
+    }
+    for (final s in bundle.timeSegments) {
+      final prev = segmentsById[s.id];
+      if (prev == null || s.updatedAtMs > prev.updatedAtMs) {
+        segmentsById[s.id] = s;
+      }
+    }
+    for (final del in bundle.deletedTimeSegments.entries) {
+      if (del.value > (deletedSegments[del.key] ?? -1)) {
+        deletedSegments[del.key] = del.value;
+      }
+    }
 
-    return CrossPlatformSyncSummary(
-      trackStatesMerged: dbResult.trackStatesMerged,
-      listeningDaysUpdated: dbResult.listeningDaysUpdated,
-      timeSegmentsMerged: dbResult.timeSegmentsMerged,
-      interestsChanged: anyInterestsChanged,
-      peersMerged: bundles.length,
-      workStatesMerged: dbResult.workStatesMerged,
+    return (
+      tracks: tracksByKey.values.toList(growable: false),
+      dayLedgers: bundle.deviceDayLedger,
+      workDayLedgers: bundle.deviceWorkDayLedger,
+      history: historyByWork.values.toList(growable: false),
+      deletedHistory: deletedHistory,
+      timeSegments: segmentsById.values.toList(growable: false),
+      deletedTimeSegments: deletedSegments,
+      interestSettings: mergedSettingsToWrite,
+      workStates: workStatesByKey.values.toList(growable: false),
     );
+  }
+
+  Future<void> _commitIncoming(
+    _PreparedSyncBundle prepared,
+    _SyncChanges changes,
+  ) async {
+    final dbResult = await _repository.applyMergedSnapshot(
+      generateDeviceId: _generateUuidV4,
+      incomingTracks: prepared.tracks,
+      incomingDeviceDayLedger: prepared.dayLedgers,
+      incomingDeviceWorkDayLedger: prepared.workDayLedgers,
+      incomingHistory: prepared.history,
+      incomingDeletedHistory: prepared.deletedHistory,
+      incomingTimeSegments: prepared.timeSegments,
+      incomingDeletedTimeSegments: prepared.deletedTimeSegments,
+      mergedInterestSettings: prepared.interestSettings,
+      incomingWorkStates: prepared.workStates,
+    );
+    changes.add(
+      dbResult,
+      interestsChanged: prepared.interestSettings.isNotEmpty,
+    );
+  }
+
+  Future<void> _notifySyncApplied(_SyncChanges changes) async {
+    if (_onSyncApplied != null && changes.needsNotification) {
+      await _onSyncApplied!(
+        changes.updatedTrackPaths,
+        changes.interestsChanged,
+        updatedDetailTargets: changes.updatedDetailTargets,
+      );
+    }
   }
 
   static Uri _parseWebDavUri(String rawUrl) {
@@ -836,8 +957,8 @@ class CrossPlatformSyncService extends ChangeNotifier {
     return WebDavClient.normalizeDirectoryUri(parsed);
   }
 
-  static Future<Map<String, String>> _loadPeerMarkers() async {
-    final raw = await AppPreferences.getString(_webDavPeerStatePrefKey);
+  static Future<Map<String, String>> _loadMarkers(String key) async {
+    final raw = await AppPreferences.getString(key);
     if (raw == null || raw.isEmpty) return <String, String>{};
     try {
       final decoded = jsonDecode(raw);
@@ -845,7 +966,7 @@ class CrossPlatformSyncService extends ChangeNotifier {
         return decoded.map((k, v) => MapEntry(k.toString(), v.toString()));
       }
     } on Object {
-      // Ignore corrupt marker cache; next sync will re-fetch peer shards.
+      // Rebuild the cache from the server if local markers are corrupt.
     }
     return <String, String>{};
   }
@@ -858,7 +979,10 @@ class CrossPlatformSyncService extends ChangeNotifier {
     return null;
   }
 
-  static List<int> _decompressGzipLimited(Uint8List bytes, {required int maxBytes}) {
+  static List<int> _decompressGzipLimited(
+    Uint8List bytes, {
+    required int maxBytes,
+  }) {
     final builder = BytesBuilder(copy: false);
     var total = 0;
     final sink = ByteConversionSink.withCallback((chunks) {
@@ -896,6 +1020,62 @@ class CrossPlatformSyncService extends ChangeNotifier {
       return Platform.operatingSystem;
     }
   }
+}
+
+typedef _PreparedSyncBundle = ({
+  List<SyncTrackStateEntry> tracks,
+  Map<String, Map<String, int>> dayLedgers,
+  Map<String, Map<String, Map<String, int>>> workDayLedgers,
+  List<SyncHistoryWorkEntry> history,
+  Map<String, int> deletedHistory,
+  List<SyncTimeSegmentEntry> timeSegments,
+  Map<String, int> deletedTimeSegments,
+  Map<String, String?> interestSettings,
+  List<SyncWorkStateEntry> workStates,
+});
+
+class _SyncChanges {
+  final updatedTrackPaths = <String>{};
+  final updatedDetailTargets = <(String, String)>{};
+  var peersMerged = 0;
+  var trackStatesMerged = 0;
+  var listeningDaysUpdated = 0;
+  var timeSegmentsMerged = 0;
+  var workStatesMerged = 0;
+  var interestsChanged = false;
+  var historyChanged = false;
+
+  void add(
+    CrossPlatformSyncApplyOutcome outcome, {
+    required bool interestsChanged,
+  }) {
+    peersMerged++;
+    updatedTrackPaths.addAll(outcome.updatedTrackPaths);
+    updatedDetailTargets.addAll(outcome.updatedDetailTargets);
+    trackStatesMerged += outcome.trackStatesMerged;
+    listeningDaysUpdated += outcome.listeningDaysUpdated;
+    timeSegmentsMerged += outcome.timeSegmentsMerged;
+    workStatesMerged += outcome.workStatesMerged;
+    this.interestsChanged = this.interestsChanged || interestsChanged;
+    historyChanged = historyChanged || outcome.historyChanged;
+  }
+
+  bool get needsNotification =>
+      updatedTrackPaths.isNotEmpty ||
+      updatedDetailTargets.isNotEmpty ||
+      listeningDaysUpdated > 0 ||
+      timeSegmentsMerged > 0 ||
+      interestsChanged ||
+      historyChanged;
+
+  CrossPlatformSyncSummary get summary => CrossPlatformSyncSummary(
+    trackStatesMerged: trackStatesMerged,
+    listeningDaysUpdated: listeningDaysUpdated,
+    timeSegmentsMerged: timeSegmentsMerged,
+    interestsChanged: interestsChanged,
+    peersMerged: peersMerged,
+    workStatesMerged: workStatesMerged,
+  );
 }
 
 class _CountingByteSink extends ByteConversionSinkBase {

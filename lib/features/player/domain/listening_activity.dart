@@ -43,10 +43,14 @@ final class ListeningActivityView {
   const ListeningActivityView({
     this.days = const [],
     this.history = const [],
+    this.historyPage = 0,
     this.hasMoreHistory = false,
   });
   final List<ListeningDay> days;
+  static const historyPageSize = 10;
+
   final List<ListeningHistoryEntry> history;
+  final int historyPage;
   final bool hasMoreHistory;
 }
 

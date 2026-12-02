@@ -212,6 +212,10 @@ struct NetworkProxy::State {
   };
   std::mutex mutex;
   bool wpad_probe_in_flight = false;
+  // WinHTTP caches discovery on the shared session, but PAC still needs
+  // the requested URL. Only serialize requests while discovery is cold.
+  static constexpr ULONGLONG kWpadDiscoveryReuseMs = 60'000;
+  ULONGLONG wpad_ready_until_ms = 0;
   bool wpad_failed_cached = false;
   ULONGLONG wpad_failed_until_ms = 0;
   size_t wpad_consecutive_failures = 0;
@@ -286,8 +290,9 @@ struct NetworkProxy::State {
       std::lock_guard<std::mutex> lock(mutex);
       if (!window) return ResolveOutcome::kParked;
       if (fingerprint != wpad_config) {
-        // Invalidate cached negative WPAD state immediately on proxy config change.
+        // Proxy configuration changes invalidate both discovery outcomes.
         wpad_config = fingerprint;
+        wpad_ready_until_ms = 0;
         wpad_failed_cached = false;
         wpad_failed_until_ms = 0;
         wpad_consecutive_failures = 0;
@@ -296,11 +301,12 @@ struct NetworkProxy::State {
         const ULONGLONG now = GetTickCount64();
         if (wpad_failed_cached && now < wpad_failed_until_ms) {
           run_autoproxy = false;
-        } else if (wpad_probe_in_flight) {
-          // Single-flight: park the request without holding a threadpool worker.
-          wpad_waiting.push_back(request);
-          return ResolveOutcome::kParked;
-        } else {
+        } else if (now >= wpad_ready_until_ms) {
+          if (wpad_probe_in_flight) {
+            // Park the request without holding a threadpool worker.
+            wpad_waiting.push_back(request);
+            return ResolveOutcome::kParked;
+          }
           wpad_probe_in_flight = true;
           is_wpad_leader = true;
           wpad_guard.active = true;
@@ -330,6 +336,7 @@ struct NetworkProxy::State {
           wpad_probe_in_flight = false;
           if (fingerprint == wpad_config) {
             if (ok) {
+              wpad_ready_until_ms = GetTickCount64() + kWpadDiscoveryReuseMs;
               wpad_failed_cached = false;
               wpad_failed_until_ms = 0;
               wpad_consecutive_failures = 0;

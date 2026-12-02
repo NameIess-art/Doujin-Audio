@@ -319,6 +319,7 @@ void main() {
       await tester.tap(deleteAction);
       await pumpUntilUiIdle(tester);
       await tester.pump(const Duration(milliseconds: 300));
+      await pumpAndSettleWithAsync(tester);
       expect(find.byKey(const ValueKey('app_dialog_surface')), findsNothing);
       expect(find.text(i18n.tr('my_history_deleted')), findsOneWidget);
       expect(entry, findsNothing);
@@ -820,7 +821,15 @@ void main() {
     testWidgets(
       'vertical round trips retain chart and history state on $platform',
       (tester) async {
-        final fixture = AppRuntimeWidgetTestFixture();
+        final activity = ListeningActivityService(
+          repository: _ListeningRepository.withHistory(20),
+          readUsage: () async => const [],
+          acknowledgeUsage: (_) async {},
+          resolveTrack: (_) => null,
+          recordInterests:
+              ({required batchId, required contributions}) async {},
+        );
+        final fixture = AppRuntimeWidgetTestFixture(listeningActivity: activity);
         final controller = _InterestController(createTestAsmrServices());
         for (var i = 0; i < 30; i++) {
           controller.state.learned[controller.state.resolve('Interest $i')] =
@@ -851,27 +860,14 @@ void main() {
             ),
             overrides: [
               asmrLibraryControllerProvider.overrideWithValue(controller),
+              listeningActivityServiceProvider.overrideWithValue(activity),
               listeningActivityProvider.overrideWith(
-                (ref) => Stream.value(
-                  ListeningActivityView(
+                (ref) => activity.states.map(
+                  (view) => ListeningActivityView(
                     days: days,
-                    history: List.generate(
-                      20,
-                      (i) => ListeningHistoryEntry(
-                        workKey: 'history-$i',
-                        track: MusicTrack(
-                          path: 'https://example.com/history-$i.mp3',
-                          displayName: 'History track $i',
-                          groupKey: 'history-$i',
-                          groupTitle: 'History work $i',
-                          groupSubtitle: '',
-                          isSingle: false,
-                          remoteMetadataKind:
-                              MusicTrack.remoteMetadataKindAsmrOne,
-                          remoteMetadata: {'title': 'History work $i'},
-                        ),
-                      ),
-                    ),
+                    history: view.history,
+                    historyPage: view.historyPage,
+                    hasMoreHistory: view.hasMoreHistory,
                   ),
                 ),
               ),
@@ -1838,7 +1834,9 @@ void main() {
           await tester.tap(find.byType(AppElementChip));
           await tester.pageBack();
           await pumpAndSettleWithAsync(tester);
-          await tester.tap(find.text(fixture.languageProvider.tr('confirm')).last);
+          await tester.tap(
+            find.text(fixture.languageProvider.tr('confirm')).last,
+          );
           await pumpAndSettleWithAsync(tester);
           expect(preferences.excluded, {key});
           await openExcluded();

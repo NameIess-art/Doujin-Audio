@@ -12,6 +12,7 @@ import com.doujin.audio.player.effects.*
 import android.os.SystemClock
 import androidx.media3.common.audio.AudioProcessor
 import androidx.media3.common.C
+import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
@@ -627,7 +628,7 @@ internal class NativePlaybackSession(
             return false
         }
         val activeIndex = player.currentMediaItemIndex
-        if (activeIndex !in 0 until player.mediaItemCount) return false
+        if (player.mediaItemCount != queue.size || activeIndex !in queue.indices) return false
         if (player.currentMediaItem?.mediaId != selected.path) return false
         val currentDescriptor = queue.getOrNull(activeIndex) ?: return false
         return currentDescriptor.path == selected.path &&
@@ -668,6 +669,8 @@ internal class NativePlaybackSession(
             )
             return
         }
+        val previousQueue = this.queue
+        val activeIndex = player.currentMediaItemIndex
         this.queue = queue
         this.queueStructure = nextQueueStructure
         this.discardedQueuePrefix = false
@@ -681,18 +684,24 @@ internal class NativePlaybackSession(
         this.repeatAll = repeatAll
         this.shuffleModeEnabled = shuffleModeEnabled
 
-        val activeIndex = player.currentMediaItemIndex
-        val afterItems = nextItems.subList(queueStartIndex + 1, nextItems.size)
-        if (activeIndex + 1 < player.mediaItemCount) {
-            player.replaceMediaItems(activeIndex + 1, player.mediaItemCount, afterItems)
-        } else if (afterItems.isNotEmpty()) {
-            player.addMediaItems(afterItems)
-        }
-
-        val beforeItems = nextItems.subList(0, queueStartIndex)
-        if (activeIndex > 0 || beforeItems.isNotEmpty()) {
-            player.replaceMediaItems(0, activeIndex, beforeItems)
-        }
+        // The active entry is the anchor. Apply the right side first so changing
+        // the left side cannot shift any of the indices in this first edit.
+        applyQueueEdit(
+            player,
+            previousQueue.subList(activeIndex + 1, previousQueue.size),
+            queue.subList(queueStartIndex + 1, queue.size),
+            previousOffset = activeIndex + 1,
+            nextOffset = queueStartIndex + 1,
+            nextItems = nextItems
+        )
+        applyQueueEdit(
+            player,
+            previousQueue.subList(0, activeIndex),
+            queue.subList(0, queueStartIndex),
+            previousOffset = 0,
+            nextOffset = 0,
+            nextItems = nextItems
+        )
 
         val nextActiveItem = nextItems[queueStartIndex]
         val currentActiveItem = player.currentMediaItem
@@ -705,6 +714,26 @@ internal class NativePlaybackSession(
 
         applyWakeModeToPlayer(player)
         applyQueuePlaybackMode(player)
+    }
+
+    private fun applyQueueEdit(
+        player: ExoPlayer,
+        previous: List<NativeMediaItemDescriptor>,
+        next: List<NativeMediaItemDescriptor>,
+        previousOffset: Int,
+        nextOffset: Int,
+        nextItems: List<MediaItem>
+    ) {
+        when (val edit = planNativePlaybackQueueEdit(previous, next)) {
+            null -> Unit
+            is NativePlaybackQueueEdit.Move ->
+                player.moveMediaItem(previousOffset + edit.from, previousOffset + edit.to)
+            is NativePlaybackQueueEdit.Replace -> player.replaceMediaItems(
+                previousOffset + edit.start,
+                previousOffset + edit.previousEnd,
+                nextItems.subList(nextOffset + edit.start, nextOffset + edit.nextEnd)
+            )
+        }
     }
 
     fun clearQueue() {

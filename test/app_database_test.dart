@@ -1823,7 +1823,7 @@ void main() {
 
   test('ASMR account state rolls back when history membership fails', () async {
     final original = _asmrWork(1, 'Original', isFavorite: true);
-    final replacement = _asmrWork(1, 'Replacement', isFavorite: true);
+    final replacement = _asmrWork(2, 'Replacement', isFavorite: true);
     final operation = AsmrSyncOperation(
       type: AsmrSyncOperationType.favoriteAdd,
       workId: 1,
@@ -4018,6 +4018,13 @@ void main() {
       expect(loaded, hasLength(1050));
       expect(loaded.first.voiceActors, ['VA 0']);
       expect(loaded.last.tags, ['Tag 1049']);
+
+      Future<int> writeCount() async =>
+          (await db.rawQuery('SELECT total_changes() AS count')).single['count']
+              as int;
+      final before = await writeCount();
+      await appDatabase.saveAsmrAccountSyncState(const [], works, const []);
+      expect(await writeCount(), before);
 
       await appDatabase.saveAsmrHistoryState(works.first, [
         works.first.workKey,

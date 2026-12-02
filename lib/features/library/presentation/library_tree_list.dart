@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:collection';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -184,8 +185,9 @@ class _LibraryTreeListState extends ConsumerState<LibraryTreeList>
   bool _projectionRunning = false;
   int _presentedProjectionVersion = -1;
   bool _uniformRoots = true;
-  (List<VisibleLibraryItem>, int)? _rowOffsetsInput;
-  List<double> _rowOffsets = const [0];
+  final _rowOffsets = LibraryRowOffsets();
+  Object _rowLayout = Object();
+  int _layoutColumns = 1;
   bool _tickerModeEnabled = true;
   ValueListenable<TickerModeData>? _tickerModeNotifier;
   ModalRoute<dynamic>? _route;
@@ -596,6 +598,15 @@ class _LibraryTreeListState extends ConsumerState<LibraryTreeList>
           : paths.length < 128
           ? _indexLibraryRows(paths)
           : await compute(_indexLibraryRows, paths);
+      final rowLayout = reuseIndex ? _rowLayout : Object();
+      if (!uniformRoots) {
+        await _rowOffsets.prepare(
+          rows: rowLayout,
+          length: items.length,
+          columns: _layoutColumns,
+          itemExtent: (index) => libraryTileExtent(items[index].node),
+        );
+      }
       if (!mounted) return;
       if ((widget.tree, widget.structureRevision, _visibleItemsVersion) !=
           request) {
@@ -617,7 +628,8 @@ class _LibraryTreeListState extends ConsumerState<LibraryTreeList>
         setState(() {
           _projectionError = null;
           _presentedProjectionVersion = request.$3;
-          _visibleItemsCache = List.unmodifiable(items);
+          _visibleItemsCache = UnmodifiableListView(items);
+          _rowLayout = rowLayout;
           // Badges follow the same snapshot as the row order so they cannot
           // appear while the replacement projection is still being prepared.
           _presentedPinnedPaths = pinnedPaths;
@@ -950,6 +962,7 @@ class _LibraryTreeListState extends ConsumerState<LibraryTreeList>
         final columnCount = responsiveLibraryCardColumnCount(
           constraints.maxWidth,
         );
+        _layoutColumns = columnCount;
         BrowsePageScroll.setAnchorIds(
           context,
           _visibleItemIds,
@@ -960,27 +973,29 @@ class _LibraryTreeListState extends ConsumerState<LibraryTreeList>
           topPadding: widget.topPadding,
         );
         final rowCount = (visibleItems.length / columnCount).ceil();
-        if (useKnownRowExtents &&
-            _rowOffsetsInput != (visibleItems, columnCount)) {
-          _rowOffsetsInput = (visibleItems, columnCount);
-          final offsets = <double>[0];
-          for (var rowIndex = 0; rowIndex < rowCount; rowIndex++) {
-            var height = 0.0;
-            for (var column = 0; column < columnCount; column++) {
-              final index = rowIndex * columnCount + column;
-              if (index >= visibleItems.length) break;
-              final extent = libraryTileExtent(visibleItems[index].node);
-              if (extent > height) height = extent;
-            }
-            offsets.add(offsets.last + height);
-          }
-          _rowOffsets = offsets;
-        } else if (!useKnownRowExtents) {
-          _rowOffsetsInput = null;
-          _rowOffsets = const [0];
+        final rowLayout = _rowLayout;
+        final rowOffsets = useKnownRowExtents
+            ? _rowOffsets.read(rowLayout, columnCount)
+            : null;
+        if (useKnownRowExtents && rowOffsets == null) {
+          unawaited(
+            _rowOffsets.prepare(
+              rows: rowLayout,
+              length: visibleItems.length,
+              columns: columnCount,
+              itemExtent: (index) =>
+                  libraryTileExtent(visibleItems[index].node),
+              onReady: () {
+                if (mounted &&
+                    rowLayout == _rowLayout &&
+                    columnCount == _layoutColumns) {
+                  setState(() {});
+                }
+              },
+            ),
+          );
         }
-        final rowOffsets = useKnownRowExtents ? _rowOffsets : null;
-        if (useFixedExtent || useKnownRowExtents) {
+        if (useFixedExtent || rowOffsets != null) {
           final library = ref.read(libraryFacadeProvider);
           _coverUi!.updateBrowsePrefetch(
             owner: this,
@@ -1035,10 +1050,10 @@ class _LibraryTreeListState extends ConsumerState<LibraryTreeList>
                 ? LibraryLikeCardMetrics.rootTileHeight
                 : null,
             rowOffsets: rowOffsets,
-            itemExtentBuilder: useKnownRowExtents
-                ? (rowIndex, _) =>
-                      rowOffsets![rowIndex + 1] - rowOffsets[rowIndex]
-                : null,
+            itemExtentBuilder: rowOffsets == null
+                ? null
+                : (rowIndex, _) =>
+                      rowOffsets[rowIndex + 1] - rowOffsets[rowIndex],
             physics: widget.physics,
             keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
             itemCount: rowCount,

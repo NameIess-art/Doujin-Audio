@@ -367,10 +367,7 @@ class _MyPageState extends ConsumerState<MyPage>
       );
     }
 
-    Widget sectionError({
-      Key? key,
-      required VoidCallback onRetry,
-    }) {
+    Widget sectionError({Key? key, required VoidCallback onRetry}) {
       final cs = theme.colorScheme;
       return Row(
         key: key,
@@ -385,10 +382,7 @@ class _MyPageState extends ConsumerState<MyPage>
               ),
             ),
           ),
-          TextButton(
-            onPressed: onRetry,
-            child: Text(i18n.tr('my_retry')),
-          ),
+          TextButton(onPressed: onRetry, child: Text(i18n.tr('my_retry'))),
         ],
       );
     }
@@ -570,7 +564,9 @@ class _MyPageState extends ConsumerState<MyPage>
                                   style: interestActionStyle,
                                   onPressed: () => _openTags(false),
                                   icon: const Icon(Icons.add_rounded),
-                                  label: Text(i18n.tr('my_add_interest_action')),
+                                  label: Text(
+                                    i18n.tr('my_add_interest_action'),
+                                  ),
                                 ),
                               ),
                               Flexible(
@@ -580,7 +576,9 @@ class _MyPageState extends ConsumerState<MyPage>
                                   style: interestActionStyle,
                                   onPressed: () => _openTags(true),
                                   icon: const Icon(Icons.block_rounded),
-                                  label: Text(i18n.tr('my_add_exclusion_action')),
+                                  label: Text(
+                                    i18n.tr('my_add_exclusion_action'),
+                                  ),
                                 ),
                               ),
                             ],
@@ -764,6 +762,7 @@ class _MyPageState extends ConsumerState<MyPage>
                                   )
                                 : _HistoryList(
                                     history: history,
+                                    page: historyState.page,
                                     hasMoreHistory: historyState.hasMoreHistory,
                                     onOpen: _openHistory,
                                     onRemove: _removeHistory,
@@ -825,6 +824,7 @@ typedef _ListeningChartSlice = ({
 
 typedef _ListeningHistorySlice = ({
   List<ListeningHistoryEntry>? history,
+  int page,
   bool hasMoreHistory,
   bool hasValue,
   bool hasError,
@@ -842,6 +842,7 @@ _ListeningHistorySlice _selectListeningHistory(
   AsyncValue<ListeningActivityView> state,
 ) => (
   history: state.value?.history,
+  page: state.value?.historyPage ?? 0,
   hasMoreHistory: state.value?.hasMoreHistory ?? false,
   hasValue: state.hasValue,
   hasError: state.hasError,
@@ -850,12 +851,14 @@ _ListeningHistorySlice _selectListeningHistory(
 class _HistoryList extends ConsumerStatefulWidget {
   const _HistoryList({
     required this.history,
+    required this.page,
     required this.hasMoreHistory,
     required this.onOpen,
     required this.onRemove,
   });
 
   final List<ListeningHistoryEntry> history;
+  final int page;
   final bool hasMoreHistory;
   final Future<void> Function(MusicTrack track) onOpen;
   final Future<void> Function(String workKey) onRemove;
@@ -865,25 +868,15 @@ class _HistoryList extends ConsumerStatefulWidget {
 }
 
 class _HistoryListState extends ConsumerState<_HistoryList> {
-  static const _pageSize = 10;
+  static const _pageSize = ListeningActivityView.historyPageSize;
   final _rowsKey = GlobalKey();
-  int _page = 0;
-  int? _pendingPage;
+  bool _loadingPage = false;
   bool _choosingPage = false;
-
-  int get _lastLoadedPage => (widget.history.length - 1) ~/ _pageSize;
 
   @override
   void didUpdateWidget(covariant _HistoryList oldWidget) {
     super.didUpdateWidget(oldWidget);
-    _page = _page.clamp(0, _lastLoadedPage);
-    final pending = _pendingPage;
-    if (pending != null &&
-        (pending <= _lastLoadedPage || !widget.hasMoreHistory)) {
-      _page = pending.clamp(0, _lastLoadedPage);
-      _pendingPage = null;
-      _revealFirstRow();
-    }
+    if (widget.page != oldWidget.page) _revealFirstRow();
   }
 
   void _revealFirstRow() {
@@ -900,20 +893,15 @@ class _HistoryListState extends ConsumerState<_HistoryList> {
   }
 
   Future<void> _goToPage(int page) async {
-    if (page <= _lastLoadedPage) {
-      setState(() => _page = page);
-      _revealFirstRow();
-      return;
-    }
     final service = ref.read(listeningActivityServiceProvider);
     if (service == null) return;
-    // The activity stream publishes the new rows after active scrolling settles.
-    setState(() => _pendingPage = page);
+    setState(() => _loadingPage = true);
     try {
-      await service.loadMoreHistory(minimumEntries: (page + 1) * _pageSize);
+      await service.loadHistoryPage(page);
     } catch (error, stack) {
       _showPageLoadError(error, stack);
-      if (mounted) setState(() => _pendingPage = null);
+    } finally {
+      if (mounted) setState(() => _loadingPage = false);
     }
   }
 
@@ -940,7 +928,7 @@ class _HistoryListState extends ConsumerState<_HistoryList> {
     try {
       final count = widget.hasMoreHistory
           ? await service?.countHistory()
-          : widget.history.length;
+          : widget.page * _pageSize + widget.history.length;
       if (!mounted || count == null || count <= _pageSize) return;
       final lastPage = (count - 1) ~/ _pageSize + 1;
       final form = GlobalKey<FormState>();
@@ -993,7 +981,7 @@ class _HistoryListState extends ConsumerState<_HistoryList> {
           );
         },
       );
-      if (mounted && selected != null && selected != _page + 1) {
+      if (mounted && selected != null && selected != widget.page + 1) {
         await _goToPage(selected - 1);
       }
     } catch (error, stack) {
@@ -1007,9 +995,8 @@ class _HistoryListState extends ConsumerState<_HistoryList> {
   Widget build(BuildContext context) {
     final i18n = ref.watch(appLanguageProviderInstanceProvider);
     final localizations = MaterialLocalizations.of(context);
-    final loading = _pendingPage != null;
-    final canChangePage = !loading && !_choosingPage;
-    final hasNext = _page < _lastLoadedPage || widget.hasMoreHistory;
+    final canChangePage = !_loadingPage && !_choosingPage;
+    final hasNext = widget.hasMoreHistory;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -1017,8 +1004,7 @@ class _HistoryListState extends ConsumerState<_HistoryList> {
           key: _rowsKey,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            for (final entry
-                in widget.history.skip(_page * _pageSize).take(_pageSize))
+            for (final entry in widget.history)
               _HistoryWorkRow(
                 key: ValueKey(entry.workKey),
                 entry: entry,
@@ -1027,15 +1013,15 @@ class _HistoryListState extends ConsumerState<_HistoryList> {
               ),
           ],
         ),
-        if (_page > 0 || hasNext)
+        if (widget.page > 0 || hasNext)
           Row(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
               IconButton(
                 tooltip: localizations.previousPageTooltip,
                 style: appIconButtonStyle(),
-                onPressed: _page > 0 && canChangePage
-                    ? () => _goToPage(_page - 1)
+                onPressed: widget.page > 0 && canChangePage
+                    ? () => _goToPage(widget.page - 1)
                     : null,
                 icon: const Icon(Icons.chevron_left_rounded),
               ),
@@ -1051,7 +1037,7 @@ class _HistoryListState extends ConsumerState<_HistoryList> {
                       ),
                     ),
                     onPressed: canChangePage ? _choosePage : null,
-                    child: Text(localizations.formatDecimal(_page + 1)),
+                    child: Text(localizations.formatDecimal(widget.page + 1)),
                   ),
                 ),
               ),
@@ -1059,9 +1045,9 @@ class _HistoryListState extends ConsumerState<_HistoryList> {
                 tooltip: localizations.nextPageTooltip,
                 style: appIconButtonStyle(),
                 onPressed: hasNext && canChangePage
-                    ? () => _goToPage(_page + 1)
+                    ? () => _goToPage(widget.page + 1)
                     : null,
-                icon: loading
+                icon: _loadingPage
                     ? const SizedBox.square(
                         dimension: 20,
                         child: CircularProgressIndicator(strokeWidth: 2),
@@ -1204,7 +1190,9 @@ class _HistoryWorkRowState extends ConsumerState<_HistoryWorkRow> {
       ),
     );
     if (ref.watch(listeningActivityServiceProvider) == null) return row;
-    const shape = RoundedRectangleBorder(borderRadius: FileTreeRow.borderRadius);
+    const shape = RoundedRectangleBorder(
+      borderRadius: FileTreeRow.borderRadius,
+    );
     final label = i18n.tr('my_history_delete');
     void remove() => unawaited(widget.onRemove(entry.workKey));
 

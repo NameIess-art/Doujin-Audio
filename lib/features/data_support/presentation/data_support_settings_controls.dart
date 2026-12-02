@@ -144,6 +144,7 @@ class _DataSupportSettingsControlsState
         }
 
         var staged = false;
+        BackupInspectionResult? prepared;
         try {
           await _fileService.withBackupFilePath<void>(selected, (
             resolvedPath,
@@ -151,14 +152,14 @@ class _DataSupportSettingsControlsState
             final inspection = await _fileService.inspectBackupPath(
               resolvedPath,
             );
+            prepared = inspection;
             hideProgress();
             if (!mounted) return;
 
             final decision = await showAppDialog<_BackupImportDecision>(
               context: context,
-              builder: (_) => _BackupImportConfirmDialog(
-                inspection: inspection,
-              ),
+              builder: (_) =>
+                  _BackupImportConfirmDialog(inspection: inspection),
             );
             if (decision == null || !mounted) return;
 
@@ -175,7 +176,10 @@ class _DataSupportSettingsControlsState
               final listeningActivity = ref.read(
                 listeningActivityServiceProvider,
               );
-              await _fileService.stageRestorePath(resolvedPath);
+              await _fileService.stageRestorePath(
+                resolvedPath,
+                inspection: inspection,
+              );
               staged = true;
               await playback.clearAll();
               await listeningActivity?.refresh(forceReload: false);
@@ -185,6 +189,7 @@ class _DataSupportSettingsControlsState
             final mergeResult = await _fileService.mergeBackupPath(
               resolvedPath,
               syncService: syncService,
+              inspection: inspection,
               syncAccountAndPortableSettings:
                   decision.syncAccountAndPortableSettings,
             );
@@ -229,6 +234,7 @@ class _DataSupportSettingsControlsState
           });
         } finally {
           hideProgress();
+          await prepared?.dispose();
           // A staged backup requires a restart even if playback cleanup fails.
           if (staged && navigator.mounted) {
             final lifecycle = ref.read(appLifecyclePlatformServiceProvider);

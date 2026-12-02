@@ -1,3 +1,5 @@
+import 'dart:isolate';
+
 import '../../core/persistence/app_database.dart';
 import '../../features/data_support/domain/cross_platform_sync_models.dart';
 
@@ -69,29 +71,24 @@ class SqliteCrossPlatformSyncRepository implements CrossPlatformSyncRepository {
   ) => _database.upsertSyncedWorkState(_workRowFromEntry(entry));
 
   @override
-  Future<
-    ({
-      String deviceId,
-      List<SyncTrackStateEntry> tracks,
-      Map<String, Map<String, int>> deviceDayLedger,
-      Map<String, Map<String, Map<String, int>>> deviceWorkDayLedger,
-      List<SyncHistoryWorkEntry> history,
-      Map<String, int> deletedHistory,
-      List<SyncTimeSegmentEntry> timeSegments,
-      Map<String, int> deletedTimeSegments,
-      Map<String, String?> interestSettings,
-      List<SyncWorkStateEntry> workStates,
-    })
-  >
-  exportSnapshot({
+  Future<(Object?, CrossPlatformSyncSnapshot?)> exportSnapshot({
     required String Function() generateDeviceId,
     required Iterable<String> interestSettingKeys,
+    Object? skipIfRevision,
   }) async {
-    final raw = await _database.exportCrossPlatformSyncSnapshot(
+    final (revision, raw) = await _database.exportCrossPlatformSyncSnapshot(
       generateDeviceId: generateDeviceId,
       interestSettingKeys: interestSettingKeys,
+      skipIfRevision: skipIfRevision,
     );
-    return (
+    if (raw == null) return (revision, null);
+    return (revision, await _mapExportSnapshotInBackground(raw));
+  }
+
+  static Future<CrossPlatformSyncSnapshot> _mapExportSnapshotInBackground(
+    PersistedCrossPlatformSyncSnapshot raw,
+  ) => Isolate.run(
+    () => (
       deviceId: raw.deviceId,
       tracks: [for (final row in raw.tracks) _trackEntryFromRow(row)],
       deviceDayLedger: raw.deviceDayLedger,
@@ -125,8 +122,8 @@ class SqliteCrossPlatformSyncRepository implements CrossPlatformSyncRepository {
       deletedTimeSegments: raw.deletedTimeSegments,
       interestSettings: raw.interestSettings,
       workStates: [for (final row in raw.workStates) _workEntryFromRow(row)],
-    );
-  }
+    ),
+  );
 
   @override
   Future<CrossPlatformSyncApplyOutcome> applyMergedSnapshot({

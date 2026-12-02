@@ -62,6 +62,53 @@ double libraryTileExtent(LibraryNode node) => switch (node) {
   _ => 0,
 };
 
+/// Keeps row offsets across temporary variable-height animation layouts.
+class LibraryRowOffsets {
+  final _ready = <(Object, int), List<double>>{};
+  final _pending = <(Object, int), Future<List<double>>>{};
+
+  List<double>? read(Object rows, int columns) => _ready[(rows, columns)];
+
+  Future<List<double>> prepare({
+    required Object rows,
+    required int length,
+    required int columns,
+    required double Function(int) itemExtent,
+    VoidCallback? onReady,
+  }) {
+    final key = (rows, columns);
+    if (_ready[key] case final offsets?) return Future.value(offsets);
+    return _pending.putIfAbsent(key, () async {
+      final offsets = <double>[0];
+      final slice = Stopwatch()..start();
+      if (length >= 128) await Future<void>.delayed(Duration.zero);
+      for (var start = 0; start < length; start += columns) {
+        var extent = 0.0;
+        for (
+          var index = start;
+          index < start + columns && index < length;
+          index++
+        ) {
+          final height = itemExtent(index);
+          if (height > extent) extent = height;
+        }
+        offsets.add(offsets.last + extent);
+        if (slice.elapsedMicroseconds >= 1000) {
+          await Future<void>.delayed(Duration.zero);
+          slice.reset();
+        }
+      }
+      // Completion runs after putIfAbsent has installed the pending entry.
+      await Future<void>.value();
+      unawaited(_pending.remove(key));
+      _ready[key] = offsets;
+      if (_ready.length > 4) _ready.remove(_ready.keys.first);
+      onReady?.call();
+      return offsets;
+    });
+  }
+}
+
 class LibrarySelectionIndicator extends StatelessWidget {
   const LibrarySelectionIndicator({
     super.key,
@@ -87,11 +134,7 @@ class LibrarySelectionIndicator extends StatelessWidget {
 }
 
 class LibraryPinnedIndicator extends StatelessWidget {
-  const LibraryPinnedIndicator({
-    super.key,
-    this.path,
-    this.isPinned = true,
-  });
+  const LibraryPinnedIndicator({super.key, this.path, this.isPinned = true});
 
   final String? path;
   final bool isPinned;
@@ -117,11 +160,7 @@ class LibraryPinnedIndicator extends StatelessWidget {
               color: cs.primary,
               border: Border.all(color: cs.surface, width: 2),
             ),
-            child: Icon(
-              Icons.push_pin_rounded,
-              size: 13,
-              color: cs.onPrimary,
-            ),
+            child: Icon(Icons.push_pin_rounded, size: 13, color: cs.onPrimary),
           ),
         ),
       ),
@@ -962,9 +1001,8 @@ class _TrackNodeWidget extends ConsumerWidget {
     Widget buildNestedTrackRow() {
       final row = SwipeRevealCard(
         onTertiaryAction: defaultTargetPlatform == TargetPlatform.windows
-            ? () => unawaited(
-                openLocalContainingFolder(context, ref, track.path),
-              )
+            ? () =>
+                  unawaited(openLocalContainingFolder(context, ref, track.path))
             : null,
         tertiaryActionLabel: i18n.tr('open_containing_folder'),
         tertiaryActionTooltip: i18n.tr('open_containing_folder'),
@@ -1010,26 +1048,23 @@ class _TrackNodeWidget extends ConsumerWidget {
                     Expanded(
                       child: WorkPageTranslationBuilder(
                         texts: [nameParts.source],
-                        builder: (context, translate, _) =>
-                            SearchHighlightedText(
-                              text:
-                                  '${translate(nameParts.source)}${nameParts.suffix}',
-                              terms: searchQuery.trim().isEmpty
-                                  ? null
-                                  : extractSearchTerms(searchQuery),
-                              maxLines: 1,
-                              style:
-                                  Theme.of(
-                                    context,
-                                  ).textTheme.bodyMedium?.copyWith(
-                                    fontWeight: FontWeight.w600,
-                                    fontSize: 13,
-                                    color: isAlreadyPlaying
-                                        ? cs.primary
-                                        : cs.onSurface,
-                                  ) ??
-                                  const TextStyle(),
-                            ),
+                        builder: (context, translate, _) => SearchHighlightedText(
+                          text:
+                              '${translate(nameParts.source)}${nameParts.suffix}',
+                          terms: searchQuery.trim().isEmpty
+                              ? null
+                              : extractSearchTerms(searchQuery),
+                          maxLines: 1,
+                          style:
+                              Theme.of(context).textTheme.bodyMedium?.copyWith(
+                                fontWeight: FontWeight.w600,
+                                fontSize: 13,
+                                color: isAlreadyPlaying
+                                    ? cs.primary
+                                    : cs.onSurface,
+                              ) ??
+                              const TextStyle(),
+                        ),
                       ),
                     ),
                   ],

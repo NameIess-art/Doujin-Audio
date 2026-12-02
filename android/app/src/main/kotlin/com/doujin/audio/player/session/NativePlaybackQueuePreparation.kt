@@ -11,6 +11,45 @@ import com.doujin.audio.player.common.NativeRepeatOneArguments
 import com.doujin.audio.player.common.NativeUpdateQueueArguments
 import java.util.concurrent.Executors
 
+internal sealed interface NativePlaybackQueueEdit {
+    data class Move(val from: Int, val to: Int) : NativePlaybackQueueEdit
+    data class Replace(val start: Int, val previousEnd: Int, val nextEnd: Int) : NativePlaybackQueueEdit
+}
+
+internal fun planNativePlaybackQueueEdit(
+    previous: List<NativeMediaItemDescriptor>,
+    next: List<NativeMediaItemDescriptor>
+): NativePlaybackQueueEdit? {
+    if (previous === next) return null
+    val commonLength = minOf(previous.size, next.size)
+    var start = 0
+    while (start < commonLength && previous[start] == next[start]) start++
+    if (start == previous.size && start == next.size) return null
+    var previousEnd = previous.size
+    var nextEnd = next.size
+    while (previousEnd > start && nextEnd > start &&
+        previous[previousEnd - 1] == next[nextEnd - 1]
+    ) {
+        previousEnd--
+        nextEnd--
+    }
+    // A drag within this side can retain every Media3 item, including duplicates.
+    if (previousEnd == nextEnd && previousEnd - start > 1) {
+        val last = previousEnd - 1
+        if (previous[start] == next[last] &&
+            (start until last).all { previous[it + 1] == next[it] }
+        ) {
+            return NativePlaybackQueueEdit.Move(start, last)
+        }
+        if (previous[last] == next[start] &&
+            (start until last).all { previous[it] == next[it + 1] }
+        ) {
+            return NativePlaybackQueueEdit.Move(last, start)
+        }
+    }
+    return NativePlaybackQueueEdit.Replace(start, previousEnd, nextEnd)
+}
+
 /** Immutable queue structures are prepared once, independently of player state. */
 internal class NativePlaybackQueue private constructor(
     val descriptors: List<NativeMediaItemDescriptor>,

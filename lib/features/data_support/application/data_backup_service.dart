@@ -83,6 +83,7 @@ const _manifestName = 'manifest.json';
 const _databaseName = 'database.sqlite';
 const _preferencesName = 'preferences.json';
 const _accountName = 'asmr-account.json';
+const _stagedRestorePrefix = 'DOUJIN-RESTORE-1\n';
 const _allowedArchiveEntries = <String>{
   _manifestName,
   _databaseName,
@@ -181,12 +182,31 @@ class BackupInspectionResult {
     required this.isSamePlatform,
     required this.hasAccountData,
     this.accountName,
-  });
+  }) : _candidate = null;
 
+  BackupInspectionResult._prepared(_DecodedBackup candidate, String platform)
+    : _candidate = candidate,
+      manifest = candidate.manifest,
+      isSamePlatform = candidate.manifest.platform == platform,
+      hasAccountData =
+          candidate.account.hasCredentials ||
+          (candidate.account.token?.trim().isNotEmpty ?? false),
+      accountName = candidate.account.name?.trim().isNotEmpty == true
+          ? candidate.account.name!.trim()
+          : null;
+
+  final _DecodedBackup? _candidate;
   final BackupManifest manifest;
   final bool isSamePlatform;
   final bool hasAccountData;
   final String? accountName;
+
+  Future<void> dispose() async {
+    final directory = _candidate?.databaseFile.parent;
+    if (directory != null && await directory.exists()) {
+      await directory.delete(recursive: true);
+    }
+  }
 }
 
 class BackupMergeResult {
@@ -202,14 +222,20 @@ class BackupMergeResult {
 }
 
 class PendingRestoreJournal {
-  const PendingRestoreJournal({required this.phase, required this.createdAt});
+  const PendingRestoreJournal({
+    required this.phase,
+    required this.createdAt,
+    this.candidateId,
+  });
 
   final String phase;
   final DateTime createdAt;
+  final String? candidateId;
 
   Map<String, Object> toJson() => <String, Object>{
     'phase': phase,
     'createdAt': createdAt.toUtc().toIso8601String(),
+    'candidateId': ?candidateId,
   };
 }
 
@@ -322,43 +348,43 @@ class DataBackupService {
   }
 
   Future<BackupInspectionResult> inspectBackup(String sourcePath) async {
-    final source = File(sourcePath);
-    final validationDirectory = await _newWorkDirectory('validation');
+    final inspection = await prepareBackup(sourcePath);
     try {
-      final decoded = await _decodeAndValidate(
-        source,
-        validationDirectory,
-        allowCrossPlatform: true,
-      );
-      final hasAccount =
-          decoded.account.hasCredentials ||
-          (decoded.account.token?.trim().isNotEmpty ?? false);
       return BackupInspectionResult(
-        manifest: decoded.manifest,
-        isSamePlatform: decoded.manifest.platform == _platformName,
-        hasAccountData: hasAccount,
-        accountName: decoded.account.name?.trim().isNotEmpty == true
-            ? decoded.account.name!.trim()
-            : null,
+        manifest: inspection.manifest,
+        isSamePlatform: inspection.isSamePlatform,
+        hasAccountData: inspection.hasAccountData,
+        accountName: inspection.accountName,
       );
     } finally {
-      await _deleteDirectory(validationDirectory);
+      await inspection.dispose();
     }
+  }
+
+  Future<BackupInspectionResult> prepareBackup(
+    String sourcePath, {
+    bool allowCrossPlatform = true,
+  }) async {
+    final directory = await _newWorkDirectory('validation');
+    final candidate = await _decodeAndValidate(
+      File(sourcePath),
+      directory,
+      allowCrossPlatform: allowCrossPlatform,
+    );
+    return BackupInspectionResult._prepared(candidate, _platformName);
   }
 
   Future<BackupMergeResult> mergeBackup(
     String sourcePath, {
     required CrossPlatformSyncService syncService,
     bool syncAccountAndPortableSettings = false,
+    BackupInspectionResult? inspection,
   }) async {
-    final source = File(sourcePath);
-    final validationDirectory = await _newWorkDirectory('validation');
+    final prepared = inspection?._candidate != null
+        ? inspection!
+        : await prepareBackup(sourcePath);
     try {
-      final decoded = await _decodeAndValidate(
-        source,
-        validationDirectory,
-        allowCrossPlatform: true,
-      );
+      final decoded = prepared._candidate!;
       final fallbackDeviceId = 'legacy-backup:${decoded.manifest.platform}';
       final interestSettingKeys = <String>[
         for (final entry
@@ -475,38 +501,79 @@ class DataBackupService {
         portableSettingsSynced: portableSettingsSynced,
       );
     } finally {
-      await _deleteDirectory(validationDirectory);
+      await prepared.dispose();
     }
   }
 
   Future<BackupValidationResult> inspectAndStageRestore(
-    String sourcePath,
-  ) async {
-    final source = File(sourcePath);
-    final validationDirectory = await _newWorkDirectory('validation');
+    String sourcePath, {
+    BackupInspectionResult? inspection,
+  }) async {
+    final prepared = inspection?._candidate != null
+        ? inspection!
+        : await prepareBackup(sourcePath, allowCrossPlatform: false);
     try {
-      final decoded = await _decodeAndValidate(source, validationDirectory);
+      final decoded = prepared._candidate!;
+      if (decoded.manifest.platform != _platformName) {
+        throw const FormatException('incompatible_backup');
+      }
       final restoreDirectory = await _restoreDirectory();
       await restoreDirectory.create(recursive: true);
+      final source = decoded.databaseFile.parent;
+      final candidateId = 'candidate_${path.basename(source.path)}';
+      final candidate = Directory(
+        path.join(restoreDirectory.path, candidateId),
+      );
       final pending = File(
         path.join(restoreDirectory.path, 'pending.dabackup'),
       );
-      final temporary = File('${pending.path}.part');
-      if (await temporary.exists()) await temporary.delete();
+      final temporary = File('${pending.path}.$candidateId.part');
+      final entries = <String, Object>{};
+      for (final name in _allowedArchiveEntries) {
+        final file = File(path.join(source.path, name));
+        // Flush the decoded files before publishing the pointer to them.
+        final handle = await file.open(mode: FileMode.append);
+        try {
+          await handle.flush();
+        } finally {
+          await handle.close();
+        }
+        entries[name] = name == _databaseName || name == _manifestName
+            ? (await _recordBackupFile(file)).toJson()
+            : decoded.manifest.files[name]!.toJson();
+      }
+
+      var published = false;
       try {
-        await source.openRead().pipe(temporary.openWrite());
-        if (await pending.exists()) await pending.delete();
+        await source.rename(candidate.path);
+        final descriptor = jsonEncode({
+          'candidateId': candidateId,
+          'databaseSchemaVersion': AppDatabase.schemaVersion,
+          'files': entries,
+        });
+        await temporary.writeAsString(
+          '$_stagedRestorePrefix$descriptor',
+          flush: true,
+        );
+        // This pointer is the commit marker. A journal from an older candidate
+        // cannot mark the newly published candidate as already committed.
         await temporary.rename(pending.path);
+        published = true;
         await _writeJournal(
           restoreDirectory,
-          PendingRestoreJournal(phase: 'prepared', createdAt: _clock()),
+          PendingRestoreJournal(
+            phase: 'prepared',
+            createdAt: _clock(),
+            candidateId: candidateId,
+          ),
         );
       } finally {
         if (await temporary.exists()) await temporary.delete();
+        if (!published) await _deleteDirectory(candidate);
       }
       return BackupValidationResult(manifest: decoded.manifest);
     } finally {
-      await _deleteDirectory(validationDirectory);
+      await prepared.dispose();
     }
   }
 
@@ -523,22 +590,35 @@ class DataBackupService {
     );
     var commitStarted = false;
     try {
-      final journal = await _readJournal(restoreDirectory);
-      if (journal?.phase == 'committed') {
-        await _cleanupCommittedRestoreDirectory(restoreDirectory);
-        return const StartupRestoreOutcome.succeeded();
-      }
-      final resumeCommit =
-          journal?.phase == 'committing' &&
+      final recordedJournal = await _readJournal(restoreDirectory);
+      commitStarted =
+          recordedJournal?.phase == 'committing' &&
           await File(
             path.join(rollbackDirectory.path, _preferencesName),
           ).exists() &&
           await File(path.join(rollbackDirectory.path, _accountName)).exists();
+      final staged = await _readStagedCandidate(pending);
+      final candidateId = staged?['candidateId'] as String?;
+      final journal = recordedJournal?.candidateId == candidateId
+          ? recordedJournal
+          : null;
+      if (journal?.phase == 'committed') {
+        await _cleanupCommittedRestoreDirectory(restoreDirectory);
+        return const StartupRestoreOutcome.succeeded();
+      }
+      final resumeCommit = commitStarted && journal?.phase == 'committing';
       commitStarted = resumeCommit;
-      final decoded = await _decodeAndValidate(
-        pending,
-        Directory(path.join(restoreDirectory.path, 'decoded')),
+      final decodeDirectory = Directory(
+        path.join(restoreDirectory.path, 'decoded'),
       );
+      final decoded = staged == null
+          ? await _decodeAndValidate(pending, decodeDirectory)
+          : await _openStagedCandidate(
+              restoreDirectory,
+              decodeDirectory,
+              candidateId!,
+              staged,
+            );
       final currentDatabase = await _database.resolveDatabaseFile(
         databasesPathProvider: _databasesPathProvider,
       );
@@ -600,7 +680,11 @@ class DataBackupService {
       }
       await _writeJournal(
         restoreDirectory,
-        PendingRestoreJournal(phase: 'committing', createdAt: _clock()),
+        PendingRestoreJournal(
+          phase: 'committing',
+          createdAt: _clock(),
+          candidateId: candidateId,
+        ),
       );
       commitStarted = true;
       await _database.replaceDatabaseFile(
@@ -612,7 +696,11 @@ class DataBackupService {
 
       await _writeJournal(
         restoreDirectory,
-        PendingRestoreJournal(phase: 'committed', createdAt: _clock()),
+        PendingRestoreJournal(
+          phase: 'committed',
+          createdAt: _clock(),
+          candidateId: candidateId,
+        ),
       );
       await _cleanupCommittedRestoreDirectory(restoreDirectory);
       return const StartupRestoreOutcome.succeeded();
@@ -629,6 +717,77 @@ class DataBackupService {
         throw StateError('backup_restore_rollback_failed');
       }
     }
+  }
+
+  Future<Map<String, Object?>?> _readStagedCandidate(File pending) async {
+    final file = await pending.open();
+    try {
+      final prefix = await file.read(_stagedRestorePrefix.length);
+      if (String.fromCharCodes(prefix) != _stagedRestorePrefix) return null;
+      final bytes = await file.read(_maximumManifestBytes + 1);
+      if (bytes.length > _maximumManifestBytes) {
+        throw const FormatException('invalid_staged_backup');
+      }
+      return Map<String, Object?>.from(jsonDecode(utf8.decode(bytes)) as Map);
+    } finally {
+      await file.close();
+    }
+  }
+
+  Future<_DecodedBackup> _openStagedCandidate(
+    Directory restoreDirectory,
+    Directory decodeDirectory,
+    String candidateId,
+    Map<String, Object?> descriptor,
+  ) async {
+    if (!RegExp(
+      r'^candidate_validation_[a-zA-Z0-9_-]+$',
+    ).hasMatch(candidateId)) {
+      throw const FormatException('invalid_staged_backup');
+    }
+    final candidate = Directory(path.join(restoreDirectory.path, candidateId));
+    if (await FileSystemEntity.type(candidate.path, followLinks: false) !=
+        FileSystemEntityType.directory) {
+      throw const FormatException('invalid_staged_backup');
+    }
+
+    await _deleteDirectory(decodeDirectory);
+    await decodeDirectory.create();
+    final directoryPath = candidate.path;
+    final databasePath = path.join(decodeDirectory.path, _databaseName);
+    final limits = <String, Object?>{
+      'maximumExpandedBytes': _maximumExpandedBytes,
+      'maximumManifestBytes': _maximumManifestBytes,
+      'maximumPreferencesBytes': _maximumPreferencesBytes,
+      'maximumAccountBytes': _maximumAccountBytes,
+    };
+    // Keep the sealed database available for interrupted commits. Only the
+    // verified working copy is modified and moved into the live DB location.
+    final result = await Isolate.run(
+      () => _readStagedBackupFiles(
+        directoryPath,
+        databasePath,
+        descriptor,
+        limits,
+      ),
+    );
+    final manifest = BackupManifest.fromJson(result.manifest);
+    final schema = descriptor['databaseSchemaVersion'];
+    if (manifest.platform != _platformName ||
+        schema is! int ||
+        schema < 1 ||
+        schema > AppDatabase.schemaVersion) {
+      throw const FormatException('incompatible_backup');
+    }
+    if (schema < AppDatabase.schemaVersion) {
+      await _database.validateAndMigrateRestoreCandidate(databasePath);
+    }
+    return _DecodedBackup(
+      manifest: manifest,
+      databaseFile: File(databasePath),
+      preferences: result.preferences,
+      account: AsmrAccountBackupSnapshot.fromJson(result.account),
+    );
   }
 
   Future<_DecodedBackup> _decodeAndValidate(
@@ -812,7 +971,11 @@ class DataBackupService {
     final phase = json['phase'];
     final createdAt = DateTime.tryParse(json['createdAt']?.toString() ?? '');
     if (phase is! String || createdAt == null) return null;
-    return PendingRestoreJournal(phase: phase, createdAt: createdAt);
+    return PendingRestoreJournal(
+      phase: phase,
+      createdAt: createdAt,
+      candidateId: json['candidateId'] as String?,
+    );
   }
 
   Future<void> _deleteDirectory(Directory directory) async {
@@ -1001,6 +1164,96 @@ Future<void> _exportBackupArchive(Map<String, Object?> request) async {
   if (await temporaryOutput.length() > maximumArchiveBytes) {
     throw const FormatException('backup_too_large');
   }
+}
+
+Future<
+  ({
+    Map<String, Object?> manifest,
+    Map<String, Object?> preferences,
+    Map<String, Object?> account,
+  })
+>
+_readStagedBackupFiles(
+  String candidatePath,
+  String databasePath,
+  Map<String, Object?> descriptor,
+  Map<String, Object?> limits,
+) async {
+  final records = descriptor['files'] as Map;
+  final smallEntries = <String, Map<String, Object?>>{};
+  var totalLength = 0;
+  for (final name in _allowedArchiveEntries) {
+    final file = File(path.join(candidatePath, name));
+    final expected = BackupFileRecord.fromJson(
+      Map<String, Object?>.from(records[name] as Map),
+    );
+    // The archive limits were enforced before the staged database was migrated.
+    // A migration can grow the on-disk database without expanding the archive.
+    final budgetLength = name == _databaseName
+        ? BackupManifest.fromJson(
+            smallEntries[_manifestName]!,
+          ).files[_databaseName]!.length
+        : expected.length;
+    if (budgetLength > _maximumBackupEntryBytes(name, limits) ||
+        await FileSystemEntity.type(file.path, followLinks: false) !=
+            FileSystemEntityType.file ||
+        await file.length() != expected.length) {
+      throw const FormatException('invalid_staged_backup');
+    }
+    totalLength = _checkedBackupExpandedTotal(
+      totalLength,
+      budgetLength,
+      limits['maximumExpandedBytes']! as int,
+    );
+    if (name == _databaseName) {
+      final sink = File(databasePath).openWrite();
+      late Digest digest;
+      final input = sha256.startChunkedConversion(
+        ChunkedConversionSink<Digest>.withCallback((parts) {
+          digest = parts.single;
+        }),
+      );
+      var written = 0;
+      try {
+        await sink.addStream(
+          file.openRead().map((chunk) {
+            written += chunk.length;
+            if (written > expected.length) {
+              throw const FormatException('invalid_staged_backup');
+            }
+            input.add(chunk);
+            return chunk;
+          }),
+        );
+        input.close();
+      } finally {
+        await sink.close();
+      }
+      if (written != expected.length || digest.toString() != expected.sha256) {
+        throw const FormatException('backup_checksum_mismatch');
+      }
+    } else {
+      final handle = await file.open();
+      final List<int> bytes;
+      try {
+        bytes = await handle.read(expected.length + 1);
+      } finally {
+        await handle.close();
+      }
+      if (bytes.length != expected.length ||
+          sha256.convert(bytes).toString() != expected.sha256) {
+        throw const FormatException('backup_checksum_mismatch');
+      }
+      smallEntries[name] = Map<String, Object?>.from(
+        jsonDecode(utf8.decode(bytes)) as Map,
+      );
+    }
+  }
+  return (
+    manifest: smallEntries[_manifestName]!,
+    preferences: smallEntries[_preferencesName]!..remove('timer_runtime_v1'),
+    account: smallEntries[_accountName]!,
+  );
 }
 
 Future<Map<String, Object?>> _decodeBackupArchive(

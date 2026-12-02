@@ -59,8 +59,9 @@ class AsmrDownloadTransferService {
     '.bmp',
   };
 
-  static File _entityTagSidecarFile(File stagingFile) =>
-      localDownloadFile('${stripWindowsExtendedLocalPath(stagingFile.path)}.etag');
+  static File _entityTagSidecarFile(File stagingFile) => localDownloadFile(
+    '${stripWindowsExtendedLocalPath(stagingFile.path)}.etag',
+  );
   Future<DownloadWriteResult> downloadItem(
     PlannedDownloadFile item, {
     required String workId,
@@ -225,10 +226,7 @@ class AsmrDownloadTransferService {
       } else {
         final targetFile = localDownloadFile(targetPath);
         await targetFile.parent.create(recursive: true);
-        await commitLocalDownloadedFile(
-          staging: staging,
-          target: targetFile,
-        );
+        await commitLocalDownloadedFile(staging: staging, target: targetFile);
       }
       if (!exists) _outputs.createdOutputPaths[workId]?.add(targetPath);
       final finished = _store[workId]!;
@@ -302,13 +300,6 @@ class AsmrDownloadTransferService {
     final jsonLocation = preserveExistingJson
         ? _outputs.jsonDownloadLocation(workRootPath, normalizedRelativePath)
         : null;
-    if (jsonLocation != null) {
-      final existingJson = await _outputs.jsonDocuments.read(jsonLocation);
-      if (existingJson.status == JsonDocumentReadStatus.found) {
-        return DownloadWriteResult.skipped(bytesDownloaded: item.size);
-      }
-    }
-
     String? localTargetPath;
     File? localTargetFile;
     if (!PathMatcher.isContentUri(workRootPath)) {
@@ -322,7 +313,6 @@ class AsmrDownloadTransferService {
           await localTargetFile.exists()) {
         return DownloadWriteResult.skipped(bytesDownloaded: item.size);
       }
-      await localTargetFile.parent.create(recursive: true);
     } else {
       final docPath = _planner.joinFolderPath(
         workRootPath,
@@ -335,6 +325,15 @@ class AsmrDownloadTransferService {
         }
       }
     }
+    if (jsonLocation != null) {
+      // The exact path has already been checked without reading its bytes.
+      // The document store additionally handles case aliases and recovery.
+      final existingJson = await _outputs.jsonDocuments.read(jsonLocation);
+      if (existingJson.status == JsonDocumentReadStatus.found) {
+        return DownloadWriteResult.skipped(bytesDownloaded: item.size);
+      }
+    }
+    await localTargetFile?.parent.create(recursive: true);
 
     final stagingFile = localTargetPath == null || jsonLocation != null
         ? await _outputs.persistentStagingFile(
@@ -353,6 +352,8 @@ class AsmrDownloadTransferService {
       workId: workId,
       client: client,
       stagingFile: stagingFile,
+      // JSON validation and SAF transport use whole byte arrays.
+      maxBytes: jsonLocation == null ? null : 8 * 1024 * 1024,
     );
     if (tempResult == null) {
       return const DownloadWriteResult.failure(bytesDownloaded: 0);
@@ -587,6 +588,7 @@ class AsmrDownloadTransferService {
     required String workId,
     required HttpClient client,
     required File stagingFile,
+    int? maxBytes,
   }) async {
     final tempFile = stagingFile;
     await tempFile.parent.create(recursive: true);
@@ -605,6 +607,7 @@ class AsmrDownloadTransferService {
           client: client,
           stagingFile: stagingFile,
           allowResume: true,
+          maxBytes: maxBytes ?? item.maxBytes,
         );
         throwIfCancelled(workId);
         if (result.bytesDownloaded case final bytesDownloaded?) {
@@ -692,6 +695,7 @@ class AsmrDownloadTransferService {
     required HttpClient client,
     required File stagingFile,
     required bool allowResume,
+    required int? maxBytes,
   }) async {
     var received = 0;
     HttpClientRequest? openedRequest;
@@ -702,6 +706,16 @@ class AsmrDownloadTransferService {
         received = await stagingFile.length();
       } on FileSystemException {
         if (await stagingFile.exists()) rethrow;
+      }
+      if (maxBytes != null && (item.size > maxBytes || received > maxBytes)) {
+        return _TemporaryDownloadAttempt.failure(
+          retryable: false,
+          error: FileSystemException(
+            'Download exceeds the maximum allowed size.',
+            item.relativePath,
+          ),
+          stackTrace: StackTrace.current,
+        );
       }
       final savedTag = await _readSavedEntityTag(
         workId,
@@ -765,6 +779,7 @@ class AsmrDownloadTransferService {
           client: client,
           stagingFile: stagingFile,
           allowResume: false,
+          maxBytes: maxBytes,
         );
       }
 
@@ -851,7 +866,6 @@ class AsmrDownloadTransferService {
         await _resetStaging(workId, item, stagingFile);
         received = 0;
       }
-      final maxBytes = item.maxBytes;
       if (maxBytes != null &&
           (received > maxBytes ||
               (response.contentLength > 0 &&
@@ -1010,7 +1024,9 @@ class AsmrDownloadTransferService {
     } on FileSystemException {
       if (await sidecar.exists()) return null;
     }
-    return strongDownloadEntityTag(_store[workId]?.fileEntityTags[relativePath]);
+    return strongDownloadEntityTag(
+      _store[workId]?.fileEntityTags[relativePath],
+    );
   }
 
   Future<void> _persistFileEntityTag(

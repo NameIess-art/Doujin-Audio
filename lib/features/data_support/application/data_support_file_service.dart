@@ -126,23 +126,28 @@ class DataSupportFileService {
   }
 
   Future<BackupInspectionResult> inspectBackupPath(String sourcePath) =>
-      _backupService.inspectBackup(sourcePath);
+      _backupService.prepareBackup(sourcePath);
 
-  Future<BackupValidationResult> stageRestorePath(String sourcePath) =>
-      _backupService.inspectAndStageRestore(sourcePath);
+  Future<BackupValidationResult> stageRestorePath(
+    String sourcePath, {
+    BackupInspectionResult? inspection,
+  }) =>
+      _backupService.inspectAndStageRestore(sourcePath, inspection: inspection);
 
   Future<BackupMergeResult> mergeBackupPath(
     String sourcePath, {
     required CrossPlatformSyncService syncService,
     bool syncAccountAndPortableSettings = false,
+    BackupInspectionResult? inspection,
   }) => _backupService.mergeBackup(
     sourcePath,
     syncService: syncService,
     syncAccountAndPortableSettings: syncAccountAndPortableSettings,
+    inspection: inspection,
   );
 
   Future<BackupInspectionResult?> inspectBackupFile(PlatformFile selected) =>
-      withBackupFilePath(selected, inspectBackupPath);
+      withBackupFilePath(selected, _backupService.inspectBackup);
 
   Future<BackupValidationResult?> stageBackupFile(PlatformFile selected) =>
       withBackupFilePath(selected, stageRestorePath);

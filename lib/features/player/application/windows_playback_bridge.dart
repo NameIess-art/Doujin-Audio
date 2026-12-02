@@ -231,9 +231,7 @@ class WindowsPlaybackBridge
       return;
     }
     if (_idleReleaseDelay <= Duration.zero) {
-      unawaited(
-        _change(sessionId, _releaseIfIdle, markPlaybackError: false),
-      );
+      unawaited(_change(sessionId, _releaseIfIdle, markPlaybackError: false));
     } else {
       _scheduleIdleRelease(session);
     }
@@ -572,88 +570,84 @@ class WindowsPlaybackBridge
             ),
           );
         }
-        return _change(
-          sessionId,
-          (session) async {
-            final player = session.player;
-            final index = queueStartIndex;
-            if (deferPlayerCreation ||
-                player == null ||
-                session.queue.isEmpty ||
-                index == null ||
-                index < 0 ||
-                index >= session.queue.length ||
-                session.error != null ||
-                session.completed ||
-                session.nativeQueueLimited ||
-                session.retainedCurrentIndex != null ||
-                session.nativeQueueIndices.length != session.queue.length ||
-                session.shuffle != shuffle ||
-                (!shuffle && !session.nativeOrderMatchesLogical)) {
-              throw const _WindowsBridgeFailure(
-                nativePlaybackQueueResyncRequiredCode,
-                'Existing session queue cannot be reused',
+        return _change(sessionId, (session) async {
+          final player = session.player;
+          final index = queueStartIndex;
+          if (deferPlayerCreation ||
+              player == null ||
+              session.queue.isEmpty ||
+              index == null ||
+              index < 0 ||
+              index >= session.queue.length ||
+              session.error != null ||
+              session.completed ||
+              session.nativeQueueLimited ||
+              session.retainedCurrentIndex != null ||
+              session.nativeQueueIndices.length != session.queue.length ||
+              session.shuffle != shuffle ||
+              (!shuffle && !session.nativeOrderMatchesLogical)) {
+            throw const _WindowsBridgeFailure(
+              nativePlaybackQueueResyncRequiredCode,
+              'Existing session queue cannot be reused',
+            );
+          }
+          final targetItem = session.queue[index];
+          if (targetItem['uri'] != uri.toString() ||
+              (path != null && targetItem['path'] != path)) {
+            throw const _WindowsBridgeFailure(
+              nativePlaybackQueueResyncRequiredCode,
+              'Existing session queue does not match requested track',
+            );
+          }
+          final clampedPosition = startPosition < Duration.zero
+              ? Duration.zero
+              : startPosition;
+          final sameIndex = index == session.index;
+          final sameTrack =
+              _WindowsPlaybackSession._queueKey(session.queue[session.index]) ==
+              _WindowsPlaybackSession._queueKey(targetItem);
+          if (!(sameIndex && sameTrack) && clampedPosition != Duration.zero) {
+            throw const _WindowsBridgeFailure(
+              nativePlaybackQueueResyncRequiredCode,
+              'Reusing existing queue requires zero start position on track switch',
+            );
+          }
+          final generation = ++session.generation;
+          session.wantsPlay = autoPlay;
+          session.cancelRetry();
+          session.cancelIdleRelease();
+          _focus(sessionId);
+          session.index = index;
+          session.volume = _finite(volume, 0, 3);
+          session.speed = _finite(speed, 0.25, 3);
+          session.effects =
+              audioEffects ??
+              NativeAudioEffects(
+                state: AudioEffectsState.flat,
+                channelSwapEnabled: false,
               );
-            }
-            final targetItem = session.queue[index];
-            if (targetItem['uri'] != uri.toString() ||
-                (path != null && targetItem['path'] != path)) {
-              throw const _WindowsBridgeFailure(
-                nativePlaybackQueueResyncRequiredCode,
-                'Existing session queue does not match requested track',
-              );
-            }
-            final clampedPosition = startPosition < Duration.zero
-                ? Duration.zero
-                : startPosition;
-            final sameIndex = index == session.index;
-            final sameTrack =
-                _WindowsPlaybackSession._queueKey(session.queue[session.index]) ==
-                _WindowsPlaybackSession._queueKey(targetItem);
-            if (!(sameIndex && sameTrack) && clampedPosition != Duration.zero) {
-              throw const _WindowsBridgeFailure(
-                nativePlaybackQueueResyncRequiredCode,
-                'Reusing existing queue requires zero start position on track switch',
-              );
-            }
-            final generation = ++session.generation;
-            session.wantsPlay = autoPlay;
-            session.cancelRetry();
-            session.cancelIdleRelease();
-            _focus(sessionId);
-            session.index = index;
-            session.volume = _finite(volume, 0, 3);
-            session.speed = _finite(speed, 0.25, 3);
-            session.effects =
-                audioEffects ??
-                NativeAudioEffects(
-                  state: AudioEffectsState.flat,
-                  channelSwapEnabled: false,
-                );
-            session.repeatOne = repeatOne;
-            session.stopAfterCurrentTrack = false;
-            session.repeatAll = repeatAll;
-            session.shuffle = shuffle;
-            session.position = clampedPosition;
-            session.error = null;
-            session.completed = false;
-            session.retryAttempt = 0;
-            session.retryStartedAt = null;
-            session.retainedCurrentIndex = null;
-            session.externalQueueRevision = 0;
-            session.isTemporary = isTemporary;
-            if (!sameTrack) session.duration = null;
-            if (sameIndex && sameTrack && clampedPosition > Duration.zero) {
-              await _seekExistingTrack(session, player, generation);
-            } else {
-              await _jump(session, player);
-            }
-            if (!session.wantsPlay && !_shouldRetainPausedPlayer(session)) {
-              _scheduleIdleRelease(session);
-            }
-          },
-          markPlaybackError: false,
-        );
+          session.repeatOne = repeatOne;
+          session.stopAfterCurrentTrack = false;
+          session.repeatAll = repeatAll;
+          session.shuffle = shuffle;
+          session.position = clampedPosition;
+          session.error = null;
+          session.completed = false;
+          session.retryAttempt = 0;
+          session.retryStartedAt = null;
+          session.retainedCurrentIndex = null;
+          session.externalQueueRevision = 0;
+          session.isTemporary = isTemporary;
+          if (!sameTrack) session.duration = null;
+          if (sameIndex && sameTrack && clampedPosition > Duration.zero) {
+            await _seekExistingTrack(session, player, generation);
+          } else {
+            await _jump(session, player);
+          }
+          if (!session.wantsPlay && !_shouldRetainPausedPlayer(session)) {
+            _scheduleIdleRelease(session);
+          }
+        }, markPlaybackError: false);
       }
       final items = queue?.isNotEmpty == true
           ? queue!
@@ -1378,8 +1372,24 @@ class WindowsPlaybackBridge
         !session.stopAfterCurrentTrack &&
         session.shuffle &&
         session.queue.length > 1;
+    final restoreLogicalOrder =
+        player.state.shuffle &&
+        !shuffleEnabled &&
+        !session.nativeOrderMatchesLogical &&
+        !session.stopAfterCurrentTrack &&
+        !session.nativeQueueLimited &&
+        session.queue.length > 1;
     if (shuffleEnabled) session.nativeOrderMatchesLogical = false;
     await player.setShuffle(shuffleEnabled);
+    if (restoreLogicalOrder && _isCurrent(session)) {
+      // mpv restores its original order, which may predate edits made while
+      // shuffled. Reconcile with the current logical queue after unshuffling.
+      await session.updateQueue(
+        session.queue,
+        queueStartIndex: session.index,
+        isCurrent: () => _isCurrent(session),
+      );
+    }
   }
 
   Future<void> _applyEffects(
@@ -1765,7 +1775,9 @@ class WindowsPlaybackBridge
         pause(session.id).then((result) => (session: session, result: result)),
     ]);
     final failure = results
-        .where((entry) => _isUnexpectedPauseFailure(entry.session, entry.result))
+        .where(
+          (entry) => _isUnexpectedPauseFailure(entry.session, entry.result),
+        )
         .map((entry) => entry.result)
         .firstOrNull;
     if (failure != null) throw StateError(failure.errorOrNull!);

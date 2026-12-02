@@ -694,6 +694,52 @@ void main() {
   });
 
   test(
+    'WebDAV skips unchanged uploads and republishes missing files',
+    () async {
+      final database = await makeDatabase('unchanged-upload');
+      final baseUri = Uri.parse('https://dav.example.test/audio/');
+      final client = _RecordingWebDavUploads(baseUri);
+      var now = DateTime.utc(2026, 11, 25);
+      CrossPlatformSyncService makeService() {
+        final service = CrossPlatformSyncService(
+          repository: SqliteCrossPlatformSyncRepository(database: database),
+          webDavClientFactory: ({required baseUri, username, password}) =>
+              client,
+          clock: () => now,
+        );
+        addTearDown(service.dispose);
+        return service;
+      }
+
+      List<WebDavSyncSource> sources() => [
+        (id: 'dav', baseUri: baseUri, username: 'reader', password: null),
+      ];
+      final service = makeService();
+      await service.setWebDavSyncEnabled(true);
+      await service.syncWithWebDav(resolveSources: sources);
+      expect(client.uploadCount, 1);
+
+      now = now.add(const Duration(minutes: 10));
+      await service.syncWithWebDav(resolveSources: sources);
+      expect(client.uploadCount, 1);
+      final restarted = makeService();
+      await restarted.initialize();
+      await restarted.syncWithWebDav(resolveSources: sources);
+      expect(client.uploadCount, 1);
+
+      client.uploads.clear();
+      await restarted.syncWithWebDav(resolveSources: sources);
+      expect(client.uploadCount, 2);
+
+      await database.importListeningBatch('changed', [
+        const ListeningDayRecord(date: '2026-11-25', totalMs: 1500, works: []),
+      ]);
+      await restarted.syncWithWebDav(resolveSources: sources);
+      expect(client.uploadCount, 3);
+    },
+  );
+
+  test(
     'WebDAV keeps merging and publishing when individual peers fail',
     () async {
       final peerDatabase = await makeDatabase('valid-peer');
@@ -726,11 +772,11 @@ void main() {
       );
       expect(client.uploads, hasLength(1));
 
-      client.uploads.clear();
       expect((await sync())?.peersMerged, 0);
       expect(client.downloads, 1);
       expect(client.failedPeerDownloads, 4);
       expect(client.uploads, hasLength(1));
+      expect(client.uploadCount, 1);
     },
   );
 
@@ -1367,6 +1413,7 @@ class _RecordingWebDavUploads extends WebDavClient {
   final Uint8List? peerBytes;
   final Map<String, Uint8List?> failedPeers;
   final uploads = <Uri, Uint8List>{};
+  int uploadCount = 0;
   int downloads = 0;
   int failedPeerDownloads = 0;
 
@@ -1380,6 +1427,13 @@ class _RecordingWebDavUploads extends WebDavClient {
     bool includeSelf = false,
     int maxResponseBytes = 16 * 1024 * 1024,
   }) async => [
+    for (final entry in uploads.entries)
+      WebDavEntry(
+        uri: entry.key,
+        name: entry.key.pathSegments.last,
+        isDirectory: false,
+        contentLength: entry.value.length,
+      ),
     for (final name in failedPeers.keys)
       WebDavEntry(
         uri: directoryUri.resolve(name),
@@ -1417,6 +1471,7 @@ class _RecordingWebDavUploads extends WebDavClient {
 
   @override
   Future<void> putBytesAtomic(Uri fileUri, Uint8List bytes) async {
+    uploadCount++;
     uploads[fileUri] = bytes;
   }
 }

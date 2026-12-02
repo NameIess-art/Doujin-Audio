@@ -342,31 +342,70 @@ List<RemoteLibraryWork> sortRemoteLibraryWorks(
   required bool ascending,
 }) {
   final sorted = List<RemoteLibraryWork>.of(raw);
+  final voiceActors = criterion == LibrarySortCriterion.voiceActor
+      ? {for (final work in sorted) work.workId: work.voiceActors.join(',')}
+      : null;
   sorted.sort((a, b) {
     if (a.isPinned != b.isPinned) {
       return a.isPinned ? -1 : 1;
     }
     final int order = switch (criterion) {
       LibrarySortCriterion.voiceActor => compareNatural(
-        a.voiceActors.join(','),
-        b.voiceActors.join(','),
+        voiceActors![a.workId]!,
+        voiceActors[b.workId]!,
       ),
       LibrarySortCriterion.releaseDate => (a.releaseDateMs ?? 0).compareTo(
         b.releaseDateMs ?? 0,
       ),
-      LibrarySortCriterion.addedAt ||
-      LibrarySortCriterion.playbackTime => a.updatedAtMs.compareTo(
-        b.updatedAtMs,
-      ),
-      LibrarySortCriterion.userRating => (a.userRating ?? a.rating ?? 0)
-          .compareTo(b.userRating ?? b.rating ?? 0),
+      LibrarySortCriterion.addedAt || LibrarySortCriterion.playbackTime =>
+        a.updatedAtMs.compareTo(b.updatedAtMs),
+      LibrarySortCriterion.userRating =>
+        (a.userRating ?? a.rating ?? 0).compareTo(
+          b.userRating ?? b.rating ?? 0,
+        ),
       LibrarySortCriterion.name => compareNatural(a.title, b.title),
     };
-    final resolved = order != 0 ? order : compareNatural(a.title, b.title);
+    final resolved = order != 0 || criterion == LibrarySortCriterion.name
+        ? order
+        : compareNatural(a.title, b.title);
     return ascending ? resolved : -resolved;
   });
   return sorted;
 }
+
+final remoteLibraryBrowseProjectionProvider = Provider.autoDispose
+    .family<
+      ({List<RemoteLibraryWork> works, Map<String, int> indexById}),
+      String
+    >((ref, sourceId) {
+      final sourceWorks = ref.watch(
+        remoteLibraryControllerProvider.select((c) => c.worksFor(sourceId)),
+      );
+      final hidden = ref.watch(
+        undoableRemovalStateProvider.select((state) => state.hiddenKeys),
+      );
+      final (criterion, ascending) = ref.watch(
+        settingsStateProvider.select(
+          (state) => (
+            state.value?.librarySortCriterion ?? LibrarySortCriterion.name,
+            state.value?.librarySortAscending ?? true,
+          ),
+        ),
+      );
+      final works = sortRemoteLibraryWorks(
+        sourceWorks.where(
+          (work) => !hidden.contains(remoteWorkRemovalKey(work)),
+        ),
+        criterion: criterion,
+        ascending: ascending,
+      );
+      return (
+        works: works,
+        indexById: {
+          for (final (index, work) in works.indexed) work.workId: index,
+        },
+      );
+    });
 
 List<RemoteLibraryWork> filterRemoteLibraryWorks(
   Iterable<RemoteLibraryWork> works, {
@@ -591,9 +630,6 @@ class _RemoteLibraryBrowseViewState
         (c) => c.sourceById(sourceId) ?? widget.source,
       ),
     );
-    final sourceWorks = ref.watch(
-      remoteLibraryControllerProvider.select((c) => c.worksFor(sourceId)),
-    );
     final hasLoadedCatalog = ref.watch(
       remoteLibraryControllerProvider.select(
         (c) => c.hasLoadedCatalog(sourceId),
@@ -602,16 +638,9 @@ class _RemoteLibraryBrowseViewState
     final error = ref.watch(
       remoteLibraryControllerProvider.select((c) => c.errorFor(sourceId)),
     );
-    final removals = ref.watch(undoableRemovalStateProvider);
-    final settings = ref.watch(settingsStateProvider).value;
-    final rawWorks = sourceWorks.where(
-      (w) => !removals.isHidden(remoteWorkRemovalKey(w)),
-    );
-    final works = sortRemoteLibraryWorks(
-      rawWorks,
-      criterion: settings?.librarySortCriterion ?? LibrarySortCriterion.name,
-      ascending: settings?.librarySortAscending ?? true,
-    );
+    final works = ref
+        .watch(remoteLibraryBrowseProjectionProvider(sourceId))
+        .works;
     final cs = Theme.of(context).colorScheme;
     final initialLoading = !hasLoadedCatalog && error == null;
 
@@ -655,122 +684,112 @@ class _RemoteLibraryBrowseViewState
                   ),
                 );
 
-                if (works.isEmpty) {
-                  final availableHeight =
-                      constraints.maxHeight -
-                      widget.topPadding -
-                      widget.bottomPadding;
-                  return ListView(
-                    controller: widget.scrollController,
-                    padding: EdgeInsets.fromLTRB(
-                      AppSpacing.xl,
-                      widget.topPadding,
-                      AppSpacing.xl,
-                      widget.bottomPadding,
+            if (works.isEmpty) {
+              final availableHeight =
+                  constraints.maxHeight -
+                  widget.topPadding -
+                  widget.bottomPadding;
+              return ListView(
+                controller: widget.scrollController,
+                padding: EdgeInsets.fromLTRB(
+                  AppSpacing.xl,
+                  widget.topPadding,
+                  AppSpacing.xl,
+                  widget.bottomPadding,
+                ),
+                physics: physics,
+                children: [
+                  ConstrainedBox(
+                    constraints: BoxConstraints(
+                      minHeight: availableHeight > 0 ? availableHeight : 0,
                     ),
-                    physics: physics,
-                    children: [
-                      ConstrainedBox(
-                        constraints: BoxConstraints(
-                          minHeight: availableHeight > 0 ? availableHeight : 0,
-                        ),
-                        child: Center(
-                          child: ConstrainedBox(
-                            constraints: const BoxConstraints(maxWidth: 520),
-                            child: Container(
-                              width: double.infinity,
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: AppSpacing.xl,
-                                vertical: 40,
+                    child: Center(
+                      child: ConstrainedBox(
+                        constraints: const BoxConstraints(maxWidth: 520),
+                        child: Container(
+                          width: double.infinity,
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: AppSpacing.xl,
+                            vertical: 40,
+                          ),
+                          decoration: BoxDecoration(
+                            borderRadius: AppRadius.borderDialog,
+                            gradient: LinearGradient(
+                              begin: Alignment.topLeft,
+                              end: Alignment.bottomRight,
+                              colors: [
+                                cs.surfaceContainerHigh.withValues(alpha: 0.6),
+                                cs.surfaceContainerLow.withValues(alpha: 0.4),
+                              ],
+                            ),
+                            border: Border.all(
+                              color: cs.outlineVariant.withValues(alpha: 0.1),
+                            ),
+                          ),
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(
+                                error != null
+                                    ? Icons.cloud_off_rounded
+                                    : (activeSource.isLan
+                                          ? Icons.desktop_windows_rounded
+                                          : Icons.cloud_outlined),
+                                size: 40,
+                                color: error != null ? cs.error : cs.primary,
                               ),
-                              decoration: BoxDecoration(
-                                borderRadius: AppRadius.borderDialog,
-                                gradient: LinearGradient(
-                                  begin: Alignment.topLeft,
-                                  end: Alignment.bottomRight,
-                                  colors: [
-                                    cs.surfaceContainerHigh.withValues(
-                                      alpha: 0.6,
-                                    ),
-                                    cs.surfaceContainerLow.withValues(
-                                      alpha: 0.4,
-                                    ),
-                                  ],
+                              const SizedBox(height: AppSpacing.md),
+                              Text(
+                                i18n.tr(
+                                  error != null
+                                      ? errorLabelKey
+                                      : 'remote_source_empty',
                                 ),
-                                border: Border.all(
-                                  color: cs.outlineVariant.withValues(
-                                    alpha: 0.1,
-                                  ),
-                                ),
+                                textAlign: TextAlign.center,
+                                style: Theme.of(context).textTheme.titleMedium
+                                    ?.copyWith(fontWeight: FontWeight.w700),
                               ),
-                              child: Column(
-                                mainAxisSize: MainAxisSize.min,
+                              const SizedBox(height: AppSpacing.md),
+                              Wrap(
+                                spacing: 8,
+                                runSpacing: 8,
+                                alignment: WrapAlignment.center,
                                 children: [
-                                  Icon(
-                                    error != null
-                                        ? Icons.cloud_off_rounded
-                                        : (activeSource.isLan
-                                              ? Icons.desktop_windows_rounded
-                                              : Icons.cloud_outlined),
-                                    size: 40,
-                                    color: error != null
-                                        ? cs.error
-                                        : cs.primary,
-                                  ),
-                                  const SizedBox(height: AppSpacing.md),
-                                  Text(
-                                    i18n.tr(
-                                      error != null
-                                          ? errorLabelKey
-                                          : 'remote_source_empty',
+                                  AppPillButton(
+                                    style: FilledButton.styleFrom(
+                                      minimumSize: const Size(96, 42),
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 20,
+                                      ),
                                     ),
-                                    textAlign: TextAlign.center,
-                                    style: Theme.of(context)
-                                        .textTheme
-                                        .titleMedium
-                                        ?.copyWith(fontWeight: FontWeight.w700),
+                                    onPressed: _refresh,
+                                    child: Text(i18n.tr('retry')),
                                   ),
-                                  const SizedBox(height: AppSpacing.md),
-                                  Wrap(
-                                    spacing: 8,
-                                    runSpacing: 8,
-                                    alignment: WrapAlignment.center,
-                                    children: [
-                                      AppPillButton(
-                                        style: FilledButton.styleFrom(
-                                          minimumSize: const Size(96, 42),
-                                          padding: const EdgeInsets.symmetric(
-                                            horizontal: 20,
-                                          ),
-                                        ),
-                                        onPressed: _refresh,
-                                        child: Text(i18n.tr('retry')),
+                                  AppPillButton(
+                                    style: FilledButton.styleFrom(
+                                      minimumSize: const Size(96, 42),
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 20,
                                       ),
-                                      AppPillButton(
-                                        style: FilledButton.styleFrom(
-                                          minimumSize: const Size(96, 42),
-                                          padding: const EdgeInsets.symmetric(
-                                            horizontal: 20,
-                                          ),
+                                    ),
+                                    onPressed: () =>
+                                        showAddOrEditRemoteSourceDialog(
+                                          context,
+                                          existing: activeSource,
                                         ),
-                                        onPressed: () =>
-                                            showAddOrEditRemoteSourceDialog(
-                                              context,
-                                              existing: activeSource,
-                                            ),
-                                        child: Text(i18n.tr('edit')),
-                                      ),
-                                    ],
+                                    child: Text(i18n.tr('edit')),
                                   ),
                                 ],
                               ),
-                            ),
+                            ],
                           ),
                         ),
                       ),
-                    ],
-                  );
-                }
+                    ),
+                  ),
+                ],
+              );
+            }
 
                 return CustomScrollView(
                   controller: widget.scrollController,
@@ -855,9 +874,10 @@ class RemoteWorkCardTile extends ConsumerWidget {
 
   Future<void> _togglePin(BuildContext context, WidgetRef ref) async {
     try {
-      await ref
-          .read(remoteLibraryControllerProvider)
-          .toggleWorksPinned(work.sourceId, <String>[work.workId]);
+      await ref.read(remoteLibraryControllerProvider).toggleWorksPinned(
+        work.sourceId,
+        <String>[work.workId],
+      );
     } on HttpException catch (error) {
       if (!context.mounted) return;
       final i18n = ref.read(appLanguageProviderInstanceProvider);
@@ -1256,14 +1276,11 @@ class _RemoteSourceEditDialogState
       if (!mounted) return;
       showAppSnackBar(
         context,
-        i18n.tr(
-          switch (error) {
-            RemoteMediaSourceConflict.duplicate => 'remote_source_duplicate',
-            RemoteMediaSourceConflict.localServer =>
-              'remote_source_local_server',
-            _ => 'network_invalid_value',
-          },
-        ),
+        i18n.tr(switch (error) {
+          RemoteMediaSourceConflict.duplicate => 'remote_source_duplicate',
+          RemoteMediaSourceConflict.localServer => 'remote_source_local_server',
+          _ => 'network_invalid_value',
+        }),
         tone: AppFeedbackTone.destructive,
       );
     } finally {
@@ -1354,9 +1371,9 @@ class _RemoteSourceEditDialogState
                                     if (server.host != server.name)
                                       Text(
                                         server.host,
-                                        style: Theme.of(context)
-                                            .textTheme
-                                            .labelSmall,
+                                        style: Theme.of(
+                                          context,
+                                        ).textTheme.labelSmall,
                                         maxLines: 1,
                                         overflow: TextOverflow.ellipsis,
                                       ),
@@ -1491,7 +1508,10 @@ class _ManageRemoteSourcesDialog extends ConsumerWidget {
                   void editSource() {
                     Navigator.of(context).pop();
                     unawaited(
-                      showAddOrEditRemoteSourceDialog(context, existing: source),
+                      showAddOrEditRemoteSourceDialog(
+                        context,
+                        existing: source,
+                      ),
                     );
                   }
 
@@ -1546,8 +1566,10 @@ class _ManageRemoteSourcesDialog extends ConsumerWidget {
                             message: i18n.tr('removed_prefix', {
                               'name': source.name,
                             }),
-                            batchMessage: (count) =>
-                                i18n.tr('items_removed_count', {'count': count}),
+                            batchMessage: (count) => i18n.tr(
+                              'items_removed_count',
+                              {'count': count},
+                            ),
                             undoLabel: i18n.tr('undo'),
                             failureMessage: i18n.tr('removal_failed'),
                           ),

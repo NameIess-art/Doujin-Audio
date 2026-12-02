@@ -786,7 +786,7 @@ void main() {
   );
 
   test(
-    'seed and paging reload even after an unchanged polling snapshot',
+    'history paging reads only the requested rows and preserves chart data',
     () async {
       final counted = _CountingRepository(repository);
       final service = ListeningActivityService(
@@ -803,12 +803,15 @@ void main() {
           ListeningHistoryEntry(workKey: 'seed:$i', track: _track()),
       ]);
       final first = await service.states.first;
-      expect(first.history, hasLength(40));
+      expect(first.history, hasLength(10));
       expect(first.hasMoreHistory, isTrue);
       expect(await service.countHistory(), 41);
-      await service.loadMoreHistory();
+      await service.loadHistoryPage(4);
       final expanded = await service.states.first;
-      expect(expanded.history, hasLength(41));
+      expect(expanded.historyPage, 4);
+      expect(expanded.history, hasLength(1));
+      expect(expanded.days, same(first.days));
+      expect(counted.historyRequests.last, (offset: 40, limit: 11));
       expect(expanded.hasMoreHistory, isFalse);
       await service.refresh(forceReload: false);
       expect(await service.states.first, same(expanded));
@@ -1217,6 +1220,7 @@ final class _CountingRepository implements ListeningActivityRepository {
   final ListeningActivityRepository delegate;
   int dayReads = 0;
   int historyReads = 0;
+  final historyRequests = <({int offset, int limit})>[];
   bool failHistoryRead = false;
 
   @override
@@ -1245,6 +1249,7 @@ final class _CountingRepository implements ListeningActivityRepository {
     int limit = 40,
   }) async {
     historyReads++;
+    historyRequests.add((offset: offset, limit: limit));
     if (failHistoryRead) throw StateError('history read failed');
     return delegate.loadHistory(offset: offset, limit: limit);
   }

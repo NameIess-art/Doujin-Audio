@@ -965,6 +965,70 @@ void main() {
   );
 
   test(
+    'a shuffled queue edit preserves physical order until shuffle is disabled',
+    () async {
+      configureNextPlayer = (player) => player.reorderOnShuffle = true;
+      final queue = [
+        for (var index = 0; index < 1000; index++)
+          <String, Object?>{
+            'uri': 'https://example.com/shared.wav',
+            'path': 'track/$index',
+          },
+      ];
+      expect(
+        (await bridge.prepareSession(
+          sessionId: 'shuffle',
+          uri: Uri.parse(queue.first['uri']! as String),
+          title: 'current',
+          queue: queue,
+          autoPlay: true,
+          shuffle: true,
+        )).isOk,
+        isTrue,
+      );
+      final player = players.single;
+      final before = player.state.playlist;
+      final current = before.medias[before.index];
+      final removed = before.medias[500];
+      final edited = [
+        queue.first,
+        ...queue.skip(1).take(498),
+        ...queue.skip(500).toList().reversed,
+      ];
+      expect(
+        (await bridge.updateQueue(
+          'shuffle',
+          queue: edited,
+          shuffle: true,
+        )).isOk,
+        isTrue,
+      );
+      expect(player.removes, 1);
+      expect(player.moves, 0);
+      expect(
+        player.state.playlist.medias,
+        orderedEquals(
+          before.medias.where((media) => !identical(media, removed)),
+        ),
+      );
+      expect(
+        player.state.playlist.medias[player.state.playlist.index],
+        same(current),
+      );
+
+      expect((await bridge.setRepeatOne('shuffle', false)).isOk, isTrue);
+      expect(player.state.playlist.medias.first, same(current));
+      expect(player.state.playlist.medias[499], same(before.medias.first));
+      player.advance(499);
+      await Future<void>.delayed(Duration.zero);
+      final session = (await bridge.snapshot()).valueOrNull!.sessions.single;
+      expect(session.path, 'track/999');
+      expect(session.queueIndex, 499);
+      expect(player.opens, 1);
+    },
+  );
+
+  test(
     'gain fade and temporary speed preserve independent saved values',
     () async {
       await prepare('one');
@@ -2907,7 +2971,10 @@ void main() {
 
       await bridge.seek('one', const Duration(seconds: 15));
       await Future<void>.delayed(Duration.zero);
-      expect(emitted.any((s) => s.position == const Duration(seconds: 15)), isTrue);
+      expect(
+        emitted.any((s) => s.position == const Duration(seconds: 15)),
+        isTrue,
+      );
 
       await bridge.prepareSession(
         sessionId: 'two',
@@ -2927,18 +2994,19 @@ void main() {
         ],
         queueRevision: 1,
       );
-      expect((await bridge.snapshot()).valueOrNull!.sessions.last.retainedUris, [
-        'https://example.com/a.mp4',
-        'https://example.com/b.mp4',
-      ]);
+      expect(
+        (await bridge.snapshot()).valueOrNull!.sessions.last.retainedUris,
+        ['https://example.com/a.mp4', 'https://example.com/b.mp4'],
+      );
       await bridge.setStopAfterCurrentTrack('two', true);
       await bridge.setStopAfterCurrentTrack('two', false);
       players.last.advance(1);
       await Future<void>.delayed(Duration.zero);
       await bridge.setVolume('two', 1);
-      expect((await bridge.snapshot()).valueOrNull!.sessions.last.retainedUris, [
-        'https://example.com/b.mp4',
-      ]);
+      expect(
+        (await bridge.snapshot()).valueOrNull!.sessions.last.retainedUris,
+        ['https://example.com/b.mp4'],
+      );
     },
   );
 

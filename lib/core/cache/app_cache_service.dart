@@ -444,17 +444,9 @@ class AppCacheService {
     final target = applicationCacheTrimTargetBytes(maxBytes);
     final scan = IOOverrides.current == null
         ? await Isolate.run(
-            () => _scanCacheRootsSync(
-              rootPaths,
-              collectEntries: true,
-              sortEntries: true,
-            ),
+            () => _scanCacheRootsSync(rootPaths, trimAboveBytes: maxBytes),
           )
-        : _scanCacheRootsSync(
-            rootPaths,
-            collectEntries: true,
-            sortEntries: true,
-          );
+        : _scanCacheRootsSync(rootPaths, trimAboveBytes: maxBytes);
     for (final error in scan.errors) {
       AppLogService.warning('cache_directory_scan_failed', error: error);
     }
@@ -599,11 +591,7 @@ _listDirectoryTreeSync(String rootPath, {bool rethrowRootErrors = false}) {
 }
 
 ({int totalBytes, List<_ScannedCacheEntry> entries, List<String> errors})
-_scanCacheRootsSync(
-  List<String> rootPaths, {
-  bool collectEntries = false,
-  bool sortEntries = false,
-}) {
+_scanCacheRootsSync(List<String> rootPaths, {int? trimAboveBytes}) {
   var totalBytes = 0;
   final entries = <_ScannedCacheEntry>[];
   final errors = <String>[];
@@ -617,7 +605,7 @@ _scanCacheRootsSync(
       for (final entity in root.listSync(recursive: true, followLinks: false)) {
         if (entity is! File) continue;
         try {
-          if (collectEntries) {
+          if (trimAboveBytes != null) {
             final stat = entity.statSync();
             totalBytes += stat.size;
             entries.add((
@@ -636,11 +624,12 @@ _scanCacheRootsSync(
       errors.add(error.toString());
     }
   }
-  if (sortEntries) {
-    entries.sort((a, b) {
-      final order = a.modifiedMicros.compareTo(b.modifiedMicros);
-      return order == 0 ? a.path.compareTo(b.path) : order;
-    });
+  if (trimAboveBytes == null || totalBytes <= trimAboveBytes) {
+    return (totalBytes: totalBytes, entries: const [], errors: errors);
   }
+  entries.sort((a, b) {
+    final order = a.modifiedMicros.compareTo(b.modifiedMicros);
+    return order == 0 ? a.path.compareTo(b.path) : order;
+  });
   return (totalBytes: totalBytes, entries: entries, errors: errors);
 }

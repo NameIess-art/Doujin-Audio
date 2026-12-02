@@ -337,13 +337,13 @@ class _WindowsPlaybackSession {
     _setNativeEntryOrder(ids);
   }
 
-  void _setNativeEntryOrder(List<int> ids) {
+  void _setNativeEntryOrder(List<int> ids, {List<int>? logicalIndices}) {
     if (ids.isEmpty) throw StateError('Current native playlist is empty');
     nativeQueueIndices
       ..clear()
       ..addAll({
         for (var i = 0; i < ids.length; i++)
-          ids[i]: nativeQueueLimited ? index : i,
+          ids[i]: nativeQueueLimited ? index : logicalIndices?[i] ?? i,
       });
   }
 
@@ -415,10 +415,16 @@ class _WindowsPlaybackSession {
       itemKeys.insert(0, previousKey);
       index = 0;
     }
+    final keepRetained =
+        retainCurrent ||
+        ((restoreNativeQueue || identical(queue, previousQueue)) &&
+            this.index == retainedCurrentIndex &&
+            index == retainedCurrentIndex);
     final player = this.player;
     if (player != null && (!nativeQueueLimited || restoreNativeQueue)) {
       // mpv shuffles physical entries; their IDs remain stable even when URIs
       // repeat. Reconcile edits against that order without reopening the decoder.
+      final preserveShuffleOrder = player.state.shuffle && !restoreNativeQueue;
       final ids = await nativeEntryIds(player);
       if (!isCurrent() || !identical(this.player, player)) return;
       final physicalQueue = [
@@ -433,14 +439,19 @@ class _WindowsPlaybackSession {
       opening = true;
       try {
         final available = <(_WindowsQueueEntryKey, Object?), List<int>>{};
+        final tokensByLogicalIndex = List<int?>.filled(
+          previousQueue.length,
+          null,
+        );
         for (var i = 0; i < physicalQueue.length; i++) {
-          if (i == currentToken) continue;
+          tokensByLogicalIndex[nativeQueueIndices[ids[i]]!] = i;
+        }
+        for (final token in tokensByLogicalIndex) {
+          if (token == null || token == currentToken) continue;
+          final item = physicalQueue[token];
           available
-              .putIfAbsent((
-                _queueEntryKey(physicalQueue[i]),
-                physicalQueue[i]['uri'],
-              ), () => [])
-              .add(i);
+              .putIfAbsent((_queueEntryKey(item), item['uri']), () => [])
+              .add(token);
         }
         final cursors = <(_WindowsQueueEntryKey, Object?), int>{};
         final desired = <int?>[];
@@ -460,33 +471,6 @@ class _WindowsPlaybackSession {
           }
         }
         final retained = desired.whereType<int>().toSet();
-        // Keep the longest subsequence already in physical order. A queue-head
-        // drag to the tail then moves that entry once instead of every successor.
-        final tails = <int>[];
-        final predecessors = <int, int?>{};
-        for (final token in desired.whereType<int>()) {
-          var low = 0, high = tails.length;
-          while (low < high) {
-            final middle = (low + high) ~/ 2;
-            if (tails[middle] < token) {
-              low = middle + 1;
-            } else {
-              high = middle;
-            }
-          }
-          predecessors[token] = low == 0 ? null : tails[low - 1];
-          if (low == tails.length) {
-            tails.add(token);
-          } else {
-            tails[low] = token;
-          }
-        }
-        final stationary = <int>{};
-        int? token = tails.lastOrNull;
-        while (token != null) {
-          stationary.add(token);
-          token = predecessors[token];
-        }
         final platform = player.platform;
         final native = platform is NativePlayer ? platform : null;
         // Batch media_kit's Dart playlist state update once across removals,
@@ -553,7 +537,35 @@ class _WindowsPlaybackSession {
               }
               order.insert(index, order.removeAt(0));
             }
-          } else {
+          } else if (!preserveShuffleOrder) {
+            // Keep the longest subsequence already in physical order. A
+            // queue-head drag to the tail then moves that entry only once.
+            final tails = <int>[];
+            final predecessors = <int, int?>{};
+            for (final token in desired) {
+              if (token! < 0) continue;
+              var low = 0, high = tails.length;
+              while (low < high) {
+                final middle = (low + high) ~/ 2;
+                if (tails[middle] < token) {
+                  low = middle + 1;
+                } else {
+                  high = middle;
+                }
+              }
+              predecessors[token] = low == 0 ? null : tails[low - 1];
+              if (low == tails.length) {
+                tails.add(token);
+              } else {
+                tails[low] = token;
+              }
+            }
+            final stationary = <int>{};
+            int? token = tails.lastOrNull;
+            while (token != null) {
+              stationary.add(token);
+              token = predecessors[token];
+            }
             final positions = <int, int>{
               for (var i = 0; i < order.length; i++) order[i]: i,
             };
@@ -614,13 +626,24 @@ class _WindowsPlaybackSession {
             );
           }
         }
-        // The edited physical order now matches the requested logical order.
+        final editedIds = addedItems.isEmpty
+            ? [for (final token in order) ids[token]]
+            : await nativeEntryIds(player);
+        if (!isCurrent() || !identical(this.player, player)) return;
         nativeQueueLimited = false;
-        nativeOrderMatchesLogical = !shuffle;
-        if (addedItems.isEmpty) {
-          _setNativeEntryOrder([for (final token in order) ids[token]]);
+        nativeOrderMatchesLogical = !preserveShuffleOrder;
+        if (preserveShuffleOrder) {
+          final logicalIndicesByToken = {
+            for (var i = 0; i < desired.length; i++) desired[i]!: i,
+          };
+          _setNativeEntryOrder(
+            editedIds,
+            logicalIndices: [
+              for (final token in order) logicalIndicesByToken[token]!,
+            ],
+          );
         } else {
-          await mapNativeEntries(player);
+          _setNativeEntryOrder(editedIds);
         }
       } catch (_) {
         if (isCurrent() && !restoreNativeQueue) {
@@ -632,7 +655,7 @@ class _WindowsPlaybackSession {
               token >= 0 ? physicalQueue[token] : addedItems[-token - 1],
           ];
           this.index = order.indexOf(currentToken);
-          retainedCurrentIndex = retainCurrent ? this.index : null;
+          retainedCurrentIndex = keepRetained ? this.index : null;
           await mapNativeEntries(player);
         }
         rethrow;
@@ -640,12 +663,6 @@ class _WindowsPlaybackSession {
         opening = false;
       }
     }
-    final keepRetained =
-        retainCurrent ||
-        (restoreNativeQueue &&
-            retainedCurrentIndex != null &&
-            this.index == retainedCurrentIndex &&
-            index == retainedCurrentIndex);
     lastQueueInput = null;
     this.queue = items;
     this.index = index;

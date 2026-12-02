@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:collection';
 import 'dart:isolate';
 
 import 'package:flutter/foundation.dart';
@@ -184,6 +185,14 @@ class FilteredLibraryTreeResult {
          _projectLibrarySearchRows(tree, expandedFolderPaths),
        );
 
+  FilteredLibraryTreeResult._prepared({
+    required this.tree,
+    required this.matchCount,
+    required Set<String> expandedFolderPaths,
+    required List<LibrarySearchRow> rows,
+  }) : expandedFolderPaths = UnmodifiableSetView(expandedFolderPaths),
+       initialRows = UnmodifiableListView(rows);
+
   final List<LibraryNode> tree;
   final int matchCount;
   final Set<String> expandedFolderPaths;
@@ -282,26 +291,24 @@ class FilteredLibraryTreeResult {
 
 typedef LibrarySearchRow = ({LibraryNode node, int depth});
 
-List<LibrarySearchRow> _projectLibrarySearchRows(
+Iterable<LibrarySearchRow> _projectLibrarySearchRows(
   List<LibraryNode> tree,
   Set<String> expandedPaths,
-) {
-  final rows = <LibrarySearchRow>[];
-  void addNode(LibraryNode node, int depth) {
-    rows.add((node: node, depth: depth));
+) sync* {
+  Iterable<LibrarySearchRow> rowsFor(LibraryNode node, int depth) sync* {
+    yield (node: node, depth: depth);
     if (node is FolderNode &&
         expandedPaths.isNotEmpty &&
         expandedPaths.contains(PathMatcher.normalize(node.path))) {
       for (final child in node.children) {
-        addNode(child, depth + 1);
+        yield* rowsFor(child, depth + 1);
       }
     }
   }
 
   for (final node in tree) {
-    addNode(node, 0);
+    yield* rowsFor(node, 0);
   }
-  return rows;
 }
 
 AudioLibraryCategorySnapshot? currentLibraryCategorySnapshot({
@@ -356,6 +363,7 @@ class LibrarySearchIndex {
     required int detailRevision,
     required AudioLibraryCategorySnapshot categorySnapshot,
     SearchFilters filters = emptySearchFilters,
+    bool Function()? isActive,
   }) async {
     final key = (tree, structureRevision, detailRevision);
     if (_workerKey != key || _worker?.isClosed != false) {
@@ -366,7 +374,35 @@ class LibrarySearchIndex {
     }
     final worker = _worker!;
     final selection = await worker.search(query, filters);
-    return _projectLibrarySearchSelection(tree, selection);
+    bool isCurrent() => !worker.isClosed && (isActive?.call() ?? true);
+    if (!isCurrent()) throw StateError('Library search was superseded.');
+    final projection = _LibrarySearchProjection(tree, selection.branches);
+    final slice = Stopwatch()..start();
+    for (final _ in projection.steps()) {
+      if (slice.elapsedMicroseconds >= 1000) {
+        await Future<void>.delayed(Duration.zero);
+        if (!isCurrent()) throw StateError('Library search was superseded.');
+        slice.reset();
+      }
+    }
+    final rows = <LibrarySearchRow>[];
+    for (final row in _projectLibrarySearchRows(
+      projection.result,
+      projection.expanded,
+    )) {
+      rows.add(row);
+      if (slice.elapsedMicroseconds >= 1000) {
+        await Future<void>.delayed(Duration.zero);
+        if (!isCurrent()) throw StateError('Library search was superseded.');
+        slice.reset();
+      }
+    }
+    return FilteredLibraryTreeResult._prepared(
+      tree: projection.result,
+      matchCount: selection.matchCount,
+      expandedFolderPaths: projection.expanded,
+      rows: rows,
+    );
   }
 
   void dispose() {
@@ -592,35 +628,53 @@ FilteredLibraryTreeResult _projectLibrarySearchSelection(
   List<LibraryNode> tree,
   _LibrarySearchSelection selection,
 ) {
-  final branches = selection.branches;
-  if (branches == null) {
-    return FilteredLibraryTreeResult(
-      tree: tree,
-      matchCount: selection.matchCount,
-    );
-  }
-  final expanded = <String>{};
-  var offset = 0;
-  LibraryNode project(List<LibraryNode> siblings) {
-    final node = siblings[branches[offset++]];
-    final count = branches[offset++];
-    if (count == 0) return node;
-    final folder = node as FolderNode;
-    expanded.add(PathMatcher.normalize(folder.path));
-    return FolderNode.searchResult(folder, [
-      for (var child = 0; child < count; child++) project(folder.children),
-    ]);
-  }
-
-  final nodes = <LibraryNode>[];
-  while (offset < branches.length) {
-    nodes.add(project(tree));
+  final projection = _LibrarySearchProjection(tree, selection.branches);
+  for (final _ in projection.steps()) {
+    // The synchronous path is used only for small trees.
   }
   return FilteredLibraryTreeResult(
-    tree: List.unmodifiable(nodes),
+    tree: projection.result,
     matchCount: selection.matchCount,
-    expandedFolderPaths: expanded,
+    expandedFolderPaths: projection.expanded,
   );
+}
+
+final class _LibrarySearchProjection {
+  _LibrarySearchProjection(this.tree, this.branches);
+
+  final List<LibraryNode> tree;
+  final List<int>? branches;
+  final expanded = <String>{};
+  final _nodes = <LibraryNode>[];
+  late final result = branches == null ? tree : UnmodifiableListView(_nodes);
+
+  Iterable<Null> steps() sync* {
+    final branches = this.branches;
+    if (branches == null) return;
+    final parents =
+        <({FolderNode folder, int count, List<LibraryNode> children})>[];
+    var offset = 0;
+    while (offset < branches.length) {
+      final siblings = parents.isEmpty ? tree : parents.last.folder.children;
+      var node = siblings[branches[offset++]];
+      final count = branches[offset++];
+      if (count != 0) {
+        final folder = node as FolderNode;
+        expanded.add(PathMatcher.normalize(folder.path));
+        parents.add((folder: folder, count: count, children: []));
+      } else {
+        while (parents.isNotEmpty) {
+          final parent = parents.last;
+          parent.children.add(node);
+          if (parent.children.length < parent.count) break;
+          parents.removeLast();
+          node = FolderNode.searchResult(parent.folder, parent.children);
+        }
+        if (parents.isEmpty) _nodes.add(node);
+      }
+      yield null;
+    }
+  }
 }
 
 final class _LibrarySearchWorker {

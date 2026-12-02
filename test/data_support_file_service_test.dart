@@ -441,11 +441,7 @@ final class _TestDiagnosticReportService extends DiagnosticReportService {
 }
 
 final class _TestBackupService extends DataBackupService {
-  _TestBackupService({
-    this.generate,
-    this.inspect,
-    super.maximumArchiveBytes,
-  });
+  _TestBackupService({this.generate, this.inspect, super.maximumArchiveBytes});
   final Future<File> Function(String)? generate;
   final Future<BackupValidationResult> Function(String)? inspect;
 
@@ -453,8 +449,10 @@ final class _TestBackupService extends DataBackupService {
   Future<File> exportBackup(String outputPath) => generate!(outputPath);
 
   @override
-  Future<BackupValidationResult> inspectAndStageRestore(String archivePath) =>
-      inspect!(archivePath);
+  Future<BackupValidationResult> inspectAndStageRestore(
+    String archivePath, {
+    BackupInspectionResult? inspection,
+  }) => inspect!(archivePath);
 }
 
 final class _TestFilePicker extends FilePickerPlatform {

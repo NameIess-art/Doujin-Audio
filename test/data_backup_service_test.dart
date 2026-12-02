@@ -104,10 +104,12 @@ void main() {
         await File('${rollback.path}/asmr-account.json').writeAsString(
           jsonEncode(AsmrAccountBackupSnapshot(createdAt: date).toJson()),
         );
-        await File('$restorePath/journal.json.part').writeAsString(
-          jsonEncode({'phase': phase, 'createdAt': date.toIso8601String()}),
-        );
-        await File('$restorePath/journal.json').delete();
+        final journal = File('$restorePath/journal.json');
+        final prepared = jsonDecode(await journal.readAsString()) as Map;
+        await File(
+          '${journal.path}.part',
+        ).writeAsString(jsonEncode({...prepared, 'phase': phase}));
+        await journal.delete();
         await current.close();
 
         final outcome = await restorer.applyAtStartup();
@@ -231,9 +233,9 @@ void main() {
               ],
             ),
           ]);
-          final earlier = await backupFor(appDatabase).exportBackup(
-            '${temporaryDirectory.path}/earlier-history.dabackup',
-          );
+          final earlier = await backupFor(
+            appDatabase,
+          ).exportBackup('${temporaryDirectory.path}/earlier-history.dabackup');
           final secondRestore = backupFor(restoredDatabase);
           await secondRestore.inspectAndStageRestore(earlier.path);
           expect((await secondRestore.applyAtStartup())?.succeeded, isTrue);
@@ -442,6 +444,67 @@ void main() {
       expect(unrelated.existsSync(), isTrue);
     },
   );
+
+  test(
+    'staging reuses the confirmed private candidate after the source changes',
+    () async {
+      final service = DataBackupService(
+        database: appDatabase,
+        accountStore: accountStore,
+        appUpdateService: _FakeAppUpdateService(),
+        supportDirectoryProvider: () async => temporaryDirectory,
+        databasesPathProvider: () async => databaseDirectory.path,
+        platformName: 'test-platform',
+      );
+      final source = await service.exportBackup(
+        '${temporaryDirectory.path}/selection.dabackup',
+      );
+      final selection = await service.prepareBackup(source.path);
+      addTearDown(selection.dispose);
+      await source.writeAsString(
+        'the original selection is no longer available',
+      );
+
+      await service.inspectAndStageRestore(source.path, inspection: selection);
+
+      final newProcess = DataBackupService(
+        database: appDatabase,
+        accountStore: accountStore,
+        supportDirectoryProvider: () async => temporaryDirectory,
+        databasesPathProvider: () async => databaseDirectory.path,
+        platformName: 'test-platform',
+      );
+      expect((await newProcess.applyAtStartup())?.succeeded, isTrue);
+    },
+  );
+
+  test('a changed staged database leaves current preferences intact', () async {
+    final service = DataBackupService(
+      database: appDatabase,
+      accountStore: accountStore,
+      appUpdateService: _FakeAppUpdateService(),
+      supportDirectoryProvider: () async => temporaryDirectory,
+      databasesPathProvider: () async => databaseDirectory.path,
+      platformName: 'test-platform',
+    );
+    final source = await service.exportBackup(
+      '${temporaryDirectory.path}/candidate-check.dabackup',
+    );
+    await service.inspectAndStageRestore(source.path);
+    await AppPreferences.setString('themeMode', 'light');
+    final restore = Directory('${temporaryDirectory.path}/backup_restore');
+    final candidate = (await restore.list().toList())
+        .whereType<Directory>()
+        .singleWhere((directory) => directory.path.contains('candidate_'));
+    final database = File('${candidate.path}/database.sqlite');
+    final bytes = await database.readAsBytes();
+    bytes[0] = 0;
+    await database.writeAsBytes(bytes, flush: true);
+
+    final outcome = await service.applyAtStartup();
+    expect(outcome?.errorCode, 'restore_validation_failed');
+    expect(await AppPreferences.getString('themeMode'), 'light');
+  });
 
   test('work cleanup preserves pending restore and rollback files', () async {
     final abandoned = Directory(
@@ -963,11 +1026,10 @@ void main() {
           for (final name in ['preferences.json', 'asmr-account.json']) {
             await File('${rollback.path}/$name').writeAsString('{}');
           }
-          await File('${pending.path}/journal.json').writeAsString(
-            jsonEncode({
-              'phase': 'committing',
-              'createdAt': DateTime.utc(2026, 11, 18).toIso8601String(),
-            }),
+          final journal = File('${pending.path}/journal.json');
+          final prepared = jsonDecode(await journal.readAsString()) as Map;
+          await journal.writeAsString(
+            jsonEncode({...prepared, 'phase': 'committing'}),
           );
           await appDatabase.createPortableSnapshot(localPath);
         }
@@ -1529,9 +1591,8 @@ class _FailingDeleteDirectory implements Directory {
   final Directory _inner;
 
   @override
-  Future<FileSystemEntity> delete({bool recursive = false}) => Future.error(
-    FileSystemException('directory locked', _inner.path),
-  );
+  Future<FileSystemEntity> delete({bool recursive = false}) =>
+      Future.error(FileSystemException('directory locked', _inner.path));
 
   @override
   String get path => _inner.path;

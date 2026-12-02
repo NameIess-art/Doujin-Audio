@@ -475,6 +475,19 @@ class CrossPlatformSyncApplyOutcome {
   final bool historyChanged;
 }
 
+typedef CrossPlatformSyncSnapshot = ({
+  String deviceId,
+  List<SyncTrackStateEntry> tracks,
+  Map<String, Map<String, int>> deviceDayLedger,
+  Map<String, Map<String, Map<String, int>>> deviceWorkDayLedger,
+  List<SyncHistoryWorkEntry> history,
+  Map<String, int> deletedHistory,
+  List<SyncTimeSegmentEntry> timeSegments,
+  Map<String, int> deletedTimeSegments,
+  Map<String, String?> interestSettings,
+  List<SyncWorkStateEntry> workStates,
+});
+
 abstract interface class CrossPlatformSyncRepository {
   Future<String> ensureDeviceId(String Function() generateDeviceId);
 
@@ -505,23 +518,11 @@ abstract interface class CrossPlatformSyncRepository {
 
   Future<Set<(String, String)>> upsertSyncedWorkState(SyncWorkStateEntry entry);
 
-  Future<
-    ({
-      String deviceId,
-      List<SyncTrackStateEntry> tracks,
-      Map<String, Map<String, int>> deviceDayLedger,
-      Map<String, Map<String, Map<String, int>>> deviceWorkDayLedger,
-      List<SyncHistoryWorkEntry> history,
-      Map<String, int> deletedHistory,
-      List<SyncTimeSegmentEntry> timeSegments,
-      Map<String, int> deletedTimeSegments,
-      Map<String, String?> interestSettings,
-      List<SyncWorkStateEntry> workStates,
-    })
-  >
-  exportSnapshot({
+  /// A non-null matching revision allows the repository to omit the snapshot.
+  Future<(Object?, CrossPlatformSyncSnapshot?)> exportSnapshot({
     required String Function() generateDeviceId,
     required Iterable<String> interestSettingKeys,
+    Object? skipIfRevision,
   });
 
   Future<CrossPlatformSyncApplyOutcome> applyMergedSnapshot({
@@ -585,34 +586,24 @@ class NoopCrossPlatformSyncRepository implements CrossPlatformSyncRepository {
   ) async => const <(String, String)>{};
 
   @override
-  Future<
-    ({
-      String deviceId,
-      List<SyncTrackStateEntry> tracks,
-      Map<String, Map<String, int>> deviceDayLedger,
-      Map<String, Map<String, Map<String, int>>> deviceWorkDayLedger,
-      List<SyncHistoryWorkEntry> history,
-      Map<String, int> deletedHistory,
-      List<SyncTimeSegmentEntry> timeSegments,
-      Map<String, int> deletedTimeSegments,
-      Map<String, String?> interestSettings,
-      List<SyncWorkStateEntry> workStates,
-    })
-  >
-  exportSnapshot({
+  Future<(Object?, CrossPlatformSyncSnapshot?)> exportSnapshot({
     required String Function() generateDeviceId,
     required Iterable<String> interestSettingKeys,
+    Object? skipIfRevision,
   }) async => (
-    deviceId: 'noop-device',
-    tracks: const <SyncTrackStateEntry>[],
-    deviceDayLedger: const <String, Map<String, int>>{},
-    deviceWorkDayLedger: const <String, Map<String, Map<String, int>>>{},
-    history: const <SyncHistoryWorkEntry>[],
-    deletedHistory: const <String, int>{},
-    timeSegments: const <SyncTimeSegmentEntry>[],
-    deletedTimeSegments: const <String, int>{},
-    interestSettings: const <String, String?>{},
-    workStates: const <SyncWorkStateEntry>[],
+    null,
+    (
+      deviceId: 'noop-device',
+      tracks: const <SyncTrackStateEntry>[],
+      deviceDayLedger: const <String, Map<String, int>>{},
+      deviceWorkDayLedger: const <String, Map<String, Map<String, int>>>{},
+      history: const <SyncHistoryWorkEntry>[],
+      deletedHistory: const <String, int>{},
+      timeSegments: const <SyncTimeSegmentEntry>[],
+      deletedTimeSegments: const <String, int>{},
+      interestSettings: const <String, String?>{},
+      workStates: const <SyncWorkStateEntry>[],
+    ),
   );
 
   @override

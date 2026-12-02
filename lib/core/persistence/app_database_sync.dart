@@ -152,7 +152,9 @@ extension AppDatabaseSync on AppDatabase {
   Future<String> ensureCrossPlatformSyncDeviceId(
     String Function() generateDeviceId,
   ) => _runDatabaseRead((db) async {
-    return db.transaction((txn) => _ensureSyncDeviceIdInTxn(txn, generateDeviceId));
+    return db.transaction(
+      (txn) => _ensureSyncDeviceIdInTxn(txn, generateDeviceId),
+    );
   });
 
   Future<PersistedSyncTrackRow?> findSyncedTrackState({
@@ -292,18 +294,34 @@ extension AppDatabaseSync on AppDatabase {
     });
   });
 
-  Future<PersistedCrossPlatformSyncSnapshot> exportCrossPlatformSyncSnapshot({
+  Future<(Object, PersistedCrossPlatformSyncSnapshot?)>
+  exportCrossPlatformSyncSnapshot({
     required String Function() generateDeviceId,
     required Iterable<String> interestSettingKeys,
-  }) => _runDatabaseRead((db) async {
-    return db.transaction(
-      (txn) => _exportSyncSnapshotInTxn(
+    Object? skipIfRevision,
+  }) => _runDatabaseRead(
+    (db) => db.transaction((txn) async {
+      // Run both counters on the transaction's connection. total_changes covers
+      // local writes and data_version covers writes by other connections.
+      Future<Object> revision() async => (
+        db,
+        Sqflite.firstIntValue(await txn.rawQuery('SELECT total_changes()')),
+        Sqflite.firstIntValue(await txn.rawQuery('PRAGMA data_version')),
+      );
+
+      if (skipIfRevision != null) {
+        final current = await revision();
+        if (current == skipIfRevision) return (current, null);
+      }
+      final snapshot = await _exportSyncSnapshotInTxn(
         txn,
         generateDeviceId: generateDeviceId,
         interestSettingKeys: interestSettingKeys,
-      ),
-    );
-  });
+      );
+      // Export can also checkpoint the local listening ledgers.
+      return (await revision(), snapshot);
+    }),
+  );
 
   Future<PersistedCrossPlatformSyncApplyResult> applyCrossPlatformSyncData({
     required String Function() generateDeviceId,
@@ -619,11 +637,7 @@ extension AppDatabaseSync on AppDatabase {
         }
         final existingLabelTs = labelUpdatedById[id];
         if (existingLabelTs != null && deletedAt >= existingLabelTs) {
-          batch.delete(
-            'time_segment_labels',
-            where: 'id = ?',
-            whereArgs: [id],
-          );
+          batch.delete('time_segment_labels', where: 'id = ?', whereArgs: [id]);
           labelUpdatedById.remove(id);
           timeSegmentsMerged++;
         }
@@ -681,11 +695,10 @@ extension AppDatabaseSync on AppDatabase {
             whereArgs: [entry.key],
           );
         } else {
-          batch.insert(
-            'app_kv_settings',
-            <String, Object?>{'key': entry.key, 'value': entry.value},
-            conflictAlgorithm: ConflictAlgorithm.replace,
-          );
+          batch.insert('app_kv_settings', <String, Object?>{
+            'key': entry.key,
+            'value': entry.value,
+          }, conflictAlgorithm: ConflictAlgorithm.replace);
         }
       }
 
@@ -1030,11 +1043,10 @@ Future<String> _ensureSyncDeviceIdInTxn(
   final existing = rows.firstOrNull?['value'] as String?;
   if (existing != null && existing.trim().isNotEmpty) return existing.trim();
   final created = generateDeviceId();
-  await txn.insert(
-    'app_kv_settings',
-    <String, Object?>{'key': _crossPlatformSyncDeviceIdKey, 'value': created},
-    conflictAlgorithm: ConflictAlgorithm.replace,
-  );
+  await txn.insert('app_kv_settings', <String, Object?>{
+    'key': _crossPlatformSyncDeviceIdKey,
+    'value': created,
+  }, conflictAlgorithm: ConflictAlgorithm.replace);
   return created;
 }
 
@@ -1113,7 +1125,10 @@ class _LocalTrackIdentityIndex {
   _LocalTrackIdentityIndex(this.tracks) {
     for (final track in tracks) {
       bySyncKey
-          .putIfAbsent(track.identity.syncKey, () => <_LocalTrackSyncCandidate>[])
+          .putIfAbsent(
+            track.identity.syncKey,
+            () => <_LocalTrackSyncCandidate>[],
+          )
           .add(track);
       byStemKey
           .putIfAbsent(
@@ -1345,9 +1360,10 @@ CrossPlatformTrackIdentity? _resolveIdentityForLabelTrackKey(
   final rjInKey = CrossPlatformMediaIdentity.normalizeRjCode(trackKey);
   if (rjInKey != null) {
     final normalized = trackKey.replaceAll('\\', '/');
-    final rjMatch = RegExp(r'RJ\d{6,}', caseSensitive: false).firstMatch(
-      normalized,
-    );
+    final rjMatch = RegExp(
+      r'RJ\d{6,}',
+      caseSensitive: false,
+    ).firstMatch(normalized);
     if (rjMatch != null) {
       final slashAfterWork = normalized.indexOf('/', rjMatch.end);
       if (slashAfterWork >= 0 && slashAfterWork + 1 < normalized.length) {
@@ -1390,15 +1406,11 @@ Future<Map<String, Map<String, int>>> _snapshotDayLedgerInTxn(
     final prevOwn = ownMap[date] ?? 0;
     if (ownMs > prevOwn) {
       ownMap[date] = ownMs;
-      batch.insert(
-        'sync_listening_day_ledger',
-        <String, Object?>{
-          'device_id': localDeviceId,
-          'date': date,
-          'milliseconds': ownMs,
-        },
-        conflictAlgorithm: ConflictAlgorithm.replace,
-      );
+      batch.insert('sync_listening_day_ledger', <String, Object?>{
+        'device_id': localDeviceId,
+        'date': date,
+        'milliseconds': ownMs,
+      }, conflictAlgorithm: ConflictAlgorithm.replace);
       changed = true;
     }
   }
@@ -1450,16 +1462,12 @@ Future<Map<String, Map<String, Map<String, int>>>> _snapshotWorkDayLedgerInTxn(
     final prevOwn = ownWorks[wk] ?? 0;
     if (ownMs > prevOwn) {
       ownWorks[wk] = ownMs;
-      batch.insert(
-        'sync_listening_work_ledger',
-        <String, Object?>{
-          'device_id': localDeviceId,
-          'date': date,
-          'work_key': wk,
-          'milliseconds': ownMs,
-        },
-        conflictAlgorithm: ConflictAlgorithm.replace,
-      );
+      batch.insert('sync_listening_work_ledger', <String, Object?>{
+        'device_id': localDeviceId,
+        'date': date,
+        'work_key': wk,
+        'milliseconds': ownMs,
+      }, conflictAlgorithm: ConflictAlgorithm.replace);
       changed = true;
     }
   }
@@ -1664,9 +1672,10 @@ _mergeIncomingWorkStatesInTxn(
       r['rj_code'] as String?,
     );
     if (rj == null) continue;
-    targetsByRj
-        .putIfAbsent(rj, () => <(String, String)>[])
-        .add((r['target_type'] as String, r['target_path'] as String));
+    targetsByRj.putIfAbsent(rj, () => <(String, String)>[]).add((
+      r['target_type'] as String,
+      r['target_path'] as String,
+    ));
   }
 
   final matchedTargets = <(String, String)>{};
@@ -1802,8 +1811,5 @@ _mergeIncomingWorkStatesInTxn(
     }
   }
 
-  return (
-    updatedDetailTargets: updatedDetailTargets,
-    mergedCount: mergedCount,
-  );
+  return (updatedDetailTargets: updatedDetailTargets, mergedCount: mergedCount);
 }

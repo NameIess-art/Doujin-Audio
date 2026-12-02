@@ -64,7 +64,7 @@ final class ListeningActivityService {
   Timer? _playbackRefreshTimer;
   bool _needsReload = true;
   DateTime? _loadedDay;
-  int _historyLimit = 40;
+  bool _needsHistoryReload = false;
 
   Stream<ListeningActivityView> get states => Stream.multi((events) {
     final subscription = _changes.stream.listen(
@@ -83,14 +83,17 @@ final class ListeningActivityService {
     Iterable<String> workKeys,
   ) => _repository.loadWorkTotalMilliseconds(workKeys);
 
-  Future<void> _serialize(Future<void> Function() action) {
+  Future<void> _serialize(
+    Future<void> Function() action, {
+    bool reportError = true,
+  }) {
     if (_disposeFuture != null) return Future<void>.value();
     final task = _tail.then((_) async {
       if (_disposed) return;
       try {
         await action();
       } catch (error, stack) {
-        _changes.addError(error, stack);
+        if (reportError) _changes.addError(error, stack);
         rethrow;
       }
     });
@@ -275,17 +278,19 @@ final class ListeningActivityService {
         }
       }
     }
-    if (_needsReload) await _reload();
+    if (_needsReload) {
+      await _reload();
+    } else if (_needsHistoryReload) {
+      await _reloadHistory();
+    }
   });
 
   Future<int> countHistory() => _repository.countHistory();
 
-  Future<void> loadMoreHistory({int minimumEntries = 0}) =>
-      _serialize(() async {
-        _historyLimit = math.max(_historyLimit + 40, minimumEntries);
-        _needsReload = true;
-        await _reload();
-      });
+  Future<void> loadHistoryPage(int page) {
+    RangeError.checkNotNegative(page, 'page');
+    return _serialize(() => _reloadHistory(page: page), reportError: false);
+  }
 
   Future<ListeningHistoryEntry?> removeHistoryEntry(String workKey) async {
     ListeningHistoryEntry? removed;
@@ -303,9 +308,9 @@ final class ListeningActivityService {
       });
 
   Future<void> _reloadAfterHistoryEdit() async {
-    _needsReload = true;
+    _needsHistoryReload = true;
     try {
-      await _reload();
+      await _reloadHistory();
     } catch (error, stack) {
       // A failed refresh must not invalidate a successful edit or its undo.
       AppLogService.error(
@@ -319,22 +324,44 @@ final class ListeningActivityService {
 
   Future<void> seedHistory(List<ListeningHistoryEntry> entries) =>
       _serialize(() async {
-        _needsReload = true;
+        _needsHistoryReload = true;
         await _repository.seedHistory(entries);
-        await _reload();
+        await _reloadHistory();
       });
 
   Future<void> _reload() async {
-    final days = await _repository.loadDays();
-    final history = await _repository.loadHistory(limit: _historyLimit + 1);
-    final view = ListeningActivityView(
-      days: List.unmodifiable(days),
-      history: List.unmodifiable(history.take(_historyLimit)),
-      hasMoreHistory: history.length > _historyLimit,
-    );
-    _view = view;
+    final days = List<ListeningDay>.unmodifiable(await _repository.loadDays());
+    await _reloadHistory(days: days);
     _loadedDay = _today();
     _needsReload = false;
+  }
+
+  Future<void> _reloadHistory({int? page, List<ListeningDay>? days}) async {
+    const size = ListeningActivityView.historyPageSize;
+    var index = page ?? _view?.historyPage ?? 0;
+    var history = await _repository.loadHistory(
+      offset: index * size,
+      limit: size + 1,
+    );
+    if (history.isEmpty && index > 0) {
+      // A deletion or a sync may have removed the current last page.
+      final count = await _repository.countHistory();
+      index = count == 0 ? 0 : (count - 1) ~/ size;
+      if (count > 0) {
+        history = await _repository.loadHistory(
+          offset: index * size,
+          limit: size + 1,
+        );
+      }
+    }
+    final view = ListeningActivityView(
+      days: days ?? _view?.days ?? const [],
+      history: List.unmodifiable(history.take(size)),
+      historyPage: index,
+      hasMoreHistory: history.length > size,
+    );
+    _view = view;
+    _needsHistoryReload = false;
     _changes.add(view);
   }
 
@@ -348,10 +375,7 @@ final class ListeningActivityService {
     Map<String, FutureOr<MusicTrack?>> liveTracks,
   ) async {
     final path = work.path ?? work.uri ?? work.key;
-    final live = await liveTracks.putIfAbsent(
-      path,
-      () => _resolveTrack(path),
-    );
+    final live = await liveTracks.putIfAbsent(path, () => _resolveTrack(path));
     final descriptor = work.descriptor;
     if (descriptor != null) {
       final recorded = MusicTrack.fromJson(

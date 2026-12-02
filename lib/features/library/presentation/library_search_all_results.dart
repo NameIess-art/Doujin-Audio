@@ -99,39 +99,8 @@ class _LibrarySearchAllResultsState
     _effectiveSubtitleRevision,
     widget.queryRevision,
   );
-  List<LibrarySearchRow>? _offsetRows;
-  int? _offsetColumnCount;
-  List<double>? _rowOffsets;
-
-  List<double> _offsetsFor(List<LibrarySearchRow> rows, int columnCount) {
-    if (identical(rows, _offsetRows) && _offsetColumnCount == columnCount) {
-      return _rowOffsets!;
-    }
-    _offsetRows = rows;
-    _offsetColumnCount = columnCount;
-    var offset = 0.0;
-    final offsets = <double>[offset];
-    if (columnCount <= 1) {
-      for (final row in rows) {
-        offset += libraryTileExtent(row.node);
-        offsets.add(offset);
-      }
-      return _rowOffsets = offsets;
-    }
-    final rowCount = (rows.length / columnCount).ceil();
-    for (var rowIndex = 0; rowIndex < rowCount; rowIndex++) {
-      var rowExtent = 0.0;
-      for (var column = 0; column < columnCount; column++) {
-        final itemIndex = rowIndex * columnCount + column;
-        if (itemIndex >= rows.length) break;
-        final extent = libraryTileExtent(rows[itemIndex].node);
-        if (extent > rowExtent) rowExtent = extent;
-      }
-      offset += rowExtent;
-      offsets.add(offset);
-    }
-    return _rowOffsets = offsets;
-  }
+  final _rowOffsets = LibraryRowOffsets();
+  int _layoutColumns = 1;
 
   @override
   void didUpdateWidget(covariant LibrarySearchAllResults oldWidget) {
@@ -226,6 +195,7 @@ class _LibrarySearchAllResultsState
           structureRevision: structureRevision,
           detailRevision: detailRevision,
           categorySnapshot: effectiveCategorySnapshot,
+          isActive: isCurrentRequest,
         );
       } else {
         result = _searchIndex.resolve(
@@ -268,10 +238,18 @@ class _LibrarySearchAllResultsState
     }();
     unawaited(
       searchFuture.then<void>(
-        (result) {
+        (result) async {
           if (result == null || !isCurrentRequest()) {
             return;
           }
+          final rows = result.initialRows;
+          await _rowOffsets.prepare(
+            rows: rows,
+            length: rows.length,
+            columns: _layoutColumns,
+            itemExtent: (index) => libraryTileExtent(rows[index].node),
+          );
+          if (!isCurrentRequest()) return;
           UiInteractionCoordinator.instance.scheduleCommit(
             key: _searchCommitKey,
             priority: 5,
@@ -467,9 +445,31 @@ class _LibrarySearchAllResultsState
             final columnCount = canUseGrid
                 ? responsiveLibraryCardColumnCount(constraints.maxWidth)
                 : 1;
+            _layoutColumns = columnCount;
             final offsets = fixedExtents
-                ? _offsetsFor(visibleItems, columnCount)
+                ? _rowOffsets.read(visibleItems, columnCount)
                 : null;
+            if (fixedExtents && offsets == null) {
+              unawaited(
+                _rowOffsets.prepare(
+                  rows: visibleItems,
+                  length: visibleItems.length,
+                  columns: columnCount,
+                  itemExtent: (index) =>
+                      libraryTileExtent(visibleItems[index].node),
+                  onReady: () {
+                    if (mounted &&
+                        identical(
+                          _visibleSearchResult?.initialRows,
+                          visibleItems,
+                        ) &&
+                        _layoutColumns == columnCount) {
+                      setState(() {});
+                    }
+                  },
+                ),
+              );
+            }
             final itemCount = columnCount == 1
                 ? visibleItems.length + errorItemCount
                 : (visibleItems.length / columnCount).ceil();

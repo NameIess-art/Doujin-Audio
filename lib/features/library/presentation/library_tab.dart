@@ -963,39 +963,20 @@ class _LibraryTabState extends ConsumerState<LibraryTab>
                     ? (selectedRemoteSource != null
                           ? Consumer(
                               builder: (context, ref, _) {
-                                final settings = ref
-                                    .watch(settingsStateProvider)
-                                    .value;
-                                final removals = ref.watch(
-                                  undoableRemovalStateProvider,
-                                );
-                                final remoteWorks = ref.watch(
-                                  remoteLibraryControllerProvider.select(
-                                    (c) => c.worksFor(selectedRemoteSource.id),
-                                  ),
-                                );
-                                final visibleRemoteWorks = remoteWorks
-                                    .where(
-                                      (w) => !removals.isHidden(
-                                        remoteWorkRemovalKey(w),
+                                final (works: sortedVisible, :indexById) = ref
+                                    .watch(
+                                      remoteLibraryBrowseProjectionProvider(
+                                        selectedRemoteSource.id,
                                       ),
-                                    )
-                                    .toList(growable: false);
-                                final sortedVisible = sortRemoteLibraryWorks(
-                                  visibleRemoteWorks,
-                                  criterion:
-                                      settings?.librarySortCriterion ??
-                                      LibrarySortCriterion.name,
-                                  ascending:
-                                      settings?.librarySortAscending ?? true,
-                                );
-                                final selectedWorks = sortedVisible
-                                    .where(
-                                      (w) => _selectedRemoteWorkIds.contains(
-                                        w.workId,
-                                      ),
-                                    )
-                                    .toList(growable: false);
+                                    );
+                                final selectedIndices = [
+                                  for (final id in _selectedRemoteWorkIds)
+                                    ?indexById[id],
+                                ]..sort();
+                                final selectedWorks = [
+                                  for (final index in selectedIndices)
+                                    sortedVisible[index],
+                                ];
                                 final allSelected =
                                     sortedVisible.isNotEmpty &&
                                     selectedWorks.length >=

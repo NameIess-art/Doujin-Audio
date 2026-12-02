@@ -54,6 +54,56 @@ List<int> _minimalValidM4aBytes() {
 }
 
 void main() {
+  test('oversized chunked JSON never reaches the destination', () async {
+    final env = await _Environment.create();
+    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    final client = HttpClient();
+    addTearDown(env.dispose);
+    addTearDown(() async {
+      client.close(force: true);
+      await server.close(force: true);
+    });
+    server.listen((request) async {
+      final response = request.response;
+      response.headers.contentType = ContentType.json;
+      final chunk = List.filled(1024 * 1024, 0x20);
+      try {
+        response.write('{"large":"');
+        for (var i = 0; i < 9; i++) {
+          response.add(chunk);
+          await response.flush();
+        }
+        response.write('"}');
+        await response.close();
+      } on IOException {
+        // The client rejects the body before the complete file is sent.
+      }
+    });
+    final service = AsmrDownloadTransferService(
+      store: env.store,
+      outputs: env.outputs,
+      automaticFileRetryDelay: Duration.zero,
+      isDisposed: () => false,
+      isPaused: (_) => false,
+      throwIfCancelled: (_) {},
+      hlsAudioTransfer: env.hls,
+    );
+    final result = await service.downloadItem(
+      PlannedDownloadFile(
+        url: 'http://127.0.0.1:${server.port}/oversized.json',
+        relativePath: 'oversized.json',
+        size: 0,
+      ),
+      workId: env.work.workKey,
+      task: env.task,
+      workRootPath: env.task.workRootPath,
+      conflictPolicy: AsmrDownloadConflictPolicy.overwrite,
+      client: client,
+    );
+    expect(result.saved, isFalse);
+    expect(env.root.listSync(recursive: true).whereType<File>(), isEmpty);
+  });
+
   for (final saf in [false, true]) {
     test(
       'Japanese cover sends its Referer and saves the image (SAF=$saf)',

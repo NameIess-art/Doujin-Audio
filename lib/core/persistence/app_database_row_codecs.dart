@@ -329,63 +329,69 @@ Future<Map<String, List<String>>> _loadAsmrWorkTextValues(
   );
 }
 
+Map<String, Object?> _asmrWorkToRow(AsmrWorkRecord work, {bool? isFavorite}) =>
+    {
+      'work_key': work.workKey,
+      'id': work.id,
+      'resources_json': work.resourcesJson,
+      'title': work.title,
+      'circle_name': work.circleName,
+      'source_id': work.sourceId,
+      'source_type': work.sourceType,
+      'source_url': work.sourceUrl,
+      'cover_url': work.coverUrl,
+      'thumbnail_url': work.thumbnailUrl,
+      'main_cover_url': work.mainCoverUrl,
+      'release_date_ms': work.releaseDate?.millisecondsSinceEpoch,
+      'create_date_ms': work.createDate?.millisecondsSinceEpoch,
+      'duration_ms': work.duration.inMilliseconds,
+      'dl_count': work.dlCount,
+      'review_count': work.reviewCount,
+      'rating': work.rating,
+      'has_subtitle': work.hasSubtitle ? 1 : 0,
+      'is_favorite': (isFavorite ?? work.isFavorite) ? 1 : 0,
+      'listen_status': switch (isFavorite) {
+        true => 'marked',
+        false when work.listenStatus == 'marked' => null,
+        _ => work.listenStatus,
+      },
+      'user_rating': work.userRating,
+      'review_text': work.reviewText,
+      'review_updated_at_ms': work.reviewUpdatedAt?.millisecondsSinceEpoch,
+    };
+
 void _writeAsmrWorkToBatch(
   Batch batch,
   AsmrWorkRecord work, {
   bool? isFavorite,
+  Map<String, Object?>? existingRow,
+  List<String>? existingVoiceActors,
+  List<String>? existingTags,
 }) {
-  batch.insert('asmr_works', {
-    'work_key': work.workKey,
-    'id': work.id,
-    'resources_json': work.resourcesJson,
-    'title': work.title,
-    'circle_name': work.circleName,
-    'source_id': work.sourceId,
-    'source_type': work.sourceType,
-    'source_url': work.sourceUrl,
-    'cover_url': work.coverUrl,
-    'thumbnail_url': work.thumbnailUrl,
-    'main_cover_url': work.mainCoverUrl,
-    'release_date_ms': work.releaseDate?.millisecondsSinceEpoch,
-    'create_date_ms': work.createDate?.millisecondsSinceEpoch,
-    'duration_ms': work.duration.inMilliseconds,
-    'dl_count': work.dlCount,
-    'review_count': work.reviewCount,
-    'rating': work.rating,
-    'has_subtitle': work.hasSubtitle ? 1 : 0,
-    'is_favorite': (isFavorite ?? work.isFavorite) ? 1 : 0,
-    'listen_status': switch (isFavorite) {
-      true => 'marked',
-      false when work.listenStatus == 'marked' => null,
-      _ => work.listenStatus,
-    },
-    'user_rating': work.userRating,
-    'review_text': work.reviewText,
-    'review_updated_at_ms': work.reviewUpdatedAt?.millisecondsSinceEpoch,
-  }, conflictAlgorithm: ConflictAlgorithm.replace);
-  batch.delete(
-    'asmr_work_voice_actors',
-    where: 'work_id = ?',
-    whereArgs: [work.workKey],
-  );
-  for (var i = 0; i < work.voiceActors.length; i++) {
-    batch.insert('asmr_work_voice_actors', {
-      'work_id': work.workKey,
-      'name': work.voiceActors[i],
-      'sort_order': i,
-    }, conflictAlgorithm: ConflictAlgorithm.replace);
+  final row = _asmrWorkToRow(work, isFavorite: isFavorite);
+  if (!mapEquals(row, existingRow)) {
+    batch.insert(
+      'asmr_works',
+      row,
+      conflictAlgorithm: ConflictAlgorithm.replace,
+    );
   }
-  batch.delete(
-    'asmr_work_tags',
-    where: 'work_id = ?',
-    whereArgs: [work.workKey],
-  );
-  for (var i = 0; i < work.tags.length; i++) {
-    batch.insert('asmr_work_tags', {
-      'work_id': work.workKey,
-      'tag': work.tags[i],
-      'sort_order': i,
-    }, conflictAlgorithm: ConflictAlgorithm.replace);
+  void replaceTextValues(String table, String column, List<String> values) {
+    batch.delete(table, where: 'work_id = ?', whereArgs: [work.workKey]);
+    for (final (index, value) in values.indexed) {
+      batch.insert(table, {
+        'work_id': work.workKey,
+        column: value,
+        'sort_order': index,
+      }, conflictAlgorithm: ConflictAlgorithm.replace);
+    }
+  }
+
+  if (!listEquals(work.voiceActors, existingVoiceActors)) {
+    replaceTextValues('asmr_work_voice_actors', 'name', work.voiceActors);
+  }
+  if (!listEquals(work.tags, existingTags)) {
+    replaceTextValues('asmr_work_tags', 'tag', work.tags);
   }
 }
 
@@ -434,10 +440,7 @@ void _deleteUnreferencedAsmrWorksInBatch(Batch batch, {List<String>? workIds}) {
       'asmr_work_tags',
       where: 'work_id NOT IN ($referencedWorkIds)',
     );
-    batch.delete(
-      'asmr_works',
-      where: 'work_key NOT IN ($referencedWorkIds)',
-    );
+    batch.delete('asmr_works', where: 'work_key NOT IN ($referencedWorkIds)');
     return;
   }
   if (workIds.isEmpty) return;
@@ -484,20 +487,29 @@ void _writeAsmrSyncOperationToBatch(
   int sortOrder,
   String accountKey,
 ) {
-  batch.insert('asmr_sync_operations', {
-    'type': operation.type,
-    'work_id': operation.workId,
-    'source_id': operation.sourceId,
-    'created_at_ms': operation.createdAt.millisecondsSinceEpoch,
-    'retry_count': operation.retryCount,
-    'progress': operation.progress,
-    'user_rating': operation.userRating,
-    'review_text': operation.reviewText,
-    'has_review_payload': operation.hasReviewPayload ? 1 : 0,
-    'account_key': accountKey,
-    'sort_order': sortOrder,
-  });
+  batch.insert(
+    'asmr_sync_operations',
+    _asmrSyncOperationToRow(operation, sortOrder, accountKey),
+  );
 }
+
+Map<String, Object?> _asmrSyncOperationToRow(
+  AsmrSyncOperationRecord operation,
+  int sortOrder,
+  String accountKey,
+) => {
+  'type': operation.type,
+  'work_id': operation.workId,
+  'source_id': operation.sourceId,
+  'created_at_ms': operation.createdAt.millisecondsSinceEpoch,
+  'retry_count': operation.retryCount,
+  'progress': operation.progress,
+  'user_rating': operation.userRating,
+  'review_text': operation.reviewText,
+  'has_review_payload': operation.hasReviewPayload ? 1 : 0,
+  'account_key': accountKey,
+  'sort_order': sortOrder,
+};
 
 AsmrWorkRecord _asmrWorkFromRow(
   Map<String, dynamic> row, {
@@ -929,14 +941,16 @@ _loadPlaybackQueueEntriesBySession(
           ${cursor == null ? '' : 'AND (sort_order > ? OR (sort_order = ? AND entry_id > ?))'}
         ORDER BY session_id ASC, sort_order ASC, entry_id ASC
         ${paged ? 'LIMIT 512' : ''}
-      ''', [
-        ...ids,
-        if (cursor != null) ...[
-          cursor['sort_order'],
-          cursor['sort_order'],
-          cursor['entry_id'],
+      ''',
+        [
+          ...ids,
+          if (cursor != null) ...[
+            cursor['sort_order'],
+            cursor['sort_order'],
+            cursor['entry_id'],
+          ],
         ],
-      ]);
+      );
       for (final row in rows) {
         final sessionId = row['session_id'] as String;
         entriesBySession.putIfAbsent(sessionId, () => []).add(row);
@@ -981,14 +995,16 @@ Future<Map<String, List<Map<String, dynamic>>>> _loadQueueTracksByEntry(
           ${cursor == null ? '' : 'AND (entry_id > ? OR (entry_id = ? AND sort_order > ?))'}
         ORDER BY session_id ASC, entry_id ASC, sort_order ASC
         ${paged ? 'LIMIT 512' : ''}
-      ''', [
-        ...ids,
-        if (cursor != null) ...[
-          cursor['entry_id'],
-          cursor['entry_id'],
-          cursor['sort_order'],
+      ''',
+        [
+          ...ids,
+          if (cursor != null) ...[
+            cursor['entry_id'],
+            cursor['entry_id'],
+            cursor['sort_order'],
+          ],
         ],
-      ]);
+      );
       for (final row in rows) {
         final sessionId = row['session_id'] as String;
         final entryId = row['entry_id'] as String;

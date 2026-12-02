@@ -221,30 +221,82 @@ extension AppDatabaseAsmr on AppDatabase {
           ...reviewedById,
           ...favoriteById,
         };
+        final rows = await txn.query('asmr_works');
+        final rowsById = {
+          for (final row in rows) row['work_key'] as String: row,
+        };
+        final retainedIds = workById.keys.where(rowsById.containsKey).toList();
+        final voiceActorsById = await _loadAsmrWorkTextValues(
+          txn,
+          table: 'asmr_work_voice_actors',
+          idColumn: 'work_id',
+          valueColumn: 'name',
+          ids: retainedIds,
+        );
+        final tagsById = await _loadAsmrWorkTextValues(
+          txn,
+          table: 'asmr_work_tags',
+          idColumn: 'work_id',
+          valueColumn: 'tag',
+          ids: retainedIds,
+        );
         for (final work in workById.values) {
           _writeAsmrWorkToBatch(
             batch,
             work,
             isFavorite: favoriteById.containsKey(work.workKey),
+            existingRow: rowsById[work.workKey],
+            existingVoiceActors: voiceActorsById[work.workKey] ?? const [],
+            existingTags: tagsById[work.workKey] ?? const [],
           );
         }
-        _replaceAsmrWorkListMembershipInBatch(
-          batch,
-          'favorites',
-          favoriteById.keys.toList(growable: false),
+        final existingLists = <String, List<String>>{};
+        for (final row in await txn.query(
+          'asmr_work_lists',
+          columns: ['list_type', 'work_id'],
+          orderBy: 'list_type, sort_order',
+        )) {
+          existingLists
+              .putIfAbsent(row['list_type'] as String, () => [])
+              .add(row['work_id'] as String);
+        }
+        var membershipChanged = false;
+        for (final (type, works) in [
+          ('favorites', favoriteById),
+          ('reviewed', reviewedById),
+          ('history', historyById),
+        ]) {
+          final workIds = works.keys.toList(growable: false);
+          if (listEquals(existingLists[type] ?? const [], workIds)) continue;
+          membershipChanged = true;
+          _replaceAsmrWorkListMembershipInBatch(batch, type, workIds);
+        }
+        if (membershipChanged) _deleteUnreferencedAsmrWorksInBatch(batch);
+        final storedOperations = await txn.query(
+          'asmr_sync_operations',
+          where: 'account_key = ?',
+          whereArgs: [accountKey],
+          orderBy: 'sort_order, id',
         );
-        _replaceAsmrWorkListMembershipInBatch(
-          batch,
-          'reviewed',
-          reviewedById.keys.toList(growable: false),
-        );
-        _replaceAsmrWorkListMembershipInBatch(
-          batch,
-          'history',
-          historyById.keys.toList(growable: false),
-        );
-        _deleteUnreferencedAsmrWorksInBatch(batch);
-        _replaceAsmrSyncOperationsInBatch(batch, operations, accountKey);
+        var operationsChanged = storedOperations.length != operations.length;
+        for (
+          var index = 0;
+          !operationsChanged && index < operations.length;
+          index++
+        ) {
+          final expected = _asmrSyncOperationToRow(
+            operations[index],
+            index,
+            accountKey,
+          );
+          final stored = storedOperations[index];
+          operationsChanged = expected.entries.any(
+            (entry) => stored[entry.key] != entry.value,
+          );
+        }
+        if (operationsChanged) {
+          _replaceAsmrSyncOperationsInBatch(batch, operations, accountKey);
+        }
         await batch.commit(noResult: true);
       });
     });

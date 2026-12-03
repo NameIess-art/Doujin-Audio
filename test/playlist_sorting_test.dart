@@ -297,4 +297,38 @@ void main() {
     updateDetail(secondTrack, 'Zeta');
     expect(sortedIds(), ['first', 'second']);
   });
+
+  test('name sorting follows the selected remote work name', () {
+    final first = _session('first');
+    final second = _session('second');
+    final tracks = {
+      for (final (session, title, folder) in [
+        (first, 'First title', 'Z folder'),
+        (second, 'Second title', 'A folder'),
+      ])
+        session.id:
+            testMusicTrack(
+              name: 'Track',
+              path: session.currentTrackPath,
+              groupKey: session.id,
+              groupTitle: title,
+            ).copyWith(
+              remoteMetadataKind: MusicTrack.remoteMetadataKindRemoteSource,
+              remoteMetadata: {'folderName': folder},
+            ),
+    };
+
+    Iterable<String> order(WorkNameDisplay display) => sortPlaylistSessions(
+      sessions: [first, second],
+      criterion: PlaylistSortCriterion.name,
+      ascending: true,
+      groupByLibrary: false,
+      paths: paths,
+      trackForSession: (session) => tracks[session.id],
+      workNameDisplay: display,
+    ).map((session) => session.id);
+
+    expect(order(WorkNameDisplay.workTitle), ['first', 'second']);
+    expect(order(WorkNameDisplay.folderName), ['second', 'first']);
+  });
 }

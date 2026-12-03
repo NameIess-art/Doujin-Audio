@@ -61,6 +61,26 @@ extension AppDatabaseTracks on AppDatabase {
     return compute(_startupTracksFromRows, rows);
   }
 
+  Future<List<MusicTrack>> loadStartupTracksByPath(Set<String> paths) async {
+    if (paths.isEmpty) return const [];
+    final rows = await _runDatabaseRead((db) async {
+      // The full catalog loader reconciles current and legacy exclusions.
+      final excluded = await db.query(
+        'library_entries',
+        columns: ['path'],
+        where: 'state = ?',
+        whereArgs: ['excluded'],
+        limit: 1,
+      );
+      if (excluded.isNotEmpty) return const <Map<String, Object?>>[];
+      return [
+        for (final chunk in _stringChunks(paths.toList(growable: false)))
+          ...await _queryStartupTrackRows(db, paths: chunk),
+      ];
+    });
+    return _startupTracksFromRows(rows);
+  }
+
   Future<MusicTrack?> loadTrackDetail(String path) async {
     return (await loadTrackDetails([path]))[path];
   }

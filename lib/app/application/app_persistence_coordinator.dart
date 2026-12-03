@@ -103,26 +103,33 @@ final class AppPersistenceCoordinator implements PersistedStateReloader {
       if (!isCurrent()) return;
       // A rebuilt Flutter engine reconnects to playback that may still be live.
       // Session restore below reconciles its native snapshot without pausing it.
-      await Future.wait<void>(<Future<void>>[
-        _playback.nativeRepository.setPlaybackBehavior(
-          pauseOnAudioDeviceDisconnect:
-              _settings.audioDeviceDisconnectBehavior ==
-              AudioDeviceDisconnectBehavior.pause,
-          requestAudioFocus:
-              _settings.audioFocusStrategy == AudioFocusStrategy.standard,
-          pauseOnTransientAudioFocusLoss:
-              _settings.transientAudioFocusLossBehavior ==
-              TransientAudioFocusLossBehavior.pause,
-          resumeAfterTransientAudioFocusGain:
-              _settings.interruptionResumeBehavior ==
-              InterruptionResumeBehavior.resume,
-        ),
+      final behaviorReady = _playback.nativeRepository.setPlaybackBehavior(
+        pauseOnAudioDeviceDisconnect:
+            _settings.audioDeviceDisconnectBehavior ==
+            AudioDeviceDisconnectBehavior.pause,
+        requestAudioFocus:
+            _settings.audioFocusStrategy == AudioFocusStrategy.standard,
+        pauseOnTransientAudioFocusLoss:
+            _settings.transientAudioFocusLossBehavior ==
+            TransientAudioFocusLossBehavior.pause,
+        resumeAfterTransientAudioFocusGain:
+            _settings.interruptionResumeBehavior ==
+            InterruptionResumeBehavior.resume,
+      );
+      final catalogReady = _library.loadPersistedState();
+      await Future.wait<void>([
         _library.coverArtworkCacheService.initialize(),
-        _library.loadPersistedState(),
         _timer.loadPersistedState(),
+        behaviorReady.then<void>((_) async {
+          if (!isCurrent()) return;
+          await _playback.loadPersistedState(
+            loadStartupTracks: _library.loadPlaybackStartupTracks,
+            waitForLibraryTracks: () => catalogReady,
+            canApply: isCurrent,
+          );
+        }),
+        catalogReady,
       ]);
-      if (!isCurrent()) return;
-      await _playback.loadPersistedState();
       if (!isCurrent()) return;
       await AppLogService.measureAsync(
         'timer_runtime_load',

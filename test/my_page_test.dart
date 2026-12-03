@@ -48,6 +48,52 @@ void main() {
     await AppPreferences.init();
   });
 
+  testWidgets('returning to My reuses unchanged listening activity', (
+    tester,
+  ) async {
+    UiInteractionCoordinator.instance.resetForTest();
+    addTearDown(UiInteractionCoordinator.instance.resetForTest);
+    final repository = _ListeningRepository();
+    var reads = 0;
+    final activity = ListeningActivityService(
+      repository: repository,
+      readUsage: () async {
+        reads++;
+        return const [];
+      },
+      acknowledgeUsage: (_) async {},
+      resolveTrack: (_) => null,
+      recordInterests: ({required batchId, required contributions}) async {},
+    );
+    final selectedTab = ValueNotifier(3);
+    final fixture = AppRuntimeWidgetTestFixture(listeningActivity: activity);
+    addTearDown(fixture.dispose);
+    addTearDown(selectedTab.dispose);
+    await tester.pumpWidget(
+      fixture.build(
+        MyPage(tabIndex: 3, activeTabIndexListenable: selectedTab),
+        overrides: [
+          listeningActivityServiceProvider.overrideWithValue(activity),
+        ],
+      ),
+    );
+    await pumpUntilUiIdle(tester);
+    await pumpAndSettleWithAsync(tester);
+    expect(reads, 1);
+    expect(repository.dayReads, 1);
+    expect(repository.historyReads, 1);
+
+    selectedTab.value = 0;
+    await tester.pump();
+    selectedTab.value = 3;
+    await pumpUntilUiIdle(tester);
+    await pumpAndSettleWithAsync(tester);
+    expect(reads, 2);
+    expect(repository.dayReads, 1);
+    expect(repository.historyReads, 1);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
   testWidgets(
     'confirmed playback updates history on the open My page',
     (tester) async {
@@ -2528,8 +2574,13 @@ class _ListeningRepository implements ListeningActivityRepository {
 
   List<ListeningDay> days = const [];
   List<ListeningHistoryEntry> history = const [];
+  int dayReads = 0;
+  int historyReads = 0;
   @override
-  Future<List<ListeningDay>> loadDays() async => days;
+  Future<List<ListeningDay>> loadDays() async {
+    dayReads++;
+    return days;
+  }
 
   @override
   Future<Map<String, int>> loadWorkTotalMilliseconds(
@@ -2543,7 +2594,11 @@ class _ListeningRepository implements ListeningActivityRepository {
   Future<List<ListeningHistoryEntry>> loadHistory({
     int offset = 0,
     int limit = 40,
-  }) async => history.skip(offset).take(limit).toList();
+  }) async {
+    historyReads++;
+    return history.skip(offset).take(limit).toList();
+  }
+
   @override
   Future<ListeningHistoryEntry?> removeHistoryEntry(String workKey) async {
     final removed = history

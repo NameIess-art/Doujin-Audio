@@ -44,6 +44,7 @@ class PlaybackSessionSnapshot {
     required this.duration,
     required this.bufferedPosition,
     required this.speed,
+    this.temporarySpeed,
     required this.audioEffects,
     required this.eqCapabilities,
     required this.state,
@@ -80,6 +81,7 @@ class PlaybackSessionSnapshot {
       duration: session.duration,
       bufferedPosition: session.bufferedPosition,
       speed: session.speed,
+      temporarySpeed: session.temporarySpeed,
       audioEffects: session.audioEffects,
       eqCapabilities: session.eqCapabilities,
       state: PlaybackStatus(
@@ -120,6 +122,8 @@ class PlaybackSessionSnapshot {
   final Duration? duration;
   final Duration bufferedPosition;
   final double speed;
+  final double? temporarySpeed;
+  double get effectiveSpeed => temporarySpeed ?? speed;
   final AudioEffectsState audioEffects;
   final EqCapabilities eqCapabilities;
   final PlaybackStatus state;
@@ -160,6 +164,7 @@ class PlaybackSessionSnapshot {
         other.duration == duration &&
         other.bufferedPosition == bufferedPosition &&
         other.speed == speed &&
+        other.temporarySpeed == temporarySpeed &&
         other.audioEffects == audioEffects &&
         other.eqCapabilities == eqCapabilities &&
         other.state == state &&
@@ -193,6 +198,7 @@ class PlaybackSessionSnapshot {
     duration,
     bufferedPosition,
     speed,
+    temporarySpeed,
     audioEffects,
     eqCapabilities,
     state,

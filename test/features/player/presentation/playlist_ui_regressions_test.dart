@@ -884,8 +884,108 @@ Dialogue: 0,0:00:10.00,0:00:14.00,Default,,0,0,0,,Middle line
         expect(repo.temporarySpeedCalls, [2.0, null]);
         expect(feedbackCard, findsNothing);
 
+        final firstAcknowledgement = Completer<void>();
+        repo.nextTemporarySpeedAcknowledgement = firstAcknowledgement.future;
+        final firstHold = await tester.startGesture(surfaceRect.center);
+        await tester.pump(kLongPressTimeout + const Duration(milliseconds: 50));
+        await firstHold.up();
+        await tester.pump();
+        final secondHold = await tester.startGesture(surfaceRect.center);
+        await tester.pump(kLongPressTimeout + const Duration(milliseconds: 50));
+        expect(repo.temporarySpeedCalls, [2.0, null, 2.0]);
+        firstAcknowledgement.complete();
+        await tester.pump();
+        expect(repo.temporarySpeedCalls, [2.0, null, 2.0, null, 2.0]);
+        expect(session.temporarySpeed, 2.0);
+        expectPureCircularFeedback(Icons.speed_rounded, hasProgressRing: false);
+        await secondHold.up();
+        await tester.pump();
+        expect(repo.temporarySpeedCalls, [2.0, null, 2.0, null, 2.0, null]);
+        expect(session.temporarySpeed, isNull);
+
         await tester.pumpWidget(const SizedBox.shrink());
         await tester.pump(const Duration(milliseconds: 200));
+      },
+      variant: TargetPlatformVariant.only(TargetPlatform.android),
+    );
+
+    testWidgets(
+      'fullscreen video continues from the last rect after rotation',
+      (tester) async {
+        tester.view.physicalSize = const Size(400, 800);
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.reset);
+        final fixture = AppRuntimeWidgetTestFixture(
+          providedNativePlaybackRepository: _AcceptingPlaybackRepository(),
+        );
+        addTearDown(fixture.dispose);
+        final video = testMusicTrack(
+          name: 'Rotation',
+          path: '/videos/rotation.mp4',
+          groupKey: '/videos',
+          groupTitle: 'Videos',
+        ).copyWith(isVideo: true);
+        fixture.library.addTracks([video], persist: false);
+        final session = fixture.playback.createTrackSession(video)
+          ..loadedPath = video.path;
+        addTearDown(session.shutdown);
+        fixture.playback.publishSessionState(session.id);
+        final orientation = AppOrientationController(
+          setPreferredOrientations: (_) async {},
+          setSystemUiMode: (_) async {},
+        );
+        final lease = await orientation.enterVideoFullscreen();
+        addTearDown(lease.release);
+        final animation = AnimationController(
+          vsync: tester,
+          duration: const Duration(seconds: 1),
+        );
+        final videoKey = GlobalKey();
+        final videoSurface = find.byKey(videoKey);
+        unawaited(animation.forward());
+        await tester.pumpWidget(
+          fixture.build(
+            SessionVideoFullscreenPage(
+              sessionId: session.id,
+              trackPath: video.path,
+              fullscreenLease: lease,
+              routeAnimation: animation,
+              videoSurfaceKey: videoKey,
+              resolveInlineRect: (size) => size.width < size.height
+                  ? const Rect.fromLTWH(20, 120, 200, 150)
+                  : const Rect.fromLTWH(360, 64, 230, 120),
+            ),
+          ),
+        );
+        await tester.pump(const Duration(milliseconds: 300));
+        final before = tester.getRect(videoSurface);
+        tester.view.physicalSize = const Size(800, 400);
+        await tester.pump();
+        final after = tester.getRect(videoSurface);
+        expect(after.left, closeTo(before.left * 2, 0.01));
+        expect(after.top, closeTo(before.top / 2, 0.01));
+        expect(after.width, closeTo(before.width * 2, 0.01));
+        expect(after.height, closeTo(before.height / 2, 0.01));
+        await tester.pump(const Duration(milliseconds: 700));
+        expect(
+          tester.getRect(videoSurface),
+          const Rect.fromLTWH(0, 0, 800, 400),
+        );
+        unawaited(animation.reverse());
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 350));
+        final beforeExitRotation = tester.getRect(videoSurface);
+        tester.view.physicalSize = const Size(400, 800);
+        await tester.pump();
+        final afterExitRotation = tester.getRect(videoSurface);
+        expect(afterExitRotation.left, closeTo(beforeExitRotation.left / 2, 0.01));
+        expect(afterExitRotation.top, closeTo(beforeExitRotation.top * 2, 0.01));
+        expect(afterExitRotation.width, closeTo(beforeExitRotation.width / 2, 0.01));
+        expect(afterExitRotation.height, closeTo(beforeExitRotation.height * 2, 0.01));
+        await tester.pump(const Duration(milliseconds: 650));
+        expect(tester.getRect(videoSurface), const Rect.fromLTWH(20, 120, 200, 150));
+        await tester.pumpWidget(const SizedBox.shrink());
+        animation.dispose();
       },
       variant: TargetPlatformVariant.only(TargetPlatform.android),
     );
@@ -1458,6 +1558,66 @@ Dialogue: 0,0:00:10.00,0:00:14.00,Default,,0,0,0,,Middle line
         expect(fixture.playback.hasSession(session2.id), isFalse);
         expect(fixture.settings.pinnedPlaylistSessionIds, isEmpty);
       },
+    );
+
+    testWidgets(
+      'SessionProgressBar cancels an active pointer scrub without seeking',
+      (tester) async {
+        final fixture = AppRuntimeWidgetTestFixture(
+          providedNativePlaybackRepository: _AcceptingPlaybackRepository(),
+        );
+        addTearDown(fixture.dispose);
+        final track = testMusicTrack(
+          name: 'Seek cancel',
+          path: '/music/seek_cancel.mp3',
+          groupKey: '/music',
+          groupTitle: 'Music',
+        );
+        fixture.library.addTracks([track], persist: false);
+        final session = fixture.playback.createTrackSession(track)
+          ..duration = const Duration(minutes: 5)
+          ..lastKnownPosition = const Duration(minutes: 1);
+        addTearDown(session.shutdown);
+        fixture.playback.publishSessionState(session.id);
+        var cancellations = 0;
+        final manualSeeks = <Duration>[];
+        await tester.pumpWidget(
+          fixture.build(
+            Center(
+              child: SizedBox(
+                width: 320,
+                child: SessionProgressBar(
+                  session: fixture.playback.sessionSnapshotById(session.id)!,
+                  playback: fixture.playback,
+                  onSeekCancel: () => cancellations++,
+                  onManualSeek: manualSeeks.add,
+                ),
+              ),
+            ),
+          ),
+        );
+        final slider = find.byType(Slider);
+        final drag = await tester.startGesture(tester.getCenter(slider));
+        await drag.moveBy(const Offset(24, 0));
+        await drag.moveBy(const Offset(32, 0));
+        await tester.pump();
+        expect(tester.widget<Slider>(slider).value, greaterThan(60000));
+
+        await drag.cancel();
+        await tester.pump();
+        expect(cancellations, 1);
+        expect(manualSeeks, isEmpty);
+        expect(tester.widget<Slider>(slider).value, 60000);
+        await tester.tapAt(tester.getCenter(slider) + const Offset(16, 0));
+        await tester.pump();
+        expect(manualSeeks, hasLength(1));
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.pump(const Duration(seconds: 1));
+      },
+      variant: const TargetPlatformVariant({
+        TargetPlatform.android,
+        TargetPlatform.windows,
+      }),
     );
 
     testWidgets(
@@ -2036,6 +2196,7 @@ Dialogue: 0,0:00:10.00,0:00:14.00,Default,,0,0,0,,Middle line
 
 class _AcceptingPlaybackRepository extends NativePlaybackRepository {
   final List<double?> temporarySpeedCalls = <double?>[];
+  Future<void>? nextTemporarySpeedAcknowledgement;
 
   @override
   void startListening() {}
@@ -2075,6 +2236,9 @@ class _AcceptingPlaybackRepository extends NativePlaybackRepository {
     double? speed,
   ) async {
     temporarySpeedCalls.add(speed);
+    final acknowledgement = nextTemporarySpeedAcknowledgement;
+    nextTemporarySpeedAcknowledgement = null;
+    if (acknowledgement != null) await acknowledgement;
     return const NativeSuccess();
   }
 

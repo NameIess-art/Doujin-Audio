@@ -17,6 +17,45 @@ void main() {
   });
 
   group('TimerFacade', () {
+    testWidgets('wheel draft edits persist only the settled value', (
+      tester,
+    ) async {
+      final preferences = await SharedPreferences.getInstance();
+      final writes = <String>[];
+      final timer = TimerFacade.create(
+        preferencesLoader: () async =>
+            _TrackingSharedPreferences(preferences, onSetString: writes.add),
+      );
+      addTearDown(timer.dispose);
+
+      for (final minute in [31, 32, 33]) {
+        timer.setTimerDraft(
+          TimerMode.manual,
+          Duration(minutes: minute),
+          coalesce: true,
+        );
+        await tester.pump(const Duration(milliseconds: 40));
+      }
+      expect(writes, isEmpty);
+      await tester.pump(const Duration(milliseconds: 160));
+      expect(writes, ['timer_settings_v1']);
+      final encoded = preferences.getString(writes.single)!;
+      expect(jsonDecode(encoded)['timerDraftDurationMs'], 33 * 60 * 1000);
+
+      timer.setTimerDraft(
+        TimerMode.trigger,
+        const Duration(minutes: 34),
+        coalesce: true,
+      );
+      await timer.flushTimerDraft();
+      await tester.pump(const Duration(milliseconds: 160));
+      expect(writes, hasLength(2));
+      expect(
+        jsonDecode(preferences.getString(writes.last)!)['timerDraftDurationMs'],
+        34 * 60 * 1000,
+      );
+    });
+
     testWidgets(
       'ordinary countdown only writes fade at transitions and during fade',
       (tester) async {

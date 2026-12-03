@@ -32,14 +32,7 @@ final class LibraryCatalogWriteCoordinator {
   final void Function() _syncStateSlice;
   void Function(List<String>)? _trackRemovalHandler;
   _LibraryBatchSnapshot? _batchBefore;
-  final _refreshTrackWrites = LibraryService.createPathIndex<MusicTrack>();
-  final _refreshEntryWrites =
-      LibraryService.createPathIndex<Map<String, LibraryEntry>>();
-  final _refreshRemovedTracks = LibraryService.createPathIndex<MusicTrack>();
-  final _refreshRemovedEntries =
-      LibraryService.createPathIndex<Map<String, LibraryEntry>>();
-  final _refreshFolderWrites = LibraryService.createPathIndex<bool>();
-  bool _stagedRefresh = false;
+  _StagedRefreshRollback? _stagedRefresh;
   final _removedTrackPaths = LibraryService.createPathSet();
   final _removedEntryPaths = LibraryService.createPathIndex<Set<String>>();
   bool _batchExclusionsChanged = false;
@@ -127,7 +120,7 @@ final class LibraryCatalogWriteCoordinator {
     _service.replaceLibraryEntries(entries);
     if (refreshWrite) {
       for (final entry in entries) {
-        _refreshEntryWrites.putIfAbsent(
+        _stagedRefresh!.entryWrites.putIfAbsent(
           PathMatcher.normalize(entry.libraryPath),
           LibraryService.createPathIndex<LibraryEntry>,
         )[PathMatcher.normalize(entry.path)] = _service.libraryEntryForPath(
@@ -372,7 +365,9 @@ final class LibraryCatalogWriteCoordinator {
 
   Future<void> beginStagedLibraryRefresh() async {
     await beginLibraryBatch(snapshotAllEntries: false);
-    _stagedRefresh = true;
+    _stagedRefresh = _StagedRefreshRollback();
+    _service.stagedOriginalTracks =
+        LibraryService.createPathIndex<MusicTrack?>();
   }
 
   int applyStagedLibraryRefreshChunk({
@@ -389,6 +384,7 @@ final class LibraryCatalogWriteCoordinator {
     Iterable<String> removeEntryPaths = const <String>[],
     bool persist = true,
   }) {
+    final rollback = _stagedRefresh!;
     // Isolate results may predate an exclusion or its undo.
     final currentExclusions = _service.libraryExclusionMatcherForLibrary(
       libraryRoot,
@@ -414,7 +410,7 @@ final class LibraryCatalogWriteCoordinator {
     final activeTracks = activeTracksMap.values.toList(growable: false);
     for (final folderPath in removeWatchedFolders) {
       removeWatchedFolder(folderPath, notify: false);
-      _refreshFolderWrites[PathMatcher.normalize(folderPath)] = false;
+      rollback.folderWrites[PathMatcher.normalize(folderPath)] = false;
     }
     final tracksForEntries = entrySnapshot != null
         ? entryTracks
@@ -433,20 +429,20 @@ final class LibraryCatalogWriteCoordinator {
     for (final folderPath in addWatchedFolders) {
       if (currentExclusions.isExcluded(folderPath)) continue;
       addWatchedFolder(folderPath, notify: false);
-      _refreshFolderWrites[PathMatcher.normalize(folderPath)] = true;
+      rollback.folderWrites[PathMatcher.normalize(folderPath)] = true;
     }
     final beforeCount = _service.library.length;
     if (activeTracks.isNotEmpty) {
       addOrReplaceTracks(activeTracks, persist: persist, recordEntries: false);
       for (final track in activeTracks) {
         final current = _service.libraryByPath[track.path];
-        if (current != null) _refreshTrackWrites[current.path] = current;
+        if (current != null) rollback.trackWrites[current.path] = current;
       }
     }
     final tracksToRemove = removeTrackPaths.toList(growable: false);
     for (final trackPath in tracksToRemove) {
       final current = _service.libraryByPath[trackPath];
-      if (current != null) _refreshRemovedTracks[trackPath] = current;
+      if (current != null) rollback.removedTracks[trackPath] = current;
     }
     if (tracksToRemove.isNotEmpty) removeTracksByPath(tracksToRemove);
     final entriesToRemove = removeEntryPaths.toList(growable: false);
@@ -454,7 +450,7 @@ final class LibraryCatalogWriteCoordinator {
       for (final entryPath in entriesToRemove) {
         final current = _service.libraryEntryForPath(libraryRoot, entryPath);
         if (current == null) continue;
-        _refreshRemovedEntries.putIfAbsent(
+        rollback.removedEntries.putIfAbsent(
           PathMatcher.normalize(libraryRoot),
           LibraryService.createPathIndex<LibraryEntry>,
         )[PathMatcher.normalize(entryPath)] = current;
@@ -470,8 +466,10 @@ final class LibraryCatalogWriteCoordinator {
     if (before == null) return Future<void>.value();
     _batchBefore = null;
     final changed = _service.libraryBatchChanged;
-    final affected = changed ? _affectedTracks(before) : const <MusicTrack>[];
-    final rollback = _captureRefreshRollback();
+    final affected = changed
+        ? _diffStagedTracks().affected
+        : const <MusicTrack>[];
+    final rollback = _stagedRefresh!;
     final resetGeneration = _batchResetGeneration;
     _rollbackRefreshWrites(before, rollback);
     _service.libraryBatchDepth = 0;
@@ -484,24 +482,6 @@ final class LibraryCatalogWriteCoordinator {
       _coverArtwork()?.invalidateCatalogTracks(affected);
     });
   }
-
-  _StagedRefreshRollback _captureRefreshRollback() => _StagedRefreshRollback(
-    trackWrites: LibraryService.createPathIndex<MusicTrack>(
-      _refreshTrackWrites,
-    ),
-    entryWrites: LibraryService.createPathIndex<Map<String, LibraryEntry>>({
-      for (final entry in _refreshEntryWrites.entries)
-        entry.key: LibraryService.createPathIndex<LibraryEntry>(entry.value),
-    }),
-    removedTracks: LibraryService.createPathIndex<MusicTrack>(
-      _refreshRemovedTracks,
-    ),
-    removedEntries: LibraryService.createPathIndex<Map<String, LibraryEntry>>({
-      for (final entry in _refreshRemovedEntries.entries)
-        entry.key: LibraryService.createPathIndex<LibraryEntry>(entry.value),
-    }),
-    folderWrites: LibraryService.createPathIndex<bool>(_refreshFolderWrites),
-  );
 
   void _rollbackRefreshWrites(
     _LibraryBatchSnapshot before,
@@ -642,9 +622,8 @@ final class LibraryCatalogWriteCoordinator {
     final before = _batchBefore!;
     _batchBefore = null;
     final didChangeLibrary = _service.libraryBatchChanged;
-    final stagedRefresh = _stagedRefresh;
+    final refreshRollback = _stagedRefresh;
     final saveExclusions = _batchExclusionsChanged;
-    final refreshRollback = stagedRefresh ? _captureRefreshRollback() : null;
     final entriesToPersist = _service.libraryBatchPersistEntriesByKey.values
         .map(
           (entry) =>
@@ -671,7 +650,9 @@ final class LibraryCatalogWriteCoordinator {
       ...removedEntries.values.expand((paths) => paths),
     });
     final diff = didChangeLibrary || candidateRemovedTracks.isNotEmpty
-        ? _diffBatchTracks(before)
+        ? (refreshRollback == null
+              ? _diffBatchTracks(before)
+              : _diffStagedTracks())
         : null;
     final removedFromBefore = candidateRemovedTracks.isEmpty
         ? const <String>{}
@@ -685,7 +666,11 @@ final class LibraryCatalogWriteCoordinator {
             !_service.libraryByPath.containsKey(path))
           path,
     ];
-    if (didChangeLibrary) _service.syncGroupOrderFromLibrary();
+    if (didChangeLibrary) {
+      _service.syncGroupOrderFromLibrary(
+        originalTracks: _service.stagedOriginalTracks,
+      );
+    }
     final shouldCommit =
         _persistenceCoordinator.enabled &&
         (didChangeLibrary ||
@@ -716,8 +701,8 @@ final class LibraryCatalogWriteCoordinator {
           rethrow;
         }
         final affected = diff?.affected ?? _affectedTracks(before);
-        if (stagedRefresh) {
-          _rollbackRefreshWrites(before, refreshRollback!);
+        if (refreshRollback != null) {
+          _rollbackRefreshWrites(before, refreshRollback);
         } else {
           before.restore(_service);
         }
@@ -742,6 +727,22 @@ final class LibraryCatalogWriteCoordinator {
 
   List<MusicTrack> _affectedTracks(_LibraryBatchSnapshot before) =>
       _diffBatchTracks(before).affected;
+
+  ({List<MusicTrack> affected, List<String> removedPaths}) _diffStagedTracks() {
+    final affected = <MusicTrack>[];
+    final removedPaths = <String>[];
+    for (final entry in _service.stagedOriginalTracks!.entries) {
+      final previous = entry.value;
+      final current = _service.libraryByPath[entry.key];
+      if (identical(previous, current)) continue;
+      if (current != null) affected.add(current);
+      if (previous != null) {
+        affected.add(previous);
+        if (current == null) removedPaths.add(previous.path);
+      }
+    }
+    return (affected: affected, removedPaths: removedPaths);
+  }
 
   ({List<MusicTrack> affected, List<String> removedPaths}) _diffBatchTracks(
     _LibraryBatchSnapshot before,
@@ -826,16 +827,12 @@ final class LibraryCatalogWriteCoordinator {
   void _clearBatch() {
     _service
       ..libraryBatchChanged = false
+      ..stagedOriginalTracks = null
       ..libraryBatchPersistTracks.clear()
       ..libraryBatchPersistEntriesByKey.clear();
     _removedTrackPaths.clear();
     _removedEntryPaths.clear();
-    _refreshTrackWrites.clear();
-    _refreshEntryWrites.clear();
-    _refreshRemovedTracks.clear();
-    _refreshRemovedEntries.clear();
-    _refreshFolderWrites.clear();
-    _stagedRefresh = false;
+    _stagedRefresh = null;
     _batchExclusionsChanged = false;
   }
 
@@ -949,17 +946,11 @@ final class _LibraryBatchSnapshot {
 }
 
 final class _StagedRefreshRollback {
-  const _StagedRefreshRollback({
-    required this.trackWrites,
-    required this.entryWrites,
-    required this.removedTracks,
-    required this.removedEntries,
-    required this.folderWrites,
-  });
-
-  final Map<String, MusicTrack> trackWrites;
-  final Map<String, Map<String, LibraryEntry>> entryWrites;
-  final Map<String, MusicTrack> removedTracks;
-  final Map<String, Map<String, LibraryEntry>> removedEntries;
-  final Map<String, bool> folderWrites;
+  final trackWrites = LibraryService.createPathIndex<MusicTrack>();
+  final entryWrites =
+      LibraryService.createPathIndex<Map<String, LibraryEntry>>();
+  final removedTracks = LibraryService.createPathIndex<MusicTrack>();
+  final removedEntries =
+      LibraryService.createPathIndex<Map<String, LibraryEntry>>();
+  final folderWrites = LibraryService.createPathIndex<bool>();
 }

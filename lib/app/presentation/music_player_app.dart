@@ -705,11 +705,14 @@ class _MusicPlayerAppState extends ConsumerState<MusicPlayerApp>
       final navigatorContext = _navigatorKey.currentContext;
       if (navigatorContext == null || !navigatorContext.mounted) return;
       final language = _languageProvider;
+      String workTitle() => ref
+          .read(workNameDisplayProvider)
+          .resolve(workTitle: prompt.workTitle, folderName: prompt.folderName);
       showAppSnackBar(
         navigatorContext,
         language
             .tr('work_auto_listened_toast')
-            .replaceAll('{title}', prompt.workTitle),
+            .replaceAll('{title}', workTitle()),
         tone: AppFeedbackTone.success,
         icon: Icons.task_alt_rounded,
         isUndoAction: true,
@@ -721,7 +724,7 @@ class _MusicPlayerAppState extends ConsumerState<MusicPlayerApp>
           unawaited(() async {
             final draft = await showWorkReviewEditPanel(
               context: navigatorContext,
-              workTitle: prompt.workTitle,
+              workTitle: workTitle(),
               initialStatus: WorkListenStatus.listened,
               initialUserRating: prompt.userRating,
               initialReviewText: prompt.reviewText,

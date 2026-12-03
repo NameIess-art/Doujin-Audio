@@ -1,6 +1,11 @@
 import '../../../core/media/music_track.dart';
 import 'library_entry.dart';
 
+/// Optional exact-path lookup before rebuilding the in-memory catalog.
+abstract interface class LibraryStartupTrackStorage {
+  Future<List<MusicTrack>> loadStartupTracksByPath(Set<String> paths);
+}
+
 abstract interface class LibraryPersistenceRepository {
   Future<List<MusicTrack>> loadAllTracks();
   Future<List<MusicTrack>> loadTrackSummaries();

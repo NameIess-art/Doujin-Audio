@@ -174,10 +174,15 @@ void main() {
           expect(route.isCurrent, isTrue);
           expect(route.opaque, isTrue);
           expect(homePaintSizes, isEmpty);
+          final waitingFeedback = tester.widget<AnimatedOpacity>(
+            find.byKey(const ValueKey('session_detail_restoring_portrait')),
+          );
           if (action == 'drag') {
+            expect(waitingFeedback.opacity, 0);
             expect(calls, isEmpty);
             expect(route.preparingForExit, isFalse);
           } else {
+            expect(waitingFeedback.opacity, 1);
             expect(calls, [AppOrientationPolicy.portrait.allowedOrientations]);
             expect(route.preparingForExit, isTrue);
             if (opensWork || opensSearch) {

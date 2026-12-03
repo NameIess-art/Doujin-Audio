@@ -58,6 +58,21 @@ extension PlaybackCommandRestore on PlaybackCommandCoordinator {
           ? snapshot.copyWith(hasRetainedUrisPayload: false)
           : snapshot;
       final session = _sessions[snapshot.sessionId]!;
+      final nativePath = snapshot.resolvedPath;
+      // A changed native item can refer to a catalog path outside the session
+      // preview. Wait for membership information before normalizing that path.
+      if (nativePath != null &&
+          !PathMatcher.equalsNormalized(nativePath, session.currentTrackPath) &&
+          session.trackForPath(nativePath) == null) {
+        final ready = _playbackFacade.waitForStartupLibraryTracks();
+        if (ready != null) {
+          await ready;
+          if (canApply?.call() == false ||
+              !identical(_sessions[session.id], session)) {
+            continue;
+          }
+        }
+      }
       if (session.queueLoadingRequired ||
           _nativeSnapshotsWaitingForQueue.containsKey(session)) {
         await _applyNativeSnapshotAfterQueueLoad(

@@ -83,6 +83,11 @@ abstract interface class WorkDirectorySource {
   Future<WorkDirectorySnapshot> load();
 }
 
+abstract interface class BrowsableWorkDirectory implements WorkDirectorySource {
+  WorkDirectorySource atPath(List<String> segments);
+  Future<WorkDirectorySnapshot> loadComplete();
+}
+
 // Weak keys release derived directories with their source snapshots.
 final _directoryBuilds = Expando<_WorkDirectoryBuild>();
 

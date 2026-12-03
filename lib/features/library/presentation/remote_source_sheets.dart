@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:flutter/foundation.dart' show compute;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -9,7 +10,6 @@ import '../../../app/state/app_runtime_providers.dart';
 import '../../../app/theme/app_design_tokens.dart';
 import '../../../app/theme/app_styles.dart';
 import '../../../core/media/audio_detail.dart';
-import '../../../core/media/natural_sort.dart';
 import '../../../core/media/search_query_utils.dart';
 import '../../../core/ui/undoable_removal_service.dart';
 import '../../../core/ui/visual_settings_providers.dart';
@@ -29,6 +29,7 @@ import '../../asmr/presentation/asmr_download_page.dart';
 import '../../settings/application/settings_state.dart';
 import '../../settings/presentation/settings_providers.dart';
 import '../application/lan_discovery_service.dart';
+import '../application/library_sorting.dart';
 import '../domain/remote_media_source.dart';
 import 'library_providers.dart';
 import 'library_tab_empty_scan.dart';
@@ -88,26 +89,6 @@ final class _ManageRemoteSourcesAction extends _SourceMenuAction {
 class LibrarySourceMenuButton extends ConsumerWidget {
   const LibrarySourceMenuButton({super.key});
 
-  Future<void> _selectRemoteSourceIfReachable(
-    BuildContext context,
-    WidgetRef ref,
-    String sourceId,
-  ) async {
-    final controller = ref.read(remoteLibraryControllerProvider);
-    final reachable = await controller.probeSourceConnection(sourceId);
-    if (!reachable) {
-      if (!context.mounted) return;
-      final i18n = ref.read(appLanguageProviderInstanceProvider);
-      showAppSnackBar(
-        context,
-        i18n.tr('remote_source_test_failed'),
-        tone: AppFeedbackTone.destructive,
-      );
-      return;
-    }
-    controller.selectSource(sourceId);
-  }
-
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     ref.watch(appLanguageStateProvider);
@@ -127,7 +108,7 @@ class LibrarySourceMenuButton extends ConsumerWidget {
         Icon(Icons.check_rounded, size: 18, color: cs.primary);
 
     Widget? trailingForSource(RemoteMediaSource source) {
-      if (!controller.canEnterSource(source.id)) {
+      if (controller.isSourceOffline(source.id)) {
         return Icon(
           Icons.cloud_off_rounded,
           size: 16,
@@ -163,7 +144,7 @@ class LibrarySourceMenuButton extends ConsumerWidget {
                 ? Icons.desktop_windows_rounded
                 : Icons.cloud_outlined,
             label: source.name,
-            enabled: controller.canEnterSource(source.id),
+            enabled: !controller.isSourceOffline(source.id),
             trailing: trailingForSource(source),
           ),
         const UnifiedMenuEntry<_SourceMenuAction>.divider(),
@@ -190,7 +171,7 @@ class LibrarySourceMenuButton extends ConsumerWidget {
           case _SelectLocalAction():
             controller.selectSource(null);
           case _SelectRemoteAction(:final sourceId):
-            unawaited(_selectRemoteSourceIfReachable(context, ref, sourceId));
+            controller.selectSource(sourceId);
           case _AddRemoteSourceAction():
             unawaited(showAddOrEditRemoteSourceDialog(context));
           case _EditActiveRemoteAction(:final source):
@@ -336,76 +317,151 @@ Future<void> toggleRemoteBatchWorksPinned({
   }
 }
 
-List<RemoteLibraryWork> sortRemoteLibraryWorks(
-  Iterable<RemoteLibraryWork> raw, {
-  required LibrarySortCriterion criterion,
-  required bool ascending,
-}) {
-  final sorted = List<RemoteLibraryWork>.of(raw);
-  final voiceActors = criterion == LibrarySortCriterion.voiceActor
-      ? {for (final work in sorted) work.workId: work.voiceActors.join(',')}
-      : null;
-  sorted.sort((a, b) {
-    if (a.isPinned != b.isPinned) {
-      return a.isPinned ? -1 : 1;
-    }
-    final int order = switch (criterion) {
-      LibrarySortCriterion.voiceActor => compareNatural(
-        voiceActors![a.workId]!,
-        voiceActors[b.workId]!,
-      ),
-      LibrarySortCriterion.releaseDate => (a.releaseDateMs ?? 0).compareTo(
-        b.releaseDateMs ?? 0,
-      ),
-      LibrarySortCriterion.addedAt || LibrarySortCriterion.playbackTime =>
-        a.updatedAtMs.compareTo(b.updatedAtMs),
-      LibrarySortCriterion.userRating =>
-        (a.userRating ?? a.rating ?? 0).compareTo(
-          b.userRating ?? b.rating ?? 0,
-        ),
-      LibrarySortCriterion.name => compareNatural(a.title, b.title),
-    };
-    final resolved = order != 0 || criterion == LibrarySortCriterion.name
-        ? order
-        : compareNatural(a.title, b.title);
-    return ascending ? resolved : -resolved;
-  });
-  return sorted;
-}
+typedef RemoteLibraryProjection = ({
+  List<RemoteLibraryWork> works,
+  Map<String, int> indexById,
+});
 
-final remoteLibraryBrowseProjectionProvider = Provider.autoDispose
+const emptyRemoteLibraryProjection = (
+  works: <RemoteLibraryWork>[],
+  indexById: <String, int>{},
+);
+
+final remoteLibraryBrowseProjectionProvider = FutureProvider.autoDispose
+    .family<RemoteLibraryProjection, String>(_loadRemoteProjection);
+
+final remoteLibrarySearchProjectionProvider = FutureProvider.autoDispose
     .family<
-      ({List<RemoteLibraryWork> works, Map<String, int> indexById}),
-      String
-    >((ref, sourceId) {
-      final sourceWorks = ref.watch(
+      RemoteLibraryProjection,
+      ({String sourceId, String query, SearchFilters filters})
+    >(
+      (ref, request) => _loadRemoteProjection(
+        ref,
+        request.sourceId,
+        query: request.query,
+        filters: request.filters,
+      ),
+    );
+
+typedef _RemoteProjectionInput = ({
+  List<RemoteLibraryWork> works,
+  Set<UndoableRemovalKey> hidden,
+  LibrarySortCriterion criterion,
+  bool ascending,
+  WorkNameDisplay workNameDisplay,
+  Map<String, int> localPlaybackTimes,
+  String? query,
+  SearchFilters filters,
+});
+
+// Keep the last query for each live catalog, including while the search editor
+// is visible. A catalog refresh releases its old cache with its work list.
+final _recentRemoteSearch =
+    Expando<
+      ({_RemoteProjectionInput input, FutureOr<RemoteLibraryProjection> result})
+    >();
+
+final _remoteLibraryPlaybackTimesProvider = FutureProvider.autoDispose
+    .family<Map<String, int>, String>((ref, sourceId) {
+      final controller = ref.watch(remoteLibraryControllerProvider.notifier);
+      final works = ref.watch(
         remoteLibraryControllerProvider.select((c) => c.worksFor(sourceId)),
       );
-      final hidden = ref.watch(
-        undoableRemovalStateProvider.select((state) => state.hiddenKeys),
-      );
-      final (criterion, ascending) = ref.watch(
-        settingsStateProvider.select(
-          (state) => (
-            state.value?.librarySortCriterion ?? LibrarySortCriterion.name,
-            state.value?.librarySortAscending ?? true,
-          ),
-        ),
-      );
-      final works = sortRemoteLibraryWorks(
-        sourceWorks.where(
-          (work) => !hidden.contains(remoteWorkRemovalKey(work)),
-        ),
-        criterion: criterion,
-        ascending: ascending,
-      );
-      return (
-        works: works,
-        indexById: {
-          for (final (index, work) in works.indexed) work.workId: index,
-        },
-      );
+      final subscription = controller.playbackTimesChanged.listen((_) {
+        ref.invalidateSelf();
+      });
+      ref.onDispose(() => unawaited(subscription.cancel()));
+      return controller.loadLatestPlaybackTimes(works);
     });
+
+Future<RemoteLibraryProjection> _loadRemoteProjection(
+  Ref ref,
+  String sourceId, {
+  String? query,
+  SearchFilters filters = emptySearchFilters,
+}) async {
+  final works = ref.watch(
+    remoteLibraryControllerProvider.select((c) => c.worksFor(sourceId)),
+  );
+  final hidden = ref.watch(
+    undoableRemovalStateProvider.select((state) => state.hiddenKeys),
+  );
+  final (criterion, ascending) = ref.watch(
+    settingsStateProvider.select(
+      (state) => (
+        state.value?.librarySortCriterion ?? LibrarySortCriterion.name,
+        state.value?.librarySortAscending ?? true,
+      ),
+    ),
+  );
+  if (works.isEmpty) return emptyRemoteLibraryProjection;
+  final workNameDisplay = ref.watch(workNameDisplayProvider);
+  final localPlaybackTimes = criterion == LibrarySortCriterion.playbackTime
+      ? await ref.watch(_remoteLibraryPlaybackTimesProvider(sourceId).future)
+      : const <String, int>{};
+  final input = (
+    works: works,
+    hidden: hidden,
+    criterion: criterion,
+    ascending: ascending,
+    workNameDisplay: workNameDisplay,
+    localPlaybackTimes: localPlaybackTimes,
+    query: query,
+    filters: filters,
+  );
+  final cached = query == null ? null : _recentRemoteSearch[works];
+  if (cached != null && cached.input == input) return cached.result;
+  final projected = works.length < 128
+      ? Future(() => _buildRemoteProjection(input))
+      : compute(
+          _buildRemoteProjection,
+          input,
+          debugLabel: 'remote_library_projection',
+        );
+  if (query == null) return projected;
+
+  final request = (input: input, result: projected);
+  _recentRemoteSearch[works] = request;
+  return projected.then(
+    (result) {
+      if (_recentRemoteSearch[works] == request) {
+        _recentRemoteSearch[works] = (input: input, result: result);
+      }
+      return result;
+    },
+    onError: (Object error, StackTrace stackTrace) {
+      if (_recentRemoteSearch[works] == request) {
+        _recentRemoteSearch[works] = null;
+      }
+      Error.throwWithStackTrace(error, stackTrace);
+    },
+  );
+}
+
+RemoteLibraryProjection _buildRemoteProjection(_RemoteProjectionInput input) {
+  final visible = input.hidden.isEmpty
+      ? input.works
+      : input.works.where(
+          (work) => !input.hidden.contains(remoteWorkRemovalKey(work)),
+        );
+  final sorted = sortRemoteLibraryWorks(
+    input.query == null
+        ? visible
+        : filterRemoteLibraryWorks(
+            visible,
+            elements: parseSearchElements(input.query!) ?? emptySearchElements,
+            filters: input.filters,
+          ),
+    criterion: input.criterion,
+    ascending: input.ascending,
+    workNameDisplay: input.workNameDisplay,
+    localPlaybackTimes: input.localPlaybackTimes,
+  );
+  return (
+    works: sorted,
+    indexById: {for (final (index, work) in sorted.indexed) work.workId: index},
+  );
+}
 
 List<RemoteLibraryWork> filterRemoteLibraryWorks(
   Iterable<RemoteLibraryWork> works, {
@@ -635,14 +691,17 @@ class _RemoteLibraryBrowseViewState
         (c) => c.hasLoadedCatalog(sourceId),
       ),
     );
-    final error = ref.watch(
+    final projectionProvider = remoteLibraryBrowseProjectionProvider(sourceId);
+    final projection = ref.watch(projectionProvider);
+    final catalogError = ref.watch(
       remoteLibraryControllerProvider.select((c) => c.errorFor(sourceId)),
     );
-    final works = ref
-        .watch(remoteLibraryBrowseProjectionProvider(sourceId))
-        .works;
+    final error = catalogError ?? projection.error;
+    final works = projection.value?.works ?? const <RemoteLibraryWork>[];
     final cs = Theme.of(context).colorScheme;
-    final initialLoading = !hasLoadedCatalog && error == null;
+    final initialLoading =
+        (!hasLoadedCatalog && error == null) ||
+        (projection.isLoading && works.isEmpty);
 
     final errorLabelKey =
         error is HttpException &&
@@ -762,7 +821,15 @@ class _RemoteLibraryBrowseViewState
                                         horizontal: 20,
                                       ),
                                     ),
-                                    onPressed: _refresh,
+                                    onPressed: () {
+                                      if (projection.hasError) {
+                                        ref.invalidate(projectionProvider);
+                                      }
+                                      if (!projection.hasError ||
+                                          catalogError != null) {
+                                        unawaited(_refresh());
+                                      }
+                                    },
                                     child: Text(i18n.tr('retry')),
                                   ),
                                   AppPillButton(
@@ -896,25 +963,6 @@ class RemoteWorkCardTile extends ConsumerWidget {
     }
   }
 
-  Future<void> _openDetailIfReachable(
-    BuildContext context,
-    WidgetRef ref,
-  ) async {
-    final ctrl = ref.read(remoteLibraryControllerProvider);
-    final reachable = await ctrl.probeSourceConnection(work.sourceId);
-    if (!context.mounted) return;
-    if (!reachable) {
-      final i18n = ref.read(appLanguageProviderInstanceProvider);
-      showAppSnackBar(
-        context,
-        i18n.tr('remote_source_test_failed'),
-        tone: AppFeedbackTone.destructive,
-      );
-      return;
-    }
-    await openRemoteLibraryWorkDetail(context, work);
-  }
-
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final isHidden = ref.watch(
@@ -928,22 +976,17 @@ class RemoteWorkCardTile extends ConsumerWidget {
     final i18n = ref.read(appLanguageProviderInstanceProvider);
     final libraryFacade = ref.read(libraryFacadeProvider);
     final remoteController = ref.read(remoteLibraryControllerProvider);
-    final displayMode = ref.watch(
-      settingsStateProvider.select(
-        (state) => state.value?.workNameDisplay ?? WorkNameDisplay.workTitle,
-      ),
-    );
+    final displayMode = ref.watch(workNameDisplayProvider);
     final resolution = ref.watch(coverImageResolutionProvider);
     final cs = Theme.of(context).colorScheme;
     final coverUrl = work.coverUrl;
     final status = WorkListenStatus.tryFromWireValue(work.listenStatus);
     final duration = Duration(milliseconds: work.durationMs);
 
-    final displayTitle =
-        displayMode == WorkNameDisplay.folderName &&
-            work.folderName.trim().isNotEmpty
-        ? work.folderName.trim()
-        : work.title;
+    final displayTitle = displayMode.resolve(
+      workTitle: work.title,
+      folderName: work.folderName,
+    );
 
     Widget buildCover(double coverWidth) {
       final coverCacheWidth = coverThumbnailCacheWidth(
@@ -1062,7 +1105,7 @@ class RemoteWorkCardTile extends ConsumerWidget {
             ? null
             : (isSelectionMode
                   ? onToggleSelect
-                  : () => unawaited(_openDetailIfReachable(context, ref))),
+                  : () => unawaited(openRemoteLibraryWorkDetail(context, work))),
         child: ListTile(
           contentPadding: LibraryLikeCardMetrics.rootTilePadding,
           minTileHeight: LibraryLikeCardMetrics.rootTileHeight,
@@ -1261,17 +1304,10 @@ class _RemoteSourceEditDialogState
         username: _usernameController.text.trim(),
         secret: _secretController.text.isEmpty ? null : _secretController.text,
       );
-      final reachable = await ctrl.probeSourceConnection(saved.id);
-      if (reachable) {
+      if (mounted) {
         ctrl.selectSource(saved.id);
-      } else if (mounted) {
-        showAppSnackBar(
-          context,
-          i18n.tr('remote_source_test_failed'),
-          tone: AppFeedbackTone.destructive,
-        );
+        Navigator.of(context).pop();
       }
-      if (mounted) Navigator.of(context).pop();
     } on Object catch (error) {
       if (!mounted) return;
       showAppSnackBar(

@@ -39,7 +39,13 @@ Future<List<Map<String, dynamic>>> _queryFullTrackRows(
     ''', paths);
 }
 
-Future<List<Map<String, dynamic>>> _queryStartupTrackRows(DatabaseExecutor db) {
+Future<List<Map<String, dynamic>>> _queryStartupTrackRows(
+  DatabaseExecutor db, {
+  List<String>? paths,
+}) {
+  final where = paths == null
+      ? ''
+      : 'WHERE t.path IN (${List.filled(paths.length, '?').join(', ')})';
   return db.rawQuery('''
       SELECT
         t.path,
@@ -66,7 +72,8 @@ Future<List<Map<String, dynamic>>> _queryStartupTrackRows(DatabaseExecutor db) {
       LEFT JOIN track_playback_state playback ON playback.path = t.path
       LEFT JOIN track_assets assets ON assets.path = t.path
       LEFT JOIN track_remote_metadata remote ON remote.path = t.path
-    ''');
+      $where
+    ''', paths);
 }
 
 Future<Map<String, List<String>>> _loadTrackTags(

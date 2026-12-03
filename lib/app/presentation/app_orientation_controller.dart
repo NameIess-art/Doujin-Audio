@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart' show Orientation;
@@ -69,6 +71,8 @@ class AppOrientationController {
   final VideoDisplayPlatformGateway? _videoDisplay;
   final Set<int> _fullscreenLeaseIds = <int>{};
   PlatformBrightnessLease? _brightnessLease;
+  Future<void>? _brightnessUpdates;
+  Future<void>? _fullscreenPlatformUpdates;
 
   bool _playbackDetailVisible = false;
   Orientation? _bedtimeCanvasOrientation;
@@ -95,33 +99,68 @@ class AppOrientationController {
     bedtimeCanvasOrientation: _bedtimeCanvasOrientation,
   );
 
-  Future<AppVideoFullscreenLease> enterVideoFullscreen() async {
+  Future<AppVideoFullscreenLease> enterVideoFullscreen({
+    bool deferPlatformSetup = false,
+  }) async {
     final wasFullscreen = isVideoFullscreen;
     final leaseId = ++_nextLeaseId;
     _fullscreenLeaseIds.add(leaseId);
     if (defaultTargetPlatform == TargetPlatform.windows) {
-      return AppVideoFullscreenLease._(this, leaseId, initialBrightness: null);
+      return AppVideoFullscreenLease._(this, leaseId, usesPlatformControls: false);
     }
     if (!wasFullscreen) {
-      await _beginBrightnessControl();
-      await _applyPreferredOrientation();
-      await _applySystemUiMode();
+      _queueFullscreenPlatformUpdate(entering: true);
     }
-    return AppVideoFullscreenLease._(
-      this,
-      leaseId,
-      initialBrightness: _brightnessLease?.brightness,
-    );
+    if (!deferPlatformSetup) {
+      await Future.wait([_fullscreenPlatformUpdates, _brightnessUpdates].nonNulls);
+    }
+    return AppVideoFullscreenLease._(this, leaseId, usesPlatformControls: true);
   }
 
-  Future<void> _releaseVideoFullscreen(int leaseId) async {
+  Future<void> _releaseVideoFullscreen(
+    int leaseId, {
+    required bool usesPlatformControls,
+  }) async {
     if (!_fullscreenLeaseIds.remove(leaseId) || isVideoFullscreen) return;
-    if (defaultTargetPlatform == TargetPlatform.windows) {
-      return;
+    if (!usesPlatformControls) return;
+    _queueFullscreenPlatformUpdate(entering: false);
+    await Future.wait([_fullscreenPlatformUpdates, _brightnessUpdates].nonNulls);
+  }
+
+  void _queueFullscreenPlatformUpdate({required bool entering}) {
+    final previousBrightnessUpdate = _brightnessUpdates;
+    final previousPlatformUpdate = _fullscreenPlatformUpdates;
+    Future<void> updateBrightness() async {
+      if (previousBrightnessUpdate != null) await previousBrightnessUpdate;
+      if (isVideoFullscreen != entering) return;
+      await _runPlatformUpdate(
+        'video_fullscreen_brightness_update_failed',
+        entering ? _beginBrightnessControl : _endBrightnessControl,
+      );
     }
-    await _endBrightnessControl();
-    await _applySystemUiMode();
-    await _applyPreferredOrientation();
+
+    Future<void> updatePlatform() async {
+      if (previousPlatformUpdate != null) await previousPlatformUpdate;
+      if (isVideoFullscreen != entering) return;
+      if (entering) {
+        await _applyPreferredOrientation();
+        await _applySystemUiMode();
+      } else {
+        await _applySystemUiMode();
+        await _applyPreferredOrientation();
+      }
+    }
+
+    final brightness = _brightnessUpdates = updateBrightness();
+    unawaited(brightness.then((_) {
+      if (identical(_brightnessUpdates, brightness)) _brightnessUpdates = null;
+    }));
+    final platform = _fullscreenPlatformUpdates = updatePlatform();
+    unawaited(platform.then((_) {
+      if (identical(_fullscreenPlatformUpdates, platform)) {
+        _fullscreenPlatformUpdates = null;
+      }
+    }));
   }
 
   Future<void> _beginBrightnessControl() async {
@@ -229,13 +268,18 @@ class AppVideoFullscreenLease {
   AppVideoFullscreenLease._(
     this._controller,
     this._leaseId, {
-    required this.initialBrightness,
-  });
+    required bool usesPlatformControls,
+  }) : _usesPlatformControls = usesPlatformControls;
 
   final AppOrientationController _controller;
   final int _leaseId;
-  final double? initialBrightness;
+  final bool _usesPlatformControls;
   bool _released = false;
+
+  double? get initialBrightness =>
+      _released || !_usesPlatformControls
+      ? null
+      : _controller._brightnessLease?.brightness;
 
   Future<bool> setBrightness(double brightness) {
     if (_released) return Future<bool>.value(false);
@@ -245,6 +289,9 @@ class AppVideoFullscreenLease {
   Future<void> release() async {
     if (_released) return;
     _released = true;
-    await _controller._releaseVideoFullscreen(_leaseId);
+    await _controller._releaseVideoFullscreen(
+      _leaseId,
+      usesPlatformControls: _usesPlatformControls,
+    );
   }
 }

@@ -23,11 +23,13 @@ import 'package:doujin_audio/core/widgets/operation_feedback.dart';
 import 'package:doujin_audio/core/widgets/top_page_header.dart';
 import 'package:doujin_audio/core/widgets/work_listen_status_badge.dart';
 import 'package:doujin_audio/core/widgets/work_review_panel.dart';
+import 'package:doujin_audio/features/asmr/domain/asmr_models.dart';
 import 'package:doujin_audio/features/data_support/application/cross_platform_sync_service.dart';
 import 'package:doujin_audio/features/library/application/lan_discovery_service.dart';
 import 'package:doujin_audio/features/library/application/lan_media_server_service.dart';
 import 'package:doujin_audio/features/library/application/library_facade.dart';
 import 'package:doujin_audio/features/library/application/library_service.dart';
+import 'package:doujin_audio/features/library/application/library_sorting.dart';
 import 'package:doujin_audio/features/library/application/remote_library_controller.dart';
 import 'package:doujin_audio/features/library/domain/library_node.dart';
 import 'package:doujin_audio/features/library/domain/remote_media_source.dart';
@@ -38,6 +40,7 @@ import 'package:doujin_audio/features/library/presentation/library_tab_ui_helper
 import 'package:doujin_audio/features/library/presentation/library_tree_list.dart';
 import 'package:doujin_audio/features/library/presentation/remote_library_work_detail.dart';
 import 'package:doujin_audio/features/library/presentation/remote_source_sheets.dart';
+import 'package:doujin_audio/features/library/presentation/work_detail_breadcrumbs.dart';
 import 'package:doujin_audio/features/library/presentation/work_detail_page.dart';
 import 'package:doujin_audio/features/player/application/playback_facade.dart';
 import 'package:doujin_audio/features/player/application/playback_session_launcher.dart';
@@ -45,6 +48,8 @@ import 'package:doujin_audio/features/player/application/playback_session_snapsh
 import 'package:doujin_audio/features/player/domain/playback_mode.dart';
 import 'package:doujin_audio/features/player/presentation/playlist/session_detail_content.dart';
 import 'package:doujin_audio/features/settings/application/settings_repository.dart';
+import 'package:doujin_audio/features/settings/application/settings_state.dart'
+    show SettingsState;
 import 'package:doujin_audio/features/settings/presentation/settings_providers.dart';
 import 'package:doujin_audio/infrastructure/sqlite/sqlite_cross_platform_sync_repository.dart';
 import 'package:doujin_audio/infrastructure/sqlite/sqlite_library_repository.dart';
@@ -170,6 +175,77 @@ class _ControllableProbeHttpClient extends Fake implements HttpClient {
 
 class _DirectHttpOverrides extends HttpOverrides {}
 
+class _ProjectionController extends RemoteLibraryController {
+  _ProjectionController({required super.syncService});
+
+  final catalogs = <String, List<RemoteLibraryWork>>{};
+
+  @override
+  List<RemoteLibraryWork> worksFor(String sourceId) =>
+      catalogs[sourceId] ?? const [];
+
+  void setCatalog(String sourceId, List<RemoteLibraryWork> works) {
+    catalogs[sourceId] = works;
+    notifyListeners();
+  }
+}
+
+class _BrowsableWebDav extends RemoteLibraryController {
+  _BrowsableWebDav({required super.syncService});
+
+  final source = RemoteMediaSource(
+    id: 'browse',
+    type: RemoteMediaSourceType.webDav,
+    name: 'NAS',
+    baseUrl: 'https://dav.example.test/',
+    createdAtMs: 0,
+  );
+  final opened = <String>[];
+  final pendingFolder = Completer<List<AsmrTrackFile>>();
+  final directories = <String, List<AsmrTrackFile>>{};
+
+  @override
+  RemoteMediaSource? sourceById(String id) => id == source.id ? source : null;
+
+  @override
+  Future<void> initialize() async {}
+
+  @override
+  List<AsmrTrackFile>? cachedWebDavDirectory(
+    RemoteLibraryWork work,
+    String path,
+  ) => directories[path];
+
+  @override
+  Future<List<AsmrTrackFile>> loadWebDavWorkDirectory(
+    RemoteLibraryWork work,
+    String path, {
+    bool forceRefresh = false,
+  }) async {
+    if (directories[path] case final entries?) return entries;
+    opened.add(path);
+    return directories[path] = path.isEmpty
+        ? [
+            AsmrTrackFile.fromJson(const {
+              'type': 'folder',
+              'title': 'Bonus disc',
+            }),
+            AsmrTrackFile.fromJson(const {
+              'type': 'audio',
+              'title': 'First.mp3',
+              'mediaStreamUrl': 'https://dav.example.test/First.mp3',
+            }),
+          ]
+        : await pendingFolder.future;
+  }
+
+  @override
+  Future<List<AsmrTrackFile>> ensureWorkTree(
+    RemoteLibraryWork work, {
+    bool forceRefresh = false,
+  }) async => throw StateError('Browsing must not traverse the whole work');
+}
+
 void main() {
   late Directory tempDir;
 
@@ -193,6 +269,143 @@ void main() {
     }
   });
 
+  testWidgets('WebDAV detail opens and returns from a pending child folder', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(1080, 1440);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(tester.view.resetPhysicalSize);
+    final sync = CrossPlatformSyncService();
+    final controller = _BrowsableWebDav(syncService: sync);
+    final fixture = AppRuntimeWidgetTestFixture();
+    addTearDown(sync.dispose);
+    addTearDown(controller.dispose);
+    addTearDown(fixture.dispose);
+    final work = RemoteLibraryWork(
+      sourceId: controller.source.id,
+      workId: 'work',
+      rjCode: '',
+      title: 'Browse',
+      circleName: '',
+    );
+    await tester.pumpWidget(
+      fixture.build(
+        WorkDetailPage.forRemote(work: RemoteLibraryWorkDetail(work)),
+        overrides: [
+          remoteLibraryControllerProvider.overrideWith((_) => controller),
+        ],
+      ),
+    );
+    final first = find.text('First');
+    Future<void> waitForEntries() async {
+      for (
+        var attempt = 0;
+        attempt < 50 && first.evaluate().isEmpty;
+        attempt++
+      ) {
+        await tester.pump(const Duration(milliseconds: 50));
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 10)),
+        );
+      }
+      expect(first, findsOneWidget);
+    }
+
+    await waitForEntries();
+    expect(controller.opened, ['']);
+    final folder = find.text('Bonus disc');
+    await tester.ensureVisible(folder);
+    await tester.tap(folder);
+    await tester.pump();
+    expect(controller.opened, ['', 'Bonus disc']);
+    final breadcrumbs = tester.widget<WorkDetailBreadcrumbs>(
+      find.byType(WorkDetailBreadcrumbs).last,
+    );
+    expect(breadcrumbs.segments, ['Bonus disc']);
+    breadcrumbs.onNavigate(-1);
+    await waitForEntries();
+    controller.pendingFolder.complete([
+      AsmrTrackFile.fromJson(const {
+        'type': 'audio',
+        'title': 'Second.mp3',
+        'mediaStreamUrl': 'https://dav.example.test/Bonus%20disc/Second.mp3',
+      }),
+    ]);
+    await pumpAndSettleWithAsync(tester);
+    expect(first, findsOneWidget);
+    expect(find.text('Second'), findsNothing);
+    await tester.tap(folder);
+    await pumpAndSettleWithAsync(tester);
+    expect(find.text('Second'), findsOneWidget);
+    expect(controller.opened, ['', 'Bonus disc']);
+    expect(tester.takeException(), isNull);
+  });
+
+  test(
+    'large source projections stay keyed to each query and source revision',
+    () async {
+      final sync = CrossPlatformSyncService();
+      addTearDown(sync.dispose);
+      final controller = _ProjectionController(syncService: sync);
+      final container = ProviderContainer(
+        overrides: [
+          remoteLibraryControllerProvider.overrideWith((_) => controller),
+          settingsStateProvider.overrideWith((_) => const Stream.empty()),
+        ],
+      );
+      addTearDown(container.dispose);
+
+      RemoteLibraryWork work(
+        String source,
+        int number, {
+        bool pinned = false,
+      }) => RemoteLibraryWork(
+        sourceId: source,
+        workId: '$number',
+        rjCode: 'RJ123456',
+        title: 'Work $number',
+        circleName: 'Desk',
+        isPinned: pinned,
+      );
+
+      controller.setCatalog('A', [
+        for (var i = 160; i > 0; i--) work('A', i, pinned: i == 19),
+      ]);
+      controller.setCatalog('B', [work('B', 2)]);
+      final browse = remoteLibraryBrowseProjectionProvider('A');
+      final search = remoteLibrarySearchProjectionProvider((
+        sourceId: 'A',
+        query: 'Work 19',
+        filters: emptySearchFilters,
+      ));
+      final other = remoteLibrarySearchProjectionProvider((
+        sourceId: 'B',
+        query: '2',
+        filters: emptySearchFilters,
+      ));
+      container.listen(browse, (_, _) {});
+      container.listen(search, (_, _) {});
+      container.listen(other, (_, _) {});
+      expect(container.read(browse).isLoading, isTrue);
+      expect((await container.read(other.future)).works.single.sourceId, 'B');
+
+      final projected = await container.read(browse.future);
+      expect(projected.works.take(3).map((work) => work.workId), [
+        '19',
+        '1',
+        '2',
+      ]);
+      expect(projected.indexById['19'], 0);
+      expect((await container.read(search.future)).works.single.workId, '19');
+
+      controller.setCatalog('A', [work('A', 20)]);
+      expect((await container.read(search.future)).works, isEmpty);
+      expect((await container.read(browse.future)).works.single.workId, '20');
+      expect((await container.read(other.future)).works.single.sourceId, 'B');
+    },
+  );
+
   test('LanDiscoveryClient.isUsableLanIpv4Bytes filters proxy TUN 198.18.0.0/15 and non-LAN ranges', () {
     expect(LanDiscoveryClient.isUsableLanIpv4Bytes(const [192, 168, 188, 144]), isTrue);
     expect(LanDiscoveryClient.isUsableLanIpv4Bytes(const [10, 0, 0, 5]), isTrue);
@@ -209,6 +422,204 @@ void main() {
     expect(LanDiscoveryClient.isUsableLanIpv4Bytes(const [0, 0, 0, 0]), isFalse);
     expect(LanDiscoveryClient.isUsableLanIpv4Bytes(const [169, 254, 12, 34]), isFalse);
   });
+
+  test(
+    'remote browse and search reorder after remote playback progress is saved',
+    () async {
+      final raw = await databaseFactoryFfi.openDatabase(inMemoryDatabasePath);
+      addTearDown(raw.close);
+      await AppDatabase.createSchemaForTest(raw);
+      final sync = CrossPlatformSyncService(
+        repository: SqliteCrossPlatformSyncRepository(
+          database: AppDatabase.test(raw),
+        ),
+      );
+      addTearDown(sync.dispose);
+      final controller = _ProjectionController(syncService: sync);
+      final container = ProviderContainer(
+        overrides: [
+          remoteLibraryControllerProvider.overrideWith((_) => controller),
+          settingsStateProvider.overrideWith(
+            (_) => Stream.value(
+              SettingsState(
+                librarySortCriterion: LibrarySortCriterion.playbackTime,
+                librarySortAscending: false,
+              ),
+            ),
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
+      container.listen(settingsStateProvider, (_, _) {});
+      await container.read(settingsStateProvider.future);
+
+      RemoteLibraryWork work(String id, {int? playedAtMs}) => RemoteLibraryWork(
+        sourceId: 'media',
+        workId: id,
+        rjCode: '',
+        title: 'Work $id',
+        circleName: '',
+        addedAtMs: 900,
+        lastPlayedAtMs: playedAtMs,
+      );
+      final host = work('host', playedAtMs: 250);
+      final web = work('web');
+      final unplayed = work('unplayed');
+      controller.setCatalog('media', [unplayed, host, web]);
+
+      Future<void> saveProgress(
+        RemoteLibraryWork work,
+        String file,
+        int time,
+      ) => sync.saveRemoteTrackProgress(
+        MusicTrack(
+          path: 'https://media.example.test/$file',
+          displayName: file,
+          groupKey: work.uniqueKey,
+          groupTitle: work.title,
+          groupSubtitle: '',
+          isSingle: false,
+          remoteMetadataKind: MusicTrack.remoteMetadataKindRemoteSource,
+          remoteMetadata: {
+            'workKey': work.uniqueKey,
+            'trackRelativePath': file,
+          },
+        ),
+        position: const Duration(seconds: 10),
+        playedAt: DateTime.fromMillisecondsSinceEpoch(time),
+      );
+
+      await saveProgress(host, 'a.mp3', 100);
+      await saveProgress(web, 'a.mp3', 150);
+      await saveProgress(web, 'b.mp3', 75);
+      expect(await controller.loadLatestPlaybackTimes([host, web]), {
+        host.uniqueKey: 100,
+        web.uniqueKey: 150,
+      });
+
+      final browse = remoteLibraryBrowseProjectionProvider('media');
+      final search = remoteLibrarySearchProjectionProvider((
+        sourceId: 'media',
+        query: 'Work',
+        filters: emptySearchFilters,
+      ));
+      container.listen(browse, (_, _) {});
+      container.listen(search, (_, _) {});
+
+      expect((await container.read(browse.future)).works, [
+        host,
+        web,
+        unplayed,
+      ]);
+      expect((await container.read(search.future)).works, [
+        host,
+        web,
+        unplayed,
+      ]);
+
+      await saveProgress(web, 'b.mp3', 350);
+      await container.pump();
+      expect((await container.read(browse.future)).works, [
+        web,
+        host,
+        unplayed,
+      ]);
+      expect((await container.read(search.future)).works, [
+        web,
+        host,
+        unplayed,
+      ]);
+    },
+  );
+
+  test('remote metadata and date criteria use their own fields', () {
+    final first = RemoteLibraryWork(
+      sourceId: 'remote',
+      workId: 'first',
+      rjCode: '',
+      title: 'Work 10',
+      folderName: 'Folder 2',
+      circleName: '',
+      voiceActors: ['Actor 10'],
+      releaseDateMs: 200,
+      addedAtMs: 100,
+      lastPlayedAtMs: 400,
+      updatedAtMs: 500,
+    );
+    final second = RemoteLibraryWork(
+      sourceId: 'remote',
+      workId: 'second',
+      rjCode: '',
+      title: 'Work 2',
+      folderName: 'Folder 10',
+      circleName: '',
+      voiceActors: ['Actor 2'],
+      releaseDateMs: 100,
+      addedAtMs: 200,
+      lastPlayedAtMs: 300,
+      updatedAtMs: 500,
+    );
+
+    List<RemoteLibraryWork> sorted(
+      LibrarySortCriterion criterion, {
+      bool ascending = true,
+      WorkNameDisplay display = WorkNameDisplay.workTitle,
+    }) => sortRemoteLibraryWorks(
+      [first, second],
+      criterion: criterion,
+      ascending: ascending,
+      workNameDisplay: display,
+    );
+
+    expect(sorted(LibrarySortCriterion.name), [second, first]);
+    expect(
+      sorted(LibrarySortCriterion.name, display: WorkNameDisplay.folderName),
+      [first, second],
+    );
+    expect(sorted(LibrarySortCriterion.voiceActor), [second, first]);
+    expect(sorted(LibrarySortCriterion.releaseDate), [second, first]);
+    expect(sorted(LibrarySortCriterion.addedAt), [first, second]);
+    expect(sorted(LibrarySortCriterion.playbackTime), [second, first]);
+    expect(sorted(LibrarySortCriterion.playbackTime, ascending: false), [
+      first,
+      second,
+    ]);
+  });
+
+  test(
+    'remote personal rating keeps unrated works last in both directions',
+    () {
+      RemoteLibraryWork work(String id, {int? rating, bool pinned = false}) =>
+          RemoteLibraryWork(
+            sourceId: 'source',
+            workId: id,
+            rjCode: '',
+            title: id,
+            circleName: '',
+            rating: 4.8,
+            userRating: rating,
+            isPinned: pinned,
+          );
+      final works = [
+        work('unrated'),
+        work('three', rating: 3),
+        work('five', rating: 5),
+        work('pinned', pinned: true),
+      ];
+      for (final ascending in [true, false]) {
+        final sorted = sortRemoteLibraryWorks(
+          works,
+          criterion: LibrarySortCriterion.userRating,
+          ascending: ascending,
+        );
+        expect(sorted.map((work) => work.workId), [
+          'pinned',
+          ...ascending ? ['three', 'five'] : ['five', 'three'],
+          'unrated',
+        ]);
+      }
+    },
+  );
 
   test('filterRemoteLibraryWorks and sortRemoteLibraryWorks match multi-term queries and SearchFilters', () {
     final workA = RemoteLibraryWork(

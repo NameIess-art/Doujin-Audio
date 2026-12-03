@@ -79,6 +79,19 @@ class NativePlaybackSnapshot {
   final int? videoHeight;
   final List<NativePlaybackSnapshot> resumePauseBatch;
 
+  String? get resolvedPath {
+    if (path != null) return path;
+    final value = uri;
+    if (value == null || value.isEmpty) return null;
+    final parsed = Uri.tryParse(value);
+    if (parsed == null) return value;
+    return switch (parsed.scheme) {
+      'file' => parsed.toFilePath(),
+      'content' || 'http' || 'https' => value,
+      _ => null,
+    };
+  }
+
   NativePlaybackSnapshot copyWith({
     String? sessionId,
     String? uri,

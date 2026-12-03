@@ -848,6 +848,15 @@ void main() {
           find.byKey(const ValueKey<String>('app_theme_circular_reveal')),
           findsNothing,
         );
+
+        await tester.tap(find.text('Toggle theme'));
+        await tester.pump();
+        expect(dark, isFalse);
+        expect(
+          find.byKey(const ValueKey<String>('app_theme_circular_reveal')),
+          findsOneWidget,
+        );
+        await tester.pumpAndSettle();
       },
     );
   });

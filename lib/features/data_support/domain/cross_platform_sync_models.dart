@@ -500,6 +500,10 @@ abstract interface class CrossPlatformSyncRepository {
     Iterable<String> workKeys,
   );
 
+  Future<Map<String, int>> loadLatestWorkPlaybackTimes(
+    Iterable<String> workKeys,
+  );
+
   Future<void> saveRemoteTrackProgress({
     required String workKey,
     required String relativePath,
@@ -555,6 +559,11 @@ class NoopCrossPlatformSyncRepository implements CrossPlatformSyncRepository {
 
   @override
   Future<Map<String, SyncWorkStateEntry>> findSyncedWorkStates(
+    Iterable<String> workKeys,
+  ) async => const {};
+
+  @override
+  Future<Map<String, int>> loadLatestWorkPlaybackTimes(
     Iterable<String> workKeys,
   ) async => const {};
 

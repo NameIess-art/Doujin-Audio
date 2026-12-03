@@ -11,7 +11,6 @@ import '../state/listening_activity_provider.dart';
 import '../theme/app_styles.dart';
 import '../theme/app_design_tokens.dart';
 import '../../core/media/music_track.dart';
-import '../../core/media/path_display.dart';
 import '../../core/logging/app_log_service.dart';
 import '../../core/ui/ui_interaction_coordinator.dart';
 import '../../core/ui/undoable_removal_service.dart';
@@ -60,6 +59,7 @@ class _MyPageState extends ConsumerState<MyPage>
   final _scroll = WindowsSmoothScrollController();
   MyInterestType _interestType = MyInterestType.tags;
   bool _isActive = true;
+  int _historyOpenRequest = 0;
   AsyncValue<ListeningActivityView>? _cachedActivity;
   late final _refreshCommitKey =
       'my_activity_refresh_${identityHashCode(this)}';
@@ -109,13 +109,14 @@ class _MyPageState extends ConsumerState<MyPage>
           mounted &&
           _isActive &&
           TickerMode.getValuesNotifier(context).value.enabled,
-      commit: () => unawaited(_refreshActivity()),
+      commit: () => unawaited(_refreshActivity(forceReload: false)),
     );
   }
 
   bool _applyActiveState(bool nextActive) {
     if (nextActive == _isActive) return false;
     if (!nextActive) {
+      _historyOpenRequest++;
       _cachedActivity = ref.read(listeningActivityProvider);
     }
     _isActive = nextActive;
@@ -167,9 +168,11 @@ class _MyPageState extends ConsumerState<MyPage>
     }
   }
 
-  Future<void> _refreshActivity() async {
+  Future<void> _refreshActivity({bool forceReload = true}) async {
     try {
-      await ref.read(listeningActivityServiceProvider)?.refresh();
+      await ref
+          .read(listeningActivityServiceProvider)
+          ?.refresh(forceReload: forceReload);
     } catch (error, stack) {
       AppLogService.error(
         'my_activity_refresh_failed',
@@ -188,24 +191,22 @@ class _MyPageState extends ConsumerState<MyPage>
   }
 
   Future<void> _openHistory(MusicTrack track) async {
-    final library = ref.read(libraryFacadeProvider);
-    final targetKey = listeningWorkKey(track);
-    final local = library.library
-        .where(
-          (candidate) =>
-              !candidate.isRemoteMedia &&
-              listeningWorkKey(candidate) == targetKey,
-        )
-        .firstOrNull;
-    if (local != null && !local.isRemoteMedia) {
+    final request = ++_historyOpenRequest;
+    final origin = readAppRoute(context);
+    bool canOpen() => request == _historyOpenRequest && origin?.isCurrent != false;
+
+    final paths = ref.read(audioPathCoordinatorProvider);
+    final local = await paths.localTrackForListeningWork(track);
+    if (!mounted || !canOpen()) return;
+    if (local != null) {
       await showAudioDetailSheet(
         context,
-        library.audioDetailTargetForTrack(local),
+        paths.library.audioDetailTargetForTrack(local),
       );
     } else if (track.isRemoteSource) {
       final remoteController = ref.read(remoteLibraryControllerProvider);
       await remoteController.initialize();
-      if (!mounted) return;
+      if (!mounted || !canOpen()) return;
       final remoteWork = remoteController.resolveWorkForTrack(track);
       if (remoteWork != null &&
           remoteController.sourceById(remoteWork.sourceId) != null) {
@@ -1063,26 +1064,21 @@ class _HistoryListState extends ConsumerState<_HistoryList> {
 
 final _historyWorkTitleProvider = FutureProvider.autoDispose
     .family<String?, MusicTrack>((ref, track) async {
-      final metadataTitle = track.remoteMetadata?['title']?.toString().trim();
+      final display = ref.watch(workNameDisplayProvider);
+      final paths = ref.read(audioPathCoordinatorProvider);
       if (track.isRemoteMedia) {
-        return metadataTitle?.isNotEmpty == true
-            ? metadataTitle
-            : (track.groupTitle.trim().isEmpty ? null : track.groupTitle);
+        return paths.workTitleForTrack(track, display: display);
       }
-      final displayMode = ref.watch(
-        settingsStateProvider.select(
-          (state) => state.value?.workNameDisplay ?? WorkNameDisplay.workTitle,
-        ),
+      final target = paths.library.audioDetailTargetForTrack(track);
+      final detail = display == WorkNameDisplay.workTitle
+          ? await ref.watch(libraryDetailForTargetProvider(target).future)
+          : null;
+      return paths.workTitleForTrack(
+        track,
+        display: display,
+        target: target,
+        workTitle: detail?.workTitle,
       );
-      final library = ref.read(libraryFacadeProvider);
-      final target = library.audioDetailTargetForTrack(track);
-      final folderName = PathDisplay.folderName(target.targetPath);
-      if (displayMode == WorkNameDisplay.folderName) return folderName;
-      final detail = await ref.watch(
-        libraryDetailForTargetProvider(target).future,
-      );
-      final title = detail.workTitle.trim();
-      return title.isNotEmpty ? title : folderName;
     });
 
 class _HistoryWorkRow extends ConsumerStatefulWidget {

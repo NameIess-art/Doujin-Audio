@@ -6,7 +6,10 @@ import '../../../core/media/path_display.dart';
 import '../../../core/widgets/app_buttons.dart';
 import '../../../core/widgets/shimmer_loading.dart';
 import '../../../core/widgets/top_page_header.dart';
+import '../../library/domain/library_node.dart';
+import '../../settings/presentation/settings_providers.dart';
 import '../application/asmr_download_selection.dart';
+import '../domain/asmr_download.dart';
 import '../domain/asmr_models.dart';
 
 import 'asmr_download_format.dart';
@@ -107,6 +110,22 @@ class AsmrDownloadSummaryCard extends ConsumerWidget {
       );
     }
 
+    final display = ref.watch(workNameDisplayProvider);
+    final customFolder = customWorkFolderName?.trim() ?? '';
+    final folder = customFolder.isNotEmpty
+        ? customFolder
+        : display == WorkNameDisplay.folderName
+        ? buildAsmrDownloadWorkFolderName(
+            currentWork,
+            ref.watch(
+              settingsStateProvider.select(
+                (state) =>
+                    state.value?.asmrDownloadFolderNameFields ??
+                    kDefaultAsmrDownloadFolderNameFields,
+              ),
+            ),
+          )
+        : null;
     final displayPath =
         customWorkFolderName != null && customWorkFolderName!.trim().isNotEmpty
         ? customWorkFolderName!.trim()
@@ -167,7 +186,7 @@ class AsmrDownloadSummaryCard extends ConsumerWidget {
             ),
           ],
           Text(
-            currentWork.title,
+            display.resolve(workTitle: currentWork.title, folderName: folder),
             maxLines: 3,
             overflow: TextOverflow.ellipsis,
             style: Theme.of(

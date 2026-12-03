@@ -111,8 +111,7 @@ class _WindowsPlaybackSession {
             (uri.codeUnitAt(0) >= 97 && uri.codeUnitAt(0) <= 122));
     if (!hasDrivePrefix) return uri;
     final normalized = p.normalize(uri.replaceAll('/', r'\'));
-    final trimmed =
-        normalized.length > 3 && normalized.endsWith(r'\')
+    final trimmed = normalized.length > 3 && normalized.endsWith(r'\')
         ? normalized.substring(0, normalized.length - 1)
         : normalized;
     return r'\\?\' + trimmed;
@@ -383,6 +382,54 @@ class _WindowsPlaybackSession {
     _setNativeEntryOrder([currentId]);
   }
 
+  static Future<bool> _appendNativePlaylist(
+    NativePlayer native,
+    Iterable<String> paths,
+    bool Function() isCurrent,
+  ) async {
+    final playlist = StringBuffer('#EXTM3U\n');
+    for (final path in paths) {
+      final scheme = Uri.tryParse(path)?.scheme;
+      if (path.trim() != path ||
+          path.contains('\r') ||
+          path.contains('\n') ||
+          !(p.windows.isAbsolute(path) ||
+              scheme == 'http' ||
+              scheme == 'https')) {
+        // The line-oriented playlist format cannot represent every URI.
+        return false;
+      }
+      playlist.writeln(path);
+    }
+    final Directory directory;
+    try {
+      directory = await Directory.systemTemp.createTemp('doujin-playlist-');
+    } on FileSystemException {
+      return false;
+    }
+    final file = File(p.join(directory.path, 'queue.m3u8'));
+    try {
+      try {
+        await file.writeAsString(playlist.toString());
+      } on FileSystemException {
+        return false;
+      }
+      if (isCurrent()) await native.command(['loadlist', file.path, 'append']);
+      return true;
+    } finally {
+      try {
+        if (await file.exists()) await file.delete();
+        await directory.delete();
+      } on FileSystemException catch (error, stack) {
+        AppLogService.warning(
+          'windows_playlist_temporary_cleanup_failed',
+          error: error,
+          stackTrace: stack,
+        );
+      }
+    }
+  }
+
   Future<void> updateQueue(
     List<Map<String, Object?>> queue, {
     int? queueStartIndex,
@@ -493,31 +540,65 @@ class _WindowsPlaybackSession {
               order.removeAt(i);
             }
           }
-          var newToken = -1;
-          for (var i = 0; i < desired.length; i++) {
-            if (desired[i] == null) {
-              final media = mediaFor(
-                items[i],
-                useNativeHttpCacheKey: native != null,
-              );
-              if (native != null) {
-                await native.command([
-                  'loadfile',
-                  _nativeMediaPath(media.uri),
-                  'append',
-                ]);
-                if (!isCurrent()) return;
+          final additions = <int>[
+            for (var i = 0; i < desired.length; i++)
+              if (desired[i] == null) i,
+          ];
+          var nextAddition = 0;
+          if (native != null && restoreNativeQueue && additions.length >= 32) {
+            final medias = [
+              for (final i in additions)
+                mediaFor(items[i], useNativeHttpCacheKey: true),
+            ];
+            final paths = medias.map((media) => _nativeMediaPath(media.uri));
+            final initialCount = order.length;
+            if (await _appendNativePlaylist(native, paths, isCurrent)) {
+              if (!isCurrent()) return;
+              final count = await native.getProperty('playlist-count');
+              if (!isCurrent()) return;
+              if (count != '$initialCount') {
+                if (count != '${initialCount + additions.length}') {
+                  throw StateError(
+                    'Native playlist restore appended an unexpected count',
+                  );
+                }
                 nativeMedias ??= List<Media>.of(native.current);
-                nativeMedias.add(media);
+                nativeMedias.addAll(medias);
                 nativeMediasMutated = true;
-              } else {
-                await player.add(media);
-                if (!isCurrent()) return;
+                for (final i in additions) {
+                  final token = -1 - addedItems.length;
+                  desired[i] = token;
+                  order.add(token);
+                  addedItems.add(items[i]);
+                }
+                nextAddition = additions.length;
               }
-              desired[i] = newToken;
-              order.add(newToken--);
-              addedItems.add(items[i]);
             }
+          }
+          for (; nextAddition < additions.length; nextAddition++) {
+            final i = additions[nextAddition];
+            final media = mediaFor(
+              items[i],
+              useNativeHttpCacheKey: native != null,
+            );
+            if (native != null) {
+              await native.command([
+                'loadfile',
+                _nativeMediaPath(media.uri),
+                'append',
+              ]);
+              if (!isCurrent()) return;
+              nativeMedias ??= List<Media>.of(native.current);
+              nativeMedias.add(media);
+              nativeMediasMutated = true;
+            } else {
+              await player.add(media);
+              if (!isCurrent()) return;
+            }
+            final token = -1 - addedItems.length;
+            desired[i] = token;
+            order.add(token);
+            addedItems.add(items[i]);
           }
           if (restoreNativeQueue && ids.length == 1) {
             // Appended entries are already in order. Move the retained decoder

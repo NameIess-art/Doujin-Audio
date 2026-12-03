@@ -203,6 +203,8 @@ class RemoteLibraryWork {
     List<String> voiceActors = const <String>[],
     List<String> tags = const <String>[],
     this.releaseDateMs,
+    this.addedAtMs,
+    this.lastPlayedAtMs,
     this.durationMs = 0,
     this.trackCount = 0,
     this.salesCount,
@@ -231,6 +233,8 @@ class RemoteLibraryWork {
   final List<String> voiceActors;
   final List<String> tags;
   final int? releaseDateMs;
+  final int? addedAtMs;
+  final int? lastPlayedAtMs;
   final int durationMs;
   final int trackCount;
   final int? salesCount;
@@ -261,6 +265,8 @@ class RemoteLibraryWork {
       _sameOrderedStrings(voiceActors, other.voiceActors) &&
       _sameOrderedStrings(tags, other.tags) &&
       releaseDateMs == other.releaseDateMs &&
+      addedAtMs == other.addedAtMs &&
+      lastPlayedAtMs == other.lastPlayedAtMs &&
       durationMs == other.durationMs &&
       trackCount == other.trackCount &&
       salesCount == other.salesCount &&
@@ -286,6 +292,8 @@ class RemoteLibraryWork {
     List<String>? voiceActors,
     List<String>? tags,
     Object? releaseDateMs = _remoteUnset,
+    int? addedAtMs,
+    int? lastPlayedAtMs,
     int? durationMs,
     int? trackCount,
     Object? salesCount = _remoteUnset,
@@ -313,6 +321,8 @@ class RemoteLibraryWork {
     releaseDateMs: releaseDateMs == _remoteUnset
         ? this.releaseDateMs
         : releaseDateMs as int?,
+    addedAtMs: addedAtMs ?? this.addedAtMs,
+    lastPlayedAtMs: lastPlayedAtMs ?? this.lastPlayedAtMs,
     durationMs: durationMs ?? this.durationMs,
     trackCount: trackCount ?? this.trackCount,
     salesCount: salesCount == _remoteUnset
@@ -348,6 +358,8 @@ class RemoteLibraryWork {
     'voiceActors': voiceActors,
     'tags': tags,
     if (releaseDateMs != null) 'releaseDateMs': releaseDateMs,
+    if (addedAtMs != null) 'addedAtMs': addedAtMs,
+    if (lastPlayedAtMs != null) 'lastPlayedAtMs': lastPlayedAtMs,
     'durationMs': durationMs,
     if (trackCount > 0) 'trackCount': trackCount,
     if (salesCount != null) 'salesCount': salesCount,
@@ -381,6 +393,8 @@ class RemoteLibraryWork {
             .whereType<String>()
             .toList(growable: false),
         releaseDateMs: (json['releaseDateMs'] as num?)?.toInt(),
+        addedAtMs: (json['addedAtMs'] as num?)?.toInt(),
+        lastPlayedAtMs: (json['lastPlayedAtMs'] as num?)?.toInt(),
         durationMs: (json['durationMs'] as num?)?.toInt() ?? 0,
         trackCount: (json['trackCount'] as num?)?.toInt() ?? 0,
         salesCount: (json['salesCount'] as num?)?.toInt(),

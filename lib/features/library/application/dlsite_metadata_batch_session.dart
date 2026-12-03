@@ -21,6 +21,8 @@ enum DlsiteMetadataBatchLookupStatus {
   failed,
 }
 
+enum DlsiteMetadataBatchFilter { all, review, confirmed, failed }
+
 final class DlsiteMetadataBatchItem {
   const DlsiteMetadataBatchItem({
     required this.entry,
@@ -135,7 +137,14 @@ final class DlsiteMetadataBatchSession extends ChangeNotifier {
                    : DlsiteMetadataBatchLookupStatus.notFound,
              );
            })
-           .toList(growable: false);
+           .toList(growable: false) {
+    for (var i = 0; i < _items.length; i++) {
+      final item = _items[i];
+      _countItem(item, 1);
+      final filter = _filterFor(item);
+      if (filter != null) _filteredItems[filter]!.add(i);
+    }
+  }
 
   factory DlsiteMetadataBatchSession.forLibrary({
     required Iterable<AudioLibraryCategoryEntry> entries,
@@ -252,58 +261,96 @@ final class DlsiteMetadataBatchSession extends ChangeNotifier {
   bool _started = false;
   bool _disposed = false;
 
+  final _statusCounts = List<int>.filled(
+    DlsiteMetadataBatchLookupStatus.values.length,
+    0,
+  );
+  final _filteredItems = {
+    for (final filter in DlsiteMetadataBatchFilter.values)
+      if (filter != DlsiteMetadataBatchFilter.all) filter: SplayTreeSet<int>(),
+  };
+  final _filteredSnapshots = <DlsiteMetadataBatchFilter, List<int>>{};
+  int _confirmedCount = 0;
+  int _exactMatchFoundCount = 0;
+  int _appliedCount = 0;
+
   List<DlsiteMetadataBatchItem> get items =>
       List<DlsiteMetadataBatchItem>.unmodifiable(_items);
 
-  int get confirmedCount =>
-      _items.where((item) => item.isReadyToApply).length;
+  int get itemCount => _items.length;
+  DlsiteMetadataBatchItem itemAt(int index) => _items[index];
 
-  int get appliedCount => _items
-      .where((item) => item.status == DlsiteMetadataBatchLookupStatus.applied)
-      .length;
+  // The unfiltered view addresses rows directly. Filtered views copy only
+  // their matching indices and reuse that projection until membership changes.
+  List<int>? filteredIndices(DlsiteMetadataBatchFilter filter) {
+    if (filter == DlsiteMetadataBatchFilter.all) return null;
+    return _filteredSnapshots.putIfAbsent(
+      filter,
+      () => List<int>.unmodifiable(_filteredItems[filter]!),
+    );
+  }
 
-  int get completedLookupCount => _items
-      .where(
-        (item) =>
-            item.isExcluded ||
-            item.status != DlsiteMetadataBatchLookupStatus.searching,
-      )
-      .length;
+  int _count(DlsiteMetadataBatchLookupStatus status) =>
+      _statusCounts[status.index];
 
-  int get exactMatchFoundCount =>
-      _items.where((item) => item.isSingleExactMatch).length;
+  int get confirmedCount => _confirmedCount;
+  int get appliedCount => _appliedCount;
+  int get completedLookupCount =>
+      itemCount - _count(DlsiteMetadataBatchLookupStatus.searching);
+  int get exactMatchFoundCount => _exactMatchFoundCount;
+  int get failedLookupCount => _count(DlsiteMetadataBatchLookupStatus.failed);
+  int get saveFailedCount => _count(DlsiteMetadataBatchLookupStatus.saveFailed);
 
-  int get failedLookupCount => _items
-      .where(
-        (item) =>
-            !item.isExcluded &&
-            item.status == DlsiteMetadataBatchLookupStatus.failed,
-      )
-      .length;
-
-  int get saveFailedCount => _items
-      .where(
-        (item) =>
-            !item.isExcluded &&
-            item.status == DlsiteMetadataBatchLookupStatus.saveFailed,
-      )
-      .length;
-
-  bool get hasPendingLookups => _items.any(
-    (item) =>
-        !item.isExcluded &&
-        item.status == DlsiteMetadataBatchLookupStatus.searching,
-  );
+  bool get hasPendingLookups => completedLookupCount != itemCount;
 
   bool get hasUnappliedWork =>
       hasPendingLookups ||
-      _items.any(
-        (item) =>
-            !item.isExcluded &&
-            (item.status == DlsiteMetadataBatchLookupStatus.found ||
-                item.status == DlsiteMetadataBatchLookupStatus.confirmed ||
-                item.status == DlsiteMetadataBatchLookupStatus.saveFailed),
-      );
+      _count(DlsiteMetadataBatchLookupStatus.found) > 0 ||
+      _count(DlsiteMetadataBatchLookupStatus.confirmed) > 0 ||
+      saveFailedCount > 0;
+
+  void _countItem(DlsiteMetadataBatchItem item, int delta) {
+    if (item.status == DlsiteMetadataBatchLookupStatus.applied) {
+      _appliedCount += delta;
+    }
+    if (item.isExcluded) return;
+    _statusCounts[item.status.index] += delta;
+    if (item.isReadyToApply) _confirmedCount += delta;
+    if (item.isSingleExactMatch) _exactMatchFoundCount += delta;
+  }
+
+  DlsiteMetadataBatchFilter? _filterFor(DlsiteMetadataBatchItem item) {
+    if (item.isExcluded) return null;
+    return switch (item.status) {
+      DlsiteMetadataBatchLookupStatus.searching => null,
+      DlsiteMetadataBatchLookupStatus.found => DlsiteMetadataBatchFilter.review,
+      DlsiteMetadataBatchLookupStatus.confirmed ||
+      DlsiteMetadataBatchLookupStatus.applied =>
+        DlsiteMetadataBatchFilter.confirmed,
+      DlsiteMetadataBatchLookupStatus.failed ||
+      DlsiteMetadataBatchLookupStatus.saveFailed ||
+      DlsiteMetadataBatchLookupStatus.notFound =>
+        DlsiteMetadataBatchFilter.failed,
+    };
+  }
+
+  void _replaceItem(int index, DlsiteMetadataBatchItem next) {
+    final previous = _items[index];
+    _countItem(previous, -1);
+    _items[index] = next;
+    _countItem(next, 1);
+    final previousFilter = _filterFor(previous);
+    final nextFilter = _filterFor(next);
+    if (previousFilter == nextFilter) return;
+    if (previousFilter != null) {
+      _filteredItems[previousFilter]!.remove(index);
+      _filteredSnapshots.remove(previousFilter);
+    }
+    if (nextFilter != null) {
+      _filteredItems[nextFilter]!.add(index);
+      _filteredSnapshots.remove(nextFilter);
+    }
+  }
 
   void start() {
     if (_started) return;
@@ -322,7 +369,7 @@ final class DlsiteMetadataBatchSession extends ChangeNotifier {
     final item = _items[index];
     if (item.status == DlsiteMetadataBatchLookupStatus.applied) return;
     final nextExcluded = !item.isExcluded;
-    _items[index] = item.copyWith(isExcluded: nextExcluded);
+    _replaceItem(index, item.copyWith(isExcluded: nextExcluded));
     if (nextExcluded) {
       _pending.remove(index);
       _queued.remove(index);
@@ -346,10 +393,13 @@ final class DlsiteMetadataBatchSession extends ChangeNotifier {
         !item.query.hasQuery) {
       return;
     }
-    _items[index] = item.copyWith(
-      status: DlsiteMetadataBatchLookupStatus.searching,
-      candidates: const <DlsiteMetadata>[],
-      clearError: true,
+    _replaceItem(
+      index,
+      item.copyWith(
+        status: DlsiteMetadataBatchLookupStatus.searching,
+        candidates: const <DlsiteMetadata>[],
+        clearError: true,
+      ),
     );
     _forceRefreshIndices.add(index);
     _enqueue(index);
@@ -367,10 +417,13 @@ final class DlsiteMetadataBatchSession extends ChangeNotifier {
           !item.query.hasQuery) {
         continue;
       }
-      _items[index] = item.copyWith(
-        status: DlsiteMetadataBatchLookupStatus.searching,
-        candidates: const <DlsiteMetadata>[],
-        clearError: true,
+      _replaceItem(
+        index,
+        item.copyWith(
+          status: DlsiteMetadataBatchLookupStatus.searching,
+          candidates: const <DlsiteMetadata>[],
+          clearError: true,
+        ),
       );
       _forceRefreshIndices.add(index);
       _enqueue(index);
@@ -387,14 +440,17 @@ final class DlsiteMetadataBatchSession extends ChangeNotifier {
       final item = _items[index];
       if (!item.isSingleExactMatch) continue;
       final candidate = item.candidates.first;
-      _items[index] = item.copyWith(
-        status: DlsiteMetadataBatchLookupStatus.confirmed,
-        confirmedMetadata: candidate,
-        saveCover:
-            saveCover &&
-            item.entry.target.isLibraryRootFolder &&
-            candidate.coverUrl != null,
-        clearError: true,
+      _replaceItem(
+        index,
+        item.copyWith(
+          status: DlsiteMetadataBatchLookupStatus.confirmed,
+          confirmedMetadata: candidate,
+          saveCover:
+              saveCover &&
+              item.entry.target.isLibraryRootFolder &&
+              candidate.coverUrl != null,
+          clearError: true,
+        ),
       );
       confirmed += 1;
     }
@@ -410,11 +466,14 @@ final class DlsiteMetadataBatchSession extends ChangeNotifier {
     if (index < 0 || index >= _items.length) return;
     final item = _items[index];
     if (item.isExcluded || !item.isReviewable) return;
-    _items[index] = item.copyWith(
-      status: DlsiteMetadataBatchLookupStatus.confirmed,
-      confirmedMetadata: metadata,
-      saveCover: saveCover,
-      clearError: true,
+    _replaceItem(
+      index,
+      item.copyWith(
+        status: DlsiteMetadataBatchLookupStatus.confirmed,
+        confirmedMetadata: metadata,
+        saveCover: saveCover,
+        clearError: true,
+      ),
     );
     _notify();
   }
@@ -440,7 +499,11 @@ final class DlsiteMetadataBatchSession extends ChangeNotifier {
         return index;
       }
     }
-    for (var index = 0; index < currentIndex && index < _items.length; index += 1) {
+    for (
+      var index = 0;
+      index < currentIndex && index < _items.length;
+      index += 1
+    ) {
       final item = _items[index];
       if (!item.isExcluded &&
           item.status == DlsiteMetadataBatchLookupStatus.found) {
@@ -468,13 +531,7 @@ final class DlsiteMetadataBatchSession extends ChangeNotifier {
               item.status == DlsiteMetadataBatchLookupStatus.found,
         )
         .length;
-    final lookupFailedCount = _items
-        .where(
-          (item) =>
-              !item.isExcluded &&
-              item.status == DlsiteMetadataBatchLookupStatus.failed,
-        )
-        .length;
+    final lookupFailedCount = failedLookupCount;
     try {
       for (var index = 0; index < _items.length; index += 1) {
         if (_disposed) break;
@@ -483,16 +540,22 @@ final class DlsiteMetadataBatchSession extends ChangeNotifier {
         try {
           await apply(item);
           if (_disposed) break;
-          _items[index] = item.copyWith(
-            status: DlsiteMetadataBatchLookupStatus.applied,
-            clearError: true,
+          _replaceItem(
+            index,
+            item.copyWith(
+              status: DlsiteMetadataBatchLookupStatus.applied,
+              clearError: true,
+            ),
           );
           savedCount += 1;
         } catch (error) {
           if (_disposed) break;
-          _items[index] = item.copyWith(
-            status: DlsiteMetadataBatchLookupStatus.saveFailed,
-            error: error,
+          _replaceItem(
+            index,
+            item.copyWith(
+              status: DlsiteMetadataBatchLookupStatus.saveFailed,
+              error: error,
+            ),
           );
           saveFailedCount += 1;
         }
@@ -538,30 +601,39 @@ final class DlsiteMetadataBatchSession extends ChangeNotifier {
       final candidates = await lookup(item.query);
       if (_disposed) return;
       final currentItem = _items[index];
-      _items[index] = currentItem.copyWith(
-        status: candidates.isEmpty
-            ? DlsiteMetadataBatchLookupStatus.notFound
-            : DlsiteMetadataBatchLookupStatus.found,
-        candidates: List<DlsiteMetadata>.unmodifiable(candidates),
-        clearError: true,
+      _replaceItem(
+        index,
+        currentItem.copyWith(
+          status: candidates.isEmpty
+              ? DlsiteMetadataBatchLookupStatus.notFound
+              : DlsiteMetadataBatchLookupStatus.found,
+          candidates: List<DlsiteMetadata>.unmodifiable(candidates),
+          clearError: true,
+        ),
       );
     } on DlsiteMetadataException catch (error) {
       if (_disposed) return;
       final currentItem = _items[index];
-      _items[index] = currentItem.copyWith(
-        status: error.isNotFound
-            ? DlsiteMetadataBatchLookupStatus.notFound
-            : DlsiteMetadataBatchLookupStatus.failed,
-        candidates: const <DlsiteMetadata>[],
-        error: error,
+      _replaceItem(
+        index,
+        currentItem.copyWith(
+          status: error.isNotFound
+              ? DlsiteMetadataBatchLookupStatus.notFound
+              : DlsiteMetadataBatchLookupStatus.failed,
+          candidates: const <DlsiteMetadata>[],
+          error: error,
+        ),
       );
     } catch (error) {
       if (_disposed) return;
       final currentItem = _items[index];
-      _items[index] = currentItem.copyWith(
-        status: DlsiteMetadataBatchLookupStatus.failed,
-        candidates: const <DlsiteMetadata>[],
-        error: error,
+      _replaceItem(
+        index,
+        currentItem.copyWith(
+          status: DlsiteMetadataBatchLookupStatus.failed,
+          candidates: const <DlsiteMetadata>[],
+          error: error,
+        ),
       );
     } finally {
       _active.remove(index);

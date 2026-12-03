@@ -49,6 +49,18 @@ bool shouldKeepSessionVideoFullscreen({
   required bool currentTrackIsVideo,
 }) => sessionExists && currentTrackIsVideo;
 
+Rect _resizeVideoRect(Rect rect, Size from, Size to) {
+  if (from.isEmpty) return rect;
+  final scaleX = to.width / from.width;
+  final scaleY = to.height / from.height;
+  return Rect.fromLTRB(
+    rect.left * scaleX,
+    rect.top * scaleY,
+    rect.right * scaleX,
+    rect.bottom * scaleY,
+  );
+}
+
 Future<void> showSessionVideoFullscreen(
   BuildContext context,
   WidgetRef ref, {
@@ -59,7 +71,9 @@ Future<void> showSessionVideoFullscreen(
   final navigator = Navigator.of(context);
   final reducedMotion = MediaQuery.disableAnimationsOf(context);
   final orientationController = ref.read(appOrientationControllerProvider);
-  final lease = await orientationController.enterVideoFullscreen();
+  final lease = await orientationController.enterVideoFullscreen(
+    deferPlatformSetup: true,
+  );
   if (!context.mounted || !navigator.mounted) {
     await lease.release();
     return;
@@ -88,10 +102,14 @@ Future<void> showSessionVideoFullscreen(
   Rect? resolveInlineRect(Size viewportSize) {
     if (handoff == null) return null;
     if (route.animation?.status == AnimationStatus.forward) {
-      // Keep entrance anchored to the pre-push rect; if OS rotation resizes
-      // the window mid-entrance, snap to fullscreen rather than jumping to
-      // the newly laid-out landscape column behind the route.
-      return initialNavigatorSize == viewportSize ? initialInlineRect : null;
+      if (initialInlineRect == null || initialNavigatorSize == null) {
+        return null;
+      }
+      return _resizeVideoRect(
+        initialInlineRect,
+        initialNavigatorSize,
+        viewportSize,
+      );
     }
     RenderObject? targetAncestor;
     if (navigator.mounted) {
@@ -106,7 +124,10 @@ Future<void> showSessionVideoFullscreen(
       cachedNavigatorSize = viewportSize;
       return liveRect;
     }
-    return cachedNavigatorSize == viewportSize ? cachedInlineRect : null;
+    final previousRect = cachedInlineRect;
+    final previousSize = cachedNavigatorSize;
+    if (previousRect == null || previousSize == null) return null;
+    return _resizeVideoRect(previousRect, previousSize, viewportSize);
   }
 
   try {
@@ -247,6 +268,11 @@ class _SessionVideoFullscreenPageState
   Animation<double> _routeFade = kAlwaysCompleteAnimation;
   Animation<double> get _routeGeometry =>
       _curvedRouteGeometry ?? kAlwaysCompleteAnimation;
+  Rect? _lastVideoRect;
+  Rect? _lastVideoInlineRect;
+  Size? _lastVideoViewport;
+  ({Rect rect, double progress})? _videoTransitionAnchor;
+  bool _videoTransitionExiting = false;
   final ValueNotifier<bool> _routeTransitionActive = ValueNotifier<bool>(false);
   bool _routeOpaque = true;
   PlaybackSessionSnapshot? _initialSession;
@@ -268,7 +294,7 @@ class _SessionVideoFullscreenPageState
   bool _controlsHovered = false;
   final _pageFocus = FocusNode();
   final _pastRestartThreshold = ValueNotifier<bool>(false);
-  double _brightness = 0.5;
+  double? _brightness;
   final _volumePreview = ValueNotifier<double?>(null);
   final _feedback =
       ValueNotifier<({IconData icon, double? progress, Alignment alignment})?>(
@@ -316,7 +342,6 @@ class _SessionVideoFullscreenPageState
       _pastRestartThreshold.value =
           _positionGate!.value.position.inSeconds > 3;
     }
-    _brightness = widget.fullscreenLease.initialBrightness ?? 0.5;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) _scheduleControlsHide();
     });
@@ -361,6 +386,52 @@ class _SessionVideoFullscreenPageState
     setState(() => _routeOpaque = opaque);
   }
 
+  Rect _resolveVideoGeometry(
+    Size viewportSize,
+    Rect fullscreenRect,
+    Rect? inlineRect,
+    double t,
+  ) {
+    final exiting = _boundRouteAnimation?.status == AnimationStatus.reverse;
+    final progress = exiting ? 1.0 - t : t;
+    if (_videoTransitionExiting != exiting) {
+      _videoTransitionExiting = exiting;
+      _videoTransitionAnchor = null;
+      _lastVideoInlineRect = null;
+    }
+    final previousRect = _lastVideoRect;
+    final previousViewport = _lastVideoViewport;
+    if (previousRect != null &&
+        previousViewport != null &&
+        progress < 1 &&
+        (previousViewport != viewportSize ||
+            (exiting &&
+                _lastVideoInlineRect != null &&
+                _lastVideoInlineRect != inlineRect))) {
+      // Continue from the last painted geometry when rotation changes both
+      // the viewport and the inline target beneath the fullscreen route.
+      _videoTransitionAnchor = (
+        rect: _resizeVideoRect(previousRect, previousViewport, viewportSize),
+        progress: progress,
+      );
+    }
+    final anchor = _videoTransitionAnchor;
+    final rect = anchor == null
+        ? Rect.lerp(inlineRect ?? fullscreenRect, fullscreenRect, t)!
+        : Rect.lerp(
+            anchor.rect,
+            exiting ? inlineRect ?? fullscreenRect : fullscreenRect,
+            ((progress - anchor.progress) / (1.0 - anchor.progress)).clamp(
+              0.0,
+              1.0,
+            ),
+          )!;
+    _lastVideoRect = rect;
+    _lastVideoViewport = viewportSize;
+    _lastVideoInlineRect = inlineRect;
+    return rect;
+  }
+
   void _handlePositionGateChanged() {
     final past = (_positionGate?.value.position.inSeconds ?? 0) > 3;
     if (_pastRestartThreshold.value != past) {
@@ -391,6 +462,7 @@ class _SessionVideoFullscreenPageState
 
   @override
   void dispose() {
+    _exitRunning = true;
     WidgetsBinding.instance.removeObserver(this);
     _boundRouteAnimation?.removeStatusListener(_handleRouteStatusChanged);
     _curvedRouteGeometry?.dispose();
@@ -421,11 +493,11 @@ class _SessionVideoFullscreenPageState
     if (_exitScheduled) return;
     _exitScheduled = true;
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) unawaited(_requestExit());
+      if (mounted) _requestExit();
     });
   }
 
-  Future<void> _requestExit() async {
+  void _requestExit() {
     if (_exitRunning) return;
     _exitRunning = true;
     _controlsTimer?.cancel();
@@ -434,20 +506,16 @@ class _SessionVideoFullscreenPageState
       ..cancelThrottledCommit(_volumeCommitKey);
     final pendingVolume = _volumePreview.value;
     if (pendingVolume != null) {
-      final ok = await _playback.setSessionVolume(
-        widget.sessionId,
-        pendingVolume,
-      );
-      if (!ok && _playback.hasSession(widget.sessionId)) {
-        _showOperationFailure();
-      }
-      if (!mounted) return;
       _volumePreview.value = null;
+      unawaited(_playback.setSessionVolume(widget.sessionId, pendingVolume));
     }
-    await _restoreTemporarySpeed(showFailure: false);
-    if (!mounted) return;
-    setState(() => _allowPop = true);
-    Navigator.of(context).pop();
+    unawaited(_restoreTemporarySpeed(showFailure: false));
+    // PopScope may call this while Navigator is still handling an attempted pop.
+    scheduleMicrotask(() {
+      if (!mounted) return;
+      setState(() => _allowPop = true);
+      Navigator.of(context).pop();
+    });
   }
 
   void _scheduleControlsHide() {
@@ -517,7 +585,7 @@ class _SessionVideoFullscreenPageState
     final key = event.logicalKey;
     if (key == LogicalKeyboardKey.escape) {
       if (event is KeyDownEvent) {
-        unawaited(_requestExit());
+        _requestExit();
       }
       return KeyEventResult.handled;
     }
@@ -533,7 +601,7 @@ class _SessionVideoFullscreenPageState
     }
     if (key == LogicalKeyboardKey.keyF) {
       if (event is KeyDownEvent) {
-        unawaited(_requestExit());
+        _requestExit();
       }
       return KeyEventResult.handled;
     }
@@ -728,7 +796,8 @@ class _SessionVideoFullscreenPageState
           _initialSession?.volume ??
           1,
     );
-    _panStartBrightness = _brightness;
+    _panStartBrightness =
+        _brightness ?? widget.fullscreenLease.initialBrightness ?? 0.5;
     _panViewportSize = viewportSize;
   }
 
@@ -872,7 +941,9 @@ class _SessionVideoFullscreenPageState
   }
 
   Future<void> _commitBrightness() async {
-    final ok = await widget.fullscreenLease.setBrightness(_brightness);
+    final brightness = _brightness;
+    if (brightness == null) return;
+    final ok = await widget.fullscreenLease.setBrightness(brightness);
     if (!ok) _showOperationFailure();
   }
 
@@ -908,7 +979,10 @@ class _SessionVideoFullscreenPageState
   }
 
   Future<void> _startTemporarySpeed() async {
-    if (_sliderInteracting || _temporarySpeedRequested || _panMode != null) {
+    if (_exitRunning ||
+        _sliderInteracting ||
+        _temporarySpeedRequested ||
+        _panMode != null) {
       return;
     }
     _temporarySpeedRequested = true;
@@ -919,8 +993,7 @@ class _SessionVideoFullscreenPageState
     );
     _setFeedback(Icons.speed_rounded, persistent: true);
     final ok = await _playback.setSessionTemporarySpeed(widget.sessionId, 2.0);
-    if (generation != _temporarySpeedGeneration || !_temporarySpeedRequested) {
-      await _playback.setSessionTemporarySpeed(widget.sessionId, null);
+    if (!mounted || generation != _temporarySpeedGeneration) {
       return;
     }
     if (!ok) {
@@ -931,15 +1004,16 @@ class _SessionVideoFullscreenPageState
   }
 
   Future<void> _restoreTemporarySpeed({bool showFailure = true}) async {
-    final shouldClear = _temporarySpeedRequested;
+    if (!_temporarySpeedRequested) return;
     _temporarySpeedRequested = false;
-    _temporarySpeedGeneration++;
-    if (!shouldClear) return;
-    final ok = await _playback.setSessionTemporarySpeed(widget.sessionId, null);
-    if (!ok && showFailure) _showOperationFailure();
-    if (mounted) {
+    final generation = ++_temporarySpeedGeneration;
+    if (mounted && !_exitRunning) {
       _clearFeedback();
       _scheduleControlsHide();
+    }
+    final ok = await _playback.setSessionTemporarySpeed(widget.sessionId, null);
+    if (!ok && showFailure && generation == _temporarySpeedGeneration) {
+      _showOperationFailure();
     }
   }
 
@@ -1098,7 +1172,7 @@ class _SessionVideoFullscreenPageState
         child: PopScope<void>(
           canPop: _allowPop,
           onPopInvokedWithResult: (didPop, _) {
-            if (!didPop) unawaited(_requestExit());
+            if (!didPop) _requestExit();
           },
           child: Focus(
             focusNode: _pageFocus,
@@ -1200,9 +1274,12 @@ class _SessionVideoFullscreenPageState
                                       : widget.resolveInlineRect?.call(
                                           viewportSize,
                                         );
-                                  final rect = fromRect == null
-                                      ? fullscreenRect
-                                      : Rect.lerp(fromRect, fullscreenRect, t)!;
+                                  final rect = _resolveVideoGeometry(
+                                    viewportSize,
+                                    fullscreenRect,
+                                    fromRect,
+                                    t,
+                                  );
                                   final radius = fromRect == null
                                       ? 0.0
                                       : widget.inlineBorderRadius * (1.0 - t);

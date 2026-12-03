@@ -88,6 +88,7 @@ class CrossPlatformSyncService extends ChangeNotifier {
   }) => WebDavClient(baseUri: baseUri, username: username, password: password);
 
   final CrossPlatformSyncRepository _repository;
+  final _playbackTimesChanged = StreamController<void>.broadcast();
   final Future<void> Function()? _beforeExport;
   SyncAppliedCallback? _onSyncApplied;
   final SyncSecretRead _readSecret;
@@ -111,6 +112,13 @@ class CrossPlatformSyncService extends ChangeNotifier {
 
   WebDavSyncSettings get webDavSettings => _webDavSettings;
   bool get isSyncing => _syncing;
+  Stream<void> get playbackTimesChanged => _playbackTimesChanged.stream;
+
+  @override
+  void dispose() {
+    unawaited(_playbackTimesChanged.close());
+    super.dispose();
+  }
 
   void bindOnSyncApplied(SyncAppliedCallback callback) {
     _onSyncApplied = callback;
@@ -492,6 +500,10 @@ class CrossPlatformSyncService extends ChangeNotifier {
     Iterable<String> workKeys,
   ) => _repository.findSyncedWorkStates(workKeys);
 
+  Future<Map<String, int>> loadLatestWorkPlaybackTimes(
+    Iterable<String> workKeys,
+  ) => _repository.loadLatestWorkPlaybackTimes(workKeys);
+
   Future<void> saveRemoteTrackProgress(
     MusicTrack track, {
     required Duration position,
@@ -506,6 +518,7 @@ class CrossPlatformSyncService extends ChangeNotifier {
       positionMs: max(0, position.inMilliseconds),
       playedAtMs: playedAt.millisecondsSinceEpoch,
     );
+    _notifyPlaybackTimesChanged();
   }
 
   Future<void> upsertSyncedWorkState(SyncWorkStateEntry entry) async {
@@ -936,7 +949,12 @@ class CrossPlatformSyncService extends ChangeNotifier {
     );
   }
 
+  void _notifyPlaybackTimesChanged() {
+    if (!_playbackTimesChanged.isClosed) _playbackTimesChanged.add(null);
+  }
+
   Future<void> _notifySyncApplied(_SyncChanges changes) async {
+    if (changes.trackStatesMerged > 0) _notifyPlaybackTimesChanged();
     if (_onSyncApplied != null && changes.needsNotification) {
       await _onSyncApplied!(
         changes.updatedTrackPaths,

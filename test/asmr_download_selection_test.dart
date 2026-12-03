@@ -45,6 +45,35 @@ void main() {
   }
 
   test(
+    'large prepared works retain an editable selection and size summary',
+    () async {
+      final work = AsmrWork.fromJson(const {'id': 1, 'title': 'Large work'});
+      final selection = await AsmrDownloadSelectionModel.prepareForWork(work, [
+        folder(
+          'Disc',
+          'Disc',
+          children: [
+            for (var i = 0; i < 140; i++) file('Track $i.mp3', 'Disc/$i.mp3'),
+            file('Unknown.wav', 'Disc/Unknown.wav', size: 0),
+          ],
+        ),
+      ]);
+      expect(selection.rootNodes.single.track.title, 'Large work');
+      selection.toggleGroup(AsmrDownloadFileGroup.mp3);
+      expect(selection.stateForPath('Disc/139.mp3'), isTrue);
+      expect(selection.stateForPath('Disc'), isNull);
+      expect(selection.selectedSummary(), (
+        leafCount: 140,
+        totalSizeBytes: 140 * 1024,
+        hasUnknownSize: false,
+      ));
+      selection.togglePath('Disc/Unknown.wav', true);
+      expect(selection.stateForPath('Disc'), isTrue);
+      expect(selection.selectedSummary().hasUnknownSize, isTrue);
+    },
+  );
+
+  test(
     'file groups share selection across nested folders and manual edits',
     () {
       final model = AsmrDownloadSelectionModel([

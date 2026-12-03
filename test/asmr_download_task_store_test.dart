@@ -47,14 +47,16 @@ void main() {
         progress.completed++;
         progress.completedFilePaths.add(file);
         progress.fileDownloadedBytes[file] = 1;
+        store.setLiveFileProgress(workId, file, 1);
         store.setLiveDownloadedBytes(workId, i + 1);
         store.recordFileOutcome(workId, progress);
       }
       store.flushPendingProgressNotifications();
-    await Future<void>.delayed(Duration.zero);
+      await Future<void>.delayed(Duration.zero);
       expect(snapshots.length, lessThan(32));
       expect(snapshots.first!.completedFilePaths, isEmpty);
       expect(snapshots.last!.completedFilePaths, hasLength(32));
+      expect(snapshots.last!.fileDownloadedBytes, hasLength(32));
       expect(snapshots.last!.downloadedBytes, 32);
       await store.flushPersistence();
       final restored = decodePersistedDownloadTasks(
@@ -711,14 +713,23 @@ void main() {
         }
       });
 
-      final legacyPayload =
-          encodePersistedDownloadTasks(<PersistedDownloadTask>[
-            PersistedDownloadTask(
-              task: _task(1).copyWith(downloadedBytes: 64),
-              createdOutputPaths: const {},
-              createdJsonDocuments: const {},
+      final legacyPayload = encodePersistedDownloadTasks(
+        <PersistedDownloadTask>[
+          PersistedDownloadTask(
+            task: _task(1).copyWith(downloadedBytes: 64),
+            createdOutputPaths: const {},
+            createdJsonDocuments: const {},
+          ),
+          PersistedDownloadTask(
+            task: _task(2).copyWith(
+              downloadedBytes: 40,
+              fileDownloadedBytes: const {'track.mp3': 40},
             ),
-          ]);
+            createdOutputPaths: const {},
+            createdJsonDocuments: const {},
+          ),
+        ],
+      );
       SharedPreferences.setMockInitialValues(<String, Object>{
         AppPreferences.asmrDownloadTasksKey: legacyPayload,
       });
@@ -781,15 +792,31 @@ void main() {
       );
       expect(await progressFile.exists(), isTrue);
       expect(await tasksFile.readAsString(), tasksContentBeforeProgress);
+      final firstCheckpoint = decodePersistedDownloadProgressCheckpoints(
+        await progressFile.readAsString(),
+      );
+      expect(firstCheckpoint.progress.keys, [_key(1)]);
 
-      // Restarting merges the lightweight progress checkpoint offsets.
+      manager.debugRecordDownloadChunkForTesting(_key(1), 'track.mp3', 50, 314);
+      manager.debugFlushProgressNotificationsForTesting();
+      await manager.debugRunProgressCheckpointForTesting();
+      final nextCheckpoint = decodePersistedDownloadProgressCheckpoints(
+        await progressFile.readAsString(),
+      );
+      expect(nextCheckpoint.progress.keys, [_key(1)]);
+      expect(nextCheckpoint.progress[_key(1)]!.fileDownloadedBytes, {
+        'track.mp3': 314,
+      });
+
+      // Restarting merges the cumulative lightweight checkpoint offsets.
       final restored = AsmrDownloadManager(
         persistenceDirectoryProvider: () async => supportDir,
       );
       addTearDown(restored.shutdown);
       await restored.initialize();
-      expect(restored.getTask(_key(1))?.downloadedBytes, 264);
-      expect(restored.getTask(_key(1))?.fileDownloadedBytes['track.mp3'], 264);
+      expect(restored.getTask(_key(1))?.downloadedBytes, 314);
+      expect(restored.getTask(_key(1))?.fileDownloadedBytes['track.mp3'], 314);
+      expect(restored.getTask(_key(2))?.downloadedBytes, 40);
     },
   );
 

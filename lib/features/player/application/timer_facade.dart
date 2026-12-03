@@ -69,6 +69,7 @@ final class TimerFacade {
   final _trackEndTargets = <String, String>{};
   final _armedTrackEndTargets = <String>{};
   Future<void>? _trackEndSync;
+  Timer? _pendingDraftUpdate;
   int _trackEndGeneration = 0;
   Future<bool> Function(String sessionId, bool enabled) _setNativeTrackStop =
       _noopTrackStop;
@@ -154,6 +155,7 @@ final class TimerFacade {
   }
 
   void configureTimer(TimerMode mode, Duration duration) {
+    _cancelPendingDraftUpdate();
     if (_service.timerRemaining == Duration.zero) {
       _clearTrackEndTargets();
       _service.stopAfterCurrentTrack = false;
@@ -232,18 +234,44 @@ final class TimerFacade {
     unawaited(syncNativeAlarms());
   }
 
-  void setTimerDraft(TimerMode mode, Duration duration) {
+  bool get hasPendingDraftUpdate => _pendingDraftUpdate != null;
+
+  void setTimerDraft(
+    TimerMode mode,
+    Duration duration, {
+    bool coalesce = false,
+  }) {
     final normalizedDuration = duration > Duration.zero
         ? duration
         : const Duration(minutes: 30);
     if (_service.timerDraftMode == mode &&
         _service.timerDraftDuration == normalizedDuration) {
+      if (!coalesce) unawaited(flushTimerDraft());
       return;
     }
     _service.timerDraftMode = mode;
     _service.timerDraftDuration = normalizedDuration;
+    _cancelPendingDraftUpdate();
+    if (coalesce) {
+      _pendingDraftUpdate = Timer(const Duration(milliseconds: 160), () {
+        unawaited(flushTimerDraft());
+      });
+      return;
+    }
     _changed();
     unawaited(saveSettings());
+  }
+
+  Future<void> flushTimerDraft() async {
+    if (_pendingDraftUpdate == null) return;
+    _cancelPendingDraftUpdate();
+    _changed();
+    await saveSettings();
+  }
+
+  void _cancelPendingDraftUpdate() {
+    _pendingDraftUpdate?.cancel();
+    _pendingDraftUpdate = null;
   }
 
   bool get stopAfterCurrentTrack => _service.stopAfterCurrentTrack;
@@ -446,6 +474,7 @@ final class TimerFacade {
   }
 
   void setAutoResume(bool enabled, int hour, int minute) {
+    _cancelPendingDraftUpdate();
     _autoResumeSettingsRevision++;
     _service.autoResumeEnabled = enabled;
     _service.autoResumeHour = hour;
@@ -582,6 +611,7 @@ final class TimerFacade {
   }
 
   Future<void> resetPersistedState() async {
+    _cancelPendingDraftUpdate();
     _persistence.resetPreferencesCache();
     resetRuntimeState();
     _service
@@ -1047,6 +1077,7 @@ final class TimerFacade {
   void _changed() => _onStateChanged();
 
   Future<void> dispose() async {
+    await flushTimerDraft();
     _clearTrackEndTargets();
     if (_trackEndSync != null) await pendingTrackStopSync;
     _cancelPendingTrackEndFade();

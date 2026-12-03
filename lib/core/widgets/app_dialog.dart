@@ -305,8 +305,7 @@ class _AppOverlayPanelShell extends StatelessWidget {
                     reverseCurve: kSecondaryOverlayConfig.reverseCurve,
                     // Ink must paint inside the transition so tile backgrounds
                     // and splashes fade and scale with the panel content.
-                    child: AppGlassBackdropScope(
-                      backdropBlurred: true,
+                    child: AppSolidSurfaceScope(
                       child: Material(
                         type: MaterialType.transparency,
                         child: child,
@@ -388,8 +387,7 @@ Future<T?> showAppDialog<T>({
                             beginScale: 0.88,
                             curve: kSecondaryOverlayConfig.curve,
                             reverseCurve: kSecondaryOverlayConfig.reverseCurve,
-                            child: AppGlassBackdropScope(
-                              backdropBlurred: true,
+                            child: AppSolidSurfaceScope(
                               child: Material(
                                 color: Colors.transparent,
                                 child: Builder(builder: builder),
@@ -458,7 +456,7 @@ class AppDialog extends StatelessWidget {
           ],
         ),
         child: AppGlassSurface(
-          enabled: AppDesignTokens.of(context).barGlassEnabled,
+          enabled: false,
           backgroundColor: cs.surfaceContainerHigh,
           borderRadius: AppRadius.borderDialog,
           child: Padding(
@@ -503,7 +501,7 @@ class AppDialog extends StatelessWidget {
                 ),
                 const SizedBox(height: AppSpacing.md),
                 Flexible(
-                  // Paint row ink above the glass tint.
+                  // Paint row ink above the dialog surface.
                   child: Material(
                     type: MaterialType.transparency,
                     child: scrollable
@@ -524,72 +522,6 @@ class AppDialog extends StatelessWidget {
       ),
     );
   }
-}
-
-/// Keeps Material alert layout while limiting blur to its actual surface.
-class AppAlertDialog extends AlertDialog {
-  const AppAlertDialog({
-    super.key,
-    super.title,
-    super.content,
-    super.actions,
-    super.scrollable,
-    super.contentPadding,
-    super.titlePadding,
-    super.actionsPadding,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    // AlertDialog builds a Dialog with its complete, accessible content layout.
-    // Keep its outer inset and Material shadow outside the clipped glass.
-    final dialog = super.build(context) as Dialog;
-    return _glassMaterialDialog(context, dialog);
-  }
-}
-
-Widget _glassMaterialDialog(BuildContext context, Dialog dialog) {
-  final theme = Theme.of(context);
-  final dialogTheme = DialogTheme.of(context);
-  final resolvedShape =
-      (dialog.shape ??
-              dialogTheme.shape ??
-              RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(
-                  theme.useMaterial3 ? AppRadius.dialog : 4,
-                ),
-              ))
-          as RoundedRectangleBorder;
-  final surfaceColor =
-      dialog.backgroundColor ??
-      dialogTheme.backgroundColor ??
-      (theme.useMaterial3
-          ? theme.colorScheme.surfaceContainerHigh
-          : theme.brightness == Brightness.dark
-          ? Colors.grey[800]!
-          : Colors.white);
-  return Dialog(
-    backgroundColor: Colors.transparent,
-    elevation: dialog.elevation,
-    shadowColor: dialog.shadowColor,
-    surfaceTintColor: Colors.transparent,
-    insetAnimationDuration: dialog.insetAnimationDuration,
-    insetAnimationCurve: dialog.insetAnimationCurve,
-    insetPadding: dialog.insetPadding,
-    clipBehavior: dialog.clipBehavior,
-    shape: resolvedShape,
-    alignment: dialog.alignment,
-    constraints: dialog.constraints,
-    semanticsRole: dialog.semanticsRole,
-    child: AppGlassSurface(
-      enabled: AppDesignTokens.of(context).barGlassEnabled,
-      backgroundColor: surfaceColor,
-      borderRadius: resolvedShape.borderRadius.resolve(
-        Directionality.of(context),
-      ),
-      child: dialog.child!,
-    ),
-  );
 }
 
 class AppDialogActions extends StatelessWidget {

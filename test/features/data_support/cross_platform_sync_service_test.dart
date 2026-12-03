@@ -74,6 +74,56 @@ void main() {
     isSingle: false,
   );
 
+  test('large sync writes roll back together if a later batch fails', () async {
+    final raw = await databaseFactoryFfi.openDatabase(
+      '${tempDir.path}/atomic.db',
+    );
+    addTearDown(raw.close);
+    await AppDatabase.createSchemaForTest(raw);
+    await raw.execute('''
+      CREATE TRIGGER reject_last_sync_track BEFORE INSERT ON sync_track_states
+      WHEN NEW.relative_path = 'last.wav'
+      BEGIN SELECT RAISE(ABORT, 'late sync failure'); END
+    ''');
+    final sync = syncService(AppDatabase.test(raw));
+    final bundle = CrossPlatformSyncBundle(
+      formatVersion: CrossPlatformSyncBundle.currentFormatVersion,
+      deviceId: 'peer',
+      deviceName: 'PC',
+      platform: 'windows',
+      exportedAt: DateTime.utc(2026, 12),
+      tracks: [
+        for (var i = 0; i <= 260; i++)
+          SyncTrackStateEntry(
+            workKey: 'rj:RJ123456',
+            relativePath: i == 260 ? 'last.wav' : '$i.wav',
+            positionMs: 1000,
+            lastPlayedAtMs: 2000,
+            isFavorite: false,
+            favoriteUpdatedAtMs: 0,
+            updatedAtMs: 2000,
+          ),
+      ],
+      deviceDayLedger: const {},
+      deviceWorkDayLedger: const {},
+      history: const [],
+      timeSegments: const [],
+      deletedTimeSegments: const {},
+      interests: const {},
+    );
+
+    await expectLater(
+      sync.applySyncBundle(bundle),
+      throwsA(isA<DatabaseException>()),
+    );
+    expect(await raw.query('sync_track_states'), isEmpty);
+
+    await raw.execute('DROP TRIGGER reject_last_sync_track');
+    final result = await sync.applySyncBundle(bundle);
+    expect(result.trackStatesMerged, 261);
+    expect(await raw.query('sync_track_states'), hasLength(261));
+  });
+
   test(
     'exports a legacy label for an unplayed track in a large catalog',
     () async {

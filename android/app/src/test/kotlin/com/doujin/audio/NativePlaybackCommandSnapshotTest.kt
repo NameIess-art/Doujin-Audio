@@ -39,6 +39,7 @@ import androidx.media3.common.Tracks
 import androidx.media3.common.VideoSize
 import androidx.media3.common.PlaybackException
 import java.lang.reflect.Proxy
+import java.time.Duration
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertFalse
@@ -451,6 +452,39 @@ class NativePlaybackCommandSnapshotTest {
             assertNull(session.playerOrNull())
             assertNull(sessions.get("video"))
         } finally {
+            session.release()
+            shutdownPersistence(service)
+        }
+    }
+
+    @Test
+    fun `video removal acknowledges before detaching and releasing on main looper`() {
+        val service = Robolectric.buildService(NativePlaybackService::class.java).get()
+        val sessions = ReflectionHelpers.callInstanceMethod<NativePlaybackSessionManager>(service, "getSessionManager")
+        sessions.getOrCreate("other")
+        val session = sessions.getOrCreate("video")
+        val player = ExoPlayer.Builder(RuntimeEnvironment.getApplication()).setUsePlatformDiagnostics(false).build()
+        ReflectionHelpers.setField(session, "_player", player)
+        var boundPlayer: Player? = null
+        service.registerVideoOutput("video", "inline", object : NativeVideoOutputBinding<Player> {
+            override fun bindPlayer(player: Player?) {
+                assertSame(Looper.getMainLooper(), Looper.myLooper())
+                boundPlayer = player
+            }
+            override fun setKeepScreenOn(keepScreenOn: Boolean) = Unit
+        })
+        try {
+            assertSame(player, boundPlayer)
+            assertEquals(true, service.removeSession("video")["ok"])
+            assertNull(sessions.get("video"))
+            assertSame(player, boundPlayer)
+            assertSame(player, session.playerOrNull())
+
+            shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(50))
+            assertNull(boundPlayer)
+            assertNull(session.playerOrNull())
+        } finally {
+            service.unregisterVideoOutput("video", "inline")
             session.release()
             shutdownPersistence(service)
         }

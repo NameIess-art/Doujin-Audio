@@ -193,7 +193,13 @@ class _WorkImageViewerPageState extends ConsumerState<WorkImageViewerPage>
     super.didUpdateWidget(oldWidget);
     if (!listEquals(oldWidget.images, widget.images)) {
       final count = widget.images.length;
-      _currentIndex = _currentIndex.clamp(0, count == 0 ? 0 : count - 1);
+      final current = oldWidget.images.elementAtOrNull(_currentIndex);
+      final nextIndex = current == null
+          ? -1
+          : widget.images.indexWhere((image) => image == current);
+      _currentIndex = nextIndex < 0
+          ? _currentIndex.clamp(0, count == 0 ? 0 : count - 1)
+          : nextIndex;
       _currentPage = _pageForIndex(_currentIndex, count);
       _targetVirtualPage = null;
       _isCurrentZoomed.value = false;

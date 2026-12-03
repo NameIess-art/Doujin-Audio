@@ -8,6 +8,7 @@ import '../../../app/localization/app_language_provider.dart';
 import '../../../app/presentation/work_detail_navigation.dart';
 import '../../../app/state/app_runtime_providers.dart';
 import '../../../core/media/audio_detail.dart';
+import '../../../core/network/webdav_client.dart' show WebDavException;
 import '../../../core/widgets/app_edit_panel.dart';
 import '../../../core/widgets/app_feedback.dart';
 import '../../../core/widgets/app_transitions.dart';
@@ -16,7 +17,9 @@ import '../../asmr/domain/asmr_models.dart';
 import '../../asmr/presentation/asmr_download_page.dart';
 import '../../asmr/presentation/asmr_work_detail_sheet.dart'
     show AsmrWorkDirectoryInput;
+import '../../settings/presentation/settings_providers.dart';
 import '../application/library_facade.dart' show AudioDetailRenameException;
+import '../application/remote_library_controller.dart';
 import '../domain/remote_media_source.dart';
 import 'dlsite_metadata_review_page.dart';
 import 'library_providers.dart';
@@ -92,32 +95,30 @@ Future<RemoteLibraryWork?> openRemoteWorkDetailEditor(
       child: DlsiteMetadataReviewPage.edit(
         detail: buildEditableAudioDetailForRemoteWork(activeWork),
         remoteInitialCoverUrl: activeWork.coverUrl,
-        remoteSaveEdits: (
-          current,
-          edited, {
-          required folderName,
-          required preserveDuration,
-        }) async {
-          final currentFolder = activeWork.folderName.trim();
-          final requestedFolder = folderName.trim();
-          final updated = await remoteController.saveWorkDetail(
-            activeWork,
-            metadata: edited,
-            newFolderName:
-                requestedFolder.isNotEmpty && requestedFolder != currentFolder
-                ? requestedFolder
-                : null,
-            preserveDuration: preserveDuration,
-          );
-          activeWork = updated;
-          latestSaved = updated;
-          return buildEditableAudioDetailForRemoteWork(updated);
-        },
-        remoteApplyMetadata: (
-          current,
-          metadata, {
-          required saveCover,
-        }) async {
+        remoteSaveEdits:
+            (
+              current,
+              edited, {
+              required folderName,
+              required preserveDuration,
+            }) async {
+              final currentFolder = activeWork.folderName.trim();
+              final requestedFolder = folderName.trim();
+              final updated = await remoteController.saveWorkDetail(
+                activeWork,
+                metadata: edited,
+                newFolderName:
+                    requestedFolder.isNotEmpty &&
+                        requestedFolder != currentFolder
+                    ? requestedFolder
+                    : null,
+                preserveDuration: preserveDuration,
+              );
+              activeWork = updated;
+              latestSaved = updated;
+              return buildEditableAudioDetailForRemoteWork(updated);
+            },
+        remoteApplyMetadata: (current, metadata, {required saveCover}) async {
           final updated = await remoteController.saveWorkDetail(
             activeWork,
             metadata: metadata,
@@ -180,6 +181,51 @@ Future<RemoteLibraryWork?> saveRemoteWorkReviewWithFeedback(
   }
 }
 
+class _WebDavWorkDirectoryInput implements BrowsableWorkDirectory {
+  const _WebDavWorkDirectoryInput(
+    this.controller,
+    this.work, {
+    this.path = '',
+    this.entries,
+  });
+
+  final RemoteLibraryController controller;
+  final RemoteLibraryWork work;
+  final String path;
+  final List<AsmrTrackFile>? entries;
+
+  AsmrWorkDirectoryInput? get _cached {
+    final cached = entries ?? controller.cachedWebDavDirectory(work, path);
+    return cached == null
+        ? null
+        : AsmrWorkDirectoryInput(cached, rootPath: path);
+  }
+
+  @override
+  WorkDirectorySnapshot? get resolved => _cached?.resolved;
+
+  @override
+  Future<WorkDirectorySnapshot> load() async {
+    if (_cached case final input?) return input.load();
+    final entries = await controller.loadWebDavWorkDirectory(work, path);
+    return AsmrWorkDirectoryInput(entries, rootPath: path).load();
+  }
+
+  @override
+  WorkDirectorySource atPath(List<String> segments) {
+    final target = segments.join('/');
+    return target == path
+        ? this
+        : _WebDavWorkDirectoryInput(controller, work, path: target);
+  }
+
+  @override
+  Future<WorkDirectorySnapshot> loadComplete() async {
+    final tree = await controller.ensureWorkTree(work);
+    return AsmrWorkDirectoryInput(tree).load();
+  }
+}
+
 Future<RemoteLibraryWork?> openRemoteWorkReviewEditor(
   BuildContext context,
   WidgetRef ref,
@@ -200,7 +246,9 @@ Future<RemoteLibraryWork?> openRemoteWorkReviewEditor(
       remoteController.workByUniqueKey(initialWork.uniqueKey) ?? initialWork;
   final draft = await showWorkReviewEditPanel(
     context: context,
-    workTitle: work.title,
+    workTitle: ref
+        .read(workNameDisplayProvider)
+        .resolve(workTitle: work.title, folderName: work.folderName),
     rjCode: work.rjCode,
     initialStatus: WorkListenStatus.tryFromWireValue(work.listenStatus),
     initialUserRating: work.userRating,
@@ -279,7 +327,14 @@ class RemoteLibraryWorkDetail implements RemoteWorkDetail {
 
   @override
   WorkDirectorySource? cachedDirectory(WidgetRef ref) {
-    final tree = ref.read(remoteLibraryControllerProvider).cachedTreeFor(work);
+    final controller = ref.read(remoteLibraryControllerProvider);
+    if (controller.sourceById(work.sourceId)?.isWebDav == true) {
+      final entries = controller.cachedWebDavDirectory(work, '');
+      return entries == null
+          ? null
+          : _WebDavWorkDirectoryInput(controller, work, entries: entries);
+    }
+    final tree = controller.cachedTreeFor(work);
     return tree == null ? null : AsmrWorkDirectoryInput(tree);
   }
 
@@ -294,17 +349,17 @@ class RemoteLibraryWorkDetail implements RemoteWorkDetail {
   }) async {
     final controller = ref.read(remoteLibraryControllerProvider);
     await controller.initialize();
-    var latest = controller.workByUniqueKey(work.uniqueKey);
-    if (latest == null && controller.sourceById(work.sourceId) != null) {
-      try {
-        await controller.refreshSource(work.sourceId);
-        latest = controller.workByUniqueKey(work.uniqueKey);
-      } on Object {
-        // Let ensureWorkTree report network or auth errors consistently.
-      }
+    final latest = controller.workByUniqueKey(work.uniqueKey) ?? work;
+    if (controller.sourceById(latest.sourceId)?.isWebDav == true) {
+      final entries = await controller.loadWebDavWorkDirectory(
+        latest,
+        '',
+        forceRefresh: forceRefresh,
+      );
+      return _WebDavWorkDirectoryInput(controller, latest, entries: entries);
     }
     final tree = await controller.ensureWorkTree(
-      latest ?? work,
+      latest,
       forceRefresh: forceRefresh,
     );
     return AsmrWorkDirectoryInput(tree);
@@ -312,8 +367,9 @@ class RemoteLibraryWorkDetail implements RemoteWorkDetail {
 
   @override
   String directoryErrorLabel(AppLanguageProvider i18n, Object error) {
-    if (error is HttpException &&
-        error.message.contains('remote_source_unauthorized')) {
+    if ((error is HttpException &&
+            error.message.contains('remote_source_unauthorized')) ||
+        (error is WebDavException && error.isUnauthorized)) {
       return i18n.tr('remote_source_auth_failed');
     }
     return i18n.tr('remote_source_load_failed');

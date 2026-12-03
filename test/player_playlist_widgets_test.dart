@@ -798,6 +798,95 @@ void main() {
     );
   }
 
+  testWidgets(
+    'playlist card and playback detail follow work name display on both platforms',
+    (tester) async {
+      const folder = 'Work folder';
+      const title = 'Stored work title';
+      const trackName = 'Track filename';
+      final track = testMusicTrack(
+        name: trackName,
+        path: '/library/$folder/track.mp3',
+        groupKey: '/library/$folder',
+        groupTitle: folder,
+      );
+      final harness = await _pumpSubtitleDetail(
+        tester: tester,
+        openDetail: false,
+        initialTrack: track,
+        subtitleTrack: SubtitleTrack(sourcePath: 'empty.srt', cues: []),
+        initialPosition: Duration.zero,
+        physicalSize: defaultTargetPlatform == TargetPlatform.windows
+            ? const Size(2880, 1800)
+            : const Size(1080, 2400),
+        configureFixture: (fixture) async {
+          final target = AudioDetailTarget.libraryRootFolder(track.groupKey);
+          await fixture.persistenceRepository.upsert(
+            AudioDetail.empty(target).copyWith(workTitle: title),
+          );
+          await fixture.runtimeGraph.library.loadAudioDetail(target);
+        },
+      );
+      final card = find.byType(SessionListCard);
+      final cardTitle = find.descendant(
+        of: card,
+        matching: find.byKey(
+          const ValueKey('playlist_session_work_title_subtitle-session'),
+        ),
+      );
+      final settings = harness.fixture.settings;
+      expect(
+        find.descendant(of: cardTitle, matching: find.text(title)),
+        findsOneWidget,
+      );
+
+      await settings.setWorkNameDisplay(WorkNameDisplay.folderName);
+      await tester.pumpAndSettle();
+      expect(
+        find.descendant(of: cardTitle, matching: find.text(folder)),
+        findsOneWidget,
+      );
+
+      unawaited(
+        Navigator.of(
+          tester.element(card),
+        ).push(buildSessionDetailRoute(sessionId: harness.session.id)),
+      );
+      await tester.pumpAndSettle();
+      final detailTitle = find.byKey(
+        const ValueKey('title_marquee_subtitle-session'),
+      );
+      expect(
+        find.descendant(of: detailTitle, matching: find.text(folder)),
+        findsOneWidget,
+      );
+
+      await settings.setWorkNameDisplay(WorkNameDisplay.workTitle);
+      await tester.pumpAndSettle();
+      expect(
+        find.descendant(of: detailTitle, matching: find.text(title)),
+        findsOneWidget,
+      );
+      Navigator.of(tester.element(detailTitle)).pop();
+      await tester.pumpAndSettle();
+      expect(
+        find.descendant(of: cardTitle, matching: find.text(title)),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: card,
+          matching: find.text(trackName, findRichText: true),
+        ),
+        findsOneWidget,
+      );
+    },
+    variant: const TargetPlatformVariant({
+      TargetPlatform.android,
+      TargetPlatform.windows,
+    }),
+  );
+
   for (final (platform, screenSize) in [
     (TargetPlatform.android, const Size(1080, 2400)),
     (TargetPlatform.android, const Size(2400, 1080)),
@@ -1376,9 +1465,24 @@ void main() {
         final row = find.byKey(
           ValueKey('queue_switcher_track_${tracks[1].path}'),
         );
+        final switcherLoading = find.descendant(
+          of: find.byType(BottomSheet),
+          matching: find.byType(CircularProgressIndicator),
+        );
         await tester.pump();
-        expect(row, findsOneWidget);
+        expect(switcherLoading, findsOneWidget);
+        expect(row, findsNothing);
         await tester.pumpAndSettle();
+        expect(row, findsOneWidget);
+        if (!replaceQueue) {
+          Navigator.of(tester.element(row)).pop();
+          await tester.pumpAndSettle();
+          await tester.tap(switchButton);
+          await tester.pump();
+          expect(row, findsOneWidget);
+          expect(switcherLoading, findsNothing);
+          await tester.pumpAndSettle();
+        }
         final sheet = tester.widget<SessionTrackSwitcherSheet>(
           find.byType(SessionTrackSwitcherSheet),
         );
@@ -11975,7 +12079,17 @@ void main() {
           find.byType(AsyncLocalCoverImage),
         );
         final initialAdjacencyQueries = adjacencyQueries;
-        expect(tester.widget<Slider>(progress).value, 10000);
+        void expectProgressAnchoredAt(int milliseconds) {
+          expect(
+            tester.widget<Slider>(progress).value,
+            platform == TargetPlatform.android
+                ? inInclusiveRange(milliseconds, milliseconds + 750)
+                : milliseconds,
+          );
+        }
+
+        expectProgressAnchoredAt(10000);
+        final initialProgress = tester.widget<Slider>(progress).value;
         final times = find.descendant(
           of: find.byKey(const ValueKey('fullscreen_video_progress')),
           matching: find.byType(TimecodeLabel),
@@ -12022,7 +12136,7 @@ void main() {
         expect(find.text('00:30'), findsOneWidget);
         expect(tester.widget<TimecodeLabel>(times.first).text, '00:10');
         expect(tester.widget<TimecodeLabel>(times.last).text, '-01:50');
-        expect(tester.widget<Slider>(progress).value, 10000);
+        expect(tester.widget<Slider>(progress).value, initialProgress);
         await pointer.moveTo(
           Offset(trackLeft + trackWidth * .75, sliderRect.center.dy),
         );
@@ -12065,7 +12179,7 @@ void main() {
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 100));
         expect(session.position, const Duration(seconds: 45));
-        expect(tester.widget<Slider>(progress).value, 45000);
+        expectProgressAnchoredAt(45000);
         final previous = find.byKey(
           const ValueKey<String>('fullscreen_video_previous'),
         );
@@ -12079,7 +12193,7 @@ void main() {
         session.setOptimisticPosition(const Duration(seconds: 46));
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 100));
-        expect(tester.widget<Slider>(progress).value, 46000);
+        expectProgressAnchoredAt(46000);
         expect(tester.widget<PrimaryTransportButton>(previous).enabled, isTrue);
         expect(adjacencyQueries, initialAdjacencyQueries);
         final next = find.byKey(
@@ -12144,7 +12258,7 @@ void main() {
         );
         await tester.pump(kDoubleTapTimeout);
         expect(tester.widget<AnimatedOpacity>(controls).opacity, 1);
-        expect(tester.widget<Slider>(progress).value, 75000);
+        expectProgressAnchoredAt(75000);
         await tester.pump(const Duration(seconds: 2));
         session.setOptimisticState(playing: false);
         setup.fixture.playback.publishSessionState(session.id);
@@ -15152,6 +15266,7 @@ void main() {
           expect(coverRect.width, lessThanOrEqualTo(leftRect.width));
         }
         expect(titleRect.left, closeTo(rightRect.left + 4, 0.5));
+        expect(rightRect.right - titleRect.right, closeTo(16, 0.5));
         expect(
           rightRect.top,
           platform == TargetPlatform.android

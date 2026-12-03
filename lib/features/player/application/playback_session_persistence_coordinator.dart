@@ -135,7 +135,11 @@ extension PlaybackSessionPersistenceCoordinator on PlaybackFacade {
     if (!enabled) cancelScheduledPersistence();
   }
 
-  Future<void> loadPersistedState() async {
+  Future<void> loadPersistedState({
+    Future<List<MusicTrack>> Function(Set<String>)? loadStartupTracks,
+    Future<void> Function()? waitForLibraryTracks,
+    bool Function()? canApply,
+  }) async {
     final repository = databaseRepository;
     final persistedSessions = repository is PlaybackQueueStorage
         ? await (repository as PlaybackQueueStorage).loadSessionSummaries()
@@ -158,6 +162,30 @@ extension PlaybackSessionPersistenceCoordinator on PlaybackFacade {
           (value) => Map<String, String>.from(value as Map),
         ) ??
         {};
+    // Queue previews carry the current track. For ordinary sessions, seek
+    // exact paths first. Aliases and exclusions use the full catalog.
+    final unresolved = <String>{};
+    for (final summary in persistedSessions) {
+      final item = summary.session;
+      final tracks =
+          item.customQueueTracks ?? item.playbackQueue?.expandedTracks;
+      if (summary.currentTrack == null &&
+          (tracks == null || tracks.isEmpty) &&
+          _persistedTrackResolver?.call(item.trackPath) == null) {
+        unresolved.add(item.trackPath);
+      }
+    }
+    final startupTracks = <String, MusicTrack>{
+      for (final track
+          in await loadStartupTracks?.call(unresolved) ?? const <MusicTrack>[])
+        track.path: track,
+    };
+    if (waitForLibraryTracks != null &&
+        unresolved.any((path) => !startupTracks.containsKey(path))) {
+      await waitForLibraryTracks();
+      startupTracks.clear();
+    }
+    if (canApply?.call() == false) return;
     final restoredSessions = <PlaybackSession>[];
     final recordProgress = _recordPlaybackProgress?.call() ?? true;
 
@@ -180,10 +208,8 @@ extension PlaybackSessionPersistenceCoordinator on PlaybackFacade {
           resolvedQueueIndex = index;
         } else {
           final matchedIndex = queueTracks.indexWhere(
-            (candidate) => PathMatcher.equalsNormalized(
-              candidate.path,
-              item.trackPath,
-            ),
+            (candidate) =>
+                PathMatcher.equalsNormalized(candidate.path, item.trackPath),
           );
           if (matchedIndex >= 0) {
             track = queueTracks[matchedIndex];
@@ -194,7 +220,9 @@ extension PlaybackSessionPersistenceCoordinator on PlaybackFacade {
           }
         }
       }
-      track ??= _persistedTrackResolver?.call(item.trackPath);
+      track ??=
+          _persistedTrackResolver?.call(item.trackPath) ??
+          startupTracks[item.trackPath];
       if (track == null && item.playbackQueue == null) continue;
 
       final loopMode =
@@ -260,11 +288,19 @@ extension PlaybackSessionPersistenceCoordinator on PlaybackFacade {
     _notifyResumeBatchChanged();
     final focusedSessionId = orderedIds.firstOrNull;
     _onPersistenceFocusChanged?.call(focusedSessionId);
-    await _restoreRuntime?.call(
-      restoredSessions,
-      focusedSessionId: focusedSessionId,
-    );
-    await removeMissingTemporarySessions();
+    _waitForStartupLibraryTracks = waitForLibraryTracks;
+    try {
+      await _restoreRuntime?.call(
+        restoredSessions,
+        focusedSessionId: focusedSessionId,
+      );
+    } finally {
+      if (identical(_waitForStartupLibraryTracks, waitForLibraryTracks)) {
+        _waitForStartupLibraryTracks = null;
+      }
+    }
+    if (canApply?.call() == false) return;
+    await removeMissingTemporarySessions(canApply: canApply);
   }
 
   Future<void> removeMissingTemporarySessions({

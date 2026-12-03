@@ -963,12 +963,16 @@ class _LibraryTabState extends ConsumerState<LibraryTab>
                     ? (selectedRemoteSource != null
                           ? Consumer(
                               builder: (context, ref, _) {
-                                final (works: sortedVisible, :indexById) = ref
-                                    .watch(
-                                      remoteLibraryBrowseProjectionProvider(
-                                        selectedRemoteSource.id,
-                                      ),
-                                    );
+                                final (works: sortedVisible, :indexById) =
+                                    ref
+                                        .watch(
+                                          remoteLibraryBrowseProjectionProvider(
+                                            selectedRemoteSource.id,
+                                          ),
+                                        )
+                                        .asData
+                                        ?.value ??
+                                    emptyRemoteLibraryProjection;
                                 final selectedIndices = [
                                   for (final id in _selectedRemoteWorkIds)
                                     ?indexById[id],

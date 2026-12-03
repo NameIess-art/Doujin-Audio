@@ -186,20 +186,33 @@ class _AsmrWorkDetail implements RemoteWorkDetail {
 }
 
 class AsmrWorkDirectoryInput implements WorkDirectorySource {
-  const AsmrWorkDirectoryInput(this.tree);
+  const AsmrWorkDirectoryInput(this.tree, {this.rootPath = ''});
 
   final List<AsmrTrackFile> tree;
+  final String rootPath;
 
   @override
-  WorkDirectorySnapshot? get resolved => resolvedWorkDirectory(tree, tree);
+  WorkDirectorySnapshot? get resolved =>
+      resolvedWorkDirectory(tree, (tree, rootPath));
 
   @override
-  Future<WorkDirectorySnapshot> load() =>
-      prepareWorkDirectory(tree, tree, tree, buildAsmrWorkDirectorySnapshot);
+  Future<WorkDirectorySnapshot> load() => prepareWorkDirectory(
+    tree,
+    (tree, rootPath),
+    (tree: tree, rootPath: rootPath),
+    _buildAsmrWorkDirectorySnapshot,
+  );
 }
 
-WorkDirectorySnapshot buildAsmrWorkDirectorySnapshot(List<AsmrTrackFile> tree) {
-  final directories = <String, List<WorkEntryItem>>{'': []};
+WorkDirectorySnapshot buildAsmrWorkDirectorySnapshot(
+  List<AsmrTrackFile> tree,
+) => _buildAsmrWorkDirectorySnapshot((tree: tree, rootPath: ''));
+
+WorkDirectorySnapshot _buildAsmrWorkDirectorySnapshot(
+  ({List<AsmrTrackFile> tree, String rootPath}) input,
+) {
+  final (:tree, :rootPath) = input;
+  final directories = <String, List<WorkEntryItem>>{rootPath: []};
   final images = <WorkImageItem>[];
   var hasSubtitle = false;
 
@@ -277,7 +290,7 @@ WorkDirectorySnapshot buildAsmrWorkDirectorySnapshot(List<AsmrTrackFile> tree) {
     }
   }
 
-  remoteTree(tree, '');
+  remoteTree(tree, rootPath);
   return WorkDirectorySnapshot(
     directories: directories,
     images: images,

@@ -174,17 +174,36 @@ extension _TimerTabBody on _TimerTabState {
           ),
         ),
         SizedBox(height: compactMode ? 8 : 16),
-        _DurationPicker(
-          hours: _hours,
-          minutes: _minutes,
-          seconds: _seconds,
-          showLabels: !compactMode,
-          onChanged: (h, m, s) => _setLocalState(() {
-            _hours = h;
-            _minutes = m;
-            _seconds = s;
-            _commitLocalDraft(timer, _selectedMode, _pickedDuration);
-          }),
+        ValueListenableBuilder<Duration>(
+          valueListenable: _durationDraft,
+          builder: (context, duration, _) =>
+              NotificationListener<ScrollEndNotification>(
+                onNotification: (_) {
+                  unawaited(timer.flushTimerDraft());
+                  return false;
+                },
+                child: _DurationPicker(
+                  hours: duration.inHours,
+                  minutes: duration.inMinutes.remainder(60),
+                  seconds: duration.inSeconds.remainder(60),
+                  showLabels: !compactMode,
+                  onChanged: ({hours, minutes, seconds}) {
+                    final current = _pickedDuration;
+                    final picked = Duration(
+                      hours: hours ?? current.inHours,
+                      minutes: minutes ?? current.inMinutes.remainder(60),
+                      seconds: seconds ?? current.inSeconds.remainder(60),
+                    );
+                    _durationDraft.value = picked;
+                    _commitLocalDraft(
+                      timer,
+                      _selectedMode,
+                      picked,
+                      coalesce: !MediaQuery.disableAnimationsOf(context),
+                    );
+                  },
+                ),
+              ),
         ),
         SizedBox(height: compactMode ? 8 : 14),
         if (!compactMode) ...[
@@ -200,10 +219,11 @@ extension _TimerTabBody on _TimerTabState {
           runSpacing: 6,
           children: [
             for (final minutes in const [15, 30, 45, 60])
-              Builder(
-                builder: (context) {
+              ValueListenableBuilder<Duration>(
+                valueListenable: _durationDraft,
+                builder: (context, duration, _) {
                   final presetDuration = Duration(minutes: minutes);
-                  final selected = _pickedDuration == presetDuration;
+                  final selected = duration == presetDuration;
                   final radius = BorderRadius.circular(999);
                   return Material(
                     color: selected
@@ -222,20 +242,8 @@ extension _TimerTabBody on _TimerTabState {
                         AppInteractionFeedback.trigger(
                           AppInteractionFeedbackType.selection,
                         );
-                        final nextHours = presetDuration.inHours;
-                        final nextMinutes = presetDuration.inMinutes.remainder(
-                          60,
-                        );
-                        _setLocalState(() {
-                          _hours = nextHours;
-                          _minutes = nextMinutes;
-                          _seconds = 0;
-                          _commitLocalDraft(
-                            timer,
-                            _selectedMode,
-                            presetDuration,
-                          );
-                        });
+                        _durationDraft.value = presetDuration;
+                        _commitLocalDraft(timer, _selectedMode, presetDuration);
                       },
                       child: Padding(
                         padding: EdgeInsets.symmetric(
@@ -284,31 +292,51 @@ extension _TimerTabBody on _TimerTabState {
           },
         ),
       ];
-      final confirmButton = AppLabelledButton(
-        FilledButton.icon,
-        onPressed: _durationIsZero
-            ? null
-            : () {
-                AppInteractionFeedback.trigger(
-                  AppInteractionFeedbackType.confirmation,
-                );
-                _onConfirm(timer);
-              },
-        icon: Icon(
-          _selectedMode == TimerMode.manual
-              ? Icons.play_arrow_rounded
-              : Icons.sensors_rounded,
-        ),
-        label: Text(
-          _selectedMode == TimerMode.manual
-              ? i18n.tr('confirm_start_now')
-              : i18n.tr('confirm_wait_playback'),
-        ),
-        style: FilledButton.styleFrom(
-          elevation: 0,
-          shadowColor: Colors.transparent,
-          minimumSize: Size.fromHeight(compactMode ? 50 : 56),
-          shape: const StadiumBorder(),
+      final confirmControls = ValueListenableBuilder<Duration>(
+        valueListenable: _durationDraft,
+        builder: (_, duration, _) => Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            AppLabelledButton(
+              FilledButton.icon,
+              onPressed: duration == Duration.zero
+                  ? null
+                  : () {
+                      AppInteractionFeedback.trigger(
+                        AppInteractionFeedbackType.confirmation,
+                      );
+                      _onConfirm(timer);
+                    },
+              icon: Icon(
+                _selectedMode == TimerMode.manual
+                    ? Icons.play_arrow_rounded
+                    : Icons.sensors_rounded,
+              ),
+              label: Text(
+                _selectedMode == TimerMode.manual
+                    ? i18n.tr('confirm_start_now')
+                    : i18n.tr('confirm_wait_playback'),
+              ),
+              style: FilledButton.styleFrom(
+                elevation: 0,
+                shadowColor: Colors.transparent,
+                minimumSize: Size.fromHeight(compactMode ? 50 : 56),
+                shape: const StadiumBorder(),
+              ),
+            ),
+            AnimatedSectionReveal(
+              visible: duration == Duration.zero,
+              builder: (context) => Padding(
+                padding: EdgeInsets.only(top: compactMode ? 6 : 8),
+                child: Text(
+                  i18n.tr('set_duration_first'),
+                  textAlign: compactMode ? TextAlign.center : null,
+                  style: TextStyle(color: cs.error, fontSize: 12),
+                ),
+              ),
+            ),
+          ],
         ),
       );
 
@@ -328,18 +356,7 @@ extension _TimerTabBody on _TimerTabState {
                     ).withWindowsSmoothScroll(),
                   ),
                   const SizedBox(height: 12),
-                  confirmButton,
-                  AnimatedSectionReveal(
-                    visible: _durationIsZero,
-                    builder: (context) => Padding(
-                      padding: const EdgeInsets.only(top: 6),
-                      child: Text(
-                        i18n.tr('set_duration_first'),
-                        textAlign: TextAlign.center,
-                        style: TextStyle(color: cs.error, fontSize: 12),
-                      ),
-                    ),
-                  ),
+                  confirmControls,
                 ],
               )
             : Column(
@@ -348,17 +365,7 @@ extension _TimerTabBody on _TimerTabState {
                 children: [
                   ...sectionChildren,
                   const SizedBox(height: 14),
-                  confirmButton,
-                  AnimatedSectionReveal(
-                    visible: _durationIsZero,
-                    builder: (context) => Padding(
-                      padding: const EdgeInsets.only(top: 8),
-                      child: Text(
-                        i18n.tr('set_duration_first'),
-                        style: TextStyle(color: cs.error, fontSize: 12),
-                      ),
-                    ),
-                  ),
+                  confirmControls,
                 ],
               ),
       );
@@ -437,12 +444,19 @@ extension _TimerTabBody on _TimerTabState {
                                         .read(timerFacadeProvider)
                                         .state
                                         .remaining;
-                                return _TimerSummaryChip(
-                                  icon: Icons.timer_outlined,
-                                  text: _fmtDuration(
-                                    remaining ??
-                                        timerSlice.duration ??
-                                        _pickedDuration,
+                                final duration =
+                                    remaining ?? timerSlice.duration;
+                                if (duration != null) {
+                                  return _TimerSummaryChip(
+                                    icon: Icons.timer_outlined,
+                                    text: _fmtDuration(duration),
+                                  );
+                                }
+                                return ValueListenableBuilder<Duration>(
+                                  valueListenable: _durationDraft,
+                                  builder: (_, draft, _) => _TimerSummaryChip(
+                                    icon: Icons.timer_outlined,
+                                    text: _fmtDuration(draft),
                                   ),
                                 );
                               },

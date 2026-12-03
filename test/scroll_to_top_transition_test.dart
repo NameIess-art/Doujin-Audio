@@ -11,6 +11,67 @@ import 'package:flutter_test/flutter_test.dart';
 
 void main() {
   testWidgets(
+    'one touch can take over a distant return without tapping a row',
+    (tester) async {
+      final coordinator = UiInteractionCoordinator.instance;
+      coordinator.resetForTest();
+      addTearDown(coordinator.resetForTest);
+      final scroll = ScrollController(initialScrollOffset: 3500);
+      addTearDown(scroll.dispose);
+      final key = GlobalKey<ScrollToTopTransitionState>();
+      var taps = 0;
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: ScrollToTopTransition(
+              key: key,
+              controller: () => scroll,
+              child: ListView.builder(
+                controller: scroll,
+                itemExtent: 50,
+                itemCount: 200,
+                itemBuilder: (_, index) => GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onTap: () => taps++,
+                  child: Text('Row $index'),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+
+      unawaited(key.currentState!.scrollToTop());
+      await tester.pump();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 32));
+      expect(find.byType(RawImage), findsOneWidget);
+      final gesture = await tester.startGesture(const Offset(350, 260));
+      await tester.pump();
+      expect(find.byType(RawImage), findsNothing);
+      final stopped = scroll.offset;
+      await gesture.moveBy(const Offset(0, -45));
+      await tester.pump(const Duration(milliseconds: 16));
+      await gesture.moveBy(const Offset(0, -45));
+      await tester.pump(const Duration(milliseconds: 16));
+      expect(scroll.offset, greaterThan(stopped));
+      await gesture.up();
+      await tester.pumpAndSettle();
+      expect(taps, 0);
+
+      scroll.jumpTo(3500);
+      await tester.pump();
+      unawaited(key.currentState!.scrollToTop());
+      await tester.pump();
+      await tester.pump();
+      await tester.tapAt(const Offset(350, 260));
+      await tester.pumpAndSettle();
+      expect(taps, 0);
+    },
+    variant: const TargetPlatformVariant({TargetPlatform.android}),
+  );
+
+  testWidgets(
     'ScrollToTopTransition defers interrupt side effects during LayoutBuilder resize and TickerMode disable',
     (tester) async {
       final coordinator = UiInteractionCoordinator.instance;

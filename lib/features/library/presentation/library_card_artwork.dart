@@ -10,7 +10,6 @@ import '../../../app/state/app_runtime_providers.dart';
 import '../../../app/presentation/app_presentation_providers.dart';
 import '../../../core/media/music_track.dart';
 import '../../../core/media/audio_detail.dart';
-import '../../settings/application/settings_state.dart';
 import '../../../core/ui/visual_settings_providers.dart';
 import '../application/cover_artwork_cache_service.dart';
 import 'library_cover_ui_controller.dart';
@@ -420,14 +419,8 @@ class AudioDetailWorkCardContent extends ConsumerWidget {
     final detail = detailState?.value ?? this.detail;
     final detailLoading = detailState?.isLoading ?? this.detailLoading;
     final displayMode = useWorkTitle
-        ? ref.watch(
-            settingsStateProvider.select(
-              (state) =>
-                  state.value?.workNameDisplay ?? WorkNameDisplay.workTitle,
-            ),
-          )
-        : WorkNameDisplay.folderName;
-    final workTitle = detail?.workTitle.trim() ?? '';
+        ? ref.watch(workNameDisplayProvider)
+        : null;
 
     final i18n = ProviderScope.containerOf(
       context,
@@ -435,11 +428,11 @@ class AudioDetailWorkCardContent extends ConsumerWidget {
     ).read(appLanguageProviderInstanceProvider);
     return LibraryLikeMetadataWorkCardContent(
       title:
-          useWorkTitle &&
-              displayMode == WorkNameDisplay.workTitle &&
-              workTitle.isNotEmpty
-          ? workTitle
-          : title,
+          displayMode?.resolve(
+            workTitle: detail?.workTitle,
+            folderName: title,
+          ) ??
+          title,
       titleFileName: titleFileName,
       metadata: _audioDetailMetadata(detail, title: title, path: path),
       voiceActorLabel: i18n.tr('card_info_voice_actors'),

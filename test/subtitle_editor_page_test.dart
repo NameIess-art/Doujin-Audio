@@ -16,6 +16,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+Finder get _saveButton => find.byKey(const ValueKey('subtitle_save_button'));
+
 class _RecordingSubtitleService extends PlaybackSubtitleService {
   _RecordingSubtitleService(List<SubtitleCue> initial)
     : super(
@@ -85,9 +87,8 @@ Future<void> _showEditor(
   );
   if (pushedRoute) {
     await tester.tap(find.text('Open editor'));
-    await tester.pumpAndSettle();
   }
-  await tester.pump(const Duration(milliseconds: 250));
+  await tester.pumpAndSettle();
 }
 
 Future<void> _editFirstText(WidgetTester tester, String text) async {
@@ -136,7 +137,7 @@ void main() {
     await _showEditor(tester, service);
     await _editFirstText(tester, 'Edited first row');
 
-    await tester.tap(find.widgetWithIcon(IconButton, Icons.save_rounded));
+    await tester.tap(_saveButton);
     await tester.pumpAndSettle();
 
     expect(service.saved!.first.text, 'Edited first row');
@@ -159,7 +160,7 @@ void main() {
       await _editFirstText(tester, 'Saved');
       final card = tester.widget<SwipeRevealCard>(find.byType(SwipeRevealCard));
       service.saveGate = Completer<void>();
-      await tester.tap(find.widgetWithIcon(IconButton, Icons.save_rounded));
+      await tester.tap(_saveButton);
       await tester.pump();
       expect(
         tester.widget<SwipeRevealCard>(find.byType(SwipeRevealCard)).enabled,
@@ -203,11 +204,7 @@ void main() {
       final service = _RecordingSubtitleService(const [initialCue]);
       await _showEditor(tester, service);
       await _editFirstText(tester, 'Saved');
-      final save = tester
-          .widget<IconButton>(
-            find.widgetWithIcon(IconButton, Icons.save_rounded),
-          )
-          .onPressed!;
+      final save = tester.widget<HeaderFloatingActionPill>(_saveButton).onTap!;
       await tester.tap(find.byKey(const ValueKey('subtitle_text_0')));
       await tester.pumpAndSettle();
       await tester.enterText(find.byType(TextField), 'Late edit');
@@ -222,11 +219,7 @@ void main() {
       expect(find.text('Late edit'), findsNothing);
       expect(service.saved!.single.text, 'Saved');
       expect(
-        tester
-            .widget<IconButton>(
-              find.widgetWithIcon(IconButton, Icons.save_rounded),
-            )
-            .onPressed,
+        tester.widget<HeaderFloatingActionPill>(_saveButton).onTap,
         isNull,
       );
     },
@@ -313,6 +306,15 @@ void main() {
       await _showEditor(tester, service);
       final editor = find.byType(SubtitleEditorPage);
       final state = tester.state(editor);
+      final pageBounds = tester.getRect(find.byType(Scaffold));
+      final saveBounds = tester.getRect(_saveButton);
+      expect(saveBounds.right, pageBounds.right - 16);
+      expect(saveBounds.bottom, pageBounds.bottom - 16);
+      expect(saveBounds.height, 46);
+      expect(
+        find.descendant(of: find.byType(TopPageHeader), matching: _saveButton),
+        findsNothing,
+      );
       final language = ProviderScope.containerOf(
         tester.element(editor),
       ).read(appLanguageProviderInstanceProvider);
@@ -321,7 +323,13 @@ void main() {
         await tester.runAsync(() => language.setLanguage(value));
         await tester.pumpAndSettle();
         expect(find.text(language.tr('subtitle_edit')), findsOneWidget);
-        expect(find.byTooltip(language.tr('save')), findsOneWidget);
+        expect(
+          find.descendant(
+            of: _saveButton,
+            matching: find.text(language.tr('save')),
+          ),
+          findsOneWidget,
+        );
         expect(find.text('Keep this subtitle'), findsOneWidget);
         expect(tester.state(editor), same(state));
       }
@@ -383,7 +391,7 @@ void main() {
       await tester.enterText(find.byType(TextField).last, '00:00:04.000');
       await _tapInputSave(tester);
       await tester.pumpAndSettle();
-      await tester.tap(find.widgetWithIcon(IconButton, Icons.save_rounded));
+      await tester.tap(_saveButton);
       await tester.pump();
       final saved = service.saved!.single;
       expect(saved.text, '$original\nNew translation\nmore translation');
@@ -420,7 +428,7 @@ void main() {
       await tester.enterText(bilingualField('subtitle_translated_text'), '');
       await _tapInputSave(tester);
       await tester.pumpAndSettle();
-      await tester.tap(find.widgetWithIcon(IconButton, Icons.save_rounded));
+      await tester.tap(_saveButton);
       await tester.pump();
       expect(service.saved!.single.text, 'New source\nline');
       expect(service.saved!.single.originalText, 'New source\nline');
@@ -444,7 +452,7 @@ void main() {
       );
       await _tapInputSave(tester);
       await tester.pumpAndSettle();
-      await tester.tap(find.widgetWithIcon(IconButton, Icons.save_rounded));
+      await tester.tap(_saveButton);
       await tester.pump();
       expect(
         service.saved!.single.text,
@@ -507,7 +515,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(panel, findsNothing);
     expect(tester.takeException(), isNull);
-    await tester.tap(find.widgetWithIcon(IconButton, Icons.save_rounded));
+    await tester.tap(_saveButton);
     await tester.pump();
     expect(
       service.saved!.single.originalText,
@@ -536,7 +544,7 @@ void main() {
     await tester.enterText(find.byType(TextField), 'Saved');
     await _tapInputSave(tester);
     await tester.pumpAndSettle();
-    await tester.tap(find.widgetWithIcon(IconButton, Icons.save_rounded));
+    await tester.tap(_saveButton);
     await tester.pump(const Duration(milliseconds: 300));
     expect(find.byType(AppFeedbackSurface), findsOneWidget);
     expect(find.text('字幕已保存'), findsOneWidget);
@@ -550,7 +558,7 @@ void main() {
     await _tapInputSave(tester);
     await tester.pumpAndSettle();
     service.failSave = true;
-    await tester.tap(find.widgetWithIcon(IconButton, Icons.save_rounded));
+    await tester.tap(_saveButton);
     await tester.pump(const Duration(milliseconds: 300));
     expect(find.text('无法保存字幕，请重试。'), findsOneWidget);
     expect(find.text('Unsaved'), findsOneWidget);
@@ -588,10 +596,10 @@ void main() {
         ),
       ),
     );
-    await tester.pump(const Duration(milliseconds: 250));
+    await tester.pumpAndSettle();
 
     expect(find.byType(TopPageHeader), findsOneWidget);
-    expect(find.byType(HeaderFloatingButton), findsNWidgets(3));
+    expect(find.byType(HeaderFloatingButton), findsNWidgets(2));
 
     await tester.tap(find.byKey(const ValueKey('subtitle_text_0')));
     await tester.pumpAndSettle();
@@ -627,13 +635,15 @@ void main() {
     expect(find.text('After'), findsOneWidget);
     expect(find.text('00:00:02.000'), findsOneWidget);
     expect(find.text('00:00:04.000'), findsOneWidget);
-    expect(find.byIcon(Icons.save_rounded), findsOneWidget);
     expect(
-      tester
-          .widget<IconButton>(
-            find.widgetWithIcon(IconButton, Icons.save_rounded),
-          )
-          .onPressed,
+      find.descendant(
+        of: _saveButton,
+        matching: find.byIcon(Icons.check_rounded),
+      ),
+      findsOneWidget,
+    );
+    expect(
+      tester.widget<HeaderFloatingActionPill>(_saveButton).onTap,
       isNotNull,
     );
   });
@@ -667,12 +677,15 @@ void main() {
       expect(find.text('填写字幕文字'), findsOneWidget);
       expect(find.text('设置时间段'), findsOneWidget);
       expect(
-        tester
-            .widget<IconButton>(
-              find.widgetWithIcon(IconButton, Icons.save_rounded),
-            )
-            .onPressed,
+        tester.widget<HeaderFloatingActionPill>(_saveButton).onTap,
         isNull,
+      );
+      await tester.tap(_saveButton);
+      await tester.pumpAndSettle();
+      final theme = Theme.of(tester.element(find.byType(SubtitleEditorPage)));
+      expect(
+        tester.widget<Text>(find.text('填写字幕文字')).style?.color,
+        theme.colorScheme.error,
       );
 
       await tester.tap(find.byKey(const ValueKey('subtitle_text_1')));
@@ -681,11 +694,7 @@ void main() {
       await _tapInputSave(tester);
       await tester.pumpAndSettle();
       expect(
-        tester
-            .widget<IconButton>(
-              find.widgetWithIcon(IconButton, Icons.save_rounded),
-            )
-            .onPressed,
+        tester.widget<HeaderFloatingActionPill>(_saveButton).onTap,
         isNull,
       );
 
@@ -695,7 +704,7 @@ void main() {
       await tester.enterText(find.byType(TextField).last, '00:00:04.800');
       await _tapInputSave(tester);
       await tester.pumpAndSettle();
-      await tester.tap(find.widgetWithIcon(IconButton, Icons.save_rounded));
+      await tester.tap(_saveButton);
       await tester.pump();
       expect(service.saved?.map((cue) => cue.text), [
         'First',
@@ -747,7 +756,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.textContaining('撤销 ('), findsNothing);
       expect(find.text('所有字幕已删除，保存后当前音频将不显示字幕'), findsOneWidget);
-      await tester.tap(find.widgetWithIcon(IconButton, Icons.save_rounded));
+      await tester.tap(_saveButton);
       await tester.pump();
       expect(service.saved, isEmpty);
     },
@@ -917,23 +926,22 @@ void main() {
         tester.element(find.byType(SubtitleEditorPage)),
       ).read(appLanguageProviderInstanceProvider);
 
-      IconButton saveButton() => tester.widget<IconButton>(
-        find.widgetWithIcon(IconButton, Icons.save_rounded),
-      );
+      HeaderFloatingActionPill saveButton() =>
+          tester.widget<HeaderFloatingActionPill>(_saveButton);
 
       // Clean delete -> immediate undo restores cue and clears dirty flag.
-      expect(saveButton().onPressed, isNull);
+      expect(saveButton().onTap, isNull);
       tester
           .widget<SwipeRevealCard>(find.byType(SwipeRevealCard).first)
           .onRemove();
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 200));
-      expect(saveButton().onPressed, isNotNull);
+      expect(saveButton().onTap, isNotNull);
       final undo = find.text('${language.tr('undo')} (5s)');
       await tester.tap(undo);
       await tester.pumpAndSettle();
       expect(find.text('First'), findsOneWidget);
-      expect(saveButton().onPressed, isNull);
+      expect(saveButton().onTap, isNull);
 
       // Clean delete -> edit remaining cue before the snackbar expires ->
       // undo restores cue while keeping dirty flag enabled.
@@ -957,17 +965,17 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('First'), findsOneWidget);
       expect(find.text('Third edited'), findsOneWidget);
-      expect(saveButton().onPressed, isNotNull);
+      expect(saveButton().onTap, isNotNull);
 
       // Save persists all cues and clears dirty flag.
-      await tester.tap(find.widgetWithIcon(IconButton, Icons.save_rounded));
+      await tester.tap(_saveButton);
       await tester.pumpAndSettle();
       expect(service.saved?.map((c) => c.text).toList(), [
         'First',
         'Second',
         'Third edited',
       ]);
-      expect(saveButton().onPressed, isNull);
+      expect(saveButton().onTap, isNull);
     },
   );
 }

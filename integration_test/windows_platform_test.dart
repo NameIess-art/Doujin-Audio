@@ -25,6 +25,22 @@ import 'windows_video_playback_test.dart';
 import 'windows_end_session_test.dart';
 import 'windows_chapter_playback_test.dart';
 
+class _RecordingNativePlayer extends NativePlayer {
+  _RecordingNativePlayer() : super(configuration: const PlayerConfiguration());
+
+  final queueLoadCommands = <String>[];
+
+  @override
+  Future<void> command(
+    List<String> command, {
+    bool waitForInitialization = true,
+  }) {
+    final name = command.first;
+    if (name == 'loadfile' || name == 'loadlist') queueLoadCommands.add(name);
+    return super.command(command, waitForInitialization: waitForInitialization);
+  }
+}
+
 void main() {
   final binding = IntegrationTestWidgetsFlutterBinding.ensureInitialized();
   testWidgets('Windows caption command maximizes and restores the window', (
@@ -337,9 +353,9 @@ void main() {
         final bridge = WindowsPlaybackBridge(
           idleReleaseDelay: Duration.zero,
           createPlayer: () {
-            final player = Player();
+            final native = _RecordingNativePlayer();
+            final player = Player(platformPlayer: native);
             players.add(player);
-            final native = player.platform! as NativePlayer;
             unawaited(native.setProperty('mute', 'yes'));
             if (const bool.fromEnvironment('WINDOWS_TEST_NULL_AUDIO')) {
               unawaited(native.setProperty('ao', 'null'));
@@ -431,7 +447,7 @@ void main() {
                 .join(', '),
           );
           final player = bridge.playerForSession('one');
-          final nativePlayer = player!.platform! as NativePlayer;
+          final nativePlayer = player!.platform! as _RecordingNativePlayer;
           expect(
             double.parse(await nativePlayer.getProperty('volume-max')),
             300,
@@ -512,6 +528,25 @@ void main() {
           );
           expect(idleStructureEvents, registeredEvents);
           expect(idleProgressEvents, 0);
+          final limited = await bridge.setStopAfterCurrentTrack('one', true);
+          expect(limited.isOk, isTrue, reason: limited.errorOrNull);
+          expect(await nativePlayer.getProperty('playlist-count'), '1');
+          nativePlayer.queueLoadCommands.clear();
+          final restoreWatch = Stopwatch()..start();
+          final restored = await bridge.setStopAfterCurrentTrack('one', false);
+          restoreWatch.stop();
+          debugPrint(
+            'Windows 1000-entry queue restore: ${restoreWatch.elapsedMilliseconds} ms',
+          );
+          expect(restored.isOk, isTrue, reason: restored.errorOrNull);
+          expect(nativePlayer.queueLoadCommands, ['loadlist']);
+          expect(bridge.playerForSession('one'), same(player));
+          expect(await nativePlayer.getProperty('playlist-count'), '1000');
+          expect(
+            await nativePlayer.getProperty('playlist/999/id'),
+            entryBefore,
+          );
+          expect(await nativePlayer.getProperty('playlist-pos'), '999');
           await bridge.setRepeatOne(
             'one',
             true,

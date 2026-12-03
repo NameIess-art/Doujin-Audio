@@ -50,7 +50,7 @@ import '../../settings/presentation/settings_providers.dart';
 import '../application/cover_artwork_cache_service.dart';
 import '../application/work_text_service.dart';
 import '../application/dlsite_metadata_service.dart';
-import '../domain/library_node.dart';
+import '../domain/library_node.dart' show FolderNode;
 import 'audio_detail_sheet.dart' show showAudioDetailEditor;
 import 'library_providers.dart';
 import 'library_removal_feedback.dart';
@@ -333,7 +333,9 @@ class _WorkDetailPageState extends ConsumerState<WorkDetailPage>
           }
         } else {
           unawaited(_prepareDirectory());
-          unawaited(_loadRemoteData());
+          if (_remoteDirectory is! BrowsableWorkDirectory) {
+            unawaited(_loadRemoteData());
+          }
         }
       },
     );
@@ -379,9 +381,7 @@ class _WorkDetailPageState extends ConsumerState<WorkDetailPage>
         commit: () {
           if (mounted && request == _localLoadRequest) {
             if (!initial) unawaited(_loadLocalTree(request, folderPath));
-            unawaited(
-              _loadLocalFiles(request, folderPath, refresh: refresh),
-            );
+            unawaited(_loadLocalFiles(request, folderPath, refresh: refresh));
           }
         },
       );
@@ -528,8 +528,9 @@ class _WorkDetailPageState extends ConsumerState<WorkDetailPage>
             item.update();
           }
         });
-        if (_directorySourceKey != beforeKey ||
-            (_directory == null && !_preparingDirectory)) {
+        if (_remoteLoadError == null &&
+            (_directorySourceKey != beforeKey ||
+                (_directory == null && !_preparingDirectory))) {
           unawaited(_prepareDirectory());
         }
       },
@@ -567,13 +568,16 @@ class _WorkDetailPageState extends ConsumerState<WorkDetailPage>
   Future<void> _prepareDirectory({
     bool allowInitialDuringNavigation = false,
   }) async {
-    final input = _directoryInput;
+    final source = _directoryInput;
+    final browsable = source is BrowsableWorkDirectory;
+    final input = browsable ? source.atPath(_currentPathSegments) : source;
     if (input == null) return;
     final cached = input.resolved;
     final loading = widget.isLocal ? _loadingLocal : _loadingRemote;
     if (cached != null &&
         identical(cached, _directory) &&
-        (loading ||
+        (browsable ||
+            loading ||
             cached.validDepth(_currentPathSegments) ==
                 _currentPathSegments.length)) {
       _preparingDirectory = false;
@@ -583,11 +587,24 @@ class _WorkDetailPageState extends ConsumerState<WorkDetailPage>
     final request = ++_directoryRequest;
     final localRequest = _localLoadRequest;
     _preparingDirectory = cached != _directory || _directory == null;
-    final directory = cached ?? await input.load();
     bool isCurrent() =>
         mounted &&
         request == _directoryRequest &&
         localRequest == _localLoadRequest;
+    final WorkDirectorySnapshot directory;
+    try {
+      directory = cached ?? await input.load();
+    } on Object catch (error) {
+      if (!browsable) rethrow;
+      if (isCurrent()) {
+        _publishDataUpdate(() {
+          if (!isCurrent()) return;
+          _preparingDirectory = false;
+          _remoteLoadError = error;
+        });
+      }
+      return;
+    }
     if (!isCurrent()) return;
     UiInteractionCoordinator.instance.scheduleCommit(
       key: _directoryCommitKey,
@@ -632,7 +649,8 @@ class _WorkDetailPageState extends ConsumerState<WorkDetailPage>
         setState(() {
           _directory = directory;
           _preparingDirectory = false;
-          if (!(widget.isLocal ? _loadingLocal : _loadingRemote)) {
+          if (!browsable &&
+              !(widget.isLocal ? _loadingLocal : _loadingRemote)) {
             final depth = directory.validDepth(_currentPathSegments);
             if (depth < _currentPathSegments.length) {
               _cancelDirectorySlide();
@@ -810,6 +828,9 @@ class _WorkDetailPageState extends ConsumerState<WorkDetailPage>
 
   void _switchDirectory(List<String> nextPath) {
     if (listEquals(nextPath, _currentPathSegments)) return;
+    final source = _remoteDirectory;
+    final browsable = source is BrowsableWorkDirectory;
+    final incoming = browsable ? source.atPath(nextPath).resolved : null;
     _retireEntryLoadBatches();
     final previousKey = _currentPathSegments.join('/');
     final nextKey = nextPath.join('/');
@@ -826,6 +847,19 @@ class _WorkDetailPageState extends ConsumerState<WorkDetailPage>
     final targetScrollOffset = direction < 0
         ? (_directoryScrollOffsets[nextKey] ?? collapsedTarget)
         : collapsedTarget;
+    void switchPath() {
+      _currentPathSegments
+        ..clear()
+        ..addAll(nextPath);
+      if (browsable) {
+        _directoryRequest++;
+        UiInteractionCoordinator.instance.cancelCommit(_directoryCommitKey);
+        _directory = incoming;
+        _remoteLoadError = null;
+        _preparingDirectory = incoming == null;
+      }
+    }
+
     void restoreScrollOffset() {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!mounted || !_scrollController.hasClients) return;
@@ -841,15 +875,13 @@ class _WorkDetailPageState extends ConsumerState<WorkDetailPage>
         !MediaQuery.disableAnimationsOf(context) &&
         TickerMode.valuesOf(context).enabled &&
         _route?.isCurrent != false &&
-        _directory != null;
+        _directory != null &&
+        (!browsable || incoming != null);
     if (!animate) {
       _cancelDirectorySlide();
-      setState(() {
-        _currentPathSegments
-          ..clear()
-          ..addAll(nextPath);
-      });
+      setState(switchPath);
       restoreScrollOffset();
+      if (browsable && incoming == null) unawaited(_prepareDirectory());
       return;
     }
     final currentPath = List<String>.of(_currentPathSegments);
@@ -877,9 +909,7 @@ class _WorkDetailPageState extends ConsumerState<WorkDetailPage>
         hasError: _remoteLoadError != null,
       );
       _directorySlideDirection = direction;
-      _currentPathSegments
-        ..clear()
-        ..addAll(nextPath);
+      switchPath();
     });
     _directorySlide.forward(from: startValue);
     restoreScrollOffset();
@@ -1307,79 +1337,94 @@ class _WorkDetailPageState extends ConsumerState<WorkDetailPage>
     return entries;
   }
 
+  Widget _buildRemoteViewer(Widget Function(WorkDirectorySnapshot?) viewer) {
+    final source = _remoteDirectory;
+    final initial = _directory;
+    return source is BrowsableWorkDirectory
+        ? FutureBuilder<WorkDirectorySnapshot>(
+            future: source.loadComplete(),
+            initialData: initial,
+            builder: (context, snapshot) => viewer(snapshot.data ?? initial),
+          )
+        : viewer(initial);
+  }
+
   // Open text file
   Future<void> _openTextFile(WorkEntryItem item) async {
-    var allTexts = widget.isLocal
-        ? _localTextFiles
-              .where((file) => !file.isSubtitle)
-              .toList(growable: false)
-        : _directory?.texts ?? const <WorkTextFile>[];
-    if (allTexts.isEmpty && item.textFile != null) {
-      allTexts = [item.textFile!];
-    }
-    var initialIndex = 0;
-    if (item.textFile case final text?) {
-      final index = allTexts.indexWhere(
-        (file) =>
-            file.relativePath == text.relativePath ||
-            (widget.isLocal &&
-                (file.path == text.path || file.name == text.name)),
+    Widget viewer(List<WorkTextFile> files) {
+      final text = item.textFile;
+      final index = text == null
+          ? 0
+          : files.indexWhere(
+              (file) =>
+                  file.relativePath == text.relativePath ||
+                  (widget.isLocal &&
+                      (file.path == text.path || file.name == text.name)),
+            );
+      return WorkTextViewerPage(
+        files: files.isEmpty && text != null ? [text] : files,
+        initialIndex: math.max(0, index),
       );
-      if (index >= 0) initialIndex = index;
     }
+
     await Navigator.of(context).push<void>(
       buildAppPageRoute(
         context: context,
-        child: WorkTextViewerPage(files: allTexts, initialIndex: initialIndex),
+        child: widget.isLocal
+            ? viewer(
+                _localTextFiles
+                    .where((file) => !file.isSubtitle)
+                    .toList(growable: false),
+              )
+            : _buildRemoteViewer((data) => viewer(data?.texts ?? const [])),
       ),
     );
   }
 
   // Open image file
   Future<void> _openImageFile(WorkEntryItem item) async {
-    List<WorkImageItem> allImages = _directory?.images ?? const [];
-    if (allImages.isEmpty && item.imageItem != null) {
-      allImages = [item.imageItem!];
-    }
-    int initialIndex = 0;
-    if (item.imageItem != null) {
-      final idx = allImages.indexWhere(
-        (img) =>
-            img.path == item.imageItem!.path ||
-            img.relativePath == item.imageItem!.relativePath,
+    WorkImageViewerPage viewer(
+      List<WorkImageItem> images, [
+      String? currentCoverPath,
+    ]) {
+      final image = item.imageItem;
+      final index = image == null
+          ? 0
+          : images.indexWhere(
+              (img) =>
+                  img.path == image.path ||
+                  img.relativePath == image.relativePath,
+            );
+      return WorkImageViewerPage(
+        images: images.isEmpty && image != null ? [image] : images,
+        initialIndex: math.max(0, index),
+        currentCoverPath: currentCoverPath,
+        onSetAsCover: widget.isLocal
+            ? (img) =>
+                  _setLocalImageAsCover(img.path, sourcePath: img.sourcePath)
+            : (_activeRemoteWork?.supportsEntryMutation ?? false)
+            ? (img) async {
+                final remote = _activeRemoteWork;
+                if (remote == null) return;
+                final entry = WorkEntryItem(
+                  name: img.name,
+                  relativePath: img.relativePath,
+                  type: WorkEntryType.image,
+                  fullPathOrUrl: img.path,
+                  imageItem: img,
+                );
+                await remote.setEntryAsCover(context, ref, entry);
+              }
+            : null,
       );
-      if (idx >= 0) initialIndex = idx;
     }
-
-    WorkImageViewerPage viewer([String? currentCoverPath]) =>
-        WorkImageViewerPage(
-          images: allImages,
-          initialIndex: initialIndex,
-          currentCoverPath: currentCoverPath,
-          onSetAsCover: widget.isLocal
-              ? (img) =>
-                    _setLocalImageAsCover(img.path, sourcePath: img.sourcePath)
-              : (_activeRemoteWork?.supportsEntryMutation ?? false)
-              ? (img) async {
-                  final remote = _activeRemoteWork;
-                  if (remote == null) return;
-                  final entry = WorkEntryItem(
-                    name: img.name,
-                    relativePath: img.relativePath,
-                    type: WorkEntryType.image,
-                    fullPathOrUrl: img.path,
-                    imageItem: img,
-                  );
-                  await remote.setEntryAsCover(context, ref, entry);
-                }
-              : null,
-        );
 
     final folderPath = _localTarget?.targetPath;
     final Widget page;
     if (folderPath == null) {
-      page = viewer();
+      page = _buildRemoteViewer((data) => viewer(data?.images ?? const []));
     } else {
+      final images = _directory?.images ?? const <WorkImageItem>[];
       final library = ref.read(libraryFacadeProvider);
       final coverPath =
           library.resolvedCoverPathForFolder(folderPath) ?? _localManualCover;
@@ -1392,6 +1437,7 @@ class _WorkDetailPageState extends ConsumerState<WorkDetailPage>
         builder: (context, snapshot) {
           final path = snapshot.data;
           return viewer(
+            images,
             path == null ? null : covers.sourcePathForFolderImage(path),
           );
         },
@@ -1650,8 +1696,7 @@ class _WorkDetailPageState extends ConsumerState<WorkDetailPage>
           (context, index) {
             final item = entries[index];
             String? removalLabel;
-            if (item.removalPath case final removalPath?
-                when library != null) {
+            if (item.removalPath case final removalPath? when library != null) {
               if (item.type == WorkEntryType.folder) {
                 if (workRoot != null && !isContentWork) {
                   removalLabel = workIsWatchedLibrary ? 'exclude' : 'remove';
@@ -1760,19 +1805,14 @@ class _WorkDetailPageState extends ConsumerState<WorkDetailPage>
     List<String> displayTags = const [];
     String? coverPath;
 
+    final workNameDisplay = ref.watch(workNameDisplayProvider);
     if (widget.isLocal) {
       final detail = _localDetail;
       final folderName = PathDisplay.folderName(_localTarget!.targetPath);
-      final workTitle = detail?.workTitle.trim() ?? '';
-      final displayMode = ref.watch(
-        settingsStateProvider.select(
-          (state) => state.value?.workNameDisplay ?? WorkNameDisplay.workTitle,
-        ),
+      displayTitle = workNameDisplay.resolve(
+        workTitle: detail?.workTitle,
+        folderName: folderName,
       );
-      displayTitle =
-          displayMode == WorkNameDisplay.workTitle && workTitle.isNotEmpty
-          ? workTitle
-          : folderName;
       displayRj = detail?.rjCode ?? '';
       displayCircle = detail?.circleName ?? '';
       hasSubtitle = _directory?.hasSubtitle;
@@ -1781,16 +1821,10 @@ class _WorkDetailPageState extends ConsumerState<WorkDetailPage>
       coverPath = _localManualCover ?? detail?.cardCoverPath;
     } else {
       final work = remote!;
-      final displayMode = ref.watch(
-        settingsStateProvider.select(
-          (state) => state.value?.workNameDisplay ?? WorkNameDisplay.workTitle,
-        ),
+      displayTitle = workNameDisplay.resolve(
+        workTitle: work.title,
+        folderName: work.folderName,
       );
-      displayTitle =
-          displayMode == WorkNameDisplay.folderName &&
-              work.folderName.trim().isNotEmpty
-          ? work.folderName.trim()
-          : work.title;
       displayRj = work.workCode;
       displayCircle = work.circleName;
       hasSubtitle = work.hasSubtitle || (_directory?.hasSubtitle ?? false);
@@ -1874,10 +1908,7 @@ class _WorkDetailPageState extends ConsumerState<WorkDetailPage>
     Widget buildBody(BuildContext context, WidgetRef ref, double width) {
       // Include the safe area in the 4:3 cover and cap its height to keep the
       // metadata and directory accessible in wide panes.
-      final coverMaxHeight = (width * 3 / 4 - topSafeArea).clamp(
-        0.0,
-        380.0,
-      );
+      final coverMaxHeight = (width * 3 / 4 - topSafeArea).clamp(0.0, 380.0);
       final coverMinHeight = coverMaxHeight.clamp(0.0, 120.0);
       _coverCollapseExtent = coverMaxHeight - coverMinHeight;
       final entryMenus =
@@ -1950,11 +1981,14 @@ class _WorkDetailPageState extends ConsumerState<WorkDetailPage>
                                   : (
                                       listenStatus: _localDetail?.listenStatus,
                                       userRating: _localDetail?.userRating,
-                                      reviewText: _localDetail?.reviewText ?? '',
+                                      reviewText:
+                                          _localDetail?.reviewText ?? '',
                                     );
                               void applyDraft(WorkReviewDraft next) {
                                 if (remote != null) {
-                                  unawaited(remote.saveReview(context, ref, next));
+                                  unawaited(
+                                    remote.saveReview(context, ref, next),
+                                  );
                                 } else {
                                   unawaited(_saveLocalUserReview(next));
                                 }
@@ -2035,14 +2069,18 @@ class _WorkDetailPageState extends ConsumerState<WorkDetailPage>
                       child: OperationStatusBanner(
                         key: const ValueKey('work_detail_directory_error'),
                         label: (remote ?? _activeRemoteWork!)
-                            .directoryErrorLabel(
-                          i18n,
-                          error,
-                        ),
+                            .directoryErrorLabel(i18n, error),
                         error: error,
                         retryTooltip: i18n.tr('retry'),
-                        onRetry: () =>
-                            unawaited(_loadRemoteData(forceRefresh: true)),
+                        onRetry: () {
+                          if (_remoteDirectory is BrowsableWorkDirectory &&
+                              _currentPathSegments.isNotEmpty) {
+                            setState(() => _remoteLoadError = null);
+                            unawaited(_prepareDirectory());
+                          } else {
+                            unawaited(_loadRemoteData(forceRefresh: true));
+                          }
+                        },
                       ),
                     ),
                   ),

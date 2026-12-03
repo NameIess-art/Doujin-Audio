@@ -48,6 +48,46 @@ class _CountingLibrary extends LibraryService {
 void main() {
   AppRuntimeTestFixture.initialize();
 
+  test('history matches a remote RJ to the current local catalog', () async {
+    final service = _CountingLibrary();
+    final graph = createTestRuntimeGraph(libraryService: service);
+    addTearDown(graph.runtime.dispose);
+    final paths = graph.audioPaths;
+    final remote = testMusicTrack(
+      name: 'Remote work',
+      path: 'https://example.test/remote.mp3',
+      groupKey: 'remote-work',
+      groupTitle: 'RJ123456',
+    ).copyWith(remoteMetadataKind: MusicTrack.remoteMetadataKindAsmrOne);
+    final local = testMusicTrack(
+      name: 'Local work',
+      path: '/local/work.mp3',
+      groupKey: '/local',
+      groupTitle: 'RJ123456',
+    );
+    graph.library.addTracks([
+      for (var i = 0; i < 70; i++)
+        testMusicTrack(
+          name: 'Other $i',
+          path: '/local/other/$i.mp3',
+          groupKey: '/local/other',
+          groupTitle: 'Other',
+        ),
+    ], persist: false);
+    expect(await paths.localTrackForListeningWork(remote), isNull);
+
+    graph.library.addTracks([local], persist: false);
+    expect((await paths.localTrackForListeningWork(remote))?.path, local.path);
+    final counted = _CountingTracks(service.library);
+    service.library = counted;
+    expect((await paths.localTrackForListeningWork(remote))?.path, local.path);
+    expect(counted.reads, 0);
+    service.library = counted.tracks;
+
+    graph.library.removeTracksByPath([local.path]);
+    expect(await paths.localTrackForListeningWork(remote), isNull);
+  });
+
   test(
     'path aliases retain nested moves through consecutive directory renames',
     () {

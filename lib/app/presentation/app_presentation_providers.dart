@@ -538,7 +538,12 @@ final playlistSortedEntriesUiProvider =
     >(PlaylistSortedEntriesNotifier.new);
 
 // Pinning repartitions this order without resolving sorting metadata again.
-final _playlistBaseSortProvider = Provider((ref) {
+// Pass the display mode from the notifier so a paused sort is not invalidated
+// while the playlist route is being revealed.
+final _playlistBaseSortProvider = Provider.autoDispose.family((
+  ref,
+  WorkNameDisplay workNameDisplay,
+) {
   final structureState = ref.watch(playlistStructureUiProvider);
   final criterion = ref.watch(
     settingsStateProvider.select(
@@ -556,6 +561,15 @@ final _playlistBaseSortProvider = Provider((ref) {
       (state) => state.value?.playlistGroupByLibrary ?? false,
     ),
   );
+  if (criterion == PlaylistSortCriterion.name &&
+      workNameDisplay == WorkNameDisplay.workTitle) {
+    final library = ref.read(libraryFacadeProvider);
+    ref.watch(
+      libraryStateProvider.select(
+        (_) => library.detailCacheService.workTitleRevision,
+      ),
+    );
+  }
   if (criterion == PlaylistSortCriterion.voiceActor ||
       criterion == PlaylistSortCriterion.releaseDate) {
     ref.watch(libraryDetailRevisionProvider);
@@ -580,6 +594,7 @@ final _playlistBaseSortProvider = Provider((ref) {
     criterion: criterion,
     ascending: ascending,
     groupByLibrary: groupByLibrary,
+    workNameDisplay: workNameDisplay,
     paths: paths,
     trackForSession: (session) =>
         paths.sessionTrackForPath(session.id, session.currentTrackPath),
@@ -587,7 +602,7 @@ final _playlistBaseSortProvider = Provider((ref) {
   return (
     structure: structureState,
     entries: sortedSessions,
-    options: (criterion, ascending, groupByLibrary),
+    options: (criterion, ascending, groupByLibrary, workNameDisplay),
   );
 });
 
@@ -597,7 +612,7 @@ class PlaylistSortedEntriesNotifier
   List<PlaybackDirectoryEntry>? _lastStructureEntries;
   bool _lastStructureInitialized = false;
   final List<String> _newQueueIds = [];
-  (PlaylistSortCriterion, bool, bool)? _sortOptions;
+  (PlaylistSortCriterion, bool, bool, WorkNameDisplay)? _sortOptions;
   List<String> _pinnedSessionIds = const [];
 
   void applySort() {
@@ -608,7 +623,18 @@ class PlaylistSortedEntriesNotifier
 
   @override
   List<PlaybackDirectoryEntry> build() {
-    final base = ref.watch(_playlistBaseSortProvider);
+    final workNameDisplay = ref.watch(
+      settingsStateProvider.select((state) {
+        final settings = state.value;
+        final criterion =
+            settings?.playlistSortCriterion ??
+            PlaylistSortCriterion.name;
+        return criterion == PlaylistSortCriterion.name
+            ? settings?.workNameDisplay ?? WorkNameDisplay.workTitle
+            : WorkNameDisplay.folderName;
+      }),
+    );
+    final base = ref.watch(_playlistBaseSortProvider(workNameDisplay));
     final structureState = base.structure;
     final pinnedSessionIds = ref.watch(
       settingsStateProvider.select(

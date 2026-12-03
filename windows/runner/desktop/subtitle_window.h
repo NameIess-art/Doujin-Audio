@@ -24,6 +24,7 @@ class SubtitleWindow {
   void ReleaseSurface();
   void PaintBackground(DWORD* target, size_t stride, int width, int rows, double scale);
   void Paint(HDC screen);
+  void CancelResizePaintTimer();
   static LRESULT CALLBACK WndProc(HWND, UINT, WPARAM, LPARAM);
   HINSTANCE instance_ = nullptr;
   HWND window_ = nullptr;
@@ -51,4 +52,5 @@ class SubtitleWindow {
   bool background_dirty_ = true, content_dirty_ = true, fitting_text_ = false;
   bool dpi_changing_ = false, sized_during_dpi_change_ = false, resizing_ = false;
   bool hovered_ = false, surface_uploaded_ = false, placement_dirty_ = false;
+  bool resize_paint_timer_ = false, resize_paint_pending_ = false;
 };

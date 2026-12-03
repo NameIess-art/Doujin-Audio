@@ -4,8 +4,12 @@ import com.doujin.audio.channel.*
 import com.doujin.audio.storage.*
 
 import android.app.Activity
+import android.os.CancellationSignal
 import android.os.SystemClock
 import io.flutter.plugin.common.EventChannel
+import io.flutter.plugin.common.MethodCodec
+import io.flutter.plugin.common.StandardMethodCodec
+import java.nio.ByteBuffer
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
@@ -14,6 +18,16 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.locks.ReentrantLock
 import kotlin.concurrent.withLock
+
+internal object FileCacheScanEventCodec : MethodCodec by StandardMethodCodec.INSTANCE {
+    private class EncodedEvent(val envelope: ByteBuffer)
+
+    fun encodeEvent(event: Map<String, Any?>): Any =
+        EncodedEvent(StandardMethodCodec.INSTANCE.encodeSuccessEnvelope(event))
+
+    override fun encodeSuccessEnvelope(result: Any?): ByteBuffer =
+        (result as? EncodedEvent)?.envelope ?: StandardMethodCodec.INSTANCE.encodeSuccessEnvelope(result)
+}
 
 internal class FileCacheScanStreamHandler(
     private val activity: Activity,
@@ -59,7 +73,7 @@ internal class FileCacheScanStreamHandler(
         if (closed.get() || tasks.isNotEmpty() || sink == null) return false
         if (listenerGenerationId != generationId) return false
         val safeChunkSize = chunkSize.coerceIn(20, 500)
-        val task = FolderScanTask(generationId, ackTimeoutMs = chunkAckTimeoutMs)
+        val task = FolderScanTask(generationId, chunkAckTimeoutMs, CancellationSignal())
         if (tasks.putIfAbsent(taskId, task) != null) return false
 
         return try {
@@ -160,6 +174,7 @@ internal class FileCacheScanStreamHandler(
         }
 
         val observer = object : FolderScanObserver {
+            override val cancellationSignal = task.cancellationSignal
             override fun isCancelled(): Boolean = task.cancelled || closed.get()
 
             override fun onStage(stage: String) {
@@ -189,6 +204,7 @@ internal class FileCacheScanStreamHandler(
 
         try {
             send(taskId, generationId, task, baseEvent("started"))
+            if (observer.isCancelled()) return
             val scanResult = operations.scanFolder(
                 folder,
                 observer,
@@ -240,6 +256,9 @@ internal class FileCacheScanStreamHandler(
             return
         }
         try {
+            // EventSink sends on the platform thread. Encode the envelope on
+            // this scan worker, keeping EventChannel's subscription checks.
+            val encodedEvent = FileCacheScanEventCodec.encodeEvent(event)
             activity.runOnUiThread {
                 if (isActivityUnavailable()) {
                     task.cancel()
@@ -254,7 +273,7 @@ internal class FileCacheScanStreamHandler(
                     )
                 ) {
                     try {
-                        scheduledSink.success(event)
+                        scheduledSink.success(encodedEvent)
                     } catch (_: Exception) {
                         task.cancel()
                     }
@@ -292,7 +311,8 @@ internal class FileCacheScanStreamHandler(
 
 internal class FolderScanTask(
     val generationId: String,
-    private val ackTimeoutMs: Long = DEFAULT_ACK_TIMEOUT_MS
+    private val ackTimeoutMs: Long = DEFAULT_ACK_TIMEOUT_MS,
+    val cancellationSignal: CancellationSignal? = null
 ) {
     companion object {
         internal const val DEFAULT_ACK_TIMEOUT_MS = 30_000L
@@ -350,9 +370,12 @@ internal class FolderScanTask(
         true
     }
 
-    fun cancel() = lock.withLock {
-        cancelled = true
-        acknowledged.signalAll()
+    fun cancel() {
+        lock.withLock {
+            cancelled = true
+            acknowledged.signalAll()
+        }
+        cancellationSignal?.cancel()
     }
 }
 

@@ -52,11 +52,14 @@ internal class NativeVideoOutputRegistry<P : Any>(
         output: NativeVideoOutputBinding<P>
     ) {
         val previous = entries.put(sessionId, Entry(ownerId, output))
+        // PlayerView switches the player's output directly when the incoming
+        // view is ready. Clearing the old view first inserts an extra null
+        // surface and a synchronous renderer handshake on the main looper.
+        refresh(sessionId, ownerId)
         if (previous != null && previous.output !== output) {
             previous.output.setKeepScreenOn(false)
             previous.output.bindPlayer(null)
         }
-        refresh(sessionId, ownerId)
     }
 
     fun refresh(
@@ -86,11 +89,14 @@ internal class NativeVideoOutputRegistry<P : Any>(
         entry.output.bindPlayer(null)
     }
 
-    fun detachPlayer(sessionId: String) {
+    fun detachPlayer(sessionId: String, expectedPlayer: P? = null) {
         val entry = entries[sessionId] ?: return
+        if (expectedPlayer != null && entry.player !== expectedPlayer) return
         entry.output.setKeepScreenOn(false)
-        entry.output.bindPlayer(null)
-        entry.player = null
+        if (entry.player != null) {
+            entry.output.bindPlayer(null)
+            entry.player = null
+        }
     }
 
     fun clear() {

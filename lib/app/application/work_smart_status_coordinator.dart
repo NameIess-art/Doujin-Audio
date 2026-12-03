@@ -129,6 +129,7 @@ final class WorkAutoListenedPrompt {
   const WorkAutoListenedPrompt({
     required this.statusKey,
     required this.workTitle,
+    this.folderName,
     required this.previousStatus,
     required this.userRating,
     required this.reviewText,
@@ -139,6 +140,7 @@ final class WorkAutoListenedPrompt {
 
   final String statusKey;
   final String workTitle;
+  final String? folderName;
   final WorkListenStatus? previousStatus;
   final int? userRating;
   final String reviewText;
@@ -499,11 +501,9 @@ final class WorkSmartStatusCoordinator implements RuntimeBinding {
         ? coverage.mainlineDuration
         : (detail.duration ?? track.duration);
     final statusKey = _statusKeyForLocal(target, detail);
-    final workTitle = detail.workTitle.trim().isNotEmpty
-        ? detail.workTitle.trim()
-        : (target.isLibraryRootFolder
-              ? PathDisplay.folderName(target.targetPath)
-              : PathDisplay.fileName(target.targetPath, withoutExtension: true));
+    final folderName = target.isLibraryRootFolder
+        ? PathDisplay.folderName(target.targetPath)
+        : PathDisplay.fileName(target.targetPath, withoutExtension: true);
     final syncsWithCloud =
         _asmrLibrary.isAsmrAccountLoggedIn &&
         AudioDetail.findRjCodeInText(detail.rjCode) != null;
@@ -511,7 +511,8 @@ final class WorkSmartStatusCoordinator implements RuntimeBinding {
     await _evaluateTransition(
       statusKey: statusKey,
       workKey: workKey,
-      workTitle: workTitle,
+      workTitle: detail.workTitle,
+      folderName: folderName,
       currentStatus: detail.listenStatus,
       reviewUpdatedAt: detail.reviewUpdatedAt,
       userRating: detail.userRating,
@@ -600,6 +601,7 @@ final class WorkSmartStatusCoordinator implements RuntimeBinding {
     required String statusKey,
     required String workKey,
     required String workTitle,
+    String? folderName,
     required WorkListenStatus? currentStatus,
     required DateTime? reviewUpdatedAt,
     required int? userRating,
@@ -688,6 +690,7 @@ final class WorkSmartStatusCoordinator implements RuntimeBinding {
             WorkAutoListenedPrompt(
               statusKey: statusKey,
               workTitle: workTitle,
+              folderName: folderName,
               previousStatus: previousStatus,
               userRating: userRating,
               reviewText: reviewText,

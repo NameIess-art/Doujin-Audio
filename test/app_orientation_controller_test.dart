@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -253,6 +255,35 @@ void main() {
   });
 
   test(
+    'fullscreen route can acquire a lease before native setup finishes',
+    () async {
+      final brightnessReady = Completer<void>();
+      final orientationReady = Completer<void>();
+      final display = _RecordingVideoDisplayGateway(
+        beginWait: brightnessReady.future,
+      );
+      final controller = AppOrientationController(
+        setPreferredOrientations: (_) => orientationReady.future,
+        setSystemUiMode: (_) async {},
+        videoDisplay: display,
+      );
+
+      final lease = await controller.enterVideoFullscreen(
+        deferPlatformSetup: true,
+      );
+      expect(controller.isVideoFullscreen, isTrue);
+      expect(lease.initialBrightness, isNull);
+      expect(display.beginCalls, 1);
+      final release = lease.release();
+      expect(controller.isVideoFullscreen, isFalse);
+      brightnessReady.complete();
+      orientationReady.complete();
+      await release;
+      expect(display.endTokens, ['brightness-token']);
+    },
+  );
+
+  test(
     'failed brightness restoration is retried before the next lease',
     () async {
       final display = _RecordingVideoDisplayGateway(endFailuresRemaining: 1);
@@ -279,9 +310,13 @@ void main() {
 
 final class _RecordingVideoDisplayGateway
     implements VideoDisplayPlatformGateway {
-  _RecordingVideoDisplayGateway({this.endFailuresRemaining = 0});
+  _RecordingVideoDisplayGateway({
+    this.endFailuresRemaining = 0,
+    this.beginWait,
+  });
 
   int endFailuresRemaining;
+  final Future<void>? beginWait;
   int beginCalls = 0;
   final brightnessValues = <double>[];
   final endTokens = <String>[];
@@ -289,6 +324,7 @@ final class _RecordingVideoDisplayGateway
   @override
   Future<NativeResult<PlatformBrightnessLease>> beginBrightnessControl() async {
     beginCalls++;
+    await beginWait;
     return const NativeSuccess<PlatformBrightnessLease>(
       PlatformBrightnessLease(token: 'brightness-token', brightness: 0.65),
     );

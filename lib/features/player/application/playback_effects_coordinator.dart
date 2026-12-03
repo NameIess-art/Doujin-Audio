@@ -148,23 +148,50 @@ extension PlaybackEffectsCoordinator on PlaybackFacade {
 
   Future<bool> setSessionTemporarySpeed(String sessionId, double? speed) async {
     final session = _service.sessions[sessionId];
-    if (session == null ||
-        session.isDisposed ||
-        !identical(_service.sessions[session.id], session)) {
+    if (session == null || !isRegisteredSession(session)) return false;
+    final normalizedSpeed = speed?.clamp(0.25, 3.0).toDouble();
+    final previousCommand = session.temporarySpeedCommand;
+    Future<bool> send() async {
+      if (previousCommand != null) await previousCommand;
+      if (!isRegisteredSession(session)) return false;
+      if (session.loadedPath == null && !session.effectivePlaying) return true;
+      try {
+        final response = await nativeRepository.setTemporarySpeed(
+          session.id,
+          normalizedSpeed,
+        );
+        if (response.isOk) {
+          if (isRegisteredSession(session) &&
+              session.temporarySpeed != normalizedSpeed) {
+            session.temporarySpeed = normalizedSpeed;
+            _notifySessionStateChanged(session);
+          }
+          return true;
+        }
+        _logNativeCommandFailure(
+          'setSessionTemporarySpeed',
+          response,
+          sessionId: session.id,
+        );
+      } catch (error, stackTrace) {
+        AppLogService.warning(
+          'PlaybackFacade.setSessionTemporarySpeed failed',
+          error: error,
+          stackTrace: stackTrace,
+        );
+      }
       return false;
     }
-    final normalizedSpeed = speed?.clamp(0.25, 3.0).toDouble();
-    if (session.loadedPath == null && !session.effectivePlaying) return true;
-    final response = await nativeRepository.setTemporarySpeed(
-      session.id,
-      normalizedSpeed,
-    );
-    if (response.isOk) return true;
-    AppLogService.warning(
-      'PlaybackFacade.setSessionTemporarySpeed error: '
-      '${response.errorCodeOrNull} ${response.errorOrNull}',
-    );
-    return false;
+
+    // Press and release can overlap while the player acknowledges an earlier
+    // gesture. Apply native changes in gesture order across fullscreen routes.
+    final command = send();
+    session.temporarySpeedCommand = command;
+    final ok = await command;
+    if (identical(session.temporarySpeedCommand, command)) {
+      session.temporarySpeedCommand = null;
+    }
+    return ok;
   }
 
   double nearestPlaybackSpeed(double speed) {

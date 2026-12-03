@@ -481,6 +481,20 @@ Future<List<({String url, String path})>> _generateProfileCovers() async {
   return covers;
 }
 
+Finder _settingsCategoryEntry(String title) {
+  final label = find.descendant(
+    of: find.byType(SettingsTab),
+    matching: find.text(title),
+  );
+  expect(label, findsOneWidget);
+  final entry = find.ancestor(
+    of: label,
+    matching: find.byType(AppEntryInkWell),
+  );
+  expect(entry, findsOneWidget);
+  return entry;
+}
+
 Future<void> _measureProductionStartup(
   WidgetTester tester,
   IntegrationTestWidgetsFlutterBinding binding,
@@ -527,6 +541,7 @@ Future<void> _measureProductionStartup(
   final destinations = resolveMainDestinations(
     showLocalLibrary: settings.showLocalLibrary,
     showAsmrOne: settings.showAsmrOne,
+    showMyPage: settings.showMyPage,
   );
   final stack = tester.widget<AppFadeThroughIndexedStack>(stackFinder);
   final initialDestination = destinations[stack.index].type;
@@ -574,16 +589,8 @@ Future<void> _measureProductionStartup(
   }
 
   final i18n = container.read(appLanguageProviderInstanceProvider);
-  final aboutTitle = find.descendant(
-    of: find.byType(SettingsTab),
-    matching: find.text(i18n.tr('about')),
-  );
-  expect(aboutTitle, findsOneWidget);
-  final aboutTile = find.ancestor(
-    of: aboutTitle,
-    matching: find.byType(ListTile),
-  );
-  final openAbout = tester.widget<ListTile>(aboutTile).onTap;
+  final aboutEntry = _settingsCategoryEntry(i18n.tr('about'));
+  final openAbout = tester.widget<AppEntryInkWell>(aboutEntry).onTap;
   expect(openAbout, isNotNull);
   TransitionRoute<dynamic>? aboutRoute;
   rounds.add(
@@ -654,8 +661,7 @@ Future<void> _measureProductionStartup(
     'frameTimingDeliveryWaitMs': 2000,
     'firstVisibleFrameMeasurement':
         'Existing frameNumber-matched UI commit probe; not display presentation',
-    'input':
-        'Production NavigationRail/InkResponse/ListTile callback; no injected route or fake version',
+    'input': 'Production NavigationRail/InkResponse/AppEntryInkWell callbacks',
     'timelineTracing': const String.fromEnvironment(
       'PERF_TRACE_READY_FILE',
     ).isNotEmpty,
@@ -819,11 +825,7 @@ Future<void> _measureRealPlayback(
       }
       for (var opening = 1; opening <= _openings; opening++) {
         for (final category in ['section_common', 'section_playback']) {
-          final tile = find.ancestor(
-            of: find.text(i18n.tr(category)),
-            matching: find.byType(ListTile),
-          );
-          tester.widget<ListTile>(tile).onTap!();
+          await tester.tap(_settingsCategoryEntry(i18n.tr(category)));
           for (var frame = 0; frame < 40; frame++) {
             await tester.pump(const Duration(milliseconds: 16));
           }

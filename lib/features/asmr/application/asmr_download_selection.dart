@@ -1,7 +1,10 @@
 import 'dart:collection';
 
+import 'package:flutter/foundation.dart' show compute;
+
 import '../../../core/immutable_collections.dart';
 import '../domain/asmr_models.dart';
+import 'asmr_download_planner.dart';
 
 enum AsmrDownloadFileGroup { all, image, mp3, wav, txt, pdf }
 
@@ -13,6 +16,53 @@ class AsmrDownloadSelectionModel {
     for (final root in rootNodes) {
       _index(root);
     }
+  }
+
+  static Future<AsmrDownloadSelectionModel> prepareForWork(
+    AsmrWork work,
+    List<AsmrTrackFile> tree,
+  ) async {
+    // Keep small works cheap and bound the main-isolate traversal of large ones.
+    var remaining = 128;
+    bool needsWorker(List<AsmrTrackFile> nodes) {
+      for (final node in nodes) {
+        if (--remaining == 0 || needsWorker(node.children)) return true;
+      }
+      return false;
+    }
+
+    final input = (work: work, tree: tree);
+    return needsWorker(tree)
+        ? compute(_prepareForWork, input, debugLabel: 'asmr_download_selection')
+        : _prepareForWork(input);
+  }
+
+  static AsmrDownloadSelectionModel _prepareForWork(
+    ({AsmrWork work, List<AsmrTrackFile> tree}) input,
+  ) {
+    final work = input.work;
+    final title = work.title.trim();
+    final sourceId = work.sourceId.trim();
+    return AsmrDownloadSelectionModel([
+      AsmrTrackFile(
+        hash: 'work_root_${work.workKey}',
+        title: title.isNotEmpty
+            ? title
+            : (sourceId.isNotEmpty ? sourceId : work.workKey),
+        type: 'folder',
+        streamUrl: null,
+        downloadUrl: null,
+        lowQualityUrl: null,
+        duration: Duration.zero,
+        size: 0,
+        children: const AsmrDownloadPlanner().prepareDownloadTree(input.tree),
+        workId: work.id,
+        workKey: work.workKey,
+        workTitle: work.title,
+        sourceId: work.sourceId,
+        relativePath: '__work_root_${work.workKey}__',
+      ),
+    ]);
   }
 
   final List<AsmrDownloadSelectionNode> rootNodes;
@@ -95,21 +145,9 @@ class AsmrDownloadSelectionModel {
     );
   }
 
-  int selectedLeafCount() {
-    var count = 0;
-    for (final node in rootNodes) {
-      count += _countSelectedLeaves(node);
-    }
-    return count;
-  }
+  int selectedLeafCount() => selectedSummary().leafCount;
 
-  int selectedTotalSizeBytes() {
-    var bytes = 0;
-    for (final node in rootNodes) {
-      bytes += _selectedSizeBytes(node);
-    }
-    return bytes;
-  }
+  int selectedTotalSizeBytes() => selectedSummary().totalSizeBytes;
 
   void selectAll() {
     _cachedSummary = null;
@@ -118,12 +156,7 @@ class AsmrDownloadSelectionModel {
     }
   }
 
-  bool selectedHasUnknownSize() {
-    bool visit(AsmrDownloadSelectionNode node) => node.selected
-        ? node.hasUnknownSize
-        : node.indeterminate && node.children.any(visit);
-    return rootNodes.any(visit);
-  }
+  bool selectedHasUnknownSize() => selectedSummary().hasUnknownSize;
 
   void clearAll() {
     _cachedSummary = null;
@@ -213,42 +246,13 @@ class AsmrDownloadSelectionModel {
     }
   }
 
-  int _countSelectedLeaves(AsmrDownloadSelectionNode node) {
-    if (node.selected) {
-      return node.totalLeafCount;
-    }
-    if (!node.indeterminate) {
-      return 0;
-    }
-    var count = 0;
-    for (final child in node.children) {
-      count += _countSelectedLeaves(child);
-    }
-    return count;
-  }
-
-  int _selectedSizeBytes(AsmrDownloadSelectionNode node) {
-    if (node.selected) {
-      return node.totalSizeBytes;
-    }
-    if (!node.indeterminate) {
-      return 0;
-    }
-    var bytes = 0;
-    for (final child in node.children) {
-      bytes += _selectedSizeBytes(child);
-    }
-    return bytes;
-  }
 }
 
 class AsmrDownloadSelectionNode {
-  AsmrDownloadSelectionNode({
+  AsmrDownloadSelectionNode._({
     required this.track,
     required List<AsmrDownloadSelectionNode> children,
     this.parent,
-    this.selected = false,
-    this.indeterminate = false,
   }) : _children = children {
     this.children = UnmodifiableListView<AsmrDownloadSelectionNode>(_children);
   }
@@ -257,36 +261,41 @@ class AsmrDownloadSelectionNode {
     AsmrTrackFile track, {
     AsmrDownloadSelectionNode? parent,
   }) {
-    final node = AsmrDownloadSelectionNode(
+    final node = AsmrDownloadSelectionNode._(
       track: track,
       parent: parent,
       children: <AsmrDownloadSelectionNode>[],
     );
-    node._children.addAll(
-      track.children
-          .map(
-            (child) => AsmrDownloadSelectionNode.fromTrack(child, parent: node),
-          )
-          .toList(growable: false),
-    );
+    var leafCount = track.isFolder ? 0 : 1;
+    var sizeBytes = track.isFolder ? 0 : track.size;
+    var unknownSize = !track.isFolder && track.size <= 0;
+    for (final child in track.children) {
+      final selection = AsmrDownloadSelectionNode.fromTrack(
+        child,
+        parent: node,
+      );
+      node._children.add(selection);
+      if (track.isFolder) {
+        leafCount += selection.totalLeafCount;
+        sizeBytes += selection.totalSizeBytes;
+        unknownSize = unknownSize || selection.hasUnknownSize;
+      }
+    }
+    node.totalLeafCount = leafCount;
+    node.totalSizeBytes = sizeBytes;
+    node.hasUnknownSize = unknownSize;
     return node;
   }
 
   final AsmrTrackFile track;
   final List<AsmrDownloadSelectionNode> _children;
   late final List<AsmrDownloadSelectionNode> children;
-  late final int totalLeafCount = track.isFolder
-      ? children.fold<int>(0, (count, child) => count + child.totalLeafCount)
-      : 1;
-  late final int totalSizeBytes = track.isFolder
-      ? children.fold<int>(0, (bytes, child) => bytes + child.totalSizeBytes)
-      : track.size;
-  late final bool hasUnknownSize = track.isFolder
-      ? children.any((child) => child.hasUnknownSize)
-      : track.size <= 0;
+  late final int totalLeafCount;
+  late final int totalSizeBytes;
+  late final bool hasUnknownSize;
   AsmrDownloadSelectionNode? parent;
-  bool selected;
-  bool indeterminate;
+  bool selected = false;
+  bool indeterminate = false;
 
   bool? get checkboxValue => indeterminate ? null : selected;
 }

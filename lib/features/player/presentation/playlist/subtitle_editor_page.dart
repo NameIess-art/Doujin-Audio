@@ -54,29 +54,23 @@ class _SubtitleEditorPageState extends ConsumerState<SubtitleEditorPage> {
 
   bool get _canSave => _dirty && !_saving && _cuesValid;
 
-  int? _firstInvalidCueIndex({bool? hasSameTiming}) {
+  int? _firstInvalidCueIndex() {
     final cues = _cues;
     if (cues == null) return null;
-    final sameTiming =
-        hasSameTiming ?? (_sourceTrack?.hasSameCueTimings(cues) ?? false);
     for (var index = 0; index < cues.length; index++) {
-      if (_isCueInvalidAt(cues, index, hasSameTiming: sameTiming)) {
+      if (_isCueInvalidAt(cues, index)) {
         return index;
       }
     }
     return null;
   }
 
-  bool _isCueInvalidAt(
-    List<SubtitleCue> cues,
-    int index, {
-    required bool hasSameTiming,
-  }) {
+  bool _isCueInvalidAt(List<SubtitleCue> cues, int index) {
     final cue = cues[index];
     return cue.text.trim().isEmpty ||
         cue.start < Duration.zero ||
         cue.end <= cue.start ||
-        (!hasSameTiming && index > 0 && cue.start < cues[index - 1].end);
+        (!_hasSameTiming && index > 0 && cue.start < cues[index - 1].end);
   }
 
   void _recomputeCuesValid() {
@@ -87,7 +81,7 @@ class _SubtitleEditorPageState extends ConsumerState<SubtitleEditorPage> {
       return;
     }
     _hasSameTiming = _sourceTrack?.hasSameCueTimings(cues) ?? false;
-    _cuesValid = _firstInvalidCueIndex(hasSameTiming: _hasSameTiming) == null;
+    _cuesValid = _firstInvalidCueIndex() == null;
     if (_cuesValid) {
       _highlightInvalid = false;
     }
@@ -96,7 +90,9 @@ class _SubtitleEditorPageState extends ConsumerState<SubtitleEditorPage> {
   @override
   void initState() {
     super.initState();
-    _load();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _load();
+    });
   }
 
   @override
@@ -111,14 +107,24 @@ class _SubtitleEditorPageState extends ConsumerState<SubtitleEditorPage> {
           .read(playbackSubtitleServiceProvider)
           .loadForEditing(widget.trackPath);
       if (!mounted) return;
-      setState(() {
-        _sourceTrack = track;
-        _cues = track?.cues.toList() ?? <SubtitleCue>[];
-        _recomputeCuesValid();
-      });
+      setState(() => _setSourceTrack(track));
     } catch (_) {
       if (mounted) setState(() => _errorKey = 'subtitle_load_failed');
     }
+  }
+
+  void _setSourceTrack(SubtitleTrack? track) {
+    _sourceTrack = track;
+    _cues = track?.cues ?? <SubtitleCue>[];
+    _hasSameTiming = track != null;
+    // A pristine draft cannot be saved. Validate once it is edited.
+    _cuesValid = false;
+    _highlightInvalid = false;
+  }
+
+  List<SubtitleCue> _mutableCues() {
+    final cues = _cues!;
+    return identical(cues, _sourceTrack?.cues) ? _cues = cues.toList() : cues;
   }
 
   int _resolveCueIndex(int index, SubtitleCue cue) {
@@ -231,7 +237,7 @@ class _SubtitleEditorPageState extends ConsumerState<SubtitleEditorPage> {
     final currentIndex = _resolveCueIndex(index, cue);
     if (currentIndex < 0) return;
     setState(() {
-      _cues![currentIndex] = SubtitleCue(
+      _mutableCues()[currentIndex] = SubtitleCue(
         start: cue.start,
         end: cue.end,
         text: next.text,
@@ -363,17 +369,18 @@ class _SubtitleEditorPageState extends ConsumerState<SubtitleEditorPage> {
     final currentIndex = _resolveCueIndex(resolvedIndex, cue);
     if (currentIndex < 0) return;
     setState(() {
-      _cues![currentIndex] = SubtitleCue(
+      final cues = _mutableCues();
+      cues[currentIndex] = SubtitleCue(
         start: next.$1,
         end: next.$2,
         text: cue.text,
         originalText: cue.originalText,
         assSourceLine: cue.assSourceLine,
       );
-      if (currentIndex + 1 < _cues!.length) {
-        final nextCue = _cues![currentIndex + 1];
+      if (currentIndex + 1 < cues.length) {
+        final nextCue = cues[currentIndex + 1];
         if (nextCue.start < next.$2 && nextCue.end > next.$2) {
-          _cues![currentIndex + 1] = SubtitleCue(
+          cues[currentIndex + 1] = SubtitleCue(
             start: next.$2,
             end: nextCue.end,
             text: nextCue.text,
@@ -395,7 +402,7 @@ class _SubtitleEditorPageState extends ConsumerState<SubtitleEditorPage> {
         ? Duration.zero
         : _cues![clampedIndex - 1].end;
     setState(() {
-      _cues!.insert(
+      _mutableCues().insert(
         clampedIndex,
         SubtitleCue(start: anchor, end: anchor, text: ''),
       );
@@ -447,7 +454,7 @@ class _SubtitleEditorPageState extends ConsumerState<SubtitleEditorPage> {
         // The outgoing list can still build its final row while fading.
         _cues = [];
       } else {
-        _cues!.removeAt(resolvedIndex);
+        _mutableCues().removeAt(resolvedIndex);
       }
       _dirty = true;
       _recomputeCuesValid();
@@ -462,7 +469,7 @@ class _SubtitleEditorPageState extends ConsumerState<SubtitleEditorPage> {
         if (!mounted || _saving || _cues == null) return;
         setState(() {
           final restoreIndex = resolvedIndex.clamp(0, _cues!.length);
-          _cues!.insert(restoreIndex, cue);
+          _mutableCues().insert(restoreIndex, cue);
           if (_editGeneration == deleteEditGen &&
               _saveGeneration == deleteSaveGen) {
             _dirty = wasDirty;
@@ -477,7 +484,7 @@ class _SubtitleEditorPageState extends ConsumerState<SubtitleEditorPage> {
   }
 
   void _scrollToFirstInvalidCue() {
-    final invalidIndex = _firstInvalidCueIndex(hasSameTiming: _hasSameTiming);
+    final invalidIndex = _firstInvalidCueIndex();
     if (invalidIndex == null) return;
     setState(() => _highlightInvalid = true);
     if (_scrollController.hasClients && _cues != null && _cues!.isNotEmpty) {
@@ -518,11 +525,9 @@ class _SubtitleEditorPageState extends ConsumerState<SubtitleEditorPage> {
           );
       if (!mounted) return false;
       setState(() {
-        _sourceTrack = saved;
-        _cues = saved.cues.toList();
+        _setSourceTrack(saved);
         _dirty = false;
         _editGeneration++;
-        _recomputeCuesValid();
       });
       showAppSnackBar(
         context,
@@ -657,6 +662,8 @@ class _SubtitleEditorPageState extends ConsumerState<SubtitleEditorPage> {
     final i18n = ref.read(appLanguageProviderInstanceProvider);
     final cs = Theme.of(context).colorScheme;
     final contentTopInset = AppPageHeaderMetrics.contentTopInset(context);
+    final bottomInset =
+        MediaQuery.paddingOf(context).bottom + MobileOverlayInset.of(context);
     final cues = _cues;
     Widget transitionChild(Widget child, {required bool interactive}) {
       return ExcludeFocus(
@@ -675,9 +682,15 @@ class _SubtitleEditorPageState extends ConsumerState<SubtitleEditorPage> {
         child: Stack(
           children: [
             Positioned.fill(
-              child: AppPageContentTransition(
+              child: AppPageContentTransition.deferred(
                 backgroundColor: cs.surface,
-                child: AnimatedSwitcher(
+                isReady: _errorKey != null || cues != null,
+                animatePlaceholder: true,
+                placeholder: const Center(
+                  key: ValueKey('cues_loading'),
+                  child: CircularProgressIndicator(),
+                ),
+                builder: (context) => AnimatedSwitcher(
                   duration: MediaQuery.disableAnimationsOf(context)
                       ? Duration.zero
                       : kPlaceholderContentTransitionDuration,
@@ -697,109 +710,109 @@ class _SubtitleEditorPageState extends ConsumerState<SubtitleEditorPage> {
                           key: ValueKey('error_$_errorKey'),
                           child: Text(i18n.tr(_errorKey!)),
                         )
-                      : cues == null
-                      ? const Center(
-                          key: ValueKey('cues_loading'),
-                          child: CircularProgressIndicator(),
-                        )
-                    : cues.isEmpty
-                    ? Center(
-                        key: ValueKey('cues_empty_$_dirty'),
-                        child: Padding(
-                          padding: const EdgeInsets.symmetric(horizontal: 24),
-                          child: Column(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Text(
-                                i18n.tr(
-                                  _dirty
-                                      ? 'subtitle_all_removed'
-                                      : 'subtitle_no_content',
+                      : cues!.isEmpty
+                      ? Center(
+                          key: ValueKey('cues_empty_$_dirty'),
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(horizontal: 24),
+                            child: Column(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Text(
+                                  i18n.tr(
+                                    _dirty
+                                        ? 'subtitle_all_removed'
+                                        : 'subtitle_no_content',
+                                  ),
+                                  textAlign: TextAlign.center,
                                 ),
-                                textAlign: TextAlign.center,
-                              ),
-                              const SizedBox(height: 16),
-                              FilledButton.icon(
-                                key: const ValueKey('subtitle_empty_add_button'),
-                                onPressed: _saving ? null : _appendCue,
-                                icon: const Icon(Icons.add_rounded),
-                                label: Text(i18n.tr('subtitle_add_cue')),
-                              ),
-                            ],
+                                const SizedBox(height: 16),
+                                FilledButton.icon(
+                                  key: const ValueKey(
+                                    'subtitle_empty_add_button',
+                                  ),
+                                  onPressed: _saving ? null : _appendCue,
+                                  icon: const Icon(Icons.add_rounded),
+                                  label: Text(i18n.tr('subtitle_add_cue')),
+                                ),
+                              ],
+                            ),
                           ),
-                        ),
-                      )
-                    : KeyedSubtree(
-                        key: const ValueKey('cues_list'),
-                        child: ListView.separated(
-                          controller: _scrollController,
-                          padding: EdgeInsets.fromLTRB(
-                            16,
-                            contentTopInset,
-                            16,
-                            16 +
-                                MediaQuery.paddingOf(context).bottom +
-                                MobileOverlayInset.of(context),
-                          ),
-                          itemCount: cues.length,
-                          separatorBuilder: (_, _) => const SizedBox(height: 8),
-                          itemBuilder: (context, index) {
-                            final cue = cues[index];
-                            final needsText = cue.text.trim().isEmpty;
-                            final needsTime = cue.end <= cue.start;
-                            final hasOverlap =
-                                !_hasSameTiming &&
-                                index > 0 &&
-                                cue.start < cues[index - 1].end;
-                            final isInvalid =
-                                needsText ||
-                                needsTime ||
-                                cue.start < Duration.zero ||
-                                hasOverlap;
-                            final showErrorHighlight =
-                                isInvalid && (_highlightInvalid || hasOverlap);
-                            return SwipeRevealCard(
-                              key: ObjectKey(cue),
-                              enabled: !_saving,
-                              shape: RoundedRectangleBorder(
-                                borderRadius: BorderRadius.circular(12),
-                              ),
-                              closedColor: cs.surfaceContainerLow,
-                              onRemove: () => _deleteCue(index, cue),
-                              actionLabel: i18n.tr('subtitle_delete_cue'),
-                              removeTooltip: i18n.tr('subtitle_delete_cue'),
-                              onLeadingAction: () => _insertAfter(index, cue),
-                              leadingActionLabel: i18n.tr('subtitle_add_below'),
-                              leadingActionTooltip: i18n.tr(
-                                'subtitle_add_below',
-                              ),
-                              leadingActionIcon: Icons.add_rounded,
-                              onSecondaryLeadingAction: () =>
-                                  _insertBefore(index, cue),
-                              secondaryLeadingActionLabel: i18n.tr(
-                                'subtitle_add_above',
-                              ),
-                              secondaryLeadingActionTooltip: i18n.tr(
-                                'subtitle_add_above',
-                              ),
-                              secondaryLeadingActionIcon:
-                                  Icons.playlist_add_rounded,
-                              child: Material(
-                                color: cs.surfaceContainerLow,
+                        )
+                      : KeyedSubtree(
+                          key: const ValueKey('cues_list'),
+                          child: ListView.separated(
+                            controller: _scrollController,
+                            padding: EdgeInsets.fromLTRB(
+                              16,
+                              contentTopInset,
+                              16,
+                              78 + bottomInset,
+                            ),
+                            itemCount: cues.length,
+                            separatorBuilder: (_, _) =>
+                                const SizedBox(height: 8),
+                            itemBuilder: (context, index) {
+                              final cue = cues[index];
+                              final needsText = cue.text.trim().isEmpty;
+                              final needsTime = cue.end <= cue.start;
+                              final hasOverlap =
+                                  !_hasSameTiming &&
+                                  index > 0 &&
+                                  cue.start < cues[index - 1].end;
+                              final isInvalid =
+                                  needsText ||
+                                  needsTime ||
+                                  cue.start < Duration.zero ||
+                                  hasOverlap;
+                              final showErrorHighlight =
+                                  isInvalid &&
+                                  (_highlightInvalid || hasOverlap);
+                              return SwipeRevealCard(
+                                key: ObjectKey(cue),
+                                enabled: !_saving,
                                 shape: RoundedRectangleBorder(
                                   borderRadius: BorderRadius.circular(12),
-                                  side: showErrorHighlight
-                                      ? BorderSide(
-                                          color: cs.error.withValues(
-                                            alpha: 0.75,
-                                          ),
-                                          width: 1.5,
-                                        )
-                                      : BorderSide.none,
                                 ),
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
+                                closedColor: cs.surfaceContainerLow,
+                                onRemove: () => _deleteCue(index, cue),
+                                actionLabel: i18n.tr('subtitle_delete_cue'),
+                                removeTooltip: i18n.tr('subtitle_delete_cue'),
+                                onLeadingAction: () => _insertAfter(index, cue),
+                                leadingActionLabel: i18n.tr(
+                                  'subtitle_add_below',
+                                ),
+                                leadingActionTooltip: i18n.tr(
+                                  'subtitle_add_below',
+                                ),
+                                leadingActionIcon: Icons.add_rounded,
+                                onSecondaryLeadingAction: () =>
+                                    _insertBefore(index, cue),
+                                secondaryLeadingActionLabel: i18n.tr(
+                                  'subtitle_add_above',
+                                ),
+                                secondaryLeadingActionTooltip: i18n.tr(
+                                  'subtitle_add_above',
+                                ),
+                                secondaryLeadingActionIcon:
+                                    Icons.playlist_add_rounded,
+                                child: Material(
+                                  color: cs.surfaceContainerLow,
+                                  shape: RoundedRectangleBorder(
+                                    borderRadius: BorderRadius.circular(12),
+                                    side: showErrorHighlight
+                                        ? BorderSide(
+                                            color: cs.error.withValues(
+                                              alpha: 0.75,
+                                            ),
+                                            width: 1.5,
+                                          )
+                                        : BorderSide.none,
+                                  ),
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
                                       Row(
                                         children: [
                                           Expanded(
@@ -826,8 +839,8 @@ class _SubtitleEditorPageState extends ConsumerState<SubtitleEditorPage> {
                                                       ? TextStyle(
                                                           color:
                                                               showErrorHighlight
-                                                                  ? cs.error
-                                                                  : cs.onSurfaceVariant,
+                                                              ? cs.error
+                                                              : cs.onSurfaceVariant,
                                                         )
                                                       : null,
                                                 ),
@@ -882,37 +895,58 @@ class _SubtitleEditorPageState extends ConsumerState<SubtitleEditorPage> {
                                           ),
                                         ],
                                       ),
-                                    if (needsText || needsTime || hasOverlap)
-                                      Padding(
-                                        padding: const EdgeInsets.fromLTRB(
-                                          14,
-                                          0,
-                                          14,
-                                          12,
-                                        ),
-                                        child: Text(
-                                          hasOverlap
-                                              ? i18n.tr('subtitle_overlap_error')
-                                              : i18n.tr(
-                                                  'subtitle_complete_cue',
+                                      if (needsText || needsTime || hasOverlap)
+                                        Padding(
+                                          padding: const EdgeInsets.fromLTRB(
+                                            14,
+                                            0,
+                                            14,
+                                            12,
+                                          ),
+                                          child: Text(
+                                            hasOverlap
+                                                ? i18n.tr(
+                                                    'subtitle_overlap_error',
+                                                  )
+                                                : i18n.tr(
+                                                    'subtitle_complete_cue',
+                                                  ),
+                                            style: Theme.of(context)
+                                                .textTheme
+                                                .bodySmall
+                                                ?.copyWith(
+                                                  color: showErrorHighlight
+                                                      ? cs.error
+                                                      : cs.onSurfaceVariant,
                                                 ),
-                                          style: Theme.of(context)
-                                              .textTheme
-                                              .bodySmall
-                                              ?.copyWith(
-                                                color: showErrorHighlight
-                                                    ? cs.error
-                                                    : cs.onSurfaceVariant,
-                                              ),
+                                          ),
                                         ),
-                                      ),
-                                  ],
+                                    ],
+                                  ),
                                 ),
-                              ),
-                            );
-                          },
-                        ).withWindowsSmoothScroll(),
-                      ),
+                              );
+                            },
+                          ).withWindowsSmoothScroll(),
+                        ),
+                ),
+              ),
+            ),
+            Positioned(
+              right: 16,
+              bottom: 16 + bottomInset,
+              child: AppPageContentTransition(
+                child: GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onTap: (_dirty && !_cuesValid && !_saving)
+                      ? _scrollToFirstInvalidCue
+                      : null,
+                  child: HeaderFloatingActionPill(
+                    key: const ValueKey('subtitle_save_button'),
+                    icon: Icons.check_rounded,
+                    label: i18n.tr('save'),
+                    loading: _saving,
+                    onTap: _canSave ? _save : null,
+                  ),
                 ),
               ),
             ),
@@ -927,41 +961,13 @@ class _SubtitleEditorPageState extends ConsumerState<SubtitleEditorPage> {
                   enabled: !_saving,
                   onPressed: _requestExit,
                 ),
-                trailing: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    HeaderFloatingButton(
-                      child: IconButton(
-                        key: const ValueKey('subtitle_add_button'),
-                        tooltip: i18n.tr('subtitle_add_cue'),
-                        onPressed: (_saving || cues == null)
-                            ? null
-                            : _appendCue,
-                        icon: const Icon(Icons.add_rounded),
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    HeaderFloatingButton(
-                      child: GestureDetector(
-                        behavior: HitTestBehavior.opaque,
-                        onTap: (_dirty && !_cuesValid && !_saving)
-                            ? _scrollToFirstInvalidCue
-                            : null,
-                        child: IconButton(
-                          tooltip: i18n.tr('save'),
-                          onPressed: _canSave ? _save : null,
-                          icon: _saving
-                              ? const SizedBox.square(
-                                  dimension: 16,
-                                  child: CircularProgressIndicator(
-                                    strokeWidth: 2,
-                                  ),
-                                )
-                              : const Icon(Icons.save_rounded),
-                        ),
-                      ),
-                    ),
-                  ],
+                trailing: HeaderFloatingButton(
+                  child: IconButton(
+                    key: const ValueKey('subtitle_add_button'),
+                    tooltip: i18n.tr('subtitle_add_cue'),
+                    onPressed: (_saving || cues == null) ? null : _appendCue,
+                    icon: const Icon(Icons.add_rounded),
+                  ),
                 ),
               ),
             ),

@@ -99,6 +99,9 @@ final class PlaybackFacade {
   MusicTrack? Function(String trackPath)? _persistedTrackResolver;
   bool Function()? _recordPlaybackProgress;
   RestoredPlaybackRuntime? _restoreRuntime;
+  Future<void> Function()? _waitForStartupLibraryTracks;
+  Future<void>? waitForStartupLibraryTracks() =>
+      _waitForStartupLibraryTracks?.call();
   PlaybackHistoryUpdater? _updatePlaybackHistory;
   RemotePlaybackProgressWriter? _saveRemoteTrackProgress;
   void Function(String? sessionId)? _onPersistenceFocusChanged;
@@ -695,7 +698,7 @@ final class PlaybackFacade {
           ) ??
           session.currentQueueIndex,
       correctPosition: (snapshot) {
-        final path = snapshot.path ?? _pathFromSnapshotUri(snapshot.uri);
+        final path = snapshot.resolvedPath;
         if (path == null ||
             !PathMatcher.equalsNormalized(
               resolveRetargetedPath(path),
@@ -1057,8 +1060,15 @@ final class PlaybackFacade {
       PlaybackSessionPersistenceCoordinator(
         this,
       ).configurePersistence(enabled: enabled);
-  Future<void> loadPersistedState() =>
-      PlaybackSessionPersistenceCoordinator(this).loadPersistedState();
+  Future<void> loadPersistedState({
+    Future<List<MusicTrack>> Function(Set<String>)? loadStartupTracks,
+    Future<void> Function()? waitForLibraryTracks,
+    bool Function()? canApply,
+  }) => PlaybackSessionPersistenceCoordinator(this).loadPersistedState(
+    loadStartupTracks: loadStartupTracks,
+    waitForLibraryTracks: waitForLibraryTracks,
+    canApply: canApply,
+  );
   Future<void> removeMissingTemporarySessions({bool Function()? canApply}) =>
       PlaybackSessionPersistenceCoordinator(
         this,

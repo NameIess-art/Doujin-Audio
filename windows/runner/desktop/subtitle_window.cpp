@@ -6,6 +6,8 @@
 
 namespace {
 constexpr UINT kTextFlags = DT_CENTER | DT_WORDBREAK | DT_EDITCONTROL | DT_NOPREFIX;
+constexpr UINT_PTR kResizePaintTimer = 1;
+constexpr UINT kResizePaintIntervalMs = 16;
 #ifdef _DEBUG
 constexpr auto kSubtitleSettingsKey = L"Software\\DoujinAudio\\Debug";
 #else
@@ -70,6 +72,7 @@ DWORD BlendAndScalePremul(DWORD outer, DWORD inner, double inner_cov, double out
 SubtitleWindow::SubtitleWindow(HINSTANCE instance) : instance_(instance) {}
 SubtitleWindow::~SubtitleWindow() {
   if (window_) {
+    CancelResizePaintTimer();
     SavePlacement();
     DestroyWindow(window_);
   }
@@ -160,6 +163,7 @@ void SubtitleWindow::Show(bool visible) {
     InvalidateRect(window_, nullptr, FALSE);
   } else {
     if (!window_) return;
+    CancelResizePaintTimer();
     ShowWindow(window_, SW_HIDE);
     hovered_ = false;
     ReleaseSurface();
@@ -210,6 +214,12 @@ void SubtitleWindow::Style(const flutter::EncodableMap& style) {
   if (layout_changed) FitText();
   InvalidateRect(window_, nullptr, FALSE);
 }
+void SubtitleWindow::CancelResizePaintTimer() {
+  if (resize_paint_timer_) KillTimer(window_, kResizePaintTimer);
+  resize_paint_timer_ = false;
+  resize_paint_pending_ = false;
+}
+
 void SubtitleWindow::FitText() {
   // Keep the current window bounds during gaps between cues or interactive drag.
   if (!window_ || fitting_text_ || resizing_ || text_.empty()) return;
@@ -682,6 +692,7 @@ LRESULT CALLBACK SubtitleWindow::WndProc(HWND hwnd, UINT message, WPARAM wp, LPA
   }
   if (message == WM_EXITSIZEMOVE) {
     self->resizing_ = false;
+    self->CancelResizePaintTimer();
     self->background_dirty_ = true;
     self->content_dirty_ = true;
     self->SavePlacement();
@@ -723,11 +734,30 @@ LRESULT CALLBACK SubtitleWindow::WndProc(HWND hwnd, UINT message, WPARAM wp, LPA
       InvalidateRect(hwnd, nullptr, FALSE);
     }
   }
+  if (message == WM_TIMER && wp == kResizePaintTimer) {
+    const bool pending = self->resize_paint_pending_;
+    self->CancelResizePaintTimer();
+    if (pending && IsWindowVisible(hwnd)) InvalidateRect(hwnd, nullptr, FALSE);
+    return 0;
+  }
   if (message == WM_PAINT) {
     PAINTSTRUCT ps;
     HDC screen = BeginPaint(hwnd, &ps);
-    self->Paint(screen);
-    EndPaint(hwnd, &ps); return 0;
+    if (IsWindowVisible(hwnd)) {
+      if (self->resizing_ && self->resize_paint_timer_) {
+        self->resize_paint_pending_ = true;
+      } else {
+        if (self->resizing_) {
+          // Draw the first drag frame promptly and merge subsequent invalidations
+          // while the current size is still being painted and uploaded.
+          self->resize_paint_timer_ =
+              SetTimer(hwnd, kResizePaintTimer, kResizePaintIntervalMs, nullptr) != 0;
+        }
+        self->Paint(screen);
+      }
+    }
+    EndPaint(hwnd, &ps);
+    return 0;
   }
   return DefWindowProc(hwnd, message, wp, lp);
 }

@@ -39,6 +39,7 @@ import 'package:doujin_audio/features/player/domain/audio_effects.dart';
 import 'package:doujin_audio/features/player/domain/playback_mode.dart';
 import 'package:doujin_audio/features/player/presentation/playback_providers.dart';
 import 'package:doujin_audio/features/player/presentation/playlist/playlist_subtitle_menu_sheet.dart';
+import 'package:doujin_audio/features/player/presentation/playlist/subtitle_editor_page.dart';
 import 'package:doujin_audio/features/player/presentation/playlist/subtitle_generation_dialog.dart';
 
 final class _SubtitleFilePicker extends FilePickerPlatform {
@@ -993,6 +994,79 @@ void main() {
       isTrue,
     );
   });
+
+  testWidgets(
+    'subtitle edit entry keeps cue rows out of the opening animation',
+    (tester) async {
+      const trackPath = '/music/subtitle-editor.mp3';
+      final track = SubtitleTrack(
+        sourcePath: '/music/subtitle-editor.srt',
+        cues: List.generate(
+          2000,
+          (index) => SubtitleCue(
+            start: Duration(seconds: index),
+            end: Duration(seconds: index + 1),
+            text: 'Cue $index',
+          ),
+        ),
+      );
+      final service = PlaybackSubtitleService(
+        trackResolver: (_) => null,
+        subtitleLoader: (_, _) async => track,
+      );
+      final language = AppLanguageProvider();
+      addTearDown(service.dispose);
+      addTearDown(language.dispose);
+      await service.load(trackPath);
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            appLanguageProviderInstanceProvider.overrideWithValue(language),
+            playbackSubtitleServiceProvider.overrideWithValue(service),
+          ],
+          child: MaterialApp(
+            home: Scaffold(
+              body: SubtitleMenuSheet(
+                session: _createSnapshot(trackPath: trackPath),
+              ),
+            ),
+          ),
+        ),
+      );
+      final entry = find.byKey(const ValueKey('subtitle_edit_tile'));
+      await tester.ensureVisible(entry);
+      await tester.pumpAndSettle();
+      await tester.tap(entry);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+
+      final editor = find.byType(SubtitleEditorPage);
+      expect(editor, findsOneWidget);
+      expect(
+        ModalRoute.of(tester.element(editor))!.animation!.status,
+        AnimationStatus.forward,
+      );
+      expect(
+        find.descendant(
+          of: editor,
+          matching: find.text(language.tr('subtitle_edit')),
+        ),
+        findsOneWidget,
+      );
+      expect(find.byKey(const ValueKey('subtitle_text_0')), findsNothing);
+
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('subtitle_text_0')).hitTestable(),
+        findsOneWidget,
+      );
+      expect(find.text('Cue 1999'), findsNothing);
+    },
+    variant: const TargetPlatformVariant({
+      TargetPlatform.android,
+      TargetPlatform.windows,
+    }),
+  );
 
   testWidgets('ASMR.ONE subtitle edit entry is disabled', (tester) async {
     const audioPath = 'https://example.com/asmr.mp3';

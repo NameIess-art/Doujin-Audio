@@ -1,6 +1,6 @@
 import 'dart:async';
 
-import 'package:flutter/foundation.dart' show setEquals;
+import 'package:flutter/foundation.dart' show compute, setEquals;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -12,7 +12,6 @@ import '../../../app/theme/app_styles.dart';
 import '../../../core/media/natural_sort.dart';
 import '../../../core/media/path_matcher.dart';
 import '../../../core/media/search_query_utils.dart';
-import '../../../core/ui/undoable_removal_service.dart';
 import '../../../core/widgets/app_buttons.dart';
 import '../../../core/widgets/app_feedback.dart';
 import '../../../core/widgets/app_search_page.dart';
@@ -48,14 +47,49 @@ class LibrarySearchPage extends ConsumerStatefulWidget {
 }
 
 typedef _SelectionTreeKey = (int, SearchFilters, int, int, int);
-typedef _RemoteSearchKey = (
-  List<RemoteLibraryWork>,
-  Set<UndoableRemovalKey>,
-  String,
-  SearchFilters,
-  LibrarySortCriterion,
-  bool,
-);
+final _remoteSuggestionsProvider = FutureProvider.autoDispose
+    .family<({List<String> voices, List<String> tags}), String>((
+      ref,
+      sourceId,
+    ) {
+      final works = ref.watch(
+        remoteLibraryControllerProvider.select((c) => c.worksFor(sourceId)),
+      );
+      if (works.isEmpty) {
+        return (voices: const <String>[], tags: const <String>[]);
+      }
+      return works.length < 128
+          ? Future(() => _rankRemoteSuggestions(works))
+          : compute(
+              _rankRemoteSuggestions,
+              works,
+              debugLabel: 'remote_library_suggestions',
+            );
+    });
+
+({List<String> voices, List<String> tags}) _rankRemoteSuggestions(
+  List<RemoteLibraryWork> works,
+) {
+  List<String> rank(Iterable<List<String>> groups) {
+    final counts = <String, int>{};
+    for (final group in groups) {
+      for (final raw in group) {
+        final term = raw.trim();
+        if (term.isEmpty) continue;
+        counts[term] = (counts[term] ?? 0) + 1;
+      }
+    }
+    return counts.keys.toList(growable: false)..sort((a, b) {
+      final byCount = counts[b]!.compareTo(counts[a]!);
+      return byCount == 0 ? compareNatural(a, b) : byCount;
+    });
+  }
+
+  return (
+    voices: rank(works.map((work) => work.voiceActors)),
+    tags: rank(works.map((work) => work.tags)),
+  );
+}
 
 class _LibrarySearchPageState extends ConsumerState<LibrarySearchPage> {
   final _controller = TextEditingController();
@@ -92,8 +126,6 @@ class _LibrarySearchPageState extends ConsumerState<LibrarySearchPage> {
   Set<String> _selectedLibraryPaths = const {};
   Set<String> _selectedRemoteWorkIds = const {};
   (_SelectionTreeKey, List<LibraryNode>)? _searchSelection;
-  (_RemoteSearchKey, List<RemoteLibraryWork>)? _remoteSearch;
-  (List<RemoteLibraryWork>, List<String>, List<String>)? _remoteSuggestions;
   Future<AudioLibraryCategorySnapshot>? _categorySnapshotFuture;
   int? _categorySnapshotStructureRevision;
   int? _categorySnapshotDetailRevision;
@@ -479,6 +511,7 @@ class _LibrarySearchPageState extends ConsumerState<LibrarySearchPage> {
 
   void _updateResultsHeader(String? sourceId) {
     final previous = _resultsHeader;
+    if (previous != null && previous.sourceId != sourceId) _clearSelection();
     final current = _submittedQuery == null
         ? null
         : (
@@ -532,9 +565,16 @@ class _LibrarySearchPageState extends ConsumerState<LibrarySearchPage> {
         ? topInset + AppPageHeaderMetrics.secondRowOffset
         : topInset;
     final query = _submittedQuery;
-    final remoteResults = selectedRemoteSource != null && query != null
-        ? _visibleRemoteSearchResults(selectedRemoteSource, query)
-        : const <RemoteLibraryWork>[];
+    final remoteProvider = selectedRemoteSource != null && query != null
+        ? remoteLibrarySearchProjectionProvider((
+            sourceId: selectedRemoteSource.id,
+            query: query,
+            filters: _filters,
+          ))
+        : null;
+    final remoteResults = remoteProvider == null
+        ? null
+        : ref.watch(remoteProvider);
     final selectionKey = _selectionKey(libraryFacade);
     Widget scaffold = AppSearchPageScaffold<AudioLibraryCategoryType>(
       controller: _controller,
@@ -555,7 +595,8 @@ class _LibrarySearchPageState extends ConsumerState<LibrarySearchPage> {
                 ? _buildRemoteSelectionHeader(
                     i18n,
                     selectedRemoteSource,
-                    remoteResults,
+                    remoteResults?.asData?.value ??
+                        emptyRemoteLibraryProjection,
                   )
                 : _buildSelectionHeader(i18n))
           : null,
@@ -592,9 +633,10 @@ class _LibrarySearchPageState extends ConsumerState<LibrarySearchPage> {
                 enabled: false,
                 child: isRemote
                     ? _buildRemoteSearchResults(
-                        filtered: remoteResults,
+                        results: remoteResults!,
                         query: query,
                         topInset: resultsTopInset,
+                        onRetry: () => ref.invalidate(remoteProvider!),
                       )
                     : LibrarySearchAllResults(
                         key: const ValueKey('library_search_confirmed'),
@@ -631,24 +673,6 @@ class _LibrarySearchPageState extends ConsumerState<LibrarySearchPage> {
     );
   }
 
-  List<String> _rankRemoteTerms(Iterable<List<String>> groups) {
-    final counts = <String, int>{};
-    for (final list in groups) {
-      for (final raw in list) {
-        final term = raw.trim();
-        if (term.isEmpty) continue;
-        counts[term] = (counts[term] ?? 0) + 1;
-      }
-    }
-    final terms = counts.keys.toList(growable: false);
-    terms.sort((a, b) {
-      final byCount = (counts[b] ?? 0).compareTo(counts[a] ?? 0);
-      if (byCount != 0) return byCount;
-      return compareNatural(a, b);
-    });
-    return terms;
-  }
-
   Widget _buildRemoteSuggestions(RemoteMediaSource source, double topInset) {
     final i18n = ref.read(appLanguageProviderInstanceProvider);
     final (works, loading, error) = ref.watch(
@@ -665,15 +689,16 @@ class _LibrarySearchPageState extends ConsumerState<LibrarySearchPage> {
         (state) => state.value?.librarySearchHistory ?? const <String>[],
       ),
     );
-    final isLoading = loading && works.isEmpty;
-    if (!identical(_remoteSuggestions?.$1, works)) {
-      _remoteSuggestions = (
-        works,
-        _rankRemoteTerms(works.map((w) => w.voiceActors)),
-        _rankRemoteTerms(works.map((w) => w.tags)),
-      );
-    }
-    final (_, voiceTerms, tagTerms) = _remoteSuggestions!;
+    final provider = _remoteSuggestionsProvider(source.id);
+    final suggestions = ref.watch(provider);
+    final isLoading =
+        (loading && works.isEmpty) ||
+        (suggestions.isLoading && !suggestions.hasValue);
+    final failed =
+        (error != null && works.isEmpty) ||
+        (suggestions.hasError && !suggestions.hasValue);
+    final (voices: voiceTerms, tags: tagTerms) =
+        suggestions.value ?? (voices: const <String>[], tags: const <String>[]);
 
     return CustomScrollView(
       key: const ValueKey('remote_library_search_suggestions'),
@@ -742,14 +767,21 @@ class _LibrarySearchPageState extends ConsumerState<LibrarySearchPage> {
                     onClear: onClear,
                     clearLabel: i18n.tr('clear'),
                     isLoading: metadata && isLoading,
-                    errorText: metadata && error != null && works.isEmpty
+                    errorText: metadata && failed
                         ? i18n.tr('operation_failed_retry')
                         : null,
                     retryLabel: i18n.tr('retry'),
-                    onRetry: metadata && error != null && works.isEmpty
-                        ? () => unawaited(
-                            ref.read(remoteLibraryControllerProvider).refreshSource(source.id),
-                          )
+                    onRetry: metadata && failed
+                        ? () {
+                            if (suggestions.hasError) ref.invalidate(provider);
+                            if (error != null && works.isEmpty) {
+                              unawaited(
+                                ref
+                                    .read(remoteLibraryControllerProvider)
+                                    .refreshSource(source.id),
+                              );
+                            }
+                          }
                         : null,
                   );
 
@@ -793,50 +825,29 @@ class _LibrarySearchPageState extends ConsumerState<LibrarySearchPage> {
     );
   }
 
-  List<RemoteLibraryWork> _visibleRemoteSearchResults(
-    RemoteMediaSource source,
-    String query,
-  ) {
-    final works = ref.watch(
-      remoteLibraryControllerProvider.select((c) => c.worksFor(source.id)),
-    );
-    final hidden = ref.watch(
-      undoableRemovalStateProvider.select((state) => state.hiddenKeys),
-    );
-    final sort = ref.watch(
-      settingsStateProvider.select(
-        (s) => (
-          criterion:
-              s.value?.librarySortCriterion ?? LibrarySortCriterion.name,
-          ascending: s.value?.librarySortAscending ?? true,
-        ),
-      ),
-    );
-    final key = (works, hidden, query, _filters, sort.criterion, sort.ascending);
-    final cached = _remoteSearch;
-    if (cached != null && cached.$1 == key) return cached.$2;
-    final result = sortRemoteLibraryWorks(
-      filterRemoteLibraryWorks(
-        hidden.isEmpty
-            ? works
-            : works.where((work) => !hidden.contains(remoteWorkRemovalKey(work))),
-        elements: _parsedSubmittedElements ?? emptySearchElements,
-        filters: _filters,
-      ),
-      criterion: sort.criterion,
-      ascending: sort.ascending,
-    );
-    _remoteSearch = (key, result);
-    return result;
-  }
-
   Widget _buildRemoteSearchResults({
-    required List<RemoteLibraryWork> filtered,
+    required AsyncValue<RemoteLibraryProjection> results,
     required String query,
     required double topInset,
+    required VoidCallback onRetry,
   }) {
     final i18n = ref.read(appLanguageProviderInstanceProvider);
     final hasActiveFilters = _filters != emptySearchFilters;
+    if (!results.hasValue) {
+      return Center(
+        child: Padding(
+          padding: EdgeInsets.only(top: topInset),
+          child: results.hasError
+              ? OperationStatusBanner(
+                  label: i18n.tr('operation_failed_retry'),
+                  error: results.error,
+                  onRetry: onRetry,
+                )
+              : const CircularProgressIndicator(),
+        ),
+      );
+    }
+    final filtered = results.requireValue.works;
 
     Widget buildCard(RemoteLibraryWork work) => RemoteWorkCardTile(
       work: work,
@@ -1181,12 +1192,14 @@ class _LibrarySearchPageState extends ConsumerState<LibrarySearchPage> {
   Widget _buildRemoteSelectionHeader(
     AppLanguageProvider i18n,
     RemoteMediaSource source,
-    List<RemoteLibraryWork> visible,
+    RemoteLibraryProjection projection,
   ) {
     final coreReady = ref.watch(coreRuntimeReadyProvider);
-    final selectedWorks = visible
-        .where((w) => _selectedRemoteWorkIds.contains(w.workId))
-        .toList(growable: false);
+    final (works: visible, :indexById) = projection;
+    final selectedIndices = [
+      for (final id in _selectedRemoteWorkIds) ?indexById[id],
+    ]..sort();
+    final selectedWorks = [for (final index in selectedIndices) visible[index]];
     final allSelected =
         visible.isNotEmpty && selectedWorks.length >= visible.length;
     final isAllPinned =

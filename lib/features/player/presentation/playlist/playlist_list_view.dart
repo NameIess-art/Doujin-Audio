@@ -24,6 +24,8 @@ import '../../../../core/widgets/shimmer_loading.dart';
 import '../../../../core/widgets/swipe_reveal_card.dart';
 import '../../../../core/widgets/windows_smooth_scroll_controller.dart';
 import '../../../library/application/library_facade.dart';
+import '../../../library/domain/library_node.dart';
+import '../../../settings/presentation/settings_providers.dart';
 import '../../application/playback_facade.dart';
 import '../../application/playback_session_snapshot.dart';
 import '../playback_providers.dart';
@@ -522,6 +524,7 @@ class SessionListCard extends ConsumerWidget {
     );
     final cardState = ref.watch(playlistSessionCardStateProvider(sessionId));
     if (cardState == null) return const SizedBox.shrink();
+    final track = this.track;
     final i18n = ProviderScope.containerOf(
       context,
       listen: false,
@@ -530,11 +533,25 @@ class SessionListCard extends ConsumerWidget {
     final displayName =
         track?.displayName ??
         path.basenameWithoutExtension(cardState.trackPath);
+    final display = ref.watch(workNameDisplayProvider);
+    final workTitle =
+        display == WorkNameDisplay.workTitle &&
+            track != null &&
+            !track.isSingle &&
+            !track.isRemoteMedia
+        ? ref.watch(
+            libraryDetailForTargetProvider(
+              library.audioDetailTargetForTrack(track),
+            ).select((detail) => detail.value?.workTitle),
+          )
+        : null;
     final workName =
         playlistSessionWorkName(
           ref.read(audioPathCoordinatorProvider),
           cardState.trackPath,
           track,
+          display: display,
+          workTitle: workTitle,
         ) ??
         i18n.tr('imported_files');
     final isPlaying = cardState.isPlaying;

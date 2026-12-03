@@ -26,6 +26,66 @@ PlaybackSession _session(String id) {
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
+  testWidgets('visible playback advances between samples and reanchors', (
+    tester,
+  ) async {
+    final session = _session('animated')
+      ..lastKnownPosition = const Duration(seconds: 5)
+      ..duration = const Duration(seconds: 30);
+    final gate = PlaybackPositionUiGate(
+      session: PlaybackSessionSnapshot.fromRuntime(session),
+      animatePosition: true,
+    );
+    addTearDown(session.shutdown);
+    addTearDown(gate.dispose);
+
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 250));
+    expect(gate.displayPosition, const Duration(milliseconds: 5250));
+    expect(gate.value.position, const Duration(seconds: 5));
+
+    session.setOptimisticPosition(const Duration(milliseconds: 5100));
+    await tester.pump();
+    expect(gate.displayPosition, const Duration(milliseconds: 5100));
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(gate.displayPosition, const Duration(milliseconds: 5200));
+
+    session.setOptimisticState(processingState: ProcessingState.buffering);
+    gate.updateSession(PlaybackSessionSnapshot.fromRuntime(session));
+    await tester.pump(const Duration(milliseconds: 250));
+    expect(gate.displayPosition, const Duration(milliseconds: 5100));
+
+    session
+      ..setOptimisticState(processingState: ProcessingState.ready)
+      ..temporarySpeed = 2.0;
+    gate.updateSession(PlaybackSessionSnapshot.fromRuntime(session));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 150));
+    expect(gate.displayPosition, const Duration(milliseconds: 5400));
+
+    gate.positionAnimationEnabled = false;
+    await tester.pump(const Duration(milliseconds: 200));
+    expect(gate.displayPosition, const Duration(milliseconds: 5100));
+    gate.positionAnimationEnabled = true;
+    gate.tickerModeEnabled = false;
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(gate.displayPosition, const Duration(milliseconds: 5100));
+    gate.tickerModeEnabled = true;
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(gate.displayPosition, const Duration(milliseconds: 5300));
+
+    session
+      ..currentTrackPath = '/audio/next.mp3'
+      ..lastKnownPosition = Duration.zero;
+    gate.updateSession(PlaybackSessionSnapshot.fromRuntime(session));
+    expect(gate.displayPosition, Duration.zero);
+    session.setOptimisticState(playing: false);
+    gate.updateSession(PlaybackSessionSnapshot.fromRuntime(session));
+    await tester.pump(const Duration(seconds: 1));
+    expect(gate.displayPosition, Duration.zero);
+  });
+
   for (final interval in [Duration.zero, const Duration(milliseconds: 32)]) {
     testWidgets(
       'one native sample publishes one complete snapshot ($interval)',

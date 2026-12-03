@@ -14,6 +14,12 @@ import '../data/audio_detail_json_codec.dart';
 import '../domain/remote_media_source.dart';
 import 'library_facade.dart' show AudioDetailRenameException;
 
+typedef WebDavWorkDirectory = ({
+  List<AsmrTrackFile> entries,
+  String? discoveredCoverUrl,
+  bool hasSubtitle,
+});
+
 const Set<String> _webDavSubtitleExts = <String>{
   '.lrc',
   '.vtt',
@@ -56,6 +62,7 @@ class WebDavMediaSourceAdapter {
     required RemoteMediaSource source,
     required WebDavClient client,
     Iterable<RemoteLibraryWork> cachedWorks = const [],
+    int? indexedAtMs,
     void Function(List<RemoteLibraryWork>)? onDirectory,
     bool Function()? isActive,
   }) async {
@@ -181,15 +188,24 @@ class WebDavMediaSourceAdapter {
       }
     }
 
-    final visibleWorks = works
-        .where((w) => !excludedSet.contains(w.workId))
-        .toList(growable: false);
-
     final cachedById = {for (final work in cachedWorks) work.workId: work};
+    final firstIndexedAtMs =
+        indexedAtMs ?? DateTime.now().millisecondsSinceEpoch;
+    final visibleWorks = [
+      for (final work in works)
+        if (!excludedSet.contains(work.workId))
+          work.copyWith(
+            addedAtMs: cachedById[work.workId]?.addedAtMs ?? firstIndexedAtMs,
+          ),
+    ];
     if (onDirectory != null) {
       final directory = [
         for (final work in visibleWorks)
-          cachedById[work.workId]?.copyWith(isPinned: work.isPinned) ?? work,
+          cachedById[work.workId]?.copyWith(
+                isPinned: work.isPinned,
+                addedAtMs: work.addedAtMs,
+              ) ??
+              work,
       ]..sort((a, b) => compareNatural(a.title, b.title));
       onDirectory(directory);
     }
@@ -277,7 +293,11 @@ class WebDavMediaSourceAdapter {
             detail.updatedAt?.millisecondsSinceEpoch ?? base.updatedAtMs,
       );
     } on Exception {
-      return cached?.copyWith(isPinned: base.isPinned) ?? base;
+      return cached?.copyWith(
+            isPinned: base.isPinned,
+            addedAtMs: base.addedAtMs,
+          ) ??
+          base;
     }
   }
 
@@ -592,108 +612,134 @@ class WebDavMediaSourceAdapter {
     return currentDirUri.replace(path: encodedPath);
   }
 
-  Future<({List<AsmrTrackFile> tree, String? discoveredCoverUrl, bool hasSubtitle})>
-  fetchWorkTree({
+  Future<WebDavWorkDirectory> fetchWorkDirectory({
     required RemoteLibraryWork work,
     required WebDavClient client,
+    required String relativePath,
   }) async {
-    final rootUri = work.directoryUri != null && work.directoryUri!.isNotEmpty
-        ? Uri.parse(work.directoryUri!)
-        : client.baseUri;
-    String? rootCover;
-    var foundSubtitle = false;
+    final root = WebDavClient.normalizeDirectoryUri(
+      work.directoryUri == null || work.directoryUri!.isEmpty
+          ? client.baseUri
+          : Uri.parse(work.directoryUri!),
+    );
+    final segments = relativePath.isEmpty
+        ? const <String>[]
+        : relativePath.split('/');
+    if (segments.length > 10 ||
+        segments.any((part) => part.isEmpty || part == '.' || part == '..')) {
+      throw ArgumentError.value(relativePath, 'relativePath');
+    }
+    final uri = segments.isEmpty
+        ? root
+        : root.resolve('${segments.map(Uri.encodeComponent).join('/')}/');
+    final entries = await client.listDirectory(uri);
+    final cover = _pickPreferredCoverUrl(entries);
+    final sorted =
+        entries.where((entry) => !entry.name.startsWith('.')).toList()
+          ..sort((a, b) {
+            if (a.isDirectory != b.isDirectory) return a.isDirectory ? -1 : 1;
+            return compareNatural(a.name, b.name);
+          });
 
-    Future<List<AsmrTrackFile>> walk(
-      Uri dirUri,
-      String parentRelative,
-      int depth,
-    ) async {
-      if (depth > 10) return const <AsmrTrackFile>[];
-      final entries = await client.listDirectory(dirUri);
-      if (depth == 0) {
-        rootCover = _pickPreferredCoverUrl(entries);
+    final nodes = <AsmrTrackFile>[];
+    var hasSubtitle = false;
+    for (final entry in sorted) {
+      if (entry.name == 'doujin-audio.json') continue;
+      final ext = path.posix.extension(entry.name).toLowerCase();
+      final String? type;
+      if (entry.isDirectory) {
+        if (segments.length >= 10) continue;
+        type = 'folder';
+      } else if (isVideoMediaFile(entry.name)) {
+        type = 'video';
+      } else if (isSupportedMediaFile(entry.name)) {
+        type = 'audio';
+      } else if (_webDavSubtitleExts.contains(ext)) {
+        type = 'text';
+        hasSubtitle = true;
+      } else if (_webDavTextExts.contains(ext)) {
+        type = ext == '.pdf' ? 'pdf' : 'text';
+      } else if (_webDavImageExts.contains(ext)) {
+        type = 'image';
+      } else {
+        continue;
       }
-      final sorted = entries.where((e) => !e.name.startsWith('.')).toList()
-        ..sort((a, b) {
-          if (a.isDirectory != b.isDirectory) return a.isDirectory ? -1 : 1;
-          return compareNatural(a.name, b.name);
-        });
 
-      final nodes = <AsmrTrackFile>[];
-      for (final entry in sorted) {
-        if (entry.name == 'doujin-audio.json') continue;
-        final relPath = parentRelative.isEmpty
-            ? entry.name
-            : '$parentRelative/${entry.name}';
-        if (entry.isDirectory) {
-          final children = await walk(entry.uri, relPath, depth + 1);
-          if (children.isEmpty) continue;
-          nodes.add(
-            AsmrTrackFile(
-              hash: _stableWorkId(entry.uri.toString()),
-              title: entry.name,
-              type: 'folder',
-              streamUrl: null,
-              downloadUrl: null,
-              lowQualityUrl: null,
-              duration: Duration.zero,
-              size: 0,
-              children: children,
-              workId: 0,
-              workTitle: work.title,
-              sourceId: work.rjCode,
-              relativePath: relPath,
-              workKey: work.uniqueKey,
-            ),
-          );
-          continue;
-        }
+      final url = entry.uri.toString();
+      nodes.add(
+        AsmrTrackFile(
+          hash: _stableWorkId(url),
+          title: entry.name,
+          type: type,
+          streamUrl: entry.isDirectory ? null : url,
+          downloadUrl: entry.isDirectory ? null : url,
+          lowQualityUrl: null,
+          duration: Duration.zero,
+          size: entry.isDirectory ? 0 : (entry.contentLength ?? 0),
+          children: const <AsmrTrackFile>[],
+          workId: 0,
+          workTitle: work.title,
+          sourceId: work.rjCode,
+          relativePath: relativePath.isEmpty
+              ? entry.name
+              : '$relativePath/${entry.name}',
+          workKey: work.uniqueKey,
+        ),
+      );
+    }
+    return (
+      entries: List<AsmrTrackFile>.unmodifiable(nodes),
+      discoveredCoverUrl: cover,
+      hasSubtitle: hasSubtitle,
+    );
+  }
 
-        final ext = path.posix.extension(entry.name).toLowerCase();
-        String? type;
-        if (isVideoMediaFile(entry.name)) {
-          type = 'video';
-        } else if (isSupportedMediaFile(entry.name)) {
-          type = 'audio';
-        } else if (_webDavSubtitleExts.contains(ext)) {
-          type = 'text';
-          foundSubtitle = true;
-        } else if (_webDavTextExts.contains(ext)) {
-          type = ext == '.pdf' ? 'pdf' : 'text';
-        } else if (_webDavImageExts.contains(ext)) {
-          type = 'image';
-          rootCover ??= entry.uri.toString();
-        }
-        if (type == null) continue;
-
-        final fileUrl = entry.uri.toString();
-        nodes.add(
-          AsmrTrackFile(
-            hash: _stableWorkId(fileUrl),
-            title: entry.name,
-            type: type,
-            streamUrl: fileUrl,
-            downloadUrl: fileUrl,
-            lowQualityUrl: null,
-            duration: Duration.zero,
-            size: entry.contentLength ?? 0,
-            children: const <AsmrTrackFile>[],
-            workId: 0,
-            workTitle: work.title,
-            sourceId: work.rjCode,
-            relativePath: relPath,
-            workKey: work.uniqueKey,
-          ),
+  Future<WebDavWorkDirectory> fetchWorkTree(
+    Future<WebDavWorkDirectory> Function(String) loadDirectory,
+  ) async {
+    const maxConcurrentDirectories = 4;
+    final directories = <String, WebDavWorkDirectory>{};
+    final pendingPaths = <String>[''];
+    for (var start = 0; start < pendingPaths.length;) {
+      final end = start + maxConcurrentDirectories;
+      final paths = pendingPaths.sublist(
+        start,
+        end < pendingPaths.length ? end : pendingPaths.length,
+      );
+      final loaded = await Future.wait(paths.map(loadDirectory));
+      for (var index = 0; index < paths.length; index++) {
+        final directory = directories[paths[index]] = loaded[index];
+        pendingPaths.addAll(
+          directory.entries
+              .where((entry) => entry.isFolder)
+              .map((entry) => entry.relativePath),
         );
       }
-      return nodes;
+      start += paths.length;
     }
 
-    final tree = await walk(rootUri, '', 0);
+    var cover = directories['']!.discoveredCoverUrl;
+    var hasSubtitle = false;
+    List<AsmrTrackFile> build(String relativePath) {
+      final directory = directories[relativePath]!;
+      hasSubtitle |= directory.hasSubtitle;
+      final tree = <AsmrTrackFile>[];
+      for (final entry in directory.entries) {
+        if (entry.isFolder) {
+          final children = build(entry.relativePath);
+          if (children.isNotEmpty) tree.add(entry.withChildren(children));
+        } else {
+          if (entry.isImage) cover ??= entry.streamUrl;
+          tree.add(entry);
+        }
+      }
+      return tree;
+    }
+
     return (
-      tree: tree,
-      discoveredCoverUrl: rootCover,
-      hasSubtitle: foundSubtitle,
+      entries: build(''),
+      discoveredCoverUrl: cover,
+      hasSubtitle: hasSubtitle,
     );
   }
 

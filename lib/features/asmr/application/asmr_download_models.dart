@@ -1,3 +1,5 @@
+import 'dart:collection';
+
 import 'package:path/path.dart' as path;
 
 import '../../../core/immutable_collections.dart';
@@ -113,7 +115,7 @@ class AsmrDownloadTaskSnapshot {
     List<AsmrTrackFile> selectedRoots = const [],
     bool? hasUnknownFileSizes,
   }) : requestedWorkFolderName = requestedWorkFolderName ?? workFolderName,
-       fileDownloadedBytes = immutableMap(fileDownloadedBytes),
+       fileDownloadedBytes = _freezeFileProgress(fileDownloadedBytes),
        fileTotalBytes = immutableMap(fileTotalBytes),
        fileProgressFractions = immutableMap(fileProgressFractions),
        fileRetryAttempts = immutableMap(fileRetryAttempts),
@@ -148,6 +150,36 @@ class AsmrDownloadTaskSnapshot {
   final String? message;
   final String? error;
   final Map<String, int> fileDownloadedBytes;
+
+  Map<String, int> mergeFileProgress(Map<String, int?> updates) {
+    final current = fileDownloadedBytes;
+    if (current is _FileProgress) return current.withUpdates(updates);
+    Map<String, int>? next;
+    for (final entry in updates.entries) {
+      final value = entry.value;
+      if (current[entry.key] == value) continue;
+      next ??= Map.of(current);
+      if (value == null) {
+        next.remove(entry.key);
+      } else {
+        next[entry.key] = value;
+      }
+    }
+    return next ?? current;
+  }
+
+  Map<String, int> increasedFileProgressSince(Map<String, int> previous) {
+    final current = fileDownloadedBytes;
+    if (identical(current, previous)) return const {};
+    if (current is _FileProgress && previous is _FileProgress) {
+      return current.increasedSince(previous);
+    }
+    return {
+      for (final entry in current.entries)
+        if (entry.value > (previous[entry.key] ?? 0)) entry.key: entry.value,
+    };
+  }
+
   final Map<String, int> fileTotalBytes;
   // HLS chapters restart after interruption, so these fractions are not persisted.
   final Map<String, double> fileProgressFractions;
@@ -289,6 +321,81 @@ class AsmrDownloadTaskSnapshot {
           ? hasUnknownFileSizes
           : null,
     );
+  }
+}
+
+Map<String, int> _freezeFileProgress(Map<String, int> values) {
+  if (values is _FileProgress) return values;
+  return values.length > _FileProgress._shardCount
+      ? _FileProgress(values)
+      : immutableMap(values);
+}
+
+/// Snapshots of long downloads share the untouched shards between publishes.
+final class _FileProgress extends UnmodifiableMapBase<String, int> {
+  factory _FileProgress(Map<String, int> values) {
+    final shards = List.generate(_shardCount, (_) => <String, int>{});
+    values.forEach((key, value) => shards[_shardOf(key)][key] = value);
+    return _FileProgress._(shards, values.length);
+  }
+
+  _FileProgress._(this._shards, this.length);
+
+  static const _shardCount = 64;
+  final List<Map<String, int>> _shards;
+  @override
+  final int length;
+
+  static int _shardOf(String key) => key.hashCode & (_shardCount - 1);
+
+  @override
+  int? operator [](Object? key) =>
+      key is String ? _shards[_shardOf(key)][key] : null;
+
+  @override
+  Iterable<String> get keys sync* {
+    for (final shard in _shards) {
+      yield* shard.keys;
+    }
+  }
+
+  @override
+  void forEach(void Function(String, int) action) {
+    for (final shard in _shards) {
+      shard.forEach(action);
+    }
+  }
+
+  _FileProgress withUpdates(Map<String, int?> updates) {
+    List<Map<String, int>>? next;
+    var nextLength = length;
+    for (final entry in updates.entries) {
+      final index = _shardOf(entry.key);
+      final shard = _shards[index];
+      final previous = shard[entry.key];
+      final value = entry.value;
+      if (previous == value) continue;
+      next ??= List.of(_shards);
+      if (identical(next[index], shard)) next[index] = Map.of(shard);
+      if (value == null) {
+        next[index].remove(entry.key);
+        nextLength--;
+      } else {
+        next[index][entry.key] = value;
+        if (previous == null) nextLength++;
+      }
+    }
+    return next == null ? this : _FileProgress._(next, nextLength);
+  }
+
+  Map<String, int> increasedSince(_FileProgress previous) {
+    return {
+      for (var index = 0; index < _shardCount; index++)
+        if (!identical(_shards[index], previous._shards[index]))
+          for (final entry in _shards[index].entries)
+            if (entry.value > (previous._shards[index][entry.key] ?? 0))
+              entry.key: entry.value,
+    };
   }
 }
 

@@ -74,11 +74,13 @@ class _CatalogWebDav extends WebDavClient {
     this.beforeListing,
     this.beforeSidecar,
     this.beforeWorkTree,
+    this.workEntries,
   }) : super(baseUri: baseUri ?? Uri.parse('https://dav.example.test/audio/'));
 
   final Future<void>? beforeListing;
   final Future<void>? beforeSidecar;
   final Future<void> Function()? beforeWorkTree;
+  final Future<List<WebDavEntry>> Function(Uri)? workEntries;
   int listings = 0;
   int count = 120;
   int writes = 0;
@@ -98,6 +100,7 @@ class _CatalogWebDav extends WebDavClient {
     listings++;
     if (directoryUri != baseUri) {
       await beforeWorkTree?.call();
+      if (workEntries case final list?) return list(directoryUri);
       return [
         for (final name in ['track.mp3', 'track.srt', 'cover.png'])
           WebDavEntry(
@@ -366,7 +369,103 @@ void main() {
   );
 
   test(
-    'WebDAV keeps metadata beyond 120 entries and across temporary errors',
+    'WebDAV browses one folder and shares requests with full work loads',
+    () async {
+      final base = Uri.parse('https://dav.example.test/audio/');
+      final root = base.resolve('RJ100000/');
+      final childPath = root.resolve('Bonus%20disc/');
+      final releaseChild = Completer<void>();
+      final childStarted = Completer<void>();
+      final requests = <Uri, int>{};
+      final sync = CrossPlatformSyncService();
+      addTearDown(sync.dispose);
+      final client = _CatalogWebDav(
+        baseUri: base,
+        workEntries: (uri) async {
+          requests.update(uri, (count) => count + 1, ifAbsent: () => 1);
+          if (uri == root) {
+            return [
+              WebDavEntry(
+                uri: childPath,
+                name: 'Bonus disc',
+                isDirectory: true,
+              ),
+              WebDavEntry(
+                uri: root.resolve('01.mp3'),
+                name: '01.mp3',
+                isDirectory: false,
+              ),
+            ];
+          }
+          expect(uri, childPath);
+          if (!childStarted.isCompleted) childStarted.complete();
+          await releaseChild.future;
+          return [
+            WebDavEntry(
+              uri: uri.resolve('02.mp3'),
+              name: '02.mp3',
+              isDirectory: false,
+            ),
+            WebDavEntry(
+              uri: uri.resolve('02.srt'),
+              name: '02.srt',
+              isDirectory: false,
+            ),
+          ];
+        },
+      );
+      final controller = RemoteLibraryController(
+        syncService: sync,
+        supportDirectoryProvider: () async => tempDir,
+        readSecret: (_) async => null,
+        writeSecret: (_, _) async {},
+        webDavClientFactory: ({required baseUri, username, password}) => client,
+      );
+      addTearDown(controller.dispose);
+      final source = await controller.addOrUpdateSource(
+        type: RemoteMediaSourceType.webDav,
+        name: 'NAS',
+        baseUrl: base.toString(),
+      );
+      final work = RemoteLibraryWork(
+        sourceId: source.id,
+        workId: 'work',
+        rjCode: 'RJ100000',
+        title: 'Work',
+        circleName: '',
+        directoryUri: root.toString(),
+      );
+
+      final first = await controller.loadWebDavWorkDirectory(work, '');
+      expect(first.map((entry) => entry.title), ['Bonus disc', '01.mp3']);
+      expect(first.first.children, isEmpty);
+      expect(requests, {root: 1});
+      expect(controller.cachedTreeFor(work), isNull);
+
+      final child = controller.loadWebDavWorkDirectory(work, 'Bonus disc');
+      final whole = controller.ensureWorkTree(work);
+      final secondWhole = controller.ensureWorkTree(work);
+      try {
+        await childStarted.future.timeout(const Duration(seconds: 2));
+        expect(requests, {root: 1, childPath: 1});
+        expect(controller.cachedWebDavDirectory(work, ''), same(first));
+      } finally {
+        releaseChild.complete();
+      }
+      final files = await child;
+      final tree = await whole;
+      expect(await secondWhole, same(tree));
+      expect(files.map((entry) => entry.relativePath), [
+        'Bonus disc/02.mp3',
+        'Bonus disc/02.srt',
+      ]);
+      expect(tree.first.children, files);
+      expect(requests, {root: 1, childPath: 1});
+    },
+  );
+
+  test(
+    'WebDAV keeps metadata and first index times across refresh and errors',
     () async {
       final client = _CatalogWebDav();
       addTearDown(client.close);
@@ -378,15 +477,31 @@ void main() {
         createdAtMs: 0,
       );
       const adapter = WebDavMediaSourceAdapter();
-      final before = await adapter.fetchWorks(source: source, client: client);
+      final before = await adapter.fetchWorks(
+        source: source,
+        client: client,
+        indexedAtMs: 100,
+      );
       expect(before, hasLength(120));
+      expect(before.map((work) => work.addedAtMs), everyElement(100));
       client.count++;
       final after = await adapter.fetchWorks(
         source: source,
         client: client,
-        cachedWorks: before,
+        cachedWorks: before.map(
+          (work) => RemoteLibraryWork.fromJson(work.toJson()),
+        ),
+        indexedAtMs: 200,
       );
       expect(after, hasLength(121));
+      expect(
+        after.where((work) => work.rjCode != 'RJ100120').map((work) => work.addedAtMs),
+        everyElement(100),
+      );
+      expect(
+        after.singleWhere((work) => work.rjCode == 'RJ100120').addedAtMs,
+        200,
+      );
       expect(
         after.every(
           (work) =>
@@ -399,8 +514,10 @@ void main() {
         source: source,
         client: client,
         cachedWorks: after,
+        indexedAtMs: 300,
       );
       expect(stale.map((work) => work.title), everyElement('Saved title'));
+      expect(stale.map((work) => work.addedAtMs).toSet(), {100, 200});
     },
   );
 
@@ -640,6 +757,14 @@ void main() {
       '[00:01.00] Good evening',
     );
     await File(p.join(workDir.path, 'tracklist.txt')).writeAsString('Track 01');
+    final notesFiles = [
+      for (var number = 39; number >= 0; number--)
+        'notes-$number.txt',
+    ];
+    await Future.wait([
+      for (final name in notesFiles)
+        File(p.join(workDir.path, name)).writeAsString('Notes'),
+    ]);
     await File(p.join(workDir.path, 'cover.jpg')).writeAsBytes(<int>[0xFF, 0xD8, 0xFF, 0xD9]);
     final excludedFile = File(p.join(excludedSubDir.path, 'secret_bonus.mp3'));
     await excludedFile.writeAsBytes(<int>[1, 2, 3]);
@@ -667,6 +792,8 @@ void main() {
       groupSubtitle: workDir.path,
       isSingle: false,
       duration: const Duration(minutes: 25),
+      scannedAt: DateTime.fromMillisecondsSinceEpoch(100000),
+      lastPlayedAt: DateTime.fromMillisecondsSinceEpoch(200000),
       lyricsPath: p.join(workDir.path, '01_ear_cleaning.lrc'),
     );
     final libraryService = LibraryService();
@@ -854,6 +981,17 @@ void main() {
     final remoteWork = works.single;
     expect(remoteWork.rjCode, 'RJ654321');
     expect(remoteWork.title, 'Bedtime Ear Cleaning');
+    expect(remoteWork.addedAtMs, 100000);
+    expect(remoteWork.lastPlayedAtMs, 200000);
+    libraryFacade.updatePlaybackHistory(
+      trackPath: trackFile.path,
+      position: const Duration(minutes: 1),
+      now: DateTime.fromMillisecondsSinceEpoch(300000),
+      updatePlayedAt: true,
+    );
+    final refreshed = (await remoteController.refreshSource(addedSource.id)).single;
+    expect(refreshed.addedAtMs, 100000);
+    expect(refreshed.lastPlayedAtMs, 300000);
     expect(remoteWork.hasSubtitle, isTrue);
     expect(remoteWork.coverUrl, isNotNull);
 
@@ -881,6 +1019,11 @@ void main() {
       ]),
     );
     expect(names, isNot(contains('ExcludedBonus')));
+    expect(
+      names.where((name) => name.startsWith('notes-')),
+      notesFiles.reversed,
+    );
+    expect(tree.where((file) => file.title.startsWith('notes-')).every((file) => file.size == 5), isTrue);
 
     // Verify HTTP 206 Partial Content Range streaming on the track URL!
     final audioNode = tree.firstWhere((n) => n.title == '01_ear_cleaning.mp3');

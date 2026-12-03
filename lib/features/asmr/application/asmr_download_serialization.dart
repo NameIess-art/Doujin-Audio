@@ -70,6 +70,7 @@ final class AsmrDownloadTaskPersistence {
   bool _structuralDirty = false;
   bool _progressDirty = false;
   bool _hasWrittenFullFileSnapshot = false;
+  final _fileCheckpointBase = <String, AsmrDownloadTaskSnapshot>{};
   bool _directoryChecked = false;
   Directory? _directory;
   bool _persistenceReady;
@@ -244,6 +245,15 @@ final class AsmrDownloadTaskPersistence {
         await AppPreferences.remove(AppPreferences.asmrDownloadTasksKey);
       }
     }
+    if (fromFile) {
+      _fileCheckpointBase
+        ..clear()
+        ..addEntries(
+          restored.tasks.map(
+            (snapshot) => MapEntry(snapshot.task.work.workKey, snapshot.task),
+          ),
+        );
+    }
     final merged = restored.tasks
         .map((snapshot) {
           final overlay = progressOverlay[snapshot.task.work.workKey];
@@ -367,16 +377,27 @@ final class AsmrDownloadTaskPersistence {
       _progressDirty = false;
 
       if (dir != null && !fullWrite) {
-        final progress = <String, AsmrDownloadProgressCheckpoint>{
-          for (final task in _currentTasks())
-            if (task.status != AsmrDownloadTaskStatus.completed)
-              task.work.workKey: (
-                downloadedBytes: task.downloadedBytes,
-                fileDownloadedBytes: Map<String, int>.of(
-                  task.fileDownloadedBytes,
-                ),
-              ),
-        };
+        // This file replaces the previous checkpoint. Keep every increase
+        // since the same structural snapshot, including paused tasks.
+        final progress = <String, AsmrDownloadProgressCheckpoint>{};
+        for (final task in _currentTasks()) {
+          if (task.status == AsmrDownloadTaskStatus.completed) continue;
+          final key = task.work.workKey;
+          final baseline = _fileCheckpointBase[key];
+          if (baseline == null) continue;
+          final changed = task.increasedFileProgressSince(
+            baseline.fileDownloadedBytes,
+          );
+          if (changed.isEmpty &&
+              (task.fileDownloadedBytes.isNotEmpty ||
+                  task.downloadedBytes <= baseline.downloadedBytes)) {
+            continue;
+          }
+          progress[key] = (
+            downloadedBytes: task.downloadedBytes,
+            fileDownloadedBytes: changed,
+          );
+        }
         await writePersistedDownloadProgressFile(
           progressFilePath: path.join(dir.path, progressFileName),
           progress: progress,
@@ -404,6 +425,14 @@ final class AsmrDownloadTaskPersistence {
             tasks: tasks,
             snapshotGeneration: snapshotGeneration,
           );
+          _fileCheckpointBase
+            ..clear()
+            ..addEntries(
+              tasks.map(
+                (snapshot) =>
+                    MapEntry(snapshot.task.work.workKey, snapshot.task),
+              ),
+            );
           _hasWrittenFullFileSnapshot = true;
         } else {
           final payload = tasks.isEmpty

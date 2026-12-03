@@ -3,7 +3,17 @@ import 'dart:collection';
 import '../../../core/media/music_track.dart';
 import '../../../core/immutable_collections.dart';
 
-enum WorkNameDisplay { workTitle, folderName }
+enum WorkNameDisplay {
+  workTitle,
+  folderName;
+
+  String resolve({String? workTitle, String? folderName}) {
+    final title = workTitle?.trim() ?? '';
+    final folder = folderName?.trim() ?? '';
+    if (this == WorkNameDisplay.folderName && folder.isNotEmpty) return folder;
+    return title.isNotEmpty ? title : folder;
+  }
+}
 
 enum LibrarySortCriterion {
   name,

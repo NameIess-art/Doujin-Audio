@@ -11,7 +11,6 @@ import '../../../app/state/app_runtime_providers.dart';
 import '../../../app/theme/app_styles.dart';
 import '../domain/asmr_models.dart';
 import '../application/asmr_download_models.dart';
-import '../application/asmr_download_planner.dart';
 import '../application/asmr_download_selection.dart';
 import '../../../core/ui/ui_operation_service.dart';
 import '../../../core/ui/ui_interaction_coordinator.dart';
@@ -123,13 +122,18 @@ class _AsmrDownloadPageState extends ConsumerState<AsmrDownloadPage> {
       final result = await ref
           .read(uiOperationServiceProvider)
           .run<
-            ({List<AsmrTrackFile> tree, String? destinationRoot, AsmrWork work})
+            ({
+              AsmrDownloadSelectionModel selection,
+              String? destinationRoot,
+              AsmrWork work,
+            })
           >(
             scope: UiOperationScope.asmrDownloadInit,
             labelKey: 'asmr_download_title',
             task: (_) async {
               if (downloadManager == null ||
-                  (widget.customTreeLoader == null && libraryController == null)) {
+                  (widget.customTreeLoader == null &&
+                      libraryController == null)) {
                 throw StateError('ASMR services are not configured.');
               }
               var work = _work;
@@ -174,7 +178,10 @@ class _AsmrDownloadPageState extends ConsumerState<AsmrDownloadPage> {
                   targetRoot.trim().isNotEmpty &&
                   !await downloadManager.destinationExists(targetRoot);
               return (
-                tree: tree,
+                selection: await AsmrDownloadSelectionModel.prepareForWork(
+                  work,
+                  tree,
+                ),
                 destinationRoot: destinationMissing ? null : targetRoot,
                 work: work,
               );
@@ -182,33 +189,9 @@ class _AsmrDownloadPageState extends ConsumerState<AsmrDownloadPage> {
           );
       if (!mounted) return;
       _pendingBootstrapCommit = () {
-        final currentWork = result.work;
-        _work = currentWork;
-        final workTitle = currentWork.title.trim().isNotEmpty
-            ? currentWork.title.trim()
-            : (currentWork.sourceId.trim().isNotEmpty
-                  ? currentWork.sourceId.trim()
-                  : currentWork.workKey);
-        final workRootFolder = AsmrTrackFile(
-          hash: 'work_root_${currentWork.workKey}',
-          title: workTitle,
-          type: 'folder',
-          streamUrl: null,
-          downloadUrl: null,
-          lowQualityUrl: null,
-          duration: Duration.zero,
-          size: 0,
-          children: const AsmrDownloadPlanner().prepareDownloadTree(
-            result.tree,
-          ),
-          workId: currentWork.id,
-          workKey: currentWork.workKey,
-          workTitle: currentWork.title,
-          sourceId: currentWork.sourceId,
-          relativePath: '__work_root_${currentWork.workKey}__',
-        );
         setState(() {
-          _selection = AsmrDownloadSelectionModel([workRootFolder]);
+          _work = result.work;
+          _selection = result.selection;
           _destinationRoot = result.destinationRoot;
           _loading = false;
           _bootstrapError = null;

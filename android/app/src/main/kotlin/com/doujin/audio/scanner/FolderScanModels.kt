@@ -1,6 +1,9 @@
 package com.doujin.audio.scanner
 
+import android.os.CancellationSignal
+
 internal interface FolderScanObserver {
+    val cancellationSignal: CancellationSignal? get() = null
     fun isCancelled(): Boolean = false
     fun onStage(stage: String) = Unit
     fun onEntryProcessed(total: Int? = null) = Unit

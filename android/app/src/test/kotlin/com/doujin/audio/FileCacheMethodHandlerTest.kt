@@ -1,16 +1,22 @@
 package com.doujin.audio
 
 import android.app.Activity
+import android.os.CancellationSignal
 import android.os.Looper
 import com.doujin.audio.channel.ChannelErrorCodes
 import com.doujin.audio.channel.FileCacheMethodHandler
 import com.doujin.audio.channel.FileCacheMethods
 import com.doujin.audio.channel.FileCacheTaskExecutor
+import com.doujin.audio.scanner.FileCacheScanEventCodec
 import com.doujin.audio.scanner.FileCacheScanStreamHandler
+import com.doujin.audio.scanner.FolderScanObserver
+import com.doujin.audio.scanner.FolderScanTask
+import com.doujin.audio.scanner.scanFolderQuery
 import com.doujin.audio.storage.FileCacheOperations
 import io.flutter.plugin.common.EventChannel
 import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
+import io.flutter.plugin.common.StandardMethodCodec
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -22,11 +28,47 @@ import org.robolectric.annotation.Config
 import java.io.File
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [33], manifest = Config.NONE)
 class FileCacheMethodHandlerTest {
+    @Test
+    fun `cancelling a provider query releases the scan worker without failure`() {
+        val signal = CancellationSignal()
+        val task = FolderScanTask("generation", cancellationSignal = signal)
+        val observer = object : FolderScanObserver {
+            override val cancellationSignal = signal
+            override fun isCancelled() = task.cancelled
+        }
+        val waiting = CountDownLatch(1)
+        val executor = Executors.newSingleThreadExecutor()
+        try {
+            val cancelled = CountDownLatch(1)
+            val first = executor.submit<Int> {
+                scanFolderQuery({ received ->
+                    checkNotNull(received)
+                    check(received === signal)
+                    received.setOnCancelListener { cancelled.countDown() }
+                    waiting.countDown()
+                    check(cancelled.await(2, TimeUnit.SECONDS))
+                    received.throwIfCanceled()
+                    error("The cancelled query returned normally")
+                }, observer) { error("A cancelled query consumed a cursor") }
+            }
+            assertTrue(waiting.await(2, TimeUnit.SECONDS))
+            val next = executor.submit<Int> { 42 }
+            task.cancel()
+            assertTrue(signal.isCanceled)
+            assertEquals(0, first.get(2, TimeUnit.SECONDS))
+            assertEquals(42, next.get(2, TimeUnit.SECONDS))
+        } finally {
+            task.cancel()
+            executor.shutdownNow()
+        }
+    }
+
     @Test
     fun `queued PDF staging is cancellable without occupying an interactive worker`() {
         val activity = Robolectric.buildActivity(Activity::class.java).setup().get()
@@ -208,7 +250,7 @@ class FileCacheMethodHandlerTest {
                 mapOf("generationId" to "gen-timeout"),
                 object : EventChannel.EventSink {
                     override fun success(event: Any?) {
-                        val map = event as Map<*, *>
+                        val map = decodeScanEvent(event)
                         events += map
                         if (map["eventType"] == "failed") {
                             failedLatch.countDown()
@@ -234,7 +276,12 @@ class FileCacheMethodHandlerTest {
                 Thread.sleep(15)
             }
             assertEquals(0L, failedLatch.count)
+            assertEquals("started", events.first()["eventType"])
+            val chunk = events.first { it["eventType"] == "chunk" }
+            assertEquals(1L, chunk["chunkSequence"])
+            assertEquals(20, (chunk["tracks"] as List<*>).size)
             val failedEvent = events.first { it["eventType"] == "failed" }
+            assertTrue(events.indexOf(chunk) < events.indexOf(failedEvent))
             assertEquals("scan_ack_timeout", failedEvent["errorCode"])
         } finally {
             scanStream.shutdown()
@@ -264,7 +311,7 @@ class FileCacheMethodHandlerTest {
                 mapOf("generationId" to "gen-err"),
                 object : EventChannel.EventSink {
                     override fun success(event: Any?) {
-                        val map = event as Map<*, *>
+                        val map = decodeScanEvent(event)
                         if (map["eventType"] == "chunk") {
                             chunkThrown.countDown()
                             throw IllegalStateException("detached sink")
@@ -312,5 +359,11 @@ class FileCacheMethodHandlerTest {
             scanStream.shutdown()
             tempDir.deleteRecursively()
         }
+    }
+
+    private fun decodeScanEvent(event: Any?): Map<*, *> {
+        val envelope = FileCacheScanEventCodec.encodeSuccessEnvelope(event).duplicate()
+        envelope.flip()
+        return StandardMethodCodec.INSTANCE.decodeEnvelope(envelope) as Map<*, *>
     }
 }

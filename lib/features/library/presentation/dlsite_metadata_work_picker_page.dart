@@ -7,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../app/state/app_runtime_providers.dart';
 import '../../../app/theme/app_design_tokens.dart';
 import '../../../app/theme/app_styles.dart';
+import '../../../core/media/path_display.dart';
 import '../../../core/widgets/file_tree_row.dart';
 import '../../../core/widgets/operation_feedback.dart';
 import '../domain/audio_library_category.dart';
@@ -17,6 +18,7 @@ import '../../../core/widgets/search_highlight.dart';
 import '../../../core/widgets/top_page_header.dart';
 import '../../../core/widgets/windows_smooth_scroll_controller.dart';
 import '../../../core/widgets/unified_popup_menu.dart';
+import '../../settings/presentation/settings_providers.dart';
 
 class DlsiteMetadataWorkPickerPage extends ConsumerStatefulWidget {
   const DlsiteMetadataWorkPickerPage({
@@ -103,13 +105,13 @@ class _DlsiteMetadataWorkPickerPageState
         ? widget.entries
         : widget.entries
               .where((e) {
-                final title =
-                    (e.detail.workTitle.isNotEmpty
-                            ? e.detail.workTitle
-                            : e.title)
-                        .toLowerCase();
-                final rjCode = e.detail.rjCode.toLowerCase();
-                return title.contains(query) || rjCode.contains(query);
+                return e.detail.workTitle.toLowerCase().contains(query) ||
+                    e.title.toLowerCase().contains(query) ||
+                    PathDisplay.fileName(
+                      e.target.targetPath,
+                      withoutExtension: !e.target.isLibraryRootFolder,
+                    ).toLowerCase().contains(query) ||
+                    e.detail.rjCode.toLowerCase().contains(query);
               })
               .toList(growable: false);
     _filteredEntries = filtered;
@@ -126,6 +128,7 @@ class _DlsiteMetadataWorkPickerPageState
   @override
   Widget build(BuildContext context) {
     ref.watch(appLanguageStateProvider);
+    final display = ref.watch(workNameDisplayProvider);
     final i18n = ProviderScope.containerOf(
       context,
       listen: false,
@@ -203,9 +206,16 @@ class _DlsiteMetadataWorkPickerPageState
                               verticalPadding: 2,
                               titleMaxLines: 2,
                               reserveSubtitleSpace: true,
-                              title: entry.detail.workTitle.isNotEmpty
-                                  ? entry.detail.workTitle
-                                  : entry.title,
+                              title: display.resolve(
+                                workTitle: entry.detail.workTitle.trim().isEmpty
+                                    ? entry.title
+                                    : entry.detail.workTitle,
+                                folderName: PathDisplay.fileName(
+                                  entry.target.targetPath,
+                                  withoutExtension:
+                                      !entry.target.isLibraryRootFolder,
+                                ),
+                              ),
                               subtitle: entry.detail.rjCode.isNotEmpty
                                   ? entry.detail.rjCode
                                   : null,

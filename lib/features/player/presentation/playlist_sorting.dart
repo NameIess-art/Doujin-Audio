@@ -14,6 +14,7 @@ List<PlaybackDirectoryEntry> sortPlaylistSessions({
   required bool groupByLibrary,
   required AudioPathCoordinator paths,
   required MusicTrack? Function(PlaybackDirectoryEntry session) trackForSession,
+  WorkNameDisplay workNameDisplay = WorkNameDisplay.workTitle,
   Set<String> pinnedSessionIds = const <String>{},
 }) {
   if (sessions.length < 2) return sessions;
@@ -28,6 +29,7 @@ List<PlaybackDirectoryEntry> sortPlaylistSessions({
             groupByLibrary,
             paths,
             trackForSession,
+            workNameDisplay,
           ),
           pinned: pinnedSessionIds.contains(session.id),
         ),
@@ -70,13 +72,19 @@ List<PlaybackDirectoryEntry> sortPlaylistSessions({
 String? playlistSessionWorkName(
   AudioPathCoordinator paths,
   String trackPath,
-  MusicTrack? track,
-) {
+  MusicTrack? track, {
+  required WorkNameDisplay display,
+  String? workTitle,
+}) {
+  if (track != null && !track.isSingle) {
+    return paths.workTitleForTrack(
+      track,
+      display: display,
+      workTitle: workTitle,
+    );
+  }
   final folderName = paths.rootFolderName(trackPath, knownTrack: track);
   if (folderName.isNotEmpty) return folderName;
-  if (track != null && !track.isSingle && track.groupTitle.trim().isNotEmpty) {
-    return track.groupTitle;
-  }
   return null;
 }
 
@@ -106,6 +114,7 @@ PlaylistSortValue _playlistSortValue(
   bool groupByLibrary,
   AudioPathCoordinator paths,
   MusicTrack? Function(PlaybackDirectoryEntry session) trackForSession,
+  WorkNameDisplay workNameDisplay,
 ) {
   final queueName = session.queueName;
   final hasQueueName = queueName?.trim().isNotEmpty == true;
@@ -118,7 +127,12 @@ PlaylistSortValue _playlistSortValue(
       ? _detailForTrack(track, paths.library)
       : null;
   final workName = criterion == PlaylistSortCriterion.name && !hasQueueName
-      ? playlistSessionWorkName(paths, session.currentTrackPath, track)
+      ? playlistSessionWorkName(
+          paths,
+          session.currentTrackPath,
+          track,
+          display: workNameDisplay,
+        )
       : null;
   final voiceActors = criterion == PlaylistSortCriterion.voiceActor
       ? detail?.voiceActors ??

@@ -4,6 +4,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../settings/presentation/settings_providers.dart';
 
 import '../../../app/localization/app_language_provider.dart';
 import '../../../app/state/app_runtime_providers.dart';
@@ -43,7 +44,7 @@ typedef _DownloadDetailsRow = ({
 
 class _AsmrDownloadDetailsPageState
     extends ConsumerState<AsmrDownloadDetailsPage>
-    with SingleTickerProviderStateMixin {
+    with TickerProviderStateMixin {
   final GlobalKey _headerKey = GlobalKey();
   double _headerHeight = 0;
   bool _headerMeasurementScheduled = false;
@@ -58,20 +59,20 @@ class _AsmrDownloadDetailsPageState
   void initState() {
     super.initState();
     _motion = FileTreeExpansionMotion(this, () {
-      if (mounted) setState(_motion.finish);
+      if (mounted) setState(() {});
     });
   }
 
   void _toggleFolder(String path) {
     setState(() {
-      final progress = _motion.progressFor(path);
-      _motion.finish();
       final opening = _collapsedPaths.remove(path);
       if (!opening) _collapsedPaths.add(path);
       final outgoing = opening ? null : _rows;
       _rowsSource = null;
       if (!MediaQuery.disableAnimationsOf(context)) {
-        _motion.start(path, outgoing: outgoing, from: progress);
+        _motion.start(path, outgoing: outgoing);
+      } else {
+        _motion.finish();
       }
     });
   }
@@ -150,11 +151,18 @@ class _AsmrDownloadDetailsPageState
   Widget build(BuildContext context) {
     ref.watch(appLanguageStateProvider);
     final i18n = ref.read(appLanguageProviderInstanceProvider);
+    final display = ref.watch(workNameDisplayProvider);
     final structure = ref.watch(
       asmrDownloadTaskProvider(widget.workId).select(
         (task) => task == null
             ? null
-            : (title: task.work.title, roots: task.selectedRoots),
+            : (
+                title: display.resolve(
+                  workTitle: task.work.title,
+                  folderName: task.workFolderName,
+                ),
+                roots: task.selectedRoots,
+              ),
       ),
     );
     final downloadManager = ref.read(asmrDownloadManagerProvider);
@@ -249,10 +257,18 @@ class _AsmrDownloadDetailsPageState
                   final rows = _motion.project(
                     context,
                     _rows,
-                    parentIndex: (_, path) =>
-                        _rowIndices[ValueKey<String>(
+                    parentIndex: (rows, path) {
+                      if (identical(rows, _rows)) {
+                        return _rowIndices[ValueKey(
                           'asmr_download_node_row_$path',
-                        )],
+                        )];
+                      }
+                      final index = rows.indexWhere(
+                        (row) =>
+                            !row.emptyFolder && row.node.relativePath == path,
+                      );
+                      return index < 0 ? null : index;
+                    },
                     // An empty notice aligns with its header, but moves as a child.
                     depth: (row) => row.depth + (row.emptyFolder ? 1 : 0),
                     minRowHeight: 28,

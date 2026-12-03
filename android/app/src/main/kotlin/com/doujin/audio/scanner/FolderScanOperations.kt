@@ -8,6 +8,7 @@ import android.content.Context
 import android.database.Cursor
 import android.net.Uri
 import android.os.Build
+import android.os.CancellationSignal
 import android.os.Environment
 import android.provider.MediaStore
 import android.provider.DocumentsContract
@@ -94,10 +95,10 @@ internal data class ScannedDocument(
 )
 
 internal fun scanDocumentChildren(
-    query: () -> Cursor?,
+    query: (CancellationSignal?) -> Cursor?,
     observer: FolderScanObserver,
     onDocument: (ScannedDocument) -> Unit
-): Int = scanFolderQuery(query) {
+): Int = scanFolderQuery(query, observer) {
     val idIndex = it.getColumnIndexOrThrow(DocumentsContract.Document.COLUMN_DOCUMENT_ID)
     val nameIndex = it.getColumnIndex(DocumentsContract.Document.COLUMN_DISPLAY_NAME)
     val mimeIndex = it.getColumnIndex(DocumentsContract.Document.COLUMN_MIME_TYPE)
@@ -123,12 +124,20 @@ internal fun scanDocumentChildren(
     }
 }
 
-internal fun scanFolderQuery(query: () -> Cursor?, consume: (Cursor) -> Unit): Int = try {
-    val cursor = query() ?: throw IllegalStateException("Folder query returned no cursor")
-    cursor.use(consume)
-    0
-} catch (_: Exception) {
-    1
+internal fun scanFolderQuery(
+    query: (CancellationSignal?) -> Cursor?,
+    observer: FolderScanObserver = NoopFolderScanObserver,
+    consume: (Cursor) -> Unit
+): Int {
+    if (observer.isCancelled()) return 0
+    return try {
+        val cursor = query(observer.cancellationSignal)
+            ?: throw IllegalStateException("Folder query returned no cursor")
+        cursor.use { if (!observer.isCancelled()) consume(it) }
+        0
+    } catch (_: Exception) {
+        if (observer.isCancelled()) 0 else 1
+    }
 }
 
 internal class FolderScanOperations(
@@ -156,18 +165,38 @@ internal class FolderScanOperations(
         tracks: ScanTrackAccumulator,
         observer: FolderScanObserver
     ): Int {
+        if (observer.isCancelled()) return 0
         val root = DocumentFile.fromTreeUri(context, rootUri)
             ?: DocumentFile.fromSingleUri(context, rootUri)
             ?: return 1
-        if (!root.exists() || !root.isDirectory) return 1
-        val rootName = normalized(root.name).ifBlank { "Folder" }
+        // A single root query also lets cancellation reach providers that stall
+        // before child enumeration begins.
+        var rootName: String? = null
+        val rootFailures = scanFolderQuery({ signal ->
+            resolver.query(root.uri, arrayOf(
+                DocumentsContract.Document.COLUMN_MIME_TYPE,
+                DocumentsContract.Document.COLUMN_DISPLAY_NAME
+            ), null, null, null, signal)
+        }, observer) { cursor ->
+            val mimeIndex = cursor.getColumnIndexOrThrow(DocumentsContract.Document.COLUMN_MIME_TYPE)
+            val nameIndex = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_DISPLAY_NAME)
+            if (cursor.moveToFirst() &&
+                cursor.getString(mimeIndex) == DocumentsContract.Document.MIME_TYPE_DIR
+            ) {
+                val name = if (nameIndex >= 0) cursor.getString(nameIndex) else null
+                rootName = normalized(name).ifBlank { "Folder" }
+            }
+        }
+        if (observer.isCancelled()) return 0
+        if (rootFailures != 0) return rootFailures
+        val title = rootName ?: return 1
         val pending = ArrayDeque<DocumentNode>()
-        pending.add(DocumentNode(root.uri, "", "", rootName))
+        pending.add(DocumentNode(root.uri, "", "", title))
         var failures = 0
         while (pending.isNotEmpty() && !observer.isCancelled()) {
             val current = pending.removeFirst()
             failures += scanDocumentChildren(
-                query = {
+                query = { signal ->
                     val childrenUri = DocumentsContract.buildChildDocumentsUriUsingTree(
                         current.directory,
                         DocumentsContract.getDocumentId(current.directory)
@@ -181,7 +210,7 @@ internal class FolderScanOperations(
                             DocumentsContract.Document.COLUMN_SIZE,
                             DocumentsContract.Document.COLUMN_LAST_MODIFIED
                         ),
-                        null, null, null
+                        null, null, null, signal
                     )
                 },
                 observer = observer
@@ -210,9 +239,9 @@ internal class FolderScanOperations(
                         groupKey = groupKey,
                         groupTitle = current.title,
                         groupSubtitle = if (current.displayRelative.isBlank()) {
-                            rootName
+                            title
                         } else {
-                            "$rootName/${current.displayRelative}"
+                            "$title/${current.displayRelative}"
                         },
                         isVideo = media.isVideo,
                         fileSizeBytes = child.size,
@@ -329,15 +358,16 @@ internal class FolderScanOperations(
                 "${MediaStore.Files.FileColumns.MEDIA_TYPE_VIDEO})"
         val selection = folderQuery.selection?.let { "($it) AND $mediaTypeSelection" }
             ?: mediaTypeSelection
-        return scanFolderQuery(query = {
+        return scanFolderQuery(query = { signal ->
             resolver.query(
                 collection,
                 projection.toTypedArray(),
                 selection,
                 folderQuery.selectionArgs.takeIf { it.isNotEmpty() }?.toTypedArray(),
-                null
+                null,
+                signal
             )
-        }) { cursor ->
+        }, observer = observer) { cursor ->
             val idIndex = cursor.getColumnIndexOrThrow(MediaStore.Files.FileColumns._ID)
             val nameIndex = cursor.getColumnIndexOrThrow(MediaStore.Files.FileColumns.DISPLAY_NAME)
             val mimeIndex = cursor.getColumnIndexOrThrow(MediaStore.Files.FileColumns.MIME_TYPE)
@@ -349,7 +379,7 @@ internal class FolderScanOperations(
                 MediaStore.Files.FileColumns.DATA
             }
             val pathIndex = cursor.getColumnIndexOrThrow(pathColumn)
-            while (cursor.moveToNext() && !observer.isCancelled()) {
+            while (!observer.isCancelled() && cursor.moveToNext()) {
                 observer.onEntryProcessed()
                 val name = normalized(cursor.getString(nameIndex))
                 val mime = cursor.getString(mimeIndex)

@@ -33,6 +33,8 @@ class ScrollToTopTransitionState extends State<ScrollToTopTransition> {
   ScrollPosition? _position;
   ScrollController? _activeController;
   ScrollPosition? _panZoomPosition;
+  ScrollPosition? _touchDragPosition;
+  Drag? _touchDrag;
   _ScrollProgressOpacityAnimation? _snapshotOpacity;
   Size? _layoutSize;
   EdgeInsets _snapshotInsets = EdgeInsets.zero;
@@ -203,6 +205,28 @@ class ScrollToTopTransitionState extends State<ScrollToTopTransition> {
     });
   }
 
+  void _startTouchDrag(DragStartDetails details) {
+    final position = _touchDragPosition;
+    final controller = widget.controller();
+    if (position == null ||
+        !controller.hasClients ||
+        !identical(controller.position, position)) {
+      return;
+    }
+    _touchDrag = position.drag(details, () => _touchDrag = null);
+  }
+
+  void _endTouchDrag([DragEndDetails? details]) {
+    final drag = _touchDrag;
+    _touchDrag = null;
+    _touchDragPosition = null;
+    if (details == null) {
+      drag?.cancel();
+    } else {
+      drag?.end(details);
+    }
+  }
+
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
@@ -223,6 +247,7 @@ class ScrollToTopTransitionState extends State<ScrollToTopTransition> {
 
   @override
   void dispose() {
+    _endTouchDrag();
     cancel(notify: false);
     super.dispose();
   }
@@ -276,52 +301,67 @@ class ScrollToTopTransitionState extends State<ScrollToTopTransition> {
         fit: StackFit.passthrough,
         children: [
           RepaintBoundary(key: _boundaryKey, child: widget.child),
-          if (image != null && position != null && _snapshotOpacity != null)
-            Positioned.fill(
-              // Consume a touch on the old image so it cannot activate a new
-              // row underneath. The outer listener cancels the motion at once.
+          Positioned.fill(
+            child: IgnorePointer(
+              ignoring: image == null,
               child: ClipRect(
                 clipper: _SnapshotContentClipper(_snapshotInsets),
-                child: AbsorbPointer(
-                  child: AnimatedBuilder(
-                    animation: position,
-                    child: FadeTransition(
-                      opacity: _snapshotOpacity!,
-                      child: RepaintBoundary(
-                        child: ColoredBox(
-                          color: Theme.of(context).colorScheme.surface,
-                          child: RawImage(
-                            image: image,
-                            fit: BoxFit.fill,
-                            filterQuality: FilterQuality.low,
-                          ),
-                        ),
-                      ),
-                    ),
-                    builder: (context, child) {
-                      final progress =
-                          ((_start - position.pixels) / (_start - _top)).clamp(
-                            0.0,
-                            1.0,
-                          );
-                      // Let the snapshot move in the same direction while
-                      // keeping it in the viewport until it has faded out.
-                      return Transform.translate(
-                        offset: Offset(
-                          0,
-                          position.viewportDimension * 0.16 * progress,
-                        ),
-                        child: child,
-                      );
-                    },
-                  ),
+                // The outgoing image shields live rows from taps. Keep its
+                // recognizer mounted so the same touch can drag after it clears.
+                child: GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  supportedDevices: const {
+                    PointerDeviceKind.touch,
+                    PointerDeviceKind.stylus,
+                    PointerDeviceKind.invertedStylus,
+                  },
+                  onVerticalDragDown: (_) => _touchDragPosition = _position,
+                  onVerticalDragStart: _startTouchDrag,
+                  onVerticalDragUpdate: (details) =>
+                      _touchDrag?.update(details),
+                  onVerticalDragEnd: _endTouchDrag,
+                  onVerticalDragCancel: _endTouchDrag,
+                  child: image == null || position == null
+                      ? const SizedBox.expand()
+                      : _buildSnapshot(image, position),
                 ),
               ),
             ),
+          ),
         ],
       ),
     );
   }
+
+  Widget _buildSnapshot(ui.Image image, ScrollPosition position) =>
+      AnimatedBuilder(
+        animation: position,
+        child: FadeTransition(
+          opacity: _snapshotOpacity!,
+          child: RepaintBoundary(
+            child: ColoredBox(
+              color: Theme.of(context).colorScheme.surface,
+              child: RawImage(
+                image: image,
+                fit: BoxFit.fill,
+                filterQuality: FilterQuality.low,
+              ),
+            ),
+          ),
+        ),
+        builder: (context, child) {
+          final progress = ((_start - position.pixels) / (_start - _top)).clamp(
+            0.0,
+            1.0,
+          );
+          // Let the snapshot move in the same direction while
+          // keeping it in the viewport until it has faded out.
+          return Transform.translate(
+            offset: Offset(0, position.viewportDimension * 0.16 * progress),
+            child: child,
+          );
+        },
+      );
 }
 
 class _ScrollProgressOpacityAnimation extends Animation<double>

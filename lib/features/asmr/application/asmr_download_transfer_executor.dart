@@ -92,9 +92,7 @@ class AsmrDownloadTransferExecutor {
       }
     });
     final pending = operation();
-    unawaited(
-      pending.then<void>((_) {}, onError: (Object _, StackTrace _) {}),
-    );
+    unawaited(pending.then<void>((_) {}, onError: (Object _, StackTrace _) {}));
     try {
       final result = await Future.any<T>([pending, interrupted.future]);
       throwIfCancelled(workId);
@@ -181,6 +179,7 @@ class AsmrDownloadTransferExecutor {
               _store.liveDownloadedBytes(workId) ?? progress.downloadedBytes;
           progress.completedFilePaths.remove(item.relativePath);
           progress.fileDownloadedBytes.remove(item.relativePath);
+          _store.setLiveFileProgress(workId, item.relativePath, null);
           if (progress.completed > 0) progress.completed--;
         }
         pendingFiles.add(item);
@@ -255,7 +254,11 @@ class AsmrDownloadTransferExecutor {
         }
         progress.downloadedBytes =
             _store.liveDownloadedBytes(workId) ?? progress.downloadedBytes;
-        liveFileProgress[item.relativePath] = result.bytesDownloaded;
+        _store.setLiveFileProgress(
+          workId,
+          item.relativePath,
+          result.bytesDownloaded,
+        );
         progress.fileDownloadedBytes[item.relativePath] =
             result.bytesDownloaded;
 

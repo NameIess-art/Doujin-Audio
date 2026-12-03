@@ -9,6 +9,7 @@ import '../../../core/widgets/app_transitions.dart';
 import '../../../core/widgets/scroll_activity_gate.dart';
 import '../../../core/widgets/unified_popup_menu.dart';
 import '../application/asmr_download_models.dart';
+import '../../library/domain/library_node.dart';
 
 import 'asmr_download_format.dart';
 
@@ -20,6 +21,7 @@ class AsmrDownloadTaskCard extends StatelessWidget {
     required this.onOpen,
     required this.onTogglePause,
     required this.onRemove,
+    this.workNameDisplay = WorkNameDisplay.workTitle,
     this.progressSection,
   });
 
@@ -28,6 +30,7 @@ class AsmrDownloadTaskCard extends StatelessWidget {
   final VoidCallback onOpen;
   final VoidCallback? onTogglePause;
   final VoidCallback? onRemove;
+  final WorkNameDisplay workNameDisplay;
   final Widget? progressSection;
 
   static int? highestRetryAttempt(AsmrDownloadTaskSnapshot task) {
@@ -43,6 +46,10 @@ class AsmrDownloadTaskCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
     final tokens = AppDesignTokens.of(context);
+    final title = workNameDisplay.resolve(
+      workTitle: task.work.title,
+      folderName: task.workFolderName,
+    );
 
     final shape = RoundedRectangleBorder(
       borderRadius: BorderRadius.circular(tokens.radiusCard),
@@ -77,7 +84,7 @@ class AsmrDownloadTaskCard extends StatelessWidget {
                 children: [
                   Expanded(
                     child: Text(
-                      task.work.title,
+                      title,
                       maxLines: 3,
                       overflow: TextOverflow.ellipsis,
                       style: Theme.of(context).textTheme.titleMedium?.copyWith(

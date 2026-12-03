@@ -375,13 +375,17 @@ void main() {
 
   test('SAF subtitle save reopens an externally changed document', () async {
     final gateway = _ContentSubtitleGateway();
+    final published = <SubtitleTrack?>[];
     final service = PlaybackSubtitleService(
       trackResolver: (_) => null,
       fileCacheGateway: gateway,
+      onTrackLoaded: (_, track) => published.add(track),
     );
     addTearDown(service.dispose);
     const audioPath = 'content://media/audio/1';
     final loaded = (await service.loadForEditing(audioPath))!;
+    expect(await service.loadForEditing(audioPath), same(loaded));
+    expect(published, [loaded]);
     gateway.text = '[00:02.00]External update';
     await expectLater(
       service.saveEditedSubtitle(audioPath, loaded.cues, source: loaded),
@@ -391,6 +395,7 @@ void main() {
 
     final reopened = (await service.loadForEditing(audioPath))!;
     final cue = reopened.cues.single;
+    expect(cue.text, 'External update');
     await service.saveEditedSubtitle(audioPath, [
       SubtitleCue(start: cue.start, end: cue.end, text: 'Saved after reopen'),
     ], source: reopened);

@@ -3,6 +3,7 @@ import 'dart:math';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../core/media/time_text_formatters.dart';
 import '../../../../core/widgets/app_feedback.dart';
@@ -11,6 +12,7 @@ import '../../application/playback_facade.dart';
 import '../../application/playback_session_snapshot.dart';
 import '../../domain/time_segment_label.dart';
 import '../playback_position_ui_gate.dart';
+import '../playback_providers.dart';
 import 'playlist_volume_timer_widgets.dart';
 import 'session_detail_theme.dart';
 
@@ -138,7 +140,7 @@ class SessionProgressBar extends StatelessWidget {
   }
 }
 
-class _ProgressSliderAndTimecodes extends StatefulWidget {
+class _ProgressSliderAndTimecodes extends ConsumerStatefulWidget {
   const _ProgressSliderAndTimecodes({
     required this.session,
     required this.playback,
@@ -166,12 +168,12 @@ class _ProgressSliderAndTimecodes extends StatefulWidget {
   final double seekTargetHeight;
 
   @override
-  State<_ProgressSliderAndTimecodes> createState() =>
+  ConsumerState<_ProgressSliderAndTimecodes> createState() =>
       _ProgressSliderAndTimecodesState();
 }
 
 class _ProgressSliderAndTimecodesState
-    extends State<_ProgressSliderAndTimecodes> {
+    extends ConsumerState<_ProgressSliderAndTimecodes> {
   late final PlaybackPositionUiGate _positionGate;
   late final ValueNotifier<_ProgressSliderValue> _sliderValue;
   late final ValueNotifier<_ProgressTimecodeValue> _timecodeValue;
@@ -186,13 +188,20 @@ class _ProgressSliderAndTimecodesState
   final _sliderKey = GlobalKey();
   final _frameKey = GlobalKey<_ProgressSliderFrameState>();
 
+  bool get _animatePosition => defaultTargetPlatform == TargetPlatform.android;
+
+  PlaybackSessionSnapshot get _positionSession => _animatePosition
+      ? widget.playback.sessionSnapshotById(widget.session.id) ?? widget.session
+      : widget.session;
+
   @override
   void initState() {
     super.initState();
     _positionGate = PlaybackPositionUiGate(
-      session: widget.session,
+      session: _positionSession,
       minUpdateInterval: const Duration(milliseconds: 16),
       alignToFrame: true,
+      animatePosition: _animatePosition,
     )..addListener(_handlePositionTick);
     _sliderValue = ValueNotifier<_ProgressSliderValue>(
       _buildSliderValue(_positionGate.value),
@@ -215,6 +224,7 @@ class _ProgressSliderAndTimecodesState
     if (wasDragging) {
       _positionGate.tickerModeEnabled = _tickerModeEnabled;
       widget.onSeekCancel?.call();
+      _publishProgressValue(force: true);
     }
   }
 
@@ -225,7 +235,7 @@ class _ProgressSliderAndTimecodesState
       final sessionChanged =
           oldWidget.session.id != widget.session.id ||
           oldWidget.session.currentTrackPath != widget.session.currentTrackPath;
-      _positionGate.updateSession(widget.session);
+      _positionGate.updateSession(_positionSession);
       final nextCanSeek = _buildSliderValue(_positionGate.value).canSeek;
       final shouldCancelDrag = sessionChanged || (_isDragging && !nextCanSeek);
       if (shouldCancelDrag) {
@@ -242,6 +252,8 @@ class _ProgressSliderAndTimecodesState
   void didChangeDependencies() {
     super.didChangeDependencies();
     _devicePixelRatio = MediaQuery.maybeDevicePixelRatioOf(context) ?? 1.0;
+    _positionGate.positionAnimationEnabled =
+        !MediaQuery.disableAnimationsOf(context);
     final nextTickerMode = TickerMode.valuesOf(context).enabled;
     if (_tickerModeEnabled == nextTickerMode) return;
     _tickerModeEnabled = nextTickerMode;
@@ -276,6 +288,12 @@ class _ProgressSliderAndTimecodesState
 
   @override
   Widget build(BuildContext context) {
+    if (_animatePosition) {
+      // The detail page retains its structural snapshot during transport changes.
+      ref.listen(playbackSessionProvider(widget.session.id), (_, session) {
+        if (session != null) _positionGate.updateSession(session);
+      });
+    }
     return RepaintBoundary(
       child: _ProgressSliderFrame(
         key: _frameKey,
@@ -289,6 +307,7 @@ class _ProgressSliderAndTimecodesState
         onChangeStart: _handleSliderChangeStart,
         onChanged: _handleSliderChanged,
         onChangeEnd: _handleSliderChangeEnd,
+        onChangeCancel: _cancelActiveDrag,
         inlineTimecodes: widget.inlineTimecodes,
         seekTargetHeight: widget.seekTargetHeight,
         sliderKey: _sliderKey,
@@ -336,7 +355,7 @@ class _ProgressSliderAndTimecodesState
     final bufferedPosition = snapshot.bufferedPosition;
     final hasKnownDuration = duration != null;
     final effectiveDuration = duration ?? Duration.zero;
-    var position = snapshot.position;
+    var position = _positionGate.displayPosition;
     if (hasKnownDuration && position > effectiveDuration) {
       position = effectiveDuration;
     }
@@ -556,6 +575,7 @@ class _ProgressSliderFrame extends StatefulWidget {
     required this.onChangeStart,
     required this.onChanged,
     required this.onChangeEnd,
+    required this.onChangeCancel,
     required this.inlineTimecodes,
     required this.seekTargetHeight,
     required this.sliderKey,
@@ -571,6 +591,7 @@ class _ProgressSliderFrame extends StatefulWidget {
   final ValueChanged<double> onChangeStart;
   final ValueChanged<double> onChanged;
   final ValueChanged<double> onChangeEnd;
+  final VoidCallback onChangeCancel;
   final bool inlineTimecodes;
   final double seekTargetHeight;
   final GlobalKey sliderKey;
@@ -592,6 +613,8 @@ class _ProgressSliderFrameState extends State<_ProgressSliderFrame>
   bool _sliderHovered = false;
   bool _sliderDragging = false;
   bool _pointerDown = false;
+  int? _scrubPointer;
+  bool _ignoreCancelledEnd = false;
   double _scrubScale = 1.0;
   bool _usedFineScrub = false;
   double? _lastPointerLocalX;
@@ -615,7 +638,9 @@ class _ProgressSliderFrameState extends State<_ProgressSliderFrame>
 
   void cancelDrag() {
     final wasDragging = _sliderDragging || _pointerDown;
+    if (_sliderDragging) _ignoreCancelledEnd = true;
     _resetFineScrub();
+    _scrubPointer = null;
     _pointerDown = false;
     if (wasDragging && mounted) {
       setState(() => _sliderDragging = false);
@@ -871,6 +896,9 @@ class _ProgressSliderFrameState extends State<_ProgressSliderFrame>
                         return Listener(
                           behavior: HitTestBehavior.translucent,
                           onPointerDown: (event) {
+                            _scrubPointer ??= event.pointer;
+                            if (_scrubPointer != event.pointer) return;
+                            _ignoreCancelledEnd = false;
                             _setPointerDown(true);
                             if (!_sliderDragging) {
                               _resetFineScrub();
@@ -880,9 +908,20 @@ class _ProgressSliderFrameState extends State<_ProgressSliderFrame>
                             }
                             _lastPointerLocalX = event.localPosition.dx;
                           },
-                          onPointerMove: _handlePointerMoveScrub,
-                          onPointerUp: (_) => _setPointerDown(false),
-                          onPointerCancel: (_) => _setPointerDown(false),
+                          onPointerMove: (event) {
+                            if (_scrubPointer == event.pointer) {
+                              _handlePointerMoveScrub(event);
+                            }
+                          },
+                          onPointerUp: (event) {
+                            if (_scrubPointer != event.pointer) return;
+                            _scrubPointer = null;
+                            _setPointerDown(false);
+                          },
+                          onPointerCancel: (event) {
+                            if (_scrubPointer != event.pointer) return;
+                            widget.onChangeCancel();
+                          },
                           child: Slider(
                             max: value.maxMillis,
                             value: value.sliderValue,
@@ -906,6 +945,12 @@ class _ProgressSliderFrameState extends State<_ProgressSliderFrame>
                                 : null,
                             onChangeEnd: value.canSeek
                                 ? (v) {
+                                    if (_ignoreCancelledEnd) {
+                                      // Slider delivers an end callback for a
+                                      // cancelled drag as well as for release.
+                                      _ignoreCancelledEnd = false;
+                                      return;
+                                    }
                                     final resolved = _usedFineScrub
                                         ? (_fineValueMs ?? v)
                                         : v;

@@ -127,6 +127,7 @@ class SessionDetailRoute extends AppPreparedPageRoute<void> {
   AppOrientationController? _orientationController;
   late PlaylistUiController _playlist;
   late Set<SessionCoverAnchorState> _coverTargets;
+  final _restoringPortrait = ValueNotifier(false);
   Completer<void>? _portraitReady;
   Future<void>? _exitPreparation;
   bool _portraitRestoreTimedOut = false;
@@ -260,6 +261,7 @@ class SessionDetailRoute extends AppPreparedPageRoute<void> {
 
   Future<void> _restorePortrait() async {
     final ready = _portraitReady = Completer<void>();
+    _restoringPortrait.value = true;
     try {
       try {
         // Android can acknowledge the request without changing view metrics.
@@ -277,6 +279,7 @@ class SessionDetailRoute extends AppPreparedPageRoute<void> {
       if (!ready.isCompleted) ready.complete();
       _portraitReady = null;
       _exitPreparation = null;
+      if (!_disposed) _restoringPortrait.value = false;
     }
   }
 
@@ -434,7 +437,25 @@ class SessionDetailRoute extends AppPreparedPageRoute<void> {
                 ),
               ),
             ),
+          _buildPortraitRestoreFeedback(),
         ],
+      ),
+    ),
+  );
+
+  Widget _buildPortraitRestoreFeedback() => ValueListenableBuilder<bool>(
+    valueListenable: _restoringPortrait,
+    builder: (context, restoring, _) => IgnorePointer(
+      ignoring: !restoring,
+      child: AbsorbPointer(
+        child: AnimatedOpacity(
+          key: const ValueKey('session_detail_restoring_portrait'),
+          duration: _reducedMotion ? Duration.zero : kAppMotionFast,
+          opacity: restoring ? 1 : 0,
+          child: ColoredBox(
+            color: Theme.of(context).colorScheme.scrim.withValues(alpha: 0.18),
+          ),
+        ),
       ),
     ),
   );
@@ -598,6 +619,7 @@ class SessionDetailRoute extends AppPreparedPageRoute<void> {
     _detailHighResImage = null;
     _clearFlight();
     _flight.dispose();
+    _restoringPortrait.dispose();
     unawaited(_orientationController?.setPlaybackDetailVisible(false));
     super.dispose();
   }

@@ -302,7 +302,7 @@ class _DurationPicker extends ConsumerWidget {
   final int hours;
   final int minutes;
   final int seconds;
-  final void Function(int h, int m, int s) onChanged;
+  final void Function({int? hours, int? minutes, int? seconds}) onChanged;
   final bool showLabels;
 
   @override
@@ -375,21 +375,21 @@ class _DurationPicker extends ConsumerWidget {
               i18n.tr('hour'),
               hours,
               12,
-              (v) => onChanged(v, minutes, seconds),
+              (v) => onChanged(hours: v),
             ),
             separator(),
             picker(
               i18n.tr('minute'),
               minutes,
               59,
-              (v) => onChanged(hours, v, seconds),
+              (v) => onChanged(minutes: v),
             ),
             separator(),
             picker(
               i18n.tr('second'),
               seconds,
               59,
-              (v) => onChanged(hours, minutes, v),
+              (v) => onChanged(seconds: v),
             ),
           ],
         );

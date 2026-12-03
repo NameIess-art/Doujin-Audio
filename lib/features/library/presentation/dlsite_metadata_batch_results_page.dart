@@ -8,6 +8,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../app/state/app_runtime_providers.dart';
 import '../../../app/theme/app_design_tokens.dart';
 import '../../../app/theme/app_styles.dart';
+import '../../../core/media/path_display.dart';
+import '../../../core/ui/ui_interaction_coordinator.dart';
 import '../../../core/widgets/app_buttons.dart';
 import '../../../core/widgets/app_dialog.dart';
 import '../../../core/widgets/app_feedback.dart';
@@ -22,6 +24,7 @@ import '../../../core/widgets/swipe_reveal_card.dart';
 import '../../../core/widgets/top_page_header.dart';
 import '../../../core/widgets/unified_popup_menu.dart';
 import '../../../core/widgets/windows_smooth_scroll_controller.dart';
+import '../../settings/presentation/settings_providers.dart';
 
 import 'dlsite_metadata_batch_review_page.dart';
 
@@ -35,42 +38,44 @@ class DlsiteMetadataBatchResultsPage extends ConsumerStatefulWidget {
       _DlsiteMetadataBatchResultsPageState();
 }
 
-enum _BatchResultsFilter { all, review, confirmed, failed }
-
 class _DlsiteMetadataBatchResultsPageState
     extends ConsumerState<DlsiteMetadataBatchResultsPage> {
   bool _savingAll = false;
   bool _allowPop = false;
   bool _confirmingLeave = false;
-  _BatchResultsFilter _filter = _BatchResultsFilter.all;
+  DlsiteMetadataBatchFilter _filter = DlsiteMetadataBatchFilter.all;
+  late final _commitKey = 'dlsite_batch_results_${identityHashCode(this)}';
+  bool _isCurrent = true;
 
   @override
   void initState() {
     super.initState();
+    widget.session.addListener(_scheduleResultsUpdate);
     widget.session.start();
   }
 
   @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _isCurrent = ModalRoute.isCurrentOf(context) ?? true;
+    if (_isCurrent) UiInteractionCoordinator.instance.scheduleCommitFrame();
+  }
+
+  @override
   void dispose() {
+    UiInteractionCoordinator.instance.cancelCommit(_commitKey);
+    widget.session.removeListener(_scheduleResultsUpdate);
     widget.session.dispose();
     super.dispose();
   }
 
-  bool _matchesFilter(DlsiteMetadataBatchItem item) {
-    return switch (_filter) {
-      _BatchResultsFilter.all => true,
-      _BatchResultsFilter.review =>
-        !item.isExcluded && item.status == DlsiteMetadataBatchLookupStatus.found,
-      _BatchResultsFilter.confirmed =>
-        !item.isExcluded &&
-            (item.status == DlsiteMetadataBatchLookupStatus.confirmed ||
-                item.status == DlsiteMetadataBatchLookupStatus.applied),
-      _BatchResultsFilter.failed =>
-        !item.isExcluded &&
-            (item.status == DlsiteMetadataBatchLookupStatus.failed ||
-                item.status == DlsiteMetadataBatchLookupStatus.saveFailed ||
-                item.status == DlsiteMetadataBatchLookupStatus.notFound),
-    };
+  void _scheduleResultsUpdate() {
+    UiInteractionCoordinator.instance.scheduleCommit(
+      key: _commitKey,
+      structural: true,
+      canRun: () => mounted && _isCurrent,
+      commit: () => setState(() {}),
+    );
   }
 
   Future<void> _requestClose() async {
@@ -103,7 +108,7 @@ class _DlsiteMetadataBatchResultsPageState
   }
 
   Future<void> _handleItemTap(int index) async {
-    final item = widget.session.items[index];
+    final item = widget.session.itemAt(index);
     if (item.isExcluded ||
         item.status == DlsiteMetadataBatchLookupStatus.applied) {
       return;
@@ -132,10 +137,7 @@ class _DlsiteMetadataBatchResultsPageState
       listen: false,
     ).read(appLanguageProviderInstanceProvider);
     if (widget.session.confirmedCount == 0) {
-      showAppSnackBar(
-        context,
-        i18n.tr('batch_results_none_confirmed'),
-      );
+      showAppSnackBar(context, i18n.tr('batch_results_none_confirmed'));
       return;
     }
     setState(() {
@@ -158,6 +160,7 @@ class _DlsiteMetadataBatchResultsPageState
   @override
   Widget build(BuildContext context) {
     ref.watch(appLanguageStateProvider);
+    final display = ref.watch(workNameDisplayProvider);
     final i18n = ProviderScope.containerOf(
       context,
       listen: false,
@@ -167,311 +170,306 @@ class _DlsiteMetadataBatchResultsPageState
       contentHeight: AppPageHeaderMetrics.expandedContentHeight,
     );
 
-    return AnimatedBuilder(
-      animation: widget.session,
-      builder: (context, _) {
-        final session = widget.session;
-        final items = session.items;
-        final done = session.completedLookupCount;
-        final confirmed = session.confirmedCount + session.appliedCount;
-        final colorScheme = Theme.of(context).colorScheme;
-        final visibleIndices = <int>[
-          for (var i = 0; i < items.length; i++)
-            if (_matchesFilter(items[i])) i,
-        ];
-        final canPopNow =
-            _allowPop || (!_savingAll && !widget.session.hasUnappliedWork);
-        return PopScope<void>(
-          canPop: canPopNow,
-          onPopInvokedWithResult: (didPop, _) {
-            if (!didPop) unawaited(_requestClose());
-          },
-          child: Scaffold(
-            backgroundColor: Theme.of(context).colorScheme.surface,
-            body: PageHeaderInset(
-              topInset: topInset,
-              child: Stack(
-                children: [
-                  Positioned.fill(
-                    child: AppPageContentTransition(
-                      child: LayoutBuilder(
-                        builder: (context, constraints) {
-                          final maxWidth = AppDesignTokens.of(
-                            context,
-                          ).readableContentMaxWidth;
-                          final horizontalPadding = math.max(
-                            16.0,
-                            (constraints.maxWidth - maxWidth) / 2,
-                          );
-                          return ListView.builder(
-                            key: const ValueKey<String>(
-                              'batch_metadata_results_list',
-                            ),
-                            padding: EdgeInsets.fromLTRB(
-                              horizontalPadding,
-                              topInset,
-                              horizontalPadding,
-                              78 +
-                                  MediaQuery.paddingOf(context).bottom +
-                                  MobileOverlayInset.of(context),
-                            ),
-                            itemCount: visibleIndices.length,
-                            itemBuilder: (context, listIndex) {
-                              final index = visibleIndices[listIndex];
-                              final item = items[index];
-                              final entry = item.entry;
-                              final targetKey =
-                                  AudioLibraryCategorySnapshot.targetKey(
-                                    entry.target,
-                                  );
-                              final title = entry.detail.workTitle.isNotEmpty
-                                  ? entry.detail.workTitle
-                                  : entry.title;
-                              final isExcluded = item.isExcluded;
-                              final isApplied =
-                                  item.status ==
-                                  DlsiteMetadataBatchLookupStatus.applied;
-                              final cs = Theme.of(context).colorScheme;
-                              final isWindows =
-                                  defaultTargetPlatform ==
-                                  TargetPlatform.windows;
-                              void toggleExcluded() {
-                                if (!_savingAll && !isApplied) {
-                                  widget.session.toggleExcluded(index);
-                                }
-                              }
-
-                              Widget row = Opacity(
-                                opacity: isExcluded ? 0.38 : 1.0,
-                                child: FileTreeRow(
-                                  key: ValueKey<String>(
-                                    'batch_metadata_result_$index',
-                                  ),
-                                  minHeight: 48,
-                                  verticalPadding: 2,
-                                  titleMaxLines: 2,
-                                  reserveSubtitleSpace: true,
-                                  title: title,
-                                  subtitle: entry.detail.rjCode.isEmpty
-                                      ? null
-                                      : entry.detail.rjCode,
-                                  trailing: Row(
-                                    mainAxisSize: MainAxisSize.min,
-                                    children: [
-                                      _BatchMetadataStatusIcon(
-                                        key: ValueKey<String>(
-                                          'batch_metadata_status_$index',
-                                        ),
-                                        status: item.status,
-                                        isExcluded: isExcluded,
-                                      ),
-                                      if (isWindows && !isApplied)
-                                        IconButton(
-                                          key: ValueKey<String>(
-                                            'batch_metadata_exclude_$index',
-                                          ),
-                                          tooltip: i18n.tr(
-                                            isExcluded
-                                                ? 'batch_metadata_action_restore'
-                                                : 'batch_metadata_action_exclude',
-                                          ),
-                                          onPressed: _savingAll
-                                              ? null
-                                              : toggleExcluded,
-                                          icon: Icon(
-                                            isExcluded
-                                                ? Icons.undo_rounded
-                                                : Icons.block_rounded,
-                                          ),
-                                        ),
-                                    ],
-                                  ),
-                                  onTap: isExcluded || isApplied
-                                      ? null
-                                      : () => _handleItemTap(index),
-                                ),
+    final session = widget.session;
+    final total = session.itemCount;
+    final done = session.completedLookupCount;
+    final confirmed = session.confirmedCount + session.appliedCount;
+    final colorScheme = Theme.of(context).colorScheme;
+    final visibleIndices = session.filteredIndices(_filter);
+    final canPopNow =
+        _allowPop || (!_savingAll && !widget.session.hasUnappliedWork);
+    return PopScope<void>(
+      canPop: canPopNow,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) unawaited(_requestClose());
+      },
+      child: Scaffold(
+        backgroundColor: Theme.of(context).colorScheme.surface,
+        body: PageHeaderInset(
+          topInset: topInset,
+          child: Stack(
+            children: [
+              Positioned.fill(
+                child: AppPageContentTransition(
+                  child: LayoutBuilder(
+                    builder: (context, constraints) {
+                      final maxWidth = AppDesignTokens.of(
+                        context,
+                      ).readableContentMaxWidth;
+                      final horizontalPadding = math.max(
+                        16.0,
+                        (constraints.maxWidth - maxWidth) / 2,
+                      );
+                      return ListView.builder(
+                        key: const ValueKey<String>(
+                          'batch_metadata_results_list',
+                        ),
+                        padding: EdgeInsets.fromLTRB(
+                          horizontalPadding,
+                          topInset,
+                          horizontalPadding,
+                          78 +
+                              MediaQuery.paddingOf(context).bottom +
+                              MobileOverlayInset.of(context),
+                        ),
+                        itemCount: visibleIndices?.length ?? total,
+                        itemBuilder: (context, listIndex) {
+                          final index = visibleIndices?[listIndex] ?? listIndex;
+                          final item = session.itemAt(index);
+                          final entry = item.entry;
+                          final targetKey =
+                              AudioLibraryCategorySnapshot.targetKey(
+                                entry.target,
                               );
-                              if (isApplied) {
-                                return row;
-                              }
-                              if (isWindows) {
-                                return UnifiedContextMenuRegion(
-                                  key: ValueKey<String>(
-                                    'batch_metadata_context_$targetKey',
+                          final title = display.resolve(
+                            workTitle: entry.detail.workTitle.trim().isEmpty
+                                ? entry.title
+                                : entry.detail.workTitle,
+                            folderName: PathDisplay.fileName(
+                              entry.target.targetPath,
+                              withoutExtension:
+                                  !entry.target.isLibraryRootFolder,
+                            ),
+                          );
+                          final isExcluded = item.isExcluded;
+                          final isApplied =
+                              item.status ==
+                              DlsiteMetadataBatchLookupStatus.applied;
+                          final cs = Theme.of(context).colorScheme;
+                          final isWindows =
+                              defaultTargetPlatform == TargetPlatform.windows;
+                          void toggleExcluded() {
+                            if (!_savingAll && !isApplied) {
+                              widget.session.toggleExcluded(index);
+                            }
+                          }
+
+                          Widget row = Opacity(
+                            opacity: isExcluded ? 0.38 : 1.0,
+                            child: FileTreeRow(
+                              key: ValueKey<String>(
+                                'batch_metadata_result_$index',
+                              ),
+                              minHeight: 48,
+                              verticalPadding: 2,
+                              titleMaxLines: 2,
+                              reserveSubtitleSpace: true,
+                              title: title,
+                              subtitle: entry.detail.rjCode.isEmpty
+                                  ? null
+                                  : entry.detail.rjCode,
+                              trailing: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  _BatchMetadataStatusIcon(
+                                    key: ValueKey<String>(
+                                      'batch_metadata_status_$index',
+                                    ),
+                                    status: item.status,
+                                    isExcluded: isExcluded,
                                   ),
-                                  enabled: !_savingAll,
-                                  shape: const RoundedRectangleBorder(
-                                    borderRadius: FileTreeRow.borderRadius,
-                                  ),
-                                  buildEntries: () => [
-                                    if (!isExcluded &&
-                                        item.status !=
-                                            DlsiteMetadataBatchLookupStatus
-                                                .searching)
-                                      UnifiedMenuEntry.action(
-                                        value: () =>
-                                            unawaited(_handleItemTap(index)),
-                                        icon: item.isReviewable
-                                            ? Icons.rate_review_rounded
-                                            : Icons.refresh_rounded,
-                                        label: i18n.tr(
-                                          item.isReviewable
-                                              ? 'dlsite_review_title'
-                                              : 'retry',
-                                        ),
+                                  if (isWindows && !isApplied)
+                                    IconButton(
+                                      key: ValueKey<String>(
+                                        'batch_metadata_exclude_$index',
                                       ),
-                                    UnifiedMenuEntry.action(
-                                      value: toggleExcluded,
-                                      icon: isExcluded
-                                          ? Icons.undo_rounded
-                                          : Icons.block_rounded,
-                                      label: i18n.tr(
+                                      tooltip: i18n.tr(
                                         isExcluded
                                             ? 'batch_metadata_action_restore'
                                             : 'batch_metadata_action_exclude',
                                       ),
+                                      onPressed: _savingAll
+                                          ? null
+                                          : toggleExcluded,
+                                      icon: Icon(
+                                        isExcluded
+                                            ? Icons.undo_rounded
+                                            : Icons.block_rounded,
+                                      ),
                                     ),
-                                  ],
-                                  child: row,
-                                );
-                              }
-                              final actionLabel = i18n.tr(
-                                isExcluded
-                                    ? 'batch_metadata_action_restore'
-                                    : 'batch_metadata_action_exclude',
-                              );
-                              return SwipeRevealCard(
-                                key: ValueKey<String>(
-                                  'batch_metadata_swipe_$targetKey',
-                                ),
-                                enabled: !_savingAll,
-                                shape: const RoundedRectangleBorder(
-                                  borderRadius: FileTreeRow.borderRadius,
-                                ),
-                                closedColor: cs.surface,
-                                destructive: !isExcluded,
-                                primaryActionIcon: isExcluded
-                                    ? Icons.undo_rounded
-                                    : Icons.block_rounded,
-                                actionLabel: actionLabel,
-                                removeTooltip: actionLabel,
-                                onRemove: toggleExcluded,
-                                child: row,
-                              );
-                            },
-                          ).withWindowsSmoothScroll();
-                        },
-                      ),
-                    ),
-                  ),
-                  Positioned(
-                    top: 0,
-                    left: 0,
-                    right: 0,
-                    child: TopPageHeader(
-                      key: const ValueKey<String>(
-                        'batch_metadata_results_header',
-                      ),
-                      topCapsuleChild: Row(
-                        spacing: AppSpacing.xs,
-                        children: [
-                          HeaderFloatingButton(
-                            child: AppHeaderBackButton(
-                              enabled: !_savingAll,
-                              onPressed: _requestClose,
-                            ),
-                          ),
-                          Expanded(
-                            child: HeaderTopCapsule(
-                              title: i18n.tr('batch_metadata'),
-                              leading: Icon(
-                                Icons.cloud_download_rounded,
-                                color: colorScheme.primary,
-                                size: AppPageHeaderMetrics.titleIconSize,
+                                ],
                               ),
-                              data: i18n.tr('batch_results_progress', {
-                                'done': '$done',
-                                'total': '${items.length}',
-                                'confirmed': '$confirmed',
-                              }),
-                              compactData: '$done/${items.length}·$confirmed',
-                            ),
-                          ),
-                        ],
-                      ),
-                      titleWidget:
-                          HeaderSegmentedCategoryBar<_BatchResultsFilter>(
-                            items: _BatchResultsFilter.values,
-                            selected: _filter,
-                            onSelected: (filter) =>
-                                setState(() => _filter = filter),
-                            labelBuilder: (filter) =>
-                                i18n.tr('batch_filter_${filter.name}'),
-                            accentColor: colorScheme.primary,
-                          ),
-                      trailing: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        spacing: AppSpacing.xs,
-                        children: [
-                          HeaderFloatingButton(
-                            child: IconButton(
-                              key: const ValueKey<String>(
-                                'batch_metadata_confirm_found',
-                              ),
-                              icon: const Icon(Icons.done_all_rounded),
-                              tooltip: i18n.tr('batch_results_confirm_found'),
-                              onPressed:
-                                  _savingAll ||
-                                      session.exactMatchFoundCount == 0
+                              onTap: isExcluded || isApplied
                                   ? null
-                                  : session.confirmAllMatched,
+                                  : () => _handleItemTap(index),
                             ),
-                          ),
-                          if (session.failedLookupCount > 0)
-                            HeaderFloatingButton(
-                              child: IconButton(
-                                key: const ValueKey<String>(
-                                  'batch_metadata_retry_failed',
-                                ),
-                                icon: const Icon(Icons.refresh_rounded),
-                                tooltip: i18n.tr('batch_results_retry_failed'),
-                                onPressed: _savingAll
-                                    ? null
-                                    : session.retryAllFailed,
+                          );
+                          if (isApplied) {
+                            return row;
+                          }
+                          if (isWindows) {
+                            return UnifiedContextMenuRegion(
+                              key: ValueKey<String>(
+                                'batch_metadata_context_$targetKey',
                               ),
+                              enabled: !_savingAll,
+                              shape: const RoundedRectangleBorder(
+                                borderRadius: FileTreeRow.borderRadius,
+                              ),
+                              buildEntries: () => [
+                                if (!isExcluded &&
+                                    item.status !=
+                                        DlsiteMetadataBatchLookupStatus
+                                            .searching)
+                                  UnifiedMenuEntry.action(
+                                    value: () =>
+                                        unawaited(_handleItemTap(index)),
+                                    icon: item.isReviewable
+                                        ? Icons.rate_review_rounded
+                                        : Icons.refresh_rounded,
+                                    label: i18n.tr(
+                                      item.isReviewable
+                                          ? 'dlsite_review_title'
+                                          : 'retry',
+                                    ),
+                                  ),
+                                UnifiedMenuEntry.action(
+                                  value: toggleExcluded,
+                                  icon: isExcluded
+                                      ? Icons.undo_rounded
+                                      : Icons.block_rounded,
+                                  label: i18n.tr(
+                                    isExcluded
+                                        ? 'batch_metadata_action_restore'
+                                        : 'batch_metadata_action_exclude',
+                                  ),
+                                ),
+                              ],
+                              child: row,
+                            );
+                          }
+                          final actionLabel = i18n.tr(
+                            isExcluded
+                                ? 'batch_metadata_action_restore'
+                                : 'batch_metadata_action_exclude',
+                          );
+                          return SwipeRevealCard(
+                            key: ValueKey<String>(
+                              'batch_metadata_swipe_$targetKey',
                             ),
-                        ],
-                      ),
-                    ),
+                            enabled: !_savingAll,
+                            shape: const RoundedRectangleBorder(
+                              borderRadius: FileTreeRow.borderRadius,
+                            ),
+                            closedColor: cs.surface,
+                            destructive: !isExcluded,
+                            primaryActionIcon: isExcluded
+                                ? Icons.undo_rounded
+                                : Icons.block_rounded,
+                            actionLabel: actionLabel,
+                            removeTooltip: actionLabel,
+                            onRemove: toggleExcluded,
+                            child: row,
+                          );
+                        },
+                      ).withWindowsSmoothScroll();
+                    },
                   ),
-                  Positioned(
-                    right: 16,
-                    bottom:
-                        16 +
-                        MediaQuery.paddingOf(context).bottom +
-                        MobileOverlayInset.of(context),
-                    child: AppPageContentTransition(
-                      child: HeaderFloatingActionPill(
-                        pillKey: const ValueKey<String>(
-                          'batch_metadata_results_done',
-                        ),
-                        icon: Icons.check_rounded,
-                        label: i18n.tr('batch_results_save_count', {
-                          'count': widget.session.confirmedCount.toString(),
-                        }),
-                        loading: _savingAll,
-                        onTap: _savingAll || widget.session.hasPendingLookups
-                            ? null
-                            : _saveAll,
-                      ),
-                    ),
-                  ),
-                ],
+                ),
               ),
-            ),
+              Positioned(
+                top: 0,
+                left: 0,
+                right: 0,
+                child: TopPageHeader(
+                  key: const ValueKey<String>('batch_metadata_results_header'),
+                  topCapsuleChild: Row(
+                    spacing: AppSpacing.xs,
+                    children: [
+                      HeaderFloatingButton(
+                        child: AppHeaderBackButton(
+                          enabled: !_savingAll,
+                          onPressed: _requestClose,
+                        ),
+                      ),
+                      Expanded(
+                        child: HeaderTopCapsule(
+                          title: i18n.tr('batch_metadata'),
+                          leading: Icon(
+                            Icons.cloud_download_rounded,
+                            color: colorScheme.primary,
+                            size: AppPageHeaderMetrics.titleIconSize,
+                          ),
+                          data: i18n.tr('batch_results_progress', {
+                            'done': '$done',
+                            'total': '$total',
+                            'confirmed': '$confirmed',
+                          }),
+                          compactData: '$done/$total·$confirmed',
+                        ),
+                      ),
+                    ],
+                  ),
+                  titleWidget:
+                      HeaderSegmentedCategoryBar<DlsiteMetadataBatchFilter>(
+                        items: DlsiteMetadataBatchFilter.values,
+                        selected: _filter,
+                        onSelected: (filter) =>
+                            setState(() => _filter = filter),
+                        labelBuilder: (filter) =>
+                            i18n.tr('batch_filter_${filter.name}'),
+                        accentColor: colorScheme.primary,
+                      ),
+                  trailing: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    spacing: AppSpacing.xs,
+                    children: [
+                      HeaderFloatingButton(
+                        child: IconButton(
+                          key: const ValueKey<String>(
+                            'batch_metadata_confirm_found',
+                          ),
+                          icon: const Icon(Icons.done_all_rounded),
+                          tooltip: i18n.tr('batch_results_confirm_found'),
+                          onPressed:
+                              _savingAll || session.exactMatchFoundCount == 0
+                              ? null
+                              : session.confirmAllMatched,
+                        ),
+                      ),
+                      if (session.failedLookupCount > 0)
+                        HeaderFloatingButton(
+                          child: IconButton(
+                            key: const ValueKey<String>(
+                              'batch_metadata_retry_failed',
+                            ),
+                            icon: const Icon(Icons.refresh_rounded),
+                            tooltip: i18n.tr('batch_results_retry_failed'),
+                            onPressed: _savingAll
+                                ? null
+                                : session.retryAllFailed,
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+              ),
+              Positioned(
+                right: 16,
+                bottom:
+                    16 +
+                    MediaQuery.paddingOf(context).bottom +
+                    MobileOverlayInset.of(context),
+                child: AppPageContentTransition(
+                  child: HeaderFloatingActionPill(
+                    pillKey: const ValueKey<String>(
+                      'batch_metadata_results_done',
+                    ),
+                    icon: Icons.check_rounded,
+                    label: i18n.tr('batch_results_save_count', {
+                      'count': widget.session.confirmedCount.toString(),
+                    }),
+                    loading: _savingAll,
+                    onTap: _savingAll || widget.session.hasPendingLookups
+                        ? null
+                        : _saveAll,
+                  ),
+                ),
+              ),
+            ],
           ),
-        );
-      },
+        ),
+      ),
     );
   }
 }

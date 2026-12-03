@@ -55,8 +55,10 @@ class NativeVideoOutputRegistryTest {
     @Test
     fun `new owner detaches old output and stale refresh cannot reclaim it`() {
         val player = FakePlayer(playing = true)
-        val oldOutput = FakeOutput()
         val newOutput = FakeOutput()
+        val oldOutput = FakeOutput { next ->
+            if (next == null) assertSame(player, newOutput.player)
+        }
         val registry = NativeVideoOutputRegistry<FakePlayer>(
             playerForSession = { player },
             shouldKeepScreenOn = FakePlayer::playing
@@ -141,6 +143,23 @@ class NativeVideoOutputRegistryTest {
     }
 
     @Test
+    fun `retired player cleanup does not detach a replacement player`() {
+        val original = FakePlayer(playing = true)
+        var player = original
+        val output = FakeOutput()
+        val registry = NativeVideoOutputRegistry<FakePlayer>({ player }, FakePlayer::playing)
+        registry.register("session", "owner", output)
+
+        val replacement = FakePlayer(playing = true)
+        player = replacement
+        registry.refreshSession("session")
+        registry.detachPlayer("session", original)
+
+        assertSame(replacement, output.player)
+        assertTrue(output.screenKeptOn)
+    }
+
+    @Test
     fun `screen off or hidden window detaches surface while retaining registration and rebinds when visible`() {
         val player = FakePlayer(playing = true)
         val output = FakeOutput()
@@ -173,7 +192,9 @@ class NativeVideoOutputRegistryTest {
 
 private data class FakePlayer(var playing: Boolean)
 
-private class FakeOutput : NativeVideoOutputBinding<FakePlayer> {
+private class FakeOutput(
+    private val onBind: (FakePlayer?) -> Unit = {}
+) : NativeVideoOutputBinding<FakePlayer> {
     override var isViewVisible: Boolean = true
     var player: FakePlayer? = null
     var screenKeptOn: Boolean = false
@@ -182,6 +203,7 @@ private class FakeOutput : NativeVideoOutputBinding<FakePlayer> {
     override fun bindPlayer(player: FakePlayer?) {
         this.player = player
         boundPlayers += player
+        onBind(player)
     }
 
     override fun setKeepScreenOn(keepScreenOn: Boolean) {

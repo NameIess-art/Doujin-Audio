@@ -17,7 +17,6 @@ import '../../../../core/app_language.dart';
 import '../../../../core/logging/app_log_service.dart';
 import '../../../../core/media/audio_detail.dart';
 import '../../../../core/media/music_track.dart';
-import '../../../../core/media/path_display.dart';
 import '../../../../core/ui/ui_interaction_coordinator.dart';
 import '../../../../core/ui/undoable_removal_service.dart';
 import '../../../../core/ui/visual_settings_providers.dart';
@@ -65,7 +64,7 @@ class PlaybackQueueAudioEditPage extends ConsumerStatefulWidget {
 
 class _PlaybackQueueAudioEditPageState
     extends ConsumerState<PlaybackQueueAudioEditPage>
-    with SingleTickerProviderStateMixin {
+    with TickerProviderStateMixin {
   final _addedQueueScrollController = WindowsSmoothScrollController();
   final _addedQueueSectionKey = GlobalKey();
   final _addedTrees = <String, _QueueEditorTree>{};
@@ -103,7 +102,7 @@ class _PlaybackQueueAudioEditPageState
   void initState() {
     super.initState();
     _treeMotion = _QueueExpansionMotion(this, () {
-      if (mounted && !_didPop) setState(_treeMotion.finish);
+      if (mounted && !_didPop) setState(() {});
     });
     _addedQueueScrollController.addListener(_loadNearQueueEnd);
   }
@@ -1301,14 +1300,13 @@ class _QueueExpansionMotion {
 
   final FileTreeExpansionMotion<_QueueBranch, _QueueChildRow> _motion;
 
-  bool get hasActiveMotion => _motion.branch != null;
+  bool get hasActiveMotion => _motion.hasActiveMotion;
 
   bool isClosingRoot(String id) =>
       _motion.isClosing((entryId: id, folderKey: null));
 
   void openRoot(String id) {
-    finish();
-    _motion.start((entryId: id, folderKey: null));
+    _motion.start((entryId: id, folderKey: null), scope: id);
   }
 
   void toggleRoot(
@@ -1320,8 +1318,6 @@ class _QueueExpansionMotion {
     final tree = trees[id]!;
     final branch = (entryId: id, folderKey: null);
     final opening = _motion.isClosing(branch);
-    final progress = _motion.progressFor(branch);
-    _motion.finish(complete: !opening);
 
     void close() {
       trees.remove(id);
@@ -1329,15 +1325,20 @@ class _QueueExpansionMotion {
     }
 
     if (opening) {
-      if (animate) _motion.start(branch, from: progress);
+      if (animate) {
+        _motion.start(branch, scope: id);
+      } else {
+        _motion.finishBranch(branch, complete: false);
+      }
     } else if (animate && tree.projectedRows.isNotEmpty) {
       _motion.start(
         branch,
+        scope: id,
         outgoing: tree.projectedRows,
-        from: progress,
         onFinish: close,
       );
     } else {
+      _motion.finishBranch(branch, complete: false);
       close();
     }
   }
@@ -1349,13 +1350,15 @@ class _QueueExpansionMotion {
     bool animate,
   ) {
     final branch = (entryId: id, folderKey: folder.key);
-    final progress = _motion.progressFor(branch);
-    finish();
     final outgoing = tree.expanded.contains(folder.key)
         ? tree.projectedRows
         : null;
     tree.toggle(folder);
-    if (animate) _motion.start(branch, outgoing: outgoing, from: progress);
+    if (animate) {
+      _motion.start(branch, scope: id, outgoing: outgoing);
+    } else {
+      _motion.finishBranch(branch);
+    }
   }
 
   List<_QueueChildRow> project(
@@ -1363,10 +1366,10 @@ class _QueueExpansionMotion {
     String id,
     List<_QueueChildRow> rows,
   ) {
-    if (_motion.branch?.entryId != id) return rows;
     return _motion.project(
       context,
       rows,
+      scope: id,
       parentIndex: (rows, branch) {
         if (branch.folderKey == null) return -1;
         final index = rows.indexWhere(
@@ -1380,12 +1383,7 @@ class _QueueExpansionMotion {
   }
 
   Widget wrap(String id, int childIndex, Widget child, {Key? key}) =>
-      _motion.wrap(
-        childIndex,
-        child,
-        key: key,
-        active: _motion.branch?.entryId == id,
-      );
+      _motion.wrap(childIndex, child, key: key, scope: id);
 
   void pause() => _motion.pause();
   void finish() => _motion.finish();
@@ -2084,7 +2082,7 @@ class _QueueAudioSourceList extends ConsumerStatefulWidget {
 }
 
 class _QueueAudioSourceListState extends ConsumerState<_QueueAudioSourceList>
-    with SingleTickerProviderStateMixin {
+    with TickerProviderStateMixin {
   final ScrollController _scrollController =
       defaultTargetPlatform == TargetPlatform.windows
       ? WindowsSmoothScrollController()
@@ -2106,7 +2104,7 @@ class _QueueAudioSourceListState extends ConsumerState<_QueueAudioSourceList>
   void initState() {
     super.initState();
     _treeMotion = _QueueExpansionMotion(this, () {
-      if (mounted) setState(_treeMotion.finish);
+      if (mounted) setState(() {});
     });
   }
 
@@ -2794,50 +2792,28 @@ class _QueueAudioRowState extends ConsumerState<_QueueAudioRow> {
   }
 
   String _workTitle(WidgetRef ref, MusicTrack track) {
+    final paths = ref.read(audioPathCoordinatorProvider);
     if (track.isRemoteMedia) {
-      return ref.read(audioPathCoordinatorProvider).workTitleForTrack(track);
+      return paths.workTitleForTrack(track, display: widget.workNameDisplay);
     }
 
     final workRootPath = widget.workRootPath;
-    final AudioDetailTarget resolvedTarget;
-    if (workRootPath != null) {
-      if (widget.workNameDisplay != WorkNameDisplay.workTitle) {
-        if (track.isSingle) {
-          return PathDisplay.fileName(track.path, withoutExtension: true);
-        }
-        return _folderDisplayTitle(workRootPath, track);
-      }
-      resolvedTarget = AudioDetailTarget.libraryRootFolder(workRootPath);
-    } else {
-      resolvedTarget = ref
-          .read(libraryFacadeProvider)
-          .audioDetailTargetForTrack(track);
-    }
-
-    if (widget.workNameDisplay == WorkNameDisplay.workTitle) {
-      final title = ref.watch(
-        libraryDetailForTargetProvider(
-          resolvedTarget,
-        ).select((detail) => detail.value?.workTitle.trim() ?? ''),
-      );
-      if (title.isNotEmpty) return title;
-    }
-
-    if (track.isSingle) {
-      return PathDisplay.fileName(track.path, withoutExtension: true);
-    }
-    return _folderDisplayTitle(resolvedTarget.targetPath, track);
-  }
-
-  String _folderDisplayTitle(String folderPath, MusicTrack track) {
-    final folder = PathDisplay.folderName(folderPath);
-    final groupTitle = track.groupTitle.trim();
-    if (folder.isNotEmpty) {
-      return groupTitle.toLowerCase() == folder.toLowerCase()
-          ? groupTitle
-          : folder;
-    }
-    return groupTitle.isNotEmpty ? groupTitle : track.displayName;
+    final target = workRootPath == null
+        ? paths.library.audioDetailTargetForTrack(track)
+        : AudioDetailTarget.libraryRootFolder(workRootPath);
+    final title = widget.workNameDisplay == WorkNameDisplay.workTitle
+        ? ref.watch(
+            libraryDetailForTargetProvider(
+              target,
+            ).select((detail) => detail.value?.workTitle),
+          )
+        : null;
+    return paths.workTitleForTrack(
+      track,
+      display: widget.workNameDisplay,
+      target: target,
+      workTitle: title,
+    );
   }
 }
 

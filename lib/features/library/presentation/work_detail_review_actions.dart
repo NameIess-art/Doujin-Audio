@@ -6,6 +6,7 @@ import '../../../core/media/audio_detail.dart';
 import '../../../core/media/path_display.dart';
 import '../../../core/widgets/app_feedback.dart';
 import '../../../core/widgets/work_review_panel.dart';
+import '../../settings/presentation/settings_providers.dart';
 import '../application/audio_detail_repository.dart';
 import 'library_providers.dart';
 
@@ -73,14 +74,17 @@ Future<AudioDetail?> openLocalWorkReviewEditor(
     }
   }
   if (!context.mounted) return null;
-  final resolvedTitle = detail.workTitle.trim().isNotEmpty
-      ? detail.workTitle.trim()
-      : (fallbackTitle.trim().isNotEmpty
-            ? fallbackTitle.trim()
-            : PathDisplay.fileName(
+  final resolvedTitle = ref
+      .read(workNameDisplayProvider)
+      .resolve(
+        workTitle: detail.workTitle,
+        folderName: target.targetPath.isNotEmpty
+            ? PathDisplay.fileName(
                 target.targetPath,
                 withoutExtension: !target.isLibraryRootFolder,
-              ));
+              )
+            : fallbackTitle,
+      );
   final draft = await showWorkReviewEditPanel(
     context: context,
     workTitle: resolvedTitle,

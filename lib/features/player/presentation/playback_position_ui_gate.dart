@@ -19,12 +19,17 @@ class PlaybackPositionUiGate extends ChangeNotifier {
     this.deferDuringInteraction = true,
     this.includeBufferedPosition = true,
     this.alignToFrame = false,
+    bool animatePosition = false,
   }) : _session = session,
        _interactionCoordinator =
            interactionCoordinator ?? UiInteractionCoordinator.instance,
        _value = session.progress {
     _publishedValue = _value;
     _clock.start();
+    if (animatePosition) {
+      _positionTicker = Ticker(_tickDisplayPosition);
+      _restartPositionAnimation(reanchor: true);
+    }
     _bindSession();
     _interactionCoordinator.addListener(_handleInteractionChanged);
   }
@@ -49,12 +54,27 @@ class PlaybackPositionUiGate extends ChangeNotifier {
   bool _postFramePublishForce = false;
   int? _lastNotifyMs;
   int _sessionGeneration = 0;
+  static const _maximumPredictionAge = Duration(milliseconds: 750);
+  Ticker? _positionTicker;
+  bool _positionAnimationEnabled = true;
+  Duration? _animatedPosition;
+  Duration? _publishedAnimatedPosition;
+  Duration _tickerElapsed = Duration.zero;
+  Duration _sampleAt = Duration.zero;
 
   PlaybackPositionUiSnapshot get value => _value;
+  Duration get displayPosition => _animatedPosition ?? _value.position;
+
+  set positionAnimationEnabled(bool enabled) {
+    if (_positionTicker == null || _positionAnimationEnabled == enabled) return;
+    _positionAnimationEnabled = enabled;
+    _restartPositionAnimation(reanchor: true);
+    _publish(force: true);
+  }
 
   /// Reads the committed seek position before its progress event is delivered.
   void syncPosition(Duration position) {
-    _updateValue(_value.copyWith(position: position));
+    _updateValue(_value.copyWith(position: position), reanchor: true);
   }
 
   bool get tickerModeEnabled => _tickerModeEnabled;
@@ -62,7 +82,8 @@ class PlaybackPositionUiGate extends ChangeNotifier {
   set tickerModeEnabled(bool enabled) {
     if (_tickerModeEnabled == enabled) return;
     _tickerModeEnabled = enabled;
-    if (enabled && _dirty) {
+    _restartPositionAnimation(reanchor: true);
+    if (enabled && (_dirty || _positionTicker != null)) {
       _publish(force: true);
     }
   }
@@ -73,6 +94,10 @@ class PlaybackPositionUiGate extends ChangeNotifier {
         _session.id != session.id ||
         _session.progressStream != session.progressStream;
     final trackChanged = _session.currentTrackPath != session.currentTrackPath;
+    final playbackChanged =
+        _session.effectivePlaying != session.effectivePlaying ||
+        _session.state.processing != session.state.processing ||
+        _session.effectiveSpeed != session.effectiveSpeed;
     _session = session;
     if (streamsChanged) {
       _sessionGeneration++;
@@ -81,20 +106,22 @@ class PlaybackPositionUiGate extends ChangeNotifier {
       _value = session.progress;
       _dirty = false;
       _bindSession();
+      _restartPositionAnimation(reanchor: true);
       _publish(force: true);
     } else {
       final nextValue = _value.copyWith(
-        position: trackChanged ? session.position : null,
+        position: trackChanged || (playbackChanged && _positionTicker != null)
+            ? session.position
+            : null,
         duration: session.duration,
         bufferedPosition: session.bufferedPosition,
       );
-      if (_value != nextValue) {
-        if (trackChanged) {
-          _value = nextValue;
-          _publish(force: true);
-        } else {
-          _updateValue(nextValue);
-        }
+      if (trackChanged) {
+        _value = nextValue;
+        _restartPositionAnimation(reanchor: true);
+        _publish(force: true);
+      } else {
+        _updateValue(nextValue, reanchor: playbackChanged);
       }
     }
   }
@@ -105,7 +132,8 @@ class PlaybackPositionUiGate extends ChangeNotifier {
       if (_disposed || generation != _sessionGeneration) return;
       if (includeBufferedPosition) {
         _updateValue(sample);
-      } else if (_value.position != sample.position ||
+      } else if (sample.isDiscontinuous ||
+          _value.position != sample.position ||
           _value.duration != sample.duration) {
         _updateValue(
           sample.copyWith(bufferedPosition: _value.bufferedPosition),
@@ -119,9 +147,29 @@ class PlaybackPositionUiGate extends ChangeNotifier {
     _progressSub = null;
   }
 
-  void _updateValue(PlaybackPositionUiSnapshot nextValue) {
-    if (_value == nextValue) return;
+  void _updateValue(
+    PlaybackPositionUiSnapshot nextValue, {
+    bool reanchor = false,
+  }) {
+    if (_value == nextValue &&
+        !((reanchor || nextValue.isDiscontinuous) && _positionTicker != null)) {
+      return;
+    }
+    final previousValue = _value;
     _value = nextValue;
+    if (reanchor ||
+        nextValue.isDiscontinuous ||
+        previousValue.position != nextValue.position ||
+        previousValue.duration != nextValue.duration) {
+      _restartPositionAnimation(
+        reanchor:
+            reanchor ||
+            nextValue.isDiscontinuous ||
+            nextValue.position < previousValue.position ||
+            nextValue.duration != previousValue.duration ||
+            nextValue.position - displayPosition > _maximumPredictionAge,
+      );
+    }
     _dirty = true;
     if (_pendingPublish != null) return;
     final pending = _pendingPublish = Object();
@@ -140,7 +188,8 @@ class PlaybackPositionUiGate extends ChangeNotifier {
       _pendingPublish = null;
       _cancelScheduledFlush();
     }
-    if (_value == _publishedValue) {
+    if (_value == _publishedValue &&
+        _animatedPosition == _publishedAnimatedPosition) {
       _dirty = false;
       return;
     }
@@ -184,7 +233,59 @@ class PlaybackPositionUiGate extends ChangeNotifier {
     _dirty = false;
     _lastNotifyMs = now;
     _publishedValue = _value;
+    _publishedAnimatedPosition = _animatedPosition;
     notifyListeners();
+  }
+
+  bool get _isUiActive =>
+      _tickerModeEnabled &&
+      !(deferDuringInteraction && _interactionCoordinator.isInteracting);
+
+  void _restartPositionAnimation({required bool reanchor}) {
+    final ticker = _positionTicker;
+    if (ticker == null) return;
+    final duration = _value.duration;
+    final shouldAnimate =
+        _positionAnimationEnabled &&
+        _isUiActive &&
+        _session.effectivePlaying &&
+        _session.state.processing == PlaybackProcessingStatus.ready &&
+        duration != null &&
+        _value.position < duration;
+    if (reanchor || !shouldAnimate || _value.position > displayPosition) {
+      _animatedPosition = shouldAnimate ? _value.position : null;
+    }
+    if (!shouldAnimate) {
+      ticker.stop();
+      return;
+    }
+    if (!ticker.isActive) {
+      _tickerElapsed = Duration.zero;
+      ticker.start();
+    }
+    _sampleAt = _tickerElapsed;
+  }
+
+  void _tickDisplayPosition(Duration elapsed) {
+    _tickerElapsed = elapsed;
+    final age = elapsed - _sampleAt;
+    if (age > _maximumPredictionAge) {
+      // Stop advancing if native playback has stopped delivering samples.
+      _positionTicker!.stop();
+      return;
+    }
+    final estimatedMicros =
+        _value.position.inMicroseconds +
+        (age.inMicroseconds * _session.effectiveSpeed).round();
+    final duration = _value.duration!;
+    final next = Duration(
+      microseconds: estimatedMicros.clamp(0, duration.inMicroseconds),
+    );
+    if (next > displayPosition) {
+      _animatedPosition = next;
+      _publish(force: true);
+    }
+    if (next >= duration) _positionTicker!.stop();
   }
 
   void _cancelScheduledFlush() {
@@ -223,6 +324,13 @@ class PlaybackPositionUiGate extends ChangeNotifier {
   }
 
   void _handleInteractionChanged() {
+    if (deferDuringInteraction && _positionTicker != null) {
+      if (_isUiActive) {
+        _restartPositionAnimation(reanchor: false);
+      } else {
+        _positionTicker!.stop();
+      }
+    }
     if (!_interactionCoordinator.isInteracting && _dirty) {
       _publish(force: true);
     }
@@ -235,6 +343,7 @@ class PlaybackPositionUiGate extends ChangeNotifier {
     _sessionGeneration++;
     _cancelScheduledFlush();
     _clock.stop();
+    _positionTicker?.dispose();
     _interactionCoordinator.removeListener(_handleInteractionChanged);
     _unbindSession();
     super.dispose();

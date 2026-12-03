@@ -205,8 +205,12 @@ final class LibraryFacade implements LibraryCatalog, PlaybackLibraryCatalog {
       UnmodifiableListView<MusicTrack>(_service.library);
   @override
   int get structureRevision => _service.structureRevision;
+  int get trackLookupRevision => _service.libraryDerivedGeneration;
   @override
   int get contentRevision => _service.contentRevision;
+
+  int _playbackTimeRevision = 0;
+  int get playbackTimeRevision => _playbackTimeRevision;
   @override
   int get coverGeneration => coverArtworkCacheService.generation;
   int get scanRevision => _service.scanGenerationSeed;
@@ -235,6 +239,9 @@ final class LibraryFacade implements LibraryCatalog, PlaybackLibraryCatalog {
   int get scanFailureCount => _service.scanFailureCount;
   AudioLibraryCategorySnapshot? get categorySnapshot =>
       snapshotCacheService.categorySnapshotSync;
+
+  Future<List<MusicTrack>> loadPlaybackStartupTracks(Set<String> paths) =>
+      _persistenceCoordinator.loadPlaybackStartupTracks(paths);
 
   Future<void> loadPersistedState() {
     if (_disposed || state.isInitialized) return Future<void>.value();
@@ -1195,6 +1202,11 @@ final class LibraryFacade implements LibraryCatalog, PlaybackLibraryCatalog {
   }
 
   void _replaceTrackInIndexes(MusicTrack updated) {
+    final previous = _service.libraryByPath[updated.path];
+    if (previous?.lastPlayedAt != updated.lastPlayedAt) {
+      _playbackTimeRevision++;
+    }
+    _service.rememberStagedTrack(updated.path, previous);
     _service.libraryByPath[updated.path] = updated;
     final index = _service.libraryIndexByPath[updated.path];
     if (index != null &&

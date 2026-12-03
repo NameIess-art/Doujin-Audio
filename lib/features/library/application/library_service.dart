@@ -74,6 +74,7 @@ class LibraryService {
   int contentRevision = 0;
   int libraryBatchDepth = 0;
   bool libraryBatchChanged = false;
+  Map<String, MusicTrack?>? stagedOriginalTracks;
   int libraryDerivedGeneration = 0;
   int catalogWriteGeneration = 0;
   final List<MusicTrack> libraryBatchPersistTracks = <MusicTrack>[];
@@ -94,6 +95,10 @@ class LibraryService {
     }
     structureRevision++;
     contentRevision++;
+  }
+
+  void rememberStagedTrack(String path, MusicTrack? previous) {
+    stagedOriginalTracks?.putIfAbsent(path, () => previous);
   }
 
   void _ensureRootIndexes() {
@@ -1190,6 +1195,7 @@ class LibraryService {
         continue;
       }
       final next = current.copyWith(duration: entry.value);
+      rememberStagedTrack(current.path, current);
       library[index] = next;
       libraryByPath[current.path] = next;
       changedTracks[current.path] = next;
@@ -1237,8 +1243,10 @@ class LibraryService {
     markStructureChanged();
   }
 
-  void syncGroupOrderFromLibrary() {
-    final activeGroupKeys = library.map((track) => track.groupKey).toSet();
+  void syncGroupOrderFromLibrary({Map<String, MusicTrack?>? originalTracks}) {
+    final activeGroupKeys = originalTracks == null
+        ? library.map((track) => track.groupKey).toSet()
+        : _groupKeysAfterTrackChanges(originalTracks);
     groupOrder.removeWhere((groupKey) => !activeGroupKeys.contains(groupKey));
     groupOrderSet
       ..clear()
@@ -1246,6 +1254,31 @@ class LibraryService {
     for (final groupKey in activeGroupKeys) {
       if (groupOrderSet.add(groupKey)) groupOrder.add(groupKey);
     }
+  }
+
+  Set<String> _groupKeysAfterTrackChanges(
+    Map<String, MusicTrack?> originalTracks,
+  ) {
+    // Staged writes update the path index immediately. Group buckets retain
+    // their pre-batch membership until the committed snapshot is rebuilt.
+    final countChanges = <String, int>{};
+    for (final entry in originalTracks.entries) {
+      final previous = entry.value?.groupKey;
+      final current = libraryByPath[entry.key]?.groupKey;
+      if (previous == current) continue;
+      if (previous != null) {
+        countChanges.update(previous, (delta) => delta - 1, ifAbsent: () => -1);
+      }
+      if (current != null) {
+        countChanges.update(current, (delta) => delta + 1, ifAbsent: () => 1);
+      }
+    }
+    return {
+      for (final entry in tracksByGroup.entries)
+        if (entry.value.length + (countChanges[entry.key] ?? 0) > 0) entry.key,
+      for (final entry in countChanges.entries)
+        if (entry.value > 0 && !tracksByGroup.containsKey(entry.key)) entry.key,
+    };
   }
 
   void _updateTracksByGroupIncremental({
@@ -1290,6 +1323,7 @@ class LibraryService {
     var didChangeGroupOrder = false;
     for (final track in newTracks) {
       if (libraryByPath.containsKey(track.path)) continue;
+      rememberStagedTrack(track.path, null);
       libraryIndexByPath[track.path] = library.length;
       library.add(track);
       libraryByPath[track.path] = track;
@@ -1307,7 +1341,7 @@ class LibraryService {
       );
     }
     if (libraryBatchDepth > 0) {
-      libraryBatchChanged = true;
+      markStructureChanged();
       if (persist) libraryBatchPersistTracks.addAll(addedTracks);
       return (
         tracks: addedTracks,
@@ -1369,6 +1403,7 @@ class LibraryService {
           !mergedLibraryTrackHasChanges(existing, track)) {
         continue;
       }
+      rememberStagedTrack(nextTrack.path, existing);
       if (existing != null) {
         affectedGroups.add(existing.groupKey);
         replacedPaths.add(existing.path);
@@ -1417,7 +1452,7 @@ class LibraryService {
     }
     final changedTracks = latestChangedByPath.values.toList(growable: false);
     if (libraryBatchDepth > 0) {
-      libraryBatchChanged = true;
+      markStructureChanged();
       if (persist) libraryBatchPersistTracks.addAll(changedTracks);
       return (
         tracks: changedTracks,
@@ -1461,13 +1496,14 @@ class LibraryService {
   ) {
     final removedTracks = <MusicTrack>[];
     var firstRemovedIndex = -1;
-    for (var i = 0; i < library.length; i++) {
-      final track = library[i];
-      if (test(track)) {
-        if (firstRemovedIndex < 0) firstRemovedIndex = i;
-        removedTracks.add(track);
-      }
-    }
+    var index = 0;
+    library.removeWhere((track) {
+      final currentIndex = index++;
+      if (!test(track)) return false;
+      if (firstRemovedIndex < 0) firstRemovedIndex = currentIndex;
+      removedTracks.add(track);
+      return true;
+    });
     if (removedTracks.isEmpty) {
       return (tracks: const <MusicTrack>[], batched: false);
     }
@@ -1477,13 +1513,13 @@ class LibraryService {
     final affectedGroups = <String>{
       for (final track in removedTracks) track.groupKey,
     };
-    library.removeWhere((track) => removedPaths.contains(track.path));
     for (final trackPath in removedPaths) {
+      rememberStagedTrack(trackPath, libraryByPath[trackPath]);
       libraryByPath.remove(trackPath);
       libraryIndexByPath.remove(trackPath);
     }
     if (libraryBatchDepth > 0) {
-      libraryBatchChanged = true;
+      markStructureChanged();
       return (tracks: removedTracks, batched: true);
     }
     if (tracksByGroup.isEmpty || removedTracks.length * 4 >= library.length) {

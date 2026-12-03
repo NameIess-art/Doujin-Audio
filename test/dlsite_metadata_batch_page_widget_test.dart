@@ -116,7 +116,7 @@ void main() {
     }),
   );
 
-  testWidgets('batch results render and update all lookup status icons', (
+  testWidgets('batch results render lookup status and defer covered updates', (
     tester,
   ) async {
     final pending = Completer<List<DlsiteMetadata>>();
@@ -207,9 +207,30 @@ void main() {
       findsOneWidget,
     );
 
+    final navigator = Navigator.of(
+      tester.element(find.byType(DlsiteMetadataBatchResultsPage)),
+    );
+    unawaited(
+      navigator.push<void>(
+        MaterialPageRoute<void>(
+          builder: (_) => const Scaffold(body: Text('Covering route')),
+        ),
+      ),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    final resultsHeader = find.byKey(
+      const ValueKey<String>('batch_metadata_results_header'),
+      skipOffstage: false,
+    );
+    final coveredHeader = tester.widget<TopPageHeader>(resultsHeader);
     pending.complete([resultMetadata('004')]);
     await tester.pump();
     await tester.pump();
+    expect(tester.widget<TopPageHeader>(resultsHeader), same(coveredHeader));
+
+    navigator.pop();
+    await tester.pumpAndSettle();
     expect(
       find.descendant(
         of: find.byKey(const ValueKey<String>('batch_metadata_status_3')),

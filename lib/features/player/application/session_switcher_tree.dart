@@ -27,7 +27,6 @@ typedef _SwitcherRequest = ({
   List<MusicTrack>? customQueueTracks,
   String currentPath,
   int currentQueueIndex,
-  int selectedIndex,
   String? workRoot,
   Map<String, MusicTrack?> resolvedTracks,
   Map<String, String?> workRoots,
@@ -65,44 +64,12 @@ Future<SessionSwitcherTree> prepareSessionSwitcherTree({
       }
     }
   }
-  final orderedTracks = orderTracksForSessionSwitcher(
-    tracks,
-    preserveQueueOrder: queue != null,
-  );
-  final selectedTrack = resolveSessionSwitcherSelectedTrack(
-    displayedTracks: orderedTracks,
-    queueTracks: queue != null ? orderedTracks : customQueueTracks,
-    currentPath: currentPath,
-    currentQueueIndex: currentQueueIndex,
-  );
-  final int selectedIndex;
-  if (queue != null) {
-    final playbackTracks = queue.expandedTracks;
-    final preferredIndex = currentQueueIndex;
-    selectedIndex =
-        preferredIndex >= 0 &&
-            preferredIndex < playbackTracks.length &&
-            selectedTrack != null &&
-            sameSessionSwitcherTrack(
-              playbackTracks[preferredIndex],
-              selectedTrack,
-            )
-        ? preferredIndex
-        : selectedTrack == null
-        ? -1
-        : playbackTracks.indexWhere((track) => identical(track, selectedTrack));
-  } else {
-    selectedIndex = selectedTrack == null
-        ? -1
-        : orderedTracks.indexWhere((track) => identical(track, selectedTrack));
-  }
   final request = (
     tracks: tracks,
     queue: queue,
     customQueueTracks: customQueueTracks,
     currentPath: currentPath,
     currentQueueIndex: currentQueueIndex,
-    selectedIndex: selectedIndex,
     workRoot: workRoot,
     resolvedTracks: resolvedTracks,
     workRoots: workRoots,
@@ -170,6 +137,30 @@ List<SessionSwitcherNode> _buildQueueTree(_SwitcherRequest request) {
     request.tracks,
     preserveQueueOrder: request.queue != null,
   );
+  final playbackTracks = request.queue?.expandedTracks;
+  final selectedTrack = resolveSessionSwitcherSelectedTrack(
+    displayedTracks: tracks,
+    queueTracks: request.queue == null ? request.customQueueTracks : tracks,
+    currentPath: request.currentPath,
+    currentQueueIndex: request.currentQueueIndex,
+  );
+  final preferredIndex = request.currentQueueIndex;
+  int selectedIndex = -1;
+  if (selectedTrack != null) {
+    if (playbackTracks != null &&
+        preferredIndex >= 0 &&
+        preferredIndex < playbackTracks.length &&
+        sameSessionSwitcherTrack(
+          playbackTracks[preferredIndex],
+          selectedTrack,
+        )) {
+      selectedIndex = preferredIndex;
+    } else {
+      selectedIndex = (playbackTracks ?? tracks).indexWhere(
+        (track) => identical(track, selectedTrack),
+      );
+    }
+  }
   final workRoot = request.workRoot;
   final sourceIndices = Map<MusicTrack, int>.identity();
   for (var i = 0; i < request.tracks.length; i++) {
@@ -177,7 +168,6 @@ List<SessionSwitcherNode> _buildQueueTree(_SwitcherRequest request) {
   }
   final root = SessionSwitcherNode.folder('');
   if (request.queue != null) {
-    final selectedQueueIndex = request.selectedIndex;
     var queueIndex = 0;
 
     for (final entry in request.queue!.entries) {
@@ -208,6 +198,8 @@ List<SessionSwitcherNode> _buildQueueTree(_SwitcherRequest request) {
                   ? entry.title
                   : PathDisplay.folderName(entryWorkRoot),
               key: 'queue:${entry.id}',
+              workTrack: firstTrack,
+              workRoot: isAsmrEntry ? null : entryWorkRoot,
             )
           : root;
       if (!identical(parent, root)) {
@@ -225,7 +217,7 @@ List<SessionSwitcherNode> _buildQueueTree(_SwitcherRequest request) {
         trackParent.children.add(
           SessionSwitcherNode.track(
             displayTrack,
-            selected: queueIndex == selectedQueueIndex,
+            selected: queueIndex == selectedIndex,
             queueIndex: queueIndex,
             sourceIndex: queueIndex,
           ),
@@ -244,7 +236,7 @@ List<SessionSwitcherNode> _buildQueueTree(_SwitcherRequest request) {
     parent.children.add(
       SessionSwitcherNode.track(
         track,
-        selected: index == request.selectedIndex,
+        selected: index == selectedIndex,
         queueIndex: index,
         sourceIndex: sourceIndices[track]!,
       ),
@@ -286,22 +278,30 @@ List<String> _queueFolderSegments(
 }
 
 class SessionSwitcherNode {
-  SessionSwitcherNode.folder(this.title, {this.key = ''})
-    : track = null,
-      selected = false,
-      queueIndex = -1,
-      sourceIndex = -1;
+  SessionSwitcherNode.folder(
+    this.title, {
+    this.key = '',
+    this.workTrack,
+    this.workRoot,
+  }) : track = null,
+       selected = false,
+       queueIndex = -1,
+       sourceIndex = -1;
 
   SessionSwitcherNode.track(
     this.track, {
     required this.selected,
     required this.queueIndex,
     required this.sourceIndex,
-  }) : title = track!.displayName,
+  }) : workTrack = null,
+       workRoot = null,
+       title = track!.displayName,
        key = 'track:$queueIndex:${track.path}';
 
   final String title;
   final String key;
+  final MusicTrack? workTrack;
+  final String? workRoot;
   MusicTrack? track;
   final int sourceIndex;
   final bool selected;

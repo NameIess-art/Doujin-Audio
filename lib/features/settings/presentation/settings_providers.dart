@@ -19,3 +19,7 @@ final settingsRepositoryProvider = Provider<SettingsRepository>((ref) {
 final settingsStateProvider = StreamProvider<SettingsState>((ref) {
   return ref.watch(settingsRepositoryProvider).slice.stream;
 });
+
+final workNameDisplayProvider = settingsStateProvider.select(
+  (state) => state.value?.workNameDisplay ?? WorkNameDisplay.workTitle,
+);

@@ -290,6 +290,51 @@ void main() {
 
   for (final platform in [TargetPlatform.android, TargetPlatform.windows]) {
     testWidgets(
+      'adjacent folders keep their own opening and closing progress',
+      (tester) async {
+        final model = AsmrDownloadSelectionModel([
+          _node(
+            'root',
+            children: [
+              _node('A', children: [_node('a1')]),
+              _node('B', children: [_node('b1')]),
+            ],
+          ),
+        ]);
+        await _pumpList(tester, model);
+        final child = find.byKey(const ValueKey('asmr_download_node_a1'));
+        final row = find
+            .ancestor(of: child, matching: find.byType(SizeTransition))
+            .first;
+
+        await tester.tap(find.text('A'));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 80));
+        final openingHeight = tester.getSize(row).height;
+        final fullHeight = tester.getSize(child).height;
+        expect(openingHeight, inExclusiveRange(0, fullHeight));
+        await tester.tap(find.text('B'));
+        await tester.pump();
+        expect(tester.getSize(row).height, closeTo(openingHeight, 0.001));
+        await tester.pumpAndSettle();
+        expect(tester.getSize(row).height, fullHeight);
+
+        await tester.tap(find.text('A'));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 110));
+        final closingHeight = tester.getSize(row).height;
+        expect(closingHeight, inExclusiveRange(0, fullHeight));
+        await tester.tap(find.text('B'));
+        await tester.pump();
+        expect(tester.getSize(row).height, closeTo(closingHeight, 0.001));
+        await tester.pumpAndSettle();
+        expect(child, findsNothing);
+        expect(find.text('b1'), findsNothing);
+      },
+      variant: TargetPlatformVariant({platform}),
+    );
+
+    testWidgets(
       'download rows fit deep folders with large text on $platform',
       (tester) async {
         tester.view.devicePixelRatio = 1;

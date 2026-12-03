@@ -32,18 +32,19 @@ typedef _DownloadSelectionRow = ({
 });
 
 class _AsmrDownloadSelectionListState extends State<AsmrDownloadSelectionList>
-    with SingleTickerProviderStateMixin {
+    with TickerProviderStateMixin {
   final Set<String> _expandedPaths = <String>{};
   Key _listKey = const ValueKey<String>('asmr_download_selection_list');
-  List<_DownloadSelectionRow> _rows = const [];
-  Map<Key, int> _rowIndices = const {};
+  List<_DownloadSelectionRow> _rows = [];
+  Map<Key, int> _rowIndices = {};
+  static const _minMotionRowHeight = 28.0;
   late final FileTreeExpansionMotion<String, _DownloadSelectionRow> _motion;
 
   @override
   void initState() {
     super.initState();
     _motion = FileTreeExpansionMotion(this, () {
-      if (mounted) setState(_motion.finish);
+      if (mounted) setState(() {});
     });
     _resetExpansion();
   }
@@ -79,36 +80,62 @@ class _AsmrDownloadSelectionListState extends State<AsmrDownloadSelectionList>
       _rowKey(rows[index]): index,
   };
 
-  void _projectRows() {
-    final rows = <_DownloadSelectionRow>[];
-    void visit(AsmrDownloadSelectionNode node, int depth) {
-      rows.add((node: node, depth: depth, emptyFolder: false));
-      if (!_expandedPaths.contains(node.track.relativePath)) return;
-      for (final child in node.children) {
-        visit(child, depth + 1);
-      }
-      if (node.track.isFolder && node.children.isEmpty) {
-        rows.add((node: node, depth: depth, emptyFolder: true));
-      }
-    }
+  int _rowDepth(_DownloadSelectionRow row) =>
+      row.depth + (row.emptyFolder ? 1 : 0);
 
-    for (final root in widget.selection.rootNodes) {
-      visit(root, 0);
+  List<_DownloadSelectionRow> _expandedChildren(
+    AsmrDownloadSelectionNode node,
+    int depth,
+  ) => [
+    for (final child in node.children) ..._projectNode(child, depth + 1),
+    if (node.track.isFolder && node.children.isEmpty)
+      (node: node, depth: depth, emptyFolder: true),
+  ];
+
+  Iterable<_DownloadSelectionRow> _projectNode(
+    AsmrDownloadSelectionNode node,
+    int depth,
+  ) sync* {
+    yield (node: node, depth: depth, emptyFolder: false);
+    if (_expandedPaths.contains(node.track.relativePath)) {
+      yield* _expandedChildren(node, depth);
     }
-    _rows = rows;
-    _rowIndices = _indicesFor(rows);
+  }
+
+  void _projectRows() {
+    _rows = [
+      for (final root in widget.selection.rootNodes) ..._projectNode(root, 0),
+    ];
+    _rowIndices = _indicesFor(_rows);
   }
 
   void _toggleExpansion(String path) {
     setState(() {
-      final progress = _motion.progressFor(path);
-      _motion.finish();
+      final index = _rowIndices[ValueKey(path)];
+      if (index == null) return;
       final opening = !_expandedPaths.remove(path);
       if (opening) _expandedPaths.add(path);
-      final outgoing = opening ? null : _rows;
-      _projectRows();
+      final row = _rows[index];
+      final outgoing = replaceFileTreeDescendants<_DownloadSelectionRow, Key>(
+        _rows,
+        _rowIndices,
+        parent: index,
+        keyOf: _rowKey,
+        depthOf: _rowDepth,
+        children: opening
+            ? _expandedChildren(row.node, row.depth)
+            : const <_DownloadSelectionRow>[],
+        outgoingRowLimit: opening
+            ? 0
+            : FileTreeExpansionMotion.outgoingRowLimit(
+                context,
+                _minMotionRowHeight,
+              ),
+      );
       if (!MediaQuery.disableAnimationsOf(context)) {
-        _motion.start(path, outgoing: outgoing, from: progress);
+        _motion.start(path, outgoing: outgoing);
+      } else {
+        _motion.finish();
       }
     });
   }
@@ -124,10 +151,16 @@ class _AsmrDownloadSelectionListState extends State<AsmrDownloadSelectionList>
     final rows = _motion.project(
       context,
       _rows,
-      parentIndex: (_, path) => _rowIndices[ValueKey<String>(path)],
+      parentIndex: (rows, path) {
+        if (identical(rows, _rows)) return _rowIndices[ValueKey(path)];
+        final index = rows.indexWhere(
+          (row) => !row.emptyFolder && row.node.track.relativePath == path,
+        );
+        return index < 0 ? null : index;
+      },
       // The empty notice is visually aligned with the folder title.
-      depth: (row) => row.depth + (row.emptyFolder ? 1 : 0),
-      minRowHeight: 28,
+      depth: _rowDepth,
+      minRowHeight: _minMotionRowHeight,
     );
     final indices = identical(rows, _rows) ? _rowIndices : _indicesFor(rows);
     return ListView.builder(

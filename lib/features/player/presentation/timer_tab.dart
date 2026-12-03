@@ -88,9 +88,8 @@ class _TimerTabState extends ConsumerState<TimerTab>
     with WidgetsBindingObserver {
   static const TimerRuntimeCalculator _timerRuntimeCalculator =
       TimerRuntimeCalculator();
-  int _hours = 0;
-  int _minutes = 30;
-  int _seconds = 0;
+  final _durationDraft = ValueNotifier(const Duration(minutes: 30));
+  TimerFacade? _editingTimer;
   TimerMode _selectedMode = TimerMode.manual;
   bool _showCompactDetail = false;
   bool _draftInitialized = false;
@@ -114,6 +113,8 @@ class _TimerTabState extends ConsumerState<TimerTab>
 
   @override
   void dispose() {
+    unawaited(_editingTimer?.flushTimerDraft());
+    _durationDraft.dispose();
     UiInteractionCoordinator.instance.cancelCommit(_reliabilityLoadKey);
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
@@ -123,6 +124,9 @@ class _TimerTabState extends ConsumerState<TimerTab>
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
       _refreshReliabilityStatus();
+    } else if (state == AppLifecycleState.paused ||
+        state == AppLifecycleState.hidden) {
+      unawaited(_editingTimer?.flushTimerDraft());
     }
   }
 
@@ -151,10 +155,7 @@ class _TimerTabState extends ConsumerState<TimerTab>
     );
   }
 
-  Duration get _pickedDuration =>
-      Duration(hours: _hours, minutes: _minutes, seconds: _seconds);
-
-  bool get _durationIsZero => _pickedDuration == Duration.zero;
+  Duration get _pickedDuration => _durationDraft.value;
 
   PermissionStatusService get _permissionStatusService =>
       ref.read(permissionStatusServiceProvider);
@@ -175,16 +176,23 @@ class _TimerTabState extends ConsumerState<TimerTab>
     return _draftKey(mode, duration);
   }
 
-  void _commitLocalDraft(TimerFacade timer, TimerMode mode, Duration duration) {
+  void _commitLocalDraft(
+    TimerFacade timer,
+    TimerMode mode,
+    Duration duration, {
+    bool coalesce = false,
+  }) {
     _localDraftGeneration++;
     if (duration > Duration.zero) {
       _draftInitialized = true;
       _lastExternalDraftKey = _draftKey(mode, duration);
-      timer.setTimerDraft(mode, duration);
+      _editingTimer = timer;
+      timer.setTimerDraft(mode, duration, coalesce: coalesce);
     }
   }
 
   void _syncDraftFromState(TimerConfigurationUiState state, TimerFacade timer) {
+    if (timer.hasPendingDraftUpdate) return;
     final duration = state.selectedDuration;
     final mode = state.expired
         ? state.draftMode
@@ -198,13 +206,12 @@ class _TimerTabState extends ConsumerState<TimerTab>
     }
     _draftInitialized = true;
     _lastExternalDraftKey = key;
-    final nextHours = duration.inHours.clamp(0, 12);
-    final nextMinutes = duration.inMinutes.remainder(60);
-    final nextSeconds = duration.inSeconds.remainder(60);
-    if (_hours == nextHours &&
-        _minutes == nextMinutes &&
-        _seconds == nextSeconds &&
-        _selectedMode == mode) {
+    final nextDuration = Duration(
+      hours: duration.inHours.clamp(0, 12),
+      minutes: duration.inMinutes.remainder(60),
+      seconds: duration.inSeconds.remainder(60),
+    );
+    if (_pickedDuration == nextDuration && _selectedMode == mode) {
       return;
     }
     final generation = _localDraftGeneration;
@@ -214,12 +221,8 @@ class _TimerTabState extends ConsumerState<TimerTab>
           _lastExternalDraftKey != key) {
         return;
       }
-      setState(() {
-        _hours = nextHours;
-        _minutes = nextMinutes;
-        _seconds = nextSeconds;
-        _selectedMode = mode;
-      });
+      _durationDraft.value = nextDuration;
+      if (_selectedMode != mode) setState(() => _selectedMode = mode);
     });
   }
 
@@ -228,7 +231,7 @@ class _TimerTabState extends ConsumerState<TimerTab>
   String _fmtDuration(Duration d) => formatDurationHms(d);
 
   void _onConfirm(TimerFacade timer) {
-    if (_durationIsZero) return;
+    if (_pickedDuration == Duration.zero) return;
     _localDraftGeneration++;
     _draftInitialized = true;
     _lastExternalDraftKey = _draftKey(_selectedMode, _pickedDuration);

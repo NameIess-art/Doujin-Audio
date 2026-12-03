@@ -437,7 +437,7 @@ extension PlaybackNativeStateCoordinator on PlaybackFacade {
     NativePlaybackSnapshot snapshot, {
     required bool Function(String path) hasLibraryTrack,
   }) {
-    final rawPath = snapshot.path ?? _pathFromSnapshotUri(snapshot.uri);
+    final rawPath = snapshot.resolvedPath;
     if (rawPath == null || rawPath.isEmpty) return snapshot;
     final resolvedPath = resolveRetargetedPath(rawPath);
     final currentSession = _service.sessions[snapshot.sessionId];
@@ -500,21 +500,6 @@ extension PlaybackNativeStateCoordinator on PlaybackFacade {
       return value;
     }
     return Uri.file(value).toString();
-  }
-
-  String? _pathFromSnapshotUri(String? value) {
-    if (value == null || value.isEmpty) return null;
-    final uri = Uri.tryParse(value);
-    if (uri == null) return value;
-    if (uri.scheme == 'file') {
-      return uri.toFilePath();
-    }
-    if (uri.scheme == 'content' ||
-        uri.scheme == 'http' ||
-        uri.scheme == 'https') {
-      return value;
-    }
-    return null;
   }
 
   void publishSessionActivated(String sessionId) {

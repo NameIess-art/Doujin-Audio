@@ -110,7 +110,7 @@ class LanMediaServerService extends ChangeNotifier {
   final Map<String, Duration> _trackDurationByPath = <String, Duration>{};
   final Set<String> _fallbackPinnedNormalizedPaths = <String>{};
   ({
-    (int, int, int) revision,
+    (int, int, int, int) revision,
     Set<String> pinned,
     Future<Uint8List> bytes,
   })? _workCatalog;
@@ -512,7 +512,18 @@ class LanMediaServerService extends ChangeNotifier {
         : tracks.fold<int>(0, (sum, t) => sum + t.duration.inMilliseconds);
 
     final workId = _registerWorkGroup(groupKey);
+    int? addedAtMs;
+    int? lastPlayedAtMs;
     for (final t in tracks) {
+      final scannedAt = t.scannedAt?.millisecondsSinceEpoch;
+      final playedAt = t.lastPlayedAt?.millisecondsSinceEpoch;
+      if (scannedAt != null && (addedAtMs == null || scannedAt < addedAtMs)) {
+        addedAtMs = scannedAt;
+      }
+      if (playedAt != null &&
+          (lastPlayedAtMs == null || playedAt > lastPlayedAtMs)) {
+        lastPlayedAtMs = playedAt;
+      }
       if (t.duration > Duration.zero) {
         _trackDurationByPath[PathMatcher.normalize(t.path)] = t.duration;
       }
@@ -540,6 +551,8 @@ class LanMediaServerService extends ChangeNotifier {
       'tags': detail?.tags.isNotEmpty == true ? detail!.tags : firstTrack.tags,
       if (detail?.releaseDate != null)
         'releaseDateMs': detail!.releaseDate!.millisecondsSinceEpoch,
+      'addedAtMs': ?addedAtMs,
+      'lastPlayedAtMs': ?lastPlayedAtMs,
       'durationMs': totalDurationMs,
       'trackCount': tracks.length,
       if (detail?.salesCount != null) 'salesCount': detail!.salesCount,
@@ -567,6 +580,7 @@ class LanMediaServerService extends ChangeNotifier {
       _library.contentRevision,
       _library.detailCacheService.revision,
       _library.coverGeneration,
+      _library.playbackTimeRevision,
     );
     final pinned = _currentPinnedNormalizedPaths();
     final catalog = _workCatalog;
@@ -580,7 +594,7 @@ class LanMediaServerService extends ChangeNotifier {
   }
 
   Future<Uint8List> _buildWorkCatalog(
-    (int, int, int) revision,
+    (int, int, int, int) revision,
     Set<String> pinned,
   ) {
     var incomplete = false;
@@ -1144,21 +1158,22 @@ class LanMediaServerService extends ChangeNotifier {
     }
 
     final tree = await _enumerateDirectoryNodes(rootDir, depth: 0);
-    _writeJson(request.response, HttpStatus.ok, <String, Object?>{
-      'tree': tree,
-    });
+    final body = <String, Object?>{'tree': tree.nodes};
+    final bytes = tree.nodeCount >= 32
+        ? await compute(_encodeJson, body)
+        : _encodeJson(body);
+    _writeJsonBytes(request.response, HttpStatus.ok, bytes);
   }
 
-  Future<List<Map<String, Object?>>> _enumerateDirectoryNodes(
-    Directory directory, {
-    required int depth,
-  }) async {
-    if (depth > 16) return const <Map<String, Object?>>[];
+  Future<({List<Map<String, Object?>> nodes, int nodeCount})>
+  _enumerateDirectoryNodes(Directory directory, {required int depth}) async {
+    const empty = (nodes: <Map<String, Object?>>[], nodeCount: 0);
+    if (depth > 16) return empty;
     List<FileSystemEntity> entities;
     try {
       entities = await directory.list(followLinks: false).toList();
     } on Object {
-      return const <Map<String, Object?>>[];
+      return empty;
     }
     entities.sort((a, b) {
       final aDir = a is Directory;
@@ -1168,6 +1183,9 @@ class LanMediaServerService extends ChangeNotifier {
     });
 
     final nodes = <Map<String, Object?>>[];
+    var descendantCount = 0;
+    const statBatchSize = 16;
+    final pendingFiles = <Future<Map<String, Object?>?>>[];
     for (final entity in entities) {
       final entityPath = PathMatcher.normalize(entity.path);
       if (!_library.isActiveAllowedFileSystemPath(entityPath)) continue;
@@ -1179,23 +1197,33 @@ class LanMediaServerService extends ChangeNotifier {
           entity,
           depth: depth + 1,
         );
-        if (children.isEmpty) continue;
+        if (children.nodes.isEmpty) continue;
+        descendantCount += children.nodeCount;
         nodes.add(<String, Object?>{
           'hash': _idForPath('dir', entityPath),
           'title': baseName,
           'type': 'folder',
-          'children': children,
+          'children': children.nodes,
         });
       } else if (entity is File) {
-        final node = await _buildFileNode(entity);
-        if (node != null) nodes.add(node);
+        pendingFiles.add(_buildFileNode(entity, normalizedPath: entityPath));
+        if (pendingFiles.length == statBatchSize) {
+          nodes.addAll((await Future.wait(pendingFiles)).nonNulls);
+          pendingFiles.clear();
+        }
       }
     }
-    return nodes;
+    if (pendingFiles.isNotEmpty) {
+      nodes.addAll((await Future.wait(pendingFiles)).nonNulls);
+    }
+    return (nodes: nodes, nodeCount: nodes.length + descendantCount);
   }
 
-  Future<Map<String, Object?>?> _buildFileNode(File file) async {
-    final normalizedPath = PathMatcher.normalize(file.path);
+  Future<Map<String, Object?>?> _buildFileNode(
+    File file, {
+    String? normalizedPath,
+  }) async {
+    normalizedPath ??= PathMatcher.normalize(file.path);
     final fileName = path.basename(normalizedPath);
     final ext = path.extension(fileName).toLowerCase();
 
@@ -1216,13 +1244,17 @@ class LanMediaServerService extends ChangeNotifier {
 
     FileStat stat;
     try {
+      // The file can change between library scans. Report its current size.
       stat = await file.stat();
+      if (stat.type != FileSystemEntityType.file) return null;
     } on Object {
       return null;
     }
 
+    if (!_library.isActiveAllowedFileSystemPath(normalizedPath)) return null;
     final fileId = _registerAllowedFile(normalizedPath);
-    final streamPath = '/api/v1/stream/$fileId/${Uri.encodeComponent(fileName)}';
+    final streamPath =
+        '/api/v1/stream/$fileId/${Uri.encodeComponent(fileName)}';
     final duration = _trackDurationByPath[normalizedPath] ?? Duration.zero;
     return <String, Object?>{
       'hash': fileId,

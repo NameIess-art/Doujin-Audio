@@ -43,6 +43,11 @@ class SqliteCrossPlatformSyncRepository implements CrossPlatformSyncRepository {
   )).map((key, row) => MapEntry(key, _workEntryFromRow(row)));
 
   @override
+  Future<Map<String, int>> loadLatestWorkPlaybackTimes(
+    Iterable<String> workKeys,
+  ) => _database.loadLatestWorkPlaybackTimes(workKeys);
+
+  @override
   Future<void> saveRemoteTrackProgress({
     required String workKey,
     required String relativePath,
@@ -139,55 +144,34 @@ class SqliteCrossPlatformSyncRepository implements CrossPlatformSyncRepository {
     required Map<String, String?> mergedInterestSettings,
     List<SyncWorkStateEntry> incomingWorkStates = const <SyncWorkStateEntry>[],
   }) async {
+    final request = (
+      tracks: incomingTracks,
+      history: incomingHistory,
+      segments: incomingTimeSegments,
+      works: incomingWorkStates,
+    );
+    final size =
+        incomingTracks.length +
+        incomingHistory.length +
+        incomingTimeSegments.length +
+        incomingWorkStates.length;
+    final rows = size < 256
+        ? _mapIncomingRows(request)
+        : await Isolate.run(
+            () => _mapIncomingRows(request),
+            debugName: 'map_incoming_sync_rows',
+          );
     final res = await _database.applyCrossPlatformSyncData(
       generateDeviceId: generateDeviceId,
-      incomingTracks: [
-        for (final t in incomingTracks)
-          PersistedSyncTrackRow(
-            syncKey: '${t.workKey}::${t.relativePath.toLowerCase()}',
-            workKey: t.workKey,
-            relativePath: t.relativePath,
-            stemKey: '',
-            positionMs: t.positionMs,
-            lastPlayedAtMs: t.lastPlayedAtMs,
-            isFavorite: t.isFavorite,
-            favoriteUpdatedAtMs: t.favoriteUpdatedAtMs,
-            updatedAtMs: t.updatedAtMs,
-          ),
-      ],
+      incomingTracks: rows.tracks,
       incomingDeviceDayLedger: incomingDeviceDayLedger,
       incomingDeviceWorkDayLedger: incomingDeviceWorkDayLedger,
-      incomingHistory: [
-        for (final h in incomingHistory)
-          PersistedSyncHistoryRow(
-            workKey: h.workKey,
-            title: h.title,
-            subtitle: h.subtitle,
-            remoteCoverUrl: h.remoteCoverUrl,
-            lastPlayedAtMs: h.lastPlayedAtMs,
-            updatedAtMs: h.updatedAtMs,
-          ),
-      ],
+      incomingHistory: rows.history,
       incomingDeletedHistory: incomingDeletedHistory,
-      incomingTimeSegments: [
-        for (final s in incomingTimeSegments)
-          PersistedSyncTimeSegmentRow(
-            id: s.id,
-            workKey: s.workKey,
-            relativePath: s.relativePath,
-            name: s.name,
-            startMs: s.startMs,
-            endMs: s.endMs,
-            colorValue: s.colorValue,
-            createdAtMs: s.createdAtMs,
-            updatedAtMs: s.updatedAtMs,
-          ),
-      ],
+      incomingTimeSegments: rows.segments,
       incomingDeletedTimeSegments: incomingDeletedTimeSegments,
       mergedInterestSettings: mergedInterestSettings,
-      incomingWorkStates: [
-        for (final w in incomingWorkStates) _workRowFromEntry(w),
-      ],
+      incomingWorkStates: rows.works,
     );
     return CrossPlatformSyncApplyOutcome(
       updatedTrackPaths: res.updatedTrackPaths,
@@ -199,6 +183,63 @@ class SqliteCrossPlatformSyncRepository implements CrossPlatformSyncRepository {
       historyChanged: res.historyChanged,
     );
   }
+
+  static ({
+    List<PersistedSyncTrackRow> tracks,
+    List<PersistedSyncHistoryRow> history,
+    List<PersistedSyncTimeSegmentRow> segments,
+    List<PersistedSyncWorkRow> works,
+  })
+  _mapIncomingRows(
+    ({
+      List<SyncTrackStateEntry> tracks,
+      List<SyncHistoryWorkEntry> history,
+      List<SyncTimeSegmentEntry> segments,
+      List<SyncWorkStateEntry> works,
+    })
+    input,
+  ) => (
+    tracks: [
+      for (final t in input.tracks)
+        PersistedSyncTrackRow(
+          syncKey: '${t.workKey}::${t.relativePath.toLowerCase()}',
+          workKey: t.workKey,
+          relativePath: t.relativePath,
+          stemKey: '',
+          positionMs: t.positionMs,
+          lastPlayedAtMs: t.lastPlayedAtMs,
+          isFavorite: t.isFavorite,
+          favoriteUpdatedAtMs: t.favoriteUpdatedAtMs,
+          updatedAtMs: t.updatedAtMs,
+        ),
+    ],
+    history: [
+      for (final h in input.history)
+        PersistedSyncHistoryRow(
+          workKey: h.workKey,
+          title: h.title,
+          subtitle: h.subtitle,
+          remoteCoverUrl: h.remoteCoverUrl,
+          lastPlayedAtMs: h.lastPlayedAtMs,
+          updatedAtMs: h.updatedAtMs,
+        ),
+    ],
+    segments: [
+      for (final s in input.segments)
+        PersistedSyncTimeSegmentRow(
+          id: s.id,
+          workKey: s.workKey,
+          relativePath: s.relativePath,
+          name: s.name,
+          startMs: s.startMs,
+          endMs: s.endMs,
+          colorValue: s.colorValue,
+          createdAtMs: s.createdAtMs,
+          updatedAtMs: s.updatedAtMs,
+        ),
+    ],
+    works: [for (final w in input.works) _workRowFromEntry(w)],
+  );
 
   static SyncTrackStateEntry _trackEntryFromRow(PersistedSyncTrackRow row) =>
       SyncTrackStateEntry(

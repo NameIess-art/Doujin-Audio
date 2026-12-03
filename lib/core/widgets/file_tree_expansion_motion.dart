@@ -2,107 +2,200 @@ import 'package:flutter/material.dart';
 
 import 'app_transitions.dart';
 
-/// Projects one transitioning branch without building its offscreen rows.
-final class FileTreeExpansionMotion<Branch extends Object, Entry> {
-  FileTreeExpansionMotion(TickerProvider vsync, VoidCallback onSettled)
-    : _controller = AnimationController(
-        vsync: vsync,
-        duration: kAppFadeDuration,
-        reverseDuration: kAppMotionFast,
-      ) {
-    _controller.addStatusListener((status) {
-      final settled = _outgoing == null
-          ? status.isCompleted
-          : status.isDismissed;
-      if (settled && _branch != null) onSettled();
-    });
-    _factor = CurvedAnimation(
-      parent: _controller,
-      curve: kAppSpringCurve,
-      reverseCurve: Curves.easeInCubic,
-    );
+/// Updates the changed branch and the indices shifted by its new length.
+/// Closing animations only need the parent and the rows that can be revealed.
+List<Entry>? replaceFileTreeDescendants<Entry, RowKey extends Object>(
+  List<Entry> rows,
+  Map<RowKey, int> indices, {
+  required int parent,
+  required RowKey Function(Entry) keyOf,
+  required int Function(Entry) depthOf,
+  required List<Entry> children,
+  required int outgoingRowLimit,
+}) {
+  final depth = depthOf(rows[parent]);
+  final start = parent + 1;
+  var end = start;
+  while (end < rows.length && depthOf(rows[end]) > depth) {
+    indices.remove(keyOf(rows[end++]));
   }
+  final outgoing = end == start || outgoingRowLimit == 0
+      ? null
+      : rows.sublist(parent, (start + outgoingRowLimit).clamp(start, end));
+  rows.replaceRange(start, end, children);
+  final reindexEnd = children.length == end - start
+      ? start + children.length
+      : rows.length;
+  for (var i = start; i < reindexEnd; i++) {
+    indices[keyOf(rows[i])] = i;
+  }
+  return outgoing;
+}
 
-  final AnimationController _controller;
-  late final Animation<double> _factor;
-  Branch? _branch;
-  List<Entry>? _outgoing;
-  VoidCallback? _onFinish;
-  int _start = 0;
-  int _end = 0;
+/// Keeps each changing branch visible until its own transition settles.
+final class FileTreeExpansionMotion<Branch extends Object, Entry> {
+  FileTreeExpansionMotion(this._vsync, this._onSettled);
 
-  Branch? get branch => _branch;
-  double? progressFor(Branch branch) =>
-      _branch == branch ? _controller.value : null;
-  bool isClosing(Branch branch) => _branch == branch && _outgoing != null;
+  final TickerProvider _vsync;
+  final VoidCallback _onSettled;
+  final _branches = <Branch, _BranchMotion<Entry>>{};
+  final _projected = <Object?, Map<int, List<_BranchMotion<Entry>>>>{};
+
+  bool get hasActiveMotion => _branches.isNotEmpty;
+  bool isClosing(Branch branch) => _branches[branch]?.outgoing != null;
 
   void start(
     Branch branch, {
+    Object? scope,
     List<Entry>? outgoing,
-    double? from,
     VoidCallback? onFinish,
   }) {
     final opening = outgoing == null;
-    final initial = from ?? (opening ? 0.0 : 1.0);
-    if (initial == (opening ? 1.0 : 0.0)) {
-      onFinish?.call();
+    final motion = _branches.putIfAbsent(branch, () {
+      final controller = AnimationController(
+        vsync: _vsync,
+        value: opening ? 0 : 1,
+      );
+      controller.addStatusListener((status) {
+        final closing = isClosing(branch);
+        if (closing ? status.isDismissed : status.isCompleted) {
+          finishBranch(branch);
+          _onSettled();
+        }
+      });
+      return _BranchMotion(scope, controller);
+    });
+    motion
+      ..outgoing = outgoing
+      ..onFinish = onFinish;
+    final target = opening ? 1.0 : 0.0;
+    final distance = (motion.controller.value - target).abs();
+    if (distance == 0) {
+      finishBranch(branch);
       return;
     }
-    _branch = branch;
-    _outgoing = outgoing;
-    _onFinish = onFinish;
     if (opening) {
-      _controller.forward(from: initial);
+      motion.controller.animateTo(
+        target,
+        duration: kAppFadeDuration * distance,
+        curve: kAppSpringCurve,
+      );
     } else {
-      _controller.reverse(from: initial);
+      motion.controller.animateBack(
+        target,
+        duration: kAppMotionFast * distance,
+        curve: Curves.easeInCubic.flipped,
+      );
     }
   }
 
+  static int outgoingRowLimit(BuildContext context, double minRowHeight) =>
+      MediaQuery.disableAnimationsOf(context)
+      ? 0
+      : (MediaQuery.sizeOf(context).height / minRowHeight).ceil() + 2;
+
   /// A parent index of -1 animates the entire projection. Null means the
-  /// branch is absent from the current projection.
+  /// branch is absent from the supplied rows.
   List<Entry> project(
     BuildContext context,
     List<Entry> rows, {
+    Object? scope,
     required int? Function(List<Entry>, Branch) parentIndex,
     required int Function(Entry) depth,
     required double minRowHeight,
   }) {
-    final branch = _branch;
-    if (branch == null) return rows;
-    final projected = _outgoing ?? rows;
-    final parent = parentIndex(projected, branch);
-    if (parent == null) {
-      _start = _end = 0;
-      return projected;
+    final active = _branches.entries.where(
+      (entry) => entry.value.scope == scope,
+    );
+    if (active.isEmpty) {
+      _projected.remove(scope);
+      return rows;
     }
-    _start = parent + 1;
-    if (parent == -1) {
-      _end = projected.length;
-    } else {
-      _end = _start;
-      final parentDepth = depth(projected[parent]);
-      while (_end < projected.length && depth(projected[_end]) > parentDepth) {
-        _end++;
+    final screenRows =
+        (MediaQuery.sizeOf(context).height / minRowHeight).ceil() + 2;
+
+    int childEnd(List<Entry> list, int parent, [int? maxChildren]) {
+      final first = parent + 1;
+      final limit = maxChildren == null
+          ? list.length
+          : (first + maxChildren).clamp(0, list.length);
+      if (parent == -1) return limit;
+      final parentDepth = depth(list[parent]);
+      var end = first;
+      while (end < limit && depth(list[end]) > parentDepth) {
+        end++;
+      }
+      return end;
+    }
+
+    var projected = rows;
+    List<Entry> mutableRows() => identical(projected, rows)
+        ? projected = List<Entry>.of(rows)
+        : projected;
+
+    final closing =
+        <({Branch branch, List<Entry> rows, int parent, int depth})>[];
+    for (final entry in active) {
+      final outgoing = entry.value.outgoing;
+      if (outgoing == null) continue;
+      final parent = parentIndex(outgoing, entry.key);
+      if (parent != null) {
+        closing.add((
+          branch: entry.key,
+          rows: outgoing,
+          parent: parent,
+          depth: parent < 0 ? -1 : depth(outgoing[parent]),
+        ));
+      }
+    }
+    closing.sort((first, second) => first.depth.compareTo(second.depth));
+    for (final branch in closing) {
+      final parent = parentIndex(projected, branch.branch);
+      if (parent == null) continue;
+      final first = branch.parent + 1;
+      final end = childEnd(branch.rows, branch.parent, screenRows);
+      if (parent == -1) {
+        // A queue root owns its own projection until its close callback.
+        projected = branch.rows.sublist(first, end);
+      } else if (end > first) {
+        mutableRows().insertAll(parent + 1, branch.rows.getRange(first, end));
       }
     }
 
-    // Limit the animated branch to a screen of rows. Otherwise, near-zero
-    // row heights would let the sliver build an entire large subtree.
-    final end = _end;
-    final screenRows =
-        (MediaQuery.sizeOf(context).height / minRowHeight).ceil() + 2;
-    if (end - _start <= screenRows) return projected;
-    _end = _start + screenRows;
-    return [...projected.take(_end), ...projected.skip(end)];
+    for (final entry in active) {
+      final parent = parentIndex(projected, entry.key);
+      if (parent == null) continue;
+      final firstHidden = parent + 1 + screenRows;
+      if (firstHidden >= projected.length) continue;
+      final end = childEnd(projected, parent);
+      // Near-zero heights must not make the sliver mount a large subtree.
+      if (end > firstHidden) mutableRows().removeRange(firstHidden, end);
+    }
+
+    final rowMotions = <int, List<_BranchMotion<Entry>>>{};
+    for (final entry in active) {
+      final parent = parentIndex(projected, entry.key);
+      if (parent == null) continue;
+      final end = childEnd(projected, parent, screenRows);
+      for (var index = parent + 1; index < end; index++) {
+        (rowMotions[index] ??= []).add(entry.value);
+      }
+    }
+    _projected[scope] = rowMotions;
+    return projected;
   }
 
-  Widget wrap(int index, Widget child, {Key? key, bool active = true}) {
-    final animating =
-        active && _branch != null && index >= _start && index < _end;
-    final factor = animating ? _factor : kAlwaysCompleteAnimation;
-    final collapsing = animating && _outgoing != null;
-    // Keep the wrapper structure constant so row elements stay mounted when
-    // expansion animations begin or finish.
+  Widget wrap(int index, Widget child, {Key? key, Object? scope}) {
+    final motions = _projected[scope]?[index];
+    final Animation<double> factor = switch (motions?.length) {
+      null => kAlwaysCompleteAnimation,
+      1 => motions!.single.controller,
+      _ => _NestedBranchProgress([
+        for (final motion in motions!) motion.controller,
+      ]),
+    };
+    final collapsing =
+        motions?.any((motion) => motion.outgoing != null) ?? false;
     return SizeTransition(
       key: key ?? child.key,
       axisAlignment: -1,
@@ -117,16 +210,64 @@ final class FileTreeExpansionMotion<Branch extends Object, Entry> {
     );
   }
 
-  void pause() => _controller.stop();
-
-  void finish({bool complete = true}) {
-    _controller.stop();
-    _branch = null;
-    _outgoing = null;
-    final onFinish = _onFinish;
-    _onFinish = null;
-    if (complete) onFinish?.call();
+  void pause() {
+    for (final motion in _branches.values) {
+      motion.controller.stop();
+    }
   }
 
-  void dispose() => _controller.dispose();
+  void finishBranch(Branch branch, {bool complete = true}) {
+    final motion = _branches.remove(branch);
+    if (motion == null) return;
+    if (!_branches.values.any((other) => other.scope == motion.scope)) {
+      _projected.remove(motion.scope);
+    }
+    motion.controller.dispose();
+    if (complete) motion.onFinish?.call();
+  }
+
+  void finish({bool complete = true}) {
+    for (final branch in _branches.keys.toList()) {
+      finishBranch(branch, complete: complete);
+    }
+  }
+
+  void dispose() => finish(complete: false);
+}
+
+final class _BranchMotion<Entry> {
+  _BranchMotion(this.scope, this.controller);
+
+  final Object? scope;
+  final AnimationController controller;
+  List<Entry>? outgoing;
+  VoidCallback? onFinish;
+}
+
+final class _NestedBranchProgress extends Animation<double> {
+  _NestedBranchProgress(this._parts) : _changes = Listenable.merge(_parts);
+
+  final List<Animation<double>> _parts;
+  final Listenable _changes;
+
+  @override
+  double get value => _parts.fold(1, (product, part) => product * part.value);
+
+  @override
+  AnimationStatus get status => _parts.first.status;
+
+  @override
+  void addListener(VoidCallback listener) => _changes.addListener(listener);
+
+  @override
+  void removeListener(VoidCallback listener) =>
+      _changes.removeListener(listener);
+
+  @override
+  void addStatusListener(AnimationStatusListener listener) =>
+      _parts.first.addStatusListener(listener);
+
+  @override
+  void removeStatusListener(AnimationStatusListener listener) =>
+      _parts.first.removeStatusListener(listener);
 }

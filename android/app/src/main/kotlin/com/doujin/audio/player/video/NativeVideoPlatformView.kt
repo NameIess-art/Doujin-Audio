@@ -6,6 +6,8 @@ import com.doujin.audio.R
 import com.doujin.audio.player.service.NativePlaybackService
 
 import android.content.Context
+import android.os.Handler
+import android.os.Looper
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
@@ -33,24 +35,24 @@ class NativeVideoPlatformViewFactory : PlatformViewFactory(StandardMessageCodec.
 
 private class VideoSurfaceContainer(
     context: Context,
-    private val onVisibilityChanged: () -> Unit
+    private val onVisibilityChanged: (defer: Boolean) -> Unit
 ) : FrameLayout(context) {
     val isWindowVisible: Boolean
         get() = isAttachedToWindow && windowVisibility == View.VISIBLE
 
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
-        onVisibilityChanged()
+        onVisibilityChanged(false)
     }
 
     override fun onDetachedFromWindow() {
         super.onDetachedFromWindow()
-        onVisibilityChanged()
+        onVisibilityChanged(true)
     }
 
     override fun onWindowVisibilityChanged(visibility: Int) {
         super.onWindowVisibilityChanged(visibility)
-        onVisibilityChanged()
+        onVisibilityChanged(visibility != View.VISIBLE)
     }
 }
 
@@ -59,6 +61,14 @@ private class NativeVideoPlatformView(
     viewId: Int,
     private val sessionId: String
 ) : PlatformView, NativeVideoOutputBinding<Player> {
+    private val ownerId = "native-video-$viewId-${System.identityHashCode(this)}"
+    private val stateListenerId = "$ownerId-state"
+    private var boundService: NativePlaybackService? = null
+    private var disposed = false
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private val refreshVisibility = Runnable {
+        if (!disposed) boundService?.refreshVideoOutput(sessionId, ownerId)
+    }
     private val playerView = LayoutInflater.from(context)
         .inflate(R.layout.native_video_player_view, null, false) as PlayerView
     private val container = VideoSurfaceContainer(context, ::handleViewVisibilityChanged).apply {
@@ -70,11 +80,6 @@ private class NativeVideoPlatformView(
             )
         )
     }
-    private val ownerId = "native-video-$viewId-${System.identityHashCode(this)}"
-    private val stateListenerId = "$ownerId-state"
-    private var boundService: NativePlaybackService? = null
-    private var disposed = false
-
     override val isViewVisible: Boolean
         get() = !disposed && container.isWindowVisible
 
@@ -92,6 +97,7 @@ private class NativeVideoPlatformView(
     override fun dispose() {
         if (disposed) return
         disposed = true
+        mainHandler.removeCallbacks(refreshVisibility)
         NativePlaybackService.removeControllerListener(ownerId)
         boundService?.let { service ->
             service.removeStateListener(stateListenerId)
@@ -103,7 +109,7 @@ private class NativeVideoPlatformView(
     }
 
     override fun bindPlayer(player: Player?) {
-        playerView.player = player
+        if (playerView.player !== player) playerView.player = player
     }
 
     override fun setKeepScreenOn(keepScreenOn: Boolean) {
@@ -133,8 +139,14 @@ private class NativeVideoPlatformView(
         }
     }
 
-    private fun handleViewVisibilityChanged() {
+    private fun handleViewVisibilityChanged(defer: Boolean) {
         if (disposed) return
-        boundService?.refreshVideoOutput(sessionId, ownerId)
+        mainHandler.removeCallbacks(refreshVisibility)
+        if (defer) {
+            // A same-turn reattach can keep the current PlayerView binding.
+            mainHandler.post(refreshVisibility)
+        } else {
+            refreshVisibility.run()
+        }
     }
 }

@@ -72,6 +72,29 @@ class _WorkTextViewerPageState extends ConsumerState<WorkTextViewerPage> {
   }
 
   @override
+  void didUpdateWidget(covariant WorkTextViewerPage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (identical(oldWidget.files, widget.files)) return;
+    final current = oldWidget.files.elementAtOrNull(_currentIndex);
+    final nextIndex = current == null
+        ? -1
+        : widget.files.indexWhere(
+            (file) =>
+                file.path == current.path &&
+                file.relativePath == current.relativePath,
+          );
+    if (nextIndex >= 0) {
+      _currentIndex = nextIndex;
+    } else {
+      _currentIndex = widget.initialIndex.clamp(
+        0,
+        widget.files.isEmpty ? 0 : widget.files.length - 1,
+      );
+      _loadFile();
+    }
+  }
+
+  @override
   void didChangeDependencies() {
     super.didChangeDependencies();
     if (_loadPending) _scheduleFileRead();

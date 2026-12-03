@@ -4900,16 +4900,15 @@ class _AppThemeRevealHostState extends State<AppThemeRevealHost>
       return applyChange();
     }
 
-    _controller.stop();
     _disposeSnapshot();
+    _controller.reset();
     setState(() {
       _snapshot = captured;
       _localOrigin = localOrigin;
-      _controller.value = 0.0;
     });
     final future = applyChange();
     if (mounted && _snapshot != null) {
-      unawaited(_controller.forward(from: 0.0));
+      unawaited(_controller.forward());
     }
     return future;
   }

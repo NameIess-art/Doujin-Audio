@@ -1,8 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../../app/presentation/app_presentation_providers.dart';
 import '../../../../app/state/app_runtime_providers.dart';
 import '../../../../app/theme/app_design_tokens.dart';
+import '../../../../core/media/audio_detail.dart';
 import '../../../../core/media/music_track.dart';
 import '../../../../core/media/time_text_formatters.dart';
 import '../../../../core/widgets/app_bottom_sheet.dart';
@@ -11,6 +13,8 @@ import '../../../../core/widgets/file_tree_row.dart';
 import '../../../../core/widgets/playing_sound_wave_indicator.dart';
 import '../../../../core/widgets/scroll_activity_gate.dart';
 import '../../../../core/widgets/windows_smooth_scroll_controller.dart';
+import '../../../library/domain/library_node.dart';
+import '../../../settings/presentation/settings_providers.dart';
 import '../../application/playback_session_snapshot.dart';
 import '../../application/session_switcher_tree.dart';
 
@@ -33,6 +37,9 @@ class SessionTrackSwitcherSheet extends ConsumerStatefulWidget {
   final SessionSwitcherTree tree;
   final ValueChanged<SessionTrackSelection> onSelected;
 
+  static Widget placeholder({String? messageKey}) =>
+      _QueueSheetPlaceholder(messageKey: messageKey);
+
   @override
   ConsumerState<SessionTrackSwitcherSheet> createState() =>
       _SessionTrackSwitcherSheetState();
@@ -40,7 +47,7 @@ class SessionTrackSwitcherSheet extends ConsumerStatefulWidget {
 
 class _SessionTrackSwitcherSheetState
     extends ConsumerState<SessionTrackSwitcherSheet>
-    with SingleTickerProviderStateMixin {
+    with TickerProviderStateMixin {
   static const double _estimatedRowHeight = 52.0;
 
   late final ScrollController _scrollController =
@@ -48,13 +55,14 @@ class _SessionTrackSwitcherSheetState
   late final Set<String> _expandedFolders = Set.of(widget.tree.expanded);
   late List<SessionSwitcherRow> _rows = widget.tree.rows;
   late Map<String, int> _rowIndices = widget.tree.indices;
+  static const _minMotionRowHeight = 44.0;
   late final FileTreeExpansionMotion<String, SessionSwitcherRow> _motion;
 
   @override
   void initState() {
     super.initState();
     _motion = FileTreeExpansionMotion(this, () {
-      if (mounted) setState(_motion.finish);
+      if (mounted) setState(() {});
     });
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _scrollToSelectedTrack();
@@ -75,36 +83,53 @@ class _SessionTrackSwitcherSheetState
     }
   }
 
-  void _projectRows() {
-    final rows = <SessionSwitcherRow>[];
-    void visit(SessionSwitcherNode node, int depth) {
-      rows.add((node: node, depth: depth, key: node.key));
-      if (_expandedFolders.contains(node.key)) {
-        for (final child in node.children) {
-          visit(child, depth + 1);
-        }
+  Iterable<SessionSwitcherRow> _projectNode(
+    SessionSwitcherNode node,
+    int depth,
+  ) sync* {
+    yield (node: node, depth: depth, key: node.key);
+    if (_expandedFolders.contains(node.key)) {
+      for (final child in node.children) {
+        yield* _projectNode(child, depth + 1);
       }
     }
-
-    for (final node in widget.tree.roots) {
-      visit(node, 0);
-    }
-    _rows = rows;
-    _rowIndices = {
-      for (var index = 0; index < rows.length; index++) rows[index].key: index,
-    };
   }
 
   void _toggleFolder(String key) {
     setState(() {
-      final progress = _motion.progressFor(key);
-      _motion.finish();
+      final index = _rowIndices[key];
+      if (index == null) return;
+      // A prepared tree can be reused on the next open. Only the current
+      // sheet's projection changes when its folders are toggled.
+      if (identical(_rows, widget.tree.rows)) {
+        _rows = List.of(_rows);
+        _rowIndices = Map.of(_rowIndices);
+      }
       final expanding = !_expandedFolders.remove(key);
       if (expanding) _expandedFolders.add(key);
-      final outgoing = expanding ? null : _rows;
-      _projectRows();
+      final row = _rows[index];
+      final outgoing = replaceFileTreeDescendants(
+        _rows,
+        _rowIndices,
+        parent: index,
+        keyOf: (row) => row.key,
+        depthOf: (row) => row.depth,
+        children: [
+          if (expanding)
+            for (final child in row.node.children)
+              ..._projectNode(child, row.depth + 1),
+        ],
+        outgoingRowLimit: expanding
+            ? 0
+            : FileTreeExpansionMotion.outgoingRowLimit(
+                context,
+                _minMotionRowHeight,
+              ),
+      );
       if (!MediaQuery.disableAnimationsOf(context)) {
-        _motion.start(key, outgoing: outgoing, from: progress);
+        _motion.start(key, outgoing: outgoing);
+      } else {
+        _motion.finish();
       }
     });
   }
@@ -144,11 +169,12 @@ class _SessionTrackSwitcherSheetState
       context,
       _rows,
       parentIndex: (rows, key) {
+        if (identical(rows, _rows)) return _rowIndices[key];
         final index = rows.indexWhere((row) => row.key == key);
         return index < 0 ? null : index;
       },
       depth: (row) => row.depth,
-      minRowHeight: 44,
+      minRowHeight: _minMotionRowHeight,
     );
     final indices = identical(rows, _rows)
         ? _rowIndices
@@ -166,7 +192,40 @@ class _SessionTrackSwitcherSheetState
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => _QueueSheetLayout(
+    count: widget.trackCount,
+    child: _buildContent(context),
+  );
+}
+
+class _QueueSheetPlaceholder extends ConsumerWidget {
+  const _QueueSheetPlaceholder({required this.messageKey});
+
+  final String? messageKey;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    ref.watch(appLanguageStateProvider);
+    final i18n = ref.read(appLanguageProviderInstanceProvider);
+    final messageKey = this.messageKey;
+    return _QueueSheetLayout(
+      child: Center(
+        child: messageKey == null
+            ? CircularProgressIndicator(semanticsLabel: i18n.tr('loading'))
+            : Text(i18n.tr(messageKey)),
+      ),
+    );
+  }
+}
+
+class _QueueSheetLayout extends ConsumerWidget {
+  const _QueueSheetLayout({this.count, required this.child});
+
+  final int? count;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
     ref.watch(appLanguageStateProvider);
     return LayoutBuilder(
       builder: (context, constraints) {
@@ -182,9 +241,9 @@ class _SessionTrackSwitcherSheetState
               Padding(
                 key: const ValueKey<String>('queue_switcher_header'),
                 padding: AppBottomSheet.contentPadding.copyWith(bottom: 6),
-                child: _QueueSheetHeader(count: widget.trackCount),
+                child: _QueueSheetHeader(count: count),
               ),
-              Expanded(child: _buildContent(context)),
+              Expanded(child: child),
             ],
           ),
         );
@@ -196,7 +255,7 @@ class _SessionTrackSwitcherSheetState
 class _QueueSheetHeader extends StatelessWidget {
   const _QueueSheetHeader({required this.count});
 
-  final int count;
+  final int? count;
 
   @override
   Widget build(BuildContext context) {
@@ -208,18 +267,20 @@ class _QueueSheetHeader extends StatelessWidget {
     return AppBottomSheetHeader(
       icon: Icons.queue_music_rounded,
       title: i18n.tr('switch_audio'),
-      trailing: Text(
-        count.toString(),
-        style: Theme.of(context).textTheme.labelMedium?.copyWith(
-          color: cs.onSurfaceVariant,
-          fontWeight: FontWeight.w800,
-        ),
-      ),
+      trailing: count == null
+          ? null
+          : Text(
+              count.toString(),
+              style: Theme.of(context).textTheme.labelMedium?.copyWith(
+                color: cs.onSurfaceVariant,
+                fontWeight: FontWeight.w800,
+              ),
+            ),
     );
   }
 }
 
-class _QueueTreeNodeTile extends StatelessWidget {
+class _QueueTreeNodeTile extends ConsumerWidget {
   const _QueueTreeNodeTile({
     required this.node,
     required this.depth,
@@ -237,7 +298,7 @@ class _QueueTreeNodeTile extends StatelessWidget {
   final ValueChanged<SessionSwitcherNode> onTrackTap;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     if (!node.isFolder) {
       return _QueueTrackLeaf(
         track: node.track!,
@@ -247,11 +308,31 @@ class _QueueTreeNodeTile extends StatelessWidget {
         onTap: node.selected ? null : () => onTrackTap(node),
       );
     }
+    final track = node.workTrack;
+    var title = node.title;
+    if (track != null) {
+      final display = ref.watch(workNameDisplayProvider);
+      final paths = ref.read(audioPathCoordinatorProvider);
+      if (track.isRemoteMedia) {
+        title = paths.workTitleForTrack(track, display: display);
+      } else if (display == WorkNameDisplay.workTitle) {
+        final workRoot = node.workRoot;
+        final target = workRoot == null
+            ? paths.library.audioDetailTargetForTrack(track)
+            : AudioDetailTarget.libraryRootFolder(workRoot);
+        final workTitle = ref.watch(
+          libraryDetailForTargetProvider(
+            target,
+          ).select((detail) => detail.value?.workTitle),
+        );
+        title = display.resolve(workTitle: workTitle, folderName: title);
+      }
+    }
     final cs = Theme.of(context).colorScheme;
     return Semantics(
       expanded: expanded,
       child: FileTreeRow(
-        title: node.title,
+        title: title,
         titleMaxLines: 2,
         depth: depth,
         isFolder: true,

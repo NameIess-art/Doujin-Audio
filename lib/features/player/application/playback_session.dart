@@ -17,11 +17,13 @@ class PlaybackPositionSample {
     required this.position,
     required this.duration,
     required this.bufferedPosition,
+    this.isDiscontinuous = false,
   });
 
   final Duration position;
   final Duration? duration;
   final Duration bufferedPosition;
+  final bool isDiscontinuous;
 
   PlaybackPositionSample copyWith({
     Duration? position,
@@ -34,6 +36,7 @@ class PlaybackPositionSample {
           ? this.duration
           : duration as Duration?,
       bufferedPosition: bufferedPosition ?? this.bufferedPosition,
+      isDiscontinuous: isDiscontinuous,
     );
   }
 
@@ -42,11 +45,13 @@ class PlaybackPositionSample {
     return other is PlaybackPositionSample &&
         other.position == position &&
         other.duration == duration &&
-        other.bufferedPosition == bufferedPosition;
+        other.bufferedPosition == bufferedPosition &&
+        other.isDiscontinuous == isDiscontinuous;
   }
 
   @override
-  int get hashCode => Object.hash(position, duration, bufferedPosition);
+  int get hashCode =>
+      Object.hash(position, duration, bufferedPosition, isDiscontinuous);
 }
 
 const Object _durationUnchanged = Object();
@@ -221,6 +226,8 @@ class PlaybackSession {
   double speed = 1.0;
   int speedCommandGeneration = 0;
   Future<void>? speedCommandCompletion;
+  Future<bool>? temporarySpeedCommand;
+  double? temporarySpeed;
   double? confirmedSpeed;
   // Ignore older snapshots until native reports the requested speed.
   double? pendingSpeed;
@@ -472,7 +479,7 @@ class PlaybackSession {
       snapshot.duration,
       snapshot.bufferedPosition,
     );
-    final nativePath = snapshot.path ?? _pathFromUri(snapshot.uri);
+    final nativePath = snapshot.resolvedPath;
     if (nativePath != null && nativePath.isNotEmpty) {
       currentTrackPath = nativePath;
       loadedPath = hasLoadedSource ? nativePath : null;
@@ -584,13 +591,14 @@ class PlaybackSession {
     _publishProgress();
   }
 
-  void _publishProgress() {
+  void _publishProgress({bool isDiscontinuous = false}) {
     if (!_progressController.hasListener) return;
     _progressController.add(
       PlaybackPositionSample(
         position: lastKnownPosition,
         duration: duration,
         bufferedPosition: bufferedPosition,
+        isDiscontinuous: isDiscontinuous,
       ),
     );
   }
@@ -614,7 +622,7 @@ class PlaybackSession {
     if (isDisposed) return;
     lastKnownPosition = position;
     _positionController.add(position);
-    _publishProgress();
+    _publishProgress(isDiscontinuous: true);
   }
 
   void beginLoadingIndicatorThreshold({
@@ -690,18 +698,6 @@ class PlaybackSession {
       Error.throwWithStackTrace(firstError!, firstStackTrace!);
     }
   }
-}
-
-String? _pathFromUri(String? uriValue) {
-  if (uriValue == null || uriValue.isEmpty) return null;
-  final uri = Uri.tryParse(uriValue);
-  if (uri == null) return uriValue;
-  if (uri.scheme == 'file') {
-    return uri.toFilePath();
-  }
-  if (uri.scheme == 'content') return uriValue;
-  if (uri.scheme == 'http' || uri.scheme == 'https') return uriValue;
-  return null;
 }
 
 ProcessingState _nativeProcessingState(String state) {

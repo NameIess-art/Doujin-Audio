@@ -121,12 +121,13 @@ class LibraryEditTreeList extends ConsumerStatefulWidget {
 typedef _LibraryEditTreeRow = ({LibraryEditTreeNode node, int depth});
 
 class _LibraryEditTreeListState extends ConsumerState<LibraryEditTreeList>
-    with SingleTickerProviderStateMixin {
+    with TickerProviderStateMixin {
   final _expandedPaths = <String>{};
   final _searchExpandedPaths = <String>{};
   final _searchCollapsedPaths = <String>{};
   final _rowIndices = <String, int>{};
   List<_LibraryEditTreeRow> _rows = [];
+  static const _minMotionRowHeight = 48.0;
   late final FileTreeExpansionMotion<String, _LibraryEditTreeRow> _motion;
   List<LibraryEditTreeNode>? _countedNodes;
   int? _countedContentRevision;
@@ -141,7 +142,7 @@ class _LibraryEditTreeListState extends ConsumerState<LibraryEditTreeList>
   void initState() {
     super.initState();
     _motion = FileTreeExpansionMotion(this, () {
-      if (mounted) setState(_motion.finish);
+      if (mounted) setState(() {});
     });
     _restoreExpansion();
     _updateNodes();
@@ -207,31 +208,41 @@ class _LibraryEditTreeListState extends ConsumerState<LibraryEditTreeList>
     _projectRows();
   }
 
-  void _projectRows() {
-    final rows = <_LibraryEditTreeRow>[];
-    void visit(LibraryEditTreeNode node, int depth) {
-      _rowIndices[node.pathValue] = rows.length;
-      rows.add((node: node, depth: depth));
-      if (node is LibraryEditFolderTreeNode &&
-          _isFolderExpanded(node.pathValue)) {
-        for (final child in node.children) {
-          visit(child, node.depth + 1);
-        }
+  Iterable<_LibraryEditTreeRow> _projectNode(
+    LibraryEditTreeNode node,
+    int depth,
+  ) sync* {
+    yield (node: node, depth: depth);
+    if (node is LibraryEditFolderTreeNode &&
+        _isFolderExpanded(node.pathValue)) {
+      for (final child in node.children) {
+        yield* _projectNode(child, node.depth + 1);
       }
     }
+  }
 
-    _rowIndices.clear();
-    for (final node in widget.nodes) {
-      visit(node, node is LibraryEditFolderTreeNode ? node.depth : 0);
-    }
-    _rows = rows;
+  void _projectRows() {
+    _rows = [
+      for (final node in widget.nodes)
+        ..._projectNode(
+          node,
+          node is LibraryEditFolderTreeNode ? node.depth : 0,
+        ),
+    ];
+    _rowIndices
+      ..clear()
+      ..addEntries(
+        _rows.indexed.map(
+          (entry) => MapEntry(entry.$2.node.pathValue, entry.$1),
+        ),
+      );
   }
 
   void _toggleFolder(LibraryEditFolderTreeNode folder) {
     setState(() {
       final key = folder.pathValue;
-      final progress = _motion.progressFor(key);
-      _motion.finish();
+      final index = _rowIndices[key];
+      if (index == null) return;
       final bool expanding;
       if (widget.initiallyExpanded) {
         expanding = _searchCollapsedPaths.remove(key);
@@ -245,10 +256,28 @@ class _LibraryEditTreeListState extends ConsumerState<LibraryEditTreeList>
         if (expanding) _expandedPaths.add(key);
         _storeExpansion();
       }
-      final outgoing = expanding ? null : _rows;
-      _projectRows();
+      final outgoing = replaceFileTreeDescendants(
+        _rows,
+        _rowIndices,
+        parent: index,
+        keyOf: (row) => row.node.pathValue,
+        depthOf: (row) => row.depth,
+        children: [
+          if (expanding)
+            for (final child in folder.children)
+              ..._projectNode(child, folder.depth + 1),
+        ],
+        outgoingRowLimit: expanding
+            ? 0
+            : FileTreeExpansionMotion.outgoingRowLimit(
+                context,
+                _minMotionRowHeight,
+              ),
+      );
       if (!MediaQuery.disableAnimationsOf(context)) {
-        _motion.start(key, outgoing: outgoing, from: progress);
+        _motion.start(key, outgoing: outgoing);
+      } else {
+        _motion.finish();
       }
     });
   }
@@ -298,11 +327,12 @@ class _LibraryEditTreeListState extends ConsumerState<LibraryEditTreeList>
       context,
       _rows,
       parentIndex: (rows, key) {
+        if (identical(rows, _rows)) return _rowIndices[key];
         final index = rows.indexWhere((row) => row.node.pathValue == key);
         return index < 0 ? null : index;
       },
       depth: (row) => row.depth,
-      minRowHeight: 48,
+      minRowHeight: _minMotionRowHeight,
     );
     final indices = identical(rows, _rows)
         ? _rowIndices

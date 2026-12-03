@@ -20,6 +20,7 @@ import android.media.AudioManager
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.os.MessageQueue
 import android.os.SystemClock
 import androidx.media3.common.C
 import androidx.media3.common.PlaybackException
@@ -45,6 +46,7 @@ class NativePlaybackService : MediaSessionService() {
         private const val STATE_PERSISTENCE_SCREEN_OFF_INTERVAL_MS = 60 * 1000L
         private const val STATE_PERSISTENCE_DEBOUNCE_MS = 800L
         private const val PROGRESS_HEARTBEAT_INTERVAL_MS = 500L
+        private const val RETIRED_VIDEO_RELEASE_MAX_DELAY_MS = 50L
         private const val FOREGROUND_PLAYBACK_UNAVAILABLE_ERROR =
             "Foreground playback is unavailable."
         private const val LOG_TAG = "NativePlaybackService"
@@ -185,6 +187,12 @@ class NativePlaybackService : MediaSessionService() {
         }
     )
     private val mainHandler = Handler(Looper.getMainLooper())
+    private val retiredVideoSessions = ArrayDeque<NativePlaybackSession>()
+    private val releaseRetiredVideos = Runnable(::releaseRetiredVideoSessions)
+    private val releaseRetiredVideosWhenIdle = MessageQueue.IdleHandler {
+        releaseRetiredVideoSessions()
+        false
+    }
     private val queuePreparation by lazy {
         NativePlaybackQueuePreparation(AndroidNativePlaybackQueuePreparationEnvironment(mainHandler))
     }
@@ -712,6 +720,7 @@ class NativePlaybackService : MediaSessionService() {
                 statePersistence::shutdown,
                 playbackRecovery::clearAll,
                 { mediaSessionHost.release("on_destroy") },
+                ::releaseRetiredVideoSessions,
                 {
                     runPlaybackShutdownActions(sessionManager.releaseAll())
                         ?.let { throw it }
@@ -1137,12 +1146,29 @@ class NativePlaybackService : MediaSessionService() {
         focusRecovery.removePending(sessionId)
         clearPlaybackIntent(sessionId)
         val wasFocused = focusedSessionId == sessionId
-        videoOutputs.detachPlayer(sessionId)
+        val player = sessionManager.get(sessionId)?.playerOrNull()
+        val deferRelease = player != null && videoOutputs.hasOutput(sessionId)
+        if (!deferRelease) videoOutputs.detachPlayer(sessionId)
         usage.update()
-        sessionManager.remove(sessionId)?.release()
+        val removed = sessionManager.remove(sessionId)
+        if (removed != null) {
+            if (deferRelease) {
+                player?.pause()
+                val needsSchedule = retiredVideoSessions.isEmpty()
+                retiredVideoSessions.addLast(removed)
+                if (needsSchedule) {
+                    // Both PlayerView and ExoPlayer need the main looper. Let
+                    // the removal reply leave the command stack before cleanup.
+                    mainHandler.looper.queue.addIdleHandler(releaseRetiredVideosWhenIdle)
+                    mainHandler.postDelayed(releaseRetiredVideos, RETIRED_VIDEO_RELEASE_MAX_DELAY_MS)
+                }
+            } else {
+                removed.release()
+            }
+        }
         usage.update()
         statePersistence.removeSession(sessionId)
-        if (wasFocused) {
+        if (wasFocused || (deferRelease && mediaSessionHost.isAttachedTo(player))) {
             updateMediaSessionPlayer()
         }
         if (sessionManager.isEmpty) {
@@ -1158,6 +1184,23 @@ class NativePlaybackService : MediaSessionService() {
             syncForegroundState()
         }
         return okResult(null)
+    }
+
+    private fun releaseRetiredVideoSessions() {
+        mainHandler.looper.queue.removeIdleHandler(releaseRetiredVideosWhenIdle)
+        mainHandler.removeCallbacks(releaseRetiredVideos)
+        while (retiredVideoSessions.isNotEmpty()) {
+            val session = retiredVideoSessions.removeFirst()
+            try {
+                try {
+                    session.playerOrNull()?.let { videoOutputs.detachPlayer(session.sessionId, it) }
+                } finally {
+                    session.release()
+                }
+            } catch (error: Exception) {
+                logWarn("retired_video_release_failed", session, error = error)
+            }
+        }
     }
 
     fun pauseAll(): Map<String, Any?> {

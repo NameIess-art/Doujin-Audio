@@ -54,11 +54,19 @@ void main() {
     expect(session.items[2].status, DlsiteMetadataBatchLookupStatus.failed);
     expect(session.items[3].status, DlsiteMetadataBatchLookupStatus.searching);
     expect(session.hasPendingLookups, isTrue);
+    final failed = session.filteredIndices(DlsiteMetadataBatchFilter.failed);
+    expect(failed, [1, 2]);
+    expect(session.filteredIndices(DlsiteMetadataBatchFilter.review), [0]);
 
     searching.complete([metadata('004')]);
     await Future<void>.delayed(Duration.zero);
     expect(session.items[3].status, DlsiteMetadataBatchLookupStatus.found);
     expect(session.hasPendingLookups, isFalse);
+    expect(
+      session.filteredIndices(DlsiteMetadataBatchFilter.failed),
+      same(failed),
+    );
+    expect(session.filteredIndices(DlsiteMetadataBatchFilter.review), [0, 3]);
   });
 
   test('keeps at most three lookups active and retries failures', () async {

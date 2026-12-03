@@ -1,19 +1,22 @@
-import 'package:doujin_audio/app/localization/app_language_provider.dart';
 import 'package:doujin_audio/app/state/app_runtime_providers.dart';
 import 'package:doujin_audio/app/theme/app_design_tokens.dart';
 import 'package:doujin_audio/core/media/music_track.dart';
 import 'package:doujin_audio/core/widgets/app_entry_ink_well.dart';
 import 'package:doujin_audio/core/widgets/file_tree_row.dart';
+import 'package:doujin_audio/features/library/presentation/library_providers.dart';
 import 'package:doujin_audio/features/player/application/playback_session.dart';
 import 'package:doujin_audio/features/player/application/playback_session_snapshot.dart';
 import 'package:doujin_audio/features/player/application/session_switcher_tree.dart';
 import 'package:doujin_audio/features/player/domain/playback_mode.dart';
 import 'package:doujin_audio/features/player/domain/playback_queue.dart';
 import 'package:doujin_audio/features/player/presentation/playlist/session_track_switcher_sheet.dart';
+import 'package:doujin_audio/features/settings/presentation/settings_providers.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+
+import 'support/app_runtime_test_fixture.dart';
 
 MusicTrack _track(String relativePath) => MusicTrack(
   path: '/work/$relativePath',
@@ -47,7 +50,7 @@ PlaybackSessionSnapshot _session(
   return PlaybackSessionSnapshot.fromRuntime(session);
 }
 
-Future<void> _pumpSheet(
+Future<SessionSwitcherTree> _pumpSheet(
   WidgetTester tester,
   List<MusicTrack> tracks, {
   PlaybackQueueDefinition? queue,
@@ -58,9 +61,9 @@ Future<void> _pumpSheet(
   ValueChanged<SessionTrackSelection>? onSelected,
 }) async {
   SharedPreferences.setMockInitialValues({});
-  final language = AppLanguageProvider();
-  await language.initialized;
-  addTearDown(language.dispose);
+  final fixture = AppRuntimeWidgetTestFixture();
+  await fixture.languageProvider.initialized;
+  addTearDown(fixture.dispose);
   final session = _session(
     tracks,
     queue: queue,
@@ -68,7 +71,7 @@ Future<void> _pumpSheet(
     currentPath: currentPath,
     isPlaying: isPlaying,
   );
-  final tree = await tester.runAsync(
+  final tree = (await tester.runAsync(
     () => prepareSessionSwitcherTree(
       tracks: tracks,
       queue: session.playbackQueue,
@@ -79,11 +82,18 @@ Future<void> _pumpSheet(
       resolveTrack: (_) => null,
       workRootForTrack: (_) => '/work',
     ),
-  );
+  ))!;
   await tester.pumpWidget(
     ProviderScope(
       overrides: [
-        appLanguageProviderInstanceProvider.overrideWithValue(language),
+        appLanguageProviderInstanceProvider.overrideWithValue(
+          fixture.languageProvider,
+        ),
+        audioPathCoordinatorProvider.overrideWithValue(
+          fixture.runtimeGraph.audioPaths,
+        ),
+        libraryFacadeProvider.overrideWithValue(fixture.library),
+        settingsRepositoryProvider.overrideWithValue(fixture.settings),
       ],
       child: MaterialApp(
         builder: (context, child) => MediaQuery(
@@ -95,7 +105,7 @@ Future<void> _pumpSheet(
         home: Scaffold(
           body: SessionTrackSwitcherSheet(
             trackCount: tracks.length,
-            tree: tree!,
+            tree: tree,
             session: session,
             onSelected: onSelected ?? (_) {},
           ),
@@ -103,6 +113,7 @@ Future<void> _pumpSheet(
       ),
     ),
   );
+  return tree;
 }
 
 Finder _trackRows() => find.byWidgetPredicate(
@@ -210,9 +221,13 @@ void main() {
         'disc/remote.mp3',
       ).copyWith(remoteMetadataKind: MusicTrack.remoteMetadataKindAsmrOne),
     ];
-    await _pumpSheet(tester, tracks);
+    final tree = await _pumpSheet(tester, tracks);
+    final cachedRows = List.of(tree.rows);
+    final cachedIndices = Map.of(tree.indices);
     await tester.tap(find.text('disc'));
     await tester.pumpAndSettle();
+    expect(tree.rows, cachedRows);
+    expect(tree.indices, cachedIndices);
     final primary = Theme.of(
       tester.element(find.byType(FileTreeRow).first),
     ).colorScheme.primary;

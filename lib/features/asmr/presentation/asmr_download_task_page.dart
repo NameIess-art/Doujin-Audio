@@ -18,6 +18,7 @@ import '../../../core/widgets/page_header_inset.dart';
 import '../../../core/widgets/operation_feedback.dart';
 import '../../../core/widgets/top_page_header.dart';
 import '../../../core/widgets/windows_smooth_scroll_controller.dart';
+import '../../settings/presentation/settings_providers.dart';
 import 'asmr_download_details_page.dart';
 
 import 'asmr_download_task_card.dart';
@@ -283,6 +284,7 @@ class _DownloadTaskItem extends ConsumerWidget {
             : (
                 workKey: task.work.workKey,
                 title: task.work.title,
+                folderName: task.workFolderName,
                 status: task.status,
               ),
       ),
@@ -302,6 +304,7 @@ class _DownloadTaskItem extends ConsumerWidget {
       child: AsmrDownloadTaskCard(
         task: task,
         i18n: language,
+        workNameDisplay: ref.watch(workNameDisplayProvider),
         progressSection: _DownloadTaskProgressView(workId: workId),
         onOpen: () => Navigator.of(context).push(
           buildAppPageRoute<void>(

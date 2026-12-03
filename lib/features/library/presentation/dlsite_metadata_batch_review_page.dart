@@ -24,7 +24,7 @@ class _DlsiteMetadataBatchReviewPageState
   bool _saveCover = true;
 
   DlsiteMetadataBatchItem get _currentItem =>
-      widget.session.items[_currentIndex];
+      widget.session.itemAt(_currentIndex);
 
   void _navigate(int offset) {
     final nextIndex = widget.session.reviewableIndexFrom(_currentIndex, offset);
@@ -78,7 +78,7 @@ class _DlsiteMetadataBatchReviewPageState
           key: const ValueKey<String>('dlsite_metadata_batch_review_page'),
           detail: item.entry.detail,
           batchIndex: _currentIndex + 1,
-          batchTotal: widget.session.items.length,
+          batchTotal: widget.session.itemCount,
           allowSkip: true,
           initialSaveCover: item.saveCover ?? _saveCover,
           initialCandidates: item.reviewCandidates,

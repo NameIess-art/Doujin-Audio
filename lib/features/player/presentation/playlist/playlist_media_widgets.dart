@@ -3,6 +3,7 @@ import 'dart:ui' as ui show Image, PathMetric;
 
 import '../../../library/presentation/library_providers.dart';
 import '../../../settings/presentation/settings_providers.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -366,14 +367,16 @@ class _SessionCoverProgressRingState
   final ValueNotifier<int> _quantizedStep = ValueNotifier<int>(0);
   final _CoverRingGeometryCache _geometryCache = _CoverRingGeometryCache();
   int _stepResolution = 720;
+  bool _positionAnimationEnabled = true;
+  bool get _animatePosition => defaultTargetPlatform == TargetPlatform.android;
 
   PlaybackSessionSnapshot? _resolveSession() {
-    if (widget.session != null) return widget.session;
     final id = widget.sessionId;
-    if (id != null) {
-      return ref.read(playbackFacadeProvider).sessionSnapshotById(id);
+    if (id != null && (_animatePosition || widget.session == null)) {
+      return ref.read(playbackFacadeProvider).sessionSnapshotById(id) ??
+          widget.session;
     }
-    return null;
+    return widget.session;
   }
 
   int _computeQuantizedStep() {
@@ -383,10 +386,9 @@ class _SessionCoverProgressRingState
       return 0;
     }
     final clamped =
-        (snapshot.position.inMilliseconds / duration.inMilliseconds).clamp(
-          0.0,
-          1.0,
-        );
+        (_positionGate!.displayPosition.inMilliseconds /
+                duration.inMilliseconds)
+            .clamp(0.0, 1.0);
     if (clamped <= 0.0) return 0;
     if (clamped >= 0.999) return _stepResolution + 1;
     return 1 + (clamped * _stepResolution).round();
@@ -410,8 +412,11 @@ class _SessionCoverProgressRingState
       _positionGate = PlaybackPositionUiGate(
         session: session,
         includeBufferedPosition: false,
+        animatePosition: _animatePosition,
       )..addListener(_handlePositionTick);
-      _positionGate!.tickerModeEnabled = TickerMode.valuesOf(context).enabled;
+      _positionGate!
+        ..positionAnimationEnabled = _positionAnimationEnabled
+        ..tickerModeEnabled = TickerMode.valuesOf(context).enabled;
     } else if (_lastSession != session) {
       _positionGate!.updateSession(session);
     }
@@ -422,10 +427,13 @@ class _SessionCoverProgressRingState
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
+    _positionAnimationEnabled = !MediaQuery.disableAnimationsOf(context);
     if (_positionGate == null) {
       _syncGate(_resolveSession());
     } else {
-      _positionGate!.tickerModeEnabled = TickerMode.valuesOf(context).enabled;
+      _positionGate!
+        ..positionAnimationEnabled = _positionAnimationEnabled
+        ..tickerModeEnabled = TickerMode.valuesOf(context).enabled;
     }
   }
 
@@ -446,6 +454,12 @@ class _SessionCoverProgressRingState
 
   @override
   Widget build(BuildContext context) {
+    final sessionId = widget.sessionId;
+    if (_animatePosition && sessionId != null) {
+      ref.listen(playbackSessionProvider(sessionId), (_, session) {
+        _syncGate(session ?? widget.session);
+      });
+    }
     final cs = Theme.of(context).colorScheme;
     final activeColor = widget.activeColor ?? cs.primary;
     final trackColor = widget.trackColor ??
@@ -519,7 +533,8 @@ class _CoverProgressRingPainter extends CustomPainter {
     if (snapshot == null || duration == null || duration.inMilliseconds <= 0) {
       return 0;
     }
-    return snapshot.position.inMilliseconds / duration.inMilliseconds;
+    return positionGate!.displayPosition.inMilliseconds /
+        duration.inMilliseconds;
   }
 
   @override

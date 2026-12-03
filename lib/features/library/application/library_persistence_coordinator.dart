@@ -68,6 +68,31 @@ final class LibraryPersistenceCoordinator {
     _enabled = enabled;
   }
 
+  Future<List<MusicTrack>> loadPlaybackStartupTracks(Set<String> paths) async {
+    final repository = _repository;
+    if (paths.isEmpty || repository is! LibraryStartupTrackStorage) {
+      return const [];
+    }
+    final excluded = await AppPreferences.readJson(
+      _exclusionsKey,
+      _decodeStringMap,
+    );
+    final removed = await AppPreferences.readJson(
+      _legacyRemovedFoldersKey,
+      _decodeStringMap,
+    );
+    final folders = excluded?['folders'];
+    final tracks = excluded?['tracks'];
+    if ((folders is Map && folders.isNotEmpty) ||
+        (tracks is Map && tracks.isNotEmpty) ||
+        removed?.isNotEmpty == true) {
+      return const [];
+    }
+    return (repository as LibraryStartupTrackStorage).loadStartupTracksByPath(
+      paths,
+    );
+  }
+
   Future<LibraryPersistedState> load() async {
     final generation = ++_loadGeneration;
     final tracksFuture = _repository.loadStartupTracks();

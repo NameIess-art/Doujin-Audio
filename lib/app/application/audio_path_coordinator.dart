@@ -9,8 +9,10 @@ import '../../features/asmr/application/asmr_playback_coordinator.dart';
 import '../../features/asmr/domain/asmr_models.dart';
 import '../../features/library/application/library_facade.dart';
 import '../../features/library/application/library_organizer.dart';
+import '../../features/library/domain/library_node.dart';
 import '../../features/player/application/playback_facade.dart';
 import '../../features/player/application/playback_track_resolver.dart';
+import '../../features/player/domain/listening_activity.dart';
 
 /// Coordinates path changes that affect both the library and active playback.
 final class AudioPathCoordinator implements PlaybackTrackResolver {
@@ -32,8 +34,52 @@ final class AudioPathCoordinator implements PlaybackTrackResolver {
   static const _inlineWorkLookupLimit = 64;
   final Map<String, _WorkTracksCache> _workTracksCache = {};
   int _cachedStructureRevision = -1;
+  ({int revision, Future<Map<String, String>> paths})? _listeningWorkIndex;
 
   LibraryFacade get library => _library;
+
+  Future<MusicTrack?> localTrackForListeningWork(MusicTrack track) async {
+    final key = listeningWorkKey(track);
+    if (!key.startsWith('rj:') && !key.startsWith('local:')) return null;
+
+    final path = _playback.resolveRetargetedPath(track.path);
+    final atPath = _library.trackByPath(path);
+    if (_matchesListeningWork(atPath, key)) return atPath;
+    if (key.startsWith('local:')) {
+      final inGroup = _library
+          .tracksInGroup(track.groupKey, limit: 1)
+          .firstOrNull;
+      final current = inGroup == null ? null : _library.trackByPath(inGroup.path);
+      if (_matchesListeningWork(current, key)) return current;
+    }
+
+    while (true) {
+      final revision = _library.trackLookupRevision;
+      var index = _listeningWorkIndex;
+      if (index == null || index.revision != revision) {
+        final tracks = _library.library;
+        index = (
+          revision: revision,
+          paths: tracks.length <= _inlineWorkLookupLimit
+              ? Future.value(_localListeningWorkPaths(tracks))
+              : compute(_localListeningWorkPaths, tracks),
+        );
+        _listeningWorkIndex = index;
+      }
+      final Map<String, String> paths;
+      try {
+        paths = await index.paths;
+      } catch (_) {
+        if (identical(_listeningWorkIndex?.paths, index.paths)) {
+          _listeningWorkIndex = null;
+        }
+        rethrow;
+      }
+      if (revision != _library.trackLookupRevision) continue;
+      final match = paths[key];
+      return match == null ? null : _library.trackByPath(match);
+    }
+  }
 
   @override
   MusicTrack? trackByPath(
@@ -375,68 +421,43 @@ final class AudioPathCoordinator implements PlaybackTrackResolver {
   }
 
   @override
-  String workTitleForTrack(MusicTrack track) {
+  String workTitleForTrack(
+    MusicTrack track, {
+    WorkNameDisplay display = WorkNameDisplay.workTitle,
+    AudioDetailTarget? target,
+    String? workTitle,
+  }) {
+    final groupTitle = track.groupTitle.trim();
     if (track.isRemoteMedia) {
-      final remoteTitle = track.remoteMetadata?['workTitle'] as String?;
-      if (remoteTitle != null && remoteTitle.trim().isNotEmpty) {
-        return remoteTitle.trim();
-      }
-      if (track.groupTitle.trim().isNotEmpty) {
-        return track.groupTitle.trim();
-      }
-      return track.displayName;
+      final metadata = track.remoteMetadata;
+      final remoteTitle = (metadata?['workTitle'] ?? metadata?['title'])
+          ?.toString()
+          .trim();
+      return display.resolve(
+        workTitle: remoteTitle?.isNotEmpty == true
+            ? remoteTitle
+            : (groupTitle.isNotEmpty ? groupTitle : track.displayName),
+        folderName: metadata?['folderName']?.toString(),
+      );
     }
 
-    final detailTarget = _library.audioDetailTargetForTrack(track);
-    final detail = _library.resolvedAudioDetail(detailTarget) ??
-        _library.categorySnapshot?.detailFor(detailTarget);
-    if (detail != null && detail.workTitle.trim().isNotEmpty) {
-      return detail.workTitle.trim();
+    final detailTarget = target ?? _library.audioDetailTargetForTrack(track);
+    if (display == WorkNameDisplay.workTitle) {
+      final title =
+          workTitle ??
+          (_library.resolvedAudioDetail(detailTarget) ??
+                  _library.categorySnapshot?.detailFor(detailTarget))
+              ?.workTitle;
+      if (title != null && title.trim().isNotEmpty) return title.trim();
     }
-
-    final workRoot = workRootForTrack(track.path, knownTrack: track);
-    if (workRoot != null && workRoot.isNotEmpty) {
-      final folderName = PathDisplay.folderName(workRoot);
-      if (folderName.isNotEmpty) {
-        if (track.groupTitle.trim().isNotEmpty &&
-            track.groupTitle.trim().toLowerCase() ==
-                folderName.trim().toLowerCase()) {
-          return track.groupTitle.trim();
-        }
-        return folderName;
-      }
+    if (track.isSingle) return track.displayName;
+    final folder = detailTarget.isLibraryRootFolder
+        ? PathDisplay.folderName(detailTarget.targetPath)
+        : rootFolderName(track.path, knownTrack: track);
+    if (folder.isNotEmpty && folder.toLowerCase() != groupTitle.toLowerCase()) {
+      return folder;
     }
-
-    if (detailTarget.targetPath.isNotEmpty &&
-        detailTarget.isLibraryRootFolder) {
-      final folderName = PathDisplay.folderName(detailTarget.targetPath);
-      if (folderName.isNotEmpty) {
-        if (track.groupTitle.trim().isNotEmpty &&
-            track.groupTitle.trim().toLowerCase() ==
-                folderName.trim().toLowerCase()) {
-          return track.groupTitle.trim();
-        }
-        return folderName;
-      }
-    }
-
-    final rootFolder = rootFolderName(track.path, knownTrack: track);
-    if (rootFolder.isNotEmpty) {
-      if (track.groupTitle.trim().isNotEmpty &&
-          track.groupTitle.trim().toLowerCase() ==
-              rootFolder.trim().toLowerCase()) {
-        return track.groupTitle.trim();
-      }
-      return rootFolder;
-    }
-
-    if (track.isSingle) {
-      return track.displayName;
-    }
-
-    return track.groupTitle.trim().isNotEmpty
-        ? track.groupTitle.trim()
-        : track.displayName;
+    return groupTitle.isNotEmpty ? groupTitle : track.displayName;
   }
 
   Future<AudioDetailRenameResult> renameAudioDetailTargetToName(
@@ -505,3 +526,16 @@ bool _isTrackInWork(MusicTrack track, String normalizedRoot) =>
       PathMatcher.normalize(track.groupKey),
       normalizedRoot,
     );
+
+bool _matchesListeningWork(MusicTrack? track, String key) =>
+    track != null && !track.isRemoteMedia && listeningWorkKey(track) == key;
+
+Map<String, String> _localListeningWorkPaths(List<MusicTrack> tracks) {
+  final paths = <String, String>{};
+  for (final track in tracks) {
+    if (!track.isRemoteMedia) {
+      paths.putIfAbsent(listeningWorkKey(track), () => track.path);
+    }
+  }
+  return paths;
+}

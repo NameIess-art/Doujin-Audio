@@ -9,7 +9,10 @@ import '../../features/library/domain/audio_detail_store.dart';
 import '../../features/library/domain/library_persistence_repository.dart';
 
 class SqliteLibraryRepository
-    implements LibraryPersistenceRepository, AudioDetailFastQueryStore {
+    implements
+        LibraryPersistenceRepository,
+        LibraryStartupTrackStorage,
+        AudioDetailFastQueryStore {
   SqliteLibraryRepository({required AppDatabase database})
     : _database = database;
 
@@ -22,6 +25,9 @@ class SqliteLibraryRepository
       _database.loadTrackSummaries();
   @override
   Future<List<MusicTrack>> loadStartupTracks() => _database.loadStartupTracks();
+  @override
+  Future<List<MusicTrack>> loadStartupTracksByPath(Set<String> paths) =>
+      _database.loadStartupTracksByPath(paths);
   @override
   Future<MusicTrack?> loadTrackDetail(String path) =>
       _database.loadTrackDetail(path);

@@ -68,7 +68,7 @@ class SessionDetailLayout extends StatelessWidget {
         curve: kAppFadeCurve,
         child: Container(
           padding: isLandscape && !titleOverArtwork
-              ? const EdgeInsets.fromLTRB(landscapeDetailTextInset, 0, 4, 8)
+              ? const EdgeInsets.fromLTRB(landscapeDetailTextInset, 0, 16, 8)
               : const EdgeInsets.fromLTRB(16, 12, 16, 8),
           decoration: titleOverArtwork
               ? const BoxDecoration(

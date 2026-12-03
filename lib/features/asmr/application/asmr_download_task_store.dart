@@ -38,8 +38,9 @@ final class AsmrDownloadTaskStore {
       persistenceDirectoryProvider: persistenceDirectoryProvider,
       onSnapshotCaptured: operationObserver == null
           ? null
-          : () =>
-                operationObserver(AsmrDownloadStoreOperation.persistenceSnapshot),
+          : () => operationObserver(
+              AsmrDownloadStoreOperation.persistenceSnapshot,
+            ),
     );
   }
 
@@ -54,6 +55,7 @@ final class AsmrDownloadTaskStore {
   final Map<String, AsmrDownloadTaskSnapshot> _publishedTasks = {};
   final Map<String, int> _liveDownloadedBytes = {};
   final Map<String, Map<String, int>> _liveFileDownloadedBytes = {};
+  final Map<String, Set<String>> _dirtyFileProgress = {};
   final Map<String, AsmrDownloadFileProgress> _pendingFileOutcomes = {};
   final Map<String, String> _persistedContentUriByWorkId = {};
   final Map<String, int> _persistedContentUriRefCounts = {};
@@ -140,6 +142,7 @@ final class AsmrDownloadTaskStore {
     if (_shutdown) return null;
     _liveDownloadedBytes.remove(workId);
     _liveFileDownloadedBytes.remove(workId);
+    _dirtyFileProgress.remove(workId);
     _pendingFileOutcomes.remove(workId);
     // Guard against same-workId recreation before persistence flushes seeing
     // stale durability metadata from the removed task (or an in-flight write).
@@ -298,6 +301,7 @@ final class AsmrDownloadTaskStore {
       () => Map<String, int>.from(task.fileDownloadedBytes),
     );
     fileProgress[relativePath] = fileDownloadedBytes;
+    _dirtyFileProgress.putIfAbsent(workId, () => {}).add(relativePath);
     notifyProgressChanged(workId);
   }
 
@@ -320,6 +324,7 @@ final class AsmrDownloadTaskStore {
         previous;
     setLiveDownloadedBytes(workId, next < 0 ? 0 : next);
     fileProgress[relativePath] = actualBytes;
+    _dirtyFileProgress.putIfAbsent(workId, () => {}).add(relativePath);
     notifyProgressChanged(workId);
   }
 
@@ -344,13 +349,32 @@ final class AsmrDownloadTaskStore {
     () => Map<String, int>.from(fallback),
   );
 
+  void setLiveFileProgress(String workId, String relativePath, int? bytes) {
+    final progress = liveFileDownloadedBytes(workId);
+    if (progress[relativePath] == bytes) return;
+    if (bytes == null) {
+      progress.remove(relativePath);
+    } else {
+      progress[relativePath] = bytes;
+    }
+    _dirtyFileProgress.putIfAbsent(workId, () => {}).add(relativePath);
+  }
+
   void setLiveFileDownloadedBytes(String workId, Map<String, int> value) {
-    _liveFileDownloadedBytes[workId] = value;
+    final snapshot = this[workId]?.fileDownloadedBytes;
+    if (snapshot != null) {
+      final dirty = _dirtyFileProgress.putIfAbsent(workId, () => {});
+      for (final key in {...snapshot.keys, ...value.keys}) {
+        if (snapshot[key] != value[key]) dirty.add(key);
+      }
+    }
+    _liveFileDownloadedBytes[workId] = Map.of(value);
   }
 
   void removeLiveProgress(String workId) {
     _liveDownloadedBytes.remove(workId);
     _liveFileDownloadedBytes.remove(workId);
+    _dirtyFileProgress.remove(workId);
     _pendingFileOutcomes.remove(workId);
   }
 
@@ -417,6 +441,7 @@ final class AsmrDownloadTaskStore {
     _shutdown = true;
     _liveDownloadedBytes.clear();
     _liveFileDownloadedBytes.clear();
+    _dirtyFileProgress.clear();
     _pendingFileOutcomes.clear();
     try {
       await finalWrite;
@@ -543,8 +568,13 @@ final class AsmrDownloadTaskStore {
       final task = this[workId];
       final outcome = _pendingFileOutcomes.remove(workId);
       if (task == null || downloadedBytes == null) continue;
-      final fileDownloadedBytes =
-          _liveFileDownloadedBytes[workId] ?? task.fileDownloadedBytes;
+      final changedFiles = _dirtyFileProgress.remove(workId);
+      final liveFiles = _liveFileDownloadedBytes[workId];
+      final fileDownloadedBytes = changedFiles == null
+          ? task.fileDownloadedBytes
+          : task.mergeFileProgress({
+              for (final path in changedFiles) path: liveFiles?[path],
+            });
       final effectiveDownloadedBytes =
           task.totalBytes > 0 &&
               !task.hasUnknownFileSizes &&
@@ -553,7 +583,7 @@ final class AsmrDownloadTaskStore {
           : downloadedBytes;
       if (outcome == null &&
           task.downloadedBytes == effectiveDownloadedBytes &&
-          mapEquals(task.fileDownloadedBytes, fileDownloadedBytes)) {
+          identical(task.fileDownloadedBytes, fileDownloadedBytes)) {
         continue;
       }
       this[workId] = task.copyWith(

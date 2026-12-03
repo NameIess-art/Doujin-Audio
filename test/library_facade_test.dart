@@ -1741,6 +1741,50 @@ void main() {
   );
 
   test(
+    'staged refresh keeps group order and persists mixed track deltas',
+    () async {
+      const root = '/library/delta';
+      final first = _localDurationTrack('$root/first', filename: 'one.mp3');
+      final second = _localDurationTrack('$root/first', filename: 'two.mp3');
+      final missing = _localDurationTrack('$root/removed', filename: 'one.mp3');
+      final added = _localDurationTrack('$root/new', filename: 'one.mp3');
+      final repository = TestPersistenceRepository(
+        database: AppDatabase.test(db),
+      );
+      final library = LibraryFacade.create(
+        databaseRepository: repository,
+        jsonDocumentStore: TestJsonDocumentStore(),
+      );
+      addTearDown(library.dispose);
+      await library.loadPersistedState();
+      await repository.upsertTracks([first, second, missing]);
+      library.addTracks([first, second, missing], persist: false);
+      final removed = <String>[];
+      library.attachTrackRemovalHandler(removed.addAll);
+
+      await library.beginStagedLibraryRefresh();
+      library.applyStagedLibraryRefreshChunk(
+        sourceFolderPath: root,
+        libraryRoot: root,
+        tracks: [added],
+        removeTrackPaths: [first.path, missing.path],
+      );
+      library.updateTrackDuration(second.path, const Duration(seconds: 12));
+      await library.finishStagedLibraryRefresh();
+
+      expect(library.activeGroupKeys, [second.groupKey, added.groupKey]);
+      expect(removed, unorderedEquals([first.path, missing.path]));
+      expect(await repository.loadTrackDetail(first.path), isNull);
+      expect(await repository.loadTrackDetail(missing.path), isNull);
+      expect(await repository.loadTrackDetail(added.path), isNotNull);
+      expect(
+        (await repository.loadTrackDetail(second.path))?.duration,
+        const Duration(seconds: 12),
+      );
+    },
+  );
+
+  test(
     'cross-source cancellation restores scan removals and watched folders',
     () async {
       const root = 'C:/library/cross_source';

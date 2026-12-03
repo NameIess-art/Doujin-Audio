@@ -2,27 +2,15 @@ import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 
-/// Marks subtrees whose backdrop is already blurred by an outer modal layer
-/// so inner glass cards keep their frosted tint without nesting [BackdropFilter].
-class AppGlassBackdropScope extends InheritedWidget {
-  const AppGlassBackdropScope({
-    super.key,
-    required this.backdropBlurred,
-    required super.child,
-  });
+/// Keeps surfaces inside centered dialogs and panels solid.
+class AppSolidSurfaceScope extends InheritedWidget {
+  const AppSolidSurfaceScope({super.key, required super.child});
 
-  final bool backdropBlurred;
-
-  static bool isBackdropBlurredOf(BuildContext context) {
-    return context
-            .dependOnInheritedWidgetOfExactType<AppGlassBackdropScope>()
-            ?.backdropBlurred ??
-        false;
-  }
+  static bool isActiveOf(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<AppSolidSurfaceScope>() != null;
 
   @override
-  bool updateShouldNotify(AppGlassBackdropScope oldWidget) =>
-      backdropBlurred != oldWidget.backdropBlurred;
+  bool updateShouldNotify(AppSolidSurfaceScope oldWidget) => false;
 }
 
 /// Blurs only this surface's backdrop; foreground animation stays isolated.
@@ -90,11 +78,10 @@ class AppGlassSurface extends StatelessWidget {
     final opacity = Theme.of(context).brightness == Brightness.dark
         ? darkGlassOpacity
         : lightGlassOpacity;
-    final applyBlur =
-        enabled && !AppGlassBackdropScope.isBackdropBlurredOf(context);
+    final applyBlur = enabled && !AppSolidSurfaceScope.isActiveOf(context);
     final content = ColoredBox(
       color: backgroundColor.withValues(
-        alpha: backgroundColor.a * (enabled ? opacity : 1),
+        alpha: backgroundColor.a * (applyBlur ? opacity : 1),
       ),
       child: RepaintBoundary(child: child),
     );

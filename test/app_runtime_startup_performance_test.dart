@@ -4,6 +4,7 @@ import 'package:doujin_audio/core/logging/app_log_service.dart';
 import 'package:doujin_audio/core/media/music_track.dart';
 import 'package:doujin_audio/features/player/application/listening_activity_service.dart';
 import 'package:doujin_audio/features/player/domain/listening_activity.dart';
+import 'package:doujin_audio/features/player/domain/playback_persistence_repository.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -12,6 +13,78 @@ import 'support/test_persistence_repository.dart';
 
 void main() {
   AppRuntimeTestFixture.initialize();
+  test(
+    'restores a catalog session before the full library is available',
+    () async {
+      final db = await AppRuntimeTestFixture.installSharedDatabase();
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(
+        nativePlaybackChannel,
+        (_) async => <String, Object?>{'ok': true},
+      );
+      final repository = _GatedCatalogRepository();
+      final graph = createTestRuntimeGraph(
+        persistenceRepository: repository,
+        skipPersistence: false,
+      );
+      const trackPath = '/media/restore.mp3';
+      final track = MusicTrack(
+        path: trackPath,
+        displayName: 'Restore',
+        groupKey: '/media',
+        groupTitle: 'Media',
+        groupSubtitle: '',
+        isSingle: true,
+      );
+      Future<void>? startup;
+      try {
+        await repository.upsertTracks([track]);
+        await repository.seedSessions([
+          PersistedPlaybackSession(
+            id: 'catalog-session',
+            trackPath: trackPath,
+            loopModeIndex: 0,
+            volume: 1,
+            positionMs: 1500,
+            durationMs: 8000,
+            customQueueTracks: null,
+            channelSwapEnabled: false,
+            sortOrder: 0,
+          ),
+        ]);
+        final restored = graph.playback.catalogStates.firstWhere(
+          (state) =>
+              state.sessions.any((session) => session.id == 'catalog-session'),
+        );
+        startup = graph.runtime.start();
+        await restored.timeout(const Duration(seconds: 5));
+        expect(repository.requested, {trackPath});
+        expect(graph.library.library, isEmpty);
+        expect(
+          graph.playback.sessions['catalog-session']!.currentTrackPath,
+          trackPath,
+        );
+        repository.catalogGate.complete();
+        await startup;
+        expect(graph.library.library.single.path, trackPath);
+      } finally {
+        if (!repository.catalogGate.isCompleted) {
+          repository.catalogGate.complete();
+        }
+        try {
+          await startup;
+        } finally {
+          try {
+            await graph.runtime.dispose();
+          } finally {
+            messenger.setMockMethodCallHandler(nativePlaybackChannel, null);
+            await AppRuntimeTestFixture.disposeSharedDatabase(db);
+          }
+        }
+      }
+    },
+  );
   test(
     'controlled startup comparison excludes statistics from core readiness',
     () async {
@@ -119,6 +192,23 @@ void main() {
       );
     },
   );
+}
+
+class _GatedCatalogRepository extends TestPersistenceRepository {
+  final catalogGate = Completer<void>();
+  Set<String>? requested;
+
+  @override
+  Future<List<MusicTrack>> loadStartupTracks() async {
+    await catalogGate.future;
+    return super.loadStartupTracks();
+  }
+
+  @override
+  Future<List<MusicTrack>> loadStartupTracksByPath(Set<String> paths) {
+    requested = paths;
+    return super.loadStartupTracksByPath(paths);
+  }
 }
 
 class _EmptyListeningRepository extends Fake

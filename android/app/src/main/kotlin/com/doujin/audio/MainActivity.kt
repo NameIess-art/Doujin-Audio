@@ -410,7 +410,8 @@ open class MainActivity : FlutterFragmentActivity() {
         this.fileCacheScanStreamHandler = fileCacheScanStreamHandler
         fileCacheScanEventChannel = EventChannel(
             messenger,
-            PlatformChannelNames.FILE_CACHE_SCAN_EVENTS
+            PlatformChannelNames.FILE_CACHE_SCAN_EVENTS,
+            FileCacheScanEventCodec
         ).also { it.setStreamHandler(fileCacheScanStreamHandler) }
         val fileCacheMethodHandler = FileCacheMethodHandler(
             operations = fileCacheOperations,

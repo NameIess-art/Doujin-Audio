@@ -396,7 +396,7 @@ void main() {
                           void save() =>
                               Navigator.of(dialogContext).pop('Track');
                           return material
-                              ? AppAlertDialog(
+                              ? AlertDialog(
                                   title: const Text('Rename'),
                                   content: input,
                                   actions: [
@@ -435,7 +435,9 @@ void main() {
           );
           await tester.tap(find.text('Open'));
           await tester.pumpAndSettle();
-          final surface = find.byType(AppGlassSurface);
+          final surface = material
+              ? find.byType(Dialog)
+              : find.byKey(const ValueKey('app_dialog_surface'));
           final initialBounds = tester.getRect(surface);
           final keyboardHeight = platform == TargetPlatform.android
               ? 320.0
@@ -468,88 +470,59 @@ void main() {
     }
   }
 
-  testWidgets('Material alert glass preserves layout, inset, and dismissal', (
+  testWidgets('centered menus use solid surfaces over the blurred page', (
     tester,
   ) async {
-    const radius = BorderRadius.all(Radius.circular(18));
+    const surfaceColor = Color(0xff2196f3);
     final theme = ThemeData(
       extensions: [AppDesignTokens.light.copyWith(barGlassEnabled: true)],
-      dialogTheme: const DialogThemeData(
-        backgroundColor: Colors.blue,
-        elevation: 8,
-        shape: RoundedRectangleBorder(borderRadius: radius),
-      ),
     );
-    Widget app(bool glass) => MaterialApp(
-      theme: theme,
-      home: Scaffold(
-        body: Builder(
-          builder: (context) => TextButton(
-            onPressed: () => showAppDialog<void>(
-              context: context,
-              builder: (context) => glass
-                  ? AppAlertDialog(
-                      title: const Text('Material alert'),
-                      content: const Text('Keep the same layout.'),
-                      actions: [
-                        TextButton(
-                          onPressed: () => Navigator.pop(context),
-                          child: const Text('Close'),
-                        ),
-                      ],
-                    )
-                  : AlertDialog(
-                      title: const Text('Material alert'),
-                      content: const Text('Keep the same layout.'),
-                      actions: [
-                        TextButton(
-                          onPressed: () => Navigator.pop(context),
-                          child: const Text('Close'),
-                        ),
-                      ],
-                    ),
+    for (final isDialog in [true, false]) {
+      Widget content(BuildContext context) => AppGlassSurface(
+        backgroundColor: surfaceColor,
+        child: TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('Close'),
+        ),
+      );
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: theme,
+          home: Scaffold(
+            body: Builder(
+              builder: (context) => TextButton(
+                onPressed: () => isDialog
+                    ? showAppDialog<void>(context: context, builder: content)
+                    : showAppOverlayPanel<void>(
+                        context: context,
+                        mobileAlignment: Alignment.center,
+                        builder: content,
+                      ),
+                child: const Text('Open'),
+              ),
             ),
-            child: const Text('Open'),
           ),
         ),
-      ),
-    );
-    await tester.pumpWidget(app(false));
-    await tester.tap(find.text('Open'));
-    await tester.pumpAndSettle();
-    final originalTitle = tester.getRect(find.text('Material alert'));
-    final originalContent = tester.getRect(find.text('Keep the same layout.'));
-    final originalAction = tester.getRect(find.text('Close'));
-    await tester.tap(find.text('Close'));
-    await tester.pumpAndSettle();
-    await tester.pumpWidget(app(true));
-    await tester.tap(find.text('Open'));
-    await tester.pumpAndSettle();
-    expect(tester.getRect(find.text('Material alert')), originalTitle);
-    expect(tester.getRect(find.text('Keep the same layout.')), originalContent);
-    expect(tester.getRect(find.text('Close')), originalAction);
-    final glass = find.byType(AppGlassSurface);
-    expect(glass, findsOneWidget);
-    expect(tester.widget<AppGlassSurface>(glass).borderRadius, radius);
-    expect(tester.widget<AppGlassSurface>(glass).backgroundColor, Colors.blue);
-    final dialog = tester.widget<Dialog>(find.byType(Dialog));
-    expect(dialog.backgroundColor, Colors.transparent);
-    expect(dialog.semanticsRole, SemanticsRole.alertDialog);
-    expect(tester.getSize(glass).height, lessThan(300));
-    // Outer modal background already blurs the page; dialog glass keeps its
-    // translucent tint without nesting a second full-screen BackdropFilter.
-    expect(
-      find.descendant(of: glass, matching: find.byType(BackdropFilter)),
-      findsNothing,
-    );
-    expect(find.byType(BackdropFilter), findsOneWidget);
-    final glassFill = tester.widget<ColoredBox>(
-      find.descendant(of: glass, matching: find.byType(ColoredBox)).first,
-    );
-    expect(glassFill.color.a, closeTo(AppGlassSurface.lightGlassOpacity, 0.01));
-    await tester.tap(find.text('Close'));
-    await tester.pumpAndSettle();
-    expect(glass, findsNothing);
+      );
+      await tester.tap(find.text('Open'));
+      await tester.pumpAndSettle();
+      final fill = find.descendant(
+        of: find.byType(AppGlassSurface),
+        matching: find.byType(ColoredBox),
+      );
+      expect(tester.widget<ColoredBox>(fill.first).color, surfaceColor);
+      expect(
+        find.descendant(
+          of: find.byType(AppModalBackground),
+          matching: find.byType(BackdropFilter),
+        ),
+        findsOneWidget,
+      );
+      expect(find.byType(BackdropFilter), findsOneWidget);
+      await tester.tap(find.text('Close'));
+      await tester.pumpAndSettle();
+      expect(fill, findsNothing);
+    }
   });
 
   testWidgets('dialog preserves the opening local theme across its route', (

@@ -199,6 +199,30 @@ extension AppDatabaseSync on AppDatabase {
     });
   }
 
+  Future<Map<String, int>> loadLatestWorkPlaybackTimes(
+    Iterable<String> workKeys,
+  ) {
+    final keys = workKeys.toSet().toList(growable: false);
+    if (keys.isEmpty) return Future.value(const {});
+    return _runDatabaseRead((db) async {
+      final times = <String, int>{};
+      for (final chunk in _stringChunks(keys)) {
+        final placeholders = List.filled(chunk.length, '?').join(', ');
+        final rows = await db.rawQuery(
+          'SELECT work_key, MAX(last_played_at_ms) AS played_at_ms '
+          'FROM sync_track_states '
+          'WHERE work_key IN ($placeholders) AND last_played_at_ms > 0 '
+          'GROUP BY work_key',
+          chunk,
+        );
+        for (final row in rows) {
+          times[row['work_key'] as String] = row['played_at_ms'] as int;
+        }
+      }
+      return times;
+    });
+  }
+
   Future<void> saveRemoteTrackProgress({
     required String workKey,
     required String relativePath,
@@ -283,13 +307,13 @@ extension AppDatabaseSync on AppDatabase {
     PersistedSyncWorkRow incoming,
   ) => _runDatabaseRead((db) async {
     return db.transaction((txn) async {
-      final batch = txn.batch();
+      final writer = _SyncWriteBatch(txn);
       final res = await _mergeIncomingWorkStatesInTxn(
         txn,
-        batch,
+        writer,
         <PersistedSyncWorkRow>[incoming],
       );
-      await batch.commit(noResult: true);
+      await writer.flush();
       return res.updatedDetailTargets;
     });
   });
@@ -327,15 +351,25 @@ extension AppDatabaseSync on AppDatabase {
     required String Function() generateDeviceId,
     required List<PersistedSyncTrackRow> incomingTracks,
     required Map<String, Map<String, int>> incomingDeviceDayLedger,
-    required Map<String, Map<String, Map<String, int>>> incomingDeviceWorkDayLedger,
+    required Map<String, Map<String, Map<String, int>>>
+    incomingDeviceWorkDayLedger,
     required List<PersistedSyncHistoryRow> incomingHistory,
     Map<String, int> incomingDeletedHistory = const {},
     required List<PersistedSyncTimeSegmentRow> incomingTimeSegments,
     required Map<String, int> incomingDeletedTimeSegments,
     required Map<String, String?> mergedInterestSettings,
-    List<PersistedSyncWorkRow> incomingWorkStates = const <PersistedSyncWorkRow>[],
+    List<PersistedSyncWorkRow> incomingWorkStates =
+        const <PersistedSyncWorkRow>[],
   }) => _runDatabaseRead((db) async {
+    final incomingTrackIdentities = incomingTracks.length < 256
+        ? _prepareIncomingTrackIdentities(incomingTracks)
+        : await compute(
+            _prepareIncomingTrackIdentities,
+            incomingTracks,
+            debugLabel: 'prepare_incoming_sync_identities',
+          );
     return db.transaction((txn) async {
+      final writer = _SyncWriteBatch(txn);
       final localDeviceId = await _ensureSyncDeviceIdInTxn(
         txn,
         generateDeviceId,
@@ -343,23 +377,23 @@ extension AppDatabaseSync on AppDatabase {
       await _snapshotDayLedgerInTxn(txn, localDeviceId);
       await _snapshotWorkDayLedgerInTxn(txn, localDeviceId);
 
-      final incomingTrackIdentities =
-          <(PersistedSyncTrackRow, CrossPlatformTrackIdentity)>[
-            for (final row in incomingTracks)
-              if (CrossPlatformMediaIdentity.fromWorkAndRelativePath(
-                    workKey: row.workKey,
-                    relativePath: row.relativePath,
-                  )
-                  case final identity?)
-                (row, identity),
-          ];
-      final matchingWorks = <String>{
-        for (final (_, identity) in incomingTrackIdentities) identity.workKey,
-        for (final row in incomingTimeSegments) row.workKey.trim(),
-        for (final row in incomingHistory)
-          if (row.lastPlayedAtMs > 0 && _isPortableListeningWork(row.workKey))
-            row.workKey,
-      };
+      final matchingWorks = <String>{};
+      final syncKeys = <String>{};
+      for (final (_, identity) in incomingTrackIdentities) {
+        if (writer.checkpoint() case final pause?) await pause;
+        matchingWorks.add(identity.workKey);
+        syncKeys.add(identity.syncKey);
+      }
+      for (final row in incomingTimeSegments) {
+        if (writer.checkpoint() case final pause?) await pause;
+        matchingWorks.add(row.workKey.trim());
+      }
+      for (final row in incomingHistory) {
+        if (writer.checkpoint() case final pause?) await pause;
+        if (row.lastPlayedAtMs > 0 && _isPortableListeningWork(row.workKey)) {
+          matchingWorks.add(row.workKey);
+        }
+      }
       matchingWorks.remove('');
       final localIndex = matchingWorks.isEmpty
           ? _LocalTrackIdentityIndex(const [])
@@ -370,9 +404,6 @@ extension AppDatabaseSync on AppDatabase {
             );
 
       final existingSyncByKey = <String, PersistedSyncTrackRow>{};
-      final syncKeys = {
-        for (final (_, identity) in incomingTrackIdentities) identity.syncKey,
-      };
       for (final chunk in _stringChunks(syncKeys.toList(growable: false))) {
         final placeholders = List.filled(chunk.length, '?').join(', ');
         final rows = await txn.query(
@@ -388,9 +419,8 @@ extension AppDatabaseSync on AppDatabase {
 
       final updatedTrackPaths = <String>{};
       var trackStatesMerged = 0;
-      final batch = txn.batch();
-
       for (final (incoming, identity) in incomingTrackIdentities) {
+        if (writer.checkpoint() case final pause?) await pause;
         final currentSync = existingSyncByKey[identity.syncKey];
         final incomingPlayedAt = incoming.lastPlayedAtMs ?? 0;
         final currentSyncPlayedAt = currentSync?.lastPlayedAtMs ?? 0;
@@ -426,7 +456,7 @@ extension AppDatabaseSync on AppDatabase {
                 : (currentSync?.updatedAtMs ?? 0),
           );
           existingSyncByKey[identity.syncKey] = mergedRow;
-          batch.insert(
+          writer.batch.insert(
             'sync_track_states',
             _syncTrackRowToDb(mergedRow),
             conflictAlgorithm: ConflictAlgorithm.replace,
@@ -437,6 +467,7 @@ extension AppDatabaseSync on AppDatabase {
         final merged = existingSyncByKey[identity.syncKey]!;
         final matchedLocalTracks = localIndex.findMatches(identity);
         for (final local in matchedLocalTracks) {
+          if (writer.checkpoint() case final pause?) await pause;
           final localPlayedAt = local.lastPlayedAtMs ?? 0;
           final applyProgress = (merged.lastPlayedAtMs ?? 0) > localPlayedAt;
           final applyFavorite = _isNewerFavorite(
@@ -455,7 +486,7 @@ extension AppDatabaseSync on AppDatabase {
             local.isFavorite = merged.isFavorite;
             local.favoriteUpdatedAtMs = merged.favoriteUpdatedAtMs;
           }
-          batch.insert('track_playback_state', <String, Object?>{
+          writer.batch.insert('track_playback_state', <String, Object?>{
             'path': local.path,
             'last_played_position_ms': local.positionMs,
             'last_played_at_ms': local.lastPlayedAtMs,
@@ -472,6 +503,7 @@ extension AppDatabaseSync on AppDatabase {
       );
       final localDayLedger = <String, Map<String, int>>{};
       for (final row in existingDayLedgerRows) {
+        if (writer.checkpoint() case final pause?) await pause;
         final dev = row['device_id'] as String;
         final date = row['date'] as String;
         final ms = (row['milliseconds'] as num).toInt();
@@ -486,6 +518,7 @@ extension AppDatabaseSync on AppDatabase {
           () => <String, int>{},
         );
         for (final dayEntry in entry.value.entries) {
+          if (writer.checkpoint() case final pause?) await pause;
           final date = dayEntry.key;
           final incomingMs = dayEntry.value;
           if (incomingMs <= 0) continue;
@@ -493,7 +526,7 @@ extension AppDatabaseSync on AppDatabase {
           if (incomingMs > prevMs) {
             dayDeltas[date] = (dayDeltas[date] ?? 0) + (incomingMs - prevMs);
             peerMap[date] = incomingMs;
-            batch.insert(
+            writer.batch.insert(
               'sync_listening_day_ledger',
               <String, Object?>{
                 'device_id': peerId,
@@ -510,13 +543,14 @@ extension AppDatabaseSync on AppDatabase {
           ? const <String>{}
           : await _loadExistingListeningDays(txn, dayDeltas.keys.toList());
       for (final entry in dayDeltas.entries) {
+        if (writer.checkpoint() case final pause?) await pause;
         if (existingDays.contains(entry.key)) {
-          batch.rawUpdate(
+          writer.batch.rawUpdate(
             'UPDATE listening_days SET milliseconds = milliseconds + ? WHERE date = ?',
             [entry.value, entry.key],
           );
         } else {
-          batch.insert('listening_days', <String, Object?>{
+          writer.batch.insert('listening_days', <String, Object?>{
             'date': entry.key,
             'milliseconds': entry.value,
           });
@@ -528,13 +562,15 @@ extension AppDatabaseSync on AppDatabase {
       );
       final localWorkLedger = <String, Map<String, Map<String, int>>>{};
       for (final row in existingWorkLedgerRows) {
+        if (writer.checkpoint() case final pause?) await pause;
         final dev = row['device_id'] as String;
         final date = row['date'] as String;
         final wk = row['work_key'] as String;
         final ms = (row['milliseconds'] as num).toInt();
         localWorkLedger
-            .putIfAbsent(dev, () => <String, Map<String, int>>{})
-            .putIfAbsent(date, () => <String, int>{})[wk] = ms;
+                .putIfAbsent(dev, () => <String, Map<String, int>>{})
+                .putIfAbsent(date, () => <String, int>{})[wk] =
+            ms;
       }
 
       final workDeltasByDate = <String, Map<String, int>>{};
@@ -548,6 +584,7 @@ extension AppDatabaseSync on AppDatabase {
           final date = dateEntry.key;
           final peerWorks = peerDates.putIfAbsent(date, () => <String, int>{});
           for (final workEntry in dateEntry.value.entries) {
+            if (writer.checkpoint() case final pause?) await pause;
             final wk = workEntry.key;
             final incomingMs = workEntry.value;
             if (incomingMs <= 0) continue;
@@ -557,7 +594,7 @@ extension AppDatabaseSync on AppDatabase {
               peerWorks[wk] = incomingMs;
               workDeltasByDate.putIfAbsent(date, () => <String, int>{})[wk] =
                   (workDeltasByDate[date]?[wk] ?? 0) + delta;
-              batch.insert(
+              writer.batch.insert(
                 'sync_listening_work_ledger',
                 <String, Object?>{
                   'device_id': peerId,
@@ -581,15 +618,16 @@ extension AppDatabaseSync on AppDatabase {
           final date = dateEntry.key;
           final existingForDate = existingWorkDays[date];
           for (final workEntry in dateEntry.value.entries) {
+            if (writer.checkpoint() case final pause?) await pause;
             if (existingForDate != null &&
                 existingForDate.contains(workEntry.key)) {
-              batch.rawUpdate(
+              writer.batch.rawUpdate(
                 'UPDATE listening_work_days SET milliseconds = milliseconds + ? '
                 'WHERE date = ? AND work_key = ?',
                 [workEntry.value, date, workEntry.key],
               );
             } else {
-              batch.insert('listening_work_days', <String, Object?>{
+              writer.batch.insert('listening_work_days', <String, Object?>{
                 'date': date,
                 'work_key': workEntry.key,
                 'milliseconds': workEntry.value,
@@ -601,7 +639,7 @@ extension AppDatabaseSync on AppDatabase {
 
       final historyChanged = await _mergeListeningHistory(
         txn,
-        batch,
+        writer,
         localIndex,
         incomingHistory,
         incomingDeletedHistory,
@@ -609,27 +647,32 @@ extension AppDatabaseSync on AppDatabase {
 
       // Merge time segment tombstones & labels.
       final existingDeletedRows = await txn.query('sync_deleted_time_segments');
-      final deletedById = <String, int>{
-        for (final row in existingDeletedRows)
-          row['id'] as String: (row['deleted_at_ms'] as num).toInt(),
-      };
+      final deletedById = <String, int>{};
+      for (final row in existingDeletedRows) {
+        if (writer.checkpoint() case final pause?) await pause;
+        deletedById[row['id'] as String] = (row['deleted_at_ms'] as num)
+            .toInt();
+      }
       final existingLabelRows = await txn.query(
         'time_segment_labels',
         columns: const ['id', 'updated_at_ms'],
       );
-      final labelUpdatedById = <String, int>{
-        for (final row in existingLabelRows)
-          row['id'] as String: (row['updated_at_ms'] as num).toInt(),
-      };
+      final labelUpdatedById = <String, int>{};
+      for (final row in existingLabelRows) {
+        if (writer.checkpoint() case final pause?) await pause;
+        labelUpdatedById[row['id'] as String] = (row['updated_at_ms'] as num)
+            .toInt();
+      }
 
       var timeSegmentsMerged = 0;
       for (final entry in incomingDeletedTimeSegments.entries) {
+        if (writer.checkpoint() case final pause?) await pause;
         final id = entry.key;
         final deletedAt = entry.value;
         final prevDeleted = deletedById[id] ?? -1;
         if (deletedAt > prevDeleted) {
           deletedById[id] = deletedAt;
-          batch.insert(
+          writer.batch.insert(
             'sync_deleted_time_segments',
             <String, Object?>{'id': id, 'deleted_at_ms': deletedAt},
             conflictAlgorithm: ConflictAlgorithm.replace,
@@ -637,13 +680,18 @@ extension AppDatabaseSync on AppDatabase {
         }
         final existingLabelTs = labelUpdatedById[id];
         if (existingLabelTs != null && deletedAt >= existingLabelTs) {
-          batch.delete('time_segment_labels', where: 'id = ?', whereArgs: [id]);
+          writer.batch.delete(
+            'time_segment_labels',
+            where: 'id = ?',
+            whereArgs: [id],
+          );
           labelUpdatedById.remove(id);
           timeSegmentsMerged++;
         }
       }
 
       for (final seg in incomingTimeSegments) {
+        if (writer.checkpoint() case final pause?) await pause;
         final tombstoneTs = deletedById[seg.id];
         if (tombstoneTs != null && tombstoneTs >= seg.updatedAtMs) continue;
         final existingTs = labelUpdatedById[seg.id];
@@ -670,13 +718,13 @@ extension AppDatabaseSync on AppDatabase {
           createdAtMs: seg.createdAtMs,
           updatedAtMs: seg.updatedAtMs,
         );
-        batch.insert(
+        writer.batch.insert(
           'time_segment_labels',
           _timeSegmentLabelRow(record, identity),
           conflictAlgorithm: ConflictAlgorithm.replace,
         );
         if (tombstoneTs != null) {
-          batch.delete(
+          writer.batch.delete(
             'sync_deleted_time_segments',
             where: 'id = ?',
             whereArgs: [seg.id],
@@ -688,14 +736,15 @@ extension AppDatabaseSync on AppDatabase {
       }
 
       for (final entry in mergedInterestSettings.entries) {
+        if (writer.checkpoint() case final pause?) await pause;
         if (entry.value == null) {
-          batch.delete(
+          writer.batch.delete(
             'app_kv_settings',
             where: 'key = ?',
             whereArgs: [entry.key],
           );
         } else {
-          batch.insert('app_kv_settings', <String, Object?>{
+          writer.batch.insert('app_kv_settings', <String, Object?>{
             'key': entry.key,
             'value': entry.value,
           }, conflictAlgorithm: ConflictAlgorithm.replace);
@@ -704,9 +753,13 @@ extension AppDatabaseSync on AppDatabase {
 
       final workMerge = incomingWorkStates.isEmpty
           ? (updatedDetailTargets: const <(String, String)>{}, mergedCount: 0)
-          : await _mergeIncomingWorkStatesInTxn(txn, batch, incomingWorkStates);
+          : await _mergeIncomingWorkStatesInTxn(
+              txn,
+              writer,
+              incomingWorkStates,
+            );
 
-      await batch.commit(noResult: true);
+      await writer.flush();
       return PersistedCrossPlatformSyncApplyResult(
         updatedTrackPaths: updatedTrackPaths,
         trackStatesMerged: trackStatesMerged,
@@ -723,22 +776,61 @@ extension AppDatabaseSync on AppDatabase {
 bool _isPortableListeningWork(String key) =>
     key.startsWith('rj:') || key.startsWith('asmr:');
 
+List<(PersistedSyncTrackRow, CrossPlatformTrackIdentity)>
+_prepareIncomingTrackIdentities(List<PersistedSyncTrackRow> tracks) => [
+  for (final row in tracks)
+    if (CrossPlatformMediaIdentity.fromWorkAndRelativePath(
+          workKey: row.workKey,
+          relativePath: row.relativePath,
+        )
+        case final identity?)
+      (row, identity),
+];
+
+// Each flush executes inside the same SQLite transaction. Bounded batches
+// also limit how much sqflite has to encode on the calling isolate at once.
+final class _SyncWriteBatch {
+  _SyncWriteBatch(this._txn) : batch = _txn.batch();
+
+  final Transaction _txn;
+  final Stopwatch _slice = Stopwatch()..start();
+  Batch batch;
+
+  Future<void>? checkpoint() {
+    if (batch.length >= 256) return flush();
+    if (_slice.elapsedMicroseconds < 2000) return null;
+    return Future<void>.delayed(Duration.zero, _slice.reset);
+  }
+
+  Future<void> flush() async {
+    if (batch.length != 0) {
+      await batch.commit(noResult: true);
+      batch = _txn.batch();
+    }
+    _slice.reset();
+  }
+}
+
 Future<bool> _mergeListeningHistory(
   Transaction txn,
-  Batch batch,
+  _SyncWriteBatch writer,
   _LocalTrackIdentityIndex localIndex,
   List<PersistedSyncHistoryRow> incoming,
   Map<String, int> deleted,
 ) async {
-  final incomingByKey = {
-    for (final row in incoming)
-      if (row.lastPlayedAtMs > 0 && _isPortableListeningWork(row.workKey))
-        row.workKey: row,
-  };
-  final keys = {
-    ...incomingByKey.keys,
-    ...deleted.keys.where(_isPortableListeningWork),
-  };
+  final incomingByKey = <String, PersistedSyncHistoryRow>{};
+  final keys = <String>{};
+  for (final row in incoming) {
+    if (writer.checkpoint() case final pause?) await pause;
+    if (row.lastPlayedAtMs > 0 && _isPortableListeningWork(row.workKey)) {
+      incomingByKey[row.workKey] = row;
+      keys.add(row.workKey);
+    }
+  }
+  for (final key in deleted.keys) {
+    if (writer.checkpoint() case final pause?) await pause;
+    if (_isPortableListeningWork(key)) keys.add(key);
+  }
   if (keys.isEmpty) return false;
   final edits = await _loadListeningHistoryEdits(txn, keys);
   final currentPlayed = <String, int>{};
@@ -758,6 +850,7 @@ Future<bool> _mergeListeningHistory(
   var changed = false;
   var newestEdit = 0;
   for (final workKey in keys) {
+    if (writer.checkpoint() case final pause?) await pause;
     final item = incomingByKey[workKey];
     final playedAt = currentPlayed[workKey];
     final edit = edits[workKey];
@@ -768,14 +861,14 @@ Future<bool> _mergeListeningHistory(
       if (deletedAt == localMs && edit?.deleted == true && playedAt == null) {
         continue;
       }
-      batch.insert(
+      writer.batch.insert(
         'sync_listening_history_edits',
         {'work_key': workKey, 'updated_at_ms': deletedAt, 'deleted': 1},
         conflictAlgorithm: ConflictAlgorithm.replace,
       );
       newestEdit = max(newestEdit, deletedAt);
       if (playedAt != null) {
-        batch.delete(
+        writer.batch.delete(
           'listening_history',
           where: 'work_key = ?',
           whereArgs: [workKey],
@@ -794,7 +887,7 @@ Future<bool> _mergeListeningHistory(
           isSingle: false,
           remoteCoverUrl: item.remoteCoverUrl,
         );
-        batch.insert('listening_history', {
+        writer.batch.insert('listening_history', {
           'work_key': workKey,
           'track_json': jsonEncode(track.toJson()),
           'last_played_at_ms': item.lastPlayedAtMs,
@@ -802,7 +895,7 @@ Future<bool> _mergeListeningHistory(
         });
         changed = true;
       } else if (item.lastPlayedAtMs > playedAt) {
-        batch.update(
+        writer.batch.update(
           'listening_history',
           {'last_played_at_ms': item.lastPlayedAtMs},
           where: 'work_key = ?',
@@ -812,7 +905,7 @@ Future<bool> _mergeListeningHistory(
       }
       if (incomingMs > item.lastPlayedAtMs) {
         newestEdit = max(newestEdit, incomingMs);
-        batch.insert(
+        writer.batch.insert(
           'sync_listening_history_edits',
           {'work_key': workKey, 'updated_at_ms': incomingMs, 'deleted': 0},
           conflictAlgorithm: ConflictAlgorithm.replace,
@@ -821,7 +914,7 @@ Future<bool> _mergeListeningHistory(
     }
   }
   if (newestEdit > 0) {
-    batch.rawInsert(
+    writer.batch.rawInsert(
       'INSERT OR REPLACE INTO app_kv_settings (key, value) '
       'VALUES (?, MAX(?, COALESCE((SELECT CAST(value AS INTEGER) '
       'FROM app_kv_settings WHERE key = ?), 0)))',
@@ -1385,8 +1478,10 @@ Future<Map<String, Map<String, int>>> _snapshotDayLedgerInTxn(
   final ledgerRows = await txn.query('sync_listening_day_ledger');
   final byDevice = <String, Map<String, int>>{};
   final peerSumByDate = <String, int>{};
+  final writer = _SyncWriteBatch(txn);
 
   for (final row in ledgerRows) {
+    if (writer.checkpoint() case final pause?) await pause;
     final dev = row['device_id'] as String;
     final date = row['date'] as String;
     final ms = (row['milliseconds'] as num).toInt();
@@ -1397,24 +1492,22 @@ Future<Map<String, Map<String, int>>> _snapshotDayLedgerInTxn(
   }
 
   final ownMap = byDevice.putIfAbsent(localDeviceId, () => <String, int>{});
-  final batch = txn.batch();
-  var changed = false;
   for (final row in totalRows) {
+    if (writer.checkpoint() case final pause?) await pause;
     final date = row['date'] as String;
     final totalMs = (row['milliseconds'] as num).toInt();
     final ownMs = totalMs - (peerSumByDate[date] ?? 0);
     final prevOwn = ownMap[date] ?? 0;
     if (ownMs > prevOwn) {
       ownMap[date] = ownMs;
-      batch.insert('sync_listening_day_ledger', <String, Object?>{
+      writer.batch.insert('sync_listening_day_ledger', <String, Object?>{
         'device_id': localDeviceId,
         'date': date,
         'milliseconds': ownMs,
       }, conflictAlgorithm: ConflictAlgorithm.replace);
-      changed = true;
     }
   }
-  if (changed) await batch.commit(noResult: true);
+  await writer.flush();
   return byDevice;
 }
 
@@ -1426,15 +1519,18 @@ Future<Map<String, Map<String, Map<String, int>>>> _snapshotWorkDayLedgerInTxn(
   final ledgerRows = await txn.query('sync_listening_work_ledger');
   final byDevice = <String, Map<String, Map<String, int>>>{};
   final peerSumByDateWork = <String, Map<String, int>>{};
+  final writer = _SyncWriteBatch(txn);
 
   for (final row in ledgerRows) {
+    if (writer.checkpoint() case final pause?) await pause;
     final dev = row['device_id'] as String;
     final date = row['date'] as String;
     final wk = row['work_key'] as String;
     final ms = (row['milliseconds'] as num).toInt();
     byDevice
-        .putIfAbsent(dev, () => <String, Map<String, int>>{})
-        .putIfAbsent(date, () => <String, int>{})[wk] = ms;
+            .putIfAbsent(dev, () => <String, Map<String, int>>{})
+            .putIfAbsent(date, () => <String, int>{})[wk] =
+        ms;
     if (dev != localDeviceId) {
       final dateMap = peerSumByDateWork.putIfAbsent(
         date,
@@ -1448,9 +1544,8 @@ Future<Map<String, Map<String, Map<String, int>>>> _snapshotWorkDayLedgerInTxn(
     localDeviceId,
     () => <String, Map<String, int>>{},
   );
-  final batch = txn.batch();
-  var changed = false;
   for (final row in totalRows) {
+    if (writer.checkpoint() case final pause?) await pause;
     final date = row['date'] as String;
     final wk = row['work_key'] as String;
     // Only sync portable work keys (rj:* or asmr:*); skip platform-local paths.
@@ -1462,16 +1557,15 @@ Future<Map<String, Map<String, Map<String, int>>>> _snapshotWorkDayLedgerInTxn(
     final prevOwn = ownWorks[wk] ?? 0;
     if (ownMs > prevOwn) {
       ownWorks[wk] = ownMs;
-      batch.insert('sync_listening_work_ledger', <String, Object?>{
+      writer.batch.insert('sync_listening_work_ledger', <String, Object?>{
         'device_id': localDeviceId,
         'date': date,
         'work_key': wk,
         'milliseconds': ownMs,
       }, conflictAlgorithm: ConflictAlgorithm.replace);
-      changed = true;
     }
   }
-  if (changed) await batch.commit(noResult: true);
+  await writer.flush();
   return byDevice;
 }
 
@@ -1652,14 +1746,15 @@ Future<Map<String, PersistedSyncWorkRow>> _collectSyncWorkStatesInTxn(
 Future<({Set<(String, String)> updatedDetailTargets, int mergedCount})>
 _mergeIncomingWorkStatesInTxn(
   DatabaseExecutor txn,
-  Batch batch,
+  _SyncWriteBatch writer,
   List<PersistedSyncWorkRow> incomingList,
 ) async {
   final existingRows = await txn.query('sync_work_states');
-  final existingByKey = <String, PersistedSyncWorkRow>{
-    for (final r in existingRows)
-      (r['work_key'] as String): _syncWorkRowFromDb(r),
-  };
+  final existingByKey = <String, PersistedSyncWorkRow>{};
+  for (final row in existingRows) {
+    if (writer.checkpoint() case final pause?) await pause;
+    existingByKey[row['work_key'] as String] = _syncWorkRowFromDb(row);
+  }
 
   final detailTargetRows = await txn.query(
     'audio_details',
@@ -1668,6 +1763,7 @@ _mergeIncomingWorkStatesInTxn(
   );
   final targetsByRj = <String, List<(String, String)>>{};
   for (final r in detailTargetRows) {
+    if (writer.checkpoint() case final pause?) await pause;
     final rj = CrossPlatformMediaIdentity.normalizeRjCode(
       r['rj_code'] as String?,
     );
@@ -1680,6 +1776,7 @@ _mergeIncomingWorkStatesInTxn(
 
   final matchedTargets = <(String, String)>{};
   for (final item in incomingList) {
+    if (writer.checkpoint() case final pause?) await pause;
     final rj =
         CrossPlatformMediaIdentity.normalizeRjCode(item.rjCode) ??
         CrossPlatformMediaIdentity.normalizeRjCode(item.workKey);
@@ -1698,6 +1795,7 @@ _mergeIncomingWorkStatesInTxn(
   var mergedCount = 0;
 
   for (final incoming in incomingList) {
+    if (writer.checkpoint() case final pause?) await pause;
     final rj =
         CrossPlatformMediaIdentity.normalizeRjCode(incoming.rjCode) ??
         CrossPlatformMediaIdentity.normalizeRjCode(incoming.workKey);
@@ -1731,7 +1829,7 @@ _mergeIncomingWorkStatesInTxn(
           ? normalizedIncoming
           : _mergeSyncWorkRows(prev, normalizedIncoming);
       existingByKey[workKey] = merged;
-      batch.insert(
+      writer.batch.insert(
         'sync_work_states',
         _syncWorkRowToDb(merged),
         conflictAlgorithm: ConflictAlgorithm.replace,
@@ -1743,6 +1841,7 @@ _mergeIncomingWorkStatesInTxn(
     final targets = targetsByRj[rj];
     if (targets == null) continue;
     for (final target in targets) {
+      if (writer.checkpoint() case final pause?) await pause;
       final local = localByTarget[target];
       if (local == null) continue;
       final localDetailTs =
@@ -1806,7 +1905,7 @@ _mergeIncomingWorkStatesInTxn(
             : local.updatedAt,
       );
       localByTarget[target] = nextRecord;
-      _writeAudioDetailRecordToBatch(batch, nextRecord);
+      _writeAudioDetailRecordToBatch(writer.batch, nextRecord);
       updatedDetailTargets.add(target);
     }
   }

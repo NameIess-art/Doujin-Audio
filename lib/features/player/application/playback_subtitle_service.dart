@@ -1491,7 +1491,20 @@ class PlaybackSubtitleService extends ChangeNotifier {
             !identical(_loading[key], task)) {
           return subtitleTrack;
         }
-        final hadCachedTrack = _tracks[key] != null;
+        final cachedTrack = _tracks[key];
+        if (reload &&
+            cachedTrack != null &&
+            subtitleTrack != null &&
+            cachedTrack.sourceRevision != null &&
+            cachedTrack.sourceRevision == subtitleTrack.sourceRevision &&
+            cachedTrack.sourcePath == subtitleTrack.sourcePath &&
+            cachedTrack.offset == subtitleTrack.offset &&
+            _resultSources[key] == source) {
+          // Editing still checks the current source. Reusing an unchanged
+          // track keeps the playback view and overlay from reloading it.
+          _touchCachedTrack(key);
+          return cachedTrack;
+        }
         if (subtitleTrack != null || !_hasRemoteSubtitleUrl(track)) {
           _putCachedTrack(key, subtitleTrack, source);
         } else {
@@ -1508,7 +1521,7 @@ class PlaybackSubtitleService extends ChangeNotifier {
         _onTrackLoaded?.call(trackPath, subtitleTrack);
         _notifyIfActive(
           availabilityChanged:
-              hadCachedTrack != (subtitleTrack != null) ||
+              (cachedTrack != null) != (subtitleTrack != null) ||
               (hadCustomPath && source.$5 == null),
         );
         return subtitleTrack;

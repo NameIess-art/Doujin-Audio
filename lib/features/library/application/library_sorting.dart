@@ -6,6 +6,80 @@ import '../../../core/media/natural_sort.dart';
 import '../../../core/media/music_track.dart';
 import '../../../core/media/path_matcher.dart';
 import '../domain/library_node.dart';
+import '../domain/remote_media_source.dart';
+
+List<RemoteLibraryWork> sortRemoteLibraryWorks(
+  Iterable<RemoteLibraryWork> works, {
+  required LibrarySortCriterion criterion,
+  required bool ascending,
+  WorkNameDisplay workNameDisplay = WorkNameDisplay.workTitle,
+  Map<String, int> localPlaybackTimes = const {},
+}) {
+  final sorted = [
+    for (final work in works)
+      (
+        work: work,
+        name: workNameDisplay.resolve(
+          workTitle: work.title,
+          folderName: work.folderName,
+        ),
+        actors: criterion == LibrarySortCriterion.voiceActor
+            ? stringListFromSortMetadata(work.voiceActors).join('\u0000')
+            : '',
+        lastPlayedAtMs: switch ((
+          work.lastPlayedAtMs,
+          localPlaybackTimes.isEmpty
+              ? null
+              : localPlaybackTimes[work.uniqueKey],
+        )) {
+          (final host?, final local?) => host > local ? host : local,
+          (final host, final local) => host ?? local,
+        },
+      ),
+  ];
+
+  int compareNames(String a, String b) =>
+      ascending ? compareNatural(a, b) : compareNatural(b, a);
+  int compareNumbers(int a, int b) =>
+      ascending ? a.compareTo(b) : b.compareTo(a);
+
+  sorted.sort((a, b) {
+    if (a.work.isPinned != b.work.isPinned) return a.work.isPinned ? -1 : 1;
+
+    final order = switch (criterion) {
+      LibrarySortCriterion.name => compareNames(a.name, b.name),
+      LibrarySortCriterion.voiceActor => compareOptionalSortValues(
+        a.actors.isEmpty ? null : a.actors,
+        b.actors.isEmpty ? null : b.actors,
+        compareNames,
+      ),
+      LibrarySortCriterion.releaseDate => compareOptionalSortValues(
+        a.work.releaseDateMs,
+        b.work.releaseDateMs,
+        compareNumbers,
+      ),
+      LibrarySortCriterion.addedAt => compareOptionalSortValues(
+        a.work.addedAtMs,
+        b.work.addedAtMs,
+        compareNumbers,
+      ),
+      LibrarySortCriterion.playbackTime => compareOptionalSortValues(
+        a.lastPlayedAtMs,
+        b.lastPlayedAtMs,
+        compareNumbers,
+      ),
+      LibrarySortCriterion.userRating => compareOptionalSortValues(
+        a.work.userRating,
+        b.work.userRating,
+        compareNumbers,
+      ),
+    };
+    if (order != 0) return order;
+    final byName = compareNames(a.name, b.name);
+    return byName != 0 ? byName : a.work.uniqueKey.compareTo(b.work.uniqueKey);
+  });
+  return sorted.map((entry) => entry.work).toList(growable: false);
+}
 
 class LibrarySortRequest {
   const LibrarySortRequest({

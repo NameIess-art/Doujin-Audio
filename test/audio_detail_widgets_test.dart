@@ -79,9 +79,6 @@ class _PendingDlsiteMetadataService extends DlsiteMetadataService {
 }
 
 class _PendingSubmissionOperations extends UiOperationService {
-  _PendingSubmissionOperations({this.work});
-
-  final AsmrWork? work;
   final started = Completer<void>();
   final release = Completer<void>();
 
@@ -94,32 +91,17 @@ class _PendingSubmissionOperations extends UiOperationService {
     FutureOr<void> Function(Object error, StackTrace stackTrace)? onError,
     bool cancelPrevious = true,
   }) {
-    if (scope == UiOperationScope.asmrDownloadInit) {
-      return Future.value(
-        (
-              tree: <AsmrTrackFile>[
-                AsmrTrackFile.fromJson(const {
-                  'hash': 'track',
-                  'title': 'track.mp3',
-                  'type': 'audio',
-                  'mediaDownloadUrl': 'https://example.com/track.mp3',
-                }),
-              ],
-              destinationRoot: '/downloads',
-              work: work!,
-            )
-            as T,
-      );
-    }
     return super.run<T>(
       scope: scope,
       labelKey: labelKey,
-      task: (progress) async {
-        final result = await task(progress);
-        started.complete();
-        await release.future;
-        return result;
-      },
+      task: scope == UiOperationScope.asmrDownloadInit
+          ? task
+          : (progress) async {
+              final result = await task(progress);
+              started.complete();
+              await release.future;
+              return result;
+            },
       onSuccess: onSuccess,
       onError: onError,
       cancelPrevious: cancelPrevious,
@@ -550,7 +532,8 @@ void main() {
     addTearDown(fixture.dispose);
     final work = AsmrWork.fromJson(const {'id': 1, 'title': 'Work A'});
     await tester.runAsync(fixture.runtimeGraph.runtime.start);
-    final operations = _PendingSubmissionOperations(work: work);
+    fixture.settings.asmrDownloadDestinationRoot = 'downloads';
+    final operations = _PendingSubmissionOperations();
     final downloads = _SubmittedDownloads();
     addTearDown(downloads.dispose);
     final navigation = await _mountSubmissionNavigator(
@@ -562,13 +545,25 @@ void main() {
     unawaited(
       navigation.navigatorKey.currentState!.push<AsmrDownloadPageResult>(
         MaterialPageRoute<AsmrDownloadPageResult>(
-          builder: (_) => AsmrDownloadPage(work: work),
+          builder: (_) => AsmrDownloadPage(
+            work: work,
+            customTreeLoader: () async => [
+              AsmrTrackFile.fromJson(const {
+                'hash': 'track',
+                'title': 'track.mp3',
+                'type': 'audio',
+                'mediaDownloadUrl': 'https://example.invalid/track.mp3',
+              }),
+            ],
+          ),
         ),
       ),
     );
     await tester.pumpAndSettle();
-    await tester.tap(find.byType(Checkbox).first);
-    await tester.pump();
+    final track = find.text('track.mp3');
+    expect(track, findsOneWidget);
+    await tester.tap(track);
+    await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('asmr_download_start_button')));
     await tester.pump();
     expect(operations.started.isCompleted, isTrue);

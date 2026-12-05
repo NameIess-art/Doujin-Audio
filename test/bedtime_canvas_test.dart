@@ -12,6 +12,7 @@ import 'package:doujin_audio/core/errors/native_result.dart';
 import 'package:doujin_audio/core/media/music_track.dart';
 import 'package:doujin_audio/core/platform/power_platform_service.dart';
 import 'package:doujin_audio/core/platform/video_display_platform_gateway.dart';
+import 'package:doujin_audio/core/widgets/target_countdown_builder.dart';
 import 'package:doujin_audio/features/player/application/playback_session.dart';
 import 'package:doujin_audio/features/player/domain/playback_mode.dart';
 import 'package:doujin_audio/features/player/presentation/bedtime_canvas_page.dart';
@@ -169,6 +170,73 @@ void main() {
         TargetPlatform.windows,
       }),
     );
+
+    testWidgets(
+      'idle countdown ticks leave the status static until touch',
+      (tester) async {
+        fixture.timerService
+          ..timerMode = TimerMode.manual
+          ..timerDuration = const Duration(minutes: 2)
+          ..timerActive = true
+          ..timerRemaining = const Duration(minutes: 2);
+        fixture.timer.syncPresentationState();
+        await tester.pumpWidget(fixture.build(const BedtimeCanvasPage()));
+        await tester.pump(const Duration(seconds: 15));
+        await tester.pumpAndSettle();
+
+        final label = fixture.languageProvider.tr('sleep_countdown');
+        final idleStatus = find.text(label);
+        final idleText = tester.widget<Text>(idleStatus);
+        for (var seconds = 104; seconds > 94; seconds--) {
+          fixture.timerService.timerRemaining = Duration(seconds: seconds);
+          fixture.timer.syncPresentationState();
+          await tester.pump();
+          await tester.pump();
+          expect(tester.widget<Text>(idleStatus), same(idleText));
+        }
+
+        await tester.tap(find.byType(BedtimeCanvasPage));
+        await tester.pump();
+        expect(find.text('$label  01:35'), findsOneWidget);
+        await tester.pump(const Duration(seconds: 15));
+        await tester.pumpAndSettle();
+        expect(idleStatus, findsOneWidget);
+
+        fixture.timer.cancelTimer();
+        await tester.pump();
+        await tester.pump();
+        expect(
+          find.text(fixture.languageProvider.tr('no_timer_set')),
+          findsOneWidget,
+        );
+      },
+    );
+
+    testWidgets('refreshes the clock on resume after a hidden interval', (
+      tester,
+    ) async {
+      final binding = tester.binding;
+      binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      addTearDown(() {
+        binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      });
+      await tester.pumpWidget(fixture.build(const BedtimeCanvasPage()));
+      await tester.pump(const Duration(seconds: 16));
+      await tester.pumpAndSettle();
+
+      final clock = find.textContaining(RegExp(r'^\d{2}:\d{2}$'));
+      final visibleClock = tester.widget<Text>(clock);
+      binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+      await tester.pump(const Duration(minutes: 2));
+      expect(tester.widget<Text>(clock), same(visibleClock));
+
+      binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await tester.pump();
+      final resumedClock = tester.widget<Text>(clock);
+      expect(resumedClock, isNot(same(visibleClock)));
+      await tester.pump(const Duration(minutes: 1, seconds: 1));
+      expect(tester.widget<Text>(clock), isNot(same(resumedClock)));
+    });
 
     testWidgets('opens above a nested navigator and manages keepScreenOn', (
       tester,
@@ -774,7 +842,7 @@ void main() {
     );
 
     testWidgets(
-      'scheduled playback resume keeps sleep mode active after countdown ends',
+      'idle auto-resume retains its status without a UI countdown ticker',
       (tester) async {
         fixture.timerService
           ..autoResumeAt = DateTime.now().add(const Duration(hours: 1))
@@ -783,10 +851,26 @@ void main() {
 
         await tester.pumpWidget(fixture.build(const BedtimeCanvasPage()));
         await tester.pump();
+        final countdown = find.byType(TargetCountdownBuilder);
+        expect(countdown, findsOneWidget);
 
         await tester.pump(const Duration(minutes: 2, seconds: 5));
-
+        expect(countdown, findsNothing);
+        expect(
+          find.text(fixture.languageProvider.tr('waiting_for_auto_resume')),
+          findsOneWidget,
+        );
         expect(powerService.keepScreenOnCalls, equals([true]));
+
+        await tester.tap(find.byType(BedtimeCanvasPage));
+        await tester.pump();
+        expect(countdown, findsOneWidget);
+        expect(
+          tester.widget<TargetCountdownBuilder>(countdown).target,
+          fixture.timerService.autoResumeAt,
+        );
+        expect(powerService.keepScreenOnCalls, equals([true]));
+        await tester.pump(const Duration(milliseconds: 400));
       },
     );
   });

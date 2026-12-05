@@ -1,4 +1,3 @@
-import 'playback_providers.dart';
 import 'dart:async';
 import 'dart:math' as math;
 
@@ -15,6 +14,7 @@ import '../../../core/widgets/app_transitions.dart';
 import '../../../core/widgets/target_countdown_builder.dart';
 import '../application/playback_session.dart';
 import '../domain/playback_mode.dart';
+import 'playback_providers.dart';
 
 /// Low-blue-light warm amber foreground designed for dark bedroom viewing.
 const Color _bedtimeWarmForeground = Color(0xFFFFE6C4);
@@ -49,7 +49,6 @@ class _BedtimeCanvasPageState extends ConsumerState<BedtimeCanvasPage>
   static const double _moveCancelThreshold = 24.0;
   static const double _holdVisibleThreshold = 0.12;
 
-  Timer? _clockTimer;
   Timer? _idleDimTimer;
   Timer? _feedbackTimer;
   Timer? _backHintTimer;
@@ -133,8 +132,6 @@ class _BedtimeCanvasPageState extends ConsumerState<BedtimeCanvasPage>
         _touchPosition = null;
       }
     });
-
-    _scheduleNextMinuteClock();
   }
 
   @override
@@ -156,7 +153,6 @@ class _BedtimeCanvasPageState extends ConsumerState<BedtimeCanvasPage>
   void dispose() {
     _disposed = true;
     BedtimeCanvasPage.isCanvasActive = false;
-    _clockTimer?.cancel();
     _idleDimTimer?.cancel();
     _feedbackTimer?.cancel();
     _backHintTimer?.cancel();
@@ -235,22 +231,6 @@ class _BedtimeCanvasPageState extends ConsumerState<BedtimeCanvasPage>
         setState(() => _showBackBlockedHint = false);
       }
     });
-  }
-
-  void _scheduleNextMinuteClock() {
-    _clockTimer?.cancel();
-    if (_disposed) return;
-    final now = DateTime.now();
-    final msUntilNextMinute = (60 - now.second) * 1000 - now.millisecond + 50;
-    _clockTimer = Timer(
-      Duration(milliseconds: math.max(100, msUntilNextMinute)),
-      () {
-        if (mounted && !_disposed) {
-          setState(() {});
-          _scheduleNextMinuteClock();
-        }
-      },
-    );
   }
 
   void _showFeedback({required IconData icon}) {
@@ -390,10 +370,6 @@ class _BedtimeCanvasPageState extends ConsumerState<BedtimeCanvasPage>
   Widget build(BuildContext context) {
     ref.watch(appLanguageStateProvider);
     final i18n = ref.read(appLanguageProviderInstanceProvider);
-    final now = DateTime.now();
-    final timeStr =
-        '${now.hour.toString().padLeft(2, '0')}:${now.minute.toString().padLeft(2, '0')}';
-
     return PopScope<void>(
       canPop: false,
       onPopInvokedWithResult: (didPop, _) {
@@ -431,20 +407,9 @@ class _BedtimeCanvasPageState extends ConsumerState<BedtimeCanvasPage>
                       child: Column(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          // Clock time display
-                          Text(
-                            timeStr,
-                            style: const TextStyle(
-                              color: _bedtimeWarmForeground,
-                              fontSize: 68,
-                              fontWeight: FontWeight.w200,
-                              letterSpacing: 2,
-                              fontFeatures: [FontFeature.tabularFigures()],
-                            ),
-                          ),
+                          const _BedtimeClock(),
                           const SizedBox(height: 12),
-                          // Sleep timer / status subtitle
-                          const _BedtimeTimerStatus(),
+                          _BedtimeTimerStatus(showCountdown: !_isIdleDimmed),
                         ],
                       ),
                     ),
@@ -609,48 +574,143 @@ class _BedtimeCanvasPageState extends ConsumerState<BedtimeCanvasPage>
                       );
                     },
                   ),
-              ],
+                ],
+              ),
             ),
           ),
         ),
       ),
-    ),
+    );
+  }
+}
+
+class _BedtimeClock extends StatefulWidget {
+  const _BedtimeClock();
+
+  @override
+  State<_BedtimeClock> createState() => _BedtimeClockState();
+}
+
+class _BedtimeClockState extends State<_BedtimeClock>
+    with WidgetsBindingObserver {
+  Timer? _tick;
+  bool _tickerModeEnabled = true;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _tickerModeEnabled = TickerMode.valuesOf(context).enabled;
+    _scheduleTick();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    _scheduleTick();
+    if (_tick?.isActive == true) setState(() {});
+  }
+
+  void _scheduleTick() {
+    _tick?.cancel();
+    _tick = null;
+    final lifecycle = WidgetsBinding.instance.lifecycleState;
+    if (!_tickerModeEnabled ||
+        (lifecycle != null &&
+            lifecycle != AppLifecycleState.resumed &&
+            lifecycle != AppLifecycleState.inactive)) {
+      return;
+    }
+    final now = DateTime.now();
+    final msUntilNextMinute = (60 - now.second) * 1000 - now.millisecond + 50;
+    _tick = Timer(Duration(milliseconds: math.max(100, msUntilNextMinute)), () {
+      setState(() {});
+      _scheduleTick();
+    });
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _tick?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final now = DateTime.now();
+    return Text(
+      formatClockTime(now.hour, now.minute),
+      style: const TextStyle(
+        color: _bedtimeWarmForeground,
+        fontSize: 68,
+        fontWeight: FontWeight.w200,
+        letterSpacing: 2,
+        fontFeatures: [FontFeature.tabularFigures()],
+      ),
     );
   }
 }
 
 class _BedtimeTimerStatus extends ConsumerWidget {
-  const _BedtimeTimerStatus();
+  const _BedtimeTimerStatus({required this.showCountdown});
+
+  final bool showCountdown;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     ref.watch(appLanguageStateProvider);
     final i18n = ref.read(appLanguageProviderInstanceProvider);
-    final timerState =
-        ref.watch(timerStateProvider).value ??
-        ref.read(timerFacadeProvider).state;
-    final waitingForTrackEnd =
-        timerState.stopAfterCurrentTrack &&
-        timerState.remaining == Duration.zero;
-    final activeCountdown =
-        timerState.active &&
-        timerState.remaining != null &&
-        timerState.remaining! > Duration.zero;
-    final waitingForAutoResume =
-        !waitingForTrackEnd &&
-        !activeCountdown &&
-        timerState.autoResumeAt != null;
-    final waitingForTrigger =
-        !waitingForTrackEnd &&
-        !activeCountdown &&
-        !waitingForAutoResume &&
-        timerState.mode == TimerMode.trigger &&
-        timerState.duration != null &&
-        timerState.duration! > Duration.zero &&
-        timerState.remaining != null &&
-        timerState.remaining! > Duration.zero;
+    // Idle countdown ticks do not change the visible timer status.
+    final (icon, labelKey, remaining, resumeTarget) = ref.watch(
+      timerStateProvider.select((state) {
+        final timer = state.value ?? ref.read(timerFacadeProvider).state;
+        final remaining = timer.remaining;
+        final hasRemaining = remaining != null && remaining > Duration.zero;
+        if (timer.stopAfterCurrentTrack && remaining == Duration.zero) {
+          return (
+            Icons.music_note_rounded,
+            'waiting_for_track_end',
+            null,
+            null,
+          );
+        }
+        if (timer.active && hasRemaining) {
+          return (
+            Icons.timer_outlined,
+            'sleep_countdown',
+            showCountdown ? remaining : null,
+            null,
+          );
+        }
+        if (timer.autoResumeAt != null) {
+          return (
+            Icons.restore_rounded,
+            'waiting_for_auto_resume',
+            null,
+            showCountdown ? timer.autoResumeAt : null,
+          );
+        }
+        if (timer.mode == TimerMode.trigger &&
+            (timer.duration ?? Duration.zero) > Duration.zero &&
+            hasRemaining) {
+          return (
+            Icons.schedule_rounded,
+            'waiting_to_start_countdown',
+            null,
+            null,
+          );
+        }
+        return (Icons.nights_stay_outlined, 'no_timer_set', null, null);
+      }),
+    );
+    final label = i18n.tr(labelKey);
 
-    Widget buildRow(IconData icon, String timerText) {
+    Widget buildRow(String timerText) {
       return Row(
         mainAxisSize: MainAxisSize.min,
         children: [
@@ -674,35 +734,15 @@ class _BedtimeTimerStatus extends ConsumerWidget {
       );
     }
 
-    if (waitingForTrackEnd) {
-      return buildRow(
-        Icons.music_note_rounded,
-        i18n.tr('waiting_for_track_end'),
-      );
-    }
-    if (waitingForAutoResume) {
+    if (resumeTarget != null) {
       return TargetCountdownBuilder(
-        target: timerState.autoResumeAt,
-        builder: (context, remaining) => buildRow(
-          Icons.restore_rounded,
-          '${i18n.tr('waiting_for_auto_resume')}  '
-          '${formatDurationCompact(remaining)}',
-        ),
+        target: resumeTarget,
+        builder: (context, remaining) =>
+            buildRow('$label  ${formatDurationCompact(remaining)}'),
       );
     }
-    if (activeCountdown) {
-      return buildRow(
-        Icons.timer_outlined,
-        '${i18n.tr('sleep_countdown')}  '
-        '${formatDurationCompact(timerState.remaining!)}',
-      );
-    }
-    if (waitingForTrigger) {
-      return buildRow(
-        Icons.schedule_rounded,
-        i18n.tr('waiting_to_start_countdown'),
-      );
-    }
-    return buildRow(Icons.nights_stay_outlined, i18n.tr('no_timer_set'));
+    return buildRow(
+      remaining == null ? label : '$label  ${formatDurationCompact(remaining)}',
+    );
   }
 }

@@ -91,6 +91,7 @@ void main() {
       (tester) async {
         final manager = await _openReadyDownload(tester, japanese: true);
         expect(find.text('japaneseasmr.com'), findsNothing);
+        expect(find.textContaining('M4A'), findsNothing);
         expect(find.textContaining('0 B'), findsNothing);
         final i18n = ProviderScope.containerOf(
           tester.element(find.byType(AsmrDownloadPage)),

@@ -83,7 +83,6 @@ const Map<String, String> appLanguageZh = {
   'asmr_one_unavailable_partial': 'ASMR.ONE 暂时无响应，已显示 Japanese ASMR 作品。',
   'japanese_asmr_server_unavailable_partial':
       'Japanese ASMR 服务器异常，已显示 ASMR.ONE 作品。',
-  'asmr_download_hls_notice': 'Japanese ASMR 原文件不可用时，将保存为 M4A 章节音频。',
   'nav_my': '我的',
   'my_listening_time': '播放时长',
   'my_chart_style_bar': '柱状图',

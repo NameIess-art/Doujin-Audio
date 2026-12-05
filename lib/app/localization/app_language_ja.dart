@@ -85,8 +85,6 @@ const Map<String, String> appLanguageJa = {
       'ASMR.ONE に応答がありません。Japanese ASMR の作品を表示しています。',
   'japanese_asmr_server_unavailable_partial':
       'Japanese ASMR サーバー障害のため、ASMR.ONE の作品を表示しています。',
-  'asmr_download_hls_notice':
-      'Japanese ASMR の元ファイルが利用できない場合、チャプター音声を M4A で保存します。',
   'nav_my': 'マイページ',
   'my_listening_time': '再生時間',
   'my_chart_style_bar': '棒グラフ',

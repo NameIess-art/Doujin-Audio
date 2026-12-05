@@ -21,7 +21,6 @@ void main() {
           expect(entry.value[key], entry.key, reason: key);
         }
         expect(entry.value['asmr_account_title'], contains('ASMR.ONE'));
-        expect(entry.value['asmr_download_hls_notice'], contains('M4A'));
       }
       for (final key in [
         'music_library',

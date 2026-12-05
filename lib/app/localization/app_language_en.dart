@@ -93,8 +93,6 @@ const Map<String, String> appLanguageEn = {
       'ASMR.ONE is not responding. Showing Japanese ASMR works.',
   'japanese_asmr_server_unavailable_partial':
       'Japanese ASMR server error. Showing ASMR.ONE works.',
-  'asmr_download_hls_notice':
-      'If the Japanese ASMR original file is unavailable, the chapter will be saved as M4A audio.',
   'nav_my': 'My',
   'my_listening_time': 'Listening time',
   'my_chart_style_bar': 'Bar chart',

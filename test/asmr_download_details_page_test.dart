@@ -10,7 +10,6 @@ import 'package:doujin_audio/features/asmr/application/asmr_download_manager.dar
 import 'package:doujin_audio/features/asmr/domain/asmr_download.dart';
 import 'package:doujin_audio/features/asmr/domain/asmr_models.dart';
 import 'package:doujin_audio/features/asmr/presentation/asmr_download_details_page.dart';
-import 'package:doujin_audio/features/asmr/presentation/asmr_download_summary_card.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'dart:async';
 import 'package:doujin_audio/core/ui/ui_interaction_coordinator.dart';
@@ -146,51 +145,6 @@ void main() {
       variant: TargetPlatformVariant({platform}),
     );
   }
-
-  testWidgets('Japanese ASMR download summary explains M4A fallback', (
-    tester,
-  ) async {
-    SharedPreferences.setMockInitialValues({});
-    final language = AppLanguageProvider();
-    addTearDown(language.dispose);
-    await language.setLanguage(AppLanguage.en);
-    final ordinaryWork = _downloadTask().work;
-    for (final japanese in [false, true]) {
-      final work = japanese
-          ? ordinaryWork.mergeResources(const [
-              AsmrWorkResource(
-                source: AsmrCatalogSource.japaneseAsmr,
-                id: 42,
-                code: 'RJ123456',
-                pageUrl: 'https://japaneseasmr.com/42',
-              ),
-            ])
-          : ordinaryWork;
-      await tester.pumpWidget(
-        ProviderScope(
-          overrides: [
-            appLanguageProviderInstanceProvider.overrideWithValue(language),
-          ],
-          child: MaterialApp(
-            home: Scaffold(
-              body: AsmrDownloadSummaryCard(
-                work: work,
-                selectedLeafCount: 1,
-                selectedTotalSizeBytes: 0,
-              ),
-            ),
-          ),
-        ),
-      );
-      await tester.pumpAndSettle();
-      expect(
-        find.byKey(const ValueKey('asmr_download_hls_notice')),
-        japanese ? findsOneWidget : findsNothing,
-      );
-      if (japanese) expect(find.textContaining('M4A'), findsOneWidget);
-    }
-    expect(tester.takeException(), isNull);
-  });
 
   for (final platform in [TargetPlatform.android, TargetPlatform.windows]) {
     testWidgets(

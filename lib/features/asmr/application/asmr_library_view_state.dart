@@ -1,3 +1,5 @@
+import 'dart:collection';
+
 import 'package:flutter/foundation.dart';
 
 import '../../../core/immutable_collections.dart';
@@ -44,6 +46,69 @@ class AsmrLibraryGlobalViewState {
   );
 }
 
+/// Shares unchanged chunks between pagination snapshots while keeping indexed
+/// access constant-time for the visible list and work ID index.
+final class AsmrWorkSnapshot extends ListBase<AsmrWork> {
+  factory AsmrWorkSnapshot(Iterable<AsmrWork> works) =>
+      works is AsmrWorkSnapshot
+      ? works
+      : AsmrWorkSnapshot._(const [], 0).updated(additions: works);
+
+  AsmrWorkSnapshot._(this._chunks, this.length);
+
+  static const _chunkSize = 64;
+  final List<List<AsmrWork>> _chunks;
+
+  @override
+  final int length;
+
+  @override
+  set length(int _) => throw UnsupportedError('Immutable works snapshot');
+
+  @override
+  AsmrWork operator [](int index) {
+    RangeError.checkValidIndex(index, this);
+    return _chunks[index ~/ _chunkSize][index % _chunkSize];
+  }
+
+  @override
+  void operator []=(int _, AsmrWork _) =>
+      throw UnsupportedError('Immutable works snapshot');
+
+  AsmrWorkSnapshot updated({
+    Iterable<AsmrWork> additions = const [],
+    Map<int, AsmrWork> replacements = const {},
+  }) {
+    final added = additions.iterator;
+    final hasAdditions = added.moveNext();
+    if (!hasAdditions && replacements.isEmpty) return this;
+
+    final chunks = List<List<AsmrWork>>.of(_chunks);
+    final copied = <int>{};
+    void copyChunk(int index) {
+      if (copied.add(index)) chunks[index] = List.of(chunks[index]);
+    }
+
+    for (final MapEntry(:key, :value) in replacements.entries) {
+      RangeError.checkValidIndex(key, this);
+      final chunk = key ~/ _chunkSize;
+      copyChunk(chunk);
+      chunks[chunk][key % _chunkSize] = value;
+    }
+
+    var updatedLength = length;
+    if (hasAdditions) {
+      if (updatedLength % _chunkSize != 0) copyChunk(chunks.length - 1);
+      do {
+        if (updatedLength % _chunkSize == 0) chunks.add([]);
+        chunks.last.add(added.current);
+        updatedLength++;
+      } while (added.moveNext());
+    }
+    return AsmrWorkSnapshot._(chunks, updatedLength);
+  }
+}
+
 class AsmrCategoryViewState {
   AsmrCategoryViewState({
     required this.category,
@@ -63,7 +128,7 @@ class AsmrCategoryViewState {
     required this.revision,
     this.paginationToken,
     this.appendedTo,
-  }) : works = immutableList(works);
+  }) : works = works is AsmrWorkSnapshot ? works : immutableList(works);
 
   final AsmrCategoryType category;
   final List<AsmrWork> works;

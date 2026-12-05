@@ -25,6 +25,7 @@ import 'package:doujin_audio/core/media/dlsite_metadata.dart';
 import 'package:doujin_audio/core/media/music_track.dart';
 import 'package:doujin_audio/core/platform/file_cache_platform_gateway.dart';
 import 'package:doujin_audio/core/ui/ui_interaction_coordinator.dart';
+import 'package:doujin_audio/core/ui/undoable_removal_service.dart';
 import 'package:doujin_audio/core/ui/cover_image_retention.dart';
 import 'package:doujin_audio/core/widgets/app_edit_panel.dart';
 import 'package:doujin_audio/core/widgets/app_feedback.dart';
@@ -46,6 +47,7 @@ import 'package:doujin_audio/features/library/presentation/work_detail_entry_til
 import 'package:doujin_audio/features/library/presentation/work_detail_page.dart';
 import 'package:doujin_audio/features/library/presentation/audio_detail_sheet.dart';
 import 'package:doujin_audio/features/library/presentation/library_providers.dart';
+import 'package:doujin_audio/features/library/presentation/library_removal_feedback.dart';
 import 'package:doujin_audio/features/library/presentation/work_image_viewer_page.dart';
 import 'package:doujin_audio/features/library/presentation/work_detail_breadcrumbs.dart';
 import 'package:doujin_audio/features/library/application/work_text_service.dart';
@@ -2358,6 +2360,94 @@ void main() {
           );
           expect(cover.path, covers.cachedCover);
           expect(tester.takeException(), isNull);
+        },
+        variant: TargetPlatformVariant({platform}),
+      );
+
+      _detailTestWidgets(
+        'checks a large initial directory across frames on $platform',
+        (tester) async {
+          SharedPreferences.setMockInitialValues(const <String, Object>{});
+          final covers = _ControlledWorkDetailCoverService()
+            ..images.complete([])
+            ..cover.complete(null);
+          final fixture = AppRuntimeWidgetTestFixture(
+            coverArtworkCacheService: covers,
+          );
+          _detailFixtures.add(fixture);
+          addTearDown(fixture.dispose);
+          const folder = 'C:/works/initial-projection';
+          const trackCount = 512;
+          final target = AudioDetailTarget.libraryRootFolder(folder);
+          fixture.library.addWatchedFolder(folder, notify: false);
+          fixture.library.addTracks([
+            for (var index = 0; index < trackCount; index++)
+              MusicTrack(
+                path: '$folder/track$index.mp3',
+                displayName: 'track$index.mp3',
+                groupKey: folder,
+                groupTitle: 'Initial projection',
+                groupSubtitle: '',
+                isSingle: false,
+              ),
+          ], persist: false);
+          await tester.runAsync(() async {
+            await fixture.library.loadAudioDetail(target);
+            await fixture.library.loadLibraryFolderTree(folder);
+            await _prewarmDirectory(fixture, folder);
+          });
+
+          final texts = WorkTextService(
+            discoverImages: (_) async => [],
+            platformGateway: _NestedWorkDetailFileGateway([]),
+          );
+          addTearDown(texts.dispose);
+          final interaction = UiInteractionCoordinator.instance;
+          final source = Object();
+          interaction.beginNavigation(source);
+          addTearDown(() => interaction.cancelNavigation(source));
+          await tester.pumpWidget(
+            fixture.build(
+              WorkDetailPage.forLocal(target: target),
+              overrides: [workTextServiceProvider.overrideWithValue(texts)],
+            ),
+          );
+
+          final skeleton = find.byKey(
+            const ValueKey('work_detail_entries_skeleton'),
+          );
+          final row = find.text('track1');
+          expect(skeleton, findsOneWidget);
+          await tester.pump(const Duration(milliseconds: 16));
+          expect(skeleton, findsOneWidget);
+          expect(row, findsNothing);
+          await fixture.undoableRemovalService.stage(
+            UndoableRemovalAction(
+              key: libraryRemovalKey('$folder/track0.mp3'),
+              commit: () {},
+              undo: () {},
+            ),
+          );
+          for (var frame = 0; frame < 40; frame++) {
+            if (row.evaluate().isNotEmpty) break;
+            await tester.pump(const Duration(milliseconds: 16));
+          }
+          expect(row, findsOneWidget);
+          expect(find.text('track0'), findsNothing);
+          final crumbs = find.byType(WorkDetailBreadcrumbs);
+          expect(
+            tester.widget<WorkDetailBreadcrumbs>(crumbs).entryCount,
+            trackCount - 1,
+          );
+          expect(interaction.navigationAllowed.value, isFalse);
+          expect(covers.imageRequests, 0);
+          await fixture.undoableRemovalService.undoPending();
+          await tester.pump();
+          expect(find.text('track0'), findsOneWidget);
+          expect(
+            tester.widget<WorkDetailBreadcrumbs>(crumbs).entryCount,
+            trackCount,
+          );
         },
         variant: TargetPlatformVariant({platform}),
       );

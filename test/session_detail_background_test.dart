@@ -33,6 +33,7 @@ import 'package:doujin_audio/features/player/domain/playback_queue.dart';
 import 'package:doujin_audio/features/player/presentation/playlist_tab.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -89,9 +90,21 @@ Future<void> _waitForBackgroundCover(WidgetTester tester) async {
   fail('The decoded background did not appear');
 }
 
+class _ReturnPagePaintProbe extends CustomPainter {
+  const _ReturnPagePaintProbe(this.onPaint);
+
+  final VoidCallback onPaint;
+
+  @override
+  void paint(Canvas canvas, Size size) => onPaint();
+
+  @override
+  bool shouldRepaint(_ReturnPagePaintProbe oldDelegate) => false;
+}
+
 void main() {
   testWidgets(
-    'detail defers cold credits and reverses before laying out a coverless close',
+    'detail defers cold credits and paints the return page before fading out',
     (tester) async {
       tester.view.physicalSize = const Size(1280, 800);
       tester.view.devicePixelRatio = 1;
@@ -127,9 +140,20 @@ void main() {
       var creditReads = 0;
       final route = SessionDetailRoute(sessionId: session.id);
       const homeKey = ValueKey('coverless_detail_home');
+      final returnPaints = <AnimationStatus>[];
       await tester.pumpWidget(
         fixture.build(
-          const Scaffold(key: homeKey),
+          Scaffold(
+            key: homeKey,
+            body: CustomPaint(
+              painter: _ReturnPagePaintProbe(() {
+                if (route.animation case final animation?) {
+                  returnPaints.add(animation.status);
+                }
+              }),
+              child: const SizedBox.expand(),
+            ),
+          ),
           overrides: [
             libraryDetailForTargetProvider(target).overrideWith((_) {
               creditReads++;
@@ -151,8 +175,24 @@ void main() {
       expect(creditReads, 1);
       expect(find.text('Credits'), findsOneWidget);
       expect(find.byType(ImageFiltered), findsNothing);
+      returnPaints.clear();
+      tester
+          .renderObject<RenderCustomPaint>(
+            find.byWidgetPredicate(
+              (widget) =>
+                  widget is CustomPaint && widget.painter is _ReturnPagePaintProbe,
+              skipOffstage: false,
+            ),
+          )
+          .markNeedsPaint();
       final closing = route.requestClose();
       await Future<void>.value();
+      expect(route.animation!.status, AnimationStatus.completed);
+      expect(returnPaints, isEmpty);
+      for (var i = 0; i < 3 && route.animation!.isCompleted; i++) {
+        await tester.pump();
+      }
+      expect(returnPaints, contains(AnimationStatus.completed));
       expect(route.animation!.status, AnimationStatus.reverse);
       await closing;
       await tester.pump();
@@ -165,7 +205,7 @@ void main() {
         find
             .ancestor(
               of: detailContent,
-              matching: find.byType(FadeTransition),
+              matching: find.byType(AppPreparedFadeTransition),
             )
             .first,
       );
@@ -329,7 +369,12 @@ void main() {
       expect(surface, findsOneWidget);
       final surfaceElement = tester.element(surface);
 
-      await route.requestClose();
+      final closing = route.requestClose();
+      for (var i = 0; i < 3 && route.animation!.isCompleted; i++) {
+        await tester.pump();
+      }
+      expect(route.animation!.status, AnimationStatus.reverse);
+      await closing;
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 100));
       expect(route.animation!.status, AnimationStatus.reverse);
@@ -654,7 +699,7 @@ void main() {
           find
               .ancestor(
                 of: detailContent,
-                matching: find.byType(FadeTransition),
+                matching: find.byType(AppPreparedFadeTransition),
               )
               .first,
         );
@@ -884,7 +929,12 @@ void main() {
         isInitialized: true,
       );
       // Render PlaylistTab without a dock so the detail cover is not prewarmed.
-      await tester.pumpWidget(fixture.build(const PlaylistTab()));
+      await tester.pumpWidget(
+        fixture.build(
+          const PlaylistTab(),
+          navigatorObservers: [UiInteractionNavigatorObserver()],
+        ),
+      );
       // Precache only the small list thumbnail; keep the 192px detail cold.
       await tester.runAsync(() async {
         final context = tester.element(find.byType(PlaylistTab));
@@ -910,11 +960,33 @@ void main() {
       final anchor = tester.state<SessionCoverAnchorState>(source);
       expect(anchor.decodedImage, isNotNull);
       expect(anchor.decodedImage!.width, lessThan(192));
+      final backgroundProvider = resizeFileImageIfNeeded(
+        path: cover.path,
+        cacheWidth: 200,
+        useDefaultCacheWidth: false,
+      );
+      final imageCache = PaintingBinding.instance.imageCache;
+      final backgroundKey = await backgroundProvider.obtainKey(
+        ImageConfiguration.empty,
+      );
+      expect(imageCache.statusForKey(backgroundKey).tracked, isFalse);
 
       await tester.tap(source);
       await tester.pump();
       await tester.pump();
+      final routeFade = tester.renderObject<RenderAnimatedOpacity>(
+        find.ancestor(
+          of: find.byType(SessionDetailPage, skipOffstage: false),
+          matching: find.byType(AppPreparedFadeTransition, skipOffstage: false),
+        ).first,
+      );
+      final preparedLayer = routeFade.debugLayer! as OpacityLayer;
+      expect(preparedLayer.alpha, 0);
+      expect(preparedLayer.firstChild, isNotNull);
       await tester.pump(const Duration(milliseconds: 50));
+      expect(routeFade.debugLayer, same(preparedLayer));
+      expect(preparedLayer.alpha, greaterThan(0));
+      expect(imageCache.statusForKey(backgroundKey).tracked, isFalse);
 
       final flightFinder = find.byKey(
         const ValueKey('session_detail_cover_flight'),
@@ -939,6 +1011,7 @@ void main() {
       final highResWidth =
           midFlight.upgradedImage?.width ?? midFlight.image.width;
       expect(highResWidth, 192);
+      expect(imageCache.statusForKey(backgroundKey).tracked, isFalse);
 
       await tester.pump(const Duration(milliseconds: 450));
       await tester.pump();
@@ -952,6 +1025,13 @@ void main() {
         findsNothing,
       );
       await tester.pumpAndSettle();
+      await pumpUntilFound(
+        tester,
+        find.ancestor(
+          of: find.byType(ImageFiltered),
+          matching: find.byType(Image),
+        ),
+      );
       await tester.pumpWidget(const SizedBox.shrink());
       await tester.pump(const Duration(seconds: 6));
     },

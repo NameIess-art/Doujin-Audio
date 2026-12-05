@@ -981,6 +981,9 @@ class _SessionDetailBlurredCoverBackgroundState
               key: ValueKey(path),
               path: path,
               onImageError: widget.onImageError,
+              // Keep using the decoded flight preview until a cold background
+              // request can start without competing with the route animation.
+              deferLoadDuringInteraction: true,
               cacheWidth: 200,
               useDefaultCacheWidth: false,
               gaplessPlayback: false,

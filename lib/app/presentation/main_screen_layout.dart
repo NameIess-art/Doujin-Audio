@@ -163,6 +163,7 @@ extension _MainScreenLayout on _MainScreenState {
                 key: const ValueKey<String>('main_page_stack'),
                 duration: kAppMotionStandard,
                 separateHeader: true,
+                prepareAdjacentPages: ref.watch(coreRuntimeReadyProvider),
                 indexListenable: _activePageIndex,
                 itemCount: destinations.length,
                 itemIds: [

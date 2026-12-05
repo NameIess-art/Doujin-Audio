@@ -20,6 +20,7 @@ class AppGlassSurface extends StatelessWidget {
     required this.child,
     required this.backgroundColor,
     this.borderRadius = BorderRadius.zero,
+    this.clipper,
     this.blurSigma = 16,
     this.blurProgress = 1,
     this.blendMode = BlendMode.srcOver,
@@ -68,6 +69,7 @@ class AppGlassSurface extends StatelessWidget {
   final Widget child;
   final Color backgroundColor;
   final BorderRadius borderRadius;
+  final CustomClipper<RRect>? clipper;
   final double blurSigma;
   final double blurProgress;
   final BlendMode blendMode;
@@ -87,6 +89,7 @@ class AppGlassSurface extends StatelessWidget {
     );
     final surface = ClipRRect(
       borderRadius: borderRadius,
+      clipper: clipper,
       child: applyBlur
           ? BackdropFilter.grouped(
               enabled:

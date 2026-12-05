@@ -293,15 +293,12 @@ class _AsmrCategoryListState extends ConsumerState<_AsmrCategoryList>
         state.revision == previous.source.revision + 1) {
       final additions = state.works
           .skip(append.length)
-          .where((work) => work.matchesFilters(filters))
-          .toList(growable: false);
+          .where((work) => work.matchesFilters(filters));
       final previousMatches = previous.result.works;
-      matches = additions.isEmpty
-          ? previousMatches
-          : immutableList(previousMatches.followedBy(additions));
+      matches = AsmrWorkSnapshot(previousMatches).updated(additions: additions);
       filteredAppend = (token: append.token, length: previousMatches.length);
     } else {
-      matches = immutableList(
+      matches = AsmrWorkSnapshot(
         state.works.where((work) => work.matchesFilters(filters)),
       );
     }

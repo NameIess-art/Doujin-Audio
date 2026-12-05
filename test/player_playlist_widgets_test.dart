@@ -1131,9 +1131,10 @@ void main() {
           content,
         );
         expect(TickerMode.valuesOf(tester.element(content)).enabled, isFalse);
-        final routeFade = find
-            .ancestor(of: content, matching: find.byType(FadeTransition))
-            .first;
+        final routeFade = find.ancestor(
+          of: content,
+          matching: find.byType(AppPreparedFadeTransition),
+        );
         double contentTopWithinRoute() =>
             tester.getTopLeft(content).dy - tester.getTopLeft(routeFade).dy;
 
@@ -13404,7 +13405,7 @@ void main() {
       expect(placeholderFinder, findsOneWidget);
       expect(emptyFinder, findsNothing);
 
-      // Complete the subtitle with cues
+      // The timeline can record its first paint while still transparent.
       pendingSubtitle.complete(
         SubtitleTrack(
           sourcePath: '/library/subtitles/ready.srt',
@@ -13417,8 +13418,19 @@ void main() {
           ],
         ),
       );
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 500));
+      final timeline = find.byType(TimelineSubtitleView);
+      await pumpUntilFound(tester, timeline);
+      final incomingFade = find.byKey(
+        ValueKey<Object>(('subtitle_fade', tester.widget(timeline).key)),
+      );
+      final opacity = tester.renderObject<RenderAnimatedOpacity>(incomingFade);
+      final layer = opacity.debugLayer! as OpacityLayer;
+      expect(layer.alpha, 0);
+      expect(layer.firstChild, isNotNull);
+      expect(placeholderFinder, findsOneWidget);
+      await tester.pump(const Duration(milliseconds: 110));
+      expect(opacity.debugLayer, same(layer));
+      expect(layer.alpha, inExclusiveRange(0, 255));
       await tester.pumpAndSettle();
 
       expect(find.text('Loaded cue line'), findsOneWidget);

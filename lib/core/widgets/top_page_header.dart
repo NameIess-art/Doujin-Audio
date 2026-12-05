@@ -87,6 +87,7 @@ class TopPageHeader extends StatefulWidget {
 class _TopPageHeaderState extends State<TopPageHeader> {
   final ValueNotifier<double> _collapseProgress = ValueNotifier<double>(0);
   final BackdropKey _rowBackdropKey = BackdropKey();
+  final BackdropKey _topRowBackdropKey = BackdropKey();
   bool _collapseSyncScheduled = false;
 
   @override
@@ -310,10 +311,20 @@ class _TopPageHeaderState extends State<TopPageHeader> {
         (widget.titleWidget as SizedBox).width == 0 &&
         (widget.titleWidget as SizedBox).height == 0;
 
-    Widget buildSecondaryCapsuleRow() {
-      // Only siblings in this row share input. The upper capsule can overlap
-      // this row while collapsing and must keep its own backdrop.
-      final row = Row(
+    Widget groupRowBackdrop(Widget row, BackdropKey key) {
+      // Only siblings in one row share input. The rows can overlap while
+      // collapsing and must keep separate backdrops.
+      // Android's grouped backdrop can bypass route opacity for an unmasked
+      // header. Independent samples keep its glass and controls fading together.
+      if (!widget.showFadeMask &&
+          defaultTargetPlatform == TargetPlatform.android) {
+        return row;
+      }
+      return BackdropGroup(backdropKey: key, child: row);
+    }
+
+    final secondaryCapsuleRow = groupRowBackdrop(
+      Row(
         children: [
           if (widget.leading != null && hasEmptyTitleWidget)
             Expanded(
@@ -328,15 +339,9 @@ class _TopPageHeaderState extends State<TopPageHeader> {
             trailingContent,
           ],
         ],
-      );
-      // Android's grouped backdrop can bypass route opacity for an unmasked
-      // header. Independent samples keep its glass and controls fading together.
-      if (!widget.showFadeMask &&
-          defaultTargetPlatform == TargetPlatform.android) {
-        return row;
-      }
-      return BackdropGroup(backdropKey: _rowBackdropKey, child: row);
-    }
+      ),
+      _rowBackdropKey,
+    );
 
     final baseTopCapsuleWidget =
         widget.topCapsuleChild ??
@@ -351,16 +356,17 @@ class _TopPageHeaderState extends State<TopPageHeader> {
             : null);
     final topCapsuleWidget =
         baseTopCapsuleWidget != null && widget.topRowTrailing != null
-        ? Row(
-            children: [
-              Expanded(child: baseTopCapsuleWidget),
-              const SizedBox(width: 8),
-              wrapButton(widget.topRowTrailing!),
-            ],
+        ? groupRowBackdrop(
+            Row(
+              children: [
+                Expanded(child: baseTopCapsuleWidget),
+                const SizedBox(width: 8),
+                wrapButton(widget.topRowTrailing!),
+              ],
+            ),
+            _topRowBackdropKey,
           )
         : baseTopCapsuleWidget;
-
-    final secondaryCapsuleRow = buildSecondaryCapsuleRow();
 
     Widget buildHeaderContent(double collapseT) {
       if (hasTopCapsule &&
@@ -553,6 +559,7 @@ class HeaderFloatingSurface extends StatelessWidget {
     this.padding,
     this.backgroundOpacity = 1,
     this.followBarGlass = false,
+    this.clipper,
     this.hovered,
     this.pressed,
   });
@@ -564,6 +571,7 @@ class HeaderFloatingSurface extends StatelessWidget {
   final EdgeInsetsGeometry? padding;
   final double backgroundOpacity;
   final bool followBarGlass;
+  final CustomClipper<RRect>? clipper;
   final bool? hovered;
   final bool? pressed;
 
@@ -622,6 +630,7 @@ class HeaderFloatingSurface extends StatelessWidget {
         ? AppGlassSurface(
             backgroundColor: backgroundColor,
             borderRadius: borderRadius,
+            clipper: clipper,
             // Only masked headers need to replace the gradient's filtered
             // pixels; unmasked capsules keep normal backdrop compositing.
             blendMode: followBarGlass || headerSurface?.showFadeMask == false
@@ -629,13 +638,37 @@ class HeaderFloatingSurface extends StatelessWidget {
                 : BlendMode.src,
             child: surface,
           )
-        : ClipRRect(borderRadius: borderRadius, child: surface);
+        : ClipRRect(
+            borderRadius: borderRadius,
+            clipper: clipper,
+            child: surface,
+          );
 
     if (width != null || height != null) {
       return SizedBox(width: width, height: height, child: content);
     }
     return content;
   }
+}
+
+// An explicit clipper lets ClipRRect use the same round shape for hit testing.
+class _HeaderSurfaceHitClipper extends CustomClipper<RRect> {
+  const _HeaderSurfaceHitClipper({this.circle = false});
+
+  final bool circle;
+
+  @override
+  RRect getClip(Size size) {
+    final radius = size.shortestSide / 2;
+    final bounds = circle
+        ? Rect.fromCircle(center: size.center(Offset.zero), radius: radius)
+        : Offset.zero & size;
+    return RRect.fromRectAndRadius(bounds, Radius.circular(radius));
+  }
+
+  @override
+  bool shouldReclip(_HeaderSurfaceHitClipper oldClipper) =>
+      circle != oldClipper.circle;
 }
 
 /// Shared floating bottom-right primary capsule button.
@@ -766,38 +799,34 @@ class HeaderFloatingButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    // The surface's ClipRRect hit-tests its outer rect; restrict input and
-    // paint to the visible circle.
-    return ClipPath(
-      clipper: const ShapeBorderClipper(shape: CircleBorder()),
-      child: HeaderFloatingSurface(
-        width: size,
-        height: size,
-        radius: size / 2,
-        backgroundOpacity: backgroundOpacity,
-        followBarGlass: followBarGlass,
-        child: IconButtonTheme(
-          data: IconButtonThemeData(
-            style: appIconButtonStyle(
-              IconButton.styleFrom(
-                foregroundColor: Theme.of(context).colorScheme.onSurface,
-                minimumSize: Size(size, size),
-                maximumSize: Size(size, size),
-                padding: EdgeInsets.zero,
-                iconSize: 20,
-                visualDensity: VisualDensity.standard,
-                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                shape: const CircleBorder(),
-              ),
+    return HeaderFloatingSurface(
+      width: size,
+      height: size,
+      radius: size / 2,
+      backgroundOpacity: backgroundOpacity,
+      followBarGlass: followBarGlass,
+      clipper: const _HeaderSurfaceHitClipper(circle: true),
+      child: IconButtonTheme(
+        data: IconButtonThemeData(
+          style: appIconButtonStyle(
+            IconButton.styleFrom(
+              foregroundColor: Theme.of(context).colorScheme.onSurface,
+              minimumSize: Size(size, size),
+              maximumSize: Size(size, size),
+              padding: EdgeInsets.zero,
+              iconSize: 20,
+              visualDensity: VisualDensity.standard,
+              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              shape: const CircleBorder(),
             ),
           ),
-          child: appNoPointerInkTheme(
-            context: context,
-            child: Center(
-              child: IconTheme.merge(
-                data: const IconThemeData(size: 20),
-                child: child,
-              ),
+        ),
+        child: appNoPointerInkTheme(
+          context: context,
+          child: Center(
+            child: IconTheme.merge(
+              data: const IconThemeData(size: 20),
+              child: child,
             ),
           ),
         ),
@@ -926,26 +955,24 @@ class HeaderActionPill extends StatelessWidget {
         );
         return Align(
           alignment: Alignment.centerLeft,
-          child: ClipPath(
-            clipper: const ShapeBorderClipper(shape: StadiumBorder()),
-            child: HeaderFloatingSurface(
-              padding: padding,
-              child: scroll
-                  ? WindowsHorizontalWheelScroll(
-                      builder: (controller) => ScrollConfiguration(
-                        behavior: ScrollConfiguration.of(
-                          context,
-                        ).copyWith(scrollbars: false),
-                        child: SingleChildScrollView(
-                          controller: controller,
-                          primary: false,
-                          scrollDirection: Axis.horizontal,
-                          child: actions,
-                        ),
+          child: HeaderFloatingSurface(
+            padding: padding,
+            clipper: const _HeaderSurfaceHitClipper(),
+            child: scroll
+                ? WindowsHorizontalWheelScroll(
+                    builder: (controller) => ScrollConfiguration(
+                      behavior: ScrollConfiguration.of(
+                        context,
+                      ).copyWith(scrollbars: false),
+                      child: SingleChildScrollView(
+                        controller: controller,
+                        primary: false,
+                        scrollDirection: Axis.horizontal,
+                        child: actions,
                       ),
-                    )
-                  : actions,
-            ),
+                    ),
+                  )
+                : actions,
           ),
         );
       },

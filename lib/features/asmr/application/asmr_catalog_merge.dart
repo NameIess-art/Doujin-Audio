@@ -12,10 +12,22 @@ class AsmrCatalogCursor {
   Map<_CatalogStream, bool> _more = {};
   Map<_CatalogStream, List<AsmrWork>> _pending = {};
   Set<String> _emitted = {};
+  Set<String>? _stagedEmissions;
   Map<_CatalogStream, int> _totals = {};
 
-  // The category publishes this snapshot together with the prepared rows.
-  AsmrCatalogCursor copy() => _copyProgress().._emitted = Set.of(_emitted);
+  // Share the history for lookups while the category prepares the new rows.
+  // Only publishing the page mutates the shared history.
+  AsmrCatalogCursor stagePage() => _copyProgress()
+    .._emitted = _emitted
+    .._stagedEmissions = {};
+
+  void publishPage() {
+    if (_stagedEmissions case final keys?) _emitted.addAll(keys);
+    _stagedEmissions = null;
+  }
+
+  bool _hasEmitted(String key) =>
+      _emitted.contains(key) || _stagedEmissions?.contains(key) == true;
 
   AsmrCatalogCursor _copyProgress() => AsmrCatalogCursor()
     .._japanesePages = _japanesePages
@@ -31,7 +43,7 @@ class AsmrCatalogCursor {
     _more = next._more;
     _totals = next._totals;
     _pending = next._pending;
-    _emitted.addAll(emittedKeys);
+    (_stagedEmissions ?? _emitted).addAll(emittedKeys);
   }
 }
 
@@ -79,7 +91,7 @@ extension on AsmrRemoteCatalogService {
     bool includeJapanese = true,
   }) async {
     final next = cursor?._copyProgress() ?? AsmrCatalogCursor();
-    final emitted = cursor?._emitted ?? const <String>{};
+    final hasEmitted = cursor?._hasEmitted ?? (_) => false;
     final streams = [
       for (final query in queries) ...[
         (AsmrCatalogSource.asmrOne, query),
@@ -139,7 +151,7 @@ extension on AsmrRemoteCatalogService {
           next._more[stream] = loaded.hasMore;
           next._totals[stream] = loaded.totalCount;
           for (final work in loaded.works) {
-            if (emitted.contains(work.workKey)) {
+            if (hasEmitted(work.workKey)) {
               updates.update(
                 work.workKey,
                 (old) => old.mergedWith(work),
@@ -214,7 +226,7 @@ extension on AsmrRemoteCatalogService {
     for (final pending in next._pending.values) {
       pending.removeWhere(
         (work) =>
-            emitted.contains(work.workKey) ||
+            hasEmitted(work.workKey) ||
             selectedIds.contains(work.workKey),
       );
     }

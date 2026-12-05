@@ -3151,6 +3151,11 @@ void registerAsmrControllerStateTests({
     expect(secondPage.works, hasLength(80));
     expect(firstPage.works, hasLength(40));
     expect(secondPage.works.first, same(firstPage.works.first));
+    expect(secondPage.works[39], same(firstPage.works.last));
+    expect(
+      () => secondPage.works[0] = secondPage.works.last,
+      throwsUnsupportedError,
+    );
     expect(secondPage.appendedTo, (token: firstPage.paginationToken, length: 40));
     final firstWork = firstPage.works.first;
     final appendedWork = secondPage.works.last;
@@ -3175,9 +3180,61 @@ void registerAsmrControllerStateTests({
       expectedPaginationToken: secondPage.paginationToken,
     );
     expect(api.fetchWorkRequests, hasLength(requests + 1));
-    expect(controller.worksFor(AsmrCategoryType.release), hasLength(120));
+    final thirdPage = controller.worksFor(AsmrCategoryType.release);
+    expect(thirdPage, hasLength(120));
+    expect(secondPage.works, hasLength(80));
+    expect(thirdPage[79], same(secondPage.works.last));
     expect(controller.isLoadingMoreCategory(AsmrCategoryType.release), isFalse);
   });
+
+  test(
+    'pagination projects only new works when exclusions are active',
+    () async {
+      await resetPrefs();
+      final api = _FakeAsmrApiService(largeRecommendationPool: true);
+      addTearDown(api.close);
+      final services = createTestAsmrServices(
+        preferencesStore: preferences,
+        persistenceRepository: persistenceRepository(),
+        apiService: api,
+      );
+      const category = AsmrCategoryType.release;
+      const context = (
+        authEpoch: 0,
+        token: null,
+        contentEpoch: 0,
+        language: AsmrContentLanguage.en,
+        scope: 'excluded-pagination',
+      );
+      final checkedWorks = <int>[];
+      final catalog = AsmrCategoryCatalog(
+        remoteCatalogService: services.remoteCatalogService,
+        onChanged: () {},
+        isContextCurrent: (_) => true,
+        currentContext: () => context,
+        localWorks: (_) => const [],
+        favoriteIds: () => const {},
+        hasExclusions: () => true,
+        isWorkAllowed: (work) {
+          checkedWorks.add(work.id);
+          return work.id.isEven;
+        },
+      );
+      await catalog.refresh(category, searchQuery: '', context: context);
+      final first = catalog.viewState(category);
+      expect(first.works, hasLength(20));
+      checkedWorks.clear();
+
+      await catalog.loadMore(category, searchQuery: '', context: context);
+      final second = catalog.viewState(category);
+      expect(second.works, hasLength(40));
+      expect(first.works, hasLength(20));
+      expect(second.works[19], same(first.works.last));
+      expect(second.works[20].id, 3042);
+      expect(second.appendedTo, (token: first.paginationToken, length: 20));
+      expect(checkedWorks, List.generate(40, (index) => 3041 + index));
+    },
+  );
 
   test('page preparation preserves concurrent favorite changes', () async {
     await resetPrefs();
@@ -3214,7 +3271,7 @@ void registerAsmrControllerStateTests({
       searchQuery: '',
       context: context,
     );
-    final untouched = catalog.worksFor(AsmrCategoryType.release)[1];
+    final before = catalog.worksFor(AsmrCategoryType.release);
     preparationStarted = Completer<void>();
     final pagination = catalog.loadMore(
       AsmrCategoryType.release,
@@ -3228,7 +3285,9 @@ void registerAsmrControllerStateTests({
 
     final works = catalog.worksFor(AsmrCategoryType.release);
     expect(works, hasLength(80));
-    expect(works[1], same(untouched));
+    expect(before, hasLength(40));
+    expect(before.first.isFavorite, isFalse);
+    expect(works[1], same(before[1]));
     expect(works.where((work) => work.isFavorite).map((work) => work.id), [
       3001,
       3041,
@@ -3242,10 +3301,13 @@ void registerAsmrControllerStateTests({
       await resetPrefs();
       final api = _FakeAsmrApiService(largeRecommendationPool: true);
       addTearDown(api.close);
+      final japanese = append ? _ElementBranchJapaneseApi() : null;
+      if (japanese != null) addTearDown(japanese.close);
       final services = createTestAsmrServices(
         preferencesStore: preferences,
         persistenceRepository: persistenceRepository(),
         apiService: api,
+        japaneseApiService: japanese,
       );
       const context = (
         authEpoch: 0,
@@ -3298,7 +3360,11 @@ void registerAsmrControllerStateTests({
       await load();
       final after = catalog.worksFor(AsmrCategoryType.release);
       expect(after, hasLength(append ? 80 : 40));
-      if (append) expect(after.first, same(before.first));
+      if (append) {
+        expect(after.first, same(before.first));
+        expect(after[40].id, 3041);
+        expect(after.last.id, 3080);
+      }
     });
   }
 

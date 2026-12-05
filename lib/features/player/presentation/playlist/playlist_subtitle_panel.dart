@@ -185,6 +185,7 @@ class _SessionSubtitlePanelState extends ConsumerState<SessionSubtitlePanel> {
     final generation = _loadGeneration;
     UiInteractionCoordinator.instance.scheduleCommit(
       key: _commitKey,
+      structural: true,
       commit: () {
         if (!mounted ||
             generation != _loadGeneration ||
@@ -206,12 +207,8 @@ class _SessionSubtitlePanelState extends ConsumerState<SessionSubtitlePanel> {
       final updated = subtitles.trackSync(trackPath);
       if (!identical(_subtitleTrack, updated) ||
           _subtitleTrack?.offset != updated?.offset) {
-        if (widget.transitionActive?.value == true) {
-          _pendingSubtitle = () => _applySubtitleTrack(trackPath, updated);
-          _schedulePendingSubtitle();
-        } else {
-          _applySubtitleTrack(trackPath, updated);
-        }
+        _pendingSubtitle = () => _applySubtitleTrack(trackPath, updated);
+        _schedulePendingSubtitle();
       }
     } else if (!subtitles.isLoading(trackPath)) {
       _scheduleSubtitleTrackLoad();
@@ -413,7 +410,9 @@ class _SessionSubtitlePanelState extends ConsumerState<SessionSubtitlePanel> {
           duration: transitionDuration,
           switchInCurve: kAppFadeCurve,
           switchOutCurve: kAppFadeCurve,
-          transitionBuilder: (child, animation) => FadeTransition(
+          // Record the newly loaded timeline while the outgoing placeholder
+          // is still opaque, before both parts of the crossfade are visible.
+          transitionBuilder: (child, animation) => AppPreparedFadeTransition(
             key: ValueKey<Object>(('subtitle_fade', child.key)),
             opacity: animation,
             child: child,

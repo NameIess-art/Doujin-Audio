@@ -437,7 +437,7 @@ class _RenderPageTransitionHost extends RenderProxyBox {
         if (ancestor is RenderAnimatedOpacity) {
           animations.add(ancestor.opacity);
           opacity *= ancestor.opacity.value;
-          if (ancestor is _RenderPreparedHeaderOpacity) prepared = true;
+          if (ancestor is _RenderPreparedOpacity) prepared = true;
         }
       }
       if (!visible || (opacity == 0 && !prepared)) {
@@ -957,10 +957,11 @@ class _MultiplyAnimation extends CompoundAnimation<double> {
   double get value => first.value * next.value;
 }
 
-// Record headers in the preparation frame even at zero opacity, so their first
-// visible fade tick does not introduce the glass and control paint work.
-class _PreparedHeaderFadeTransition extends FadeTransition {
-  const _PreparedHeaderFadeTransition({
+/// Records the child's layers even at zero opacity so the first visible tick
+/// can reuse the paint work from a route's preparation frame.
+class AppPreparedFadeTransition extends FadeTransition {
+  const AppPreparedFadeTransition({
+    super.key,
     required super.opacity,
     required super.child,
     this.snapFullOpacity = false,
@@ -970,14 +971,14 @@ class _PreparedHeaderFadeTransition extends FadeTransition {
 
   @override
   RenderAnimatedOpacity createRenderObject(BuildContext context) =>
-      _RenderPreparedHeaderOpacity(
+      _RenderPreparedOpacity(
         opacity: opacity,
         snapFullOpacity: snapFullOpacity,
       );
 }
 
-class _RenderPreparedHeaderOpacity extends RenderAnimatedOpacity {
-  _RenderPreparedHeaderOpacity({
+class _RenderPreparedOpacity extends RenderAnimatedOpacity {
+  _RenderPreparedOpacity({
     required super.opacity,
     required this.snapFullOpacity,
   });
@@ -1423,7 +1424,7 @@ class _CoveringPageTransitionState extends State<_CoveringPageTransition> {
             child: boundaryHeader,
           );
         } else {
-          fadedHeader = _PreparedHeaderFadeTransition(
+          fadedHeader = AppPreparedFadeTransition(
             opacity: _combinedHeaderOpacity,
             snapFullOpacity: defaultTargetPlatform == TargetPlatform.windows,
             child: boundaryHeader,
@@ -1470,7 +1471,7 @@ class _CoveringPageTransitionState extends State<_CoveringPageTransition> {
             position: _position,
             child: _wrapSlidingCoverChrome(constraints.maxWidth, parallaxPage),
           )
-        : _PreparedHeaderFadeTransition(
+        : AppPreparedFadeTransition(
             opacity: _opacity,
             child: parallaxPage,
           );
@@ -1610,7 +1611,7 @@ class AppHeaderTransition extends StatelessWidget {
           // layers to physical pixels while fading, so use the same alignment
           // when the header is fully opaque.
           return AppPageHeaderTransition(
-            child: _PreparedHeaderFadeTransition(
+            child: AppPreparedFadeTransition(
               opacity: animation,
               snapFullOpacity: true,
               child: child,
@@ -2558,6 +2559,7 @@ class AppFadeThroughIndexedStack extends StatefulWidget {
     this.itemIds,
     this.contentRevision,
     this.separateHeader = false,
+    this.prepareAdjacentPages = false,
     this.duration = kAppFadeDuration,
     this.onIndexSelected,
     this.onDragPositionChanged,
@@ -2579,6 +2581,9 @@ class AppFadeThroughIndexedStack extends StatefulWidget {
   /// Leave null to keep the initial widgets across parent rebuilds.
   final Object? contentRevision;
   final bool separateHeader;
+
+  /// Prepares adjacent swipe destinations one at a time during UI idle.
+  final bool prepareAdjacentPages;
 
   final Duration duration;
   final ValueChanged<int>? onIndexSelected;
@@ -2621,6 +2626,8 @@ class _AppFadeThroughIndexedStackState extends State<AppFadeThroughIndexedStack>
   final Set<int> _preparedPages = {};
   BoxConstraints? _preparedConstraints;
   int? _pendingIndex;
+  int? _warmingIndex;
+  late final String _swipeWarmupKey = 'swipe_prepare_${identityHashCode(this)}';
 
   int get _itemCount => widget.itemCount;
 
@@ -2637,9 +2644,7 @@ class _AppFadeThroughIndexedStackState extends State<AppFadeThroughIndexedStack>
       reverseDuration: widget.duration,
     )..addStatusListener(_handleStatusChanged);
     _controller.value = 1;
-    _progress.parent = _controller.drive(CurveTween(curve: kAppSpringCurve));
-    _headerProgress = _controller.drive(CurveTween(curve: kAppSpringCurve));
-    _reverseProgress = ReverseAnimation(_headerProgress);
+    _usePageSwitchCurve();
     _incomingPositions = [
       for (final direction in [-1.0, 1.0])
         _progress.drive(Tween(begin: Offset(direction, 0), end: Offset.zero)),
@@ -2686,6 +2691,8 @@ class _AppFadeThroughIndexedStackState extends State<AppFadeThroughIndexedStack>
         inBuild: true,
       );
     }
+    if (!widget.prepareAdjacentPages) _warmingIndex = null;
+    _scheduleAdjacentPreparation();
   }
 
   @override
@@ -2701,6 +2708,8 @@ class _AppFadeThroughIndexedStackState extends State<AppFadeThroughIndexedStack>
         inBuild: true,
       );
     }
+    if (!_animateSwipeEnabled) _warmingIndex = null;
+    _scheduleAdjacentPreparation();
   }
 
   bool get _isInBuildPhase =>
@@ -2760,6 +2769,7 @@ class _AppFadeThroughIndexedStackState extends State<AppFadeThroughIndexedStack>
     _clearSwipeState(deferNotifications: inBuild);
     void applyState() {
       _pendingIndex = null;
+      _warmingIndex = null;
       _currentIndex = index;
       _targetIndex = index;
       _isAnimating = false;
@@ -2800,6 +2810,7 @@ class _AppFadeThroughIndexedStackState extends State<AppFadeThroughIndexedStack>
     _clearSwipeState(deferNotifications: true);
     _dirtyChildren.clear();
     _pendingIndex = null;
+    _warmingIndex = null;
     _preparedPages.removeWhere(
       (index) => index >= _itemCount || indices[index] != index,
     );
@@ -2820,6 +2831,59 @@ class _AppFadeThroughIndexedStackState extends State<AppFadeThroughIndexedStack>
       widget.duration > Duration.zero &&
       TickerMode.getValuesNotifier(context).value.enabled &&
       !MediaQuery.disableAnimationsOf(context);
+
+  void _usePageSwitchCurve() {
+    _headerProgress = _controller.drive(CurveTween(curve: kAppSpringCurve));
+    _progress.parent = _headerProgress;
+    _reverseProgress = ReverseAnimation(_headerProgress);
+  }
+
+  void _animatePageSwitch() {
+    _usePageSwitchCurve();
+    if (_preparedPages.contains(_targetIndex)) {
+      _controller.forward(from: 0);
+    } else {
+      _controller.animateWith(
+        _PreparedPageSimulation(
+          duration: widget.duration,
+          isPrepared: () => _preparedPages.contains(_targetIndex),
+        ),
+      );
+    }
+  }
+
+  bool get _canPrepareAdjacentPage =>
+      widget.prepareAdjacentPages &&
+      widget.onIndexSelected != null &&
+      _animateSwipeEnabled &&
+      !_isAnimating &&
+      !_isDragging &&
+      _pendingIndex == null &&
+      _warmingIndex == null;
+
+  int? _adjacentPageToPrepare() {
+    for (final index in [_currentIndex + 1, _currentIndex - 1]) {
+      if (index >= 0 && index < _itemCount && !_preparedPages.contains(index)) {
+        return index;
+      }
+    }
+    return null;
+  }
+
+  void _scheduleAdjacentPreparation() {
+    if (!_canPrepareAdjacentPage || _adjacentPageToPrepare() == null) return;
+    UiInteractionCoordinator.instance.scheduleCommit(
+      key: _swipeWarmupKey,
+      priority: 150,
+      structural: true,
+      commit: () {
+        if (!mounted || !_canPrepareAdjacentPage) return;
+        if (_adjacentPageToPrepare() case final index?) {
+          setState(() => _warmingIndex = index);
+        }
+      },
+    );
+  }
 
   double get _viewportWidth {
     final renderObject = context.findRenderObject();
@@ -2856,6 +2920,7 @@ class _AppFadeThroughIndexedStackState extends State<AppFadeThroughIndexedStack>
       lockInput: false,
     );
     setState(() {
+      _warmingIndex = null;
       _isDragging = true;
       _targetIndex = _currentIndex;
     });
@@ -2895,7 +2960,12 @@ class _AppFadeThroughIndexedStackState extends State<AppFadeThroughIndexedStack>
         (_itemCount - 1).toDouble(),
       ),
     );
-    _controller.value = progress;
+    // A cold destination gets its layout frame at zero progress. The next
+    // visible frame catches up to the drag with both pages already laid out.
+    final visibleProgress = _preparedPages.contains(candidate) ? progress : 0.0;
+    if (_controller.value != visibleProgress) {
+      _controller.value = visibleProgress;
+    }
     if (needsStateUpdate) {
       setState(() {
         _targetIndex = candidate;
@@ -2945,6 +3015,7 @@ class _AppFadeThroughIndexedStackState extends State<AppFadeThroughIndexedStack>
           _controller.value = 1;
         });
         UiInteractionCoordinator.instance.endNavigation(_transitionInteraction);
+        _scheduleAdjacentPreparation();
         return;
       }
       _rubberBandStart = currentRubberBand;
@@ -2968,9 +3039,14 @@ class _AppFadeThroughIndexedStackState extends State<AppFadeThroughIndexedStack>
     }
 
     final p = _controller.value.clamp(0.0, 1.0);
+    final targetPrepared = _preparedPages.contains(_targetIndex);
+    final dragProgress = targetPrepared
+        ? p
+        : (_dragDeltaPx / width).abs().clamp(0.0, 1.0);
     final vProgress = (-velocityPxPerSec * _transitionDirection) / width;
     final shouldCommit =
-        !cancelled && (vProgress >= 1.2 || (p >= 0.35 && vProgress > -0.6));
+        !cancelled &&
+        (vProgress >= 1.2 || (dragProgress >= 0.35 && vProgress > -0.6));
     var commitTarget =
         selectedIndex ?? (shouldCommit ? _targetIndex : _currentIndex);
     setState(() {
@@ -2992,13 +3068,21 @@ class _AppFadeThroughIndexedStackState extends State<AppFadeThroughIndexedStack>
       }
     }
     final endValue = commitTarget == _targetIndex ? 1.0 : 0.0;
+    if (!targetPrepared) {
+      // The entire gesture can arrive before the layout frame is drawn.
+      if (endValue == 0) {
+        _completeTransition(commitTarget);
+      } else {
+        _animatePageSwitch();
+      }
+      return;
+    }
     _controller.animateWith(
-      SpringSimulation(
+      _PageSwipeSpringSimulation(
         _swipeSpring,
         p,
         endValue,
         vProgress.clamp(-8.0, 8.0),
-        tolerance: const Tolerance(velocity: 0.01),
       ),
     );
   }
@@ -3034,21 +3118,16 @@ class _AppFadeThroughIndexedStackState extends State<AppFadeThroughIndexedStack>
         return;
       }
     }
-    if (_completingSwipeTarget != null) {
-      if (nextIndex == _completingSwipeTarget) {
-        return;
-      }
-      _completingSwipeTarget = null;
-      _rubberBandStart = 0.0;
-      if (_isAnimating && _currentIndex == _targetIndex) {
-        _controller.stop();
-        _isAnimating = false;
-        _controller.value = 1;
-      }
+    if (_completingSwipeTarget case final swipeTarget?) {
+      // A settling swipe still owns its endpoint, including cancelled swipes.
+      applyState(
+        () => _pendingIndex = nextIndex == swipeTarget ? null : nextIndex,
+      );
+      return;
     }
     if (_pendingIndex != null) applyState(() => _pendingIndex = null);
     if (nextIndex == _targetIndex) {
-      if (_isAnimating && _preparedPages.contains(nextIndex)) {
+      if (_isAnimating && !_controller.status.isForwardOrCompleted) {
         _controller.forward();
       }
       return;
@@ -3063,17 +3142,12 @@ class _AppFadeThroughIndexedStackState extends State<AppFadeThroughIndexedStack>
       _switchImmediately(nextIndex, inBuild: inBuild);
       return;
     }
+    _warmingIndex = null;
 
-    // Keep the current two pages in place while a new target lays out outside
-    // the viewport. Retarget only after that frame, preserving slide continuity.
-    if (_isAnimating && !_preparedPages.contains(_targetIndex)) {
+    // Skip a superseded target if it has not entered the viewport yet.
+    if (_isAnimating && _controller.value == 0 && nextIndex != _currentIndex) {
       _controller.stop();
       _isAnimating = false;
-    }
-    if (_isAnimating && !_preparedPages.contains(nextIndex)) {
-      _controller.stop();
-      applyState(() => _pendingIndex = nextIndex);
-      return;
     }
 
     if (_isAnimating) {
@@ -3086,9 +3160,11 @@ class _AppFadeThroughIndexedStackState extends State<AppFadeThroughIndexedStack>
         return;
       }
       final direction = nextIndex > _currentIndex ? 1 : -1;
-      if (direction == _transitionDirection) {
-        applyState(() => _targetIndex = nextIndex);
-        _controller.forward();
+      if (direction == _transitionDirection ||
+          !_preparedPages.contains(nextIndex)) {
+        // Keep both visible pages moving while preparing a cold destination.
+        // A destination on the same side waits for the visible one to settle.
+        applyState(() => _pendingIndex = nextIndex);
         return;
       }
       // Swap the visible source when the new destination is on the other side.
@@ -3128,24 +3204,12 @@ class _AppFadeThroughIndexedStackState extends State<AppFadeThroughIndexedStack>
       return;
     }
 
-    _progress.parent = _controller.drive(CurveTween(curve: kAppSpringCurve));
-    _headerProgress = _controller.drive(CurveTween(curve: kAppSpringCurve));
-    _reverseProgress = ReverseAnimation(_headerProgress);
     applyState(() {
       _targetIndex = nextIndex;
       _transitionDirection = _targetIndex > _currentIndex ? 1 : -1;
       _isAnimating = true;
     });
-    if (_preparedPages.contains(nextIndex)) {
-      _controller.forward(from: 0);
-    } else {
-      _controller.animateWith(
-        _PreparedPageSimulation(
-          duration: widget.duration,
-          isPrepared: () => _preparedPages.contains(_targetIndex),
-        ),
-      );
-    }
+    _animatePageSwitch();
   }
 
   void _handleStatusChanged(AnimationStatus status) {
@@ -3156,24 +3220,32 @@ class _AppFadeThroughIndexedStackState extends State<AppFadeThroughIndexedStack>
 
   void _completeTransition(int index) {
     if (!_isAnimating || !mounted) return;
+    final pendingIndex = _pendingIndex;
     setState(() {
       _currentIndex = index;
       _targetIndex = index;
+      _pendingIndex = null;
       _isAnimating = false;
       _rubberBandOffset.value = Offset.zero;
       _rubberBandStart = 0.0;
       _completingSwipeTarget = null;
       _controller.value = 1;
     });
-    widget.onTransitionCompleted?.call(_currentIndex);
+    if (pendingIndex != null && pendingIndex != index) {
+      _syncIndexChanged();
+      return;
+    }
+    _notifyTransitionCompleted(index);
     UiInteractionCoordinator.instance.endNavigation(_transitionInteraction);
+    _scheduleAdjacentPreparation();
   }
 
   Widget _childAt(int index) {
     final visible =
         index == _currentIndex ||
         index == _targetIndex ||
-        index == _pendingIndex;
+        index == _pendingIndex ||
+        index == _warmingIndex;
     if (!visible) {
       return _lazyChildren[index] ?? const SizedBox.shrink();
     }
@@ -3188,6 +3260,7 @@ class _AppFadeThroughIndexedStackState extends State<AppFadeThroughIndexedStack>
   @override
   void dispose() {
     widget.indexListenable.removeListener(_handleIndexChanged);
+    UiInteractionCoordinator.instance.cancelCommit(_swipeWarmupKey);
     UiInteractionCoordinator.instance.cancelNavigation(_transitionInteraction);
     _rubberBandOffset.dispose();
     _controller.dispose();
@@ -3198,6 +3271,7 @@ class _AppFadeThroughIndexedStackState extends State<AppFadeThroughIndexedStack>
     required Widget child,
     required bool visible,
     required bool preparing,
+    required bool warming,
   }) {
     final interactive =
         visible &&
@@ -3207,6 +3281,7 @@ class _AppFadeThroughIndexedStackState extends State<AppFadeThroughIndexedStack>
         _pendingIndex == null;
     return _AppPageOffstage(
       offstage: !visible,
+      prepareLayout: warming,
       onVisibleLayout: _handleVisiblePageLayout,
       child: TickerMode(
         enabled: interactive,
@@ -3226,7 +3301,12 @@ class _AppFadeThroughIndexedStackState extends State<AppFadeThroughIndexedStack>
     required bool outgoing,
     required bool incoming,
   }) {
-    final preparing = index == _pendingIndex;
+    final warming = index == _warmingIndex;
+    final preparing =
+        index == _pendingIndex &&
+        index != _currentIndex &&
+        index != _targetIndex &&
+        !_preparedPages.contains(index);
     final transitioning =
         (_isDragging || _isAnimating) && _targetIndex != _currentIndex;
     final rubberBanding =
@@ -3237,7 +3317,7 @@ class _AppFadeThroughIndexedStackState extends State<AppFadeThroughIndexedStack>
         outgoing ||
         incoming ||
         (!transitioning && index == _currentIndex);
-    if (visible && !_preparedPages.contains(index)) {
+    if ((visible || warming) && !_preparedPages.contains(index)) {
       final pageKey = _pageKeys[index];
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!mounted || index >= _itemCount || _pageKeys[index] != pageKey) {
@@ -3246,16 +3326,22 @@ class _AppFadeThroughIndexedStackState extends State<AppFadeThroughIndexedStack>
         final boundary = pageKey.currentContext?.findRenderObject();
         if (boundary is! RenderBox || !boundary.hasSize) return;
         _preparedPages.add(index);
-        if (_pendingIndex == index) {
+        if (_warmingIndex == index) {
+          setState(() => _warmingIndex = null);
+          _scheduleAdjacentPreparation();
+        } else if (_isDragging && _targetIndex == index) {
+          _handleHorizontalSwipeUpdate(0);
+        } else if (_pendingIndex == index) {
           _handleIndexChanged();
         }
       });
     }
     final child = _childAt(index);
     final page = _pageHost(
-      child: widget.wrapItem?.call(child, visible) ?? child,
+      child: widget.wrapItem?.call(child, visible || warming) ?? child,
       visible: visible,
       preparing: preparing,
+      warming: warming,
     );
     final id = widget.itemIds?[index];
     final key = id == null
@@ -3342,7 +3428,7 @@ class _AppFadeThroughIndexedStackState extends State<AppFadeThroughIndexedStack>
           return parentMotion?.contentBuilder(context, animated) ?? animated;
         },
         headerBuilder: (context, header) {
-          final faded = _PreparedHeaderFadeTransition(
+          final faded = AppPreparedFadeTransition(
             opacity: opacity,
             snapFullOpacity: defaultTargetPlatform == TargetPlatform.windows,
             child: header,
@@ -3364,6 +3450,7 @@ class _AppFadeThroughIndexedStackState extends State<AppFadeThroughIndexedStack>
         if (index != _currentIndex &&
             index != _targetIndex &&
             index != _pendingIndex &&
+            index != _warmingIndex &&
             _lazyChildren[index] != null)
           index,
       _currentIndex,
@@ -3372,6 +3459,7 @@ class _AppFadeThroughIndexedStackState extends State<AppFadeThroughIndexedStack>
           _pendingIndex != _targetIndex &&
           _pendingIndex != _currentIndex)
         _pendingIndex!,
+      ?_warmingIndex,
     ];
     final pages = IgnorePointer(
       ignoring: _isDragging || _isAnimating || _pendingIndex != null,
@@ -3437,6 +3525,11 @@ class _AppFadeThroughIndexedStackState extends State<AppFadeThroughIndexedStack>
             index != _targetIndex &&
             index != _pendingIndex,
       );
+      if (widget.prepareAdjacentPages) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) _scheduleAdjacentPreparation();
+        });
+      }
     }
   }
 }
@@ -3613,16 +3706,19 @@ class _AppHorizontalPageSwipeRecognizer extends OneSequenceGestureRecognizer {
 class _AppPageOffstage extends Offstage {
   const _AppPageOffstage({
     required super.offstage,
+    required this.prepareLayout,
     required this.onVisibleLayout,
     required super.child,
   });
 
+  final bool prepareLayout;
   final ValueChanged<BoxConstraints> onVisibleLayout;
 
   @override
   RenderOffstage createRenderObject(BuildContext context) =>
       _RenderAppPageOffstage(
         offstage: offstage,
+        prepareLayout: prepareLayout,
         onVisibleLayout: onVisibleLayout,
       );
 
@@ -3632,15 +3728,25 @@ class _AppPageOffstage extends Offstage {
     _RenderAppPageOffstage renderObject,
   ) {
     super.updateRenderObject(context, renderObject);
-    renderObject.onVisibleLayout = onVisibleLayout;
+    renderObject
+      ..prepareLayout = prepareLayout
+      ..onVisibleLayout = onVisibleLayout;
   }
 }
 
 class _RenderAppPageOffstage extends RenderOffstage {
   _RenderAppPageOffstage({
     required super.offstage,
+    required bool prepareLayout,
     required this.onVisibleLayout,
-  });
+  }) : _prepareLayout = prepareLayout;
+
+  bool _prepareLayout;
+  set prepareLayout(bool value) {
+    if (_prepareLayout == value) return;
+    _prepareLayout = value;
+    if (offstage && value) markNeedsLayout();
+  }
 
   ValueChanged<BoxConstraints> onVisibleLayout;
 
@@ -3650,10 +3756,8 @@ class _RenderAppPageOffstage extends RenderOffstage {
     // element tree (scroll, expansion and provider state) without traversing a
     // cached list on each frame or window resize. Activation lays it out using
     // the latest constraints before painting or accepting input.
-    if (!offstage) {
-      onVisibleLayout(constraints);
-      super.performLayout();
-    }
+    if (!offstage) onVisibleLayout(constraints);
+    if (!offstage || _prepareLayout) super.performLayout();
   }
 }
 
@@ -4360,6 +4464,32 @@ class _PostFrameExitSimulation extends Simulation {
 
   @override
   bool isDone(double time) => false;
+}
+
+class _PageSwipeSpringSimulation extends SpringSimulation {
+  _PageSwipeSpringSimulation(
+    SpringDescription spring,
+    double start,
+    this.target,
+    double velocity,
+  ) : super(
+        spring,
+        start,
+        target,
+        velocity,
+        tolerance: const Tolerance(velocity: 0.01),
+      );
+
+  final double target;
+
+  @override
+  bool isDone(double time) {
+    // The controller clamps to the endpoint even when the spring overshoots.
+    // Finish on that frame so the stationary page can accept input.
+    final position = super.x(time);
+    return (target == 1 ? position >= target : position <= target) ||
+        super.isDone(time);
+  }
 }
 
 // Keep one continuous TickerFuture/status sequence while the first page frame

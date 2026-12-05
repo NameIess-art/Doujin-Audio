@@ -7,7 +7,8 @@ import 'work_detail_entries.dart';
 import 'work_detail_header.dart';
 import 'dart:async';
 import 'dart:math' as math;
-import '../application/library_facade.dart' show AudioDetailRenameException;
+import '../application/library_facade.dart'
+    show AudioDetailRenameException, LibraryFacade;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
@@ -50,7 +51,7 @@ import '../../settings/presentation/settings_providers.dart';
 import '../application/cover_artwork_cache_service.dart';
 import '../application/work_text_service.dart';
 import '../application/dlsite_metadata_service.dart';
-import '../domain/library_node.dart' show FolderNode;
+import '../domain/library_node.dart' show FolderNode, TrackNode;
 import 'audio_detail_sheet.dart' show showAudioDetailEditor;
 import 'library_providers.dart';
 import 'library_removal_feedback.dart';
@@ -140,6 +141,8 @@ class WorkDetailPage extends ConsumerStatefulWidget {
 
 class _WorkDetailPageState extends ConsumerState<WorkDetailPage>
     with TickerProviderStateMixin {
+  static const _entryChecksDuringInteraction = 128;
+  static const _entryChecksWhenIdle = 512;
   final ScrollController _scrollController = WindowsSmoothScrollController();
   final GlobalKey _pageStackKey = GlobalKey();
   final GlobalKey _loadingSkeletonKey = GlobalKey();
@@ -158,7 +161,7 @@ class _WorkDetailPageState extends ConsumerState<WorkDetailPage>
     List<String> path,
     String pathKey,
     List<WorkEntryItem> entries,
-    Map<Key, int> entryIndices,
+    ChildIndexGetter? findEntryIndex,
     bool hasError,
   })?
   _outgoingDirectory;
@@ -200,7 +203,11 @@ class _WorkDetailPageState extends ConsumerState<WorkDetailPage>
   Object? _entriesKey;
   Set<UndoableRemovalKey> _hiddenEntries = const {};
   List<WorkEntryItem> _currentEntries = const [];
-  Map<Key, int> _entryIndices = const {};
+  ChildIndexGetter? _findEntryIndex;
+  bool _hasPublishedLocalEntries = false;
+  bool _preparingInitialEntries = false;
+  late final String _entriesCommitKey =
+      'work_detail_initial_entries_${identityHashCode(this)}';
   WorkDirectorySnapshot? _directory;
   bool _preparingDirectory = false;
   int _directoryRequest = 0;
@@ -685,6 +692,7 @@ class _WorkDetailPageState extends ConsumerState<WorkDetailPage>
     UiInteractionCoordinator.instance.cancelCommit(_filesCommitKey);
     UiInteractionCoordinator.instance.cancelCommit(_dataCommitKey);
     UiInteractionCoordinator.instance.cancelCommit(_directoryCommitKey);
+    UiInteractionCoordinator.instance.cancelCommit(_entriesCommitKey);
     _pendingDataUpdates.clear();
     unawaited(_localDetailSubscription?.cancel());
     _scrollController.dispose();
@@ -905,7 +913,7 @@ class _WorkDetailPageState extends ConsumerState<WorkDetailPage>
         path: currentPath,
         pathKey: currentPath.join('/'),
         entries: _currentEntries,
-        entryIndices: _entryIndices,
+        findEntryIndex: _findEntryIndex,
         hasError: _remoteLoadError != null,
       );
       _directorySlideDirection = direction;
@@ -920,14 +928,14 @@ class _WorkDetailPageState extends ConsumerState<WorkDetailPage>
     final entries =
         directory?.entriesAt(_currentPathSegments) ?? const <WorkEntryItem>[];
     final library = widget.isLocal ? ref.read(libraryFacadeProvider) : null;
-    final structureRevision = library == null
-        ? null
-        : ref.watch(
-            libraryStateProvider.select(
-              (state) =>
-                  state.value?.structureRevision ?? library.structureRevision,
-            ),
-          );
+    if (library != null) {
+      ref.watch(
+        libraryStateProvider.select(
+          (state) => state.value?.structureRevision ?? library.structureRevision,
+        ),
+      );
+    }
+    final structureRevision = library?.structureRevision;
     final hidden = library == null || directory == null
         ? const <UndoableRemovalKey>{}
         : ref
@@ -950,43 +958,153 @@ class _WorkDetailPageState extends ConsumerState<WorkDetailPage>
                 }),
               )
               .keys;
-    final key = (entries, structureRevision);
+    final key = (entries, library, structureRevision);
     if (_entriesKey == key && setEquals(_hiddenEntries, hidden)) {
       return _currentEntries;
     }
     _entriesKey = key;
     _hiddenEntries = hidden;
-    _currentEntries = library == null
-        ? entries
-        : entries
-              .where((entry) {
-                final removalPath = entry.removalPath;
-                if (removalPath == null) return true;
-                if (hidden.contains(libraryRemovalKey(removalPath))) {
-                  return false;
-                }
-                if (entry.track != null) {
-                  return library.trackByPath(removalPath) != null;
-                }
-                final root = library.libraryRootForPath(removalPath);
-                if (root != null) {
-                  return !library.isLibraryPathExcluded(root, removalPath);
-                }
-                final folderTracks = entry.localFolder?.allTracks;
-                return folderTracks == null ||
-                    folderTracks.isEmpty ||
-                    folderTracks.any(
-                      (track) => library.trackByPath(track.path) != null,
-                    );
-              })
-              .toList(growable: false);
-    _entryIndices = _currentEntries.length == entries.length
-        ? directory?.indicesAt(_currentPathSegments) ?? const {}
+    final indices =
+        directory?.indicesAt(_currentPathSegments) ?? const <Key, int>{};
+    final coordinator = UiInteractionCoordinator.instance;
+    if (_preparingInitialEntries) coordinator.cancelCommit(_entriesCommitKey);
+    _preparingInitialEntries =
+        library != null &&
+        !_hasPublishedLocalEntries &&
+        entries.length > _entryChecksDuringInteraction;
+    if (library == null) {
+      _findEntryIndex = (key) => indices[key];
+      return _currentEntries = entries;
+    }
+    bool isVisible(WorkEntryItem entry) =>
+        _isLocalEntryVisible(library, entry, hidden);
+    if (_preparingInitialEntries) {
+      _prepareInitialEntries(
+        entries,
+        indices,
+        isVisible: isVisible,
+        sourceIsCurrent: () =>
+            _entriesKey == key && library.structureRevision == structureRevision,
+      );
+      _findEntryIndex = null;
+      return _currentEntries = const [];
+    }
+    if (entries.isNotEmpty) _hasPublishedLocalEntries = true;
+    _currentEntries = entries.where(isVisible).toList(growable: false);
+    final projectedIndices = _currentEntries.length == entries.length
+        ? indices
         : {
             for (var index = 0; index < _currentEntries.length; index++)
               _currentEntries[index].rowKey: index,
           };
+    _findEntryIndex = (key) => projectedIndices[key];
     return _currentEntries;
+  }
+
+  bool _isLocalEntryVisible(
+    LibraryFacade library,
+    WorkEntryItem entry,
+    Set<UndoableRemovalKey> hidden,
+  ) {
+    final removalPath = entry.removalPath;
+    if (removalPath == null) return true;
+    if (hidden.isNotEmpty && hidden.contains(libraryRemovalKey(removalPath))) {
+      return false;
+    }
+    if (entry.track != null) return library.trackByPath(removalPath) != null;
+    final root = library.libraryRootForPath(removalPath);
+    if (root != null) {
+      return !library.isLibraryPathExcluded(root, removalPath);
+    }
+    final folder = entry.localFolder;
+    if (folder == null) return true;
+    var hasTracks = false;
+    bool containsIndexedTrack(FolderNode node) {
+      for (final child in node.children) {
+        if (child is TrackNode) {
+          hasTracks = true;
+          if (library.trackByPath(child.path) != null) return true;
+        } else if (child is FolderNode && containsIndexedTrack(child)) {
+          return true;
+        }
+      }
+      return false;
+    }
+
+    return containsIndexedTrack(folder) || !hasTracks;
+  }
+
+  void _prepareInitialEntries(
+    List<WorkEntryItem> entries,
+    Map<Key, int> sourceIndices, {
+    required bool Function(WorkEntryItem) isVisible,
+    required bool Function() sourceIsCurrent,
+  }) {
+    final coordinator = UiInteractionCoordinator.instance;
+    final visible = <WorkEntryItem>[];
+    final remappedIndices = <Key, int>{};
+    var firstRemoved = entries.length;
+    var next = 0;
+
+    void scheduleSlice() {
+      coordinator.scheduleCommit(
+        key: _entriesCommitKey,
+        allowDuringInteraction: true,
+        structural: true,
+        canRun: () => _isPageCurrent,
+        commit: () {
+          if (!sourceIsCurrent()) {
+            // The library stream can defer its revision notification while a
+            // route animates. Re-read the revision before resuming validation.
+            setState(() {});
+            return;
+          }
+          final interacting = coordinator.isInteracting;
+          final budget = interacting
+              ? coordinator.interactionFrameBudget
+              : coordinator.frameBudget;
+          final budgetUs = budget.inMicroseconds;
+          final limit = interacting
+              ? _entryChecksDuringInteraction
+              : _entryChecksWhenIdle;
+          final end = math.min(next + limit, entries.length);
+          final elapsed = Stopwatch()..start();
+          do {
+            final index = next++;
+            final entry = entries[index];
+            if (isVisible(entry)) {
+              // The supplied index already covers the prefix before removal.
+              if (index > firstRemoved) {
+                remappedIndices[entry.rowKey] = visible.length;
+              }
+              visible.add(entry);
+            } else if (index < firstRemoved) {
+              firstRemoved = index;
+            }
+          } while (next < end && elapsed.elapsedMicroseconds < budgetUs);
+          if (next < entries.length) {
+            scheduleSlice();
+            return;
+          }
+          setState(() {
+            _hasPublishedLocalEntries = true;
+            _preparingInitialEntries = false;
+            _currentEntries = visible.length == entries.length
+                ? entries
+                : visible;
+            _findEntryIndex = (key) {
+              final original = sourceIndices[key];
+              if (original != null && original < firstRemoved) return original;
+              return remappedIndices[key];
+            };
+          });
+        },
+      );
+    }
+
+    // The snapshot arrives independently of attachment discovery. Keep the
+    // initial catalog recheck out of build and bound its work per frame.
+    scheduleSlice();
   }
 
   // Set local image as cover
@@ -1640,7 +1758,7 @@ class _WorkDetailPageState extends ConsumerState<WorkDetailPage>
 
   Widget _buildDirectorySliver({
     required List<WorkEntryItem> entries,
-    required Map<Key, int> entryIndices,
+    required ChildIndexGetter? findEntryIndex,
     required bool hasError,
     required ColorScheme cs,
     required String emptyFolderLabel,
@@ -1771,7 +1889,7 @@ class _WorkDetailPageState extends ConsumerState<WorkDetailPage>
             return interactive ? tile : ExcludeFocus(child: tile);
           },
           childCount: entries.length,
-          findChildIndexCallback: (key) => entryIndices[key],
+          findChildIndexCallback: findEntryIndex,
         ),
       ),
     );
@@ -1919,6 +2037,7 @@ class _WorkDetailPageState extends ConsumerState<WorkDetailPage>
       final isLoading =
           ((widget.isLocal ? _loadingLocal : _loadingRemote) ||
               _loadingInitialTree ||
+              _preparingInitialEntries ||
               _preparingDirectory ||
               _directory == null) &&
           currentEntries.isEmpty &&
@@ -2117,7 +2236,7 @@ class _WorkDetailPageState extends ConsumerState<WorkDetailPage>
                       ),
                       currentSliver: _buildDirectorySliver(
                         entries: currentEntries,
-                        entryIndices: _entryIndices,
+                        findEntryIndex: _findEntryIndex,
                         hasError: _remoteLoadError != null,
                         cs: cs,
                         emptyFolderLabel: i18n.tr('empty_folder'),
@@ -2135,7 +2254,7 @@ class _WorkDetailPageState extends ConsumerState<WorkDetailPage>
                           ? null
                           : _buildDirectorySliver(
                               entries: _outgoingDirectory!.entries,
-                              entryIndices: _outgoingDirectory!.entryIndices,
+                              findEntryIndex: _outgoingDirectory!.findEntryIndex,
                               hasError: _outgoingDirectory!.hasError,
                               cs: cs,
                               emptyFolderLabel: i18n.tr('empty_folder'),

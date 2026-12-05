@@ -10,6 +10,7 @@ import '../../../../app/presentation/app_presentation_providers.dart';
 import '../../../../app/presentation/audio_ui_controllers.dart';
 import '../../../../app/state/app_runtime_providers.dart';
 import '../../../../core/ui/cover_image_retention.dart';
+import '../../../../core/ui/ui_interaction_coordinator.dart';
 import '../../../../core/ui/visual_settings_providers.dart';
 import '../../../../core/widgets/app_transitions.dart';
 import '../../../library/presentation/library_providers.dart';
@@ -128,6 +129,7 @@ class SessionDetailRoute extends AppPreparedPageRoute<void> {
   late PlaylistUiController _playlist;
   late Set<SessionCoverAnchorState> _coverTargets;
   final _restoringPortrait = ValueNotifier(false);
+  final _closePreparation = Object();
   Completer<void>? _portraitReady;
   Future<void>? _exitPreparation;
   bool _portraitRestoreTimedOut = false;
@@ -295,20 +297,21 @@ class SessionDetailRoute extends AppPreparedPageRoute<void> {
       return;
     }
     _closing = true;
+    final interaction = UiInteractionCoordinator.instance;
+    interaction.beginInteraction(_closePreparation, deferVisualUpdates: true);
     var popped = false;
     try {
       _clearFlight();
       await prepareForExit();
       if (!isCurrent) return;
       _playlist.requestCarouselSnap(sessionId, immediately: true);
-      if (!_reducedMotion &&
-          !requiresPortraitRestore &&
-          detailCoverKey.currentState?.decodedImage != null) {
-        // Lay out the previously covered page before measuring the destination.
+      if (!_reducedMotion) {
+        // Paint the destination under the opaque detail before the first
+        // fade tick. Even a coverless exit can expose a cold list or dock.
         _setRevealBehind(true);
         await WidgetsBinding.instance.endOfFrame;
         if (!isCurrent) return;
-        _prepareCoverExit();
+        if (!requiresPortraitRestore) _prepareCoverExit();
       }
       final nav = navigator;
       if (nav != null) {
@@ -321,6 +324,7 @@ class SessionDetailRoute extends AppPreparedPageRoute<void> {
         _closing = false;
         _setRevealBehind(false);
       }
+      interaction.cancelInteraction(_closePreparation);
     }
   }
 
@@ -413,7 +417,11 @@ class SessionDetailRoute extends AppPreparedPageRoute<void> {
 
   Widget _buildMotion(Widget child) => ValueListenableBuilder<SessionCoverFlight?>(
     valueListenable: _flight,
-    child: FadeTransition(key: _fadeKey, opacity: _progress, child: child),
+    child: AppPreparedFadeTransition(
+      key: _fadeKey,
+      opacity: _progress,
+      child: child,
+    ),
     builder: (context, flight, fadedPage) => SizedBox.expand(
       key: _viewportKey,
       child: Stack(
@@ -601,6 +609,7 @@ class SessionDetailRoute extends AppPreparedPageRoute<void> {
   @override
   void dispose() {
     _disposed = true;
+    UiInteractionCoordinator.instance.cancelInteraction(_closePreparation);
     final detailStream = _detailCoverStream;
     final detailListener = _detailCoverListener;
     if (detailStream != null && detailListener != null) {

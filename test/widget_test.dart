@@ -2916,7 +2916,7 @@ void main() {
     await tester.pump(const Duration(milliseconds: 60));
     final detail = find.byKey(const ValueKey('session_detail_content_cache'));
     final fade = tester.widget<FadeTransition>(
-      find.ancestor(of: detail, matching: find.byType(FadeTransition)).first,
+      find.ancestor(of: detail, matching: find.byType(AppPreparedFadeTransition)),
     );
     expect(fade.opacity.value, inExclusiveRange(0, 1));
     expect(tester.getTopLeft(detail).dy, closeTo(0, 0.1));
@@ -7872,7 +7872,10 @@ void main() {
         const ValueKey('session_detail_content_cache'),
       );
       final fade = tester.widget<FadeTransition>(
-        find.ancestor(of: content, matching: find.byType(FadeTransition)).first,
+        find.ancestor(
+          of: content,
+          matching: find.byType(AppPreparedFadeTransition),
+        ),
       );
       final entryOffset = tester.getTopLeft(content).dy;
       expect(entryOffset, greaterThan(0));

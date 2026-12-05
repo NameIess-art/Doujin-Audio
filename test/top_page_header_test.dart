@@ -522,31 +522,50 @@ void main() {
     expect(bodyTaps, 1);
   });
 
-  testWidgets('floating header button only accepts taps inside its circle', (
-    tester,
-  ) async {
-    var taps = 0;
-    await tester.pumpWidget(
-      MaterialApp(
-        home: Scaffold(
-          body: Center(
-            child: HeaderFloatingButton(
-              child: IconButton(
-                onPressed: () => taps++,
-                icon: const Icon(Icons.settings_rounded),
+  for (final glassEnabled in [false, true]) {
+    testWidgets('header button uses one circular clip, glass=$glassEnabled', (
+      tester,
+    ) async {
+      var taps = 0;
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: ThemeData(
+            extensions: [
+              AppDesignTokens.light.copyWith(barGlassEnabled: glassEnabled),
+            ],
+          ),
+          home: Scaffold(
+            body: Center(
+              child: HeaderFloatingButton(
+                followBarGlass: true,
+                child: IconButton(
+                  onPressed: () => taps++,
+                  icon: const Icon(Icons.settings_rounded),
+                ),
               ),
             ),
           ),
         ),
-      ),
-    );
-    final rect = tester.getRect(find.byType(HeaderFloatingButton));
-    await tester.tapAt(rect.topLeft + const Offset(2, 2));
-    await tester.tapAt(rect.bottomRight - const Offset(2, 2));
-    expect(taps, 0);
-    await tester.tapAt(rect.center);
-    expect(taps, 1);
-  });
+      );
+      final button = find.byType(HeaderFloatingButton);
+      final clip = find.descendant(of: button, matching: find.byType(ClipRRect));
+      expect(clip, findsOneWidget);
+      final rect = tester.getRect(button);
+      await tester.tapAt(rect.topLeft + const Offset(2, 2));
+      await tester.tapAt(rect.bottomRight - const Offset(2, 2));
+      expect(taps, 0);
+      await tester.tapAt(rect.center);
+      expect(taps, 1);
+      if (glassEnabled) {
+        final filter = find.byType(BackdropFilter);
+        expect(find.descendant(of: clip, matching: filter), findsOneWidget);
+        expect(
+          find.ancestor(of: filter, matching: find.byType(ClipPath)),
+          findsNothing,
+        );
+      }
+    });
+  }
 
   testWidgets('single-row collapse reuses its glass row and fades the action', (
     tester,
@@ -631,6 +650,9 @@ void main() {
                 ),
                 TopPageHeader(
                   topCapsuleTitle: 'Library',
+                  topRowTrailing: const HeaderFloatingButton(
+                    child: Icon(Icons.folder_outlined),
+                  ),
                   title: 'Actions',
                   collapseController: controller,
                   additionalChild: additionalChild,
@@ -655,9 +677,18 @@ void main() {
       final rowFilter = tester.renderObject<RenderBackdropFilter>(
         headerFilters.last,
       );
+      final topButtonFilter = tester.renderObject<RenderBackdropFilter>(
+        find.descendant(
+          of: find.byType(HeaderFloatingButton),
+          matching: find.byType(BackdropFilter),
+        ),
+      );
       final rowKey = rowFilter.backdropKey;
+      final topKey = topFilter.backdropKey;
       expect(rowKey, isNotNull);
-      expect(topFilter.backdropKey, isNot(rowKey));
+      expect(topKey, isNotNull);
+      expect(topKey, isNot(same(rowKey)));
+      expect(topButtonFilter.backdropKey, same(topKey));
       final geometryElement = tester.element(
         find.byWidgetPredicate(
           (widget) =>
@@ -678,7 +709,8 @@ void main() {
         controller.jumpTo(offset);
         await tester.pump();
         expect(rowFilter.backdropKey, same(rowKey));
-        expect(topFilter.backdropKey, isNot(rowKey));
+        expect(topFilter.backdropKey, same(topKey));
+        expect(topButtonFilter.backdropKey, same(topKey));
       }
       expect(geometryBuilds, greaterThan(0));
       expect(capsuleBuilds, 0);

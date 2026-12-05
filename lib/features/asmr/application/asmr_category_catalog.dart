@@ -26,6 +26,10 @@ typedef _CategoryRequestKey = ({
   AsmrCategoryRequestContext context,
   int serial,
 });
+typedef _VisibleCategoryWorks = ({
+  AsmrWorkSnapshot works,
+  ({Object token, int length})? appendedTo,
+});
 
 final class _CategoryState {
   List<AsmrWork>? works;
@@ -101,7 +105,7 @@ final class AsmrCategoryCatalog {
   final Map<String, AsmrWork> Function() _reviewedByWorkKey;
   final bool Function(AsmrWork) _isWorkAllowed;
   final bool Function() _hasExclusions;
-  Expando<List<AsmrWork>> _visibleCache = Expando();
+  Expando<_VisibleCategoryWorks> _visibleCache = Expando();
   final Map<_CategoryKey, _CategoryState> _categories = {};
   int _activeSearchSessionCount = 0;
   int _searchEpoch = 1;
@@ -197,6 +201,7 @@ final class AsmrCategoryCatalog {
       searchQuery: searchQuery,
       searchSession: searchSession,
     );
+    final rawWorks = state.works;
     return AsmrCategoryViewState(
       category: category,
       works: works,
@@ -220,7 +225,11 @@ final class AsmrCategoryCatalog {
       operationError: state.error,
       revision: state.revision,
       paginationToken: state.paginationToken,
-      appendedTo: _hasExclusions() ? null : state.appendedTo,
+      appendedTo: switch (rawWorks) {
+        null => null,
+        _ when !_hasExclusions() => state.appendedTo,
+        _ => _visibleCache[rawWorks]?.appendedTo,
+      },
     );
   }
 
@@ -228,7 +237,11 @@ final class AsmrCategoryCatalog {
     if (!_hasExclusions()) return works;
     // View states preserve immutable snapshots. Cache that same snapshot so
     // unrelated controller notifications cannot copy and republish the catalog.
-    return _visibleCache[works] ??= immutableList(works.where(_isWorkAllowed));
+    final visible = _visibleCache[works] ??= (
+      works: AsmrWorkSnapshot(works.where(_isWorkAllowed)),
+      appendedTo: null,
+    );
+    return visible.works;
   }
 
   List<AsmrWork> worksFor(AsmrCategoryType category) => _visible(
@@ -365,7 +378,7 @@ final class AsmrCategoryCatalog {
       final state = entry.value;
       final works = state.works;
       if (works == null) continue;
-      List<AsmrWork>? updated;
+      final replacements = <int, AsmrWork>{};
       for (final favorite in favorites.entries) {
         final index = state.workIndices[favorite.key];
         if (index == null) continue;
@@ -377,10 +390,10 @@ final class AsmrCategoryCatalog {
                   ? current
                   : current.copyWith(isFavorite: favorite.value));
         if (identical(next, current)) continue;
-        (updated ??= works.toList(growable: false))[index] = next;
+        replacements[index] = next;
       }
-      if (updated == null) continue;
-      state.works = immutableList(updated);
+      if (replacements.isEmpty) continue;
+      state.works = AsmrWorkSnapshot(works).updated(replacements: replacements);
       state.revision++;
     }
   }
@@ -410,8 +423,9 @@ final class AsmrCategoryCatalog {
           current.reviewUpdatedAt == next.reviewUpdatedAt) {
         continue;
       }
-      final updated = works.toList(growable: false)..[index] = next;
-      state.works = immutableList(updated);
+      state.works = AsmrWorkSnapshot(
+        works,
+      ).updated(replacements: {index: next});
       state.revision++;
     }
   }
@@ -759,7 +773,7 @@ final class AsmrCategoryCatalog {
         await _preparePage(result.works, cancellationToken),
       );
       if (!_isCurrent(cacheKey, request)) return;
-      state.works = prepared;
+      state.works = AsmrWorkSnapshot(prepared);
       state.workIndices.clear();
       for (var index = 0; index < prepared.length; index++) {
         state.workIndices[prepared[index].workKey] = index;
@@ -870,7 +884,7 @@ final class AsmrCategoryCatalog {
     state.error = null;
     _onChanged();
     try {
-      final cursor = state.cursor.copy();
+      final cursor = state.cursor.stagePage();
       final result = await _fetch(
         key,
         context,
@@ -909,18 +923,27 @@ final class AsmrCategoryCatalog {
         }
       }
       if (additions.isNotEmpty || replacements.isNotEmpty) {
-        final prefix = replacements.isEmpty
-            ? previous
-            : Iterable<AsmrWork>.generate(
-                previous.length,
-                (index) => replacements[index] ?? previous[index],
-              );
-        state.works = immutableList(prefix.followedBy(additions));
+        final next = AsmrWorkSnapshot(
+          previous,
+        ).updated(additions: additions, replacements: replacements);
+        final visible = _visibleCache[previous];
+        if (visible != null && replacements.isEmpty && _hasExclusions()) {
+          _visibleCache[next] = (
+            works: visible.works.updated(
+              additions: additions.where(_isWorkAllowed),
+            ),
+            appendedTo: (
+              token: state.paginationToken,
+              length: visible.works.length,
+            ),
+          );
+        }
+        state.works = next;
       }
       for (var index = 0; index < additions.length; index++) {
         state.workIndices[additions[index].workKey] = previous.length + index;
       }
-      state.cursor = cursor;
+      state.cursor = cursor..publishPage();
       state.revision++;
       _applyPageResult(state, query, result);
       // Filtered views can reuse the prefix only when all its records survive
@@ -962,24 +985,24 @@ final class AsmrCategoryCatalog {
     if (works.isEmpty) return works;
     final favorites = _favoriteIds();
     final reviews = _reviewedByWorkKey();
-    List<AsmrWork>? updated;
+    final replacements = <int, AsmrWork>{};
     for (var i = 0; i < works.length; i++) {
       final work = works[i];
       final review = reviews[work.workKey];
       if (review != null) {
         final overlaid = _overlayReview(work, review);
         if (!identical(overlaid, work)) {
-          (updated ??= works.toList(growable: false))[i] = overlaid;
+          replacements[i] = overlaid;
         }
         continue;
       }
       final favorite = favorites.contains(work.workKey);
       if (work.isFavorite == favorite) continue;
-      (updated ??= works.toList(growable: false))[i] = work.copyWith(
-        isFavorite: favorite,
-      );
+      replacements[i] = work.copyWith(isFavorite: favorite);
     }
-    return updated == null ? works : immutableList(updated);
+    return replacements.isEmpty
+        ? works
+        : AsmrWorkSnapshot(works).updated(replacements: replacements);
   }
 
   void _applyPageResult(

@@ -3358,6 +3358,9 @@ void main() {
       index.value = 3;
       await tester.pump();
       expect(_translationFor(tester, 'slide-0'), before);
+      await tester.pump(const Duration(milliseconds: 16));
+      expect(_translationFor(tester, 'slide-0').dx, lessThan(before.dx));
+      expect(find.text('slide-1'), findsOneWidget);
       expect(find.text('slide-2', skipOffstage: false), findsNothing);
       await tester.pumpAndSettle();
       expect(built, [0, 1, 3]);
@@ -3391,6 +3394,61 @@ void main() {
       expect(find.text('slide-1'), findsOneWidget);
     });
   }
+
+  testWidgets(
+    'same-direction retarget keeps visible content until the next slide',
+    (tester) async {
+      final index = ValueNotifier(0);
+      final completed = <int>[];
+      addTearDown(index.dispose);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: AppFadeThroughIndexedStack.lazy(
+            indexListenable: index,
+            itemCount: 3,
+            separateHeader: true,
+            duration: kAppMotionStandard,
+            onTransitionCompleted: completed.add,
+            itemBuilder: (_, page) => regions('queued-$page'),
+          ),
+        ),
+      );
+      for (final destination in [2, 1, 0]) {
+        index.value = destination;
+        await tester.pumpAndSettle();
+      }
+      completed.clear();
+      index.value = 1;
+      await tester.pump();
+      const elapsed = Duration(milliseconds: 100);
+      await tester.pump(elapsed);
+      final body = find.byKey(const ValueKey('queued-1-body'));
+      final header = find.byKey(const ValueKey('queued-1-header'));
+      final nextBody = find.byKey(const ValueKey('queued-2-body'));
+      final left = tester.getTopLeft(body).dx;
+      final opacity = _effectiveOpacity(tester, header);
+      expect(opacity, inExclusiveRange(0.6, 1));
+
+      index.value = 2;
+      await tester.pump();
+      expect(tester.getTopLeft(body).dx, left);
+      expect(_effectiveOpacity(tester, header), opacity);
+      expect(nextBody, findsNothing);
+      await tester.pump(
+        kAppMotionStandard - elapsed + const Duration(milliseconds: 1),
+      );
+      expect(tester.getTopLeft(body).dx, closeTo(0, 0.01));
+      expect(tester.getTopLeft(nextBody).dx, tester.getSize(body).width);
+      expect(completed, isEmpty);
+      await tester.pumpAndSettle();
+      expect(tester.getTopLeft(nextBody).dx, 0);
+      expect(completed, [2]);
+    },
+    variant: const TargetPlatformVariant({
+      TargetPlatform.android,
+      TargetPlatform.windows,
+    }),
+  );
 
   testWidgets('slide keeps its position when retargeted to the other side', (
     tester,
@@ -3768,8 +3826,9 @@ void main() {
       index.value = 2;
       await tester.pump();
       await tester.pump();
-      expect(find.text('second'), findsNothing);
-      expect(find.text('third'), findsOneWidget);
+      expect(find.text('second'), findsOneWidget);
+      expect(find.text('third'), findsNothing);
+      expect(find.text('third', skipOffstage: false), findsOneWidget);
       await tester.pumpAndSettle();
 
       expect(completedIndex, 2);
@@ -5086,6 +5145,122 @@ void main() {
   });
 
   group('AppFadeThroughIndexedStack horizontal swipe', () {
+    testWidgets('idle prepares one hidden neighbor per frame before a swipe', (
+      tester,
+    ) async {
+      final coordinator = UiInteractionCoordinator.instance;
+      coordinator.resetForTest();
+      addTearDown(coordinator.resetForTest);
+      final interaction = Object();
+      final index = ValueNotifier(1);
+      addTearDown(index.dispose);
+      final built = <int>[];
+      final laidOut = <int>[];
+      coordinator.beginInteraction(interaction);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: AppFadeThroughIndexedStack.lazy(
+            indexListenable: index,
+            itemCount: 4,
+            prepareAdjacentPages: true,
+            onIndexSelected: (next) => index.value = next,
+            itemBuilder: (_, page) {
+              built.add(page);
+              return LayoutBuilder(
+                builder: (_, constraints) {
+                  laidOut.add(page);
+                  return Text('idle-neighbor-$page');
+                },
+              );
+            },
+          ),
+        ),
+      );
+      await tester.pump();
+      expect(built, [1]);
+      coordinator.cancelInteraction(interaction);
+      await tester.pump();
+      expect(built, [1, 2]);
+      expect(laidOut, contains(2));
+      expect(find.text('idle-neighbor-2'), findsNothing);
+      await tester.pumpAndSettle();
+      expect(built, [1, 2, 0]);
+      expect(laidOut, contains(0));
+      expect(find.text('idle-neighbor-0'), findsNothing);
+      expect(find.text('idle-neighbor-3', skipOffstage: false), findsNothing);
+
+      final preparedLayouts = laidOut.where((page) => page == 2).length;
+      final gesture = await tester.startGesture(const Offset(500, 300));
+      await gesture.moveBy(const Offset(-160, 0));
+      await tester.pump();
+      expect(_pageFractionDx(tester, 'idle-neighbor-2'), closeTo(0.8, 0.01));
+      expect(built, [1, 2, 0]);
+      expect(laidOut.where((page) => page == 2), hasLength(preparedLayouts));
+      await gesture.cancel();
+      await tester.pumpAndSettle();
+    });
+
+    testWidgets('a cold swipe prepares its destination before revealing it', (
+      tester,
+    ) async {
+      final coordinator = UiInteractionCoordinator.instance;
+      coordinator.resetForTest();
+      addTearDown(coordinator.resetForTest);
+      final interaction = Object();
+      final index = ValueNotifier(0);
+      addTearDown(index.dispose);
+      coordinator.beginInteraction(interaction);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: AppFadeThroughIndexedStack.lazy(
+            indexListenable: index,
+            itemCount: 2,
+            prepareAdjacentPages: true,
+            onIndexSelected: (next) => index.value = next,
+            itemBuilder: (_, page) => Text('cold-neighbor-$page'),
+          ),
+        ),
+      );
+
+      final gesture = await tester.startGesture(const Offset(500, 300));
+      await gesture.moveBy(const Offset(-160, 0));
+      await tester.pump();
+      expect(_pageFractionDx(tester, 'cold-neighbor-1'), 1);
+      await tester.pump();
+      expect(_pageFractionDx(tester, 'cold-neighbor-1'), closeTo(0.8, 0.01));
+      await gesture.cancel();
+      coordinator.cancelInteraction(interaction);
+      await tester.pumpAndSettle();
+      expect(index.value, 0);
+    });
+
+    testWidgets('a cold swipe released before layout still changes page', (
+      tester,
+    ) async {
+      final index = ValueNotifier(0);
+      addTearDown(index.dispose);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: AppFadeThroughIndexedStack.lazy(
+            indexListenable: index,
+            itemCount: 2,
+            onIndexSelected: (next) => index.value = next,
+            itemBuilder: (_, page) => Text('cold-release-$page'),
+          ),
+        ),
+      );
+
+      final gesture = await tester.startGesture(const Offset(640, 300));
+      await gesture.moveBy(const Offset(-360, 0));
+      await gesture.up();
+      expect(index.value, 1);
+      await tester.pump();
+      expect(_pageFractionDx(tester, 'cold-release-1'), 1);
+      await tester.pumpAndSettle();
+      expect(find.text('cold-release-1'), findsOneWidget);
+      expect(_pageFractionDx(tester, 'cold-release-1'), 0);
+    });
+
     for (final reducedMotion in [false, true]) {
       testWidgets('cancelling a committed-distance drag keeps the current page '
           '(reduced motion: $reducedMotion)', (tester) async {
@@ -5281,6 +5456,63 @@ void main() {
         expect(dragPositions.last, isNull);
         expect(tester.takeException(), isNull);
       },
+    );
+
+    testWidgets(
+      'a fast swipe accepts taps on the first settled frame',
+      (tester) async {
+        final index = ValueNotifier(0);
+        final completed = <int>[];
+        var taps = 0;
+        addTearDown(index.dispose);
+        await tester.pumpWidget(
+          MaterialApp(
+            home: AppFadeThroughIndexedStack.lazy(
+              indexListenable: index,
+              itemCount: 2,
+              onIndexSelected: (page) => index.value = page,
+              onTransitionCompleted: completed.add,
+              itemBuilder: (_, page) => GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onTap: () => taps++,
+                child: SizedBox.expand(key: ValueKey('fast-swipe-$page')),
+              ),
+            ),
+          ),
+        );
+
+        // Release near the far edge with enough speed for the spring to cross it.
+        final gesture = await tester.createGesture();
+        await gesture.down(const Offset(780, 320));
+        for (var step = 1; step <= 7; step++) {
+          await gesture.moveTo(
+            Offset(780 - step * 100.0, 320),
+            timeStamp: Duration(milliseconds: step * 20),
+          );
+          await tester.pump(const Duration(milliseconds: 20));
+        }
+        await gesture.moveTo(
+          const Offset(20, 320),
+          timeStamp: const Duration(milliseconds: 152),
+        );
+        await tester.pump(const Duration(milliseconds: 12));
+        final destination = find.byKey(const ValueKey('fast-swipe-1'));
+        expect(tester.getTopLeft(destination).dx, closeTo(40, 1));
+        await gesture.up(timeStamp: const Duration(milliseconds: 156));
+        expect(index.value, 1);
+
+        await tester.pump();
+        for (var frame = 0; frame < 5; frame++) {
+          if (tester.getTopLeft(destination).dx.abs() <= 0.001) break;
+          await tester.pump(const Duration(milliseconds: 8));
+        }
+        expect(tester.getTopLeft(destination).dx, closeTo(0, 0.001));
+        expect(completed, [1]);
+        await tester.tapAt(const Offset(400, 320));
+        expect(taps, 1);
+        await tester.pumpAndSettle();
+      },
+      variant: TargetPlatformVariant.only(TargetPlatform.android),
     );
 
     testWidgets(

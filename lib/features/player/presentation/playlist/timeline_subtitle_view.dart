@@ -10,6 +10,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../../app/state/app_runtime_providers.dart';
 import '../../../../core/media/subtitle_parser.dart';
 import '../../../../core/media/time_text_formatters.dart';
+import '../../../../core/widgets/app_entry_ink_well.dart';
 import '../../../../core/widgets/app_feedback.dart';
 import '../../../../core/widgets/app_transitions.dart';
 import '../../../../core/widgets/scroll_to_top_list.dart';
@@ -62,12 +63,14 @@ class TimelineSubtitleView extends StatefulWidget {
     required this.playbackSubtitleIndex,
     required this.onSeek,
     this.isLandscape = false,
+    this.onInitialFrameReady,
   });
 
   final List<SubtitleCue> cues;
   final int playbackSubtitleIndex;
   final Future<void> Function(Duration position) onSeek;
   final bool isLandscape;
+  final VoidCallback? onInitialFrameReady;
 
   @override
   State<TimelineSubtitleView> createState() => _TimelineSubtitleViewState();
@@ -78,11 +81,11 @@ class _TimelineSubtitleViewState extends State<TimelineSubtitleView> {
   int debugMeasuredCueCount = 0;
   @visibleForTesting
   int get debugFocusedIndex => _focusedIndex;
-  static const int _initialWindowRadius = 30;
+  static const int _unboundedWindowRadius = 30;
   static const int _windowExpansionSize = 12;
   static const int _windowExpansionThreshold = 4;
   static const int _maximumWindowLength =
-      2 * (_initialWindowRadius + _windowExpansionSize) + 1;
+      2 * (_unboundedWindowRadius + _windowExpansionSize) + 1;
   static const double _minimumItemExtent = 48;
   static const double _minimumViewportHeight = _minimumItemExtent * 2;
   static const double _textHorizontalPadding = 20;
@@ -90,7 +93,10 @@ class _TimelineSubtitleViewState extends State<TimelineSubtitleView> {
   static const Duration _returnDelay = Duration(seconds: 3);
   static const Duration _focusHapticInterval = Duration(milliseconds: 110);
 
-  late final WindowsSmoothScrollController _scrollController;
+  // The first viewport supplies its exact cue positions before this attaches.
+  late final WindowsSmoothScrollController _scrollController =
+      WindowsSmoothScrollController(initialScrollOffset: _initialScrollOffset)
+        ..addListener(_handleScrollOffsetChanged);
   late final ValueNotifier<int> _focusedIndexNotifier;
   int get _focusedIndex => _focusedIndexNotifier.value;
   set _focusedIndex(int value) => _focusedIndexNotifier.value = value;
@@ -112,6 +118,7 @@ class _TimelineSubtitleViewState extends State<TimelineSubtitleView> {
   bool _isPointerDown = false;
   bool _snapScheduled = false;
   bool _layoutAlignmentScheduled = false;
+  bool _initialFrameReady = false;
   int? _wheelTargetIndex;
   Rect? _cachedEdgeFadeBounds;
   bool? _cachedEdgeFadeTop;
@@ -122,6 +129,14 @@ class _TimelineSubtitleViewState extends State<TimelineSubtitleView> {
   bool get _hasCurrentWindowLayout =>
       _layoutSignature?.$2 == _windowStart &&
       _layoutSignature?.$3 == _windowEnd;
+  double get _initialScrollOffset {
+    if (!_hasCurrentWindowLayout || !_windowContains(_focusedIndex)) return 0;
+    final contentHeight =
+        _leadingPadding + _itemOffsets.last + _trailingPadding;
+    return _centerOffsetFor(
+      _focusedIndex,
+    ).clamp(0.0, max(0.0, contentHeight - _viewportHeight));
+  }
 
   @override
   void initState() {
@@ -132,8 +147,6 @@ class _TimelineSubtitleViewState extends State<TimelineSubtitleView> {
           : widget.playbackSubtitleIndex.clamp(0, _lastIndex),
     );
     _resetWindowAround(_focusedIndex);
-    _scrollController = WindowsSmoothScrollController()
-      ..addListener(_handleScrollOffsetChanged);
   }
 
   @override
@@ -150,7 +163,7 @@ class _TimelineSubtitleViewState extends State<TimelineSubtitleView> {
     }
     final playbackIndex = widget.playbackSubtitleIndex.clamp(0, _lastIndex);
     if (!identical(oldWidget.cues, widget.cues)) {
-      if (_scrollController.isWheelScrolling) {
+      if (_layoutSignature != null && _scrollController.isWheelScrolling) {
         WidgetsBinding.instance.addPostFrameCallback((_) {
           if (mounted && _wheelTargetIndex == null && widget.cues.isNotEmpty) {
             _scrollToIndex(_focusedIndex, animate: false);
@@ -176,6 +189,10 @@ class _TimelineSubtitleViewState extends State<TimelineSubtitleView> {
         _resetWindowAround(playbackIndex);
       }
       _extendWindowNearFocusedIndex(inBuildOrUpdate: true);
+      if (!_initialFrameReady && widget.onInitialFrameReady != null) {
+        _scheduleLayoutAlignment();
+        return;
+      }
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted &&
             !_isBrowsing &&
@@ -377,10 +394,9 @@ class _TimelineSubtitleViewState extends State<TimelineSubtitleView> {
       return;
     }
     final position = _scrollController.position;
-    final localIndex = targetIndex - _windowStart;
-    final targetOffset = (_itemCenters[localIndex] - (_viewportHeight / 2))
-        .clamp(position.minScrollExtent, position.maxScrollExtent)
-        .toDouble();
+    final targetOffset = _centerOffsetFor(
+      targetIndex,
+    ).clamp(position.minScrollExtent, position.maxScrollExtent).toDouble();
     final gen = ++_scrollAnimationGen;
     if (fromWheel) {
       _isProgrammaticScroll = true;
@@ -469,7 +485,14 @@ class _TimelineSubtitleViewState extends State<TimelineSubtitleView> {
   bool _windowContains(int index) =>
       index >= _windowStart && index < _windowEnd;
 
-  void _resetWindowAround(int index) {
+  double _centerOffsetFor(int index) =>
+      _itemCenters[index - _windowStart] - (_viewportHeight / 2);
+
+  static int _expansionThreshold(double viewportHeight) =>
+      (viewportHeight / (2 * _minimumItemExtent)).ceil() +
+      _windowExpansionThreshold;
+
+  void _resetWindowAround(int index, {int? radius}) {
     if (widget.cues.isEmpty) {
       _windowStart = 0;
       _windowEnd = 0;
@@ -477,19 +500,15 @@ class _TimelineSubtitleViewState extends State<TimelineSubtitleView> {
       return;
     }
     final targetIndex = index.clamp(0, _lastIndex);
-    _windowStart = max(0, targetIndex - _initialWindowRadius);
-    _windowEnd = min(
-      widget.cues.length,
-      targetIndex + _initialWindowRadius + 1,
-    );
+    final windowRadius = radius ?? _expansionThreshold(_viewportHeight) + 1;
+    _windowStart = max(0, targetIndex - windowRadius);
+    _windowEnd = min(widget.cues.length, targetIndex + windowRadius + 1);
     _invalidateLayoutMetrics();
   }
 
   void _extendWindowNearFocusedIndex({bool inBuildOrUpdate = false}) {
     if (widget.cues.isEmpty) return;
-    final threshold =
-        (_viewportHeight / (2 * _minimumItemExtent)).ceil() +
-        _windowExpansionThreshold;
+    final threshold = _expansionThreshold(_viewportHeight);
     var nextStart = _windowStart;
     var nextEnd = _windowEnd;
     if (_focusedIndex - _windowStart <= threshold) {
@@ -632,16 +651,25 @@ class _TimelineSubtitleViewState extends State<TimelineSubtitleView> {
         return;
       }
       final position = _scrollController.position;
-      final localIndex = _focusedIndex - _windowStart;
-      final targetOffset = (_itemCenters[localIndex] - (_viewportHeight / 2))
-          .clamp(position.minScrollExtent, position.maxScrollExtent)
-          .toDouble();
-      if ((_scrollController.offset - targetOffset).abs() < 0.05) return;
+      final targetOffset = _centerOffsetFor(
+        _focusedIndex,
+      ).clamp(position.minScrollExtent, position.maxScrollExtent).toDouble();
+      if ((_scrollController.offset - targetOffset).abs() < 0.05) {
+        if (!_initialFrameReady) {
+          _initialFrameReady = true;
+          widget.onInitialFrameReady?.call();
+        }
+        return;
+      }
       _isProgrammaticScroll = true;
       try {
         _scrollController.jumpTo(targetOffset);
       } finally {
         _isProgrammaticScroll = false;
+      }
+      if (!_initialFrameReady && widget.onInitialFrameReady != null) {
+        // A post-layout jump needs another frame to paint the aligned rows.
+        _scheduleLayoutAlignment();
       }
     });
   }
@@ -736,6 +764,21 @@ class _TimelineSubtitleViewState extends State<TimelineSubtitleView> {
         final availableHeight = constraints.maxHeight.isFinite
             ? max(0.0, constraints.maxHeight)
             : null;
+        final radius = availableHeight == null
+            ? _unboundedWindowRadius
+            : _expansionThreshold(availableHeight) + 1;
+        if (_layoutSignature == null) {
+          // Measure just enough rows to fill this viewport in both directions
+          // and start scrolling before the window needs to expand.
+          _resetWindowAround(_focusedIndex, radius: radius);
+        } else if (availableHeight != null &&
+            availableHeight > _viewportHeight) {
+          _windowStart = min(_windowStart, max(0, _focusedIndex - radius));
+          _windowEnd = max(
+            _windowEnd,
+            min(widget.cues.length, _focusedIndex + radius + 1),
+          );
+        }
         final textScaler = MediaQuery.textScalerOf(context);
         final textDirection = Directionality.of(context);
         // Strip color/paint-only properties so theme color transitions reuse
@@ -891,34 +934,35 @@ class _TimelineSubtitleViewState extends State<TimelineSubtitleView> {
                                 FontFeature.tabularFigures(),
                               ],
                             );
-                        final pillDecoration = BoxDecoration(
-                          color: isDark
-                              ? cs.surfaceContainerHighest.withValues(
-                                  alpha: 0.92,
-                                )
-                              : cs.surfaceContainerHighest.withValues(
-                                  alpha: 0.96,
-                                ),
-                          borderRadius: BorderRadius.circular(999),
-                          border: Border.all(
-                            color: cs.primary.withValues(
-                              alpha: isDark ? 0.35 : 0.25,
-                            ),
-                            width: 0.8,
+                        final pillBackgroundColor = isDark
+                            ? cs.surfaceContainerHighest.withValues(alpha: 0.92)
+                            : cs.surfaceContainerHighest.withValues(
+                                alpha: 0.96,
+                              );
+                        final pillBorderSide = BorderSide(
+                          color: cs.primary.withValues(
+                            alpha: isDark ? 0.35 : 0.25,
                           ),
-                          boxShadow: [
-                            BoxShadow(
-                              color: cs.shadow.withValues(
-                                alpha: isDark ? 0.35 : 0.08,
-                              ),
-                              blurRadius: 8,
-                              offset: const Offset(0, 2),
+                          width: 0.8,
+                        );
+                        final pillShadows = [
+                          BoxShadow(
+                            color: cs.shadow.withValues(
+                              alpha: isDark ? 0.35 : 0.08,
                             ),
-                          ],
+                            blurRadius: 8,
+                            offset: const Offset(0, 2),
+                          ),
+                        ];
+                        final pillDecoration = BoxDecoration(
+                          color: pillBackgroundColor,
+                          borderRadius: BorderRadius.circular(999),
+                          border: Border.fromBorderSide(pillBorderSide),
+                          boxShadow: pillShadows,
                         );
                         return Positioned(
                           left: widget.isLandscape ? 12 : 6,
-                          right: widget.isLandscape ? 48 : 4,
+                          right: widget.isLandscape ? 12 : 4,
                           top: seekBarTop,
                           height: seekBarHeight,
                           child: TweenAnimationBuilder<double>(
@@ -955,7 +999,7 @@ class _TimelineSubtitleViewState extends State<TimelineSubtitleView> {
                                   key: const ValueKey(
                                     'subtitle_timeline_seek_dashes',
                                   ),
-                                  width: widget.isLandscape ? 36 : 12,
+                                  width: widget.isLandscape ? 36 : 8,
                                   child: IgnorePointer(
                                     child: CustomPaint(
                                       painter: _DashedLinePainter(
@@ -973,81 +1017,108 @@ class _TimelineSubtitleViewState extends State<TimelineSubtitleView> {
                                   child: Semantics(
                                     button: true,
                                     label: i18n.tr('seek_to_subtitle'),
-                                    child: Material(
-                                      color: Colors.transparent,
-                                      child: InkWell(
-                                        key: const ValueKey(
-                                          'subtitle_timeline_seek_button',
+                                    child: GestureDetector(
+                                      key: const ValueKey(
+                                        'subtitle_timeline_seek_button',
+                                      ),
+                                      behavior: HitTestBehavior.opaque,
+                                      onTap: _seekToFocusedSubtitle,
+                                      child: ConstrainedBox(
+                                        constraints: const BoxConstraints(
+                                          minWidth: 44,
+                                          minHeight: 44,
                                         ),
-                                        borderRadius: BorderRadius.circular(
-                                          999,
-                                        ),
-                                        onTap: _seekToFocusedSubtitle,
-                                        child: ConstrainedBox(
-                                          constraints: const BoxConstraints(
-                                            minWidth: 44,
-                                            minHeight: 44,
-                                          ),
-                                          child: Center(
-                                            child: widget.isLandscape
-                                                ? Container(
-                                                    height: 32,
-                                                    padding:
-                                                        const EdgeInsets.only(
-                                                          left: 10,
-                                                          right: 4,
-                                                        ),
-                                                    decoration: pillDecoration,
-                                                    child: Row(
-                                                      mainAxisSize:
-                                                          MainAxisSize.min,
-                                                      children: [
-                                                        Text(
-                                                          cueTimeText,
-                                                          style: timeTextStyle,
-                                                        ),
-                                                        const SizedBox(
-                                                          width: 6,
-                                                        ),
-                                                        Container(
-                                                          width: 24,
-                                                          height: 24,
-                                                          decoration:
-                                                              BoxDecoration(
-                                                                shape: BoxShape
-                                                                    .circle,
-                                                                color:
-                                                                    cs.primary,
+                                        child: Center(
+                                          child: DecoratedBox(
+                                            decoration: BoxDecoration(
+                                              borderRadius:
+                                                  BorderRadius.circular(999),
+                                              boxShadow: pillShadows,
+                                            ),
+                                            child: Material(
+                                              color: pillBackgroundColor,
+                                              shape: StadiumBorder(
+                                                side: pillBorderSide,
+                                              ),
+                                              clipBehavior: Clip.antiAlias,
+                                              child: AppEntryInkWell(
+                                                key: const ValueKey(
+                                                  'subtitle_timeline_seek_pill',
+                                                ),
+                                                customBorder:
+                                                    const StadiumBorder(),
+                                                onTap: _seekToFocusedSubtitle,
+                                                child: widget.isLandscape
+                                                    ? SizedBox(
+                                                        height: 32,
+                                                        child: Padding(
+                                                          padding:
+                                                              const EdgeInsets.only(
+                                                                left: 10,
+                                                                right: 4,
                                                               ),
-                                                          child: Icon(
-                                                            Icons
-                                                                .play_arrow_rounded,
-                                                            color: cs.onPrimary,
-                                                            size: 16,
+                                                          child: Row(
+                                                            mainAxisSize:
+                                                                MainAxisSize
+                                                                    .min,
+                                                            children: [
+                                                              Text(
+                                                                cueTimeText,
+                                                                style:
+                                                                    timeTextStyle,
+                                                              ),
+                                                              const SizedBox(
+                                                                width: 6,
+                                                              ),
+                                                              Container(
+                                                                width: 24,
+                                                                height: 24,
+                                                                decoration: BoxDecoration(
+                                                                  shape: BoxShape
+                                                                      .circle,
+                                                                  color: cs
+                                                                      .primary,
+                                                                ),
+                                                                child: Icon(
+                                                                  Icons
+                                                                      .play_arrow_rounded,
+                                                                  color: cs
+                                                                      .onPrimary,
+                                                                  size: 16,
+                                                                ),
+                                                              ),
+                                                            ],
                                                           ),
                                                         ),
-                                                      ],
-                                                    ),
-                                                  )
-                                                : Container(
-                                                    width: 32,
-                                                    height: 32,
-                                                    decoration: pillDecoration,
-                                                    padding:
-                                                        const EdgeInsets.all(3),
-                                                    child: DecoratedBox(
-                                                      decoration: BoxDecoration(
-                                                        shape: BoxShape.circle,
-                                                        color: cs.primary,
+                                                      )
+                                                    : SizedBox(
+                                                        width: 32,
+                                                        height: 32,
+                                                        child: Padding(
+                                                          padding:
+                                                              const EdgeInsets.all(
+                                                                3,
+                                                              ),
+                                                          child: DecoratedBox(
+                                                            decoration:
+                                                                BoxDecoration(
+                                                                  shape: BoxShape
+                                                                      .circle,
+                                                                  color: cs
+                                                                      .primary,
+                                                                ),
+                                                            child: Icon(
+                                                              Icons
+                                                                  .play_arrow_rounded,
+                                                              color:
+                                                                  cs.onPrimary,
+                                                              size: 17,
+                                                            ),
+                                                          ),
+                                                        ),
                                                       ),
-                                                      child: Icon(
-                                                        Icons
-                                                            .play_arrow_rounded,
-                                                        color: cs.onPrimary,
-                                                        size: 17,
-                                                      ),
-                                                    ),
-                                                  ),
+                                              ),
+                                            ),
                                           ),
                                         ),
                                       ),

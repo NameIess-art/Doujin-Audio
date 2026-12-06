@@ -54,6 +54,9 @@ class SessionDetailContent extends ConsumerStatefulWidget {
     super.key,
     required this.session,
     required this.artworkWidget,
+    this.landscapeCloseButton,
+    this.landscapeCloseTop = 0,
+    this.statusIndicators,
     this.segmentPanelExpandedNotifier,
     this.transitionActive,
     this.showCoverOverlays = true,
@@ -68,6 +71,9 @@ class SessionDetailContent extends ConsumerStatefulWidget {
 
   final PlaybackSessionSnapshot session;
   final Widget artworkWidget;
+  final Widget? landscapeCloseButton;
+  final double landscapeCloseTop;
+  final Widget? statusIndicators;
   final ValueNotifier<bool>? segmentPanelExpandedNotifier;
   final ValueListenable<bool>? transitionActive;
   final bool showCoverOverlays;
@@ -836,6 +842,16 @@ class SessionDetailContentState extends ConsumerState<SessionDetailContent> {
       );
     }
 
+    void openSubtitleMenu() {
+      unawaited(
+        showSubtitleMenuBottomSheet(
+          context: context,
+          session: session,
+          onToggleGlobalSubtitle: widget.onToggleGlobalSubtitle,
+        ),
+      );
+    }
+
     Widget buildTransportControls() {
       return TransportPlaybackControlPanel(
         key: ValueKey(widget.isLandscape ? 'controls_landscape' : 'controls'),
@@ -852,15 +868,7 @@ class SessionDetailContentState extends ConsumerState<SessionDetailContent> {
         onOpenFeatures: expandSegmentPanel,
         onToggleSubtitle: widget.onToggleSubtitle,
         onToggleGlobalSubtitle: widget.onToggleGlobalSubtitle,
-        onShowSubtitleMenu: () {
-          unawaited(
-            showSubtitleMenuBottomSheet(
-              context: context,
-              session: session,
-              onToggleGlobalSubtitle: widget.onToggleGlobalSubtitle,
-            ),
-          );
-        },
+        onShowSubtitleMenu: openSubtitleMenu,
         onShowWorkDetail:
             session.currentTrackPath.isNotEmpty && track?.isSingle != true
             ? () => _openWorkDetail(context)
@@ -878,6 +886,9 @@ class SessionDetailContentState extends ConsumerState<SessionDetailContent> {
       padding: resolvedDetailPadding,
       segmentPanelExpanded: _segmentPanelExpanded,
       artwork: KeyedSubtree(key: _artworkKey, child: widget.artworkWidget),
+      landscapeCloseButton: widget.landscapeCloseButton,
+      landscapeCloseTop: widget.landscapeCloseTop,
+      statusIndicators: widget.statusIndicators,
       isVideo: track?.isVideo == true,
       title: workTitle.replaceAll('\n', ' '),
       circleName: circleName,
@@ -906,6 +917,7 @@ class SessionDetailContentState extends ConsumerState<SessionDetailContent> {
         session: session,
         isLandscape: widget.isLandscape,
         subtitleEnabled: widget.subtitleEnabled,
+        onOpenSubtitleMenu: openSubtitleMenu,
       ),
       segmentPanelBuilder: (key) => _buildSegmentPanel(
         playback: playback,

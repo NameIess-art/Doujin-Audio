@@ -66,7 +66,8 @@ class SessionProgressBar extends StatelessWidget {
   static final Set<_ProgressSliderFrameState> _mountedFrames =
       <_ProgressSliderFrameState>{};
 
-  static const _compactSeekTargetHeight = 20.0;
+  static double get _compactSeekTargetHeight =>
+      defaultTargetPlatform == TargetPlatform.android ? 28.0 : 24.0;
 
   static double get _defaultSeekTargetHeight =>
       defaultTargetPlatform == TargetPlatform.android
@@ -76,9 +77,12 @@ class SessionProgressBar extends StatelessWidget {
   static double preferredHeight(
     BuildContext context, {
     bool inlineTimecodes = false,
+    bool compactSeekTarget = false,
   }) {
     final timecodeHeight = MediaQuery.textScalerOf(context).scale(13) * 1.1;
-    final seekTargetHeight = _defaultSeekTargetHeight;
+    final seekTargetHeight = compactSeekTarget
+        ? _compactSeekTargetHeight
+        : _defaultSeekTargetHeight;
     return inlineTimecodes
         ? max(seekTargetHeight, timecodeHeight)
         : seekTargetHeight + max(20.0, timecodeHeight);
@@ -1067,21 +1071,45 @@ class _ProgressSliderFrameState extends State<_ProgressSliderFrame>
               child: slider,
               builder: (context, value, child) {
                 final widthText = value.widthText;
-                return Row(
-                  children: [
-                    TimecodeLabel(
-                      text: value.elapsedText,
-                      reserveText: widthText,
-                    ),
-                    const SizedBox(width: 8),
-                    Expanded(child: child!),
-                    const SizedBox(width: 8),
-                    TimecodeLabel(
-                      text: value.remainingText,
-                      reserveText: '-$widthText',
-                      alignEnd: true,
-                    ),
-                  ],
+                return LayoutBuilder(
+                  builder: (context, constraints) {
+                    final tight = constraints.maxWidth < 260;
+                    final gap = tight ? 4.0 : 8.0;
+                    Widget timecode(Widget label, Alignment alignment) => tight
+                        ? ConstrainedBox(
+                            constraints: BoxConstraints(
+                              maxWidth: max(0.0, constraints.maxWidth * 0.28),
+                            ),
+                            child: FittedBox(
+                              fit: BoxFit.scaleDown,
+                              alignment: alignment,
+                              child: label,
+                            ),
+                          )
+                        : label;
+                    return Row(
+                      children: [
+                        timecode(
+                          TimecodeLabel(
+                            text: value.elapsedText,
+                            reserveText: widthText,
+                          ),
+                          Alignment.centerLeft,
+                        ),
+                        SizedBox(width: gap),
+                        Expanded(child: child!),
+                        SizedBox(width: gap),
+                        timecode(
+                          TimecodeLabel(
+                            text: value.remainingText,
+                            reserveText: '-$widthText',
+                            alignEnd: true,
+                          ),
+                          Alignment.centerRight,
+                        ),
+                      ],
+                    );
+                  },
                 );
               },
             )
@@ -1089,7 +1117,7 @@ class _ProgressSliderFrameState extends State<_ProgressSliderFrame>
               children: [
                 slider,
                 Transform.translate(
-                  offset: const Offset(0, -3),
+                  offset: const Offset(0, -8),
                   child: ValueListenableBuilder<_ProgressTimecodeValue>(
                     valueListenable: widget.timecodeValue,
                     builder: (context, value, child) =>
@@ -1110,7 +1138,9 @@ class _ProgressTimecodeRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 8),
+      padding: const EdgeInsets.symmetric(
+        horizontal: sessionDetailProgressTrackInset,
+      ),
       child: Row(
         children: [
           Expanded(

@@ -43,17 +43,23 @@ void main() {
           )
           .opacity
           .value;
+      final blur = find.byType(BackdropFilter);
       await tester.pump();
       expect(opacity(), 0);
+      expect(blur, findsNothing);
       await tester.pump(const Duration(milliseconds: 140));
       expect(opacity(), inExclusiveRange(0, 1));
+      final openingBlur = tester.widget<BackdropFilter>(blur).filter;
       await tester.pump(const Duration(milliseconds: 140));
       expect(opacity(), 1);
+      final settledBlur = tester.widget<BackdropFilter>(blur).filter;
+      expect(openingBlur, isNot(settledBlur));
       final settledTop = tester.getTopLeft(find.byType(BottomSheet)).dy;
       Navigator.of(pageContext).pop();
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 109));
       expect(opacity(), 1);
+      expect(tester.widget<BackdropFilter>(blur).filter, isNot(settledBlur));
       expect(
         tester.getTopLeft(find.byType(BottomSheet)).dy,
         greaterThan(settledTop),
@@ -62,6 +68,7 @@ void main() {
       expect(opacity(), 1);
       await tester.pumpAndSettle();
       expect(find.byType(BottomSheet), findsNothing);
+      expect(blur, findsNothing);
     },
     variant: const TargetPlatformVariant({
       TargetPlatform.android,

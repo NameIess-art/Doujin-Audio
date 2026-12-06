@@ -10,6 +10,7 @@ import '../../../../app/state/app_runtime_providers.dart';
 import '../../../../app/state/subtitle_settings_provider.dart';
 import '../../../../core/media/subtitle_parser.dart';
 import '../../../../core/logging/app_log_service.dart';
+import '../../../../core/widgets/app_entry_ink_well.dart';
 import '../../../../core/widgets/app_transitions.dart';
 import '../../../../core/ui/ui_interaction_coordinator.dart';
 import '../../application/playback_session_snapshot.dart';
@@ -29,12 +30,14 @@ class SessionSubtitlePanel extends ConsumerStatefulWidget {
     this.subtitleEnabled = true,
     this.isLandscape = false,
     this.transitionActive,
+    this.onOpenSubtitleMenu,
   });
 
   final PlaybackSessionSnapshot session;
   final bool subtitleEnabled;
   final bool isLandscape;
   final ValueListenable<bool>? transitionActive;
+  final VoidCallback? onOpenSubtitleMenu;
 
   @override
   ConsumerState<SessionSubtitlePanel> createState() =>
@@ -44,6 +47,7 @@ class SessionSubtitlePanel extends ConsumerStatefulWidget {
 class _SessionSubtitlePanelState extends ConsumerState<SessionSubtitlePanel> {
   late final PlaybackPositionUiGate _positionGate;
   SubtitleTrack? _subtitleTrack;
+  SubtitleTrack? _subtitleAwaitingFirstFrame;
   int? _playbackSubtitleIndex;
   String? _loadedPath;
   bool _tickerModeEnabled = true;
@@ -132,12 +136,13 @@ class _SessionSubtitlePanelState extends ConsumerState<SessionSubtitlePanel> {
     if (isTrackChanged) {
       setState(() {
         _subtitleTrack = null;
+        _subtitleAwaitingFirstFrame = null;
         _playbackSubtitleIndex = null;
       });
     }
     final subtitles = _subtitleService;
     if (subtitles.hasResult(trackPath)) {
-      _applySubtitleTrack(trackPath, subtitles.trackSync(trackPath));
+      _applySubtitleTrack(trackPath, subtitles.trackSync(trackPath), cached: true);
       return;
     }
     void load() {
@@ -215,9 +220,23 @@ class _SessionSubtitlePanelState extends ConsumerState<SessionSubtitlePanel> {
     }
   }
 
-  void _applySubtitleTrack(String trackPath, SubtitleTrack? track) {
+  void _applySubtitleTrack(
+    String trackPath,
+    SubtitleTrack? track, {
+    bool cached = false,
+  }) {
     if (!mounted || _loadedPath != trackPath) return;
+    if (identical(_subtitleTrack, track) && track != null) return;
     setState(() {
+      // A cold result replaces the loading state only after the timeline has
+      // painted the first viewport at the current cue.
+      final needsPreparation =
+          _subtitleAwaitingFirstFrame != null ||
+          (!cached && _subtitleTrack?.timelineCues.isNotEmpty != true);
+      _subtitleAwaitingFirstFrame =
+          needsPreparation && track?.timelineCues.isNotEmpty == true
+          ? track
+          : null;
       _subtitleTrack = track;
       _playbackSubtitleIndex = _timelineSubtitleIndexAt(
         track,
@@ -257,7 +276,8 @@ class _SessionSubtitlePanelState extends ConsumerState<SessionSubtitlePanel> {
         ? Duration.zero
         : kAppFadeDuration;
 
-    late final Widget content;
+    Widget? content;
+    var preparingTimeline = false;
     final subtitleTrack = _subtitleTrack;
     final trackPath = widget.session.currentTrackPath;
     final subtitles = _subtitleService;
@@ -275,27 +295,59 @@ class _SessionSubtitlePanelState extends ConsumerState<SessionSubtitlePanel> {
             ? 0
             : null);
     Widget emptySubtitle() {
+      final mutedColor = sessionDetailForeground(
+        Theme.of(context).colorScheme,
+        SessionDetailForegroundLevel.muted,
+        darkFallback: Theme.of(
+          context,
+        ).colorScheme.onSurface.withValues(alpha: 0.6),
+      );
+      final label = Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(
+            Icons.subtitles_outlined,
+            size: 16,
+            color: mutedColor.withValues(alpha: mutedColor.a * 0.85),
+          ),
+          const SizedBox(width: 8),
+          Flexible(
+            child: Text(
+              i18n.tr('no_subtitle_for_track'),
+              style: Theme.of(
+                context,
+              ).textTheme.bodyMedium?.copyWith(color: mutedColor, fontSize: 14),
+            ),
+          ),
+        ],
+      );
+      final onOpenSubtitleMenu = widget.onOpenSubtitleMenu;
       return Align(
         key: const ValueKey('subtitle_empty'),
         alignment: widget.isLandscape ? Alignment.centerLeft : Alignment.center,
-        child: Padding(
-          padding: EdgeInsets.only(
-            left: widget.isLandscape ? landscapeDetailTextInset : 0,
-          ),
-          child: Text(
-            i18n.tr('no_subtitle_for_track'),
-            style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-              color: sessionDetailForeground(
-                Theme.of(context).colorScheme,
-                SessionDetailForegroundLevel.muted,
-                darkFallback: Theme.of(
-                  context,
-                ).colorScheme.onSurface.withValues(alpha: 0.6),
+        child: onOpenSubtitleMenu == null
+            ? Padding(
+                padding: EdgeInsets.only(
+                  left: widget.isLandscape ? landscapeDetailTextInset : 0,
+                ),
+                child: label,
+              )
+            : Material(
+                color: Colors.transparent,
+                child: AppEntryInkWell(
+                  borderRadius: BorderRadius.circular(12),
+                  onTap: onOpenSubtitleMenu,
+                  child: Padding(
+                    padding: EdgeInsets.symmetric(
+                      horizontal: widget.isLandscape
+                          ? landscapeDetailTextInset
+                          : 12,
+                      vertical: 8,
+                    ),
+                    child: label,
+                  ),
+                ),
               ),
-              fontSize: 14,
-            ),
-          ),
-        ),
       );
     }
 
@@ -303,10 +355,13 @@ class _SessionSubtitlePanelState extends ConsumerState<SessionSubtitlePanel> {
         ? ref.read(audioPathCoordinatorProvider).trackByPath(trackPath)
         : null;
     if (playbackError != null) {
-      content = Center(
+      content = Align(
         key: const ValueKey('subtitle_error'),
+        alignment: widget.isLandscape ? Alignment.centerLeft : Alignment.center,
         child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 24),
+          padding: widget.isLandscape
+              ? const EdgeInsets.only(left: landscapeDetailTextInset, right: 16)
+              : const EdgeInsets.symmetric(horizontal: 24),
           child: Text(
             localizedPlaybackErrorText(
               i18n,
@@ -315,7 +370,7 @@ class _SessionSubtitlePanelState extends ConsumerState<SessionSubtitlePanel> {
             ),
             maxLines: 2,
             overflow: TextOverflow.ellipsis,
-            textAlign: TextAlign.center,
+            textAlign: widget.isLandscape ? TextAlign.left : TextAlign.center,
             style: Theme.of(context).textTheme.bodyMedium?.copyWith(
               color: Theme.of(context).colorScheme.error,
               fontWeight: FontWeight.w600,
@@ -342,7 +397,7 @@ class _SessionSubtitlePanelState extends ConsumerState<SessionSubtitlePanel> {
           ),
           child: Material(
             color: Colors.transparent,
-            child: InkWell(
+            child: AppEntryInkWell(
               borderRadius: BorderRadius.circular(12),
               onTap: () => ref
                   .read(subtitleSettingsProvider.notifier)
@@ -380,6 +435,7 @@ class _SessionSubtitlePanelState extends ConsumerState<SessionSubtitlePanel> {
     } else if (subtitleTrack != null &&
         subtitleTrack.timelineCues.isNotEmpty &&
         playbackSubtitleIndex != null) {
+      preparingTimeline = identical(_subtitleAwaitingFirstFrame, subtitleTrack);
       // Resuming the same audio can prepare its source again while subtitles
       // are already available.
       content = TimelineSubtitleView(
@@ -387,6 +443,14 @@ class _SessionSubtitlePanelState extends ConsumerState<SessionSubtitlePanel> {
         cues: subtitleTrack.timelineCues,
         isLandscape: widget.isLandscape,
         playbackSubtitleIndex: playbackSubtitleIndex,
+        onInitialFrameReady: preparingTimeline
+            ? () {
+                if (mounted &&
+                    identical(_subtitleAwaitingFirstFrame, subtitleTrack)) {
+                  setState(() => _subtitleAwaitingFirstFrame = null);
+                }
+              }
+            : null,
         onSeek: (position) {
           final target = position + subtitleTrack.offset;
           final clamped = target < Duration.zero ? Duration.zero : target;
@@ -395,49 +459,52 @@ class _SessionSubtitlePanelState extends ConsumerState<SessionSubtitlePanel> {
               .seekSession(widget.session.id, clamped);
         },
       );
-    } else if (isSubtitlePending) {
-      content = SessionSubtitlePlaceholder(
-        key: const ValueKey('subtitle_loading'),
-        isLandscape: widget.isLandscape,
-      );
-    } else {
+    } else if (!isSubtitlePending) {
       content = emptySubtitle();
     }
 
     return LayoutBuilder(
       builder: (context, constraints) {
+        final fit = constraints.maxHeight.isFinite
+            ? StackFit.expand
+            : StackFit.loose;
         final animatedContent = AnimatedSwitcher(
           duration: transitionDuration,
           switchInCurve: kAppFadeCurve,
           switchOutCurve: kAppFadeCurve,
-          // Record the newly loaded timeline while the outgoing placeholder
-          // is still opaque, before both parts of the crossfade are visible.
-          transitionBuilder: (child, animation) => AppPreparedFadeTransition(
-            key: ValueKey<Object>(('subtitle_fade', child.key)),
-            opacity: animation,
-            child: child,
-          ),
           layoutBuilder: (currentChild, previousChildren) {
             return Stack(
               alignment: Alignment.center,
-              fit: constraints.maxHeight.isFinite
-                  ? StackFit.expand
-                  : StackFit.loose,
+              fit: fit,
               children: [...previousChildren, ?currentChild],
             );
           },
           child: content,
         );
+        final transition = PlaceholderContentTransition(
+          showPlaceholder: content == null || preparingTimeline,
+          maintainContent: preparingTimeline,
+          prepareContentPaint: true,
+          duration: transitionDuration,
+          curve: kAppFadeCurve,
+          fit: fit,
+          alignment: Alignment.center,
+          placeholder: SessionSubtitlePlaceholder(
+            key: const ValueKey('subtitle_loading'),
+            isLandscape: widget.isLandscape,
+          ),
+          content: animatedContent,
+        );
 
         if (constraints.maxHeight.isFinite) {
-          return SizedBox.expand(child: animatedContent);
+          return SizedBox.expand(child: transition);
         }
 
         return AnimatedSize(
           duration: transitionDuration,
           curve: Curves.easeOutCubic,
           alignment: Alignment.topCenter,
-          child: animatedContent,
+          child: transition,
         );
       },
     );

@@ -14,6 +14,7 @@ class AppModalBackground extends StatefulWidget {
     super.key,
     required this.animation,
     this.scrimKey,
+    this.showScrim = true,
     this.curve = kAppSpringCurve,
     this.reverseCurve = Curves.easeInCubic,
     this.blurReverseCurve = Curves.easeInQuad,
@@ -21,6 +22,7 @@ class AppModalBackground extends StatefulWidget {
 
   final Animation<double> animation;
   final Key? scrimKey;
+  final bool showScrim;
   final Curve curve;
   final Curve reverseCurve;
   final Curve blurReverseCurve;
@@ -189,13 +191,14 @@ class _AppModalBackgroundState extends State<AppModalBackground> {
               },
             ),
           ),
-          FadeTransition(
-            opacity: _scrimAnimation,
-            child: ColoredBox(
-              key: widget.scrimKey,
-              color: kSecondaryOverlayConfig.scrimColor(context, 1.0),
+          if (widget.showScrim)
+            FadeTransition(
+              opacity: _scrimAnimation,
+              child: ColoredBox(
+                key: widget.scrimKey,
+                color: kSecondaryOverlayConfig.scrimColor(context, 1.0),
+              ),
             ),
-          ),
         ],
       ),
     );

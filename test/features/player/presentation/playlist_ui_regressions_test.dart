@@ -1198,6 +1198,16 @@ Dialogue: 0,0:00:10.00,0:00:14.00,Default,,0,0,0,,Middle line
         final buttonRect = tester.getRect(seekButton);
         expect(buttonRect.height, greaterThanOrEqualTo(44));
         expect(buttonRect.width, greaterThanOrEqualTo(44));
+        final seekPill = find.byKey(
+          const ValueKey('subtitle_timeline_seek_pill'),
+        );
+        expect(seekPill, findsOneWidget);
+        final pillRect = tester.getRect(seekPill);
+        expect(pillRect.height, closeTo(32, 0.5));
+        expect(
+          find.ancestor(of: seekButton, matching: find.byType(InkWell)),
+          findsNothing,
+        );
 
         // Seek indicator row aligns vertically with the centered focused cue
         // without overlapping the cue text in portrait.

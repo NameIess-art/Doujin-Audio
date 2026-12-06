@@ -1685,6 +1685,7 @@ class PlaceholderContentTransition extends StatefulWidget {
     this.alignment = AlignmentDirectional.topStart,
     this.protectInteraction = true,
     this.maintainContent = false,
+    this.prepareContentPaint = false,
   });
 
   final bool showPlaceholder;
@@ -1698,6 +1699,9 @@ class PlaceholderContentTransition extends StatefulWidget {
   /// Keep page changes protected; decorative fades can leave idle work running.
   final bool protectInteraction;
   final bool maintainContent;
+
+  /// Record retained content while the loading placeholder still covers it.
+  final bool prepareContentPaint;
 
   @override
   State<PlaceholderContentTransition> createState() =>
@@ -1871,7 +1875,12 @@ class _PlaceholderContentTransitionState
               excluding: widget.showPlaceholder,
               child: ExcludeSemantics(
                 excluding: widget.showPlaceholder,
-                child: FadeTransition(opacity: contentOpacity, child: content),
+                child: widget.prepareContentPaint
+                    ? AppPreparedFadeTransition(
+                        opacity: contentOpacity,
+                        child: content,
+                      )
+                    : FadeTransition(opacity: contentOpacity, child: content),
               ),
             ),
           ),

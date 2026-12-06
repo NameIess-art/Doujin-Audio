@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'package:flutter/material.dart';
 import 'package:doujin_audio/app/localization/app_language_provider.dart';
 import 'package:doujin_audio/app/theme/app_design_tokens.dart';
+import 'package:doujin_audio/app/theme/app_styles.dart';
 import 'package:doujin_audio/core/media/time_text_formatters.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -567,7 +568,7 @@ void main() {
   );
 
   testWidgets(
-    'compact timer entry selects the 45-minute preset',
+    'compact timer menu uses the shared outline and selects the 45-minute preset',
     (tester) async {
       await tester.binding.setSurfaceSize(
         Size(defaultTargetPlatform == TargetPlatform.android ? 320 : 960, 800),
@@ -593,6 +594,26 @@ void main() {
       await tester.tap(find.text('Open timer'));
       await tester.pumpAndSettle();
       expect(find.byType(TimerTab), findsOneWidget);
+
+      final panelSurface = find
+          .descendant(
+            of: find.byKey(const ValueKey('timer_compact_panel')),
+            matching: find.byType(DecoratedBox),
+          )
+          .first;
+      final panelContext = tester.element(panelSurface);
+      final decoration =
+          tester.widget<DecoratedBox>(panelSurface).decoration as BoxDecoration;
+      expect(
+        decoration.border,
+        Border.all(
+          color: appOverlayBorderColor(
+            Theme.of(panelContext).colorScheme,
+            AppDesignTokens.of(panelContext),
+            elevated: true,
+          ),
+        ),
+      );
 
       final preset = find.byKey(const ValueKey('timer_preset_45m'));
       await tester.tap(preset);

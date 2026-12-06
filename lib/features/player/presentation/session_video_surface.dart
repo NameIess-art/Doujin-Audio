@@ -77,6 +77,7 @@ class _NativeSessionVideoSurfaceState extends State<NativeSessionVideoSurface> {
   );
   StreamSubscription<NativePlaybackSnapshot>? _subscription;
   VideoController? _controller;
+  int? _controllerFrameCallback;
   ({int width, int height})? _androidVideoSize;
   String? _attachedSessionId;
   NativePlaybackRepository? _attachedRepository;
@@ -96,13 +97,23 @@ class _NativeSessionVideoSurfaceState extends State<NativeSessionVideoSurface> {
         widget.sessionId,
       );
       _subscription = widget.nativeRepository.snapshots.listen((snapshot) {
-        if (!mounted || snapshot.sessionId != widget.sessionId) return;
-        final controller = widget.nativeRepository.videoControllerForSession(
-          widget.sessionId,
-        );
-        if (!identical(controller, _controller)) {
-          setState(() => _controller = controller);
+        if (!mounted ||
+            snapshot.sessionId != widget.sessionId ||
+            _controllerFrameCallback != null) {
+          return;
         }
+        // media_kit marks the player as waiting for video as soon as a
+        // controller is created, then starts initialization after a frame.
+        // A hidden window can receive snapshots without producing any frames.
+        _controllerFrameCallback = WidgetsBinding.instance
+            .scheduleFrameCallback((_) {
+              _controllerFrameCallback = null;
+              final controller = widget.nativeRepository
+                  .videoControllerForSession(widget.sessionId);
+              if (!identical(controller, _controller)) {
+                setState(() => _controller = controller);
+              }
+            });
       });
       return;
     }
@@ -124,6 +135,11 @@ class _NativeSessionVideoSurfaceState extends State<NativeSessionVideoSurface> {
   }
 
   void _unsubscribeFromRuntime() {
+    final callback = _controllerFrameCallback;
+    if (callback != null) {
+      WidgetsBinding.instance.cancelFrameCallbackWithId(callback);
+      _controllerFrameCallback = null;
+    }
     unawaited(_subscription?.cancel());
     _subscription = null;
     final attachedId = _attachedSessionId;

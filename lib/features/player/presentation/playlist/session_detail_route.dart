@@ -77,7 +77,6 @@ class SessionDetailRoute extends AppPreparedPageRoute<void> {
     ImageProvider<Object>? detailCoverProvider,
   }) : _source = source,
        _sourceTrackPath = sourceTrackPath,
-       _sourceBounds = source?.bounds(),
        super(
          slide: false,
          transitionDuration: _coverDuration,
@@ -86,7 +85,11 @@ class SessionDetailRoute extends AppPreparedPageRoute<void> {
              SessionDetailPage(sessionId: sessionId, routeAnimation: animation),
          transitionsBuilder: (_, animation, secondaryAnimation, child) => child,
        ) {
-    _sourceImage = _sourceBounds == null ? null : source?.decodedImage?.clone();
+    final bounds = source?.bounds();
+    _sourceImage = bounds == null ? null : source?.decodedImage?.clone();
+    // A laid-out placeholder cannot fly. Use the regular sheet entrance and
+    // let the page load its own cover after the transition.
+    _sourceBounds = _sourceImage == null ? null : bounds;
     if (_sourceBounds != null && detailCoverProvider != null) {
       _startDetailCoverResolution(detailCoverProvider);
     }
@@ -383,7 +386,7 @@ class SessionDetailRoute extends AppPreparedPageRoute<void> {
       animation.addStatusListener(_handleFlightStatus);
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!isActive) return;
-        if (_sourceImage != null && _sourceBounds != null) {
+        if (_sourceBounds != null) {
           _prepareCoverEntry(
             container
                 .read(playbackFacadeProvider)

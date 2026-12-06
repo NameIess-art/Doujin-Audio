@@ -16,14 +16,14 @@ import '../../../../core/widgets/app_entry_ink_well.dart';
 import '../../../../core/widgets/app_feedback.dart';
 import '../../../../core/widgets/app_glass_surface.dart';
 import '../../../../core/widgets/app_transitions.dart';
-import '../../../../core/widgets/windows_horizontal_wheel_scroll.dart';
+import '../../../../core/widgets/horizontal_edge_fade_scroll.dart';
 import '../../application/playback_facade.dart';
 import '../../application/playback_session_snapshot.dart';
 import 'playlist_loop_widgets.dart';
 import 'playlist_shared_helpers.dart';
 import 'session_detail_theme.dart';
 
-const double _kPlaybackPrimaryControlsWidth = 366;
+const double _kPlaybackPrimaryControlsMaxWidth = 380;
 // Six 46x40px capsule buttons and 3px concentric insets on each side
 // yield a 46px-tall (23px-radius) bar around the 20px-radius end caps.
 const double playbackSecondaryControlsWidth = 282;
@@ -88,7 +88,12 @@ class TransportPlaybackControlPanel extends StatelessWidget {
               : SizeTransition(
                   sizeFactor: animation,
                   axisAlignment: -1.0,
-                  child: FadeTransition(opacity: animation, child: child),
+                  child: SizedBox(
+                    width: double.infinity,
+                    child: Center(
+                      child: FadeTransition(opacity: animation, child: child),
+                    ),
+                  ),
                 ),
           layoutBuilder: (currentChild, previousChildren) => Stack(
             alignment: Alignment.center,
@@ -110,6 +115,7 @@ class TransportPlaybackControlPanel extends StatelessWidget {
                     hasSubtitle: hasSubtitle,
                     subtitleEnabled: subtitleEnabled,
                     subtitleGlobalEnabled: subtitleGlobalEnabled,
+                    isLandscape: isLandscape,
                     onShowTrackSwitcher: onShowTrackSwitcher,
                     onOpenFeatures: onOpenFeatures,
                     onToggleSubtitle: onToggleSubtitle,
@@ -128,18 +134,22 @@ class TransportPlaybackControlPanel extends StatelessWidget {
 }
 
 class PrimaryPlaybackControls extends ConsumerStatefulWidget {
-  static const portraitHeight = 92.0;
+  static const portraitHeight = 84.0;
+  static const landscapeHeight = 56.0;
+  static const compactLandscapeHeight = 48.0;
 
   const PrimaryPlaybackControls({
     super.key,
     required this.session,
     required this.playback,
     this.isLandscape = false,
+    this.compactLandscape = false,
   });
 
   final PlaybackSessionSnapshot session;
   final PlaybackFacade playback;
   final bool isLandscape;
+  final bool compactLandscape;
 
   @override
   ConsumerState<PrimaryPlaybackControls> createState() =>
@@ -298,29 +308,47 @@ class _PrimaryPlaybackControlsState
     final hasNext = playback.hasSessionAdjacentTrack(session.id, forward: true);
     final canNext = enabled && hasNext;
 
+    final compactLandscape =
+        isLandscape &&
+        (widget.compactLandscape || MediaQuery.sizeOf(context).height < 520);
+    final rowHeight = !isLandscape
+        ? PrimaryPlaybackControls.portraitHeight
+        : compactLandscape
+        ? PrimaryPlaybackControls.compactLandscapeHeight
+        : PrimaryPlaybackControls.landscapeHeight;
     final primaryRow = SizedBox(
-      height: isLandscape ? 48 : PrimaryPlaybackControls.portraitHeight,
+      height: rowHeight,
       child: LayoutBuilder(
         builder: (context, constraints) {
           final compact = constraints.maxWidth < 400;
 
-          final skipIconSize = compact ? 28.0 : 32.0;
-          final sideButtonSize = compact ? 48.0 : 54.0;
-          final portraitPlayIconSize = compact ? 50.0 : 58.0;
-          final portraitPlayButtonSize = compact ? 72.0 : 80.0;
-          final playIconSize = isLandscape
-              ? skipIconSize / 0.75
-              : portraitPlayIconSize;
-          final playButtonSize = isLandscape
-              ? sideButtonSize
-              : portraitPlayButtonSize;
+          final double skipIconSize;
+          final double sideButtonSize;
+          final double playIconSize;
+          final double playButtonSize;
+          if (isLandscape) {
+            final tight = compactLandscape || constraints.maxWidth < 290;
+            skipIconSize = tight ? 24.0 : 26.0;
+            sideButtonSize = tight ? 40.0 : 44.0;
+            playButtonSize = tight
+                ? PrimaryPlaybackControls.compactLandscapeHeight
+                : PrimaryPlaybackControls.landscapeHeight;
+            playIconSize = tight ? 36.0 : 42.0;
+          } else {
+            skipIconSize = compact ? 27.0 : 30.0;
+            sideButtonSize = compact ? 46.0 : 50.0;
+            playIconSize = compact ? 46.0 : 54.0;
+            playButtonSize = compact ? 68.0 : 74.0;
+          }
           final sideBox = BoxConstraints.tightFor(
             width: sideButtonSize,
             height: sideButtonSize,
           );
 
           return Row(
-            mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+            mainAxisAlignment: isLandscape
+                ? MainAxisAlignment.spaceBetween
+                : MainAxisAlignment.spaceEvenly,
             children: [
               _PreviousTrackButton(
                 tooltip: i18n.tr('previous_track'),
@@ -418,7 +446,7 @@ class _PrimaryPlaybackControlsState
                 constraints: sideBox,
                 enabled: enabled,
                 icon: Icons.forward_5_rounded,
-                iconSize: skipIconSize * 0.8,
+                iconSize: skipIconSize * 0.85,
                 nudgeX: 4,
                 onPressed: () => _seekOnce(_forwardOffset),
                 onHold: () => _startSeekRepeat(_forwardOffset),
@@ -447,12 +475,9 @@ class _PrimaryPlaybackControlsState
     if (isLandscape) {
       return ConstrainedBox(
         constraints: const BoxConstraints(
-          maxWidth: _kPlaybackPrimaryControlsWidth,
+          maxWidth: _kPlaybackPrimaryControlsMaxWidth,
         ),
-        child: SizedBox(
-          width: _kPlaybackPrimaryControlsWidth,
-          child: primaryRow,
-        ),
+        child: primaryRow,
       );
     }
 
@@ -468,6 +493,7 @@ class _PlaybackSecondaryControls extends ConsumerStatefulWidget {
     required this.hasSubtitle,
     required this.subtitleEnabled,
     required this.subtitleGlobalEnabled,
+    required this.isLandscape,
     required this.onShowTrackSwitcher,
     required this.onOpenFeatures,
     this.onToggleSubtitle,
@@ -482,6 +508,7 @@ class _PlaybackSecondaryControls extends ConsumerStatefulWidget {
   final bool hasSubtitle;
   final bool subtitleEnabled;
   final bool subtitleGlobalEnabled;
+  final bool isLandscape;
   final VoidCallback onShowTrackSwitcher;
   final VoidCallback onOpenFeatures;
   final VoidCallback? onToggleSubtitle;
@@ -571,7 +598,7 @@ class _PlaybackSecondaryControlsState
       ];
       return LayoutBuilder(
         key: const ValueKey('playback_buttons_row'),
-        builder: (context, constraints) => WindowsHorizontalWheelScroll(
+        builder: (context, constraints) => HorizontalEdgeFadeScroll(
           builder: (scrollController) => SingleChildScrollView(
             key: const ValueKey(
               'playback_secondary_controls_horizontal_scroll',
@@ -598,7 +625,9 @@ class _PlaybackSecondaryControlsState
     }
 
     return Padding(
-      padding: const EdgeInsets.only(top: 8, left: 4, right: 4),
+      padding: widget.isLandscape
+          ? EdgeInsets.zero
+          : const EdgeInsets.only(top: 8, left: 4, right: 4),
       child: SizedBox(
         key: const ValueKey('playback_secondary_controls'),
         width: playbackSecondaryControlsWidth,

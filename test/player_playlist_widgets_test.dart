@@ -10,7 +10,6 @@ import 'package:doujin_audio/features/player/presentation/playback_providers.dar
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
-import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart';
@@ -44,8 +43,6 @@ import 'package:doujin_audio/features/player/application/native_playback_bridge.
 import 'package:doujin_audio/features/player/application/native_playback_repository.dart';
 import 'package:doujin_audio/features/player/presentation/playlist_tab.dart';
 import 'package:doujin_audio/features/player/presentation/playlist/session_detail_layout.dart';
-import 'package:doujin_audio/features/player/presentation/bedtime_canvas_page.dart';
-import 'package:doujin_audio/features/player/presentation/timer_tab.dart';
 import 'package:doujin_audio/features/player/presentation/playlist/session_detail_theme.dart';
 import 'package:doujin_audio/features/player/presentation/playlist/session_track_switcher_sheet.dart';
 import 'package:doujin_audio/features/player/presentation/playlist/playlist_subtitle_panel.dart';
@@ -712,7 +709,7 @@ void main() {
         final artworkFinder = find.byKey(const ValueKey('portrait_artwork'));
         final frameFinder = find.byType(CoverArtworkFrame);
         final artwork = tester.getRect(artworkFinder);
-        expect(artwork, const Rect.fromLTWH(8, 0, 374, 280.5));
+        expect(artwork, const Rect.fromLTWH(16, 0, 358, 268.5));
         expect(tester.widget<CoverArtworkFrame>(frameFinder).showShadow, isTrue);
         final filename = find.byKey(const ValueKey('title_marquee_Test'));
         final credits = find.byKey(
@@ -777,7 +774,7 @@ void main() {
                 greaterThan(landscapeArtwork.right),
               );
             }
-            expect(titleRect.top, closeTo(landscapeArtwork.top, 0.5));
+            expect(titleRect.top, lessThan(landscapeArtwork.top));
             expect(creditsRect.top, greaterThan(titleRect.bottom));
             final subtitle = find.byKey(const ValueKey('detail_subtitle'));
             expect(creditsRect.bottom, lessThan(tester.getRect(subtitle).top));
@@ -1869,7 +1866,7 @@ void main() {
           .widget<ListView>(listFinder)
           .childrenDelegate
           .estimatedChildCount!;
-      expect(initialCount, 61);
+      expect(initialCount, lessThan(30));
       final measuredBefore = state.debugMeasuredCueCount as int;
       await tester.drag(listFinder, const Offset(0, -10000));
       await tester.pumpAndSettle();
@@ -1903,29 +1900,61 @@ void main() {
     });
   }
 
-  testWidgets('cached subtitles remain visible during entry', (tester) async {
-    final busy = ValueNotifier(true);
-    addTearDown(busy.dispose);
-    final track = SubtitleTrack(
-      sourcePath: 'cached.srt',
-      cues: [
-        const SubtitleCue(
-          start: Duration.zero,
-          end: Duration(seconds: 10),
-          text: 'Cached line',
+  testWidgets(
+    'cached long subtitles start centered with a small cue window',
+    (tester) async {
+      const playbackIndex = 120;
+      const hostKey = ValueKey('cached_subtitles_host');
+      final harness = await _pumpSubtitleDetail(
+        tester: tester,
+        subtitleTrack: SubtitleTrack(
+          sourcePath: 'cached.srt',
+          cues: List.generate(
+            240,
+            (index) => SubtitleCue(
+              start: Duration(seconds: index * 2),
+              end: Duration(seconds: (index + 1) * 2),
+              text: 'Cached line $index',
+            ),
+          ),
         ),
-      ],
-    );
-    await _pumpSubtitleDetail(
-      tester: tester,
-      subtitleTrack: track,
-      initialPosition: Duration.zero,
-      preloadSubtitle: true,
-      detailBuilder: (session) =>
-          SessionSubtitlePanel(session: session, transitionActive: busy),
-    );
-    expect(find.text('Cached line'), findsOneWidget);
-  });
+        initialPosition: const Duration(seconds: playbackIndex * 2),
+        physicalSize: defaultTargetPlatform == TargetPlatform.windows
+            ? const Size(3840, 2400)
+            : const Size(1080, 2400),
+        preloadSubtitle: true,
+        openDetail: false,
+        detailBuilder: (_) => const SizedBox.shrink(key: hostKey),
+      );
+
+      final route = buildSessionDetailRoute(sessionId: harness.session.id);
+      unawaited(Navigator.of(tester.element(find.byKey(hostKey))).push(route));
+      await tester.pump();
+
+      expect(route.animation!.value, 0);
+      final timeline = find.byType(TimelineSubtitleView, skipOffstage: false);
+      final viewport = find.byKey(
+        const ValueKey('subtitle_timeline_viewport'),
+        skipOffstage: false,
+      );
+      final focused = find.byKey(
+        const ValueKey('subtitle_timeline_cue_$playbackIndex'),
+        skipOffstage: false,
+      );
+      final dynamic state = tester.state(timeline);
+      expect(state.debugMeasuredCueCount, lessThan(30));
+      expect(
+        tester.getCenter(focused).dy,
+        closeTo(tester.getCenter(viewport).dy, 1),
+      );
+      expect(find.byKey(const ValueKey('subtitle_loading')), findsNothing);
+      await tester.pumpAndSettle();
+    },
+    variant: const TargetPlatformVariant({
+      TargetPlatform.android,
+      TargetPlatform.windows,
+    }),
+  );
 
   testWidgets(
     'SessionSubtitlePanel holds subtitle text across gaps and during buffering',
@@ -13237,7 +13266,7 @@ void main() {
         const ValueKey('session_detail_cover_subtitle-session'),
       );
       final initialCoverHeight = tester.getSize(cover).height;
-      expect(tester.getSize(cover), const Size(344, 258));
+      expect(tester.getSize(cover), const Size(328, 246));
       expect(tester.getSize(cover).aspectRatio, closeTo(4 / 3, 0.001));
 
       result.session.beginPreparation(showLoading: true, autoPlay: true);
@@ -13250,15 +13279,16 @@ void main() {
         isInitialized: true,
       );
       await pumpUntilFound(tester, placeholderFinder);
+      await tester.pump();
       await tester.pump(const Duration(milliseconds: 110));
 
       final fadeIn = tester.widget<FadeTransition>(
-        find.byKey(
-          const ValueKey<Object>((
-            'subtitle_fade',
-            ValueKey<String>('subtitle_loading'),
-          )),
-        ),
+        find
+            .ancestor(
+              of: placeholderFinder,
+              matching: find.byType(FadeTransition),
+            )
+            .first,
       );
       expect(fadeIn.opacity.value, greaterThan(0));
       expect(fadeIn.opacity.value, lessThan(1));
@@ -13286,16 +13316,17 @@ void main() {
         tester,
         find.byKey(const ValueKey('subtitle_empty')),
       );
+      await tester.pump();
       await tester.pump(const Duration(milliseconds: 110));
 
       expect(placeholderFinder, findsOneWidget);
       final fadeOut = tester.widget<FadeTransition>(
-        find.byKey(
-          const ValueKey<Object>((
-            'subtitle_fade',
-            ValueKey<String>('subtitle_loading'),
-          )),
-        ),
+        find
+            .ancestor(
+              of: placeholderFinder,
+              matching: find.byType(FadeTransition),
+            )
+            .first,
       );
       expect(fadeOut.opacity.value, greaterThan(0));
       expect(fadeOut.opacity.value, lessThan(1));
@@ -13394,7 +13425,10 @@ void main() {
         tester: tester,
         subtitleTrack: SubtitleTrack(sourcePath: '', cues: []),
         subtitleResult: pendingSubtitle.future,
-        initialPosition: Duration.zero,
+        initialPosition: const Duration(seconds: 40),
+        physicalSize: defaultTargetPlatform == TargetPlatform.windows
+            ? const Size(3840, 2400)
+            : const Size(1080, 2400),
       );
 
       final placeholderFinder = find.byKey(const ValueKey('subtitle_loading'));
@@ -13404,39 +13438,70 @@ void main() {
       await pumpUntilFound(tester, placeholderFinder);
       expect(placeholderFinder, findsOneWidget);
       expect(emptyFinder, findsNothing);
+      final outgoingFade = find
+          .ancestor(
+            of: placeholderFinder,
+            matching: find.byType(FadeTransition),
+          )
+          .first;
+      await tester.pump(const Duration(milliseconds: 500));
+      expect(tester.widget<FadeTransition>(outgoingFade).opacity.value, 1);
 
       // The timeline can record its first paint while still transparent.
       pendingSubtitle.complete(
         SubtitleTrack(
           sourcePath: '/library/subtitles/ready.srt',
-          cues: const [
-            SubtitleCue(
-              start: Duration.zero,
-              end: Duration(seconds: 4),
-              text: 'Loaded cue line',
-            ),
+          cues: [
+            for (var index = 0; index < 48; index++)
+              SubtitleCue(
+                start: Duration(seconds: index * 2),
+                end: Duration(seconds: (index + 1) * 2),
+                text: 'Loaded cue $index',
+              ),
           ],
         ),
       );
       final timeline = find.byType(TimelineSubtitleView);
       await pumpUntilFound(tester, timeline);
-      final incomingFade = find.byKey(
-        ValueKey<Object>(('subtitle_fade', tester.widget(timeline).key)),
-      );
+      final incomingFade = find
+          .ancestor(
+            of: timeline,
+            matching: find.byType(AppPreparedFadeTransition),
+          )
+          .first;
       final opacity = tester.renderObject<RenderAnimatedOpacity>(incomingFade);
       final layer = opacity.debugLayer! as OpacityLayer;
       expect(layer.alpha, 0);
       expect(layer.firstChild, isNotNull);
-      expect(placeholderFinder, findsOneWidget);
-      await tester.pump(const Duration(milliseconds: 110));
+      expect(tester.widget<FadeTransition>(outgoingFade).opacity.value, 1);
+      await tester.pump(const Duration(milliseconds: 16));
+      expect(layer.alpha, 0);
+      expect(tester.widget<FadeTransition>(outgoingFade).opacity.value, 1);
+      final cue = find.text('Loaded cue 20');
+      final viewport = find.byKey(const ValueKey('subtitle_timeline_viewport'));
+      expect(
+        tester.getCenter(cue).dy,
+        closeTo(tester.getCenter(viewport).dy, 1),
+      );
+      for (var frame = 0; frame < 8 && layer.alpha == 0; frame++) {
+        await tester.pump(const Duration(milliseconds: 16));
+      }
       expect(opacity.debugLayer, same(layer));
       expect(layer.alpha, inExclusiveRange(0, 255));
+      expect(
+        tester.widget<FadeTransition>(outgoingFade).opacity.value,
+        inExclusiveRange(0, 1),
+      );
       await tester.pumpAndSettle();
 
-      expect(find.text('Loaded cue line'), findsOneWidget);
+      expect(cue, findsOneWidget);
       expect(placeholderFinder, findsNothing);
       expect(emptyFinder, findsNothing);
     },
+    variant: const TargetPlatformVariant({
+      TargetPlatform.android,
+      TargetPlatform.windows,
+    }),
   );
 
   testWidgets(
@@ -13690,9 +13755,9 @@ void main() {
     },
   );
 
-  for (final browsingDelta in [null, -24, 24]) {
+  for (final browsingDirection in [null, -1, 1]) {
     testWidgets(
-      'timeline preloads cues before reaching the window edge ($browsingDelta)',
+      'timeline preloads cues before reaching the window edge ($browsingDirection)',
       (tester) async {
         const initialIndex = 120;
         final harness = await _pumpSubtitleDetail(
@@ -13719,9 +13784,11 @@ void main() {
             .childrenDelegate
             .estimatedChildCount!;
         final initialCount = itemCount();
-        final targetIndex = initialIndex + (browsingDelta ?? 24);
+        final stepsToWindowEdge = initialCount ~/ 2 - 1;
+        final browsingDelta = (browsingDirection ?? 1) * stepsToWindowEdge;
+        final targetIndex = initialIndex + browsingDelta;
         TestGesture? gesture;
-        if (browsingDelta == null) {
+        if (browsingDirection == null) {
           harness.session.applyNativeProgress(
             NativePlaybackProgressUpdate(
               sessionId: harness.session.id,
@@ -15123,11 +15190,11 @@ void main() {
     await tester.pumpAndSettle();
   });
 
-  for (final (platform, screenSize, headerHeight, hasSubtitles) in [
-    (TargetPlatform.android, const Size(2310, 1080), 40.0, false),
+  for (final (platform, screenSize, minTopClearance, hasSubtitles) in [
+    (TargetPlatform.android, const Size(2310, 1080), 12.0, false),
     (TargetPlatform.windows, const Size(2880, 1800), 48.0, false),
     (TargetPlatform.windows, const Size(3840, 2400), 48.0, false),
-    (TargetPlatform.android, const Size(2400, 1080), 40.0, true),
+    (TargetPlatform.android, const Size(2400, 1080), 12.0, true),
     (TargetPlatform.windows, const Size(2880, 1800), 48.0, true),
     (TargetPlatform.windows, const Size(3840, 2400), 48.0, true),
   ]) {
@@ -15173,21 +15240,16 @@ void main() {
         final coverRect = tester.getRect(coverFrameFinder);
         final titleRect = tester.getRect(titleFinder);
 
-        // Title is in the right section (to the right of the cover)
+        // Title is in the right section (to the right of the cover); the cover
+        // sits inset inside its left stage slot with even breathing room.
         expect(titleRect.left, greaterThan(coverRect.right));
-        expect(
-          titleRect.top,
-          platform == TargetPlatform.android
-              ? closeTo(coverRect.top, 0.5)
-              : lessThan(coverRect.top),
-        );
+        expect(coverRect.top, greaterThan(titleRect.top));
         expect(coverRect.width / coverRect.height, closeTo(4 / 3, 0.001));
         final progressRect = tester.getRect(find.byType(SessionProgressBar));
-        expect(progressRect.height, closeTo(20, 0.5));
-        if (platform == TargetPlatform.android) {
-          expect(coverRect.width, closeTo(288, 0.5));
-          expect(coverRect.height, closeTo(216, 0.5));
-        }
+        expect(
+          progressRect.height,
+          closeTo(platform == TargetPlatform.android ? 28 : 24, 0.5),
+        );
         expect(progressRect.top - coverRect.bottom, greaterThan(5));
         final leftRect = tester.getRect(
           find.byKey(const ValueKey('session_detail_cover_area')),
@@ -15196,6 +15258,7 @@ void main() {
           Rect cover,
           Rect left,
           Rect progress,
+          Rect right,
         ) {
           final bounds = tester.getRect(
             find.byKey(const ValueKey('session_detail_landscape_layout')),
@@ -15203,25 +15266,90 @@ void main() {
           final primary = tester.getRect(
             find.byKey(const ValueKey('session_detail_primary_controls')),
           );
-          expect(cover.top, greaterThanOrEqualTo(bounds.top + headerHeight));
-          expect(cover.width / cover.height, closeTo(4 / 3, 0.001));
-          expect(cover.center.dx, closeTo(left.center.dx, 0.5));
-          if (platform == TargetPlatform.android) {
-            expect(cover.top, closeTo(tester.getRect(titleFinder).top, 0.5));
-            expect(cover.bottom, closeTo(primary.top - 16, 0.5));
-          } else {
-            expect(cover.center.dy, closeTo(bounds.center.dy, 0.5));
-          }
-          expect(primary.top - cover.bottom, greaterThanOrEqualTo(16 - 0.5));
-          expect(primary.height, closeTo(48, 0.5));
-          expect(progress.top, closeTo(primary.bottom + 4, 0.5));
-          expect(progress.bottom, closeTo(bounds.bottom - 16, 0.5));
           final secondary = find.byKey(
             const ValueKey('playback_secondary_controls'),
           );
+          final secondaryRect = tester.getRect(secondary);
+          final compactHeight = bounds.height < 520;
+          final expectedDeckGap = compactHeight ? 12.0 : 20.0;
+          final expectedPrimaryGap = compactHeight ? 6.0 : 14.0;
+          final expectedGap =
+              (bounds.height < 520 || bounds.width < 680) ? 20.0 : 32.0;
+          final expectedCoverScale = compactHeight ? 0.90 : 0.82;
+          final closeRect = tester.getRect(
+            find.byKey(const ValueKey('session_detail_close_button')),
+          );
+          final expectedCloseTop = platform == TargetPlatform.windows
+              ? WindowsWindowTitleBar.height + 6.0
+              : 6.0;
+          final stageSlotHeight = right.height;
+          final stageSlotWidth = (stageSlotHeight * 4 / 3).roundToDouble();
+          final stageLeft = right.left - expectedGap - stageSlotWidth;
+          final stageWidth = progress.right - stageLeft;
+          expect(closeRect.left, closeTo(progress.left, 0.5));
+          expect(closeRect.top, closeTo(expectedCloseTop, 0.5));
+          expect(closeRect.right, lessThan(cover.left));
+          if (!compactHeight) {
+            expect(stageLeft, closeTo(progress.left, 0.5));
+          } else {
+            expect(cover.left, greaterThanOrEqualTo(closeRect.right + 7.5));
+          }
+          expect(cover.top, greaterThanOrEqualTo(bounds.top + minTopClearance));
+          expect(cover.width / cover.height, closeTo(4 / 3, 0.001));
+          expect(cover.center.dx, closeTo(left.center.dx, 0.5));
+          expect(cover.width, closeTo(stageSlotWidth * expectedCoverScale, 0.5));
           expect(
-            tester.getRect(secondary).bottom,
-            closeTo(progress.bottom, 0.5),
+            cover.height,
+            closeTo(stageSlotHeight * expectedCoverScale, 0.5),
+          );
+          expect(
+            cover.center.dx,
+            closeTo(stageLeft + stageSlotWidth / 2, 0.5),
+          );
+          expect(cover.center.dy, closeTo(right.center.dy, 0.5));
+          expect(cover.left, greaterThan(stageLeft));
+          expect(cover.right, lessThan(right.left - expectedGap));
+          expect(right.top, closeTo(tester.getRect(titleFinder).top, 0.5));
+          expect(
+            progress.top,
+            greaterThanOrEqualTo(right.bottom + expectedDeckGap - 0.5),
+          );
+          final minRightWidth = compactHeight
+              ? (stageWidth * 0.34 < 220.0 ? stageWidth * 0.34 : 220.0)
+              : (stageWidth * 0.30 < 320.0 ? stageWidth * 0.30 : 320.0);
+          final fillsHeight =
+              (progress.top - expectedDeckGap - right.bottom).abs() <= 1.0;
+          final fillsWidth = right.width <= minRightWidth + 1.0;
+          expect(fillsHeight || fillsWidth, isTrue);
+          expect(
+            primary.top,
+            closeTo(progress.bottom + expectedPrimaryGap, 0.5),
+          );
+          expect(
+            primary.height,
+            closeTo(compactHeight ? 48 : 56, 0.5),
+          );
+          expect(
+            primary.bottom,
+            closeTo(bounds.bottom - (compactHeight ? 12 : 24), 0.5),
+          );
+          expect(
+            secondaryRect.center.dy,
+            closeTo(primary.center.dy, 0.5),
+          );
+          expect(progress.right, closeTo(right.right, 0.5));
+          expect(secondaryRect.right, closeTo(progress.right, 0.5));
+          final minControlsGap = compactHeight ? 16.0 : 28.0;
+          final centeredPrimaryLeft =
+              progress.left + (progress.width - primary.width) / 2;
+          final canCenterPrimary =
+              !compactHeight &&
+              centeredPrimaryLeft >= progress.left &&
+              centeredPrimaryLeft + primary.width + minControlsGap <=
+                  secondaryRect.left + 0.5;
+          expect(
+            primary.left,
+            closeTo(canCenterPrimary ? centeredPrimaryLeft : progress.left, 0.5),
           );
           final buttons = find.descendant(
             of: secondary,
@@ -15235,77 +15363,29 @@ void main() {
               closeTo(0, 0.5),
             );
           }
-
-          expect(primary.center.dx, closeTo(progress.center.dx, 0.5));
-          final expectedLeftBaseWidth = (bounds.width - 12) * 4 / 7;
-          expect(progress.width, closeTo(expectedLeftBaseWidth * 0.8, 0.5));
-          expect(
-            left.width,
-            closeTo(math.max(progress.width, cover.width), 0.5),
-          );
-          expect(progress.center.dx, closeTo(left.center.dx, 0.5));
-          expect(progress.top - cover.bottom, greaterThan(5));
+          expect(cover.width, closeTo(left.width, 0.5));
         }
 
-        expectCoverAndProgressLayout(coverRect, leftRect, progressRect);
         final boundsRect = tester.getRect(
           find.byKey(const ValueKey('session_detail_landscape_layout')),
         );
-        final expectedLeftBaseWidth = (boundsRect.width - 12) * 4 / 7;
         final rightRect = tester.getRect(
           find.byKey(const ValueKey('session_detail_right_column')),
         );
-        expect(
-          leftRect.left - boundsRect.left,
-          closeTo((expectedLeftBaseWidth - leftRect.width) * 0.25, 0.5),
+        expectCoverAndProgressLayout(
+          coverRect,
+          leftRect,
+          progressRect,
+          rightRect,
         );
-        expect(rightRect.left - leftRect.right, closeTo(12, 0.5));
-        expect(
-          rightRect.left - math.max(progressRect.right, coverRect.right),
-          closeTo(12, 0.5),
-        );
+        final expectedGap =
+            (boundsRect.height < 520 || boundsRect.width < 680) ? 20.0 : 32.0;
+        expect(rightRect.left - leftRect.right, greaterThan(expectedGap));
         expect(rightRect.right, closeTo(boundsRect.right, 0.5));
-        if (platform == TargetPlatform.windows) {
-          expect(
-            coverRect.width,
-            lessThanOrEqualTo(expectedLeftBaseWidth * 0.7 + 0.5),
-          );
-          expect(
-            coverRect.left - boundsRect.left,
-            greaterThanOrEqualTo(expectedLeftBaseWidth * 0.10 - 0.5),
-          );
-        } else {
-          expect(coverRect.width, lessThanOrEqualTo(leftRect.width));
-        }
         expect(titleRect.left, closeTo(rightRect.left + 4, 0.5));
-        expect(rightRect.right - titleRect.right, closeTo(16, 0.5));
-        expect(
-          rightRect.top,
-          platform == TargetPlatform.android
-              ? closeTo(coverRect.top, 0.5)
-              : lessThan(coverRect.top),
-        );
-        expect(
-          rightRect.bottom,
-          closeTo(
-            tester
-                    .getRect(
-                      find.byKey(
-                        const ValueKey('session_detail_landscape_layout'),
-                      ),
-                    )
-                    .top +
-                progressRect.bottom,
-            0.5,
-          ),
-        );
+        expect(rightRect.right - titleRect.right, closeTo(0, 0.5));
         final secondary = find.byKey(
           const ValueKey('playback_secondary_controls'),
-        );
-        expect(tester.getRect(secondary).left, closeTo(titleRect.left, 0.5));
-        expect(
-          tester.getRect(find.byType(TransportPlaybackControlPanel)).bottom,
-          closeTo(rightRect.bottom, 0.5),
         );
         if (hasSubtitles) {
           final subtitle = find.text('Subtitle alignment');
@@ -15320,7 +15400,7 @@ void main() {
         }
 
         if (platform == TargetPlatform.android) {
-          tester.view.physicalSize = const Size(1740, 810);
+          tester.view.physicalSize = const Size(1560, 810);
           await tester.pumpAndSettle();
           final resizedBounds = tester.getRect(
             find.byKey(const ValueKey('session_detail_landscape_layout')),
@@ -15335,20 +15415,19 @@ void main() {
           final resizedProgress = tester.getRect(
             find.byType(SessionProgressBar),
           );
-          expect(resizedRight.left - resizedLeft.right, closeTo(12, 0.5));
-          expect(
-            resizedRight.left -
-                math.max(resizedProgress.right, resizedCover.right),
-            closeTo(12, 0.5),
-          );
+          expect(resizedRight.left - resizedLeft.right, greaterThan(20));
           expect(resizedRight.right, closeTo(resizedBounds.right, 0.5));
           expectCoverAndProgressLayout(
             resizedCover,
             resizedLeft,
             resizedProgress,
+            resizedRight,
           );
           expect(resizedCover.height, lessThan(coverRect.height));
-          expect(tester.getRect(secondary).right, lessThan(resizedRight.right));
+          expect(
+            tester.getRect(secondary).right,
+            closeTo(resizedRight.right, 0.5),
+          );
           final scroll = find.descendant(
             of: secondary,
             matching: find.byType(Scrollable),
@@ -15379,22 +15458,24 @@ void main() {
             final resizedProgress = tester.getRect(
               find.byType(SessionProgressBar),
             );
-            expect(resizedRight.left - resizedLeft.right, closeTo(12, 0.5));
+            final resizedGap =
+                (resizedBounds.height < 520 || resizedBounds.width < 680)
+                ? 20.0
+                : 32.0;
             expect(
-              resizedRight.left -
-                  math.max(resizedProgress.right, resizedCover.right),
-              closeTo(12, 0.5),
+              resizedRight.left - resizedLeft.right,
+              greaterThan(resizedGap),
             );
             expect(resizedRight.right, closeTo(resizedBounds.right, 0.5));
             expectCoverAndProgressLayout(
               resizedCover,
               resizedLeft,
               resizedProgress,
+              resizedRight,
             );
-            expect(tester.getRect(titleFinder).top, lessThan(resizedCover.top));
             expect(
-              tester.getRect(find.byType(TransportPlaybackControlPanel)).bottom,
-              closeTo(resizedRight.bottom, 0.5),
+              tester.getRect(titleFinder).top,
+              lessThan(resizedCover.top),
             );
             expect(
               resizedCover.width / resizedCover.height,
@@ -15433,23 +15514,19 @@ void main() {
       final coverRect = tester.getRect(coverFinder);
       final progressRect = tester.getRect(progressBarFinder);
 
-      // Progress bar is below the cover image
+      // Progress bar spans the unified bottom deck below the cover and right column
       expect(progressRect.top - coverRect.bottom, greaterThan(5));
       final leftRect = tester.getRect(
         find.byKey(const ValueKey('session_detail_cover_area')),
       );
-      expect(progressRect.center.dx, closeTo(leftRect.center.dx, 0.5));
-      expect(progressRect.width, closeTo(leftRect.width, 0.5));
-
-      // Right side contains subtitle panel and transport controls, but not progress bar
       final rightSideFinder = find.byKey(
         const ValueKey('session_detail_right_column'),
       );
       expect(rightSideFinder, findsWidgets);
-      expect(
-        tester.getRect(rightSideFinder).left - progressRect.right,
-        closeTo(12, 0.5),
-      );
+      final rightRect = tester.getRect(rightSideFinder);
+      expect(progressRect.left, lessThan(leftRect.left));
+      expect(progressRect.right, closeTo(rightRect.right, 0.5));
+      expect(rightRect.left - leftRect.right, greaterThan(20));
 
       final subtitleInRightSide = find.descendant(
         of: rightSideFinder,
@@ -15457,11 +15534,11 @@ void main() {
       );
       expect(subtitleInRightSide, findsOneWidget);
 
-      final controlsInRightSide = find.descendant(
-        of: rightSideFinder,
-        matching: find.byType(TransportPlaybackControlPanel),
+      final transportRect = tester.getRect(
+        find.byType(TransportPlaybackControlPanel),
       );
-      expect(controlsInRightSide, findsOneWidget);
+      expect(transportRect.top, greaterThan(progressRect.bottom));
+      expect(transportRect.right, closeTo(progressRect.right, 0.5));
 
       final progressInRightSide = find.descendant(
         of: rightSideFinder,
@@ -15542,11 +15619,11 @@ void main() {
     );
   }
 
-  for (final (platform, screenSize, isPortrait, showActions) in [
-    (TargetPlatform.android, const Size(1080, 2400), true, true),
+  for (final (platform, screenSize, isPortrait, isTabletLandscape) in [
+    (TargetPlatform.android, const Size(1080, 2400), true, false),
     (TargetPlatform.android, const Size(2400, 1080), false, false),
     (TargetPlatform.android, const Size(3000, 2100), false, true),
-    (TargetPlatform.windows, const Size(3840, 2400), false, true),
+    (TargetPlatform.windows, const Size(3840, 2400), false, false),
   ]) {
     for (final topInset in [0.0, 24.0]) {
       testWidgets('detail cover clears the close button on ${platform.name} '
@@ -15562,8 +15639,18 @@ void main() {
         );
         debugDefaultTargetPlatformOverride = platform;
         try {
-          tester.view.padding = FakeViewPadding(top: topInset * 3);
-          tester.view.viewPadding = FakeViewPadding(top: topInset * 3);
+          final horizontalSafeInset =
+              !isPortrait && platform == TargetPlatform.android ? 18.0 : 0.0;
+          tester.view.padding = FakeViewPadding(
+            top: topInset * 3,
+            left: horizontalSafeInset * 3,
+            right: horizontalSafeInset * 3,
+          );
+          tester.view.viewPadding = FakeViewPadding(
+            top: topInset * 3,
+            left: horizontalSafeInset * 3,
+            right: horizontalSafeInset * 3,
+          );
           addTearDown(tester.view.resetPadding);
           addTearDown(tester.view.resetViewPadding);
           final result = await _pumpSubtitleDetail(
@@ -15594,227 +15681,98 @@ void main() {
             findsNothing,
           );
           final buttonRect = tester.getRect(button);
+          final expectedLeft = platform == TargetPlatform.windows
+              ? 36.0
+              : isPortrait
+              ? AppSpacing.xl
+              : isTabletLandscape
+              ? 28.0
+              : 16.0;
           expect(
             buttonRect.left,
-            platform == TargetPlatform.windows ? AppSpacing.xl : 16,
-          );
-          final originalTop =
-              (platform == TargetPlatform.windows
-                  ? WindowsWindowTitleBar.height
-                  : isPortrait
-                  ? 0
-                  : topInset) +
-              6;
-          expect(
-            buttonRect.top,
-            !isPortrait &&
-                    showActions &&
-                    platform != TargetPlatform.windows &&
-                    originalTop < 48
-                ? 48
-                : originalTop,
+            closeTo(horizontalSafeInset + expectedLeft, 0.5),
           );
           expect(buttonRect.size, const Size.square(38));
           expect(
             tester.getRect(find.byType(SessionDetailContent)).top,
-            isPortrait ? buttonRect.bottom + 8 : 0,
+            isPortrait ? 12.0 : 0,
           );
-          final sleep = find.byKey(
-            const ValueKey('session_detail_sleep_button'),
+          expect(
+            find.byKey(const ValueKey('session_detail_sleep_button')),
+            findsNothing,
           );
-          final timer = find.byKey(
-            const ValueKey('session_detail_timer_button'),
+          expect(
+            find.byKey(const ValueKey('session_detail_timer_button')),
+            findsNothing,
           );
-          if (showActions) {
-            for (final action in [
-              if (platform != TargetPlatform.windows) sleep,
-              timer,
-            ]) {
-              expect(action, findsOneWidget);
-              final surface = find.ancestor(
-                of: action,
-                matching: find.byType(HeaderFloatingButton),
-              );
-              expect(surface, findsNothing);
-              expect(tester.getSize(action), const Size.square(38));
-              expect(tester.getRect(action).top, buttonRect.top);
-              expect(
-                tester
-                    .widget<IconButton>(action)
-                    .style!
-                    .backgroundColor!
-                    .resolve({}),
-                Colors.transparent,
-              );
-              expect(tester.widget<IconButton>(action).iconSize, 20);
-            }
-            final status = find.byIcon(Icons.speed_rounded);
-            expect(tester.getSize(status), Size.square(isPortrait ? 18 : 20));
-            if (isPortrait) {
-              final coverRect = tester.getRect(
-                find.byKey(
-                  const ValueKey('session_detail_cover_subtitle-session'),
-                ),
-              );
-              final statusRect = tester.getRect(status);
-              expect(statusRect.top, closeTo(coverRect.top + 8, 1));
-              expect(statusRect.right, lessThan(coverRect.right));
-              expect(statusRect.left, greaterThan(coverRect.center.dx));
-              expect(statusRect.bottom, lessThan(coverRect.bottom));
-              expect(statusRect.top, greaterThan(buttonRect.bottom));
-              expect(
-                tester.getRect(find.byType(SessionDetailContent)).top,
-                closeTo(buttonRect.bottom + 8, 0.01),
-              );
-            } else {
-              expect(tester.getRect(status).bottom, lessThan(buttonRect.top));
-            }
-            if (!isPortrait) {
-              final title = find.byKey(
-                const ValueKey('title_marquee_subtitle-session'),
-              );
-              expect(tester.getRect(title).top, greaterThan(buttonRect.bottom));
-            }
-            if (platform == TargetPlatform.windows) {
-              expect(sleep, findsNothing);
-              final mouse = await tester.createGesture(
-                kind: PointerDeviceKind.mouse,
-              );
-              await mouse.addPointer(location: Offset.zero);
-              await mouse.moveTo(tester.getCenter(timer));
-              await tester.pumpAndSettle();
-              expect(
-                find.descendant(
-                  of: timer,
-                  matching: find.byWidgetPredicate((widget) {
-                    if (widget is! DecoratedBox) return false;
-                    final decoration = widget.decoration;
-                    return decoration is ShapeDecoration &&
-                        decoration.shape is CircleBorder &&
-                        (decoration.color?.a ?? 0) > 0;
-                  }),
-                ),
-                findsNothing,
-              );
-              final hoverScale = tester
-                  .widgetList<Transform>(
-                    find.descendant(
-                      of: timer,
-                      matching: find.byType(Transform),
-                    ),
-                  )
-                  .where((transform) => !transform.transformHitTests)
-                  .fold<double>(1.0, (scale, t) => scale * t.transform.entry(0, 0));
-              expect(hoverScale, 1.0);
-              await mouse.removePointer();
-              await tester.pump();
-            } else {
-              expect(tester.widget<IconButton>(sleep).onPressed, isNull);
-              expect(
-                tester.getRect(timer).right,
-                lessThan(tester.getRect(sleep).left),
-              );
-            }
-            if (topInset == 0) {
-              await tester.tap(timer);
-              await tester.pumpAndSettle();
-              expect(find.byType(TimerTab), findsOneWidget);
-              await tester.tap(
-                find.text(
-                  result.fixture.languageProvider.tr('confirm_start_now'),
-                ),
-              );
-              await tester.pump();
-              await tester.pump(const Duration(milliseconds: 400));
-              expect(result.fixture.timer.state.active, isTrue);
-              Navigator.of(tester.element(find.byType(TimerTab))).pop();
-              await tester.pumpAndSettle();
-              final capsule = find.byKey(
-                const ValueKey('session_detail_timer_capsule'),
-              );
-              expect(timer, findsNothing);
-              expect(capsule, findsOneWidget);
-              expect(
-                find.descendant(
-                  of: capsule,
-                  matching: find.byType(HeaderFloatingSurface),
-                ),
-                findsNothing,
-              );
-              final countdownSurface = tester.widget<Material>(
-                find.descendant(of: capsule, matching: find.byType(Material)),
-              );
-              expect(countdownSurface.color, Colors.transparent);
-              final countdownColor = Theme.of(
-                tester.element(capsule),
-              ).colorScheme.primary;
-              expect(
-                tester
-                    .widget<Icon>(
-                      find.descendant(of: capsule, matching: find.byType(Icon)),
-                    )
-                    .color,
-                countdownColor,
-              );
-              final countdownText = tester.widget<Text>(
-                find.descendant(of: capsule, matching: find.byType(Text)),
-              );
-              expect(countdownText.data, isNotEmpty);
-              expect(countdownText.style!.color, countdownColor);
-              expect(
-                tester.widget<TimerCountdownCapsule>(capsule).remaining,
-                result.fixture.timer.state.remaining,
-              );
-              if (platform != TargetPlatform.windows) {
-                expect(
-                  tester.getRect(capsule).right,
-                  lessThan(tester.getRect(sleep).left),
-                );
-              }
-              await tester.tap(capsule);
-              await tester.pumpAndSettle();
-              expect(
-                tester
-                    .widget<TimerTab>(find.byType(TimerTab))
-                    .initialCompactDetail,
-                isTrue,
-              );
-              Navigator.of(tester.element(find.byType(TimerTab))).pop();
-              result.fixture.timer.cancelTimer();
-              await tester.pumpAndSettle();
-              expect(capsule, findsNothing);
-              expect(timer, findsOneWidget);
-              if (platform != TargetPlatform.windows) {
-                result.session.setOptimisticState(playing: true);
-                result.fixture.playbackService.syncSlice(
-                  activeSessions: [result.session],
-                  playingSessionCount: 1,
-                  focusedSessionId: result.session.id,
-                  coverGeneration: result.coverCache.generation,
-                  isInitialized: true,
-                );
-                await tester.pumpAndSettle();
-                await tester.tap(sleep);
-                await tester.pump();
-                await tester.pump(const Duration(milliseconds: 400));
-                expect(find.byType(BedtimeCanvasPage), findsOneWidget);
-                Navigator.of(
-                  tester.element(find.byType(BedtimeCanvasPage)),
-                ).pop();
-                result.session.setOptimisticState(playing: false);
-                result.fixture.playbackService.syncSlice(
-                  activeSessions: [result.session],
-                  playingSessionCount: 0,
-                  focusedSessionId: result.session.id,
-                  coverGeneration: result.coverCache.generation,
-                  isInitialized: true,
-                );
-                await tester.pumpAndSettle();
-              }
-            }
+          expect(
+            find.byKey(const ValueKey('session_detail_timer_capsule')),
+            findsNothing,
+          );
+          final title = find.byKey(
+            const ValueKey('title_marquee_subtitle-session'),
+          );
+          final titleRect = tester.getRect(title);
+          final status = find.byIcon(Icons.speed_rounded);
+          final compactStatus =
+              isPortrait ||
+              (platform == TargetPlatform.android && !isTabletLandscape);
+          expect(tester.getSize(status), Size.square(compactStatus ? 18 : 20));
+          final statusRect = tester.getRect(status);
+          expect(statusRect.center.dy, closeTo(titleRect.center.dy, 2.0));
+          expect(statusRect.left, greaterThanOrEqualTo(titleRect.right));
+          final coverFrame = find.descendant(
+            of: find.byType(SessionDetailPage),
+            matching: find.byType(CoverArtworkFrame),
+          );
+          final coverFrameRect = tester.getRect(coverFrame);
+          if (isPortrait) {
+            expect(buttonRect.top, closeTo(20.0, 0.5));
+            final coverRect = tester.getRect(
+              find.byKey(
+                const ValueKey('session_detail_cover_subtitle-session'),
+              ),
+            );
+            expect(coverRect.contains(buttonRect.topLeft), isTrue);
+            expect(coverRect.contains(buttonRect.bottomRight), isTrue);
+            expect(coverRect.contains(statusRect.topLeft), isTrue);
+            expect(
+              find.descendant(
+                of: coverFrame,
+                matching: find.byWidgetPredicate((widget) {
+                  if (widget is! DecoratedBox) return false;
+                  final decoration = widget.decoration;
+                  if (decoration is! BoxDecoration) return false;
+                  final gradient = decoration.gradient;
+                  return gradient is LinearGradient &&
+                      gradient.begin == Alignment.topCenter &&
+                      gradient.colors.last == Colors.transparent;
+                }),
+              ),
+              findsNothing,
+            );
+            expect(
+              tester.getRect(find.byType(SessionDetailContent)).top,
+              closeTo(12, 0.01),
+            );
           } else {
-            expect(timer, findsNothing);
-            expect(sleep, findsNothing);
+            final expectedLandscapeCloseTop = platform == TargetPlatform.windows
+                ? WindowsWindowTitleBar.height + 6.0
+                : isTabletLandscape
+                ? AppSpacing.sm
+                : 6.0;
+            expect(buttonRect.right, lessThan(coverFrameRect.left));
+            expect(buttonRect.top, closeTo(expectedLandscapeCloseTop, 0.5));
+            if (platform == TargetPlatform.windows) {
+              expect(
+                buttonRect.top,
+                greaterThanOrEqualTo(WindowsWindowTitleBar.height),
+              );
+              expect(
+                statusRect.top,
+                greaterThanOrEqualTo(WindowsWindowTitleBar.height),
+              );
+            }
           }
           final arrow = find.descendant(
             of: button,
@@ -15879,10 +15837,23 @@ void main() {
             final artwork = find.byKey(
               const ValueKey('artwork_subtitle-session'),
             );
+            final artworkRect = tester.getRect(artwork);
+            expect(artworkRect.top, closeTo(12, 0.01));
+            expect(artworkRect.contains(buttonRect.topLeft), isTrue);
+            expect(artworkRect.contains(buttonRect.bottomRight), isTrue);
+            await tester.tap(find.byIcon(Icons.tune_rounded));
+            await tester.pumpAndSettle();
+            final expandedTitleRect = tester.getRect(
+              find.byKey(const ValueKey('title_marquee_subtitle-session')),
+            );
             expect(
-              tester.getRect(artwork).top,
+              expandedTitleRect.top,
               greaterThanOrEqualTo(buttonRect.bottom),
             );
+            await tester.tap(
+              find.byKey(const ValueKey<String>('close_console_panel')),
+            );
+            await tester.pumpAndSettle();
           }
           if (!isPortrait) {
             final titleRect = tester.getRect(
@@ -15894,6 +15865,7 @@ void main() {
               find.byType(SegmentPanelPageHeader),
             );
             expect(menuHeaderRect.top, closeTo(titleRect.top, 0.5));
+            expect(buttonRect.right, lessThan(menuHeaderRect.left));
             await tester.tap(
               find.byKey(const ValueKey<String>('close_console_panel')),
             );
@@ -16212,25 +16184,17 @@ void main() {
       final titleRect = tester.getRect(
         find.byKey(const ValueKey('title_marquee_subtitle-session')),
       );
-      expect(
-        titleRect.top,
-        defaultTargetPlatform == TargetPlatform.android
-            ? closeTo(coverRect.top, 0.5)
-            : lessThan(coverRect.top),
+      expect(titleRect.top, lessThan(coverRect.top));
+      final primaryRect = tester.getRect(
+        find.byKey(const ValueKey('session_detail_primary_controls')),
       );
       expect(
-        tester.getRect(find.byType(TransportPlaybackControlPanel)).bottom,
-        closeTo(
-          tester
-                  .getRect(
-                    find.byKey(
-                      const ValueKey('session_detail_landscape_layout'),
-                    ),
-                  )
-                  .top +
-              progressRect.bottom,
-          0.5,
-        ),
+        tester.getRect(secondaryControlsFinder).center.dy,
+        closeTo(primaryRect.center.dy, 0.5),
+      );
+      expect(
+        tester.getRect(find.byType(TransportPlaybackControlPanel)).right,
+        closeTo(progressRect.right, 0.5),
       );
       expect(closeButton, findsOneWidget);
       final headerRect = tester.getRect(find.byType(SegmentPanelPageHeader));
@@ -16259,15 +16223,15 @@ void main() {
         decoration.border,
         Border.all(color: colors.outlineVariant.withValues(alpha: 0.55)),
       );
+      final closeRect = tester.getRect(
+        find.byKey(const ValueKey('session_detail_close_button')),
+      );
       expect(headerRect.top, closeTo(surfaceRect.top, 1));
       expect(tester.getRect(find.byType(SessionProgressBar)), progressRect);
       expect(surfaceRect.top, closeTo(titleRect.top, 0.5));
-      expect(surfaceRect.left, closeTo(progressRect.left, 0.5));
-      expect(surfaceRect.right, closeTo(progressRect.right, 0.5));
-      final primaryRect = tester.getRect(
-        find.byKey(const ValueKey('session_detail_primary_controls')),
-      );
-      expect(primaryRect.top - surfaceRect.bottom, closeTo(32, 0.5));
+      expect(surfaceRect.left, closeTo(closeRect.right + 10.0, 0.5));
+      expect(surfaceRect.right, greaterThan(coverRect.right));
+      expect(progressRect.top - surfaceRect.bottom, closeTo(8, 0.5));
       expect(surfaceRect.contains(headerRect.center), isTrue);
       final menuClip = tester.widget<ClipRRect>(
         find.ancestor(of: surface, matching: find.byType(ClipRRect)).first,
@@ -16392,14 +16356,23 @@ void main() {
           .evaluate()
           .map((element) => tester.getRect(find.byWidget(element.widget)))
           .toList();
-      for (final rect in buttonRects) {
-        expect(rect.width, closeTo(buttonRects.first.width, 0.001));
-        expect(rect.height, closeTo(buttonRects.first.height, 0.001));
-        expect(rect.center.dy, closeTo(buttonRects.first.center.dy, 0.001));
+      final sideButtonRects = [
+        buttonRects[0],
+        buttonRects[1],
+        buttonRects[3],
+        buttonRects[4],
+      ];
+      final playButtonRect = buttonRects[2];
+      for (final rect in sideButtonRects) {
+        expect(rect.width, closeTo(sideButtonRects.first.width, 0.001));
+        expect(rect.height, closeTo(sideButtonRects.first.height, 0.001));
+        expect(rect.center.dy, closeTo(playButtonRect.center.dy, 0.001));
       }
+      expect(playButtonRect.width, greaterThan(sideButtonRects.first.width));
+      expect(playButtonRect.height, closeTo(playButtonRect.width, 0.001));
       final progress = find.byType(SessionProgressBar);
       final progressRect = tester.getRect(progress);
-      expect(primaryRect.bottom, lessThan(progressRect.top));
+      expect(progressRect.bottom, lessThan(primaryRect.top));
       final sliderRect = tester.getRect(
         find.descendant(of: progress, matching: find.byType(Slider)),
       );
@@ -16414,7 +16387,7 @@ void main() {
       expect(remaining.left, greaterThan(sliderRect.right));
       expect(elapsed.center.dy, closeTo(sliderRect.center.dy, 0.5));
       expect(remaining.center.dy, closeTo(sliderRect.center.dy, 0.5));
-      expect(progressRect.top, closeTo(primaryRect.bottom + 4, 0.5));
+      expect(primaryRect.top, closeTo(progressRect.bottom + 6, 0.5));
     },
     variant: const TargetPlatformVariant({
       TargetPlatform.android,
@@ -16435,6 +16408,11 @@ void main() {
         const ValueKey('playback_secondary_controls'),
       );
       expect(secondaryControlsFinder, findsOneWidget);
+      final detailRect = tester.getRect(find.byType(SessionDetailPage));
+      expect(
+        tester.getRect(secondaryControlsFinder).center.dx,
+        closeTo(detailRect.center.dx, 0.5),
+      );
       final closeButton = find.byKey(
         const ValueKey('session_detail_close_button'),
       );
@@ -16472,7 +16450,7 @@ void main() {
         closeTo(432, 1),
       );
       expect(secondaryControlsFinder, findsNothing);
-      expect(closeButton, findsNothing);
+      expect(closeButton, findsOneWidget);
 
       await tester.tap(find.byKey(const ValueKey('close_console_panel')));
       await tester.pumpAndSettle();

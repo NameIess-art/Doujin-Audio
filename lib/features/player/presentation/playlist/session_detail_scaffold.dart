@@ -2,7 +2,7 @@ import '../playback_providers.dart';
 import 'dart:async';
 import 'dart:io';
 import 'dart:math' as math;
-import 'dart:ui' as ui show Image, ImageFilter;
+import 'dart:ui' as ui show DisplayFeatureType, Image, ImageFilter;
 
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
@@ -23,11 +23,8 @@ import '../../../../core/widgets/app_buttons.dart';
 import '../../application/playback_session_snapshot.dart';
 import '../../application/playback_subtitle_service.dart';
 import '../../application/subtitle_overlay_controller.dart';
-import '../bedtime_canvas_page.dart';
-import '../timer_tab.dart';
 import 'playlist_media_widgets.dart';
 import 'playlist_progress_widgets.dart';
-import 'playlist_volume_timer_widgets.dart';
 import '../../../../core/media/music_track.dart';
 import '../../../library/presentation/library_providers.dart';
 import '../../../../core/widgets/async_cover_image.dart';
@@ -379,66 +376,50 @@ class _SessionDetailScaffoldState extends ConsumerState<SessionDetailScaffold>
     final isWindows = defaultTargetPlatform == TargetPlatform.windows;
     final isLandscape =
         isWindows || MediaQuery.orientationOf(context) == Orientation.landscape;
+    final viewSize = MediaQuery.sizeOf(context);
     final phoneLandscape =
-        !isWindows &&
-        isLandscape &&
-        MediaQuery.sizeOf(context).shortestSide < 600;
-    final showHeaderActions = !phoneLandscape;
-    final topBarHeight = isWindows ? 48.0 : 40.0;
-    // Portrait detail is immersive; the shell's retained status-bar inset
-    // belongs to the page behind it, not this header and cover.
-    final topInset = isLandscape ? MediaQuery.paddingOf(context).top : 0.0;
-    final closeTop =
-        (isWindows
-            ? WindowsWindowTitleBar.height
-            : topInset) +
-        AppPageHeaderMetrics.padding.top;
-    // Landscape keeps status icons above the added shortcuts.
-    final headerTop = !isLandscape || phoneLandscape || isWindows
-        ? closeTop
-        : math.max(closeTop, topBarHeight + 8);
-    final landscapeContentTop = showHeaderActions
-        ? math.max(
-            topBarHeight,
-            headerTop + AppPageHeaderMetrics.buttonSize + 8,
-          )
-        : topBarHeight;
+        !isWindows && isLandscape && viewSize.shortestSide < 600;
+    final compactLandscape =
+        isLandscape && (phoneLandscape || viewSize.height < 520);
+    final topCutoutInset = !isWindows && !isLandscape
+        ? MediaQuery.displayFeaturesOf(context)
+              .where(
+                (feature) =>
+                    feature.type == ui.DisplayFeatureType.cutout &&
+                    feature.bounds.top <= 4,
+              )
+              .fold<double>(
+                0.0,
+                (maxBottom, feature) =>
+                    math.max(maxBottom, feature.bounds.bottom),
+              )
+        : 0.0;
+    // Portrait and Android landscape detail routes are immersive; ignore
+    // transient status-bar insets while still clearing physical top cutouts.
+    final portraitCoverTop = topCutoutInset > 0 ? topCutoutInset + 8.0 : 12.0;
+    final portraitCloseTop = portraitCoverTop + AppSpacing.xs;
+    final landscapeCloseTop = isWindows
+        ? WindowsWindowTitleBar.height + AppPageHeaderMetrics.padding.top
+        : phoneLandscape
+        ? AppPageHeaderMetrics.padding.top
+        : AppSpacing.sm;
+    final landscapeContentTop = isWindows
+        ? WindowsWindowTitleBar.height + (compactLandscape ? 8.0 : 16.0)
+        : (phoneLandscape ? 12.0 : 20.0);
     final closeButton = AppOverlayIconButton(
       key: const ValueKey('session_detail_close_button'),
       onPressed: onClose,
       tooltip: i18n.tr('close'),
       icon: const Icon(Icons.keyboard_arrow_down_rounded),
     );
-    final headerActionStyle = appIconButtonStyle(
-      IconButton.styleFrom(
-        fixedSize: const Size.square(38),
-        minimumSize: const Size.square(38),
-        maximumSize: const Size.square(38),
-        visualDensity: VisualDensity.standard,
-        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-        backgroundColor: Colors.transparent,
-        shape: const CircleBorder(),
-      ),
-    );
-    final sleepButton = Consumer(
-      builder: (context, ref, _) {
-        final hasPlayingAudio = ref.watch(
-          playlistHeaderUiProvider.select(
-            (state) => state.hasPlayingAudioSession,
-          ),
-        );
-        return IconButton(
-          key: const ValueKey('session_detail_sleep_button'),
-          style: headerActionStyle,
-          onPressed: hasPlayingAudio
-              ? () => unawaited(BedtimeCanvasPage.open(context))
-              : null,
-          icon: const Icon(Icons.bedtime_outlined),
-          tooltip: i18n.tr('sleep_mode'),
-          iconSize: 20,
-          padding: EdgeInsets.zero,
-        );
-      },
+    final closeButtonFade = AnimatedOpacity(
+      key: const ValueKey('session_detail_close_fade'),
+      opacity: _coverOverlaysVisible ? 1 : 0,
+      duration: MediaQuery.disableAnimationsOf(context)
+          ? Duration.zero
+          : kAppFadeDuration,
+      curve: kAppFadeCurve,
+      child: closeButton,
     );
 
     final track = widget.track;
@@ -447,6 +428,78 @@ class _SessionDetailScaffoldState extends ConsumerState<SessionDetailScaffold>
     final isDark = theme.brightness == Brightness.dark;
     final library = ref.read(libraryFacadeProvider);
     final allowVerticalDismiss = !isWindows && !isLandscape;
+    final statusIndicators = Consumer(
+      builder: (context, ref, child) {
+        final settings = ref.watch(
+          subtitleSettingsProvider.select(
+            (state) => (
+              state.isShowEnabled(session.id),
+              state.isGlobalEnabled(session.id),
+            ),
+          ),
+        );
+        final transport = ref.watch(
+          sessionDetailTransportProvider(session.id).select(
+            (state) => state == null
+                ? null
+                : (
+                    channelSwapEnabled: state.channelSwapEnabled,
+                    audioEffects: state.audioEffects,
+                    speed: state.speed,
+                  ),
+          ),
+        );
+        final badges = sessionFeatureBadgeVisibility(
+          showSubtitles: _hasSubtitle && settings.$1 && settings.$2,
+          channelSwapEnabled:
+              transport?.channelSwapEnabled ?? session.channelSwapEnabled,
+          audioEffects: transport?.audioEffects ?? session.audioEffects,
+          speed: transport?.speed ?? session.speed,
+        );
+        final reducedMotion = MediaQuery.disableAnimationsOf(context);
+        final iconSize = isLandscape && !compactLandscape ? 20.0 : 18.0;
+        final spacing = isLandscape ? 8.0 : 6.0;
+        Widget badgeIcon(IconData icon) => Padding(
+          padding: EdgeInsets.only(left: spacing),
+          child: Icon(icon, size: iconSize),
+        );
+
+        return Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            for (final badge in badges.entries)
+              if (reducedMotion) ...[
+                if (badge.value) badgeIcon(badge.key),
+              ] else
+                TweenAnimationBuilder<double>(
+                  key: ValueKey(badge.key),
+                  tween: Tween(begin: 0, end: badge.value ? 1 : 0),
+                  duration: kAppFadeDuration,
+                  curve: kAppFadeCurve,
+                  child: badgeIcon(badge.key),
+                  builder: (context, progress, child) {
+                    if (progress == 0) {
+                      return const SizedBox.shrink();
+                    }
+                    final badgeWidth = iconSize + spacing;
+                    return ClipRect(
+                      child: SizedBox(
+                        width: (badgeWidth * progress).roundToDouble(),
+                        height: iconSize,
+                        child: OverflowBox(
+                          alignment: Alignment.centerRight,
+                          minWidth: badgeWidth,
+                          maxWidth: badgeWidth,
+                          child: Opacity(opacity: progress, child: child),
+                        ),
+                      ),
+                    );
+                  },
+                ),
+          ],
+        );
+      },
+    );
     final content = Material(
       color: cs.surface,
       animationDuration: Duration.zero,
@@ -469,110 +522,12 @@ class _SessionDetailScaffoldState extends ConsumerState<SessionDetailScaffold>
             child: AppPageContentTransition(
               child: LayoutBuilder(
                 builder: (context, constraints) {
-                  final statusIndicators = Align(
-                    alignment: Alignment.topCenter,
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 8),
-                      child: Consumer(
-                        builder: (context, ref, child) {
-                          final settings = ref.watch(
-                            subtitleSettingsProvider.select(
-                              (state) => (
-                                state.isShowEnabled(session.id),
-                                state.isGlobalEnabled(session.id),
-                              ),
-                            ),
-                          );
-                          final transport = ref.watch(
-                            sessionDetailTransportProvider(session.id).select(
-                              (state) => state == null
-                                  ? null
-                                  : (
-                                      channelSwapEnabled:
-                                          state.channelSwapEnabled,
-                                      audioEffects: state.audioEffects,
-                                      speed: state.speed,
-                                    ),
-                            ),
-                          );
-                          final badges = sessionFeatureBadgeVisibility(
-                            showSubtitles:
-                                _hasSubtitle && settings.$1 && settings.$2,
-                            channelSwapEnabled:
-                                transport?.channelSwapEnabled ??
-                                session.channelSwapEnabled,
-                            audioEffects:
-                                transport?.audioEffects ?? session.audioEffects,
-                            speed: transport?.speed ?? session.speed,
-                          );
-                          final reducedMotion = MediaQuery.disableAnimationsOf(
-                            context,
-                          );
-                          final iconSize = isLandscape ? 20.0 : 18.0;
-                          final spacing = isLandscape ? 8.0 : 6.0;
-                          final color = isLandscape
-                              ? sessionDetailForeground(
-                                  cs,
-                                  SessionDetailForegroundLevel.muted,
-                                )
-                              : Colors.white;
-                          Widget badgeIcon(IconData icon) => Padding(
-                            padding: EdgeInsets.only(right: spacing),
-                            child: Icon(icon, size: iconSize, color: color),
-                          );
-
-                          return Row(
-                            children: [
-                              Expanded(
-                                child: SizedBox(
-                                  height: isLandscape ? topBarHeight : 18,
-                                ),
-                              ),
-                              for (final badge in badges.entries)
-                                if (reducedMotion) ...[
-                                  if (badge.value) badgeIcon(badge.key),
-                                ] else
-                                  TweenAnimationBuilder<double>(
-                                    key: ValueKey(badge.key),
-                                    tween: Tween(
-                                      begin: 0,
-                                      end: badge.value ? 1 : 0,
-                                    ),
-                                    duration: kAppFadeDuration,
-                                    curve: kAppFadeCurve,
-                                    child: badgeIcon(badge.key),
-                                    builder: (context, progress, child) {
-                                      if (progress == 0) {
-                                        return const SizedBox.shrink();
-                                      }
-                                      return ClipRect(
-                                        child: Align(
-                                          alignment: Alignment.centerRight,
-                                          widthFactor: progress,
-                                          heightFactor: 1,
-                                          child: Opacity(
-                                            opacity: progress,
-                                            child: child,
-                                          ),
-                                        ),
-                                      );
-                                    },
-                                  ),
-                            ],
-                          );
-                        },
-                      ),
-                    ),
-                  );
                   return Stack(
                     fit: StackFit.expand,
                     children: [
-                      if (isLandscape) statusIndicators,
                       Positioned.fill(
                         key: const ValueKey('session_detail_content_layer'),
-                        top: isLandscape
-                            ? 0
-                            : headerTop + AppPageHeaderMetrics.buttonSize + 8,
+                        top: isLandscape ? 0 : portraitCoverTop,
                         child: Consumer(
                           builder: (context, ref, child) {
                             final effectiveCoverPreview =
@@ -596,55 +551,21 @@ class _SessionDetailScaffoldState extends ConsumerState<SessionDetailScaffold>
                               coverPreview: effectiveCoverPreview,
                               coverPreviewHighRes: coverPreviewHighRes,
                               coverLanded: _coverOverlaysVisible,
-                              // Creating the Android platform view can contend
-                              // with the entrance. Retain it for the exit.
-                              mountVideoSurface:
-                                  defaultTargetPlatform !=
-                                      TargetPlatform.android ||
-                                  _coverOverlaysVisible,
+                              // Keep the poster through entry while the native
+                              // surface is still unmounted. Retain it for exit.
+                              mountVideoSurface: _coverOverlaysVisible,
                             );
 
-                            final artwork = Stack(
-                              fit: StackFit.expand,
-                              children: [
-                                artworkWidget,
-                                if (!isLandscape)
-                                  Positioned(
-                                    top: 8,
-                                    left: 0,
-                                    right: 0,
-                                    child: IgnorePointer(
-                                      child: AnimatedOpacity(
-                                        opacity: _coverOverlaysVisible ? 1 : 0,
-                                        duration:
-                                            MediaQuery.disableAnimationsOf(
-                                              context,
-                                            )
-                                            ? Duration.zero
-                                            : kAppFadeDuration,
-                                        curve: kAppFadeCurve,
-                                        child: IconTheme.merge(
-                                          data: const IconThemeData(
-                                            shadows: [
-                                              Shadow(
-                                                color: Color(0xA6000000),
-                                                blurRadius: 5,
-                                              ),
-                                            ],
-                                          ),
-                                          child: statusIndicators,
-                                        ),
-                                      ),
-                                    ),
-                                  ),
-                              ],
-                            );
-
+                            final landscapeHorizontalPadding = compactLandscape
+                                ? 16.0
+                                : isWindows
+                                ? 36.0
+                                : 28.0;
                             final detailPadding = EdgeInsets.fromLTRB(
-                              isLandscape ? 8 : 28,
+                              isLandscape ? landscapeHorizontalPadding : 20,
                               isLandscape ? landscapeContentTop : 0,
-                              isLandscape ? 8 : 28,
-                              isLandscape ? 16 : 8,
+                              isLandscape ? landscapeHorizontalPadding : 20,
+                              isLandscape ? (compactLandscape ? 12 : 24) : 16,
                             );
                             final subtitleSettings = ref.watch(
                               subtitleSettingsProvider.select(
@@ -661,7 +582,12 @@ class _SessionDetailScaffoldState extends ConsumerState<SessionDetailScaffold>
                               segmentPanelExpandedNotifier:
                                   widget.segmentPanelExpandedNotifier,
                               isLandscape: isLandscape,
-                              artworkWidget: artwork,
+                              artworkWidget: artworkWidget,
+                              landscapeCloseButton: isLandscape
+                                  ? closeButtonFade
+                                  : null,
+                              landscapeCloseTop: landscapeCloseTop,
+                              statusIndicators: statusIndicators,
                               detailPadding: detailPadding,
                               hasSubtitle: _hasSubtitle,
                               subtitleEnabled: subtitleSettings.$1,
@@ -697,101 +623,12 @@ class _SessionDetailScaffoldState extends ConsumerState<SessionDetailScaffold>
               ),
             ),
           ),
-          Positioned(
-            top: headerTop,
-            left: isWindows ? AppSpacing.xl : AppPageHeaderMetrics.padding.left,
-            right: showHeaderActions
-                ? AppPageHeaderMetrics.padding.right
-                : null,
-            child: ValueListenableBuilder<bool>(
-              valueListenable: widget.segmentPanelExpandedNotifier,
-              builder: (context, expanded, child) =>
-                  (expanded && !isLandscape) ? const SizedBox.shrink() : child!,
-              child: AnimatedOpacity(
-                key: const ValueKey('session_detail_close_fade'),
-                opacity: _coverOverlaysVisible ? 1 : 0,
-                duration: MediaQuery.disableAnimationsOf(context)
-                    ? Duration.zero
-                    : kAppFadeDuration,
-                curve: kAppFadeCurve,
-                child: !showHeaderActions
-                    ? closeButton
-                    : Row(
-                        children: [
-                          closeButton,
-                          const Spacer(),
-                          Consumer(
-                            builder: (context, ref, _) {
-                              final timer = ref.watch(playlistHeaderUiProvider);
-                              void openTimer() {
-                                showTimerSettingsPanel(
-                                  context,
-                                  initialCompactDetail:
-                                      timer.timerDuration != null,
-                                );
-                              }
-
-                              final Widget timerChild;
-                              if (timer.hasTimer) {
-                                timerChild = RepaintBoundary(
-                                  key: const ValueKey<String>(
-                                    'session_detail_timer_capsule_slot',
-                                  ),
-                                  child: Consumer(
-                                    builder: (context, ref, _) {
-                                      final timerRemaining = ref.watch(
-                                        playlistTimerRemainingUiProvider,
-                                      );
-                                      return TimerCountdownCapsule(
-                                        key: const ValueKey(
-                                          'session_detail_timer_capsule',
-                                        ),
-                                        showBackground: false,
-                                        remaining:
-                                            timerRemaining ??
-                                            timer.timerDuration ??
-                                            Duration.zero,
-                                        active: timer.timerActive,
-                                        autoResumeAt: timer.autoResumeAt,
-                                        onTap: openTimer,
-                                      );
-                                    },
-                                  ),
-                                );
-                              } else {
-                                timerChild = IconButton(
-                                  key: const ValueKey(
-                                    'session_detail_timer_button',
-                                  ),
-                                  onPressed: openTimer,
-                                  style: headerActionStyle,
-                                  icon: const Icon(Icons.timer_rounded),
-                                  tooltip: i18n.tr('timer'),
-                                  iconSize: 20,
-                                  padding: EdgeInsets.zero,
-                                );
-                              }
-                              return AnimatedSwitcher(
-                                duration: MediaQuery.disableAnimationsOf(
-                                  context,
-                                )
-                                    ? Duration.zero
-                                    : kAppMotionFast,
-                                switchInCurve: kAppSpringCurve,
-                                switchOutCurve: Curves.easeInCubic,
-                                child: timerChild,
-                              );
-                            },
-                          ),
-                          if (!isWindows) ...[
-                            const SizedBox(width: 8),
-                            sleepButton,
-                          ],
-                        ],
-                      ),
-              ),
+          if (!isLandscape)
+            Positioned(
+              top: portraitCloseTop,
+              left: AppSpacing.xl,
+              child: closeButtonFade,
             ),
-          ),
         ],
       ),
     );

@@ -42,7 +42,10 @@ class _WindowsPrimaryScrollControllerState
 
 /// Smooths Windows wheel input while retaining the standard scroll position elsewhere.
 class WindowsSmoothScrollController extends ScrollController {
-  WindowsSmoothScrollController({super.keepScrollOffset});
+  WindowsSmoothScrollController({
+    super.initialScrollOffset,
+    super.keepScrollOffset,
+  });
 
   bool get isWheelScrolling =>
       positions.length == 1 &&

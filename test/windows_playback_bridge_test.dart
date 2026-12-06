@@ -10,11 +10,13 @@ import 'package:doujin_audio/features/player/application/native_playback_reposit
 import 'package:doujin_audio/features/player/application/playback_command_coordinator.dart';
 import 'package:doujin_audio/features/player/application/windows_playback_bridge.dart';
 import 'package:doujin_audio/features/player/application/playback_session.dart';
+import 'package:doujin_audio/features/player/presentation/session_video_surface.dart';
 import 'package:doujin_audio/features/player/domain/audio_effects.dart';
 import 'package:doujin_audio/features/player/domain/playback_persistence_repository.dart';
 import 'package:doujin_audio/features/player/domain/playback_mode.dart'
     as playback;
 import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter/foundation.dart';
 import 'package:media_kit/media_kit.dart';
@@ -1569,6 +1571,58 @@ void main() {
       expect(players.last.state.volume, 140);
       expect(players.last.state.rate, 1.2);
     },
+  );
+
+  testWidgets(
+    'a video player opened while hidden can shut down without another frame',
+    (tester) async {
+      const sessionId = 'background-video';
+      await tester.runAsync(() async {
+        final prepared = await bridge.prepareSession(
+          sessionId: sessionId,
+          uri: Uri.parse('https://example.com/clip.mp4'),
+          title: 'Clip',
+        );
+        expect(prepared.isOk, isTrue);
+      });
+      await tester.pumpWidget(
+        NativeSessionVideoSurface(
+          sessionId: sessionId,
+          nativeRepository: NativePlaybackRepository(bridge: bridge),
+        ),
+      );
+      expect(bridge.playerForSession(sessionId), isNull);
+
+      final lifecycle = tester.binding.lifecycleState;
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+      try {
+        await tester.runAsync(() async {
+          final opened = bridge.snapshots.firstWhere(
+            (snapshot) => snapshot.sessionId == sessionId,
+          );
+          final played = await bridge.play(sessionId);
+          expect(played.isOk, isTrue);
+          await opened.timeout(const Duration(seconds: 1));
+          await Future<void>.delayed(Duration.zero);
+          final platform = players.single;
+          try {
+            await bridge.dispose().timeout(const Duration(seconds: 1));
+            expect(platform.disposed, isTrue);
+            expect(platform.isVideoControllerAttached, isFalse);
+          } finally {
+            // Release the fake player if the regression blocks its command queue.
+            if (!platform.videoControllerCompleter.isCompleted) {
+              platform.videoControllerCompleter.complete();
+            }
+          }
+        });
+      } finally {
+        tester.binding.handleAppLifecycleStateChanged(
+          lifecycle ?? AppLifecycleState.resumed,
+        );
+      }
+    },
+    skip: !Platform.isWindows,
   );
 
   for (final useLocalPath in [false, true]) {

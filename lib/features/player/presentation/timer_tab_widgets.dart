@@ -130,15 +130,14 @@ class _ModeSelector extends ConsumerWidget {
 }
 
 class _TimerPanelCard extends StatelessWidget {
-  const _TimerPanelCard({required this.child, this.accentColor});
+  const _TimerPanelCard({required this.child, this.border});
 
   final Widget child;
-  final Color? accentColor;
+  final Border? border;
 
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
-    final accent = accentColor ?? cs.primary;
 
     return DecoratedBox(
       decoration: BoxDecoration(
@@ -146,9 +145,7 @@ class _TimerPanelCard extends StatelessWidget {
           AppDesignTokens.of(context).radiusOverlay,
         ),
         color: cs.surfaceContainerLow,
-        border: accentColor == null
-            ? null
-            : Border.all(color: accent, width: 1.5),
+        border: border,
       ),
       child: child,
     );

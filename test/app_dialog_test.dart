@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:doujin_audio/app/theme/app_design_tokens.dart';
+import 'package:doujin_audio/core/widgets/app_bottom_sheet.dart';
 import 'package:doujin_audio/core/widgets/app_buttons.dart';
 import 'package:doujin_audio/core/widgets/app_dialog.dart';
 import 'package:doujin_audio/core/widgets/app_glass_surface.dart';
@@ -74,7 +75,12 @@ void main() {
     );
   });
 
-  for (final overlay in ['Dialog', 'Overlay panel', 'Dropdown']) {
+  for (final overlay in [
+    'Dialog',
+    'Overlay panel',
+    'Dropdown',
+    'Bottom sheet',
+  ]) {
     testWidgets(
       '$overlay blurs only the page behind it',
       (tester) async {
@@ -137,16 +143,21 @@ void main() {
                                 ),
                               )
                             : TextButton(
-                                onPressed: () => overlay == 'Overlay panel'
-                                    ? showAppOverlayPanel<void>(
-                                        context: context,
-                                        mobileAlignment: Alignment.center,
-                                        builder: (_) => foreground,
-                                      )
-                                    : showAppDialog<void>(
-                                        context: context,
-                                        builder: (_) => foreground,
-                                      ),
+                                onPressed: () => switch (overlay) {
+                                  'Overlay panel' => showAppOverlayPanel<void>(
+                                    context: context,
+                                    mobileAlignment: Alignment.center,
+                                    builder: (_) => foreground,
+                                  ),
+                                  'Bottom sheet' => AppBottomSheet.show<void>(
+                                    context: context,
+                                    builder: (_) => foreground,
+                                  ),
+                                  _ => showAppDialog<void>(
+                                    context: context,
+                                    builder: (_) => foreground,
+                                  ),
+                                },
                                 child: const Text('Open'),
                               ),
                       ),

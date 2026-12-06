@@ -6017,8 +6017,12 @@ void main() {
       tester.view.physicalSize = landscape;
       await _pumpMainScreenAnimations(tester);
 
-      await tester.tap(
+      expect(
         find.byKey(const ValueKey('session_detail_sleep_button')),
+        findsNothing,
+      );
+      unawaited(
+        BedtimeCanvasPage.open(tester.element(find.byType(SessionDetailPage))),
       );
       await _pumpMainScreenAnimations(tester);
       final canvas = find.byType(BedtimeCanvasPage);
@@ -6643,7 +6647,7 @@ void main() {
         ['SystemUiMode.immersiveSticky'],
       );
       // The immersive header ignores the shell's retained status-bar inset.
-      expect(tester.getRect(find.byType(SessionDetailContent)).top, 52);
+      expect(tester.getRect(find.byType(SessionDetailContent)).top, 12);
       tester.view.physicalSize = const Size(1400, 800);
       tester.view.padding = const FakeViewPadding(top: 24);
       tester.view.viewPadding = const FakeViewPadding(top: 24);
@@ -6652,7 +6656,12 @@ void main() {
         const ValueKey('session_detail_close_button'),
       );
       final closeRect = tester.getRect(closeButton);
-      expect(closeRect.topLeft, const Offset(16, 48));
+      final coverRect = tester.getRect(
+        find.byKey(const ValueKey('session_detail_cover_area')),
+      );
+      expect(closeRect.left, closeTo(28.0, 0.5));
+      expect(closeRect.right, lessThan(coverRect.left));
+      expect(closeRect.top, closeTo(AppSpacing.sm, 0.5));
       expect(tester.getRect(find.byType(SessionDetailContent)).top, 0);
       final rightColumnRect = tester.getRect(
         find.byKey(const ValueKey('session_detail_right_column')),
@@ -6669,7 +6678,7 @@ void main() {
       tester.view.padding = const FakeViewPadding(top: 32);
       tester.view.viewPadding = const FakeViewPadding(top: 32);
       await tester.pumpAndSettle();
-      expect(tester.getRect(find.byType(SessionDetailContent)).top, 52);
+      expect(tester.getRect(find.byType(SessionDetailContent)).top, 12);
       expect(
         platformCalls
             .where((call) => call.method == 'SystemChrome.setEnabledSystemUIMode')
@@ -6770,7 +6779,7 @@ void main() {
         final closeRect = tester.getRect(
           find.byKey(const ValueKey('session_detail_close_button')),
         );
-        expect(closeRect.topLeft, const Offset(16, 48));
+        expect(closeRect.topLeft, const Offset(AppSpacing.lg, AppSpacing.sm));
         expect(closeRect.size, referenceRect.size);
         expect(tester.getRect(find.byType(SessionDetailContent)), contentRect);
         expect(tester.getRect(title), titleRect);

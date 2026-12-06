@@ -1,10 +1,13 @@
 part of 'timer_tab.dart';
 
 extension _TimerTabDetailBody on _TimerTabState {
-  Widget _buildCompactSheetFrame({required Widget child, Color? accentColor}) {
+  Widget _buildCompactSheetFrame({
+    required Widget child,
+    required Border border,
+  }) {
     return SizedBox.expand(
       key: const ValueKey('timer_compact_panel'),
-      child: _TimerPanelCard(accentColor: accentColor, child: child),
+      child: _TimerPanelCard(border: border, child: child),
     );
   }
 
@@ -31,7 +34,7 @@ extension _TimerTabDetailBody on _TimerTabState {
         : cs.primary;
 
     return _buildCompactSheetFrame(
-      accentColor: detailAccent,
+      border: Border.all(color: detailAccent, width: 1.5),
       child: Padding(
         padding: const EdgeInsets.all(14),
         child: Column(

@@ -7,6 +7,7 @@ import 'package:flutter/physics.dart';
 
 import '../../app/theme/app_styles.dart';
 import 'app_buttons.dart';
+import 'app_dialog.dart';
 import 'app_transitions.dart';
 import 'windows_smooth_scroll_controller.dart';
 
@@ -220,6 +221,28 @@ class _AppBottomSheetRoute<T> extends ModalBottomSheetRoute<T> {
 
   @override
   Curve get barrierCurve => kAppFadeCurve;
+
+  @override
+  Widget buildModalBarrier() {
+    final barrier = super.buildModalBarrier();
+    if (offstage) return barrier;
+
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        IgnorePointer(
+          child: AppModalBackground(
+            animation: animation!,
+            showScrim: false,
+            curve: barrierCurve,
+            reverseCurve: barrierCurve,
+            blurReverseCurve: barrierCurve,
+          ),
+        ),
+        barrier,
+      ],
+    );
+  }
 
   @override
   Simulation? createSimulation({required bool forward}) {

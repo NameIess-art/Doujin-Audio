@@ -371,7 +371,16 @@ extension _TimerTabBody on _TimerTabState {
       );
 
       if (compactMode) {
-        return _buildCompactSheetFrame(child: content);
+        return _buildCompactSheetFrame(
+          border: Border.all(
+            color: appOverlayBorderColor(
+              cs,
+              AppDesignTokens.of(context),
+              elevated: true,
+            ),
+          ),
+          child: content,
+        );
       }
       return _TimerPanelCard(child: content);
     }

@@ -6,7 +6,6 @@ import 'package:doujin_audio/app/presentation/app_orientation_controller.dart';
 import 'package:doujin_audio/app/presentation/app_presentation_providers.dart';
 import 'package:doujin_audio/app/presentation/windows_window_title_bar.dart';
 import 'package:doujin_audio/app/state/app_runtime_providers.dart';
-import 'package:doujin_audio/app/theme/app_styles.dart';
 import 'package:doujin_audio/app/theme/theme_provider.dart';
 import 'package:doujin_audio/core/media/audio_detail.dart';
 import 'package:doujin_audio/core/media/cover_image_resolution.dart';
@@ -217,6 +216,122 @@ void main() {
   );
 
   testWidgets(
+    'an undecoded source cover uses the sheet entrance and defers cover decoding',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = defaultTargetPlatform == TargetPlatform.android
+          ? const Size(450, 900)
+          : const Size(1280, 800);
+      addTearDown(tester.view.reset);
+      final interaction = UiInteractionCoordinator.instance;
+      interaction.resetForTest();
+      addTearDown(interaction.resetForTest);
+      releaseRetainedCoverImages();
+      addTearDown(releaseRetainedCoverImages);
+      final observer = UiInteractionNavigatorObserver();
+      addTearDown(observer.dispose);
+
+      final cover = File('assets/icons/app_mark_light.png').absolute;
+      final imageProvider = FileImage(cover);
+      await imageProvider.evict();
+      final fixture = AppRuntimeWidgetTestFixture(
+        providedNotificationService: PlaybackNotificationService(
+          notificationsPlatformService: NotificationsPlatformService(
+            isWindowsOverride: false,
+          ),
+        ),
+        coverArtworkCacheService: _ResolvedCoverCache(cover.path),
+        configureSettingsRepository: (settings) {
+          settings.coverImageResolution = CoverImageResolution.original;
+          settings.syncSlice();
+        },
+      );
+      addTearDown(fixture.dispose);
+      final track = testMusicTrack(
+        name: 'Cold cover',
+        path: '/music/cold/track.mp3',
+        groupKey: '/music/cold',
+        groupTitle: 'Cold',
+      );
+      fixture.library.addTracks([track], persist: false);
+      final session = fixture.playback.createTrackSession(track);
+      addTearDown(session.shutdown);
+      fixture.playbackService.syncSlice(
+        activeSessions: [session],
+        playingSessionCount: 0,
+        focusedSessionId: session.id,
+        coverGeneration: 0,
+        isInitialized: true,
+      );
+      const homeKey = ValueKey('detail_source_placeholder_home');
+      final anchorKey = GlobalKey<SessionCoverAnchorState>();
+      await tester.pumpWidget(
+        fixture.build(
+          Scaffold(
+            key: homeKey,
+            body: Center(
+              child: SessionCoverAnchor(
+                key: anchorKey,
+                sessionId: session.id,
+                radius: 8,
+                child: const SizedBox.square(
+                  dimension: 64,
+                  child: ColoredBox(color: Colors.grey),
+                ),
+              ),
+            ),
+          ),
+          navigatorObservers: [observer],
+        ),
+      );
+      expect(anchorKey.currentState!.bounds(), isNotNull);
+      expect(anchorKey.currentState!.decodedImage, isNull);
+      final origin = tester.element(find.byKey(homeKey));
+      final route = buildSessionDetailRoute(
+        sessionId: session.id,
+        coverOrigin: origin,
+      );
+      final imageCache = PaintingBinding.instance.imageCache;
+      expect(imageCache.statusForKey(imageProvider).tracked, isFalse);
+      unawaited(Navigator.of(origin).push(route));
+      await tester.pump();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+
+      expect(route.animation!.status, AnimationStatus.forward);
+      expect(
+        find.byKey(const ValueKey('session_detail_cover_flight')),
+        findsNothing,
+      );
+      final slide = find.ancestor(
+        of: find.byType(SessionDetailPage),
+        matching: find.byType(SlideTransition),
+      );
+      expect(
+        tester.widget<SlideTransition>(slide.first).position.value.dy,
+        greaterThan(0),
+      );
+      expect(imageCache.statusForKey(imageProvider).tracked, isFalse);
+      await tester.pumpAndSettle();
+      await pumpUntilFound(
+        tester,
+        find.descendant(
+          of: find.byKey(ValueKey('session_detail_cover_${session.id}')),
+          matching: find.byWidgetPredicate(
+            (widget) => widget is RawImage && widget.image != null,
+          ),
+        ),
+      );
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump(const Duration(seconds: 6));
+    },
+    variant: const TargetPlatformVariant({
+      TargetPlatform.android,
+      TargetPlatform.windows,
+    }),
+  );
+
+  testWidgets(
     'video detail keeps credits inside the cover and switches to the selected folder image',
     (tester) async {
       SharedPreferences.setMockInitialValues({});
@@ -330,12 +445,20 @@ void main() {
   );
 
   testWidgets(
-    'Android video detail mounts the surface after entry and retains it during exit',
+    'video detail mounts the surface after entry and retains it during exit',
     (tester) async {
-      tester.view.physicalSize = const Size(450, 900);
+      tester.view.physicalSize = defaultTargetPlatform == TargetPlatform.android
+          ? const Size(450, 900)
+          : const Size(1280, 800);
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.reset);
-      final fixture = AppRuntimeWidgetTestFixture();
+      final fixture = AppRuntimeWidgetTestFixture(
+        providedNotificationService: PlaybackNotificationService(
+          notificationsPlatformService: NotificationsPlatformService(
+            isWindowsOverride: false,
+          ),
+        ),
+      );
       addTearDown(fixture.dispose);
       final track = testMusicTrack(
         name: 'Video',
@@ -358,11 +481,15 @@ void main() {
       await tester.pumpWidget(fixture.build(const Scaffold(key: homeKey)));
       final route = SessionDetailRoute(sessionId: session.id);
       unawaited(Navigator.of(tester.element(find.byKey(homeKey))).push(route));
+      final surface = find.byKey(
+        const ValueKey('session_video_surface'),
+        skipOffstage: false,
+      );
       await tester.pump();
+      expect(surface, findsNothing);
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 100));
 
-      final surface = find.byKey(const ValueKey('session_video_surface'));
       expect(route.animation!.status, AnimationStatus.forward);
       expect(surface, findsNothing);
       await tester.pumpAndSettle();
@@ -382,7 +509,10 @@ void main() {
       await tester.pumpAndSettle();
       expect(surface, findsNothing);
     },
-    variant: TargetPlatformVariant.only(TargetPlatform.android),
+    variant: const TargetPlatformVariant({
+      TargetPlatform.android,
+      TargetPlatform.windows,
+    }),
   );
 
   for (final (entry, exitToDock) in [
@@ -1462,11 +1592,12 @@ void main() {
     final closeRect = tester.getRect(
       find.byKey(const ValueKey('session_detail_close_button')),
     );
-    expect(
-      closeRect.top,
-      WindowsWindowTitleBar.height + AppPageHeaderMetrics.padding.top,
+    final coverRect = tester.getRect(
+      find.byKey(const ValueKey('session_detail_cover_area')),
     );
-    expect(closeRect.left, 24.0);
+    expect(closeRect.top, WindowsWindowTitleBar.height + 6.0);
+    expect(closeRect.right, lessThan(coverRect.left));
+    expect(closeRect.left, 36.0);
 
     await tester.drag(
       find.byKey(const ValueKey('session_detail_close_button')),

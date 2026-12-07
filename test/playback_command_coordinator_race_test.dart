@@ -46,6 +46,55 @@ void main() {
         groupTitle: group,
       );
 
+  test('a cold session clears stored duration when starting another track',
+      () async {
+    final first = queueTrack('first');
+    final next = queueTrack('next');
+    final session = PlaybackSession(
+      id: 'cold-track-switch',
+      currentTrackPath: first.path,
+      loopMode: SessionLoopMode.folderSequential,
+      nonSingleLoopMode: SessionLoopMode.folderSequential,
+      volume: 1,
+      createdAt: DateTime(2026),
+      state: const PlayerState(false, ProcessingState.idle),
+      customQueueTracks: [first, next],
+    )..setOptimisticDuration(const Duration(minutes: 2));
+    runtimeGraph.playback.registerSession(session);
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(nativePlaybackChannel, (call) async {
+          if (call.method != NativePlaybackMethod.prepareSession &&
+              call.method != NativePlaybackMethod.play) {
+            return {'ok': true, 'value': null};
+          }
+          final args = call.arguments as Map<Object?, Object?>;
+          final playing = call.method == NativePlaybackMethod.play;
+          return {
+            'ok': true,
+            'value': {
+              'sessionId': session.id,
+              'path': next.path,
+              'playing': playing,
+              'playWhenReady': playing,
+              'processingState': 'ready',
+              'positionMs': 0,
+              'bufferedPositionMs': 0,
+              'transportCommandId': args['transportCommandId'],
+            },
+          };
+        });
+    expect(session.loadedPath, isNull);
+    expect(
+      await runtimeGraph.playbackCommands.prepareAndPlay(
+        session,
+        nextPath: next.path,
+      ),
+      isTrue,
+    );
+    expect(session.currentTrackPath, next.path);
+    expect(session.duration, isNull);
+  });
+
   for (final failUpdate in [false, true]) {
     test(
       'direct playback synchronizes the same source queue (retry: $failUpdate)',

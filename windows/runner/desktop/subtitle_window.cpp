@@ -2,6 +2,7 @@
 #include <flutter_windows.h>
 #include <algorithm>
 #include <cmath>
+#include <stdexcept>
 #include <winrt/base.h>
 
 namespace {
@@ -184,6 +185,14 @@ void SubtitleWindow::Update(const std::string& text) {
   InvalidateRect(window_, nullptr, FALSE);
 }
 void SubtitleWindow::Style(const flutter::EncodableMap& style) {
+  // Validate the whole numeric patch before mutating state or converting to
+  // integer pixels: clamp does not make NaN safe for floating-to-integer casts.
+  for (const auto key : {"fontSize", "backgroundOpacity", "borderDepth"}) {
+    const auto found = style.find(flutter::EncodableValue(key));
+    if (found == style.end()) continue;
+    const auto number = std::get_if<double>(&found->second);
+    if (!number || !std::isfinite(*number)) throw std::invalid_argument(key);
+  }
   const auto old_family = family_;
   const auto old_size = font_size_, old_border = border_depth_;
   const auto old_text = text_color_, old_background = background_;

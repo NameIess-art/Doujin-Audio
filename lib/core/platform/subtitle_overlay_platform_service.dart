@@ -46,7 +46,29 @@ class SubtitleOverlayPlatformService {
   }
 
   Future<void> updateStyle(Map<String, Object?> style) {
-    return _invokeBestEffort(SubtitleOverlayMethod.updateStyle, style);
+    final arguments = Map<String, Object?>.of(style);
+    const ranges = <String, (double, double)>{
+      'fontSize': (10, 100),
+      'backgroundOpacity': (0, 1),
+      'borderDepth': (0, 8),
+    };
+    for (final entry in ranges.entries) {
+      if (!style.containsKey(entry.key)) continue;
+      final value = style[entry.key];
+      final (minimum, maximum) = entry.value;
+      if (value is! num ||
+          !value.isFinite ||
+          value < minimum ||
+          value > maximum) {
+        throw ArgumentError.value(
+          value,
+          entry.key,
+          'Invalid subtitle style value',
+        );
+      }
+      arguments[entry.key] = value.toDouble();
+    }
+    return _invokeBestEffort(SubtitleOverlayMethod.updateStyle, arguments);
   }
 
   Future<bool> _invokeBool(String method) async {

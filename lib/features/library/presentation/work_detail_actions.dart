@@ -8,14 +8,13 @@ import '../../../app/state/app_runtime_providers.dart';
 import '../../../app/theme/app_design_tokens.dart';
 import '../../../core/widgets/app_feedback.dart';
 import '../../../core/widgets/unified_popup_menu.dart';
-import '../../asmr/domain/asmr_models.dart';
 import 'library_providers.dart';
 
 typedef WorkWebsite = ({String label, Uri? uri});
 
-Uri? workDlsiteUri(String? rjCode, {AsmrWork? work}) {
+Uri? workDlsiteUri(String? rjCode, {String? sourceUrl}) {
   if (rjCode == null) return null;
-  final source = Uri.tryParse(work?.sourceUrl ?? '');
+  final source = sourceUrl == null ? null : Uri.tryParse(sourceUrl);
   if (source != null &&
       source.scheme == 'https' &&
       source.host == 'www.dlsite.com' &&
@@ -23,31 +22,6 @@ Uri? workDlsiteUri(String? rjCode, {AsmrWork? work}) {
     return source;
   }
   return Uri.https('www.dlsite.com', '/maniax/work/=/product_id/$rjCode.html');
-}
-
-WorkWebsite asmrWorkWebsite(AsmrWork work) {
-  final source = work.preferredResource;
-  if (source.source == AsmrCatalogSource.japaneseAsmr) {
-    final uri = Uri.tryParse(source.pageUrl);
-    return (
-      label: 'JP ASMR',
-      uri:
-          uri?.scheme == 'https' &&
-              (uri?.host == 'japaneseasmr.com' ||
-                  uri?.host == 'www.japaneseasmr.com')
-          ? uri
-          : null,
-    );
-  }
-  final code = work.workCode;
-  return (
-    label: 'ASMR.ONE',
-    uri: code.isNotEmpty
-        ? Uri.https('www.asmr.one', '/work/$code')
-        : source.id > 0
-        ? Uri.https('www.asmr.one', '/work/${source.id}')
-        : null,
-  );
 }
 
 Future<void> openWorkWebsite(BuildContext context, Uri uri) async {

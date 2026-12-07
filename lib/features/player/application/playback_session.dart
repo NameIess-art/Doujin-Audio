@@ -220,6 +220,7 @@ class PlaybackSession {
     syncedNativeQueueBaseKey = null;
     nativePlaybackQueueCache = null;
   }
+
   Duration lastKnownPosition = Duration.zero;
   Duration? duration;
   Duration bufferedPosition = Duration.zero;
@@ -474,12 +475,17 @@ class PlaybackSession {
         previousState: previousState,
       ));
     }
+    final nativePath = snapshot.resolvedPath;
+    final trackChanged =
+        nativePath != null &&
+        nativePath.isNotEmpty &&
+        !PathMatcher.equalsNormalized(currentTrackPath, nativePath);
     _applyProgress(
       snapshot.position,
       snapshot.duration,
       snapshot.bufferedPosition,
+      clearDuration: trackChanged,
     );
-    final nativePath = snapshot.resolvedPath;
     if (nativePath != null && nativePath.isNotEmpty) {
       currentTrackPath = nativePath;
       loadedPath = hasLoadedSource ? nativePath : null;
@@ -576,10 +582,12 @@ class PlaybackSession {
   void _applyProgress(
     Duration position,
     Duration? nextDuration,
-    Duration buffered,
-  ) {
+    Duration buffered, {
+    bool clearDuration = false,
+  }) {
     final positionChanged = lastKnownPosition != position;
-    final durationChanged = nextDuration != null && duration != nextDuration;
+    final durationChanged =
+        (nextDuration != null || clearDuration) && duration != nextDuration;
     if (!positionChanged && !durationChanged && bufferedPosition == buffered) {
       return;
     }

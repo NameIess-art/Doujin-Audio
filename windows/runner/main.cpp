@@ -11,7 +11,11 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
   if (HasCommandLineFlag(L"--remove-timers")) {
     const HRESULT com_init = CoInitializeEx(nullptr,COINIT_APARTMENTTHREADED);
     int result = EXIT_SUCCESS;
-    try { SyncScheduledTasks(flutter::EncodableMap{}); } catch (...) { result = EXIT_FAILURE; }
+    try {
+      SyncScheduledTasks(flutter::EncodableMap{
+          {flutter::EncodableValue("timerEndsAtWallClockMs"), flutter::EncodableValue()},
+          {flutter::EncodableValue("autoResumeAtMs"), flutter::EncodableValue()}});
+    } catch (...) { result = EXIT_FAILURE; }
     if (SUCCEEDED(com_init)) CoUninitialize();
     return result;
   }

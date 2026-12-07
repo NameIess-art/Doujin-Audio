@@ -56,13 +56,6 @@ bool RequiredBool(const Map& map, const char* key) {
   if (!flag) throw std::invalid_argument(key);
   return *flag;
 }
-int64_t RequiredInt(const Map& map, const char* key) {
-  const auto value = Find(map, key);
-  if (!value) throw std::invalid_argument(key);
-  if (const auto number = std::get_if<int64_t>(value)) return *number;
-  if (const auto number = std::get_if<int32_t>(value)) return *number;
-  throw std::invalid_argument(key);
-}
 UINT SafeWindowDpi(HWND window) {
   const UINT dpi = window ? GetDpiForWindow(window) : 0;
   return dpi > 0 ? dpi : 96;
@@ -592,11 +585,6 @@ DesktopIntegration::DesktopIntegration(HWND window, flutter::BinaryMessenger* me
     try {
     const auto& name = call.method_name(); const auto& args = Arguments(call);
     if (name == "syncPlaybackTimerAlarms") {
-      RequiredBool(args, "timerWaitingForPlayback");
-      RequiredBool(args, "autoResumeEnabled");
-      RequiredInt(args, "generation");
-      RequiredInt(args, "autoResumeHour");
-      RequiredInt(args, "autoResumeMinute");
       scheduled_tasks_->Sync(args, result);
     }
     else if (name == "setKeepScreenOn") {

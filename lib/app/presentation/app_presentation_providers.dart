@@ -6,6 +6,9 @@ import '../../core/widgets/unified_popup_menu.dart';
 import '../state/subtitle_settings_provider.dart';
 import '../../features/player/application/playback_session.dart';
 import '../../features/library/presentation/library_providers.dart';
+import '../../features/library/presentation/work_detail_actions.dart'
+    show WorkWebsite;
+import '../../features/asmr/presentation/asmr_providers.dart';
 import '../../features/player/presentation/playback_providers.dart';
 import '../../features/settings/presentation/settings_providers.dart';
 import 'dart:async';
@@ -30,6 +33,15 @@ import '../state/app_runtime_providers.dart';
 import 'app_interaction_effects_controller.dart';
 import 'audio_ui_controllers.dart';
 import 'screen_view_models.dart';
+
+final localCatalogWebsiteLoaderProvider =
+    Provider<Future<WorkWebsite?> Function(String)>((ref) {
+      final controller = ref.watch(asmrLibraryControllerProvider);
+      return (rjCode) async {
+        final work = await controller?.findWorkByRjCode(rjCode);
+        return work == null ? null : asmrWorkWebsite(work);
+      };
+    });
 
 final globalSubtitleOverlaySessionProvider =
     Provider.autoDispose<({PlaybackSession session, String trackPath})?>((ref) {

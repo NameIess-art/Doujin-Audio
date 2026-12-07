@@ -5,9 +5,11 @@
 #include <winrt/base.h>
 #include <algorithm>
 #include <cstdint>
+#include <limits>
 #include <memory>
 #include <mutex>
 #include <optional>
+#include <set>
 #include <stdexcept>
 #include <string>
 #include <sddl.h>
@@ -15,12 +17,66 @@
 #include <vector>
 
 namespace {
-int64_t Millis(const flutter::EncodableMap& map, const char* key) {
+const flutter::EncodableValue& RequiredValue(
+    const flutter::EncodableMap& map, const char* key) {
   const auto it = map.find(flutter::EncodableValue(key));
-  if (it == map.end() || std::holds_alternative<std::monostate>(it->second)) return 0;
-  if (auto v = std::get_if<int64_t>(&it->second)) return *v;
-  if (auto v = std::get_if<int32_t>(&it->second)) return *v;
-  throw std::invalid_argument(key);
+  if (it == map.end()) throw std::invalid_argument(key);
+  return it->second;
+}
+
+int64_t RequiredInteger(const flutter::EncodableMap& map, const char* key,
+                        int64_t minimum, int64_t maximum) {
+  const auto& value = RequiredValue(map, key);
+  int64_t number;
+  if (const auto wide_number = std::get_if<int64_t>(&value)) number = *wide_number;
+  else if (const auto narrow_number = std::get_if<int32_t>(&value)) number = *narrow_number;
+  else throw std::invalid_argument(key);
+  if (number < minimum || number > maximum) throw std::invalid_argument(key);
+  return number;
+}
+
+std::optional<int64_t> RequiredNullableInteger(
+    const flutter::EncodableMap& map, const char* key, int64_t minimum,
+    int64_t maximum = std::numeric_limits<int64_t>::max()) {
+  if (std::holds_alternative<std::monostate>(RequiredValue(map, key))) return std::nullopt;
+  return RequiredInteger(map, key, minimum, maximum);
+}
+
+int64_t Millis(const flutter::EncodableMap& map, const char* key) {
+  constexpr int64_t max_filetime_ms =
+      (std::numeric_limits<int64_t>::max() - 116444736000000000LL) / 10000;
+  return RequiredNullableInteger(map, key, 0, max_filetime_ms).value_or(0);
+}
+
+void ValidateTimerSyncArguments(const flutter::EncodableMap& map) {
+  RequiredNullableInteger(map, "timerMode", 0, 1);
+  RequiredNullableInteger(map, "timerDurationMs", 1);
+  RequiredInteger(map, "generation", 0, std::numeric_limits<int32_t>::max());
+  RequiredInteger(map, "autoResumeHour", 0, 23);
+  RequiredInteger(map, "autoResumeMinute", 0, 59);
+  for (const auto key : {"timerWaitingForPlayback", "autoResumeEnabled"}) {
+    if (!std::holds_alternative<bool>(RequiredValue(map, key))) {
+      throw std::invalid_argument(key);
+    }
+  }
+  const auto stop = map.find(flutter::EncodableValue("stopAfterCurrentTrack"));
+  if (stop != map.end() && !std::holds_alternative<std::monostate>(stop->second) &&
+      !std::holds_alternative<bool>(stop->second)) {
+    throw std::invalid_argument("stopAfterCurrentTrack");
+  }
+  const auto ids = std::get_if<flutter::EncodableList>(&RequiredValue(map, "pausedSessionIds"));
+  if (!ids) throw std::invalid_argument("pausedSessionIds");
+  std::set<std::string> unique_ids;
+  for (const auto& value : *ids) {
+    const auto text = std::get_if<std::string>(&value);
+    if (!text) throw std::invalid_argument("pausedSessionIds");
+    const auto start = text->find_first_not_of(" \t\n\r\f\v");
+    const auto end = text->find_last_not_of(" \t\n\r\f\v");
+    if (start == std::string::npos ||
+        !unique_ids.insert(text->substr(start, end - start + 1)).second) {
+      throw std::invalid_argument("pausedSessionIds");
+    }
+  }
 }
 
 std::wstring Boundary(int64_t milliseconds) {
@@ -28,7 +84,9 @@ std::wstring Boundary(int64_t milliseconds) {
   ticks.QuadPart = static_cast<uint64_t>(milliseconds) * 10000 + 116444736000000000ULL;
   FILETIME ft{ticks.LowPart, ticks.HighPart};
   SYSTEMTIME time{};
-  FileTimeToSystemTime(&ft, &time);
+  if (!FileTimeToSystemTime(&ft, &time)) {
+    throw std::invalid_argument("Timestamp is outside the supported Windows date range");
+  }
   wchar_t text[40];
   swprintf_s(text, L"%04u-%02u-%02uT%02u:%02u:%02uZ", time.wYear, time.wMonth,
              time.wDay, time.wHour, time.wMinute, time.wSecond);
@@ -335,6 +393,7 @@ void ScheduledTasks::Sync(const flutter::EncodableMap& payload,
     std::unique_ptr<flutter::MethodResult<flutter::EncodableValue>>& result) {
   // Validate synchronously so malformed payloads fail immediately without
   // scheduling a threadpool worker or displacing a valid queued sync.
+  ValidateTimerSyncArguments(payload);
   const auto end_ms = Millis(payload, "timerEndsAtWallClockMs");
   const auto resume_ms = Millis(payload, "autoResumeAtMs");
   const std::pair<int64_t, int64_t> seconds_key{

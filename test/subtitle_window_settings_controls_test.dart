@@ -11,6 +11,40 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
   testWidgets(
+    'subtitle settings normalize corrupted style to supported slider ranges',
+    (tester) async {
+      SharedPreferences.setMockInitialValues(<String, Object>{
+        'subtitle_font_size': '1000000',
+        'subtitle_border_depth': '1000000',
+        'subtitle_background_opacity': '-1',
+      });
+      final language = AppLanguageProvider();
+      addTearDown(language.dispose);
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            appLanguageProviderInstanceProvider.overrideWithValue(language),
+          ],
+          child: const MaterialApp(
+            home: Scaffold(body: SubtitleWindowSettingsSheet()),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      final container = ProviderScope.containerOf(
+        tester.element(find.byType(SubtitleWindowSettingsSheet)),
+        listen: false,
+      );
+      expect(container.read(subtitleSettingsProvider).fontSize, 32);
+      expect(container.read(subtitleSettingsProvider).borderDepth, 1);
+      for (final slider in tester.widgetList<Slider>(find.byType(Slider))) {
+        expect(slider.value, inInclusiveRange(slider.min, slider.max));
+      }
+    },
+  );
+
+  testWidgets(
     'SubtitleRgbControls commits keyboard-focused edits and normalizes out-of-range text',
     (tester) async {
       Color? currentColor;

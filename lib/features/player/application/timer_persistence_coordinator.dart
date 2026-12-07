@@ -387,14 +387,18 @@ final class TimerPersistenceCoordinator {
     if (timerEndsAtMs != null && _service.timerDuration != null) {
       final restoredEndsAt = DateTime.fromMillisecondsSinceEpoch(timerEndsAtMs);
       if (restoredEndsAt.isAfter(now)) {
-        final remaining = restoredEndsAt.difference(now);
         _service
           ..timerEndsAt = restoredEndsAt
           ..timerActive = true
           ..timerWaitingForPlayback = false
-          ..timerRemaining = Duration(
-            seconds: (remaining.inMilliseconds + 999) ~/ 1000,
-          );
+          ..timerRemaining = _runtimeCalculator
+              .countdownTick(
+                active: true,
+                endsAt: restoredEndsAt,
+                now: now,
+                currentRemaining: null,
+              )
+              .remaining;
         _restoreCountdownTimer();
       } else {
         _service.timerRemaining = Duration.zero;

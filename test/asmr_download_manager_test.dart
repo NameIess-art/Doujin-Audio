@@ -828,13 +828,19 @@ void main() {
   );
 
   test(
-    'failed task removal persistence preserves a retryable record',
+    'failed task removal preserves the destination claim and a retryable record',
     () async {
+      final destination = await Directory.systemTemp.createTemp('asmr_removal_');
+      addTearDown(() => destination.delete(recursive: true));
       String? persisted;
       var rejectRemoval = true;
+      final writingRemoval = Completer<void>();
+      final releaseRemoval = Completer<void>();
       final manager = AsmrDownloadManager(
         persistenceWriter: (payload) async {
           if (payload == null && rejectRemoval) {
+            writingRemoval.complete();
+            await releaseRemoval.future;
             rejectRemoval = false;
             throw StateError('removal_write_failed');
           }
@@ -844,19 +850,40 @@ void main() {
       try {
         await manager.initialize();
         manager.debugSetCurrentTaskForTesting(
-          _failedTaskSnapshot(Directory.systemTemp.path).copyWith(
+          _failedTaskSnapshot(destination.path).copyWith(
             selectedRoots: [
               _file(downloadUrl: 'https://example.invalid/track.mp3'),
             ],
           ),
         );
-        await expectLater(manager.deleteTask(_key(1)), throwsStateError);
+        final deletion = expectLater(manager.deleteTask(_key(1)), throwsStateError);
+        await writingRemoval.future.timeout(const Duration(seconds: 5));
+        expect(manager.getTask(_key(1)), isNull);
+        await expectLater(
+          manager
+              .startDownload(
+                work: _work(id: 2),
+                selectedRoots: [
+                  _file(downloadUrl: 'https://example.invalid/track.mp3'),
+                ],
+                destinationRoot: destination.path,
+                customWorkFolderName: 'Work',
+                conflictPolicy: AsmrDownloadConflictPolicy.overwrite,
+                saveMetadata: false,
+                saveCover: false,
+              )
+              .timeout(const Duration(seconds: 5)),
+          throwsA(isA<FileSystemException>()),
+        );
+        releaseRemoval.complete();
+        await deletion;
         expect(manager.getTask(_key(1))?.status, AsmrDownloadTaskStatus.failed);
         expect(decodePersistedDownloadTasks(persisted!).tasks, hasLength(1));
         await manager.deleteTask(_key(1));
         expect(manager.getTask(_key(1)), isNull);
         expect(persisted, isNull);
       } finally {
+        if (!releaseRemoval.isCompleted) releaseRemoval.complete();
         rejectRemoval = false;
         await manager.shutdown();
       }
@@ -6956,6 +6983,9 @@ final class _StatefulSafGateway extends FileCachePlatformGateway {
     checkedPaths.add(path);
     return existingPaths.contains(path);
   }
+
+  @override
+  Future<bool?> documentPathExistence(String path) => documentPathExists(path);
 
   @override
   Future<String?> ensureFolderPath({

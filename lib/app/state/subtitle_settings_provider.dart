@@ -36,12 +36,17 @@ class SubtitleSettingsState implements SubtitleWindowVisualStyle {
     Map<String, double> positions = const {},
     this.fontFamily = '',
     this.fontColor,
-    this.backgroundOpacity = 0.2,
+    double backgroundOpacity = 0.2,
     this.backgroundColor,
-    this.borderDepth = 0.5,
-    this.fontSize = 16,
+    double borderDepth = 0.5,
+    double fontSize = 16,
     this.appearanceSaveFailed = false,
-  }) : showSubtitlesMap = immutableMap(showSubtitlesMap),
+  }) : backgroundOpacity = backgroundOpacity.isFinite
+           ? backgroundOpacity.clamp(0.0, 1.0)
+           : 0.2,
+       borderDepth = borderDepth.isFinite ? borderDepth.clamp(0.0, 1.0) : 0.5,
+       fontSize = fontSize.isFinite ? fontSize.clamp(12.0, 32.0) : 16,
+       showSubtitlesMap = immutableMap(showSubtitlesMap),
        globalSubtitlesMap = immutableMap(globalSubtitlesMap),
        positions = immutableMap(positions);
 
@@ -464,18 +469,35 @@ class SubtitleSettingsNotifier extends Notifier<SubtitleSettingsState>
   }
 
   void setBackgroundOpacity(double opacity) {
+    if (!opacity.isFinite || opacity < 0 || opacity > 1) {
+      throw ArgumentError.value(
+        opacity,
+        'opacity',
+        'Must be finite and in [0, 1]',
+      );
+    }
     _invalidatePendingLoad();
     state = state.copyWith(backgroundOpacity: opacity);
     _persistAppearance('subtitle_background_opacity', opacity.toString());
   }
 
   void setFontSize(double fontSize) {
+    if (!fontSize.isFinite || fontSize < 12 || fontSize > 32) {
+      throw ArgumentError.value(
+        fontSize,
+        'fontSize',
+        'Must be finite and in [12, 32]',
+      );
+    }
     _invalidatePendingLoad();
     state = state.copyWith(fontSize: fontSize);
     _persistAppearance('subtitle_font_size', fontSize.toString());
   }
 
   void setBorderDepth(double depth) {
+    if (!depth.isFinite || depth < 0 || depth > 1) {
+      throw ArgumentError.value(depth, 'depth', 'Must be finite and in [0, 1]');
+    }
     _invalidatePendingLoad();
     state = state.copyWith(borderDepth: depth);
     _persistAppearance('subtitle_border_depth', depth.toString());

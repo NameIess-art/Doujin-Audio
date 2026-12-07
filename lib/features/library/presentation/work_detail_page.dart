@@ -46,7 +46,6 @@ import '../../../core/widgets/app_transitions.dart';
 import '../../../core/widgets/file_tree_row.dart';
 import '../../../core/widgets/scroll_activity_gate.dart';
 import '../../../core/widgets/top_page_header.dart';
-import '../../asmr/presentation/asmr_providers.dart';
 import '../../player/presentation/playback_providers.dart';
 import '../../settings/presentation/settings_providers.dart';
 import '../application/cover_artwork_cache_service.dart';
@@ -1826,9 +1825,10 @@ class _WorkDetailPageState extends ConsumerState<WorkDetailPage>
           loadItems: localRj == null
               ? null
               : () async {
-                  final controller = ref.read(asmrLibraryControllerProvider);
-                  final work = await controller?.findWorkByRjCode(localRj);
-                  return [if (work != null) asmrWorkWebsite(work)];
+                  final site = await ref.read(
+                    localCatalogWebsiteLoaderProvider,
+                  )(localRj);
+                  return [?site];
                 },
           emptyLabel: i18n.tr('work_detail_website_unavailable'),
           itemBuilder: (site) {

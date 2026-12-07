@@ -722,29 +722,37 @@ final class TimerFacade {
       }
       return;
     }
-    final playingSessions = _sessions()
+    final sessions = _sessions().toList(growable: false);
+    final playingSessions = sessions
         .where((session) => session.effectivePlaying)
         .toList(growable: false);
-    final pausedSessionIds = <String>{};
+    final pausedSessions = <String, PlaybackSession>{};
     if (_isWindows) {
-      pausedSessionIds.addAll(
-        _restoredCountdownSessions.where(
-          (id) => _sessions().any((session) => session.id == id),
-        ),
-      );
+      for (final session in sessions) {
+        if (_restoredCountdownSessions.contains(session.id)) {
+          pausedSessions[session.id] = session;
+        }
+      }
       _restoredCountdownSessions.clear();
     }
     for (final session in playingSessions) {
       if (!_isCurrentGeneration(generation)) return;
       if (await _pauseSession(session)) {
         if (!_isCurrentGeneration(generation)) return;
-        pausedSessionIds.add(session.id);
+        pausedSessions[session.id] = session;
       }
     }
     if (!_isCurrentGeneration(generation)) return;
+    // Earlier pauses can be removed or manually restarted while a later one
+    // is still awaiting native confirmation.
+    final currentSessions = _sessions().toSet();
+    pausedSessions.removeWhere(
+      (_, session) =>
+          !currentSessions.contains(session) || session.playbackRequested,
+    );
     _service.pausedByTimerSessionIds
       ..clear()
-      ..addAll(pausedSessionIds);
+      ..addAll(pausedSessions.keys);
     if (_service.autoResumeEnabled &&
         _service.pausedByTimerSessionIds.isNotEmpty) {
       scheduleAutoResumeTimer(
@@ -1077,13 +1085,14 @@ final class TimerFacade {
   void _changed() => _onStateChanged();
 
   Future<void> dispose() async {
-    await flushTimerDraft();
-    _clearTrackEndTargets();
-    if (_trackEndSync != null) await pendingTrackStopSync;
-    _cancelPendingTrackEndFade();
-    _cancelResumeFadeIn();
+    _service.timerGeneration++;
     _service.countdownTimer?.cancel();
     _service.autoResumeTimer?.cancel();
+    _clearTrackEndTargets();
+    _cancelPendingTrackEndFade();
+    _cancelResumeFadeIn();
+    await flushTimerDraft();
+    if (_trackEndSync != null) await pendingTrackStopSync;
     await _persistence.pendingNativeAlarmSync;
     await _service.dispose();
   }

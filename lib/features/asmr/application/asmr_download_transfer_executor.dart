@@ -103,6 +103,7 @@ class AsmrDownloadTransferExecutor {
   }
 
   void pause(String workId) {
+    if (isCancelled(workId)) return;
     _paused.add(workId);
     _cancellationTokens[workId]?.cancel();
     _activeHttpClients[workId]?.close(force: true);

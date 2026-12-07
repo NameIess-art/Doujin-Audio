@@ -138,6 +138,21 @@ void main() {
           List.filled(30, '多行字幕 Windows wrapping').join(' '),
         );
         await overlay.updateStyle({'fontSize': 36.0, 'borderDepth': 0.5});
+        const overlayChannel = MethodChannel('doujin_audio/subtitle_overlay');
+        for (final key in ['fontSize', 'borderDepth', 'backgroundOpacity']) {
+          for (final value in [double.nan, double.infinity]) {
+            await expectLater(
+              overlayChannel.invokeMethod<Object?>('updateStyle', {key: value}),
+              throwsA(
+                isA<PlatformException>().having(
+                  (error) => error.code,
+                  'code',
+                  'invalid_argument',
+                ),
+              ),
+            );
+          }
+        }
         await overlay.updateSubtitle('Short subtitle');
         await overlay.stopOverlay();
         await WindowsDesktopService.instance.setFullscreen(true);
@@ -217,6 +232,41 @@ void main() {
           expect(schedule['triggers'], ['MSFT_TaskTimeTrigger']);
           expect(schedule['startWhenAvailable'], isFalse);
           expect(schedule['wakeToRun'], isTrue);
+          final invalidTimers = <Map<String, Object?>>[
+            for (final key in [
+              'timerEndsAtWallClockMs',
+              'autoResumeAtMs',
+              'timerMode',
+              'timerDurationMs',
+              'pausedSessionIds',
+            ])
+              {...timer}..remove(key),
+            {...timer, 'timerEndsAtWallClockMs': -1},
+            {...timer, 'timerEndsAtWallClockMs': 9223372036854775807},
+            {...timer, 'autoResumeAtMs': -1},
+            {...timer, 'timerMode': 2},
+            {...timer, 'timerDurationMs': 0},
+            {...timer, 'generation': -1},
+            {...timer, 'generation': 2147483648},
+            {...timer, 'autoResumeHour': 24},
+            {...timer, 'autoResumeMinute': 60},
+            {
+              ...timer,
+              'pausedSessionIds': ['duplicate', ' duplicate '],
+            },
+          ];
+          for (final payload in invalidTimers) {
+            await expectLater(
+              power.invokeMethod<Object?>('syncPlaybackTimerAlarms', payload),
+              throwsA(
+                isA<PlatformException>().having(
+                  (error) => error.code,
+                  'code',
+                  'invalid_argument',
+                ),
+              ),
+            );
+          }
         } finally {
           timer['timerMode'] = null;
           timer['timerEndsAtWallClockMs'] = null;
@@ -226,8 +276,7 @@ void main() {
           );
           expect(result?['ok'], true);
         }
-        // Validation errors raised on the scheduler worker keep the channel's
-        // existing error contract and still complete on the platform thread.
+        // Wrong field types use the same error code as missing fields.
         await expectLater(
           power.invokeMethod<Object?>('syncPlaybackTimerAlarms', {
             ...timer,

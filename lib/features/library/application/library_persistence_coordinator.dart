@@ -49,6 +49,7 @@ final class LibraryPersistenceCoordinator {
   static const _groupOrderKey = 'group_order_v1';
   static const _exclusionsKey = 'library_exclusions_v1';
   static const _legacyRemovedFoldersKey = 'removed_library_folders_v1';
+  static const _catalogSnapshotKey = 'catalog';
   static const _catalogKeys = [
     _groupOrderKey,
     _watchedFoldersKey,
@@ -59,6 +60,8 @@ final class LibraryPersistenceCoordinator {
   final LibraryService _service;
   final _committedCatalogLists = <String, List<String>>{};
   Future<void>? _writeTail;
+  final _snapshotWriteFailures =
+      <String, ({Object error, StackTrace stackTrace})>{};
   bool _enabled = true;
   int _loadGeneration = 0;
 
@@ -143,16 +146,20 @@ final class LibraryPersistenceCoordinator {
             .addAll(entry.value);
       }
       final value = _encodeExclusionSnapshot(folderExclusions, trackExclusions);
-      await _queueWrite(
-        () async => AppPreferences.setString(_exclusionsKey, value),
-        loadGeneration: generation,
-      );
+      await _queueWrite(() async {
+        if (!await AppPreferences.setString(_exclusionsKey, value)) {
+          throw StateError('library_exclusion_write_failed');
+        }
+      }, loadGeneration: generation);
     }
-    await _queueWrite(
-      () async =>
-          AppPreferences.remove(_legacyRemovedFoldersKey, ifPresent: true),
-      loadGeneration: generation,
-    );
+    await _queueWrite(() async {
+      if (!await AppPreferences.remove(
+        _legacyRemovedFoldersKey,
+        ifPresent: true,
+      )) {
+        throw StateError('library_legacy_exclusion_remove_failed');
+      }
+    }, loadGeneration: generation);
     final legacyLists = preferences
         .take(3)
         .map((value) => value as List<String>?)
@@ -199,11 +206,20 @@ final class LibraryPersistenceCoordinator {
 
   Future<void> prepareForReset() async {
     _loadGeneration++;
-    await flush();
+    // Reset and disposal discard the old in-memory snapshots after draining.
+    // Export uses flush() instead so it cannot overlook an unsaved snapshot.
+    await _writeTail;
+    _snapshotWriteFailures.clear();
     _committedCatalogLists.clear();
   }
 
-  Future<void> flush() => _writeTail ?? Future<void>.value();
+  Future<void> flush() async {
+    await _writeTail;
+    if (_snapshotWriteFailures.isNotEmpty) {
+      final failure = _snapshotWriteFailures.values.first;
+      Error.throwWithStackTrace(failure.error, failure.stackTrace);
+    }
+  }
 
   Future<void> saveCatalogLists() => _service.libraryBatchDepth > 0
       ? Future<void>.value()
@@ -220,30 +236,38 @@ final class LibraryPersistenceCoordinator {
       _watchedFoldersKey: List<String>.of(_service.watchedFolders),
       _watchedLibrariesKey: List<String>.of(_service.watchedLibraries),
     };
-    return _queueWrite(() async {
-      final changed = {
-        for (final entry in lists.entries)
-          if (!listEquals(_committedCatalogLists[entry.key], entry.value))
-            entry.key: entry.value,
-      };
-      if (changed.isEmpty &&
+    return _queueWrite(
+      () async {
+        final changed = {
+          for (final entry in lists.entries)
+            if (!listEquals(_committedCatalogLists[entry.key], entry.value))
+              entry.key: entry.value,
+        };
+        if (changed.isEmpty &&
+            tracks.isEmpty &&
+            entries.isEmpty &&
+            removedTrackPaths.isEmpty &&
+            removedEntryPaths.isEmpty) {
+          return;
+        }
+        await _repository.commitLibraryBatch(
+          tracks: tracks,
+          entries: entries,
+          removedTrackPaths: removedTrackPaths,
+          removedEntryPaths: removedEntryPaths,
+          catalogSettings: changed.isEmpty
+              ? const {}
+              : await _encodeCatalogLists(changed),
+        );
+        _committedCatalogLists.addAll(changed);
+      },
+      snapshotKey: _catalogSnapshotKey,
+      retainFailure:
           tracks.isEmpty &&
           entries.isEmpty &&
           removedTrackPaths.isEmpty &&
-          removedEntryPaths.isEmpty) {
-        return;
-      }
-      await _repository.commitLibraryBatch(
-        tracks: tracks,
-        entries: entries,
-        removedTrackPaths: removedTrackPaths,
-        removedEntryPaths: removedEntryPaths,
-        catalogSettings: changed.isEmpty
-            ? const {}
-            : await _encodeCatalogLists(changed),
-      );
-      _committedCatalogLists.addAll(changed);
-    });
+          removedEntryPaths.isEmpty,
+    );
   }
 
   static Future<List<List<String>>> _decodeCatalogLists(
@@ -276,7 +300,11 @@ final class LibraryPersistenceCoordinator {
     required Map<String, Set<String>> trackExclusions,
   }) {
     final value = _encodeExclusionSnapshot(folderExclusions, trackExclusions);
-    return _queueWrite(() => AppPreferences.setString(_exclusionsKey, value));
+    return _queueWrite(() async {
+      if (!await AppPreferences.setString(_exclusionsKey, value)) {
+        throw StateError('library_exclusion_write_failed');
+      }
+    }, snapshotKey: _exclusionsKey);
   }
 
   static String _encodeExclusionSnapshot(
@@ -289,11 +317,26 @@ final class LibraryPersistenceCoordinator {
 
   Future<void> _queueWrite(
     Future<void> Function() write, {
+    String? snapshotKey,
+    bool retainFailure = true,
     int? loadGeneration,
   }) {
     final task = (_writeTail ?? Future<void>.value()).then<void>((_) async {
       if (loadGeneration != null && loadGeneration != _loadGeneration) return;
-      await write();
+      try {
+        await write();
+        if (snapshotKey != null) _snapshotWriteFailures.remove(snapshotKey);
+      } catch (error, stackTrace) {
+        // Atomic batch failures belong to their rollback caller. Standalone
+        // snapshots leave their optimistic state in memory until a retry saves it.
+        if (snapshotKey != null && retainFailure) {
+          _snapshotWriteFailures[snapshotKey] = (
+            error: error,
+            stackTrace: stackTrace,
+          );
+        }
+        rethrow;
+      }
     });
     _writeTail = task.catchError((Object error, StackTrace stackTrace) {
       AppLogService.error(

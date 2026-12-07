@@ -9,7 +9,7 @@ class _PlaybackPreparationTarget {
     required List<Uri>? candidateUris,
     required this.coverPath,
     required this.isNewTrack,
-    required this.isInitialLoad,
+    required this.resetProgress,
     required this.startPosition,
   }) : candidateUris = candidateUris == null
            ? null
@@ -22,7 +22,7 @@ class _PlaybackPreparationTarget {
   final List<Uri>? candidateUris;
   final String? coverPath;
   final bool isNewTrack;
-  final bool isInitialLoad;
+  final bool resetProgress;
   final Duration startPosition;
 
   String get title =>
@@ -462,7 +462,7 @@ extension PlaybackCommandPreparation on PlaybackCommandCoordinator {
       candidateUris: _candidatePlaybackUrisForTrack(track),
       coverPath: coverPath,
       isNewTrack: isNewTrack,
-      isInitialLoad: isInitialLoad,
+      resetProgress: !isInitialLoad || logicalTrackChanged,
       startPosition: startPosition,
     );
   }
@@ -486,7 +486,7 @@ extension PlaybackCommandPreparation on PlaybackCommandCoordinator {
       );
     }
     if (target.isNewTrack) {
-      if (!target.isInitialLoad) {
+      if (target.resetProgress) {
         session.resetStreamsForNewTrack(position: target.startPosition);
       }
       final trackDuration = target.track?.duration ?? Duration.zero;

@@ -30,6 +30,7 @@ extension AppDatabaseBackup on AppDatabase {
     required File source,
     required File destination,
   }) async {
+    await _ensureDistinctDatabaseFiles(source, destination);
     await destination.parent.create(recursive: true);
     await deleteDatabaseFiles(destination);
     for (final suffix in _databaseFileSuffixes) {
@@ -53,6 +54,12 @@ extension AppDatabaseBackup on AppDatabase {
     @visibleForTesting
     Future<File> Function(File source, String newPath)? renameFile,
   }) async {
+    const stagingSuffix = '.restore.part';
+    await _ensureDistinctDatabaseFiles(
+      candidate,
+      target,
+      destinationSuffixes: const [..._databaseFileSuffixes, stagingSuffix],
+    );
     await target.parent.create(recursive: true);
     await deleteDatabaseFiles(target);
     final doRename =
@@ -62,7 +69,7 @@ extension AppDatabaseBackup on AppDatabase {
     } on FileSystemException {
       // Cross-volume renames (e.g. EXDEV / ERROR_NOT_SAME_DEVICE) fail on
       // Windows and Android; stage on the destination volume then swap.
-      final staged = File('${target.path}.restore.part');
+      final staged = File('${target.path}$stagingSuffix');
       if (await staged.exists()) await staged.delete();
       try {
         await candidate.copy(staged.path);
@@ -86,18 +93,11 @@ extension AppDatabaseBackup on AppDatabase {
   Future<File> createPortableSnapshot(String outputPath) async {
     final source = await _database;
     final output = File(outputPath);
-    await output.parent.create(recursive: true);
-    if (await output.exists()) {
-      if (p.isAbsolute(source.path) &&
-          await FileSystemEntity.identical(source.path, output.path)) {
-        throw ArgumentError.value(
-          outputPath,
-          'outputPath',
-          'Must differ from the live database',
-        );
-      }
-      await output.delete();
+    if (p.isAbsolute(source.path)) {
+      await _ensureDistinctDatabaseFiles(File(source.path), output);
     }
+    await output.parent.create(recursive: true);
+    if (await output.exists()) await output.delete();
     final target = await openDatabase(
       output.path,
       version: AppDatabase.schemaVersion,
@@ -462,6 +462,47 @@ extension AppDatabaseBackup on AppDatabase {
           );
         });
       });
+}
+
+Future<void> _ensureDistinctDatabaseFiles(
+  File source,
+  File destination, {
+  List<String> destinationSuffixes = _databaseFileSuffixes,
+}) async {
+  Future<({String path, String? resolved})> inspect(String path) async {
+    final file = File(path);
+    // identical() compares symbolic links by their own identity. Follow links
+    // first so deleting a target can never remove the source's referent.
+    return (
+      path: path,
+      resolved: await file.exists() ? await file.resolveSymbolicLinks() : null,
+    );
+  }
+
+  final sources = await Future.wait([
+    for (final suffix in _databaseFileSuffixes)
+      inspect('${source.absolute.path}$suffix'),
+  ]);
+  final destinations = await Future.wait([
+    for (final suffix in destinationSuffixes)
+      inspect('${destination.absolute.path}$suffix'),
+  ]);
+  for (final from in sources) {
+    for (final to in destinations) {
+      final fromResolved = from.resolved;
+      final toResolved = to.resolved;
+      if (PathMatcher.equivalenceEquals(from.path, to.path) ||
+          (fromResolved != null &&
+              toResolved != null &&
+              await FileSystemEntity.identical(fromResolved, toResolved))) {
+        throw ArgumentError.value(
+          destination.path,
+          'destination',
+          'Must not alias the source database or its sidecar files',
+        );
+      }
+    }
+  }
 }
 
 Future<void> _materializeSnapshotSyncLedgers(Database target) =>

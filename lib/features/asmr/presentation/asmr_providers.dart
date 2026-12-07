@@ -17,6 +17,31 @@ final asmrLibraryControllerProvider = Provider<AsmrLibraryController?>((ref) {
   return null;
 });
 
+({String label, Uri? uri}) asmrWorkWebsite(AsmrWork work) {
+  final source = work.preferredResource;
+  if (source.source == AsmrCatalogSource.japaneseAsmr) {
+    final uri = Uri.tryParse(source.pageUrl);
+    return (
+      label: 'JP ASMR',
+      uri:
+          uri?.scheme == 'https' &&
+              (uri?.host == 'japaneseasmr.com' ||
+                  uri?.host == 'www.japaneseasmr.com')
+          ? uri
+          : null,
+    );
+  }
+  final code = work.workCode;
+  return (
+    label: 'ASMR.ONE',
+    uri: code.isNotEmpty
+        ? Uri.https('www.asmr.one', '/work/$code')
+        : source.id > 0
+        ? Uri.https('www.asmr.one', '/work/${source.id}')
+        : null,
+  );
+}
+
 final asmrTagInterestsProvider =
     StreamProvider.autoDispose<List<AsmrTagInterest>>(
       (ref) =>

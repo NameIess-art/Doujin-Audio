@@ -180,7 +180,7 @@ void main() {
         fontColor: fontColor,
         backgroundOpacity: 0.4,
         backgroundColor: backgroundColor,
-        borderDepth: 1.5,
+        borderDepth: 0.75,
         fontSize: 20,
       );
 
@@ -238,7 +238,7 @@ void main() {
     expect(restored.fontColor, const Color(0xFF112233));
     expect(restored.backgroundColor, const Color(0xAA445566));
     expect(restored.backgroundOpacity, 0.65);
-    expect(restored.borderDepth, 1.25);
+    expect(restored.borderDepth, 1);
     expect(restored.fontSize, 22);
   });
 
@@ -309,14 +309,14 @@ void main() {
     notifier.setFontColor(const Color(0xFF123456));
     notifier.setBackgroundOpacity(0.75);
     notifier.setFontSize(24);
-    notifier.setBorderDepth(2);
+    notifier.setBorderDepth(0.8);
     notifier.setBackgroundColor(const Color(0xCC654321));
 
     expect(notifier.state.fontFamily, 'Rounded');
     expect(notifier.state.fontColor, const Color(0xFF123456));
     expect(notifier.state.backgroundOpacity, 0.75);
     expect(notifier.state.fontSize, 24);
-    expect(notifier.state.borderDepth, 2);
+    expect(notifier.state.borderDepth, 0.8);
     expect(notifier.state.backgroundColor, const Color(0xCC654321));
 
     notifier.setFontColor(null);
@@ -329,7 +329,7 @@ void main() {
     expect(prefs.getString('subtitle_font_family'), 'Rounded');
     expect(prefs.getString('subtitle_background_opacity'), '0.75');
     expect(prefs.getString('subtitle_font_size'), '24.0');
-    expect(prefs.getString('subtitle_border_depth'), '2.0');
+    expect(prefs.getString('subtitle_border_depth'), '0.8');
     expect(prefs.containsKey('subtitle_font_color'), isFalse);
     expect(prefs.containsKey('subtitle_background_color'), isFalse);
   });

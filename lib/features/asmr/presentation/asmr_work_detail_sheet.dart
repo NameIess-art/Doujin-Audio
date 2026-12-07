@@ -88,7 +88,10 @@ class _AsmrWorkDetail implements OnlineCatalogWorkDetail {
   List<WorkWebsite> get websites => [
     (
       label: 'DLsite',
-      uri: workDlsiteUri(work.rjCode.isEmpty ? null : work.rjCode, work: work),
+      uri: workDlsiteUri(
+        work.rjCode.isEmpty ? null : work.rjCode,
+        sourceUrl: work.sourceUrl,
+      ),
     ),
     asmrWorkWebsite(work),
   ];

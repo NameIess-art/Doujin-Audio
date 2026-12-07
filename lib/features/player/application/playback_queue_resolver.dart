@@ -294,6 +294,8 @@ class PlaybackQueueResolver {
       candidateIndex = nextInt(paths.length);
       guard++;
     }
-    return candidateIndex.clamp(0, paths.length - 1);
+    return candidateIndex == fallbackIndex
+        ? (fallbackIndex + 1) % paths.length
+        : candidateIndex.clamp(0, paths.length - 1);
   }
 }

@@ -90,7 +90,9 @@ class TimerRuntimeCalculator {
       );
     }
 
-    final roundedSeconds = (remaining.inMilliseconds + 999) ~/ 1000;
+    final roundedSeconds =
+        (remaining.inMicroseconds + Duration.microsecondsPerSecond - 1) ~/
+        Duration.microsecondsPerSecond;
     final next = Duration(seconds: roundedSeconds);
     return CountdownTickResult(
       remaining: next,

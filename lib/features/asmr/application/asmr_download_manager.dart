@@ -98,10 +98,10 @@ class AsmrDownloadManager {
   final Map<String, Future<void>> _startingTaskFutures = {};
   final Set<String> _activeTasks = {};
   final Map<String, Future<void>> _taskRemovals = {};
+  final Map<String, AsmrDownloadTaskSnapshot> _removalsAwaitingPersistence = {};
   final Map<String, List<PlannedDownloadFile>> _plannedFilesMap = {};
   final Map<String, Set<String>> _manualRetryOnlyPaths = {};
 
-  final Map<String, bool> _deleteDownloadedOnCancel = {};
   late final AsmrDownloadOutputStore _outputs;
   static const _planner = AsmrDownloadPlanner();
 
@@ -264,48 +264,25 @@ class AsmrDownloadManager {
       return;
     }
 
-    if (_queue.contains(workId)) {
-      _queue.remove(workId);
-      if (deleteDownloaded) {
-        await _outputs.cleanupCancelledTask(workId);
-      }
-      await _discardTaskStaging(task);
-
-      _removeTask(workId);
-      await flushPersistence();
-      return;
-    }
-
-    if (_activeTasks.contains(workId)) {
-      final ownedPaths = _outputs.createdOutputPaths.putIfAbsent(
-        workId,
-        () => <String>{},
-      );
+    final wasQueued = _queue.remove(workId);
+    final wasActive = _activeTasks.contains(workId);
+    if (wasActive) {
       _transfers.cancel(workId);
-      _deleteDownloadedOnCancel[workId] = deleteDownloaded;
       _store[workId] = task.copyWith(message: 'canceling');
       _store.notifyTaskChanged();
       await _transfers.waitFor(workId);
-      // Keep the old directory claimed until its staging is gone. The live set
-      // also includes writes that committed while cancellation was draining.
-      await _outputs.discardTaskStaging(
-        _store[workId] ?? task,
-        _planner.collectTaskFiles(task),
-        ownedPaths,
-      );
-      _removeTask(workId);
-      await flushPersistence();
-      return;
     }
-
-    if (deleteDownloaded &&
-        (task.status == AsmrDownloadTaskStatus.failed ||
-            task.status == AsmrDownloadTaskStatus.paused)) {
-      await _outputs.cleanupCancelledTask(workId);
-    }
-    await _discardTaskStaging(task);
-    _removeTask(workId);
-    await flushPersistence();
+    // Ownership includes any outputs committed while cancellation drained.
+    await _finishTaskRemoval(
+      _store[workId] ?? task,
+      deleteDownloaded:
+          deleteDownloaded &&
+          (wasQueued ||
+              wasActive ||
+              task.status == AsmrDownloadTaskStatus.failed ||
+              task.status == AsmrDownloadTaskStatus.paused),
+      pruneEmptyDirectories: false,
+    );
   }
 
   void _removeTask(String workId) {
@@ -338,39 +315,50 @@ class AsmrDownloadManager {
     }
     if (_disposed || _shutdownFuture != null) return;
     if (_store[workId] == null || !_startingTasks.add(workId)) return;
-    AsmrDownloadTaskSnapshot? deletingTask;
     try {
       // An already-issued commit can still create output while interruption
       // drains. Keep its ownership until every deletion has succeeded.
       await pauseTask(workId);
       final task = _store[workId];
       if (task == null || _disposed || _shutdownFuture != null) return;
-      deletingTask = task;
-      await _outputs.deleteTaskDownloadedFiles(
-        task,
-        createdJsonDocs: Map<String, CreatedDownloadJsonDocument>.from(
-          _outputs.createdJsonDocuments[workId] ?? const {},
-        ),
-      );
+      await _finishTaskRemoval(task, deleteDownloaded: true);
+    } finally {
+      _startingTasks.remove(workId);
+    }
+  }
+
+  Future<void> _finishTaskRemoval(
+    AsmrDownloadTaskSnapshot task, {
+    required bool deleteDownloaded,
+    bool pruneEmptyDirectories = true,
+  }) async {
+    final workId = task.work.workKey;
+    try {
+      if (deleteDownloaded) {
+        await _outputs.deleteTaskDownloadedFiles(
+          task,
+          pruneEmptyDirectories: pruneEmptyDirectories,
+        );
+      }
       await _discardTaskStaging(task);
+      // Keep the destination claimed until removal is durable. A failed write
+      // restores the task and may still leave it responsible for its outputs.
+      _removalsAwaitingPersistence[workId] = task;
       _store.remove(workId);
       _store.notifyTaskChanged(changedWorkIds: {workId});
       await flushPersistence();
       _removeTask(workId);
     } catch (error) {
-      final task = _store[workId] ?? deletingTask;
-      if (task != null) {
-        _store[workId] = task.copyWith(
-          status: AsmrDownloadTaskStatus.failed,
-          message: 'failed',
-          error: error.toString(),
-        );
-        _store.notifyTaskChanged(changedWorkIds: {workId});
-        await flushPersistence();
-      }
+      _store[workId] = task.copyWith(
+        status: AsmrDownloadTaskStatus.failed,
+        message: 'failed',
+        error: error.toString(),
+      );
+      _store.notifyTaskChanged(changedWorkIds: {workId});
+      await flushPersistence();
       rethrow;
     } finally {
-      _startingTasks.remove(workId);
+      _removalsAwaitingPersistence.remove(workId);
     }
   }
 
@@ -575,7 +563,7 @@ class AsmrDownloadManager {
     final completedOwners = _planner.completedOwnersForOutputRoot(
       workId,
       workRootPath,
-      _store.tasks,
+      [..._store.tasks, ..._removalsAwaitingPersistence.values],
       retainedWorkIds: {
         ..._activeTasks,
         ..._taskRemovals.keys,
@@ -809,17 +797,6 @@ class AsmrDownloadManager {
     } finally {
       _manualRetryOnlyPaths.remove(workId);
       _plannedFilesMap.remove(workId);
-      if (!_disposed &&
-          _transfers.isCancelled(workId) &&
-          !_transfers.isPaused(workId) &&
-          _deleteDownloadedOnCancel[workId] == true) {
-        await _outputs.cleanupCancelledTask(workId);
-      }
-      if (_transfers.isCancelled(workId)) {
-        _outputs.createdOutputPaths.remove(workId);
-        _outputs.createdJsonDocuments.remove(workId);
-      }
-      _deleteDownloadedOnCancel.remove(workId);
       _transfers.finish(workId);
       _activeTasks.remove(workId);
 

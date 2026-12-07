@@ -100,17 +100,20 @@ class AsmrDownloadOutputStore {
 
   Future<void> deleteTaskDownloadedFiles(
     AsmrDownloadTaskSnapshot task, {
-    Map<String, CreatedDownloadJsonDocument> createdJsonDocs = const {},
+    required bool pruneEmptyDirectories,
   }) async {
+    final workId = task.work.workKey;
     final workRootPath = task.workRootPath;
     final isSaf = PathMatcher.isContentUri(workRootPath);
 
-    final filesToDelete = <String>{...?createdOutputPaths[task.work.workKey]};
+    final ownedPaths = createdOutputPaths[workId];
+    final ownedJson = createdJsonDocuments[workId];
+    final filesToDelete = <String>{...?ownedPaths};
     final localFilesRemoved = <String>{};
 
     // JSON documents must be deleted with their recorded revision. A skipped
     // file, or a document changed after download, belongs to the user.
-    for (final entry in createdJsonDocs.entries) {
+    for (final entry in [...?ownedJson?.entries]) {
       filesToDelete.remove(entry.key);
       final deleted = await _jsonDocumentStore.delete(
         location: entry.value.location,
@@ -126,6 +129,8 @@ class AsmrDownloadOutputStore {
       if (!isSaf && deleted.status != JsonDocumentDeleteStatus.conflict) {
         localFilesRemoved.add(entry.key);
       }
+      ownedPaths?.remove(entry.key);
+      ownedJson?.remove(entry.key);
     }
 
     // Legacy tasks may lack a revision token for their JSON documents.
@@ -134,22 +139,25 @@ class AsmrDownloadOutputStore {
       if (PathMatcher.isContentUri(targetPath)) {
         final deleted = await _fileCacheGateway.deleteDocumentPath(targetPath);
         if (!deleted &&
-            await _fileCacheGateway.documentPathExists(targetPath)) {
+            await _fileCacheGateway.documentPathExistence(targetPath) !=
+                false) {
           throw FileSystemException(
             'Unable to delete downloaded file.',
             targetPath,
           );
         }
       } else {
-        await deleteFileIfPresent(localDownloadFile(targetPath));
         if (targetPath.endsWith('.doujin.part')) {
           await deleteFileIfPresent(localDownloadFile('$targetPath.etag'));
         }
+        await deleteFileIfPresent(localDownloadFile(targetPath));
         if (!isSaf) localFilesRemoved.add(targetPath);
       }
+      // A retry must not delete a new file placed at a path already cleaned.
+      ownedPaths?.remove(targetPath);
     }
 
-    if (localFilesRemoved.isEmpty) return;
+    if (!pruneEmptyDirectories || localFilesRemoved.isEmpty) return;
     final workRoot = path.normalize(
       path.absolute(stripWindowsExtendedLocalPath(workRootPath)),
     );
@@ -215,39 +223,6 @@ class AsmrDownloadOutputStore {
       return _fileCacheGateway.documentPathExists(outputPath);
     }
     return localDownloadFile(outputPath).exists();
-  }
-
-  Future<void> cleanupCancelledTask(String workId) async {
-    for (final createdPath in createdOutputPaths[workId] ?? const <String>{}) {
-      try {
-        final createdJson = createdJsonDocuments[workId]?[createdPath];
-        if (createdJson != null) {
-          await _jsonDocumentStore.delete(
-            location: createdJson.location,
-            expectedRevision: createdJson.revision,
-          );
-          continue;
-        }
-        if (createdPath.toLowerCase().endsWith('.json')) {
-          // A restored legacy task has no revision token. Preserve the JSON
-          // instead of risking deletion of a document modified after download.
-          continue;
-        }
-        if (PathMatcher.isContentUri(createdPath)) {
-          await _fileCacheGateway.deleteDocumentPath(createdPath);
-        } else {
-          final file = localDownloadFile(createdPath);
-          if (await file.exists()) {
-            await file.delete();
-          }
-          if (createdPath.endsWith('.doujin.part')) {
-            await deleteFileIfPresent(localDownloadFile('$createdPath.etag'));
-          }
-        }
-      } catch (_) {
-        // Cancellation cleanup is best effort and never removes pre-existing files.
-      }
-    }
   }
 
   Future<void> discardTaskStaging(

@@ -1,3 +1,4 @@
+import 'support/test_helpers.dart';
 import 'package:doujin_audio/core/widgets/file_tree_row.dart';
 import 'package:doujin_audio/core/widgets/shimmer_loading.dart';
 import 'package:flutter/material.dart';
@@ -8,10 +9,7 @@ void main() {
     testWidgets(
       'file tree skeleton preserves directory row geometry and page padding on $platform',
       (tester) async {
-        tester.view.devicePixelRatio = 1;
-        tester.view.physicalSize = const Size(320, 640);
-        addTearDown(tester.view.resetDevicePixelRatio);
-        addTearDown(tester.view.resetPhysicalSize);
+        setTestViewport(tester, const Size(320, 640));
         await tester.pumpWidget(
           const MaterialApp(
             home: Scaffold(
@@ -63,10 +61,7 @@ void main() {
       testWidgets(
         'folder and file rows have equal heights and gaps ($textScale) on $platform',
         (tester) async {
-          tester.view.devicePixelRatio = 1;
-          tester.view.physicalSize = const Size(360, 900);
-          addTearDown(tester.view.resetDevicePixelRatio);
-          addTearDown(tester.view.resetPhysicalSize);
+          setTestViewport(tester, const Size(360, 900));
           await tester.pumpWidget(
             MaterialApp(
               home: Scaffold(
@@ -125,10 +120,7 @@ void main() {
     testWidgets(
       'deep file rows preserve title and action space on $platform',
       (tester) async {
-        tester.view.devicePixelRatio = 1;
-        tester.view.physicalSize = const Size(320, 800);
-        addTearDown(tester.view.resetDevicePixelRatio);
-        addTearDown(tester.view.resetPhysicalSize);
+        setTestViewport(tester, const Size(320, 800));
         var rowTaps = 0;
         var actionTaps = 0;
         await tester.pumpWidget(

@@ -1,3 +1,4 @@
+import 'support/test_helpers.dart';
 import 'package:doujin_audio/core/ui/ui_interaction_coordinator.dart';
 import 'package:doujin_audio/core/widgets/playing_sound_wave_indicator.dart';
 import 'package:doujin_audio/core/widgets/scroll_activity_gate.dart';
@@ -90,9 +91,6 @@ void main() {
       expect(tester.binding.transientCallbackCount, 0);
       expect(tester.takeException(), isNull);
     },
-    variant: const TargetPlatformVariant({
-      TargetPlatform.android,
-      TargetPlatform.windows,
-    }),
+    variant: kBothPlatforms,
   );
 }

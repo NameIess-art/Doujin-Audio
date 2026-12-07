@@ -373,55 +373,33 @@ final class LibraryMutationCoordinator {
     _syncStateSlice();
   }
 
-  Future<void> excludeLibraryFolder(
-    String libraryPath,
-    String folderPath,
-  ) async {
-    final normalizedLibraryPath = PathMatcher.normalize(libraryPath);
-    final normalizedFolderPath = _service.canonicalLibraryFolderPath(
-      normalizedLibraryPath,
-      folderPath,
-    );
-    final mutation = _service.setLibraryFolderExcluded(
-      normalizedLibraryPath,
-      normalizedFolderPath,
-      true,
-    );
-    if (!mutation.changed) return;
-    final persistenceEnabled = _persistenceCoordinator.enabled;
-    final writes = <Future<void>>[
-      if (persistenceEnabled) _persistenceCoordinator.saveExclusions(),
-      if (persistenceEnabled && mutation.affectedEntryPaths.isNotEmpty)
-        databaseRepository.setLibraryEntriesState(
-          normalizedLibraryPath,
-          mutation.affectedEntryPaths,
-          LibraryEntryState.excluded,
-        ),
-    ];
-    _syncStateSlice();
-    await Future.wait([
-      ...writes,
-      _removeExcludedFolderFromActiveLibrary(
-        normalizedLibraryPath,
-        normalizedFolderPath,
-      ),
-    ]);
-  }
+  Future<void> excludeLibraryFolder(String libraryPath, String folderPath) =>
+      _excludeLibraryEntity(libraryPath, folderPath, isFolder: true);
 
-  Future<void> excludeLibraryTrack(String libraryPath, String trackPath) async {
-    final normalizedTrackPath = PathMatcher.normalize(trackPath);
-    final mutation = _service.setLibraryTrackExcluded(
-      libraryPath,
-      normalizedTrackPath,
-      true,
-    );
+  Future<void> excludeLibraryTrack(String libraryPath, String trackPath) =>
+      _excludeLibraryEntity(libraryPath, trackPath, isFolder: false);
+
+  Future<void> _excludeLibraryEntity(
+    String libraryPath,
+    String entityPath, {
+    required bool isFolder,
+  }) async {
+    final targetLibraryPath = isFolder
+        ? PathMatcher.normalize(libraryPath)
+        : libraryPath;
+    final targetPath = isFolder
+        ? _service.canonicalLibraryFolderPath(targetLibraryPath, entityPath)
+        : PathMatcher.normalize(entityPath);
+    final mutation = isFolder
+        ? _service.setLibraryFolderExcluded(targetLibraryPath, targetPath, true)
+        : _service.setLibraryTrackExcluded(targetLibraryPath, targetPath, true);
     if (!mutation.changed) return;
     final persistenceEnabled = _persistenceCoordinator.enabled;
     final writes = <Future<void>>[
       if (persistenceEnabled) _persistenceCoordinator.saveExclusions(),
       if (persistenceEnabled && mutation.affectedEntryPaths.isNotEmpty)
         databaseRepository.setLibraryEntriesState(
-          libraryPath,
+          targetLibraryPath,
           mutation.affectedEntryPaths,
           LibraryEntryState.excluded,
         ),
@@ -429,7 +407,11 @@ final class LibraryMutationCoordinator {
     _syncStateSlice();
     await Future.wait([
       ...writes,
-      _removeExcludedTrackFromActiveLibrary(libraryPath, normalizedTrackPath),
+      _removeExcludedEntityFromActiveLibrary(
+        targetLibraryPath,
+        targetPath,
+        isFolder: isFolder,
+      ),
     ]);
   }
 
@@ -437,117 +419,100 @@ final class LibraryMutationCoordinator {
     String libraryPath,
     String folderPath,
     bool excluded,
-  ) {
+  ) => _setLibraryEntityExcluded(
+    libraryPath,
+    folderPath,
+    excluded,
+    isFolder: true,
+  );
+
+  void setLibraryTrackExcluded(
+    String libraryPath,
+    String trackPath,
+    bool excluded,
+  ) => _setLibraryEntityExcluded(
+    libraryPath,
+    trackPath,
+    excluded,
+    isFolder: false,
+  );
+
+  void _setLibraryEntityExcluded(
+    String libraryPath,
+    String entityPath,
+    bool excluded, {
+    required bool isFolder,
+  }) {
     if (excluded) {
-      unawaited(excludeLibraryFolder(libraryPath, folderPath));
+      unawaited(
+        _excludeLibraryEntity(libraryPath, entityPath, isFolder: isFolder),
+      );
       return;
     }
-    final normalizedLibraryPath = PathMatcher.normalize(libraryPath);
-    final normalizedFolderPath = _service.canonicalLibraryFolderPath(
-      normalizedLibraryPath,
-      folderPath,
-    );
-    final mutation = _service.setLibraryFolderExcluded(
-      normalizedLibraryPath,
-      normalizedFolderPath,
-      false,
-      onPersist: () {
-        if (_persistenceCoordinator.enabled) {
-          unawaited(_persistenceCoordinator.saveExclusions());
-        }
-      },
-    );
+    final targetLibraryPath = isFolder
+        ? PathMatcher.normalize(libraryPath)
+        : libraryPath;
+    final targetPath = isFolder
+        ? _service.canonicalLibraryFolderPath(targetLibraryPath, entityPath)
+        : PathMatcher.normalize(entityPath);
+    void onPersist() {
+      if (_persistenceCoordinator.enabled) {
+        unawaited(_persistenceCoordinator.saveExclusions());
+      }
+    }
+
+    final mutation = isFolder
+        ? _service.setLibraryFolderExcluded(
+            targetLibraryPath,
+            targetPath,
+            false,
+            onPersist: onPersist,
+          )
+        : _service.setLibraryTrackExcluded(
+            targetLibraryPath,
+            targetPath,
+            false,
+            onPersist: onPersist,
+          );
     if (!mutation.changed) return;
     if (mutation.affectedEntryPaths.isNotEmpty &&
         _persistenceCoordinator.enabled) {
       unawaited(
         databaseRepository.setLibraryEntriesState(
-          normalizedLibraryPath,
+          targetLibraryPath,
           mutation.affectedEntryPaths,
           LibraryEntryState.active,
         ),
       );
     }
     unawaited(
-      _restoreExcludedFolder(normalizedLibraryPath, normalizedFolderPath),
+      isFolder
+          ? _restoreExcludedFolder(targetLibraryPath, targetPath)
+          : _restoreExcludedTrack(targetLibraryPath, targetPath),
     );
     _syncStateSlice();
   }
 
-  void setLibraryTrackExcluded(
+  Future<void> _removeExcludedEntityFromActiveLibrary(
     String libraryPath,
-    String trackPath,
-    bool excluded,
-  ) {
-    if (excluded) {
-      unawaited(excludeLibraryTrack(libraryPath, trackPath));
-      return;
-    }
-    final normalizedTrackPath = PathMatcher.normalize(trackPath);
-    final mutation = _service.setLibraryTrackExcluded(
-      libraryPath,
-      normalizedTrackPath,
-      false,
-      onPersist: () {
-        if (_persistenceCoordinator.enabled) {
-          unawaited(_persistenceCoordinator.saveExclusions());
-        }
-      },
-    );
-    if (!mutation.changed) return;
-    if (mutation.affectedEntryPaths.isNotEmpty &&
-        _persistenceCoordinator.enabled) {
-      unawaited(
-        databaseRepository.setLibraryEntriesState(
-          libraryPath,
-          mutation.affectedEntryPaths,
-          LibraryEntryState.active,
-        ),
-      );
-    }
-    unawaited(_restoreExcludedTrack(libraryPath, normalizedTrackPath));
-    _syncStateSlice();
-  }
-
-  Future<void> _removeExcludedFolderFromActiveLibrary(
-    String libraryPath,
-    String folderPath,
-  ) async {
+    String entityPath, {
+    required bool isFolder,
+  }) async {
+    bool isStillExcluded() => isFolder
+        ? _service.isLibraryFolderExplicitlyExcluded(libraryPath, entityPath)
+        : _service.isLibraryTrackExplicitlyExcluded(libraryPath, entityPath);
     await Future<void>.value();
-    if (!_service.isLibraryFolderExplicitlyExcluded(libraryPath, folderPath)) {
-      return;
-    }
+    if (!isStillExcluded()) return;
     await _catalogWrites.beginLibraryBatch(snapshotAllEntries: false);
-    if (!_service.isLibraryFolderExplicitlyExcluded(libraryPath, folderPath)) {
+    if (!isStillExcluded()) {
       await _catalogWrites.endLibraryBatch();
       return;
     }
     _catalogWrites.removeTracksMatching(
-      (track) =>
-          PathMatcher.isWithinOrEqual(track.path, folderPath) ||
-          PathMatcher.isWithinOrEqual(track.groupKey, folderPath),
-      persist: !_service.watchedLibraries.any(
-        (root) => PathMatcher.equalsNormalized(root, libraryPath),
-      ),
-    );
-    await _catalogWrites.endLibraryBatch();
-  }
-
-  Future<void> _removeExcludedTrackFromActiveLibrary(
-    String libraryPath,
-    String trackPath,
-  ) async {
-    await Future<void>.value();
-    if (!_service.isLibraryTrackExplicitlyExcluded(libraryPath, trackPath)) {
-      return;
-    }
-    await _catalogWrites.beginLibraryBatch(snapshotAllEntries: false);
-    if (!_service.isLibraryTrackExplicitlyExcluded(libraryPath, trackPath)) {
-      await _catalogWrites.endLibraryBatch();
-      return;
-    }
-    _catalogWrites.removeTracksMatching(
-      (track) => PathMatcher.equalsNormalized(track.path, trackPath),
+      (track) => isFolder
+          ? PathMatcher.isWithinOrEqual(track.path, entityPath) ||
+                PathMatcher.isWithinOrEqual(track.groupKey, entityPath)
+          : PathMatcher.equalsNormalized(track.path, entityPath),
       persist: !_service.watchedLibraries.any(
         (root) => PathMatcher.equalsNormalized(root, libraryPath),
       ),

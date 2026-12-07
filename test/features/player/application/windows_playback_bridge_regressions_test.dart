@@ -6,6 +6,9 @@ import 'package:doujin_audio/features/player/application/native_playback_bridge.
 import 'package:doujin_audio/features/player/application/windows_playback_bridge.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:media_kit/media_kit.dart';
+import '../../../support/fake_platform_player.dart';
+
+typedef _FakePlatformPlayer = FakePlatformPlayer;
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -561,139 +564,6 @@ void main() {
       },
     );
   });
-}
-
-class _FakePlatformPlayer extends PlatformPlayer {
-  _FakePlatformPlayer() : super(configuration: const PlayerConfiguration());
-
-  int opens = 0;
-  int jumps = 0;
-  final seeks = <Duration>[];
-  bool disposed = false;
-  Completer<void>? pauseStarted;
-  Completer<void>? pauseGate;
-  Completer<void>? seekStarted;
-  Completer<void>? seekGate;
-
-  void emitDuration(Duration duration) {
-    state = state.copyWith(duration: duration);
-    durationController.add(duration);
-  }
-
-  void emitCompleted() {
-    state = state.copyWith(playing: false, completed: true);
-    completedController.add(true);
-  }
-
-  @override
-  Future<void> dispose() async {
-    disposed = true;
-    if (!videoControllerCompleter.isCompleted) {
-      videoControllerCompleter.complete();
-    }
-    await super.dispose();
-  }
-
-  @override
-  Future<void> open(Playable playable, {bool play = true}) async {
-    opens++;
-    state = state.copyWith(
-      playlist: playable as Playlist,
-      playing: play,
-      position: Duration.zero,
-      completed: false,
-      duration: Duration.zero,
-    );
-    playlistController.add(state.playlist);
-    durationController.add(Duration.zero);
-  }
-
-  @override
-  Future<void> play() async {
-    state = state.copyWith(playing: true);
-    playingController.add(true);
-  }
-
-  @override
-  Future<void> pause() async {
-    if (pauseStarted?.isCompleted == false) pauseStarted!.complete();
-    await pauseGate?.future;
-    state = state.copyWith(playing: false);
-    playingController.add(false);
-  }
-
-  @override
-  Future<void> seek(Duration position) async {
-    if (seekStarted?.isCompleted == false) seekStarted!.complete();
-    await seekGate?.future;
-    seeks.add(position);
-    state = state.copyWith(position: position, completed: false);
-    positionController.add(position);
-  }
-
-  @override
-  Future<void> jump(int index) async {
-    jumps++;
-    state = state.copyWith(
-      playlist: Playlist(state.playlist.medias, index: index),
-      playing: true,
-      position: Duration.zero,
-      completed: false,
-    );
-    playlistController.add(state.playlist);
-    playingController.add(true);
-  }
-
-  @override
-  Future<void> add(Media media) async {
-    state = state.copyWith(
-      playlist: Playlist([
-        ...state.playlist.medias,
-        media,
-      ], index: state.playlist.index),
-    );
-  }
-
-  @override
-  Future<void> remove(int index) async {
-    final items = [...state.playlist.medias]..removeAt(index);
-    state = state.copyWith(
-      playlist: Playlist(
-        items,
-        index: state.playlist.index - (index < state.playlist.index ? 1 : 0),
-      ),
-    );
-  }
-
-  @override
-  Future<void> move(int from, int to) async {
-    final items = [...state.playlist.medias];
-    final current = items[state.playlist.index];
-    final item = items.removeAt(from);
-    items.insert(from < to ? to - 1 : to, item);
-    final next = items.indexWhere((media) => identical(media, current));
-    state = state.copyWith(playlist: Playlist(items, index: next));
-  }
-
-  @override
-  Future<void> setVolume(double volume) async {
-    state = state.copyWith(volume: volume);
-  }
-
-  @override
-  Future<void> setRate(double rate) async {
-    state = state.copyWith(rate: rate);
-  }
-
-  @override
-  Future<void> setPlaylistMode(PlaylistMode mode) async {
-    state = state.copyWith(playlistMode: mode);
-  }
-
-  @override
-  Future<void> setShuffle(bool shuffle) async {
-    state = state.copyWith(shuffle: shuffle);
-  }
 }
 
 class _FakeNativePlatformPlayer extends Fake implements NativePlayer {

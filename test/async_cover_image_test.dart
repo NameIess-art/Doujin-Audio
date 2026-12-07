@@ -1,3 +1,4 @@
+import 'support/test_helpers.dart';
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
@@ -164,10 +165,7 @@ void main() {
       interaction.cancelInteraction(scroll);
       await tester.pumpWidget(const SizedBox.shrink());
     },
-    variant: const TargetPlatformVariant({
-      TargetPlatform.android,
-      TargetPlatform.windows,
-    }),
+    variant: kBothPlatforms,
   );
 
   testWidgets(
@@ -212,10 +210,7 @@ void main() {
       expect(built, hasLength(paths.length));
       await tester.pumpWidget(const SizedBox.shrink());
     },
-    variant: const TargetPlatformVariant({
-      TargetPlatform.android,
-      TargetPlatform.windows,
-    }),
+    variant: kBothPlatforms,
   );
 
   testWidgets('fallback cover uses the theme-colored brand at every size', (
@@ -291,11 +286,8 @@ void main() {
         );
         final pixels = await tester.runAsync(() async {
           final image = await boundary.toImage();
-          try {
-            return await image.toByteData();
-          } finally {
-            image.dispose();
-          }
+          addTearDown(() => image.dispose());
+          return await image.toByteData();
         });
         final bytes = pixels!.buffer.asUint8List();
         final width = surfaceSize.width.toInt();
@@ -1565,10 +1557,7 @@ void main() {
       expect(find.text('loading'), findsNothing);
       expect(UiInteractionCoordinator.instance.pendingCommitCount, 0);
     },
-    variant: const TargetPlatformVariant({
-      TargetPlatform.android,
-      TargetPlatform.windows,
-    }),
+    variant: kBothPlatforms,
   );
 
   testWidgets('resolved cover survives refresh failure and retry exhaustion', (
@@ -1753,10 +1742,7 @@ void main() {
         await tester.pumpWidget(const SizedBox.shrink());
         UiInteractionCoordinator.instance.cancelInteraction(interactionSource);
       },
-      variant: const TargetPlatformVariant({
-        TargetPlatform.android,
-        TargetPlatform.windows,
-      }),
+      variant: kBothPlatforms,
     );
   }
 
@@ -1834,10 +1820,7 @@ void main() {
       expect(interaction.pendingCommitCount, 0);
       interaction.cancelInteraction(scrolling);
     },
-    variant: const TargetPlatformVariant({
-      TargetPlatform.android,
-      TargetPlatform.windows,
-    }),
+    variant: kBothPlatforms,
   );
 
   for (final foregroundProtection in [false, true]) {
@@ -1937,10 +1920,7 @@ void main() {
         expect(interaction.pendingCommitCount, 0);
         expect(tester.takeException(), isNull);
       },
-      variant: const TargetPlatformVariant({
-        TargetPlatform.android,
-        TargetPlatform.windows,
-      }),
+      variant: kBothPlatforms,
     );
   }
 
@@ -2286,10 +2266,7 @@ void main() {
       await tester.pump();
       expect(tester.widget<Image>(find.byType(Image)).fit, BoxFit.contain);
     },
-    variant: const TargetPlatformVariant({
-      TargetPlatform.android,
-      TargetPlatform.windows,
-    }),
+    variant: kBothPlatforms,
   );
 
   testWidgets(
@@ -2318,9 +2295,6 @@ void main() {
       expect(retryingImage.deferLoadDuringInteraction, isFalse);
       expect(retryingImage.retainInImageCache, isTrue);
     },
-    variant: const TargetPlatformVariant({
-      TargetPlatform.android,
-      TargetPlatform.windows,
-    }),
+    variant: kBothPlatforms,
   );
 }

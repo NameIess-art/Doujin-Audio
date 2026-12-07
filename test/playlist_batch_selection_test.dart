@@ -47,10 +47,7 @@ void main() {
     testWidgets(
       'playlist multi-select top capsule stays expanded when scrolling',
       (tester) async {
-        tester.view.devicePixelRatio = 1;
-        tester.view.physicalSize = const Size(500, 700);
-        addTearDown(tester.view.resetDevicePixelRatio);
-        addTearDown(tester.view.resetPhysicalSize);
+        setTestViewport(tester, const Size(500, 700));
 
         final fixture = AppRuntimeWidgetTestFixture();
         addTearDown(fixture.dispose);
@@ -235,10 +232,7 @@ void main() {
       'selection and pin updates keep card contents and header transition isolated',
       (tester) async {
         SharedPreferences.setMockInitialValues(const <String, Object>{});
-        tester.view.devicePixelRatio = 1;
-        tester.view.physicalSize = const Size(500, 800);
-        addTearDown(tester.view.resetDevicePixelRatio);
-        addTearDown(tester.view.resetPhysicalSize);
+        setTestViewport(tester, const Size(500, 800));
 
         final fixture = AppRuntimeWidgetTestFixture();
         addTearDown(fixture.dispose);

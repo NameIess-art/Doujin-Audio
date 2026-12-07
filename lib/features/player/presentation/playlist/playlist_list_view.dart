@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math';
 
 import '../../../../core/widgets/app_buttons.dart';
@@ -30,6 +31,7 @@ import '../../application/playback_facade.dart';
 import '../../application/playback_session_snapshot.dart';
 import '../playback_providers.dart';
 import '../playlist_sorting.dart';
+import '../playlist_view_models.dart';
 import 'playlist_feature_icons.dart';
 import 'playlist_media_widgets.dart';
 import 'playlist_shared_helpers.dart';
@@ -429,6 +431,9 @@ class PlaylistAudioLabels extends StatelessWidget {
     super.key,
     this.workTitleKey,
     required this.workTitle,
+    this.workTitleColor,
+    this.useMarqueeWorkTitle = true,
+    this.titleKey,
     required this.title,
     required this.semanticsLabel,
     this.titleColor,
@@ -436,6 +441,9 @@ class PlaylistAudioLabels extends StatelessWidget {
 
   final Key? workTitleKey;
   final String workTitle;
+  final Color? workTitleColor;
+  final bool useMarqueeWorkTitle;
+  final Key? titleKey;
   final InlineSpan title;
   final String semanticsLabel;
   final Color? titleColor;
@@ -443,26 +451,37 @@ class PlaylistAudioLabels extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final workStyle = theme.textTheme.bodySmall?.copyWith(
+      color: workTitleColor ?? theme.colorScheme.onSurfaceVariant,
+      fontWeight: FontWeight.w600,
+      fontSize: 12,
+    );
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       mainAxisAlignment: MainAxisAlignment.center,
       children: [
-        IgnorePointer(
-          child: MarqueeText(
-            key: workTitleKey,
-            text: workTitle,
-            edgePadding: 0,
-            pauseDuration: const Duration(seconds: 1),
-            style: theme.textTheme.bodySmall?.copyWith(
-              color: theme.colorScheme.onSurfaceVariant,
-              fontWeight: FontWeight.w600,
-              fontSize: 12,
+        if (useMarqueeWorkTitle)
+          IgnorePointer(
+            child: MarqueeText(
+              key: workTitleKey,
+              text: workTitle,
+              edgePadding: 0,
+              pauseDuration: const Duration(seconds: 1),
+              style: workStyle,
             ),
+          )
+        else
+          Text(
+            workTitle,
+            key: workTitleKey,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: workStyle,
           ),
-        ),
         const SizedBox(height: 3),
         Text.rich(
           title,
+          key: titleKey,
           semanticsLabel: semanticsLabel,
           maxLines: 2,
           overflow: TextOverflow.ellipsis,
@@ -474,6 +493,329 @@ class PlaylistAudioLabels extends StatelessWidget {
           ),
         ),
       ],
+    );
+  }
+}
+
+class PlaylistSessionCardFrame extends StatelessWidget {
+  const PlaylistSessionCardFrame({
+    super.key,
+    required this.sessionId,
+    this.session,
+    required this.cardState,
+    required this.showSubtitles,
+    required this.isHidden,
+    required this.workTitle,
+    required this.titleText,
+    required this.coverChild,
+    required this.onOpen,
+    required this.onTogglePlayPause,
+    this.activeColor,
+    this.closedColor,
+    this.showPinnedBadge = true,
+    this.isSelectionMode = false,
+    this.isSelected = false,
+    this.isPinned = false,
+    this.onLongPress,
+    this.onToggleSelect,
+    this.onTogglePin,
+    this.onRemove,
+    this.onEdit,
+  }) : assert(onRemove != null || onEdit != null);
+
+  final String sessionId;
+  final PlaybackSessionSnapshot? session;
+  final PlaylistSessionCardState cardState;
+  final bool showSubtitles;
+  final bool isHidden;
+  final String workTitle;
+  final String titleText;
+  final Widget coverChild;
+  final ValueChanged<BuildContext> onOpen;
+  final VoidCallback? onTogglePlayPause;
+  final Color? activeColor;
+  final Color? closedColor;
+  final bool showPinnedBadge;
+  final bool isSelectionMode;
+  final bool isSelected;
+  final bool isPinned;
+  final VoidCallback? onLongPress;
+  final VoidCallback? onToggleSelect;
+  final VoidCallback? onTogglePin;
+  final FutureOr<void> Function()? onRemove;
+  final FutureOr<void> Function()? onEdit;
+
+  @override
+  Widget build(BuildContext context) {
+    final i18n = ProviderScope.containerOf(
+      context,
+      listen: false,
+    ).read(appLanguageProviderInstanceProvider);
+    final cs = Theme.of(context).colorScheme;
+    final resolvedActiveColor = activeColor ?? cs.primary;
+    final isPlaying = cardState.isPlaying;
+    final isQueue = onEdit != null;
+    final labelsContent = PlaylistAudioLabels(
+      workTitle: workTitle,
+      workTitleKey: ValueKey<String>(
+        isQueue
+            ? 'playback_queue_name_$sessionId'
+            : 'playlist_session_work_title_$sessionId',
+      ),
+      workTitleColor: isQueue ? resolvedActiveColor : null,
+      useMarqueeWorkTitle: !isQueue,
+      titleKey: isQueue
+          ? ValueKey<String>('playback_queue_track_0_$sessionId')
+          : null,
+      title: TextSpan(
+        children: [
+          if (isPlaying)
+            WidgetSpan(
+              alignment: PlaceholderAlignment.middle,
+              child: Padding(
+                padding: const EdgeInsets.only(right: 6),
+                child: PlayingSoundWaveIndicator(
+                  key: ValueKey<String>(
+                    isQueue
+                        ? 'playback_queue_sound_wave_$sessionId'
+                        : 'playlist_sound_wave_$sessionId',
+                  ),
+                  color: resolvedActiveColor,
+                  isPlaying: isPlaying,
+                ),
+              ),
+            ),
+          TextSpan(text: titleText),
+        ],
+      ),
+      semanticsLabel: titleText,
+      titleColor: isPlaying ? resolvedActiveColor : null,
+    );
+
+    final badgeStack = SessionFeatureBadgeStack(
+      featureIcons: sessionFeatureBadgeIcons(
+        showSubtitles: showSubtitles,
+        channelSwapEnabled: cardState.channelSwapEnabled,
+        audioEffects: cardState.audioEffects,
+        speed: cardState.speed,
+      ),
+      color: resolvedActiveColor,
+      child: IconButton(
+        tooltip: i18n.tr(
+          cardState.playbackError != null
+              ? 'retry_playback'
+              : isPlaying
+              ? 'pause'
+              : 'play',
+        ),
+        onPressed: onTogglePlayPause == null
+            ? null
+            : () {
+                AppInteractionFeedback.trigger(
+                  AppInteractionFeedbackType.selection,
+                );
+                onTogglePlayPause!();
+              },
+        style: appIconButtonStyle(
+          IconButton.styleFrom(
+            foregroundColor: isPlaying ? resolvedActiveColor : cs.onSurface,
+            minimumSize: const Size(44, 44),
+            maximumSize: const Size(44, 44),
+            padding: EdgeInsets.zero,
+          ),
+        ),
+        icon: AppPlaybackIconTransition(
+          child: cardState.playbackError != null
+              ? const Icon(
+                  Icons.refresh_rounded,
+                  key: ValueKey('retry'),
+                  size: 28,
+                )
+              : cardState.isLoading
+              ? const SizedBox(
+                  key: ValueKey('loading'),
+                  width: 22,
+                  height: 22,
+                  child: RepaintBoundary(
+                    child: CircularProgressIndicator(strokeWidth: 2.3),
+                  ),
+                )
+              : Icon(
+                  isPlaying ? Icons.pause_rounded : Icons.play_arrow_rounded,
+                  key: ValueKey(isPlaying),
+                  size: 28,
+                ),
+        ),
+      ),
+    );
+
+    Widget cardBody = ConstrainedBox(
+      constraints: const BoxConstraints(minHeight: playlistRowHeight),
+      child: Material(
+        key: isQueue
+            ? ValueKey<String>('playback_queue_row_surface_$sessionId')
+            : null,
+        type: MaterialType.card,
+        shape: playlistRowShape,
+        color: Colors.transparent,
+        shadowColor: Colors.transparent,
+        child: AppEntryInkWell(
+          customBorder: playlistRowShape,
+          excludeFromSemantics: true,
+          onTap: () {
+            final selectionActive =
+                PlaylistSelectionScope.maybeReadIsSelectionMode(context) ??
+                isSelectionMode;
+            if (selectionActive) {
+              onToggleSelect?.call();
+            } else {
+              onOpen(context);
+            }
+          },
+          // Absorb long presses on non-selectable rows so release does not
+          // fall through to onTap and open the detail page.
+          onLongPress: onLongPress ?? (isQueue ? null : () {}),
+          child: PlaylistAudioRow(
+            contentKey: ValueKey<String>(
+              isQueue
+                  ? 'playback_queue_card_content_$sessionId'
+                  : 'playlist_card_content_$sessionId',
+            ),
+            cover: Stack(
+              clipBehavior: Clip.none,
+              children: [
+                SessionCoverProgressRing(
+                  session: session,
+                  sessionId: sessionId,
+                  activeColor: resolvedActiveColor,
+                  size: playlistCoverSize,
+                  child: coverChild,
+                ),
+                Positioned(
+                  right: -2,
+                  bottom: -2,
+                  child: Builder(
+                    builder: (badgeContext) => PlaylistSelectionIndicator(
+                      sessionId: sessionId,
+                      isSelected:
+                          PlaylistSelectionScope.maybeIsSelectedOf(
+                            badgeContext,
+                            sessionId,
+                          ) ??
+                          isSelected,
+                    ),
+                  ),
+                ),
+                if (showPinnedBadge)
+                  Positioned(
+                    top: -2,
+                    right: -2,
+                    child: Builder(
+                      builder: (badgeContext) => PlaylistPinnedIndicator(
+                        isPinned:
+                            PlaylistPinnedScope.maybeIsPinnedOf(
+                              badgeContext,
+                              sessionId,
+                            ) ??
+                            isPinned,
+                        sessionId: sessionId,
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+            labels: Builder(
+              builder: (semanticsContext) {
+                final selectionMode =
+                    PlaylistSelectionScope.maybeIsSelectionModeOf(
+                      semanticsContext,
+                    ) ??
+                    isSelectionMode;
+                final selected = selectionMode
+                    ? (PlaylistSelectionScope.maybeIsSelectedOf(
+                            semanticsContext,
+                            sessionId,
+                          ) ??
+                          isSelected)
+                    : null;
+                return Semantics(
+                  button: true,
+                  selected: selected,
+                  label: i18n.tr('open_playback_details'),
+                  onTap: selectionMode ? onToggleSelect : () => onOpen(context),
+                  onLongPress: onLongPress,
+                  child: labelsContent,
+                );
+              },
+            ),
+            actions: isQueue && cardState.playbackError != null
+                ? Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      badgeStack,
+                      Padding(
+                        padding: const EdgeInsets.only(top: 2),
+                        child: Icon(
+                          Icons.error_outline_rounded,
+                          size: 14,
+                          color: cs.error,
+                        ),
+                      ),
+                    ],
+                  )
+                : badgeStack,
+          ),
+        ),
+      ),
+    );
+    if (!isQueue) {
+      cardBody = MarqueePauseScope(
+        isPaused: false,
+        hoverToRun: defaultTargetPlatform == TargetPlatform.windows,
+        child: cardBody,
+      );
+    }
+
+    return UndoableRemovalTransition(
+      hidden: isHidden,
+      child: Builder(
+        builder: (swipeContext) {
+          final selectionMode =
+              PlaylistSelectionScope.maybeIsSelectionModeOf(swipeContext) ??
+              isSelectionMode;
+          final pinned =
+              showPinnedBadge &&
+              (PlaylistPinnedScope.maybeIsPinnedOf(swipeContext, sessionId) ??
+                  isPinned);
+          final pinLabel = i18n.tr(pinned ? 'unpin_from_top' : 'pin_to_top');
+          return SwipeRevealCard(
+            key: ValueKey(sessionId),
+            shape: playlistRowShape,
+            swipeEnabled: isQueue && !selectionMode,
+            leadingSwipeEnabled: !isQueue,
+            color: isQueue ? resolvedActiveColor : null,
+            closedColor: closedColor ?? cs.surface,
+            enabled: !selectionMode,
+            destructive: !isQueue,
+            primaryActionIcon: isQueue
+                ? Icons.edit_rounded
+                : Icons.delete_outline_rounded,
+            actionLabel: i18n.tr(isQueue ? 'edit' : 'remove'),
+            removeTooltip: i18n.tr(
+              isQueue ? 'edit_playback_queue' : 'remove_audio',
+            ),
+            onRemove: onEdit ?? onRemove!,
+            onLeadingAction: showPinnedBadge ? onTogglePin : null,
+            onSelectMultiple: onLongPress,
+            selectMultipleLabel: i18n.tr('select_multiple'),
+            leadingActionLabel: pinLabel,
+            leadingActionTooltip: pinLabel,
+            leadingActionIcon: Icons.push_pin_rounded,
+            leadingActionIconWidget: pinned ? const PushPinOffIcon() : null,
+            child: cardBody,
+          );
+        },
+      ),
     );
   }
 }
@@ -525,11 +867,7 @@ class SessionListCard extends ConsumerWidget {
     final cardState = ref.watch(playlistSessionCardStateProvider(sessionId));
     if (cardState == null) return const SizedBox.shrink();
     final track = this.track;
-    final i18n = ProviderScope.containerOf(
-      context,
-      listen: false,
-    ).read(appLanguageProviderInstanceProvider);
-    final cs = Theme.of(context).colorScheme;
+    final i18n = ref.read(appLanguageProviderInstanceProvider);
     final displayName =
         track?.displayName ??
         path.basenameWithoutExtension(cardState.trackPath);
@@ -554,241 +892,36 @@ class SessionListCard extends ConsumerWidget {
           workTitle: workTitle,
         ) ??
         i18n.tr('imported_files');
-    final isPlaying = cardState.isPlaying;
-
-    final activeColor = cs.primary;
-    final resolvedSession = session ??
+    final resolvedSession =
+        session ??
         ref.read(playbackSessionProvider(sessionId)) ??
         playback.sessionSnapshotById(sessionId);
 
-    final cardColor = isTemporary
-        ? playlistTemporaryCardColor(context)
-        : cs.surface;
-
-    final labelsContent = PlaylistAudioLabels(
+    return PlaylistSessionCardFrame(
+      sessionId: sessionId,
+      session: resolvedSession,
+      cardState: cardState,
+      showSubtitles: showSubtitles,
+      isHidden: isHidden,
       workTitle: workName,
-      workTitleKey: ValueKey<String>('playlist_session_work_title_$sessionId'),
-      title: TextSpan(
-        children: [
-          if (isPlaying)
-            WidgetSpan(
-              alignment: PlaceholderAlignment.middle,
-              child: Padding(
-                padding: const EdgeInsets.only(right: 6),
-                child: PlayingSoundWaveIndicator(
-                  key: ValueKey<String>('playlist_sound_wave_$sessionId'),
-                  color: activeColor,
-                  isPlaying: isPlaying,
-                ),
-              ),
-            ),
-          TextSpan(text: displayName),
-        ],
-      ),
-      semanticsLabel: displayName,
-      titleColor: isPlaying ? activeColor : null,
-    );
-
-    final cardBody = MarqueePauseScope(
-      isPaused: false,
-      hoverToRun: defaultTargetPlatform == TargetPlatform.windows,
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(minHeight: playlistRowHeight),
-        child: Material(
-          type: MaterialType.card,
-          shape: playlistRowShape,
-          color: Colors.transparent,
-          shadowColor: Colors.transparent,
-          child: AppEntryInkWell(
-            customBorder: playlistRowShape,
-            excludeFromSemantics: true,
-            onTap: () {
-              final selectionActive =
-                  PlaylistSelectionScope.maybeReadIsSelectionMode(context) ??
-                  isSelectionMode;
-              if (selectionActive) {
-                onToggleSelect?.call();
-              } else {
-                onOpen(context);
-              }
-            },
-            // Absorb long presses on non-selectable rows so release does not
-            // fall through to onTap and open the detail page.
-            onLongPress: onLongPress ?? () {},
-            child: PlaylistAudioRow(
-              contentKey: ValueKey<String>('playlist_card_content_$sessionId'),
-              cover: Stack(
-                clipBehavior: Clip.none,
-                children: [
-                  SessionCoverProgressRing(
-                    session: resolvedSession,
-                    sessionId: sessionId,
-                    activeColor: activeColor,
-                    size: playlistCoverSize,
-                    child: SessionCoverThumbnail(
-                      sessionId: sessionId,
-                      track: track,
-                      coverCacheWidth: coverCacheWidth,
-                      dimension: coverProgressInnerDimension(playlistCoverSize),
-                    ),
-                  ),
-                  Positioned(
-                    right: -2,
-                    bottom: -2,
-                    child: Builder(
-                      builder: (badgeContext) => PlaylistSelectionIndicator(
-                        sessionId: sessionId,
-                        isSelected:
-                            PlaylistSelectionScope.maybeIsSelectedOf(
-                              badgeContext,
-                              sessionId,
-                            ) ??
-                            isSelected,
-                      ),
-                    ),
-                  ),
-                  if (!isTemporary)
-                    Positioned(
-                      top: -2,
-                      right: -2,
-                      child: Builder(
-                        builder: (badgeContext) => PlaylistPinnedIndicator(
-                          isPinned:
-                              PlaylistPinnedScope.maybeIsPinnedOf(
-                                badgeContext,
-                                sessionId,
-                              ) ??
-                              isPinned,
-                          sessionId: sessionId,
-                        ),
-                      ),
-                    ),
-                ],
-              ),
-              labels: Builder(
-                builder: (semanticsContext) {
-                  final selectionMode =
-                      PlaylistSelectionScope.maybeIsSelectionModeOf(
-                        semanticsContext,
-                      ) ??
-                      isSelectionMode;
-                  final selected = selectionMode
-                      ? (PlaylistSelectionScope.maybeIsSelectedOf(
-                              semanticsContext,
-                              sessionId,
-                            ) ??
-                            isSelected)
-                      : null;
-                  return Semantics(
-                    button: true,
-                    selected: selected,
-                    label: i18n.tr('open_playback_details'),
-                    onTap: selectionMode
-                        ? onToggleSelect
-                        : () => onOpen(context),
-                    onLongPress: onLongPress,
-                    child: labelsContent,
-                  );
-                },
-              ),
-              actions: SessionFeatureBadgeStack(
-                featureIcons: sessionFeatureBadgeIcons(
-                  showSubtitles: showSubtitles,
-                  channelSwapEnabled: cardState.channelSwapEnabled,
-                  audioEffects: cardState.audioEffects,
-                  speed: cardState.speed,
-                ),
-                color: activeColor,
-                child: IconButton(
-                  tooltip: i18n.tr(
-                    cardState.playbackError != null
-                        ? 'retry_playback'
-                        : isPlaying
-                        ? 'pause'
-                        : 'play',
-                  ),
-                  onPressed: () {
-                    AppInteractionFeedback.trigger(
-                      AppInteractionFeedbackType.selection,
-                    );
-                    playback.toggleSessionPlayPause(sessionId);
-                  },
-                  style: appIconButtonStyle(
-                    IconButton.styleFrom(
-                      foregroundColor: isPlaying
-                          ? activeColor
-                          : cs.onSurface,
-                      minimumSize: const Size(44, 44),
-                      maximumSize: const Size(44, 44),
-                      padding: EdgeInsets.zero,
-                    ),
-                  ),
-                  icon: AppPlaybackIconTransition(
-                    child: cardState.playbackError != null
-                        ? const Icon(
-                            Icons.refresh_rounded,
-                            key: ValueKey('retry'),
-                            size: 28,
-                          )
-                        : cardState.isLoading
-                        ? const SizedBox(
-                            key: ValueKey('loading'),
-                            width: 22,
-                            height: 22,
-                            child: RepaintBoundary(
-                              child: CircularProgressIndicator(
-                                strokeWidth: 2.3,
-                              ),
-                            ),
-                          )
-                        : Icon(
-                            isPlaying
-                                ? Icons.pause_rounded
-                                : Icons.play_arrow_rounded,
-                            key: ValueKey(isPlaying),
-                            size: 28,
-                          ),
-                  ),
-                ),
-              ),
-            ),
-          ),
-        ),
+      titleText: displayName,
+      closedColor: isTemporary ? playlistTemporaryCardColor(context) : null,
+      showPinnedBadge: !isTemporary,
+      isSelectionMode: isSelectionMode,
+      isSelected: isSelected,
+      isPinned: isPinned,
+      onOpen: onOpen,
+      onLongPress: onLongPress,
+      onToggleSelect: onToggleSelect,
+      onTogglePin: onTogglePin,
+      onTogglePlayPause: () => playback.toggleSessionPlayPause(sessionId),
+      onRemove: () => stagePlaybackSessionRemovals(context, ref, [sessionId]),
+      coverChild: SessionCoverThumbnail(
+        sessionId: sessionId,
+        track: track,
+        coverCacheWidth: coverCacheWidth,
+        dimension: coverProgressInnerDimension(playlistCoverSize),
       ),
     );
-
-    final card = Builder(
-      builder: (swipeContext) {
-        final selectionMode =
-            PlaylistSelectionScope.maybeIsSelectionModeOf(swipeContext) ??
-            isSelectionMode;
-        final pinned =
-            !isTemporary &&
-            (PlaylistPinnedScope.maybeIsPinnedOf(swipeContext, sessionId) ??
-                isPinned);
-        return SwipeRevealCard(
-          key: ValueKey(sessionId),
-          shape: playlistRowShape,
-          swipeEnabled: false,
-          closedColor: cardColor,
-          enabled: !selectionMode,
-          actionLabel: i18n.tr('remove'),
-          removeTooltip: i18n.tr('remove_audio'),
-          onRemove: () =>
-              stagePlaybackSessionRemovals(context, ref, [sessionId]),
-          onLeadingAction: isTemporary ? null : onTogglePin,
-          onSelectMultiple: onLongPress,
-          selectMultipleLabel: i18n.tr('select_multiple'),
-          leadingActionLabel: i18n.tr(pinned ? 'unpin_from_top' : 'pin_to_top'),
-          leadingActionTooltip: i18n.tr(
-            pinned ? 'unpin_from_top' : 'pin_to_top',
-          ),
-          leadingActionIcon: Icons.push_pin_rounded,
-          leadingActionIconWidget: pinned ? const PushPinOffIcon() : null,
-          child: cardBody,
-        );
-      },
-    );
-    return UndoableRemovalTransition(hidden: isHidden, child: card);
   }
 }

@@ -1,5 +1,6 @@
 import 'dart:ui' as ui;
 
+import 'support/test_helpers.dart';
 import 'package:doujin_audio/app/localization/app_language_provider.dart';
 import 'package:doujin_audio/app/presentation/desktop_main_navigation.dart';
 import 'package:doujin_audio/app/presentation/main_destination.dart';
@@ -658,7 +659,7 @@ void main() {
 
       expect(find.byIcon(Icons.keyboard_rounded), findsNothing);
     },
-    variant: TargetPlatformVariant.only(TargetPlatform.windows),
+    variant: kWindowsPlatform,
   );
 
   testWidgets(
@@ -805,6 +806,6 @@ void main() {
 
       await mouse.removePointer();
     },
-    variant: TargetPlatformVariant.only(TargetPlatform.windows),
+    variant: kWindowsPlatform,
   );
 }

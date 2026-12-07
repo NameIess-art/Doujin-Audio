@@ -1,3 +1,4 @@
+import 'support/test_helpers.dart';
 import 'dart:async';
 import 'dart:io';
 
@@ -12,7 +13,7 @@ import 'package:doujin_audio/features/library/application/library_facade.dart';
 import 'package:doujin_audio/features/library/application/library_scan_coordinator.dart';
 import 'package:doujin_audio/features/library/application/library_scan_data_source.dart';
 import 'package:doujin_audio/features/library/application/library_scanner_service.dart';
-import 'package:doujin_audio/features/player/domain/time_segment_label.dart';
+import 'package:doujin_audio/core/media/time_segment_label.dart';
 import 'package:doujin_audio/features/settings/application/settings_repository.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as path;
@@ -81,8 +82,7 @@ void main() {
   });
 
   test('download refresh waits for a pending media rename', () async {
-    final root = await Directory.systemTemp.createTemp('download_rename_');
-    addTearDown(() => root.delete(recursive: true));
+    final root = await createTempTestDir('download_rename_');
     final audio = await File(path.join(root.path, 'before.mp3')).create();
     library.addWatchedLibrary(root.path);
     library.configureCoverArtworkRuntime(

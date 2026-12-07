@@ -403,9 +403,6 @@ final class LibraryFacade implements LibraryCatalog, PlaybackLibraryCatalog {
   Future<bool> exportTimeSegmentLabels(String trackKey) =>
       _metadataCoordinator.exportTimeSegmentLabels(trackKey);
 
-  Future<void> deleteAudioDetail(AudioDetailTarget target) =>
-      _metadataCoordinator.deleteAudioDetail(target);
-
   @override
   Future<AudioDetailBackupImportResult> importAudioDetailBackups({
     bool onlyMissing = false,
@@ -520,39 +517,42 @@ final class LibraryFacade implements LibraryCatalog, PlaybackLibraryCatalog {
   int compareTracks(MusicTrack first, MusicTrack second) =>
       _service.compareTracks(first, second);
   String? resolvedCoverPathForTrack(MusicTrack? track, {String? trackPath}) =>
-      _metadataCoordinator.resolvedCoverForTrack(track, trackPath: trackPath);
+      coverArtworkCacheService.resolvedForTrack(track, trackPath: trackPath);
 
   @override
   String? resolvedPlaybackCoverPathForTrack(
     MusicTrack? track, {
     String? trackPath,
-  }) => _metadataCoordinator.resolvedPlaybackCoverForTrack(
+  }) => coverArtworkCacheService.resolvedForPlaybackTrack(
     track,
     trackPath: trackPath,
   );
 
   String? resolvedCoverPathForRemoteCover(String url) =>
-      _metadataCoordinator.resolvedRemoteCover(url);
+      coverArtworkCacheService.resolvedForRemoteCover(url);
 
   String? resolvedCoverPathForFolder(String folderPath) =>
-      _metadataCoordinator.resolvedFolderCover(folderPath);
+      coverArtworkCacheService.resolvedForFolder(folderPath);
 
   Future<String?> coverPathFutureForTrack(
     MusicTrack? track, {
     String? trackPath,
-  }) => _metadataCoordinator.coverForTrack(track, trackPath: trackPath);
+  }) => coverArtworkCacheService.futureForTrack(track, trackPath: trackPath);
 
   @override
   Future<String?> playbackCoverPathFutureForTrack(
     MusicTrack? track, {
     String? trackPath,
-  }) => _metadataCoordinator.playbackCoverForTrack(track, trackPath: trackPath);
+  }) => coverArtworkCacheService.futureForPlaybackTrack(
+    track,
+    trackPath: trackPath,
+  );
 
   Future<String?> coverPathFutureForFolder(String folderPath) =>
-      _metadataCoordinator.coverForFolder(folderPath);
+      coverArtworkCacheService.futureForFolder(folderPath);
 
   Future<String?> coverPathFutureForRemoteCover(String url) =>
-      _metadataCoordinator.coverForRemote(url);
+      coverArtworkCacheService.futureForRemoteCover(url);
 
   void invalidateRemoteCover(String url, {bool clearFailure = true}) =>
       coverArtworkCacheService.invalidateRemoteCover(
@@ -567,7 +567,7 @@ final class LibraryFacade implements LibraryCatalog, PlaybackLibraryCatalog {
     bool includeEmbeddedCovers = true,
     bool propagateFailure = false,
     bool Function()? isCancelled,
-  }) => _metadataCoordinator.discoverCoverCandidates(
+  }) => coverArtworkCacheService.discoverCoverCandidatesInFolder(
     folderPath,
     selectedCoverPath: selectedCoverPath,
     includeVideoFrames: includeVideoFrames,
@@ -831,9 +831,6 @@ final class LibraryFacade implements LibraryCatalog, PlaybackLibraryCatalog {
     entrySnapshot: entrySnapshot,
   );
 
-  void recordEntriesForTracks(List<MusicTrack> tracks, {bool persist = true}) =>
-      _catalogWrites.recordEntriesForTracks(tracks, persist: persist);
-
   @override
   void addTracks(List<MusicTrack> tracks, {bool persist = true}) =>
       _catalogWrites.addTracks(tracks, persist: persist);
@@ -848,11 +845,6 @@ final class LibraryFacade implements LibraryCatalog, PlaybackLibraryCatalog {
     persist: persist,
     mergeExistingState: mergeExistingState,
   );
-
-  List<String> removeTracksMatching(
-    bool Function(MusicTrack track) test, {
-    bool persist = true,
-  }) => _catalogWrites.removeTracksMatching(test, persist: persist);
 
   @override
   void removeTracksByPath(Iterable<String> trackPaths) =>
@@ -894,14 +886,6 @@ final class LibraryFacade implements LibraryCatalog, PlaybackLibraryCatalog {
 
   Future<LibraryRemovalKind?> removeFolder(String folderPath) =>
       _withScanPaused(() => _mutationCoordinator.removeFolder(folderPath));
-
-  void excludeLibraryFolder(String libraryPath, String folderPath) => unawaited(
-    _mutationCoordinator.excludeLibraryFolder(libraryPath, folderPath),
-  );
-
-  void excludeLibraryTrack(String libraryPath, String trackPath) => unawaited(
-    _mutationCoordinator.excludeLibraryTrack(libraryPath, trackPath),
-  );
 
   void setLibraryFolderExcluded(
     String libraryPath,

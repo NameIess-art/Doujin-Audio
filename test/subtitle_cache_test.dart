@@ -1,3 +1,4 @@
+import 'support/test_helpers.dart';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -5,12 +6,7 @@ import 'package:doujin_audio/features/player/application/playback_subtitle_servi
 
 void main() {
   test('subtitle track requests share the in-flight load', () async {
-    final tempDir = await Directory.systemTemp.createTemp('subtitle_cache_');
-    addTearDown(() async {
-      if (await tempDir.exists()) {
-        await tempDir.delete(recursive: true);
-      }
-    });
+    final tempDir = await createTempTestDir('subtitle_cache_');
 
     final audioFile = File('${tempDir.path}${Platform.pathSeparator}track.mp3');
     final subtitleFile = File(
@@ -41,14 +37,7 @@ hello
   test(
     'subtitle track discovery matches double-extension subtitle files',
     () async {
-      final tempDir = await Directory.systemTemp.createTemp(
-        'subtitle_cache_double_',
-      );
-      addTearDown(() async {
-        if (await tempDir.exists()) {
-          await tempDir.delete(recursive: true);
-        }
-      });
+      final tempDir = await createTempTestDir('subtitle_cache_double_');
 
       final audioFile = File(
         '${tempDir.path}${Platform.pathSeparator}track.mp3',

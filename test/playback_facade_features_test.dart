@@ -72,8 +72,7 @@ void main() {
   test(
     'cold restore deletes the missing temporary session and resume target',
     () async {
-      final directory = await Directory.systemTemp.createTemp('session_source');
-      addTearDown(() => directory.delete(recursive: true));
+      final directory = await createTempTestDir('session_source');
       final media = await File.fromUri(
         directory.uri.resolve('deleted.mp3'),
       ).create();
@@ -951,14 +950,7 @@ void main() {
         expect(secondSession.audioEffects, AudioEffectsState.flat);
         expect(secondSession.channelSwapEnabled, isFalse);
 
-        final restartDbDir = await Directory.systemTemp.createTemp(
-          'remembered_console_restart_',
-        );
-        addTearDown(() async {
-          if (await restartDbDir.exists()) {
-            await restartDbDir.delete(recursive: true);
-          }
-        });
+        final restartDbDir = await createTempTestDir('remembered_console_restart_');
         final restartDb = await databaseFactoryFfi.openDatabase(
           path.join(restartDbDir.path, 'restart.db'),
         );
@@ -1462,10 +1454,7 @@ void main() {
     );
 
     test('passes ASMR remote cover to native session and queue', () async {
-      final artworkDirectory = await Directory.systemTemp.createTemp(
-        'playback_remote_artwork_',
-      );
-      addTearDown(() => artworkDirectory.delete(recursive: true));
+      final artworkDirectory = await createTempTestDir('playback_remote_artwork_');
       await runtimeGraph.runtime.dispose();
       final libraryService = LibraryService();
       runtimeGraph = createTestRuntimeGraph(
@@ -1580,48 +1569,6 @@ void main() {
         expect(persisted.channelSwapEnabled, isTrue);
       },
     );
-
-    test('dismissing active playback keeps session playing', () async {
-      final nativeCalls = <String>[];
-      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-          .setMockMethodCallHandler(nativePlaybackChannel, (call) async {
-            nativeCalls.add(call.method);
-            if (call.method == NativePlaybackMethod.prepareSession) {
-              return <String, Object?>{'ok': true, 'value': null};
-            }
-            if (call.method == NativePlaybackMethod.pauseAll) {
-              return <String, Object?>{'ok': true, 'value': null};
-            }
-            return <String, Object?>{'ok': true, 'value': null};
-          });
-      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-          .setMockMethodCallHandler(notificationsChannel, (call) async {
-            return null;
-          });
-
-      await runtimeGraph.playback.spawnSession(
-        MusicTrack(
-          path: '/music/keep-playing.mp3',
-          displayName: 'Keep Playing',
-          groupKey: '/music',
-          groupTitle: 'Music',
-          groupSubtitle: '',
-          isSingle: true,
-        ),
-        autoPlay: false,
-      );
-      final session = runtimeGraph.playback.activeSessions.single;
-      session
-        ..loadedPath = session.currentTrackPath
-        ..setOptimisticState(playing: true);
-      runtimeGraph.playback.publishSessionState(session.id);
-
-      await runtimeGraph.notifications.dismissAfterPauseAll();
-
-      expect(session.state.playing, isTrue);
-      expect(nativeCalls, isNot(contains('dismissNotifications')));
-      expect(nativeCalls, isNot(contains(NativePlaybackMethod.pauseAll)));
-    });
   });
 
   // 鈹€鈹€ optimistic playback state dedup 鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€

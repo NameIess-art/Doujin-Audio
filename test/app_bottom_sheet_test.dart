@@ -1,3 +1,4 @@
+import 'support/test_helpers.dart';
 import 'dart:async';
 
 import 'package:doujin_audio/core/widgets/app_bottom_sheet.dart';
@@ -71,10 +72,7 @@ void main() {
       expect(find.byType(BottomSheet), findsNothing);
       expect(blur, findsNothing);
     },
-    variant: const TargetPlatformVariant({
-      TargetPlatform.android,
-      TargetPlatform.windows,
-    }),
+    variant: kBothPlatforms,
   );
 
   testWidgets(
@@ -127,10 +125,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(sheet, findsNothing);
     },
-    variant: const TargetPlatformVariant({
-      TargetPlatform.android,
-      TargetPlatform.windows,
-    }),
+    variant: kBothPlatforms,
   );
 
   testWidgets('closing during entrance holds the reached sheet opacity', (
@@ -281,10 +276,7 @@ void main() {
       testWidgets(
         '$platform sheet width in a $windowWidth window',
         (tester) async {
-          tester.view.physicalSize = Size(windowWidth, 800);
-          tester.view.devicePixelRatio = 1;
-          addTearDown(tester.view.resetPhysicalSize);
-          addTearDown(tester.view.resetDevicePixelRatio);
+          setTestViewport(tester, Size(windowWidth, 800));
 
           await tester.pumpWidget(
             MaterialApp(
@@ -388,17 +380,14 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.byType(BottomSheet), findsNothing);
     },
-    variant: TargetPlatformVariant.only(TargetPlatform.windows),
+    variant: kWindowsPlatform,
   );
 
   testWidgets(
     'sort options and their highlights stay between the fixed title and actions',
     (tester) async {
       if (defaultTargetPlatform == TargetPlatform.android) {
-        tester.view.physicalSize = const Size(360, 780);
-        tester.view.devicePixelRatio = 1;
-        addTearDown(tester.view.resetPhysicalSize);
-        addTearDown(tester.view.resetDevicePixelRatio);
+        setTestViewport(tester, const Size(360, 780));
       }
       final captureKey = GlobalKey();
       await tester.pumpWidget(
@@ -489,19 +478,13 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.byType(BottomSheet), findsNothing);
     },
-    variant: const TargetPlatformVariant({
-      TargetPlatform.android,
-      TargetPlatform.windows,
-    }),
+    variant: kBothPlatforms,
   );
 
   testWidgets(
     'Android portrait sheet keeps the full page width',
     (tester) async {
-      tester.view.physicalSize = const Size(800, 960);
-      tester.view.devicePixelRatio = 1;
-      addTearDown(tester.view.resetPhysicalSize);
-      addTearDown(tester.view.resetDevicePixelRatio);
+      setTestViewport(tester, const Size(800, 960));
 
       await tester.pumpWidget(
         MaterialApp(
@@ -524,6 +507,6 @@ void main() {
 
       expect(tester.getSize(find.byType(BottomSheet)).width, 800);
     },
-    variant: TargetPlatformVariant.only(TargetPlatform.android),
+    variant: kAndroidPlatform,
   );
 }

@@ -39,25 +39,18 @@ extension AppDatabaseAudioDetails on AppDatabase {
     return _runDatabaseRead((db) async {
       final result = <String, int>{};
       for (final entry in pathsByType.entries) {
-        final paths = entry.value.toList(growable: false);
-        for (
-          var start = 0;
-          start < paths.length;
-          start += _sqliteInClauseBatchSize
-        ) {
-          final end = (start + _sqliteInClauseBatchSize).clamp(0, paths.length);
-          final chunk = paths.sublist(start, end);
-          final placeholders = List.filled(chunk.length, '?').join(', ');
-          final rows = await db.query(
-            'audio_details',
-            columns: const <String>['target_path', 'duration_ms'],
-            where: 'target_type = ? AND target_path IN ($placeholders)',
-            whereArgs: <Object?>[entry.key, ...chunk],
-          );
-          for (final row in rows) {
-            final key = '${entry.key}\x1F${row['target_path']}';
-            result[key] = (row['duration_ms'] as num?)?.toInt() ?? 0;
-          }
+        final rows = await _queryWhereIn(
+          db,
+          'audio_details',
+          'target_path',
+          entry.value,
+          columns: const ['target_path', 'duration_ms'],
+          extraWhere: 'target_type = ?',
+          prefixArgs: [entry.key],
+        );
+        for (final row in rows) {
+          final key = '${entry.key}\x1F${row['target_path']}';
+          result[key] = (row['duration_ms'] as num?)?.toInt() ?? 0;
         }
       }
       return result;
@@ -139,21 +132,16 @@ extension AppDatabaseAudioDetails on AppDatabase {
     await _runDatabaseWrite((db) async {
       final batch = db.batch();
       for (final entry in pathsByType.entries) {
-        for (final chunk in _stringChunks(
-          entry.value.toList(growable: false),
-        )) {
-          final placeholders = List.filled(chunk.length, '?').join(', ');
+        for (final chunk in _stringChunks(entry.value)) {
+          final where =
+              'target_type = ? AND target_path IN (${_sqlPlaceholders(chunk.length)})';
           final args = <Object?>[entry.key, ...chunk];
           for (final table in const [
             'audio_detail_voice_actors',
             'audio_detail_tags',
             'audio_details',
           ]) {
-            batch.delete(
-              table,
-              where: 'target_type = ? AND target_path IN ($placeholders)',
-              whereArgs: args,
-            );
+            batch.delete(table, where: where, whereArgs: args);
           }
         }
       }
@@ -198,18 +186,17 @@ extension AppDatabaseAudioDetails on AppDatabase {
         labelList.map((item) => item.label.trackKey),
       );
       final existingById = <String, ({String trackKey, int updatedAtMs})?>{};
-      Future<void> loadConflicts(List<String> ids) async {
-        final placeholders = List.filled(ids.length, '?').join(', ');
-        final rows = await transaction.query(
-          'time_segment_labels',
-          columns: const ['id', 'track_key', 'updated_at_ms'],
-          where: 'id IN ($placeholders)',
-          whereArgs: ids,
-        );
-        for (final id in ids) {
+      Future<void> loadConflicts(Iterable<String> batchIds) async {
+        for (final id in batchIds) {
           existingById[id] = null;
         }
-        for (final row in rows) {
+        for (final row in await _queryWhereIn(
+          transaction,
+          'time_segment_labels',
+          'id',
+          batchIds,
+          columns: const ['id', 'track_key', 'updated_at_ms'],
+        )) {
           existingById[row['id'] as String] = (
             trackKey: row['track_key'] as String,
             updatedAtMs: (row['updated_at_ms'] as num).toInt(),
@@ -217,20 +204,12 @@ extension AppDatabaseAudioDetails on AppDatabase {
         }
       }
 
-      final ids = {
+      await loadConflicts({
         for (final item in labelList) ...[
           item.label.id,
           '${item.label.id}${item.suffix}',
         ],
-      }.toList(growable: false);
-      for (
-        var offset = 0;
-        offset < ids.length;
-        offset += _sqliteInClauseBatchSize
-      ) {
-        final end = (offset + _sqliteInClauseBatchSize).clamp(0, ids.length);
-        await loadConflicts(ids.sublist(offset, end));
-      }
+      });
       final labelBatch = transaction.batch();
       var hasLabelWrites = false;
       for (final (:label, :suffix) in labelList) {
@@ -552,24 +531,17 @@ Future<List<AudioDetailRecord>> _loadAudioDetailRecords(
 
   final parentRows = <Map<String, Object?>>[];
   for (final entry in pathsByType.entries) {
-    final paths = entry.value.toList(growable: false);
-    for (
-      var start = 0;
-      start < paths.length;
-      start += _sqliteInClauseBatchSize
-    ) {
-      final end = (start + _sqliteInClauseBatchSize).clamp(0, paths.length);
-      final chunk = paths.sublist(start, end);
-      final placeholders = List.filled(chunk.length, '?').join(', ');
-      parentRows.addAll(
-        await db.query(
-          'audio_details',
-          columns: parentColumns,
-          where: 'target_type = ? AND target_path IN ($placeholders)',
-          whereArgs: <Object?>[entry.key, ...chunk],
-        ),
-      );
-    }
+    parentRows.addAll(
+      await _queryWhereIn(
+        db,
+        'audio_details',
+        'target_path',
+        entry.value,
+        columns: parentColumns,
+        extraWhere: 'target_type = ?',
+        prefixArgs: [entry.key],
+      ),
+    );
   }
   if (parentRows.isEmpty) return const <AudioDetailRecord>[];
 
@@ -587,28 +559,21 @@ Future<List<AudioDetailRecord>> _loadAudioDetailRecords(
   ]) {
     final byTarget = <String, List<String>>{};
     for (final entry in matchedPathsByType.entries) {
-      final paths = entry.value;
-      for (
-        var start = 0;
-        start < paths.length;
-        start += _sqliteInClauseBatchSize
-      ) {
-        final end = (start + _sqliteInClauseBatchSize).clamp(0, paths.length);
-        final chunk = paths.sublist(start, end);
-        final placeholders = List.filled(chunk.length, '?').join(', ');
-        final rows = await db.query(
-          table,
-          columns: ['target_path', valueColumn],
-          where: 'target_type = ? AND target_path IN ($placeholders)',
-          whereArgs: [entry.key, ...chunk],
-          orderBy: 'target_path, sort_order',
-        );
-        for (final row in rows) {
-          final key = '${entry.key}\x1F${row['target_path']}';
-          byTarget
-              .putIfAbsent(key, () => <String>[])
-              .add(row[valueColumn]! as String);
-        }
+      final rows = await _queryWhereIn(
+        db,
+        table,
+        'target_path',
+        entry.value,
+        columns: ['target_path', valueColumn],
+        extraWhere: 'target_type = ?',
+        prefixArgs: [entry.key],
+        orderBy: 'target_path, sort_order',
+      );
+      for (final row in rows) {
+        final key = '${entry.key}\x1F${row['target_path']}';
+        byTarget
+            .putIfAbsent(key, () => <String>[])
+            .add(row[valueColumn]! as String);
       }
     }
     valuesByTable[table] = byTarget;

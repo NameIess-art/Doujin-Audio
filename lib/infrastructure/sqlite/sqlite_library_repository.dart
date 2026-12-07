@@ -3,7 +3,7 @@ import '../../core/media/music_track.dart';
 import '../../core/media/path_matcher.dart';
 import '../../core/persistence/app_database.dart';
 import '../../core/persistence/persistence_records.dart';
-import '../../features/player/domain/time_segment_label.dart';
+import '../../core/media/time_segment_label.dart';
 import '../../features/library/domain/library_entry.dart';
 import '../../features/library/domain/audio_detail_store.dart';
 import '../../features/library/domain/library_persistence_repository.dart';

@@ -36,10 +36,6 @@ String canonicalSearchQuery(String query) {
   ).where((term) => seen.add(term.toLowerCase())).join(', ');
 }
 
-List<String> normalizedSearchTerms(String query) => extractSearchTerms(
-  query,
-).map((term) => term.toLowerCase()).toList(growable: false);
-
 typedef SearchElements = ({List<String> all, List<String> any});
 
 const SearchElements emptySearchElements = (all: [], any: []);
@@ -109,22 +105,6 @@ bool matchesSearchMetadata(
       (lastReleaseDate == null ||
           (releaseDate != null &&
               calendarDay(releaseDate) <= calendarDay(lastReleaseDate)));
-}
-
-bool matchesSearchTerms(
-  Iterable<String> haystacks,
-  String query, {
-  List<String>? normalizedTerms,
-  List<String> normalizedAnyTerms = const [],
-}) {
-  final effectiveTerms = normalizedTerms ?? normalizedSearchTerms(query);
-  if (effectiveTerms.isEmpty && normalizedAnyTerms.isEmpty) {
-    return true;
-  }
-  return matchesNormalizedSearchText(normalizeSearchText(haystacks), (
-    all: effectiveTerms,
-    any: normalizedAnyTerms,
-  ));
 }
 
 String normalizeSearchText(Iterable<String> values) => values

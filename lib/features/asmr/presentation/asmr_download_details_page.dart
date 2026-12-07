@@ -442,6 +442,74 @@ class _AsmrDownloadDetailsPageState
 
 enum AsmrDownloadTaskRemovalAction { removeEntry, deleteDownloaded }
 
+Future<void> promptAndRemoveAsmrDownloadTask({
+  required BuildContext context,
+  required WidgetRef ref,
+  required AppLanguageProvider i18n,
+  required String workId,
+  bool popOnSchedule = false,
+}) async {
+  final manager = ref.read(asmrDownloadManagerProvider);
+  if (manager == null) return;
+  final action = await showAsmrDownloadTaskRemovalMenu(
+    context,
+    title: i18n.tr('asmr_download_remove_task'),
+    removeEntryLabel: i18n.tr('asmr_download_remove_entry'),
+    deleteDownloadedLabel: i18n.tr('asmr_download_remove_and_delete'),
+  );
+  if (!context.mounted || action == null) return;
+  final currentTask = manager.getTask(workId);
+  if (currentTask == null) return;
+  final resumeOnUndo =
+      currentTask.isActive ||
+      currentTask.status == AsmrDownloadTaskStatus.idle;
+  // Pausing drains transfers and persistence. Show undo immediately;
+  // both outcomes still wait for that work before changing the task.
+  final pausing = manager.pauseTask(workId);
+  pausing.ignore();
+  final removeEntry = action == AsmrDownloadTaskRemovalAction.removeEntry;
+  final navigator = popOnSchedule ? Navigator.of(context) : null;
+  final feedback = showUndoableRemovalFeedback(
+    context,
+    service: ref.read(undoableRemovalServiceProvider),
+    action: UndoableRemovalAction(
+      key: UndoableRemovalKey('asmr_download', workId),
+      commit: () async {
+        await pausing;
+        if (removeEntry) {
+          await manager.cancelTask(workId, deleteDownloaded: false);
+        } else {
+          await manager.deleteTask(workId);
+        }
+      },
+      undo: () async {
+        await pausing;
+        if (resumeOnUndo &&
+            manager.getTask(workId)?.status == AsmrDownloadTaskStatus.paused) {
+          await manager.resumeTask(workId);
+        }
+      },
+    ),
+    message: i18n.tr(
+      removeEntry
+          ? 'asmr_download_task_removed'
+          : 'asmr_download_task_removed_and_deleted',
+    ),
+    batchMessage: (count) => i18n.tr('items_removed_count', {'count': count}),
+    undoLabel: i18n.tr('undo'),
+    failureMessage: i18n.tr('removal_failed'),
+    icon: removeEntry
+        ? Icons.remove_circle_outline_rounded
+        : Icons.delete_sweep_rounded,
+  );
+  if (navigator != null) {
+    unawaited(feedback);
+    if (navigator.canPop()) unawaited(navigator.maybePop());
+  } else {
+    await feedback;
+  }
+}
+
 Future<AsmrDownloadTaskRemovalAction?> showAsmrDownloadTaskRemovalMenu(
   BuildContext context, {
   required String title,
@@ -571,74 +639,13 @@ class _AsmrDownloadDetailsHeaderActions extends ConsumerWidget {
           key: const ValueKey<String>('asmr_download_details_remove_task'),
           onPressed: !coreReady
               ? null
-              : () async {
-                  final action = await showAsmrDownloadTaskRemovalMenu(
-                    context,
-                    title: i18n.tr('asmr_download_remove_task'),
-                    removeEntryLabel: i18n.tr('asmr_download_remove_entry'),
-                    deleteDownloadedLabel: i18n.tr(
-                      'asmr_download_remove_and_delete',
-                    ),
-                  );
-                  if (!context.mounted || action == null) return;
-                  final currentTask = manager.getTask(workId);
-                  if (currentTask == null) return;
-                  final resumeOnUndo =
-                      currentTask.isActive ||
-                      currentTask.status == AsmrDownloadTaskStatus.idle;
-                  final pausing = manager.pauseTask(workId);
-                  pausing.ignore();
-                  final removalKey = UndoableRemovalKey(
-                    'asmr_download',
-                    workId,
-                  );
-                  final undoService = ref.read(undoableRemovalServiceProvider);
-                  final navigator = Navigator.of(context);
-                  unawaited(
-                    showUndoableRemovalFeedback(
-                      context,
-                      service: undoService,
-                      action: UndoableRemovalAction(
-                        key: removalKey,
-                        commit: () async {
-                          await pausing;
-                          if (action ==
-                              AsmrDownloadTaskRemovalAction.removeEntry) {
-                            await manager.cancelTask(
-                              workId,
-                              deleteDownloaded: false,
-                            );
-                          } else {
-                            await manager.deleteTask(workId);
-                          }
-                        },
-                        undo: () async {
-                          await pausing;
-                          if (resumeOnUndo &&
-                              manager.getTask(workId)?.status ==
-                                  AsmrDownloadTaskStatus.paused) {
-                            await manager.resumeTask(workId);
-                          }
-                        },
-                      ),
-                      message: i18n.tr(
-                        action == AsmrDownloadTaskRemovalAction.removeEntry
-                            ? 'asmr_download_task_removed'
-                            : 'asmr_download_task_removed_and_deleted',
-                      ),
-                      batchMessage: (count) =>
-                          i18n.tr('items_removed_count', {'count': count}),
-                      undoLabel: i18n.tr('undo'),
-                      failureMessage: i18n.tr('removal_failed'),
-                      icon: action == AsmrDownloadTaskRemovalAction.removeEntry
-                          ? Icons.remove_circle_outline_rounded
-                          : Icons.delete_sweep_rounded,
-                    ),
-                  );
-                  if (navigator.canPop()) {
-                    unawaited(navigator.maybePop());
-                  }
-                },
+              : () => promptAndRemoveAsmrDownloadTask(
+                  context: context,
+                  ref: ref,
+                  i18n: i18n,
+                  workId: workId,
+                  popOnSchedule: true,
+                ),
           icon: Icon(Icons.delete_outline_rounded, color: cs.error),
           tooltip: i18n.tr('asmr_download_remove_task'),
           iconSize: 20,

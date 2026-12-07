@@ -16,9 +16,12 @@ import '../../../core/media/media_file_support.dart';
 import '../../../core/media/music_track.dart';
 import '../../../core/media/natural_sort.dart';
 import '../../../core/media/path_matcher.dart';
+import '../../../core/media/subtitle_parser.dart'
+    show supportedSubtitleExtensions;
 import '../../../core/persistence/app_preferences.dart';
 import '../../data_support/application/cross_platform_sync_service.dart';
 import '../domain/remote_media_source.dart';
+import 'cover_artwork_source_resolver.dart' show folderCoverImageExtensions;
 import 'lan_discovery_service.dart';
 import 'library_facade.dart';
 
@@ -26,32 +29,14 @@ const String _lanServerSettingsPrefKey = 'windows_lan_server_settings_v1';
 const String _lanServerIdPrefKey = 'windows_lan_server_id_v1';
 const String _lanServerAccessCodeSecretKey = 'windows_lan_server_access_code_v1';
 
-const Set<String> _subtitleExtensions = <String>{
-  '.lrc',
-  '.vtt',
-  '.srt',
-  '.ass',
-  '.ssa',
-};
-
 const Set<String> _imageExtensions = <String>{
-  '.jpg',
-  '.jpeg',
-  '.png',
-  '.webp',
-  '.gif',
-  '.bmp',
+  ...folderCoverImageExtensions,
   '.avif',
   '.heic',
   '.heif',
 };
 
-const Set<String> _textExtensions = <String>{
-  '.txt',
-  '.md',
-  '.markdown',
-  '.pdf',
-};
+const Set<String> _textExtensions = <String>{'.md', '.markdown', '.pdf'};
 
 class LanMediaServerService extends ChangeNotifier {
   LanMediaServerService({
@@ -308,128 +293,77 @@ class LanMediaServerService extends ChangeNotifier {
           HttpHeaders.wwwAuthenticateHeader,
           'Bearer realm="DoujinAudioLAN"',
         );
-        _writeJson(response, HttpStatus.unauthorized, const <String, Object?>{
-          'error': 'unauthorized',
-        });
+        _writeError(response, HttpStatus.unauthorized, 'unauthorized');
         return;
       }
 
-      if (segments.length == 3 &&
-          segments[0] == 'api' &&
-          segments[1] == 'v1' &&
-          segments[2] == 'works') {
-        if (request.method == 'HEAD') {
-          response.statusCode = HttpStatus.noContent;
-          await response.close();
+      if (segments.length >= 3 && segments[0] == 'api' && segments[1] == 'v1') {
+        final resource = segments[2];
+        final method = request.method;
+        if (resource == 'works') {
+          if (segments.length == 3) {
+            if (method == 'HEAD') {
+              response.statusCode = HttpStatus.noContent;
+              await response.close();
+              return;
+            }
+            if (method == 'GET') {
+              await _handleListWorks(request);
+              return;
+            }
+          } else if (segments.length == 5) {
+            final workId = segments[3];
+            final action = segments[4];
+            if (action == 'tree' && method == 'GET') {
+              await _handleWorkTree(request, workId);
+              return;
+            }
+            if (action == 'detail' && method == 'PUT') {
+              await _handleUpdateWorkDetail(request, workId);
+              return;
+            }
+            if (action == 'review' && method == 'PUT') {
+              await _handleUpdateWorkReview(request, workId);
+              return;
+            }
+            if (action == 'entry-rename' && method == 'POST') {
+              await _handleRenameWorkEntry(request, workId);
+              return;
+            }
+            if (action == 'cover' && method == 'POST') {
+              await _handleSetWorkCover(request, workId);
+              return;
+            }
+          } else if (segments.length == 4 && method == 'POST') {
+            if (segments[3] == 'pin') {
+              await _handleTogglePinWorks(request);
+              return;
+            }
+            if (segments[3] == 'remove') {
+              await _handleRemoveWorks(request);
+              return;
+            }
+          }
+        } else if (resource == 'covers' &&
+            segments.length == 4 &&
+            (method == 'GET' || method == 'HEAD')) {
+          await _handleCover(request, segments[3]);
+          return;
+        } else if (resource == 'stream' &&
+            (segments.length == 4 || segments.length == 5) &&
+            (method == 'GET' || method == 'HEAD')) {
+          await _handleStreamFile(request, segments[3]);
+          return;
+        } else if (resource == 'sync' &&
+            segments.length == 4 &&
+            segments[3] == 'exchange' &&
+            method == 'POST') {
+          await _handleSyncExchange(request);
           return;
         }
-        if (request.method == 'GET') {
-          await _handleListWorks(request);
-          return;
-        }
       }
 
-      if (segments.length == 5 &&
-          segments[0] == 'api' &&
-          segments[1] == 'v1' &&
-          segments[2] == 'works' &&
-          segments[4] == 'tree' &&
-          request.method == 'GET') {
-        await _handleWorkTree(request, segments[3]);
-        return;
-      }
-
-      if (segments.length == 5 &&
-          segments[0] == 'api' &&
-          segments[1] == 'v1' &&
-          segments[2] == 'works' &&
-          segments[4] == 'detail' &&
-          request.method == 'PUT') {
-        await _handleUpdateWorkDetail(request, segments[3]);
-        return;
-      }
-
-      if (segments.length == 5 &&
-          segments[0] == 'api' &&
-          segments[1] == 'v1' &&
-          segments[2] == 'works' &&
-          segments[4] == 'review' &&
-          request.method == 'PUT') {
-        await _handleUpdateWorkReview(request, segments[3]);
-        return;
-      }
-
-      if (segments.length == 5 &&
-          segments[0] == 'api' &&
-          segments[1] == 'v1' &&
-          segments[2] == 'works' &&
-          segments[4] == 'entry-rename' &&
-          request.method == 'POST') {
-        await _handleRenameWorkEntry(request, segments[3]);
-        return;
-      }
-
-      if (segments.length == 5 &&
-          segments[0] == 'api' &&
-          segments[1] == 'v1' &&
-          segments[2] == 'works' &&
-          segments[4] == 'cover' &&
-          request.method == 'POST') {
-        await _handleSetWorkCover(request, segments[3]);
-        return;
-      }
-
-      if (segments.length == 4 &&
-          segments[0] == 'api' &&
-          segments[1] == 'v1' &&
-          segments[2] == 'works' &&
-          segments[3] == 'pin' &&
-          request.method == 'POST') {
-        await _handleTogglePinWorks(request);
-        return;
-      }
-
-      if (segments.length == 4 &&
-          segments[0] == 'api' &&
-          segments[1] == 'v1' &&
-          segments[2] == 'works' &&
-          segments[3] == 'remove' &&
-          request.method == 'POST') {
-        await _handleRemoveWorks(request);
-        return;
-      }
-
-      if (segments.length == 4 &&
-          segments[0] == 'api' &&
-          segments[1] == 'v1' &&
-          segments[2] == 'covers' &&
-          (request.method == 'GET' || request.method == 'HEAD')) {
-        await _handleCover(request, segments[3]);
-        return;
-      }
-
-      if ((segments.length == 4 || segments.length == 5) &&
-          segments[0] == 'api' &&
-          segments[1] == 'v1' &&
-          segments[2] == 'stream' &&
-          (request.method == 'GET' || request.method == 'HEAD')) {
-        await _handleStreamFile(request, segments[3]);
-        return;
-      }
-
-      if (segments.length == 4 &&
-          segments[0] == 'api' &&
-          segments[1] == 'v1' &&
-          segments[2] == 'sync' &&
-          segments[3] == 'exchange' &&
-          request.method == 'POST') {
-        await _handleSyncExchange(request);
-        return;
-      }
-
-      _writeJson(response, HttpStatus.notFound, const <String, Object?>{
-        'error': 'not_found',
-      });
+      _writeError(response, HttpStatus.notFound, 'not_found');
     } on Object catch (error, stack) {
       AppLogService.warning(
         'lan_media_server_request_failed',
@@ -437,11 +371,7 @@ class LanMediaServerService extends ChangeNotifier {
         stackTrace: stack,
       );
       try {
-        _writeJson(
-          response,
-          HttpStatus.internalServerError,
-          const <String, Object?>{'error': 'internal_error'},
-        );
+        _writeError(response, HttpStatus.internalServerError, 'internal_error');
       } on Object {
         // Response headers may have already been flushed mid-stream.
         try {
@@ -471,9 +401,7 @@ class LanMediaServerService extends ChangeNotifier {
     final firstTrack = tracks.first;
     if (firstTrack.isRemoteMedia) return null;
 
-    final target = firstTrack.isSingle
-        ? AudioDetailTarget.singleAudioFile(firstTrack.path)
-        : AudioDetailTarget.libraryRootFolder(groupKey);
+    final target = _detailTargetForTrack(firstTrack, groupKey);
     var detail = _library.resolvedAudioDetail(target);
     if (detail == null) {
       try {
@@ -636,47 +564,64 @@ class LanMediaServerService extends ChangeNotifier {
         : _encodeJson(body);
   }
 
+  static AudioDetailTarget _detailTargetForTrack(
+    MusicTrack firstTrack,
+    String groupKey,
+  ) => firstTrack.isSingle
+      ? AudioDetailTarget.singleAudioFile(firstTrack.path)
+      : AudioDetailTarget.libraryRootFolder(groupKey);
+
   bool _ensureEditEnabled(HttpResponse response) {
     if (_settings.allowRemoteEdit) return true;
-    _writeJson(response, HttpStatus.forbidden, const <String, Object?>{
-      'error': 'edit_disabled',
-    });
+    _writeError(response, HttpStatus.forbidden, 'edit_disabled');
     return false;
+  }
+
+  Future<Uint8List?> _readCappedBody(
+    HttpRequest request, {
+    required int maxBytes,
+    required Duration timeout,
+  }) async {
+    if (request.contentLength > maxBytes) {
+      _writeError(
+        request.response,
+        HttpStatus.requestEntityTooLarge,
+        'payload_too_large',
+      );
+      return null;
+    }
+    final builder = BytesBuilder(copy: false);
+    var total = 0;
+    await for (final chunk in request.timeout(timeout)) {
+      total += chunk.length;
+      if (total > maxBytes) {
+        _writeError(
+          request.response,
+          HttpStatus.requestEntityTooLarge,
+          'payload_too_large',
+        );
+        return null;
+      }
+      builder.add(chunk);
+    }
+    return builder.takeBytes();
   }
 
   Future<Map<String, Object?>?> _readJsonBody(
     HttpRequest request, {
     int maxBytes = 8 * 1024 * 1024,
   }) async {
-    if (request.contentLength > maxBytes) {
-      _writeJson(
-        request.response,
-        HttpStatus.requestEntityTooLarge,
-        const <String, Object?>{'error': 'payload_too_large'},
-      );
-      return null;
-    }
-    final builder = BytesBuilder(copy: false);
-    var total = 0;
-    await for (final chunk in request.timeout(const Duration(seconds: 20))) {
-      total += chunk.length;
-      if (total > maxBytes) {
-        _writeJson(
-          request.response,
-          HttpStatus.requestEntityTooLarge,
-          const <String, Object?>{'error': 'payload_too_large'},
-        );
-        return null;
-      }
-      builder.add(chunk);
-    }
-    final rawText = utf8.decode(builder.takeBytes());
+    final bytes = await _readCappedBody(
+      request,
+      maxBytes: maxBytes,
+      timeout: const Duration(seconds: 20),
+    );
+    if (bytes == null) return null;
+    final rawText = utf8.decode(bytes);
     if (rawText.trim().isEmpty) return const <String, Object?>{};
     final decoded = jsonDecode(rawText);
     if (decoded is! Map) {
-      _writeJson(request.response, HttpStatus.badRequest, const <String, Object?>{
-        'error': 'invalid_json',
-      });
+      _writeError(request.response, HttpStatus.badRequest, 'invalid_json');
       return null;
     }
     return Map<String, Object?>.from(decoded);
@@ -691,33 +636,109 @@ class LanMediaServerService extends ChangeNotifier {
     return groupKey;
   }
 
+  Future<
+    ({Map<String, Object?> body, String groupKey, AudioDetailTarget? target})?
+  >
+  _prepareWorkMutation(
+    HttpRequest request,
+    String workId, {
+    int maxBytes = 8 * 1024 * 1024,
+    bool requireTarget = false,
+  }) async {
+    if (!_ensureEditEnabled(request.response)) return null;
+    final body = await _readJsonBody(request, maxBytes: maxBytes);
+    if (body == null) return null;
+    final groupKey = await _resolveActiveGroupKey(workId);
+    if (groupKey == null) {
+      _writeError(request.response, HttpStatus.notFound, 'work_not_found');
+      return null;
+    }
+    if (!requireTarget) {
+      return (body: body, groupKey: groupKey, target: null);
+    }
+    final tracks = _library.tracksInGroup(groupKey);
+    if (tracks.isEmpty) {
+      _writeError(request.response, HttpStatus.notFound, 'work_empty');
+      return null;
+    }
+    return (
+      body: body,
+      groupKey: groupKey,
+      target: _detailTargetForTrack(tracks.first, groupKey),
+    );
+  }
+
+  String? _resolveValidatedRelativePath(
+    HttpResponse response,
+    String groupKey,
+    Map<String, Object?> body, {
+    bool forbidRoot = false,
+    bool requireImageExtension = false,
+  }) {
+    final relRaw = body['relativePath']?.toString().trim() ?? '';
+    final relSegments = relRaw
+        .replaceAll('\\', '/')
+        .split('/')
+        .where((s) => s.isNotEmpty)
+        .toList(growable: false);
+    if (relSegments.isEmpty || relSegments.any((s) => s == '.' || s == '..')) {
+      _writeError(response, HttpStatus.badRequest, 'invalid_argument');
+      return null;
+    }
+    final resolved = PathMatcher.normalize(
+      path.joinAll(<String>[groupKey, ...relSegments]),
+    );
+    if (!PathMatcher.isWithinOrEqual(resolved, groupKey) ||
+        (forbidRoot && PathMatcher.equalsNormalized(resolved, groupKey)) ||
+        !_library.isActiveAllowedFileSystemPath(resolved) ||
+        (requireImageExtension &&
+            !_imageExtensions.contains(
+              path.extension(resolved).toLowerCase(),
+            ))) {
+      _writeError(response, HttpStatus.forbidden, 'forbidden_path');
+      return null;
+    }
+    return resolved;
+  }
+
+  Future<List<String>?> _readMutationWorkIds(HttpRequest request) async {
+    if (!_ensureEditEnabled(request.response)) return null;
+    final body = await _readJsonBody(request);
+    if (body == null) return null;
+    final workIds = (body['workIds'] as List? ?? const [])
+        .map((e) => e.toString().trim())
+        .where((e) => e.isNotEmpty)
+        .toList(growable: false);
+    if (workIds.isEmpty) {
+      _writeError(request.response, HttpStatus.badRequest, 'invalid_argument');
+      return null;
+    }
+    return workIds;
+  }
+
+  Future<void> _writeSerializedWork(
+    HttpResponse response,
+    String groupKey,
+  ) async {
+    _writeJson(response, HttpStatus.ok, <String, Object?>{
+      'work': await _serializeWork(groupKey),
+    });
+  }
+
   Future<void> _handleUpdateWorkDetail(
     HttpRequest request,
     String workId,
   ) async {
-    if (!_ensureEditEnabled(request.response)) return;
-    final body = await _readJsonBody(request, maxBytes: 32 * 1024 * 1024);
-    if (body == null) return;
-
-    var groupKey = await _resolveActiveGroupKey(workId);
-    if (groupKey == null) {
-      _writeJson(request.response, HttpStatus.notFound, const <String, Object?>{
-        'error': 'work_not_found',
-      });
-      return;
-    }
-    final initialTracks = _library.tracksInGroup(groupKey);
-    if (initialTracks.isEmpty) {
-      _writeJson(request.response, HttpStatus.notFound, const <String, Object?>{
-        'error': 'work_empty',
-      });
-      return;
-    }
-    final first = initialTracks.first;
-    final target = first.isSingle
-        ? AudioDetailTarget.singleAudioFile(first.path)
-        : AudioDetailTarget.libraryRootFolder(groupKey);
-    var detail = (await _library.loadAudioDetail(target)).detail;
+    final prepared = await _prepareWorkMutation(
+      request,
+      workId,
+      maxBytes: 32 * 1024 * 1024,
+      requireTarget: true,
+    );
+    if (prepared == null) return;
+    final body = prepared.body;
+    var groupKey = prepared.groupKey;
+    var detail = (await _library.loadAudioDetail(prepared.target!)).detail;
 
     final newFolderName = body['newFolderName']?.toString().trim() ?? '';
     final currentName = path.basename(detail.target.targetPath);
@@ -737,14 +758,10 @@ class LanMediaServerService extends ChangeNotifier {
                   detail.target.targetPath);
         _registerWorkGroup(groupKey);
       } on AudioDetailRenameException catch (error) {
-        _writeJson(request.response, HttpStatus.conflict, <String, Object?>{
-          'error': error.reason,
-        });
+        _writeError(request.response, HttpStatus.conflict, error.reason);
         return;
       } on FileSystemException {
-        _writeJson(request.response, HttpStatus.conflict, const <String, Object?>{
-          'error': 'renameFailed',
-        });
+        _writeError(request.response, HttpStatus.conflict, 'renameFailed');
         return;
       }
     }
@@ -834,191 +851,90 @@ class LanMediaServerService extends ChangeNotifier {
       ),
       preserveExistingDuration: preserveDuration,
     );
-
-    final serialized = await _serializeWork(groupKey);
-    _writeJson(request.response, HttpStatus.ok, <String, Object?>{
-      'work': serialized,
-    });
+    await _writeSerializedWork(request.response, groupKey);
   }
 
   Future<void> _handleUpdateWorkReview(
     HttpRequest request,
     String workId,
   ) async {
-    if (!_ensureEditEnabled(request.response)) return;
-    final body = await _readJsonBody(request);
-    if (body == null) return;
-
-    final groupKey = await _resolveActiveGroupKey(workId);
-    if (groupKey == null) {
-      _writeJson(request.response, HttpStatus.notFound, const <String, Object?>{
-        'error': 'work_not_found',
-      });
-      return;
-    }
-    final tracks = _library.tracksInGroup(groupKey);
-    if (tracks.isEmpty) {
-      _writeJson(request.response, HttpStatus.notFound, const <String, Object?>{
-        'error': 'work_empty',
-      });
-      return;
-    }
-    final first = tracks.first;
-    final target = first.isSingle
-        ? AudioDetailTarget.singleAudioFile(first.path)
-        : AudioDetailTarget.libraryRootFolder(groupKey);
-
-    final listenStatus = WorkListenStatus.tryFromWireValue(
-      body['listenStatus']?.toString(),
+    final prepared = await _prepareWorkMutation(
+      request,
+      workId,
+      requireTarget: true,
     );
-    final userRating = (body['userRating'] as num?)?.toInt();
-    final reviewText = body['reviewText']?.toString() ?? '';
+    if (prepared == null) return;
+    final body = prepared.body;
 
     await _library.saveAudioUserReview(
-      target,
-      listenStatus: listenStatus,
-      userRating: userRating,
-      reviewText: reviewText,
+      prepared.target!,
+      listenStatus: WorkListenStatus.tryFromWireValue(
+        body['listenStatus']?.toString(),
+      ),
+      userRating: (body['userRating'] as num?)?.toInt(),
+      reviewText: body['reviewText']?.toString() ?? '',
     );
-
-    final serialized = await _serializeWork(groupKey);
-    _writeJson(request.response, HttpStatus.ok, <String, Object?>{
-      'work': serialized,
-    });
+    await _writeSerializedWork(request.response, prepared.groupKey);
   }
 
   Future<void> _handleRenameWorkEntry(
     HttpRequest request,
     String workId,
   ) async {
-    if (!_ensureEditEnabled(request.response)) return;
-    final body = await _readJsonBody(request);
-    if (body == null) return;
-
-    final groupKey = await _resolveActiveGroupKey(workId);
-    if (groupKey == null) {
-      _writeJson(request.response, HttpStatus.notFound, const <String, Object?>{
-        'error': 'work_not_found',
-      });
-      return;
-    }
-    final relRaw = body['relativePath']?.toString().trim() ?? '';
+    final prepared = await _prepareWorkMutation(request, workId);
+    if (prepared == null) return;
+    final body = prepared.body;
     final newName = body['newName']?.toString().trim() ?? '';
-    final isDirectory = body['isDirectory'] == true;
-    final isMedia = body['isMedia'] == true;
-    if (relRaw.isEmpty || newName.isEmpty) {
-      _writeJson(request.response, HttpStatus.badRequest, const <String, Object?>{
-        'error': 'invalid_argument',
-      });
+    if (newName.isEmpty) {
+      _writeError(request.response, HttpStatus.badRequest, 'invalid_argument');
       return;
     }
-
-    final relSegments = relRaw
-        .replaceAll('\\', '/')
-        .split('/')
-        .where((s) => s.isNotEmpty)
-        .toList(growable: false);
-    if (relSegments.isEmpty ||
-        relSegments.any((s) => s == '.' || s == '..')) {
-      _writeJson(request.response, HttpStatus.badRequest, const <String, Object?>{
-        'error': 'invalid_argument',
-      });
-      return;
-    }
-    final entryPath = PathMatcher.normalize(
-      path.joinAll(<String>[groupKey, ...relSegments]),
+    final entryPath = _resolveValidatedRelativePath(
+      request.response,
+      prepared.groupKey,
+      body,
+      forbidRoot: true,
     );
-    if (!PathMatcher.isWithinOrEqual(entryPath, groupKey) ||
-        PathMatcher.equalsNormalized(entryPath, groupKey) ||
-        !_library.isActiveAllowedFileSystemPath(entryPath)) {
-      _writeJson(request.response, HttpStatus.forbidden, const <String, Object?>{
-        'error': 'forbidden_path',
-      });
-      return;
-    }
+    if (entryPath == null) return;
 
-    final libraryRoot = _library.libraryRootForPath(entryPath) ?? groupKey;
+    final libraryRoot =
+        _library.libraryRootForPath(entryPath) ?? prepared.groupKey;
     try {
       await _library.renameWorkEntryToName(
         libraryRootPath: libraryRoot,
         entryPath: entryPath,
         targetName: newName,
-        isMedia: isMedia,
-        isDirectory: isDirectory,
+        isMedia: body['isMedia'] == true,
+        isDirectory: body['isDirectory'] == true,
       );
       _writeJson(request.response, HttpStatus.ok, const <String, Object?>{
         'ok': true,
       });
     } on AudioDetailRenameException catch (error) {
-      _writeJson(request.response, HttpStatus.conflict, <String, Object?>{
-        'error': error.reason,
-      });
+      _writeError(request.response, HttpStatus.conflict, error.reason);
     } on FileSystemException {
-      _writeJson(request.response, HttpStatus.conflict, const <String, Object?>{
-        'error': 'renameFailed',
-      });
+      _writeError(request.response, HttpStatus.conflict, 'renameFailed');
     }
   }
 
   Future<void> _handleSetWorkCover(HttpRequest request, String workId) async {
-    if (!_ensureEditEnabled(request.response)) return;
-    final body = await _readJsonBody(request);
-    if (body == null) return;
-
-    final groupKey = await _resolveActiveGroupKey(workId);
-    if (groupKey == null) {
-      _writeJson(request.response, HttpStatus.notFound, const <String, Object?>{
-        'error': 'work_not_found',
-      });
-      return;
-    }
-    final relRaw = body['relativePath']?.toString().trim() ?? '';
-    final relSegments = relRaw
-        .replaceAll('\\', '/')
-        .split('/')
-        .where((s) => s.isNotEmpty)
-        .toList(growable: false);
-    if (relSegments.isEmpty ||
-        relSegments.any((s) => s == '.' || s == '..')) {
-      _writeJson(request.response, HttpStatus.badRequest, const <String, Object?>{
-        'error': 'invalid_argument',
-      });
-      return;
-    }
-    final imagePath = PathMatcher.normalize(
-      path.joinAll(<String>[groupKey, ...relSegments]),
+    final prepared = await _prepareWorkMutation(request, workId);
+    if (prepared == null) return;
+    final imagePath = _resolveValidatedRelativePath(
+      request.response,
+      prepared.groupKey,
+      prepared.body,
+      requireImageExtension: true,
     );
-    if (!PathMatcher.isWithinOrEqual(imagePath, groupKey) ||
-        !_library.isActiveAllowedFileSystemPath(imagePath) ||
-        !_imageExtensions.contains(path.extension(imagePath).toLowerCase())) {
-      _writeJson(request.response, HttpStatus.forbidden, const <String, Object?>{
-        'error': 'forbidden_path',
-      });
-      return;
-    }
+    if (imagePath == null) return;
 
-    await _library.setFolderManualCover(groupKey, imagePath);
-    final serialized = await _serializeWork(groupKey);
-    _writeJson(request.response, HttpStatus.ok, <String, Object?>{
-      'work': serialized,
-    });
+    await _library.setFolderManualCover(prepared.groupKey, imagePath);
+    await _writeSerializedWork(request.response, prepared.groupKey);
   }
 
   Future<void> _handleTogglePinWorks(HttpRequest request) async {
-    if (!_ensureEditEnabled(request.response)) return;
-    final body = await _readJsonBody(request);
-    if (body == null) return;
-
-    final workIds = (body['workIds'] as List? ?? const [])
-        .map((e) => e.toString().trim())
-        .where((e) => e.isNotEmpty)
-        .toList(growable: false);
-    if (workIds.isEmpty) {
-      _writeJson(request.response, HttpStatus.badRequest, const <String, Object?>{
-        'error': 'invalid_argument',
-      });
-      return;
-    }
+    final workIds = await _readMutationWorkIds(request);
+    if (workIds == null) return;
 
     await _populateWorkIndex();
     final targetPaths = <String>[];
@@ -1057,20 +973,8 @@ class LanMediaServerService extends ChangeNotifier {
   }
 
   Future<void> _handleRemoveWorks(HttpRequest request) async {
-    if (!_ensureEditEnabled(request.response)) return;
-    final body = await _readJsonBody(request);
-    if (body == null) return;
-
-    final workIds = (body['workIds'] as List? ?? const [])
-        .map((e) => e.toString().trim())
-        .where((e) => e.isNotEmpty)
-        .toList(growable: false);
-    if (workIds.isEmpty) {
-      _writeJson(request.response, HttpStatus.badRequest, const <String, Object?>{
-        'error': 'invalid_argument',
-      });
-      return;
-    }
+    final workIds = await _readMutationWorkIds(request);
+    if (workIds == null) return;
 
     await _populateWorkIndex();
     var removedCount = 0;
@@ -1094,23 +998,15 @@ class LanMediaServerService extends ChangeNotifier {
   }
 
   Future<void> _handleWorkTree(HttpRequest request, String workId) async {
-    final groupKey = _groupKeyByWorkId[workId];
-    if (groupKey == null) {
-      await _populateWorkIndex();
-    }
-    final resolvedGroup = _groupKeyByWorkId[workId];
+    final resolvedGroup = await _resolveActiveGroupKey(workId);
     if (resolvedGroup == null) {
-      _writeJson(request.response, HttpStatus.notFound, const <String, Object?>{
-        'error': 'work_not_found',
-      });
+      _writeError(request.response, HttpStatus.notFound, 'work_not_found');
       return;
     }
 
     final tracks = _library.tracksInGroup(resolvedGroup);
     if (tracks.isEmpty) {
-      _writeJson(request.response, HttpStatus.notFound, const <String, Object?>{
-        'error': 'work_empty',
-      });
+      _writeError(request.response, HttpStatus.notFound, 'work_empty');
       return;
     }
     for (final t in tracks) {
@@ -1124,11 +1020,7 @@ class LanMediaServerService extends ChangeNotifier {
       final file = File(first.path);
       if (!_library.isActiveAllowedFileSystemPath(file.path) ||
           !await file.exists()) {
-        _writeJson(
-          request.response,
-          HttpStatus.notFound,
-          const <String, Object?>{'error': 'file_unavailable'},
-        );
+        _writeError(request.response, HttpStatus.notFound, 'file_unavailable');
         return;
       }
       final node = await _buildFileNode(file);
@@ -1141,9 +1033,7 @@ class LanMediaServerService extends ChangeNotifier {
     final rootDir = Directory(resolvedGroup);
     if (!_library.isActiveAllowedFileSystemPath(rootDir.path) ||
         !await rootDir.exists()) {
-      _writeJson(request.response, HttpStatus.notFound, const <String, Object?>{
-        'error': 'folder_unavailable',
-      });
+      _writeError(request.response, HttpStatus.notFound, 'folder_unavailable');
       return;
     }
 
@@ -1222,7 +1112,7 @@ class LanMediaServerService extends ChangeNotifier {
       nodeType = 'video';
     } else if (isSupportedMediaFile(normalizedPath)) {
       nodeType = 'audio';
-    } else if (_subtitleExtensions.contains(ext) ||
+    } else if (supportedSubtitleExtensions.contains(ext) ||
         _textExtensions.contains(ext)) {
       nodeType = ext == '.pdf' ? 'pdf' : 'text';
     } else if (_imageExtensions.contains(ext)) {
@@ -1418,37 +1308,16 @@ class LanMediaServerService extends ChangeNotifier {
 
   Future<void> _handleSyncExchange(HttpRequest request) async {
     if (!_settings.allowSync) {
-      _writeJson(request.response, HttpStatus.forbidden, const <String, Object?>{
-        'error': 'sync_disabled',
-      });
+      _writeError(request.response, HttpStatus.forbidden, 'sync_disabled');
       return;
     }
-    const maxSyncBytes = 32 * 1024 * 1024;
-    if (request.contentLength > maxSyncBytes) {
-      _writeJson(
-        request.response,
-        HttpStatus.requestEntityTooLarge,
-        const <String, Object?>{'error': 'payload_too_large'},
-      );
-      return;
-    }
-    final builder = BytesBuilder(copy: false);
-    var total = 0;
-    await for (final chunk in request.timeout(const Duration(seconds: 25))) {
-      total += chunk.length;
-      if (total > maxSyncBytes) {
-        _writeJson(
-          request.response,
-          HttpStatus.requestEntityTooLarge,
-          const <String, Object?>{'error': 'payload_too_large'},
-        );
-        return;
-      }
-      builder.add(chunk);
-    }
-    final responseBytes = await _syncService.exchangeSyncBytes(
-      builder.takeBytes(),
+    final bodyBytes = await _readCappedBody(
+      request,
+      maxBytes: 32 * 1024 * 1024,
+      timeout: const Duration(seconds: 25),
     );
+    if (bodyBytes == null) return;
+    final responseBytes = await _syncService.exchangeSyncBytes(bodyBytes);
     request.response
       ..statusCode = HttpStatus.ok
       ..headers.set(HttpHeaders.contentTypeHeader, 'application/octet-stream')
@@ -1571,6 +1440,12 @@ class LanMediaServerService extends ChangeNotifier {
     }
     return diff == 0;
   }
+
+  static void _writeError(
+    HttpResponse response,
+    int statusCode,
+    String error,
+  ) => _writeJson(response, statusCode, <String, Object?>{'error': error});
 
   static void _writeJson(
     HttpResponse response,

@@ -28,13 +28,29 @@ import '../../features/player/application/audio_state_services.dart';
 import '../../features/library/application/library_service.dart';
 import '../../features/player/application/native_playback_repository.dart';
 import '../../features/player/application/playback_notification_service.dart';
-import '../../features/player/application/playback_session_launcher.dart';
 import '../../features/settings/application/app_update_service.dart';
 import '../../core/persistence/app_database.dart';
 import '../../core/persistence/json_document_store.dart';
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
+
+export '../../features/player/application/notification_facade.dart'
+    show NotificationFacadeSubtitles, NotificationFacadeSync;
+export '../../features/player/application/playback_command_coordinator.dart'
+    show
+        PlaybackCommandPreparation,
+        PlaybackCommandQueueSync,
+        PlaybackCommandRestore,
+        PlaybackCommandTransport;
+export '../../features/player/application/playback_facade.dart'
+    show
+        PlaybackEffectsCoordinator,
+        PlaybackNativeStateCoordinator,
+        PlaybackQueuePathCoordinator,
+        PlaybackSessionPersistenceCoordinator;
+export '../../features/player/application/timer_facade.dart'
+    show TimerPersistenceExtension;
 
 import '../../core/ui/app_interaction_feedback_settings.dart';
 import '../../core/platform/file_cache_platform_gateway.dart';
@@ -56,17 +72,12 @@ import 'app_persistence_coordinator.dart';
 import 'app_runtime_lifecycle.dart';
 import 'audio_path_coordinator.dart';
 import 'audio_ui_warmup_coordinator.dart';
-import 'library_runtime_binding.dart';
-import 'notification_runtime_binding.dart';
 import '../../features/player/application/playback_command_coordinator.dart';
 import 'playback_keep_alive_coordinator.dart';
-import 'playback_runtime_binding.dart';
 import 'persisted_uri_permission_coordinator.dart';
 import 'runtime_binding.dart';
 import 'browse_page_state_store.dart';
-import 'timer_runtime_binding.dart';
 import 'asmr_download_runtime_binding.dart';
-import 'asmr_network_runtime_binding.dart';
 import 'work_review_sync_runtime_binding.dart';
 import 'work_smart_status_coordinator.dart';
 import '../../core/network/app_network.dart';
@@ -226,47 +237,169 @@ AppRuntimeGraph createAppRuntimeGraph({
     onAudiblePlaybackChanged: listeningActivity?.schedulePlaybackRefresh,
   );
 
+  RuntimeBinding attachLibraryBinding() {
+    library.attachTrackRemovalHandler((removedPaths) {
+      unawaited(playback.removeSessionsForTrackPaths(removedPaths));
+    });
+    library.attachCoverChangeHandler(() {
+      notifications.syncPlaybackState();
+      syncLibraryState();
+    });
+    library.configureCoverArtworkRuntime(
+      isActiveCoverKey: notifications.isActiveCoverKey,
+      onActiveCoverChanged: () => notifications.syncPlaybackState(),
+      preferEmbeddedCover: () => settings.preferEmbeddedCover,
+    );
+    return CallbackRuntimeBinding(library.detachRuntimeHandlers);
+  }
+
+  RuntimeBinding attachPlaybackBinding() {
+    playback.attachPersistenceRuntime(
+      trackByPath: library.trackByPath,
+      recordPlaybackProgress: () => settings.recordPlaybackProgress,
+      restoreRuntime: playbackCommands.restorePersistedRuntime,
+      updatePlaybackHistory: library.updatePlaybackHistory,
+      saveRemoteTrackProgress: saveRemoteTrackProgress,
+      onFocusChanged: notifications.setFocusedSession,
+      synchronizePausedRecovery: defaultTargetPlatform == TargetPlatform.android
+          ? playbackCommands.synchronizePausedRecovery
+          : null,
+    );
+    playback.attachSessionRuntime(
+      onSessionRegistered: (session) {
+        notifications.registerSessionFocus(session.id);
+        keepAlive.sync();
+        notifications.syncRuntimePlaybackState();
+        syncPlaybackState();
+      },
+      onSessionsRemoved: (sessions) {
+        for (final session in sessions) {
+          playbackCommands.releaseSessionResources(session.id);
+          notifications.clearSessionSubtitle(session.id);
+          notifications.clearFocusIfMatches(session.id);
+        }
+      },
+      onSessionsReordered: () {
+        notifications.syncRuntimePlaybackState();
+        syncPlaybackState();
+        playback.scheduleSessionOrderPersistence();
+      },
+      onSessionStateChanged: () {
+        playbackCommands.synchronizePlaybackCacheRequests();
+        syncPlaybackState();
+      },
+      onRuntimeStateChanged: () {
+        keepAlive.sync();
+        notifications.syncRuntimePlaybackState();
+      },
+      onSessionPositionChanged: (session, position) {
+        playbackCommands.handleSessionPositionChanged(session, position);
+        if (!notifications.isFocusedSessionId(session.id)) return;
+        final changed = notifications.refreshSessionSubtitle(
+          session,
+          position: position,
+          syncNotification: false,
+        );
+        if (changed) {
+          notifications.scheduleFocusedRefresh(session.id, immediate: true);
+        }
+      },
+      onSessionCompleted: playbackCommands.handleSessionCompleted,
+      onSessionDurationChanged: notifications.scheduleFocusedRefresh,
+      onSessionSettingsChanged: () {
+        syncPlaybackState();
+        notifications.syncRuntimePlaybackState();
+      },
+    );
+    playback.attachPlaybackQueueSynchronizer(
+      playbackCommands.syncPlaybackQueueSession,
+    );
+    playback.attachCommandPort(playbackCommands);
+    playback.attachLoopModeSynchronizer(playbackCommands.synchronizeLoopMode);
+    final cacheSettingSubscription = settings.slice.stream
+        .map((state) => state.asmrPlaybackCacheEnabled)
+        .distinct()
+        .listen((_) => playbackCommands.synchronizePlaybackCacheRequests());
+    return CallbackRuntimeBinding(() async {
+      await cacheSettingSubscription.cancel();
+      playback.detachRuntime();
+    });
+  }
+
+  RuntimeBinding attachTimerBinding() {
+    timer.attachRuntime(
+      hasPlayingSession: () => keepAlive.hasPlayingSession,
+      sessions: () => playback.sessions.values,
+      pauseSession: playbackCommands.pauseSession,
+      activateAudioSession: keepAlive.activateAudioSession,
+      resumeSession: (session) => playbackCommands.startSession(
+        session,
+        shouldStartTriggerCountdown: false,
+        initialFadeMultiplier: 0,
+      ),
+      onStateChanged: () {
+        keepAlive.sync();
+        syncTimerState();
+      },
+      onRuntimeRestored: () {
+        notifications.syncPlaybackState();
+        keepAlive.sync();
+        syncTimerState();
+      },
+      applyFadeMultiplier: playback.applyFadeMultiplierToPlayingSessions,
+      applySessionFadeMultiplier: (sessionId, multiplier) {
+        unawaited(
+          playback.nativeRepository.setFadeMultiplier(sessionId, multiplier),
+        );
+      },
+      flushSessionPersistence: (sessionId) =>
+          playback.flushSessionStatePersistence(sessionId: sessionId),
+      setNativeTrackStop: (sessionId, enabled) async {
+        final result = await playback.nativeRepository.setStopAfterCurrentTrack(
+          sessionId,
+          enabled,
+        );
+        final snapshot = result.valueOrNull;
+        if (snapshot != null) playbackCommands.handleNativeSnapshot(snapshot);
+        return result.isOk;
+      },
+    );
+    return CallbackRuntimeBinding(timer.detachRuntime);
+  }
+
+  RuntimeBinding attachNotificationBinding() {
+    notifications.attachActions(
+      playback: playback,
+      resolveSession: notifications.resolveNotificationSession,
+      resolveActionSession: () => notifications.notificationActionSession,
+      resumeSession: (session) => playback.resumeSession(session.id),
+      setFocusSessionId: notifications.setFocusedSession,
+      notify: syncPlaybackState,
+      syncKeepAlive: keepAlive.sync,
+      notifyNotificationChanged: syncPlaybackState,
+    );
+    notifications.attachSynchronization(
+      playbackCommands: playbackCommands,
+      subtitles: subtitles,
+      trackByPath: (path) =>
+          audioPaths.trackByPath(path, includeLibraryFallback: false),
+      coverArtworkCacheService: library.coverArtworkCacheService,
+      notificationsEnabled: () =>
+          defaultTargetPlatform == TargetPlatform.windows,
+    );
+    return CallbackRuntimeBinding(notifications.detachRuntime);
+  }
+
   library.configurePersistence(enabled: persistenceEnabled);
   playback.configurePersistence(enabled: persistenceEnabled);
   final bindings = <RuntimeBinding>[
     ?asmrNetworkBinding,
     ?workReviewSyncBinding,
     ?workSmartStatusBinding,
-    LibraryRuntimeBinding.attach(
-      library: library,
-      playback: playback,
-      notifications: notifications,
-      syncLibraryState: syncLibraryState,
-      preferEmbeddedCover: () => settings.preferEmbeddedCover,
-    ),
-    PlaybackRuntimeBinding.attach(
-      library: library,
-      playback: playback,
-      notifications: notifications,
-      settings: settings,
-      playbackCommands: playbackCommands,
-      keepAlive: keepAlive,
-      syncPlaybackState: syncPlaybackState,
-      saveRemoteTrackProgress: saveRemoteTrackProgress,
-    ),
-    TimerRuntimeBinding.attach(
-      timer: timer,
-      playback: playback,
-      notifications: notifications,
-      playbackCommands: playbackCommands,
-      keepAlive: keepAlive,
-      syncTimerState: syncTimerState,
-    ),
-    NotificationRuntimeBinding.attach(
-      audioPaths: audioPaths,
-      library: library,
-      playback: playback,
-      notifications: notifications,
-      playbackCommands: playbackCommands,
-      keepAlive: keepAlive,
-      subtitles: subtitles,
-      syncPlaybackState: syncPlaybackState,
-    ),
+    attachLibraryBinding(),
+    attachPlaybackBinding(),
+    attachTimerBinding(),
+    attachNotificationBinding(),
   ];
   if (asmrDownloads != null) {
     bindings.add(
@@ -427,7 +560,7 @@ ProductionAppRuntime createProductionAppRuntime({
   );
   final asmrPlaybackCoordinator = AsmrPlaybackCoordinator(
     source: asmrLibraryController,
-    launcher: PlaybackFacadeSessionLauncher(playbackFacade),
+    launcher: playbackFacade,
   );
   late final AppRuntimeGraph runtimeGraph;
   late final ListeningActivityService listeningActivity;
@@ -471,7 +604,7 @@ ProductionAppRuntime createProductionAppRuntime({
   );
   final remoteLibraryController = RemoteLibraryController(
     syncService: crossPlatformSyncService,
-    playbackLauncher: PlaybackFacadeSessionLauncher(playbackFacade),
+    playbackLauncher: playbackFacade,
     localLanServerId: () => lanMediaServerService.serverId,
   );
   listeningActivity = ListeningActivityService(
@@ -559,11 +692,21 @@ ProductionAppRuntime createProductionAppRuntime({
     ),
   );
 
+  // Applies mirror preferences without restarting playback or in-flight downloads.
+  RuntimeBinding attachAsmrNetworkBinding() {
+    var domain = settingsRepository.asmrApiDomain;
+    asmrApiService.setPreferredDomain(domain);
+    final subscription = settingsRepository.slice.stream.listen((state) {
+      if (domain != state.asmrApiDomain) {
+        domain = state.asmrApiDomain;
+        asmrApiService.setPreferredDomain(domain);
+      }
+    });
+    return CallbackRuntimeBinding(subscription.cancel);
+  }
+
   runtimeGraph = createAppRuntimeGraph(
-    asmrNetworkBinding: AsmrNetworkRuntimeBinding(
-      settings: settingsRepository,
-      api: asmrApiService,
-    ),
+    asmrNetworkBinding: attachAsmrNetworkBinding(),
     workReviewSyncBinding: WorkReviewSyncRuntimeBinding(
       library: libraryFacade,
       asmrLibrary: asmrLibraryController,

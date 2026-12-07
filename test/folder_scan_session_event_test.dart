@@ -174,32 +174,29 @@ void main() {
     final root = await Directory.systemTemp.createTemp(
       'doujin_audio_chunked_scan_',
     );
-    try {
-      for (var index = 0; index < 250; index++) {
-        await File(
-          '${root.path}${Platform.pathSeparator}track_$index.mp3',
-        ).writeAsBytes(const <int>[]);
-      }
-      final chunkSizes = <int>[];
-      var scannedTrackCount = 0;
-      final dataSource = PlatformLibraryScanDataSource(isAndroid: () => false);
-
-      final result = await dataSource.scanFileSystemFolderChunked(root.path, (
-        chunk,
-      ) {
-        chunkSizes.add(chunk.tracks.length);
-        scannedTrackCount += chunk.tracks.length;
-        return true;
-      });
-
-      expect(chunkSizes, isNotEmpty);
-      expect(chunkSizes.every((size) => size <= 120), isTrue);
-      expect(scannedTrackCount, 250);
-      expect(result.tracks, isEmpty);
-      expect(result.paths, hasLength(250));
-      expect(result.isComplete, isTrue);
-    } finally {
-      await root.delete(recursive: true);
+    addTearDown(() async { await root.delete(recursive: true); });
+    for (var index = 0; index < 250; index++) {
+      await File(
+        '${root.path}${Platform.pathSeparator}track_$index.mp3',
+      ).writeAsBytes(const <int>[]);
     }
+    final chunkSizes = <int>[];
+    var scannedTrackCount = 0;
+    final dataSource = PlatformLibraryScanDataSource(isAndroid: () => false);
+
+    final result = await dataSource.scanFileSystemFolderChunked(root.path, (
+      chunk,
+    ) {
+      chunkSizes.add(chunk.tracks.length);
+      scannedTrackCount += chunk.tracks.length;
+      return true;
+    });
+
+    expect(chunkSizes, isNotEmpty);
+    expect(chunkSizes.every((size) => size <= 120), isTrue);
+    expect(scannedTrackCount, 250);
+    expect(result.tracks, isEmpty);
+    expect(result.paths, hasLength(250));
+    expect(result.isComplete, isTrue);
   });
 }

@@ -165,10 +165,7 @@ void main() {
         );
         expect(tester.takeException(), isNull);
       },
-      variant: const TargetPlatformVariant({
-        TargetPlatform.android,
-        TargetPlatform.windows,
-      }),
+      variant: kBothPlatforms,
     );
 
     testWidgets(
@@ -1306,6 +1303,6 @@ void main() {
         findsNothing,
       );
     },
-    variant: TargetPlatformVariant.only(TargetPlatform.windows),
+    variant: kWindowsPlatform,
   );
 }

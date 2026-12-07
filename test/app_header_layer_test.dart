@@ -143,7 +143,7 @@ void main() {
         );
       }
     },
-    variant: TargetPlatformVariant.only(TargetPlatform.windows),
+    variant: kWindowsPlatform,
   );
 
   testWidgets(
@@ -271,10 +271,7 @@ void main() {
       await expectBlur(searchKey);
       await tester.pumpWidget(const SizedBox.shrink());
     },
-    variant: const TargetPlatformVariant({
-      TargetPlatform.android,
-      TargetPlatform.windows,
-    }),
+    variant: kBothPlatforms,
   );
 
   testWidgets(
@@ -327,10 +324,7 @@ void main() {
       }
       await tester.pumpWidget(const SizedBox.shrink());
     },
-    variant: const TargetPlatformVariant({
-      TargetPlatform.android,
-      TargetPlatform.windows,
-    }),
+    variant: kBothPlatforms,
   );
 
   for (final (brightness, sharedMask) in [
@@ -409,10 +403,7 @@ void main() {
         }
         await tester.pumpWidget(const SizedBox.shrink());
       },
-      variant: const TargetPlatformVariant({
-        TargetPlatform.android,
-        TargetPlatform.windows,
-      }),
+      variant: kBothPlatforms,
     );
   }
 
@@ -568,10 +559,7 @@ void main() {
           await tester.pump(Duration.zero);
         }
       },
-      variant: const TargetPlatformVariant({
-        TargetPlatform.android,
-        TargetPlatform.windows,
-      }),
+      variant: kBothPlatforms,
     );
   }
 
@@ -654,10 +642,7 @@ void main() {
       await tester.pump(Duration.zero);
       expect(find.byKey(const ValueKey('detail-header')), findsNothing);
     },
-    variant: const TargetPlatformVariant({
-      TargetPlatform.android,
-      TargetPlatform.windows,
-    }),
+    variant: kBothPlatforms,
   );
 
   testWidgets(
@@ -744,10 +729,7 @@ void main() {
       expect(bodySignals, 1);
       expect(tester.takeException(), isNull);
     },
-    variant: const TargetPlatformVariant({
-      TargetPlatform.android,
-      TargetPlatform.windows,
-    }),
+    variant: kBothPlatforms,
   );
 
   for (final (platform, reducedMotion) in [
@@ -1303,9 +1285,6 @@ void main() {
         reason: 'Top capsule must blur the seam, pixels=$pixels',
       );
     },
-    variant: const TargetPlatformVariant({
-      TargetPlatform.android,
-      TargetPlatform.windows,
-    }),
+    variant: kBothPlatforms,
   );
 }

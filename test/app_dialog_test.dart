@@ -1,5 +1,6 @@
 import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'package:flutter/gestures.dart' show PointerScrollEvent;
+import 'support/test_helpers.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -95,10 +96,7 @@ void main() {
         );
         expect(scrollbar, findsOneWidget);
       },
-      variant: const TargetPlatformVariant({
-        TargetPlatform.android,
-        TargetPlatform.windows,
-      }),
+      variant: kBothPlatforms,
     );
   }
 
@@ -167,10 +165,7 @@ void main() {
         final size = defaultTargetPlatform == TargetPlatform.windows
             ? const Size(960, 600)
             : const Size(390, 700);
-        tester.view.devicePixelRatio = 1;
-        tester.view.physicalSize = size;
-        addTearDown(tester.view.resetDevicePixelRatio);
-        addTearDown(tester.view.resetPhysicalSize);
+        setTestViewport(tester, size);
         final captureKey = GlobalKey();
         const foreground = SizedBox(
           width: 160,
@@ -291,10 +286,7 @@ void main() {
         await tester.pumpAndSettle();
         expect(await redAt(background), [0, 255]);
       },
-      variant: const TargetPlatformVariant({
-        TargetPlatform.android,
-        TargetPlatform.windows,
-      }),
+      variant: kBothPlatforms,
     );
   }
 
@@ -307,10 +299,7 @@ void main() {
       '$menuKind blur dissipates smoothly and feathers out on close',
       (tester) async {
         const size = Size(600, 500);
-        tester.view.devicePixelRatio = 1;
-        tester.view.physicalSize = size;
-        addTearDown(tester.view.resetDevicePixelRatio);
-        addTearDown(tester.view.resetPhysicalSize);
+        setTestViewport(tester, size);
         final captureKey = GlobalKey();
         await tester.pumpWidget(
           RepaintBoundary(
@@ -462,10 +451,7 @@ void main() {
           final size = platform == TargetPlatform.android
               ? const Size(390, 700)
               : const Size(960, 600);
-          tester.view.devicePixelRatio = 1;
-          tester.view.physicalSize = size;
-          addTearDown(tester.view.resetDevicePixelRatio);
-          addTearDown(tester.view.resetPhysicalSize);
+          setTestViewport(tester, size);
           addTearDown(tester.view.resetViewInsets);
           tester.platformDispatcher.textScaleFactorTestValue =
               scenario.textScale;
@@ -1035,10 +1021,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(selection, 'chosen');
     },
-    variant: const TargetPlatformVariant({
-      TargetPlatform.android,
-      TargetPlatform.windows,
-    }),
+    variant: kBothPlatforms,
   );
 
   testWidgets('shared app dialog dismisses when tapping background scrim', (
@@ -1073,10 +1056,7 @@ void main() {
   });
 
   testWidgets('dialog actions stack on a narrow viewport', (tester) async {
-    tester.view.physicalSize = const Size(240, 600);
-    tester.view.devicePixelRatio = 1;
-    addTearDown(tester.view.resetPhysicalSize);
-    addTearDown(tester.view.resetDevicePixelRatio);
+    setTestViewport(tester, const Size(240, 600));
 
     await tester.pumpWidget(
       MaterialApp(

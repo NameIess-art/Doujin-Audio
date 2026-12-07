@@ -1,5 +1,6 @@
 import 'dart:ui' as ui;
 
+import 'support/test_helpers.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
@@ -114,7 +115,7 @@ void main() {
       await _pumpMarqueeFrames(tester, 400);
       expect(position.pixels, greaterThan(offset));
     },
-    variant: const TargetPlatformVariant({TargetPlatform.windows}),
+    variant: kWindowsPlatform,
   );
 
   for (final singleAudio in [false, true]) {
@@ -221,10 +222,7 @@ void main() {
         await tester.pumpWidget(const SizedBox.shrink());
         expect(tester.takeException(), isNull);
       },
-      variant: const TargetPlatformVariant({
-        TargetPlatform.android,
-        TargetPlatform.windows,
-      }),
+      variant: kBothPlatforms,
     );
   }
 
@@ -297,7 +295,7 @@ void main() {
       await tester.pump(const Duration(seconds: 1));
       expect(tester.takeException(), isNull);
     },
-    variant: const TargetPlatformVariant({TargetPlatform.windows}),
+    variant: kWindowsPlatform,
   );
 
   testWidgets(
@@ -321,10 +319,7 @@ void main() {
       expect(find.byType(HorizontalEdgeFadeScroll), findsNothing);
       expect(tester.takeException(), isNull);
     },
-    variant: const TargetPlatformVariant({
-      TargetPlatform.android,
-      TargetPlatform.windows,
-    }),
+    variant: kBothPlatforms,
   );
 
   testWidgets(
@@ -399,10 +394,7 @@ void main() {
       expect(find.byType(Scrollable), findsNothing);
       expect(tester.takeException(), isNull);
     },
-    variant: const TargetPlatformVariant({
-      TargetPlatform.android,
-      TargetPlatform.windows,
-    }),
+    variant: kBothPlatforms,
   );
 
   testWidgets(
@@ -476,10 +468,7 @@ void main() {
       }
       expect(tester.takeException(), isNull);
     },
-    variant: const TargetPlatformVariant({
-      TargetPlatform.android,
-      TargetPlatform.windows,
-    }),
+    variant: kBothPlatforms,
   );
 
   for (final sample in [
@@ -547,10 +536,7 @@ void main() {
         expect(tester.takeException(), isNull);
         await tester.pumpWidget(const SizedBox.shrink());
       },
-      variant: const TargetPlatformVariant({
-        TargetPlatform.android,
-        TargetPlatform.windows,
-      }),
+      variant: kBothPlatforms,
     );
   }
 
@@ -602,10 +588,7 @@ void main() {
       expect(controller.hasClients, isFalse);
       expect(tester.takeException(), isNull);
     },
-    variant: const TargetPlatformVariant({
-      TargetPlatform.android,
-      TargetPlatform.windows,
-    }),
+    variant: kBothPlatforms,
   );
 
   testWidgets(
@@ -663,10 +646,7 @@ void main() {
       expect(verticalController.offset, 1000);
       expect(tester.takeException(), isNull);
     },
-    variant: const TargetPlatformVariant({
-      TargetPlatform.android,
-      TargetPlatform.windows,
-    }),
+    variant: kBothPlatforms,
   );
 
   for (final singleAudio in [false, true]) {
@@ -778,10 +758,7 @@ void main() {
         expect(tester.takeException(), isNull);
         expect(tester.binding.transientCallbackCount, 0);
       },
-      variant: const TargetPlatformVariant({
-        TargetPlatform.android,
-        TargetPlatform.windows,
-      }),
+      variant: kBothPlatforms,
     );
   }
 
@@ -829,7 +806,7 @@ void main() {
       await tester.pumpWidget(const SizedBox.shrink());
       expect(tester.takeException(), isNull);
     },
-    variant: const TargetPlatformVariant({TargetPlatform.windows}),
+    variant: kWindowsPlatform,
   );
 
   testWidgets(
@@ -862,7 +839,7 @@ void main() {
       expect(tester.takeException(), isNull);
       await tester.pumpWidget(const SizedBox.shrink());
     },
-    variant: const TargetPlatformVariant({TargetPlatform.windows}),
+    variant: kWindowsPlatform,
   );
 
   testWidgets(
@@ -932,7 +909,7 @@ void main() {
       expect(tester.takeException(), isNull);
       expect(tester.binding.transientCallbackCount, 0);
     },
-    variant: const TargetPlatformVariant({TargetPlatform.windows}),
+    variant: kWindowsPlatform,
   );
 
   testWidgets(
@@ -992,7 +969,7 @@ void main() {
       await tester.pump(const Duration(seconds: 3));
       expect(tester.takeException(), isNull);
     },
-    variant: const TargetPlatformVariant({TargetPlatform.windows}),
+    variant: kWindowsPlatform,
   );
 
   for (final direction in [TextDirection.ltr, TextDirection.rtl]) {
@@ -1043,10 +1020,7 @@ void main() {
         expect(direction == TextDirection.ltr ? end.$3 : end.$1, 255);
         expect(direction == TextDirection.ltr ? end.$1 : end.$3, lessThan(100));
       },
-      variant: const TargetPlatformVariant({
-        TargetPlatform.android,
-        TargetPlatform.windows,
-      }),
+      variant: kBothPlatforms,
     );
   }
 
@@ -1195,10 +1169,7 @@ void main() {
       expect(await paintedAlphas(), (255, 255, 255));
       expect(tester.takeException(), isNull);
     },
-    variant: const TargetPlatformVariant({
-      TargetPlatform.android,
-      TargetPlatform.windows,
-    }),
+    variant: kBothPlatforms,
   );
 
   testWidgets(
@@ -1257,7 +1228,7 @@ void main() {
         }
       });
     },
-    variant: const TargetPlatformVariant({TargetPlatform.windows}),
+    variant: kWindowsPlatform,
   );
 
   testWidgets('top page header can render marquee title', (tester) async {
@@ -1494,10 +1465,7 @@ void main() {
       expect(find.byType(MarqueeText), findsNothing);
       expect(tester.takeException(), isNull);
     },
-    variant: const TargetPlatformVariant({
-      TargetPlatform.android,
-      TargetPlatform.windows,
-    }),
+    variant: kBothPlatforms,
   );
 
   testWidgets('windows marquee resumes after vertical scrolling becomes idle', (

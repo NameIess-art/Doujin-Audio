@@ -5,7 +5,7 @@ import 'package:flutter/services.dart';
 import '../../core/logging/app_log_service.dart';
 import '../../core/widgets/app_buttons.dart';
 import '../../core/widgets/windows_smooth_scroll_controller.dart';
-import '../../features/data_support/application/diagnostic_report_exporter.dart';
+import '../../features/data_support/application/data_support_file_service.dart';
 import '../localization/app_language_en.dart';
 import '../localization/app_language_ja.dart';
 import '../localization/app_language_zh.dart';
@@ -40,8 +40,6 @@ class _AppErrorViewState extends State<AppErrorView> {
 
   Future<void> _exportDiagnostics() async {
     if (_exporting) return;
-    final strings = _localizedStrings();
-    String tr(String key) => strings[key] ?? appLanguageEn[key] ?? key;
     setState(() {
       _exporting = true;
       _exportStatusMessage = null;
@@ -53,8 +51,8 @@ class _AppErrorViewState extends State<AppErrorView> {
       if (export != null) {
         await export();
       } else {
-        exportedPath = await DiagnosticReportExporter().export(
-          dialogTitle: tr('export_diagnostics'),
+        exportedPath = await DataSupportFileService.exportDiagnosticReport(
+          dialogTitle: _tr('export_diagnostics'),
         );
       }
       if (!mounted) return;
@@ -62,8 +60,8 @@ class _AppErrorViewState extends State<AppErrorView> {
         return;
       }
       final message = exportedPath != null && exportedPath.isNotEmpty
-          ? tr('diagnostics_exported').replaceAll('{path}', exportedPath)
-          : tr('diagnostics_exported_done');
+          ? _tr('diagnostics_exported').replaceAll('{path}', exportedPath)
+          : _tr('diagnostics_exported_done');
       setState(() {
         _exportStatusMessage = message;
         _exportStatusFailed = false;
@@ -76,7 +74,7 @@ class _AppErrorViewState extends State<AppErrorView> {
       );
       if (mounted) {
         setState(() {
-          _exportStatusMessage = tr('diagnostics_export_failed');
+          _exportStatusMessage = _tr('diagnostics_export_failed');
           _exportStatusFailed = true;
         });
       }
@@ -89,8 +87,6 @@ class _AppErrorViewState extends State<AppErrorView> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final cs = theme.colorScheme;
-    final strings = _localizedStrings();
-    String tr(String key) => strings[key] ?? appLanguageEn[key] ?? key;
     final canRetry = widget.onRetry != null;
     return Material(
       key: const ValueKey<String>('app_error_view'),
@@ -107,7 +103,7 @@ class _AppErrorViewState extends State<AppErrorView> {
                   Icon(Icons.error_outline_rounded, size: 56, color: cs.error),
                   const SizedBox(height: AppSpacing.lg),
                   Text(
-                    tr(
+                    _tr(
                       canRetry
                           ? 'startup_error_title'
                           : 'unexpected_error_title',
@@ -117,7 +113,7 @@ class _AppErrorViewState extends State<AppErrorView> {
                   ),
                   const SizedBox(height: AppSpacing.sm),
                   Text(
-                    tr(
+                    _tr(
                       canRetry
                           ? 'startup_error_message'
                           : 'unexpected_error_message',
@@ -133,29 +129,19 @@ class _AppErrorViewState extends State<AppErrorView> {
                       key: const ValueKey<String>('startup_retry_button'),
                       onPressed: widget.onRetry,
                       icon: Icons.refresh_rounded,
-                      label: tr('retry'),
+                      label: _tr('retry'),
                     ),
                     const SizedBox(height: AppSpacing.sm),
                   ],
-                  canRetry
-                      ? AppSecondaryButton(
-                          key: const ValueKey<String>(
-                            'error_export_diagnostics_button',
-                          ),
-                          onPressed: _exporting ? null : _exportDiagnostics,
-                          isLoading: _exporting,
-                          icon: Icons.bug_report_outlined,
-                          label: tr('export_diagnostics'),
-                        )
-                      : AppPrimaryButton(
-                          key: const ValueKey<String>(
-                            'error_export_diagnostics_button',
-                          ),
-                          onPressed: _exporting ? null : _exportDiagnostics,
-                          isLoading: _exporting,
-                          icon: Icons.bug_report_outlined,
-                          label: tr('export_diagnostics'),
-                        ),
+                  (canRetry ? AppSecondaryButton.new : AppPrimaryButton.new)(
+                    key: const ValueKey<String>(
+                      'error_export_diagnostics_button',
+                    ),
+                    onPressed: _exporting ? null : _exportDiagnostics,
+                    isLoading: _exporting,
+                    icon: Icons.bug_report_outlined,
+                    label: _tr('export_diagnostics'),
+                  ),
                   if (_exportStatusMessage != null) ...[
                     const SizedBox(height: AppSpacing.sm),
                     Semantics(
@@ -198,7 +184,7 @@ class _AppErrorViewState extends State<AppErrorView> {
                     AppSecondaryButton(
                       onPressed: SystemNavigator.pop,
                       icon: Icons.close_rounded,
-                      label: tr('close_app'),
+                      label: _tr('close_app'),
                     ),
                   ],
                 ],
@@ -209,6 +195,8 @@ class _AppErrorViewState extends State<AppErrorView> {
       ),
     );
   }
+
+  String _tr(String key) => _localizedStrings()[key] ?? appLanguageEn[key] ?? key;
 
   Map<String, String> _localizedStrings() {
     final languageCode = Localizations.maybeLocaleOf(context)?.languageCode;

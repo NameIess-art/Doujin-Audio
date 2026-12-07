@@ -86,7 +86,7 @@ void main() {
       final session = createSession();
       addTearDown(session.shutdown);
       final states = <PlayerState>[];
-      session.stateStream.listen(states.add);
+      session.stateTransitionStream.listen((t) => states.add(t.state));
       final first = session.beginPreparation(showLoading: true, autoPlay: true);
       expect(first.changed, isTrue);
       final second = session.beginPreparation(
@@ -288,8 +288,8 @@ void main() {
 
       final firstStates = <PlayerState>[];
       final secondStates = <PlayerState>[];
-      first.stateStream.listen(firstStates.add);
-      second.stateStream.listen(secondStates.add);
+      first.stateTransitionStream.listen((t) => firstStates.add(t.state));
+      second.stateTransitionStream.listen((t) => secondStates.add(t.state));
 
       first.applyNativeSnapshot(
         NativePlaybackSnapshot(
@@ -358,7 +358,7 @@ void main() {
     addTearDown(session.shutdown);
 
     final states = <PlayerState>[];
-    session.stateStream.listen(states.add);
+    session.stateTransitionStream.listen((t) => states.add(t.state));
 
     session.setOptimisticState(
       playing: true,
@@ -399,7 +399,7 @@ void main() {
 
     expect(session.isPlaybackLoading, isFalse);
 
-    await session.stateStream.first;
+    await session.stateTransitionStream.first;
 
     expect(session.isPlaybackLoading, isTrue);
   });
@@ -607,7 +607,7 @@ void main() {
     session.positionStream.listen(positions.add);
     session.durationStream.listen(durations.add);
     session.progressStream.listen(samples.add);
-    session.stateStream.listen(states.add);
+    session.stateTransitionStream.listen((t) => states.add(t.state));
 
     session.applyNativeProgress(
       const NativePlaybackProgressUpdate(
@@ -793,7 +793,7 @@ void main() {
     session.subscriptions.add(source.stream.listen((_) {}));
 
     final streamsDone = Future.wait<void>(<Future<void>>[
-      session.stateStream.drain<void>(),
+      session.stateTransitionStream.drain<void>(),
       session.positionStream.drain<void>(),
       session.durationStream.drain<void>(),
       session.progressStream.drain<void>(),
@@ -833,7 +833,7 @@ void main() {
       );
       session.subscriptions.add(source.stream.listen((_) {}));
       final streamsDone = Future.wait<void>(<Future<void>>[
-        session.stateStream.drain<void>(),
+        session.stateTransitionStream.drain<void>(),
         session.positionStream.drain<void>(),
         session.durationStream.drain<void>(),
         session.progressStream.drain<void>(),

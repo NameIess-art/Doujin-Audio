@@ -12,7 +12,6 @@ import '../../../app/presentation/app_presentation_providers.dart';
 import '../../../core/ui/undoable_removal_service.dart';
 import '../application/asmr_download_models.dart';
 import '../../../core/widgets/app_transitions.dart';
-import '../../../core/widgets/app_feedback.dart';
 import '../../../core/widgets/mobile_overlay_inset.dart';
 import '../../../core/widgets/page_header_inset.dart';
 import '../../../core/widgets/operation_feedback.dart';
@@ -324,64 +323,12 @@ class _DownloadTaskItem extends ConsumerWidget {
               },
         onRemove: !ready
             ? null
-            : () async {
-                final action = await showAsmrDownloadTaskRemovalMenu(
-                  context,
-                  title: language.tr('asmr_download_remove_task'),
-                  removeEntryLabel: language.tr('asmr_download_remove_entry'),
-                  deleteDownloadedLabel: language.tr(
-                    'asmr_download_remove_and_delete',
-                  ),
-                );
-                if (!context.mounted || action == null) return;
-                final currentTask = manager.getTask(workId);
-                if (currentTask == null) return;
-                final resumeOnUndo =
-                    currentTask.isActive ||
-                    currentTask.status == AsmrDownloadTaskStatus.idle;
-                // Pausing drains transfers and persistence. Show undo immediately;
-                // both outcomes still wait for that work before changing the task.
-                final pausing = manager.pauseTask(workId);
-                pausing.ignore();
-                await showUndoableRemovalFeedback(
-                  context,
-                  service: ref.read(undoableRemovalServiceProvider),
-                  action: UndoableRemovalAction(
-                    key: removalKey,
-                    commit: () async {
-                      await pausing;
-                      if (action == AsmrDownloadTaskRemovalAction.removeEntry) {
-                        await manager.cancelTask(
-                          workId,
-                          deleteDownloaded: false,
-                        );
-                      } else {
-                        await manager.deleteTask(workId);
-                      }
-                    },
-                    undo: () async {
-                      await pausing;
-                      if (resumeOnUndo &&
-                          manager.getTask(workId)?.status ==
-                              AsmrDownloadTaskStatus.paused) {
-                        await manager.resumeTask(workId);
-                      }
-                    },
-                  ),
-                  message: language.tr(
-                    action == AsmrDownloadTaskRemovalAction.removeEntry
-                        ? 'asmr_download_task_removed'
-                        : 'asmr_download_task_removed_and_deleted',
-                  ),
-                  batchMessage: (count) =>
-                      language.tr('items_removed_count', {'count': count}),
-                  undoLabel: language.tr('undo'),
-                  failureMessage: language.tr('removal_failed'),
-                  icon: action == AsmrDownloadTaskRemovalAction.removeEntry
-                      ? Icons.remove_circle_outline_rounded
-                      : Icons.delete_sweep_rounded,
-                );
-              },
+            : () => promptAndRemoveAsmrDownloadTask(
+                context: context,
+                ref: ref,
+                i18n: language,
+                workId: workId,
+              ),
       ),
     );
   }

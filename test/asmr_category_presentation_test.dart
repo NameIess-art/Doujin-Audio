@@ -18,7 +18,6 @@ import 'package:doujin_audio/features/asmr/application/asmr_remote_catalog_servi
 import 'package:doujin_audio/features/asmr/domain/asmr_models.dart';
 import 'package:doujin_audio/core/media/music_track.dart';
 import 'package:doujin_audio/features/asmr/application/asmr_playback_coordinator.dart';
-import 'package:doujin_audio/features/player/application/playback_session_launcher.dart';
 import 'package:doujin_audio/features/library/presentation/work_detail_page.dart';
 import 'package:doujin_audio/features/library/application/cover_artwork_cache_service.dart';
 import 'package:doujin_audio/features/library/application/library_service.dart';
@@ -173,10 +172,7 @@ void main() {
       ]);
       await tester.pumpWidget(const SizedBox.shrink());
     },
-    variant: const TargetPlatformVariant({
-      TargetPlatform.android,
-      TargetPlatform.windows,
-    }),
+    variant: kBothPlatforms,
   );
 
   for (final mode in WorkLibraryDisplayMode.values) {
@@ -314,10 +310,7 @@ void main() {
         expect(cardActionsEnabled(), isFalse);
         await tester.pumpWidget(const SizedBox.shrink());
       },
-      variant: const TargetPlatformVariant({
-        TargetPlatform.android,
-        TargetPlatform.windows,
-      }),
+      variant: kBothPlatforms,
     );
   }
 
@@ -679,10 +672,7 @@ void main() {
     testWidgets(
       'ASMR route transitions retain cards while data theme and width stay reactive on $platform',
       (tester) async {
-        tester.view.devicePixelRatio = 1;
-        tester.view.physicalSize = const Size(450, 650);
-        addTearDown(tester.view.resetDevicePixelRatio);
-        addTearDown(tester.view.resetPhysicalSize);
+        setTestViewport(tester, const Size(450, 650));
         final controller = _PresentationController(createTestAsmrServices())
           ..workCount = 30;
         final fixture = AppRuntimeWidgetTestFixture();
@@ -973,7 +963,7 @@ void main() {
               asmrPlaybackCoordinatorProvider.overrideWithValue(
                 AsmrPlaybackCoordinator(
                   source: controller,
-                  launcher: PlaybackFacadeSessionLauncher(fixture.playback),
+                  launcher: fixture.playback,
                 ),
               ),
             ],
@@ -2019,10 +2009,7 @@ void main() {
     testWidgets(
       'ASMR cards retain state across column changes on $platform',
       (tester) async {
-        tester.view.devicePixelRatio = 1;
-        tester.view.physicalSize = const Size(1280, 800);
-        addTearDown(tester.view.resetDevicePixelRatio);
-        addTearDown(tester.view.resetPhysicalSize);
+        setTestViewport(tester, const Size(1280, 800));
         final controller = _PresentationController(createTestAsmrServices())
           ..workCount = 12;
         final fixture = AppRuntimeWidgetTestFixture();
@@ -2105,7 +2092,7 @@ void main() {
           await tester.pumpAndSettle();
           expect(controller.loadMoreCount, 1);
         },
-        variant: TargetPlatformVariant.only(TargetPlatform.windows),
+        variant: kWindowsPlatform,
       );
     }
 
@@ -2114,10 +2101,7 @@ void main() {
         testWidgets(
           'ASMR bottom column resize settles with $count works and retry footer=$retryFooter on $platform',
           (tester) async {
-            tester.view.devicePixelRatio = 1;
-            tester.view.physicalSize = const Size(1280, 800);
-            addTearDown(tester.view.resetDevicePixelRatio);
-            addTearDown(tester.view.resetPhysicalSize);
+            setTestViewport(tester, const Size(1280, 800));
             final controller = _PresentationController(createTestAsmrServices())
               ..workCount = count
               ..hasMore = retryFooter
@@ -2368,10 +2352,7 @@ void main() {
     testWidgets(
       'ASMR search builds only nearby cards and retains them during keyboard resize on $platform',
       (tester) async {
-        tester.view.devicePixelRatio = 1;
-        tester.view.physicalSize = const Size(1280, 800);
-        addTearDown(tester.view.resetDevicePixelRatio);
-        addTearDown(tester.view.resetPhysicalSize);
+        setTestViewport(tester, const Size(1280, 800));
         addTearDown(tester.view.resetViewInsets);
         final controller = _PresentationController(createTestAsmrServices())
           ..workCount = 1000;
@@ -2527,10 +2508,7 @@ void main() {
     testWidgets(
       'ASMR single-column favorites retain cards through reorder append and collapse on $platform',
       (tester) async {
-        tester.view.devicePixelRatio = 1;
-        tester.view.physicalSize = const Size(400, 1000);
-        addTearDown(tester.view.resetDevicePixelRatio);
-        addTearDown(tester.view.resetPhysicalSize);
+        setTestViewport(tester, const Size(400, 1000));
         final works = [
           for (var id = 1; id <= 4; id++)
             AsmrWork.fromJson({'id': id, 'title': 'Work $id'}),
@@ -2608,10 +2586,7 @@ void main() {
     testWidgets(
       'ASMR visible removals keep their neighbors when earlier offscreen works are removed on $platform',
       (tester) async {
-        tester.view.devicePixelRatio = 1;
-        tester.view.physicalSize = const Size(400, 1000);
-        addTearDown(tester.view.resetDevicePixelRatio);
-        addTearDown(tester.view.resetPhysicalSize);
+        setTestViewport(tester, const Size(400, 1000));
         final works = [
           for (var id = 1; id <= 40; id++)
             AsmrWork.fromJson({'id': id, 'title': 'Work $id'}),
@@ -2758,10 +2733,7 @@ void main() {
         expect(controller.loadMoreCount, 0);
         final motion = Object();
         interaction.beginInteraction(motion);
-        tester.view.devicePixelRatio = 1;
-        tester.view.physicalSize = const Size(800, 10000);
-        addTearDown(tester.view.resetDevicePixelRatio);
-        addTearDown(tester.view.resetPhysicalSize);
+        setTestViewport(tester, const Size(800, 10000));
         await tester.pump();
         expect(
           find.byKey(const ValueKey<String>('asmr_load_more_progress')),
@@ -2786,10 +2758,7 @@ void main() {
     testWidgets(
       'ASMR fast scroll presents appended cards without fading on $platform',
       (tester) async {
-        tester.view.devicePixelRatio = 1;
-        tester.view.physicalSize = const Size(450, 800);
-        addTearDown(tester.view.resetDevicePixelRatio);
-        addTearDown(tester.view.resetPhysicalSize);
+        setTestViewport(tester, const Size(450, 800));
         final controller = _PresentationController(createTestAsmrServices())
           ..publishedWorks = immutableList([
             for (var index = 0; index < 4; index++)
@@ -3017,8 +2986,6 @@ class _PresentationController extends AsmrLibraryController {
   int suggestionLoads = 0;
   int forcedSuggestionLoads = 0;
   Completer<void>? pendingSuggestionsLoad;
-  @override
-  bool get isLoadingSearchSuggestions => pendingSuggestionsLoad != null;
   @override
   Future<void> ensureSearchSuggestions({bool force = false}) async {
     suggestionLoads++;

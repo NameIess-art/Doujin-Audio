@@ -1,3 +1,4 @@
+import 'support/test_helpers.dart';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -12,8 +13,7 @@ void main() {
       TestWidgetsFlutterBinding.ensureInitialized();
       HttpOverrides.global = null;
       SharedPreferences.setMockInitialValues(<String, Object>{});
-      final directory = await Directory.systemTemp.createTemp('asmr_formats_');
-      addTearDown(() => directory.delete(recursive: true));
+      final directory = await createTempTestDir('asmr_formats_');
       final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
       addTearDown(() async {
         await server.close(force: true);

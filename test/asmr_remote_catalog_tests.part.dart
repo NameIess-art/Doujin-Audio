@@ -304,7 +304,7 @@ void registerAsmrRemoteCatalogTests({
       expect(api.fetchWorkOrders, contains('rate_average_2dp:desc'));
       expect(api.fetchWorkOrders, contains('release:desc'));
       expect(
-        controller.hasMoreCategory(AsmrCategoryType.recommendation),
+        controller.categoryViewState(AsmrCategoryType.recommendation).hasMore,
         isFalse,
       );
       expect(
@@ -487,7 +487,7 @@ void registerAsmrRemoteCatalogTests({
     final notifications = <bool>[];
     controller.addListener(
       () => notifications.add(
-        controller.isLoadingCategory(AsmrCategoryType.release),
+        controller.categoryViewState(AsmrCategoryType.release).isLoading,
       ),
     );
 
@@ -499,7 +499,10 @@ void registerAsmrRemoteCatalogTests({
       controller.worksFor(AsmrCategoryType.release).map((work) => work.id),
       <int>[12],
     );
-    expect(controller.isLoadingCategory(AsmrCategoryType.release), isFalse);
+    expect(
+      controller.categoryViewState(AsmrCategoryType.release).isLoading,
+      isFalse,
+    );
 
     coordinator.finishInteractionsForTest();
 
@@ -508,7 +511,10 @@ void registerAsmrRemoteCatalogTests({
       controller.worksFor(AsmrCategoryType.release).map((work) => work.id),
       <int>[12],
     );
-    expect(controller.isLoadingCategory(AsmrCategoryType.release), isFalse);
+    expect(
+      controller.categoryViewState(AsmrCategoryType.release).isLoading,
+      isFalse,
+    );
     coordinator.resetForTest();
   });
 
@@ -530,7 +536,15 @@ void registerAsmrRemoteCatalogTests({
     );
 
     expect(api.searchKeywords, everyElement('sleep'));
-    expect(controller.activeQueryFor(AsmrCategoryType.recommendation), 'sleep');
+    expect(
+      controller
+          .categoryViewState(
+            AsmrCategoryType.recommendation,
+            searchQuery: 'sleep',
+          )
+          .activeQuery,
+      'sleep',
+    );
     expect(
       controller
           .worksFor(AsmrCategoryType.recommendation)
@@ -811,8 +825,11 @@ void registerAsmrRemoteCatalogTests({
         title: 'History Sleep',
         tags: <String>['sleep'],
       );
-      await preferences.saveFavoriteWorks(<AsmrWork>[favorite]);
-      await preferences.saveHistoryWorks(<AsmrWork>[history]);
+      await preferences.saveAccountSyncState(
+        favoriteWorks: <AsmrWork>[favorite],
+        historyWorks: <AsmrWork>[history],
+        operations: const <AsmrSyncOperation>[],
+      );
       final api = _FakeAsmrApiService(
         recommendationWorks: <AsmrWork>[
           favorite,
@@ -854,7 +871,11 @@ void registerAsmrRemoteCatalogTests({
         tags: <String>['sleep'],
       );
       await resetPrefs();
-      await preferences.saveFavoriteWorks(<AsmrWork>[favorite]);
+      await preferences.saveAccountSyncState(
+        favoriteWorks: <AsmrWork>[favorite],
+        historyWorks: const <AsmrWork>[],
+        operations: const <AsmrSyncOperation>[],
+      );
       final controller = createTestAsmrController(
         preferencesStore: preferences,
         persistenceRepository: _FakeTestPersistenceRepository(
@@ -906,11 +927,11 @@ void registerAsmrRemoteCatalogTests({
       final historyMatch = _work(id: 53, title: 'Sleep History');
       final historyMiss = _work(id: 54, title: 'Morning History');
       await resetPrefs();
-      await preferences.saveFavoriteWorks(<AsmrWork>[
-        favoriteMatch,
-        favoriteMiss,
-      ]);
-      await preferences.saveHistoryWorks(<AsmrWork>[historyMatch, historyMiss]);
+      await preferences.saveAccountSyncState(
+        favoriteWorks: <AsmrWork>[favoriteMatch, favoriteMiss],
+        historyWorks: <AsmrWork>[historyMatch, historyMiss],
+        operations: const <AsmrSyncOperation>[],
+      );
       final controller = createTestAsmrController(
         preferencesStore: preferences,
         persistenceRepository: _FakeTestPersistenceRepository(

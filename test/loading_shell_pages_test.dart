@@ -22,10 +22,7 @@ void main() {
   testWidgets('metadata review skeleton fills tall screens without scrolling', (
     tester,
   ) async {
-    tester.view.devicePixelRatio = 1;
-    tester.view.physicalSize = const Size(390, 1200);
-    addTearDown(tester.view.resetDevicePixelRatio);
-    addTearDown(tester.view.resetPhysicalSize);
+    setTestViewport(tester, const Size(390, 1200));
 
     final metadataCompleter = Completer<DlsiteMetadata>();
     final services = _TestServices(
@@ -193,10 +190,7 @@ void main() {
       find.text(languageProvider.tr('audio_detail_work_title')),
       findsOneWidget,
     );
-  }, variant: const TargetPlatformVariant({
-    TargetPlatform.android,
-    TargetPlatform.windows,
-  }));
+  }, variant: kBothPlatforms);
 }
 
 Widget _buildTestApp({

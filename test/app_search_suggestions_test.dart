@@ -1,3 +1,4 @@
+import 'support/test_helpers.dart';
 import 'dart:collection';
 
 import 'package:flutter/foundation.dart' show defaultTargetPlatform;
@@ -369,10 +370,7 @@ void main() {
       expect(filters.minimumDuration, const Duration(minutes: 30));
       expect(tester.takeException(), isNull);
     },
-    variant: const TargetPlatformVariant({
-      TargetPlatform.android,
-      TargetPlatform.windows,
-    }),
+    variant: kBothPlatforms,
   );
 
   testWidgets('all three search sections have no background', (tester) async {
@@ -464,10 +462,7 @@ void main() {
       expect(find.text('B suggestion 5'), findsOneWidget);
       expect(find.byTooltip('Expand'), findsNothing);
     },
-    variant: const TargetPlatformVariant({
-      TargetPlatform.android,
-      TargetPlatform.windows,
-    }),
+    variant: kBothPlatforms,
   );
 
   testWidgets(
@@ -690,10 +685,7 @@ void main() {
       expect(items.readCount, 0);
       expect(tester.takeException(), isNull);
     },
-    variant: const TargetPlatformVariant({
-      TargetPlatform.android,
-      TargetPlatform.windows,
-    }),
+    variant: kBothPlatforms,
   );
 
   testWidgets('large local directories only lay out rows when needed', (
@@ -822,10 +814,7 @@ void main() {
       );
       expect(tester.takeException(), isNull);
     },
-    variant: const TargetPlatformVariant({
-      TargetPlatform.android,
-      TargetPlatform.windows,
-    }),
+    variant: kBothPlatforms,
   );
 
   testWidgets('row caches refresh with source, limit, and text geometry', (
@@ -1000,10 +989,7 @@ void main() {
       expect(find.byType(IconButton), findsNothing);
       expect(tester.takeException(), isNull);
     },
-    variant: const TargetPlatformVariant({
-      TargetPlatform.android,
-      TargetPlatform.windows,
-    }),
+    variant: kBothPlatforms,
   );
 
   testWidgets('confirmation remains above keyboard without category header', (

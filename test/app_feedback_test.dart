@@ -1,3 +1,4 @@
+import 'support/test_helpers.dart';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -101,10 +102,7 @@ void main() {
         await tester.pumpWidget(const SizedBox.shrink());
         await tester.pump();
       },
-      variant: const TargetPlatformVariant({
-        TargetPlatform.android,
-        TargetPlatform.windows,
-      }),
+      variant: kBothPlatforms,
     );
   }
   testWidgets(
@@ -311,7 +309,7 @@ void main() {
       await tester.pumpWidget(const SizedBox.shrink());
       await tester.pump();
     },
-    variant: const TargetPlatformVariant({TargetPlatform.android}),
+    variant: kAndroidPlatform,
   );
 
   testWidgets('top feedback action invokes callback and dismisses surface', (
@@ -760,10 +758,7 @@ void main() {
       expect(commits, 0);
       expect(service.state.hiddenKeys, isEmpty);
     },
-    variant: const TargetPlatformVariant({
-      TargetPlatform.android,
-      TargetPlatform.windows,
-    }),
+    variant: kBothPlatforms,
   );
 
   testWidgets('swiping undoable feedback commits the pending removal', (
@@ -1092,10 +1087,7 @@ void main() {
       expect(entranceTopLeft.dy, lessThan(settledTopLeft.dy));
       expect(settledCenter.dx, closeTo(entranceCenter.dx, 1.0));
     },
-    variant: const TargetPlatformVariant({
-      TargetPlatform.android,
-      TargetPlatform.windows,
-    }),
+    variant: kBothPlatforms,
   );
 
   for (final (size, navigationWidth) in [
@@ -1324,10 +1316,7 @@ void main() {
         expect(commits, 0);
         await tester.pumpAndSettle();
       },
-      variant: const TargetPlatformVariant({
-        TargetPlatform.android,
-        TargetPlatform.windows,
-      }),
+      variant: kBothPlatforms,
     );
   }
 

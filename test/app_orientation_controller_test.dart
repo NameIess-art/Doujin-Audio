@@ -1,3 +1,4 @@
+import 'support/test_helpers.dart';
 import 'dart:async';
 
 import 'package:flutter/services.dart';
@@ -44,7 +45,7 @@ void main() {
       await controller.setPlaybackDetailVisible(false);
       expect(calls, isEmpty);
     },
-    variant: TargetPlatformVariant.only(TargetPlatform.windows),
+    variant: kWindowsPlatform,
   );
   test(
     'fullscreen allows rotation and restores the current phone page on release',

@@ -1,5 +1,6 @@
 import 'dart:ui' show Tristate;
 
+import 'support/test_helpers.dart';
 import 'package:doujin_audio/core/widgets/library_like_cards.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
@@ -145,7 +146,7 @@ void main() {
       expect(visibleInk(), isEmpty);
       await mouse.removePointer();
     },
-    variant: TargetPlatformVariant.only(TargetPlatform.windows),
+    variant: kWindowsPlatform,
   );
 
   for (final platform in [TargetPlatform.android, TargetPlatform.windows]) {

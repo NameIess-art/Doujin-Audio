@@ -12,5 +12,5 @@ export 'package:doujin_audio/features/player/application/playback_session.dart';
 export 'package:doujin_audio/features/player/domain/audio_effects.dart';
 export 'package:doujin_audio/features/player/domain/playback_mode.dart';
 export 'package:doujin_audio/features/player/domain/playback_queue.dart';
-export 'package:doujin_audio/features/player/domain/time_segment_label.dart';
+export 'package:doujin_audio/core/media/time_segment_label.dart';
 export 'package:doujin_audio/features/settings/application/settings_state.dart';

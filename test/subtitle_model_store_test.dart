@@ -1,3 +1,4 @@
+import 'support/test_helpers.dart';
 import 'dart:async';
 import 'dart:io';
 import 'dart:convert';
@@ -44,10 +45,7 @@ void main() {
     test(
       'stalled connection ${cancel ? 'can be cancelled' : 'times out'}',
       () async {
-        final directory = await Directory.systemTemp.createTemp(
-          'model_connect_',
-        );
-        addTearDown(() => directory.delete(recursive: true));
+        final directory = await createTempTestDir('model_connect_');
         final client = _ConnectingClient();
         final store = SubtitleModelStore(
           storage: _Storage(256 * 1024 * 1024),
@@ -229,8 +227,7 @@ void main() {
   test(
     'ready model skips download progress and rechecks a changed file',
     () async {
-      final directory = await Directory.systemTemp.createTemp('ready_model_');
-      addTearDown(() => directory.delete(recursive: true));
+      final directory = await createTempTestDir('ready_model_');
       final bytes = utf8.encode('ready-model');
       final file = File(path.join(directory.path, 'ready.gguf'));
       await file.writeAsBytes(bytes);
@@ -565,10 +562,7 @@ void main() {
   test(
     'resolves built-in ASR models and deletes downloaded model bundles cleanly',
     () async {
-      final directory = await Directory.systemTemp.createTemp(
-        'model_delete_bundle_',
-      );
-      addTearDown(() => directory.delete(recursive: true));
+      final directory = await createTempTestDir('model_delete_bundle_');
 
       expect(
         SubtitleModelStore.resolveAsrModel(null).id,

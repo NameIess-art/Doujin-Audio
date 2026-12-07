@@ -4,7 +4,7 @@ import '../../core/persistence/persistence_records.dart';
 import '../../features/player/domain/audio_effects.dart';
 import '../../features/player/domain/playback_persistence_repository.dart';
 import '../../features/player/domain/playback_queue.dart';
-import '../../features/player/domain/time_segment_label.dart';
+import '../../core/media/time_segment_label.dart';
 
 class SqlitePlaybackRepository
     implements PlaybackPersistenceRepository, PlaybackQueueStorage {

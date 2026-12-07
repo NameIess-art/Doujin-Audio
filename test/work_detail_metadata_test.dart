@@ -1,3 +1,4 @@
+import 'support/test_helpers.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
@@ -71,7 +72,7 @@ void main() {
           expect(await _pixel(tester, capture, point), before, reason: name);
         }
       },
-      variant: const TargetPlatformVariant({TargetPlatform.windows}),
+      variant: kWindowsPlatform,
     );
 
     testWidgets(
@@ -135,10 +136,7 @@ void main() {
         }
         expect(await _pixel(tester, capture, inside), before);
       },
-      variant: const TargetPlatformVariant({
-        TargetPlatform.android,
-        TargetPlatform.windows,
-      }),
+      variant: kBothPlatforms,
     );
   }
 
@@ -194,10 +192,7 @@ void main() {
       expect(tester.takeException(), isNull);
       expect(tester.binding.transientCallbackCount, 0);
     },
-    variant: const TargetPlatformVariant({
-      TargetPlatform.android,
-      TargetPlatform.windows,
-    }),
+    variant: kBothPlatforms,
   );
 
   for (final scale in [1.0, 2.0]) {
@@ -291,10 +286,7 @@ void main() {
         }
         expect(copied, ['Voice actor 59', 'Long work tag 59']);
       },
-      variant: const TargetPlatformVariant({
-        TargetPlatform.android,
-        TargetPlatform.windows,
-      }),
+      variant: kBothPlatforms,
     );
   }
 
@@ -362,9 +354,6 @@ void main() {
       await tester.pumpAndSettle();
       expect(copied, ['Voice', 'Tag', 'Tag']);
     },
-    variant: const TargetPlatformVariant({
-      TargetPlatform.android,
-      TargetPlatform.windows,
-    }),
+    variant: kBothPlatforms,
   );
 }

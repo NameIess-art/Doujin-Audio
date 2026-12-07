@@ -69,16 +69,6 @@ void main() {
     expect(tick.changed, isTrue);
   });
 
-  test('hasPendingAutoResume requires paused session ids', () {
-    expect(
-      calculator.hasPendingAutoResume(
-        autoResumeAt: DateTime(2026, 1, 1, 8),
-        hasPausedByTimerSessionIds: false,
-      ),
-      isFalse,
-    );
-  });
-
   test('autoResumeCountdownTarget falls back to configured clock time', () {
     final target = calculator.autoResumeCountdownTarget(
       timerExpired: true,

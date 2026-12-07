@@ -481,7 +481,7 @@ void main() {
       expect(find.text('Diagnostics report exported'), findsOneWidget);
       expect(tester.takeException(), isNull);
     },
-    variant: TargetPlatformVariant.only(TargetPlatform.windows),
+    variant: kWindowsPlatform,
   );
 
   testWidgets('startup shell follows dark platform brightness', (tester) async {

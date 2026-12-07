@@ -205,7 +205,7 @@ internal class FileCacheScanStreamHandler(
         try {
             send(taskId, generationId, task, baseEvent("started"))
             if (observer.isCancelled()) return
-            val scanResult = operations.scanFolder(
+            val scanResult = operations.folderScan.scanFolder(
                 folder,
                 observer,
                 collectTracks = false

@@ -1,3 +1,4 @@
+import 'support/test_helpers.dart';
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
@@ -61,10 +62,7 @@ void main() {
         expect(unitPosition, closeTo(previousUnitPosition, 0.001));
       }
     },
-    variant: const TargetPlatformVariant({
-      TargetPlatform.android,
-      TargetPlatform.windows,
-    }),
+    variant: kBothPlatforms,
   );
 
   testWidgets(

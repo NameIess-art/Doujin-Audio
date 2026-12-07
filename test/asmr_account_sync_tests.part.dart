@@ -362,7 +362,11 @@ void registerAsmrAccountSyncTests({
     () async {
       await resetPrefs();
       final work = _work(id: 82, title: 'Marked Favorite');
-      await preferences.saveFavoriteWorks(<AsmrWork>[work]);
+      await preferences.saveAccountSyncState(
+        favoriteWorks: <AsmrWork>[work],
+        historyWorks: const <AsmrWork>[],
+        operations: const <AsmrSyncOperation>[],
+      );
       final api = _FakeAsmrApiService(
         remoteReviewRecords: <AsmrReviewRecord>[
           AsmrReviewRecord(
@@ -609,13 +613,14 @@ void registerAsmrAccountSyncTests({
     'batch favorites persist and publish once while preserving history and outbox',
     () async {
       await resetPrefs();
+      final countingRepository = TestPersistenceRepository();
       final countingPreferences = _CountingFavoritePreferences(
-        repository: TestPersistenceRepository(),
+        repository: countingRepository,
       );
       final works = [
         for (var id = 1; id <= 1000; id++) _work(id: id, title: 'Saved $id'),
       ];
-      await countingPreferences.saveFavoriteWorks(works);
+      await countingRepository.saveWorkList('favorites', works);
       await countingPreferences.saveHistoryState(
         work: works.first,
         historyWorkKeys: [works.first.workKey],
@@ -728,7 +733,13 @@ void registerAsmrAccountSyncTests({
       final work = _work(id: 2003, title: 'Account snapshot');
       for (final controllerFavorite in [false, true]) {
         await resetPrefs();
-        if (controllerFavorite) await preferences.saveFavoriteWorks([work]);
+        if (controllerFavorite) {
+          await preferences.saveAccountSyncState(
+            favoriteWorks: [work],
+            historyWorks: const <AsmrWork>[],
+            operations: const <AsmrSyncOperation>[],
+          );
+        }
         final services = createTestAsmrServices(
           preferencesStore: preferences,
           persistenceRepository: _FakeTestPersistenceRepository(const []),
@@ -778,13 +789,16 @@ void registerAsmrAccountSyncTests({
     'recording history retains favorite and unchanged work identities',
     () async {
       await resetPrefs();
-      await preferences.saveFavoriteWorks([
-        for (var id = 1; id <= 1000; id++) _work(id: id, title: 'Favorite $id'),
-      ]);
-      await preferences.saveHistoryWorks([
-        for (var id = 1001; id <= 1060; id++)
-          _work(id: id, title: 'History $id'),
-      ]);
+      await preferences.saveAccountSyncState(
+        favoriteWorks: [
+          for (var id = 1; id <= 1000; id++) _work(id: id, title: 'Favorite $id'),
+        ],
+        historyWorks: [
+          for (var id = 1001; id <= 1060; id++)
+            _work(id: id, title: 'History $id'),
+        ],
+        operations: const <AsmrSyncOperation>[],
+      );
       final service = AsmrAccountSyncService(
         authService: AsmrAuthService(
           apiService: _FakeAsmrApiService(),
@@ -1104,65 +1118,6 @@ void registerAsmrAccountSyncTests({
     expect(
       controller.worksFor(AsmrCategoryType.history).map((work) => work.id),
       <int>[96, 95],
-    );
-  });
-
-  test('ASMR manual refresh synchronizes before loading category', () async {
-    await resetPrefs();
-    final api = _FakeAsmrApiService();
-    final controller = createTestAsmrController(
-      preferencesStore: preferences,
-      apiService: api,
-      authService: AsmrAuthService(
-        apiService: api,
-        tokenStore: _MemoryAsmrTokenStore(),
-      ),
-      persistenceRepository: _FakeTestPersistenceRepository(
-        const <MusicTrack>[],
-      ),
-    );
-    await controller.initialize(defaultLanguage: AsmrContentLanguage.en);
-    await controller.loginAsmrAccount('alice', 'password');
-    api.calls.clear();
-
-    await controller.refreshCategoryWithSync(AsmrCategoryType.release);
-
-    final pullIndex = api.calls.indexWhere((call) => call.startsWith('fetch:'));
-    final categoryIndex = api.calls.indexOf('works:release:desc:1');
-    expect(pullIndex, greaterThanOrEqualTo(0));
-    expect(categoryIndex, greaterThan(pullIndex));
-  });
-
-  test('ASMR sync failure only marks the requested category', () async {
-    await resetPrefs();
-    final api = _FakeAsmrApiService();
-    final controller = createTestAsmrController(
-      preferencesStore: preferences,
-      apiService: api,
-      authService: AsmrAuthService(
-        apiService: api,
-        tokenStore: _MemoryAsmrTokenStore(),
-      ),
-      persistenceRepository: _FakeTestPersistenceRepository(
-        const <MusicTrack>[],
-      ),
-    );
-    await controller.initialize(defaultLanguage: AsmrContentLanguage.en);
-    await controller.loginAsmrAccount('alice', 'password');
-    api.fetchReviewAuthFailuresRemaining = 1;
-    api.checkSessionAuthFailuresRemaining = 1;
-    api.loginFailureStatusCode = HttpStatus.forbidden;
-
-    await controller.refreshCategoryWithSync(AsmrCategoryType.release);
-
-    expect(controller.syncViewState.phase, AsmrSyncPhase.failed);
-    expect(
-      controller.categoryViewState(AsmrCategoryType.release).operationError,
-      same(controller.syncViewState.lastError),
-    );
-    expect(
-      controller.categoryViewState(AsmrCategoryType.sales).operationError,
-      isNull,
     );
   });
 

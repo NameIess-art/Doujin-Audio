@@ -16,10 +16,7 @@ void main() {
   setUp(UiInteractionCoordinator.instance.resetForTest);
   tearDown(UiInteractionCoordinator.instance.resetForTest);
 
-  const platforms = TargetPlatformVariant({
-    TargetPlatform.android,
-    TargetPlatform.windows,
-  });
+  const platforms = kBothPlatforms;
   const libraryPath =
       '/library/a very long parent directory/another long folder name/我的曲库';
 

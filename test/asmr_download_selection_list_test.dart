@@ -87,10 +87,7 @@ void main() {
   testWidgets(
     'download rows keep their height and center one or two name lines',
     (tester) async {
-      tester.view.devicePixelRatio = 1;
-      tester.view.physicalSize = const Size(320, 800);
-      addTearDown(tester.view.resetDevicePixelRatio);
-      addTearDown(tester.view.resetPhysicalSize);
+      setTestViewport(tester, const Size(320, 800));
       const longFolder = 'A long folder name that needs two lines';
       const longFile = 'A long audio filename that needs two lines.mp3';
       final model = AsmrDownloadSelectionModel([
@@ -121,10 +118,7 @@ void main() {
       }
       expect(tester.takeException(), isNull);
     },
-    variant: const TargetPlatformVariant({
-      TargetPlatform.android,
-      TargetPlatform.windows,
-    }),
+    variant: kBothPlatforms,
   );
 
   testWidgets('download file type icons use work detail colors', (
@@ -243,10 +237,7 @@ void main() {
       await tester.pumpWidget(const SizedBox.shrink());
       releaseRetainedCoverImages();
     },
-    variant: const TargetPlatformVariant({
-      TargetPlatform.android,
-      TargetPlatform.windows,
-    }),
+    variant: kBothPlatforms,
   );
 
   testWidgets('download rows show invariant subtree sizes and shared shape', (
@@ -337,10 +328,7 @@ void main() {
     testWidgets(
       'download rows fit deep folders with large text on $platform',
       (tester) async {
-        tester.view.devicePixelRatio = 1;
-        tester.view.physicalSize = const Size(320, 600);
-        addTearDown(tester.view.resetDevicePixelRatio);
-        addTearDown(tester.view.resetPhysicalSize);
+        setTestViewport(tester, const Size(320, 600));
         var roots = [_node('long audio file name.mp3')];
         for (var depth = 8; depth >= 0; depth--) {
           roots = [_node('folder$depth', children: roots)];
@@ -640,10 +628,7 @@ void main() {
   testWidgets('deep download folders remain selectable in a narrow pane', (
     tester,
   ) async {
-    tester.view.devicePixelRatio = 1;
-    tester.view.physicalSize = const Size(320, 1000);
-    addTearDown(tester.view.resetDevicePixelRatio);
-    addTearDown(tester.view.resetPhysicalSize);
+    setTestViewport(tester, const Size(320, 1000));
     var tree = [_node('leaf.mp3')];
     for (var depth = 20; depth >= 0; depth--) {
       tree = [_node('folder$depth', children: tree)];

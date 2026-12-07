@@ -80,6 +80,63 @@ Widget _settingsDropdown<T>(
   );
 }
 
+Widget _settingsSwitchTile({
+  Key? key,
+  required String title,
+  required IconData icon,
+  required Color iconColor,
+  required bool Function(SettingsState? state) select,
+  required Future<void> Function(bool value) onSave,
+  EdgeInsetsGeometry? contentPadding = const EdgeInsets.symmetric(horizontal: 8),
+}) {
+  return Consumer(
+    builder: (context, ref, _) => SwitchListTile(
+      key: key,
+      value: ref.watch(settingsStateProvider.select((s) => select(s.value))),
+      onChanged: (value) => _saveSettingsSwitch(context, () => onSave(value)),
+      title: _settingsTitle(title),
+      secondary: _settingsIcon(icon, iconColor),
+      contentPadding: contentPadding,
+    ),
+  );
+}
+
+Widget _settingsDropdownTile<T>({
+  Key? key,
+  required String title,
+  required IconData icon,
+  required Color iconColor,
+  required T Function(SettingsState? state) select,
+  required List<T> values,
+  required String Function(T value) labelFor,
+  required Future<void> Function(T value) onSave,
+}) {
+  return Consumer(
+    builder: (context, ref, _) => ListTile(
+      key: key,
+      title: _settingsTitle(title),
+      leading: _settingsIcon(icon, iconColor),
+      trailing: _settingsDropdown<T>(
+        context,
+        value: ref.watch(settingsStateProvider.select((s) => select(s.value))),
+        onChanged: (value) {
+          if (value != null) {
+            unawaited(saveSettingsWithFeedback(context, () => onSave(value)));
+          }
+        },
+        items: [
+          for (final value in values)
+            DropdownMenuItem<T>(
+              value: value,
+              child: _settingsDropdownText(labelFor(value)),
+            ),
+        ],
+      ),
+      contentPadding: const EdgeInsets.symmetric(horizontal: 8),
+    ),
+  );
+}
+
 class _SettingsSectionCard extends StatelessWidget {
   const _SettingsSectionCard({
     required this.title,

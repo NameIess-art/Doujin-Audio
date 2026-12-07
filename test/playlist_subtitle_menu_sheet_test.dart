@@ -1,3 +1,4 @@
+import 'support/test_helpers.dart';
 import 'dart:async';
 import 'dart:io';
 
@@ -941,10 +942,7 @@ void main() {
         isFalse,
       );
     },
-    variant: const TargetPlatformVariant({
-      TargetPlatform.android,
-      TargetPlatform.windows,
-    }),
+    variant: kBothPlatforms,
   );
 
   testWidgets('SubtitleMenuSheet allows translating Japanese subtitles', (
@@ -1061,10 +1059,7 @@ void main() {
       );
       expect(find.text('Cue 1999'), findsNothing);
     },
-    variant: const TargetPlatformVariant({
-      TargetPlatform.android,
-      TargetPlatform.windows,
-    }),
+    variant: kBothPlatforms,
   );
 
   testWidgets('ASMR.ONE subtitle edit entry is disabled', (tester) async {
@@ -1510,10 +1505,7 @@ void main() {
   testWidgets('subtitle controls scroll below the fixed menu header', (
     tester,
   ) async {
-    tester.view.physicalSize = const Size(550, 600);
-    tester.view.devicePixelRatio = 1;
-    addTearDown(tester.view.resetPhysicalSize);
-    addTearDown(tester.view.resetDevicePixelRatio);
+    setTestViewport(tester, const Size(550, 600));
     final directory = Directory.systemTemp.createTempSync('subtitle_sheet_');
     addTearDown(() => directory.deleteSync(recursive: true));
     final audioFile = File(

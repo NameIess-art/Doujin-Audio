@@ -1,3 +1,4 @@
+import 'support/test_helpers.dart';
 import 'package:doujin_audio/core/widgets/drag_only_scrollbar.dart';
 import 'package:doujin_audio/core/widgets/mobile_overlay_inset.dart';
 import 'package:doujin_audio/core/widgets/page_header_inset.dart';
@@ -69,7 +70,7 @@ void main() {
       await dragThumb();
       expect(controller.offset, greaterThan(0));
     },
-    variant: TargetPlatformVariant.only(TargetPlatform.windows),
+    variant: kWindowsPlatform,
   );
 
   testWidgets(

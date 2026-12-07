@@ -1,3 +1,4 @@
+import 'support/test_helpers.dart';
 import 'dart:async';
 
 import 'package:flutter/services.dart';
@@ -142,15 +143,10 @@ void main() {
     () async {
       const channel = MethodChannel('test.subtitle.overlay');
       final calls = <MethodCall>[];
-      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-          .setMockMethodCallHandler(channel, (call) async {
+      mockMethodChannel(channel, (call) async {
             calls.add(call);
             return <String, Object?>{'ok': true, 'value': true};
           });
-      addTearDown(
-        () => TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-            .setMockMethodCallHandler(channel, null),
-      );
       void Function()? delayedStop;
       final controller = SubtitleOverlayController(
         platform: SubtitleOverlayPlatformService(channel: channel),
@@ -184,8 +180,7 @@ void main() {
       final startEntered = Completer<void>();
       final releaseStart = Completer<void>();
       var stopCalls = 0;
-      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-          .setMockMethodCallHandler(channel, (call) async {
+      mockMethodChannel(channel, (call) async {
             if (call.method == 'startOverlay') {
               startEntered.complete();
               await releaseStart.future;
@@ -194,10 +189,6 @@ void main() {
             }
             return <String, Object?>{'ok': true, 'value': true};
           });
-      addTearDown(
-        () => TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-            .setMockMethodCallHandler(channel, null),
-      );
       final controller = SubtitleOverlayController(
         platform: SubtitleOverlayPlatformService(channel: channel),
       );

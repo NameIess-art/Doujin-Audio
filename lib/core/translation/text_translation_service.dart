@@ -632,12 +632,13 @@ class TextTranslationService {
     return _httpClient = client;
   }
 
-  Future<List<String>> _fetchGoogle(
-    List<String> texts,
-    String source,
-    String target,
-    TextTranslationRequest request,
-  ) async {
+  Future<({HttpClientResponse response, String body})> _postAbortable(
+    Uri uri, {
+    required TextTranslationRequest request,
+    required Duration responseTimeout,
+    required void Function(HttpClientRequest req) prepare,
+    bool recordLastRequestAt = true,
+  }) async {
     if (request.cancelled || _disposed) throw const _TranslationCancelled();
     final client = _ensureClient();
     HttpClientRequest? pendingRequest;
@@ -650,13 +651,6 @@ class TextTranslationService {
       unawaited(responseSubscription?.cancel());
     };
     try {
-      final uri = _endpoint.replace(
-        queryParameters: {
-          'client': 'dict-chrome-ex',
-          'sl': source,
-          'tl': target,
-        },
-      );
       final pending = await request._active(
         client
             .postUrl(uri)
@@ -669,54 +663,78 @@ class TextTranslationService {
             })
             .timeout(_requestTimeout),
       );
-      pending.followRedirects = false;
-      pending.headers.contentType = ContentType(
-        'application',
-        'x-www-form-urlencoded',
-        charset: 'utf-8',
-      );
-      pending.write(
-        texts.map((text) => 'q=${Uri.encodeQueryComponent(text)}').join('&'),
-      );
+      prepare(pending);
       final response = await request._active(
-        pending.close().timeout(_requestTimeout),
+        pending.close().timeout(responseTimeout),
       );
       final body = await _readResponseBody(
         response,
         request: request,
-        timeout: _requestTimeout,
+        timeout: responseTimeout,
         onSubscription: (sub) => responseSubscription = sub,
       );
       responseCompleted = true;
       if (request.cancelled) throw const _TranslationCancelled();
-      final unusual =
-          response.statusCode != HttpStatus.ok &&
-          body.toLowerCase().contains('unusual traffic');
-      if (unusual || response.statusCode == 429 || response.statusCode == 403) {
-        final failure = unusual
-            ? TextTranslationFailure.unusualTraffic
-            : TextTranslationFailure.rateLimited;
-        final delay = _resolveCooldownDelay(
-          response,
-          minimum: Duration(minutes: unusual ? 5 : 1),
-        );
-        _cooldownUntil = _now().add(delay);
-        _cooldownFailure = failure;
-        throw _TranslationError(failure);
-      }
-      if (response.statusCode != HttpStatus.ok) {
-        throw const _TranslationError(TextTranslationFailure.unavailable);
-      }
-      return _parseGoogle(body, texts.length);
+      return (response: response, body: body);
     } finally {
       aborted = true;
-      _lastRequestAt = _now();
+      if (recordLastRequestAt) _lastRequestAt = _now();
       request._abort = null;
       await responseSubscription?.cancel();
       if (!responseCompleted) {
         pendingRequest?.abort();
       }
     }
+  }
+
+  Future<List<String>> _fetchGoogle(
+    List<String> texts,
+    String source,
+    String target,
+    TextTranslationRequest request,
+  ) async {
+    final uri = _endpoint.replace(
+      queryParameters: {
+        'client': 'dict-chrome-ex',
+        'sl': source,
+        'tl': target,
+      },
+    );
+    final (:response, :body) = await _postAbortable(
+      uri,
+      request: request,
+      responseTimeout: _requestTimeout,
+      prepare: (pending) {
+        pending.followRedirects = false;
+        pending.headers.contentType = ContentType(
+          'application',
+          'x-www-form-urlencoded',
+          charset: 'utf-8',
+        );
+        pending.write(
+          texts.map((text) => 'q=${Uri.encodeQueryComponent(text)}').join('&'),
+        );
+      },
+    );
+    final unusual =
+        response.statusCode != HttpStatus.ok &&
+        body.toLowerCase().contains('unusual traffic');
+    if (unusual || response.statusCode == 429 || response.statusCode == 403) {
+      final failure = unusual
+          ? TextTranslationFailure.unusualTraffic
+          : TextTranslationFailure.rateLimited;
+      final delay = _resolveCooldownDelay(
+        response,
+        minimum: Duration(minutes: unusual ? 5 : 1),
+      );
+      _cooldownUntil = _now().add(delay);
+      _cooldownFailure = failure;
+      throw _TranslationError(failure);
+    }
+    if (response.statusCode != HttpStatus.ok) {
+      throw const _TranslationError(TextTranslationFailure.unavailable);
+    }
+    return _parseGoogle(body, texts.length);
   }
 
   Future<List<String>> _fetchOpenAiCompatible(
@@ -737,114 +755,77 @@ class TextTranslationService {
     if (uri == null || modelName.isEmpty) {
       throw const _TranslationError(TextTranslationFailure.misconfigured);
     }
-    final client = _ensureClient();
-    HttpClientRequest? pendingRequest;
-    StreamSubscription<String>? responseSubscription;
-    var aborted = false;
-    var responseCompleted = false;
-    request._abort = () {
-      aborted = true;
-      pendingRequest?.abort(const _TranslationCancelled());
-      unawaited(responseSubscription?.cancel());
+    final targetLabel = _languageLabel(target);
+    final sourceLabel = source == 'auto'
+        ? 'auto-detected source language'
+        : _languageLabel(source);
+    final systemPrompt =
+        '$prompt\n\n'
+        'Strict output protocol:\n'
+        '- Source language: $sourceLabel\n'
+        '- Target language: $targetLabel\n'
+        '- Input is a JSON object with "items" (mapping string indices "0".."${texts.length - 1}" to source texts) '
+        'and optional "context" (preceding lines for reference only; do NOT include "context" in output).\n'
+        '- Output ONLY a valid JSON object with the exact same keys "0".."${texts.length - 1}" '
+        'mapped to their translated strings in $targetLabel. Never merge, split, omit, or add keys.';
+    final userPayload = <String, Object>{
+      if (contextBefore.isNotEmpty) 'context': contextBefore,
+      'items': <String, String>{
+        for (var i = 0; i < texts.length; i++) '$i': texts[i],
+      },
     };
-    try {
-      final pending = await request._active(
-        client
-            .postUrl(uri)
-            .then((req) {
-              if (aborted || request.cancelled || _disposed) {
-                req.abort(const _TranslationCancelled());
-                throw const _TranslationCancelled();
-              }
-              return pendingRequest = req;
-            })
-            .timeout(_requestTimeout),
-      );
-      pending.headers.contentType = ContentType(
-        'application',
-        'json',
-        charset: 'utf-8',
-      );
-      pending.headers.set(HttpHeaders.acceptHeader, 'application/json');
-      if (apiKey != null && apiKey.isNotEmpty) {
-        pending.headers.set(
-          HttpHeaders.authorizationHeader,
-          'Bearer $apiKey',
+    final (:response, :body) = await _postAbortable(
+      uri,
+      request: request,
+      responseTimeout: _llmRequestTimeout,
+      recordLastRequestAt: recordCooldown,
+      prepare: (pending) {
+        pending.headers.contentType = ContentType(
+          'application',
+          'json',
+          charset: 'utf-8',
         );
-      }
-      final targetLabel = _languageLabel(target);
-      final sourceLabel = source == 'auto'
-          ? 'auto-detected source language'
-          : _languageLabel(source);
-      final systemPrompt =
-          '$prompt\n\n'
-          'Strict output protocol:\n'
-          '- Source language: $sourceLabel\n'
-          '- Target language: $targetLabel\n'
-          '- Input is a JSON object with "items" (mapping string indices "0".."${texts.length - 1}" to source texts) '
-          'and optional "context" (preceding lines for reference only; do NOT include "context" in output).\n'
-          '- Output ONLY a valid JSON object with the exact same keys "0".."${texts.length - 1}" '
-          'mapped to their translated strings in $targetLabel. Never merge, split, omit, or add keys.';
-      final userPayload = <String, Object>{
-        if (contextBefore.isNotEmpty) 'context': contextBefore,
-        'items': <String, String>{
-          for (var i = 0; i < texts.length; i++) '$i': texts[i],
-        },
-      };
-      pending.add(
-        utf8.encode(
-          jsonEncode(<String, Object>{
-            'model': modelName,
-            'temperature': 0.3,
-            'stream': false,
-            'messages': <Map<String, String>>[
-              {'role': 'system', 'content': systemPrompt},
-              {'role': 'user', 'content': jsonEncode(userPayload)},
-            ],
-          }),
-        ),
-      );
-      final response = await request._active(
-        pending.close().timeout(_llmRequestTimeout),
-      );
-      final body = await _readResponseBody(
-        response,
-        request: request,
-        timeout: _llmRequestTimeout,
-        onSubscription: (sub) => responseSubscription = sub,
-      );
-      responseCompleted = true;
-      if (request.cancelled) throw const _TranslationCancelled();
-      if (response.statusCode == HttpStatus.unauthorized ||
-          response.statusCode == HttpStatus.forbidden) {
-        throw const _TranslationError(TextTranslationFailure.unauthorized);
-      }
-      if (response.statusCode == HttpStatus.tooManyRequests) {
-        if (recordCooldown && configuration == _configuration) {
-          final delay = _resolveCooldownDelay(
-            response,
-            minimum: const Duration(seconds: 15),
+        pending.headers.set(HttpHeaders.acceptHeader, 'application/json');
+        if (apiKey != null && apiKey.isNotEmpty) {
+          pending.headers.set(
+            HttpHeaders.authorizationHeader,
+            'Bearer $apiKey',
           );
-          _llmCooldownUntil = _now().add(delay);
-          _llmCooldownFailure = TextTranslationFailure.rateLimited;
         }
-        throw const _TranslationError(TextTranslationFailure.rateLimited);
-      }
-      if (response.statusCode != HttpStatus.ok) {
-        throw const _TranslationError(TextTranslationFailure.unavailable);
-      }
-      return _parseOpenAiTranslations(body, texts.length);
-    } finally {
-      aborted = true;
-      if (recordCooldown) {
-        _lastRequestAt = _now();
-      }
-      request._abort = null;
-      await responseSubscription?.cancel();
-      if (!responseCompleted) {
-        pendingRequest?.abort();
-      }
+        pending.add(
+          utf8.encode(
+            jsonEncode(<String, Object>{
+              'model': modelName,
+              'temperature': 0.3,
+              'stream': false,
+              'messages': <Map<String, String>>[
+                {'role': 'system', 'content': systemPrompt},
+                {'role': 'user', 'content': jsonEncode(userPayload)},
+              ],
+            }),
+          ),
+        );
+      },
+    );
+    if (response.statusCode == HttpStatus.unauthorized ||
+        response.statusCode == HttpStatus.forbidden) {
+      throw const _TranslationError(TextTranslationFailure.unauthorized);
     }
+    if (response.statusCode == HttpStatus.tooManyRequests) {
+      if (recordCooldown && configuration == _configuration) {
+        final delay = _resolveCooldownDelay(
+          response,
+          minimum: const Duration(seconds: 15),
+        );
+        _llmCooldownUntil = _now().add(delay);
+        _llmCooldownFailure = TextTranslationFailure.rateLimited;
+      }
+      throw const _TranslationError(TextTranslationFailure.rateLimited);
+    }
+    if (response.statusCode != HttpStatus.ok) {
+      throw const _TranslationError(TextTranslationFailure.unavailable);
+    }
+    return _parseOpenAiTranslations(body, texts.length);
   }
 
   Future<String> _readResponseBody(

@@ -111,20 +111,11 @@ class AsmrPreferencesStore {
     }),
   );
 
-  Future<AsmrTagPreferences> loadTagPreferences() =>
-      _loadInterests(_tagPreferencesKey);
-
   Future<void> saveTagPreferences(AsmrTagPreferences value) =>
       _saveInterests(_tagPreferencesKey, value);
 
-  Future<AsmrTagPreferences> loadVoiceActorPreferences() =>
-      _loadInterests(_voiceActorPreferencesKey, limit: 20);
-
   Future<void> saveVoiceActorPreferences(AsmrTagPreferences value) =>
       _saveInterests(_voiceActorPreferencesKey, value);
-
-  Future<AsmrTagPreferences> loadCirclePreferences() =>
-      _loadInterests(_circlePreferencesKey, limit: 20);
 
   Future<void> saveCirclePreferences(AsmrTagPreferences value) =>
       _saveInterests(_circlePreferencesKey, value);
@@ -154,12 +145,6 @@ class AsmrPreferencesStore {
       _decodeInterestsFromSettings(_circlePreferencesKey, settings, limit: 20),
     ]);
     return (tags: results[0], voiceActors: results[1], circles: results[2]);
-  }
-
-  Future<AsmrTagPreferences> _loadInterests(String key, {int? limit}) async {
-    final catalogKey = interestCatalogKeys[key]!;
-    final settings = await _repository.loadSettings([key, catalogKey]);
-    return _decodeInterestsFromSettings(key, settings, limit: limit);
   }
 
   Future<AsmrTagPreferences> _decodeInterestsFromSettings(
@@ -225,20 +210,12 @@ class AsmrPreferencesStore {
     return _repository.loadWorkList('favorites');
   }
 
-  Future<void> saveFavoriteWorks(List<AsmrWork> works) async {
-    await _repository.saveWorkList('favorites', works);
-  }
-
   Future<List<AsmrWork>> loadReviewedWorks() async {
     return _repository.loadWorkList('reviewed');
   }
 
   Future<List<AsmrWork>> loadHistoryWorks() async {
     return _repository.loadWorkList('history');
-  }
-
-  Future<void> saveHistoryWorks(List<AsmrWork> works) async {
-    await _repository.saveWorkList('history', works);
   }
 
   Future<List<AsmrSyncOperation>> loadSyncOperations({

@@ -363,32 +363,28 @@ void main() {
             endMs: 3000,
             downloadUrl: 'http://127.0.0.1:${server.port}/original',
           );
-          try {
-            final result = await env.download(reference);
-            final unavailable = status != 200 || html;
-            expect(env.hls.calls, unavailable ? 1 : 0);
-            expect(result.saved, unavailable || (status == 200 && !html));
-            expect(
-              env.store[env.work.workKey]!.actualOutputPaths,
-              unavailable ? {'Folder/01.flac': 'Folder/01.m4a'} : isEmpty,
-            );
-            if (result.saved) {
-              if (unavailable) {
-                final task = env.store[env.work.workKey]!;
-                expect(task.totalBytes, _audio.length);
-                expect(task.fileTotalBytes['Folder/01.flac'], _audio.length);
-              }
-              final relative = unavailable ? 'Folder/01.m4a' : 'Folder/01.flac';
-              expect(
-                await File(
-                  path.join(env.task.workRootPath, relative),
-                ).readAsBytes(),
-                _audio,
-              );
+          addTearDown(() async { await env.dispose(); await server.close(force: true); });
+          final result = await env.download(reference);
+          final unavailable = status != 200 || html;
+          expect(env.hls.calls, unavailable ? 1 : 0);
+          expect(result.saved, unavailable || (status == 200 && !html));
+          expect(
+            env.store[env.work.workKey]!.actualOutputPaths,
+            unavailable ? {'Folder/01.flac': 'Folder/01.m4a'} : isEmpty,
+          );
+          if (result.saved) {
+            if (unavailable) {
+              final task = env.store[env.work.workKey]!;
+              expect(task.totalBytes, _audio.length);
+              expect(task.fileTotalBytes['Folder/01.flac'], _audio.length);
             }
-          } finally {
-            await env.dispose();
-            await server.close(force: true);
+            final relative = unavailable ? 'Folder/01.m4a' : 'Folder/01.flac';
+            expect(
+              await File(
+                path.join(env.task.workRootPath, relative),
+              ).readAsBytes(),
+              _audio,
+            );
           }
         },
       );
@@ -399,35 +395,32 @@ void main() {
     'HLS selection persists and pins recovery to the same representation',
     () async {
       final env = await _Environment.create();
-      try {
-        final result = await env.download(
-          const PlaybackMediaReference(
-            streamUrl: 'https://media.test/stream.m3u8',
-            startMs: 500,
-            endMs: 1500,
-          ),
-        );
-        expect(result.saved, isTrue);
-        final persisted = downloadTaskToJson(
-          env.store[env.work.workKey]!,
-          createdOutputPaths: env.outputs.createdOutputPaths[env.work.workKey]!,
-          createdJsonDocuments: const {},
-        );
-        final restored = downloadTaskFromJson(persisted).task;
-        expect(restored.actualOutputPaths, {'Folder/01.flac': 'Folder/01.m4a'});
-        env.store[env.work.workKey] = restored;
-        await env.download(
-          const PlaybackMediaReference(
-            streamUrl: 'https://media.test/stream.m3u8',
-            startMs: 500,
-            endMs: 1500,
-            downloadUrl: 'https://must-not-resolve.invalid/original',
-          ),
-        );
-        expect(env.hls.calls, 2);
-      } finally {
-        await env.dispose();
-      }
+      addTearDown(() async { await env.dispose(); });
+      final result = await env.download(
+        const PlaybackMediaReference(
+          streamUrl: 'https://media.test/stream.m3u8',
+          startMs: 500,
+          endMs: 1500,
+        ),
+      );
+      expect(result.saved, isTrue);
+      final persisted = downloadTaskToJson(
+        env.store[env.work.workKey]!,
+        createdOutputPaths: env.outputs.createdOutputPaths[env.work.workKey]!,
+        createdJsonDocuments: const {},
+      );
+      final restored = downloadTaskFromJson(persisted).task;
+      expect(restored.actualOutputPaths, {'Folder/01.flac': 'Folder/01.m4a'});
+      env.store[env.work.workKey] = restored;
+      await env.download(
+        const PlaybackMediaReference(
+          streamUrl: 'https://media.test/stream.m3u8',
+          startMs: 500,
+          endMs: 1500,
+          downloadUrl: 'https://must-not-resolve.invalid/original',
+        ),
+      );
+      expect(env.hls.calls, 2);
     },
   );
 
@@ -441,20 +434,17 @@ void main() {
       () async {
         final env = await _Environment.create(retries: 1);
         final client = _FailingClient(error);
-        try {
-          final result = await env.download(
-            const PlaybackMediaReference(
-              streamUrl: 'https://media.test/audio.m3u8',
-              downloadUrl: 'https://original.test/audio.flac',
-            ),
-            client: client,
-          );
-          expect(result.saved, isTrue);
-          expect(client.calls, 2);
-          expect(env.hls.calls, 1);
-        } finally {
-          await env.dispose();
-        }
+        addTearDown(() async { await env.dispose(); });
+        final result = await env.download(
+          const PlaybackMediaReference(
+            streamUrl: 'https://media.test/audio.m3u8',
+            downloadUrl: 'https://original.test/audio.flac',
+          ),
+          client: client,
+        );
+        expect(result.saved, isTrue);
+        expect(client.calls, 2);
+        expect(env.hls.calls, 1);
       },
     );
   }
@@ -465,24 +455,21 @@ void main() {
       streamUrl: 'https://media.test/audio.m3u8',
       downloadUrl: 'https://original.test/audio.flac',
     );
-    try {
-      final result = await env.download(
+    addTearDown(() async { await env.dispose(); });
+    final result = await env.download(
+      reference,
+      client: _FailingClient(const FileSystemException('disk unavailable')),
+    );
+    expect(result.saved, isFalse);
+    expect(env.hls.calls, 0);
+    await expectLater(
+      env.download(
         reference,
-        client: _FailingClient(const FileSystemException('disk unavailable')),
-      );
-      expect(result.saved, isFalse);
-      expect(env.hls.calls, 0);
-      await expectLater(
-        env.download(
-          reference,
-          client: _FailingClient(const DownloadCancelled()),
-        ),
-        throwsA(isA<DownloadCancelled>()),
-      );
-      expect(env.hls.calls, 0);
-    } finally {
-      await env.dispose();
-    }
+        client: _FailingClient(const DownloadCancelled()),
+      ),
+      throwsA(isA<DownloadCancelled>()),
+    );
+    expect(env.hls.calls, 0);
   });
 
   test('HLS publishes bytes and chapter progress before completion', () async {
@@ -605,23 +592,20 @@ void main() {
     const reference = PlaybackMediaReference(
       streamUrl: 'https://media.test/audio.m3u8',
     );
-    try {
-      final saved = await env.download(reference);
-      final skipped = await env.download(
-        reference,
-        conflictPolicy: AsmrDownloadConflictPolicy.skip,
-      );
-      expect(skipped.skipped, isTrue);
-      expect(skipped.bytesDownloaded, saved.bytesDownloaded);
-      expect(env.hls.calls, 1);
-      expect(
-        env.store[env.work.workKey]!.fileTotalBytes['Folder/01.flac'],
-        _audio.length,
-      );
-      expect(env.store[env.work.workKey]!.hasUnknownFileSizes, isFalse);
-    } finally {
-      await env.dispose();
-    }
+    addTearDown(() async { await env.dispose(); });
+    final saved = await env.download(reference);
+    final skipped = await env.download(
+      reference,
+      conflictPolicy: AsmrDownloadConflictPolicy.skip,
+    );
+    expect(skipped.skipped, isTrue);
+    expect(skipped.bytesDownloaded, saved.bytesDownloaded);
+    expect(env.hls.calls, 1);
+    expect(
+      env.store[env.work.workKey]!.fileTotalBytes['Folder/01.flac'],
+      _audio.length,
+    );
+    expect(env.store[env.work.workKey]!.hasUnknownFileSizes, isFalse);
   });
 
   test(
@@ -647,21 +631,18 @@ void main() {
         progress!(0.5);
         if (env.hls.calls == 1) throw const HttpException('interrupted');
       };
-      try {
-        expect(
-          (await env.download(
-            const PlaybackMediaReference(
-              streamUrl: 'https://media.test/audio.m3u8',
-              endMs: 2000,
-            ),
-          )).saved,
-          isTrue,
-        );
-        expect(env.hls.calls, 2);
-        expect(env.store.liveDownloadedBytes(key), 20);
-      } finally {
-        await env.dispose();
-      }
+      addTearDown(() async { await env.dispose(); });
+      expect(
+        (await env.download(
+          const PlaybackMediaReference(
+            streamUrl: 'https://media.test/audio.m3u8',
+            endMs: 2000,
+          ),
+        )).saved,
+        isTrue,
+      );
+      expect(env.hls.calls, 2);
+      expect(env.store.liveDownloadedBytes(key), 20);
     },
   );
 
@@ -670,19 +651,16 @@ void main() {
     () async {
       final env = await _Environment.create(retries: 2);
       env.hls.failure = const HttpException('HLS unavailable');
-      try {
-        final result = await env.download(
-          const PlaybackMediaReference(
-            streamUrl: 'https://media.test/audio.m3u8',
-          ),
-        );
-        expect(result.saved, isFalse);
-        expect(env.hls.calls, 3);
-        expect(env.store[env.work.workKey]!.fileRetryAttempts, isEmpty);
-        expect(env.root.listSync(recursive: true).whereType<File>(), isEmpty);
-      } finally {
-        await env.dispose();
-      }
+      addTearDown(() async { await env.dispose(); });
+      final result = await env.download(
+        const PlaybackMediaReference(
+          streamUrl: 'https://media.test/audio.m3u8',
+        ),
+      );
+      expect(result.saved, isFalse);
+      expect(env.hls.calls, 3);
+      expect(env.store[env.work.workKey]!.fileRetryAttempts, isEmpty);
+      expect(env.root.listSync(recursive: true).whereType<File>(), isEmpty);
     },
   );
 
@@ -706,30 +684,26 @@ void main() {
         expect(env.store[env.work.workKey]!.fileRetryAttempts, isEmpty);
         if (attempts.length <= 3) throw const HttpException('unavailable');
       };
-      try {
-        final result = await env.download(
-          PlaybackMediaReference(
-            streamUrl: hls
-                ? 'https://media.test/audio.m3u8'
-                : 'http://${server.address.host}:${server.port}/audio.mp3',
-          ),
-          retryDelay: const Duration(milliseconds: 120),
-        );
+      addTearDown(() async { await server.close(force: true); await env.dispose(); });
+      final result = await env.download(
+        PlaybackMediaReference(
+          streamUrl: hls
+              ? 'https://media.test/audio.m3u8'
+              : 'http://${server.address.host}:${server.port}/audio.mp3',
+        ),
+        retryDelay: const Duration(milliseconds: 120),
+      );
 
-        expect(result.saved, isTrue);
-        expect(attempts, hasLength(4));
-        for (var attempt = 1; attempt < attempts.length; attempt++) {
-          expect(
-            attempts[attempt] - attempts[attempt - 1],
-            greaterThanOrEqualTo(Duration(milliseconds: 120 * attempt)),
-            reason: 'retry $attempt must wait for its increasing backoff',
-          );
-        }
-        expect(env.store[env.work.workKey]!.fileRetryAttempts, isEmpty);
-      } finally {
-        await server.close(force: true);
-        await env.dispose();
+      expect(result.saved, isTrue);
+      expect(attempts, hasLength(4));
+      for (var attempt = 1; attempt < attempts.length; attempt++) {
+        expect(
+          attempts[attempt] - attempts[attempt - 1],
+          greaterThanOrEqualTo(Duration(milliseconds: 120 * attempt)),
+          reason: 'retry $attempt must wait for its increasing backoff',
+        );
       }
+      expect(env.store[env.work.workKey]!.fileRetryAttempts, isEmpty);
     });
   }
 
@@ -767,20 +741,17 @@ void main() {
     () async {
       final env = await _Environment.create();
       env.hls.failure = const DownloadCancelled();
-      try {
-        await expectLater(
-          env.download(
-            const PlaybackMediaReference(
-              streamUrl: 'https://media.test/audio.m3u8',
-            ),
+      addTearDown(() async { await env.dispose(); });
+      await expectLater(
+        env.download(
+          const PlaybackMediaReference(
+            streamUrl: 'https://media.test/audio.m3u8',
           ),
-          throwsA(isA<DownloadCancelled>()),
-        );
-        expect(env.hls.calls, 1);
-        expect(env.root.listSync(recursive: true).whereType<File>(), isEmpty);
-      } finally {
-        await env.dispose();
-      }
+        ),
+        throwsA(isA<DownloadCancelled>()),
+      );
+      expect(env.hls.calls, 1);
+      expect(env.root.listSync(recursive: true).whereType<File>(), isEmpty);
     },
   );
 
@@ -789,24 +760,21 @@ void main() {
     () async {
       final gateway = _SafGateway();
       final env = await _Environment.create(gateway: gateway);
-      try {
-        final result = await env.download(
-          const PlaybackMediaReference(
-            streamUrl: 'https://media.test/audio.m3u8',
-          ),
-        );
-        expect(result.saved, isTrue);
-        expect(gateway.relativePath, 'Folder/01.m4a');
-        expect(gateway.folder, env.task.workRootPath);
-        expect(gateway.bytes, _audio);
-        expect(
-          env.outputs.createdOutputPaths[env.work.workKey],
-          contains('${env.task.workRootPath}/Folder/01.m4a'),
-        );
-        expect(env.root.listSync(recursive: true).whereType<File>(), isEmpty);
-      } finally {
-        await env.dispose();
-      }
+      addTearDown(() async { await env.dispose(); });
+      final result = await env.download(
+        const PlaybackMediaReference(
+          streamUrl: 'https://media.test/audio.m3u8',
+        ),
+      );
+      expect(result.saved, isTrue);
+      expect(gateway.relativePath, 'Folder/01.m4a');
+      expect(gateway.folder, env.task.workRootPath);
+      expect(gateway.bytes, _audio);
+      expect(
+        env.outputs.createdOutputPaths[env.work.workKey],
+        contains('${env.task.workRootPath}/Folder/01.m4a'),
+      );
+      expect(env.root.listSync(recursive: true).whereType<File>(), isEmpty);
     },
   );
 
@@ -828,42 +796,39 @@ void main() {
       );
       final progress = <double>[];
       final sizes = <int>[];
-      try {
-        await transfer.save(
-          reference: const PlaybackMediaReference(
-            streamUrl: 'https://media.test/file.m3u8',
-            startMs: 1500,
-            endMs: 3500,
-            httpHeaders: {'Referer': 'https://japaneseasmr.com/'},
-          ),
-          output: output,
-          isCancelled: () => false,
-          onProgress: progress.add,
-          onBytes: sizes.add,
-        );
-        final command = commands.first;
-        final proxy = Uri.parse(command[command.indexOf('-http_proxy') + 1]);
-        expect(proxy.scheme, 'http');
-        expect(proxy.host, InternetAddress.loopbackIPv4.address);
-        expect(proxy.port, greaterThan(0));
-        expect(proxy.userInfo, isEmpty);
-        expect(command.indexOf('-http_proxy'), lessThan(command.indexOf('-i')));
-        expect(commands.last, isNot(contains('-http_proxy')));
-        expect(command[command.indexOf('-ss') + 1], '1.500');
-        expect(command[command.indexOf('-t') + 1], '2.000');
-        expect(
-          command[command.indexOf('-headers') + 1],
-          'Referer: https://japaneseasmr.com/\r\n',
-        );
-        expect(command.last, output.path);
-        expect(command[command.indexOf('-f') + 1], 'ipod');
-        expect(commands, hasLength(2));
-        expect(progress, contains(0.5));
-        expect(progress.last, 1);
-        expect(sizes, [12, _audio.length]);
-      } finally {
-        await root.delete(recursive: true);
-      }
+      addTearDown(() async { await root.delete(recursive: true); });
+      await transfer.save(
+        reference: const PlaybackMediaReference(
+          streamUrl: 'https://media.test/file.m3u8',
+          startMs: 1500,
+          endMs: 3500,
+          httpHeaders: {'Referer': 'https://japaneseasmr.com/'},
+        ),
+        output: output,
+        isCancelled: () => false,
+        onProgress: progress.add,
+        onBytes: sizes.add,
+      );
+      final command = commands.first;
+      final proxy = Uri.parse(command[command.indexOf('-http_proxy') + 1]);
+      expect(proxy.scheme, 'http');
+      expect(proxy.host, InternetAddress.loopbackIPv4.address);
+      expect(proxy.port, greaterThan(0));
+      expect(proxy.userInfo, isEmpty);
+      expect(command.indexOf('-http_proxy'), lessThan(command.indexOf('-i')));
+      expect(commands.last, isNot(contains('-http_proxy')));
+      expect(command[command.indexOf('-ss') + 1], '1.500');
+      expect(command[command.indexOf('-t') + 1], '2.000');
+      expect(
+        command[command.indexOf('-headers') + 1],
+        'Referer: https://japaneseasmr.com/\r\n',
+      );
+      expect(command.last, output.path);
+      expect(command[command.indexOf('-f') + 1], 'ipod');
+      expect(commands, hasLength(2));
+      expect(progress, contains(0.5));
+      expect(progress.last, 1);
+      expect(sizes, [12, _audio.length]);
     },
   );
 
@@ -881,22 +846,19 @@ void main() {
           return process;
         },
       );
-      try {
-        await expectLater(
-          transfer.save(
-            reference: const PlaybackMediaReference(
-              streamUrl: 'https://media.test/file.m3u8',
-            ),
-            output: output,
-            isCancelled: () => cancelled,
+      addTearDown(() async { await root.delete(recursive: true); });
+      await expectLater(
+        transfer.save(
+          reference: const PlaybackMediaReference(
+            streamUrl: 'https://media.test/file.m3u8',
           ),
-          throwsA(isA<DownloadCancelled>()),
-        );
-        expect(process.killed, isTrue);
-        expect(await output.exists(), isFalse);
-      } finally {
-        await root.delete(recursive: true);
-      }
+          output: output,
+          isCancelled: () => cancelled,
+        ),
+        throwsA(isA<DownloadCancelled>()),
+      );
+      expect(process.killed, isTrue);
+      expect(await output.exists(), isFalse);
     },
   );
 
@@ -915,27 +877,24 @@ void main() {
           return process;
         },
       );
-      try {
-        final saving = transfer.save(
-          reference: const PlaybackMediaReference(
-            streamUrl: 'https://media.test/file.m3u8',
-          ),
-          output: output,
-          cancellationToken: token,
-        );
-        final expectFailed = expectLater(
-          saving,
-          throwsA(isA<DownloadCancelled>()),
-        );
-        await started.future;
-        expect(process.killed, isFalse);
-        token.cancel();
-        expect(process.killed, isTrue);
-        await expectFailed;
-        expect(await output.exists(), isFalse);
-      } finally {
-        await root.delete(recursive: true);
-      }
+      addTearDown(() async { await root.delete(recursive: true); });
+      final saving = transfer.save(
+        reference: const PlaybackMediaReference(
+          streamUrl: 'https://media.test/file.m3u8',
+        ),
+        output: output,
+        cancellationToken: token,
+      );
+      final expectFailed = expectLater(
+        saving,
+        throwsA(isA<DownloadCancelled>()),
+      );
+      await started.future;
+      expect(process.killed, isFalse);
+      token.cancel();
+      expect(process.killed, isTrue);
+      await expectFailed;
+      expect(await output.exists(), isFalse);
     },
   );
 
@@ -948,21 +907,18 @@ void main() {
         return _Process(0);
       },
     );
-    try {
-      await expectLater(
-        transfer.save(
-          reference: const PlaybackMediaReference(
-            streamUrl: 'https://media.test/file.m3u8',
-          ),
-          output: output,
-          isCancelled: () => false,
+    addTearDown(() async { await root.delete(recursive: true); });
+    await expectLater(
+      transfer.save(
+        reference: const PlaybackMediaReference(
+          streamUrl: 'https://media.test/file.m3u8',
         ),
-        throwsA(isA<FormatException>()),
-      );
-      expect(await output.exists(), isFalse);
-    } finally {
-      await root.delete(recursive: true);
-    }
+        output: output,
+        isCancelled: () => false,
+      ),
+      throwsA(isA<FormatException>()),
+    );
+    expect(await output.exists(), isFalse);
   });
 
   test(
@@ -979,20 +935,17 @@ void main() {
           return _Process(0);
         },
       );
-      try {
-        await transfer.save(
-          reference: const PlaybackMediaReference(
-            streamUrl: 'https://media.test/file.m3u8',
-          ),
-          output: output,
-          isCancelled: () => false,
-        );
-        expect(commands, hasLength(1));
-        expect(commands.single, isNot(contains('-flush_packets')));
-        expect(await hasValidRemuxedM4aStructure(output), isTrue);
-      } finally {
-        await root.delete(recursive: true);
-      }
+      addTearDown(() async { await root.delete(recursive: true); });
+      await transfer.save(
+        reference: const PlaybackMediaReference(
+          streamUrl: 'https://media.test/file.m3u8',
+        ),
+        output: output,
+        isCancelled: () => false,
+      );
+      expect(commands, hasLength(1));
+      expect(commands.single, isNot(contains('-flush_packets')));
+      expect(await hasValidRemuxedM4aStructure(output), isTrue);
     },
   );
 
@@ -1096,29 +1049,26 @@ void main() {
 
   test('discardTaskStaging deletes HLS staging files', () async {
     final env = await _Environment.create();
-    try {
-      final workRoot = env.task.workRootPath;
-      final rawStaging = File(path.join(workRoot, '01.flac.doujin.part'));
-      final hlsStaging = File(path.join(workRoot, '01.m4a.doujin.part'));
-      await rawStaging.create(recursive: true);
-      await hlsStaging.create(recursive: true);
-      final ownedPaths = <String>{rawStaging.path, hlsStaging.path};
-      const item = PlannedDownloadFile(
-        url: 'https://media.test/01.flac',
-        relativePath: '01.flac',
-        size: 100,
-        mediaReference: PlaybackMediaReference(
-          streamUrl: 'https://media.test/audio.m3u8',
-        ),
-      );
+    addTearDown(() async { await env.dispose(); });
+    final workRoot = env.task.workRootPath;
+    final rawStaging = File(path.join(workRoot, '01.flac.doujin.part'));
+    final hlsStaging = File(path.join(workRoot, '01.m4a.doujin.part'));
+    await rawStaging.create(recursive: true);
+    await hlsStaging.create(recursive: true);
+    final ownedPaths = <String>{rawStaging.path, hlsStaging.path};
+    const item = PlannedDownloadFile(
+      url: 'https://media.test/01.flac',
+      relativePath: '01.flac',
+      size: 100,
+      mediaReference: PlaybackMediaReference(
+        streamUrl: 'https://media.test/audio.m3u8',
+      ),
+    );
 
-      await env.outputs.discardTaskStaging(env.task, [item], ownedPaths);
+    await env.outputs.discardTaskStaging(env.task, [item], ownedPaths);
 
-      expect(await rawStaging.exists(), isFalse);
-      expect(await hlsStaging.exists(), isFalse);
-    } finally {
-      await env.dispose();
-    }
+    expect(await rawStaging.exists(), isFalse);
+    expect(await hlsStaging.exists(), isFalse);
   });
 
   test('fatal transfer error stops sibling retry backoff immediately', () async {
@@ -1182,31 +1132,28 @@ void main() {
     'H24 AsmrHlsAudioTransfer.save preserves DownloadCancelled when output.delete throws',
     () async {
       final root = await Directory.systemTemp.createTemp('hls_delete_fail_');
-      try {
-        final realFile = File(path.join(root.path, 'chapter.m4a.part'));
-        await realFile.writeAsBytes(_audio);
-        final token = AsmrRequestCancellationToken();
-        final transfer = AsmrHlsAudioTransfer(
-          startProcess: (_) async {
-            final proc = _Process(null);
-            unawaited(Future<void>.microtask(token.cancel));
-            return proc;
-          },
-        );
-        await expectLater(
-          transfer.save(
-            reference: const PlaybackMediaReference(
-              streamUrl: 'https://media.test/stream.m3u8',
-              endMs: 2000,
-            ),
-            output: _DeleteFailingFile(realFile),
-            cancellationToken: token,
+      addTearDown(() async { await root.delete(recursive: true); });
+      final realFile = File(path.join(root.path, 'chapter.m4a.part'));
+      await realFile.writeAsBytes(_audio);
+      final token = AsmrRequestCancellationToken();
+      final transfer = AsmrHlsAudioTransfer(
+        startProcess: (_) async {
+          final proc = _Process(null);
+          unawaited(Future<void>.microtask(token.cancel));
+          return proc;
+        },
+      );
+      await expectLater(
+        transfer.save(
+          reference: const PlaybackMediaReference(
+            streamUrl: 'https://media.test/stream.m3u8',
+            endMs: 2000,
           ),
-          throwsA(isA<DownloadCancelled>()),
-        );
-      } finally {
-        await root.delete(recursive: true);
-      }
+          output: _DeleteFailingFile(realFile),
+          cancellationToken: token,
+        ),
+        throwsA(isA<DownloadCancelled>()),
+      );
     },
   );
 
@@ -1225,32 +1172,29 @@ void main() {
         bytes!(_audio.length);
         progress!(0.5);
       };
-      try {
-        final result = await env.download(
-          const PlaybackMediaReference(
-            streamUrl: 'https://media.test/audio.m3u8',
-            endMs: 2000,
-          ),
-        );
-        expect(result.saved, isTrue);
-        final afterHls = env.store[key]!;
-        expect(afterHls.fileProgressFractions, isEmpty);
-        final midNormal = afterHls.copyWith(
-          completedFiles: 1,
-          completedFilePaths: const {'Folder/01.flac'},
-          downloadedBytes: _audio.length + 500,
-          fileDownloadedBytes: {
-            'Folder/01.flac': _audio.length,
-            'normal.mp3': 500,
-          },
-        );
-        expect(
-          midNormal.progress,
-          closeTo((_audio.length + 500) / (_audio.length + 1000), 0.0001),
-        );
-      } finally {
-        await env.dispose();
-      }
+      addTearDown(() async { await env.dispose(); });
+      final result = await env.download(
+        const PlaybackMediaReference(
+          streamUrl: 'https://media.test/audio.m3u8',
+          endMs: 2000,
+        ),
+      );
+      expect(result.saved, isTrue);
+      final afterHls = env.store[key]!;
+      expect(afterHls.fileProgressFractions, isEmpty);
+      final midNormal = afterHls.copyWith(
+        completedFiles: 1,
+        completedFilePaths: const {'Folder/01.flac'},
+        downloadedBytes: _audio.length + 500,
+        fileDownloadedBytes: {
+          'Folder/01.flac': _audio.length,
+          'normal.mp3': 500,
+        },
+      );
+      expect(
+        midNormal.progress,
+        closeTo((_audio.length + 500) / (_audio.length + 1000), 0.0001),
+      );
     },
   );
 }

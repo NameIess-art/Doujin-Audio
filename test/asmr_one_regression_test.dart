@@ -1,11 +1,9 @@
-import 'support/asmr_controller_test_fixture.dart';
+import 'support/test_helpers.dart';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:doujin_audio/features/asmr/application/asmr_work_content_mapping.dart';
 import 'package:doujin_audio/features/asmr/domain/asmr_models.dart';
-import 'package:doujin_audio/core/persistence/app_database.dart';
-import 'package:doujin_audio/features/asmr/application/asmr_preferences.dart';
-import 'package:doujin_audio/infrastructure/sqlite/sqlite_asmr_repository.dart';
 import 'package:doujin_audio/core/media/music_track.dart';
 import 'package:doujin_audio/features/player/application/playback_subtitle_service.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -233,15 +231,7 @@ void main() {
       ],
     );
 
-    final controller = createTestAsmrController(
-      preferencesStore: AsmrPreferencesStore(
-        repository: SqliteAsmrRepository(database: AppDatabase.instance),
-      ),
-      persistenceRepository: SqliteAsmrRepository(
-        database: AppDatabase.instance,
-      ),
-    );
-    final tracks = controller.buildPlayableTracksFromNode(work, folder);
+    final tracks = flattenAsmrPlayableTracks(work, <AsmrTrackFile>[folder]);
 
     expect(tracks, hasLength(1));
     expect(tracks.single.remoteMetadataKind, 'asmr.one');
@@ -325,15 +315,7 @@ void main() {
       ],
     );
 
-    final controller = createTestAsmrController(
-      preferencesStore: AsmrPreferencesStore(
-        repository: SqliteAsmrRepository(database: AppDatabase.instance),
-      ),
-      persistenceRepository: SqliteAsmrRepository(
-        database: AppDatabase.instance,
-      ),
-    );
-    final tracks = controller.buildPlayableTracksFromNode(work, folder);
+    final tracks = flattenAsmrPlayableTracks(work, <AsmrTrackFile>[folder]);
 
     expect(tracks, hasLength(1));
     expect(tracks.single.remoteMetadataKind, 'asmr.one');
@@ -351,10 +333,7 @@ void main() {
       TestWidgetsFlutterBinding.ensureInitialized();
       HttpOverrides.global = null;
       SharedPreferences.setMockInitialValues(<String, Object>{});
-      final directory = await Directory.systemTemp.createTemp(
-        'asmr_subtitles_',
-      );
-      addTearDown(() => directory.delete(recursive: true));
+      final directory = await createTempTestDir('asmr_subtitles_');
       final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
       addTearDown(() async {
         await server.close(force: true);

@@ -362,7 +362,7 @@ final class _PlaybackIsolationHarness {
           for (final session in sessions) ...<Widget>[
             _observe('session:${session.id}', (ref) {
               ref.watch(playlistSessionCardStateProvider(session.id));
-              ref.watch(sessionDetailUiProvider(session.id));
+              ref.watch(sessionDetailTransportProvider(session.id));
             }),
             StreamBuilder<Duration>(
               stream: session.positionStream,

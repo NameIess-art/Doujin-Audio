@@ -355,11 +355,11 @@ final class LibraryMetadataCoordinator {
           groupKey != LibraryOrganizer.singleFilesGroupKey) {
         return folderTargetCache.putIfAbsent(groupKey, () {
           final target = targetForTrack(track);
-          return (target: target, key: _targetKey(target));
+          return (target: target, key: AudioLibraryDetailKey.forTarget(target));
         });
       }
       final target = targetForTrack(track);
-      return (target: target, key: _targetKey(target));
+      return (target: target, key: AudioLibraryDetailKey.forTarget(target));
     }
 
     final tracks = List<MusicTrack>.of(_service.library);
@@ -403,7 +403,7 @@ final class LibraryMetadataCoordinator {
     }
     final targets = targetsByKey.values.toList(growable: false);
     final targetKeys = <String>[
-      for (final target in targets) _targetKey(target),
+      for (final target in targets) AudioLibraryDetailKey.forTarget(target),
     ];
     final fastDurations = await _detailCacheService.loadDurationsIfSupported(
       targets,
@@ -438,7 +438,9 @@ final class LibraryMetadataCoordinator {
         if (!_isCurrent(epoch)) return;
         for (var index = 0; index < nullDurationCandidates.length; index++) {
           final detail = checkedDetails[index];
-          final key = _targetKey(nullDurationCandidates[index]);
+          final key = AudioLibraryDetailKey.forTarget(
+            nullDurationCandidates[index],
+          );
           knownDurations[key] = detail.duration;
           if (detail.isEmpty && detail.duration == null) {
             missing.add(nullDurationCandidates[index]);
@@ -475,7 +477,8 @@ final class LibraryMetadataCoordinator {
           );
           if (imported.changedDetails.isNotEmpty) {
             for (final detail in imported.changedDetails) {
-              importedDetails[_targetKey(detail.target)] = detail;
+              importedDetails[AudioLibraryDetailKey.forTarget(detail.target)] =
+                  detail;
             }
             _snapshotCacheService.markDetailChanged();
             _syncState();
@@ -1108,56 +1111,6 @@ final class LibraryMetadataCoordinator {
   AudioDetail? resolvedDetail(AudioDetailTarget target) =>
       _detailCacheService.resolvedDetail(canonicalTarget(target));
 
-  String? resolvedCoverForTrack(MusicTrack? track, {String? trackPath}) =>
-      _coverArtwork().resolvedForTrack(track, trackPath: trackPath);
-
-  String? resolvedPlaybackCoverForTrack(
-    MusicTrack? track, {
-    String? trackPath,
-  }) => _coverArtwork().resolvedForPlaybackTrack(track, trackPath: trackPath);
-
-  String? resolvedRemoteCover(String url) =>
-      _coverArtwork().resolvedForRemoteCover(url);
-
-  String? resolvedFolderCover(String folderPath) =>
-      _coverArtwork().resolvedForFolder(folderPath);
-
-  Future<String?> coverForTrack(MusicTrack? track, {String? trackPath}) =>
-      _coverArtwork().futureForTrack(track, trackPath: trackPath);
-
-  String? resolvedEmbeddedCoverForPath(String filePath) =>
-      _coverArtwork().resolvedEmbeddedCoverForPath(filePath);
-
-  Future<String?> resolveEmbeddedCoverForPath(String filePath) =>
-      _coverArtwork().resolveEmbeddedCoverForPath(filePath);
-
-  Future<String?> playbackCoverForTrack(
-    MusicTrack? track, {
-    String? trackPath,
-  }) => _coverArtwork().futureForPlaybackTrack(track, trackPath: trackPath);
-
-  Future<String?> coverForFolder(String folderPath) =>
-      _coverArtwork().futureForFolder(folderPath);
-
-  Future<String?> coverForRemote(String url) =>
-      _coverArtwork().futureForRemoteCover(url);
-
-  Future<List<String>> discoverCoverCandidates(
-    String folderPath, {
-    String? selectedCoverPath,
-    bool includeVideoFrames = true,
-    bool includeEmbeddedCovers = true,
-    bool propagateFailure = false,
-    bool Function()? isCancelled,
-  }) => _coverArtwork().discoverCoverCandidatesInFolder(
-    folderPath,
-    selectedCoverPath: selectedCoverPath,
-    includeVideoFrames: includeVideoFrames,
-    includeEmbeddedCovers: includeEmbeddedCovers,
-    propagateFailure: propagateFailure,
-    isCancelled: isCancelled,
-  );
-
   Future<String?> setFolderManualCover(
     String folderPath,
     String imagePath, {
@@ -1256,11 +1209,6 @@ final class LibraryMetadataCoordinator {
   }
 
   bool _isCurrent(int epoch) => !_disposed && epoch == _epoch;
-
-  static String _targetKey(AudioDetailTarget target) => <String>[
-    target.targetType.dbValue,
-    PathMatcher.equivalenceKey(target.targetPath),
-  ].join('|');
 
   static bool _hasMissingValue(DlsiteMetadata metadata) =>
       metadata.rjCode.trim().isEmpty ||

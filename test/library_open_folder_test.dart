@@ -13,10 +13,8 @@ import 'package:doujin_audio/core/widgets/swipe_reveal_card.dart';
 import 'package:doujin_audio/features/library/application/cover_artwork_cache_service.dart';
 import 'package:doujin_audio/features/library/application/library_service.dart';
 import 'package:doujin_audio/features/library/application/work_text_service.dart';
-import 'package:doujin_audio/features/library/domain/audio_library_category.dart';
 import 'package:doujin_audio/features/library/domain/library_node.dart';
 import 'package:doujin_audio/features/library/presentation/library_providers.dart';
-import 'package:doujin_audio/features/library/presentation/library_tab_category_widgets.dart';
 import 'package:doujin_audio/features/library/presentation/library_tab_tree_widgets.dart';
 import 'package:doujin_audio/features/library/presentation/work_detail_entries.dart';
 import 'package:doujin_audio/features/library/presentation/work_detail_entry_tile.dart';
@@ -129,8 +127,6 @@ void main() {
     'nested folder',
     'single audio',
     'nested audio',
-    'category folder',
-    'category audio',
   ]) {
     testWidgets(
       '$kind context action opens its original Windows path',
@@ -140,9 +136,7 @@ void main() {
         );
         addTearDown(fixture.dispose);
         final isFolder = kind.contains('folder');
-        final track = _track(
-          single: kind == 'single audio' || kind == 'category audio',
-        );
+        final track = _track(single: kind == 'single audio');
         await tester.runAsync(() async {
           fixture.library.addWatchedFolder(_root, notify: false);
           fixture.library.addTracks([track], persist: false);
@@ -152,24 +146,13 @@ void main() {
             ? (kind == 'nested folder' ? '$_root/子 文件夹' : _root)
             : track.path;
         final folder = FolderNode('文件夹', path)..addChild(TrackNode(track));
-        final target = isFolder
-            ? AudioDetailTarget.libraryRootFolder(path)
-            : AudioDetailTarget.singleAudioFile(path);
-        final child = kind.startsWith('category')
-            ? AudioLibraryCategoryEntryCard(
-                entry: AudioLibraryCategoryEntry(
-                  target: target,
-                  title: '条目',
-                  path: path,
-                  isFolder: isFolder,
-                  detail: AudioDetail.empty(target),
-                  tracks: [track],
-                ),
-                folder: isFolder ? folder : null,
-                secondaryIcon: Icons.sell_outlined,
-                secondaryText: '标签',
+        final child = isFolder
+            ? LibraryFolderNodeWidget(
+                folder: folder,
+                initiallyExpanded: false,
+                searchQuery: '',
               )
-            : LibraryTreeItem(node: isFolder ? folder : TrackNode(track));
+            : LibraryTreeItem(node: TrackNode(track));
         await tester.pumpWidget(fixture.build(child));
         await tester.pump(const Duration(milliseconds: 350));
         final card = find.byType(SwipeRevealCard);

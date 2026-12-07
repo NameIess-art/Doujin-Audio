@@ -1,3 +1,4 @@
+import 'support/test_helpers.dart';
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
@@ -237,10 +238,7 @@ void main() {
       expect(tester.takeException(), isNull);
       await tester.pumpWidget(const SizedBox.shrink());
     },
-    variant: const TargetPlatformVariant({
-      TargetPlatform.android,
-      TargetPlatform.windows,
-    }),
+    variant: kBothPlatforms,
   );
 
   for (final platform in [TargetPlatform.android, TargetPlatform.windows]) {
@@ -1373,10 +1371,7 @@ void main() {
       expect(find.text('Line 3 content'), findsOneWidget);
       expect(find.text('3/3'), findsOneWidget);
     },
-    variant: const TargetPlatformVariant({
-      TargetPlatform.android,
-      TargetPlatform.windows,
-    }),
+    variant: kBothPlatforms,
   );
 }
 

@@ -115,10 +115,6 @@ void main() {
 
     expect(index.containsDescendantOrEqual(albumDocument), isTrue);
     expect(index.containsDescendantOrEqual('$root::Alb'), isFalse);
-    expect(
-      PathMatcher.parentEquivalenceKey(trackSynthetic),
-      PathMatcher.equivalenceKey('$root::Album/Disc'),
-    );
   });
 
   test('path membership index finds SAF ancestors without prefix leakage', () {

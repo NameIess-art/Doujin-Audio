@@ -1,3 +1,4 @@
+import 'support/test_helpers.dart';
 import 'package:doujin_audio/features/asmr/presentation/asmr_providers.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -363,10 +364,7 @@ void main() {
       expect(find.text('Track.mp3'), findsNothing);
       expect(tester.takeException(), isNull);
     },
-    variant: const TargetPlatformVariant({
-      TargetPlatform.android,
-      TargetPlatform.windows,
-    }),
+    variant: kBothPlatforms,
   );
 
   testWidgets('completed file restores its size after a retry', (tester) async {
@@ -457,10 +455,7 @@ void main() {
       expect(fileText('Folder/File001.mp3', '256 B / 1.0 KB'), findsOneWidget);
       expect(tester.takeException(), isNull);
     },
-    variant: const TargetPlatformVariant({
-      TargetPlatform.android,
-      TargetPlatform.windows,
-    }),
+    variant: kBothPlatforms,
   );
 
   testWidgets(
@@ -485,20 +480,14 @@ void main() {
       }
       expect(tester.takeException(), isNull);
     },
-    variant: const TargetPlatformVariant({
-      TargetPlatform.android,
-      TargetPlatform.windows,
-    }),
+    variant: kBothPlatforms,
   );
 
   for (final textScale in [1.0, 2.0]) {
     testWidgets(
       'file rows keep one title line and one progress line at scale $textScale',
       (tester) async {
-        tester.view.devicePixelRatio = 1;
-        tester.view.physicalSize = const Size(320, 800);
-        addTearDown(tester.view.resetDevicePixelRatio);
-        addTearDown(tester.view.resetPhysicalSize);
+        setTestViewport(tester, const Size(320, 800));
         SharedPreferences.setMockInitialValues(const <String, Object>{});
         final language = AppLanguageProvider();
         addTearDown(language.dispose);
@@ -533,10 +522,7 @@ void main() {
           ),
         );
       },
-      variant: const TargetPlatformVariant({
-        TargetPlatform.android,
-        TargetPlatform.windows,
-      }),
+      variant: kBothPlatforms,
     );
   }
 
@@ -577,10 +563,7 @@ void main() {
       expect(tester.widget<FileTreeRow>(row).trailing, isNull);
       expect(find.byType(CircularProgressIndicator), findsNothing);
     },
-    variant: const TargetPlatformVariant({
-      TargetPlatform.android,
-      TargetPlatform.windows,
-    }),
+    variant: kBothPlatforms,
   );
 
   testWidgets('download work title supports up to three lines', (tester) async {

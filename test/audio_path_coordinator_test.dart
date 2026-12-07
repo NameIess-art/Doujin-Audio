@@ -164,8 +164,7 @@ void main() {
       () async {
         final fixture = await AppRuntimeTestFixture.create();
         addTearDown(fixture.dispose);
-        final root = await Directory.systemTemp.createTemp('path_name_reuse_');
-        addTearDown(() => root.delete(recursive: true));
+        final root = await createTempTestDir('path_name_reuse_');
         final graph = fixture.runtimeGraph;
         final tracks = <MusicTrack>[];
         for (final name in ['a', 'c']) {
@@ -297,10 +296,7 @@ void main() {
     test(
       'work ${isDirectory ? 'folder' : 'file'} rename retargets every playback queue',
       () async {
-        final root = await Directory.systemTemp.createTemp(
-          'work_queue_rename_',
-        );
-        addTearDown(() => root.delete(recursive: true));
+        final root = await createTempTestDir('work_queue_rename_');
         final folder = await Directory(path.join(root.path, 'disc')).create();
         final media = File(path.join(folder.path, 'original.mp3'));
         await media.writeAsString('media');

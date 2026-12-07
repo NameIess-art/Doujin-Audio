@@ -185,7 +185,11 @@ void main() {
       await resetPrefs();
       final alpha = _work(id: 11, title: 'Alpha');
       final beta = _work(id: 12, title: 'Beta');
-      await preferences.saveFavoriteWorks([alpha, beta]);
+      await preferences.saveAccountSyncState(
+        favoriteWorks: [alpha, beta],
+        historyWorks: const <AsmrWork>[],
+        operations: const <AsmrSyncOperation>[],
+      );
       final controller = _ListenerObservedAsmrController(
         createTestAsmrServices(
           preferencesStore: preferences,

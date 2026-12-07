@@ -1,3 +1,4 @@
+import 'support/test_helpers.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -101,12 +102,7 @@ void main() {
   testWidgets(
     'onboarding handles landscape and 200% text scale without overflow',
     (tester) async {
-      tester.view.devicePixelRatio = 1;
-      tester.view.physicalSize = const Size(640, 360);
-      addTearDown(() {
-        tester.view.resetDevicePixelRatio();
-        tester.view.resetPhysicalSize();
-      });
+      setTestViewport(tester, const Size(640, 360));
 
       SharedPreferences.setMockInitialValues(const <String, Object>{});
       await AppPreferences.init();

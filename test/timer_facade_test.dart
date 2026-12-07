@@ -1,3 +1,4 @@
+import 'support/test_helpers.dart';
 import 'dart:async';
 import 'dart:convert';
 
@@ -510,7 +511,7 @@ void main() {
         expect(disposed, isTrue);
         await dispose;
       },
-      variant: const TargetPlatformVariant({TargetPlatform.windows}),
+      variant: kWindowsPlatform,
     );
 
     test('owns timer configuration, countdown, and cancellation', () async {

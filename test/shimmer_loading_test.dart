@@ -1,3 +1,4 @@
+import 'support/test_helpers.dart';
 import 'dart:async';
 
 import 'package:doujin_audio/core/widgets/app_transitions.dart';
@@ -73,10 +74,7 @@ void main() {
       await tester.pump(const Duration(milliseconds: 700));
       expect(await sample(), [0x30, greaterThan(220), 0x60]);
     },
-    variant: const TargetPlatformVariant({
-      TargetPlatform.android,
-      TargetPlatform.windows,
-    }),
+    variant: kBothPlatforms,
   );
 
   for (final (platform, size) in [

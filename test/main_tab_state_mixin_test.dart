@@ -1,3 +1,4 @@
+import 'support/test_helpers.dart';
 import 'package:doujin_audio/app/presentation/audio_ui_controllers.dart';
 import 'package:doujin_audio/app/presentation/main_tab_state_mixin.dart';
 import 'package:doujin_audio/core/widgets/scroll_to_top_list.dart';
@@ -144,10 +145,7 @@ void main() {
   testWidgets(
     'snapshot stays bounded on a large display and resize cancels it',
     (tester) async {
-      tester.view.devicePixelRatio = 1;
-      tester.view.physicalSize = const Size(3000, 2000);
-      addTearDown(tester.view.resetDevicePixelRatio);
-      addTearDown(tester.view.resetPhysicalSize);
+      setTestViewport(tester, const Size(3000, 2000));
       final state = await _pumpTab(tester);
       state.controller.jumpTo(40000);
       await tester.pump();
@@ -191,7 +189,7 @@ void main() {
       expect(find.byType(RawImage), findsNothing);
       expect(state.controller.offset, offset + 35);
     },
-    variant: TargetPlatformVariant.only(TargetPlatform.windows),
+    variant: kWindowsPlatform,
   );
 
   testWidgets(

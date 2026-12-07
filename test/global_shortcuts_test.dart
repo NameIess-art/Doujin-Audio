@@ -1,3 +1,4 @@
+import 'support/test_helpers.dart';
 import 'package:doujin_audio/app/presentation/global_shortcuts.dart';
 import 'dart:async';
 import 'package:doujin_audio/app/localization/app_language_provider.dart';
@@ -63,9 +64,6 @@ void main() {
       setFocusSessionId: (_) {},
       notify: () {},
       syncKeepAlive: () {},
-      hasPlaybackToKeepAlive: () => true,
-      clearUnifiedNotifications: () async {},
-      preferredSessionId: () => 'primary',
       notifyNotificationChanged: () {},
     );
   });
@@ -168,7 +166,7 @@ void main() {
       expect(allowed.value, isFalse);
       await tester.pumpWidget(const SizedBox.shrink());
     },
-    variant: TargetPlatformVariant.only(TargetPlatform.windows),
+    variant: kWindowsPlatform,
   );
 
   testWidgets(
@@ -200,7 +198,7 @@ void main() {
         await tester.pumpWidget(const SizedBox.shrink());
       }
     },
-    variant: TargetPlatformVariant.only(TargetPlatform.windows),
+    variant: kWindowsPlatform,
   );
 
   testWidgets(
@@ -253,7 +251,7 @@ void main() {
       expect(find.text('details'), findsNothing);
       await tester.pumpWidget(const SizedBox.shrink());
     },
-    variant: TargetPlatformVariant.only(TargetPlatform.windows),
+    variant: kWindowsPlatform,
   );
 
   testWidgets(
@@ -290,10 +288,7 @@ void main() {
       expect(resumed, ['first']);
       await tester.pump(const Duration(milliseconds: 200));
     },
-    variant: const TargetPlatformVariant({
-      TargetPlatform.android,
-      TargetPlatform.windows,
-    }),
+    variant: kBothPlatforms,
   );
 
   testWidgets(
@@ -343,7 +338,7 @@ void main() {
       expect(native.seeks, isEmpty);
       await tester.pump(const Duration(milliseconds: 200));
     },
-    variant: TargetPlatformVariant.only(TargetPlatform.windows),
+    variant: kWindowsPlatform,
   );
 
   testWidgets(
@@ -364,10 +359,7 @@ void main() {
       expect(resumed, isEmpty);
       expect(playback.sessionById('primary')!.volume, 1);
     },
-    variant: const TargetPlatformVariant({
-      TargetPlatform.android,
-      TargetPlatform.windows,
-    }),
+    variant: kBothPlatforms,
   );
 
   testWidgets(
@@ -396,7 +388,7 @@ void main() {
       expect(resumed, ['primary']);
       await tester.pump(const Duration(milliseconds: 200));
     },
-    variant: TargetPlatformVariant.only(TargetPlatform.windows),
+    variant: kWindowsPlatform,
   );
 
   testWidgets(
@@ -431,7 +423,7 @@ void main() {
       expect(find.text('details'), findsNothing);
       expect(find.text('home'), findsOneWidget);
     },
-    variant: TargetPlatformVariant.only(TargetPlatform.windows),
+    variant: kWindowsPlatform,
   );
 
   testWidgets(
@@ -457,7 +449,7 @@ void main() {
       expect(native.volumes, [('primary', 0.0)]);
       expect(playback.sessionById('first')!.volume, 1);
     },
-    variant: TargetPlatformVariant.only(TargetPlatform.windows),
+    variant: kWindowsPlatform,
   );
 
   testWidgets(
@@ -504,7 +496,7 @@ void main() {
       expect(native.volumes.last, ('first', 0.0));
       expect(playback.sessionById('primary')!.volume, 0.5);
     },
-    variant: TargetPlatformVariant.only(TargetPlatform.windows),
+    variant: kWindowsPlatform,
   );
 
   testWidgets(
@@ -531,7 +523,7 @@ void main() {
       expect(native.volumes, isEmpty);
       expect(playback.sessionById('primary')!.volume, 0.5);
     },
-    variant: TargetPlatformVariant.only(TargetPlatform.windows),
+    variant: kWindowsPlatform,
   );
 
   testWidgets(
@@ -561,7 +553,7 @@ void main() {
       expect(native.volumes, isEmpty);
       expect(playback.sessionById('primary')!.volume, 1);
     },
-    variant: TargetPlatformVariant.only(TargetPlatform.windows),
+    variant: kWindowsPlatform,
   );
 
   testWidgets(
@@ -596,7 +588,7 @@ void main() {
       expect(native.volumes, isEmpty);
       expect(playback.sessionById('primary')!.volume, 1);
     },
-    variant: TargetPlatformVariant.only(TargetPlatform.windows),
+    variant: kWindowsPlatform,
   );
 
   testWidgets(
@@ -685,7 +677,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.byType(AppDialog), findsNothing);
     },
-    variant: TargetPlatformVariant.only(TargetPlatform.windows),
+    variant: kWindowsPlatform,
   );
 
   testWidgets(
@@ -709,7 +701,7 @@ void main() {
       expect(native.seeks, isEmpty);
       await tester.pumpWidget(const SizedBox.shrink());
     },
-    variant: TargetPlatformVariant.only(TargetPlatform.windows),
+    variant: kWindowsPlatform,
   );
 
   testWidgets(
@@ -722,7 +714,7 @@ void main() {
       await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
       expect(resumed, isEmpty);
     },
-    variant: TargetPlatformVariant.only(TargetPlatform.android),
+    variant: kAndroidPlatform,
   );
 
   testWidgets(
@@ -745,7 +737,7 @@ void main() {
       expect(activated, 1);
       expect(resumed, isEmpty);
     },
-    variant: TargetPlatformVariant.only(TargetPlatform.android),
+    variant: kAndroidPlatform,
   );
 
   testWidgets(
@@ -821,7 +813,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('BrowserBackRoute'), findsNothing);
     },
-    variant: TargetPlatformVariant.only(TargetPlatform.windows),
+    variant: kWindowsPlatform,
   );
 }
 

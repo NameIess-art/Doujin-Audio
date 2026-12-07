@@ -34,10 +34,7 @@ void main() {
     tester,
   ) async {
     debugDefaultTargetPlatformOverride = TargetPlatform.windows;
-    tester.view.devicePixelRatio = 1;
-    tester.view.physicalSize = const Size(1024, 800);
-    addTearDown(tester.view.resetDevicePixelRatio);
-    addTearDown(tester.view.resetPhysicalSize);
+    setTestViewport(tester, const Size(1024, 800));
     final fixture = AppRuntimeWidgetTestFixture();
     addTearDown(fixture.dispose);
     final clipboard = <String>[];

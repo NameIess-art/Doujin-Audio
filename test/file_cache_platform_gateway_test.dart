@@ -1,3 +1,4 @@
+import 'support/test_helpers.dart';
 import 'dart:async';
 import 'dart:io';
 
@@ -344,8 +345,7 @@ void main() {
   test(
     'Windows work text discovery includes nested subtitle formats',
     () async {
-      final root = await Directory.systemTemp.createTemp('作品 字幕 ');
-      addTearDown(() => root.delete(recursive: true));
+      final root = await createTempTestDir('作品 字幕 ');
       final folder = await Directory(
         '${root.path}/Extras/字幕',
       ).create(recursive: true);
@@ -369,8 +369,7 @@ void main() {
   );
 
   test('Windows discovery includes source image and document sizes', () async {
-    final folder = await Directory.systemTemp.createTemp('作品 文件大小 ');
-    addTearDown(() => folder.delete(recursive: true));
+    final folder = await createTempTestDir('作品 文件大小 ');
     final document = await File(
       '${folder.path}${Platform.pathSeparator}台本.txt',
     ).writeAsBytes([1, 2, 3]);
@@ -397,8 +396,7 @@ void main() {
   test(
     'Windows image discovery sorts recursive and preferred matches',
     () async {
-      final root = await Directory.systemTemp.createTemp('作品 封面 ');
-      addTearDown(() => root.delete(recursive: true));
+      final root = await createTempTestDir('作品 封面 ');
       final separator = Platform.pathSeparator;
       final nested = await Directory('${root.path}${separator}Extras').create();
       final last = await File(
@@ -451,8 +449,7 @@ void main() {
   test(
     'Windows image discovery includes gif and prioritizes preferred cover names',
     () async {
-      final root = await Directory.systemTemp.createTemp('作品 优先封面 ');
-      addTearDown(() => root.delete(recursive: true));
+      final root = await createTempTestDir('作品 优先封面 ');
       final separator = Platform.pathSeparator;
       final nested = await Directory('${root.path}${separator}a_sub').create();
       final alpha = await File(
@@ -509,8 +506,7 @@ void main() {
   test(
     'local saveTrackSubtitle succeeds when post-commit backup cleanup fails',
     () async {
-      final folder = await Directory.systemTemp.createTemp('subtitle_save_');
-      addTearDown(() => folder.delete(recursive: true));
+      final folder = await createTempTestDir('subtitle_save_');
       final sep = Platform.pathSeparator;
       final track = await File('${folder.path}${sep}track.mp3').create();
       final existing = await File(
@@ -548,8 +544,7 @@ void main() {
   test(
     'Windows discovery keeps file-system overrides and allows retries',
     () async {
-      final folder = await Directory.systemTemp.createTemp('作品 枚举 ');
-      addTearDown(() => folder.delete(recursive: true));
+      final folder = await createTempTestDir('作品 枚举 ');
       await File('${folder.path}/image.png').create();
       await File('${folder.path}/script.md').create();
       final failure = FileSystemException('Unable to list files', folder.path);
@@ -592,8 +587,7 @@ void main() {
   test(
     'Windows discovery preserves empty success and missing-directory failure',
     () async {
-      final folder = await Directory.systemTemp.createTemp('目录 cache ');
-      addTearDown(() => folder.delete(recursive: true));
+      final folder = await createTempTestDir('目录 cache ');
       final windows = FileCachePlatformGateway(
         isAndroid: () => false,
         isWindows: () => true,
@@ -1535,10 +1529,19 @@ class _FailingDiscoveryDirectory extends Fake implements Directory {
   Future<bool> exists() async => true;
 
   @override
+  bool existsSync() => true;
+
+  @override
   Stream<FileSystemEntity> list({
     bool recursive = false,
     bool followLinks = true,
   }) => Stream<FileSystemEntity>.error(failure);
+
+  @override
+  List<FileSystemEntity> listSync({
+    bool recursive = false,
+    bool followLinks = true,
+  }) => throw failure;
 }
 
 final class _FailingSubtitleBackupDeleteIO extends IOOverrides {

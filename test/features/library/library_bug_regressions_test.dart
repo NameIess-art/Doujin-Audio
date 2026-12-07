@@ -1,3 +1,4 @@
+import '../../support/test_helpers.dart';
 import 'dart:async';
 import 'dart:io';
 
@@ -20,7 +21,6 @@ import 'package:doujin_audio/features/library/application/library_scan_coordinat
 import 'package:doujin_audio/features/library/application/library_scan_data_source.dart';
 import 'package:doujin_audio/features/library/application/library_scanner_service.dart';
 import 'package:doujin_audio/features/library/application/library_service.dart';
-import 'package:doujin_audio/features/library/application/library_snapshot_cache_service.dart';
 import 'package:doujin_audio/features/library/application/library_sorting.dart';
 import 'package:doujin_audio/features/library/application/work_text_service.dart';
 import 'package:doujin_audio/features/library/domain/audio_detail_store.dart';
@@ -234,10 +234,7 @@ void main() {
   test(
     '#25 renaming work folder inside watched library retargets library_entries in memory and SQLite',
     () async {
-      final tempRoot = await Directory.systemTemp.createTemp(
-        'lib_retarget_test_',
-      );
-      addTearDown(() => tempRoot.delete(recursive: true));
+      final tempRoot = await createTempTestDir('lib_retarget_test_');
       final libRoot = PathMatcher.normalize(tempRoot.path);
       final workDir = Directory(path.join(libRoot, 'RJ12345'))..createSync();
       final audioFile = File(path.join(workDir.path, '01.mp3'))
@@ -312,7 +309,7 @@ void main() {
       const opaqueTrack = '$root/document/opaque-track-id-99';
 
       library.addWatchedLibrary(root);
-      library.excludeLibraryFolder(root, excludedSub);
+      library.setLibraryFolderExcluded(root, excludedSub, true);
 
       final track = _track(opaqueTrack, groupKey: excludedSub);
       await library.beginStagedLibraryRefresh();
@@ -342,8 +339,8 @@ void main() {
         _track(trackA, groupKey: folder),
         _track(trackB, groupKey: sub),
       ]);
-      library.excludeLibraryFolder(folder, sub);
-      library.excludeLibraryTrack(folder, trackA);
+      library.setLibraryFolderExcluded(folder, sub, true);
+      library.setLibraryTrackExcluded(folder, trackA, true);
       await library.flushPendingPersistence();
       expect(library.hasLibraryExclusions(folder), isTrue);
 
@@ -441,10 +438,7 @@ void main() {
   test(
     '#51 renameWorkEntryToName retargets manual cover in _folderCoverSelections and AudioDetail',
     () async {
-      final tempRoot = await Directory.systemTemp.createTemp(
-        'cover_rename_test_',
-      );
-      addTearDown(() => tempRoot.delete(recursive: true));
+      final tempRoot = await createTempTestDir('cover_rename_test_');
       final workPath = PathMatcher.normalize(tempRoot.path);
       final oldCover = File(path.join(workPath, 'cover.jpg'))
         ..writeAsBytesSync(const [0xFF, 0xD8, 0xFF, 0xD9]);
@@ -529,7 +523,7 @@ void main() {
   );
 
   test(
-    '#55 pinned sorting, category filtering, and exportTimeSegmentLabels match Windows casing',
+    '#55 pinned sorting and exportTimeSegmentLabels match Windows casing',
     () async {
       final nodeA = FolderNode('WorkA', 'C:\\PinnedLib\\WorkA');
       final nodeB = FolderNode('WorkB', 'C:\\PinnedLib\\WorkB');
@@ -544,50 +538,8 @@ void main() {
       final indices = buildLibrarySortedIndices(payload);
       expect(indices, [1, 0]);
 
-      final targetA = AudioDetailTarget.libraryRootFolder(
-        'C:\\PinnedLib\\WorkA',
-      );
-      final targetB = AudioDetailTarget.libraryRootFolder(
-        'C:\\PinnedLib\\WorkB',
-      );
-      final categorySnapshot = AudioLibraryCategorySnapshot(
-        entries: [
-          AudioLibraryCategoryEntry(
-            target: targetA,
-            title: 'WorkA',
-            path: targetA.targetPath,
-            isFolder: true,
-            detail: AudioDetail.empty(targetA).copyWith(workTitle: 'WorkA'),
-            tracks: const [],
-          ),
-          AudioLibraryCategoryEntry(
-            target: targetB,
-            title: 'WorkB',
-            path: targetB.targetPath,
-            isFolder: true,
-            detail: AudioDetail.empty(targetB).copyWith(workTitle: 'WorkB'),
-            tracks: const [],
-          ),
-        ],
-        structureRevision: 1,
-        detailRevision: 1,
-      );
-      final filtered = filterLibraryCategoryEntries((
-        snapshot: categorySnapshot,
-        category: AudioLibraryCategoryType.all,
-        queryTerms: const [],
-        termKeywords: const [],
-        selectedTerms: const {},
-        pinnedPaths: const {'c:\\pinnedlib\\workb'},
-      ));
-      expect(
-        filtered.entries.map((entry) => entry.title).toList(),
-        ['WorkB', 'WorkA'],
-      );
-
       // Verify exportTimeSegmentLabels finds track case-insensitively.
-      final tempDir = await Directory.systemTemp.createTemp('seg_export_test_');
-      addTearDown(() => tempDir.delete(recursive: true));
+      final tempDir = await createTempTestDir('seg_export_test_');
       final workPath = PathMatcher.normalize(tempDir.path);
       final trackPath = PathMatcher.normalize(path.join(workPath, '01.mp3'));
       File(trackPath).writeAsBytesSync(const [1, 2, 3]);

@@ -2,6 +2,39 @@ import 'package:doujin_audio/core/media/subtitle_parser.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  test('parses LRC with leading BOM and offset tag', () async {
+    final track = await parseSubtitleTrackFromRaw(
+      sourcePath: 'test.lrc',
+      raw: '\uFEFF[offset:500]\n[00:01.00]Hello\n[00:03.00]World',
+      extension: '.lrc',
+    );
+    expect(track!.cues, hasLength(2));
+    expect(track.cues.first.start, const Duration(milliseconds: 1500));
+    expect(track.cues.first.text, 'Hello');
+  });
+
+  test('parses WebVTT header metadata and NOTE-prefixed cue ids while skipping comments', () async {
+    final headerTrack = await parseSubtitleTrackFromRaw(
+      sourcePath: 'test.vtt',
+      raw: 'WEBVTT - Sample Track\n\n00:00:01.000 --> 00:00:03.000\nLine one',
+      extension: '.vtt',
+    );
+    expect(headerTrack!.cues, hasLength(1));
+    expect(headerTrack.cues.first.start, const Duration(seconds: 1));
+    expect(headerTrack.cues.first.end, const Duration(seconds: 3));
+    expect(headerTrack.cues.first.text, 'Line one');
+
+    final noteTrack = await parseSubtitleTrackFromRaw(
+      sourcePath: 'notes.vtt',
+      raw: 'WEBVTT\n\nNOTE\nThis multiline comment\nshould be ignored.\n\n'
+          'NOTE inline comment\nStill a comment.\n\nNOTE\ttab comment\n\n'
+          'NOTE1\n00:00:01.000 --> 00:00:02.000\nFirst cue\n\n'
+          'NOTE-2\n00:00:03.000 --> 00:00:04.000\nSecond cue\n',
+      extension: '.vtt',
+    );
+    expect(noteTrack!.cues.map((c) => c.text).toList(), ['First cue', 'Second cue']);
+  });
+
   group('ASS timestamp fractional precision (#71)', () {
     test('parses 1-digit and 2-digit fractional seconds accurately', () {
       const raw = '''

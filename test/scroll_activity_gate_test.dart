@@ -1,3 +1,4 @@
+import 'support/test_helpers.dart';
 import 'package:doujin_audio/core/ui/ui_interaction_coordinator.dart';
 import 'package:doujin_audio/core/widgets/scroll_activity_gate.dart';
 import 'package:flutter/widgets.dart';
@@ -220,10 +221,7 @@ void main() {
       expect(commits, 1);
       await tester.pumpWidget(const SizedBox());
     },
-    variant: const TargetPlatformVariant({
-      TargetPlatform.android,
-      TargetPlatform.windows,
-    }),
+    variant: kBothPlatforms,
   );
 
   for (final unmount in [false, true]) {

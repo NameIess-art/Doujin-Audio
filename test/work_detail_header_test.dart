@@ -1,3 +1,4 @@
+import 'support/test_helpers.dart';
 import 'package:doujin_audio/core/widgets/page_translation_scope.dart';
 import 'package:doujin_audio/core/widgets/async_cover_image.dart';
 import 'package:doujin_audio/features/library/presentation/work_detail_header.dart';
@@ -122,10 +123,7 @@ void main() {
         await tester.pumpAndSettle();
         expect(copied.last, 'Title');
       },
-      variant: const TargetPlatformVariant({
-        TargetPlatform.android,
-        TargetPlatform.windows,
-      }),
+      variant: kBothPlatforms,
     );
   }
 
@@ -246,10 +244,7 @@ void main() {
         await expectMetadataBoundary(hasShadow: false);
         await tester.pumpWidget(const SizedBox.shrink());
       },
-      variant: const TargetPlatformVariant({
-        TargetPlatform.android,
-        TargetPlatform.windows,
-      }),
+      variant: kBothPlatforms,
     );
   }
 
@@ -539,10 +534,7 @@ void main() {
         expect(paragraph.size.width, tester.view.physicalSize.width - 32);
         await tester.pumpWidget(const SizedBox());
       },
-      variant: const TargetPlatformVariant({
-        TargetPlatform.android,
-        TargetPlatform.windows,
-      }),
+      variant: kBothPlatforms,
     );
   }
 }

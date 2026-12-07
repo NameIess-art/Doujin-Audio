@@ -1,62 +1,10 @@
-import 'dart:async';
-import 'dart:convert';
-import 'package:flutter/foundation.dart';
-import 'package:shared_preferences/shared_preferences.dart';
-import '../../../core/logging/app_log_service.dart';
-import '../../../core/platform/power_platform_service.dart';
-import '../domain/playback_mode.dart';
-import 'audio_state_services.dart';
-import 'playback_session.dart';
-import 'timer_runtime_calculator.dart';
+part of 'timer_facade.dart';
 
 enum NativeTimerRuntimeLoadResult { loaded, empty, stale, failed }
 
-/// Persists and restores the existing timer state without owning timer execution.
-final class TimerPersistenceCoordinator {
-  TimerPersistenceCoordinator({
-    required TimerService service,
-    required this.powerPlatformService,
-    required Future<SharedPreferences> Function() preferencesLoader,
-    required Set<String> restoredCountdownSessions,
-    required Iterable<PlaybackSession> Function() sessions,
-    required bool Function() hasArmedRuntime,
-    required bool Function(int generation) isCurrentGeneration,
-    required VoidCallback restoreCountdownTimer,
-    required void Function(DateTime target) scheduleAutoResumeTimer,
-    required Future<void> Function(int generation) handleAutoResumeOnPlatform,
-    required VoidCallback onRuntimeRestored,
-    required Future<void> Function(String sessionId) flushSessionPersistence,
-  }) : _service = service,
-       _preferencesLoader = preferencesLoader,
-       _restoredCountdownSessions = restoredCountdownSessions,
-       _sessions = sessions,
-       _hasArmedRuntime = hasArmedRuntime,
-       _isCurrentGeneration = isCurrentGeneration,
-       _restoreCountdownTimer = restoreCountdownTimer,
-       _scheduleAutoResumeTimer = scheduleAutoResumeTimer,
-       _handleAutoResumeOnPlatform = handleAutoResumeOnPlatform,
-       _onRuntimeRestored = onRuntimeRestored,
-       _flushSessionPersistence = flushSessionPersistence;
-  final TimerService _service;
-  final PowerPlatformService powerPlatformService;
-  final Future<SharedPreferences> Function() _preferencesLoader;
-  SharedPreferences? _cachedPreferences;
-  Future<void>? _nativeAlarmSync;
-  bool _nativeAlarmSyncRequested = false;
-  final Set<String> _restoredCountdownSessions;
-  final Iterable<PlaybackSession> Function() _sessions;
-  final bool Function() _hasArmedRuntime;
-  final bool Function(int generation) _isCurrentGeneration;
-  final VoidCallback _restoreCountdownTimer;
-  final void Function(DateTime target) _scheduleAutoResumeTimer;
-  final Future<void> Function(int generation) _handleAutoResumeOnPlatform;
-  final VoidCallback _onRuntimeRestored;
-  final Future<void> Function(String sessionId) _flushSessionPersistence;
-  bool get _isWindows => defaultTargetPlatform == TargetPlatform.windows;
+extension TimerPersistenceExtension on TimerFacade {
   static const _settingsKey = 'timer_settings_v1';
   static const _runtimeKey = 'timer_runtime_v1';
-  static const _runtimeCalculator = TimerRuntimeCalculator();
-  void resetPreferencesCache() => _cachedPreferences = null;
 
   Future<void> loadPersistedState() async {
     try {
@@ -105,7 +53,7 @@ final class TimerPersistenceCoordinator {
   }
 
   Future<void> loadRuntimeFromSystem() async {
-    if (await loadNativeRuntime() == NativeTimerRuntimeLoadResult.loaded) {
+    if (await _loadNativeRuntime() == NativeTimerRuntimeLoadResult.loaded) {
       return;
     }
     try {
@@ -128,7 +76,7 @@ final class TimerPersistenceCoordinator {
   Future<void> saveRuntime() async {
     try {
       final preferences = await _preferences;
-      if (!_hasArmedRuntime()) {
+      if (!hasArmedRuntime) {
         await preferences.remove(_runtimeKey);
         return;
       }
@@ -178,7 +126,7 @@ final class TimerPersistenceCoordinator {
     });
   }
 
-  Future<void> get pendingNativeAlarmSync =>
+  Future<void> get _pendingNativeAlarmSync =>
       _nativeAlarmSync ?? Future<void>.value();
 
   Future<void> _syncNativeAlarms() async {
@@ -226,7 +174,7 @@ final class TimerPersistenceCoordinator {
     }
   }
 
-  Future<NativeTimerRuntimeLoadResult> loadNativeRuntime({
+  Future<NativeTimerRuntimeLoadResult> _loadNativeRuntime({
     int? expectedGeneration,
     bool Function()? canApply,
     void Function(int?)? onAutoResumeRestored,
@@ -318,7 +266,7 @@ final class TimerPersistenceCoordinator {
           _restoredCountdownSessions.isNotEmpty) {
         pausedSessionIds.addAll(_restoredCountdownSessions);
         _restoredCountdownSessions.clear();
-        autoResumeAtMs ??= _runtimeCalculator
+        autoResumeAtMs ??= TimerFacade._runtimeCalculator
             .nextClockTime(
               now: DateTime.fromMillisecondsSinceEpoch(timerEndsAtMs),
               hour: autoResumeHour,
@@ -391,7 +339,7 @@ final class TimerPersistenceCoordinator {
           ..timerEndsAt = restoredEndsAt
           ..timerActive = true
           ..timerWaitingForPlayback = false
-          ..timerRemaining = _runtimeCalculator
+          ..timerRemaining = TimerFacade._runtimeCalculator
               .countdownTick(
                 active: true,
                 endsAt: restoredEndsAt,
@@ -399,7 +347,7 @@ final class TimerPersistenceCoordinator {
                 currentRemaining: null,
               )
               .remaining;
-        _restoreCountdownTimer();
+        restoreCountdownTimer();
       } else {
         _service.timerRemaining = Duration.zero;
       }
@@ -412,7 +360,7 @@ final class TimerPersistenceCoordinator {
     onAutoResumeRestored?.call(autoResumeAt?.millisecondsSinceEpoch);
     if (autoResumeAt != null) {
       if (autoResumeAt.isAfter(now)) {
-        _scheduleAutoResumeTimer(autoResumeAt);
+        scheduleAutoResumeTimer(autoResumeAt);
       } else {
         await _handleAutoResumeOnPlatform(_service.timerGeneration);
         return;
@@ -425,7 +373,7 @@ final class TimerPersistenceCoordinator {
   }
 
   Future<SharedPreferences> get _preferences async {
-    return _cachedPreferences ??= await _preferencesLoader();
+    return _cachedPreferences ??= await _persistencePreferencesLoader();
   }
 
   int? _readMillisValue(Object? raw) {

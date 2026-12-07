@@ -6,7 +6,7 @@ import 'package:doujin_audio/core/media/path_matcher.dart';
 import 'package:doujin_audio/core/persistence/app_database.dart';
 import 'package:doujin_audio/features/library/application/audio_detail_repository.dart';
 import 'package:doujin_audio/features/library/data/audio_detail_json_codec.dart';
-import 'package:doujin_audio/features/player/domain/time_segment_label.dart';
+import 'package:doujin_audio/core/media/time_segment_label.dart';
 import 'package:doujin_audio/infrastructure/sqlite/sqlite_library_repository.dart';
 import 'package:doujin_audio/infrastructure/sqlite/sqlite_playback_repository.dart';
 import 'package:flutter_test/flutter_test.dart';

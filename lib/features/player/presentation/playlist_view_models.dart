@@ -213,22 +213,6 @@ final class PlaybackSessionOverlayList
 }
 
 @immutable
-class SessionOrderState {
-  const SessionOrderState({required this.sessionIds});
-
-  final List<String> sessionIds;
-
-  @override
-  bool operator ==(Object other) {
-    return other is SessionOrderState &&
-        listEquals(other.sessionIds, sessionIds);
-  }
-
-  @override
-  int get hashCode => Object.hashAll(sessionIds);
-}
-
-@immutable
 class SessionDetailViewState {
   const SessionDetailViewState({
     required this.sessionId,
@@ -292,30 +276,6 @@ class SessionDetailViewState {
     eqCapabilities,
     playbackError,
   );
-}
-
-@immutable
-class SessionDetailUiState {
-  const SessionDetailUiState({
-    required this.sessionOrder,
-    required this.detail,
-    required this.coverGeneration,
-  });
-
-  final SessionOrderState sessionOrder;
-  final SessionDetailViewState? detail;
-  final int coverGeneration;
-
-  @override
-  bool operator ==(Object other) {
-    return other is SessionDetailUiState &&
-        other.sessionOrder == sessionOrder &&
-        other.detail == detail &&
-        other.coverGeneration == coverGeneration;
-  }
-
-  @override
-  int get hashCode => Object.hash(sessionOrder, detail, coverGeneration);
 }
 
 @immutable
@@ -389,18 +349,6 @@ class ActiveTrackPaths {
 
   @override
   int get hashCode => Object.hashAllUnordered(paths);
-}
-
-String buildSessionCoverPrecacheKey({
-  required String sessionId,
-  required String trackPath,
-  required int? cacheWidth,
-  required int? cacheHeight,
-  required int coverGeneration,
-}) {
-  final widthKey = cacheWidth?.toString() ?? 'native';
-  final heightKey = cacheHeight?.toString() ?? 'native';
-  return '$sessionId|$trackPath|$widthKey|$heightKey|$coverGeneration';
 }
 
 SessionDetailViewState sessionDetailViewStateFromSession(

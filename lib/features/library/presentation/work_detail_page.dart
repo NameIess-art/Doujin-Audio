@@ -1376,26 +1376,8 @@ class _WorkDetailPageState extends ConsumerState<WorkDetailPage>
     final i18n = ref.read(appLanguageProviderInstanceProvider);
     final canMutateEntry =
         widget.isLocal || (_activeRemoteWork?.supportsEntryMutation ?? false);
-    final entries = switch (type) {
-      WorkEntryType.folder => [
-        UnifiedMenuEntry<WorkEntryAction>.action(
-          value: WorkEntryAction.open,
-          icon: Icons.folder_rounded,
-          label: i18n.tr('open'),
-        ),
-        UnifiedMenuEntry<WorkEntryAction>.action(
-          value: WorkEntryAction.copy,
-          icon: Icons.content_copy_rounded,
-          label: i18n.tr('copy_name'),
-        ),
-        if (canMutateEntry)
-          UnifiedMenuEntry<WorkEntryAction>.action(
-            value: WorkEntryAction.rename,
-            icon: Icons.drive_file_rename_outline_rounded,
-            label: i18n.tr('rename'),
-          ),
-      ],
-      WorkEntryType.audio => [
+    final entries = <UnifiedMenuEntry<WorkEntryAction>>[
+      if (type == WorkEntryType.audio) ...[
         UnifiedMenuEntry<WorkEntryAction>.action(
           value: WorkEntryAction.play,
           icon: Icons.play_arrow_rounded,
@@ -1406,61 +1388,33 @@ class _WorkDetailPageState extends ConsumerState<WorkDetailPage>
           iconWidget: const PlaylistIcon.add(),
           label: i18n.tr('detail_add_to_queue'),
         ),
-        UnifiedMenuEntry<WorkEntryAction>.action(
-          value: WorkEntryAction.copy,
-          icon: Icons.content_copy_rounded,
-          label: i18n.tr('copy_name'),
-        ),
-        if (canMutateEntry)
-          UnifiedMenuEntry<WorkEntryAction>.action(
-            value: WorkEntryAction.rename,
-            icon: Icons.drive_file_rename_outline_rounded,
-            label: i18n.tr('rename'),
-          ),
-      ],
-      WorkEntryType.text => [
+      ] else
         UnifiedMenuEntry<WorkEntryAction>.action(
           value: WorkEntryAction.open,
-          icon: Icons.open_in_new_rounded,
+          icon: type == WorkEntryType.folder
+              ? Icons.folder_rounded
+              : Icons.open_in_new_rounded,
           label: i18n.tr('open'),
         ),
+      UnifiedMenuEntry<WorkEntryAction>.action(
+        value: WorkEntryAction.copy,
+        icon: Icons.content_copy_rounded,
+        label: i18n.tr('copy_name'),
+      ),
+      if (canMutateEntry) ...[
         UnifiedMenuEntry<WorkEntryAction>.action(
-          value: WorkEntryAction.copy,
-          icon: Icons.content_copy_rounded,
-          label: i18n.tr('copy_name'),
+          value: WorkEntryAction.rename,
+          icon: Icons.drive_file_rename_outline_rounded,
+          label: i18n.tr('rename'),
         ),
-        if (canMutateEntry)
-          UnifiedMenuEntry<WorkEntryAction>.action(
-            value: WorkEntryAction.rename,
-            icon: Icons.drive_file_rename_outline_rounded,
-            label: i18n.tr('rename'),
-          ),
-      ],
-      WorkEntryType.image => [
-        UnifiedMenuEntry<WorkEntryAction>.action(
-          value: WorkEntryAction.open,
-          icon: Icons.open_in_new_rounded,
-          label: i18n.tr('open'),
-        ),
-        UnifiedMenuEntry<WorkEntryAction>.action(
-          value: WorkEntryAction.copy,
-          icon: Icons.content_copy_rounded,
-          label: i18n.tr('copy_name'),
-        ),
-        if (canMutateEntry) ...[
-          UnifiedMenuEntry<WorkEntryAction>.action(
-            value: WorkEntryAction.rename,
-            icon: Icons.drive_file_rename_outline_rounded,
-            label: i18n.tr('rename'),
-          ),
+        if (type == WorkEntryType.image)
           UnifiedMenuEntry<WorkEntryAction>.action(
             value: WorkEntryAction.setCover,
             icon: Icons.photo_size_select_actual_outlined,
             label: i18n.tr('audio_detail_set_cover'),
           ),
-        ],
       ],
-    };
+    ];
     if (widget.isLocal && defaultTargetPlatform == TargetPlatform.windows) {
       entries.add(
         UnifiedMenuEntry<WorkEntryAction>.action(

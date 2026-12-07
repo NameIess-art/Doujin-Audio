@@ -1,3 +1,4 @@
+import 'support/test_helpers.dart';
 import 'dart:async';
 import 'dart:collection';
 import 'dart:convert';
@@ -108,10 +109,7 @@ void main() {
   test(
     'candidate discovery reads each content once and rereads on the next request',
     () async {
-      final directory = await Directory.systemTemp.createTemp(
-        'candidate_reads_',
-      );
-      addTearDown(() => directory.delete(recursive: true));
+      final directory = await createTempTestDir('candidate_reads_');
       final first = File('${directory.path}/first.jpg');
       final second = File('${directory.path}/second.jpg');
       await first.writeAsBytes([1, 2, 3]);
@@ -171,10 +169,7 @@ void main() {
       test(
         'Android cold cache repairs automatic artwork and preserves selections ($kind, delayed=$delayInitialization)',
         () async {
-          final directory = await Directory.systemTemp.createTemp(
-            'android_cover_upgrade_',
-          );
-          addTearDown(() => directory.delete(recursive: true));
+          final directory = await createTempTestDir('android_cover_upgrade_');
           final support = Directory('${directory.path}/support');
           final temporary = Directory('${directory.path}/temporary');
           final root = '${support.path}/$coverArtworkStoreDirectoryName';
@@ -427,10 +422,7 @@ void main() {
   test(
     'clearing retires delayed SAF discoveries without awaiting native IO',
     () async {
-      final support = await Directory.systemTemp.createTemp(
-        'cover_clear_discovery_',
-      );
-      addTearDown(() => support.delete(recursive: true));
+      final support = await createTempTestDir('cover_clear_discovery_');
       final nativeImage = File('${support.path}/native.jpg');
       await nativeImage.writeAsBytes([0xff, 0xd8, 0xff, 0xd9]);
       const root = 'content://library/work';
@@ -493,10 +485,7 @@ void main() {
   test(
     'explicit directory refresh rescans images without invalidating cover bindings',
     () async {
-      final support = await Directory.systemTemp.createTemp(
-        'cover_directory_refresh_',
-      );
-      addTearDown(() => support.delete(recursive: true));
+      final support = await createTempTestDir('cover_directory_refresh_');
       final first = File('${support.path}/first.jpg');
       final next = File('${support.path}/next.jpg');
       await first.writeAsBytes([1, 2, 3]);
@@ -535,8 +524,7 @@ void main() {
   );
 
   test('verified warm covers perform no filesystem lookups', () async {
-    final support = await Directory.systemTemp.createTemp('cover_warm_no_io_');
-    addTearDown(() => support.delete(recursive: true));
+    final support = await createTempTestDir('cover_warm_no_io_');
     final track = _track(
       path: '${support.path}/voice.flac',
       groupKey: '',
@@ -738,10 +726,7 @@ void main() {
   test(
     'manual cached cover survives explicit cache clear and service recreation',
     () async {
-      final support = await Directory.systemTemp.createTemp(
-        'manual_cover_preserve_',
-      );
-      addTearDown(() => support.delete(recursive: true));
+      final support = await createTempTestDir('manual_cover_preserve_');
       final folder = '${support.path}${Platform.pathSeparator}work';
       final library = LibraryService()..addWatchedFolder(folder);
       final repository = _MemoryTestPersistenceRepository();
@@ -776,10 +761,7 @@ void main() {
   test(
     'clear waits for accepted cover writes and rejects later selections',
     () async {
-      final support = await Directory.systemTemp.createTemp(
-        'cover_write_clear_',
-      );
-      addTearDown(() => support.delete(recursive: true));
+      final support = await createTempTestDir('cover_write_clear_');
       final store = CoverArtworkStore(persistentDirectory: () async => support);
       final selected = (await store.putBytes(
         logicalKey: 'selected',
@@ -812,7 +794,7 @@ void main() {
       final clear = cache.clearPersistentCache(
         clearTemporaryCaches: () async {
           temporaryCleared = true;
-          final path = await details.loadCardCoverPath(target);
+          final path = (await details.loadCardCoverSelection(target)).path;
           expect(path, contains('portable_card_covers'));
           expect(await File(path!).exists(), isTrue);
           return 0;
@@ -831,7 +813,7 @@ void main() {
       releaseSave.complete();
       expect(await save, selected);
       await clear;
-      final preserved = (await details.loadCardCoverPath(target))!;
+      final preserved = (await details.loadCardCoverSelection(target)).path!;
       expect(await File(preserved).readAsBytes(), [0xff, 0xd8, 0xff, 0xd9]);
       expect(await File(selected).exists(), isFalse);
     },
@@ -840,10 +822,7 @@ void main() {
   test(
     'concurrent clear protects manual covers once and counts both caches',
     () async {
-      final support = await Directory.systemTemp.createTemp(
-        'cover_clear_manual_',
-      );
-      addTearDown(() => support.delete(recursive: true));
+      final support = await createTempTestDir('cover_clear_manual_');
       final store = CoverArtworkStore(persistentDirectory: () async => support);
       final selected = await store.putBytes(
         logicalKey: 'selected',
@@ -920,10 +899,7 @@ void main() {
   test(
     'failed temporary clear releases the gate and permits a fresh clear',
     () async {
-      final support = await Directory.systemTemp.createTemp(
-        'cover_clear_retry_',
-      );
-      addTearDown(() => support.delete(recursive: true));
+      final support = await createTempTestDir('cover_clear_retry_');
       final store = CoverArtworkStore(persistentDirectory: () async => support);
       final cover = await store.putBytes(
         logicalKey: 'generated',
@@ -969,10 +945,7 @@ void main() {
   test(
     'deleted persisted track artwork retires its resolved memory path',
     () async {
-      final directory = await Directory.systemTemp.createTemp(
-        'stored_cover_deleted_',
-      );
-      addTearDown(() => directory.delete(recursive: true));
+      final directory = await createTempTestDir('stored_cover_deleted_');
       final track = _track(
         path: '${directory.path}${Platform.pathSeparator}voice.flac',
         groupKey: '',
@@ -1208,10 +1181,7 @@ void main() {
   test(
     'cold track requests share lookup before the artwork store is ready',
     () async {
-      final directory = await Directory.systemTemp.createTemp(
-        'track_cover_lookup_',
-      );
-      addTearDown(() => directory.delete(recursive: true));
+      final directory = await createTempTestDir('track_cover_lookup_');
       final cover = await File(
         '${directory.path}/manual.jpg',
       ).writeAsBytes([1]);
@@ -2057,9 +2027,9 @@ void main() {
 
     expect(await first.futureForFolder(root), coverPath);
     expect(
-      await details.loadCardCoverPath(
+      (await details.loadCardCoverSelection(
         AudioDetailTarget.libraryRootFolder(root),
-      ),
+      )).path,
       coverPath,
     );
 
@@ -2848,10 +2818,7 @@ void main() {
   test(
     'video cover candidates reuse durable frames after service recreation',
     () async {
-      final directory = await Directory.systemTemp.createTemp(
-        'video_cover_reuse_',
-      );
-      addTearDown(() => directory.delete(recursive: true));
+      final directory = await createTempTestDir('video_cover_reuse_');
       final support = Directory('${directory.path}/support');
       final bridge = File('${directory.path}/frame.image');
       await bridge.writeAsBytes(<int>[1, 2, 3]);
@@ -3378,9 +3345,9 @@ void main() {
       expect(await automaticLookup, manualCover);
       expect(cache.resolvedForFolder(folder), manualCover);
       expect(
-        await details.loadCardCoverPath(
+        (await details.loadCardCoverSelection(
           AudioDetailTarget.libraryRootFolder(folder),
-        ),
+        )).path,
         manualCover,
       );
     },
@@ -3665,11 +3632,6 @@ class _MemoryAudioDetailCacheService extends AudioDetailCacheService {
     final key = _key(target);
     _cardCoverPaths[key] = path;
     _cardCoverSelections[key] = selected;
-  }
-
-  @override
-  Future<String?> loadCardCoverPath(AudioDetailTarget target) async {
-    return _cardCoverPaths[_key(target)];
   }
 
   @override

@@ -18,20 +18,19 @@ import '../../../../app/state/subtitle_settings_provider.dart';
 import '../../../../app/theme/app_styles.dart';
 import '../../../../core/media/music_track.dart';
 import '../../../../core/media/path_matcher.dart';
-import '../../../../core/media/subtitle_parser.dart';
 import '../../../../core/ui/ui_interaction_coordinator.dart';
 import '../../../../core/widgets/app_feedback.dart';
 import '../../../../core/widgets/app_buttons.dart';
 import '../../../../core/widgets/async_cover_image.dart';
 import '../../application/playback_facade.dart';
 import '../../application/playback_session_snapshot.dart';
-import '../../application/playback_subtitle_service.dart';
 import '../playback_error_text.dart';
 import '../playback_position_ui_gate.dart';
 import '../session_video_surface.dart';
 import '../session_video_viewport.dart';
 import 'playlist_shared_helpers.dart';
 import 'playlist_progress_widgets.dart';
+import 'playlist_subtitle_panel.dart';
 import 'playlist_transport_controls.dart';
 import 'session_detail_theme.dart';
 
@@ -1912,7 +1911,7 @@ class _SessionVideoFullscreenPageState
   }
 }
 
-class _FullscreenVideoSubtitleOverlay extends ConsumerStatefulWidget {
+class _FullscreenVideoSubtitleOverlay extends ConsumerWidget {
   const _FullscreenVideoSubtitleOverlay({
     required this.session,
     required this.positionGate,
@@ -1922,123 +1921,7 @@ class _FullscreenVideoSubtitleOverlay extends ConsumerStatefulWidget {
   final PlaybackPositionUiGate positionGate;
 
   @override
-  ConsumerState<_FullscreenVideoSubtitleOverlay> createState() =>
-      _FullscreenVideoSubtitleOverlayState();
-}
-
-class _FullscreenVideoSubtitleOverlayState
-    extends ConsumerState<_FullscreenVideoSubtitleOverlay> {
-  late final PlaybackSubtitleService _subtitleService;
-  SubtitleTrack? _subtitleTrack;
-  String? _loadedPath;
-  SubtitleCue? _lastCue;
-  String? _lastCueText;
-  String? _activeText;
-  int _loadGeneration = 0;
-
-  @override
-  void initState() {
-    super.initState();
-    widget.positionGate.addListener(_handlePositionTick);
-    _subtitleService = ref.read(playbackSubtitleServiceProvider)
-      ..addListener(_handleSubtitleServiceChanged);
-    _loadSubtitles();
-  }
-
-  @override
-  void didUpdateWidget(covariant _FullscreenVideoSubtitleOverlay oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (oldWidget.positionGate != widget.positionGate) {
-      oldWidget.positionGate.removeListener(_handlePositionTick);
-      widget.positionGate.addListener(_handlePositionTick);
-    }
-    if (oldWidget.session.id != widget.session.id ||
-        _loadedPath != widget.session.currentTrackPath) {
-      _loadSubtitles();
-    }
-  }
-
-  @override
-  void dispose() {
-    _loadGeneration++;
-    _subtitleService.removeListener(_handleSubtitleServiceChanged);
-    widget.positionGate.removeListener(_handlePositionTick);
-    super.dispose();
-  }
-
-  void _loadSubtitles() {
-    final generation = ++_loadGeneration;
-    final trackPath = widget.session.currentTrackPath;
-    _loadedPath = trackPath;
-    if (trackPath.isEmpty) {
-      _lastCue = null;
-      _lastCueText = null;
-      if (_subtitleTrack != null || _activeText != null) {
-        setState(() {
-          _subtitleTrack = null;
-          _activeText = null;
-        });
-      }
-      return;
-    }
-    if (_subtitleService.hasResult(trackPath)) {
-      _applyTrack(trackPath, _subtitleService.trackSync(trackPath));
-      return;
-    }
-    unawaited(
-      _subtitleService.load(trackPath).then((track) {
-        if (!mounted || generation != _loadGeneration) return;
-        _applyTrack(trackPath, track);
-      }),
-    );
-  }
-
-  void _handleSubtitleServiceChanged() {
-    if (!mounted) return;
-    final trackPath = widget.session.currentTrackPath;
-    if (trackPath.isEmpty) return;
-    if (_subtitleService.hasResult(trackPath)) {
-      final updated = _subtitleService.trackSync(trackPath);
-      if (!identical(_subtitleTrack, updated) ||
-          _subtitleTrack?.offset != updated?.offset) {
-        _applyTrack(trackPath, updated);
-      }
-    } else if (!_subtitleService.isLoading(trackPath)) {
-      _loadSubtitles();
-    }
-  }
-
-  void _applyTrack(String trackPath, SubtitleTrack? track) {
-    if (!mounted || _loadedPath != trackPath) return;
-    final nextText = _cueTextAt(track, widget.positionGate.value.position);
-    if (identical(_subtitleTrack, track) && _activeText == nextText) return;
-    setState(() {
-      _subtitleTrack = track;
-      _activeText = nextText;
-    });
-  }
-
-  void _handlePositionTick() {
-    final nextText = _cueTextAt(
-      _subtitleTrack,
-      widget.positionGate.value.position,
-    );
-    if (_activeText == nextText) return;
-    setState(() => _activeText = nextText);
-  }
-
-  String? _cueTextAt(SubtitleTrack? track, Duration position) {
-    final cue = track?.cueAt(position);
-    if (identical(cue, _lastCue)) return _lastCueText;
-    _lastCue = cue;
-    final raw = cue?.text.trim();
-    _lastCueText = (raw == null || raw.isEmpty) ? null : raw;
-    return _lastCueText;
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final text = _activeText;
+  Widget build(BuildContext context, WidgetRef ref) {
     final styleState = ref.watch(
       subtitleSettingsProvider.select(
         (state) => (
@@ -2053,65 +1936,69 @@ class _FullscreenVideoSubtitleOverlayState
     );
     final resolvedTextColor = styleState.fontColor ?? Colors.white;
     final resolvedBgColor = styleState.backgroundColor ?? Colors.black;
-    return Center(
-      child: AnimatedSwitcher(
-        duration: MediaQuery.disableAnimationsOf(context)
-            ? Duration.zero
-            : const Duration(milliseconds: 140),
-        switchInCurve: Curves.easeOutCubic,
-        switchOutCurve: Curves.easeInCubic,
-        child: text == null
-            ? const SizedBox.shrink(
-                key: ValueKey<String>('fullscreen_video_subtitle_empty'),
-              )
-            : ConstrainedBox(
-                key: ValueKey<String>('fullscreen_video_subtitle_$text'),
-                constraints: const BoxConstraints(maxWidth: 720),
-                child: DecoratedBox(
-                  key: const ValueKey<String>(
-                    'fullscreen_video_subtitle_overlay',
-                  ),
-                  decoration: BoxDecoration(
-                    color: resolvedBgColor.withValues(
-                      alpha: styleState.backgroundOpacity.clamp(0.0, 1.0),
+    return PlaybackSubtitleCueBuilder(
+      session: session,
+      positionGate: positionGate,
+      builder: (context, text) => Center(
+        child: AnimatedSwitcher(
+          duration: MediaQuery.disableAnimationsOf(context)
+              ? Duration.zero
+              : const Duration(milliseconds: 140),
+          switchInCurve: Curves.easeOutCubic,
+          switchOutCurve: Curves.easeInCubic,
+          child: text == null
+              ? const SizedBox.shrink(
+                  key: ValueKey<String>('fullscreen_video_subtitle_empty'),
+                )
+              : ConstrainedBox(
+                  key: ValueKey<String>('fullscreen_video_subtitle_$text'),
+                  constraints: const BoxConstraints(maxWidth: 720),
+                  child: DecoratedBox(
+                    key: const ValueKey<String>(
+                      'fullscreen_video_subtitle_overlay',
                     ),
-                    borderRadius: BorderRadius.circular(10),
-                    border: styleState.borderDepth > 0
-                        ? Border.all(
-                            color: const Color(0x40FFFFFF),
-                            width: (styleState.borderDepth * 4).clamp(
-                              0.5,
-                              8.0,
-                            ),
-                          )
-                        : null,
-                  ),
-                  child: Padding(
-                    padding: EdgeInsets.symmetric(
-                      horizontal: 14 + styleState.borderDepth * 4,
-                      vertical: 6 + styleState.borderDepth * 2,
+                    decoration: BoxDecoration(
+                      color: resolvedBgColor.withValues(
+                        alpha: styleState.backgroundOpacity.clamp(0.0, 1.0),
+                      ),
+                      borderRadius: BorderRadius.circular(10),
+                      border: styleState.borderDepth > 0
+                          ? Border.all(
+                              color: const Color(0x40FFFFFF),
+                              width: (styleState.borderDepth * 4).clamp(
+                                0.5,
+                                8.0,
+                              ),
+                            )
+                          : null,
                     ),
-                    child: Text(
-                      text,
-                      textAlign: TextAlign.center,
-                      maxLines: 3,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        color: resolvedTextColor,
-                        fontSize: styleState.fontSize.clamp(13.0, 28.0),
-                        fontFamily: styleState.fontFamily.isEmpty
-                            ? null
-                            : styleState.fontFamily,
-                        fontWeight: FontWeight.w600,
-                        height: 1.35,
-                        shadows: const [
-                          Shadow(blurRadius: 4, offset: Offset(0, 1)),
-                        ],
+                    child: Padding(
+                      padding: EdgeInsets.symmetric(
+                        horizontal: 14 + styleState.borderDepth * 4,
+                        vertical: 6 + styleState.borderDepth * 2,
+                      ),
+                      child: Text(
+                        text,
+                        textAlign: TextAlign.center,
+                        maxLines: 3,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          color: resolvedTextColor,
+                          fontSize: styleState.fontSize.clamp(13.0, 28.0),
+                          fontFamily: styleState.fontFamily.isEmpty
+                              ? null
+                              : styleState.fontFamily,
+                          fontWeight: FontWeight.w600,
+                          height: 1.35,
+                          shadows: const [
+                            Shadow(blurRadius: 4, offset: Offset(0, 1)),
+                          ],
+                        ),
                       ),
                     ),
                   ),
                 ),
-              ),
+        ),
       ),
     );
   }

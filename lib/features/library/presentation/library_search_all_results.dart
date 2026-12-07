@@ -328,12 +328,14 @@ class _LibrarySearchAllResultsState
     final Widget content;
     if (result == null) {
       content = hasCurrentError
-          ? AppErrorState(
+          ? AppEmptyState(
               key: const ValueKey<String>('library_search_error'),
+              icon: Icons.error_outline_rounded,
               title: i18n.tr('error'),
               message: i18n.tr('operation_failed_retry'),
-              retryLabel: i18n.tr('retry'),
-              onRetry: _retrySearch,
+              actionLabel: i18n.tr('retry'),
+              onAction: _retrySearch,
+              actionIcon: Icons.refresh_rounded,
             )
           : const SizedBox.shrink();
     } else if (result.tree.isEmpty) {

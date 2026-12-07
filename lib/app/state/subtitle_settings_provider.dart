@@ -14,7 +14,6 @@ final subtitleSettingsProvider =
 class SubtitleSettingsState implements SubtitleWindowVisualStyle {
   final Map<String, bool> showSubtitlesMap;
   final Map<String, bool> globalSubtitlesMap;
-  final Map<String, double> positions;
 
   @override
   final String fontFamily;
@@ -33,7 +32,6 @@ class SubtitleSettingsState implements SubtitleWindowVisualStyle {
   SubtitleSettingsState({
     Map<String, bool> showSubtitlesMap = const {},
     Map<String, bool> globalSubtitlesMap = const {},
-    Map<String, double> positions = const {},
     this.fontFamily = '',
     this.fontColor,
     double backgroundOpacity = 0.2,
@@ -47,8 +45,7 @@ class SubtitleSettingsState implements SubtitleWindowVisualStyle {
        borderDepth = borderDepth.isFinite ? borderDepth.clamp(0.0, 1.0) : 0.5,
        fontSize = fontSize.isFinite ? fontSize.clamp(12.0, 32.0) : 16,
        showSubtitlesMap = immutableMap(showSubtitlesMap),
-       globalSubtitlesMap = immutableMap(globalSubtitlesMap),
-       positions = immutableMap(positions);
+       globalSubtitlesMap = immutableMap(globalSubtitlesMap);
 
   bool isShowEnabled(String sessionId) => showSubtitlesMap[sessionId] ?? true;
   bool isGlobalEnabled(String sessionId) =>
@@ -57,7 +54,6 @@ class SubtitleSettingsState implements SubtitleWindowVisualStyle {
   SubtitleSettingsState copyWith({
     Map<String, bool>? showSubtitlesMap,
     Map<String, bool>? globalSubtitlesMap,
-    Map<String, double>? positions,
     String? fontFamily,
     Color? fontColor,
     double? backgroundOpacity,
@@ -71,7 +67,6 @@ class SubtitleSettingsState implements SubtitleWindowVisualStyle {
     return SubtitleSettingsState(
       showSubtitlesMap: showSubtitlesMap ?? this.showSubtitlesMap,
       globalSubtitlesMap: globalSubtitlesMap ?? this.globalSubtitlesMap,
-      positions: positions ?? this.positions,
       fontFamily: fontFamily ?? this.fontFamily,
       fontColor: clearFontColor ? null : (fontColor ?? this.fontColor),
       backgroundOpacity: backgroundOpacity ?? this.backgroundOpacity,
@@ -170,16 +165,6 @@ class SubtitleSettingsNotifier extends Notifier<SubtitleSettingsState>
       if (parts.length == 2) globalMap[parts[0]] = parts[1] == 'true';
     }
 
-    final positionsList =
-        await AppPreferences.getStringList('subtitle_positions') ?? [];
-    final Map<String, double> positions = {};
-    for (var p in positionsList) {
-      final parts = p.split('|');
-      if (parts.length == 2) {
-        positions[parts[0]] = double.tryParse(parts[1]) ?? -1.0;
-      }
-    }
-
     final opacityStr = await AppPreferences.getString(
       'subtitle_background_opacity',
     );
@@ -215,7 +200,6 @@ class SubtitleSettingsNotifier extends Notifier<SubtitleSettingsState>
     return SubtitleSettingsState(
       showSubtitlesMap: showMap,
       globalSubtitlesMap: globalMap,
-      positions: positions,
       fontFamily: fontFamily,
       fontColor: fontColor,
       backgroundOpacity: backgroundOpacity,
@@ -339,17 +323,10 @@ class SubtitleSettingsNotifier extends Notifier<SubtitleSettingsState>
       newGlobalMap[sessionId] = false;
     }
 
-    var newPositions = state.positions;
-    if (next) {
-      newPositions = Map<String, double>.from(state.positions);
-      newPositions.remove(sessionId);
-    }
-
     _invalidatePendingLoad();
     state = state.copyWith(
       showSubtitlesMap: newShowMap,
       globalSubtitlesMap: newGlobalMap,
-      positions: newPositions,
     );
 
     final strList = newShowMap.entries
@@ -362,13 +339,6 @@ class SubtitleSettingsNotifier extends Notifier<SubtitleSettingsState>
           .map((e) => '${e.key}|${e.value}')
           .toList();
       _persistStringList('subtitle_global_map', globalList);
-    }
-
-    if (next) {
-      final posList = newPositions.entries
-          .map((e) => '${e.key}|${e.value}')
-          .toList();
-      _persistStringList('subtitle_positions', posList);
     }
   }
 
@@ -413,39 +383,6 @@ class SubtitleSettingsNotifier extends Notifier<SubtitleSettingsState>
         .map((e) => '${e.key}|${e.value}')
         .toList();
     _persistStringList('subtitle_global_map', globalList);
-  }
-
-  void turnOffAllSubtitles(Iterable<String> activeSessionIds) {
-    final sessionIds = <String>{
-      ...activeSessionIds.where((id) => id.isNotEmpty),
-      ...state.showSubtitlesMap.keys,
-      ...state.globalSubtitlesMap.keys,
-    };
-    final showSubtitlesMap = <String, bool>{
-      for (final sessionId in sessionIds) sessionId: false,
-    };
-    _invalidatePendingLoad();
-    state = state.copyWith(
-      showSubtitlesMap: showSubtitlesMap,
-      globalSubtitlesMap: const <String, bool>{},
-    );
-    _persistStringList(
-      'subtitle_show_map',
-      showSubtitlesMap.entries
-          .map((entry) => '${entry.key}|${entry.value}')
-          .toList(),
-    );
-    _persistStringList('subtitle_global_map', const <String>[]);
-  }
-
-  void updatePosition(String sessionId, double y) {
-    final newPos = Map<String, double>.from(state.positions);
-    newPos[sessionId] = y;
-    _invalidatePendingLoad();
-    state = state.copyWith(positions: newPos);
-
-    final strList = newPos.entries.map((e) => '${e.key}|${e.value}').toList();
-    _persistStringList('subtitle_positions', strList);
   }
 
   void setFontFamily(String fontFamily) {

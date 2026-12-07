@@ -37,23 +37,13 @@ List<Widget> _buildSettingsUpdateSection({
             );
           },
         ),
-        Consumer(
-          builder: (context, ref, _) {
-            final autoCheckUpdates = ref.watch(
-              settingsStateProvider.select(
-                (s) => s.value?.autoCheckUpdates ?? false,
-              ),
-            );
-            return SwitchListTile(
-              value: autoCheckUpdates,
-              onChanged: (value) => _saveSettingsSwitch(
-                context,
-                () => settings.setAutoCheckUpdates(value),
-              ),
-              title: _settingsTitle(i18n.tr('auto_check_updates')),
-              secondary: _settingsIcon(Icons.update_rounded, cs.primary),
-            );
-          },
+        _settingsSwitchTile(
+          title: i18n.tr('auto_check_updates'),
+          icon: Icons.update_rounded,
+          iconColor: cs.primary,
+          select: (s) => s?.autoCheckUpdates ?? false,
+          onSave: settings.setAutoCheckUpdates,
+          contentPadding: null,
         ),
       ],
     ),

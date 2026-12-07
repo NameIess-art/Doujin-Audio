@@ -33,13 +33,6 @@ class TimerRuntimeCalculator {
         hasPausedByTimerSessionIds;
   }
 
-  bool hasPendingAutoResume({
-    required DateTime? autoResumeAt,
-    required bool hasPausedByTimerSessionIds,
-  }) {
-    return autoResumeAt != null && hasPausedByTimerSessionIds;
-  }
-
   DateTime? autoResumeCountdownTarget({
     required bool timerExpired,
     required bool autoResumeEnabled,

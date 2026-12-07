@@ -1,3 +1,4 @@
+import 'support/test_helpers.dart';
 import 'package:doujin_audio/app/presentation/app_dock_panel.dart';
 import 'package:doujin_audio/app/theme/app_design_tokens.dart';
 import 'package:doujin_audio/app/theme/app_styles.dart';
@@ -77,21 +78,18 @@ void main() {
               find.byKey(boundaryKey),
             );
             final image = await boundary.toImage();
-            try {
-              final bytes = (await image.toByteData())!;
-              return points.map((point) {
-                final i =
-                    (point.dy.floor() * image.width + point.dx.floor()) * 4;
-                return Color.fromARGB(
-                  bytes.getUint8(i + 3),
-                  bytes.getUint8(i),
-                  bytes.getUint8(i + 1),
-                  bytes.getUint8(i + 2),
-                );
-              }).toList();
-            } finally {
-              image.dispose();
-            }
+            addTearDown(() => image.dispose());
+            final bytes = (await image.toByteData())!;
+            return points.map((point) {
+              final i =
+                  (point.dy.floor() * image.width + point.dx.floor()) * 4;
+              return Color.fromARGB(
+                bytes.getUint8(i + 3),
+                bytes.getUint8(i),
+                bytes.getUint8(i + 1),
+                bytes.getUint8(i + 2),
+              );
+            }).toList();
           });
           expect(colors, [headerColor, dockColor]);
         }
@@ -116,10 +114,7 @@ void main() {
         expect(tester.getRect(find.byType(TopPageHeader)), headerBounds);
         expect(tester.getRect(find.byType(AppDockPanel)), dockBounds);
       },
-      variant: const TargetPlatformVariant({
-        TargetPlatform.android,
-        TargetPlatform.windows,
-      }),
+      variant: kBothPlatforms,
     );
 
     testWidgets('dock keeps bounds and interactive foreground in $brightness', (

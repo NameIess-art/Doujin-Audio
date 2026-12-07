@@ -49,11 +49,9 @@ void main() {
       await fixture.catalog.started.future;
       expect(repository.trackReads, 0);
       expect(fixture.catalog.requests, 1);
-      expect(fixture.controller.isLoadingSearchSuggestions, isTrue);
       fixture.catalog.response.complete(suggestions('Live'));
       await load;
       expect(fixture.controller.searchSuggestions.voiceActors, ['Live voice']);
-      expect(fixture.controller.isLoadingSearchSuggestions, isFalse);
       final cache = await AsmrPreferencesStore(
         repository: repository,
       ).loadSearchSuggestions();

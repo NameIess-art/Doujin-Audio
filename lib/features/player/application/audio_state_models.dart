@@ -200,13 +200,11 @@ class TimerStateSliceData {
 class NotificationState {
   const NotificationState({
     this.focusedSessionId,
-    this.notificationsDismissedWhilePaused = false,
     this.notificationActionRefreshPending = false,
     this.activeQueueLength = 0,
   });
 
   final String? focusedSessionId;
-  final bool notificationsDismissedWhilePaused;
   final bool notificationActionRefreshPending;
   final int activeQueueLength;
 
@@ -214,8 +212,6 @@ class NotificationState {
   bool operator ==(Object other) {
     return other is NotificationState &&
         other.focusedSessionId == focusedSessionId &&
-        other.notificationsDismissedWhilePaused ==
-            notificationsDismissedWhilePaused &&
         other.notificationActionRefreshPending ==
             notificationActionRefreshPending &&
         other.activeQueueLength == activeQueueLength;
@@ -224,7 +220,6 @@ class NotificationState {
   @override
   int get hashCode => Object.hash(
     focusedSessionId,
-    notificationsDismissedWhilePaused,
     notificationActionRefreshPending,
     activeQueueLength,
   );

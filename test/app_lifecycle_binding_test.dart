@@ -42,8 +42,7 @@ void main() {
         addTearDown(graph.runtime.dispose);
         await graph.runtime.start();
 
-        final directory = await Directory.systemTemp.createTemp('resume_batch');
-        addTearDown(() => directory.delete(recursive: true));
+        final directory = await createTempTestDir('resume_batch');
         final media = await File.fromUri(
           directory.uri.resolve('background.mp3'),
         ).create();
@@ -122,8 +121,7 @@ void main() {
       addTearDown(() => debugDefaultTargetPlatformOverride = null);
       final database = await AppRuntimeTestFixture.installSharedDatabase();
       addTearDown(() => AppRuntimeTestFixture.disposeSharedDatabase(database));
-      final directory = await Directory.systemTemp.createTemp('resume_cleanup');
-      addTearDown(() => directory.delete(recursive: true));
+      final directory = await createTempTestDir('resume_cleanup');
       final media = await File.fromUri(
         directory.uri.resolve('deleted.mp3'),
       ).create();
@@ -185,10 +183,7 @@ void main() {
         );
         addTearDown(graph.runtime.dispose);
         await graph.runtime.start();
-        final directory = await Directory.systemTemp.createTemp(
-          'background_resume',
-        );
-        addTearDown(() => directory.delete(recursive: true));
+        final directory = await createTempTestDir('background_resume');
         final tracks = [
           for (final name in ['first', 'second'])
             testMusicTrack(

@@ -1,6 +1,6 @@
+import 'support/test_helpers.dart';
 import 'dart:async';
 
-import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:doujin_audio/core/media/music_track.dart';
 import 'package:doujin_audio/core/platform/power_platform_service.dart';
@@ -189,10 +189,7 @@ void main() {
         await timer.dispose();
         disposed = true;
       },
-      variant: const TargetPlatformVariant({
-        TargetPlatform.android,
-        TargetPlatform.windows,
-      }),
+      variant: kBothPlatforms,
     );
   }
 
@@ -235,7 +232,7 @@ void main() {
       expect(changes, changesAtDisposal);
       expect(service.pausedByTimerSessionIds, isEmpty);
     },
-    variant: const TargetPlatformVariant({TargetPlatform.windows}),
+    variant: kWindowsPlatform,
   );
 
   test(

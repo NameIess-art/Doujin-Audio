@@ -17,6 +17,14 @@ import 'library_edit_tree_projection.dart';
 
 const double _libraryEditRowMinHeight = 64;
 
+typedef _LibraryEditTrackKey = ({String libraryPath, String trackPath});
+typedef _LibraryEditTrackViewState = ({
+  String title,
+  bool explicitExcluded,
+  bool muted,
+  bool inheritedExcluded,
+});
+
 final _libraryEditTrackViewStateProvider = Provider.autoDispose
     .family<_LibraryEditTrackViewState, _LibraryEditTrackKey>((ref, key) {
       ref.watch(
@@ -32,7 +40,7 @@ final _libraryEditTrackViewStateProvider = Provider.autoDispose
           ? track!.displayName
           : persistedDisplayName ??
                 PathDisplay.fileName(key.trackPath, withoutExtension: true);
-      return _LibraryEditTrackViewState(
+      return (
         title: title,
         explicitExcluded: libraryService.isLibraryTrackExplicitlyExcluded(
           key.libraryPath,
@@ -48,50 +56,6 @@ final _libraryEditTrackViewStateProvider = Provider.autoDispose
         ),
       );
     });
-
-class _LibraryEditTrackKey {
-  const _LibraryEditTrackKey(this.libraryPath, this.trackPath);
-
-  final String libraryPath;
-  final String trackPath;
-
-  @override
-  bool operator ==(Object other) {
-    return other is _LibraryEditTrackKey &&
-        other.libraryPath == libraryPath &&
-        other.trackPath == trackPath;
-  }
-
-  @override
-  int get hashCode => Object.hash(libraryPath, trackPath);
-}
-
-class _LibraryEditTrackViewState {
-  const _LibraryEditTrackViewState({
-    required this.title,
-    required this.explicitExcluded,
-    required this.muted,
-    required this.inheritedExcluded,
-  });
-
-  final String title;
-  final bool explicitExcluded;
-  final bool muted;
-  final bool inheritedExcluded;
-
-  @override
-  bool operator ==(Object other) {
-    return other is _LibraryEditTrackViewState &&
-        other.title == title &&
-        other.explicitExcluded == explicitExcluded &&
-        other.muted == muted &&
-        other.inheritedExcluded == inheritedExcluded;
-  }
-
-  @override
-  int get hashCode =>
-      Object.hash(title, explicitExcluded, muted, inheritedExcluded);
-}
 
 class LibraryEditTreeList extends ConsumerStatefulWidget {
   const LibraryEditTreeList({
@@ -492,9 +456,10 @@ class _LibraryEditTrackTile extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final viewState = ref.watch(
-      _libraryEditTrackViewStateProvider(
-        _LibraryEditTrackKey(libraryPath, trackPath),
-      ),
+      _libraryEditTrackViewStateProvider((
+        libraryPath: libraryPath,
+        trackPath: trackPath,
+      )),
     );
     final libraryFacade = ref.read(libraryFacadeProvider);
     final cs = Theme.of(context).colorScheme;

@@ -1703,7 +1703,7 @@ void main() {
         );
         await tester.runAsync(runtimeGraph.runtime.dispose);
       },
-      variant: TargetPlatformVariant.only(TargetPlatform.windows),
+      variant: kWindowsPlatform,
     );
 
     test('sessionById returns null for unknown id', () {
@@ -2160,7 +2160,7 @@ void main() {
       addTearDown(second.shutdown);
 
       final secondStates = <PlayerState>[];
-      second.stateStream.listen(secondStates.add);
+      second.stateTransitionStream.listen((t) => secondStates.add(t.state));
 
       first.applyNativeSnapshot(
         NativePlaybackSnapshot(
@@ -2200,7 +2200,7 @@ void main() {
       addTearDown(session.shutdown);
 
       final states = <PlayerState>[];
-      session.stateStream.listen(states.add);
+      session.stateTransitionStream.listen((t) => states.add(t.state));
 
       session.setOptimisticState(
         playing: true,

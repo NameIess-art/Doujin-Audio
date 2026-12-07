@@ -1,3 +1,4 @@
+import 'support/test_helpers.dart';
 import 'dart:async';
 
 import 'package:doujin_audio/app/theme/app_design_tokens.dart';
@@ -68,10 +69,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.byType(AppGlassSurface), findsNothing);
     },
-    variant: const TargetPlatformVariant({
-      TargetPlatform.android,
-      TargetPlatform.windows,
-    }),
+    variant: kBothPlatforms,
   );
 
   for (final brightness in Brightness.values) {
@@ -136,10 +134,7 @@ void main() {
         await tester.pumpAndSettle();
         expect(find.byType(AppGlassSurface), findsNothing);
       },
-      variant: const TargetPlatformVariant({
-        TargetPlatform.android,
-        TargetPlatform.windows,
-      }),
+      variant: kBothPlatforms,
     );
   }
   testWidgets('hidden refresh releases deferred updates on other pages', (

@@ -24,52 +24,48 @@ void main() {
         httpClientFactory: () =>
             throw StateError('HLS must not download the manifest as audio'),
       );
-      try {
-        final outputs = <String>[];
-        for (final start in [0, 1000]) {
-          final reference = PlaybackMediaReference(
-            streamUrl: 'https://v.weeab0o.xyz/work/audio.m3u8',
-            startMs: start,
-            endMs: start + 1000,
-          );
-          final track = _track(reference.logicalUrl, fileSizeBytes: 999999);
-          final output = await service.cacheTrack(
-          track, playedPath: reference.streamUrl,
+      addTearDown(() async { await service.dispose(); await directory.delete(recursive: true); });
+      final outputs = <String>[];
+      for (final start in [0, 1000]) {
+        final reference = PlaybackMediaReference(
+          streamUrl: 'https://v.weeab0o.xyz/work/audio.m3u8',
+          startMs: start,
+          endMs: start + 1000,
         );
-          expect(output, endsWith('.m4a'));
-          expect(await File(output!).readAsBytes(), _hlsAudio);
-          expect(await service.cacheTrack(track), output);
-          outputs.add(output);
-        }
-        expect(outputs.toSet(), hasLength(2));
-        expect(transfer.references.map((reference) => reference.startMs), [
-          0,
-          1000,
-        ]);
-        expect(
-          transfer.references.every(
-            (reference) =>
-                reference.httpHeaders['Referer'] == 'https://japaneseasmr.com/',
-          ),
-          isTrue,
-        );
-        await File(
-          outputs.first,
-        ).writeAsString('#EXTM3U\nhttps://cdn.invalid/segment.ts');
-        await service.cacheTrack(
-          _track(
-            const PlaybackMediaReference(
-              streamUrl: 'https://v.weeab0o.xyz/work/audio.m3u8',
-              endMs: 1000,
-            ).logicalUrl,
-          ),
-        );
-        expect(transfer.references, hasLength(3));
-        expect(await File(outputs.first).readAsBytes(), _hlsAudio);
-      } finally {
-        await service.dispose();
-        await directory.delete(recursive: true);
+        final track = _track(reference.logicalUrl, fileSizeBytes: 999999);
+        final output = await service.cacheTrack(
+        track, playedPath: reference.streamUrl,
+      );
+        expect(output, endsWith('.m4a'));
+        expect(await File(output!).readAsBytes(), _hlsAudio);
+        expect(await service.cacheTrack(track), output);
+        outputs.add(output);
       }
+      expect(outputs.toSet(), hasLength(2));
+      expect(transfer.references.map((reference) => reference.startMs), [
+        0,
+        1000,
+      ]);
+      expect(
+        transfer.references.every(
+          (reference) =>
+              reference.httpHeaders['Referer'] == 'https://japaneseasmr.com/',
+        ),
+        isTrue,
+      );
+      await File(
+        outputs.first,
+      ).writeAsString('#EXTM3U\nhttps://cdn.invalid/segment.ts');
+      await service.cacheTrack(
+        _track(
+          const PlaybackMediaReference(
+            streamUrl: 'https://v.weeab0o.xyz/work/audio.m3u8',
+            endMs: 1000,
+          ).logicalUrl,
+        ),
+      );
+      expect(transfer.references, hasLength(3));
+      expect(await File(outputs.first).readAsBytes(), _hlsAudio);
     },
   );
 
@@ -85,19 +81,15 @@ void main() {
         temporaryDirectory: () async => directory,
         hlsAudioTransfer: transfer,
       );
-      try {
-        final caching = service.cacheTrack(
-          _track('https://media.test/audio.m3u8'),
-        );
-        await started.future;
-        await service.dispose();
-        expect(await caching, isNull);
-        expect(transfer.cancelled, isTrue);
-        expect(directory.listSync(recursive: true).whereType<File>(), isEmpty);
-      } finally {
-        await service.dispose();
-        await directory.delete(recursive: true);
-      }
+      addTearDown(() async { await service.dispose(); await directory.delete(recursive: true); });
+      final caching = service.cacheTrack(
+        _track('https://media.test/audio.m3u8'),
+      );
+      await started.future;
+      await service.dispose();
+      expect(await caching, isNull);
+      expect(transfer.cancelled, isTrue);
+      expect(directory.listSync(recursive: true).whereType<File>(), isEmpty);
     },
   );
 

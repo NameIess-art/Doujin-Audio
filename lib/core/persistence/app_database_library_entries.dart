@@ -122,11 +122,8 @@ void _changeLibraryEntryPaths(
 }) {
   final root = PathMatcher.normalize(libraryPath);
   final paths = entryPaths.map(PathMatcher.normalize).toSet().toList();
-  for (var start = 0; start < paths.length; start += _sqliteInClauseBatchSize) {
-    final end = (start + _sqliteInClauseBatchSize).clamp(0, paths.length);
-    final chunk = paths.sublist(start, end);
-    final placeholders = List.filled(chunk.length, '?').join(', ');
-    final where = 'library_path = ? AND path IN ($placeholders)';
+  for (final chunk in _stringChunks(paths)) {
+    final where = 'library_path = ? AND path IN (${_sqlPlaceholders(chunk.length)})';
     final args = [root, ...chunk];
     if (state == null) {
       batch.delete('library_entries', where: where, whereArgs: args);

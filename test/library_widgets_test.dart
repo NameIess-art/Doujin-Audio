@@ -16,7 +16,6 @@ import 'package:doujin_audio/core/widgets/scroll_activity_gate.dart';
 import 'package:doujin_audio/app/theme/app_styles.dart';
 import 'package:doujin_audio/features/library/presentation/library_search_page.dart';
 import 'package:doujin_audio/features/library/presentation/library_search_all_results.dart';
-import 'package:doujin_audio/features/library/presentation/library_tab_category_widgets.dart';
 import 'package:doujin_audio/features/library/presentation/library_tab_tree_widgets.dart';
 import 'package:doujin_audio/features/library/presentation/library_tab_empty_scan.dart';
 import 'package:doujin_audio/features/library/presentation/library_view_models.dart';
@@ -375,10 +374,7 @@ void main() {
     testWidgets(
       'library transitions retain cards while data theme and width stay reactive on $platform',
       (tester) async {
-        tester.view.devicePixelRatio = 1;
-        tester.view.physicalSize = const Size(450, 650);
-        addTearDown(tester.view.resetDevicePixelRatio);
-        addTearDown(tester.view.resetPhysicalSize);
+        setTestViewport(tester, const Size(450, 650));
         final fixture = AppRuntimeWidgetTestFixture(
           coverArtworkCacheService: _NoCoverArtworkCacheService(),
         );
@@ -810,10 +806,7 @@ void main() {
       expect(held, [folder]);
       await tester.pumpWidget(const SizedBox.shrink());
     },
-    variant: const TargetPlatformVariant({
-      TargetPlatform.android,
-      TargetPlatform.windows,
-    }),
+    variant: kBothPlatforms,
   );
 
   for (final platform in [TargetPlatform.android, TargetPlatform.windows]) {
@@ -821,10 +814,7 @@ void main() {
       testWidgets(
         'library column resize preserves the first painted anchor (fixed=$fixedExtent) on $platform',
         (tester) async {
-          tester.view.devicePixelRatio = 1;
-          tester.view.physicalSize = const Size(1280, 650);
-          addTearDown(tester.view.resetDevicePixelRatio);
-          addTearDown(tester.view.resetPhysicalSize);
+          setTestViewport(tester, const Size(1280, 650));
           final fixture = AppRuntimeWidgetTestFixture(
             coverArtworkCacheService: _NoCoverArtworkCacheService(),
           );
@@ -1007,10 +997,7 @@ void main() {
   testWidgets(
     'library fixed rows skip intermediate cards and keep scrolling surfaces simple',
     (tester) async {
-      tester.view.devicePixelRatio = 1;
-      tester.view.physicalSize = const Size(450, 650);
-      addTearDown(tester.view.resetDevicePixelRatio);
-      addTearDown(tester.view.resetPhysicalSize);
+      setTestViewport(tester, const Size(450, 650));
       final fixture = AppRuntimeWidgetTestFixture(
         coverArtworkCacheService: _NoCoverArtworkCacheService(),
       );
@@ -1100,19 +1087,13 @@ void main() {
       expect(tester.takeException(), isNull);
       await tester.pumpWidget(const SizedBox.shrink());
     },
-    variant: const TargetPlatformVariant({
-      TargetPlatform.android,
-      TargetPlatform.windows,
-    }),
+    variant: kBothPlatforms,
   );
 
   testWidgets(
     'library fixed rows preserve delete undo and committed row states',
     (tester) async {
-      tester.view.devicePixelRatio = 1;
-      tester.view.physicalSize = const Size(450, 650);
-      addTearDown(tester.view.resetDevicePixelRatio);
-      addTearDown(tester.view.resetPhysicalSize);
+      setTestViewport(tester, const Size(450, 650));
       final fixture = AppRuntimeWidgetTestFixture(
         coverArtworkCacheService: _NoCoverArtworkCacheService(),
       );
@@ -1244,10 +1225,7 @@ void main() {
       expect(tester.takeException(), isNull);
       await tester.pumpWidget(const SizedBox.shrink());
     },
-    variant: const TargetPlatformVariant({
-      TargetPlatform.android,
-      TargetPlatform.windows,
-    }),
+    variant: kBothPlatforms,
   );
 
   testWidgets('entering selection retains a collapsed library projection', (
@@ -1304,10 +1282,7 @@ void main() {
   testWidgets(
     'library fixed rows retain selection reorder and scroll anchors',
     (tester) async {
-      tester.view.devicePixelRatio = 1;
-      tester.view.physicalSize = const Size(450, 650);
-      addTearDown(tester.view.resetDevicePixelRatio);
-      addTearDown(tester.view.resetPhysicalSize);
+      setTestViewport(tester, const Size(450, 650));
       final fixture = AppRuntimeWidgetTestFixture(
         coverArtworkCacheService: _NoCoverArtworkCacheService(),
       );
@@ -1405,7 +1380,7 @@ void main() {
       expect(tester.takeException(), isNull);
       await tester.pumpWidget(const SizedBox.shrink());
     },
-    variant: TargetPlatformVariant.only(TargetPlatform.windows),
+    variant: kWindowsPlatform,
   );
 
   for (final platform in [TargetPlatform.android, TargetPlatform.windows]) {
@@ -1611,10 +1586,7 @@ void main() {
       expectCompletedFade(rowFade());
       await tester.pumpWidget(const SizedBox.shrink());
     },
-    variant: const TargetPlatformVariant({
-      TargetPlatform.android,
-      TargetPlatform.windows,
-    }),
+    variant: kBothPlatforms,
   );
 
   testWidgets(
@@ -1652,7 +1624,7 @@ void main() {
       await tester.pumpWidget(const SizedBox.shrink());
       await tester.pump(const Duration(seconds: 1));
     },
-    variant: TargetPlatformVariant.only(TargetPlatform.windows),
+    variant: kWindowsPlatform,
   );
 
   testWidgets('top page header tolerates transient multiple scroll positions', (
@@ -1661,16 +1633,6 @@ void main() {
     final fixture = AppRuntimeWidgetTestFixture();
     addTearDown(fixture.dispose);
     final runtimeGraph = fixture.runtimeGraph;
-    final persistenceRepository = fixture.persistenceRepository;
-    final nativePlaybackRepository = fixture.nativePlaybackRepository;
-    const playbackCommandRunner =
-        AppRuntimeWidgetTestFixture.playbackCommandRunner;
-    final libraryService = fixture.libraryService;
-    final playbackService = fixture.playbackService;
-    final timerService = fixture.timerService;
-    final notificationCoordinatorService =
-        fixture.notificationCoordinatorService;
-    final settingsRepository = fixture.settings;
     final languageProvider = fixture.languageProvider;
     final controller = ScrollController();
 
@@ -1679,14 +1641,6 @@ void main() {
     await tester.pumpWidget(
       buildAppRuntimeTestApp(
         runtimeGraph: runtimeGraph,
-        persistenceRepository: persistenceRepository,
-        nativePlaybackRepository: nativePlaybackRepository,
-        playbackCommandRunner: playbackCommandRunner,
-        libraryService: libraryService,
-        playbackService: playbackService,
-        timerService: timerService,
-        notificationCoordinatorService: notificationCoordinatorService,
-        settingsRepository: settingsRepository,
         languageProvider: languageProvider,
         child: Stack(
           children: [
@@ -1713,15 +1667,6 @@ void main() {
     await tester.pumpWidget(
       buildAppRuntimeTestApp(
         runtimeGraph: fixture.runtimeGraph,
-        persistenceRepository: fixture.persistenceRepository,
-        nativePlaybackRepository: fixture.nativePlaybackRepository,
-        playbackCommandRunner:
-            AppRuntimeWidgetTestFixture.playbackCommandRunner,
-        libraryService: fixture.libraryService,
-        playbackService: fixture.playbackService,
-        timerService: fixture.timerService,
-        notificationCoordinatorService: fixture.notificationCoordinatorService,
-        settingsRepository: fixture.settings,
         languageProvider: fixture.languageProvider,
         child: Stack(
           children: [
@@ -1940,14 +1885,9 @@ void main() {
     final fixture = AppRuntimeWidgetTestFixture();
     addTearDown(fixture.dispose);
     final runtimeGraph = fixture.runtimeGraph;
-    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-        .setMockMethodCallHandler(fileCacheChannel, (call) async {
+    mockMethodChannel(fileCacheChannel, (call) async {
           return <String, Object?>{'ok': true, 'value': null};
         });
-    addTearDown(
-      () => TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-          .setMockMethodCallHandler(fileCacheChannel, null),
-    );
     runtimeGraph.library.addWatchedFolder('/library', notify: false);
     runtimeGraph.library.addTracks(
       [
@@ -2081,10 +2021,7 @@ void main() {
   testWidgets('wide library lays cards out from left to right', (
     WidgetTester tester,
   ) async {
-    tester.view.devicePixelRatio = 1;
-    tester.view.physicalSize = const Size(1200, 800);
-    addTearDown(tester.view.resetDevicePixelRatio);
-    addTearDown(tester.view.resetPhysicalSize);
+    setTestViewport(tester, const Size(1200, 800));
     final fixture = AppRuntimeWidgetTestFixture();
     addTearDown(fixture.dispose);
     final runtimeGraph = fixture.runtimeGraph;
@@ -2372,10 +2309,7 @@ void main() {
         ..clearLiveImages();
       await finishLibraryTest(tester, fixture);
     },
-    variant: const TargetPlatformVariant({
-      TargetPlatform.android,
-      TargetPlatform.windows,
-    }),
+    variant: kBothPlatforms,
   );
 
   for (final resolution in [
@@ -2688,10 +2622,7 @@ void main() {
         await tester.pumpWidget(const SizedBox.shrink());
         await tester.pump(const Duration(seconds: 6));
       },
-      variant: const TargetPlatformVariant({
-        TargetPlatform.android,
-        TargetPlatform.windows,
-      }),
+      variant: kBothPlatforms,
     );
   }
 
@@ -2753,7 +2684,7 @@ void main() {
       );
       await tester.pumpWidget(const SizedBox.shrink());
     },
-    variant: TargetPlatformVariant.only(TargetPlatform.windows),
+    variant: kWindowsPlatform,
   );
 
   testWidgets('library folder expansion does not collide with list storage', (
@@ -3843,10 +3774,7 @@ void main() {
       expect(find.text('Restored library track'), findsWidgets);
       await finishLibraryTest(tester, fixture);
     },
-    variant: const TargetPlatformVariant({
-      TargetPlatform.android,
-      TargetPlatform.windows,
-    }),
+    variant: kBothPlatforms,
   );
 
   testWidgets(
@@ -3855,16 +3783,7 @@ void main() {
       final fixture = AppRuntimeWidgetTestFixture();
       addTearDown(fixture.dispose);
       final runtimeGraph = fixture.runtimeGraph;
-      final persistenceRepository = fixture.persistenceRepository;
-      final nativePlaybackRepository = fixture.nativePlaybackRepository;
-      const playbackCommandRunner =
-          AppRuntimeWidgetTestFixture.playbackCommandRunner;
       final libraryService = fixture.libraryService;
-      final playbackService = fixture.playbackService;
-      final timerService = fixture.timerService;
-      final notificationCoordinatorService =
-          fixture.notificationCoordinatorService;
-      final settingsRepository = fixture.settings;
       final languageProvider = fixture.languageProvider;
 
       runtimeGraph.library.addTracks([
@@ -3900,14 +3819,6 @@ void main() {
       await tester.pumpWidget(
         buildAppRuntimeTestApp(
           runtimeGraph: runtimeGraph,
-          persistenceRepository: persistenceRepository,
-          nativePlaybackRepository: nativePlaybackRepository,
-          playbackCommandRunner: playbackCommandRunner,
-          libraryService: libraryService,
-          playbackService: playbackService,
-          timerService: timerService,
-          notificationCoordinatorService: notificationCoordinatorService,
-          settingsRepository: settingsRepository,
           languageProvider: languageProvider,
           child: const LibraryTab(),
         ),
@@ -4112,16 +4023,7 @@ void main() {
       final fixture = AppRuntimeWidgetTestFixture();
       addTearDown(fixture.dispose);
       final runtimeGraph = fixture.runtimeGraph;
-      final persistenceRepository = fixture.persistenceRepository;
-      final nativePlaybackRepository = fixture.nativePlaybackRepository;
-      const playbackCommandRunner =
-          AppRuntimeWidgetTestFixture.playbackCommandRunner;
       final libraryService = fixture.libraryService;
-      final playbackService = fixture.playbackService;
-      final timerService = fixture.timerService;
-      final notificationCoordinatorService =
-          fixture.notificationCoordinatorService;
-      final settingsRepository = fixture.settings;
       final languageProvider = fixture.languageProvider;
 
       runtimeGraph.library.addTracks(
@@ -4140,14 +4042,6 @@ void main() {
       await tester.pumpWidget(
         buildAppRuntimeTestApp(
           runtimeGraph: runtimeGraph,
-          persistenceRepository: persistenceRepository,
-          nativePlaybackRepository: nativePlaybackRepository,
-          playbackCommandRunner: playbackCommandRunner,
-          libraryService: libraryService,
-          playbackService: playbackService,
-          timerService: timerService,
-          notificationCoordinatorService: notificationCoordinatorService,
-          settingsRepository: settingsRepository,
           languageProvider: languageProvider,
           child: const LibraryTab(),
         ),
@@ -4199,15 +4093,7 @@ void main() {
     final fixture = AppRuntimeWidgetTestFixture();
     addTearDown(fixture.dispose);
     final runtimeGraph = fixture.runtimeGraph;
-    final persistenceRepository = fixture.persistenceRepository;
-    final nativePlaybackRepository = fixture.nativePlaybackRepository;
-    const playbackCommandRunner =
-        AppRuntimeWidgetTestFixture.playbackCommandRunner;
     final libraryService = fixture.libraryService;
-    final playbackService = fixture.playbackService;
-    final timerService = fixture.timerService;
-    final notificationCoordinatorService =
-        fixture.notificationCoordinatorService;
     final settingsRepository = fixture.settings;
     final languageProvider = fixture.languageProvider;
 
@@ -4227,14 +4113,6 @@ void main() {
     await tester.pumpWidget(
       buildAppRuntimeTestApp(
         runtimeGraph: runtimeGraph,
-        persistenceRepository: persistenceRepository,
-        nativePlaybackRepository: nativePlaybackRepository,
-        playbackCommandRunner: playbackCommandRunner,
-        libraryService: libraryService,
-        playbackService: playbackService,
-        timerService: timerService,
-        notificationCoordinatorService: notificationCoordinatorService,
-        settingsRepository: settingsRepository,
         languageProvider: languageProvider,
         child: const LibraryTab(),
       ),
@@ -4438,16 +4316,7 @@ void main() {
     final fixture = AppRuntimeWidgetTestFixture();
     addTearDown(fixture.dispose);
     final runtimeGraph = fixture.runtimeGraph;
-    final persistenceRepository = fixture.persistenceRepository;
-    final nativePlaybackRepository = fixture.nativePlaybackRepository;
-    const playbackCommandRunner =
-        AppRuntimeWidgetTestFixture.playbackCommandRunner;
     final libraryService = fixture.libraryService;
-    final playbackService = fixture.playbackService;
-    final timerService = fixture.timerService;
-    final notificationCoordinatorService =
-        fixture.notificationCoordinatorService;
-    final settingsRepository = fixture.settings;
     final languageProvider = fixture.languageProvider;
 
     const libraryRoot =
@@ -4482,14 +4351,6 @@ void main() {
     await tester.pumpWidget(
       buildAppRuntimeTestApp(
         runtimeGraph: runtimeGraph,
-        persistenceRepository: persistenceRepository,
-        nativePlaybackRepository: nativePlaybackRepository,
-        playbackCommandRunner: playbackCommandRunner,
-        libraryService: libraryService,
-        playbackService: playbackService,
-        timerService: timerService,
-        notificationCoordinatorService: notificationCoordinatorService,
-        settingsRepository: settingsRepository,
         languageProvider: languageProvider,
         child: const LibraryEditPage(libraryPath: libraryRoot),
       ),
@@ -4735,10 +4596,7 @@ void main() {
       expect(find.byType(CircularProgressIndicator), findsNothing);
       expect(tester.takeException(), isNull);
     },
-    variant: const TargetPlatformVariant({
-      TargetPlatform.android,
-      TargetPlatform.windows,
-    }),
+    variant: kBothPlatforms,
   );
 
   testWidgets(
@@ -4817,10 +4675,7 @@ void main() {
       await tester.pumpWidget(const SizedBox.shrink());
       UiInteractionCoordinator.instance.resetForTest();
     },
-    variant: const TargetPlatformVariant({
-      TargetPlatform.android,
-      TargetPlatform.windows,
-    }),
+    variant: kBothPlatforms,
   );
 
   testWidgets(
@@ -4867,10 +4722,7 @@ void main() {
       expect(service.responses, isEmpty);
       expect(tester.takeException(), isNull);
     },
-    variant: const TargetPlatformVariant({
-      TargetPlatform.android,
-      TargetPlatform.windows,
-    }),
+    variant: kBothPlatforms,
   );
 
   testWidgets(
@@ -5082,16 +4934,7 @@ void main() {
     final fixture = AppRuntimeWidgetTestFixture();
     addTearDown(fixture.dispose);
     final runtimeGraph = fixture.runtimeGraph;
-    final persistenceRepository = fixture.persistenceRepository;
-    final nativePlaybackRepository = fixture.nativePlaybackRepository;
-    const playbackCommandRunner =
-        AppRuntimeWidgetTestFixture.playbackCommandRunner;
     final libraryService = fixture.libraryService;
-    final playbackService = fixture.playbackService;
-    final timerService = fixture.timerService;
-    final notificationCoordinatorService =
-        fixture.notificationCoordinatorService;
-    final settingsRepository = fixture.settings;
     final languageProvider = fixture.languageProvider;
 
     const libraryRoot =
@@ -5125,14 +4968,6 @@ void main() {
     await tester.pumpWidget(
       buildAppRuntimeTestApp(
         runtimeGraph: runtimeGraph,
-        persistenceRepository: persistenceRepository,
-        nativePlaybackRepository: nativePlaybackRepository,
-        playbackCommandRunner: playbackCommandRunner,
-        libraryService: libraryService,
-        playbackService: playbackService,
-        timerService: timerService,
-        notificationCoordinatorService: notificationCoordinatorService,
-        settingsRepository: settingsRepository,
         languageProvider: languageProvider,
         child: const LibraryEditPage(libraryPath: libraryRoot),
       ),
@@ -5373,10 +5208,7 @@ void main() {
         expect(find.text(title), findsOneWidget);
         expect(tester.takeException(), isNull);
       },
-      variant: const TargetPlatformVariant({
-        TargetPlatform.android,
-        TargetPlatform.windows,
-      }),
+      variant: kBothPlatforms,
     );
   }
 
@@ -5425,10 +5257,7 @@ void main() {
         expect(find.byType(FileTreeRow), findsOneWidget);
         expect(tester.takeException(), isNull);
       },
-      variant: const TargetPlatformVariant({
-        TargetPlatform.android,
-        TargetPlatform.windows,
-      }),
+      variant: kBothPlatforms,
     );
   }
 
@@ -5479,10 +5308,7 @@ void main() {
       expect(tester.takeException(), isNull);
       await finishLibraryTest(tester, fixture);
     },
-    variant: const TargetPlatformVariant({
-      TargetPlatform.android,
-      TargetPlatform.windows,
-    }),
+    variant: kBothPlatforms,
   );
 
   testWidgets(
@@ -5913,10 +5739,7 @@ void main() {
 
       await finishLibraryTest(tester, fixture);
     },
-    variant: const TargetPlatformVariant({
-      TargetPlatform.android,
-      TargetPlatform.windows,
-    }),
+    variant: kBothPlatforms,
   );
 
   testWidgets(
@@ -6066,10 +5889,7 @@ void main() {
 
       await finishLibraryTest(tester, fixture);
     },
-    variant: const TargetPlatformVariant({
-      TargetPlatform.android,
-      TargetPlatform.windows,
-    }),
+    variant: kBothPlatforms,
   );
 
   testWidgets(
@@ -6209,7 +6029,7 @@ void main() {
 
       await finishLibraryTest(tester, fixture);
     },
-    variant: TargetPlatformVariant.only(TargetPlatform.windows),
+    variant: kWindowsPlatform,
   );
 
   for (final kind in ['audio', 'covered audio', 'video']) {
@@ -6429,10 +6249,7 @@ void main() {
         );
         await finishLibraryTest(tester, fixture);
       },
-      variant: const TargetPlatformVariant({
-        TargetPlatform.android,
-        TargetPlatform.windows,
-      }),
+      variant: kBothPlatforms,
     );
   }
 
@@ -6512,7 +6329,7 @@ void main() {
         );
         await finishLibraryTest(tester, fixture);
       },
-      variant: TargetPlatformVariant.only(TargetPlatform.windows),
+      variant: kWindowsPlatform,
     );
   }
 
@@ -6689,10 +6506,7 @@ void main() {
 
           await finishLibraryTest(tester, fixture);
         },
-        variant: const TargetPlatformVariant({
-          TargetPlatform.android,
-          TargetPlatform.windows,
-        }),
+        variant: kBothPlatforms,
       );
     }
   }
@@ -6753,105 +6567,87 @@ void main() {
     },
   );
 
-  for (final kind in ['folder', 'category folder', 'category audio']) {
-    testWidgets(
-      '$kind card adds to playlist and plays temporarily from its compact actions',
-      (tester) async {
-        final fixture = AppRuntimeWidgetTestFixture(
-          coverArtworkCacheService: _NoCoverArtworkCacheService(),
-        );
-        addTearDown(fixture.dispose);
-        fixture.playback.detachCommandPort();
-        const root = '/library/compact-actions';
-        final isFolder = kind != 'category audio';
-        final tracks = [
-          for (var i = 0; i < (isFolder ? 2 : 1); i++)
-            MusicTrack(
-              path: '$root/track$i.mp3',
-              displayName: 'Compact action track $i',
-              groupKey: isFolder ? root : '__single_files__',
-              groupTitle: 'Compact actions',
-              groupSubtitle: '',
-              isSingle: !isFolder,
-            ),
-        ];
-        fixture.library.addWatchedFolder(root, notify: false);
-        fixture.library.addTracks(tracks, persist: false);
-        fixture.libraryService.syncSlice(isInitialized: true, detailRevision: 0);
-        final target = isFolder
-            ? AudioDetailTarget.libraryRootFolder(root)
-            : AudioDetailTarget.singleAudioFile(tracks.first.path);
-        final detail = AudioDetail.empty(target).copyWith(rating: 4.5);
-        final folder = FolderNode('Compact actions', root)
-          ..addChildren(tracks.map(TrackNode.new));
-        Widget buildCard(bool selectionMode) => kind == 'folder'
-            ? LibraryFolderNodeWidget(
-                folder: folder,
-                initiallyExpanded: false,
-                searchQuery: '',
-                isSelectionMode: selectionMode,
-              )
-            : AudioLibraryCategoryEntryCard(
-                entry: AudioLibraryCategoryEntry(
-                  target: target,
-                  title: 'Compact actions',
-                  path: target.targetPath,
-                  isFolder: isFolder,
-                  detail: detail,
-                  tracks: tracks,
-                ),
-                folder: null,
-                secondaryIcon: Icons.sell_outlined,
-                secondaryText: 'Tag',
-                isSelectionMode: selectionMode,
-                isSelected: selectionMode,
-              );
-        await tester.pumpWidget(fixture.build(buildCard(false)));
-        await tester.pump(const Duration(milliseconds: 350));
-        final actionsFinder = find.byType(LibraryLikeCardActions);
-        final actions = tester.widget<LibraryLikeCardActions>(actionsFinder);
-        expect(actions.onAdd, isNotNull);
-        expect(actions.onPlay, isNotNull);
-        await tester.tap(find.descendant(
+  testWidgets(
+    'folder card adds to playlist and plays temporarily from its compact actions',
+    (tester) async {
+      final fixture = AppRuntimeWidgetTestFixture(
+        coverArtworkCacheService: _NoCoverArtworkCacheService(),
+      );
+      addTearDown(fixture.dispose);
+      fixture.playback.detachCommandPort();
+      const root = '/library/compact-actions';
+      final tracks = [
+        for (var i = 0; i < 2; i++)
+          MusicTrack(
+            path: '$root/track$i.mp3',
+            displayName: 'Compact action track $i',
+            groupKey: root,
+            groupTitle: 'Compact actions',
+            groupSubtitle: '',
+            isSingle: false,
+          ),
+      ];
+      fixture.library.addWatchedFolder(root, notify: false);
+      fixture.library.addTracks(tracks, persist: false);
+      fixture.libraryService.syncSlice(isInitialized: true, detailRevision: 0);
+      final folder = FolderNode('Compact actions', root)
+        ..addChildren(tracks.map(TrackNode.new));
+      Widget buildCard(bool selectionMode) => LibraryFolderNodeWidget(
+        folder: folder,
+        initiallyExpanded: false,
+        searchQuery: '',
+        isSelectionMode: selectionMode,
+      );
+      await tester.pumpWidget(fixture.build(buildCard(false)));
+      await tester.pump(const Duration(milliseconds: 350));
+      final actionsFinder = find.byType(LibraryLikeCardActions);
+      final actions = tester.widget<LibraryLikeCardActions>(actionsFinder);
+      expect(actions.onAdd, isNotNull);
+      expect(actions.onPlay, isNotNull);
+      await tester.tap(
+        find.descendant(
           of: actionsFinder,
           matching: find.byTooltip(fixture.languageProvider.tr('play')),
-        ));
-        for (var attempt = 0;
-            attempt < 50 && fixture.playback.activeSessions.isEmpty;
-            attempt++) {
-          await tester.runAsync(
-            () => Future<void>.delayed(const Duration(milliseconds: 10)),
-          );
-          await tester.pump();
-        }
-        final temporary = fixture.playback.activeSessions.single;
-        expect(temporary.isTemporary, isTrue);
-        expect(temporary.customQueueTracks, hasLength(tracks.length));
-        expect(find.byType(WorkDetailPage), findsNothing);
-        await tester.tap(find.descendant(
+        ),
+      );
+      for (
+        var attempt = 0;
+        attempt < 50 && fixture.playback.activeSessions.isEmpty;
+        attempt++
+      ) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 10)),
+        );
+        await tester.pump();
+      }
+      final temporary = fixture.playback.activeSessions.single;
+      expect(temporary.isTemporary, isTrue);
+      expect(temporary.customQueueTracks, hasLength(tracks.length));
+      expect(find.byType(WorkDetailPage), findsNothing);
+      await tester.tap(
+        find.descendant(
           of: actionsFinder,
           matching: find.byTooltip(fixture.languageProvider.tr('add')),
-        ));
-        await tester.pump();
-        expect(fixture.playback.activeSessions, hasLength(2));
-        expect(
-          fixture.playback.activeSessions.where((session) => !session.isTemporary),
-          hasLength(1),
-        );
-        expect(fixture.playback.activeSessions.contains(temporary), isTrue);
-        await tester.pumpWidget(fixture.build(buildCard(true)));
-        await tester.pump(const Duration(milliseconds: 350));
-        final disabled = tester.widget<LibraryLikeCardActions>(actionsFinder);
-        expect(disabled.onAdd, isNull);
-        expect(disabled.onPlay, isNull);
-        await finishLibraryTest(tester, fixture);
-      },
-      variant: const TargetPlatformVariant({
-        TargetPlatform.android,
-        TargetPlatform.windows,
-      }),
-    );
-  }
+        ),
+      );
+      await tester.pump();
+      expect(fixture.playback.activeSessions, hasLength(2));
+      expect(
+        fixture.playback.activeSessions.where(
+          (session) => !session.isTemporary,
+        ),
+        hasLength(1),
+      );
+      expect(fixture.playback.activeSessions.contains(temporary), isTrue);
+      await tester.pumpWidget(fixture.build(buildCard(true)));
+      await tester.pump(const Duration(milliseconds: 350));
+      final disabled = tester.widget<LibraryLikeCardActions>(actionsFinder);
+      expect(disabled.onAdd, isNull);
+      expect(disabled.onPlay, isNull);
+      await finishLibraryTest(tester, fixture);
+    },
+    variant: kBothPlatforms,
+  );
 
   testWidgets(
     'root folder card tap opens WorkDetailPage and does not expand folder tree inline',

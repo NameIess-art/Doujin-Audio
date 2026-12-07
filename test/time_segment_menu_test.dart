@@ -1,5 +1,5 @@
 import 'package:doujin_audio/features/player/application/playback_session_snapshot.dart';
-import 'package:doujin_audio/features/player/domain/time_segment_label.dart';
+import 'package:doujin_audio/core/media/time_segment_label.dart';
 import 'package:doujin_audio/features/player/presentation/playlist/playlist_time_segments.dart';
 import 'package:doujin_audio/features/player/presentation/playlist/session_detail_content.dart';
 import 'package:flutter/gestures.dart';

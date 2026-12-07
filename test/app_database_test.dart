@@ -1,5 +1,5 @@
+import 'support/test_helpers.dart';
 import 'dart:async';
-import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:doujin_audio/features/player/domain/audio_effects.dart';
@@ -11,7 +11,7 @@ import 'package:doujin_audio/features/asmr/application/asmr_recommendation_engin
 import 'package:doujin_audio/features/player/domain/playback_queue.dart';
 import 'package:doujin_audio/features/player/application/playback_facade.dart';
 import 'package:doujin_audio/features/player/domain/playback_persistence_repository.dart';
-import 'package:doujin_audio/features/player/domain/time_segment_label.dart';
+import 'package:doujin_audio/core/media/time_segment_label.dart';
 import 'package:doujin_audio/core/persistence/app_database.dart';
 import 'package:doujin_audio/core/persistence/persistence_records.dart';
 import 'package:doujin_audio/core/media/path_matcher.dart';
@@ -46,8 +46,7 @@ void main() {
   });
 
   test('v24 ASMR outbox restores without claiming legacy operations', () async {
-    final directory = await Directory.systemTemp.createTemp('asmr_v24_backup_');
-    addTearDown(() => directory.delete(recursive: true));
+    final directory = await createTempTestDir('asmr_v24_backup_');
     final legacy = await databaseFactoryFfi.openDatabase(
       '${directory.path}/candidate.db',
       options: OpenDatabaseOptions(singleInstance: false),
@@ -1372,10 +1371,7 @@ void main() {
   test(
     'restore candidate rejects a newer SQLite schema without changing it',
     () async {
-      final directory = await Directory.systemTemp.createTemp(
-        'future_database_',
-      );
-      addTearDown(() => directory.delete(recursive: true));
+      final directory = await createTempTestDir('future_database_');
       final candidate = await appDatabase.createPortableSnapshot(
         '${directory.path}/candidate.db',
       );
@@ -1395,8 +1391,7 @@ void main() {
     'portable backups preserve user settings and playback without browser tables',
     () async {
       const durationSyncKey = 'audio_detail_duration_document_v1';
-      final directory = await Directory.systemTemp.createTemp('player_backup_');
-      addTearDown(() => directory.delete(recursive: true));
+      final directory = await createTempTestDir('player_backup_');
       await appDatabase.saveAppSetting('user_setting', 'keep');
       await appDatabase.saveAppSetting(durationSyncKey, '{"work":1234}');
       await repository.seedSessions([_playbackSession('kept')]);
@@ -1471,10 +1466,7 @@ void main() {
     test(
       'schema $version restore preserves durable data while migrating',
       () async {
-        final directory = await Directory.systemTemp.createTemp(
-          'legacy_restore_',
-        );
-        addTearDown(() => directory.delete(recursive: true));
+        final directory = await createTempTestDir('legacy_restore_');
         await repository.seedSessions([_playbackSession('kept')]);
         await appDatabase.saveAppSetting('user_setting', 'keep');
         final candidate = await appDatabase.createPortableSnapshot(
@@ -1525,10 +1517,7 @@ void main() {
       'missing unique constraint',
     ]) {
       test('schema $version restore rejects $defect before migration', () async {
-        final directory = await Directory.systemTemp.createTemp(
-          'invalid_restore_schema_',
-        );
-        addTearDown(() => directory.delete(recursive: true));
+        final directory = await createTempTestDir('invalid_restore_schema_');
         await repository.seedSessions([_playbackSession('kept')]);
         await appDatabase.saveAppSetting('user_setting', 'keep');
         final sourceSessions = await db.query('sessions');

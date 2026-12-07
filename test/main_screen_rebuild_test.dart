@@ -313,10 +313,7 @@ void main() {
   testWidgets('mobile navigation indicator slides between its icon slots', (
     tester,
   ) async {
-    tester.view.devicePixelRatio = 1;
-    tester.view.physicalSize = const Size(400, 800);
-    addTearDown(tester.view.resetDevicePixelRatio);
-    addTearDown(tester.view.resetPhysicalSize);
+    setTestViewport(tester, const Size(400, 800));
     final fixture = AppRuntimeWidgetTestFixture(
       configureSettingsRepository: (settings) {
         settings.showAsmrOne = false;
@@ -378,15 +375,12 @@ void main() {
     expect(tester.takeException(), isNull);
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pump(const Duration(seconds: 1));
-  }, variant: const TargetPlatformVariant({TargetPlatform.android}));
+  }, variant: kAndroidPlatform);
 
   testWidgets(
     'sidebar animation reuses main navigation while content keeps resizing',
     (tester) async {
-      tester.view.devicePixelRatio = 1;
-      tester.view.physicalSize = const Size(1280, 800);
-      addTearDown(tester.view.resetDevicePixelRatio);
-      addTearDown(tester.view.resetPhysicalSize);
+      setTestViewport(tester, const Size(1280, 800));
       final fixture = AppRuntimeWidgetTestFixture(
         configureSettingsRepository: (settings) {
           settings.showAsmrOne = false;
@@ -461,9 +455,6 @@ void main() {
       expect(tester.takeException(), isNull);
       await tester.pumpWidget(const SizedBox.shrink());
     },
-    variant: const TargetPlatformVariant({
-      TargetPlatform.android,
-      TargetPlatform.windows,
-    }),
+    variant: kBothPlatforms,
   );
 }

@@ -500,7 +500,6 @@ void main() {
       expect(updated.entries.last.detail.workTitle, 'Updated 23');
       expect(updated.tagTerms, ['Common tag']);
       expect(updated.voiceActorTerms, ['Common voice']);
-      expect(updated.circleTerms, ['Common circle']);
       expect(repository.batchLoadCount, 1);
 
       await coordinator.setFolderManualCover('C:/library/0', '/covers/new.jpg');

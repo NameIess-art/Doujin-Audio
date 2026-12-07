@@ -1,3 +1,4 @@
+import 'support/test_helpers.dart';
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
@@ -417,7 +418,8 @@ void main() {
       taskDone.future,
       buttonDone.future,
     ]);
-    expect(store.isShutdown, isTrue);
+    store[_key(2)] = _task(2);
+    expect(store.tasks, hasLength(1));
   });
 
   test('persisted SAF URI reference counts update incrementally', () async {
@@ -704,14 +706,7 @@ void main() {
   test(
     'dedicated JSON file migrates legacy SharedPreferences record and uses lightweight progress checkpoints',
     () async {
-      final supportDir = await Directory.systemTemp.createTemp(
-        'asmr_download_store_file_',
-      );
-      addTearDown(() async {
-        if (await supportDir.exists()) {
-          await supportDir.delete(recursive: true);
-        }
-      });
+      final supportDir = await createTempTestDir('asmr_download_store_file_');
 
       final legacyPayload = encodePersistedDownloadTasks(
         <PersistedDownloadTask>[
@@ -914,14 +909,7 @@ void main() {
   test(
     'progress sidecar ignores stale snapshot generations and keeps legacy files compatible',
     () async {
-      final supportDir = await Directory.systemTemp.createTemp(
-        'asmr_download_generation_',
-      );
-      addTearDown(() async {
-        if (await supportDir.exists()) {
-          await supportDir.delete(recursive: true);
-        }
-      });
+      final supportDir = await createTempTestDir('asmr_download_generation_');
 
       final tasksFile = File(
         path.join(supportDir.path, AsmrDownloadTaskStore.tasksFileName),
@@ -1006,14 +994,7 @@ void main() {
   test(
     'progress overlay drops unknown files and clamps bytes to each file total',
     () async {
-      final supportDir = await Directory.systemTemp.createTemp(
-        'asmr_download_overlay_clamp_',
-      );
-      addTearDown(() async {
-        if (await supportDir.exists()) {
-          await supportDir.delete(recursive: true);
-        }
-      });
+      final supportDir = await createTempTestDir('asmr_download_overlay_clamp_');
 
       final tasksFile = File(
         path.join(supportDir.path, AsmrDownloadTaskStore.tasksFileName),
@@ -1079,14 +1060,7 @@ void main() {
   test(
     'failed progress sidecar cleanup keeps committed metadata in sync and prevents stale bounce-back',
     () async {
-      final supportDir = await Directory.systemTemp.createTemp(
-        'asmr_download_sidecar_lock_',
-      );
-      addTearDown(() async {
-        if (await supportDir.exists()) {
-          await supportDir.delete(recursive: true);
-        }
-      });
+      final supportDir = await createTempTestDir('asmr_download_sidecar_lock_');
 
       final store = AsmrDownloadTaskStore(
         persistTasks: true,

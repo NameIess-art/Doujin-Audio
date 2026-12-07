@@ -2,7 +2,6 @@ import 'dart:async';
 
 import 'package:doujin_audio/features/settings/presentation/settings_providers.dart';
 import 'package:doujin_audio/core/widgets/app_transitions.dart';
-import 'package:doujin_audio/core/widgets/operation_feedback.dart';
 import 'package:flutter/foundation.dart';
 import 'package:doujin_audio/core/widgets/app_buttons.dart';
 import 'package:flutter/gestures.dart';
@@ -59,11 +58,9 @@ void main() {
         expect(find.byType(TopPageHeader), findsOneWidget);
         expect(find.bySubtype<BackButton>(), findsOneWidget);
         expect(find.byType(AppBrandIcon), findsOneWidget);
-        expect(find.byType(OperationSkeletonList), findsNothing);
         if (cached) expect(find.text('1.2.3'), findsOneWidget);
         await tester.pump(const Duration(milliseconds: 120));
         expect(find.byType(AppBrandIcon), findsOneWidget);
-        expect(find.byType(OperationSkeletonList), findsNothing);
         if (!cached) version.complete(versionInfo);
         await tester.pumpAndSettle();
         expect(find.byType(AppBrandIcon), findsOneWidget);
@@ -93,10 +90,7 @@ void main() {
         expect(find.text('1.2.3'), findsOneWidget);
         await tester.pumpWidget(const SizedBox.shrink());
       },
-      variant: const TargetPlatformVariant({
-        TargetPlatform.android,
-        TargetPlatform.windows,
-      }),
+      variant: kBothPlatforms,
     );
   }
 
@@ -143,10 +137,7 @@ void main() {
           openResult ? findsNothing : findsOneWidget,
         );
       },
-      variant: const TargetPlatformVariant({
-        TargetPlatform.android,
-        TargetPlatform.windows,
-      }),
+      variant: kBothPlatforms,
     );
   }
 
@@ -259,19 +250,13 @@ void main() {
       expect(sourceY, lessThan(wikiY));
       expect(wikiY, lessThan(authorY));
     },
-    variant: const TargetPlatformVariant({
-      TargetPlatform.android,
-      TargetPlatform.windows,
-    }),
+    variant: kBothPlatforms,
   );
 
   testWidgets('about identity shows its app name below the centered icon', (
     tester,
   ) async {
-    tester.view.devicePixelRatio = 1;
-    tester.view.physicalSize = const Size(320, 800);
-    addTearDown(tester.view.resetDevicePixelRatio);
-    addTearDown(tester.view.resetPhysicalSize);
+    setTestViewport(tester, const Size(320, 800));
     final harness = AppRuntimeWidgetTestFixture();
     addTearDown(harness.dispose);
 

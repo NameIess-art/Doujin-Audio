@@ -13,6 +13,7 @@ import '../../../core/media/music_track.dart';
 import '../../../core/media/audio_detail.dart';
 import '../../../core/ui/visual_settings_providers.dart';
 import '../application/cover_artwork_cache_service.dart';
+import '../application/library_facade.dart';
 import 'library_cover_ui_controller.dart';
 import '../../../core/widgets/app_transitions.dart';
 import '../../../core/widgets/async_cover_image.dart';
@@ -41,7 +42,7 @@ Future<String?> deferLibraryCardCoverLookup({
   return completer.future;
 }
 
-class LibraryCoverThumbnail extends ConsumerStatefulWidget {
+class LibraryCoverThumbnail extends StatelessWidget {
   const LibraryCoverThumbnail({
     super.key,
     required this.folderPath,
@@ -54,123 +55,20 @@ class LibraryCoverThumbnail extends ConsumerStatefulWidget {
   final Duration? duration;
 
   @override
-  ConsumerState<LibraryCoverThumbnail> createState() =>
-      _LibraryCoverThumbnailState();
+  Widget build(BuildContext context) => _LibraryCoverThumbnailView(
+    requestKey: folderPath,
+    width: width,
+    duration: duration,
+    wrapRootSizedBox: true,
+    scopeFor: (_) => folderPath,
+    initialPathFor: (facade) => facade.resolvedCoverPathForFolder(folderPath),
+    cachedFutureFor: (cache) => cache.cachedFutureForFolder(folderPath),
+    deferredLookup: (coverUi, context) =>
+        coverUi.deferredFolderCover(folderPath, context: context),
+  );
 }
 
-class _LibraryCoverThumbnailState extends ConsumerState<LibraryCoverThumbnail> {
-  Future<String?>? _coverPathFuture;
-  String? _lastFolderPath;
-  Object? _lastCoverRevision;
-  CoverArtworkCacheService? _observedCache;
-  String? _observedScope;
-  ValueListenable<int>? _scopeListenable;
-
-  ValueListenable<int> _listenableFor(
-    CoverArtworkCacheService cache,
-    String scope,
-  ) {
-    if (!identical(_observedCache, cache) ||
-        _observedScope != scope ||
-        _scopeListenable == null) {
-      _observedCache = cache;
-      _observedScope = scope;
-      _scopeListenable = cache.scopeNotifier(scope);
-    }
-    return _scopeListenable!;
-  }
-
-  Future<String?> _coverFutureFor(
-    CoverArtworkCacheService cache,
-    LibraryCoverUiController coverUi,
-    Object coverRevision,
-  ) {
-    if (_lastFolderPath != widget.folderPath ||
-        _lastCoverRevision != coverRevision) {
-      _lastFolderPath = widget.folderPath;
-      _lastCoverRevision = coverRevision;
-      _coverPathFuture =
-          cache.cachedFutureForFolder(widget.folderPath) ??
-          deferLibraryCardCoverLookup(
-            isMounted: () => mounted,
-            lookup: () => coverUi.deferredFolderCover(
-              widget.folderPath,
-              context: context,
-            ),
-          );
-    }
-    return _coverPathFuture!;
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final libraryFacade = ref.read(libraryFacadeProvider);
-    final cache = libraryFacade.coverArtworkCacheService;
-    final resolution = ref.watch(coverImageResolutionProvider);
-    final coverUi = ref.read(libraryCoverUiControllerProvider);
-    final width = widget.width;
-    final height = width / kStandardCoverAspectRatio;
-    final coverCacheWidth = coverThumbnailCacheWidth(
-      logicalWidth: width,
-      devicePixelRatio: MediaQuery.devicePixelRatioOf(context),
-      resolution: resolution,
-    );
-    return ValueListenableBuilder<int>(
-      valueListenable: _listenableFor(cache, widget.folderPath),
-      builder: (context, revisionToken, _) {
-        final coverRevision = (
-          cache,
-          cache.revisionForScope(widget.folderPath),
-          revisionToken,
-        );
-        final coverPathFuture = _coverFutureFor(cache, coverUi, coverRevision);
-        return SizedBox(
-          width: width,
-          height: height,
-          child: Stack(
-            children: [
-              SizedBox(
-                width: width,
-                height: height,
-                child: CoverArtworkFrame(
-                  clipBehavior: Clip.hardEdge,
-                  showShadow: false,
-                  showBorder: true,
-                  borderRadius: BorderRadius.circular(
-                    LibraryLikeCardMetrics.coverRadius,
-                  ),
-                  child: AsyncLocalCoverImage(
-                    deferLoadDuringInteraction: true,
-                    browseThumbnail: true,
-                    onImageError: cache.reportArtworkReadFailure,
-                    future: coverPathFuture,
-                    requestKey: widget.folderPath,
-                    initialPath: libraryFacade.resolvedCoverPathForFolder(
-                      widget.folderPath,
-                    ),
-                    // Discovery caches a missing cover too. Imports, selection and
-                    // repair publish scope revisions; no per-card polling is needed.
-                    cacheWidth: coverCacheWidth,
-                    useDefaultCacheWidth: false,
-                    fit: BoxFit.cover,
-                  ),
-                ),
-              ),
-              if (widget.duration != null && widget.duration! > Duration.zero)
-                Positioned(
-                  left: 4,
-                  bottom: 4,
-                  child: DurationOverlay(duration: widget.duration!),
-                ),
-            ],
-          ),
-        );
-      },
-    );
-  }
-}
-
-class LibraryTrackCoverThumbnail extends ConsumerStatefulWidget {
+class LibraryTrackCoverThumbnail extends StatelessWidget {
   const LibraryTrackCoverThumbnail({
     super.key,
     required this.track,
@@ -183,14 +81,54 @@ class LibraryTrackCoverThumbnail extends ConsumerStatefulWidget {
   final Duration? duration;
 
   @override
-  ConsumerState<LibraryTrackCoverThumbnail> createState() =>
-      _LibraryTrackCoverThumbnailState();
+  Widget build(BuildContext context) => _LibraryCoverThumbnailView(
+    requestKey: track.path,
+    width: width,
+    duration: duration,
+    wrapRootSizedBox: false,
+    scopeFor: (cache) => cache.coverSearchKeyForTrack(track) ?? track.path,
+    initialPathFor: (facade) => facade.resolvedCoverPathForTrack(track),
+    cachedFutureFor: (cache) => cache.cachedFutureForTrack(track),
+    deferredLookup: (coverUi, context) =>
+        coverUi.deferredTrackCover(track, context: context),
+  );
 }
 
-class _LibraryTrackCoverThumbnailState
-    extends ConsumerState<LibraryTrackCoverThumbnail> {
+class _LibraryCoverThumbnailView extends ConsumerStatefulWidget {
+  const _LibraryCoverThumbnailView({
+    required this.requestKey,
+    required this.width,
+    required this.duration,
+    required this.wrapRootSizedBox,
+    required this.scopeFor,
+    required this.initialPathFor,
+    required this.cachedFutureFor,
+    required this.deferredLookup,
+  });
+
+  final String requestKey;
+  final double width;
+  final Duration? duration;
+  final bool wrapRootSizedBox;
+  final String Function(CoverArtworkCacheService cache) scopeFor;
+  final String? Function(LibraryFacade facade) initialPathFor;
+  final Future<String?>? Function(CoverArtworkCacheService cache)
+  cachedFutureFor;
+  final Future<String?> Function(
+    LibraryCoverUiController coverUi,
+    BuildContext context,
+  )
+  deferredLookup;
+
+  @override
+  ConsumerState<_LibraryCoverThumbnailView> createState() =>
+      _LibraryCoverThumbnailViewState();
+}
+
+class _LibraryCoverThumbnailViewState
+    extends ConsumerState<_LibraryCoverThumbnailView> {
   Future<String?>? _coverPathFuture;
-  String? _lastTrackPath;
+  String? _lastRequestKey;
   Object? _lastCoverRevision;
   CoverArtworkCacheService? _observedCache;
   String? _observedScope;
@@ -215,16 +153,15 @@ class _LibraryTrackCoverThumbnailState
     LibraryCoverUiController coverUi,
     Object coverRevision,
   ) {
-    if (_lastTrackPath != widget.track.path ||
+    if (_lastRequestKey != widget.requestKey ||
         _lastCoverRevision != coverRevision) {
-      _lastTrackPath = widget.track.path;
+      _lastRequestKey = widget.requestKey;
       _lastCoverRevision = coverRevision;
       _coverPathFuture =
-          cache.cachedFutureForTrack(widget.track) ??
+          widget.cachedFutureFor(cache) ??
           deferLibraryCardCoverLookup(
             isMounted: () => mounted,
-            lookup: () =>
-                coverUi.deferredTrackCover(widget.track, context: context),
+            lookup: () => widget.deferredLookup(coverUi, context),
           );
     }
     return _coverPathFuture!;
@@ -236,8 +173,7 @@ class _LibraryTrackCoverThumbnailState
     final cache = libraryFacade.coverArtworkCacheService;
     final resolution = ref.watch(coverImageResolutionProvider);
     final coverUi = ref.read(libraryCoverUiControllerProvider);
-    final track = widget.track;
-    final scope = cache.coverSearchKeyForTrack(track) ?? track.path;
+    final scope = widget.scopeFor(cache);
     final width = widget.width;
     final height = width / kStandardCoverAspectRatio;
     final coverCacheWidth = coverThumbnailCacheWidth(
@@ -248,13 +184,9 @@ class _LibraryTrackCoverThumbnailState
     return ValueListenableBuilder<int>(
       valueListenable: _listenableFor(cache, scope),
       builder: (context, revisionToken, _) {
-        final coverRevision = (
-          cache,
-          cache.revisionForScope(scope),
-          revisionToken,
-        );
+        final coverRevision = (cache, cache.revisionForScope(scope), revisionToken);
         final coverPathFuture = _coverFutureFor(cache, coverUi, coverRevision);
-        return Stack(
+        final stack = Stack(
           children: [
             SizedBox(
               width: width,
@@ -271,8 +203,8 @@ class _LibraryTrackCoverThumbnailState
                   browseThumbnail: true,
                   onImageError: cache.reportArtworkReadFailure,
                   future: coverPathFuture,
-                  requestKey: track.path,
-                  initialPath: libraryFacade.resolvedCoverPathForTrack(track),
+                  requestKey: widget.requestKey,
+                  initialPath: widget.initialPathFor(libraryFacade),
                   cacheWidth: coverCacheWidth,
                   useDefaultCacheWidth: false,
                   fit: BoxFit.cover,
@@ -287,6 +219,9 @@ class _LibraryTrackCoverThumbnailState
               ),
           ],
         );
+        return widget.wrapRootSizedBox
+            ? SizedBox(width: width, height: height, child: stack)
+            : stack;
       },
     );
   }

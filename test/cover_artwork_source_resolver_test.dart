@@ -1,3 +1,4 @@
+import 'support/test_helpers.dart';
 import 'dart:async';
 import 'dart:io';
 
@@ -627,10 +628,7 @@ void main() {
   test(
     'standalone detail and card extraction share a request and restart artifact',
     () async {
-      final support = await Directory.systemTemp.createTemp(
-        'shared_source_cover_',
-      );
-      addTearDown(() => support.delete(recursive: true));
+      final support = await createTempTestDir('shared_source_cover_');
       final source = File('${support.path}/bridge.jpg');
       await source.writeAsBytes([0xff, 0xd8, 0xff, 0xd9]);
       final pending = Completer<String?>();
@@ -679,10 +677,7 @@ void main() {
   test(
     'SAF image references preserve names and durable bytes for large folders',
     () async {
-      final support = await Directory.systemTemp.createTemp(
-        'durable_saf_images_',
-      );
-      addTearDown(() => support.delete(recursive: true));
+      final support = await createTempTestDir('durable_saf_images_');
       final nativeImage = File(
         '${support.path}${Platform.pathSeparator}temporary.jpg',
       );
@@ -910,10 +905,7 @@ void main() {
   test(
     'image-only candidates skip content reads and cover selection still hashes',
     () async {
-      final directory = await Directory.systemTemp.createTemp(
-        'cover_hash_reads_',
-      );
-      addTearDown(() => directory.delete(recursive: true));
+      final directory = await createTempTestDir('cover_hash_reads_');
       final file = File('${directory.path}${Platform.pathSeparator}cover.jpg');
       await file.writeAsBytes([1, 2, 3]);
       var fileLookups = 0;

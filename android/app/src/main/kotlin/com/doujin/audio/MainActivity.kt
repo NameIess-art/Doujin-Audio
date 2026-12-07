@@ -136,23 +136,40 @@ open class MainActivity : FlutterFragmentActivity() {
         super.onTrimMemory(level)
     }
 
-    private fun applyStartupWindowTheme() {
+    private fun isDarkTheme(mode: String): Boolean = when (mode) {
+        "dark" -> true
+        "light" -> false
+        else -> (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
+            Configuration.UI_MODE_NIGHT_YES
+    }
+
+    private fun readStartupTheme(): Triple<String, String, Boolean> {
         val preferences = getSharedPreferences("FlutterSharedPreferences", MODE_PRIVATE)
-        val preset = preferences.getString("flutter.appThemeColor", "rose") ?: "rose"
-        val mode = preferences.getString("flutter.themeMode", "system") ?: "system"
-        val pureBlack = preferences.getBoolean("flutter.pureBlackTheme", false)
-        val dark = when (mode) {
-            "dark" -> true
-            "light" -> false
-            else -> (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
-                Configuration.UI_MODE_NIGHT_YES
-        }
+        return Triple(
+            preferences.getString("flutter.appThemeColor", "rose") ?: "rose",
+            preferences.getString("flutter.themeMode", "system") ?: "system",
+            preferences.getBoolean("flutter.pureBlackTheme", false),
+        )
+    }
+
+    private fun applyStartupWindowTheme() {
+        val (preset, mode, pureBlack) = readStartupTheme()
+        applyWindowTheme(preset, mode, pureBlack, transparentSystemBars = false)
+    }
+
+    private fun applyWindowTheme(
+        preset: String,
+        themeMode: String,
+        pureBlack: Boolean,
+        transparentSystemBars: Boolean,
+    ) {
+        val dark = isDarkTheme(themeMode)
         val surfaceColor = StartupWindowTheme.surfaceColor(preset, dark, pureBlack)
-        syncWindowSurface(surfaceColor, dark, transparentSystemBars = false)
+        syncWindowSurface(surfaceColor, dark, transparentSystemBars = transparentSystemBars)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             try {
                 splashScreen.setSplashScreenTheme(
-                    StartupWindowTheme.splashThemeResId(preset, mode, pureBlack, dark)
+                    StartupWindowTheme.splashThemeResId(preset, themeMode, pureBlack, dark)
                 )
             } catch (_: Exception) {
             }
@@ -202,25 +219,9 @@ open class MainActivity : FlutterFragmentActivity() {
     }
 
     private fun syncAppTheme(preset: String, themeMode: String, pureBlack: Boolean) {
-        val dark = when (themeMode) {
-            "dark" -> true
-            "light" -> false
-            else -> (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
-                Configuration.UI_MODE_NIGHT_YES
-        }
-        val surfaceColor = StartupWindowTheme.surfaceColor(preset, dark, pureBlack)
         // Runtime theme updates keep edge-to-edge transparent system bars so
         // Flutter controls top/bottom bar layering without opaque color bands.
-        syncWindowSurface(surfaceColor, dark, transparentSystemBars = true)
-
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            try {
-                splashScreen.setSplashScreenTheme(
-                    StartupWindowTheme.splashThemeResId(preset, themeMode, pureBlack, dark)
-                )
-            } catch (_: Exception) {
-            }
-        }
+        applyWindowTheme(preset, themeMode, pureBlack, transparentSystemBars = true)
     }
 
     private fun getSystemAccentColor(): Int? {
@@ -238,17 +239,8 @@ open class MainActivity : FlutterFragmentActivity() {
         try {
             splashScreen.setOnExitAnimationListener { splashScreenView ->
                 try {
-                    val preferences = getSharedPreferences("FlutterSharedPreferences", MODE_PRIVATE)
-                    val preset = preferences.getString("flutter.appThemeColor", "rose") ?: "rose"
-                    val mode = preferences.getString("flutter.themeMode", "system") ?: "system"
-                    val pureBlack = preferences.getBoolean("flutter.pureBlackTheme", false)
-                    val dark = when (mode) {
-                        "dark" -> true
-                        "light" -> false
-                        else -> (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
-                            Configuration.UI_MODE_NIGHT_YES
-                    }
-                    val surfaceColor = StartupWindowTheme.surfaceColor(preset, dark, pureBlack)
+                    val (preset, mode, pureBlack) = readStartupTheme()
+                    val surfaceColor = StartupWindowTheme.surfaceColor(preset, isDarkTheme(mode), pureBlack)
                     splashScreenView.setBackgroundColor(surfaceColor)
 
                     if (!ValueAnimator.areAnimatorsEnabled()) {

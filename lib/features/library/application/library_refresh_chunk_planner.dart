@@ -7,8 +7,8 @@ import '../../../core/media/music_track.dart';
 import '../../../core/logging/app_log_service.dart';
 import 'library_catalog.dart';
 import '../../../core/media/path_matcher.dart';
-import '../../../core/media/path_display.dart';
 import 'library_scan_data_source.dart';
+import 'library_scan_importer.dart' show LibraryScanImporter;
 import 'library_scan_models.dart';
 
 import 'library_scanner_isolate.dart';
@@ -196,8 +196,7 @@ class LibraryRefreshChunkPlanner {
           existingTracks.add(existing);
         }
       }
-      var exclusionMatcher = mergeContext.exclusionMatcher;
-      var result = await worker.merge(
+      Future<ScanMergeIsolateResult> runMerge() => worker.merge(
         ScanMergeIsolatePayload(
           scannedTracks: chunk.tracks,
           library: existingTracks,
@@ -205,32 +204,22 @@ class LibraryRefreshChunkPlanner {
           promoteRootTracksToSingles: promoteRootTracksToSingles,
           i18nImportedFiles: labels.importedFiles,
           i18nManuallySelectedFiles: labels.manuallySelectedFiles,
-          exclusionMatcher: exclusionMatcher,
+          exclusionMatcher: mergeContext.exclusionMatcher,
           useWorkerEntrySnapshot: true,
         ),
       );
+      final initialExclusions = mergeContext.exclusionMatcher;
+      var result = await runMerge();
       if (!provider.isScanGenerationActive(generation)) return false;
       // Re-run this chunk if exclusions mutated while the worker was busy so
       // newly restored tracks are never dropped by the stale snapshot.
       if (!identical(
         provider.libraryExclusionMatcherForLibrary(libraryRoot),
-        exclusionMatcher,
+        initialExclusions,
       )) {
         await syncMergeContextIfExclusionsChanged();
         if (!provider.isScanGenerationActive(generation)) return false;
-        exclusionMatcher = mergeContext.exclusionMatcher;
-        result = await worker.merge(
-          ScanMergeIsolatePayload(
-            scannedTracks: chunk.tracks,
-            library: existingTracks,
-            libraryRoot: libraryRoot,
-            promoteRootTracksToSingles: promoteRootTracksToSingles,
-            i18nImportedFiles: labels.importedFiles,
-            i18nManuallySelectedFiles: labels.manuallySelectedFiles,
-            exclusionMatcher: exclusionMatcher,
-            useWorkerEntrySnapshot: true,
-          ),
-        );
+        result = await runMerge();
         if (!provider.isScanGenerationActive(generation)) return false;
       }
       processedTracks += chunk.tracks.length;
@@ -245,7 +234,7 @@ class LibraryRefreshChunkPlanner {
           progressLabel: [
             if (progressPrefix.isNotEmpty) progressPrefix,
             '[$processedTracks]',
-            _displaySourceName(sourceFolderPath),
+            LibraryScanImporter.displaySourceName(sourceFolderPath),
           ].join(' '),
           duplicateCount: result.duplicatesCount,
         ),
@@ -293,7 +282,7 @@ class LibraryRefreshChunkPlanner {
 
     final label = [
       if (progressPrefix.isNotEmpty) progressPrefix,
-      _displaySourceName(sourceFolderPath),
+      LibraryScanImporter.displaySourceName(sourceFolderPath),
     ].join(' ');
     if (!scanResult.ok) {
       AppLogService.warning(
@@ -355,15 +344,6 @@ class LibraryRefreshChunkPlanner {
         failureCount: scanResult.failureCount + additionalFailureCount,
       ),
     );
-  }
-
-  String _displaySourceName(String source) {
-    if (PathMatcher.isContentUri(source)) {
-      final decoded = Uri.decodeFull(source);
-      final lastSegment = decoded.split('/').last;
-      return lastSegment.split('%3A').last.split(':').last;
-    }
-    return PathDisplay.folderName(source);
   }
 }
 

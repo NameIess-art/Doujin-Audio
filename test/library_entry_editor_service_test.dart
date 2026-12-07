@@ -1,3 +1,4 @@
+import 'support/test_helpers.dart';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -50,8 +51,7 @@ class _UnreadableDirectory extends Fake implements Directory {
 void main() {
   for (final kind in ['file', 'directory', 'link']) {
     test('rename rejects an existing $kind without replacing it', () async {
-      final root = await Directory.systemTemp.createTemp('rename_conflict_');
-      addTearDown(() => root.delete(recursive: true));
+      final root = await createTempTestDir('rename_conflict_');
       final source = File(path.join(root.path, 'source.mp3'));
       final target = path.join(root.path, 'target.mp3');
       await source.writeAsString('source');
@@ -188,10 +188,7 @@ void main() {
   });
 
   test('folder rename rejects an existing empty destination folder', () async {
-    final root = await Directory.systemTemp.createTemp(
-      'rename_folder_conflict_',
-    );
-    addTearDown(() => root.delete(recursive: true));
+    final root = await createTempTestDir('rename_folder_conflict_');
     final source = await Directory(path.join(root.path, 'source')).create();
     final target = await Directory(path.join(root.path, 'target')).create();
     await expectLater(
@@ -210,8 +207,7 @@ void main() {
     expect(await target.exists(), isTrue);
   });
   test('enumerates supported media recursively in natural order', () async {
-    final root = await Directory.systemTemp.createTemp('library_editor_');
-    addTearDown(() => root.delete(recursive: true));
+    final root = await createTempTestDir('library_editor_');
     final child = await Directory(path.join(root.path, 'disc')).create();
     await File(path.join(child.path, '10.mp3')).writeAsBytes(const <int>[1]);
     await File(path.join(child.path, '2.flac')).writeAsBytes(const <int>[1]);
@@ -239,10 +235,7 @@ void main() {
   });
 
   test('local snapshot retains empty and nested folders', () async {
-    final root = await Directory.systemTemp.createTemp(
-      'library_empty_folders_',
-    );
-    addTearDown(() => root.delete(recursive: true));
+    final root = await createTempTestDir('library_empty_folders_');
     final empty = await Directory(path.join(root.path, 'Empty')).create();
     final nested = await Directory(
       path.join(root.path, 'Work', 'Disc'),
@@ -284,8 +277,7 @@ void main() {
   });
 
   test('renames a local audio target while preserving its extension', () async {
-    final root = await Directory.systemTemp.createTemp('library_rename_');
-    addTearDown(() => root.delete(recursive: true));
+    final root = await createTempTestDir('library_rename_');
     final source = File(path.join(root.path, 'old.mp3'));
     await source.writeAsBytes(const <int>[1]);
 
@@ -301,8 +293,7 @@ void main() {
   });
 
   test('renames a work file while preserving its original extension', () async {
-    final root = await Directory.systemTemp.createTemp('work_entry_rename_');
-    addTearDown(() => root.delete(recursive: true));
+    final root = await createTempTestDir('work_entry_rename_');
     final source = File(path.join(root.path, 'cover.original.jpg'));
     await source.writeAsBytes(const <int>[1]);
 
@@ -318,8 +309,7 @@ void main() {
   test(
     'renames a work folder without treating its suffix as an extension',
     () async {
-      final root = await Directory.systemTemp.createTemp('work_folder_rename_');
-      addTearDown(() => root.delete(recursive: true));
+      final root = await createTempTestDir('work_folder_rename_');
       final source = await Directory(path.join(root.path, 'Disc.01')).create();
       await File(
         path.join(source.path, 'track.mp3'),
@@ -370,8 +360,7 @@ void main() {
   }
 
   test('builds restorable tracks from supported local files', () async {
-    final root = await Directory.systemTemp.createTemp('library_restore_');
-    addTearDown(() => root.delete(recursive: true));
+    final root = await createTempTestDir('library_restore_');
     await File(path.join(root.path, 'track.flac')).writeAsBytes(const <int>[1]);
     await File(path.join(root.path, 'notes.txt')).writeAsString('ignored');
 

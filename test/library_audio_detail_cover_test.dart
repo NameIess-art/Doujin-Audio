@@ -5,7 +5,6 @@ import 'dart:io';
 
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:doujin_audio/features/player/application/notification_facade.dart';
 import 'package:doujin_audio/app/application/audio_path_coordinator.dart';
 import 'support/runtime_test_models.dart';
 import 'package:doujin_audio/core/app_language.dart';
@@ -52,12 +51,7 @@ void main() {
     test(
       'work card selects a nested image without assigning it to the track',
       () async {
-        final tempDir = await Directory.systemTemp.createTemp('library_cover_');
-        addTearDown(() async {
-          if (await tempDir.exists()) {
-            await tempDir.delete(recursive: true);
-          }
-        });
+        final tempDir = await createTempTestDir('library_cover_');
 
         final workDir = Directory(
           '${tempDir.path}${Platform.pathSeparator}work',
@@ -87,13 +81,13 @@ void main() {
           persist: false,
         );
         expect(
-          await runtimeGraph.notifications.coverPathFutureForFolder(
+          await runtimeGraph.library.coverPathFutureForFolder(
             workDir.path,
           ),
           coverPath,
         );
         expect(
-          await runtimeGraph.notifications.coverPathFutureForTrack(track),
+          await runtimeGraph.library.coverPathFutureForTrack(track),
           isNull,
         );
       },
@@ -118,7 +112,7 @@ void main() {
       runtimeGraph.library.addWatchedFolder(workDir.path, notify: false);
 
       expect(
-        await runtimeGraph.notifications.coverPathFutureForFolder(workDir.path),
+        await runtimeGraph.library.coverPathFutureForFolder(workDir.path),
         rootCover,
       );
     });
@@ -150,7 +144,7 @@ void main() {
       );
 
       expect(
-        await runtimeGraph.notifications.coverPathFutureForTrack(videoTrack),
+        await runtimeGraph.library.coverPathFutureForTrack(videoTrack),
         framePath,
       );
       expect(
@@ -188,7 +182,7 @@ void main() {
             return <String, Object?>{'ok': true, 'value': null};
           });
 
-      await runtimeGraph.notifications.coverPathFutureForTrack(
+      await runtimeGraph.library.coverPathFutureForTrack(
         runtimeGraph.library.trackByPath(trackPath),
       );
 
@@ -217,7 +211,7 @@ void main() {
             return <String, Object?>{'ok': true, 'value': const <String>[]};
           });
 
-      await runtimeGraph.notifications.coverPathFutureForFolder(workScope);
+      await runtimeGraph.library.coverPathFutureForFolder(workScope);
 
       expect(
         calls.any((call) {
@@ -273,7 +267,7 @@ void main() {
             });
 
         expect(
-          await runtimeGraph.notifications.coverPathFutureForFolder(
+          await runtimeGraph.library.coverPathFutureForFolder(
             workDir.path,
           ),
           generatedCover,
@@ -290,12 +284,7 @@ void main() {
     test(
       'filesystem track does not inherit an image from its work folder',
       () async {
-        final workDir = await Directory.systemTemp.createTemp('cover_scope_');
-        addTearDown(() async {
-          if (await workDir.exists()) {
-            await workDir.delete(recursive: true);
-          }
-        });
+        final workDir = await createTempTestDir('cover_scope_');
 
         final nestedDir = Directory(
           '${workDir.path}${Platform.pathSeparator}Disc1',
@@ -323,20 +312,20 @@ void main() {
           persist: false,
         );
 
-        final resolved = await runtimeGraph.notifications
+        final resolved = await runtimeGraph.library
             .coverPathFutureForTrack(
               runtimeGraph.library.trackByPath(trackPath),
             );
 
         expect(resolved, isNull);
         expect(
-          await runtimeGraph.notifications.coverPathFutureForFolder(
+          await runtimeGraph.library.coverPathFutureForFolder(
             workDir.path,
           ),
           coverFile.path,
         );
         expect(
-          await runtimeGraph.notifications.coverPathFutureForFolder(
+          await runtimeGraph.library.coverPathFutureForFolder(
             nestedDir.path,
           ),
           coverFile.path,
@@ -345,21 +334,9 @@ void main() {
     );
 
     test('folder cover does not read a track manual-cover field', () async {
-      final workDir = await Directory.systemTemp.createTemp('scope_cache_');
-      addTearDown(() async {
-        if (await workDir.exists()) {
-          await workDir.delete(recursive: true);
-        }
-      });
+      final workDir = await createTempTestDir('scope_cache_');
 
-      final externalDir = await Directory.systemTemp.createTemp(
-        'scope_cache_external_',
-      );
-      addTearDown(() async {
-        if (await externalDir.exists()) {
-          await externalDir.delete(recursive: true);
-        }
-      });
+      final externalDir = await createTempTestDir('scope_cache_external_');
       final cover = File(
         '${externalDir.path}${Platform.pathSeparator}manual.jpg',
       );
@@ -383,7 +360,7 @@ void main() {
         persist: false,
       );
 
-      final resolved = await runtimeGraph.notifications
+      final resolved = await runtimeGraph.library
           .coverPathFutureForFolder(workDir.path);
       expect(resolved, isNull);
     });
@@ -393,12 +370,7 @@ void main() {
       () async {
         await fixture.settings.setPreferEmbeddedCover(false);
         runtimeGraph.library.invalidateCoverArtwork();
-        final workDir = await Directory.systemTemp.createTemp('folder_manual_');
-        addTearDown(() async {
-          if (await workDir.exists()) {
-            await workDir.delete(recursive: true);
-          }
-        });
+        final workDir = await createTempTestDir('folder_manual_');
 
         final discDir = Directory(
           '${workDir.path}${Platform.pathSeparator}Disc1',
@@ -445,25 +417,25 @@ void main() {
         final updatedTrack = runtimeGraph.library.trackByPath(trackPath);
         expect(updatedTrack?.manualCoverPath, isNull);
         expect(
-          await runtimeGraph.notifications.coverPathFutureForFolder(
+          await runtimeGraph.library.coverPathFutureForFolder(
             workDir.path,
           ),
           coverPath,
         );
         expect(
-          await runtimeGraph.notifications.coverPathFutureForTrack(
+          await runtimeGraph.library.coverPathFutureForTrack(
             updatedTrack,
           ),
           coverPath,
         );
         expect(
-          await runtimeGraph.notifications.playbackCoverPathFutureForTrack(
+          await runtimeGraph.library.playbackCoverPathFutureForTrack(
             updatedTrack,
           ),
           coverPath,
         );
         expect(
-          runtimeGraph.notifications.coverPathForTrack(updatedTrack),
+          runtimeGraph.library.resolvedPlaybackCoverPathForTrack(updatedTrack),
           coverPath,
         );
 
@@ -478,13 +450,13 @@ void main() {
         expect(replacementCoverBackup['cardCoverRelativePath'], 'folder-2.jpg');
 
         expect(
-          runtimeGraph.notifications.coverPathForTrack(
+          runtimeGraph.library.resolvedPlaybackCoverPathForTrack(
             runtimeGraph.library.trackByPath(trackPath),
           ),
           replacementCoverPath,
         );
         expect(
-          await runtimeGraph.notifications.playbackCoverPathFutureForTrack(
+          await runtimeGraph.library.playbackCoverPathFutureForTrack(
             runtimeGraph.library.trackByPath(trackPath),
           ),
           replacementCoverPath,
@@ -495,10 +467,7 @@ void main() {
     test(
       'removed folder restores its selected cover from JSON when re-added',
       () async {
-        final workDir = await Directory.systemTemp.createTemp(
-          'folder_cover_reimport_',
-        );
-        addTearDown(() => workDir.delete(recursive: true));
+        final workDir = await createTempTestDir('folder_cover_reimport_');
 
         final trackPath = '${workDir.path}${Platform.pathSeparator}01.mp3';
         final coverPath = '${workDir.path}${Platform.pathSeparator}cover.jpg';
@@ -556,17 +525,17 @@ void main() {
         await runtimeGraph.library.importAudioDetailBackups();
 
         expect(
-          await runtimeGraph.notifications.coverPathFutureForTrack(track),
+          await runtimeGraph.library.coverPathFutureForTrack(track),
           coverPath,
         );
         expect(
-          await runtimeGraph.notifications.coverPathFutureForFolder(
+          await runtimeGraph.library.coverPathFutureForFolder(
             workDir.path,
           ),
           coverPath,
         );
         expect(
-          await runtimeGraph.notifications.playbackCoverPathFutureForTrack(
+          await runtimeGraph.library.playbackCoverPathFutureForTrack(
             track,
           ),
           coverPath,
@@ -580,10 +549,7 @@ void main() {
       'renamed work updates existing session and queue cover selections',
       () async {
         await fixture.settings.setPreferEmbeddedCover(false);
-        final directory = await Directory.systemTemp.createTemp(
-          'queue_work_rename_',
-        );
-        addTearDown(() => directory.delete(recursive: true));
+        final directory = await createTempTestDir('queue_work_rename_');
         final source = await Directory(
           PathMatcher.join(directory.path, 'Old'),
         ).create();
@@ -659,14 +625,7 @@ void main() {
     test(
       'renames a single audio file while preserving its extension',
       () async {
-        final tempDir = await Directory.systemTemp.createTemp(
-          'detail_file_rename_',
-        );
-        addTearDown(() async {
-          if (await tempDir.exists()) {
-            await tempDir.delete(recursive: true);
-          }
-        });
+        final tempDir = await createTempTestDir('detail_file_rename_');
 
         final source = File('${tempDir.path}${Platform.pathSeparator}old.mp3');
         await source.writeAsBytes(const <int>[1, 2, 3]);
@@ -686,14 +645,7 @@ void main() {
     );
 
     test('renames a folder target with the provided folder name', () async {
-      final tempDir = await Directory.systemTemp.createTemp(
-        'detail_folder_rename_',
-      );
-      addTearDown(() async {
-        if (await tempDir.exists()) {
-          await tempDir.delete(recursive: true);
-        }
-      });
+      final tempDir = await createTempTestDir('detail_folder_rename_');
 
       final source = Directory(
         '${tempDir.path}${Platform.pathSeparator}Old Folder',
@@ -716,14 +668,7 @@ void main() {
     test(
       'renaming an imported folder retargets watched roots and exclusions',
       () async {
-        final tempDir = await Directory.systemTemp.createTemp(
-          'detail_folder_retarget_',
-        );
-        addTearDown(() async {
-          if (await tempDir.exists()) {
-            await tempDir.delete(recursive: true);
-          }
-        });
+        final tempDir = await createTempTestDir('detail_folder_retarget_');
 
         final source = Directory(
           '${tempDir.path}${Platform.pathSeparator}Old Folder',
@@ -886,8 +831,8 @@ void main() {
           AudioDetail.empty(AudioDetailTarget.libraryRootFolder(source.path)),
           'New Folder',
         );
-        final preparationApplied = session.stateStream.firstWhere(
-          (state) => state.processingState == ProcessingState.ready,
+        final preparationApplied = session.stateTransitionStream.firstWhere(
+          (transition) => transition.state.processingState == ProcessingState.ready,
         );
         releasePrepare.complete();
         final result = await renameFuture;
@@ -909,7 +854,7 @@ void main() {
         expect(resolvedTrack?.displayName, '01');
         expect(pathCoordinator.rootFolderName(trackFile.path), 'New Folder');
         expect(
-          runtimeGraph.notifications.coverPathForTrack(
+          runtimeGraph.library.resolvedPlaybackCoverPathForTrack(
             resolvedTrack,
             trackPath: trackFile.path,
           ),
@@ -1044,21 +989,21 @@ void main() {
           'New Folder',
         );
         expect(
-          await restoredGraph.notifications.playbackCoverPathFutureForTrack(
+          await restoredGraph.library.playbackCoverPathFutureForTrack(
             restoredTrack,
             trackPath: restoredSession.currentTrackPath,
           ),
           newCoverPath,
         );
         expect(
-          restoredGraph.notifications.coverPathForTrack(
+          restoredGraph.library.resolvedPlaybackCoverPathForTrack(
             restoredTrack,
             trackPath: restoredSession.currentTrackPath,
           ),
           newCoverPath,
         );
         expect(
-          await restoredGraph.notifications.coverPathFutureForFolder(
+          await restoredGraph.library.coverPathFutureForFolder(
             newFolder.path,
           ),
           newCoverPath,
@@ -1132,14 +1077,7 @@ void main() {
         final coordinator = UiInteractionCoordinator.instance;
         coordinator.beginInteraction(interactionSource);
         addTearDown(() => coordinator.cancelInteraction(interactionSource));
-        final tempDir = await Directory.systemTemp.createTemp(
-          'initial_library_card_detail_',
-        );
-        addTearDown(() async {
-          if (await tempDir.exists()) {
-            await tempDir.delete(recursive: true);
-          }
-        });
+        final tempDir = await createTempTestDir('initial_library_card_detail_');
         final source = File('${tempDir.path}${Platform.pathSeparator}work.mp3');
         await source.writeAsBytes(const <int>[1, 2, 3]);
         final target = AudioDetailTarget.singleAudioFile(source.path);
@@ -1176,14 +1114,7 @@ void main() {
     test(
       'keeps the previous detail snapshot while a refresh is pending',
       () async {
-        final tempDir = await Directory.systemTemp.createTemp(
-          'detail_snapshot_',
-        );
-        addTearDown(() async {
-          if (await tempDir.exists()) {
-            await tempDir.delete(recursive: true);
-          }
-        });
+        final tempDir = await createTempTestDir('detail_snapshot_');
 
         final source = File('${tempDir.path}${Platform.pathSeparator}work.mp3');
         await source.writeAsBytes(const <int>[1, 2, 3]);
@@ -1330,17 +1261,21 @@ void main() {
             '${Directory.systemTemp.path}'
             '${Platform.pathSeparator}missing_cover_lookup';
 
-        final future = runtimeGraph.notifications.coverPathFutureForFolder(
+        final future = runtimeGraph.library.coverPathFutureForFolder(
           missingFolder,
         );
 
         expect(
-          runtimeGraph.notifications.isCoverPathLoadingForFolder(missingFolder),
+          runtimeGraph.library.coverArtworkCacheService.isLoadingForFolder(
+            missingFolder,
+          ),
           isTrue,
         );
         expect(await future, isNull);
         expect(
-          runtimeGraph.notifications.isCoverPathLoadingForFolder(missingFolder),
+          runtimeGraph.library.coverArtworkCacheService.isLoadingForFolder(
+            missingFolder,
+          ),
           isFalse,
         );
       },

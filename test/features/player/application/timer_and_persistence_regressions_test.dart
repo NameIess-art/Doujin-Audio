@@ -1,3 +1,4 @@
+import '../../../support/test_helpers.dart';
 import 'package:doujin_audio/core/media/music_track.dart';
 import 'package:doujin_audio/core/platform/power_platform_service.dart';
 import 'package:doujin_audio/features/player/application/audio_state_services.dart';
@@ -8,7 +9,6 @@ import 'package:doujin_audio/features/player/application/timer_runtime_calculato
 import 'package:doujin_audio/features/player/domain/playback_mode.dart';
 import 'package:doujin_audio/features/player/domain/playback_persistence_repository.dart';
 import 'package:doujin_audio/features/player/domain/playback_queue.dart';
-import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -97,7 +97,7 @@ void main() {
         expect(power.timerSyncs.single['pausedSessionIds'], isEmpty);
         expect(power.timerSyncs.single['generation'], service.timerGeneration);
       },
-      variant: TargetPlatformVariant.only(TargetPlatform.windows),
+      variant: kWindowsPlatform,
     );
 
     testWidgets(
@@ -141,7 +141,7 @@ void main() {
         expect(power.timerSyncs.single['pausedSessionIds'], isEmpty);
         expect(power.timerSyncs.single['generation'], service.timerGeneration);
       },
-      variant: TargetPlatformVariant.only(TargetPlatform.windows),
+      variant: kWindowsPlatform,
     );
 
     testWidgets(
@@ -186,7 +186,7 @@ void main() {
         await tester.pump(const Duration(milliseconds: 500));
         expect(multipliers, [1.0]);
       },
-      variant: TargetPlatformVariant.only(TargetPlatform.windows),
+      variant: kWindowsPlatform,
     );
   });
 

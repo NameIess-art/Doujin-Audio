@@ -200,10 +200,6 @@ void main() {
       setFocusSessionId: notifications.setFocusedSession,
       notify: () {},
       syncKeepAlive: keepAlive.sync,
-      hasPlaybackToKeepAlive: () => false,
-      clearUnifiedNotifications:
-          notifications.clearUnifiedNotificationsOnPlatform,
-      preferredSessionId: () => commands.preferredSingleSessionId,
       notifyNotificationChanged: () {},
     );
     notifications.attachSynchronization(
@@ -372,10 +368,6 @@ void main() {
         setFocusSessionId: notifications.setFocusedSession,
         notify: () {},
         syncKeepAlive: keepAlive.sync,
-        hasPlaybackToKeepAlive: () => false,
-        clearUnifiedNotifications:
-            notifications.clearUnifiedNotificationsOnPlatform,
-        preferredSessionId: () => commands.preferredSingleSessionId,
         notifyNotificationChanged: () {},
       );
       notifications.attachSynchronization(

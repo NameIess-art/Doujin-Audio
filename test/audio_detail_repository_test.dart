@@ -12,7 +12,7 @@ import 'package:doujin_audio/features/library/application/audio_detail_repositor
 import 'package:doujin_audio/features/library/application/audio_detail_cache_service.dart';
 import 'package:doujin_audio/features/library/data/audio_detail_json_codec.dart';
 import 'package:doujin_audio/features/library/domain/audio_detail_store.dart';
-import 'package:doujin_audio/features/player/domain/time_segment_label.dart';
+import 'package:doujin_audio/core/media/time_segment_label.dart';
 
 void main() {
   late Directory directory;

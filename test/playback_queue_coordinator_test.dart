@@ -4,7 +4,6 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:doujin_audio/features/player/application/notification_facade.dart';
 import 'package:doujin_audio/features/player/application/native_playback_bridge.dart';
 import 'support/runtime_test_models.dart';
 import 'package:doujin_audio/features/player/application/playback_queue_coordinator.dart';
@@ -1090,7 +1089,7 @@ void main() {
         'https://example.com/asmr/01.mp3',
         includeLibraryFallback: false,
       );
-      final coverPath = await restoredGraph.notifications
+      final coverPath = await restoredGraph.library
           .coverPathFutureForTrack(restoredTrack);
       expect(coverPath, coverFile.path);
 
@@ -1247,10 +1246,7 @@ void main() {
       'ASMR playback cache keeps custom queue metadata on cached paths',
       () async {
         const cachedPath = '/cache/asmr_playback_cache/cached_01.mp3';
-        final artworkDirectory = await Directory.systemTemp.createTemp(
-          'queue_remote_artwork_',
-        );
-        addTearDown(() => artworkDirectory.delete(recursive: true));
+        final artworkDirectory = await createTempTestDir('queue_remote_artwork_');
         await runtimeGraph.runtime.dispose();
         final libraryService = LibraryService();
         runtimeGraph = createTestRuntimeGraph(

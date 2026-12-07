@@ -8,11 +8,9 @@ export 'library_scan_data_source.dart' show scanFileSystemFolderPayloadForTest;
 
 import '../../../core/media/music_track.dart';
 import '../../../core/cache/app_cache_service.dart';
-import '../../../core/logging/app_log_service.dart';
 import 'library_catalog.dart';
 import 'library_service.dart';
 import '../../../core/media/path_matcher.dart';
-import '../../../core/media/path_display.dart';
 import '../../../core/media/media_file_support.dart';
 import 'library_scan_data_source.dart';
 import 'library_scan_models.dart';
@@ -165,7 +163,7 @@ class LibraryScannerService {
     }
 
     final generation = provider.tryBeginScan(
-      source: _displaySourceName(
+      source: LibraryScanImporter.displaySourceName(
         watchedLibraries.isNotEmpty
             ? watchedLibraries.first
             : watchedFolders.first,
@@ -382,15 +380,6 @@ class LibraryScannerService {
     );
   }
 
-  String _displaySourceName(String source) {
-    if (PathMatcher.isContentUri(source)) {
-      final decoded = Uri.decodeFull(source);
-      final lastSegment = decoded.split('/').last;
-      return lastSegment.split('%3A').last.split(':').last;
-    }
-    return PathDisplay.folderName(source);
-  }
-
   Future<void> _prefillRjDetailForFolder(
     LibraryCatalog provider,
     String folderPath,
@@ -398,7 +387,7 @@ class LibraryScannerService {
     try {
       await provider.prefillAudioDetailRjCodeFromText(
         folderPath,
-        _displaySourceName(folderPath),
+        LibraryScanImporter.displaySourceName(folderPath),
       );
     } catch (_) {
       // Metadata prefill is optional and must not block adding the library.
@@ -482,6 +471,136 @@ class LibraryScannerService {
     return resolved;
   }
 
+  Future<
+    ({
+      LibraryScanOutcome? earlyOutcome,
+      int added,
+      bool completed,
+      bool wasCancelled,
+    })
+  >
+  _runTransactionalImport({
+    required LibraryCatalog provider,
+    required String source,
+    required String normalizedRootPath,
+    required String scanSourceName,
+    bool shouldClearExclusions = false,
+    required Future<({int added, bool complete})> Function(
+      int generation,
+      void Function(MusicTrack? before, MusicTrack after) recordTrackChange,
+    )
+    run,
+    required void Function(int generation) onCommit,
+    required void Function() onCompleted,
+  }) async {
+    final generation = provider.tryBeginScan(source: scanSourceName);
+    if (generation == 0) {
+      return (
+        earlyOutcome: LibraryScanOutcome(
+          code: LibraryScanOutcomeCode.alreadyRunning,
+          source: source,
+        ),
+        added: 0,
+        completed: false,
+        wasCancelled: false,
+      );
+    }
+    LibraryExclusionSnapshot? exclusionSnapshot;
+    final trackChanges =
+        LibraryService.createPathIndex<
+          ({MusicTrack? before, MusicTrack after})
+        >();
+    void recordTrackChange(MusicTrack? before, MusicTrack after) {
+      final key = PathMatcher.normalize(after.path);
+      final previous = trackChanges[key];
+      var original = previous == null ? before : previous.before;
+      if (previous != null &&
+          original != null &&
+          before != null &&
+          !identical(before, previous.after)) {
+        original = _restoreScanChanges(original, previous.after, before);
+      }
+      trackChanges[key] = (before: original, after: after);
+    }
+
+    final existingEntryPaths = LibraryService.createPathSet(
+      provider
+          .libraryEntriesForLibrary(normalizedRootPath)
+          .map((entry) => PathMatcher.normalize(entry.path)),
+    );
+    var batchStarted = false;
+    var added = 0;
+    var completed = false;
+    var wasCancelled = false;
+
+    try {
+      await provider.beginLibraryBatch(
+        snapshotAllEntries: shouldClearExclusions,
+      );
+      batchStarted = true;
+      if (shouldClearExclusions) {
+        exclusionSnapshot = provider.snapshotLibraryExclusions(
+          normalizedRootPath,
+        );
+        await provider.clearLibraryExclusions(normalizedRootPath);
+      }
+      if (provider.isScanGenerationActive(generation)) {
+        final outcome = await run(generation, recordTrackChange);
+        added = outcome.added;
+        completed =
+            outcome.complete && provider.isScanGenerationActive(generation);
+      }
+    } finally {
+      wasCancelled = !provider.isScanGenerationActive(generation);
+      completed = completed && provider.isScanGenerationActive(generation);
+      try {
+        if (!completed && batchStarted) {
+          _rollbackScanAdditions(
+            provider: provider,
+            trackChanges: trackChanges,
+            existingEntryPathsByRoot: <String, Set<String>>{
+              normalizedRootPath: existingEntryPaths,
+            },
+          );
+          if (exclusionSnapshot != null) {
+            await provider.restoreLibraryExclusions(exclusionSnapshot);
+            exclusionSnapshot = null;
+          }
+        } else if (completed) {
+          provider.setScanProgress(
+            generation: generation,
+            stage: FolderScanStage.saving,
+          );
+          onCommit(generation);
+        }
+      } finally {
+        try {
+          if (batchStarted) {
+            await provider.endLibraryBatch();
+          }
+        } catch (_) {
+          completed = false;
+          rethrow;
+        } finally {
+          try {
+            if (!completed && exclusionSnapshot != null) {
+              await provider.restoreLibraryExclusions(exclusionSnapshot);
+            }
+          } finally {
+            provider.finishScan(generation);
+          }
+        }
+      }
+      if (completed) onCompleted();
+    }
+    return (
+      earlyOutcome: null,
+      added: added,
+      completed: completed,
+      wasCancelled: wasCancelled,
+    );
+  }
+
   Future<LibraryScanOutcome> _addFolderFromPath(
     String folderPath,
     LibraryCatalog provider,
@@ -513,176 +632,44 @@ class LibraryScannerService {
       }
     }
 
-    final generation = provider.tryBeginScan(
-      source: _displaySourceName(folderPath),
-    );
-    if (generation == 0) {
-      return LibraryScanOutcome(
-        code: LibraryScanOutcomeCode.alreadyRunning,
-        source: 'import_folder',
-      );
-    }
-    LibraryExclusionSnapshot? exclusionSnapshot;
-    final trackChanges =
-        LibraryService.createPathIndex<
-          ({MusicTrack? before, MusicTrack after})
-        >();
-    void recordTrackChange(MusicTrack? before, MusicTrack after) {
-      final key = PathMatcher.normalize(after.path);
-      final previous = trackChanges[key];
-      var original = previous == null ? before : previous.before;
-      if (previous != null &&
-          original != null &&
-          before != null &&
-          !identical(before, previous.after)) {
-        original = _restoreScanChanges(original, previous.after, before);
-      }
-      trackChanges[key] = (before: original, after: after);
-    }
-
-    final existingEntryPaths = LibraryService.createPathSet(
-      provider
-          .libraryEntriesForLibrary(normalizedFolderPath)
-          .map((entry) => PathMatcher.normalize(entry.path)),
-    );
-    var batchStarted = false;
-    var added = 0;
-    var completed = false;
-    var wasCancelled = false;
-
-    try {
-      await provider.beginLibraryBatch(
-        snapshotAllEntries: shouldClearExclusions,
-      );
-      batchStarted = true;
-      if (shouldClearExclusions) {
-        exclusionSnapshot = provider.snapshotLibraryExclusions(
+    final result = await _runTransactionalImport(
+      provider: provider,
+      source: 'import_folder',
+      normalizedRootPath: normalizedFolderPath,
+      scanSourceName: LibraryScanImporter.displaySourceName(folderPath),
+      shouldClearExclusions: shouldClearExclusions,
+      run: (generation, recordTrackChange) => _importer.importSource(
+        sourceFolderPath: folderPath,
+        libraryRoot: normalizedFolderPath,
+        provider: provider,
+        labels: labels,
+        generation: generation,
+        onTrackCommitted: recordTrackChange,
+      ),
+      onCommit: (_) {
+        provider.addWatchedFolder(normalizedFolderPath, notify: false);
+        provider.recordLibraryEntriesForTracks(
           normalizedFolderPath,
+          const <MusicTrack>[],
         );
-        await provider.clearLibraryExclusions(normalizedFolderPath);
-      }
-      if (provider.isScanGenerationActive(generation)) {
-        provider.setScanProgress(
-          currentFolder: _displaySourceName(folderPath),
-          generation: generation,
-        );
-        final chunkedImport = await _importer.importNativeFolder(
-          sourceFolderPath: folderPath,
-          provider: provider,
-          libraryRoot: normalizedFolderPath,
-          labels: labels,
-          generation: generation,
-          onTrackCommitted: recordTrackChange,
-        );
-        if (chunkedImport != null) {
-          added = chunkedImport.added;
-          completed =
-              provider.isScanGenerationActive(generation) &&
-              chunkedImport.result.isComplete;
-        } else {
-          final nativeScan = await _dataSource.scanFolder(folderPath);
-          if (nativeScan.ok) {
-            added = await _importer.mergeScannedTracks(
-              sourceFolderPath: folderPath,
-              provider: provider,
-              scannedTracks: nativeScan.tracks,
-              libraryRoot: normalizedFolderPath,
-              labels: labels,
-              generation: generation,
-              onTrackCommitted: recordTrackChange,
-            );
-            completed =
-                provider.isScanGenerationActive(generation) &&
-                nativeScan.isComplete;
-          } else if (nativeScan.notSupported ||
-              !PathMatcher.isContentUri(folderPath)) {
-            final failuresBefore = provider.scanFailureCount;
-            added = await _importer.importFolder(
-              folderPath,
-              provider,
-              normalizedFolderPath,
-              labels: labels,
-              generation: generation,
-              onTrackCommitted: recordTrackChange,
-            );
-            completed =
-                provider.isScanGenerationActive(generation) &&
-                provider.scanFailureCount == failuresBefore;
-          } else {
-            provider.setScanProgress(
-              failureCount: provider.scanFailureCount + 1,
-              generation: generation,
-            );
-            AppLogService.warning(
-              'library_native_scan_failed source=$folderPath '
-              'code=${nativeScan.errorCode}',
-              error: nativeScan.errorMessage,
-            );
-          }
-        }
-      }
-    } finally {
-      wasCancelled = !provider.isScanGenerationActive(generation);
-      completed = completed && provider.isScanGenerationActive(generation);
-      try {
-        if (!completed && batchStarted) {
-          _rollbackScanAdditions(
-            provider: provider,
-            trackChanges: trackChanges,
-            existingEntryPathsByRoot: <String, Set<String>>{
-              normalizedFolderPath: existingEntryPaths,
-            },
-          );
-          if (exclusionSnapshot != null) {
-            await provider.restoreLibraryExclusions(exclusionSnapshot);
-            exclusionSnapshot = null;
-          }
-        } else if (completed) {
-          provider.setScanProgress(
-            generation: generation,
-            stage: FolderScanStage.saving,
-          );
-          provider.addWatchedFolder(normalizedFolderPath, notify: false);
-          provider.recordLibraryEntriesForTracks(
-            normalizedFolderPath,
-            const <MusicTrack>[],
-          );
-        }
-      } finally {
-        try {
-          if (batchStarted) {
-            await provider.endLibraryBatch();
-          }
-        } catch (_) {
-          completed = false;
-          rethrow;
-        } finally {
-          try {
-            if (!completed && exclusionSnapshot != null) {
-              await provider.restoreLibraryExclusions(exclusionSnapshot);
-            }
-          } finally {
-            provider.finishScan(generation);
-          }
-        }
-      }
-      if (completed) {
-        unawaited(_prefillRjDetailForFolder(provider, normalizedFolderPath));
-      }
-    }
-    if (wasCancelled) {
+      },
+      onCompleted: () =>
+          unawaited(_prefillRjDetailForFolder(provider, normalizedFolderPath)),
+    );
+    if (result.earlyOutcome != null) return result.earlyOutcome!;
+    if (result.wasCancelled) {
       return LibraryScanOutcome(
         code: LibraryScanOutcomeCode.cancelled,
         source: 'import_folder',
       );
     }
-    if (!completed) {
+    if (!result.completed) {
       return LibraryScanOutcome(
         code: LibraryScanOutcomeCode.failed,
         source: 'import_folder',
       );
     }
-    if (added == 0) {
+    if (result.added == 0) {
       return LibraryScanOutcome(
         code: LibraryScanOutcomeCode.noAudio,
         source: 'import_folder',
@@ -691,7 +678,7 @@ class LibraryScannerService {
     return LibraryScanOutcome(
       code: LibraryScanOutcomeCode.importAdded,
       source: 'import_folder',
-      details: <String, Object?>{'count': added},
+      details: <String, Object?>{'count': result.added},
     );
   }
 
@@ -735,70 +722,31 @@ class LibraryScannerService {
         source: 'import_library',
       );
     }
-    final generation = provider.tryBeginScan(
-      source: _displaySourceName(normalizedFolderPath),
-    );
-    if (generation == 0) {
-      return LibraryScanOutcome(
-        code: LibraryScanOutcomeCode.alreadyRunning,
-        source: 'import_library',
-      );
-    }
     var childFolders = const <String>[];
-    final trackChanges =
-        LibraryService.createPathIndex<
-          ({MusicTrack? before, MusicTrack after})
-        >();
-    void recordTrackChange(MusicTrack? before, MusicTrack after) {
-      final key = PathMatcher.normalize(after.path);
-      final previous = trackChanges[key];
-      var original = previous == null ? before : previous.before;
-      if (previous != null &&
-          original != null &&
-          before != null &&
-          !identical(before, previous.after)) {
-        original = _restoreScanChanges(original, previous.after, before);
-      }
-      trackChanges[key] = (before: original, after: after);
-    }
-
-    final existingEntryPaths = LibraryService.createPathSet(
-      provider
-          .libraryEntriesForLibrary(normalizedFolderPath)
-          .map((entry) => PathMatcher.normalize(entry.path)),
-    );
-    await provider.beginLibraryBatch(snapshotAllEntries: false);
-    var added = 0;
-    var completed = false;
-    var wasCancelled = false;
-    try {
-      final listing = await _dataSource.listImmediateChildFolders(
+    final result = await _runTransactionalImport(
+      provider: provider,
+      source: 'import_library',
+      normalizedRootPath: normalizedFolderPath,
+      scanSourceName: LibraryScanImporter.displaySourceName(
         normalizedFolderPath,
-      );
-      if (!listing.complete || !provider.isScanGenerationActive(generation)) {
-        return LibraryScanOutcome(
-          code: provider.isScanGenerationActive(generation)
-              ? LibraryScanOutcomeCode.failed
-              : LibraryScanOutcomeCode.cancelled,
-          source: 'import_library',
+      ),
+      run: (generation, recordTrackChange) async {
+        final listing = await _dataSource.listImmediateChildFolders(
+          normalizedFolderPath,
         );
-      }
-      childFolders = listing.folders;
-      final outcome = await _importer.importLibrary(
-        normalizedFolderPath,
-        provider,
-        labels,
-        generation: generation,
-        onTrackCommitted: recordTrackChange,
-      );
-      added = outcome.added;
-      completed =
-          outcome.complete && provider.isScanGenerationActive(generation);
-      if (completed) {
-        provider.setScanProgress(
+        if (!listing.complete || !provider.isScanGenerationActive(generation)) {
+          return (added: 0, complete: false);
+        }
+        childFolders = listing.folders;
+        return _importer.importLibrary(
+          normalizedFolderPath,
+          provider,
+          labels,
           generation: generation,
-          stage: FolderScanStage.saving,
+          onTrackCommitted: recordTrackChange,
         );
+      },
+      onCommit: (_) {
         for (final folderPath in promotedFolders) {
           provider.removeWatchedFolder(folderPath, notify: false);
         }
@@ -817,42 +765,21 @@ class LibraryScannerService {
           }
           provider.addWatchedFolder(childFolder, notify: false);
         }
-      }
-    } finally {
-      wasCancelled = !provider.isScanGenerationActive(generation);
-      completed = completed && provider.isScanGenerationActive(generation);
-      try {
-        if (!completed) {
-          _rollbackScanAdditions(
-            provider: provider,
-            trackChanges: trackChanges,
-            existingEntryPathsByRoot: <String, Set<String>>{
-              normalizedFolderPath: existingEntryPaths,
-            },
-          );
-        }
-      } finally {
-        try {
-          await provider.endLibraryBatch();
-        } finally {
-          provider.finishScan(generation);
-        }
-      }
-      if (completed) {
-        unawaited(
-          _prefillRjDetailsForFolders(
-            provider,
-            childFolders.where(
-              (folder) =>
-                  !provider.isLibraryPathExcluded(normalizedFolderPath, folder),
-            ),
+      },
+      onCompleted: () => unawaited(
+        _prefillRjDetailsForFolders(
+          provider,
+          childFolders.where(
+            (folder) =>
+                !provider.isLibraryPathExcluded(normalizedFolderPath, folder),
           ),
-        );
-      }
-    }
-    if (!completed) {
+        ),
+      ),
+    );
+    if (result.earlyOutcome != null) return result.earlyOutcome!;
+    if (!result.completed) {
       return LibraryScanOutcome(
-        code: wasCancelled
+        code: result.wasCancelled
             ? LibraryScanOutcomeCode.cancelled
             : LibraryScanOutcomeCode.failed,
         source: 'import_library',
@@ -862,7 +789,7 @@ class LibraryScannerService {
       code: LibraryScanOutcomeCode.libraryImported,
       source: 'import_library',
       details: <String, Object?>{
-        'count': added,
+        'count': result.added,
         'folderCount': childFolders.length,
       },
     );

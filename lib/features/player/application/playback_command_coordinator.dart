@@ -244,22 +244,6 @@ final class PlaybackCommandCoordinator
     targetQueueIndex: targetQueueIndex,
   );
 
-  Future<bool> prepareAndPlay(
-    PlaybackSession session, {
-    required String nextPath,
-    bool autoPlay = true,
-    bool forceStartAtZero = false,
-    bool showLoading = true,
-    int? targetQueueIndex,
-  }) => _prepareAndPlay(
-    session,
-    nextPath: nextPath,
-    autoPlay: autoPlay,
-    forceStartAtZero: forceStartAtZero,
-    showLoading: showLoading,
-    targetQueueIndex: targetQueueIndex,
-  );
-
   @override
   Future<bool> startSession(
     PlaybackSession session, {
@@ -274,11 +258,6 @@ final class PlaybackCommandCoordinator
   @override
   Future<bool> pauseSession(PlaybackSession session) =>
       _pauseSessionPlayback(session);
-
-  String? get preferredSingleSessionId => _preferredSingleSessionId;
-
-  Future<void> handleSessionCompleted(String sessionId) =>
-      _handleSessionCompleted(sessionId);
 
   void handleSessionPositionChanged(
     PlaybackSession session,
@@ -306,11 +285,6 @@ final class PlaybackCommandCoordinator
   bool hasAdjacent(PlaybackSession session, {required bool forward}) =>
       _hasAdjacentPathFor(session, forward: forward);
 
-  Future<void> syncPlaybackQueueSession(
-    PlaybackSession session, {
-    bool selectFirst = false,
-  }) => _syncPlaybackQueueSession(session, selectFirst: selectFirst);
-
   @override
   void handleNativeSnapshot(NativePlaybackSnapshot snapshot) {
     final session = _sessions[snapshot.sessionId];
@@ -325,22 +299,11 @@ final class PlaybackCommandCoordinator
     _handleNativePlaybackSnapshot(snapshot);
   }
 
-  Future<List<Map<String, Object?>>> nativePlaybackQueueFor(
-    PlaybackSession session, {
-    required String currentPath,
-  }) => _nativePlaybackQueueFor(session, currentPath: currentPath);
-
   @override
   int? nativePlaybackQueueStartIndexFor(
     PlaybackSession session, {
     required String currentPath,
   }) => _nativePlaybackQueueStartIndexFor(session, currentPath: currentPath);
-
-  MusicTrack? sessionTrackForPath(PlaybackSession session, String trackPath) =>
-      _sessionTrackForPath(session, trackPath);
-
-  List<Uri>? candidatePlaybackUrisForTrack(MusicTrack? track) =>
-      _candidatePlaybackUrisForTrack(track);
 
   Future<void> synchronizePausedRecovery(PlaybackSession session) async {
     bool isCold() =>
@@ -411,15 +374,4 @@ final class PlaybackCommandCoordinator
     );
     if (result.isFailure) throw StateError(result.errorOrNull!);
   }
-
-  Future<void> restorePersistedRuntime(
-    List<PlaybackSession> restoredSessions, {
-    required String? focusedSessionId,
-  }) => _restorePersistedRuntime(
-    restoredSessions,
-    focusedSessionId: focusedSessionId,
-  );
-
-  Future<void> reconcileNativeRuntime({bool Function()? canApply}) =>
-      _applyNativeRuntimeSnapshot(syncUi: true, canApply: canApply);
 }

@@ -1,3 +1,4 @@
+import 'support/test_helpers.dart';
 import 'dart:io';
 import 'dart:convert';
 
@@ -57,10 +58,7 @@ void main() {
       await coordinator.saveExclusions();
       await expectLater(coordinator.flush(), throwsA(isA<DatabaseException>()));
       await expectLater(coordinator.flush(), throwsA(isA<DatabaseException>()));
-      final exportDirectory = await Directory.systemTemp.createTemp(
-        'invariant_export_',
-      );
-      addTearDown(() => exportDirectory.delete(recursive: true));
+      final exportDirectory = await createTempTestDir('invariant_export_');
       final output = File('${exportDirectory.path}/blocked.dabackup');
       await expectLater(
         DataBackupService(
@@ -181,8 +179,7 @@ void main() {
   });
 
   test('database file copy rejects alias before deleting any file', () async {
-    final directory = await Directory.systemTemp.createTemp('invariant_alias_');
-    addTearDown(() => directory.delete(recursive: true));
+    final directory = await createTempTestDir('invariant_alias_');
     final source = await File(
       '${directory.path}/database.db',
     ).writeAsString('original');
@@ -226,10 +223,7 @@ void main() {
   test(
     'database replacement preserves a candidate at the fallback path',
     () async {
-      final directory = await Directory.systemTemp.createTemp(
-        'invariant_stage_',
-      );
-      addTearDown(() => directory.delete(recursive: true));
+      final directory = await createTempTestDir('invariant_stage_');
       final target = await File(
         '${directory.path}/database.db',
       ).writeAsString('old');
@@ -248,10 +242,7 @@ void main() {
   test(
     'database copy preserves a source link pointing to the destination',
     () async {
-      final directory = await Directory.systemTemp.createTemp(
-        'invariant_link_',
-      );
-      addTearDown(() => directory.delete(recursive: true));
+      final directory = await createTempTestDir('invariant_link_');
       final target = await File(
         '${directory.path}/database.db',
       ).writeAsString('original');

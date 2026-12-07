@@ -98,11 +98,8 @@ void main() {
           boundaryKey.currentContext!.findRenderObject()!
               as RenderRepaintBoundary;
       final image = await boundary.toImage();
-      try {
-        return (await image.toByteData())!;
-      } finally {
-        image.dispose();
-      }
+      addTearDown(() => image.dispose());
+      return (await image.toByteData())!;
     });
     for (final opacity in [1.0, 0.5]) {
       await tester.pumpWidget(scene(grouped: false, opacity: opacity));
@@ -272,11 +269,8 @@ void main() {
             as RenderRepaintBoundary;
     Future<ByteData?> capture() => tester.runAsync(() async {
       final image = await boundary.toImage();
-      try {
-        return (await image.toByteData())!;
-      } finally {
-        image.dispose();
-      }
+      addTearDown(() => image.dispose());
+      return (await image.toByteData())!;
     });
     var pixels = await capture();
     int channel(int x, int y, int channel) =>

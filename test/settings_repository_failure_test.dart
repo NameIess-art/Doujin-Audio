@@ -329,8 +329,8 @@ void main() {
     preferences.beforeSave = () => preferences.writes.length == 1
         ? blocked.future
         : Future<bool>.value(true);
-    final first = settings.pinPlaylistSessions(['first']);
-    final second = settings.pinPlaylistSessions(['second']);
+    final first = settings.togglePlaylistSessionsPinned(['first']);
+    final second = settings.togglePlaylistSessionsPinned(['second']);
     await Future<void>.delayed(Duration.zero);
     expect(preferences.writes, hasLength(1));
     blocked.complete(true);

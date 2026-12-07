@@ -1,3 +1,4 @@
+import 'support/test_helpers.dart';
 import 'package:doujin_audio/features/asmr/presentation/asmr_providers.dart';
 import 'dart:io';
 import 'dart:async';
@@ -100,10 +101,7 @@ void main() {
         expect(tester.takeException(), isNull);
         await tester.pumpWidget(const SizedBox.shrink());
       },
-      variant: const TargetPlatformVariant({
-        TargetPlatform.android,
-        TargetPlatform.windows,
-      }),
+      variant: kBothPlatforms,
     );
   }
 
@@ -183,10 +181,7 @@ void main() {
         expect(find.textContaining('Undo'), findsNothing);
         await tester.pumpWidget(const SizedBox.shrink());
       },
-      variant: const TargetPlatformVariant({
-        TargetPlatform.android,
-        TargetPlatform.windows,
-      }),
+      variant: kBothPlatforms,
     );
   }
 
@@ -240,10 +235,7 @@ void main() {
         expect(tester.takeException(), isNull);
         await tester.pumpWidget(const SizedBox.shrink());
       },
-      variant: const TargetPlatformVariant({
-        TargetPlatform.android,
-        TargetPlatform.windows,
-      }),
+      variant: kBothPlatforms,
     );
   }
 
@@ -271,11 +263,9 @@ void main() {
       ),
     );
     await tester.pump();
-    expect(find.byType(OperationSkeletonList), findsNothing);
     expect(find.text('No downloads'), findsOneWidget);
     restored.complete();
     await tester.pumpAndSettle();
-    expect(find.byType(OperationSkeletonList), findsNothing);
     expect(find.text('No downloads'), findsOneWidget);
     await tester.pump(const Duration(milliseconds: 400));
     await tester.pumpWidget(const SizedBox.shrink());
@@ -315,7 +305,6 @@ void main() {
           ),
         );
         await tester.pump();
-        expect(find.byType(OperationSkeletonList), findsNothing);
         expect(find.text('No downloads'), findsOneWidget);
         expect(taskReads, 1);
 
@@ -385,7 +374,6 @@ void main() {
         expect(find.text('Downloads', skipOffstage: false), findsOneWidget);
         expect(taskReads, 1);
         await tester.pumpAndSettle();
-        expect(find.byType(OperationSkeletonList), findsNothing);
         final taskCard = tester.widget<AsmrDownloadTaskCard>(
           find.byType(AsmrDownloadTaskCard),
         );
@@ -530,10 +518,7 @@ void main() {
           expect(tester.takeException(), isNull);
           await tester.pumpWidget(const SizedBox.shrink());
         },
-        variant: const TargetPlatformVariant({
-          TargetPlatform.android,
-          TargetPlatform.windows,
-        }),
+        variant: kBothPlatforms,
       );
     }
     for (final status in AsmrDownloadTaskStatus.values) {
@@ -600,10 +585,7 @@ void main() {
           expect(tester.takeException(), isNull);
           await tester.pumpWidget(const SizedBox.shrink());
         },
-        variant: const TargetPlatformVariant({
-          TargetPlatform.android,
-          TargetPlatform.windows,
-        }),
+        variant: kBothPlatforms,
       );
     }
   }
@@ -754,10 +736,7 @@ void main() {
       expect(find.byTooltip(language.tr('retry')), findsNothing);
       await tester.pumpWidget(const SizedBox.shrink());
     },
-    variant: const TargetPlatformVariant({
-      TargetPlatform.android,
-      TargetPlatform.windows,
-    }),
+    variant: kBothPlatforms,
   );
 }
 

@@ -298,13 +298,17 @@ class FileCachePlatformGateway {
   }) async {
     if (_isWindows() && !_isAndroid()) {
       // File-system overrides are scoped to the calling isolate.
-      return IOOverrides.current == null
-          ? _discoverWindowsImagesInBackground(
-              rootFolder,
-              recursive,
-              preferredOnly,
-            )
-          : _discoverWindowsImages(rootFolder, recursive, preferredOnly);
+      return (await _runWindowsDiscovery(
+        () => _discoverWindowsFilesSync(
+          rootFolder,
+          wantImages: true,
+          wantTexts: false,
+          recursive: recursive,
+          preferredOnly: preferredOnly,
+          missingMessage: 'Image directory is unavailable.',
+        ),
+        debugName: 'windows_image_discovery',
+      )).images;
     }
     if (!_isAndroid()) return const <CoverImageReference>[];
     final result = await _client.invoke<List<Object?>>(
@@ -336,27 +340,18 @@ class FileCachePlatformGateway {
 
   Future<List<Map<String, String>>> discoverWorkTexts(String folderPath) async {
     if (_isWindows() && !_isAndroid()) {
-      if (IOOverrides.current == null) {
-        try {
-          return await _discoverWindowsTextsInBackground(folderPath);
-        } catch (error, stackTrace) {
-          AppLogService.warning(
-            'windows_discover_work_texts_failed',
-            error: error,
-            stackTrace: stackTrace,
-          );
-          rethrow;
-        }
-      }
-      final directory = Directory(folderPath);
-      if (!await directory.exists()) {
-        throw FileSystemException(
-          'Document directory is unavailable.',
-          folderPath,
-        );
-      }
       try {
-        return await _discoverWindowsTexts(directory, folderPath);
+        return (await _runWindowsDiscovery(
+          () => _discoverWindowsFilesSync(
+            folderPath,
+            wantImages: false,
+            wantTexts: true,
+            recursive: true,
+            preferredOnly: false,
+            missingMessage: 'Document directory is unavailable.',
+          ),
+          debugName: 'windows_work_text_discovery',
+        )).texts;
       } catch (error, stackTrace) {
         AppLogService.warning(
           'windows_discover_work_texts_failed',
@@ -400,23 +395,38 @@ class FileCachePlatformGateway {
         'Combined local work file discovery is only supported on Windows.',
       );
     }
-    if (IOOverrides.current == null) {
-      return Isolate.run(
-        () => _discoverWindowsWorkFilesSync(folderPath),
-        debugName: 'windows_work_files_discovery',
-      );
-    }
-    return _discoverWindowsWorkFilesSync(folderPath);
+    return _runWindowsDiscovery(
+      () => _discoverWindowsFilesSync(
+        folderPath,
+        wantImages: true,
+        wantTexts: true,
+        recursive: true,
+        preferredOnly: false,
+        missingMessage: 'Document directory is unavailable.',
+      ),
+      debugName: 'windows_work_files_discovery',
+    );
   }
 
+  static Future<T> _runWindowsDiscovery<T>(
+    T Function() action, {
+    required String debugName,
+  }) => IOOverrides.current == null
+      ? Isolate.run(action, debugName: debugName)
+      : Future<T>.sync(action);
+
   static ({List<Map<String, String>> texts, List<CoverImageReference> images})
-  _discoverWindowsWorkFilesSync(String folderPath) {
+  _discoverWindowsFilesSync(
+    String folderPath, {
+    required bool wantImages,
+    required bool wantTexts,
+    required bool recursive,
+    required bool preferredOnly,
+    required String missingMessage,
+  }) {
     final directory = Directory(folderPath);
     if (!directory.existsSync()) {
-      throw FileSystemException(
-        'Document directory is unavailable.',
-        folderPath,
-      );
+      throw FileSystemException(missingMessage, folderPath);
     }
     final texts = <Map<String, String>>[];
     final imageFiles = <File>[];
@@ -431,15 +441,24 @@ class FileCachePlatformGateway {
         if (isRoot) rethrow;
         continue;
       }
+      final scanningRoot = isRoot;
       isRoot = false;
+      final rootTopPriority = <File>[];
       for (final entity in entries) {
         if (entity is File) {
           final filePath = entity.path;
-          if (_windowsImageExtension.hasMatch(filePath)) {
+          if (wantImages && _windowsImageExtension.hasMatch(filePath)) {
             imageFiles.add(entity);
-          } else if (_windowsWorkTextExtensions.contains(
-            path.extension(filePath).toLowerCase(),
-          )) {
+            if (scanningRoot &&
+                preferredOnly &&
+                _windowsImagePriority(filePath) <
+                    _windowsPreferredCoverNames.length) {
+              rootTopPriority.add(entity);
+            }
+          } else if (wantTexts &&
+              _windowsWorkTextExtensions.contains(
+                path.extension(filePath).toLowerCase(),
+              )) {
             try {
               final relativePath = path
                   .relative(filePath, from: folderPath)
@@ -454,29 +473,53 @@ class FileCachePlatformGateway {
               // Skip unreadable or vanished text files.
             }
           }
-        } else if (entity is Directory) {
+        } else if (recursive && entity is Directory) {
           pendingDirs.add(entity);
         }
       }
+      if (rootTopPriority.isNotEmpty) {
+        rootTopPriority.sort(_compareWindowsImages);
+        for (final file in rootTopPriority) {
+          try {
+            return (
+              texts: texts,
+              images: <CoverImageReference>[
+                CoverImageReference(
+                  displayPath: file.path,
+                  sourcePath: file.path,
+                  fileSizeBytes: file.lengthSync(),
+                ),
+              ],
+            );
+          } on FileSystemException {
+            // Skip unreadable or vanished image files.
+          }
+        }
+      }
     }
-    texts.sort(
-      (a, b) => a['relativePath']!.toLowerCase().compareTo(
-        b['relativePath']!.toLowerCase(),
-      ),
-    );
-    imageFiles.sort(_compareWindowsImages);
+    if (wantTexts) {
+      texts.sort(
+        (a, b) => a['relativePath']!.toLowerCase().compareTo(
+          b['relativePath']!.toLowerCase(),
+        ),
+      );
+    }
     final images = <CoverImageReference>[];
-    for (final file in imageFiles) {
-      try {
-        images.add(
-          CoverImageReference(
-            displayPath: file.path,
-            sourcePath: file.path,
-            fileSizeBytes: file.lengthSync(),
-          ),
-        );
-      } on FileSystemException {
-        // Skip unreadable or vanished image files.
+    if (wantImages) {
+      imageFiles.sort(_compareWindowsImages);
+      for (final file in imageFiles) {
+        try {
+          images.add(
+            CoverImageReference(
+              displayPath: file.path,
+              sourcePath: file.path,
+              fileSizeBytes: file.lengthSync(),
+            ),
+          );
+          if (preferredOnly) break;
+        } on FileSystemException {
+          // Skip unreadable or vanished image files.
+        }
       }
     }
     return (texts: texts, images: images);
@@ -523,245 +566,6 @@ class FileCachePlatformGateway {
     '.md',
     '.pdf',
   };
-
-  static Future<List<CoverImageReference>> _discoverWindowsImagesInBackground(
-    String rootFolder,
-    bool recursive,
-    bool preferredOnly,
-  ) => Isolate.run(
-    () => _discoverWindowsImagesSync(rootFolder, recursive, preferredOnly),
-    debugName: 'windows_image_discovery',
-  );
-
-  static List<CoverImageReference> _discoverWindowsImagesSync(
-    String rootFolder,
-    bool recursive,
-    bool preferredOnly,
-  ) {
-    final directory = Directory(rootFolder);
-    if (!directory.existsSync()) {
-      throw FileSystemException('Image directory is unavailable.', rootFolder);
-    }
-    final candidates = <File>[];
-    final pendingDirs = <Directory>[directory];
-    var isRoot = true;
-    while (pendingDirs.isNotEmpty) {
-      final current = pendingDirs.removeLast();
-      final List<FileSystemEntity> entries;
-      try {
-        entries = current.listSync(followLinks: false);
-      } on FileSystemException {
-        if (isRoot) rethrow;
-        continue;
-      }
-      final scanningRoot = isRoot;
-      isRoot = false;
-      final rootTopPriority = <File>[];
-      for (final entity in entries) {
-        if (entity is File && _windowsImageExtension.hasMatch(entity.path)) {
-          candidates.add(entity);
-          if (scanningRoot &&
-              preferredOnly &&
-              _windowsImagePriority(entity.path) <
-                  _windowsPreferredCoverNames.length) {
-            rootTopPriority.add(entity);
-          }
-        } else if (recursive && entity is Directory) {
-          pendingDirs.add(entity);
-        }
-      }
-      if (rootTopPriority.isNotEmpty) {
-        rootTopPriority.sort(_compareWindowsImages);
-        for (final file in rootTopPriority) {
-          try {
-            return <CoverImageReference>[
-              CoverImageReference(
-                displayPath: file.path,
-                sourcePath: file.path,
-                fileSizeBytes: file.lengthSync(),
-              ),
-            ];
-          } on FileSystemException {
-            // Skip unreadable or vanished image files.
-          }
-        }
-      }
-    }
-    candidates.sort(_compareWindowsImages);
-    final images = <CoverImageReference>[];
-    for (final file in candidates) {
-      try {
-        images.add(
-          CoverImageReference(
-            displayPath: file.path,
-            sourcePath: file.path,
-            fileSizeBytes: file.lengthSync(),
-          ),
-        );
-        if (preferredOnly) break;
-      } on FileSystemException {
-        // Skip unreadable or vanished image files.
-      }
-    }
-    return images;
-  }
-
-  static Future<List<CoverImageReference>> _discoverWindowsImages(
-    String rootFolder,
-    bool recursive,
-    bool preferredOnly,
-  ) async {
-    final directory = Directory(rootFolder);
-    if (!await directory.exists()) {
-      throw FileSystemException('Image directory is unavailable.', rootFolder);
-    }
-    final candidates = <File>[];
-    await for (final entity in directory.list(
-      recursive: recursive,
-      followLinks: false,
-    )) {
-      if (entity is File && _windowsImageExtension.hasMatch(entity.path)) {
-        candidates.add(entity);
-      }
-    }
-    candidates.sort(_compareWindowsImages);
-    if (recursive && preferredOnly) {
-      final rootTopPriority = candidates
-          .where(
-            (file) =>
-                path.equals(file.parent.path, directory.path) &&
-                _windowsImagePriority(file.path) <
-                    _windowsPreferredCoverNames.length,
-          )
-          .toList(growable: false);
-      for (final file in rootTopPriority) {
-        try {
-          return <CoverImageReference>[
-            CoverImageReference(
-              displayPath: file.path,
-              sourcePath: file.path,
-              fileSizeBytes: await file.length(),
-            ),
-          ];
-        } on FileSystemException {
-          // Skip unreadable or vanished image files.
-        }
-      }
-    }
-    final images = <CoverImageReference>[];
-    for (final file in candidates) {
-      try {
-        images.add(
-          CoverImageReference(
-            displayPath: file.path,
-            sourcePath: file.path,
-            fileSizeBytes: await file.length(),
-          ),
-        );
-        if (preferredOnly) break;
-      } on FileSystemException {
-        // Skip unreadable or vanished image files.
-      }
-    }
-    return images;
-  }
-
-  static Future<List<Map<String, String>>> _discoverWindowsTextsInBackground(
-    String folderPath,
-  ) => Isolate.run(
-    () => _discoverWindowsTextsSync(folderPath),
-    debugName: 'windows_work_text_discovery',
-  );
-
-  static List<Map<String, String>> _discoverWindowsTextsSync(
-    String folderPath,
-  ) {
-    final directory = Directory(folderPath);
-    if (!directory.existsSync()) {
-      throw FileSystemException(
-        'Document directory is unavailable.',
-        folderPath,
-      );
-    }
-    final texts = <Map<String, String>>[];
-    final pendingDirs = <Directory>[directory];
-    var isRoot = true;
-    while (pendingDirs.isNotEmpty) {
-      final current = pendingDirs.removeLast();
-      final List<FileSystemEntity> entries;
-      try {
-        entries = current.listSync(followLinks: false);
-      } on FileSystemException {
-        if (isRoot) rethrow;
-        continue;
-      }
-      isRoot = false;
-      for (final entity in entries) {
-        if (entity is File &&
-            _windowsWorkTextExtensions.contains(
-              path.extension(entity.path).toLowerCase(),
-            )) {
-          try {
-            final relativePath = path
-                .relative(entity.path, from: folderPath)
-                .replaceAll(r'\', '/');
-            texts.add({
-              'name': path.basename(entity.path),
-              'relativePath': relativePath,
-              'path': entity.path,
-              'fileSizeBytes': entity.lengthSync().toString(),
-            });
-          } on FileSystemException {
-            // Skip unreadable or vanished text files.
-          }
-        } else if (entity is Directory) {
-          pendingDirs.add(entity);
-        }
-      }
-    }
-    texts.sort(
-      (a, b) => a['relativePath']!.toLowerCase().compareTo(
-        b['relativePath']!.toLowerCase(),
-      ),
-    );
-    return texts;
-  }
-
-  static Future<List<Map<String, String>>> _discoverWindowsTexts(
-    Directory directory,
-    String folderPath,
-  ) async {
-    final texts = <Map<String, String>>[];
-    await for (final entity in directory.list(
-      recursive: true,
-      followLinks: false,
-    )) {
-      if (entity is File &&
-          _windowsWorkTextExtensions.contains(
-            path.extension(entity.path).toLowerCase(),
-          )) {
-        try {
-          final relativePath = path
-              .relative(entity.path, from: folderPath)
-              .replaceAll(r'\', '/');
-          texts.add({
-            'name': path.basename(entity.path),
-            'relativePath': relativePath,
-            'path': entity.path,
-            'fileSizeBytes': (await entity.length()).toString(),
-          });
-        } on FileSystemException {
-          // Skip unreadable or vanished text files.
-        }
-      }
-    }
-    texts.sort(
-      (a, b) => a['relativePath']!.toLowerCase().compareTo(
-        b['relativePath']!.toLowerCase(),
-      ),
-    );
-    return texts;
-  }
 
   Future<Uint8List?> readDocumentBytes(String filePath) async {
     if (!filePath.startsWith('content://')) {
@@ -1315,15 +1119,28 @@ class FileCachePlatformGateway {
     return result.valueOrNull;
   }
 
-  Future<bool?> documentPathExistence(String path) async {
+  Future<T?> _invokeAndroid<T>(
+    String method, {
+    Map<String, Object?>? arguments,
+    required T Function(Object? value) decode,
+  }) async {
     if (!_isAndroid()) return null;
-    final result = await _client.invoke<bool>(
-      FileCacheMethod.documentPathExists,
-      arguments: <String, Object?>{'path': path},
-      decode: (value) => value as bool,
+    final result = await _client.invoke<T>(
+      method,
+      arguments: arguments,
+      decode: decode,
     );
     return result.valueOrNull;
   }
+
+  static Map<String, Object?>? _decodeOptionalMap(Object? value) =>
+      value == null ? null : Map<String, Object?>.from(value as Map);
+
+  Future<bool?> documentPathExistence(String path) => _invokeAndroid<bool>(
+    FileCacheMethod.documentPathExists,
+    arguments: <String, Object?>{'path': path},
+    decode: (value) => value as bool,
+  );
 
   Future<bool> documentPathExists(String path) async =>
       (await documentPathExistence(path)) ?? false;
@@ -1340,13 +1157,11 @@ class FileCachePlatformGateway {
   }
 
   Future<String?> resolveDocumentFileSystemPath(String path) async {
-    if (!_isAndroid()) return null;
-    final result = await _client.invoke<String?>(
+    final resolved = (await _invokeAndroid<String?>(
       FileCacheMethod.resolveDocumentFileSystemPath,
       arguments: <String, Object?>{'path': path},
       decode: (value) => value?.toString(),
-    );
-    final resolved = result.valueOrNull?.trim();
+    ))?.trim();
     return resolved == null || resolved.isEmpty ? null : resolved;
   }
 
@@ -1355,67 +1170,55 @@ class FileCachePlatformGateway {
     required String folder,
     required String relativePath,
     required bool overwrite,
-  }) async {
-    if (!_isAndroid()) return null;
-    final result = await _client.invoke<String?>(
-      FileCacheMethod.ensureFolderPath,
-      arguments: <String, Object?>{
-        'folder': folder,
-        'relativePath': relativePath,
-        'overwrite': overwrite,
-      },
-      decode: (value) => value as String?,
-    );
-    return result.valueOrNull;
-  }
+  }) => _invokeAndroid<String?>(
+    FileCacheMethod.ensureFolderPath,
+    arguments: <String, Object?>{
+      'folder': folder,
+      'relativePath': relativePath,
+      'overwrite': overwrite,
+    },
+    decode: (value) => value as String?,
+  );
 
   Future<bool> copyFileToFolder({
     required String sourcePath,
     required String folder,
     required String relativePath,
     required bool overwrite,
-  }) async {
-    if (!_isAndroid()) return false;
-    final result = await _client.invoke<bool>(
-      FileCacheMethod.copyFileToFolder,
-      arguments: <String, Object?>{
-        'sourcePath': sourcePath,
-        'folder': folder,
-        'relativePath': relativePath,
-        'overwrite': overwrite,
-      },
-      decode: (value) => value as bool,
-    );
-    return result.valueOrNull ?? false;
-  }
+  }) async =>
+      await _invokeAndroid<bool>(
+        FileCacheMethod.copyFileToFolder,
+        arguments: <String, Object?>{
+          'sourcePath': sourcePath,
+          'folder': folder,
+          'relativePath': relativePath,
+          'overwrite': overwrite,
+        },
+        decode: (value) => value as bool,
+      ) ??
+      false;
 
   Future<String?> exportFile({
     required String sourcePath,
     required String fileName,
     required String mimeType,
-  }) async {
-    if (!_isAndroid()) return Future<String?>.value();
-    final result = await _client.invoke<String?>(
-      FileCacheMethod.exportFile,
-      arguments: <String, Object?>{
-        'sourcePath': sourcePath,
-        'fileName': fileName,
-        'mimeType': mimeType,
-      },
-      decode: (value) => value as String?,
-    );
-    return result.valueOrNull;
-  }
+  }) => _invokeAndroid<String?>(
+    FileCacheMethod.exportFile,
+    arguments: <String, Object?>{
+      'sourcePath': sourcePath,
+      'fileName': fileName,
+      'mimeType': mimeType,
+    },
+    decode: (value) => value as String?,
+  );
 
-  Future<bool> deleteDocumentPath(String path) async {
-    if (!_isAndroid()) return false;
-    final result = await _client.invoke<bool>(
-      FileCacheMethod.deleteDocumentPath,
-      arguments: <String, Object?>{'path': path},
-      decode: (value) => value as bool,
-    );
-    return result.valueOrNull ?? false;
-  }
+  Future<bool> deleteDocumentPath(String path) async =>
+      await _invokeAndroid<bool>(
+        FileCacheMethod.deleteDocumentPath,
+        arguments: <String, Object?>{'path': path},
+        decode: (value) => value as bool,
+      ) ??
+      false;
 
   Future<StorageUsagePlatformSnapshot?> readStorageUsage() async {
     if (!_isAndroid() && !_isWindows()) return null;
@@ -1443,54 +1246,39 @@ class FileCachePlatformGateway {
 
   Future<Map<String, Object?>?> readJsonDocument(
     Map<String, Object?> location,
-  ) async {
-    if (!_isAndroid()) return null;
-    final result = await _client.invoke<Map<String, Object?>?>(
-      FileCacheMethod.readJsonDocument,
-      arguments: location,
-      decode: (Object? value) =>
-          value == null ? null : Map<String, Object?>.from(value as Map),
-    );
-    return result.valueOrNull;
-  }
+  ) => _invokeAndroid<Map<String, Object?>?>(
+    FileCacheMethod.readJsonDocument,
+    arguments: location,
+    decode: _decodeOptionalMap,
+  );
 
   Future<Map<String, Object?>?> writeJsonDocument({
     required Map<String, Object?> location,
     required Uint8List bytes,
     required String mode,
     String? expectedRevision,
-  }) async {
-    if (!_isAndroid()) return null;
-    final result = await _client.invoke<Map<String, Object?>?>(
-      FileCacheMethod.writeJsonDocument,
-      arguments: <String, Object?>{
-        ...location,
-        'bytes': bytes,
-        'mode': mode,
-        'expectedRevision': expectedRevision,
-      },
-      decode: (Object? value) =>
-          value == null ? null : Map<String, Object?>.from(value as Map),
-    );
-    return result.valueOrNull;
-  }
+  }) => _invokeAndroid<Map<String, Object?>?>(
+    FileCacheMethod.writeJsonDocument,
+    arguments: <String, Object?>{
+      ...location,
+      'bytes': bytes,
+      'mode': mode,
+      'expectedRevision': expectedRevision,
+    },
+    decode: _decodeOptionalMap,
+  );
 
   Future<Map<String, Object?>?> deleteJsonDocument({
     required Map<String, Object?> location,
     required String expectedRevision,
-  }) async {
-    if (!_isAndroid()) return null;
-    final result = await _client.invoke<Map<String, Object?>?>(
-      FileCacheMethod.deleteJsonDocument,
-      arguments: <String, Object?>{
-        ...location,
-        'expectedRevision': expectedRevision,
-      },
-      decode: (Object? value) =>
-          value == null ? null : Map<String, Object?>.from(value as Map),
-    );
-    return result.valueOrNull;
-  }
+  }) => _invokeAndroid<Map<String, Object?>?>(
+    FileCacheMethod.deleteJsonDocument,
+    arguments: <String, Object?>{
+      ...location,
+      'expectedRevision': expectedRevision,
+    },
+    decode: _decodeOptionalMap,
+  );
 
   Future<void> cancelActiveFolderScan() =>
       _folderScans.cancelActiveFolderScan();

@@ -1,3 +1,4 @@
+import 'support/test_helpers.dart';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
@@ -34,10 +35,7 @@ void main() {
   test(
     'transcription replaces only the confirmed primary and preserves an occupied SRT',
     () async {
-      final dir = await Directory.systemTemp.createTemp(
-        'transcription_primary_',
-      );
-      addTearDown(() => dir.delete(recursive: true));
+      final dir = await createTempTestDir('transcription_primary_');
       final audio = File(path.join(dir.path, 'voice.mp3'));
       await audio.writeAsBytes([1]);
       final primary = File(path.join(dir.path, 'voice.ass'));
@@ -68,10 +66,7 @@ void main() {
     test(
       'transcription leaves a primary created or changed during the job (existed: $existed)',
       () async {
-        final dir = await Directory.systemTemp.createTemp(
-          'transcription_conflict_',
-        );
-        addTearDown(() => dir.delete(recursive: true));
+        final dir = await createTempTestDir('transcription_conflict_');
         final audio = File(path.join(dir.path, 'voice.mp3'));
         await audio.writeAsBytes([1]);
         final primary = File(path.join(dir.path, 'voice.srt'));
@@ -107,10 +102,7 @@ void main() {
     test(
       'import replaces existing subtitles only when confirmed ($overwrite)',
       () async {
-        final directory = await Directory.systemTemp.createTemp(
-          'subtitle_move_',
-        );
-        addTearDown(() => directory.delete(recursive: true));
+        final directory = await createTempTestDir('subtitle_move_');
         final audio = File('${directory.path}/audio.mp3');
         await audio.writeAsBytes([]);
         final existing = File('${directory.path}/audio.lrc');
@@ -162,8 +154,7 @@ void main() {
   }
 
   test('importing the current subtitle keeps the source file', () async {
-    final directory = await Directory.systemTemp.createTemp('subtitle_same_');
-    addTearDown(() => directory.delete(recursive: true));
+    final directory = await createTempTestDir('subtitle_same_');
     final audio = File('${directory.path}/audio.mp3');
     await audio.writeAsBytes([]);
     final source = File('${directory.path}/audio.srt');
@@ -180,10 +171,7 @@ void main() {
   });
 
   test('invalid import preserves the source and existing subtitle', () async {
-    final directory = await Directory.systemTemp.createTemp(
-      'subtitle_invalid_',
-    );
-    addTearDown(() => directory.delete(recursive: true));
+    final directory = await createTempTestDir('subtitle_invalid_');
     final audio = File('${directory.path}/audio.mp3');
     await audio.writeAsBytes([]);
     final existing = File('${directory.path}/audio.srt');
@@ -204,10 +192,7 @@ void main() {
   test(
     'persisted local subtitle choice takes precedence over automatic matching',
     () async {
-      final directory = await Directory.systemTemp.createTemp(
-        'subtitle_legacy_',
-      );
-      addTearDown(() => directory.delete(recursive: true));
+      final directory = await createTempTestDir('subtitle_legacy_');
       final audio = File('${directory.path}/audio.mp3');
       await audio.writeAsBytes([]);
       final old = File('${directory.path}/old-cache.srt');
@@ -243,10 +228,7 @@ void main() {
     test(
       'editing $extension overwrites the local file and reloads it',
       () async {
-        final directory = await Directory.systemTemp.createTemp(
-          'subtitle_edit_',
-        );
-        addTearDown(() => directory.delete(recursive: true));
+        final directory = await createTempTestDir('subtitle_edit_');
         final audio = File('${directory.path}/中文 音频.mp3');
         await audio.writeAsBytes([]);
         final source = File('${directory.path}/中文 音频.$extension');
@@ -340,10 +322,7 @@ void main() {
   }
 
   test('unrepresentable ASS timing leaves the original file intact', () async {
-    final directory = await Directory.systemTemp.createTemp(
-      'subtitle_precision_',
-    );
-    addTearDown(() => directory.delete(recursive: true));
+    final directory = await createTempTestDir('subtitle_precision_');
     final source = File('${directory.path}/source.ass');
     await source.writeAsString(ass);
     final audioPath = '${directory.path}/source.mp3';
@@ -367,10 +346,7 @@ void main() {
   test(
     'a removed source file reports failure without creating a replacement',
     () async {
-      final directory = await Directory.systemTemp.createTemp(
-        'subtitle_missing_',
-      );
-      addTearDown(() => directory.delete(recursive: true));
+      final directory = await createTempTestDir('subtitle_missing_');
       final source = File('${directory.path}/source.srt');
       await source.writeAsString(
         '1\n00:00:01,000 --> 00:00:03,000\nOriginal\n',
@@ -392,10 +368,7 @@ void main() {
   test(
     'script recognition writes the audio-named LRC beside a local audio file',
     () async {
-      final directory = await Directory.systemTemp.createTemp(
-        'subtitle_local_',
-      );
-      addTearDown(() => directory.delete(recursive: true));
+      final directory = await createTempTestDir('subtitle_local_');
       final audio = File(
         '${directory.path}${Platform.pathSeparator}voice-track.mp3',
       );
@@ -432,8 +405,7 @@ void main() {
   );
 
   test('clearing an edited subtitle remains local after restart', () async {
-    final directory = await Directory.systemTemp.createTemp('subtitle_clear_');
-    addTearDown(() => directory.delete(recursive: true));
+    final directory = await createTempTestDir('subtitle_clear_');
     final audioPath = '${directory.path}/source.mp3';
     await File(audioPath).writeAsBytes([]);
     final source = File('${directory.path}${Platform.pathSeparator}source.srt');
@@ -470,8 +442,7 @@ void main() {
   });
 
   test('SAF script writes audio-named LRC to the authorized folder', () async {
-    final directory = await Directory.systemTemp.createTemp('subtitle_saf_');
-    addTearDown(() => directory.delete(recursive: true));
+    final directory = await createTempTestDir('subtitle_saf_');
     const audioPath =
         'content://provider/tree/root/document/root%2Fvoice-track.mp3';
     final gateway = _RecordingSubtitleGateway();
@@ -517,10 +488,7 @@ void main() {
   test(
     'translation can reuse Japanese text after loading its local SRT',
     () async {
-      final directory = await Directory.systemTemp.createTemp(
-        'subtitle_translation_',
-      );
-      addTearDown(() => directory.delete(recursive: true));
+      final directory = await createTempTestDir('subtitle_translation_');
       final audioPath = '${directory.path}/japanese.mp3';
       await File(audioPath).writeAsBytes([]);
       const japanese = 'お姉ちゃん、今日は一緒に寝ましょうね。';

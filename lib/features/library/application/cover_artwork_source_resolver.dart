@@ -308,13 +308,8 @@ final class CoverArtworkSourceResolver {
   String? displayPathForSource(String value) =>
       _folderImageDisplayBySourceKey[PathMatcher.equivalenceKey(value)];
   void invalidateAll() {
-    _sourceEpoch++;
-    _coverTrackIndex = null;
-    _missingPlatformCovers.clear();
-    _folderImageIndexFutures.clear();
+    trimMemory();
     _platformCoverFutures.clear();
-    _folderImageSourceByDisplayKey.clear();
-    _folderImageDisplayBySourceKey.clear();
   }
 
   void trimMemory() {
@@ -440,12 +435,19 @@ final class CoverArtworkSourceResolver {
                 );
             if (stored != null) return stored;
             var failed = false;
-            final resolved = await _loadPlatformCoverPathForTrack(
-              track,
+            final resolved = await _loadPlatformOrEmbeddedCover(
+              sourcePath: track.path,
+              track: track,
               nativeKey: nativeKey,
+              embeddedKey: 'embedded:${_trackSourceFingerprint(track)}',
               rootFolder: rootFolder,
               includeGroupCoverFallback: grouped,
+              propagateNativeFailure: true,
               onFailure: () => failed = true,
+              nativeErrorLabel:
+                  'CoverArtworkCacheService.resolvePlatformCoverPathForTrack error',
+              embeddedErrorLabel:
+                  'CoverArtworkCacheService.resolvePlatformCoverPathForTrack embedded cover error',
             );
             if (resolved == null && !failed && epoch == _sourceEpoch) {
               _missingPlatformCovers[requestKey] = track.path;
@@ -466,12 +468,17 @@ final class CoverArtworkSourceResolver {
     });
   }
 
-  Future<String?> _loadPlatformCoverPathForTrack(
-    MusicTrack track, {
+  Future<String?> _loadPlatformOrEmbeddedCover({
+    required String sourcePath,
+    MusicTrack? track,
     required String nativeKey,
+    required String embeddedKey,
     String? rootFolder,
-    required bool includeGroupCoverFallback,
-    required void Function() onFailure,
+    bool includeGroupCoverFallback = false,
+    bool propagateNativeFailure = false,
+    void Function()? onFailure,
+    required String nativeErrorLabel,
+    required String embeddedErrorLabel,
   }) async {
     final lease = await AppCacheService.protectTemporaryDirectories({
       'embedded_covers',
@@ -479,10 +486,10 @@ final class CoverArtworkSourceResolver {
     });
     try {
       try {
-        final scope = rootFolder ?? track.groupKey;
+        final scope = rootFolder ?? track?.groupKey ?? '';
         final sharedSafFolder =
             includeGroupCoverFallback &&
-            PathMatcher.isContentUri(track.path) &&
+            PathMatcher.isContentUri(sourcePath) &&
             PathMatcher.isContentUri(scope);
         if (sharedSafFolder) {
           final images = await discoverFolderImages(scope, preferredOnly: true);
@@ -490,14 +497,14 @@ final class CoverArtworkSourceResolver {
         }
         if (_supportsPlatformMediaLookup) {
           final nativeCover = await _fileCacheGateway.resolveTrackCover(
-            path: track.path,
+            path: sourcePath,
             // SAF folder discovery is shared by scope above; probing each track
             // must not repeat that directory walk when the folder has no image.
             groupKey: includeGroupCoverFallback && !sharedSafFolder
-                ? track.groupKey
+                ? track?.groupKey
                 : null,
             rootFolder: sharedSafFolder ? null : rootFolder,
-            propagateFailure: true,
+            propagateFailure: propagateNativeFailure,
           );
           if (nativeCover != null && nativeCover.isNotEmpty) {
             return await persistBridgeCover(
@@ -510,9 +517,9 @@ final class CoverArtworkSourceResolver {
           }
         }
       } catch (e, stackTrace) {
-        onFailure();
+        onFailure?.call();
         AppLogService.warning(
-          'CoverArtworkCacheService.resolvePlatformCoverPathForTrack error',
+          nativeErrorLabel,
           error: e,
           stackTrace: stackTrace,
         );
@@ -520,12 +527,12 @@ final class CoverArtworkSourceResolver {
 
       String? embeddedCover;
       try {
-        embeddedCover = await EmbeddedCoverArtworkService.resolveForTrack(
-          track,
-        );
-        if (embeddedCover == null && PathMatcher.isContentUri(track.path)) {
+        embeddedCover = track != null
+            ? await EmbeddedCoverArtworkService.resolveForTrack(track)
+            : await EmbeddedCoverArtworkService.resolveForPath(sourcePath);
+        if (embeddedCover == null && PathMatcher.isContentUri(sourcePath)) {
           final localPath = await _fileCacheGateway
-              .resolveDocumentFileSystemPath(track.path);
+              .resolveDocumentFileSystemPath(sourcePath);
           if (localPath != null && localPath.isNotEmpty) {
             embeddedCover = await EmbeddedCoverArtworkService.resolveForPath(
               localPath,
@@ -533,28 +540,27 @@ final class CoverArtworkSourceResolver {
           }
         }
       } catch (e, stackTrace) {
-        onFailure();
+        onFailure?.call();
         AppLogService.warning(
-          'CoverArtworkCacheService.resolvePlatformCoverPathForTrack embedded cover error',
+          embeddedErrorLabel,
           error: e,
           stackTrace: stackTrace,
         );
       }
       if (embeddedCover != null) {
         return await persistBridgeCover(
-          logicalKey: 'embedded:${_trackSourceFingerprint(track)}',
+          logicalKey: embeddedKey,
           sourcePath: embeddedCover,
           namespace: CoverArtworkNamespace.embedded,
         );
       }
-
       return null;
     } finally {
       lease.release();
     }
   }
 
-  Future<String?> resolveEmbeddedCoverForPath(String filePath) async {
+  Future<String?> resolveEmbeddedCoverForPath(String filePath) {
     final track = _libraryService.trackByPath(filePath);
     if (track != null) {
       return resolvePlatformCoverPathForTrack(
@@ -562,65 +568,16 @@ final class CoverArtworkSourceResolver {
         includeGroupCoverFallback: false,
       );
     }
-    final lease = await AppCacheService.protectTemporaryDirectories({
-      'embedded_covers',
-      'doujin_audio_covers',
-    });
-    try {
-      if (_supportsPlatformMediaLookup) {
-        try {
-          final nativeCover = await _fileCacheGateway.resolveTrackCover(
-            path: filePath,
-          );
-          if (nativeCover != null && nativeCover.isNotEmpty) {
-            return await persistBridgeCover(
-              logicalKey: 'native:${PathMatcher.normalize(filePath)}',
-              sourcePath: nativeCover,
-              namespace: CoverArtworkNamespace.embedded,
-            );
-          }
-        } catch (e, stackTrace) {
-          AppLogService.warning(
-            'CoverArtworkCacheService.resolveEmbeddedCoverForPath native error',
-            error: e,
-            stackTrace: stackTrace,
-          );
-        }
-      }
-
-      String? embeddedCover;
-      try {
-        embeddedCover = await EmbeddedCoverArtworkService.resolveForPath(
-          filePath,
-        );
-        if (embeddedCover == null && PathMatcher.isContentUri(filePath)) {
-          final localPath = await _fileCacheGateway
-              .resolveDocumentFileSystemPath(filePath);
-          if (localPath != null && localPath.isNotEmpty) {
-            embeddedCover = await EmbeddedCoverArtworkService.resolveForPath(
-              localPath,
-            );
-          }
-        }
-      } catch (e, stackTrace) {
-        AppLogService.warning(
+    final normalized = PathMatcher.normalize(filePath);
+    return _loadPlatformOrEmbeddedCover(
+      sourcePath: filePath,
+      nativeKey: 'native:$normalized',
+      embeddedKey: 'embedded:$normalized',
+      nativeErrorLabel:
+          'CoverArtworkCacheService.resolveEmbeddedCoverForPath native error',
+      embeddedErrorLabel:
           'CoverArtworkCacheService.resolveEmbeddedCoverForPath embedded error',
-          error: e,
-          stackTrace: stackTrace,
-        );
-      }
-      if (embeddedCover != null) {
-        return await persistBridgeCover(
-          logicalKey: 'embedded:${PathMatcher.normalize(filePath)}',
-          sourcePath: embeddedCover,
-          namespace: CoverArtworkNamespace.embedded,
-        );
-      }
-
-      return null;
-    } finally {
-      lease.release();
-    }
+    );
   }
 
   Future<String> persistBridgeCover({
@@ -720,54 +677,50 @@ final class CoverArtworkSourceResolver {
       return finish();
     }
 
+    Future<bool> resolveBatched<T>(
+      List<T> items,
+      Future<String?> Function(T) resolve,
+    ) async {
+      for (
+        var start = 0;
+        start < items.length;
+        start += _maxConcurrentFolderCandidateResolutions
+      ) {
+        if (isCancelled?.call() == true) return false;
+        final nextEnd = start + _maxConcurrentFolderCandidateResolutions;
+        final end = nextEnd < items.length ? nextEnd : items.length;
+        final resolved = await Future.wait(
+          items.sublist(start, end).map(resolve),
+        );
+        if (isCancelled?.call() == true) return false;
+        for (final candidate in resolved) {
+          await addEmbeddedCandidate(candidate);
+        }
+      }
+      return true;
+    }
+
     final tracks = await _tracksInCoverScope(folderPath);
     if (isCancelled?.call() == true) return const [];
-    for (
-      var start = 0;
-      start < tracks.length;
-      start += _maxConcurrentFolderCandidateResolutions
-    ) {
-      if (isCancelled?.call() == true) return const [];
-      final nextEnd = start + _maxConcurrentFolderCandidateResolutions;
-      final end = nextEnd < tracks.length ? nextEnd : tracks.length;
-      final batch = tracks.sublist(start, end);
-      final resolved = await Future.wait(
-        batch.map(
-          (track) => _isVideoTrack(track)
-              ? includeVideoFrames
-                    ? resolveVideoFramePathForTrack(track)
-                    : Future<String?>.value()
-              : resolvePlatformCoverPathForTrack(
-                  track,
-                  includeGroupCoverFallback: false,
-                ),
-        ),
-      );
-      if (isCancelled?.call() == true) return const [];
-      for (final candidate in resolved) {
-        await addEmbeddedCandidate(candidate);
-      }
+    if (!await resolveBatched(
+      tracks,
+      (track) => _isVideoTrack(track)
+          ? includeVideoFrames
+                ? resolveVideoFramePathForTrack(track)
+                : Future<String?>.value()
+          : resolvePlatformCoverPathForTrack(
+              track,
+              includeGroupCoverFallback: false,
+            ),
+    )) {
+      return const [];
     }
     if (tracks.isEmpty &&
         !PathMatcher.isContentUri(folderPath) &&
         !PathMatcher.isRemoteUri(folderPath)) {
       final audioFiles = await _discoverFolderAudioFiles(folderPath);
-      for (
-        var start = 0;
-        start < audioFiles.length;
-        start += _maxConcurrentFolderCandidateResolutions
-      ) {
-        if (isCancelled?.call() == true) return const [];
-        final nextEnd = start + _maxConcurrentFolderCandidateResolutions;
-        final end = nextEnd < audioFiles.length ? nextEnd : audioFiles.length;
-        final batch = audioFiles.sublist(start, end);
-        final resolved = await Future.wait(
-          batch.map(resolveEmbeddedCoverForPath),
-        );
-        if (isCancelled?.call() == true) return const [];
-        for (final candidate in resolved) {
-          await addEmbeddedCandidate(candidate);
-        }
+      if (!await resolveBatched(audioFiles, resolveEmbeddedCoverForPath)) {
+        return const [];
       }
     }
     return finish();

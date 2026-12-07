@@ -166,26 +166,6 @@ class PlaybackQueueResolver {
     return scope.paths.length > 1;
   }
 
-  bool hasAdjacentPath({
-    required MusicTrack? currentTrack,
-    required bool forward,
-    required SessionLoopMode loopMode,
-    required List<String> sortedLibraryTrackPaths,
-    required Map<String, List<MusicTrack>> tracksByGroup,
-  }) {
-    if (currentTrack == null || sortedLibraryTrackPaths.isEmpty) return false;
-    return hasAdjacentInScope(
-      scope: resolveScope(
-        currentPath: currentTrack.path,
-        currentTrack: currentTrack,
-        loopMode: loopMode,
-        sortedLibraryTrackPaths: sortedLibraryTrackPaths,
-        tracksByGroup: tracksByGroup,
-      ),
-      loopMode: loopMode,
-    );
-  }
-
   String? resolveNextPath({
     required MusicTrack? currentTrack,
     required bool forward,

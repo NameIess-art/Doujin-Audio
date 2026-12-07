@@ -84,223 +84,99 @@ extension _TimerTabDetailBody on _TimerTabState {
                       const SizedBox.shrink(),
                     if (timerConfigured) ...[
                       const SizedBox(height: 8),
-                      Material(
-                        color: cs.surfaceContainerLow,
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(
-                            tokens.radiusCard,
-                          ),
-                        ),
-                        clipBehavior: Clip.antiAlias,
-                        child: AppEntryInkWell(
-                          onTap: () {
-                            final nextValue = !timerState.autoResumeEnabled;
+                      _timerCompactTile(
+                        context: context,
+                        cs: cs,
+                        tokens: tokens,
+                        icon: Icons.restore_rounded,
+                        title: i18n.tr('auto_resume_after_timer'),
+                        verticalPadding: 8,
+                        onTap: () {
+                          final nextValue = !timerState.autoResumeEnabled;
+                          AppInteractionFeedback.trigger(
+                            AppInteractionFeedbackType.selection,
+                          );
+                          unawaited(
+                            _setAutoResumeWithCapabilityCheck(
+                              timer,
+                              enabled: nextValue,
+                              hour: timerState.autoResumeHour,
+                              minute: timerState.autoResumeMinute,
+                              promptForCapability:
+                                  nextValue && !timerState.autoResumeEnabled,
+                            ),
+                          );
+                        },
+                        trailing: Switch.adaptive(
+                          materialTapTargetSize:
+                              MaterialTapTargetSize.shrinkWrap,
+                          value: timerState.autoResumeEnabled,
+                          onChanged: (value) {
                             AppInteractionFeedback.trigger(
                               AppInteractionFeedbackType.selection,
                             );
                             unawaited(
                               _setAutoResumeWithCapabilityCheck(
                                 timer,
-                                enabled: nextValue,
+                                enabled: value,
                                 hour: timerState.autoResumeHour,
                                 minute: timerState.autoResumeMinute,
                                 promptForCapability:
-                                    nextValue && !timerState.autoResumeEnabled,
+                                    value && !timerState.autoResumeEnabled,
                               ),
                             );
                           },
-                          child: Padding(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 12,
-                              vertical: 8,
-                            ),
-                            child: Row(
-                              children: [
-                                Container(
-                                  width: 36,
-                                  height: 36,
-                                  decoration: BoxDecoration(
-                                    color: cs.primary.withValues(alpha: 0.12),
-                                    borderRadius: BorderRadius.circular(
-                                      tokens.radiusSmall,
-                                    ),
-                                  ),
-                                  child: Icon(
-                                    Icons.restore_rounded,
-                                    size: 20,
-                                    color: cs.primary,
-                                  ),
-                                ),
-                                const SizedBox(width: 12),
-                                Expanded(
-                                  child: Text(
-                                    i18n.tr('auto_resume_after_timer'),
-                                    style: Theme.of(context)
-                                        .textTheme
-                                        .bodyMedium
-                                        ?.copyWith(
-                                          fontWeight: FontWeight.w700,
-                                          fontSize: 14,
-                                        ),
-                                  ),
-                                ),
-                                Switch.adaptive(
-                                  materialTapTargetSize:
-                                      MaterialTapTargetSize.shrinkWrap,
-                                  value: timerState.autoResumeEnabled,
-                                  onChanged: (value) {
-                                    AppInteractionFeedback.trigger(
-                                      AppInteractionFeedbackType.selection,
-                                    );
-                                    unawaited(
-                                      _setAutoResumeWithCapabilityCheck(
-                                        timer,
-                                        enabled: value,
-                                        hour: timerState.autoResumeHour,
-                                        minute: timerState.autoResumeMinute,
-                                        promptForCapability:
-                                            value &&
-                                            !timerState.autoResumeEnabled,
-                                      ),
-                                    );
-                                  },
-                                ),
-                              ],
-                            ),
-                          ),
                         ),
                       ),
                       if (timerState.autoResumeEnabled) ...[
                         const SizedBox(height: 8),
-                        Material(
-                          color: cs.surfaceContainerLow,
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(
-                              tokens.radiusCard,
+                        _timerCompactTile(
+                          context: context,
+                          cs: cs,
+                          tokens: tokens,
+                          icon: Icons.alarm_rounded,
+                          title: i18n.tr('resume_time', {
+                            'time': _fmtClockTime(
+                              timerState.autoResumeHour,
+                              timerState.autoResumeMinute,
                             ),
-                          ),
-                          clipBehavior: Clip.antiAlias,
-                          child: AppEntryInkWell(
-                            onTap: pickAutoResumeTime,
-                            child: Padding(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 12,
-                                vertical: 10,
-                              ),
-                              child: Row(
-                                children: [
-                                  Container(
-                                    width: 36,
-                                    height: 36,
-                                    decoration: BoxDecoration(
-                                      color: cs.primary.withValues(alpha: 0.12),
-                                      borderRadius: BorderRadius.circular(
-                                        tokens.radiusSmall,
-                                      ),
-                                    ),
-                                    child: Icon(
-                                      Icons.alarm_rounded,
-                                      size: 20,
-                                      color: cs.primary,
-                                    ),
-                                  ),
-                                  const SizedBox(width: 12),
-                                  Expanded(
-                                    child: Text(
-                                      i18n.tr('resume_time', {
-                                        'time': _fmtClockTime(
-                                          timerState.autoResumeHour,
-                                          timerState.autoResumeMinute,
-                                        ),
-                                      }),
-                                      style: Theme.of(context)
-                                          .textTheme
-                                          .bodyMedium
-                                          ?.copyWith(
-                                            fontWeight: FontWeight.w700,
-                                            fontSize: 14,
-                                          ),
-                                    ),
-                                  ),
-                                  Icon(
-                                    Icons.chevron_right_rounded,
-                                    size: 20,
-                                    color: cs.onSurface.withValues(alpha: 0.5),
-                                  ),
-                                ],
-                              ),
-                            ),
+                          }),
+                          verticalPadding: 10,
+                          onTap: pickAutoResumeTime,
+                          trailing: Icon(
+                            Icons.chevron_right_rounded,
+                            size: 20,
+                            color: cs.onSurface.withValues(alpha: 0.5),
                           ),
                         ),
                       ],
                       if (!timerExpired) ...[
                         const SizedBox(height: 8),
-                        Material(
-                          color: cs.surfaceContainerLow,
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(
-                              tokens.radiusCard,
-                            ),
-                          ),
-                          clipBehavior: Clip.antiAlias,
-                          child: AppEntryInkWell(
-                            onTap: () {
+                        _timerCompactTile(
+                          context: context,
+                          cs: cs,
+                          tokens: tokens,
+                          icon: Icons.music_note_rounded,
+                          title: i18n.tr('stop_after_current_track'),
+                          verticalPadding: 8,
+                          onTap: () {
+                            AppInteractionFeedback.trigger(
+                              AppInteractionFeedbackType.selection,
+                            );
+                            timer.setStopAfterCurrentTrack(
+                              !timerState.stopAfterCurrentTrack,
+                            );
+                          },
+                          trailing: Switch.adaptive(
+                            materialTapTargetSize:
+                                MaterialTapTargetSize.shrinkWrap,
+                            value: timerState.stopAfterCurrentTrack,
+                            onChanged: (value) {
                               AppInteractionFeedback.trigger(
                                 AppInteractionFeedbackType.selection,
                               );
-                              timer.setStopAfterCurrentTrack(
-                                !timerState.stopAfterCurrentTrack,
-                              );
+                              timer.setStopAfterCurrentTrack(value);
                             },
-                            child: Padding(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 12,
-                                vertical: 8,
-                              ),
-                              child: Row(
-                                children: [
-                                  Container(
-                                    width: 36,
-                                    height: 36,
-                                    decoration: BoxDecoration(
-                                      color: cs.primary.withValues(alpha: 0.12),
-                                      borderRadius: BorderRadius.circular(
-                                        tokens.radiusSmall,
-                                      ),
-                                    ),
-                                    child: Icon(
-                                      Icons.music_note_rounded,
-                                      size: 20,
-                                      color: cs.primary,
-                                    ),
-                                  ),
-                                  const SizedBox(width: 12),
-                                  Expanded(
-                                    child: Text(
-                                      i18n.tr('stop_after_current_track'),
-                                      style: Theme.of(context)
-                                          .textTheme
-                                          .bodyMedium
-                                          ?.copyWith(
-                                            fontWeight: FontWeight.w700,
-                                            fontSize: 14,
-                                          ),
-                                    ),
-                                  ),
-                                  Switch.adaptive(
-                                    materialTapTargetSize:
-                                        MaterialTapTargetSize.shrinkWrap,
-                                    value: timerState.stopAfterCurrentTrack,
-                                    onChanged: (value) {
-                                      AppInteractionFeedback.trigger(
-                                        AppInteractionFeedbackType.selection,
-                                      );
-                                      timer.setStopAfterCurrentTrack(value);
-                                    },
-                                  ),
-                                ],
-                              ),
-                            ),
                           ),
                         ),
                       ],
@@ -328,4 +204,54 @@ extension _TimerTabDetailBody on _TimerTabState {
       ),
     );
   }
+
+  Widget _timerCompactTile({
+    required BuildContext context,
+    required ColorScheme cs,
+    required AppDesignTokens tokens,
+    required IconData icon,
+    required String title,
+    required double verticalPadding,
+    required VoidCallback onTap,
+    required Widget trailing,
+  }) => Material(
+    color: cs.surfaceContainerLow,
+    shape: RoundedRectangleBorder(
+      borderRadius: BorderRadius.circular(tokens.radiusCard),
+    ),
+    clipBehavior: Clip.antiAlias,
+    child: AppEntryInkWell(
+      onTap: onTap,
+      child: Padding(
+        padding: EdgeInsets.symmetric(
+          horizontal: 12,
+          vertical: verticalPadding,
+        ),
+        child: Row(
+          children: [
+            Container(
+              width: 36,
+              height: 36,
+              decoration: BoxDecoration(
+                color: cs.primary.withValues(alpha: 0.12),
+                borderRadius: BorderRadius.circular(tokens.radiusSmall),
+              ),
+              child: Icon(icon, size: 20, color: cs.primary),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Text(
+                title,
+                style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                  fontWeight: FontWeight.w700,
+                  fontSize: 14,
+                ),
+              ),
+            ),
+            trailing,
+          ],
+        ),
+      ),
+    ),
+  );
 }

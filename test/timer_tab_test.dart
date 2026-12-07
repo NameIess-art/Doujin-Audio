@@ -64,10 +64,7 @@ void main() {
       expect(tester.takeException(), isNull);
       await tester.pumpWidget(const SizedBox.shrink());
     },
-    variant: const TargetPlatformVariant({
-      TargetPlatform.android,
-      TargetPlatform.windows,
-    }),
+    variant: kBothPlatforms,
   );
 
   testWidgets(
@@ -139,10 +136,7 @@ void main() {
       expect(fixture.timerService.autoResumeMinute, 45);
       expect(tester.takeException(), isNull);
     },
-    variant: const TargetPlatformVariant({
-      TargetPlatform.android,
-      TargetPlatform.windows,
-    }),
+    variant: kBothPlatforms,
   );
 
   for (final compact in [false, true]) {
@@ -230,10 +224,7 @@ void main() {
         expect(find.byType(ListWheelScrollView), findsNWidgets(3));
         expect(tester.takeException(), isNull);
       },
-      variant: const TargetPlatformVariant({
-        TargetPlatform.android,
-        TargetPlatform.windows,
-      }),
+      variant: kBothPlatforms,
     );
   }
 
@@ -271,7 +262,7 @@ void main() {
       expect(permissions.checks, hasLength(4));
       expect(tester.takeException(), isNull);
     },
-    variant: TargetPlatformVariant.only(TargetPlatform.android),
+    variant: kAndroidPlatform,
   );
 
   testWidgets(
@@ -311,7 +302,7 @@ void main() {
       expect(permissions.checks, hasLength(4));
       expect(tester.takeException(), isNull);
     },
-    variant: TargetPlatformVariant.only(TargetPlatform.android),
+    variant: kAndroidPlatform,
   );
 
   testWidgets(
@@ -336,7 +327,7 @@ void main() {
       expect(permissions.checks, isEmpty);
       expect(tester.takeException(), isNull);
     },
-    variant: TargetPlatformVariant.only(TargetPlatform.android),
+    variant: kAndroidPlatform,
   );
 
   testWidgets(
@@ -358,7 +349,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(permissions.checks, isEmpty);
     },
-    variant: TargetPlatformVariant.only(TargetPlatform.windows),
+    variant: kWindowsPlatform,
   );
 
   testWidgets(
@@ -398,7 +389,7 @@ void main() {
       );
       expect(tester.takeException(), isNull);
     },
-    variant: TargetPlatformVariant.only(TargetPlatform.android),
+    variant: kAndroidPlatform,
   );
 
   testWidgets('timer tab loads reliability status without async setState', (
@@ -453,7 +444,7 @@ void main() {
         findsOneWidget,
       );
     },
-    variant: TargetPlatformVariant.only(TargetPlatform.android),
+    variant: kAndroidPlatform,
   );
 
   testWidgets(
@@ -498,10 +489,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
     },
-    variant: const TargetPlatformVariant({
-      TargetPlatform.android,
-      TargetPlatform.windows,
-    }),
+    variant: kBothPlatforms,
   );
 
   testWidgets(
@@ -561,10 +549,7 @@ void main() {
       expect(fixture.timer.state.draftDuration, expectedDraft);
       expect(tester.takeException(), isNull);
     },
-    variant: const TargetPlatformVariant({
-      TargetPlatform.android,
-      TargetPlatform.windows,
-    }),
+    variant: kBothPlatforms,
   );
 
   testWidgets(
@@ -635,10 +620,7 @@ void main() {
       );
       expect(tester.takeException(), isNull);
     },
-    variant: const TargetPlatformVariant({
-      TargetPlatform.android,
-      TargetPlatform.windows,
-    }),
+    variant: kBothPlatforms,
   );
 
   testWidgets(
@@ -748,10 +730,7 @@ void main() {
       expect(find.text('倒计时进行中'), findsNothing);
       expect(tester.getRect(panel).size, setupPanelRect.size);
     },
-    variant: const TargetPlatformVariant({
-      TargetPlatform.android,
-      TargetPlatform.windows,
-    }),
+    variant: kBothPlatforms,
   );
 
   testWidgets(
@@ -827,7 +806,7 @@ void main() {
 
       await tester.pumpWidget(const SizedBox.shrink());
     },
-    variant: const TargetPlatformVariant({TargetPlatform.windows}),
+    variant: kWindowsPlatform,
   );
 
   testWidgets(

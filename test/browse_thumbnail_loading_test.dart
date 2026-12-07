@@ -1,3 +1,4 @@
+import 'support/test_helpers.dart';
 import 'dart:async';
 import 'dart:ui' as ui;
 
@@ -155,10 +156,7 @@ void main() {
         expect(find.byKey(placeholderKey), findsNothing);
         await tester.pumpWidget(const SizedBox());
       },
-      variant: const TargetPlatformVariant({
-        TargetPlatform.android,
-        TargetPlatform.windows,
-      }),
+      variant: kBothPlatforms,
     );
   }
 
@@ -266,19 +264,13 @@ void main() {
       expect(first.loads, 1);
       await tester.pumpWidget(const SizedBox());
     },
-    variant: const TargetPlatformVariant({
-      TargetPlatform.android,
-      TargetPlatform.windows,
-    }),
+    variant: kBothPlatforms,
   );
 
   testWidgets(
     '1000 full cards bound cold decodes during fast reverse scrolling',
     (tester) async {
-      tester.view.physicalSize = const Size(450, 650);
-      tester.view.devicePixelRatio = 1;
-      addTearDown(tester.view.resetPhysicalSize);
-      addTearDown(tester.view.resetDevicePixelRatio);
+      setTestViewport(tester, const Size(450, 650));
       final reports = <Map<String, Object>>[];
       for (final budgeted in [false, true]) {
         final providers = List.generate(1000, (_) => _SlowImage());
@@ -384,10 +376,7 @@ void main() {
         lessThanOrEqualTo(reports.first['layouts'] as int),
       );
     },
-    variant: const TargetPlatformVariant({
-      TargetPlatform.android,
-      TargetPlatform.windows,
-    }),
+    variant: kBothPlatforms,
   );
 
   testWidgets(
@@ -601,10 +590,7 @@ void main() {
       expect(warm.loads, 1);
       await tester.pumpWidget(const SizedBox());
     },
-    variant: const TargetPlatformVariant({
-      TargetPlatform.android,
-      TargetPlatform.windows,
-    }),
+    variant: kBothPlatforms,
   );
 }
 

@@ -297,44 +297,32 @@ typedef _HistoryEdit = ({int updatedAtMs, bool deleted});
 Future<Map<String, _HistoryEdit>> _loadListeningHistoryEdits(
   DatabaseExecutor db,
   Iterable<String> keys,
-) async {
-  final result = <String, _HistoryEdit>{};
-  for (final chunk in _stringChunks(keys.toList(growable: false))) {
-    final placeholders = List.filled(chunk.length, '?').join(', ');
-    final rows = await db.query(
-      'sync_listening_history_edits',
-      where: 'work_key IN ($placeholders)',
-      whereArgs: chunk,
-    );
-    for (final row in rows) {
-      result[row['work_key']! as String] = (
-        updatedAtMs: row['updated_at_ms']! as int,
-        deleted: row['deleted'] == 1,
-      );
-    }
-  }
-  return result;
-}
+) async => {
+  for (final row in await _queryWhereIn(
+    db,
+    'sync_listening_history_edits',
+    'work_key',
+    keys,
+  ))
+    row['work_key']! as String: (
+      updatedAtMs: row['updated_at_ms']! as int,
+      deleted: row['deleted'] == 1,
+    ),
+};
 
 Future<Set<String>> _loadExistingListeningDays(
   DatabaseExecutor db,
   List<String> dates,
-) async {
-  final existing = <String>{};
-  for (final chunk in _stringChunks(dates)) {
-    final placeholders = List.filled(chunk.length, '?').join(', ');
-    final rows = await db.query(
-      'listening_days',
-      columns: const ['date'],
-      where: 'date IN ($placeholders)',
-      whereArgs: chunk,
-    );
-    for (final row in rows) {
-      existing.add(row['date']! as String);
-    }
-  }
-  return existing;
-}
+) async => {
+  for (final row in await _queryWhereIn(
+    db,
+    'listening_days',
+    'date',
+    dates,
+    columns: const ['date'],
+  ))
+    row['date']! as String,
+};
 
 Future<Map<String, Set<String>>> _loadExistingListeningWorkDays(
   DatabaseExecutor db,
@@ -342,21 +330,17 @@ Future<Map<String, Set<String>>> _loadExistingListeningWorkDays(
 ) async {
   final existing = <String, Set<String>>{};
   for (final MapEntry(key: date, value: workTotals) in workDaysByDate.entries) {
-    final keys = workTotals.keys.toList(growable: false);
-    for (final chunk in _stringChunks(keys)) {
-      final placeholders = List.filled(chunk.length, '?').join(', ');
-      final rows = await db.query(
-        'listening_work_days',
-        columns: const ['work_key'],
-        where: 'date = ? AND work_key IN ($placeholders)',
-        whereArgs: <Object?>[date, ...chunk],
-      );
-      if (rows.isEmpty) continue;
-      final dateKeys = existing.putIfAbsent(date, () => <String>{});
-      for (final row in rows) {
-        dateKeys.add(row['work_key']! as String);
-      }
-    }
+    final rows = await _queryWhereIn(
+      db,
+      'listening_work_days',
+      'work_key',
+      workTotals.keys,
+      columns: const ['work_key'],
+      extraWhere: 'date = ?',
+      prefixArgs: [date],
+    );
+    if (rows.isEmpty) continue;
+    existing[date] = {for (final row in rows) row['work_key']! as String};
   }
   return existing;
 }
@@ -369,20 +353,16 @@ Future<void> _enqueueListeningHistoryUpserts(
   if (pending.isEmpty) return;
   // Query-then-insert/update inside the enclosing transaction avoids SQLite
   // UPSERT syntax (3.24+), which older Android libsqlite builds lack.
-  final existingLastPlayed = <String, int>{};
-  for (final chunk in _stringChunks(pending.keys.toList(growable: false))) {
-    final placeholders = List.filled(chunk.length, '?').join(', ');
-    final rows = await db.query(
+  final existingLastPlayed = <String, int>{
+    for (final row in await _queryWhereIn(
+      db,
       'listening_history',
+      'work_key',
+      pending.keys,
       columns: const ['work_key', 'last_played_at_ms'],
-      where: 'work_key IN ($placeholders)',
-      whereArgs: chunk,
-    );
-    for (final row in rows) {
-      existingLastPlayed[row['work_key']! as String] =
-          (row['last_played_at_ms'] as int?) ?? 0;
-    }
-  }
+    ))
+      row['work_key']! as String: (row['last_played_at_ms'] as int?) ?? 0,
+  };
   final edits = await _loadListeningHistoryEdits(
     db,
     pending.keys.where((key) => !existingLastPlayed.containsKey(key)),

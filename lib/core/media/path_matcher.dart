@@ -338,48 +338,6 @@ abstract final class PathMatcher {
     return equivalenceKey(first) == equivalenceKey(second);
   }
 
-  static String parentEquivalenceKey(String value) {
-    final normalized = normalize(value);
-    if (isContentUri(normalized)) {
-      final documentPath = _documentPath(normalized);
-      if (documentPath != null) {
-        final separator = documentPath.lastIndexOf('/');
-        final String parent;
-        if (separator >= 0) {
-          parent = documentPath.substring(0, separator);
-        } else {
-          final colon = documentPath.indexOf(':');
-          parent = colon >= 0
-              ? documentPath.substring(0, colon + 1)
-              : documentPath;
-        }
-        return 'content:${_contentAuthority(normalized)}:$parent';
-      }
-      final uri = Uri.tryParse(normalized);
-      if (uri != null && uri.pathSegments.isNotEmpty) {
-        return 'content:${_contentAuthority(normalized)}:${uri.replace(pathSegments: uri.pathSegments.sublist(0, uri.pathSegments.length - 1))}';
-      }
-      return equivalenceKey(normalized);
-    }
-    if (isRemoteUri(normalized)) {
-      final uri = Uri.tryParse(normalized);
-      if (uri == null || uri.pathSegments.isEmpty) {
-        return equivalenceKey(normalized);
-      }
-      return equivalenceKey(
-        uri
-            .replace(
-              pathSegments: uri.pathSegments.sublist(
-                0,
-                uri.pathSegments.length - 1,
-              ),
-            )
-            .toString(),
-      );
-    }
-    return equivalenceKey(_contextFor(normalized).dirname(normalized));
-  }
-
   static String? parentPath(String value) {
     final normalized = normalize(value);
     if (isRemoteUri(normalized)) return null;

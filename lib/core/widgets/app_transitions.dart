@@ -2240,22 +2240,6 @@ Widget buildAppScaleFadeTransition({
   );
 }
 
-Widget buildAppFadeTransition({
-  required BuildContext context,
-  required Animation<double> animation,
-  required Widget child,
-  Curve curve = kAppFadeCurve,
-  Curve reverseCurve = kAppFadeCurve,
-}) {
-  if (MediaQuery.disableAnimationsOf(context)) return child;
-  return _AppFadeTransition(
-    animation: animation,
-    curve: curve,
-    reverseCurve: reverseCurve,
-    child: child,
-  );
-}
-
 /// Shared by the playback dock, session cards, and playback detail controls.
 class AppPlaybackIconTransition extends StatelessWidget {
   const AppPlaybackIconTransition({

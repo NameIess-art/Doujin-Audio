@@ -1414,9 +1414,6 @@ class PlaybackSubtitleService extends ChangeNotifier {
     super.dispose();
   }
 
-  Future<SubtitleTrack?> loadAutomatically(String trackPath) =>
-      _load(trackPath, automatic: true);
-
   Future<SubtitleTrack?> load(String trackPath) =>
       _load(trackPath, automatic: false);
 

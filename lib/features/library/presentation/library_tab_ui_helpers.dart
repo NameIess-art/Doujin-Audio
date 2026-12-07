@@ -11,7 +11,6 @@ import '../../../app/localization/app_language_provider.dart';
 import '../../../app/state/app_runtime_providers.dart';
 import '../../../core/media/music_track.dart';
 import '../../../core/media/audio_detail.dart';
-import '../domain/audio_library_category.dart';
 import '../domain/library_node.dart';
 import '../../../core/media/path_matcher.dart';
 import '../../../core/widgets/app_buttons.dart';
@@ -72,17 +71,6 @@ class LibraryBatchSelection {
       _ => throw StateError('Unexpected library selection.'),
     };
   }
-
-  factory LibraryBatchSelection.fromCategoryEntry(
-    AudioLibraryCategoryEntry entry,
-  ) => LibraryBatchSelection(
-    path: entry.path,
-    firstTrack: entry.firstTrack,
-    target: entry.target,
-    removalTarget: entry.isFolder
-        ? LibraryRemovalTarget.folder
-        : LibraryRemovalTarget.track,
-  );
 
   final String path;
   final MusicTrack? firstTrack;

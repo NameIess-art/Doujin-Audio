@@ -1,3 +1,4 @@
+import 'support/test_helpers.dart';
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
@@ -74,8 +75,7 @@ class _PreparationCountingService extends WorkTextService {
 
 void main() {
   test('PDF sources use local paths and release staged SAF files', () async {
-    final temp = await Directory.systemTemp.createTemp('work_pdf_test_');
-    addTearDown(() => temp.delete(recursive: true));
+    final temp = await createTempTestDir('work_pdf_test_');
     const safPath = 'content://test.provider/document/manual.pdf';
     var stagingCalls = 0;
     final service = WorkTextService(
@@ -147,8 +147,7 @@ void main() {
   test(
     'cancelling SAF PDF staging aborts the copy and removes its cache',
     () async {
-      final temp = await Directory.systemTemp.createTemp('work_pdf_test_');
-      addTearDown(() => temp.delete(recursive: true));
+      final temp = await createTempTestDir('work_pdf_test_');
       final staging = Completer<String>();
       final copy = Completer<bool>();
       final service = WorkTextService(
@@ -189,8 +188,7 @@ void main() {
   test(
     'remote PDF rejects an oversized response and removes its partial file',
     () async {
-      final temp = await Directory.systemTemp.createTemp('work_pdf_test_');
-      addTearDown(() => temp.delete(recursive: true));
+      final temp = await createTempTestDir('work_pdf_test_');
       final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
       addTearDown(() => server.close(force: true));
       const limit = 32 * 1024 * 1024;

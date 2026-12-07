@@ -1,3 +1,4 @@
+import 'support/test_helpers.dart';
 import 'package:doujin_audio/app/localization/app_language_provider.dart';
 import 'package:doujin_audio/app/state/app_runtime_providers.dart';
 import 'package:doujin_audio/app/state/subtitle_settings_provider.dart';
@@ -216,6 +217,6 @@ void main() {
       expect(find.text('16 px'), findsOneWidget);
       expect(find.text('50%'), findsOneWidget);
     },
-    variant: TargetPlatformVariant.only(TargetPlatform.android),
+    variant: kAndroidPlatform,
   );
 }

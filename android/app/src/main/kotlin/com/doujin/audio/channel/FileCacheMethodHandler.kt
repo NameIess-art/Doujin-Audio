@@ -198,7 +198,7 @@ internal class FileCacheMethodHandler(
                         if (e is IllegalStateException) "open_failed" else "cache_failed"
                     }
                 ) {
-                    operations.cacheFromUri(uriString, name, index)
+                    operations.documentStorage.cacheFromUri(uriString, name, index)
                 }
             }
             FileCacheMethods.GET_STORAGE_USAGE -> runAsync(
@@ -219,7 +219,7 @@ internal class FileCacheMethodHandler(
                         }
                     }
                 ) {
-                    val tracks = operations.scanFolder(folder).tracks
+                    val tracks = operations.folderScan.scanFolder(folder).tracks
                     val payload = ArrayList<HashMap<String, Any?>>(tracks.size)
                     for (track in tracks) {
                         payload.add(track.toScanPayload())
@@ -251,7 +251,7 @@ internal class FileCacheMethodHandler(
             FileCacheMethods.LIST_CHILD_FOLDERS -> {
                 val folder = arguments.requiredString("folder")
                 runAsync(result, errorCode = { "list_child_folders_failed" }) {
-                    operations.listChildFolders(folder)
+                    operations.documentStorage.listChildFolders(folder)
                 }
             }
             FileCacheMethods.RENAME_DOCUMENT -> {
@@ -264,7 +264,7 @@ internal class FileCacheMethodHandler(
                         if (e is SecurityException) "rename_permission_denied" else "rename_failed"
                     }
                 ) {
-                    operations.renameDocumentTarget(targetPath, name, preserveExtension)
+                    operations.documentStorage.renameDocumentTarget(targetPath, name, preserveExtension)
                 }
             }
             FileCacheMethods.READ_JSON_DOCUMENT -> {
@@ -272,7 +272,7 @@ internal class FileCacheMethodHandler(
                 val basePath = arguments.requiredString("basePath")
                 val name = arguments.requiredString("name")
                 runAsync(result, errorCode = { "json_document_read_failed" }) {
-                    operations.readJsonDocument(locationKind, basePath, name)
+                    operations.documentStorage.readJsonDocument(locationKind, basePath, name)
                 }
             }
             FileCacheMethods.RECONCILE_PERSISTED_URI_PERMISSIONS -> {
@@ -296,7 +296,7 @@ internal class FileCacheMethodHandler(
                 val mode = arguments.requiredString("mode")
                 val expectedRevision = arguments.optionalString("expectedRevision")
                 runAsync(result, errorCode = { "json_document_write_failed" }) {
-                    operations.writeJsonDocument(
+                    operations.documentStorage.writeJsonDocument(
                         locationKind,
                         basePath,
                         name,
@@ -312,7 +312,7 @@ internal class FileCacheMethodHandler(
                 val name = arguments.requiredString("name")
                 val expectedRevision = arguments.requiredString("expectedRevision")
                 runAsync(result, errorCode = { "json_document_delete_failed" }) {
-                    operations.deleteJsonDocument(
+                    operations.documentStorage.deleteJsonDocument(
                         locationKind,
                         basePath,
                         name,
@@ -332,13 +332,13 @@ internal class FileCacheMethodHandler(
             FileCacheMethods.DOCUMENT_PATH_EXISTS -> {
                 val targetPath = arguments.requiredString("path")
                 runAsync(result, errorCode = { "document_path_exists_failed" }) {
-                    operations.documentPathExists(targetPath)
+                    operations.documentStorage.documentPathExists(targetPath)
                 }
             }
             FileCacheMethods.RESOLVE_DOCUMENT_FILE_SYSTEM_PATH -> {
                 val targetPath = arguments.requiredString("path")
                 runAsync(result, errorCode = { "document_path_resolve_failed" }) {
-                    operations.resolveDocumentFileSystemPath(targetPath)
+                    operations.documentStorage.contentUriToFilePath(targetPath)
                 }
             }
             FileCacheMethods.ENSURE_FOLDER_PATH -> {
@@ -346,7 +346,7 @@ internal class FileCacheMethodHandler(
                 val relativePath = arguments.requiredString("relativePath", allowBlank = true)
                 val overwrite = arguments.requiredBoolean("overwrite")
                 runAsync(result, errorCode = { "ensure_folder_failed" }) {
-                    operations.ensureFolderPath(folder, relativePath, overwrite)
+                    operations.documentStorage.ensureFolderPath(folder, relativePath, overwrite)
                 }
             }
             FileCacheMethods.EXPORT_FILE -> {
@@ -361,13 +361,13 @@ internal class FileCacheMethodHandler(
                 val relativePath = arguments.requiredString("relativePath")
                 val overwrite = arguments.requiredBoolean("overwrite")
                 runAsync(result, errorCode = { "copy_file_failed" }, transfer = true) {
-                    operations.copyFileToFolder(sourcePath, folder, relativePath, overwrite)
+                    operations.documentStorage.copyFileToFolder(sourcePath, folder, relativePath, overwrite)
                 }
             }
             FileCacheMethods.DELETE_DOCUMENT_PATH -> {
                 val targetPath = arguments.requiredString("path")
                 runAsync(result, errorCode = { "delete_document_failed" }) {
-                    operations.deleteDocumentPath(targetPath)
+                    operations.documentStorage.deleteDocumentPath(targetPath)
                 }
             }
             FileCacheMethods.RESOLVE_TRACK_COVER -> {
@@ -375,14 +375,14 @@ internal class FileCacheMethodHandler(
                 val groupKey = arguments.optionalString("groupKey")
                 val rootFolder = arguments.optionalString("rootFolder")
                 runAsync(result, errorCode = { "cover_resolve_failed" }, metadata = true) {
-                    operations.resolveTrackCover(trackPath, groupKey, rootFolder)
+                    operations.covers.resolve(trackPath, groupKey, rootFolder)
                 }
             }
             FileCacheMethods.RESOLVE_VIDEO_FRAME -> {
                 val trackPath = arguments.requiredString("path")
                 val modifiedAtMs = arguments.optionalLong("modifiedAtMs")
                 runAsync(result, errorCode = { "video_frame_resolve_failed" }, metadata = true) {
-                    operations.resolveVideoFrame(trackPath, modifiedAtMs)
+                    operations.mediaMetadata.resolveVideoFrame(trackPath, modifiedAtMs)
                 }
             }
             FileCacheMethods.RESOLVE_MEDIA_DURATION -> {
@@ -390,7 +390,7 @@ internal class FileCacheMethodHandler(
                 val background = arguments.optionalBoolean("background", false)
                 runAsync(result, errorCode = { "media_duration_resolve_failed" },
                     metadata = true, durationBackfill = background) {
-                    operations.resolveMediaDurationMs(trackPath)
+                    operations.mediaMetadata.resolveDurationMs(trackPath)
                 }
             }
             FileCacheMethods.DISCOVER_ROOT_IMAGES -> {
@@ -400,21 +400,21 @@ internal class FileCacheMethodHandler(
                 val recursive = arguments.optionalBoolean("recursive", true)
                 val preferredOnly = arguments.optionalBoolean("preferredOnly", false)
                 runAsync(result, errorCode = { "cover_discover_failed" }, metadata = true) {
-                    operations.discoverRootImages(trackPath, groupKey, rootFolder, recursive, preferredOnly)
+                    operations.covers.discover(trackPath, groupKey, rootFolder, recursive, preferredOnly)
                 }
             }
             FileCacheMethods.RESOLVE_TRACK_SUBTITLE -> {
                 val trackPath = arguments.requiredString("path")
                 val groupKey = arguments.optionalString("groupKey")
                 runAsync(result, errorCode = { "subtitle_resolve_failed" }) {
-                    operations.resolveTrackSubtitle(trackPath, groupKey)
+                    operations.subtitles.resolve(trackPath, groupKey)
                 }
             }
             FileCacheMethods.LIST_TRACK_SUBTITLES -> {
                 val trackPath = arguments.requiredString("trackPath")
                 val groupKey = arguments.optionalString("groupKey")
                 runAsync(result, errorCode = { "subtitle_list_failed" }) {
-                    operations.listTrackSubtitles(trackPath, groupKey)
+                    operations.subtitles.list(trackPath, groupKey)
                 }
             }
             FileCacheMethods.CHECK_TRACK_SUBTITLES -> {
@@ -422,13 +422,13 @@ internal class FileCacheMethodHandler(
                 val groupKeys = arguments.requiredStringList("groupKeys", allowBlank = true)
                 require(paths.size == groupKeys.size) { "paths and groupKeys must have the same length" }
                 runAsync(result, errorCode = { "subtitle_resolve_failed" }) {
-                    operations.checkTrackSubtitles(paths.zip(groupKeys))
+                    operations.subtitles.check(paths.zip(groupKeys))
                 }
             }
             FileCacheMethods.WRITE_TRACK_SUBTITLE -> {
                 val write = trackSubtitleWriteAction(
-                    arguments, operations::writeTrackSubtitle, operations::writeTrackSubtitle,
-                    operations::writeTranscribedSubtitle
+                    arguments, operations.documentStorage::writeFileBytes, operations.subtitles::write,
+                    operations.subtitles::writeTranscription
                 )
                 runAsync(result, errorCode = {
                     if (it is SubtitleExistsException) "subtitle_exists" else "subtitle_write_failed"
@@ -439,13 +439,13 @@ internal class FileCacheMethodHandler(
             FileCacheMethods.DISCOVER_WORK_TEXTS -> {
                 val folder = arguments.requiredString("folder")
                 runAsync(result, errorCode = { "discover_texts_failed" }, metadata = true) {
-                    operations.discoverWorkTexts(folder)
+                    operations.documentStorage.discoverWorkTexts(folder)
                 }
             }
             FileCacheMethods.READ_DOCUMENT_BYTES -> {
                 val path = arguments.requiredString("path")
                 runAsync(result, errorCode = { if (it is DocumentTooLargeException) "document_too_large" else "read_document_failed" }) {
-                    operations.readDocumentBytes(path)
+                    operations.documentStorage.readDocumentBytes(path)
                 }
             }
             FileCacheMethods.STAGE_WORK_PDF -> {

@@ -65,10 +65,7 @@ void main() {
       expect(find.byType(AppElementChip), findsWidgets);
       await tester.pumpWidget(const SizedBox.shrink());
     },
-    variant: const TargetPlatformVariant({
-      TargetPlatform.android,
-      TargetPlatform.windows,
-    }),
+    variant: kBothPlatforms,
   );
 
   for (final excluded in [false, true]) {
@@ -82,10 +79,7 @@ void main() {
         );
         addTearDown(fixture.dispose);
         addTearDown(controller.dispose);
-        tester.view.physicalSize = const Size(960, 600);
-        tester.view.devicePixelRatio = 1;
-        addTearDown(tester.view.resetPhysicalSize);
-        addTearDown(tester.view.resetDevicePixelRatio);
+        setTestViewport(tester, const Size(960, 600));
         await tester.pumpWidget(
           fixture.build(
             MyTagManagementPage(excluded: excluded),
@@ -158,7 +152,7 @@ void main() {
         expect(tester.takeException(), isNull);
         await tester.pumpWidget(const SizedBox.shrink());
       },
-      variant: TargetPlatformVariant.only(TargetPlatform.windows),
+      variant: kWindowsPlatform,
     );
   }
 

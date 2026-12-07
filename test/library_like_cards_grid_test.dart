@@ -164,10 +164,7 @@ void main() {
   testWidgets('AsmrTab switches to SliverMasonryGrid in grid display mode', (
     tester,
   ) async {
-    tester.view.physicalSize = const Size(400, 800);
-    tester.view.devicePixelRatio = 1.0;
-    addTearDown(tester.view.resetPhysicalSize);
-    addTearDown(tester.view.resetDevicePixelRatio);
+    setTestViewport(tester, const Size(400, 800));
 
     final works = <AsmrWork>[
       AsmrWork.fromJson(const {
@@ -272,10 +269,7 @@ void main() {
   testWidgets('LibraryTreeList switches to SliverMasonryGrid in grid mode', (
     tester,
   ) async {
-    tester.view.physicalSize = const Size(400, 800);
-    tester.view.devicePixelRatio = 1.0;
-    addTearDown(tester.view.resetPhysicalSize);
-    addTearDown(tester.view.resetDevicePixelRatio);
+    setTestViewport(tester, const Size(400, 800));
 
     final fixture = AppRuntimeWidgetTestFixture();
     fixture.settings

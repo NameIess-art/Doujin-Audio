@@ -23,6 +23,171 @@ import 'playlist_shared_helpers.dart';
 import 'timeline_subtitle_view.dart';
 export 'timeline_subtitle_view.dart' show TimelineSubtitleView;
 
+/// Subscribes to [PlaybackSubtitleService] and a [PlaybackPositionUiGate] to
+/// rebuild with the active subtitle cue text for the current playback position.
+class PlaybackSubtitleCueBuilder extends ConsumerStatefulWidget {
+  const PlaybackSubtitleCueBuilder({
+    super.key,
+    required this.session,
+    required this.builder,
+    this.positionGate,
+  });
+
+  final PlaybackSessionSnapshot session;
+  final PlaybackPositionUiGate? positionGate;
+  final Widget Function(BuildContext context, String? subtitleText) builder;
+
+  @override
+  ConsumerState<PlaybackSubtitleCueBuilder> createState() =>
+      _PlaybackSubtitleCueBuilderState();
+}
+
+class _PlaybackSubtitleCueBuilderState
+    extends ConsumerState<PlaybackSubtitleCueBuilder> {
+  late final PlaybackSubtitleService _subtitleService;
+  late PlaybackPositionUiGate _positionGate;
+  late bool _ownsPositionGate;
+  final SubtitleTextCache _cache = SubtitleTextCache();
+  SubtitleTrack? _subtitleTrack;
+  String? _loadedPath;
+  String? _subtitleText;
+  int _loadGeneration = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    _ownsPositionGate = widget.positionGate == null;
+    _positionGate =
+        (widget.positionGate ??
+              PlaybackPositionUiGate(
+                session: widget.session,
+                includeBufferedPosition: false,
+              ))
+          ..addListener(_handlePositionTick);
+    _subtitleService = ref.read(playbackSubtitleServiceProvider)
+      ..addListener(_handleSubtitleServiceChanged);
+    _loadTrack(notify: false);
+  }
+
+  @override
+  void didUpdateWidget(covariant PlaybackSubtitleCueBuilder oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.positionGate != oldWidget.positionGate) {
+      _positionGate.removeListener(_handlePositionTick);
+      if (_ownsPositionGate) _positionGate.dispose();
+      _ownsPositionGate = widget.positionGate == null;
+      _positionGate =
+          (widget.positionGate ??
+                PlaybackPositionUiGate(
+                  session: widget.session,
+                  includeBufferedPosition: false,
+                ))
+            ..addListener(_handlePositionTick);
+      if (_ownsPositionGate) {
+        _positionGate.tickerModeEnabled = TickerMode.valuesOf(context).enabled;
+      }
+      _updateText();
+    } else if (_ownsPositionGate && oldWidget.session != widget.session) {
+      _positionGate.updateSession(widget.session);
+    }
+    if (oldWidget.session.id != widget.session.id ||
+        _loadedPath != widget.session.currentTrackPath) {
+      _loadTrack();
+    }
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (_ownsPositionGate) {
+      _positionGate.tickerModeEnabled = TickerMode.valuesOf(context).enabled;
+    }
+  }
+
+  @override
+  void dispose() {
+    _loadGeneration++;
+    _subtitleService.removeListener(_handleSubtitleServiceChanged);
+    _positionGate.removeListener(_handlePositionTick);
+    if (_ownsPositionGate) _positionGate.dispose();
+    super.dispose();
+  }
+
+  void _handlePositionTick() => _updateText();
+
+  void _handleSubtitleServiceChanged() {
+    if (!mounted) return;
+    final trackPath = widget.session.currentTrackPath;
+    if (trackPath.isEmpty) return;
+    if (_subtitleService.hasResult(trackPath)) {
+      final updated = _subtitleService.trackSync(trackPath);
+      if (!identical(_subtitleTrack, updated) ||
+          _subtitleTrack?.offset != updated?.offset) {
+        _subtitleTrack = updated;
+        _cache.clear();
+        _updateText();
+      }
+    } else if (!_subtitleService.isLoading(trackPath)) {
+      _loadTrack();
+    }
+  }
+
+  void _loadTrack({bool notify = true}) {
+    final generation = ++_loadGeneration;
+    final trackPath = widget.session.currentTrackPath;
+    _loadedPath = trackPath;
+    _cache.clear();
+    if (trackPath.isEmpty) {
+      _subtitleTrack = null;
+      _setText(null, notify: notify);
+      return;
+    }
+    if (_subtitleService.hasResult(trackPath)) {
+      _subtitleTrack = _subtitleService.trackSync(trackPath);
+      _updateText(notify: notify);
+      return;
+    }
+    _subtitleTrack = null;
+    _setText(null, notify: notify);
+    unawaited(
+      _subtitleService.load(trackPath).then((track) {
+        if (!mounted ||
+            generation != _loadGeneration ||
+            _loadedPath != trackPath) {
+          return;
+        }
+        _subtitleTrack = track;
+        _cache.clear();
+        _updateText();
+      }),
+    );
+  }
+
+  void _updateText({bool notify = true}) {
+    final track = _subtitleTrack;
+    final nextText = track == null
+        ? null
+        : _cache.resolve(
+            trackPath: widget.session.currentTrackPath,
+            position: _positionGate.value.position,
+            track: track,
+          );
+    _setText(nextText, notify: notify);
+  }
+
+  void _setText(String? nextText, {bool notify = true}) {
+    if (_subtitleText == nextText) return;
+    if (notify && mounted) {
+      setState(() => _subtitleText = nextText);
+    } else {
+      _subtitleText = nextText;
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => widget.builder(context, _subtitleText);
+}
+
 class SessionSubtitlePanel extends ConsumerStatefulWidget {
   const SessionSubtitlePanel({
     super.key,

@@ -3,7 +3,7 @@ import 'package:doujin_audio/core/persistence/app_database.dart';
 import 'package:doujin_audio/features/asmr/domain/asmr_models.dart';
 import 'package:doujin_audio/features/asmr/domain/asmr_persistence_repository.dart';
 import 'package:doujin_audio/features/player/domain/playback_persistence_repository.dart';
-import 'package:doujin_audio/features/player/domain/time_segment_label.dart';
+import 'package:doujin_audio/core/media/time_segment_label.dart';
 import 'package:doujin_audio/infrastructure/sqlite/sqlite_asmr_repository.dart';
 import 'package:doujin_audio/infrastructure/sqlite/sqlite_library_repository.dart';
 import 'package:doujin_audio/infrastructure/sqlite/sqlite_playback_repository.dart';

@@ -221,10 +221,7 @@ void main() {
         expect(await stripeContrast(), (255, 255));
       }
     },
-    variant: const TargetPlatformVariant({
-      TargetPlatform.android,
-      TargetPlatform.windows,
-    }),
+    variant: kBothPlatforms,
   );
 
   testWidgets('Windows text right-click menu keeps selection and add styling', (
@@ -267,7 +264,7 @@ void main() {
     expect(controller.selection.textInside(text), text);
     expect(focusNode.hasFocus, isTrue);
     await tester.pumpWidget(const SizedBox());
-  }, variant: TargetPlatformVariant.only(TargetPlatform.windows));
+  }, variant: kWindowsPlatform);
 
   testWidgets('button menu highlights the first row on the initial mouse move', (
     tester,
@@ -467,7 +464,7 @@ void main() {
         await tester.pumpAndSettle();
         expect(await result, isNull);
       },
-      variant: const TargetPlatformVariant({TargetPlatform.windows}),
+      variant: kWindowsPlatform,
     );
   }
 
@@ -666,10 +663,7 @@ void main() {
           expect(find.text('Short'), findsNothing);
           expect(find.byType(AppModalBackground), findsNothing);
         },
-        variant: const TargetPlatformVariant({
-          TargetPlatform.android,
-          TargetPlatform.windows,
-        }),
+        variant: kBothPlatforms,
       );
     }
   }
@@ -770,10 +764,7 @@ void main() {
           expect(tester.takeException(), isNull);
         }
       },
-      variant: const TargetPlatformVariant({
-        TargetPlatform.android,
-        TargetPlatform.windows,
-      }),
+      variant: kBothPlatforms,
     );
   }
 
@@ -1989,10 +1980,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(await menu, 1);
     },
-    variant: const TargetPlatformVariant({
-      TargetPlatform.android,
-      TargetPlatform.windows,
-    }),
+    variant: kBothPlatforms,
   );
 
   testWidgets('tall popup menu scrolls rows inside a fixed shadow', (
@@ -2134,7 +2122,7 @@ void main() {
       await tester.sendKeyEvent(LogicalKeyboardKey.escape);
       await tester.pumpAndSettle();
     },
-    variant: TargetPlatformVariant.only(TargetPlatform.windows),
+    variant: kWindowsPlatform,
   );
 
   for (final isContextMenu in [false, true]) {
@@ -2242,10 +2230,7 @@ void main() {
         await tester.pumpAndSettle();
         expect(find.byType(AppGlassSurface), findsNothing);
       },
-      variant: const TargetPlatformVariant({
-        TargetPlatform.android,
-        TargetPlatform.windows,
-      }),
+      variant: kBothPlatforms,
     );
   }
 
@@ -2311,6 +2296,6 @@ void main() {
       expect(tester.widget<AppGlassSurface>(glass).blurProgress, 1);
       await tester.pumpWidget(const SizedBox());
     },
-    variant: TargetPlatformVariant.only(TargetPlatform.windows),
+    variant: kWindowsPlatform,
   );
 }

@@ -363,14 +363,8 @@ extension AppDatabaseTracks on AppDatabase {
     DatabaseExecutor database,
     List<String> paths,
   ) async {
-    for (
-      var start = 0;
-      start < paths.length;
-      start += _sqliteInClauseBatchSize
-    ) {
-      final end = (start + _sqliteInClauseBatchSize).clamp(0, paths.length);
-      final chunk = paths.sublist(start, end);
-      final placeholders = List.filled(chunk.length, '?').join(', ');
+    for (final chunk in _stringChunks(paths)) {
+      final placeholders = _sqlPlaceholders(chunk.length);
       final batch = database.batch();
       for (final table in <String>[
         'track_tags',
@@ -405,23 +399,7 @@ Future<List<Map<String, Object?>>> _queryTrackRowsForPaths(
   DatabaseExecutor database,
   String table,
   List<String> paths,
-) async {
-  final rows = <Map<String, Object?>>[];
-  for (var start = 0; start < paths.length; start += _sqliteInClauseBatchSize) {
-    final chunk = paths.sublist(
-      start,
-      (start + _sqliteInClauseBatchSize).clamp(0, paths.length),
-    );
-    rows.addAll(
-      await database.query(
-        table,
-        where: 'path IN (${List.filled(chunk.length, '?').join(',')})',
-        whereArgs: chunk,
-      ),
-    );
-  }
-  return rows;
-}
+) => _queryWhereIn(database, table, 'path', paths);
 
 Future<void> _upsertCatalogTrackChunks(
   DatabaseExecutor database,

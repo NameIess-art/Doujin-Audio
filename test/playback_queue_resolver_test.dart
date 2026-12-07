@@ -59,14 +59,6 @@ void main() {
     expect(resolve(a1, mode: SessionLoopMode.folderOnce, forward: false), 'a2');
     expect(SessionLoopMode.folderOnce.isOneShot, isTrue);
     expect(SessionLoopMode.folderOnce.isCrossFolder, isFalse);
-    expect(
-      SessionLoopMode.folderSequential.nextOrderMode,
-      SessionLoopMode.folderOnce,
-    );
-    expect(
-      SessionLoopMode.folderOnce.nextOrderMode,
-      SessionLoopMode.folderRandom,
-    );
   });
 
   test('cross sequential walks groups and wraps across boundaries', () {
@@ -95,10 +87,6 @@ void main() {
     expect(resolve(a2, mode: SessionLoopMode.crossOnce), 'b1');
     expect(SessionLoopMode.crossOnce.isOneShot, isTrue);
     expect(SessionLoopMode.crossOnce.isCrossFolder, isTrue);
-    expect(
-      SessionLoopMode.crossOnce.toggledScopeMode,
-      SessionLoopMode.folderOnce,
-    );
   });
 
   test('cross random retries current track', () {
@@ -127,15 +115,18 @@ void main() {
     expect(resolve(null, mode: SessionLoopMode.folderSequential), isNull);
   });
 
-  test('hasAdjacentPath does not consume random values', () {
+  test('hasAdjacentInScope does not consume random values', () {
     var randomCalls = 0;
 
-    final hasAdjacent = resolver.hasAdjacentPath(
-      currentTrack: a1,
-      forward: true,
+    final hasAdjacent = resolver.hasAdjacentInScope(
+      scope: resolver.resolveScope(
+        currentPath: a1.path,
+        currentTrack: a1,
+        loopMode: SessionLoopMode.crossRandom,
+        sortedLibraryTrackPaths: const <String>['a1', 'a2', 'b1'],
+        tracksByGroup: tracksByGroup,
+      ),
       loopMode: SessionLoopMode.crossRandom,
-      sortedLibraryTrackPaths: const <String>['a1', 'a2', 'b1'],
-      tracksByGroup: tracksByGroup,
     );
 
     expect(hasAdjacent, isTrue);

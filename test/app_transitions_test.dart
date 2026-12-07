@@ -1,3 +1,4 @@
+import 'support/test_helpers.dart';
 import 'dart:async';
 import 'dart:ui' as ui;
 
@@ -669,10 +670,7 @@ void main() {
         expect(find.text('skeleton'), findsNothing);
         await tester.pumpWidget(const SizedBox.shrink());
       },
-      variant: const TargetPlatformVariant({
-        TargetPlatform.android,
-        TargetPlatform.windows,
-      }),
+      variant: kBothPlatforms,
     );
   }
   testWidgets(
@@ -723,10 +721,7 @@ void main() {
       expect(find.text('static shell'), findsNothing);
       await tester.pumpWidget(const SizedBox.shrink());
     },
-    variant: const TargetPlatformVariant({
-      TargetPlatform.android,
-      TargetPlatform.windows,
-    }),
+    variant: kBothPlatforms,
   );
 
   testWidgets(
@@ -782,10 +777,7 @@ void main() {
       expect(find.text('waiting'), findsNothing);
       await tester.pumpWidget(const SizedBox.shrink());
     },
-    variant: const TargetPlatformVariant({
-      TargetPlatform.android,
-      TargetPlatform.windows,
-    }),
+    variant: kBothPlatforms,
   );
 
   for (final prepared in [false, true]) {
@@ -839,10 +831,7 @@ void main() {
         }
         expect(tester.takeException(), isNull);
       },
-      variant: const TargetPlatformVariant({
-        TargetPlatform.android,
-        TargetPlatform.windows,
-      }),
+      variant: kBothPlatforms,
     );
   }
 
@@ -902,10 +891,7 @@ void main() {
       expect(find.text('dark width=420 input=1 value=7'), findsOneWidget);
       expect(tester.takeException(), isNull);
     },
-    variant: const TargetPlatformVariant({
-      TargetPlatform.android,
-      TargetPlatform.windows,
-    }),
+    variant: kBothPlatforms,
   );
 
   for (final dispose in [false, true]) {
@@ -1132,110 +1118,96 @@ void main() {
     }
   });
 
-  for (final scale in [false, true]) {
-    testWidgets('fade owns and releases curve listeners (scale: $scale)', (
-      tester,
-    ) async {
-      final first = _ListenerCountingController(vsync: tester);
-      final second = _ListenerCountingController(vsync: tester);
-      addTearDown(first.dispose);
-      addTearDown(second.dispose);
-      const child = _StateProbe(label: 'curve-child');
+  testWidgets('scale fade owns and releases curve listeners', (tester) async {
+    final first = _ListenerCountingController(vsync: tester);
+    final second = _ListenerCountingController(vsync: tester);
+    addTearDown(first.dispose);
+    addTearDown(second.dispose);
+    const child = _StateProbe(label: 'curve-child');
 
-      Future<void> rebuild(
-        Animation<double> animation, {
-        Curve curve = Curves.easeOutCubic,
-        Curve reverseCurve = Curves.easeInCubic,
-        bool reduced = false,
-        double beginScale = 0.94,
-      }) => tester.pumpWidget(
-        Directionality(
-          textDirection: TextDirection.ltr,
-          child: MediaQuery(
-            data: MediaQueryData(disableAnimations: reduced),
-            child: Builder(
-              builder: (context) => scale
-                  ? buildAppScaleFadeTransition(
-                      context: context,
-                      animation: animation,
-                      curve: curve,
-                      reverseCurve: reverseCurve,
-                      beginScale: beginScale,
-                      child: child,
-                    )
-                  : buildAppFadeTransition(
-                      context: context,
-                      animation: animation,
-                      curve: curve,
-                      reverseCurve: reverseCurve,
-                      child: child,
-                    ),
+    Future<void> rebuild(
+      Animation<double> animation, {
+      Curve curve = Curves.easeOutCubic,
+      Curve reverseCurve = Curves.easeInCubic,
+      bool reduced = false,
+      double beginScale = 0.94,
+    }) => tester.pumpWidget(
+      Directionality(
+        textDirection: TextDirection.ltr,
+        child: MediaQuery(
+          data: MediaQueryData(disableAnimations: reduced),
+          child: Builder(
+            builder: (context) => buildAppScaleFadeTransition(
+              context: context,
+              animation: animation,
+              curve: curve,
+              reverseCurve: reverseCurve,
+              beginScale: beginScale,
+              child: child,
             ),
           ),
         ),
-      );
+      ),
+    );
 
+    await rebuild(first);
+    final state = tester.state(find.byType(_StateProbe));
+    expect(first.statusListeners, hasLength(1));
+    final opacity = tester
+        .widget<FadeTransition>(find.byType(FadeTransition))
+        .opacity;
+    for (var i = 0; i < 100; i++) {
       await rebuild(first);
-      final state = tester.state(find.byType(_StateProbe));
-      expect(first.statusListeners, hasLength(1));
-      final opacity = tester
+    }
+    expect(first.statusListeners, hasLength(1));
+    expect(
+      tester.widget<FadeTransition>(find.byType(FadeTransition)).opacity,
+      same(opacity),
+    );
+    expect(tester.state(find.byType(_StateProbe)), same(state));
+
+    unawaited(first.forward());
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+    final beforeReverse = opacity.value;
+    unawaited(first.reverse());
+    expect(opacity.value, beforeReverse);
+    await rebuild(first, curve: Curves.linear);
+    expect(first.statusListeners, hasLength(1));
+    first.stop();
+
+    await rebuild(second, beginScale: 0.8);
+    expect(first.statusListeners, isEmpty);
+    expect(second.statusListeners, hasLength(1));
+    expect(tester.state(find.byType(_StateProbe)), same(state));
+    second.value = 0.5;
+    expect(
+      tester
+          .widget<ScaleTransition>(find.byType(ScaleTransition))
+          .scale
+          .value,
+      closeTo(0.8 + 0.2 * Curves.easeOutCubic.transform(0.5), 0.0001),
+    );
+
+    await rebuild(second, curve: Curves.linear, reverseCurve: Curves.linear);
+    expect(second.statusListeners, isEmpty);
+    expect(
+      tester
           .widget<FadeTransition>(find.byType(FadeTransition))
-          .opacity;
-      for (var i = 0; i < 100; i++) {
-        await rebuild(first);
-      }
-      expect(first.statusListeners, hasLength(1));
-      expect(
-        tester.widget<FadeTransition>(find.byType(FadeTransition)).opacity,
-        same(opacity),
-      );
-      expect(tester.state(find.byType(_StateProbe)), same(state));
-
-      unawaited(first.forward());
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 100));
-      final beforeReverse = opacity.value;
-      unawaited(first.reverse());
-      expect(opacity.value, beforeReverse);
-      await rebuild(first, curve: Curves.linear);
-      expect(first.statusListeners, hasLength(1));
-      first.stop();
-
-      await rebuild(second, beginScale: 0.8);
-      expect(first.statusListeners, isEmpty);
-      expect(second.statusListeners, hasLength(1));
-      expect(tester.state(find.byType(_StateProbe)), same(state));
-      second.value = 0.5;
-      if (scale) {
-        expect(
-          tester
-              .widget<ScaleTransition>(find.byType(ScaleTransition))
-              .scale
-              .value,
-          closeTo(0.8 + 0.2 * Curves.easeOutCubic.transform(0.5), 0.0001),
-        );
-      }
-
-      await rebuild(second, curve: Curves.linear, reverseCurve: Curves.linear);
-      expect(second.statusListeners, isEmpty);
-      expect(
-        tester
-            .widget<FadeTransition>(find.byType(FadeTransition))
-            .opacity
-            .value,
-        0.5,
-      );
-      await rebuild(second);
-      expect(second.statusListeners, hasLength(1));
-      await rebuild(second, reduced: true);
-      expect(second.statusListeners, isEmpty);
-      expect(find.byType(FadeTransition), findsNothing);
-      await rebuild(second);
-      expect(second.statusListeners, hasLength(1));
-      await tester.pumpWidget(const SizedBox.shrink());
-      expect(second.statusListeners, isEmpty);
-    });
-  }
+          .opacity
+          .value,
+      0.5,
+    );
+    await rebuild(second);
+    expect(second.statusListeners, hasLength(1));
+    await rebuild(second, reduced: true);
+    expect(second.statusListeners, isEmpty);
+    expect(find.byType(FadeTransition), findsNothing);
+    await rebuild(second);
+    expect(second.statusListeners, hasLength(1));
+    await tester.pumpWidget(const SizedBox.shrink());
+    expect(second.statusListeners, isEmpty);
+  });
 
   testWidgets('route preparation preserves the full visible animation', (
     tester,
@@ -2042,12 +2014,7 @@ void main() {
       testWidgets(
         'route cache resizes during its slide ($platform, material: $materialRoute)',
         (tester) async {
-          tester.view.devicePixelRatio = 1;
-          tester.view.physicalSize = const Size(800, 600);
-          addTearDown(() {
-            tester.view.resetDevicePixelRatio();
-            tester.view.resetPhysicalSize();
-          });
+          setTestViewport(tester, const Size(800, 600));
           final navigatorKey = GlobalKey<NavigatorState>();
           final pageKey = GlobalKey<_TickingPageState>();
           await tester.pumpWidget(
@@ -2353,7 +2320,7 @@ void main() {
         if (cancelled) expect(route.animation!.value, 1);
       }
     },
-    variant: const TargetPlatformVariant({TargetPlatform.android}),
+    variant: kAndroidPlatform,
   );
 
   testWidgets(
@@ -2393,7 +2360,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(navigator.userGestureInProgress, isFalse);
     },
-    variant: const TargetPlatformVariant({TargetPlatform.android}),
+    variant: kAndroidPlatform,
   );
 
   testWidgets('routes release tickers after interrupted entry and removal', (
@@ -3015,10 +2982,7 @@ void main() {
       expect(nestedBuilds, 2);
       expect(tester.takeException(), isNull);
     },
-    variant: const TargetPlatformVariant({
-      TargetPlatform.android,
-      TargetPlatform.windows,
-    }),
+    variant: kBothPlatforms,
   );
 
   for (final hideDuringTransition in [false, true]) {
@@ -3080,10 +3044,7 @@ void main() {
         );
         expect(tester.takeException(), isNull);
       },
-      variant: const TargetPlatformVariant({
-        TargetPlatform.android,
-        TargetPlatform.windows,
-      }),
+      variant: kBothPlatforms,
     );
   }
 
@@ -3444,10 +3405,7 @@ void main() {
       expect(tester.getTopLeft(nextBody).dx, 0);
       expect(completed, [2]);
     },
-    variant: const TargetPlatformVariant({
-      TargetPlatform.android,
-      TargetPlatform.windows,
-    }),
+    variant: kBothPlatforms,
   );
 
   testWidgets('slide keeps its position when retargeted to the other side', (
@@ -3650,10 +3608,7 @@ void main() {
         await tester.pumpAndSettle();
         expect(tester.takeException(), isNull);
       },
-      variant: const TargetPlatformVariant({
-        TargetPlatform.android,
-        TargetPlatform.windows,
-      }),
+      variant: kBothPlatforms,
     );
   }
 
@@ -4127,7 +4082,7 @@ void main() {
       expect(headerLayer(1).alpha, 255);
       expect(headerLayer(1).engineLayer, isA<ui.OffsetEngineLayer>());
     },
-    variant: TargetPlatformVariant.only(TargetPlatform.windows),
+    variant: kWindowsPlatform,
   );
 
   testWidgets('lifted headers visit hidden ancestry once per paint', (
@@ -4895,10 +4850,7 @@ void main() {
         expect(presses, 2);
         await tester.pumpAndSettle();
         expect(tester.element(button), same(originalElement));
-      }, variant: const TargetPlatformVariant({
-        TargetPlatform.android,
-        TargetPlatform.windows,
-      }));
+      }, variant: kBothPlatforms);
     }
 
     testWidgets('scales down on press and springs back on release', (
@@ -5512,7 +5464,7 @@ void main() {
         expect(taps, 1);
         await tester.pumpAndSettle();
       },
-      variant: TargetPlatformVariant.only(TargetPlatform.android),
+      variant: kAndroidPlatform,
     );
 
     testWidgets(
@@ -5762,7 +5714,7 @@ void main() {
           coordinator.dispose();
         }
       },
-      variant: TargetPlatformVariant.only(TargetPlatform.android),
+      variant: kAndroidPlatform,
     );
 
     testWidgets(
@@ -5977,7 +5929,7 @@ void main() {
         expect(find.text('detail-page'), findsNothing);
         expect(coordinator.navigationAllowed.value, isTrue);
       },
-      variant: TargetPlatformVariant.only(TargetPlatform.android),
+      variant: kAndroidPlatform,
     );
   });
 }

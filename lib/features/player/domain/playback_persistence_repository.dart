@@ -1,7 +1,7 @@
 import '../../../core/media/music_track.dart';
+import '../../../core/media/time_segment_label.dart';
 import 'audio_effects.dart';
 import 'playback_queue.dart';
-import 'time_segment_label.dart';
 
 final class PersistedPlaybackSession {
   PersistedPlaybackSession({

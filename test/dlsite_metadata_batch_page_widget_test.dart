@@ -110,10 +110,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(tester.widget<SwitchListTile>(saveCover).value, isFalse);
     },
-    variant: const TargetPlatformVariant({
-      TargetPlatform.android,
-      TargetPlatform.windows,
-    }),
+    variant: kBothPlatforms,
   );
 
   testWidgets('batch results render lookup status and defer covered updates', (
@@ -326,10 +323,7 @@ void main() {
       'batch results and picker share three-line rows at scale $scale',
       (tester) async {
         final platform = defaultTargetPlatform;
-        tester.view.physicalSize = const Size(320, 800);
-        tester.view.devicePixelRatio = 1;
-        addTearDown(tester.view.resetPhysicalSize);
-        addTearDown(tester.view.resetDevicePixelRatio);
+        setTestViewport(tester, const Size(320, 800));
         final languageProvider = AppLanguageProvider();
         final entries = [
           resultEntry('001', title: '很长的作品名称用来验证窄窗口显示两行并省略后续文字'),
@@ -448,10 +442,7 @@ void main() {
         );
         expect(tester.takeException(), isNull);
       },
-      variant: const TargetPlatformVariant({
-        TargetPlatform.android,
-        TargetPlatform.windows,
-      }),
+      variant: kBothPlatforms,
     );
   }
 
@@ -727,10 +718,7 @@ void main() {
         findsOneWidget,
       );
     },
-    variant: const TargetPlatformVariant({
-      TargetPlatform.android,
-      TargetPlatform.windows,
-    }),
+    variant: kBothPlatforms,
   );
 
   testWidgets('work picker toggles select all and deselect all', (tester) async {
@@ -904,10 +892,7 @@ void main() {
       tester.getRect(start).right,
       closeTo(tester.getSize(find.byType(Scaffold)).width - 16, 0.1),
     );
-  }, variant: const TargetPlatformVariant({
-    TargetPlatform.android,
-    TargetPlatform.windows,
-  }));
+  }, variant: kBothPlatforms);
 
   testWidgets(
     'picker clears entry ink and ignores results after disposal',
@@ -981,10 +966,7 @@ void main() {
 
       expect(tester.takeException(), isNull);
     },
-    variant: const TargetPlatformVariant({
-      TargetPlatform.android,
-      TargetPlatform.windows,
-    }),
+    variant: kBothPlatforms,
   );
 
   testWidgets(
@@ -1024,7 +1006,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(session.items.single.isExcluded, isFalse);
     },
-    variant: const TargetPlatformVariant({TargetPlatform.windows}),
+    variant: kWindowsPlatform,
   );
 
   testWidgets('swiping left excludes item and swiping left again restores it', (

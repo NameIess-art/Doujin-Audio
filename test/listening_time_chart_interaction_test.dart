@@ -1,3 +1,4 @@
+import 'support/test_helpers.dart';
 import 'dart:collection';
 
 import 'package:doujin_audio/app/localization/app_language_provider.dart';
@@ -358,10 +359,7 @@ void main() {
           expect(controller(tester).positions, hasLength(1));
           expect(tester.takeException(), isNull);
         },
-        variant: const TargetPlatformVariant({
-          TargetPlatform.android,
-          TargetPlatform.windows,
-        }),
+        variant: kBothPlatforms,
       );
     }
   }
@@ -863,7 +861,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
     },
-    variant: const TargetPlatformVariant({TargetPlatform.windows}),
+    variant: kWindowsPlatform,
   );
 
   testWidgets(
@@ -1035,10 +1033,7 @@ void main() {
       );
       expect(tester.takeException(), isNull);
     },
-    variant: const TargetPlatformVariant({
-      TargetPlatform.android,
-      TargetPlatform.windows,
-    }),
+    variant: kBothPlatforms,
   );
 
   testWidgets('date input maps to a quarter and keeps future recorded data', (

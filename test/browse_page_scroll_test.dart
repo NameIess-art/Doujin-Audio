@@ -1,3 +1,4 @@
+import 'support/test_helpers.dart';
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -517,10 +518,7 @@ void main() {
   ) async {
     final store = BrowsePageStateStore();
     final controller = ScrollController();
-    tester.view.devicePixelRatio = 1;
-    tester.view.physicalSize = const Size(800, 600);
-    addTearDown(tester.view.resetDevicePixelRatio);
-    addTearDown(tester.view.resetPhysicalSize);
+    setTestViewport(tester, const Size(800, 600));
     await tester.pumpWidget(page(store, controller, count: 100, columns: 2));
     await tester.pumpAndSettle();
     controller.jumpTo(640);

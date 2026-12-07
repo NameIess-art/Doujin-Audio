@@ -127,7 +127,6 @@ void main() {
       entries: const [],
       tagTerms: const [],
       voiceActorTerms: const [],
-      circleTerms: const [],
       structureRevision: 1,
       detailRevision: 2,
     );
@@ -257,42 +256,6 @@ void main() {
       expect(headerState.hasTimer, isTrue);
     },
   );
-
-  test('session cover precache key changes only when render inputs change', () {
-    final first = buildSessionCoverPrecacheKey(
-      sessionId: 's1',
-      trackPath: '/tracks/a.mp3',
-      cacheWidth: 1080,
-      cacheHeight: 640,
-      coverGeneration: 4,
-    );
-    final same = buildSessionCoverPrecacheKey(
-      sessionId: 's1',
-      trackPath: '/tracks/a.mp3',
-      cacheWidth: 1080,
-      cacheHeight: 640,
-      coverGeneration: 4,
-    );
-    final nextTrack = buildSessionCoverPrecacheKey(
-      sessionId: 's1',
-      trackPath: '/tracks/b.mp3',
-      cacheWidth: 1080,
-      cacheHeight: 640,
-      coverGeneration: 4,
-    );
-    final nativeSize = buildSessionCoverPrecacheKey(
-      sessionId: 's1',
-      trackPath: '/tracks/a.mp3',
-      cacheWidth: null,
-      cacheHeight: null,
-      coverGeneration: 4,
-    );
-
-    expect(first, same);
-    expect(nextTrack, isNot(first));
-    expect(nativeSize, contains('|native|native|'));
-    expect(nativeSize, isNot(first));
-  });
 
   test(
     'playlist structure ignores card-only state but tracks path changes',

@@ -36,7 +36,6 @@ import 'package:doujin_audio/features/library/application/library_service.dart';
 import 'package:doujin_audio/features/player/application/playback_session_snapshot.dart';
 import 'package:doujin_audio/features/player/presentation/active_session_carousel.dart';
 import 'package:doujin_audio/features/player/presentation/playlist_tab.dart';
-import 'package:doujin_audio/features/player/application/playback_session_launcher.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -58,10 +57,7 @@ void main() {
         coordinator.resetForTest();
         addTearDown(coordinator.resetForTest);
         SharedPreferences.setMockInitialValues(const <String, Object>{});
-        tester.view.physicalSize = const Size(600, 800);
-        tester.view.devicePixelRatio = 1;
-        addTearDown(tester.view.resetPhysicalSize);
-        addTearDown(tester.view.resetDevicePixelRatio);
+        setTestViewport(tester, const Size(600, 800));
         final fixture = AppRuntimeWidgetTestFixture();
         addTearDown(fixture.dispose);
         await fixture.languageProvider.setLanguage(AppLanguage.zh);
@@ -238,10 +234,7 @@ void main() {
         await tester.pumpWidget(const SizedBox.shrink());
         await tester.pump(const Duration(seconds: 1));
       },
-      variant: const TargetPlatformVariant({
-        TargetPlatform.android,
-        TargetPlatform.windows,
-      }),
+      variant: kBothPlatforms,
     );
   }
 
@@ -252,10 +245,7 @@ void main() {
       coordinator.resetForTest();
       addTearDown(coordinator.resetForTest);
       SharedPreferences.setMockInitialValues(const <String, Object>{});
-      tester.view.physicalSize = const Size(600, 800);
-      tester.view.devicePixelRatio = 1;
-      addTearDown(tester.view.resetPhysicalSize);
-      addTearDown(tester.view.resetDevicePixelRatio);
+      setTestViewport(tester, const Size(600, 800));
       final cache = _RecordingTabCoverCache();
       final fixture = AppRuntimeWidgetTestFixture(
         coverArtworkCacheService: cache,
@@ -355,10 +345,7 @@ void main() {
       await tester.pumpWidget(const SizedBox.shrink());
       await tester.pump(const Duration(seconds: 6));
     },
-    variant: const TargetPlatformVariant({
-      TargetPlatform.android,
-      TargetPlatform.windows,
-    }),
+    variant: kBothPlatforms,
   );
 
   for (final mainCoverAvailable in [true, false]) {
@@ -525,10 +512,7 @@ void main() {
         expect(requests, [thumbnailUrl, mainUrl]);
         await tester.pumpWidget(const SizedBox.shrink());
       },
-      variant: const TargetPlatformVariant({
-        TargetPlatform.android,
-        TargetPlatform.windows,
-      }),
+      variant: kBothPlatforms,
     );
   }
 
@@ -970,10 +954,7 @@ void main() {
         await tester.pumpWidget(const SizedBox.shrink());
         await tester.pump(const Duration(seconds: 6));
       },
-      variant: const TargetPlatformVariant({
-        TargetPlatform.android,
-        TargetPlatform.windows,
-      }),
+      variant: kBothPlatforms,
     );
   }
 
@@ -1249,10 +1230,7 @@ void main() {
         expect(copied.last, value);
       }
     },
-    variant: const TargetPlatformVariant({
-      TargetPlatform.android,
-      TargetPlatform.windows,
-    }),
+    variant: kBothPlatforms,
   );
 
   testWidgets('WorkDetailPage renders ASMR work detail header and actions', (
@@ -1749,10 +1727,7 @@ void main() {
   testWidgets('wide ASMR category lays cards out from left to right', (
     WidgetTester tester,
   ) async {
-    tester.view.devicePixelRatio = 1;
-    tester.view.physicalSize = const Size(1200, 800);
-    addTearDown(tester.view.resetDevicePixelRatio);
-    addTearDown(tester.view.resetPhysicalSize);
+    setTestViewport(tester, const Size(1200, 800));
     SharedPreferences.setMockInitialValues(const <String, Object>{});
     final fixture = AppRuntimeWidgetTestFixture();
     addTearDown(fixture.dispose);
@@ -1967,7 +1942,7 @@ void main() {
       addTearDown(controller.dispose);
       final coordinator = AsmrPlaybackCoordinator(
         source: controller,
-        launcher: PlaybackFacadeSessionLauncher(fixture.playback),
+        launcher: fixture.playback,
       );
       await tester.pumpWidget(
         fixture.build(
@@ -2033,7 +2008,7 @@ void main() {
         addTearDown(controller.dispose);
         final coordinator = AsmrPlaybackCoordinator(
           source: controller,
-          launcher: PlaybackFacadeSessionLauncher(fixture.playback),
+          launcher: fixture.playback,
         );
         await tester.pumpWidget(
           fixture.build(
@@ -2368,12 +2343,6 @@ class _TestFavoritesAsmrLibraryController extends AsmrLibraryController
       category == AsmrCategoryType.favorites
       ? favoriteWorks
       : const <AsmrWork>[];
-
-  @override
-  int totalCountFor(AsmrCategoryType category) => worksFor(category).length;
-
-  @override
-  String activeQueryFor(AsmrCategoryType category) => '';
 
   @override
   AsmrCategoryViewState categoryViewState(

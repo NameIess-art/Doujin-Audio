@@ -44,21 +44,23 @@ class DataSupportFileService {
       );
 
   static Future<String?> exportDiagnosticReport({
-    required DiagnosticReportService reportService,
-    required FileCachePlatformGateway fileCacheGateway,
-    required bool Function() isAndroid,
+    DiagnosticReportService? reportService,
+    FileCachePlatformGateway? fileCacheGateway,
+    bool Function()? isAndroid,
     required String dialogTitle,
   }) => _withProtectedTemporaryFile(
     'DoujinAudio-diagnostic-${_exportTimestamp()}.zip',
     (temporary) async {
-      final report = await reportService.exportReport(temporary.path);
+      final report = await (reportService ?? DiagnosticReportService())
+          .exportReport(temporary.path);
       return await _saveGeneratedExportFile(
         source: report,
         dialogTitle: dialogTitle,
         allowedExtensions: const <String>['zip'],
         mimeType: 'application/zip',
-        fileCacheGateway: fileCacheGateway,
-        isAndroid: isAndroid,
+        fileCacheGateway:
+            fileCacheGateway ?? FileCachePlatformGateway.instance,
+        isAndroid: isAndroid ?? (() => AppPlatform.isAndroid),
       );
     },
   );
@@ -145,17 +147,6 @@ class DataSupportFileService {
     syncAccountAndPortableSettings: syncAccountAndPortableSettings,
     inspection: inspection,
   );
-
-  Future<BackupValidationResult?> stageBackupFile(PlatformFile selected) =>
-      withBackupFilePath(selected, stageRestorePath);
-
-  Future<BackupValidationResult?> pickAndStageBackup({
-    required String dialogTitle,
-  }) async {
-    final selected = await pickBackupFile(dialogTitle: dialogTitle);
-    if (selected == null) return null;
-    return stageBackupFile(selected);
-  }
 
   static Future<T> _withProtectedTemporaryFile<T>(
     String name,

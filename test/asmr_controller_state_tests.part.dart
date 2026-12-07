@@ -24,7 +24,7 @@ void registerAsmrControllerStateTests({
         ..setInterested('online:0', true);
       await repository.saveSetting(preferencesKey, jsonEncode(seed.toJson()));
 
-      final legacy = await preferences.loadTagPreferences();
+      final legacy = (await preferences.loadAllInterestPreferences()).tags;
       expect(legacy.tags, hasLength(3000));
       await preferences.saveTagPreferences(legacy);
       final catalog = (await repository.loadSetting(catalogKey))!;
@@ -40,7 +40,7 @@ void registerAsmrControllerStateTests({
       expect(legacy.tags, hasLength(3000));
       await preferences.saveTagPreferences(next);
       expect(await repository.loadSetting(catalogKey), '$catalog\n');
-      final restored = await preferences.loadTagPreferences();
+      final restored = (await preferences.loadAllInterestPreferences()).tags;
       expect(restored.tags, hasLength(3001));
       expect(restored.catalogComplete, isTrue);
       expect(restored.manualInterests, {'online:0'});
@@ -73,7 +73,10 @@ void registerAsmrControllerStateTests({
       expect(controller.voiceActorCatalogComplete, isFalse);
       expect(controller.allVoiceActors, isEmpty);
       expect(controller.voiceActorInterests, same(before));
-      expect((await store.loadVoiceActorPreferences()).tags, isEmpty);
+      expect(
+        (await store.loadAllInterestPreferences()).voiceActors.tags,
+        isEmpty,
+      );
       store.failCatalogSave = false;
       api.pending = Completer<List<AsmrTag>>();
       final loading = controller.ensureVoiceActorCatalog(force: true);
@@ -87,7 +90,10 @@ void registerAsmrControllerStateTests({
       await loading;
       expect(controller.voiceActorCatalogComplete, isFalse);
       expect(controller.allVoiceActors, isEmpty);
-      expect((await store.loadVoiceActorPreferences()).tags, isEmpty);
+      expect(
+        (await store.loadAllInterestPreferences()).voiceActors.tags,
+        isEmpty,
+      );
     },
   );
 
@@ -124,7 +130,9 @@ void registerAsmrControllerStateTests({
       final circleCatalog = controller.allCircles;
       final initialPublications = publications.length;
       expect(initialPublications, 1);
-      await controller.setVisibleCategories([AsmrCategoryType.release]);
+      await controller.setContentLanguagePreference(
+        ContentLanguagePreference.en,
+      );
       UiInteractionCoordinator.instance.flushPendingCommitsForTest();
       await Future<void>.delayed(Duration.zero);
       expect(controller.interestTags, same(tags));
@@ -158,12 +166,15 @@ void registerAsmrControllerStateTests({
     'circle preferences derive real creator names and persist twenty ranks independently',
     () async {
       await resetPrefs();
-      await preferences.saveFavoriteWorks([
-        _work(id: 1, title: 'Favorite work', circleName: 'Favorite circle'),
-      ]);
-      await preferences.saveHistoryWorks([
-        _work(id: 2, title: 'History work', circleName: 'History circle'),
-      ]);
+      await preferences.saveAccountSyncState(
+        favoriteWorks: [
+          _work(id: 1, title: 'Favorite work', circleName: 'Favorite circle'),
+        ],
+        historyWorks: [
+          _work(id: 2, title: 'History work', circleName: 'History circle'),
+        ],
+        operations: const <AsmrSyncOperation>[],
+      );
       final repository = _InterestTracksRepository(
         () async => [
           _track(
@@ -234,7 +245,7 @@ void registerAsmrControllerStateTests({
       expect(controller.circleInterests, hasLength(20));
       expect(controller.circleInterests.first.weight, 25);
       expect(controller.manualInterestCircleKeys, {'local:local circle'});
-      expect((await preferences.loadCirclePreferences()).limit, 20);
+      expect((await preferences.loadAllInterestPreferences()).circles.limit, 20);
     },
   );
 
@@ -279,7 +290,7 @@ void registerAsmrControllerStateTests({
         isNot(contains('online:stale')),
       );
       expect(
-        (await preferences.loadCirclePreferences()).tags,
+        (await preferences.loadAllInterestPreferences()).circles.tags,
         isNot(contains('online:stale')),
       );
       expect(controller.excludedCircleKeys, {'online:circle-id'});
@@ -523,7 +534,10 @@ void registerAsmrControllerStateTests({
       await controller.reloadPersistedState();
       expect(controller.voiceActorInterests.first.weight, 25);
       expect(controller.manualInterestVoiceActorKeys, hasLength(25));
-      expect((await preferences.loadVoiceActorPreferences()).limit, 20);
+      expect(
+        (await preferences.loadAllInterestPreferences()).voiceActors.limit,
+        20,
+      );
     },
   );
 
@@ -540,7 +554,8 @@ void registerAsmrControllerStateTests({
       voices.consumedSequences['voice'] = 7;
       voices.catalogComplete = true;
       await preferences.saveVoiceActorPreferences(voices);
-      final restored = await preferences.loadVoiceActorPreferences();
+      final restored =
+          (await preferences.loadAllInterestPreferences()).voiceActors;
       expect(restored.limit, 20);
       expect(restored.listenedInterests, hasLength(20));
       expect(restored.listenedInterests.first.tag.name, 'Voice 24');
@@ -586,7 +601,7 @@ void registerAsmrControllerStateTests({
         contains('online:voice-id'),
       );
       expect(
-        (await preferences.loadVoiceActorPreferences()).tags,
+        (await preferences.loadAllInterestPreferences()).voiceActors.tags,
         isNot(contains('online:stale')),
       );
     },
@@ -665,7 +680,7 @@ void registerAsmrControllerStateTests({
         _track(groupTitle: 'Old', tags: ['old']),
       ]);
       await Future<void>.delayed(Duration.zero);
-      expect((await preferences.loadTagPreferences()).tags, isEmpty);
+      expect((await preferences.loadAllInterestPreferences()).tags.tags, isEmpty);
     },
   );
 
@@ -720,7 +735,7 @@ void registerAsmrControllerStateTests({
       await controller.initializeForVisiblePage();
       await controller.ensureCategoryLoaded(AsmrCategoryType.release);
       expect(repository.reads, 0);
-      expect((await preferences.loadTagPreferences()).tags, isEmpty);
+      expect((await preferences.loadAllInterestPreferences()).tags.tags, isEmpty);
     },
   );
 
@@ -742,12 +757,15 @@ void registerAsmrControllerStateTests({
       );
       await controller.ensureCategoryLoaded(AsmrCategoryType.recommendation);
       expect(repository.reads, 1);
-      expect((await preferences.loadTagPreferences()).tags, isEmpty);
+      expect((await preferences.loadAllInterestPreferences()).tags.tags, isEmpty);
       fail = false;
       await controller.reloadPersistedState();
       await controller.ensureCategoryLoaded(AsmrCategoryType.recommendation);
       expect(repository.reads, 2);
-      expect((await preferences.loadTagPreferences()).tags, isNotEmpty);
+      expect(
+        (await preferences.loadAllInterestPreferences()).tags.tags,
+        isNotEmpty,
+      );
       expect(controller.allTags.map((tag) => tag.key), contains('local:sleep'));
       await controller.ensureTagInterests();
       expect(repository.reads, 2);
@@ -771,7 +789,7 @@ void registerAsmrControllerStateTests({
         apiService: _FakeAsmrApiService(),
       );
       await expectLater(controller.ensureTagInterests(), throwsStateError);
-      expect((await preferences.loadTagPreferences()).tags, isEmpty);
+      expect((await preferences.loadAllInterestPreferences()).tags.tags, isEmpty);
       fail = false;
       await Future.wait([
         controller.ensureTagInterests(),
@@ -812,7 +830,7 @@ void registerAsmrControllerStateTests({
         _track(groupTitle: 'Old', tags: ['old']),
       ]);
       await oldTask;
-      final saved = await preferences.loadTagPreferences();
+      final saved = (await preferences.loadAllInterestPreferences()).tags;
       expect(repository.reads, 2);
       expect(saved.tags.keys, contains('local:new'));
       expect(saved.tags.keys, isNot(contains('local:old')));
@@ -848,12 +866,18 @@ void registerAsmrControllerStateTests({
       );
       expect(controller.worksFor(AsmrCategoryType.release), same(original));
       expect(selection(), original);
-      await controller.setTagExcluded('local:sleep', true);
+      await controller.applyTagSelections(
+        excluded: true,
+        changes: {'local:sleep': true},
+      );
       final filtered = controller.worksFor(AsmrCategoryType.release);
       expect(filtered.map((work) => work.id), [101]);
       expect(selection(), filtered);
       expect(controller.worksFor(AsmrCategoryType.release), same(filtered));
-      await controller.setTagExcluded('local:sleep', false);
+      await controller.applyTagSelections(
+        excluded: true,
+        changes: {'local:sleep': false},
+      );
       expect(controller.worksFor(AsmrCategoryType.release), same(original));
       expect(selection(), original);
     },
@@ -881,14 +905,14 @@ void registerAsmrControllerStateTests({
       );
       expect(controller.interestTags, isEmpty);
       expect(controller.excludedTagKeys, isEmpty);
-      final failed = await preferences.loadTagPreferences();
+      final failed = (await preferences.loadAllInterestPreferences()).tags;
       expect(failed.manualInterests, isEmpty);
       expect(failed.excluded, isEmpty);
       await controller.applyTagSelections(
         excluded: excluded,
         changes: {first: true, second: true},
       );
-      final saved = await preferences.loadTagPreferences();
+      final saved = (await preferences.loadAllInterestPreferences()).tags;
       expect(
         excluded ? saved.excluded : saved.manualInterests,
         unorderedEquals([first, second]),
@@ -916,28 +940,35 @@ void registerAsmrControllerStateTests({
       );
       addTearDown(controller.dispose);
 
-      await controller.setTagInterested(manual, true);
+      await controller.applyTagSelections(
+        excluded: false,
+        changes: {manual: true},
+      );
       expect(controller.interestTags.map((entry) => entry.tag.name), [
         'Frequent',
         'Manual',
       ]);
 
-      await controller.recordTagListening(
+      await controller.recordTagListeningBatch(
         batchId: 'displacement:1',
-        tags: ['New tag'],
-        duration: const Duration(minutes: 5),
+        contributions: [
+          (tags: ['New tag'], duration: const Duration(minutes: 5)),
+        ],
       );
       expect(controller.interestTags.map((entry) => entry.tag.name), [
         'Frequent',
         'New tag',
       ]);
       expect(controller.manualInterestTagKeys, {manual});
-      final saved = await preferences.loadTagPreferences();
+      final saved = (await preferences.loadAllInterestPreferences()).tags;
       expect(saved.manualInterests, {manual});
       expect(saved.learned, isNot(contains(manual)));
       expect(saved.recommendationWeights['manual'], 1);
 
-      await controller.setTagExcluded('local:new tag', true);
+      await controller.applyTagSelections(
+        excluded: true,
+        changes: {'local:new tag': true},
+      );
       expect(controller.interestTags.map((entry) => entry.tag.name), [
         'Frequent',
         'Manual',
@@ -969,7 +1000,10 @@ void registerAsmrControllerStateTests({
         controller.worksFor(AsmrCategoryType.recommendation).first.id,
         100,
       );
-      await controller.setTagInterested('local:second', true);
+      await controller.applyTagSelections(
+        excluded: false,
+        changes: {'local:second': true},
+      );
       expect(
         controller.worksFor(AsmrCategoryType.recommendation).first.id,
         101,
@@ -1269,7 +1303,11 @@ void registerAsmrControllerStateTests({
           for (var id = 1; id <= count; id++)
             _work(id: id, title: '${id.isEven ? 'Even' : 'Odd'} work $id'),
         ];
-        await preferences.saveFavoriteWorks(works);
+        await preferences.saveAccountSyncState(
+          favoriteWorks: works,
+          historyWorks: const <AsmrWork>[],
+          operations: const <AsmrSyncOperation>[],
+        );
         final api = _FakeAsmrApiService(worksByToken: {'': works});
         final controller = createTestAsmrController(
           preferencesStore: preferences,
@@ -1942,7 +1980,9 @@ void registerAsmrControllerStateTests({
       expect(controller.setPageLanguage(AppLanguage.ja), isTrue);
       expect(controller.contentLanguage, AsmrContentLanguage.ja);
 
-      await controller.setContentLanguage(AsmrContentLanguage.en);
+      await controller.setContentLanguagePreference(
+        ContentLanguagePreference.en,
+      );
       expect(
         controller.contentLanguagePreference,
         ContentLanguagePreference.en,
@@ -1971,7 +2011,7 @@ void registerAsmrControllerStateTests({
     await controller.refreshCategory(AsmrCategoryType.release);
     expect(api.fetchWorkRequests, <String>['release:desc:1']);
 
-    await controller.setContentLanguage(AsmrContentLanguage.ja);
+    await controller.setContentLanguagePreference(ContentLanguagePreference.ja);
 
     expect(api.fetchWorkRequests, <String>['release:desc:1', 'release:desc:1']);
   });
@@ -1994,7 +2034,9 @@ void registerAsmrControllerStateTests({
           .works;
       expect(original.map((work) => work.id), [1, 2, 3, 4]);
       api.shift = 10;
-      await controller.setContentLanguage(AsmrContentLanguage.en);
+      await controller.setContentLanguagePreference(
+        ContentLanguagePreference.en,
+      );
       expect(
         controller
             .categoryViewState(AsmrCategoryType.release)
@@ -2003,7 +2045,9 @@ void registerAsmrControllerStateTests({
         [11, 12],
       );
       api.shift = 0;
-      await controller.setContentLanguage(AsmrContentLanguage.zh);
+      await controller.setContentLanguagePreference(
+        ContentLanguagePreference.zh,
+      );
       final reloaded = controller
           .categoryViewState(AsmrCategoryType.release)
           .works;
@@ -2539,7 +2583,10 @@ void registerAsmrControllerStateTests({
         controller.worksFor(AsmrCategoryType.release).map((work) => work.id),
         <int>[902],
       );
-      expect(controller.isLoadingCategory(AsmrCategoryType.release), isFalse);
+      expect(
+        controller.categoryViewState(AsmrCategoryType.release).isLoading,
+        isFalse,
+      );
 
       await Future<void>.delayed(Duration.zero);
       final aliceRefresh = controller.refreshCategory(AsmrCategoryType.release);
@@ -3142,7 +3189,10 @@ void registerAsmrControllerStateTests({
       AsmrCategoryType.release,
       expectedPaginationToken: firstPage.paginationToken,
     );
-    expect(controller.isLoadingMoreCategory(AsmrCategoryType.release), isFalse);
+    expect(
+      controller.categoryViewState(AsmrCategoryType.release).isLoadingMore,
+      isFalse,
+    );
 
     coordinator.beginGeneration();
     coordinator.finishInteractionsForTest();
@@ -3184,7 +3234,10 @@ void registerAsmrControllerStateTests({
     expect(thirdPage, hasLength(120));
     expect(secondPage.works, hasLength(80));
     expect(thirdPage[79], same(secondPage.works.last));
-    expect(controller.isLoadingMoreCategory(AsmrCategoryType.release), isFalse);
+    expect(
+      controller.categoryViewState(AsmrCategoryType.release).isLoadingMore,
+      isFalse,
+    );
   });
 
   test(
@@ -3430,7 +3483,10 @@ void registerAsmrControllerStateTests({
     await controller.refreshCategory(AsmrCategoryType.release);
 
     expect(controller.worksFor(AsmrCategoryType.release), hasLength(41));
-    expect(controller.hasMoreCategory(AsmrCategoryType.release), isFalse);
+    expect(
+      controller.categoryViewState(AsmrCategoryType.release).hasMore,
+      isFalse,
+    );
   });
 
   test('short pagination pages are treated as the end of the catalog', () {

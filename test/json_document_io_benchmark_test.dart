@@ -1,3 +1,4 @@
+import 'support/test_helpers.dart';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
@@ -7,8 +8,7 @@ import 'package:doujin_audio/core/persistence/json_document_store.dart';
 
 void main() {
   test('measure local JSON transactions with the same dataset', () async {
-    final directory = await Directory.systemTemp.createTemp('json_io_measure_');
-    addTearDown(() => directory.delete(recursive: true));
+    final directory = await createTempTestDir('json_io_measure_');
     for (var i = 0; i < 1000; i++) {
       await File('${directory.path}/entry_$i.txt').writeAsString('media');
     }

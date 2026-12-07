@@ -167,10 +167,7 @@ void main() {
         await tester.pumpWidget(const SizedBox.shrink());
         await tester.pump(Duration.zero);
       },
-      variant: const TargetPlatformVariant({
-        TargetPlatform.android,
-        TargetPlatform.windows,
-      }),
+      variant: kBothPlatforms,
     );
   }
 }

@@ -49,9 +49,6 @@ class AsmrPlaybackCoordinator {
     return AsmrDirectPlayResult.superseded;
   }
 
-  Future<bool> playDirectWork(AsmrWork work) async =>
-      await playDirectWorkWithStatus(work) == AsmrDirectPlayResult.started;
-
   Future<bool> playDirectTrack(AsmrWork work, AsmrTrackFile target) async {
     _directPlayEpoch++;
     // Pass the pending load to the launcher so a later local or remote click
@@ -84,12 +81,6 @@ class AsmrPlaybackCoordinator {
     final tracks = await _source.loadPlayableTracksStartingAt(work, target);
     await _launch(work, tracks, autoPlay: autoPlay);
   }
-
-  Future<void> playTracks(
-    AsmrWork work,
-    List<MusicTrack> tracks, {
-    bool? autoPlay,
-  }) => _launch(work, tracks, autoPlay: autoPlay);
 
   Future<void> _launch(
     AsmrWork work,

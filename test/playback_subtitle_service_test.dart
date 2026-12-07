@@ -1,3 +1,4 @@
+import 'support/test_helpers.dart';
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
@@ -21,10 +22,7 @@ void main() {
     SharedPreferences.setMockInitialValues(<String, Object>{});
   });
   test('loads, caches, and clears a local subtitle track', () async {
-    final directory = await Directory.systemTemp.createTemp(
-      'doujin_audio_subtitle_',
-    );
-    addTearDown(() => directory.delete(recursive: true));
+    final directory = await createTempTestDir('doujin_audio_subtitle_');
     final audioPath = '${directory.path}${Platform.pathSeparator}track.mp3';
     final subtitlePath = '${directory.path}${Platform.pathSeparator}track.lrc';
     await File(audioPath).writeAsBytes(const <int>[]);
@@ -140,19 +138,19 @@ void main() {
       );
       addTearDown(service.dispose);
 
-      await service.loadAutomatically(path);
+      await service.readPlaybackSubtitle(path, Duration.zero).loading;
       for (var tick = 0; tick < 59; tick++) {
         now = now.add(const Duration(milliseconds: 500));
-        await service.loadAutomatically(path);
+        await service.readPlaybackSubtitle(path, Duration.zero).loading;
       }
       expect(calls, 1);
       expect(service.hasResult(path), isFalse);
       now = now.add(const Duration(milliseconds: 500));
-      await service.loadAutomatically(path);
+      await service.readPlaybackSubtitle(path, Duration.zero).loading;
       expect(calls, 2);
       await service.load(path);
       expect(calls, 3);
-      await service.loadAutomatically(path);
+      await service.readPlaybackSubtitle(path, Duration.zero).loading;
       expect(calls, 3);
     },
   );
@@ -173,16 +171,16 @@ void main() {
       );
       addTearDown(service.dispose);
 
-      await service.loadAutomatically(path);
+      await service.readPlaybackSubtitle(path, Duration.zero).loading;
       track = track.copyWith(
         remoteMetadata: const {
           'subtitleUrl': 'https://api.asmr.one/replacement.vtt',
         },
       );
-      await service.loadAutomatically(path);
+      await service.readPlaybackSubtitle(path, Duration.zero).loading;
       expect(calls, 2);
       service.clear();
-      await service.loadAutomatically(path);
+      await service.readPlaybackSubtitle(path, Duration.zero).loading;
       expect(calls, 3);
     },
   );
@@ -202,9 +200,11 @@ void main() {
       );
       addTearDown(service.dispose);
 
-      final first = service.loadAutomatically(path);
+      final first = service.readPlaybackSubtitle(path, Duration.zero).loading!;
       final explicit = service.load(path);
-      final automatic = service.loadAutomatically(path);
+      final automatic = service
+          .readPlaybackSubtitle(path, Duration.zero, loadOnTrackChange: true)
+          .loading;
       expect(explicit, same(first));
       expect(automatic, same(first));
       await Future<void>.delayed(Duration.zero);
@@ -212,7 +212,12 @@ void main() {
       final loaded = SubtitleTrack(sourcePath: 'subtitle.vtt', cues: const []);
       completed.complete(loaded);
       expect(await first, same(loaded));
-      expect(await service.loadAutomatically(path), same(loaded));
+      expect(
+        await service
+            .readPlaybackSubtitle(path, Duration.zero, loadOnTrackChange: true)
+            .loading,
+        same(loaded),
+      );
       expect(calls, 1);
     },
   );
@@ -353,8 +358,7 @@ void main() {
   });
 
   test('SAF subtitles retain their original document URI', () async {
-    final directory = await Directory.systemTemp.createTemp('saf_subtitles_');
-    addTearDown(() => directory.delete(recursive: true));
+    final directory = await createTempTestDir('saf_subtitles_');
     final service = PlaybackSubtitleService(
       trackResolver: (_) => null,
       fileCacheGateway: _ContentSubtitleGateway(),
@@ -636,8 +640,7 @@ void main() {
   );
 
   test('editing a subtitle writes the source and updates playback', () async {
-    final directory = await Directory.systemTemp.createTemp('edited_subtitle_');
-    addTearDown(() => directory.delete(recursive: true));
+    final directory = await createTempTestDir('edited_subtitle_');
     final original = File('${directory.path}/original.srt');
     await original.writeAsString(
       '1\n00:00:01,000 --> 00:00:02,000\nOriginal\n',
@@ -689,8 +692,7 @@ void main() {
 
   for (final extension in ['ass', 'ssa']) {
     test('$extension edits keep surviving event styles and tags', () async {
-      final directory = await Directory.systemTemp.createTemp('edited_ass_');
-      addTearDown(() => directory.delete(recursive: true));
+      final directory = await createTempTestDir('edited_ass_');
       final audioPath = path.join(directory.path, 'original.mp3');
       await File(audioPath).create();
       final source = File(path.join(directory.path, 'original.$extension'));
@@ -751,8 +753,7 @@ void main() {
     ),
   ]) {
     test('$extension text edits preserve the existing timeline', () async {
-      final directory = await Directory.systemTemp.createTemp('subtitle_edit_');
-      addTearDown(() => directory.delete(recursive: true));
+      final directory = await createTempTestDir('subtitle_edit_');
       final audioPath = path.join(directory.path, 'original.mp3');
       await File(audioPath).create();
       final file = File(path.join(directory.path, 'original.$extension'));
@@ -780,8 +781,7 @@ void main() {
     });
 
     test('$extension save rejects a draft after an external change', () async {
-      final directory = await Directory.systemTemp.createTemp('subtitle_edit_');
-      addTearDown(() => directory.delete(recursive: true));
+      final directory = await createTempTestDir('subtitle_edit_');
       final audioPath = path.join(directory.path, 'original.mp3');
       await File(audioPath).create();
       final file = File(path.join(directory.path, 'original.$extension'));
@@ -812,8 +812,7 @@ void main() {
   }
 
   test('ASMR.ONE subtitles cannot be edited or saved', () async {
-    final directory = await Directory.systemTemp.createTemp('asmr_edit_');
-    addTearDown(() => directory.delete(recursive: true));
+    final directory = await createTempTestDir('asmr_edit_');
     const audioPath = 'https://example.com/asmr.mp3';
     final service = PlaybackSubtitleService(
       trackResolver: (_) => _remoteTrack(audioPath),

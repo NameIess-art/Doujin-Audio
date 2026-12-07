@@ -265,7 +265,7 @@ final class CoverArtworkStore {
     if (!_initialized || fileName.isEmpty) return null;
     final epoch = _clearEpoch;
     final candidate = _artifactFile(namespace, fileName);
-    final usable = await _isUsableFile(candidate.path);
+    final usable = await _isUsableCoverFile(candidate.path);
     if (usable) _rememberAccess(candidate.path);
     return epoch == _clearEpoch && usable ? candidate.path : null;
   }
@@ -293,19 +293,12 @@ final class CoverArtworkStore {
       final stem = fileStem ?? sha256.convert(bytes).toString();
       final output = _artifactFile(namespace, '$stem.image');
       final managedCount = _managedArtifacts.length;
-      if (!await _isUsableFile(output.path)) {
+      if (!await _isUsableCoverFile(output.path)) {
         final existed = await output.exists();
         await _writeBytes(output, bytes);
         if (!existed) _recordCreatedArtifact(output);
       }
-      final key = _canonicalLogicalKey(logicalKey);
-      final stored = _storedValue(output.path);
-      if (_bindings[key] != stored ||
-          managedCount != _managedArtifacts.length) {
-        _bindings[key] = stored;
-        await _persistIndex();
-      }
-      return output.path;
+      return _commitBinding(logicalKey, output.path, managedCount);
     }, coalesce: true);
   }
 
@@ -359,50 +352,27 @@ final class CoverArtworkStore {
     return _enqueue<String?>(() async {
       await initialize();
       if (epoch != _clearEpoch) {
-        if (await stagedFile.exists()) {
-          try {
-            await stagedFile.delete();
-          } on FileSystemException {
-            // Ignore cleanup failure when storage was cleared concurrently.
-          }
-        }
+        await _deleteQuietly(stagedFile);
         return null;
       }
       final output = _artifactFile(namespace, '$fileStem.image');
       final managedCount = _managedArtifacts.length;
-      if (!await _isUsableFile(output.path)) {
+      if (!await _isUsableCoverFile(output.path)) {
         final existed = await output.exists();
-        if (existed) {
-          try {
-            await output.delete();
-          } on PathNotFoundException {
-            // Another concurrent writer already replaced the target.
-          }
-        }
         try {
-          await stagedFile.rename(output.path);
-        } on FileSystemException {
-          if (!await _isUsableCoverFile(output.path)) {
-            await Future<void>.delayed(const Duration(milliseconds: 10));
-            if (!await _isUsableCoverFile(output.path)) rethrow;
-          }
+          await _replaceFileFromPart(
+            stagedFile,
+            output,
+            tolerateConcurrentCover: true,
+          );
+        } finally {
+          await _deleteQuietly(stagedFile);
         }
         if (!existed) _recordCreatedArtifact(output);
-      } else if (await stagedFile.exists()) {
-        try {
-          await stagedFile.delete();
-        } on FileSystemException {
-          // Ignore cleanup failure on duplicate staged artifact.
-        }
+      } else {
+        await _deleteQuietly(stagedFile);
       }
-      final key = _canonicalLogicalKey(logicalKey);
-      final stored = _storedValue(output.path);
-      if (_bindings[key] != stored ||
-          managedCount != _managedArtifacts.length) {
-        _bindings[key] = stored;
-        await _persistIndex();
-      }
-      return output.path;
+      return _commitBinding(logicalKey, output.path, managedCount);
     }, coalesce: true);
   }
 
@@ -461,14 +431,11 @@ final class CoverArtworkStore {
         if (storedResult.created) {
           _recordCreatedArtifact(File(storedResult.outputPath));
         }
-        final key = _canonicalLogicalKey(logicalKey);
-        final stored = _storedValue(storedResult.outputPath);
-        if (_bindings[key] != stored ||
-            managedCount != _managedArtifacts.length) {
-          _bindings[key] = stored;
-          await _persistIndex();
-        }
-        return storedResult.outputPath;
+        return _commitBinding(
+          logicalKey,
+          storedResult.outputPath,
+          managedCount,
+        );
       }, coalesce: true);
     } finally {
       if (!enteredQueue) {
@@ -599,28 +566,24 @@ final class CoverArtworkStore {
     required Map<(String, int, int, int), String>? knownHashes,
     required int partId,
   }) {
-    if (IOOverrides.current != null) {
-      return _storeCoverFileOnDisk(
-        logicalKey: logicalKey,
-        sourcePath: sourcePath,
-        outputDirectoryPath: outputDirectoryPath,
-        namespace: namespace,
-        fileStem: fileStem,
-        knownHashes: knownHashes,
-        partId: partId,
-      );
-    }
-    return Isolate.run(
-      () => _storeCoverFileOnDisk(
-        logicalKey: logicalKey,
-        sourcePath: sourcePath,
-        outputDirectoryPath: outputDirectoryPath,
-        namespace: namespace,
-        fileStem: fileStem,
-        knownHashes: knownHashes,
-        partId: partId,
-      ),
+    Future<
+      ({
+        String outputPath,
+        bool created,
+        (String, int, int, int)? fingerprint,
+        String? computedStem,
+      })?
+    >
+    run() => _storeCoverFileOnDisk(
+      logicalKey: logicalKey,
+      sourcePath: sourcePath,
+      outputDirectoryPath: outputDirectoryPath,
+      namespace: namespace,
+      fileStem: fileStem,
+      knownHashes: knownHashes,
+      partId: partId,
     );
+    return IOOverrides.current != null ? run() : Isolate.run(run);
   }
 
   String _namespaceDirectoryPath(CoverArtworkNamespace namespace) =>
@@ -708,7 +671,7 @@ final class CoverArtworkStore {
       if (key == null) return;
       // An already-dispatched delete may finish before this queued pin runs.
       // Refuse the selection rather than persist a reference to a removed file.
-      if (!await _isUsableFile(path.join(_root.path, key))) {
+      if (!await _isUsableCoverFile(path.join(_root.path, key))) {
         throw FileSystemException(
           'Selected cover is no longer available.',
           value,
@@ -903,8 +866,8 @@ final class CoverArtworkStore {
               ? path.basename(entity.path)
               : '${sha256.convert(utf8.encode(path.normalize(entity.path)))}.image';
           final output = _artifactFile(namespace, outputName);
-          if (!await _isUsableFile(output.path)) {
-            await _copyFile(entity, output);
+          if (!await _isUsableCoverFile(output.path)) {
+            await _copyCoverFile(entity, output, partId: ++_partSequence);
           }
           _legacyAliases[aliasKey] = _storedValue(output.path);
           migrated++;
@@ -1017,39 +980,28 @@ final class CoverArtworkStore {
     }
   }
 
+  Future<String> _commitBinding(
+    String logicalKey,
+    String outputPath,
+    int managedCount,
+  ) async {
+    final key = _canonicalLogicalKey(logicalKey);
+    final stored = _storedValue(outputPath);
+    if (_bindings[key] != stored || managedCount != _managedArtifacts.length) {
+      _bindings[key] = stored;
+      await _persistIndex();
+    }
+    return outputPath;
+  }
+
   File _artifactFile(CoverArtworkNamespace namespace, String fileName) => File(
-    path.joinAll([
-      _root.path,
-      namespace.name,
-      if (_isAndroid() && namespace != CoverArtworkNamespace.remote)
-        'android-v$_androidGeneratedArtworkVersion',
-      _safeFileName(fileName),
-    ]),
+    path.join(_namespaceDirectoryPath(namespace), _safeFileName(fileName)),
   );
 
-  Future<void> _writeBytes(File output, List<int> bytes) async {
-    await output.parent.create(recursive: true);
-    final partial = File('${output.path}.part');
-    try {
-      await partial.writeAsBytes(bytes, flush: true);
-      if (await output.exists()) await output.delete();
-      await partial.rename(output.path);
-    } finally {
-      if (await partial.exists()) await partial.delete();
-    }
-  }
-
-  Future<void> _copyFile(File source, File output) async {
-    await output.parent.create(recursive: true);
-    final partial = File('${output.path}.part');
-    try {
-      await source.openRead().pipe(partial.openWrite());
-      if (await output.exists()) await output.delete();
-      await partial.rename(output.path);
-    } finally {
-      if (await partial.exists()) await partial.delete();
-    }
-  }
+  Future<void> _writeBytes(File output, List<int> bytes) => _writeAtomicPart(
+    output,
+    (partial) => partial.writeAsBytes(bytes, flush: true),
+  );
 
   Future<void> _persistIndex({bool immediate = false}) async {
     _indexDirty = true;
@@ -1057,8 +1009,6 @@ final class CoverArtworkStore {
   }
 
   Future<void> _writeIndex() async {
-    await _root.create(recursive: true);
-    final partial = File('${_index.path}.part');
     final snapshot = <String, Object>{
       'version': 2,
       if (_isAndroid())
@@ -1072,20 +1022,17 @@ final class CoverArtworkStore {
             256
         ? await _encodeCoverIndex(snapshot)
         : json.encode(snapshot);
-    try {
-      await partial.writeAsString(payload, flush: true);
-      if (await _index.exists()) await _index.delete();
-      await partial.rename(_index.path);
-      _indexDirty = false;
-    } finally {
-      if (await partial.exists()) await partial.delete();
-    }
+    await _writeAtomicPart(
+      _index,
+      (partial) => partial.writeAsString(payload, flush: true),
+    );
+    _indexDirty = false;
   }
 
   Future<String?> _validResolvedValue(String? stored) async {
     if (stored == null || stored.isEmpty) return null;
     final value = _absoluteValue(stored);
-    return _isUri(value) || await _isUsableFile(value) ? value : null;
+    return _isUri(value) || await _isUsableCoverFile(value) ? value : null;
   }
 
   String _storedValue(String value) =>
@@ -1096,16 +1043,6 @@ final class CoverArtworkStore {
   String _absoluteValue(String value) => _isUri(value) || path.isAbsolute(value)
       ? value
       : path.join(_root.path, value);
-
-  Future<bool> _isUsableFile(String value) async {
-    try {
-      final file = File(value);
-      final stat = await file.stat();
-      return stat.type == FileSystemEntityType.file && stat.size > 0;
-    } on FileSystemException {
-      return false;
-    }
-  }
 
   bool _isUri(String value) => value.contains('://');
 
@@ -1226,40 +1163,72 @@ Future<bool> _isUsableCoverFile(String value) async {
   }
 }
 
+Future<void> _deleteQuietly(File file) async {
+  if (!await file.exists()) return;
+  try {
+    await file.delete();
+  } on FileSystemException {
+    // Ignore cleanup races on temporary staging files.
+  }
+}
+
+Future<void> _replaceFileFromPart(
+  File partial,
+  File output, {
+  bool tolerateConcurrentCover = false,
+}) async {
+  if (await output.exists()) {
+    try {
+      await output.delete();
+    } on PathNotFoundException {
+      if (!tolerateConcurrentCover) rethrow;
+    }
+  }
+  try {
+    await partial.rename(output.path);
+  } on FileSystemException {
+    if (!tolerateConcurrentCover) rethrow;
+    if (await _isUsableCoverFile(output.path)) return;
+    await Future<void>.delayed(const Duration(milliseconds: 10));
+    if (!await _isUsableCoverFile(output.path)) rethrow;
+  }
+}
+
+Future<void> _writeAtomicPart(
+  File output,
+  Future<void> Function(File partial) write, {
+  int? partId,
+  bool skipIfUsable = false,
+  bool tolerateConcurrentCover = false,
+}) async {
+  await output.parent.create(recursive: true);
+  final partial = File(
+    partId == null ? '${output.path}.part' : '${output.path}.$partId.part',
+  );
+  try {
+    await write(partial);
+    if (skipIfUsable && await _isUsableCoverFile(output.path)) return;
+    await _replaceFileFromPart(
+      partial,
+      output,
+      tolerateConcurrentCover: tolerateConcurrentCover,
+    );
+  } finally {
+    await _deleteQuietly(partial);
+  }
+}
+
 Future<void> _copyCoverFile(
   File source,
   File output, {
   required int partId,
-}) async {
-  await output.parent.create(recursive: true);
-  final partial = File('${output.path}.$partId.part');
-  try {
-    await source.openRead().pipe(partial.openWrite());
-    if (await _isUsableCoverFile(output.path)) return;
-    if (await output.exists()) {
-      try {
-        await output.delete();
-      } on PathNotFoundException {
-        // Another concurrent writer already replaced the target.
-      }
-    }
-    try {
-      await partial.rename(output.path);
-    } on FileSystemException {
-      if (await _isUsableCoverFile(output.path)) return;
-      await Future<void>.delayed(const Duration(milliseconds: 10));
-      if (!await _isUsableCoverFile(output.path)) rethrow;
-    }
-  } finally {
-    if (await partial.exists()) {
-      try {
-        await partial.delete();
-      } on FileSystemException {
-        // Ignore cleanup races on temporary staging files.
-      }
-    }
-  }
-}
+}) => _writeAtomicPart(
+  output,
+  (partial) => source.openRead().pipe(partial.openWrite()),
+  partId: partId,
+  skipIfUsable: true,
+  tolerateConcurrentCover: true,
+);
 
 typedef _CoverIndex = ({
   Map<String, String> bindings,

@@ -95,7 +95,6 @@ final class AsmrDownloadTaskStore {
   Iterable<MapEntry<String, AsmrDownloadTaskSnapshot>> get entries =>
       _tasks.entries;
   Iterable<AsmrDownloadTaskSnapshot> get values => _tasks.values;
-  bool get isShutdown => _shutdown;
   Future<void> get pendingPersistenceWrites => _persistence.pendingWrites;
 
   void markPersistenceReady({bool restoredFromFile = false}) =>

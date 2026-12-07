@@ -103,6 +103,68 @@ class AsmrDownloadTransferService {
     );
   }
 
+  Future<File> _prepareStagingFile({
+    required String workId,
+    required String workRootPath,
+    required String relativePath,
+    String? localTargetPath,
+    bool forcePersistent = false,
+  }) async {
+    final stagingFile = forcePersistent || PathMatcher.isContentUri(workRootPath)
+        ? await _outputs.persistentStagingFile(workRootPath, relativePath)
+        : localDownloadFile(
+            '${localTargetPath ?? _planner.resolveLocalPathWithin(workRootPath, relativePath)}.doujin.part',
+          );
+    if (!await stagingFile.exists()) {
+      _outputs.createdOutputPaths[workId]?.add(
+        stripWindowsExtendedLocalPath(stagingFile.path),
+      );
+    }
+    return stagingFile;
+  }
+
+  Future<bool> _commitStagedOutput({
+    required File staging,
+    required String workRootPath,
+    required String relativePath,
+    required String targetPath,
+    required AsmrDownloadConflictPolicy conflictPolicy,
+  }) async {
+    if (PathMatcher.isContentUri(workRootPath)) {
+      return _outputs.gateway.copyFileToFolder(
+        sourcePath: staging.path,
+        folder: workRootPath,
+        relativePath: relativePath,
+        overwrite: conflictPolicy == AsmrDownloadConflictPolicy.overwrite,
+      );
+    }
+    final targetFile = localDownloadFile(targetPath);
+    await targetFile.parent.create(recursive: true);
+    await commitLocalDownloadedFile(staging: staging, target: targetFile);
+    return true;
+  }
+
+  Future<void> _cleanupTempResult(
+    _TemporaryDownloadResult tempResult, {
+    required String workId,
+    required String relativePath,
+  }) async {
+    try {
+      if (!isPaused(workId) && !isDisposed()) {
+        await _outputs.deleteFileIfPresent(
+          _entityTagSidecarFile(tempResult.file),
+        );
+        if (await tempResult.file.exists()) {
+          await tempResult.file.delete();
+        }
+        _setFileEntityTag(workId, relativePath, null);
+      }
+    } catch (_) {
+      // Temporary download cleanup is best effort after the primary result.
+    }
+    tempResult.cacheLease.release();
+  }
+
   Future<DownloadWriteResult> _downloadHlsItem(
     PlannedDownloadFile item, {
     required String workId,
@@ -214,19 +276,14 @@ class AsmrDownloadTransferService {
       }
       throwIfCancelled(workId);
       final length = await staging.length();
-      if (PathMatcher.isContentUri(task.workRootPath)) {
-        if (!await _outputs.gateway.copyFileToFolder(
-          sourcePath: staging.path,
-          folder: task.workRootPath,
-          relativePath: relativePath,
-          overwrite: conflictPolicy == AsmrDownloadConflictPolicy.overwrite,
-        )) {
-          return const DownloadWriteResult.failure(bytesDownloaded: 0);
-        }
-      } else {
-        final targetFile = localDownloadFile(targetPath);
-        await targetFile.parent.create(recursive: true);
-        await commitLocalDownloadedFile(staging: staging, target: targetFile);
+      if (!await _commitStagedOutput(
+        staging: staging,
+        workRootPath: task.workRootPath,
+        relativePath: relativePath,
+        targetPath: targetPath,
+        conflictPolicy: conflictPolicy,
+      )) {
+        return const DownloadWriteResult.failure(bytesDownloaded: 0);
       }
       if (!exists) _outputs.createdOutputPaths[workId]?.add(targetPath);
       final finished = _store[workId]!;
@@ -335,18 +392,13 @@ class AsmrDownloadTransferService {
     }
     await localTargetFile?.parent.create(recursive: true);
 
-    final stagingFile = localTargetPath == null || jsonLocation != null
-        ? await _outputs.persistentStagingFile(
-            workRootPath,
-            normalizedRelativePath,
-          )
-        : localDownloadFile('$localTargetPath.doujin.part');
-    final stagingExisted = await stagingFile.exists();
-    if (!stagingExisted) {
-      _outputs.createdOutputPaths[workId]?.add(
-        stripWindowsExtendedLocalPath(stagingFile.path),
-      );
-    }
+    final stagingFile = await _prepareStagingFile(
+      workId: workId,
+      workRootPath: workRootPath,
+      relativePath: normalizedRelativePath,
+      localTargetPath: localTargetPath,
+      forcePersistent: localTargetPath == null || jsonLocation != null,
+    );
     final tempResult = await _downloadToTemporaryFile(
       item,
       workId: workId,
@@ -401,69 +453,36 @@ class AsmrDownloadTransferService {
           bytesDownloaded: tempResult.bytesDownloaded,
         );
       }
-      if (PathMatcher.isContentUri(workRootPath)) {
-        final targetPath = _planner.joinFolderPath(
-          workRootPath,
-          normalizedRelativePath,
-        );
-        final targetExisted = await _outputs.gateway.documentPathExists(
-          targetPath,
-        );
-        if (targetExisted &&
-            conflictPolicy == AsmrDownloadConflictPolicy.skip) {
-          return DownloadWriteResult.skipped(bytesDownloaded: item.size);
-        }
-        final saved = await _outputs.gateway.copyFileToFolder(
-          sourcePath: tempResult.file.path,
-          folder: workRootPath,
-          relativePath: normalizedRelativePath,
-          overwrite: conflictPolicy == AsmrDownloadConflictPolicy.overwrite,
-        );
-        if (!saved) {
-          return DownloadWriteResult.failure(
-            bytesDownloaded: tempResult.bytesDownloaded,
-          );
-        }
-        if (!targetExisted) {
-          _outputs.createdOutputPaths[workId]?.add(targetPath);
-        }
-        return DownloadWriteResult.success(
+      final targetPath = PathMatcher.isContentUri(workRootPath)
+          ? _planner.joinFolderPath(workRootPath, normalizedRelativePath)
+          : localTargetPath!;
+      final targetExisted = PathMatcher.isContentUri(workRootPath)
+          ? await _outputs.gateway.documentPathExists(targetPath)
+          : await localTargetFile!.exists();
+      if (targetExisted && conflictPolicy == AsmrDownloadConflictPolicy.skip) {
+        return DownloadWriteResult.skipped(bytesDownloaded: item.size);
+      }
+      if (!await _commitStagedOutput(
+        staging: tempResult.file,
+        workRootPath: workRootPath,
+        relativePath: normalizedRelativePath,
+        targetPath: targetPath,
+        conflictPolicy: conflictPolicy,
+      )) {
+        return DownloadWriteResult.failure(
           bytesDownloaded: tempResult.bytesDownloaded,
         );
       }
-
-      final targetFile = localTargetFile!;
-      final targetExisted = await targetFile.exists();
-      if (targetExisted) {
-        if (conflictPolicy == AsmrDownloadConflictPolicy.skip) {
-          return DownloadWriteResult.skipped(bytesDownloaded: item.size);
-        }
-      }
-      await commitLocalDownloadedFile(
-        staging: tempResult.file,
-        target: targetFile,
-      );
-      if (!targetExisted) {
-        _outputs.createdOutputPaths[workId]?.add(localTargetPath!);
-      }
+      if (!targetExisted) _outputs.createdOutputPaths[workId]?.add(targetPath);
       return DownloadWriteResult.success(
         bytesDownloaded: tempResult.bytesDownloaded,
       );
     } finally {
-      try {
-        if (!isPaused(workId) && !isDisposed()) {
-          await _outputs.deleteFileIfPresent(
-            _entityTagSidecarFile(tempResult.file),
-          );
-          if (await tempResult.file.exists()) {
-            await tempResult.file.delete();
-          }
-          _setFileEntityTag(workId, item.relativePath, null);
-        }
-      } catch (_) {
-        // Temporary download cleanup is best effort after the primary result.
-      }
-      tempResult.cacheLease.release();
+      await _cleanupTempResult(
+        tempResult,
+        workId: workId,
+        relativePath: item.relativePath,
+      );
     }
   }
 
@@ -496,20 +515,11 @@ class AsmrDownloadTransferService {
     }
 
     // Local commits rename the staging file, which must stay on the target volume.
-    final stagingFile = PathMatcher.isContentUri(task.workRootPath)
-        ? await _outputs.persistentStagingFile(
-            task.workRootPath,
-            item.relativePath,
-          )
-        : localDownloadFile(
-            '${_planner.resolveLocalPathWithin(task.workRootPath, item.relativePath)}.doujin.part',
-          );
-    final stagingExisted = await stagingFile.exists();
-    if (!stagingExisted) {
-      _outputs.createdOutputPaths[workId]?.add(
-        stripWindowsExtendedLocalPath(stagingFile.path),
-      );
-    }
+    final stagingFile = await _prepareStagingFile(
+      workId: workId,
+      workRootPath: task.workRootPath,
+      relativePath: item.relativePath,
+    );
     final tempResult = await _downloadToTemporaryFile(
       item,
       workId: workId,
@@ -540,23 +550,14 @@ class AsmrDownloadTransferService {
         return const DownloadWriteResult.skipped(bytesDownloaded: 0);
       }
 
-      if (PathMatcher.isContentUri(task.workRootPath)) {
-        final saved = await _outputs.gateway.copyFileToFolder(
-          sourcePath: tempResult.file.path,
-          folder: task.workRootPath,
-          relativePath: relativePath,
-          overwrite: conflictPolicy == AsmrDownloadConflictPolicy.overwrite,
-        );
-        if (!saved) {
-          return const DownloadWriteResult.failure(bytesDownloaded: 0);
-        }
-      } else {
-        final targetFile = localDownloadFile(targetPath);
-        await targetFile.parent.create(recursive: true);
-        await commitLocalDownloadedFile(
-          staging: tempResult.file,
-          target: targetFile,
-        );
+      if (!await _commitStagedOutput(
+        staging: tempResult.file,
+        workRootPath: task.workRootPath,
+        relativePath: relativePath,
+        targetPath: targetPath,
+        conflictPolicy: conflictPolicy,
+      )) {
+        return const DownloadWriteResult.failure(bytesDownloaded: 0);
       }
 
       if (!targetExisted) _outputs.createdOutputPaths[workId]?.add(targetPath);
@@ -566,20 +567,11 @@ class AsmrDownloadTransferService {
       }
       return const DownloadWriteResult.success(bytesDownloaded: 0);
     } finally {
-      try {
-        if (!isPaused(workId) && !isDisposed()) {
-          await _outputs.deleteFileIfPresent(
-            _entityTagSidecarFile(tempResult.file),
-          );
-          if (await tempResult.file.exists()) {
-            await tempResult.file.delete();
-          }
-          _setFileEntityTag(workId, item.relativePath, null);
-        }
-      } catch (_) {
-        // Temporary cover cleanup is best effort after the primary result.
-      }
-      tempResult.cacheLease.release();
+      await _cleanupTempResult(
+        tempResult,
+        workId: workId,
+        relativePath: item.relativePath,
+      );
     }
   }
 

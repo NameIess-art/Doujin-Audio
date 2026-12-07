@@ -14,7 +14,6 @@ import 'playback_notification_service.dart';
 import 'playback_session.dart';
 import 'playback_subtitle_service.dart';
 
-part 'notification_facade_covers.dart';
 part 'notification_facade_subtitles.dart';
 part 'notification_facade_sync.dart';
 
@@ -46,16 +45,12 @@ final class NotificationFacade {
 
   final PlaybackNotificationService _service;
   final NotificationCoordinatorService _stateService;
-  static const Duration _notificationProgressRefreshInterval = Duration(
-    milliseconds: 750,
-  );
   static const Duration _multiSessionNotificationRefreshInterval = Duration(
     milliseconds: 700,
   );
   static const Duration _unifiedNotificationDebounceInterval = Duration(
     milliseconds: 90,
   );
-  void Function() _onNotificationsRestored = _noop;
   PlaybackFacade? _playback;
   NotificationSessionResolver _resolveSession = _noopSessionResolver;
   PlaybackSession? Function() _resolveActionSession = _noopActionSession;
@@ -64,9 +59,6 @@ final class NotificationFacade {
   void Function(String? sessionId) _setFocusSessionId = _ignoreSessionId;
   void Function() _notify = _noop;
   void Function() _syncKeepAlive = _noop;
-  bool Function() _hasPlaybackToKeepAliveResolver = _alwaysFalse;
-  Future<void> Function() _clearUnifiedNotifications = _noopAsync;
-  String? Function() _preferredSessionId = _noSessionId;
   void Function() _notifyNotificationChanged = _noop;
   NotificationTrackResolver _trackByPath = _noTrack;
   late NotificationPlaybackCommands _playbackCommands;
@@ -81,70 +73,13 @@ final class NotificationFacade {
       const <Map<String, dynamic>>[];
   String? _lastNotificationMainSessionId;
 
-  NotificationCoordinatorService get _notificationStateService => _stateService;
-  PlaybackNotificationService get _notificationService => _service;
   Map<String, PlaybackSession> get _sessions =>
       _playback?.sessions ?? const <String, PlaybackSession>{};
   List<PlaybackSession> get activeSessions =>
       _playback?.activeSessions ?? const <PlaybackSession>[];
-  bool get _hasPlaybackToKeepAlive => _hasPlaybackToKeepAliveResolver();
   bool get _notificationsEnabled => _notificationsEnabledResolver();
 
-  String? get _notificationFocusSessionId =>
-      _stateService.notificationFocusSessionId;
-
-  String? get _unifiedNotificationSyncKey =>
-      _stateService.unifiedNotificationSyncKey;
-  set _unifiedNotificationSyncKey(String? value) {
-    _stateService.unifiedNotificationSyncKey = value;
-  }
-
-  Timer? get _notificationProgressRefreshTimer =>
-      _stateService.notificationProgressRefreshTimer;
-  set _notificationProgressRefreshTimer(Timer? value) {
-    _stateService.notificationProgressRefreshTimer = value;
-  }
-
-  Timer? get _unifiedNotificationSyncTimer =>
-      _stateService.unifiedNotificationSyncTimer;
-  set _unifiedNotificationSyncTimer(Timer? value) {
-    _stateService.unifiedNotificationSyncTimer = value;
-  }
-
-  bool get _unifiedNotificationSyncInFlight =>
-      _stateService.unifiedNotificationSyncInFlight;
-  set _unifiedNotificationSyncInFlight(bool value) {
-    _stateService.unifiedNotificationSyncInFlight = value;
-  }
-
-  bool get _unifiedNotificationSyncPending =>
-      _stateService.unifiedNotificationSyncPending;
-  set _unifiedNotificationSyncPending(bool value) {
-    _stateService.unifiedNotificationSyncPending = value;
-  }
-
-  bool get _notificationActionRefreshPending =>
-      _stateService.notificationActionRefreshPending;
-  String? get _queuedNotificationRefreshSessionId =>
-      _stateService.queuedNotificationRefreshSessionId;
-  set _queuedNotificationRefreshSessionId(String? value) {
-    _stateService.queuedNotificationRefreshSessionId = value;
-  }
-
-  bool get _notificationsDismissedWhilePaused =>
-      _stateService.notificationsDismissedWhilePaused;
-  Map<String, String?> get _notificationSubtitleTexts =>
-      _stateService.notificationSubtitleTexts;
-  Map<String, String> get _notificationSubtitleTrackPaths =>
-      _stateService.notificationSubtitleTrackPaths;
-
   MusicTrack? trackByPath(String trackPath) => _trackByPath(trackPath);
-
-  void handleSubtitleTrackLoaded(String trackPath, SubtitleTrack? track) =>
-      _handleSubtitleTrackLoaded(trackPath, track);
-
-  void syncPlaybackState({bool immediateUnifiedSync = false}) =>
-      _syncNotificationState(immediateUnifiedSync: immediateUnifiedSync);
 
   void syncRuntimePlaybackState({bool immediateUnifiedSync = false}) {
     if (_synchronizationAttached &&
@@ -171,13 +106,7 @@ final class NotificationFacade {
   }
 
   void registerSessionFocus(String sessionId) {
-    _stateService
-      ..notificationsDismissedWhilePaused = false
-      ..notificationFocusSessionId = sessionId;
-  }
-
-  void markNotificationsAvailable() {
-    _stateService.notificationsDismissedWhilePaused = false;
+    _stateService.notificationFocusSessionId = sessionId;
   }
 
   void syncPresentationState({required int activeQueueLength}) {
@@ -189,27 +118,24 @@ final class NotificationFacade {
     _stateService.synchronizationPaused = paused;
     if (paused) {
       final hasPendingSynchronization =
-          _unifiedNotificationSyncTimer != null ||
-          _notificationProgressRefreshTimer != null ||
-          _queuedNotificationRefreshSessionId != null ||
-          _unifiedNotificationSyncPending;
+          _stateService.unifiedNotificationSyncTimer != null ||
+          _stateService.notificationProgressRefreshTimer != null ||
+          _stateService.queuedNotificationRefreshSessionId != null ||
+          _stateService.unifiedNotificationSyncPending;
       if (hasPendingSynchronization) {
         _stateService.synchronizationPendingWhilePaused = true;
       }
-      _unifiedNotificationSyncTimer?.cancel();
-      _unifiedNotificationSyncTimer = null;
-      _notificationProgressRefreshTimer?.cancel();
-      _notificationProgressRefreshTimer = null;
-      _queuedNotificationRefreshSessionId = null;
+      _stateService.unifiedNotificationSyncTimer?.cancel();
+      _stateService.unifiedNotificationSyncTimer = null;
+      _stateService.notificationProgressRefreshTimer?.cancel();
+      _stateService.notificationProgressRefreshTimer = null;
+      _stateService.queuedNotificationRefreshSessionId = null;
       return;
     }
     if (!_stateService.synchronizationPendingWhilePaused) return;
     _stateService.synchronizationPendingWhilePaused = false;
-    _syncNotificationState(immediateUnifiedSync: true);
+    syncPlaybackState(immediateUnifiedSync: true);
   }
-
-  void clearSessionSubtitle(String sessionId) =>
-      _clearNotificationSubtitleForSession(sessionId);
 
   bool updateSessionSubtitle({
     required String sessionId,
@@ -228,29 +154,6 @@ final class NotificationFacade {
     }
     return true;
   }
-
-  bool isFocusedSessionId(String sessionId) =>
-      _isNotificationFocusedSessionId(sessionId);
-
-  bool refreshSessionSubtitle(
-    PlaybackSession session, {
-    Duration? position,
-    bool syncNotification = true,
-  }) => _refreshNotificationSubtitleForSession(
-    session,
-    position: position,
-    syncNotification: syncNotification,
-  );
-
-  void scheduleFocusedRefresh(String sessionId, {bool immediate = false}) =>
-      _scheduleFocusedNotificationRefresh(sessionId, immediate: immediate);
-
-  PlaybackSession? resolveNotificationSession([String? sessionId]) =>
-      _resolveNotificationSession(sessionId);
-  PlaybackSession? get notificationActionSession => _notificationActionSession;
-  Future<void> clearUnifiedNotificationsOnPlatform() =>
-      _clearUnifiedPlaybackNotificationsOnPlatform();
-  bool isActiveCoverKey(String key) => _isActiveCoverKey(key);
 
   void _cancelNotificationTimers() {
     _stateService.notificationProgressRefreshTimer?.cancel();
@@ -275,7 +178,6 @@ final class NotificationFacade {
       ..unifiedNotificationSyncInFlight = false
       ..unifiedNotificationSyncPending = false
       ..queuedNotificationRefreshSessionId = null
-      ..notificationsDismissedWhilePaused = false
       ..notificationActionRefreshPending = false;
     _stateService.notificationSubtitleTexts.clear();
     _stateService.notificationSubtitleTrackPaths.clear();
@@ -290,10 +192,6 @@ final class NotificationFacade {
   NotificationState get state => _stateService.slice.state;
   Stream<NotificationState> get states => _stateService.slice.stream;
 
-  void attachRuntime({required void Function() onNotificationsRestored}) {
-    _onNotificationsRestored = onNotificationsRestored;
-  }
-
   void attachActions({
     required PlaybackFacade playback,
     required NotificationSessionResolver resolveSession,
@@ -302,9 +200,6 @@ final class NotificationFacade {
     required void Function(String? sessionId) setFocusSessionId,
     required void Function() notify,
     required void Function() syncKeepAlive,
-    required bool Function() hasPlaybackToKeepAlive,
-    required Future<void> Function() clearUnifiedNotifications,
-    required String? Function() preferredSessionId,
     required void Function() notifyNotificationChanged,
   }) {
     _playback ??= playback;
@@ -314,9 +209,6 @@ final class NotificationFacade {
     _setFocusSessionId = setFocusSessionId;
     _notify = notify;
     _syncKeepAlive = syncKeepAlive;
-    _hasPlaybackToKeepAliveResolver = hasPlaybackToKeepAlive;
-    _clearUnifiedNotifications = clearUnifiedNotifications;
-    _preferredSessionId = preferredSessionId;
     _notifyNotificationChanged = notifyNotificationChanged;
   }
 
@@ -348,9 +240,6 @@ final class NotificationFacade {
     _setFocusSessionId = _ignoreSessionId;
     _notify = _noop;
     _syncKeepAlive = _noop;
-    _hasPlaybackToKeepAliveResolver = _alwaysFalse;
-    _clearUnifiedNotifications = _noopAsync;
-    _preferredSessionId = _noSessionId;
     _notifyNotificationChanged = _noop;
     _trackByPath = _noTrack;
     _notificationsEnabledResolver = _alwaysFalse;
@@ -377,133 +266,82 @@ final class NotificationFacade {
     });
   }
 
-  Future<void> togglePrimarySessionPlayPause() {
+  Future<void> _guardSessionAction(
+    PlaybackSession? Function(PlaybackFacade playback) pickSession,
+    Future<void> Function(PlaybackFacade playback, PlaybackSession session) run, {
+    bool focusSession = true,
+  }) {
     return _guardAction(() async {
-      final session = _resolveSession();
       final playback = _playback;
+      final session = playback == null ? null : pickSession(playback);
       if (session == null || playback == null) return;
-      if (session.playbackError == null && session.playbackRequested) {
-        await playback.pauseSessionForResume(session);
-        return;
-      }
-      if (session.isLoading) return;
-      await _resumeSession(session);
+      if (focusSession) _setFocusSessionId(session.id);
+      await run(playback, session);
     });
   }
 
-  Future<void> skipPrimarySessionToNext() {
-    return _guardAction(() async {
-      final session = _resolveActionSession();
-      final playback = _playback;
-      if (session == null || playback == null) return;
-      _setFocusSessionId(session.id);
-      await playback.seekSessionToNext(session.id);
-    });
-  }
-
-  Future<void> skipPrimarySessionToPrevious() {
-    return _guardAction(() async {
-      final session = _resolveActionSession();
-      final playback = _playback;
-      if (session == null || playback == null) return;
-      _setFocusSessionId(session.id);
-      await playback.seekSessionToPrev(session.id);
-    });
-  }
-
-  Future<void> toggleSessionPlayback(String sessionId) {
-    return _guardAction(() async {
-      final session = _resolveSession(sessionId);
-      final playback = _playback;
-      if (session == null || playback == null) return;
-      _setFocusSessionId(session.id);
-      if (session.playbackError == null && session.playbackRequested) {
-        await playback.pauseSessionForResume(session);
-        return;
-      }
-      if (session.isLoading) return;
-      await _resumeSession(session);
-    });
-  }
-
-  Future<void> skipSessionToPrevious(String sessionId) {
-    return _guardAction(() async {
-      final playback = _playback;
-      final session = playback?.sessionById(sessionId);
-      if (session == null || playback == null) return;
-      _focusExplicitSession(session);
-      await playback.seekSessionToPrev(session.id);
-    });
-  }
-
-  Future<void> skipSessionToNext(String sessionId) {
-    return _guardAction(() async {
-      final playback = _playback;
-      final session = playback?.sessionById(sessionId);
-      if (session == null || playback == null) return;
-      _focusExplicitSession(session);
-      await playback.seekSessionToNext(session.id);
-    });
-  }
-
-  Future<void> seekSession(String sessionId, Duration position) {
-    return _guardAction(() async {
-      final session = _resolveSession(sessionId);
-      final playback = _playback;
-      if (session == null || playback == null) return;
-      _setFocusSessionId(session.id);
-      await playback.seekSession(session.id, position);
-    });
-  }
-
-  Future<void> seekSessionByOffset(String sessionId, Duration offset) {
-    return _guardAction(() async {
-      final session = _resolveSession(sessionId);
-      final playback = _playback;
-      if (session == null || playback == null) return;
-      _setFocusSessionId(session.id);
-      await playback.seekSessionByOffset(session.id, offset);
-    });
-  }
-
-  Future<void> dismissAfterPauseAll() async {
-    final playback = _playback;
-    if (playback == null) return;
-    if (!_hasPlaybackToKeepAlive && !await playback.pauseAllSessions()) {
-      _syncNotificationState(immediateUnifiedSync: true);
+  Future<void> _toggleSessionPlayPause(
+    PlaybackFacade playback,
+    PlaybackSession session,
+  ) async {
+    if (session.playbackError == null && session.playbackRequested) {
+      await playback.pauseSessionForResume(session);
       return;
     }
-    _stateService.notificationsDismissedWhilePaused = true;
-    if (_hasPlaybackToKeepAlive) {
-      await _clearUnifiedNotifications();
-      _syncKeepAlive();
-      _notifyNotificationChanged();
-      return;
-    }
-    await _clearUnifiedNotifications();
-    _setFocusSessionId(_preferredSessionId());
-    _syncKeepAlive();
-    _notifyNotificationChanged();
+    if (session.isLoading) return;
+    await _resumeSession(session);
   }
+
+  Future<void> togglePrimarySessionPlayPause() => _guardSessionAction(
+    (_) => _resolveSession(),
+    _toggleSessionPlayPause,
+    focusSession: false,
+  );
+
+  Future<void> skipPrimarySessionToNext() => _guardSessionAction(
+    (_) => _resolveActionSession(),
+    (playback, session) => playback.seekSessionToNext(session.id),
+  );
+
+  Future<void> skipPrimarySessionToPrevious() => _guardSessionAction(
+    (_) => _resolveActionSession(),
+    (playback, session) => playback.seekSessionToPrev(session.id),
+  );
+
+  Future<void> toggleSessionPlayback(String sessionId) => _guardSessionAction(
+    (_) => _resolveSession(sessionId),
+    _toggleSessionPlayPause,
+  );
+
+  Future<void> skipSessionToPrevious(String sessionId) => _guardSessionAction(
+    (playback) => playback.sessionById(sessionId),
+    (playback, session) => playback.seekSessionToPrev(session.id),
+  );
+
+  Future<void> skipSessionToNext(String sessionId) => _guardSessionAction(
+    (playback) => playback.sessionById(sessionId),
+    (playback, session) => playback.seekSessionToNext(session.id),
+  );
+
+  Future<void> seekSession(String sessionId, Duration position) =>
+      _guardSessionAction(
+        (_) => _resolveSession(sessionId),
+        (playback, session) => playback.seekSession(session.id, position),
+      );
+
+  Future<void> seekSessionByOffset(String sessionId, Duration offset) =>
+      _guardSessionAction(
+        (_) => _resolveSession(sessionId),
+        (playback, session) => playback.seekSessionByOffset(session.id, offset),
+      );
 
   Future<void> _guardAction(Future<void> Function() action) {
     return _stateService.guardNotificationAction(
       action,
       notify: _notify,
       syncNotificationState: () =>
-          _syncNotificationState(immediateUnifiedSync: true),
+          syncPlaybackState(immediateUnifiedSync: true),
     );
-  }
-
-  void _focusExplicitSession(PlaybackSession session) {
-    _setFocusSessionId(session.id);
-  }
-
-  void resyncAfterForegroundResume() {
-    if (!_stateService.notificationsDismissedWhilePaused) return;
-    _stateService.notificationsDismissedWhilePaused = false;
-    _stateService.unifiedNotificationSyncKey = null;
-    _onNotificationsRestored();
   }
 
   Future<void> dispose() {
@@ -513,11 +351,9 @@ final class NotificationFacade {
 }
 
 void _noop() {}
-Future<void> _noopAsync() async {}
 PlaybackSession? _noopSessionResolver([String? sessionId]) => null;
 PlaybackSession? _noopActionSession() => null;
 Future<void> _noopResumeSession(PlaybackSession session) async {}
 bool _alwaysFalse() => false;
 void _ignoreSessionId(String? sessionId) {}
-String? _noSessionId() => null;
 MusicTrack? _noTrack(String trackPath) => null;

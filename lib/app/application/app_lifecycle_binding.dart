@@ -288,7 +288,6 @@ final class AppLifecycleBinding implements RuntimeBinding, AppRuntimeLifecycle {
       canApply: () => !_fastShutdown,
     );
     if (_closing) return;
-    _notifications.resyncAfterForegroundResume();
     await _timer.syncRuntimeFromNative();
     if (_closing) return;
     _timer.retryOverdueAutoResume();

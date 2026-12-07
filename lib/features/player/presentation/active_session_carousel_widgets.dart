@@ -593,7 +593,7 @@ class _ActiveSessionPlayPauseButton extends StatelessWidget {
   }
 }
 
-class _ActiveSessionTitleSubtitle extends ConsumerStatefulWidget {
+class _ActiveSessionTitleSubtitle extends ConsumerWidget {
   const _ActiveSessionTitleSubtitle({
     super.key,
     required this.session,
@@ -610,190 +610,87 @@ class _ActiveSessionTitleSubtitle extends ConsumerStatefulWidget {
   final bool useAsmrOneErrorText;
 
   @override
-  ConsumerState<_ActiveSessionTitleSubtitle> createState() =>
-      _ActiveSessionTitleSubtitleState();
-}
-
-class _ActiveSessionTitleSubtitleState
-    extends ConsumerState<_ActiveSessionTitleSubtitle> {
-  late final PlaybackPositionUiGate _positionGate;
-  late final PlaybackSubtitleService _subtitleService;
-  final SubtitleTextCache _subtitleTextCache = SubtitleTextCache();
-  SubtitleTrack? _subtitleTrack;
-  String? _subtitleText;
-  String? _loadedPath;
-
-  @override
-  void initState() {
-    super.initState();
-    _positionGate = PlaybackPositionUiGate(
-      session: widget.session,
-      includeBufferedPosition: false,
-    )..addListener(_handlePositionTick);
-    _subtitleService = ref.read(playbackSubtitleServiceProvider)
-      ..addListener(_handleSubtitleServiceChanged);
-    _loadSubtitleTrack();
-  }
-
-  @override
-  void didUpdateWidget(covariant _ActiveSessionTitleSubtitle oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (oldWidget.session != widget.session) {
-      _positionGate.updateSession(widget.session);
-    }
-    if (_loadedPath != widget.session.currentTrackPath) {
-      _loadSubtitleTrack();
-    }
-  }
-
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    _positionGate.tickerModeEnabled = TickerMode.valuesOf(context).enabled;
-  }
-
-  @override
-  void dispose() {
-    _subtitleService.removeListener(_handleSubtitleServiceChanged);
-    _positionGate
-      ..removeListener(_handlePositionTick)
-      ..dispose();
-    super.dispose();
-  }
-
-  void _handlePositionTick() {
-    _updateSubtitleText(_positionGate.value.position);
-  }
-
-  void _handleSubtitleServiceChanged() {
-    if (!mounted) return;
-    final trackPath = widget.session.currentTrackPath;
-    final subtitles = _subtitleService;
-    if (subtitles.hasResult(trackPath)) {
-      final updated = subtitles.trackSync(trackPath);
-      if (!identical(_subtitleTrack, updated) ||
-          _subtitleTrack?.offset != updated?.offset) {
-        _subtitleTrack = updated;
-        _subtitleTextCache.clear();
-        _updateSubtitleText(_positionGate.value.position);
-      }
-    } else {
-      _loadSubtitleTrack();
-    }
-  }
-
-  void _loadSubtitleTrack() {
-    final trackPath = widget.session.currentTrackPath;
-    _loadedPath = trackPath;
-    _subtitleTextCache.clear();
-    final subtitles = _subtitleService;
-    if (subtitles.hasResult(trackPath)) {
-      _subtitleTrack = subtitles.trackSync(trackPath);
-      _subtitleText = null;
-      _updateSubtitleText(_positionGate.value.position);
-      return;
-    }
-    if (_subtitleTrack != null || _subtitleText != null) {
-      setState(() {
-        _subtitleTrack = null;
-        _subtitleText = null;
-      });
-    }
-    subtitles.load(trackPath).then((track) {
-      if (!mounted || _loadedPath != trackPath) return;
-      _subtitleTrack = track;
-      _subtitleTextCache.clear();
-      _updateSubtitleText(_positionGate.value.position);
-    });
-  }
-
-  void _updateSubtitleText(Duration position) {
-    final track = _subtitleTrack;
-    final nextText = track == null
-        ? null
-        : _subtitleTextCache.resolve(
-            trackPath: widget.session.currentTrackPath,
-            position: position,
-            track: track,
-          );
-    if (_subtitleText == nextText) return;
-    setState(() {
-      _subtitleText = nextText;
-    });
-  }
-
-  @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final theme = Theme.of(context);
     final isAndroid = defaultTargetPlatform == TargetPlatform.android;
     final cs = theme.colorScheme;
     ref.watch(appLanguageStateProvider);
     final i18n = ref.read(appLanguageProviderInstanceProvider);
-    final secondaryText = widget.playbackError == null
-        ? (widget.isLoading
-              ? i18n.tr('playback_loading')
-              : _subtitleText?.replaceAll('\n', ' '))
-        : widget.useAsmrOneErrorText
-        ? localizedPlaybackErrorText(
-            i18n,
-            widget.playbackError,
-            useAsmrOneText: true,
-          )
-        : localizedPlaybackErrorText(i18n, widget.playbackError);
-    final title = widget.displayName.replaceAll('\n', ' ');
+    final title = displayName.replaceAll('\n', ' ');
     final titleStyle = theme.textTheme.titleSmall?.copyWith(
       fontWeight: FontWeight.w800,
       fontSize: 13.5,
       height: 1.12,
     );
-    final showSecondary = secondaryText != null && secondaryText.isNotEmpty;
     final secondaryStyle = theme.textTheme.bodySmall?.copyWith(
-      color: widget.playbackError == null ? cs.onSurfaceVariant : cs.error,
+      color: playbackError == null ? cs.onSurfaceVariant : cs.error,
       fontWeight: FontWeight.w600,
       fontSize: 10.5,
       height: 1.15,
     );
-    final showCue =
-        showSecondary && widget.playbackError == null && !widget.isLoading;
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        if (isAndroid)
-          Text(
-            title,
-            style: titleStyle,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-          )
-        else
-          SizedBox(
-            width: double.infinity,
-            height: 16,
-            child: MarqueeText(text: title, style: titleStyle, scrollSpeed: 26),
-          ),
-        const SizedBox(height: 1.5),
-        ExcludeSemantics(
-          excluding: !showSecondary,
-          child: Opacity(
-            opacity: showSecondary ? 1 : 0,
-            child: showCue && !isAndroid
-                ? MarqueeText(
-                    text: secondaryText,
-                    style: secondaryStyle,
-                    pauseDuration: const Duration(milliseconds: 450),
-                    scrollSpeed: 26,
-                    edgePadding: 0,
-                  )
-                : Text(
-                    showSecondary ? secondaryText : ' ',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: secondaryStyle,
-                  ),
-          ),
-        ),
-      ],
+    return PlaybackSubtitleCueBuilder(
+      session: session,
+      builder: (context, subtitleText) {
+        final secondaryText = playbackError == null
+            ? (isLoading
+                  ? i18n.tr('playback_loading')
+                  : subtitleText?.replaceAll('\n', ' '))
+            : useAsmrOneErrorText
+            ? localizedPlaybackErrorText(
+                i18n,
+                playbackError,
+                useAsmrOneText: true,
+              )
+            : localizedPlaybackErrorText(i18n, playbackError);
+        final showSecondary =
+            secondaryText != null && secondaryText.isNotEmpty;
+        final showCue =
+            showSecondary && playbackError == null && !isLoading;
+        return Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            if (isAndroid)
+              Text(
+                title,
+                style: titleStyle,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              )
+            else
+              SizedBox(
+                width: double.infinity,
+                height: 16,
+                child: MarqueeText(
+                  text: title,
+                  style: titleStyle,
+                  scrollSpeed: 26,
+                ),
+              ),
+            const SizedBox(height: 1.5),
+            ExcludeSemantics(
+              excluding: !showSecondary,
+              child: Opacity(
+                opacity: showSecondary ? 1 : 0,
+                child: showCue && !isAndroid
+                    ? MarqueeText(
+                        text: secondaryText,
+                        style: secondaryStyle,
+                        pauseDuration: const Duration(milliseconds: 450),
+                        scrollSpeed: 26,
+                        edgePadding: 0,
+                      )
+                    : Text(
+                        showSecondary ? secondaryText : ' ',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: secondaryStyle,
+                      ),
+              ),
+            ),
+          ],
+        );
+      },
     );
   }
 }

@@ -25,7 +25,6 @@ import 'support/runtime_test_models.dart';
 import 'package:doujin_audio/features/library/presentation/audio_detail_sheet.dart';
 import 'package:doujin_audio/features/library/presentation/folder_cover_selector.dart';
 import 'package:doujin_audio/core/widgets/async_cover_image.dart';
-import 'package:doujin_audio/core/widgets/operation_feedback.dart';
 import 'package:doujin_audio/core/widgets/shimmer_loading.dart';
 import 'package:doujin_audio/core/widgets/top_page_header.dart';
 import 'package:doujin_audio/features/library/presentation/dlsite_metadata_batch_page.dart';
@@ -689,10 +688,7 @@ void main() {
   testWidgets(
     'metadata editing preserves input when a narrow pane resizes',
     (tester) async {
-      tester.view.devicePixelRatio = 1;
-      tester.view.physicalSize = const Size(320, 800);
-      addTearDown(tester.view.resetDevicePixelRatio);
-      addTearDown(tester.view.resetPhysicalSize);
+      setTestViewport(tester, const Size(320, 800));
       final fixture = AppRuntimeWidgetTestFixture();
       addTearDown(fixture.dispose);
       await tester.pumpWidget(
@@ -734,19 +730,13 @@ void main() {
       expect(tester.widget<TextField>(field).controller!.text, 'Unsaved title');
       expect(tester.takeException(), isNull);
     },
-    variant: const TargetPlatformVariant({
-      TargetPlatform.android,
-      TargetPlatform.windows,
-    }),
+    variant: kBothPlatforms,
   );
 
   testWidgets(
     'metadata review controls fit a narrow pane',
     (tester) async {
-      tester.view.devicePixelRatio = 1;
-      tester.view.physicalSize = const Size(320, 800);
-      addTearDown(tester.view.resetDevicePixelRatio);
-      addTearDown(tester.view.resetPhysicalSize);
+      setTestViewport(tester, const Size(320, 800));
       final fixture = AppRuntimeWidgetTestFixture();
       addTearDown(fixture.dispose);
       await fixture.languageProvider.setLanguage(AppLanguage.en);
@@ -792,19 +782,13 @@ void main() {
       expect(completion!.isConfirmed, isTrue);
       expect(tester.takeException(), isNull);
     },
-    variant: const TargetPlatformVariant({
-      TargetPlatform.android,
-      TargetPlatform.windows,
-    }),
+    variant: kBothPlatforms,
   );
 
   testWidgets(
     'download header keeps its title readable in a narrow pane',
     (tester) async {
-      tester.view.devicePixelRatio = 1;
-      tester.view.physicalSize = const Size(320, 800);
-      addTearDown(tester.view.resetDevicePixelRatio);
-      addTearDown(tester.view.resetPhysicalSize);
+      setTestViewport(tester, const Size(320, 800));
       final fixture = AppRuntimeWidgetTestFixture();
       addTearDown(fixture.dispose);
       await fixture.languageProvider.setLanguage(AppLanguage.en);
@@ -835,10 +819,7 @@ void main() {
       );
       expect(tester.takeException(), isNull);
     },
-    variant: const TargetPlatformVariant({
-      TargetPlatform.android,
-      TargetPlatform.windows,
-    }),
+    variant: kBothPlatforms,
   );
 
   testWidgets(
@@ -882,19 +863,13 @@ void main() {
       }
       await _drainAudioDetailFixture(tester, fixture);
     },
-    variant: const TargetPlatformVariant({
-      TargetPlatform.android,
-      TargetPlatform.windows,
-    }),
+    variant: kBothPlatforms,
   );
 
   testWidgets('metadata review skeleton matches the cover and field layout', (
     tester,
   ) async {
-    tester.view.devicePixelRatio = 1;
-    tester.view.physicalSize = const Size(390, 1000);
-    addTearDown(tester.view.resetDevicePixelRatio);
-    addTearDown(tester.view.resetPhysicalSize);
+    setTestViewport(tester, const Size(390, 1000));
     final metadataService = _PendingDlsiteMetadataService();
     final fixture = AppRuntimeWidgetTestFixture(
       dlsiteMetadataService: metadataService,
@@ -962,7 +937,6 @@ void main() {
       const ValueKey<String>('dlsite_review_skeleton_cover'),
     );
     expect(skeletonCover, findsOneWidget);
-    expect(find.byType(OperationSkeletonList), findsNothing);
     final coverRect = tester.getRect(skeletonCover);
     expect(coverRect.width / coverRect.height, closeTo(4 / 3, 0.01));
     final firstField = find.byKey(
@@ -1059,29 +1033,11 @@ void main() {
       final fixture = AppRuntimeWidgetTestFixture();
       addTearDown(fixture.dispose);
       final runtimeGraph = fixture.runtimeGraph;
-      final persistenceRepository = fixture.persistenceRepository;
-      final nativePlaybackRepository = fixture.nativePlaybackRepository;
-      const playbackCommandRunner =
-          AppRuntimeWidgetTestFixture.playbackCommandRunner;
-      final libraryService = fixture.libraryService;
-      final playbackService = fixture.playbackService;
-      final timerService = fixture.timerService;
-      final notificationCoordinatorService =
-          fixture.notificationCoordinatorService;
-      final settingsRepository = fixture.settings;
       final languageProvider = fixture.languageProvider;
 
       await tester.pumpWidget(
         buildAppRuntimeTestApp(
           runtimeGraph: runtimeGraph,
-          persistenceRepository: persistenceRepository,
-          nativePlaybackRepository: nativePlaybackRepository,
-          playbackCommandRunner: playbackCommandRunner,
-          libraryService: libraryService,
-          playbackService: playbackService,
-          timerService: timerService,
-          notificationCoordinatorService: notificationCoordinatorService,
-          settingsRepository: settingsRepository,
           languageProvider: languageProvider,
           child: DlsiteMetadataBatchPage(
             entries: [
@@ -1163,12 +1119,7 @@ void main() {
   testWidgets(
     'batch metadata page defaults to all works when initialScope is set to all',
     (WidgetTester tester) async {
-      tester.view.devicePixelRatio = 1;
-      tester.view.physicalSize = const Size(390, 800);
-      addTearDown(() {
-        tester.view.resetDevicePixelRatio();
-        tester.view.resetPhysicalSize();
-      });
+      setTestViewport(tester, const Size(390, 800));
 
       final fixture = AppRuntimeWidgetTestFixture(
         dlsiteMetadataService: _FakeDlsiteMetadataService(),
@@ -1179,16 +1130,6 @@ void main() {
       await tester.pumpWidget(
         buildAppRuntimeTestApp(
           runtimeGraph: fixture.runtimeGraph,
-          persistenceRepository: fixture.persistenceRepository,
-          nativePlaybackRepository: fixture.nativePlaybackRepository,
-          playbackCommandRunner:
-              AppRuntimeWidgetTestFixture.playbackCommandRunner,
-          libraryService: fixture.libraryService,
-          playbackService: fixture.playbackService,
-          timerService: fixture.timerService,
-          notificationCoordinatorService:
-              fixture.notificationCoordinatorService,
-          settingsRepository: fixture.settings,
           languageProvider: fixture.languageProvider,
           child: const DlsiteMetadataBatchPage(
             entries: [],
@@ -1213,12 +1154,7 @@ void main() {
   testWidgets(
     'batch metadata page directly shows real setup view without skeleton when entries omitted',
     (WidgetTester tester) async {
-      tester.view.devicePixelRatio = 1;
-      tester.view.physicalSize = const Size(390, 800);
-      addTearDown(() {
-        tester.view.resetDevicePixelRatio();
-        tester.view.resetPhysicalSize();
-      });
+      setTestViewport(tester, const Size(390, 800));
 
       final fixture = AppRuntimeWidgetTestFixture(
         dlsiteMetadataService: _FakeDlsiteMetadataService(),
@@ -1229,16 +1165,6 @@ void main() {
       await tester.pumpWidget(
         buildAppRuntimeTestApp(
           runtimeGraph: fixture.runtimeGraph,
-          persistenceRepository: fixture.persistenceRepository,
-          nativePlaybackRepository: fixture.nativePlaybackRepository,
-          playbackCommandRunner:
-              AppRuntimeWidgetTestFixture.playbackCommandRunner,
-          libraryService: fixture.libraryService,
-          playbackService: fixture.playbackService,
-          timerService: fixture.timerService,
-          notificationCoordinatorService:
-              fixture.notificationCoordinatorService,
-          settingsRepository: fixture.settings,
           languageProvider: fixture.languageProvider,
           child: const DlsiteMetadataBatchPage(),
         ),
@@ -1253,56 +1179,31 @@ void main() {
         find.byKey(const ValueKey<String>('batch_metadata_start')),
         findsOneWidget,
       );
-      expect(find.byType(OperationSkeletonList), findsNothing);
 
       await tester.pump(const Duration(milliseconds: 100));
       expect(
         find.byKey(const ValueKey('batch_metadata_scope_group')),
         findsOneWidget,
       );
-      expect(find.byType(OperationSkeletonList), findsNothing);
     },
   );
 
   testWidgets('metadata review batch mode shows navigation with count and confirm action', (
     WidgetTester tester,
   ) async {
-    tester.view.devicePixelRatio = 1;
-    tester.view.physicalSize = const Size(390, 800);
-    addTearDown(() {
-      tester.view.resetDevicePixelRatio();
-      tester.view.resetPhysicalSize();
-    });
+    setTestViewport(tester, const Size(390, 800));
     final fixture = AppRuntimeWidgetTestFixture(
       dlsiteMetadataService: _FakeDlsiteMetadataService(),
       asmrMetadataService: _FakeAsmrMetadataService(),
     );
     addTearDown(fixture.dispose);
     final runtimeGraph = fixture.runtimeGraph;
-    final persistenceRepository = fixture.persistenceRepository;
-    final nativePlaybackRepository = fixture.nativePlaybackRepository;
-    const playbackCommandRunner =
-        AppRuntimeWidgetTestFixture.playbackCommandRunner;
-    final libraryService = fixture.libraryService;
-    final playbackService = fixture.playbackService;
-    final timerService = fixture.timerService;
-    final notificationCoordinatorService =
-        fixture.notificationCoordinatorService;
-    final settingsRepository = fixture.settings;
     final languageProvider = fixture.languageProvider;
     DlsiteMetadataReviewResult? completion;
 
     await tester.pumpWidget(
       buildAppRuntimeTestApp(
         runtimeGraph: runtimeGraph,
-        persistenceRepository: persistenceRepository,
-        nativePlaybackRepository: nativePlaybackRepository,
-        playbackCommandRunner: playbackCommandRunner,
-        libraryService: libraryService,
-        playbackService: playbackService,
-        timerService: timerService,
-        notificationCoordinatorService: notificationCoordinatorService,
-        settingsRepository: settingsRepository,
         languageProvider: languageProvider,
         child: DlsiteMetadataReviewPage(
           detail: AudioDetail.empty(
@@ -1455,12 +1356,7 @@ void main() {
   testWidgets(
     'metadata review batch navigation updates in place without flashing skeleton or dropping confirm action',
     (WidgetTester tester) async {
-      tester.view.devicePixelRatio = 1;
-      tester.view.physicalSize = const Size(390, 1000);
-      addTearDown(() {
-        tester.view.resetDevicePixelRatio();
-        tester.view.resetPhysicalSize();
-      });
+      setTestViewport(tester, const Size(390, 1000));
 
       final fixture = AppRuntimeWidgetTestFixture();
       final metadataWork1 = DlsiteMetadata(
@@ -1510,7 +1406,6 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('Work One Title'), findsOneWidget);
-      expect(find.byType(OperationSkeletonList), findsNothing);
       expect(
         find.byKey(const ValueKey<String>('dlsite_review_confirm')),
         findsOneWidget,
@@ -1531,7 +1426,6 @@ void main() {
       await tester.pump();
 
       // Immediately after the single pump (first frame of the switch):
-      expect(find.byType(OperationSkeletonList), findsNothing);
       expect(
         find.byKey(const ValueKey<String>('dlsite_review_confirm')),
         findsOneWidget,
@@ -1604,21 +1498,13 @@ void main() {
       expect(tester.takeException(), isNull);
       await _drainAudioDetailFixture(tester, fixture);
     },
-    variant: const TargetPlatformVariant({
-      TargetPlatform.android,
-      TargetPlatform.windows,
-    }),
+    variant: kBothPlatforms,
   );
 
   testWidgets(
     'metadata editor shows compact cover navigation and cover state below image',
     (WidgetTester tester) async {
-      tester.view.devicePixelRatio = 1;
-      tester.view.physicalSize = const Size(390, 1000);
-      addTearDown(() {
-        tester.view.resetDevicePixelRatio();
-        tester.view.resetPhysicalSize();
-      });
+      setTestViewport(tester, const Size(390, 1000));
       final fixture = AppRuntimeWidgetTestFixture(
         coverArtworkCacheService: _DetailCoverCacheService(
           candidates: const <String>[
@@ -1959,10 +1845,7 @@ void main() {
   testWidgets('Windows editor cover wheel wraps after candidate discovery', (
     tester,
   ) async {
-    tester.view.devicePixelRatio = 1;
-    tester.view.physicalSize = const Size(960, 600);
-    addTearDown(tester.view.resetDevicePixelRatio);
-    addTearDown(tester.view.resetPhysicalSize);
+    setTestViewport(tester, const Size(960, 600));
     final candidates = Completer<List<String>>();
     final fixture = AppRuntimeWidgetTestFixture(
       coverArtworkCacheService: _DetailCoverCacheService(
@@ -2045,7 +1928,7 @@ void main() {
     expect(page.page!.round() % 4, 0);
     expect(tester.takeException(), isNull);
     await _drainAudioDetailFixture(tester, fixture);
-  }, variant: const TargetPlatformVariant({TargetPlatform.windows}));
+  }, variant: kWindowsPlatform);
 
   testWidgets('Windows wheel advances folder cover candidates', (
     WidgetTester tester,
@@ -2235,12 +2118,7 @@ void main() {
   testWidgets(
     'metadata review and edit headers align title capsule with full page width when trailing is absent',
     (WidgetTester tester) async {
-      tester.view.devicePixelRatio = 1;
-      tester.view.physicalSize = const Size(390, 800);
-      addTearDown(() {
-        tester.view.resetDevicePixelRatio();
-        tester.view.resetPhysicalSize();
-      });
+      setTestViewport(tester, const Size(390, 800));
 
       final fixture = AppRuntimeWidgetTestFixture(
         dlsiteMetadataService: _FakeDlsiteMetadataService(),

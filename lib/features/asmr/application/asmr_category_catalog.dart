@@ -334,13 +334,6 @@ final class AsmrCategoryCatalog {
     );
   }
 
-  void setOperationError(AsmrCategoryType category, Object? error) {
-    final state = _state(category);
-    state.error = error;
-    state.revision++;
-    _onChanged();
-  }
-
   void refreshLocalSearch() {
     final category = _searchCategory;
     if (category == null || isRemote(category) || _searchQuery.isEmpty) return;

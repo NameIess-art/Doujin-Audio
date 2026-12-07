@@ -9,26 +9,6 @@ import 'library_scan_data_source.dart';
 import 'library_scan_models.dart';
 import 'library_scanner_isolate.dart';
 
-class LibraryIncrementalNativeImport {
-  const LibraryIncrementalNativeImport({
-    required this.added,
-    required this.result,
-  });
-
-  final int added;
-  final NativeScanResult result;
-}
-
-class LibraryFolderImportOutcome {
-  const LibraryFolderImportOutcome({
-    required this.added,
-    required this.complete,
-  });
-
-  final int added;
-  final bool complete;
-}
-
 class LibraryScanImporter {
   LibraryScanImporter({required LibraryScanDataSource dataSource})
     : _dataSource = dataSource;
@@ -62,7 +42,7 @@ class LibraryScanImporter {
                 provider: provider,
                 libraryRoot: libraryRoot,
               ));
-    final sourceName = _displaySourceName(sourceFolderPath);
+    final sourceName = displaySourceName(sourceFolderPath);
     var added = 0;
     var duplicates = 0;
     final worker = mergeWorker ?? LibraryScanMergeWorker();
@@ -231,11 +211,7 @@ class LibraryScanImporter {
     return added;
   }
 
-  Future<NativeScanResult> _scanFolderViaNative(String folderPath) async {
-    return _dataSource.scanFolder(folderPath);
-  }
-
-  Future<LibraryIncrementalNativeImport?> importNativeFolder({
+  Future<({int added, NativeScanResult result})?> importNativeFolder({
     required String sourceFolderPath,
     required LibraryCatalog provider,
     required String? libraryRoot,
@@ -313,10 +289,10 @@ class LibraryScanImporter {
         'source=$sourceFolderPath code=${result.errorCode}',
         error: result.errorMessage,
       );
-      return LibraryIncrementalNativeImport(added: 0, result: result);
+      return (added: 0, result: result);
     }
     if (!provider.isScanGenerationActive(generation)) {
-      return LibraryIncrementalNativeImport(added: added, result: result);
+      return (added: added, result: result);
     }
     if (result.isComplete) {
       provider.removeTracksDeletedFromFolder(sourceFolderPath, result.paths);
@@ -328,33 +304,36 @@ class LibraryScanImporter {
         );
       }
     }
-    return LibraryIncrementalNativeImport(added: added, result: result);
+    return (added: added, result: result);
   }
 
-  Future<LibraryFolderImportOutcome> importLibrary(
-    String libraryRoot,
-    LibraryCatalog provider,
-    LibraryScanLabels labels, {
+  Future<({int added, bool complete})> importSource({
+    required String sourceFolderPath,
+    required String libraryRoot,
+    required LibraryCatalog provider,
+    required LibraryScanLabels labels,
+    bool promoteRootTracksToSingles = false,
+    bool removeDeletedOnNativeScan = false,
     Future<bool> Function()? onChunkCommitted,
     void Function(MusicTrack? before, MusicTrack after)? onTrackCommitted,
     required int generation,
   }) async {
     provider.setScanProgress(
-      currentFolder: _displaySourceName(libraryRoot),
+      currentFolder: displaySourceName(sourceFolderPath),
       generation: generation,
     );
     final chunkedAdded = await importNativeFolder(
-      sourceFolderPath: libraryRoot,
+      sourceFolderPath: sourceFolderPath,
       provider: provider,
       libraryRoot: libraryRoot,
-      promoteRootTracksToSingles: true,
+      promoteRootTracksToSingles: promoteRootTracksToSingles,
       labels: labels,
       onChunkCommitted: onChunkCommitted,
       onTrackCommitted: onTrackCommitted,
       generation: generation,
     );
     if (chunkedAdded != null) {
-      return LibraryFolderImportOutcome(
+      return (
         added: chunkedAdded.added,
         complete:
             provider.isScanGenerationActive(generation) &&
@@ -362,21 +341,22 @@ class LibraryScanImporter {
       );
     }
 
-    final nativeScan = await _scanFolderViaNative(libraryRoot);
+    final nativeScan = await _dataSource.scanFolder(sourceFolderPath);
     if (!nativeScan.ok) {
-      if (nativeScan.notSupported || !PathMatcher.isContentUri(libraryRoot)) {
+      if (nativeScan.notSupported ||
+          !PathMatcher.isContentUri(sourceFolderPath)) {
         final failuresBefore = provider.scanFailureCount;
         final added = await importFolder(
-          libraryRoot,
+          sourceFolderPath,
           provider,
           libraryRoot,
-          promoteRootTracksToSingles: true,
+          promoteRootTracksToSingles: promoteRootTracksToSingles,
           labels: labels,
           onChunkCommitted: onChunkCommitted,
           onTrackCommitted: onTrackCommitted,
           generation: generation,
         );
-        return LibraryFolderImportOutcome(
+        return (
           added: added,
           complete:
               provider.isScanGenerationActive(generation) &&
@@ -388,41 +368,64 @@ class LibraryScanImporter {
         generation: generation,
       );
       AppLogService.warning(
-        'library_native_scan_failed source=$libraryRoot '
+        'library_native_scan_failed source=$sourceFolderPath '
         'code=${nativeScan.errorCode}',
         error: nativeScan.errorMessage,
       );
-      return const LibraryFolderImportOutcome(added: 0, complete: false);
+      return (added: 0, complete: false);
     }
 
     final added = await mergeScannedTracks(
-      sourceFolderPath: libraryRoot,
+      sourceFolderPath: sourceFolderPath,
       provider: provider,
       scannedTracks: nativeScan.tracks,
       libraryRoot: libraryRoot,
-      promoteRootTracksToSingles: true,
+      promoteRootTracksToSingles: promoteRootTracksToSingles,
       labels: labels,
       onChunkCommitted: onChunkCommitted,
       onTrackCommitted: onTrackCommitted,
       generation: generation,
     );
-    final scannedPaths = nativeScan.paths;
-    if (provider.isScanGenerationActive(generation) && nativeScan.isComplete) {
-      provider.removeTracksDeletedFromFolder(libraryRoot, scannedPaths);
+    if (removeDeletedOnNativeScan &&
+        provider.isScanGenerationActive(generation) &&
+        nativeScan.isComplete) {
+      provider.removeTracksDeletedFromFolder(
+        sourceFolderPath,
+        nativeScan.paths,
+      );
       provider.removeLibraryEntriesDeletedFromFolder(
         libraryRoot,
-        libraryRoot,
-        scannedPaths,
+        sourceFolderPath,
+        nativeScan.paths,
       );
     }
-    return LibraryFolderImportOutcome(
+    return (
       added: added,
       complete:
           provider.isScanGenerationActive(generation) && nativeScan.isComplete,
     );
   }
 
-  String _displaySourceName(String source) {
+  Future<({int added, bool complete})> importLibrary(
+    String libraryRoot,
+    LibraryCatalog provider,
+    LibraryScanLabels labels, {
+    Future<bool> Function()? onChunkCommitted,
+    void Function(MusicTrack? before, MusicTrack after)? onTrackCommitted,
+    required int generation,
+  }) => importSource(
+    sourceFolderPath: libraryRoot,
+    libraryRoot: libraryRoot,
+    provider: provider,
+    labels: labels,
+    promoteRootTracksToSingles: true,
+    removeDeletedOnNativeScan: true,
+    onChunkCommitted: onChunkCommitted,
+    onTrackCommitted: onTrackCommitted,
+    generation: generation,
+  );
+
+  static String displaySourceName(String source) {
     if (PathMatcher.isContentUri(source)) {
       final decoded = Uri.decodeFull(source);
       final lastSegment = decoded.split('/').last;

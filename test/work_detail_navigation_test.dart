@@ -81,12 +81,7 @@ Future<WorkDetailNavigation> _pumpApp(
   AppOrientationController? orientationController,
   NotificationListenerCallback<NavigationNotification>? onNavigationNotification,
 }) async {
-  tester.view.devicePixelRatio = 1;
-  tester.view.physicalSize = size;
-  addTearDown(() {
-    tester.view.resetDevicePixelRatio();
-    tester.view.resetPhysicalSize();
-  });
+  setTestViewport(tester, size);
   final fixture = AppRuntimeWidgetTestFixture(
     providedNotificationService: PlaybackNotificationService(
       notificationsPlatformService: NotificationsPlatformService(
@@ -395,7 +390,7 @@ void main() {
       expect(scrollState.position.pixels, closeTo(offset, 0.01));
       expect(tester.takeException(), isNull);
     },
-    variant: TargetPlatformVariant.only(TargetPlatform.android),
+    variant: kAndroidPlatform,
   );
 
   for (final action in ['Search online', 'Search locally']) {
@@ -469,10 +464,7 @@ void main() {
         expect(contentNavigator.canPop(), isFalse);
         expect(find.text('Previous page'), findsNothing);
       },
-      variant: const TargetPlatformVariant({
-        TargetPlatform.android,
-        TargetPlatform.windows,
-      }),
+      variant: kBothPlatforms,
     );
   }
 
@@ -719,7 +711,7 @@ void main() {
       expect(dock, findsOneWidget);
       expect(navigation.isContentOpen, isFalse);
     },
-    variant: const TargetPlatformVariant({TargetPlatform.android}),
+    variant: kAndroidPlatform,
   );
 
   testWidgets(
@@ -751,7 +743,7 @@ void main() {
         findsOneWidget,
       );
     },
-    variant: const TargetPlatformVariant({TargetPlatform.android}),
+    variant: kAndroidPlatform,
   );
 
   testWidgets(
@@ -829,7 +821,7 @@ void main() {
       await _settle(tester);
       expect(navigation.isOpen, isFalse);
     },
-    variant: const TargetPlatformVariant({TargetPlatform.android}),
+    variant: kAndroidPlatform,
   );
 
   for (final platform in [TargetPlatform.android, TargetPlatform.windows]) {
@@ -1930,7 +1922,7 @@ void main() {
         same(detailState),
       );
     },
-    variant: const TargetPlatformVariant({TargetPlatform.windows}),
+    variant: kWindowsPlatform,
   );
 
   testWidgets(
@@ -1974,7 +1966,7 @@ void main() {
       );
       expect(tester.getSize(_pane).width, closeTo(1019 * 3 / 8, 0.01));
     },
-    variant: const TargetPlatformVariant({TargetPlatform.android}),
+    variant: kAndroidPlatform,
   );
 
   testWidgets(
@@ -2019,7 +2011,7 @@ void main() {
       expect(navigation.isOpen, isFalse);
       expect(tester.getSize(_main).width, 590);
     },
-    variant: const TargetPlatformVariant({TargetPlatform.android}),
+    variant: kAndroidPlatform,
   );
 
   testWidgets(
@@ -2050,7 +2042,7 @@ void main() {
         reason: 'Frames (main width, detail width, divider gap): $frames',
       );
     },
-    variant: const TargetPlatformVariant({TargetPlatform.android}),
+    variant: kAndroidPlatform,
   );
 
   testWidgets(
@@ -2092,7 +2084,7 @@ void main() {
       expect(navigation.isOpen, isFalse);
       expect(tester.state(library), same(libraryState));
     },
-    variant: const TargetPlatformVariant({TargetPlatform.android}),
+    variant: kAndroidPlatform,
   );
 
   testWidgets(
@@ -2130,7 +2122,7 @@ void main() {
       expectPageCorners(BorderRadius.zero);
       expect(tester.state(find.byType(EditableText)), same(state));
     },
-    variant: const TargetPlatformVariant({TargetPlatform.android}),
+    variant: kAndroidPlatform,
   );
 
   testWidgets(
@@ -2172,7 +2164,7 @@ void main() {
       expect(tester.state(find.byType(EditableText)), same(state));
       expect(find.text('rotation edit'), findsOneWidget);
     },
-    variant: const TargetPlatformVariant({TargetPlatform.android}),
+    variant: kAndroidPlatform,
   );
 
   testWidgets(
@@ -2210,7 +2202,7 @@ void main() {
       await _settle(tester);
       expect(navigation.isOpen, isFalse);
     },
-    variant: TargetPlatformVariant.only(TargetPlatform.windows),
+    variant: kWindowsPlatform,
   );
 
   for (final platform in [TargetPlatform.android, TargetPlatform.windows]) {

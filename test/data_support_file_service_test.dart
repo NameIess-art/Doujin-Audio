@@ -11,7 +11,6 @@ import 'package:doujin_audio/core/platform/file_cache_platform_gateway.dart';
 import 'package:doujin_audio/core/platform/platform_channels.dart';
 import 'package:doujin_audio/features/data_support/application/data_support_file_service.dart';
 import 'package:doujin_audio/features/data_support/application/data_backup_service.dart';
-import 'package:doujin_audio/features/data_support/application/diagnostic_report_exporter.dart';
 import 'package:doujin_audio/features/data_support/application/diagnostic_report_service.dart';
 import 'package:path/path.dart' as path;
 
@@ -173,7 +172,11 @@ void main() {
           },
         ),
       );
-      final task = service.pickAndStageBackup(dialogTitle: 'Open');
+      final selected = await service.pickBackupFile(dialogTitle: 'Open');
+      final task = service.withBackupFilePath(
+        selected!,
+        service.stageRestorePath,
+      );
       final input = await validating.future;
       await verifyProtected(input);
       finishValidation.complete();
@@ -311,12 +314,12 @@ void main() {
     () async {
       final destination = path.join(temporaryDirectory.path, 'exported.zip');
       filePicker.savePath = destination;
-      final exporter = DiagnosticReportExporter(
+
+      final result = await DataSupportFileService.exportDiagnosticReport(
         reportService: _TestDiagnosticReportService(),
         isAndroid: () => false,
+        dialogTitle: 'Export diagnostics',
       );
-
-      final result = await exporter.export(dialogTitle: 'Export diagnostics');
 
       expect(result, destination);
       expect(filePicker.dialogTitle, 'Export diagnostics');
@@ -352,13 +355,13 @@ void main() {
           'value': 'content://downloads/DoujinAudio-diagnostic.zip',
         };
       });
-      final exporter = DiagnosticReportExporter(
+
+      final result = await DataSupportFileService.exportDiagnosticReport(
         reportService: _TestDiagnosticReportService(),
         fileCacheGateway: FileCachePlatformGateway(channel: fileCacheChannel),
         isAndroid: () => true,
+        dialogTitle: 'Export diagnostics',
       );
-
-      final result = await exporter.export(dialogTitle: 'Export diagnostics');
 
       expect(result, 'content://downloads/DoujinAudio-diagnostic.zip');
       expect(
@@ -375,7 +378,7 @@ void main() {
   );
 
   test(
-    'stageBackupFile enforces maximumArchiveBytes while streaming and cleans up',
+    'withBackupFilePath enforces maximumArchiveBytes while streaming and cleans up',
     () async {
       var inspectCalls = 0;
       final service = DataSupportFileService(
@@ -397,7 +400,7 @@ void main() {
       );
 
       await expectLater(
-        service.stageBackupFile(selected),
+        service.withBackupFilePath(selected, service.stageRestorePath),
         throwsFormatException,
       );
       expect(inspectCalls, 0);

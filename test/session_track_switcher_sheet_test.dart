@@ -156,20 +156,14 @@ void main() {
         }
         expect(tester.takeException(), isNull);
       },
-      variant: const TargetPlatformVariant({
-        TargetPlatform.android,
-        TargetPlatform.windows,
-      }),
+      variant: kBothPlatforms,
     );
   }
 
   testWidgets(
     'switcher keeps 44 pixel rows and centers one or two name lines',
     (tester) async {
-      tester.view.devicePixelRatio = 1;
-      tester.view.physicalSize = const Size(320, 800);
-      addTearDown(tester.view.resetDevicePixelRatio);
-      addTearDown(tester.view.resetPhysicalSize);
+      setTestViewport(tester, const Size(320, 800));
       const longFolder = 'A long folder name that needs two lines';
       const longTrack = 'A long audio filename that needs two lines.mp3';
       const nestedTrack =
@@ -208,10 +202,7 @@ void main() {
       }
       expect(tester.takeException(), isNull);
     },
-    variant: const TargetPlatformVariant({
-      TargetPlatform.android,
-      TargetPlatform.windows,
-    }),
+    variant: kBothPlatforms,
   );
 
   testWidgets('switcher audio icons follow the detail theme', (tester) async {

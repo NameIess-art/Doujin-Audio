@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:math' as math;
 import 'package:flutter/foundation.dart';
 
@@ -10,7 +11,8 @@ import '../domain/playback_mode.dart';
 import 'audio_state_services.dart';
 import 'playback_session.dart';
 import 'timer_runtime_calculator.dart';
-import 'timer_persistence_coordinator.dart';
+
+part 'timer_persistence_coordinator.dart';
 
 /// Owns timer state and timer-related platform power coordination.
 final class TimerFacade {
@@ -48,22 +50,9 @@ final class TimerFacade {
   final TimerService _service;
   final PowerPlatformService powerPlatformService;
   final Future<SharedPreferences> Function() _persistencePreferencesLoader;
-  late final TimerPersistenceCoordinator _persistence =
-      TimerPersistenceCoordinator(
-        service: _service,
-        powerPlatformService: powerPlatformService,
-        preferencesLoader: _persistencePreferencesLoader,
-        restoredCountdownSessions: _restoredCountdownSessions,
-        sessions: () => _sessions(),
-        hasArmedRuntime: () => hasArmedRuntime,
-        isCurrentGeneration: _isCurrentGeneration,
-        restoreCountdownTimer: restoreCountdownTimer,
-        scheduleAutoResumeTimer: scheduleAutoResumeTimer,
-        handleAutoResumeOnPlatform: _handleAutoResumeOnPlatform,
-        onRuntimeRestored: () => _onRuntimeRestored(),
-        flushSessionPersistence: (sessionId) =>
-            _flushSessionPersistence(sessionId),
-      );
+  SharedPreferences? _cachedPreferences;
+  Future<void>? _nativeAlarmSync;
+  bool _nativeAlarmSyncRequested = false;
   // Sessions retained for an armed countdown when Windows restarts with players paused.
   final _restoredCountdownSessions = <String>{};
   final _trackEndTargets = <String, String>{};
@@ -612,7 +601,7 @@ final class TimerFacade {
 
   Future<void> resetPersistedState() async {
     _cancelPendingDraftUpdate();
-    _persistence.resetPreferencesCache();
+    _cachedPreferences = null;
     resetRuntimeState();
     _service
       ..timerDraftMode = TimerMode.manual
@@ -658,7 +647,7 @@ final class TimerFacade {
       await _applyLocalTimerExpiryFallback(generation);
       return;
     }
-    await _persistence.pendingNativeAlarmSync;
+    await _pendingNativeAlarmSync;
     if (!_isCurrentGeneration(generation)) return;
     final result = await _executeTimerAction(
       powerPlatformService.executeTimerExpiredNow,
@@ -672,7 +661,7 @@ final class TimerFacade {
       // was cleared by the OS). Keep the user-visible timer semantics by
       // applying the local fallback, while still ignoring a stale generation
       // after a newly configured timer.
-      final nativeRuntime = await _persistence.loadNativeRuntime(
+      final nativeRuntime = await _loadNativeRuntime(
         expectedGeneration: generation,
       );
       if (nativeRuntime == NativeTimerRuntimeLoadResult.empty ||
@@ -685,7 +674,7 @@ final class TimerFacade {
       await _applyLocalTimerExpiryFallback(generation);
       return;
     }
-    final nativeRuntime = await _persistence.loadNativeRuntime(
+    final nativeRuntime = await _loadNativeRuntime(
       expectedGeneration: generation,
     );
     if (!_isCurrentGeneration(generation) ||
@@ -827,7 +816,7 @@ final class TimerFacade {
         await _resumeTimerPausedSessions(generation, isCurrent: isCurrent);
         return;
       }
-      final nativeRuntime = await _persistence.loadNativeRuntime(
+      final nativeRuntime = await _loadNativeRuntime(
         expectedGeneration: generation,
         canApply: isCurrent,
         onAutoResumeRestored: (deadline) => currentDeadline = deadline,
@@ -973,12 +962,6 @@ final class TimerFacade {
     await syncNativeAlarms();
   }
 
-  Future<void> loadPersistedState() => _persistence.loadPersistedState();
-
-  Future<void> saveSettings() => _persistence.saveSettings();
-
-  Future<void> loadRuntimeFromSystem() => _persistence.loadRuntimeFromSystem();
-
   Future<void> syncRuntimeFromNative({
     bool onlyCurrentGeneration = false,
   }) async {
@@ -989,10 +972,10 @@ final class TimerFacade {
         _autoResumeSettingsRevision == settingsRevision;
 
     if (defaultTargetPlatform == TargetPlatform.android) {
-      await _persistence.pendingNativeAlarmSync;
+      await _pendingNativeAlarmSync;
       if (!isCurrent()) return;
     }
-    final result = await _persistence.loadNativeRuntime(
+    final result = await _loadNativeRuntime(
       expectedGeneration: onlyCurrentGeneration ? generation : null,
       canApply: isCurrent,
     );
@@ -1016,10 +999,6 @@ final class TimerFacade {
       unawaited(syncRuntimeFromNative(onlyCurrentGeneration: true));
     }
   }
-
-  Future<void> saveRuntime() => _persistence.saveRuntime();
-
-  Future<void> syncNativeAlarms() => _persistence.syncNativeAlarms();
 
   bool _isCurrentGeneration(int generation) =>
       generation == _service.timerGeneration;
@@ -1093,7 +1072,7 @@ final class TimerFacade {
     _cancelResumeFadeIn();
     await flushTimerDraft();
     if (_trackEndSync != null) await pendingTrackStopSync;
-    await _persistence.pendingNativeAlarmSync;
+    await _pendingNativeAlarmSync;
     await _service.dispose();
   }
 }

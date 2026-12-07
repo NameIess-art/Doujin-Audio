@@ -14,7 +14,10 @@ class AsmrSearchPage extends ConsumerStatefulWidget {
   ConsumerState<AsmrSearchPage> createState() => _AsmrSearchPageState();
 }
 
-class _AsmrSearchPageState extends ConsumerState<AsmrSearchPage> {
+class _AsmrSearchPageState extends ConsumerState<AsmrSearchPage>
+    with _AsmrWorkSelectionMixin<AsmrSearchPage> {
+  @override
+  bool get _rebuildOnSelectionChange => true;
   final TextEditingController _controller = TextEditingController();
   final FocusNode _focusNode = FocusNode();
   final Map<AsmrCategoryType, ScrollController> _scrollControllers = {
@@ -33,18 +36,6 @@ class _AsmrSearchPageState extends ConsumerState<AsmrSearchPage> {
   late final ValueNotifier<(AsmrSearchSuggestions?, Object?)> _suggestions;
   late final Listenable _remoteSuggestionChanges;
   bool _showSearchPlaceholder = false;
-  bool _isSelectionMode = false;
-  final Set<String> _selectedWorkIds = <String>{};
-  final ValueNotifier<({bool active, Set<String> ids})> _selectionListenable =
-      ValueNotifier((active: false, ids: const <String>{}));
-
-  void _syncSelectionListenable() {
-    _selectionListenable.value = (
-      active: _isSelectionMode,
-      ids: Set<String>.unmodifiable(_selectedWorkIds),
-    );
-  }
-
   int _requestSerial = 0;
   bool _refreshPending = false;
   bool _wasComposing = false;
@@ -295,40 +286,7 @@ class _AsmrSearchPageState extends ConsumerState<AsmrSearchPage> {
     }
   }
 
-  void _clearSelection() {
-    _isSelectionMode = false;
-    _selectedWorkIds.clear();
-    _syncSelectionListenable();
-  }
-
-  void _enterSelectionMode(AsmrWork work) {
-    AppInteractionFeedback.trigger(AppInteractionFeedbackType.selection);
-    final wasActive = _isSelectionMode;
-    _isSelectionMode = true;
-    _selectedWorkIds
-      ..clear()
-      ..add(work.workKey);
-    _syncSelectionListenable();
-    if (!wasActive) setState(() {});
-  }
-
-  void _exitSelectionMode() {
-    final wasActive = _isSelectionMode;
-    _clearSelection();
-    if (wasActive) setState(() {});
-  }
-
-  void _toggleWorkSelection(AsmrWork work) {
-    AppInteractionFeedback.trigger(AppInteractionFeedbackType.selection);
-    final wasActive = _isSelectionMode;
-    if (!_selectedWorkIds.add(work.workKey)) {
-      _selectedWorkIds.remove(work.workKey);
-      if (_selectedWorkIds.isEmpty) _isSelectionMode = false;
-    }
-    _syncSelectionListenable();
-    if (wasActive != _isSelectionMode) setState(() {});
-  }
-
+  @override
   List<AsmrWork> _selectedWorks() {
     final works = _selectedAsmrWorks(
       ref,
@@ -342,50 +300,6 @@ class _AsmrSearchPageState extends ConsumerState<AsmrSearchPage> {
         : works
               .where((work) => work.matchesFilters(_filters))
               .toList(growable: false);
-  }
-
-  Future<void> _addSelectedWorksToPlaylist() async {
-    final works = _selectedWorks();
-    if (works.isNotEmpty) {
-      unawaited(
-        AppInteractionFeedback.trigger(AppInteractionFeedbackType.selection),
-      );
-    }
-    await _addAsmrWorksToPlaylist(
-      context: context,
-      ref: ref,
-      works: works,
-      onFinished: (failedIds) {
-        final wasActive = _isSelectionMode;
-        _selectedWorkIds
-          ..clear()
-          ..addAll(failedIds);
-        _isSelectionMode = failedIds.isNotEmpty;
-        _syncSelectionListenable();
-        if (wasActive != _isSelectionMode) setState(() {});
-      },
-    );
-  }
-
-  Future<void> _toggleSelectedFavorites() async {
-    final works = _selectedWorks();
-    if (works.isNotEmpty) {
-      unawaited(
-        AppInteractionFeedback.trigger(AppInteractionFeedbackType.selection),
-      );
-    }
-    await _toggleSelectedAsmrWorksFavorite(
-      context: context,
-      ref: ref,
-      works: works,
-      refreshSelectionState: _syncSelectionListenable,
-    );
-  }
-
-  Future<void> _downloadSelectedWorks() async {
-    final works = _selectedWorks();
-    _exitSelectionMode();
-    await _downloadAsmrWorks(context, works);
   }
 
   void _scheduleRefresh({bool showSearchPlaceholder = false}) {

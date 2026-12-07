@@ -595,234 +595,167 @@ class _DlsiteMetadataReviewPageState
       await _saveEdits(edited);
       return;
     }
+    await _applyDlsiteMetadata(edited);
+  }
 
+  void _showCurrentWarning(String key) {
+    if (!mounted || readAppRoute(context)?.isCurrent != true) return;
+    showAppSnackBar(
+      context,
+      ref.read(appLanguageProviderInstanceProvider).tr(key),
+      tone: AppFeedbackTone.warning,
+    );
+  }
+
+  Future<void> _runSaveFlow(Future<bool> Function() task) async {
     var popped = false;
     try {
-      if (widget.remoteApplyMetadata != null) {
-        final savedDetail = await ref
-            .read(uiOperationServiceProvider)
-            .run<AudioDetail>(
-              scope: _operationScope,
-              labelKey: 'audio_detail_save_failed',
-              task: (_) => widget.remoteApplyMetadata!(
-                widget.detail,
-                edited,
-                saveCover: _saveCover,
-              ),
-            );
-        if (!mounted) return;
-        if (readAppRoute(context)?.isCurrent == true) {
-          popped = _finish(
-            DlsiteMetadataReviewResult.applied(savedDetail, _saveCover),
-          );
-        }
-        return;
+      popped = await task();
+    } on AudioDetailRenameException catch (error) {
+      _showCurrentWarning(
+        error.reason == 'nameConflict'
+            ? 'audio_detail_rename_conflict'
+            : 'audio_detail_rename_failed',
+      );
+    } on HttpException catch (error) {
+      _showCurrentWarning(
+        error.message.contains('remote_source_edit_disabled')
+            ? 'remote_source_edit_disabled'
+            : error.message.contains('remote_source_unauthorized')
+            ? 'remote_source_auth_failed'
+            : 'audio_detail_save_failed',
+      );
+    } catch (_) {
+      _showCurrentWarning('audio_detail_save_failed');
+    } finally {
+      if (mounted && !popped && _saving) {
+        setState(() => _saving = false);
       }
+    }
+  }
 
-      final language = ref
-          .read(settingsRepositoryProvider)
-          .slice
-          .state
-          .dlsiteMetadataLanguage
-          .resolve(
-            ProviderScope.containerOf(
-              context,
-              listen: false,
-            ).read(appLanguageProviderInstanceProvider).language,
-          );
-      final result = await ref
-          .read(uiOperationServiceProvider)
-          .run<DlsiteMetadataApplyResult>(
-            scope: _operationScope,
-            labelKey: 'audio_detail_save_failed',
-            task: (_) => ref
-                .read(libraryFacadeProvider)
-                .applyDlsiteMetadata(
+  Future<void> _applyDlsiteMetadata(DlsiteMetadata edited) =>
+      _runSaveFlow(() async {
+        if (widget.remoteApplyMetadata != null) {
+          final savedDetail = await ref
+              .read(uiOperationServiceProvider)
+              .run<AudioDetail>(
+                scope: _operationScope,
+                labelKey: 'audio_detail_save_failed',
+                task: (_) => widget.remoteApplyMetadata!(
                   widget.detail,
                   edited,
                   saveCover: _saveCover,
-                  language: language,
-                  missingOnly: widget.missingOnly,
                 ),
-          );
-      if (!mounted) return;
-      if (readAppRoute(context)?.isCurrent == true) {
-        if (result.coverFailed) {
-          showAppSnackBar(
-            context,
-            ProviderScope.containerOf(context, listen: false)
-                .read(appLanguageProviderInstanceProvider)
-                .tr('dlsite_cover_save_failed'),
-            tone: AppFeedbackTone.warning,
+              );
+          if (!mounted || readAppRoute(context)?.isCurrent != true) {
+            return false;
+          }
+          return _finish(
+            DlsiteMetadataReviewResult.applied(savedDetail, _saveCover),
           );
         }
-        popped = _finish(
+
+        final language = ref
+            .read(settingsRepositoryProvider)
+            .slice
+            .state
+            .dlsiteMetadataLanguage
+            .resolve(ref.read(appLanguageProviderInstanceProvider).language);
+        final result = await ref
+            .read(uiOperationServiceProvider)
+            .run<DlsiteMetadataApplyResult>(
+              scope: _operationScope,
+              labelKey: 'audio_detail_save_failed',
+              task: (_) => ref
+                  .read(libraryFacadeProvider)
+                  .applyDlsiteMetadata(
+                    widget.detail,
+                    edited,
+                    saveCover: _saveCover,
+                    language: language,
+                    missingOnly: widget.missingOnly,
+                  ),
+            );
+        if (!mounted || readAppRoute(context)?.isCurrent != true) return false;
+        if (result.coverFailed) {
+          _showCurrentWarning('dlsite_cover_save_failed');
+        }
+        return _finish(
           DlsiteMetadataReviewResult.applied(result.detail, _saveCover),
         );
-      }
-    } on HttpException catch (error) {
-      if (mounted && readAppRoute(context)?.isCurrent == true) {
-        final key = error.message.contains('remote_source_edit_disabled')
-            ? 'remote_source_edit_disabled'
-            : error.message.contains('remote_source_unauthorized')
-            ? 'remote_source_auth_failed'
-            : 'audio_detail_save_failed';
-        showAppSnackBar(
-          context,
-          ProviderScope.containerOf(
-            context,
-            listen: false,
-          ).read(appLanguageProviderInstanceProvider).tr(key),
-          tone: AppFeedbackTone.warning,
-        );
-      }
-    } catch (_) {
-      if (mounted && readAppRoute(context)?.isCurrent == true) {
-        showAppSnackBar(
-          context,
-          ProviderScope.containerOf(context, listen: false)
-              .read(appLanguageProviderInstanceProvider)
-              .tr('audio_detail_save_failed'),
-          tone: AppFeedbackTone.warning,
-        );
-      }
-    } finally {
-      if (mounted && !popped && _saving) {
-        setState(() {
-          _saving = false;
-        });
-      }
-    }
-  }
+      });
 
-  Future<void> _saveEdits(DlsiteMetadata edited) async {
+  Future<void> _saveEdits(DlsiteMetadata edited) => _runSaveFlow(() async {
     final paths = ref.read(audioPathCoordinatorProvider);
     final library = ref.read(libraryFacadeProvider);
     final operations = ref.read(uiOperationServiceProvider);
-    var popped = false;
-    try {
-      var detail = _editingDetail ?? widget.detail;
-      var backupFailed = false;
-      final folderName = _folderNameController.text.trim();
-      if (folderName.isEmpty) {
-        throw const FormatException('Folder name cannot be empty.');
-      }
-      if (widget.remoteSaveEdits != null) {
-        final savedDetail = await operations.run<AudioDetail>(
-          scope: _operationScope,
-          labelKey: 'audio_detail_save_failed',
-          task: (_) => widget.remoteSaveEdits!(
-            detail,
-            edited,
-            folderName: folderName,
-            preserveDuration: !_durationEdited,
-          ),
-        );
-        if (!mounted) return;
-        if (readAppRoute(context)?.isCurrent == true) {
-          popped = _finish(
-            DlsiteMetadataReviewResult.applied(savedDetail, false),
-          );
-        } else {
-          _rememberDraft();
-        }
-        return;
-      }
-      if (folderName !=
-          PathDisplay.fileName(
-            detail.target.targetPath,
-            withoutExtension: !detail.target.isLibraryRootFolder,
-          )) {
-        final renameResult = await paths.renameAudioDetailTargetToName(
-          detail,
-          folderName,
-        );
-        detail = renameResult.detail;
-        _editingDetail = detail;
-        backupFailed = renameResult.backupFailed;
-      }
-      final saveResult = await operations.run<AudioDetailSaveResult>(
+    var detail = _editingDetail ?? widget.detail;
+    var backupFailed = false;
+    final folderName = _folderNameController.text.trim();
+    if (folderName.isEmpty) {
+      throw const FormatException('Folder name cannot be empty.');
+    }
+    if (widget.remoteSaveEdits != null) {
+      final savedDetail = await operations.run<AudioDetail>(
         scope: _operationScope,
         labelKey: 'audio_detail_save_failed',
-        task: (_) => library.saveAudioDetail(
-          detail.copyWith(
-            rjCode: edited.rjCode,
-            workTitle: edited.workTitle,
-            circleName: edited.circleName,
-            voiceActors: edited.voiceActors,
-            tags: edited.tags,
-            releaseDate: edited.releaseDate,
-            duration: edited.duration,
-            rating: edited.rating,
-          ),
-          preserveExistingDuration: !_durationEdited,
+        task: (_) => widget.remoteSaveEdits!(
+          detail,
+          edited,
+          folderName: folderName,
+          preserveDuration: !_durationEdited,
         ),
       );
-      if (!mounted) return;
+      if (!mounted) return false;
       if (readAppRoute(context)?.isCurrent == true) {
-        if (backupFailed || saveResult.documentFailed) {
-          showAppSnackBar(
-            context,
-            ProviderScope.containerOf(context, listen: false)
-                .read(appLanguageProviderInstanceProvider)
-                .tr('audio_detail_backup_failed'),
-            tone: AppFeedbackTone.warning,
-          );
-        }
-        popped = _finish(
-          DlsiteMetadataReviewResult.applied(saveResult.detail, false),
-        );
-      } else {
-        _rememberDraft();
+        return _finish(DlsiteMetadataReviewResult.applied(savedDetail, false));
       }
-    } on AudioDetailRenameException catch (error) {
-      if (mounted && readAppRoute(context)?.isCurrent == true) {
-        showAppSnackBar(
-          context,
-          ProviderScope.containerOf(context, listen: false)
-              .read(appLanguageProviderInstanceProvider)
-              .tr(
-                error.reason == 'nameConflict'
-                    ? 'audio_detail_rename_conflict'
-                    : 'audio_detail_rename_failed',
-              ),
-          tone: AppFeedbackTone.warning,
-        );
-      }
-    } on HttpException catch (error) {
-      if (mounted && readAppRoute(context)?.isCurrent == true) {
-        final key = error.message.contains('remote_source_edit_disabled')
-            ? 'remote_source_edit_disabled'
-            : error.message.contains('remote_source_unauthorized')
-            ? 'remote_source_auth_failed'
-            : 'audio_detail_save_failed';
-        showAppSnackBar(
-          context,
-          ProviderScope.containerOf(
-            context,
-            listen: false,
-          ).read(appLanguageProviderInstanceProvider).tr(key),
-          tone: AppFeedbackTone.warning,
-        );
-      }
-    } catch (_) {
-      if (mounted && readAppRoute(context)?.isCurrent == true) {
-        showAppSnackBar(
-          context,
-          ProviderScope.containerOf(context, listen: false)
-              .read(appLanguageProviderInstanceProvider)
-              .tr('audio_detail_save_failed'),
-          tone: AppFeedbackTone.warning,
-        );
-      }
-    } finally {
-      if (mounted && !popped && _saving) {
-        setState(() {
-          _saving = false;
-        });
-      }
+      _rememberDraft();
+      return false;
     }
-  }
+    if (folderName !=
+        PathDisplay.fileName(
+          detail.target.targetPath,
+          withoutExtension: !detail.target.isLibraryRootFolder,
+        )) {
+      final renameResult = await paths.renameAudioDetailTargetToName(
+        detail,
+        folderName,
+      );
+      detail = renameResult.detail;
+      _editingDetail = detail;
+      backupFailed = renameResult.backupFailed;
+    }
+    final saveResult = await operations.run<AudioDetailSaveResult>(
+      scope: _operationScope,
+      labelKey: 'audio_detail_save_failed',
+      task: (_) => library.saveAudioDetail(
+        detail.copyWith(
+          rjCode: edited.rjCode,
+          workTitle: edited.workTitle,
+          circleName: edited.circleName,
+          voiceActors: edited.voiceActors,
+          tags: edited.tags,
+          releaseDate: edited.releaseDate,
+          duration: edited.duration,
+          rating: edited.rating,
+        ),
+        preserveExistingDuration: !_durationEdited,
+      ),
+    );
+    if (!mounted) return false;
+    if (readAppRoute(context)?.isCurrent == true) {
+      if (backupFailed || saveResult.documentFailed) {
+        _showCurrentWarning('audio_detail_backup_failed');
+      }
+      return _finish(
+        DlsiteMetadataReviewResult.applied(saveResult.detail, false),
+      );
+    }
+    _rememberDraft();
+    return false;
+  });
 
   void _handleCoverSelected(String coverPath) {
     final detail = _editingDetail ?? widget.detail;

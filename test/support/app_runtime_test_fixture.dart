@@ -43,6 +43,23 @@ import 'package:doujin_audio/features/player/application/playback_subtitle_servi
 import 'package:doujin_audio/features/player/application/timer_facade.dart';
 import 'package:doujin_audio/core/cache/app_cache_service.dart';
 import 'package:doujin_audio/features/settings/application/app_update_service.dart';
+
+export 'package:doujin_audio/features/player/application/notification_facade.dart'
+    show NotificationFacadeSubtitles, NotificationFacadeSync;
+export 'package:doujin_audio/features/player/application/playback_command_coordinator.dart'
+    show
+        PlaybackCommandPreparation,
+        PlaybackCommandQueueSync,
+        PlaybackCommandRestore,
+        PlaybackCommandTransport;
+export 'package:doujin_audio/features/player/application/playback_facade.dart'
+    show
+        PlaybackEffectsCoordinator,
+        PlaybackNativeStateCoordinator,
+        PlaybackQueuePathCoordinator,
+        PlaybackSessionPersistenceCoordinator;
+export 'package:doujin_audio/features/player/application/timer_facade.dart'
+    show TimerPersistenceExtension;
 import 'package:doujin_audio/features/settings/application/settings_repository.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
@@ -51,6 +68,7 @@ import 'runtime_test_models.dart';
 
 export 'package:doujin_audio/app/application/app_runtime_graph.dart'
     show AppRuntimeGraph;
+export 'test_helpers.dart';
 
 AppRuntimeGraph createTestRuntimeGraph({
   LibraryFacade? library,
@@ -264,14 +282,6 @@ Future<void> pumpUntilLibraryTreeReady(
 
 Widget buildAppRuntimeTestApp({
   required AppRuntimeGraph runtimeGraph,
-  required TestPersistenceRepository persistenceRepository,
-  required NativePlaybackRepository nativePlaybackRepository,
-  required PlaybackCommandRunner playbackCommandRunner,
-  required LibraryService libraryService,
-  required PlaybackSessionService playbackService,
-  required TimerService timerService,
-  required NotificationCoordinatorService notificationCoordinatorService,
-  required SettingsRepository settingsRepository,
   required AppLanguageProvider languageProvider,
   PlaybackSubtitleService? subtitleService,
   UiOperationService? uiOperationService,
@@ -459,14 +469,6 @@ final class AppRuntimeWidgetTestFixture {
     List<Override> overrides = const <Override>[],
   }) => buildAppRuntimeTestApp(
     runtimeGraph: runtimeGraph,
-    persistenceRepository: persistenceRepository,
-    nativePlaybackRepository: nativePlaybackRepository,
-    playbackCommandRunner: playbackCommandRunner,
-    libraryService: libraryService,
-    playbackService: playbackService,
-    timerService: timerService,
-    notificationCoordinatorService: notificationCoordinatorService,
-    settingsRepository: settingsRepository,
     uiOperationService: uiOperationService,
     undoableRemovalService: undoableRemovalService,
     languageProvider: languageProvider,

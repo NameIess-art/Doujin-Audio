@@ -259,8 +259,6 @@ class PlaybackSession {
 
   Stream<PlaybackStateTransition> get stateTransitionStream =>
       _stateTransitionController.stream;
-  Stream<PlayerState> get stateStream =>
-      _stateTransitionController.stream.map((transition) => transition.state);
   Stream<Duration> get positionStream => _positionController.stream;
   Stream<Duration?> get durationStream => _durationController.stream;
   Stream<PlaybackPositionSample> get progressStream =>

@@ -1,5 +1,5 @@
+import 'support/test_helpers.dart';
 import 'dart:convert';
-import 'dart:io';
 
 import 'package:doujin_audio/core/persistence/app_database.dart';
 import 'package:doujin_audio/features/asmr/domain/asmr_models.dart';
@@ -230,10 +230,7 @@ void main() {
   test(
     'version 19 backup repairs Japanese ASMR resources and obsolete uploads',
     () async {
-      final directory = await Directory.systemTemp.createTemp(
-        'asmr_source_restore_',
-      );
-      addTearDown(() => directory.delete(recursive: true));
+      final directory = await createTempTestDir('asmr_source_restore_');
       final path = '${directory.path}/legacy.db';
       final legacy = await databaseFactoryFfi.openDatabase(path);
       await AppDatabase.createSchemaForTest(legacy);
@@ -310,10 +307,7 @@ void main() {
   test(
     'restore validation accepts and migrates an actual version 14 backup',
     () async {
-      final directory = await Directory.systemTemp.createTemp(
-        'online_library_restore_',
-      );
-      addTearDown(() => directory.delete(recursive: true));
+      final directory = await createTempTestDir('online_library_restore_');
       final path = '${directory.path}/legacy.db';
       final legacy = await databaseFactoryFfi.openDatabase(path);
       await AppDatabase.createSchemaForTest(legacy);

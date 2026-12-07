@@ -381,15 +381,7 @@ _pumpSubtitleDetail({
     },
   );
   if (preloadSubtitle) await subtitleService.load(track.path);
-  TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-      .setMockMethodCallHandler(
-        nativePlaybackChannel,
-        (_) async => <String, Object?>{'ok': true, 'value': null},
-      );
-  addTearDown(() {
-    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-        .setMockMethodCallHandler(nativePlaybackChannel, null);
-  });
+  mockMethodChannel(nativePlaybackChannel, (_) async => <String, Object?>{'ok': true, 'value': null},);
 
   await tester.pumpWidget(
     fixture.build(
@@ -602,10 +594,7 @@ void main() {
         }
         expect(tester.takeException(), isNull);
       },
-      variant: const TargetPlatformVariant({
-        TargetPlatform.android,
-        TargetPlatform.windows,
-      }),
+      variant: kBothPlatforms,
     );
   }
 
@@ -669,19 +658,13 @@ void main() {
       expect(result.session.speed, 1.5);
       expect(tester.takeException(), isNull);
     },
-    variant: const TargetPlatformVariant({
-      TargetPlatform.android,
-      TargetPlatform.windows,
-    }),
+    variant: kBothPlatforms,
   );
 
   testWidgets(
     'detail artwork overlays credits only in portrait',
     (tester) async {
-      tester.view.devicePixelRatio = 1;
-      tester.view.physicalSize = const Size(390, 820);
-      addTearDown(tester.view.resetDevicePixelRatio);
-      addTearDown(tester.view.resetPhysicalSize);
+      setTestViewport(tester, const Size(390, 820));
       Widget page(bool expanded, {bool landscape = false}) => MaterialApp(
         home: Scaffold(
           body: SessionDetailLayout(
@@ -757,10 +740,7 @@ void main() {
       expect(filename, findsOneWidget);
       expect(tester.takeException(), isNull);
     },
-    variant: const TargetPlatformVariant({
-      TargetPlatform.android,
-      TargetPlatform.windows,
-    }),
+    variant: kBothPlatforms,
   );
 
   testWidgets(
@@ -846,10 +826,7 @@ void main() {
         findsOneWidget,
       );
     },
-    variant: const TargetPlatformVariant({
-      TargetPlatform.android,
-      TargetPlatform.windows,
-    }),
+    variant: kBothPlatforms,
   );
 
   for (final (platform, screenSize) in [
@@ -1029,10 +1006,7 @@ void main() {
   testWidgets(
     'reduced motion portrait panel opens without an intermediate size',
     (tester) async {
-      tester.view.devicePixelRatio = 1;
-      tester.view.physicalSize = const Size(360, 800);
-      addTearDown(tester.view.resetDevicePixelRatio);
-      addTearDown(tester.view.resetPhysicalSize);
+      setTestViewport(tester, const Size(360, 800));
       Widget page(bool expanded) => MaterialApp(
         home: MediaQuery(
           data: const MediaQueryData(disableAnimations: true),
@@ -1219,7 +1193,7 @@ void main() {
         expect(tester.takeException(), isNull);
         await tester.pumpWidget(const SizedBox.shrink());
       },
-      variant: const TargetPlatformVariant({TargetPlatform.windows}),
+      variant: kWindowsPlatform,
     );
   }
 
@@ -1504,7 +1478,7 @@ void main() {
         );
         final session = harness.session;
         final playback = harness.fixture.runtimeGraph.playback;
-        final stateSubscription = session.stateStream.listen((_) {
+        final stateSubscription = session.stateTransitionStream.listen((_) {
           playback.publishSessionState(session.id);
         });
         addTearDown(stateSubscription.cancel);
@@ -1559,10 +1533,7 @@ void main() {
         expect(spinner, findsNothing);
         expect(tester.takeException(), isNull);
       },
-      variant: const TargetPlatformVariant({
-        TargetPlatform.android,
-        TargetPlatform.windows,
-      }),
+      variant: kBothPlatforms,
     );
   }
 
@@ -1627,10 +1598,7 @@ void main() {
         expect(session.position, Duration(seconds: 20 + delta));
         expect(tester.takeException(), isNull);
       },
-      variant: const TargetPlatformVariant({
-        TargetPlatform.android,
-        TargetPlatform.windows,
-      }),
+      variant: kBothPlatforms,
     );
   }
 
@@ -1803,7 +1771,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(controller.offset, closeTo(start, 0.1));
     },
-    variant: TargetPlatformVariant.only(TargetPlatform.windows),
+    variant: kWindowsPlatform,
   );
 
   for (final cueCount in [100, 1000, 5000]) {
@@ -1917,10 +1885,7 @@ void main() {
       expect(find.byKey(const ValueKey('subtitle_loading')), findsNothing);
       await tester.pumpAndSettle();
     },
-    variant: const TargetPlatformVariant({
-      TargetPlatform.android,
-      TargetPlatform.windows,
-    }),
+    variant: kBothPlatforms,
   );
 
   testWidgets(
@@ -2336,10 +2301,7 @@ void main() {
       final gap = timecodeRect.top - sliderRect.bottom;
       expect(gap, lessThanOrEqualTo(5));
     },
-    variant: const TargetPlatformVariant({
-      TargetPlatform.android,
-      TargetPlatform.windows,
-    }),
+    variant: kBothPlatforms,
   );
 
   testWidgets(
@@ -2399,10 +2361,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(tester.widget<Slider>(slider).value, 90000);
     },
-    variant: const TargetPlatformVariant({
-      TargetPlatform.android,
-      TargetPlatform.windows,
-    }),
+    variant: kBothPlatforms,
   );
 
   testWidgets(
@@ -2725,10 +2684,7 @@ void main() {
     testWidgets(
       'segment tooltip appears above the progress bar while dragging on ${platform.name} at $screenSize',
       (tester) async {
-        tester.view.physicalSize = screenSize;
-        tester.view.devicePixelRatio = 1;
-        addTearDown(tester.view.resetPhysicalSize);
-        addTearDown(tester.view.resetDevicePixelRatio);
+        setTestViewport(tester, screenSize);
         final fixture = AppRuntimeWidgetTestFixture();
         addTearDown(fixture.dispose);
         final session = PlaybackSession(
@@ -3560,10 +3516,7 @@ void main() {
     expect(tester.getSize(audioRow).height, inExclusiveRange(0, 1));
     await tester.pump(const Duration(milliseconds: 16));
     expect(audioRow, findsNothing);
-  }, variant: const TargetPlatformVariant({
-    TargetPlatform.android,
-    TargetPlatform.windows,
-  }));
+  }, variant: kBothPlatforms);
 
   test('ASMR session switcher displays tracks in natural path order', () {
     MusicTrack asmrTrack(String title) {
@@ -3757,10 +3710,7 @@ void main() {
   testWidgets('horizontal drag does not switch the detail session', (
     tester,
   ) async {
-    tester.view.devicePixelRatio = 1;
-    tester.view.physicalSize = const Size(500, 1000);
-    addTearDown(tester.view.resetDevicePixelRatio);
-    addTearDown(tester.view.resetPhysicalSize);
+    setTestViewport(tester, const Size(500, 1000));
     final fixture = AppRuntimeWidgetTestFixture();
     addTearDown(fixture.dispose);
     final tracks = <MusicTrack>[
@@ -3964,10 +3914,7 @@ void main() {
       await tester.pumpAndSettle();
       await tester.pump(const Duration(seconds: 10));
     },
-    variant: const TargetPlatformVariant({
-      TargetPlatform.android,
-      TargetPlatform.windows,
-    }),
+    variant: kBothPlatforms,
   );
 
   testWidgets(
@@ -4008,10 +3955,7 @@ void main() {
       expect(sorts, 1);
       await tester.pumpWidget(const SizedBox.shrink());
     },
-    variant: const TargetPlatformVariant({
-      TargetPlatform.android,
-      TargetPlatform.windows,
-    }),
+    variant: kBothPlatforms,
   );
 
   testWidgets('playlist first open crossfades its card skeleton over 300ms', (
@@ -4036,15 +3980,6 @@ void main() {
     await tester.pumpWidget(
       buildAppRuntimeTestApp(
         runtimeGraph: fixture.runtimeGraph,
-        persistenceRepository: fixture.persistenceRepository,
-        nativePlaybackRepository: fixture.nativePlaybackRepository,
-        playbackCommandRunner:
-            AppRuntimeWidgetTestFixture.playbackCommandRunner,
-        libraryService: fixture.libraryService,
-        playbackService: fixture.playbackService,
-        timerService: fixture.timerService,
-        notificationCoordinatorService: fixture.notificationCoordinatorService,
-        settingsRepository: fixture.settings,
         languageProvider: fixture.languageProvider,
         child: const PlaylistTab(),
       ),
@@ -4153,16 +4088,6 @@ void main() {
       await tester.pumpWidget(
         buildAppRuntimeTestApp(
           runtimeGraph: fixture.runtimeGraph,
-          persistenceRepository: fixture.persistenceRepository,
-          nativePlaybackRepository: fixture.nativePlaybackRepository,
-          playbackCommandRunner:
-              AppRuntimeWidgetTestFixture.playbackCommandRunner,
-          libraryService: fixture.libraryService,
-          playbackService: fixture.playbackService,
-          timerService: fixture.timerService,
-          notificationCoordinatorService:
-              fixture.notificationCoordinatorService,
-          settingsRepository: fixture.settings,
           languageProvider: fixture.languageProvider,
           child: const PlaylistTab(),
         ),
@@ -4226,16 +4151,6 @@ void main() {
       await tester.pumpWidget(
         buildAppRuntimeTestApp(
           runtimeGraph: fixture.runtimeGraph,
-          persistenceRepository: fixture.persistenceRepository,
-          nativePlaybackRepository: fixture.nativePlaybackRepository,
-          playbackCommandRunner:
-              AppRuntimeWidgetTestFixture.playbackCommandRunner,
-          libraryService: fixture.libraryService,
-          playbackService: fixture.playbackService,
-          timerService: fixture.timerService,
-          notificationCoordinatorService:
-              fixture.notificationCoordinatorService,
-          settingsRepository: fixture.settings,
           languageProvider: fixture.languageProvider,
           child: const PlaylistTab(),
         ),
@@ -4647,10 +4562,7 @@ void main() {
       expect(session.effectivePlaying, isFalse);
       expect(tester.takeException(), isNull);
     },
-    variant: const TargetPlatformVariant({
-      TargetPlatform.android,
-      TargetPlatform.windows,
-    }),
+    variant: kBothPlatforms,
   );
 
   testWidgets('playback tabs slide one selection capsule between labels', (
@@ -4715,34 +4627,14 @@ void main() {
   testWidgets('session reset actions share style and disable at defaults', (
     WidgetTester tester,
   ) async {
-    tester.view.devicePixelRatio = 1;
-    tester.view.physicalSize = const Size(430, 900);
-    addTearDown(tester.view.resetDevicePixelRatio);
-    addTearDown(tester.view.resetPhysicalSize);
+    setTestViewport(tester, const Size(430, 900));
     const nativePlaybackChannel = MethodChannel(NativePlaybackChannel.name);
-    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-        .setMockMethodCallHandler(
-          nativePlaybackChannel,
-          (_) async => <String, Object?>{'ok': true, 'value': null},
-        );
-    addTearDown(() {
-      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-          .setMockMethodCallHandler(nativePlaybackChannel, null);
-    });
+    mockMethodChannel(nativePlaybackChannel, (_) async => <String, Object?>{'ok': true, 'value': null},);
 
     final fixture = AppRuntimeWidgetTestFixture();
     addTearDown(fixture.dispose);
     final runtimeGraph = fixture.runtimeGraph;
-    final persistenceRepository = fixture.persistenceRepository;
-    final nativePlaybackRepository = fixture.nativePlaybackRepository;
-    const playbackCommandRunner =
-        AppRuntimeWidgetTestFixture.playbackCommandRunner;
-    final libraryService = fixture.libraryService;
     final playbackService = fixture.playbackService;
-    final timerService = fixture.timerService;
-    final notificationCoordinatorService =
-        fixture.notificationCoordinatorService;
-    final settingsRepository = fixture.settings;
     final languageProvider = fixture.languageProvider;
     final track = testMusicTrack(
       name: 'Balance track',
@@ -4773,14 +4665,6 @@ void main() {
     await tester.pumpWidget(
       buildAppRuntimeTestApp(
         runtimeGraph: runtimeGraph,
-        persistenceRepository: persistenceRepository,
-        nativePlaybackRepository: nativePlaybackRepository,
-        playbackCommandRunner: playbackCommandRunner,
-        libraryService: libraryService,
-        playbackService: playbackService,
-        timerService: timerService,
-        notificationCoordinatorService: notificationCoordinatorService,
-        settingsRepository: settingsRepository,
         languageProvider: languageProvider,
         undoableRemovalService: fixture.undoableRemovalService,
         child: const PlaylistTab(),
@@ -5216,29 +5100,15 @@ void main() {
         i18n.tr('sound_field_centered'),
       );
     },
-    variant: const TargetPlatformVariant({
-      TargetPlatform.android,
-      TargetPlatform.windows,
-    }),
+    variant: kBothPlatforms,
   );
 
   testWidgets(
     'time segment endpoints use live position and save localized default label',
     (tester) async {
-      tester.view.devicePixelRatio = 1;
-      tester.view.physicalSize = const Size(430, 900);
-      addTearDown(tester.view.resetDevicePixelRatio);
-      addTearDown(tester.view.resetPhysicalSize);
+      setTestViewport(tester, const Size(430, 900));
       const nativePlaybackChannel = MethodChannel(NativePlaybackChannel.name);
-      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-          .setMockMethodCallHandler(
-            nativePlaybackChannel,
-            (_) async => <String, Object?>{'ok': true, 'value': null},
-          );
-      addTearDown(() {
-        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-            .setMockMethodCallHandler(nativePlaybackChannel, null);
-      });
+      mockMethodChannel(nativePlaybackChannel, (_) async => <String, Object?>{'ok': true, 'value': null},);
 
       final fixture = AppRuntimeWidgetTestFixture();
       addTearDown(fixture.dispose);
@@ -5474,10 +5344,7 @@ void main() {
     testWidgets(
       'segment pending name saves retain their identity on $boundary',
       (tester) async {
-        tester.view.devicePixelRatio = 1;
-        tester.view.physicalSize = const Size(430, 900);
-        addTearDown(tester.view.resetDevicePixelRatio);
-        addTearDown(tester.view.resetPhysicalSize);
+        setTestViewport(tester, const Size(430, 900));
         final fixture = AppRuntimeWidgetTestFixture();
         addTearDown(fixture.dispose);
         final tracks = List.generate(
@@ -5591,10 +5458,7 @@ void main() {
   testWidgets(
     'deleting a segment survives a pending name save and supports undo',
     (tester) async {
-      tester.view.devicePixelRatio = 1;
-      tester.view.physicalSize = const Size(430, 900);
-      addTearDown(tester.view.resetDevicePixelRatio);
-      addTearDown(tester.view.resetPhysicalSize);
+      setTestViewport(tester, const Size(430, 900));
 
       final fixture = AppRuntimeWidgetTestFixture();
       addTearDown(fixture.dispose);
@@ -5880,10 +5744,7 @@ void main() {
       expect(tester.takeException(), isNull);
       await tester.pumpWidget(const SizedBox.shrink());
     },
-    variant: const TargetPlatformVariant({
-      TargetPlatform.android,
-      TargetPlatform.windows,
-    }),
+    variant: kBothPlatforms,
   );
 
   testWidgets(
@@ -5892,16 +5753,7 @@ void main() {
       final fixture = AppRuntimeWidgetTestFixture();
       addTearDown(fixture.dispose);
       final runtimeGraph = fixture.runtimeGraph;
-      final persistenceRepository = fixture.persistenceRepository;
-      final nativePlaybackRepository = fixture.nativePlaybackRepository;
-      const playbackCommandRunner =
-          AppRuntimeWidgetTestFixture.playbackCommandRunner;
-      final libraryService = fixture.libraryService;
       final playbackService = fixture.playbackService;
-      final timerService = fixture.timerService;
-      final notificationCoordinatorService =
-          fixture.notificationCoordinatorService;
-      final settingsRepository = fixture.settings;
       final languageProvider = fixture.languageProvider;
       final workTrack = testMusicTrack(
         name: 'Work track',
@@ -5958,14 +5810,6 @@ void main() {
       await tester.pumpWidget(
         buildAppRuntimeTestApp(
           runtimeGraph: runtimeGraph,
-          persistenceRepository: persistenceRepository,
-          nativePlaybackRepository: nativePlaybackRepository,
-          playbackCommandRunner: playbackCommandRunner,
-          libraryService: libraryService,
-          playbackService: playbackService,
-          timerService: timerService,
-          notificationCoordinatorService: notificationCoordinatorService,
-          settingsRepository: settingsRepository,
           languageProvider: languageProvider,
           child: const PlaylistTab(),
         ),
@@ -6205,10 +6049,7 @@ void main() {
         }
         expect(tester.takeException(), isNull);
       },
-      variant: const TargetPlatformVariant({
-        TargetPlatform.android,
-        TargetPlatform.windows,
-      }),
+      variant: kBothPlatforms,
     );
   }
 
@@ -6340,10 +6181,7 @@ void main() {
       expect(find.text('75%'), findsOneWidget);
       expect(tester.takeException(), isNull);
     },
-    variant: const TargetPlatformVariant({
-      TargetPlatform.android,
-      TargetPlatform.windows,
-    }),
+    variant: kBothPlatforms,
   );
 
   for (final action in ['cancel', 'save', 'submit', 'back']) {
@@ -6531,10 +6369,7 @@ void main() {
         );
         expect(tester.takeException(), isNull);
       },
-      variant: const TargetPlatformVariant({
-        TargetPlatform.android,
-        TargetPlatform.windows,
-      }),
+      variant: kBothPlatforms,
     );
   }
 
@@ -6628,10 +6463,7 @@ void main() {
         expectNameColor(defaultColor);
         expect(tester.takeException(), isNull);
       },
-      variant: const TargetPlatformVariant({
-        TargetPlatform.android,
-        TargetPlatform.windows,
-      }),
+      variant: kBothPlatforms,
     );
   }
 
@@ -6696,10 +6528,7 @@ void main() {
       expect(find.text(tracks.last.displayName), findsOneWidget);
       await tester.pumpWidget(const SizedBox.shrink());
     },
-    variant: const TargetPlatformVariant({
-      TargetPlatform.android,
-      TargetPlatform.windows,
-    }),
+    variant: kBothPlatforms,
   );
 
   testWidgets('queue cover lookup is reused across card rebuilds', (
@@ -6983,10 +6812,7 @@ void main() {
         await tester.pumpWidget(const SizedBox.shrink());
         await tester.pump(const Duration(milliseconds: 200));
       },
-      variant: const TargetPlatformVariant({
-        TargetPlatform.android,
-        TargetPlatform.windows,
-      }),
+      variant: kBothPlatforms,
     );
   }
 
@@ -7171,10 +6997,7 @@ void main() {
       await tester.pumpWidget(const SizedBox.shrink());
       await tester.pump(const Duration(seconds: 6));
     },
-    variant: const TargetPlatformVariant({
-      TargetPlatform.android,
-      TargetPlatform.windows,
-    }),
+    variant: kBothPlatforms,
   );
 
   for (final count in [1, 2, 3, 4]) {
@@ -7400,10 +7223,7 @@ void main() {
         expect(tester.takeException(), isNull);
         await tester.pumpWidget(const SizedBox.shrink());
       },
-      variant: const TargetPlatformVariant({
-        TargetPlatform.android,
-        TargetPlatform.windows,
-      }),
+      variant: kBothPlatforms,
     );
   }
 
@@ -7417,15 +7237,7 @@ void main() {
     final fixture = AppRuntimeWidgetTestFixture();
     addTearDown(fixture.dispose);
     final runtimeGraph = fixture.runtimeGraph;
-    final persistenceRepository = fixture.persistenceRepository;
-    final nativePlaybackRepository = fixture.nativePlaybackRepository;
-    const playbackCommandRunner =
-        AppRuntimeWidgetTestFixture.playbackCommandRunner;
-    final libraryService = fixture.libraryService;
     final playbackService = fixture.playbackService;
-    final timerService = fixture.timerService;
-    final notificationCoordinatorService =
-        fixture.notificationCoordinatorService;
     final settingsRepository = fixture.settings;
     final languageProvider = fixture.languageProvider;
 
@@ -7440,14 +7252,6 @@ void main() {
     await tester.pumpWidget(
       buildAppRuntimeTestApp(
         runtimeGraph: runtimeGraph,
-        persistenceRepository: persistenceRepository,
-        nativePlaybackRepository: nativePlaybackRepository,
-        playbackCommandRunner: playbackCommandRunner,
-        libraryService: libraryService,
-        playbackService: playbackService,
-        timerService: timerService,
-        notificationCoordinatorService: notificationCoordinatorService,
-        settingsRepository: settingsRepository,
         languageProvider: languageProvider,
         child: const PlaylistTab(),
       ),
@@ -8319,10 +8123,7 @@ void main() {
         await tester.pump(const Duration(seconds: 1));
         await tester.pumpAndSettle();
       },
-      variant: const TargetPlatformVariant({
-        TargetPlatform.android,
-        TargetPlatform.windows,
-      }),
+      variant: kBothPlatforms,
     );
   }
 
@@ -8407,19 +8208,13 @@ void main() {
       await tester.pumpWidget(const SizedBox.shrink());
       await tester.pump(const Duration(seconds: 1));
     },
-    variant: const TargetPlatformVariant({
-      TargetPlatform.android,
-      TargetPlatform.windows,
-    }),
+    variant: kBothPlatforms,
   );
 
   testWidgets('queue editor animates expanded audio without mounting the full work', (
     tester,
   ) async {
-    tester.view.devicePixelRatio = 1;
-    tester.view.physicalSize = const Size(390, 844);
-    addTearDown(tester.view.resetDevicePixelRatio);
-    addTearDown(tester.view.resetPhysicalSize);
+    setTestViewport(tester, const Size(390, 844));
     final fixture = AppRuntimeWidgetTestFixture(
       coverArtworkCacheService: _RecordingPlaybackCoverCacheService(),
       configureSettingsRepository: (settings) => settings
@@ -8715,10 +8510,7 @@ void main() {
       expect(find.byType(PlaybackQueueAudioEditPage), findsNothing);
       expect(tester.takeException(), isNull);
     },
-    variant: const TargetPlatformVariant({
-      TargetPlatform.android,
-      TargetPlatform.windows,
-    }),
+    variant: kBothPlatforms,
   );
 
   testWidgets(
@@ -8851,10 +8643,7 @@ void main() {
       expect(queueSession.playbackQueue!.entries, hasLength(2));
       expect(tester.takeException(), isNull);
     },
-    variant: const TargetPlatformVariant({
-      TargetPlatform.android,
-      TargetPlatform.windows,
-    }),
+    variant: kBothPlatforms,
   );
 
   testWidgets(
@@ -8959,10 +8748,7 @@ void main() {
       );
       await tester.pumpWidget(const SizedBox.shrink());
     },
-    variant: const TargetPlatformVariant({
-      TargetPlatform.android,
-      TargetPlatform.windows,
-    }),
+    variant: kBothPlatforms,
   );
 
   testWidgets(
@@ -9052,10 +8838,7 @@ void main() {
       await tester.pump(const Duration(milliseconds: 700));
       await tester.pumpAndSettle();
     },
-    variant: const TargetPlatformVariant({
-      TargetPlatform.android,
-      TargetPlatform.windows,
-    }),
+    variant: kBothPlatforms,
   );
 
   testWidgets(
@@ -9126,10 +8909,7 @@ void main() {
       expect(find.byKey(ValueKey(appended.id)).hitTestable(), findsOneWidget);
       expect(tester.takeException(), isNull);
     },
-    variant: const TargetPlatformVariant({
-      TargetPlatform.android,
-      TargetPlatform.windows,
-    }),
+    variant: kBothPlatforms,
   );
 
   testWidgets(
@@ -9790,10 +9570,7 @@ void main() {
       }
       await tester.pump(const Duration(seconds: 10));
     },
-    variant: const TargetPlatformVariant({
-      TargetPlatform.android,
-      TargetPlatform.windows,
-    }),
+    variant: kBothPlatforms,
   );
 
   testWidgets(
@@ -10001,10 +9778,7 @@ void main() {
       expect(blur(playlist), findsNothing);
       expect(tester.takeException(), isNull);
     },
-    variant: const TargetPlatformVariant({
-      TargetPlatform.android,
-      TargetPlatform.windows,
-    }),
+    variant: kBothPlatforms,
   );
 
   testWidgets(
@@ -10088,10 +9862,7 @@ void main() {
       expect(find.text('Disc 1'), findsNothing);
       await tester.pump(const Duration(seconds: 1));
     },
-    variant: const TargetPlatformVariant({
-      TargetPlatform.android,
-      TargetPlatform.windows,
-    }),
+    variant: kBothPlatforms,
   );
 
   testWidgets(
@@ -10227,10 +9998,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
     },
-    variant: const TargetPlatformVariant({
-      TargetPlatform.android,
-      TargetPlatform.windows,
-    }),
+    variant: kBothPlatforms,
   );
 
   testWidgets(
@@ -10426,10 +10194,7 @@ void main() {
       expect(identical(rowElementForKey(entryBId), entryBElement), isTrue);
       expect(tester.takeException(), isNull);
     },
-    variant: const TargetPlatformVariant({
-      TargetPlatform.android,
-      TargetPlatform.windows,
-    }),
+    variant: kBothPlatforms,
   );
 
   testWidgets(
@@ -10542,10 +10307,7 @@ void main() {
       );
       expect(tester.takeException(), isNull);
     },
-    variant: const TargetPlatformVariant({
-      TargetPlatform.android,
-      TargetPlatform.windows,
-    }),
+    variant: kBothPlatforms,
   );
 
   testWidgets('playlist resolves ASMR metadata from the session queue', (
@@ -10880,7 +10642,7 @@ void main() {
       await tester.pumpWidget(const SizedBox.shrink());
       await tester.pumpAndSettle();
     },
-    variant: TargetPlatformVariant.only(TargetPlatform.windows),
+    variant: kWindowsPlatform,
   );
 
   testWidgets(
@@ -11188,10 +10950,7 @@ void main() {
         findsNothing,
       );
     },
-    variant: const TargetPlatformVariant({
-      TargetPlatform.android,
-      TargetPlatform.windows,
-    }),
+    variant: kBothPlatforms,
   );
 
   testWidgets('PlaylistSelectionIndicator enters quickly and fades out in 160ms', (
@@ -11397,10 +11156,7 @@ void main() {
       await tester.pumpWidget(const SizedBox.shrink());
       await tester.pumpAndSettle();
     },
-    variant: const TargetPlatformVariant({
-      TargetPlatform.android,
-      TargetPlatform.windows,
-    }),
+    variant: kBothPlatforms,
   );
 
   testWidgets(
@@ -11536,19 +11292,13 @@ void main() {
         expect(tester.takeException(), isNull);
       }
     },
-    variant: const TargetPlatformVariant({
-      TargetPlatform.android,
-      TargetPlatform.windows,
-    }),
+    variant: kBothPlatforms,
   );
 
   testWidgets('playlist thumbnail updates for DPI and detail keeps quality', (
     tester,
   ) async {
-    tester.view.devicePixelRatio = 1;
-    tester.view.physicalSize = const Size(500, 1000);
-    addTearDown(tester.view.resetDevicePixelRatio);
-    addTearDown(tester.view.resetPhysicalSize);
+    setTestViewport(tester, const Size(500, 1000));
     final fixture = AppRuntimeWidgetTestFixture(
       coverArtworkCacheService: _RecordingPlaybackCoverCacheService(),
     );
@@ -11660,8 +11410,7 @@ void main() {
             ..isTemporary = true
             ..setOptimisticState(playing: true);
       var pauseCount = 0;
-      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-          .setMockMethodCallHandler(nativePlaybackChannel, (call) async {
+      mockMethodChannel(nativePlaybackChannel, (call) async {
             if (call.method != NativePlaybackMethod.pause &&
                 call.method != NativePlaybackMethod.play) {
               return <String, Object?>{'ok': true, 'value': null};
@@ -11682,10 +11431,6 @@ void main() {
               },
             };
           });
-      addTearDown(() {
-        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-            .setMockMethodCallHandler(nativePlaybackChannel, null);
-      });
       void sync() => fixture.playbackService.syncSlice(
         activeSessions: [session],
         playingSessionCount: 0,
@@ -11912,10 +11657,7 @@ void main() {
       await tester.pump(const Duration(milliseconds: 200));
       await tester.pumpAndSettle();
     },
-    variant: const TargetPlatformVariant({
-      TargetPlatform.android,
-      TargetPlatform.windows,
-    }),
+    variant: kBothPlatforms,
   );
 
   testWidgets(
@@ -11976,10 +11718,7 @@ void main() {
       expect(tester.widget<AnimatedOpacity>(controls).opacity, 0);
       expect(exitSemantics, findsNothing);
     },
-    variant: const TargetPlatformVariant({
-      TargetPlatform.android,
-      TargetPlatform.windows,
-    }),
+    variant: kBothPlatforms,
   );
 
   for (final platform in [TargetPlatform.android, TargetPlatform.windows]) {
@@ -12840,22 +12579,11 @@ void main() {
   testWidgets(
     'single-file queue cover fills the card and switcher shows an audio entry',
     (WidgetTester tester) async {
-      tester.view.devicePixelRatio = 1;
-      tester.view.physicalSize = const Size(500, 1000);
-      addTearDown(tester.view.resetDevicePixelRatio);
-      addTearDown(tester.view.resetPhysicalSize);
+      setTestViewport(tester, const Size(500, 1000));
       final fixture = AppRuntimeWidgetTestFixture();
       addTearDown(fixture.dispose);
       final runtimeGraph = fixture.runtimeGraph;
-      final persistenceRepository = fixture.persistenceRepository;
-      final nativePlaybackRepository = fixture.nativePlaybackRepository;
-      const playbackCommandRunner =
-          AppRuntimeWidgetTestFixture.playbackCommandRunner;
-      final libraryService = fixture.libraryService;
       final playbackService = fixture.playbackService;
-      final timerService = fixture.timerService;
-      final notificationCoordinatorService =
-          fixture.notificationCoordinatorService;
       final settingsRepository = fixture.settings;
       final languageProvider = fixture.languageProvider;
       final track = MusicTrack(
@@ -12895,14 +12623,6 @@ void main() {
       await tester.pumpWidget(
         buildAppRuntimeTestApp(
           runtimeGraph: runtimeGraph,
-          persistenceRepository: persistenceRepository,
-          nativePlaybackRepository: nativePlaybackRepository,
-          playbackCommandRunner: playbackCommandRunner,
-          libraryService: libraryService,
-          playbackService: playbackService,
-          timerService: timerService,
-          notificationCoordinatorService: notificationCoordinatorService,
-          settingsRepository: settingsRepository,
           languageProvider: languageProvider,
           child: const PlaylistTab(),
         ),
@@ -13103,10 +12823,7 @@ void main() {
       expect(session.effectivePlaying, isTrue);
       expectVisibleSubtitle();
     },
-    variant: const TargetPlatformVariant({
-      TargetPlatform.android,
-      TargetPlatform.windows,
-    }),
+    variant: kBothPlatforms,
   );
 
   testWidgets('timeline subtitle follows native progress without input', (
@@ -13477,10 +13194,7 @@ void main() {
       expect(placeholderFinder, findsNothing);
       expect(emptyFinder, findsNothing);
     },
-    variant: const TargetPlatformVariant({
-      TargetPlatform.android,
-      TargetPlatform.windows,
-    }),
+    variant: kBothPlatforms,
   );
 
   testWidgets(
@@ -13809,10 +13523,7 @@ void main() {
         await tester.pump(const Duration(seconds: 3));
         await tester.pumpAndSettle();
       },
-      variant: const TargetPlatformVariant({
-        TargetPlatform.android,
-        TargetPlatform.windows,
-      }),
+      variant: kBothPlatforms,
     );
   }
 
@@ -13934,7 +13645,7 @@ void main() {
         closeTo(tester.getCenter(list).dy, 0.1),
       );
     },
-    variant: TargetPlatformVariant.only(TargetPlatform.android),
+    variant: kAndroidPlatform,
   );
 
   testWidgets('timeline subtitles expand beyond two lines without clipping', (
@@ -14031,10 +13742,7 @@ void main() {
     testWidgets(
       'playlist right-click multiselect selects the current ${selectQueueFirst ? 'queue' : 'session'} and another item',
       (tester) async {
-        tester.view.devicePixelRatio = 1;
-        tester.view.physicalSize = const Size(500, 1000);
-        addTearDown(tester.view.resetDevicePixelRatio);
-        addTearDown(tester.view.resetPhysicalSize);
+        setTestViewport(tester, const Size(500, 1000));
         final fixture = AppRuntimeWidgetTestFixture(
           coverArtworkCacheService: _RecordingPlaybackCoverCacheService(),
         );
@@ -14155,7 +13863,7 @@ void main() {
         );
         expect(find.byType(SessionDetailLayout), findsNothing);
       },
-      variant: const TargetPlatformVariant({TargetPlatform.windows}),
+      variant: kWindowsPlatform,
     );
   }
 
@@ -14298,34 +14006,23 @@ void main() {
         expect(tester.getCenter(normalButton).dy, closeTo(normalY, 0.01));
       }
     },
-    variant: const TargetPlatformVariant({
-      TargetPlatform.android,
-      TargetPlatform.windows,
-    }),
+    variant: kBothPlatforms,
   );
 
   testWidgets(
     'playlist multiselect overlays indicators and swaps batch transport actions',
     (WidgetTester tester) async {
-      tester.view.devicePixelRatio = 1;
-      tester.view.physicalSize = const Size(500, 1000);
-      addTearDown(tester.view.resetDevicePixelRatio);
-      addTearDown(tester.view.resetPhysicalSize);
+      setTestViewport(tester, const Size(500, 1000));
 
       final fixture = AppRuntimeWidgetTestFixture(
         coverArtworkCacheService: _RecordingPlaybackCoverCacheService(),
       );
       addTearDown(fixture.dispose);
       final nativeCalls = <MethodCall>[];
-      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-          .setMockMethodCallHandler(nativePlaybackChannel, (call) async {
+      mockMethodChannel(nativePlaybackChannel, (call) async {
             nativeCalls.add(call);
             return <String, Object?>{'ok': true, 'value': null};
           });
-      addTearDown(() {
-        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-            .setMockMethodCallHandler(nativePlaybackChannel, null);
-      });
 
       final track = testMusicTrack(
         name: 'Selection track',
@@ -14779,10 +14476,7 @@ void main() {
   testWidgets(
     'temporary playback stays above saved items and can be selected without pinning',
     (tester) async {
-      tester.view.devicePixelRatio = 1;
-      tester.view.physicalSize = const Size(500, 1000);
-      addTearDown(tester.view.resetDevicePixelRatio);
-      addTearDown(tester.view.resetPhysicalSize);
+      setTestViewport(tester, const Size(500, 1000));
       final fixture = AppRuntimeWidgetTestFixture(
         coverArtworkCacheService: _RecordingPlaybackCoverCacheService(),
       );
@@ -14902,10 +14596,7 @@ void main() {
   testWidgets('playlist multiselect batch pin skips temporary sessions', (
     WidgetTester tester,
   ) async {
-    tester.view.devicePixelRatio = 1;
-    tester.view.physicalSize = const Size(500, 1000);
-    addTearDown(tester.view.resetDevicePixelRatio);
-    addTearDown(tester.view.resetPhysicalSize);
+    setTestViewport(tester, const Size(500, 1000));
 
     final fixture = AppRuntimeWidgetTestFixture(
       coverArtworkCacheService: _RecordingPlaybackCoverCacheService(),
@@ -15028,18 +14719,12 @@ void main() {
       find.byKey(ValueKey('playlist_session_pinned_${temporary.id}')),
       findsNothing,
     );
-  }, variant: const TargetPlatformVariant({
-    TargetPlatform.android,
-    TargetPlatform.windows,
-  }));
+  }, variant: kBothPlatforms);
 
   testWidgets(
     'adding playback queue enters immediately without entrance animation',
     (WidgetTester tester) async {
-      tester.view.devicePixelRatio = 1;
-      tester.view.physicalSize = const Size(500, 1000);
-      addTearDown(tester.view.resetDevicePixelRatio);
-      addTearDown(tester.view.resetPhysicalSize);
+      setTestViewport(tester, const Size(500, 1000));
 
       final fixture = AppRuntimeWidgetTestFixture();
       addTearDown(fixture.dispose);
@@ -15076,16 +14761,6 @@ void main() {
       await tester.pumpWidget(
         buildAppRuntimeTestApp(
           runtimeGraph: fixture.runtimeGraph,
-          persistenceRepository: fixture.persistenceRepository,
-          nativePlaybackRepository: fixture.nativePlaybackRepository,
-          playbackCommandRunner:
-              AppRuntimeWidgetTestFixture.playbackCommandRunner,
-          libraryService: fixture.libraryService,
-          playbackService: fixture.playbackService,
-          timerService: fixture.timerService,
-          notificationCoordinatorService:
-              fixture.notificationCoordinatorService,
-          settingsRepository: fixture.settings,
           languageProvider: fixture.languageProvider,
           child: const PlaylistTab(),
         ),
@@ -15666,10 +15341,7 @@ void main() {
         // Let the debounced playback notification finish in reduced motion.
         await tester.pump(kAppFadeDuration);
       },
-      variant: const TargetPlatformVariant({
-        TargetPlatform.android,
-        TargetPlatform.windows,
-      }),
+      variant: kBothPlatforms,
     );
   }
 
@@ -15975,10 +15647,7 @@ void main() {
         expect(find.byType(WorkDetailPage), findsNothing);
         expect(find.byType(SessionDetailPage), findsOneWidget);
       },
-      variant: const TargetPlatformVariant({
-        TargetPlatform.android,
-        TargetPlatform.windows,
-      }),
+      variant: kBothPlatforms,
     );
   }
 
@@ -16172,10 +15841,7 @@ void main() {
         await tester.pump();
         expect(tester.takeException(), isNull);
       },
-      variant: const TargetPlatformVariant({
-        TargetPlatform.android,
-        TargetPlatform.windows,
-      }),
+      variant: kBothPlatforms,
     );
   }
 
@@ -16405,10 +16071,7 @@ void main() {
         Colors.transparent,
       );
     },
-    variant: const TargetPlatformVariant({
-      TargetPlatform.android,
-      TargetPlatform.windows,
-    }),
+    variant: kBothPlatforms,
   );
 
   testWidgets(
@@ -16580,10 +16243,7 @@ void main() {
         findsOneWidget,
       );
     },
-    variant: const TargetPlatformVariant({
-      TargetPlatform.android,
-      TargetPlatform.windows,
-    }),
+    variant: kBothPlatforms,
   );
 
   testWidgets(
@@ -16757,10 +16417,7 @@ void main() {
       expect(tester.getSize(secondaryControlsFinder), expandedSize);
       expect(volumeButton, findsOneWidget);
     },
-    variant: const TargetPlatformVariant({
-      TargetPlatform.android,
-      TargetPlatform.windows,
-    }),
+    variant: kBothPlatforms,
   );
 
   testWidgets(
@@ -16943,10 +16600,7 @@ void main() {
         findsOneWidget,
       );
     },
-    variant: const TargetPlatformVariant({
-      TargetPlatform.android,
-      TargetPlatform.windows,
-    }),
+    variant: kBothPlatforms,
   );
 
   test('formatSpeedValue formats 1, 2, and 3 to two decimal places', () {
@@ -16963,22 +16617,10 @@ void main() {
       final fixture = AppRuntimeWidgetTestFixture();
       addTearDown(fixture.dispose);
       final runtimeGraph = fixture.runtimeGraph;
-      final persistenceRepository = fixture.persistenceRepository;
-      final nativePlaybackRepository = fixture.nativePlaybackRepository;
-      const playbackCommandRunner =
-          AppRuntimeWidgetTestFixture.playbackCommandRunner;
-      final libraryService = fixture.libraryService;
       final playbackService = fixture.playbackService;
-      final timerService = fixture.timerService;
-      final notificationCoordinatorService =
-          fixture.notificationCoordinatorService;
-      final settingsRepository = fixture.settings;
       final languageProvider = fixture.languageProvider;
 
-      tester.view.physicalSize = const Size(360, 600);
-      tester.view.devicePixelRatio = 1;
-      addTearDown(tester.view.resetPhysicalSize);
-      addTearDown(tester.view.resetDevicePixelRatio);
+      setTestViewport(tester, const Size(360, 600));
 
       const longWorkTitle =
           'Very Long Work Title That Exceeds The Maximum Allowed Width For A Playlist Item Card In Desktop';
@@ -17011,14 +16653,6 @@ void main() {
       await tester.pumpWidget(
         buildAppRuntimeTestApp(
           runtimeGraph: runtimeGraph,
-          persistenceRepository: persistenceRepository,
-          nativePlaybackRepository: nativePlaybackRepository,
-          playbackCommandRunner: playbackCommandRunner,
-          libraryService: libraryService,
-          playbackService: playbackService,
-          timerService: timerService,
-          notificationCoordinatorService: notificationCoordinatorService,
-          settingsRepository: settingsRepository,
           languageProvider: languageProvider,
           child: const PlaylistTab(),
         ),
@@ -17064,10 +16698,7 @@ void main() {
         expect(horizontalScroll, findsNothing);
       }
     },
-    variant: const TargetPlatformVariant({
-      TargetPlatform.android,
-      TargetPlatform.windows,
-    }),
+    variant: kBothPlatforms,
   );
 
   testWidgets(
@@ -17127,9 +16758,6 @@ void main() {
       expect(position.pixels, greaterThan(0));
       expect(tester.takeException(), isNull);
     },
-    variant: const TargetPlatformVariant({
-      TargetPlatform.android,
-      TargetPlatform.windows,
-    }),
+    variant: kBothPlatforms,
   );
 }

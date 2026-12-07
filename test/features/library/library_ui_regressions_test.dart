@@ -1,3 +1,4 @@
+import '../../support/test_helpers.dart';
 import 'dart:async';
 
 import 'package:doujin_audio/app/localization/app_language_provider.dart';
@@ -514,7 +515,7 @@ void main() {
       await tester.pump(const Duration(milliseconds: 400));
       expect(popped, isTrue);
     },
-    variant: TargetPlatformVariant.only(TargetPlatform.windows),
+    variant: kWindowsPlatform,
   );
 
   testWidgets(

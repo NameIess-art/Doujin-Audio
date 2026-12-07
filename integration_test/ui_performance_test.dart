@@ -3061,10 +3061,6 @@ final class _ProfileAsmrController extends AsmrLibraryController {
   @override
   List<AsmrWork> worksFor(AsmrCategoryType category) =>
       category == AsmrCategoryType.collected ? works : const <AsmrWork>[];
-  @override
-  int totalCountFor(AsmrCategoryType category) => worksFor(category).length;
-  @override
-  String activeQueryFor(AsmrCategoryType category) => '';
 
   @override
   AsmrCategoryViewState categoryViewState(
@@ -3081,7 +3077,7 @@ final class _ProfileAsmrController extends AsmrLibraryController {
     hasAttemptedLoad: true,
     hasMore: false,
     needsLoadMoreRetry: false,
-    totalCount: totalCountFor(category),
+    totalCount: worksFor(category).length,
     activeQuery: searchQuery,
     lastError: null,
     operationError: null,

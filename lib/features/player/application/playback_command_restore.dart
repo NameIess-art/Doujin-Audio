@@ -1,7 +1,7 @@
 part of 'playback_command_coordinator.dart';
 
 extension PlaybackCommandRestore on PlaybackCommandCoordinator {
-  Future<void> _restorePersistedRuntime(
+  Future<void> restorePersistedRuntime(
     List<PlaybackSession> restoredSessions, {
     required String? focusedSessionId,
   }) async {
@@ -23,6 +23,9 @@ extension PlaybackCommandRestore on PlaybackCommandCoordinator {
       _logRestoreFailure(error, stackTrace);
     }
   }
+
+  Future<void> reconcileNativeRuntime({bool Function()? canApply}) =>
+      _applyNativeRuntimeSnapshot(syncUi: true, canApply: canApply);
 
   Future<NativePlaybackBundleSnapshot?> _applyNativeRuntimeSnapshot({
     required bool syncUi,

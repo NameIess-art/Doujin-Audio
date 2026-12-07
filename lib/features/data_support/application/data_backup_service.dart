@@ -348,20 +348,6 @@ class DataBackupService {
     }
   }
 
-  Future<BackupInspectionResult> inspectBackup(String sourcePath) async {
-    final inspection = await prepareBackup(sourcePath);
-    try {
-      return BackupInspectionResult(
-        manifest: inspection.manifest,
-        isSamePlatform: inspection.isSamePlatform,
-        hasAccountData: inspection.hasAccountData,
-        accountName: inspection.accountName,
-      );
-    } finally {
-      await inspection.dispose();
-    }
-  }
-
   Future<BackupInspectionResult> prepareBackup(
     String sourcePath, {
     bool allowCrossPlatform = true,

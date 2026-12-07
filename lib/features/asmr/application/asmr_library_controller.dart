@@ -26,7 +26,7 @@ export '../domain/asmr_tag_interest.dart';
 export '../domain/asmr_search_suggestions.dart';
 export 'asmr_work_content_mapping.dart' show collectAsmrWorkTextFiles;
 
-enum _CreatorInterest { voiceActor, circle }
+enum _InterestKind { tag, voiceActor, circle }
 
 typedef _AsmrSyncRequestKey = ({int authEpoch, String token});
 typedef _InterestSnapshot = ({
@@ -185,8 +185,8 @@ class AsmrLibraryController extends ChangeNotifier
     );
   }
 
-  final Map<_CreatorInterest, Future<void>> _creatorCatalogTasks = {};
-  final Map<_CreatorInterest, Object> _creatorCatalogErrors = {};
+  final Map<_InterestKind, Future<void>> _interestCatalogTasks = {};
+  final Map<_InterestKind, Object> _interestCatalogErrors = {};
   List<AsmrTagInterest> get voiceActorInterests =>
       _interestSnapshot(_voiceActorPreferences).interests;
   List<AsmrTagInterest> get listenedVoiceActorInterests => voiceActorInterests;
@@ -197,9 +197,9 @@ class AsmrLibraryController extends ChangeNotifier
   List<AsmrTag> get allVoiceActors => _sortedCatalog(_voiceActorPreferences);
   bool get voiceActorCatalogComplete => _voiceActorPreferences.catalogComplete;
   bool get isLoadingVoiceActorCatalog =>
-      _creatorCatalogTasks.containsKey(_CreatorInterest.voiceActor);
+      _interestCatalogTasks.containsKey(_InterestKind.voiceActor);
   Object? get voiceActorCatalogError =>
-      _creatorCatalogErrors[_CreatorInterest.voiceActor];
+      _interestCatalogErrors[_InterestKind.voiceActor];
   List<AsmrTagInterest> get circleInterests =>
       _interestSnapshot(_circlePreferences).interests;
   List<AsmrTagInterest> get listenedCircleInterests => circleInterests;
@@ -210,13 +210,11 @@ class AsmrLibraryController extends ChangeNotifier
   List<AsmrTag> get allCircles => _sortedCatalog(_circlePreferences);
   bool get circleCatalogComplete => _circlePreferences.catalogComplete;
   bool get isLoadingCircleCatalog =>
-      _creatorCatalogTasks.containsKey(_CreatorInterest.circle);
+      _interestCatalogTasks.containsKey(_InterestKind.circle);
   Object? get circleCatalogError =>
-      _creatorCatalogErrors[_CreatorInterest.circle];
+      _interestCatalogErrors[_InterestKind.circle];
   Future<void>? _tagInterestsTask;
   bool _tagInterestsReady = false;
-  Future<void>? _tagCatalogTask;
-  Object? _tagCatalogError;
   List<AsmrTagInterest> get interestTags =>
       _interestSnapshot(_tagPreferences).interests;
   Set<String> get manualInterestTagKeys =>
@@ -228,7 +226,6 @@ class AsmrLibraryController extends ChangeNotifier
   Object? _searchSuggestionsError;
   Object? get searchSuggestionsError => _searchSuggestionsError;
   Future<void>? _searchSuggestionsTask;
-  bool get isLoadingSearchSuggestions => _searchSuggestionsTask != null;
   DateTime? _searchSuggestionsUpdatedAt;
   AsmrRequestCancellationToken? _searchSuggestionsCancellation;
   static const _searchSuggestionsFreshFor = Duration(hours: 6);
@@ -334,35 +331,54 @@ class AsmrLibraryController extends ChangeNotifier
 
   Set<String> get excludedTagKeys => Set.unmodifiable(_tagPreferences.excluded);
   bool get tagCatalogComplete => _tagPreferences.catalogComplete;
-  bool get isLoadingTagCatalog => _tagCatalogTask != null;
-  Object? get tagCatalogError => _tagCatalogError;
+  bool get isLoadingTagCatalog =>
+      _interestCatalogTasks.containsKey(_InterestKind.tag);
+  Object? get tagCatalogError => _interestCatalogErrors[_InterestKind.tag];
   bool _isWorkAllowed(AsmrWork work) =>
       !_tagPreferences.excludes(names: work.tags, ids: work.tagIds) &&
       !_voiceActorPreferences.excludes(names: work.voiceActors) &&
       !_circlePreferences.excludes(names: [work.circleName]);
 
-  Future<void> _mutateTagPreferences(
+  AsmrTagPreferences _interestPreferences(_InterestKind kind) => switch (kind) {
+    _InterestKind.tag => _tagPreferences,
+    _InterestKind.voiceActor => _voiceActorPreferences,
+    _InterestKind.circle => _circlePreferences,
+  };
+
+  Future<void> _mutateInterestPreferences(
+    _InterestKind kind,
     bool Function(AsmrTagPreferences)? mutate, {
     bool interruptRecommendations = false,
     bool recommendationsOnly = false,
-    List<AsmrTag>? catalog,
     int? expectedEpoch,
+    List<AsmrTag>? catalog,
   }) => _runStateMutation(() async {
     bool isCurrent() =>
         !_disposed &&
         (expectedEpoch == null || expectedEpoch == _runtimeCacheEpoch);
     if (!isCurrent()) return;
+    final current = _interestPreferences(kind);
     final next = catalog == null
-        ? _tagPreferences.copy()
-        : await compute(_mergeTagCatalog, (
-            state: _tagPreferences,
-            entries: catalog,
-          ));
+        ? current.copy()
+        : await compute(_mergeTagCatalog, (state: current, entries: catalog));
     if (!isCurrent()) return;
     if (mutate != null && !mutate(next)) return;
-    await _preferencesStore.saveTagPreferences(next);
+    await switch (kind) {
+      _InterestKind.tag => _preferencesStore.saveTagPreferences(next),
+      _InterestKind.voiceActor => _preferencesStore.saveVoiceActorPreferences(
+        next,
+      ),
+      _InterestKind.circle => _preferencesStore.saveCirclePreferences(next),
+    };
     if (!isCurrent()) return;
-    _tagPreferences = next;
+    switch (kind) {
+      case _InterestKind.tag:
+        _tagPreferences = next;
+      case _InterestKind.voiceActor:
+        _voiceActorPreferences = next;
+      case _InterestKind.circle:
+        _circlePreferences = next;
+    }
     _catalog.preferencesChanged(
       interruptRecommendations: interruptRecommendations,
       recommendationsOnly: recommendationsOnly,
@@ -371,195 +387,40 @@ class AsmrLibraryController extends ChangeNotifier
     notifyListeners();
   });
 
-  Future<void> setTagInterested(String key, bool interested) =>
-      applyTagSelections(excluded: false, changes: {key: interested});
-
-  AsmrTagPreferences _creatorPreferences(_CreatorInterest kind) =>
-      kind == _CreatorInterest.voiceActor
-      ? _voiceActorPreferences
-      : _circlePreferences;
-
-  Future<void> _mutateCreatorPreferences(
-    _CreatorInterest kind,
-    bool Function(AsmrTagPreferences)? mutate, {
-    bool interruptRecommendations = false,
-    bool recommendationsOnly = false,
-    int? expectedEpoch,
-    List<AsmrTag>? catalog,
-  }) async {
-    await _runStateMutation(() async {
-      if (_disposed ||
-          (expectedEpoch != null && expectedEpoch != _runtimeCacheEpoch)) {
-        return;
-      }
-      final next = catalog == null
-          ? _creatorPreferences(kind).copy()
-          : await compute(_mergeTagCatalog, (
-              state: _creatorPreferences(kind),
-              entries: catalog,
-            ));
-      if (_disposed ||
-          (expectedEpoch != null && expectedEpoch != _runtimeCacheEpoch)) {
-        return;
-      }
-      if (mutate != null && !mutate(next)) return;
-      if (kind == _CreatorInterest.voiceActor) {
-        await _preferencesStore.saveVoiceActorPreferences(next);
-      } else {
-        await _preferencesStore.saveCirclePreferences(next);
-      }
-      if (_disposed ||
-          (expectedEpoch != null && expectedEpoch != _runtimeCacheEpoch)) {
-        return;
-      }
-      if (kind == _CreatorInterest.voiceActor) {
-        _voiceActorPreferences = next;
-      } else {
-        _circlePreferences = next;
-      }
-      _catalog.preferencesChanged(
-        interruptRecommendations: interruptRecommendations,
-        recommendationsOnly: recommendationsOnly,
-      );
-      _bumpGlobalRevision();
-      notifyListeners();
-    });
-  }
+  /// Commits one editor's changes together so a failed save leaves no partial selection.
+  Future<void> applyTagSelections({
+    required bool excluded,
+    required Map<String, bool> changes,
+  }) => _applyInterestSelections(_InterestKind.tag, excluded, changes);
 
   Future<void> applyVoiceActorSelections({
     bool excluded = false,
     required Map<String, bool> changes,
-  }) => _applyCreatorSelections(_CreatorInterest.voiceActor, excluded, changes);
+  }) => _applyInterestSelections(_InterestKind.voiceActor, excluded, changes);
 
   Future<void> applyCircleSelections({
     bool excluded = false,
     required Map<String, bool> changes,
-  }) => _applyCreatorSelections(_CreatorInterest.circle, excluded, changes);
+  }) => _applyInterestSelections(_InterestKind.circle, excluded, changes);
 
-  Future<void> _applyCreatorSelections(
-    _CreatorInterest kind,
+  Future<void> _applyInterestSelections(
+    _InterestKind kind,
     bool excluded,
     Map<String, bool> changes,
   ) async {
     if (changes.isEmpty) return;
     final selections = Map<String, bool>.of(changes);
     await ensureTagInterests();
-    await _mutateCreatorPreferences(
+    await _mutateInterestPreferences(
       kind,
       (state) {
-        _applySelections(state, selections, excluded: excluded);
-        return true;
-      },
-      interruptRecommendations: true,
-    );
-    await _refreshRecommendationsAfterPreferenceChange();
-  }
-
-  static void _applySelections(
-    AsmrTagPreferences state,
-    Map<String, bool> changes, {
-    required bool excluded,
-  }) {
-    for (final entry in changes.entries) {
-      if (excluded) {
-        state.setExcluded(entry.key, entry.value);
-      } else {
-        state.setInterested(entry.key, entry.value);
-      }
-    }
-  }
-
-  Future<void> recordVoiceActorListeningBatch({
-    required String batchId,
-    required List<({List<String> tags, Duration duration})> contributions,
-  }) => _recordCreatorListeningBatch(
-    _CreatorInterest.voiceActor,
-    batchId,
-    contributions,
-  );
-
-  Future<void> recordCircleListeningBatch({
-    required String batchId,
-    required List<({List<String> tags, Duration duration})> contributions,
-  }) => _recordCreatorListeningBatch(
-    _CreatorInterest.circle,
-    batchId,
-    contributions,
-  );
-
-  Future<void> _recordCreatorListeningBatch(
-    _CreatorInterest kind,
-    String batchId,
-    List<({List<String> tags, Duration duration})> contributions,
-  ) async {
-    await ensureTagInterests();
-    await _mutateCreatorPreferences(
-      kind,
-      (state) => state.recordListeningBatch(batchId, contributions),
-      recommendationsOnly: true,
-    );
-  }
-
-  Future<void> ensureVoiceActorCatalog({bool force = false}) =>
-      _ensureCreatorCatalog(_CreatorInterest.voiceActor, force: force);
-
-  Future<void> ensureCircleCatalog({bool force = false}) =>
-      _ensureCreatorCatalog(_CreatorInterest.circle, force: force);
-
-  Future<void> _ensureCreatorCatalog(
-    _CreatorInterest kind, {
-    required bool force,
-  }) {
-    final pending = _creatorCatalogTasks[kind];
-    if (pending != null) return pending;
-    if (!force && _creatorPreferences(kind).catalogComplete) {
-      return ensureTagInterests();
-    }
-    late final Future<void> task;
-    task =
-        (() async {
-          final epoch = _runtimeCacheEpoch;
-          _creatorCatalogErrors.remove(kind);
-          try {
-            await initializeForVisiblePage();
-            await ensureTagInterests();
-            final entries = await (kind == _CreatorInterest.voiceActor
-                ? _remoteCatalogService.loadVoiceActorCatalog()
-                : _remoteCatalogService.loadCircleCatalog());
-            if (_disposed || epoch != _runtimeCacheEpoch) return;
-            await _mutateCreatorPreferences(
-              kind,
-              null,
-              catalog: entries,
-              expectedEpoch: epoch,
-            );
-          } catch (error) {
-            if (!_disposed && epoch == _runtimeCacheEpoch) {
-              _creatorCatalogErrors[kind] = error;
-            }
+        for (final entry in selections.entries) {
+          if (excluded) {
+            state.setExcluded(entry.key, entry.value);
+          } else {
+            state.setInterested(entry.key, entry.value);
           }
-        })().whenComplete(() {
-          if (identical(task, _creatorCatalogTasks[kind])) {
-            _creatorCatalogTasks.remove(kind);
-          }
-          notifyListeners();
-        });
-    _creatorCatalogTasks[kind] = task;
-    notifyListeners();
-    return task;
-  }
-
-  /// Commits one editor's changes together so a failed save leaves no partial selection.
-  Future<void> applyTagSelections({
-    required bool excluded,
-    required Map<String, bool> changes,
-  }) async {
-    if (changes.isEmpty) return;
-    final selections = Map<String, bool>.of(changes);
-    await ensureTagInterests();
-    await _mutateTagPreferences(
-      (state) {
-        _applySelections(state, selections, excluded: excluded);
+        }
         return true;
       },
       interruptRecommendations: true,
@@ -575,55 +436,95 @@ class AsmrLibraryController extends ChangeNotifier
     );
   }
 
-  Future<void> setTagExcluded(String key, bool excluded) =>
-      applyTagSelections(excluded: true, changes: {key: excluded});
-
   Future<void> recordTagListeningBatch({
     required String batchId,
     required List<({List<String> tags, Duration duration})> contributions,
-  }) async {
+  }) => _recordInterestListeningBatch(_InterestKind.tag, batchId, contributions);
+
+  Future<void> recordVoiceActorListeningBatch({
+    required String batchId,
+    required List<({List<String> tags, Duration duration})> contributions,
+  }) => _recordInterestListeningBatch(
+    _InterestKind.voiceActor,
+    batchId,
+    contributions,
+  );
+
+  Future<void> recordCircleListeningBatch({
+    required String batchId,
+    required List<({List<String> tags, Duration duration})> contributions,
+  }) => _recordInterestListeningBatch(
+    _InterestKind.circle,
+    batchId,
+    contributions,
+  );
+
+  Future<void> _recordInterestListeningBatch(
+    _InterestKind kind,
+    String batchId,
+    List<({List<String> tags, Duration duration})> contributions,
+  ) async {
     await ensureTagInterests();
-    await _mutateTagPreferences(
+    await _mutateInterestPreferences(
+      kind,
       (state) => state.recordListeningBatch(batchId, contributions),
       recommendationsOnly: true,
     );
   }
 
-  Future<void> recordTagListening({
-    required String batchId,
-    required List<String> tags,
-    required Duration duration,
-  }) => recordTagListeningBatch(
-    batchId: batchId,
-    contributions: [(tags: tags, duration: duration)],
-  );
+  Future<void> ensureTagCatalog({bool force = false}) =>
+      _ensureInterestCatalog(_InterestKind.tag, force: force);
 
-  Future<void> ensureTagCatalog({bool force = false}) {
-    final pending = _tagCatalogTask;
+  Future<void> ensureVoiceActorCatalog({bool force = false}) =>
+      _ensureInterestCatalog(_InterestKind.voiceActor, force: force);
+
+  Future<void> ensureCircleCatalog({bool force = false}) =>
+      _ensureInterestCatalog(_InterestKind.circle, force: force);
+
+  Future<void> _ensureInterestCatalog(
+    _InterestKind kind, {
+    required bool force,
+  }) {
+    final pending = _interestCatalogTasks[kind];
     if (pending != null) return pending;
-    if (!force && tagCatalogComplete) return ensureTagInterests();
+    if (!force && _interestPreferences(kind).catalogComplete) {
+      return ensureTagInterests();
+    }
     late final Future<void> task;
-    task = _loadTagCatalog().whenComplete(() {
-      if (identical(task, _tagCatalogTask)) _tagCatalogTask = null;
-      notifyListeners();
-    });
-    _tagCatalogTask = task;
+    task =
+        (() async {
+          final epoch = _runtimeCacheEpoch;
+          _interestCatalogErrors.remove(kind);
+          try {
+            await initializeForVisiblePage();
+            await ensureTagInterests();
+            final entries = await switch (kind) {
+              _InterestKind.tag => _remoteCatalogService.loadTagCatalog(),
+              _InterestKind.voiceActor =>
+                _remoteCatalogService.loadVoiceActorCatalog(),
+              _InterestKind.circle => _remoteCatalogService.loadCircleCatalog(),
+            };
+            if (_disposed || epoch != _runtimeCacheEpoch) return;
+            await _mutateInterestPreferences(
+              kind,
+              null,
+              catalog: entries,
+              expectedEpoch: epoch,
+            );
+          } catch (error) {
+            if (!_disposed && epoch == _runtimeCacheEpoch) {
+              _interestCatalogErrors[kind] = error;
+            }
+          }
+        })().whenComplete(() {
+          if (identical(task, _interestCatalogTasks[kind])) {
+            _interestCatalogTasks.remove(kind);
+          }
+          notifyListeners();
+        });
+    _interestCatalogTasks[kind] = task;
     notifyListeners();
     return task;
-  }
-
-  Future<void> _loadTagCatalog() async {
-    final epoch = _runtimeCacheEpoch;
-    _tagCatalogError = null;
-    try {
-      await initializeForVisiblePage();
-      await ensureTagInterests();
-      final tags = await _remoteCatalogService.loadTagCatalog();
-      if (_disposed || epoch != _runtimeCacheEpoch) return;
-      await _mutateTagPreferences(null, catalog: tags, expectedEpoch: epoch);
-    } catch (error) {
-      if (!_disposed && epoch == _runtimeCacheEpoch) _tagCatalogError = error;
-    }
   }
 
   Future<void> ensureTagInterests({List<MusicTrack>? localTracks}) async {
@@ -743,8 +644,8 @@ class AsmrLibraryController extends ChangeNotifier
     _invalidateSearchSuggestions();
     _remoteCatalogService.invalidateLocalTracksRead();
     _remoteCatalogService.clearMediaHostHealthCache();
-    _creatorCatalogTasks.clear();
-    _creatorCatalogErrors.clear();
+    _interestCatalogTasks.clear();
+    _interestCatalogErrors.clear();
     _tagInterestsTask = null;
     _runtimeCacheEpoch++;
     _contentEpoch++;
@@ -909,18 +810,10 @@ class AsmrLibraryController extends ChangeNotifier
     return name.trim().isEmpty ? '' : name;
   }
 
-  bool isLoadingCategory(AsmrCategoryType category) =>
-      _catalog.isLoading(category);
   bool hasLoadedCategory(AsmrCategoryType category) =>
       AsmrCategoryCatalog.isRemote(category)
       ? _catalog.hasLoaded(category)
       : _initialized;
-  bool isLoadingMoreCategory(AsmrCategoryType category) =>
-      _catalog.isLoadingMore(category);
-  bool hasMoreCategory(AsmrCategoryType category) => _catalog.hasMore(category);
-  int totalCountFor(AsmrCategoryType category) => _catalog.totalCount(category);
-  String activeQueryFor(AsmrCategoryType category) =>
-      _catalog.activeQuery(category);
   List<AsmrTrackFile>? trackTreeFor(String workKey) =>
       _workContent.cachedTrackTree(workKey);
 
@@ -1182,8 +1075,8 @@ class AsmrLibraryController extends ChangeNotifier
     _lastSyncError = null;
     _invalidateSearchSuggestions();
     _remoteCatalogService.invalidateLocalTracksRead();
-    _creatorCatalogTasks.clear();
-    _creatorCatalogErrors.clear();
+    _interestCatalogTasks.clear();
+    _interestCatalogErrors.clear();
     final pendingInitialize = _initializeTask;
     _initializeTask = null;
     _initialized = false;
@@ -1421,34 +1314,6 @@ class AsmrLibraryController extends ChangeNotifier
     return null;
   }
 
-  Future<void> refreshCategoryWithSync(
-    AsmrCategoryType category, {
-    String searchQuery = '',
-  }) async {
-    if (_catalog.errorFor(category) != null) {
-      _catalog.setOperationError(category, null);
-    }
-    if (isAsmrAccountLoggedIn) {
-      await syncAsmrAccount(force: true);
-      if (_syncPhase == AsmrSyncPhase.failed) {
-        _catalog.setOperationError(category, _lastSyncError);
-        return;
-      }
-    }
-    await refreshCategory(category, searchQuery: searchQuery);
-  }
-
-  Future<void> setVisibleCategories(List<AsmrCategoryType> categories) async {
-    final next = _sanitizeVisibleCategories(categories);
-    if (listEquals(next, _visibleCategories)) {
-      return;
-    }
-    _visibleCategories = next;
-    await _preferencesStore.saveVisibleCategories(next);
-    _bumpGlobalRevision();
-    notifyListeners();
-  }
-
   bool setPageLanguage(AppLanguage language) {
     if (_pageLanguage == language) return false;
     _pageLanguage = language;
@@ -1460,12 +1325,6 @@ class AsmrLibraryController extends ChangeNotifier
     if (_contentLanguage == nextLanguage) return false;
     _applyContentLanguage(nextLanguage);
     return true;
-  }
-
-  Future<void> setContentLanguage(AsmrContentLanguage language) {
-    return setContentLanguagePreference(
-      ContentLanguagePreference.fromAppLanguage(language.appLanguage),
-    );
   }
 
   Future<void> setContentLanguagePreference(
@@ -1666,20 +1525,6 @@ class AsmrLibraryController extends ChangeNotifier
       return _loadPlayableTracks(work, remainingRetries: remainingRetries - 1);
     }
     return _workContent.storePlayableTracks(work, tracks);
-  }
-
-  List<MusicTrack> buildPlayableTracksFromNode(
-    AsmrWork work,
-    AsmrTrackFile node,
-  ) {
-    if (node.isFolder) {
-      return flattenAsmrPlayableTracks(work, <AsmrTrackFile>[node]);
-    }
-    return flattenAsmrPlayableTracks(
-      work,
-      _workContent.cachedTrackTree(work.workKey) ?? <AsmrTrackFile>[node],
-      includeAudioNode: (candidate) => candidate.stableKey == node.stableKey,
-    );
   }
 
   @override
@@ -1946,25 +1791,6 @@ class AsmrLibraryController extends ChangeNotifier
 
   void _bumpGlobalRevision() {
     _globalRevision++;
-  }
-
-  static List<AsmrCategoryType> _sanitizeVisibleCategories(
-    List<AsmrCategoryType> categories,
-  ) {
-    final result = <AsmrCategoryType>[];
-    for (final category in categories) {
-      if (!kAsmrSelectableCategories.contains(category) ||
-          result.contains(category)) {
-        continue;
-      }
-      result.add(category);
-      if (result.length == 5) {
-        break;
-      }
-    }
-    return result.isEmpty
-        ? kDefaultVisibleAsmrCategories
-        : result.toList(growable: false);
   }
 
   @override

@@ -1,3 +1,4 @@
+import 'support/test_helpers.dart';
 import 'dart:async';
 
 import 'package:doujin_audio/app/localization/app_language_provider.dart';
@@ -144,10 +145,7 @@ void main() {
         );
         await tester.pumpWidget(const SizedBox());
       },
-      variant: const TargetPlatformVariant({
-        TargetPlatform.android,
-        TargetPlatform.windows,
-      }),
+      variant: kBothPlatforms,
     );
   }
 

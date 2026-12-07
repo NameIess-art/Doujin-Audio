@@ -1034,6 +1034,78 @@ class _SubtitleMenuSheetState extends ConsumerState<SubtitleMenuSheet> {
             width: 0.5,
           ),
         );
+        final disabledColor = cs.onSurface.withValues(alpha: 0.38);
+        Widget cardDivider() => Divider(
+          height: 1,
+          thickness: 0.5,
+          indent: 16,
+          endIndent: 16,
+          color: cs.outlineVariant.withValues(alpha: 0.35),
+        );
+        Widget switchTile({
+          required BorderRadius borderRadius,
+          required IconData icon,
+          required String title,
+          required bool value,
+          required VoidCallback onToggle,
+        }) => SwitchListTile(
+          shape: RoundedRectangleBorder(borderRadius: borderRadius),
+          secondary: Icon(
+            icon,
+            color: !hasSubtitle
+                ? disabledColor
+                : (value ? cs.primary : cs.onSurfaceVariant),
+          ),
+          title: Text(
+            title,
+            style: theme.textTheme.bodyLarge?.copyWith(
+              fontWeight: FontWeight.w600,
+              color: !hasSubtitle ? disabledColor : null,
+            ),
+          ),
+          value: value,
+          onChanged: !hasSubtitle
+              ? null
+              : (_) {
+                  AppInteractionFeedback.trigger(
+                    AppInteractionFeedbackType.selection,
+                  );
+                  onToggle();
+                },
+        );
+        Widget actionTile({
+          required Key key,
+          required bool enabled,
+          required IconData icon,
+          required String title,
+          required VoidCallback? onTap,
+          Widget? leadingOverride,
+          Widget? trailingOverride,
+          bool dimTrailingWhenDisabled = true,
+        }) => ListTile(
+          key: key,
+          enabled: enabled,
+          leading:
+              leadingOverride ??
+              Icon(icon, color: enabled ? cs.primary : disabledColor),
+          title: Text(
+            title,
+            style: theme.textTheme.bodyLarge?.copyWith(
+              fontWeight: FontWeight.w600,
+              color: enabled ? null : disabledColor,
+            ),
+          ),
+          trailing:
+              trailingOverride ??
+              Icon(
+                Icons.chevron_right_rounded,
+                size: 20,
+                color: !dimTrailingWhenDisabled || enabled
+                    ? null
+                    : disabledColor,
+              ),
+          onTap: enabled ? onTap : null,
+        );
         final selectionContent = !selectingFiles
             ? null
             : ColoredBox(
@@ -1071,28 +1143,16 @@ class _SubtitleMenuSheetState extends ConsumerState<SubtitleMenuSheet> {
                                 index < selectionFiles.length;
                                 index++
                               ) ...[
-                                if (index > 0)
-                                  Divider(
-                                    height: 1,
-                                    thickness: 0.5,
-                                    indent: 16,
-                                    endIndent: 16,
-                                    color: cs.outlineVariant.withValues(
-                                      alpha: 0.35,
-                                    ),
-                                  ),
+                                if (index > 0) cardDivider(),
                                 ListTile(
                                   key: subtitleFiles == null
                                       ? null
                                       : ValueKey(
-                                          selectionFiles[index]
-                                              .sourcePath,
+                                          selectionFiles[index].sourcePath,
                                         ),
                                   enabled:
-                                      subtitleFiles == null ||
-                                      !selectionBusy,
-                                  titleAlignment:
-                                      ListTileTitleAlignment.top,
+                                      subtitleFiles == null || !selectionBusy,
+                                  titleAlignment: ListTileTitleAlignment.top,
                                   leading: Icon(
                                     subtitleFiles != null
                                         ? Icons.subtitles_rounded
@@ -1101,15 +1161,13 @@ class _SubtitleMenuSheetState extends ConsumerState<SubtitleMenuSheet> {
                                   ),
                                   title: Text(
                                     selectionFiles[index].name,
-                                    style: theme.textTheme.bodyLarge
-                                        ?.copyWith(
-                                          fontWeight: FontWeight.w600,
-                                        ),
+                                    style: theme.textTheme.bodyLarge?.copyWith(
+                                      fontWeight: FontWeight.w600,
+                                    ),
                                   ),
                                   trailing:
                                       subtitleFiles != null &&
-                                          selectionFiles[index]
-                                                  .sourcePath ==
+                                          selectionFiles[index].sourcePath ==
                                               activeTrack?.sourcePath
                                       ? Icon(
                                           Icons.check_rounded,
@@ -1121,8 +1179,7 @@ class _SubtitleMenuSheetState extends ConsumerState<SubtitleMenuSheet> {
                                       : subtitleFiles != null
                                       ? () => _selectSubtitleFile(
                                           subtitles,
-                                          selectionFiles[index]
-                                              .sourcePath,
+                                          selectionFiles[index].sourcePath,
                                         )
                                       : () => _selectScriptFile(
                                           subtitles,
@@ -1157,377 +1214,197 @@ class _SubtitleMenuSheetState extends ConsumerState<SubtitleMenuSheet> {
                         Container(
                           decoration: cardDecoration,
                           child: Column(
-                      children: [
-                        SwitchListTile(
-                          shape: const RoundedRectangleBorder(
-                            borderRadius: BorderRadius.vertical(
-                              top: Radius.circular(16),
-                            ),
+                            children: [
+                              switchTile(
+                                borderRadius: const BorderRadius.vertical(
+                                  top: Radius.circular(16),
+                                ),
+                                icon: showSubtitles
+                                    ? Icons.subtitles_rounded
+                                    : Icons.subtitles_off_rounded,
+                                title: i18n.tr('turn_on_subtitle'),
+                                value: showSubtitles,
+                                onToggle: () => ref
+                                    .read(subtitleSettingsProvider.notifier)
+                                    .toggleShowSubtitles(widget.session.id),
+                              ),
+                              cardDivider(),
+                              switchTile(
+                                borderRadius: const BorderRadius.vertical(
+                                  bottom: Radius.circular(16),
+                                ),
+                                icon: globalSubtitles
+                                    ? Icons.layers_rounded
+                                    : Icons.layers_clear_rounded,
+                                title: i18n.tr('subtitle_global_display'),
+                                value: globalSubtitles,
+                                onToggle: () =>
+                                    widget.onToggleGlobalSubtitle?.call(),
+                              ),
+                            ],
                           ),
-                          secondary: Icon(
-                            showSubtitles
-                                ? Icons.subtitles_rounded
-                                : Icons.subtitles_off_rounded,
-                            color: !hasSubtitle
-                                ? cs.onSurface.withValues(alpha: 0.38)
-                                : (showSubtitles
-                                      ? cs.primary
-                                      : cs.onSurfaceVariant),
-                          ),
-                          title: Text(
-                            i18n.tr('turn_on_subtitle'),
-                            style: theme.textTheme.bodyLarge?.copyWith(
-                              fontWeight: FontWeight.w600,
-                              color: !hasSubtitle
-                                  ? cs.onSurface.withValues(alpha: 0.38)
-                                  : null,
-                            ),
-                          ),
-                          value: showSubtitles,
-                          onChanged: !hasSubtitle
-                              ? null
-                              : (_) {
-                                  AppInteractionFeedback.trigger(
-                                    AppInteractionFeedbackType.selection,
-                                  );
-                                  ref
-                                      .read(subtitleSettingsProvider.notifier)
-                                      .toggleShowSubtitles(widget.session.id);
-                                },
                         ),
-                        Divider(
-                          height: 1,
-                          thickness: 0.5,
-                          indent: 16,
-                          endIndent: 16,
-                          color: cs.outlineVariant.withValues(alpha: 0.35),
-                        ),
-                        SwitchListTile(
-                          shape: const RoundedRectangleBorder(
-                            borderRadius: BorderRadius.vertical(
-                              bottom: Radius.circular(16),
-                            ),
-                          ),
-                          secondary: Icon(
-                            globalSubtitles
-                                ? Icons.layers_rounded
-                                : Icons.layers_clear_rounded,
-                            color: !hasSubtitle
-                                ? cs.onSurface.withValues(alpha: 0.38)
-                                : (globalSubtitles
-                                      ? cs.primary
-                                      : cs.onSurfaceVariant),
-                          ),
-                          title: Text(
-                            i18n.tr('subtitle_global_display'),
-                            style: theme.textTheme.bodyLarge?.copyWith(
-                              fontWeight: FontWeight.w600,
-                              color: !hasSubtitle
-                                  ? cs.onSurface.withValues(alpha: 0.38)
-                                  : null,
-                            ),
-                          ),
-                          value: globalSubtitles,
-                          onChanged: !hasSubtitle
-                              ? null
-                              : (_) {
-                                  AppInteractionFeedback.trigger(
-                                    AppInteractionFeedbackType.selection,
-                                  );
-                                  widget.onToggleGlobalSubtitle?.call();
-                                },
-                        ),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(height: 12),
+                        const SizedBox(height: 12),
 
-                  // Import Subtitle Card
-                  Container(
-                    clipBehavior: Clip.antiAlias,
-                    decoration: BoxDecoration(
-                      color: cs.surfaceContainerHighest.withValues(alpha: 0.45),
-                      borderRadius: BorderRadius.circular(16),
-                      border: Border.all(
-                        color: cs.outlineVariant.withValues(alpha: 0.35),
-                        width: 0.5,
-                      ),
-                    ),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        ListTile(
-                          key: const ValueKey('subtitle_select_tile'),
-                          enabled: selectionEnabled,
-                          leading: _subtitleBusy
-                              ? const SizedBox(
-                                  width: 24,
-                                  height: 24,
-                                  child: CircularProgressIndicator(
-                                    strokeWidth: 2.5,
-                                  ),
-                                )
-                              : Icon(
-                                  Icons.subtitles_rounded,
-                                  color: selectionEnabled
-                                      ? cs.primary
-                                      : cs.onSurface.withValues(alpha: 0.38),
-                                ),
-                          title: Text(
-                            i18n.tr('subtitle_select'),
-                            style: theme.textTheme.bodyLarge?.copyWith(
-                              fontWeight: FontWeight.w600,
-                              color: selectionEnabled
-                                  ? null
-                                  : cs.onSurface.withValues(alpha: 0.38),
-                            ),
-                          ),
-                          trailing: const Icon(
-                            Icons.chevron_right_rounded,
-                            size: 20,
-                          ),
-                          onTap: selectionEnabled
-                              ? () => _pickExistingSubtitle(subtitles)
-                              : null,
-                        ),
-                        Divider(
-                          height: 1,
-                          thickness: 0.5,
-                          indent: 16,
-                          endIndent: 16,
-                          color: cs.outlineVariant.withValues(alpha: 0.35),
-                        ),
-                        ListTile(
-                          key: const ValueKey('subtitle_import_tile'),
-                          enabled: importEnabled,
-                          leading: _importingSubtitleFile
-                              ? SizedBox(
-                                  width: 24,
-                                  height: 24,
-                                  child: CircularProgressIndicator(
-                                    strokeWidth: 2.5,
-                                    color: cs.primary,
-                                  ),
-                                )
-                              : Icon(
-                                  Icons.upload_file_rounded,
-                                  color: importEnabled
-                                      ? cs.primary
-                                      : cs.onSurface.withValues(alpha: 0.38),
-                                ),
-                          title: Text(
-                            i18n.tr('import_subtitle'),
-                            style: theme.textTheme.bodyLarge?.copyWith(
-                              fontWeight: FontWeight.w600,
-                              color: importEnabled
-                                  ? null
-                                  : cs.onSurface.withValues(alpha: 0.38),
-                            ),
-                          ),
-                          trailing: Icon(
-                            Icons.chevron_right_rounded,
-                            size: 20,
-                            color: importEnabled
-                                ? null
-                                : cs.onSurface.withValues(alpha: 0.38),
-                          ),
-                          onTap: !importEnabled
-                              ? null
-                              : () => _pickSubtitleFile(context, subtitles),
-                        ),
-                        Divider(
-                          height: 1,
-                          thickness: 0.5,
-                          indent: 16,
-                          endIndent: 16,
-                          color: cs.outlineVariant.withValues(alpha: 0.35),
-                        ),
-                        ListTile(
-                          key: const ValueKey('subtitle_transcribe_tile'),
-                          enabled: generateEnabled,
-                          leading: Icon(
-                            Icons.graphic_eq_rounded,
-                            color: generateEnabled
-                                ? cs.primary
-                                : cs.onSurface.withValues(alpha: 0.38),
-                          ),
-                          title: Text(
-                            i18n.tr('subtitle_transcribe_generate'),
-                            style: theme.textTheme.bodyLarge?.copyWith(
-                              fontWeight: FontWeight.w600,
-                              color: generateEnabled
-                                  ? null
-                                  : cs.onSurface.withValues(alpha: 0.38),
-                            ),
-                          ),
-                          trailing: _checkingModelKey == 'transcribe'
-                              ? const SizedBox(
-                                  width: 20,
-                                  height: 20,
-                                  child: CircularProgressIndicator(
-                                    strokeWidth: 2,
-                                  ),
-                                )
-                              : Icon(
-                                  Icons.chevron_right_rounded,
-                                  size: 20,
-                                  color: generateEnabled
-                                      ? null
-                                      : cs.onSurface.withValues(alpha: 0.38),
-                                ),
-                          onTap: generateEnabled
-                              ? () => _transcribeAudio(subtitles)
-                              : null,
-                        ),
-                        Divider(
-                          height: 1,
-                          thickness: 0.5,
-                          indent: 16,
-                          endIndent: 16,
-                          color: cs.outlineVariant.withValues(alpha: 0.35),
-                        ),
-                        ListTile(
-                          key: const ValueKey('subtitle_script_tile'),
-                          enabled: generateEnabled,
-                          leading: Icon(
-                            Icons.auto_awesome_rounded,
-                            color: generateEnabled
-                                ? cs.primary
-                                : cs.onSurface.withValues(alpha: 0.38),
-                          ),
-                          title: Text(
-                            i18n.tr('subtitle_script_generate'),
-                            style: theme.textTheme.bodyLarge?.copyWith(
-                              fontWeight: FontWeight.w600,
-                              color: generateEnabled
-                                  ? null
-                                  : cs.onSurface.withValues(alpha: 0.38),
-                            ),
-                          ),
-                          trailing: _checkingModelKey == 'script'
-                              ? const SizedBox(
-                                  width: 20,
-                                  height: 20,
-                                  child: CircularProgressIndicator(
-                                    strokeWidth: 2,
-                                  ),
-                                )
-                              : Icon(
-                                  Icons.chevron_right_rounded,
-                                  size: 20,
-                                  color: generateEnabled
-                                      ? null
-                                      : cs.onSurface.withValues(alpha: 0.38),
-                                ),
-                          onTap: generateEnabled ? _pickScriptFile : null,
-                        ),
-                        Divider(
-                          height: 1,
-                          thickness: 0.5,
-                          indent: 16,
-                          endIndent: 16,
-                          color: cs.outlineVariant.withValues(alpha: 0.35),
-                        ),
-                        ListTile(
-                          key: const ValueKey('subtitle_translate_tile'),
-                          enabled: translateEnabled,
-                          leading: Icon(
-                            Icons.translate_rounded,
-                            color: translateEnabled
-                                ? cs.primary
-                                : cs.onSurface.withValues(alpha: 0.38),
-                          ),
-                          title: Text(
-                            i18n.tr('subtitle_translate'),
-                            style: theme.textTheme.bodyLarge?.copyWith(
-                              fontWeight: FontWeight.w600,
-                              color: translateEnabled
-                                  ? null
-                                  : cs.onSurface.withValues(alpha: 0.38),
-                            ),
-                          ),
-                          trailing: Icon(
-                            Icons.chevron_right_rounded,
-                            size: 20,
-                            color: translateEnabled
-                                ? null
-                                : cs.onSurface.withValues(alpha: 0.38),
-                          ),
-                          onTap: translateEnabled
-                              ? () => _translateSubtitle(subtitleLanguage)
-                              : null,
-                        ),
-                        if (generationJob != null) ...[
-                          Divider(
-                            height: 1,
-                            thickness: 0.5,
-                            indent: 16,
-                            endIndent: 16,
-                            color: cs.outlineVariant.withValues(alpha: 0.35),
-                          ),
-                          ListTile(
-                            key: const ValueKey(
-                              'subtitle_generation_status_tile',
-                            ),
-                            leading: const Icon(Icons.pending_actions_rounded),
-                            title: Text(i18n.tr('subtitle_generation_status')),
-                            subtitle: Text(switch (generationJob.status) {
-                              SubtitleGenerationStatus.completed => i18n.tr(
-                                'subtitle_generation_ready',
+                        // Import Subtitle Card
+                        Container(
+                          clipBehavior: Clip.antiAlias,
+                          decoration: cardDecoration,
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              actionTile(
+                                key: const ValueKey('subtitle_select_tile'),
+                                enabled: selectionEnabled,
+                                icon: Icons.subtitles_rounded,
+                                title: i18n.tr('subtitle_select'),
+                                dimTrailingWhenDisabled: false,
+                                leadingOverride: _subtitleBusy
+                                    ? const SizedBox(
+                                        width: 24,
+                                        height: 24,
+                                        child: CircularProgressIndicator(
+                                          strokeWidth: 2.5,
+                                        ),
+                                      )
+                                    : null,
+                                onTap: () => _pickExistingSubtitle(subtitles),
                               ),
-                              SubtitleGenerationStatus.noMatch => i18n.tr(
-                                generationJob.kind ==
-                                        SubtitleDraftKind.transcription
-                                    ? 'subtitle_no_speech_detected'
-                                    : 'subtitle_no_reliable_match',
+                              cardDivider(),
+                              actionTile(
+                                key: const ValueKey('subtitle_import_tile'),
+                                enabled: importEnabled,
+                                icon: Icons.upload_file_rounded,
+                                title: i18n.tr('import_subtitle'),
+                                leadingOverride: _importingSubtitleFile
+                                    ? SizedBox(
+                                        width: 24,
+                                        height: 24,
+                                        child: CircularProgressIndicator(
+                                          strokeWidth: 2.5,
+                                          color: cs.primary,
+                                        ),
+                                      )
+                                    : null,
+                                onTap: () =>
+                                    _pickSubtitleFile(context, subtitles),
                               ),
-                              SubtitleGenerationStatus.cancelled => i18n.tr(
-                                'subtitle_task_cancelled',
+                              cardDivider(),
+                              actionTile(
+                                key: const ValueKey('subtitle_transcribe_tile'),
+                                enabled: generateEnabled,
+                                icon: Icons.graphic_eq_rounded,
+                                title: i18n.tr('subtitle_transcribe_generate'),
+                                trailingOverride:
+                                    _checkingModelKey == 'transcribe'
+                                    ? const SizedBox(
+                                        width: 20,
+                                        height: 20,
+                                        child: CircularProgressIndicator(
+                                          strokeWidth: 2,
+                                        ),
+                                      )
+                                    : null,
+                                onTap: () => _transcribeAudio(subtitles),
                               ),
-                              SubtitleGenerationStatus.failed => i18n.tr(
-                                'subtitle_task_failed',
+                              cardDivider(),
+                              actionTile(
+                                key: const ValueKey('subtitle_script_tile'),
+                                enabled: generateEnabled,
+                                icon: Icons.auto_awesome_rounded,
+                                title: i18n.tr('subtitle_script_generate'),
+                                trailingOverride: _checkingModelKey == 'script'
+                                    ? const SizedBox(
+                                        width: 20,
+                                        height: 20,
+                                        child: CircularProgressIndicator(
+                                          strokeWidth: 2,
+                                        ),
+                                      )
+                                    : null,
+                                onTap: _pickScriptFile,
                               ),
-                              SubtitleGenerationStatus.running =>
-                                generationJob.progress?.message.isNotEmpty ==
-                                        true
-                                    ? generationJob.progress!.message
-                                    : i18n.tr('subtitle_generating'),
-                            }),
-                            trailing: const Icon(Icons.chevron_right_rounded),
-                            onTap: () => _showGeneration(subtitles),
+                              cardDivider(),
+                              actionTile(
+                                key: const ValueKey('subtitle_translate_tile'),
+                                enabled: translateEnabled,
+                                icon: Icons.translate_rounded,
+                                title: i18n.tr('subtitle_translate'),
+                                onTap: () =>
+                                    _translateSubtitle(subtitleLanguage),
+                              ),
+                              if (generationJob != null) ...[
+                                cardDivider(),
+                                ListTile(
+                                  key: const ValueKey(
+                                    'subtitle_generation_status_tile',
+                                  ),
+                                  leading: const Icon(
+                                    Icons.pending_actions_rounded,
+                                  ),
+                                  title: Text(
+                                    i18n.tr('subtitle_generation_status'),
+                                  ),
+                                  subtitle: Text(switch (generationJob.status) {
+                                    SubtitleGenerationStatus.completed =>
+                                      i18n.tr('subtitle_generation_ready'),
+                                    SubtitleGenerationStatus.noMatch => i18n.tr(
+                                      generationJob.kind ==
+                                              SubtitleDraftKind.transcription
+                                          ? 'subtitle_no_speech_detected'
+                                          : 'subtitle_no_reliable_match',
+                                    ),
+                                    SubtitleGenerationStatus.cancelled =>
+                                      i18n.tr('subtitle_task_cancelled'),
+                                    SubtitleGenerationStatus.failed => i18n.tr(
+                                      'subtitle_task_failed',
+                                    ),
+                                    SubtitleGenerationStatus.running =>
+                                      generationJob
+                                                  .progress
+                                                  ?.message
+                                                  .isNotEmpty ==
+                                              true
+                                          ? generationJob.progress!.message
+                                          : i18n.tr('subtitle_generating'),
+                                  }),
+                                  trailing: const Icon(
+                                    Icons.chevron_right_rounded,
+                                  ),
+                                  onTap: () => _showGeneration(subtitles),
+                                ),
+                              ],
+                            ],
                           ),
-                        ],
-                      ],
-                    ),
-                  ),
-                  const SizedBox(height: 12),
+                        ),
+                        const SizedBox(height: 12),
 
-                  ListTile(
-                    key: const ValueKey('subtitle_edit_tile'),
-                    enabled: canEditSubtitle,
-                    tileColor: cs.surfaceContainerHighest.withValues(
-                      alpha: 0.45,
-                    ),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(16),
-                    ),
-                    leading: Icon(
-                      Icons.edit_note_rounded,
-                      color: canEditSubtitle
-                          ? cs.primary
-                          : cs.onSurface.withValues(alpha: 0.38),
-                    ),
-                    title: Text(i18n.tr('subtitle_edit')),
-                    trailing: const Icon(Icons.chevron_right_rounded),
-                    onTap: !canEditSubtitle
-                        ? null
-                        : () => Navigator.of(context).push(
-                            buildAppPageRoute<void>(
-                              context: context,
-                              child: SubtitleEditorPage(trackPath: trackPath),
-                            ),
+                        ListTile(
+                          key: const ValueKey('subtitle_edit_tile'),
+                          enabled: canEditSubtitle,
+                          tileColor: cs.surfaceContainerHighest.withValues(
+                            alpha: 0.45,
                           ),
-                  ),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(16),
+                          ),
+                          leading: Icon(
+                            Icons.edit_note_rounded,
+                            color: canEditSubtitle ? cs.primary : disabledColor,
+                          ),
+                          title: Text(i18n.tr('subtitle_edit')),
+                          trailing: const Icon(Icons.chevron_right_rounded),
+                          onTap: !canEditSubtitle
+                              ? null
+                              : () => Navigator.of(context).push(
+                                  buildAppPageRoute<void>(
+                                    context: context,
+                                    child: SubtitleEditorPage(
+                                      trackPath: trackPath,
+                                    ),
+                                  ),
+                                ),
+                        ),
                       ],
                     ),
                   ),
@@ -1536,14 +1413,7 @@ class _SubtitleMenuSheetState extends ConsumerState<SubtitleMenuSheet> {
                   // Subtitle Sync Controls Card
                   Container(
                     padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
-                    decoration: BoxDecoration(
-                      color: cs.surfaceContainerHighest.withValues(alpha: 0.45),
-                      borderRadius: BorderRadius.circular(16),
-                      border: Border.all(
-                        color: cs.outlineVariant.withValues(alpha: 0.35),
-                        width: 0.5,
-                      ),
-                    ),
+                    decoration: cardDecoration,
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [

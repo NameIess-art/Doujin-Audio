@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart' show defaultTargetPlatform;
@@ -17,7 +16,6 @@ import 'package:doujin_audio/core/widgets/app_dialog.dart';
 import 'package:doujin_audio/core/widgets/app_entry_ink_well.dart';
 import 'package:doujin_audio/core/widgets/app_transitions.dart';
 import 'package:doujin_audio/core/widgets/unified_dropdown.dart';
-import 'package:doujin_audio/core/widgets/operation_feedback.dart';
 import 'package:doujin_audio/core/widgets/subtitle_window_visual.dart';
 import 'package:doujin_audio/app/state/subtitle_settings_provider.dart';
 import 'package:doujin_audio/features/settings/application/settings_repository.dart';
@@ -110,10 +108,7 @@ void main() {
       expect(tester.widget<ListTile>(row).enabled, isTrue);
       await tester.pumpWidget(const SizedBox.shrink());
     },
-    variant: const TargetPlatformVariant({
-      TargetPlatform.android,
-      TargetPlatform.windows,
-    }),
+    variant: kBothPlatforms,
   );
 
   testWidgets(
@@ -164,7 +159,7 @@ void main() {
       );
       await tester.pumpWidget(const SizedBox.shrink());
     },
-    variant: TargetPlatformVariant.only(TargetPlatform.android),
+    variant: kAndroidPlatform,
   );
 
   testWidgets(
@@ -176,7 +171,6 @@ void main() {
       final i18n = fixture.languageProvider;
       expect(find.byType(TopPageHeader), findsOneWidget);
       expect(find.text(i18n.tr('section_common')), findsOneWidget);
-      expect(find.byType(OperationSkeletonList), findsNothing);
       await tester.pumpAndSettle();
       final homeController = tester
           .widget<ListView>(find.byType(ListView))
@@ -190,10 +184,8 @@ void main() {
       await tester.pump();
       expect(find.text(i18n.tr('section_common')), findsWidgets);
       expect(find.text(i18n.tr('interface_language')), findsOneWidget);
-      expect(find.byType(OperationSkeletonList), findsNothing);
       await tester.pump(const Duration(milliseconds: 120));
       expect(find.text(i18n.tr('interface_language')), findsOneWidget);
-      expect(find.byType(OperationSkeletonList), findsNothing);
       await tester.pumpAndSettle();
       expect(find.text(i18n.tr('interface_language')), findsOneWidget);
       final list = find.byType(ListView);
@@ -229,19 +221,13 @@ void main() {
       expect(find.text(i18n.tr('section_common')), findsOneWidget);
       await tester.pumpWidget(const SizedBox.shrink());
     },
-    variant: const TargetPlatformVariant({
-      TargetPlatform.android,
-      TargetPlatform.windows,
-    }),
+    variant: kBothPlatforms,
   );
 
   testWidgets(
     'settings main title scrolls away with the categories',
     (tester) async {
-      tester.view.physicalSize = const Size(450, 360);
-      tester.view.devicePixelRatio = 1;
-      addTearDown(tester.view.resetPhysicalSize);
-      addTearDown(tester.view.resetDevicePixelRatio);
+      setTestViewport(tester, const Size(450, 360));
       final fixture = AppRuntimeWidgetTestFixture();
       addTearDown(fixture.dispose);
       await tester.pumpWidget(fixture.build(const SettingsTab()));
@@ -265,10 +251,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(tester.getTopLeft(capsule).dy, capsuleTop);
     },
-    variant: const TargetPlatformVariant({
-      TargetPlatform.android,
-      TargetPlatform.windows,
-    }),
+    variant: kBothPlatforms,
   );
 
   testWidgets(
@@ -310,7 +293,7 @@ void main() {
       await tester.pumpWidget(const SizedBox.shrink());
       await tester.pump(const Duration(seconds: 1));
     },
-    variant: TargetPlatformVariant.only(TargetPlatform.windows),
+    variant: kWindowsPlatform,
   );
 
   testWidgets(
@@ -345,7 +328,7 @@ void main() {
         await tester.pumpAndSettle();
       }
     },
-    variant: TargetPlatformVariant.only(TargetPlatform.windows),
+    variant: kWindowsPlatform,
   );
 
   testWidgets('settings opens categorized secondary pages', (tester) async {
@@ -729,10 +712,7 @@ void main() {
 
       expect(find.text(i18n.tr('section_language')), findsNothing);
     },
-    variant: const TargetPlatformVariant({
-      TargetPlatform.android,
-      TargetPlatform.windows,
-    }),
+    variant: kBothPlatforms,
   );
 
   testWidgets(
@@ -819,10 +799,7 @@ void main() {
       // Source saves await a queue seeded by the constructor. Keep that queue
       // in the same real async zone as the file I/O used to configure sources.
       final (syncService, remoteLibrary) = (await tester.runAsync(() async {
-        final temp = await Directory.systemTemp.createTemp(
-          'webdav_sync_settings_',
-        );
-        addTearDown(() => temp.delete(recursive: true));
+        final temp = await createTempTestDir('webdav_sync_settings_');
         final syncService = CrossPlatformSyncService(
           webDavClientFactory: ({required baseUri, username, password}) {
             syncAttempts.add((baseUri, username, password));
@@ -943,10 +920,7 @@ void main() {
       await tester.pumpWidget(const SizedBox.shrink());
     },
     timeout: const Timeout(Duration(seconds: 30)),
-    variant: const TargetPlatformVariant({
-      TargetPlatform.android,
-      TargetPlatform.windows,
-    }),
+    variant: kBothPlatforms,
   );
 
   testWidgets(
@@ -1200,10 +1174,7 @@ void main() {
       expect(tester.takeException(), isNull);
       await tester.pumpWidget(const SizedBox.shrink());
     },
-    variant: const TargetPlatformVariant({
-      TargetPlatform.android,
-      TargetPlatform.windows,
-    }),
+    variant: kBothPlatforms,
   );
 
   testWidgets('ASMR folder name reorder keeps tap identity', (tester) async {
@@ -1420,10 +1391,7 @@ void main() {
         await tester.pumpAndSettle();
       }
     },
-    variant: const TargetPlatformVariant({
-      TargetPlatform.android,
-      TargetPlatform.windows,
-    }),
+    variant: kBothPlatforms,
   );
 
   testWidgets(
@@ -1528,10 +1496,7 @@ void main() {
         await tester.pumpAndSettle();
       }
     },
-    variant: const TargetPlatformVariant({
-      TargetPlatform.android,
-      TargetPlatform.windows,
-    }),
+    variant: kBothPlatforms,
   );
 
   testWidgets('settings home uses transparent separated category rows', (
@@ -1664,10 +1629,7 @@ void main() {
       final preferences = await SharedPreferences.getInstance();
       expect(preferences.getString('subtitle_font_family'), 'monospace');
     },
-    variant: const TargetPlatformVariant({
-      TargetPlatform.android,
-      TargetPlatform.windows,
-    }),
+    variant: kBothPlatforms,
   );
 
   testWidgets(
@@ -1717,10 +1679,7 @@ void main() {
       final preferences = await SharedPreferences.getInstance();
       expect(preferences.getString('subtitle_font_color'), 'ff00ffff');
     },
-    variant: const TargetPlatformVariant({
-      TargetPlatform.android,
-      TargetPlatform.windows,
-    }),
+    variant: kBothPlatforms,
   );
 
   for (final finish in ['release', 'close', 'background']) {
@@ -1785,10 +1744,7 @@ void main() {
         );
         await tester.pumpWidget(const SizedBox.shrink());
       },
-      variant: const TargetPlatformVariant({
-        TargetPlatform.android,
-        TargetPlatform.windows,
-      }),
+      variant: kBothPlatforms,
     );
   }
 
@@ -2086,10 +2042,7 @@ void main() {
       expect(find.text('播放页模糊背景'), findsNothing);
       expect(find.text(i18n.tr('subtitle_window_settings')), findsOneWidget);
     },
-    variant: const TargetPlatformVariant({
-      TargetPlatform.android,
-      TargetPlatform.windows,
-    }),
+    variant: kBothPlatforms,
   );
 
   testWidgets(
@@ -2149,10 +2102,7 @@ void main() {
       expect(preferences.getBool('barGlassEnabled'), isFalse);
       expect(titleBlur, findsNothing);
     },
-    variant: const TargetPlatformVariant({
-      TargetPlatform.android,
-      TargetPlatform.windows,
-    }),
+    variant: kBothPlatforms,
   );
 
   testWidgets('appearance offers the 1200px cover resolution', (tester) async {
@@ -2233,10 +2183,7 @@ void main() {
       expect(find.text('封面图片显示'), findsNothing);
       expect(find.byIcon(Icons.aspect_ratio_rounded), findsNothing);
     },
-    variant: const TargetPlatformVariant({
-      TargetPlatform.android,
-      TargetPlatform.windows,
-    }),
+    variant: kBothPlatforms,
   );
 
   testWidgets(
@@ -2278,10 +2225,7 @@ void main() {
         WorkLibraryDisplayMode.grid,
       );
     },
-    variant: const TargetPlatformVariant({
-      TargetPlatform.android,
-      TargetPlatform.windows,
-    }),
+    variant: kBothPlatforms,
   );
 
   testWidgets('appearance toggles own cover preference', (tester) async {
@@ -2552,10 +2496,7 @@ void main() {
         }
       }
     },
-    variant: const TargetPlatformVariant({
-      TargetPlatform.android,
-      TargetPlatform.windows,
-    }),
+    variant: kBothPlatforms,
   );
 
   testWidgets('playback setting reports a rejected save', (tester) async {
@@ -2789,7 +2730,7 @@ void main() {
       expect(IconTheme.of(tester.element(arrowFinder)).color, restArrow);
       await mouse.removePointer();
     },
-    variant: TargetPlatformVariant.only(TargetPlatform.windows),
+    variant: kWindowsPlatform,
   );
 }
 

@@ -436,56 +436,53 @@ extension _TimerTabBody on _TimerTabState {
                     ),
                     physics: const ClampingScrollPhysics(),
                     children: [
-                      if (!showCompactOnly) ...[
-                        Wrap(
-                          spacing: 8,
-                          runSpacing: 8,
-                          children: [
-                            Consumer(
-                              builder: (context, ref, _) {
-                                final remaining =
-                                    ref.watch(
-                                      timerStateProvider.select(
-                                        (state) => state.value?.remaining,
-                                      ),
-                                    ) ??
-                                    ref
-                                        .read(timerFacadeProvider)
-                                        .state
-                                        .remaining;
-                                final duration =
-                                    remaining ?? timerSlice.duration;
-                                if (duration != null) {
-                                  return _TimerSummaryChip(
-                                    icon: Icons.timer_outlined,
-                                    text: _fmtDuration(duration),
-                                  );
-                                }
-                                return ValueListenableBuilder<Duration>(
-                                  valueListenable: _durationDraft,
-                                  builder: (_, draft, _) => _TimerSummaryChip(
-                                    icon: Icons.timer_outlined,
-                                    text: _fmtDuration(draft),
-                                  ),
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 8,
+                        children: [
+                          Consumer(
+                            builder: (context, ref, _) {
+                              final remaining =
+                                  ref.watch(
+                                    timerStateProvider.select(
+                                      (state) => state.value?.remaining,
+                                    ),
+                                  ) ??
+                                  ref
+                                      .read(timerFacadeProvider)
+                                      .state
+                                      .remaining;
+                              final duration =
+                                  remaining ?? timerSlice.duration;
+                              if (duration != null) {
+                                return _TimerSummaryChip(
+                                  icon: Icons.timer_outlined,
+                                  text: _fmtDuration(duration),
                                 );
-                              },
-                            ),
-                            _TimerSummaryChip(
-                              icon: summaryMode == TimerMode.manual
-                                  ? Icons.play_arrow_rounded
-                                  : Icons.sensors_rounded,
-                              text: draftModeTitle,
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 14),
-                      ],
+                              }
+                              return ValueListenableBuilder<Duration>(
+                                valueListenable: _durationDraft,
+                                builder: (_, draft, _) => _TimerSummaryChip(
+                                  icon: Icons.timer_outlined,
+                                  text: _fmtDuration(draft),
+                                ),
+                              );
+                            },
+                          ),
+                          _TimerSummaryChip(
+                            icon: summaryMode == TimerMode.manual
+                                ? Icons.play_arrow_rounded
+                                : Icons.sensors_rounded,
+                            text: draftModeTitle,
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 14),
                       AppDeferredFade(
                         visible:
-                            !showCompactOnly &&
-                            (timerActive ||
-                                timerExpired ||
-                                timerWaitingTrigger),
+                            timerActive ||
+                            timerExpired ||
+                            timerWaitingTrigger,
                         child: Column(
                           children: [
                             _CountdownCard(
@@ -502,8 +499,7 @@ extension _TimerTabBody on _TimerTabState {
                       ),
                       AppDeferredFade(
                         visible:
-                            !showCompactOnly &&
-                            (timerConfigured || timerSlice.autoResumeEnabled),
+                            timerConfigured || timerSlice.autoResumeEnabled,
                         child: Column(
                           children: [
                             if (defaultTargetPlatform != TargetPlatform.windows)
@@ -513,19 +509,17 @@ extension _TimerTabBody on _TimerTabState {
                         ),
                       ),
                       AppDeferredFade(
-                        visible:
-                            showCompactOnly ||
-                            (!timerActive && !timerWaitingTrigger),
+                        visible: !timerActive && !timerWaitingTrigger,
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: [
                             buildConfiguratorSection(compactMode: false),
-                            if (!showCompactOnly) const SizedBox(height: 14),
+                            const SizedBox(height: 14),
                           ],
                         ),
                       ),
                       AppDeferredFade(
-                        visible: !showCompactOnly && timerConfigured,
+                        visible: timerConfigured,
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: [
@@ -545,7 +539,7 @@ extension _TimerTabBody on _TimerTabState {
                         ),
                       ),
                       AppDeferredFade(
-                        visible: !showCompactOnly && timerConfigured,
+                        visible: timerConfigured,
                         child: _TimerPanelCard(
                           child: Theme(
                             data: AppEntryInkWell.entryTheme(context),
@@ -674,7 +668,7 @@ extension _TimerTabBody on _TimerTabState {
                         ),
                       ),
                       AppDeferredFade(
-                        visible: !showCompactOnly && !timerConfigured,
+                        visible: !timerConfigured,
                         child: Center(
                           child: Padding(
                             padding: const EdgeInsets.symmetric(horizontal: 28),
@@ -688,7 +682,7 @@ extension _TimerTabBody on _TimerTabState {
                     ],
                   ).withWindowsSmoothScroll(),
                 ),
-                if (widget.showHeader && !showCompactOnly)
+                if (widget.showHeader)
                   Positioned(
                     top: 0,
                     left: 0,

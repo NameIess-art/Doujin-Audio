@@ -27,6 +27,7 @@ import 'native_playback_bridge.dart';
 import 'playback_command_port.dart';
 import 'playback_command_runner.dart';
 import 'playback_seek_dispatcher.dart';
+import 'playback_session_launcher.dart';
 
 part 'playback_native_state_coordinator.dart';
 part 'playback_session_persistence_coordinator.dart';
@@ -57,7 +58,7 @@ typedef RemotePlaybackProgressWriter =
     });
 
 /// Owns playback sessions and the platform playback runtime.
-final class PlaybackFacade {
+final class PlaybackFacade implements PlaybackSessionLauncher {
   PlaybackFacade({
     required this.databaseRepository,
     required this.nativeRepository,
@@ -325,41 +326,6 @@ final class PlaybackFacade {
         : const <String>{};
     return {...stored, ...persistedContentUris};
   }
-
-  Future<bool> ensureSessionQueueLoaded(String sessionId) =>
-      PlaybackSessionPersistenceCoordinator(
-        this,
-      ).ensureSessionQueueLoaded(sessionId);
-
-  Future<void> addPlaybackQueueEntries(
-    String sessionId,
-    List<PlaybackQueueEntry> entries,
-  ) => PlaybackQueuePathCoordinator(
-    this,
-  ).addPlaybackQueueEntries(sessionId, entries);
-
-  Future<PlaybackQueueEntry?> loadQueueEntry(
-    String sessionId,
-    String entryId,
-  ) => PlaybackSessionPersistenceCoordinator(
-    this,
-  ).loadQueueEntry(sessionId, entryId);
-
-  Future<List<MusicTrack>?> resolveQueueEntryTracksForEdit(
-    String sessionId,
-    PlaybackQueueEntry snapshot,
-    List<int> trackIndices,
-  ) => PlaybackSessionPersistenceCoordinator(
-    this,
-  ).resolveQueueEntryTracksForEdit(sessionId, snapshot, trackIndices);
-
-  Future<List<PlaybackQueueEntryPreview>> loadQueueEntryPreviews(
-    String sessionId, {
-    required int start,
-    required int limit,
-  }) => PlaybackSessionPersistenceCoordinator(
-    this,
-  ).loadQueueEntryPreviews(sessionId, start: start, limit: limit);
 
   void attachSessionRuntime({
     required void Function(PlaybackSession session) onSessionRegistered,
@@ -875,12 +841,6 @@ final class PlaybackFacade {
     );
   }
 
-  /// Bucket width currently used to decide whether a position is worth writing.
-  int get positionBucketSeconds =>
-      PlaybackSessionPersistenceCoordinator(this).positionBucketSeconds;
-  void setBackgroundMode(bool value) =>
-      PlaybackSessionPersistenceCoordinator(this).setBackgroundMode(value);
-
   bool hasSessionAdjacentTrack(String sessionId, {required bool forward}) {
     final session = _service.sessions[sessionId];
     return session != null &&
@@ -902,38 +862,6 @@ final class PlaybackFacade {
     scheduleSessionStatePersistence(sessionId: session.id);
   }
 
-  Future<void> toggleSessionSingleLoop(String sessionId) async {
-    final session = _service.sessions[sessionId];
-    if (session == null) return;
-    if (session.loopMode == SessionLoopMode.single) {
-      await setSessionLoopMode(sessionId, session.nonSingleLoopMode);
-      return;
-    }
-    session.nonSingleLoopMode = session.loopMode;
-    await setSessionLoopMode(sessionId, SessionLoopMode.single);
-  }
-
-  Future<void> toggleSessionShuffle(String sessionId) async {
-    final session = _service.sessions[sessionId];
-    if (session == null || session.loopMode == SessionLoopMode.single) return;
-    await setSessionLoopMode(sessionId, session.loopMode.nextOrderMode);
-  }
-
-  Future<void> toggleSessionCrossFolder(String sessionId) async {
-    final session = _service.sessions[sessionId];
-    if (session == null || session.loopMode == SessionLoopMode.single) return;
-    await setSessionLoopMode(sessionId, session.loopMode.toggledScopeMode);
-  }
-
-  Future<bool> setSessionVolume(
-    String sessionId,
-    double volume, {
-    bool persist = true,
-    bool notify = true,
-  }) => PlaybackEffectsCoordinator(
-    this,
-  ).setSessionVolume(sessionId, volume, persist: persist, notify: notify);
-
   Future<bool> toggleSessionMute(String sessionId) async {
     final session = sessionById(sessionId);
     if (session == null || !isRegisteredSession(session)) return false;
@@ -951,244 +879,15 @@ final class PlaybackFacade {
     return ok;
   }
 
-  Future<void> setSessionSpeed(
-    String sessionId,
-    double speed, {
-    bool persist = true,
-    bool notify = true,
-  }) => PlaybackEffectsCoordinator(
-    this,
-  ).setSessionSpeed(sessionId, speed, persist: persist, notify: notify);
-  Future<bool> setSessionTemporarySpeed(String sessionId, double? speed) =>
-      PlaybackEffectsCoordinator(
-        this,
-      ).setSessionTemporarySpeed(sessionId, speed);
-  double nearestPlaybackSpeed(double speed) =>
-      PlaybackEffectsCoordinator(this).nearestPlaybackSpeed(speed);
-
   void _emitPersistedUriReferenceRevision() {
     if (_disposed || _persistedUriReferenceRevisionController.isClosed) return;
     _persistedUriReferenceRevisionController.add(persistedUriReferenceRevision);
   }
 
-  Future<void> get pendingSessionPreparation =>
-      PlaybackNativeStateCoordinator(this).pendingSessionPreparation;
-  bool get hasScheduledSessionStatePersistence =>
-      PlaybackNativeStateCoordinator(this).hasScheduledSessionStatePersistence;
-  bool get hasScheduledSessionOrderPersistence =>
-      PlaybackNativeStateCoordinator(this).hasScheduledSessionOrderPersistence;
-  PlaybackSession? sessionById(String sessionId) =>
-      PlaybackNativeStateCoordinator(this).sessionById(sessionId);
-  List<PlaybackSession> get ordinarySessions =>
-      PlaybackNativeStateCoordinator(this).ordinarySessions;
-
-  void updateNativeSessionRetainedContentUris(
-    String sessionId,
-    Iterable<String> retainedUris,
-  ) => PlaybackNativeStateCoordinator(
-    this,
-  ).updateNativeSessionRetainedContentUris(sessionId, retainedUris);
-  void replaceNativeRetainedContentUris(
-    Iterable<NativePlaybackSnapshot> snapshots,
-  ) => PlaybackNativeStateCoordinator(
-    this,
-  ).replaceNativeRetainedContentUris(snapshots);
-  Future<bool> refreshNativeRetainedContentUriInventory() =>
-      PlaybackNativeStateCoordinator(
-        this,
-      ).refreshNativeRetainedContentUriInventory();
-  void forgetNativeSessionRetainedContentUris(String sessionId) =>
-      PlaybackNativeStateCoordinator(
-        this,
-      ).forgetNativeSessionRetainedContentUris(sessionId);
-  int nextTransportCommandId() =>
-      PlaybackNativeStateCoordinator(this).nextTransportCommandId();
-  bool isRegisteredSession(PlaybackSession session) =>
-      PlaybackNativeStateCoordinator(this).isRegisteredSession(session);
-  void markSessionStateDirty([String? sessionId]) =>
-      PlaybackNativeStateCoordinator(this).markSessionStateDirty(sessionId);
-  void syncPresentationState({
-    required String? focusedSessionId,
-    required int coverGeneration,
-    bool? isInitialized,
-    bool refreshSessions = true,
-  }) => PlaybackNativeStateCoordinator(this).syncPresentationState(
-    focusedSessionId: focusedSessionId,
-    coverGeneration: coverGeneration,
-    isInitialized: isInitialized,
-    refreshSessions: refreshSessions,
-  );
-  Future<void> removeSessionsForTrackPaths(Iterable<String> trackPaths) =>
-      PlaybackNativeStateCoordinator(
-        this,
-      ).removeSessionsForTrackPaths(trackPaths);
-  void applyFadeMultiplierToPlayingSessions(double multiplier) =>
-      PlaybackNativeStateCoordinator(
-        this,
-      ).applyFadeMultiplierToPlayingSessions(multiplier);
-  void observeTransportCommandId(int? commandId) =>
-      PlaybackNativeStateCoordinator(this).observeTransportCommandId(commandId);
-  void applyNativeProgress(NativePlaybackProgressUpdate progress) =>
-      PlaybackNativeStateCoordinator(this).applyNativeProgress(progress);
-  PlaybackNativeSnapshotApplication applyNativeSnapshot(
-    NativePlaybackSnapshot snapshot, {
-    required bool Function(String path) hasLibraryTrack,
-  }) => PlaybackNativeStateCoordinator(
-    this,
-  ).applyNativeSnapshot(snapshot, hasLibraryTrack: hasLibraryTrack);
-  void publishSessionActivated(String sessionId) =>
-      PlaybackNativeStateCoordinator(this).publishSessionActivated(sessionId);
-
-  void attachPersistenceRuntime({
-    required MusicTrack? Function(String trackPath) trackByPath,
-    required bool Function() recordPlaybackProgress,
-    required RestoredPlaybackRuntime restoreRuntime,
-    required PlaybackHistoryUpdater updatePlaybackHistory,
-    RemotePlaybackProgressWriter? saveRemoteTrackProgress,
-    required void Function(String? sessionId) onFocusChanged,
-    Future<void> Function(PlaybackSession session)? synchronizePausedRecovery,
-  }) => PlaybackSessionPersistenceCoordinator(this).attachPersistenceRuntime(
-    trackByPath: trackByPath,
-    recordPlaybackProgress: recordPlaybackProgress,
-    restoreRuntime: restoreRuntime,
-    updatePlaybackHistory: updatePlaybackHistory,
-    saveRemoteTrackProgress: saveRemoteTrackProgress,
-    onFocusChanged: onFocusChanged,
-    synchronizePausedRecovery: synchronizePausedRecovery,
-  );
-  void configurePersistence({required bool enabled}) =>
-      PlaybackSessionPersistenceCoordinator(
-        this,
-      ).configurePersistence(enabled: enabled);
-  Future<void> loadPersistedState({
-    Future<List<MusicTrack>> Function(Set<String>)? loadStartupTracks,
-    Future<void> Function()? waitForLibraryTracks,
-    bool Function()? canApply,
-  }) => PlaybackSessionPersistenceCoordinator(this).loadPersistedState(
-    loadStartupTracks: loadStartupTracks,
-    waitForLibraryTracks: waitForLibraryTracks,
-    canApply: canApply,
-  );
-  Future<void> removeMissingTemporarySessions({bool Function()? canApply}) =>
-      PlaybackSessionPersistenceCoordinator(
-        this,
-      ).removeMissingTemporarySessions(canApply: canApply);
-  Future<void> resetPersistedState() =>
-      PlaybackSessionPersistenceCoordinator(this).resetPersistedState();
-  Future<void> savePersistedState() =>
-      PlaybackSessionPersistenceCoordinator(this).savePersistedState();
-  Future<void> saveSessionOrder() =>
-      PlaybackSessionPersistenceCoordinator(this).saveSessionOrder();
-  void scheduleSessionStatePersistence({
-    String? sessionId,
-    Duration delay = const Duration(milliseconds: 220),
-  }) => PlaybackSessionPersistenceCoordinator(
-    this,
-  ).scheduleSessionStatePersistence(sessionId: sessionId, delay: delay);
-  void scheduleSessionOrderPersistence({
-    Duration delay = const Duration(milliseconds: 180),
-  }) => PlaybackSessionPersistenceCoordinator(
-    this,
-  ).scheduleSessionOrderPersistence(delay: delay);
-  Future<void> flushSessionStatePersistence({String? sessionId}) =>
-      PlaybackSessionPersistenceCoordinator(
-        this,
-      ).flushSessionStatePersistence(sessionId: sessionId);
-  void cancelScheduledPersistence() =>
-      PlaybackSessionPersistenceCoordinator(this).cancelScheduledPersistence();
-
-  Future<void> setSessionChannelSwap(String sessionId, bool enabled) =>
-      PlaybackEffectsCoordinator(
-        this,
-      ).setSessionChannelSwap(sessionId, enabled);
-  Future<void> setSessionSkipSilence(String sessionId, bool enabled) =>
-      PlaybackEffectsCoordinator(
-        this,
-      ).setSessionSkipSilence(sessionId, enabled);
-  Future<void> setSessionNoiseReduction(String sessionId, bool enabled) =>
-      PlaybackEffectsCoordinator(
-        this,
-      ).setSessionNoiseReduction(sessionId, enabled);
-  Future<void> setSessionVolumeNormalization(String sessionId, bool enabled) =>
-      PlaybackEffectsCoordinator(
-        this,
-      ).setSessionVolumeNormalization(sessionId, enabled);
-  Future<void> setSessionSoundField(
-    String sessionId, {
-    required double panning,
-    required double frontBack,
-  }) => PlaybackEffectsCoordinator(
-    this,
-  ).setSessionSoundField(sessionId, panning: panning, frontBack: frontBack);
-  Future<void> setSessionEqEnabled(String sessionId, bool enabled) =>
-      PlaybackEffectsCoordinator(this).setSessionEqEnabled(sessionId, enabled);
-  Future<void> setSessionEqBandLevel(
-    String sessionId,
-    int frequencyHz,
-    double gainDb,
-  ) => PlaybackEffectsCoordinator(
-    this,
-  ).setSessionEqBandLevel(sessionId, frequencyHz, gainDb);
-  Future<void> applySessionEqPreset(String sessionId, EqPreset preset) =>
-      PlaybackEffectsCoordinator(this).applySessionEqPreset(sessionId, preset);
-
-  Future<void> addTrackToPlaybackQueue(String sessionId, MusicTrack track) =>
-      PlaybackQueuePathCoordinator(
-        this,
-      ).addTrackToPlaybackQueue(sessionId, track);
-  Future<void> addWorkToPlaybackQueue(
-    String sessionId, {
-    required String title,
-    required List<MusicTrack> tracks,
-    String? workRootPath,
-  }) => PlaybackQueuePathCoordinator(this).addWorkToPlaybackQueue(
-    sessionId,
-    title: title,
-    tracks: tracks,
-    workRootPath: workRootPath,
-  );
-  Future<void> removePlaybackQueueEntry(
-    String sessionId,
-    String entryId, {
-    List<MusicTrack>? tracks,
-  }) => PlaybackQueuePathCoordinator(
-    this,
-  ).removePlaybackQueueEntry(sessionId, entryId, tracks: tracks);
-  Future<void> reorderPlaybackQueueEntry(
-    String sessionId,
-    int oldIndex,
-    int newIndex,
-  ) => PlaybackQueuePathCoordinator(
-    this,
-  ).reorderPlaybackQueueEntry(sessionId, oldIndex, newIndex);
-  bool renamePlaybackQueue(String sessionId, String name) =>
-      PlaybackQueuePathCoordinator(this).renamePlaybackQueue(sessionId, name);
-  bool setPlaybackQueueColorValue(String sessionId, int? colorValue) =>
-      PlaybackQueuePathCoordinator(
-        this,
-      ).setPlaybackQueueColorValue(sessionId, colorValue);
-  bool replaceSessionTrackSnapshots(MusicTrack updatedTrack) =>
-      PlaybackQueuePathCoordinator(
-        this,
-      ).replaceSessionTrackSnapshots(updatedTrack);
-  void rememberRetargetedPath(String oldPath, String newPath) =>
-      PlaybackQueuePathCoordinator(
-        this,
-      ).rememberRetargetedPath(oldPath, newPath);
-  String resolveRetargetedPath(String value) =>
-      PlaybackQueuePathCoordinator(this).resolveRetargetedPath(value);
-  Future<void> validatePlaybackCachePaths(Iterable<String> paths) =>
-      PlaybackQueuePathCoordinator(this).validatePlaybackCachePaths(paths);
-  String? originalPathForRetargeted(String value) =>
-      PlaybackQueuePathCoordinator(this).originalPathForRetargeted(value);
-  void clearRetargetedPaths() =>
-      PlaybackQueuePathCoordinator(this).clearRetargetedPaths();
-  Future<void> retargetPath(String oldPath, String newPath) =>
-      PlaybackQueuePathCoordinator(this).retargetPath(oldPath, newPath);
-
   Future<bool> _runUserLaunch(Future<bool> Function() action) async =>
       await _ensureUserLaunchReady() ? await action() : false;
 
+  @override
   Future<bool> playDirect(
     FutureOr<List<MusicTrack>> tracks, {
     int startIndex = 0,
@@ -1199,6 +898,7 @@ final class PlaybackFacade {
     ).playDirect(tracks, startIndex: startIndex, loopMode: loopMode),
   );
 
+  @override
   Future<bool> addTrackToPlaylist(
     MusicTrack track, {
     List<MusicTrack>? workTracks,
@@ -1208,6 +908,7 @@ final class PlaybackFacade {
     ).addTrackToPlaylist(track, workTracks: workTracks),
   );
 
+  @override
   Future<bool> launchQueue(
     List<MusicTrack> tracks, {
     bool? autoPlay,

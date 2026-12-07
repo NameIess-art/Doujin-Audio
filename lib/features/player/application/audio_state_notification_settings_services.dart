@@ -13,7 +13,6 @@ class NotificationCoordinatorService {
   bool synchronizationPendingWhilePaused = false;
   bool notificationActionRefreshPending = false;
   String? queuedNotificationRefreshSessionId;
-  bool notificationsDismissedWhilePaused = false;
   Timer? notificationActionRefreshTimer;
   Timer? notificationActionGuardTimeout;
   final AudioStateSlice<NotificationState> slice =
@@ -128,7 +127,6 @@ class NotificationCoordinatorService {
     slice.update(
       NotificationState(
         focusedSessionId: notificationFocusSessionId,
-        notificationsDismissedWhilePaused: notificationsDismissedWhilePaused,
         notificationActionRefreshPending: notificationActionRefreshPending,
         activeQueueLength: activeQueueLength,
       ),

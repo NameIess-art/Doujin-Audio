@@ -30,7 +30,6 @@ void main() {
       entries: <AudioLibraryCategoryEntry>[firstEntry, lastEntry],
       tagTerms: const <String>[],
       voiceActorTerms: const <String>[],
-      circleTerms: const <String>[],
       structureRevision: 1,
       detailRevision: 2,
     );
@@ -56,7 +55,6 @@ void main() {
       entries: <AudioLibraryCategoryEntry>[firstEntry, duplicateEntry],
       tagTerms: const <String>[],
       voiceActorTerms: const <String>[],
-      circleTerms: const <String>[],
       structureRevision: 1,
       detailRevision: 1,
     );
@@ -91,12 +89,11 @@ void main() {
         ),
       }, detailRevision: 2);
 
-      expect(first.termReads, 4);
+      expect(first.termReads, 2);
       expect(second.termReads, 0);
       expect(updated.entries.last, same(second));
       expect(updated.tagTerms, ['New', 'Shared']);
       expect(updated.voiceActorTerms, ['New voice', 'Voice']);
-      expect(updated.circleTerms, ['Circle']);
       expect(snapshot.tagTerms, ['Shared', 'Old']);
       expect(snapshot.detailFor(firstTarget), same(first.detail));
       expect(updated.detailRevision, 2);
@@ -106,7 +103,6 @@ void main() {
       }, detailRevision: 3);
       expect(cleared.tagTerms, ['New']);
       expect(cleared.voiceActorTerms, ['New voice']);
-      expect(cleared.circleTerms, isEmpty);
     },
   );
 

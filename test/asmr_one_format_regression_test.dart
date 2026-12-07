@@ -1,11 +1,8 @@
-import 'support/asmr_controller_test_fixture.dart';
 // ignore_for_file: prefer_const_literals_to_create_immutables, prefer_const_constructors
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:doujin_audio/features/asmr/application/asmr_work_content_mapping.dart';
 import 'package:doujin_audio/features/asmr/domain/asmr_models.dart';
-import 'package:doujin_audio/core/persistence/app_database.dart';
-import 'package:doujin_audio/features/asmr/application/asmr_preferences.dart';
-import 'package:doujin_audio/infrastructure/sqlite/sqlite_asmr_repository.dart';
 
 void main() {
   test('ASMR tracks persist ordered deduplicated playback candidates', () {
@@ -77,14 +74,6 @@ void main() {
         voiceActors: <String>[],
         tags: <String>[],
       );
-      final controller = createTestAsmrController(
-        preferencesStore: AsmrPreferencesStore(
-          repository: SqliteAsmrRepository(database: AppDatabase.instance),
-        ),
-        persistenceRepository: SqliteAsmrRepository(
-          database: AppDatabase.instance,
-        ),
-      );
 
       for (final extension in <String>['.vtt', '.srt', '.ass', '.ssa']) {
         final folder = AsmrTrackFile(
@@ -134,7 +123,7 @@ void main() {
           relativePath: '01_mp3',
         );
 
-        final tracks = controller.buildPlayableTracksFromNode(work, folder);
+        final tracks = flattenAsmrPlayableTracks(work, <AsmrTrackFile>[folder]);
 
         expect(tracks, hasLength(1));
         expect(tracks.single.displayName, 'scene');
@@ -166,14 +155,6 @@ void main() {
       rating: 0,
       voiceActors: <String>[],
       tags: <String>[],
-    );
-    final controller = createTestAsmrController(
-      preferencesStore: AsmrPreferencesStore(
-        repository: SqliteAsmrRepository(database: AppDatabase.instance),
-      ),
-      persistenceRepository: SqliteAsmrRepository(
-        database: AppDatabase.instance,
-      ),
     );
 
     for (final extension in <String>['.vtt', '.srt', '.ass', '.ssa']) {
@@ -224,7 +205,7 @@ void main() {
         relativePath: '01_mp3',
       );
 
-      final tracks = controller.buildPlayableTracksFromNode(work, folder);
+      final tracks = flattenAsmrPlayableTracks(work, <AsmrTrackFile>[folder]);
 
       expect(tracks, hasLength(1));
       expect(tracks.single.remoteMetadata?['subtitleUrl'], contains(extension));

@@ -310,18 +310,15 @@ void main() {
         find.ancestor(of: dialog, matching: find.byType(RepaintBoundary)).last,
       );
       final image = await boundary.toImage();
-      try {
-        final pixels = (await image.toByteData())!;
-        final local = boundary.globalToLocal(dialogCenter);
-        final offset = (local.dy.floor() * image.width + local.dx.floor()) * 4;
-        expect(
-          pixels.getUint32(offset),
-          0xffffffff,
-          reason: 'The white dialog must paint over the dock at its center.',
-        );
-      } finally {
-        image.dispose();
-      }
+      addTearDown(() => image.dispose());
+      final pixels = (await image.toByteData())!;
+      final local = boundary.globalToLocal(dialogCenter);
+      final offset = (local.dy.floor() * image.width + local.dx.floor()) * 4;
+      expect(
+        pixels.getUint32(offset),
+        0xffffffff,
+        reason: 'The white dialog must paint over the dock at its center.',
+      );
     });
     await tester.tap(dialog);
     expect(dialogTaps, 1);
@@ -495,15 +492,12 @@ void main() {
                   .last,
             );
             final image = await boundary.toImage();
-            try {
-              final pixels = (await image.toByteData())!;
-              final local = boundary.globalToLocal(point);
-              final offset =
-                  (local.dy.floor() * image.width + local.dx.floor()) * 4;
-              return pixels.getUint32(offset);
-            } finally {
-              image.dispose();
-            }
+            addTearDown(() => image.dispose());
+            final pixels = (await image.toByteData())!;
+            final local = boundary.globalToLocal(point);
+            final offset =
+                (local.dy.floor() * image.width + local.dx.floor()) * 4;
+            return pixels.getUint32(offset);
           });
           expect(
             pixel,

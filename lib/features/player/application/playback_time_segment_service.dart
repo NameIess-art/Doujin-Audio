@@ -3,8 +3,8 @@ import 'dart:math';
 
 import '../../../core/media/music_track.dart';
 import '../../../core/media/path_matcher.dart';
+import '../../../core/media/time_segment_label.dart';
 import '../domain/playback_persistence_repository.dart';
-import '../domain/time_segment_label.dart';
 import 'playback_facade.dart';
 import 'playback_track_resolver.dart';
 

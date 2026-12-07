@@ -1,3 +1,4 @@
+import 'support/test_helpers.dart';
 import 'package:doujin_audio/app/theme/app_styles.dart';
 import 'package:doujin_audio/core/widgets/app_dialog.dart';
 import 'package:doujin_audio/core/widgets/unified_dropdown.dart';
@@ -115,10 +116,7 @@ void main() {
       expect(tester.widget<InkWell>(trigger).focusNode!.hasFocus, isFalse);
       expect(tester.takeException(), isNull);
     },
-    variant: const TargetPlatformVariant({
-      TargetPlatform.android,
-      TargetPlatform.windows,
-    }),
+    variant: kBothPlatforms,
   );
 
   testWidgets('dropdown preserves option typography and aligns options left', (
@@ -204,10 +202,7 @@ void main() {
         );
         expect(tester.getRect(open), closed);
       },
-      variant: const TargetPlatformVariant({
-        TargetPlatform.android,
-        TargetPlatform.windows,
-      }),
+      variant: kBothPlatforms,
     );
   }
 
@@ -304,7 +299,7 @@ void main() {
         expect(tester.getRect(open), closed);
         await mouse.removePointer();
       },
-      variant: TargetPlatformVariant.only(TargetPlatform.windows),
+      variant: kWindowsPlatform,
     );
   }
 
@@ -494,7 +489,7 @@ void main() {
 
         await mouse.removePointer();
       },
-      variant: TargetPlatformVariant.only(TargetPlatform.windows),
+      variant: kWindowsPlatform,
     );
   }
 
@@ -528,6 +523,6 @@ void main() {
       );
       expect(tester.widget<InkWell>(trigger).focusNode!.hasFocus, isTrue);
     },
-    variant: TargetPlatformVariant.only(TargetPlatform.windows),
+    variant: kWindowsPlatform,
   );
 }

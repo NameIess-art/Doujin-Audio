@@ -1,3 +1,4 @@
+import 'support/test_helpers.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:doujin_audio/app/theme/app_styles.dart';
@@ -84,10 +85,7 @@ void main() {
   testWidgets('bottom sheets size to content below the height limit', (
     tester,
   ) async {
-    tester.view.physicalSize = const Size(800, 800);
-    tester.view.devicePixelRatio = 1;
-    addTearDown(tester.view.resetPhysicalSize);
-    addTearDown(tester.view.resetDevicePixelRatio);
+    setTestViewport(tester, const Size(800, 800));
 
     await tester.pumpWidget(
       MaterialApp(
@@ -150,10 +148,7 @@ void main() {
   testWidgets('bottom sheets never exceed three quarters of the screen', (
     tester,
   ) async {
-    tester.view.physicalSize = const Size(800, 800);
-    tester.view.devicePixelRatio = 1;
-    addTearDown(tester.view.resetPhysicalSize);
-    addTearDown(tester.view.resetDevicePixelRatio);
+    setTestViewport(tester, const Size(800, 800));
 
     await tester.pumpWidget(
       MaterialApp(

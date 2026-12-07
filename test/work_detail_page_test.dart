@@ -426,10 +426,7 @@ void main() {
       expect(find.text('Late audio'), findsOneWidget);
       expect(controller.requests, 1);
     },
-    variant: const TargetPlatformVariant({
-      TargetPlatform.android,
-      TargetPlatform.windows,
-    }),
+    variant: kBothPlatforms,
   );
 
   for (final remote in [false, true]) {
@@ -558,10 +555,7 @@ void main() {
         await _settleDetail(tester);
         expect(tester.takeException(), isNull);
       },
-      variant: const TargetPlatformVariant({
-        TargetPlatform.android,
-        TargetPlatform.windows,
-      }),
+      variant: kBothPlatforms,
     );
   }
 
@@ -656,10 +650,7 @@ void main() {
       await tester.pumpWidget(const SizedBox());
       await _settleDetail(tester);
     },
-    variant: const TargetPlatformVariant({
-      TargetPlatform.android,
-      TargetPlatform.windows,
-    }),
+    variant: kBothPlatforms,
   );
 
   test('WorkDirectorySnapshot preserves file sizes and original suffixes', () {
@@ -826,10 +817,7 @@ void main() {
           'japaneseasmr.com/Opening.m4a',
         );
       },
-      variant: const TargetPlatformVariant({
-        TargetPlatform.android,
-        TargetPlatform.windows,
-      }),
+      variant: kBothPlatforms,
     );
   }
 
@@ -902,10 +890,7 @@ void main() {
         expect(controller.requests, 2);
         expect(tester.takeException(), isNull);
       },
-      variant: const TargetPlatformVariant({
-        TargetPlatform.android,
-        TargetPlatform.windows,
-      }),
+      variant: kBothPlatforms,
     );
   }
 
@@ -1066,10 +1051,7 @@ void main() {
           await tester.pumpWidget(const SizedBox.shrink());
           expect(tester.takeException(), isNull);
         },
-        variant: const TargetPlatformVariant({
-          TargetPlatform.android,
-          TargetPlatform.windows,
-        }),
+        variant: kBothPlatforms,
       );
     }
 
@@ -3050,10 +3032,7 @@ void main() {
           expect(find.text(removalLabel), findsOneWidget);
           expect(find.text(absentLabel), findsNothing);
         },
-        variant: const TargetPlatformVariant({
-          TargetPlatform.android,
-          TargetPlatform.windows,
-        }),
+        variant: kBothPlatforms,
       );
     }
 
@@ -3178,10 +3157,7 @@ void main() {
         expect(find.text('Disc 1'), findsNothing);
         expect(find.text('Artwork'), findsNothing);
       },
-      variant: const TargetPlatformVariant({
-        TargetPlatform.android,
-        TargetPlatform.windows,
-      }),
+      variant: kBothPlatforms,
     );
 
     _detailTestWidgets(
@@ -3662,10 +3638,7 @@ void main() {
       tester,
     ) async {
       await tester.binding.setSurfaceSize(null);
-      tester.view.physicalSize = const Size(320, 700);
-      tester.view.devicePixelRatio = 1;
-      addTearDown(tester.view.resetPhysicalSize);
-      addTearDown(tester.view.resetDevicePixelRatio);
+      setTestViewport(tester, const Size(320, 700));
       SharedPreferences.setMockInitialValues(const <String, Object>{});
       final fixture = AppRuntimeWidgetTestFixture();
       _detailFixtures.add(fixture);
@@ -4340,10 +4313,7 @@ void main() {
         releaseRetainedCoverImage(provider);
         await provider.evict();
       },
-      variant: const TargetPlatformVariant({
-        TargetPlatform.android,
-        TargetPlatform.windows,
-      }),
+      variant: kBothPlatforms,
     );
 
     for (final platform in [TargetPlatform.android, TargetPlatform.windows]) {
@@ -4590,7 +4560,7 @@ void main() {
         expect(tester.takeException(), isNull);
         await tester.pumpWidget(const SizedBox.shrink());
       },
-      variant: TargetPlatformVariant.only(TargetPlatform.android),
+      variant: kAndroidPlatform,
     );
 
     for (final platform in [TargetPlatform.android, TargetPlatform.windows]) {
@@ -4853,7 +4823,7 @@ void main() {
         expect(tester.getRect(button), bounds);
         expect(coverSelections, 1);
       },
-      variant: TargetPlatformVariant.only(TargetPlatform.windows),
+      variant: kWindowsPlatform,
     );
 
     _detailTestWidgets(
@@ -5063,10 +5033,7 @@ void main() {
         expect(coverCheck, findsNothing);
         expect(tester.widget<IconButton>(setCoverBtn).onPressed, isNotNull);
       },
-      variant: const TargetPlatformVariant({
-        TargetPlatform.android,
-        TargetPlatform.windows,
-      }),
+      variant: kBothPlatforms,
     );
 
     _detailTestWidgets('double-tap toggles zoom and blocks swiping when zoomed', (
@@ -5196,10 +5163,7 @@ void main() {
               if (await root!.exists()) await root.delete(recursive: true);
             });
             final image = File('${root!.path}/first.png');
-            tester.view.devicePixelRatio = 1;
-            tester.view.physicalSize = const Size(1000, 700);
-            addTearDown(tester.view.resetDevicePixelRatio);
-            addTearDown(tester.view.resetPhysicalSize);
+            setTestViewport(tester, const Size(1000, 700));
             await tester.runAsync(() async {
               final recorder = ui.PictureRecorder();
               final canvas = Canvas(recorder);
@@ -5595,10 +5559,7 @@ void main() {
         }
         expect(tester.takeException(), isNull);
       },
-      variant: const TargetPlatformVariant({
-        TargetPlatform.android,
-        TargetPlatform.windows,
-      }),
+      variant: kBothPlatforms,
     );
 
     _detailTestWidgets(
@@ -5654,10 +5615,7 @@ void main() {
         expect(find.textContaining('0 B'), findsNothing);
         expect(tester.takeException(), isNull);
       },
-      variant: const TargetPlatformVariant({
-        TargetPlatform.android,
-        TargetPlatform.windows,
-      }),
+      variant: kBothPlatforms,
     );
 
     _detailTestWidgets(
@@ -5719,10 +5677,7 @@ void main() {
           expect(tester.takeException(), isNull);
         }
       },
-      variant: const TargetPlatformVariant({
-        TargetPlatform.android,
-        TargetPlatform.windows,
-      }),
+      variant: kBothPlatforms,
     );
 
     for (final textScale in [1.0, 2.0]) {
@@ -5730,10 +5685,7 @@ void main() {
         'WorkDetailEntryTile fits two name lines and one file info line at $textScale scale',
         (tester) async {
           await tester.binding.setSurfaceSize(null);
-          tester.view.devicePixelRatio = 1;
-          tester.view.physicalSize = const Size(320, 800);
-          addTearDown(tester.view.resetDevicePixelRatio);
-          addTearDown(tester.view.resetPhysicalSize);
+          setTestViewport(tester, const Size(320, 800));
           final actions = <WorkEntryAction>[];
           await tester.pumpWidget(
             MaterialApp(
@@ -5833,19 +5785,13 @@ void main() {
           }
           expect(tester.takeException(), isNull);
         },
-        variant: const TargetPlatformVariant({
-          TargetPlatform.android,
-          TargetPlatform.windows,
-        }),
+        variant: kBothPlatforms,
       );
       _detailTestWidgets(
         'WorkDetailEntryTile adapts to name length and width at $textScale scale',
         (tester) async {
           await tester.binding.setSurfaceSize(null);
-          tester.view.devicePixelRatio = 1;
-          tester.view.physicalSize = const Size(1200, 800);
-          addTearDown(tester.view.resetDevicePixelRatio);
-          addTearDown(tester.view.resetPhysicalSize);
+          setTestViewport(tester, const Size(1200, 800));
           for (final sample in [
             (name: 'Short', width: 320.0, lines: 1),
             (name: 'A reasonably long entry name', width: 320.0, lines: 2),
@@ -5919,10 +5865,7 @@ void main() {
             expect(tester.takeException(), isNull);
           }
         },
-        variant: const TargetPlatformVariant({
-          TargetPlatform.android,
-          TargetPlatform.windows,
-        }),
+        variant: kBothPlatforms,
       );
     }
 
@@ -6106,7 +6049,7 @@ void main() {
             actions.clear();
           }
         },
-        variant: TargetPlatformVariant.only(TargetPlatform.android),
+        variant: kAndroidPlatform,
       );
     }
 
@@ -6242,7 +6185,7 @@ void main() {
         await tester.pumpAndSettle();
         expect(performedAction, WorkEntryAction.copy);
       },
-      variant: TargetPlatformVariant.only(TargetPlatform.windows),
+      variant: kWindowsPlatform,
     );
 
     for (final platform in [TargetPlatform.android, TargetPlatform.windows]) {
@@ -6545,10 +6488,7 @@ void main() {
           () => Future<void>.delayed(const Duration(milliseconds: 20)),
         );
       },
-      variant: const TargetPlatformVariant({
-        TargetPlatform.android,
-        TargetPlatform.windows,
-      }),
+      variant: kBothPlatforms,
     );
 
     _detailTestWidgets(
@@ -6638,10 +6578,7 @@ void main() {
           () => Future<void>.delayed(const Duration(milliseconds: 20)),
         );
       },
-      variant: const TargetPlatformVariant({
-        TargetPlatform.android,
-        TargetPlatform.windows,
-      }),
+      variant: kBothPlatforms,
     );
   });
 }

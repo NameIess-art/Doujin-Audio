@@ -93,10 +93,7 @@ void main() {
           await pumpAndSettleWithAsync(tester);
           expect(tester.takeException(), isNull);
         },
-        variant: const TargetPlatformVariant({
-          TargetPlatform.android,
-          TargetPlatform.windows,
-        }),
+        variant: kBothPlatforms,
       );
     }
   }

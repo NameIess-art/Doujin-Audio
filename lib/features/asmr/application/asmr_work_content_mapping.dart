@@ -12,9 +12,8 @@ import 'asmr_download_planner.dart';
 
 List<MusicTrack> flattenAsmrPlayableTracks(
   AsmrWork work,
-  Iterable<AsmrTrackFile> roots, {
-  bool Function(AsmrTrackFile node)? includeAudioNode,
-}) {
+  Iterable<AsmrTrackFile> roots,
+) {
   final result = <MusicTrack>[];
   final workMetadata = work.toJson();
   final subtitleByStem = <String, AsmrTrackFile>{};
@@ -69,9 +68,6 @@ List<MusicTrack> flattenAsmrPlayableTracks(
   void visit(Iterable<AsmrTrackFile> nodes) {
     for (final node in nodes) {
       if (node.isAudio) {
-        if (includeAudioNode != null && !includeAudioNode(node)) {
-          continue;
-        }
         final usesOfficialMedia = <String?>[
           node.streamUrl,
           node.downloadUrl,

@@ -206,10 +206,7 @@ void main() {
           );
           expect(tester.takeException(), isNull);
         },
-        variant: const TargetPlatformVariant({
-          TargetPlatform.android,
-          TargetPlatform.windows,
-        }),
+        variant: kBothPlatforms,
       );
     }
   }
@@ -308,10 +305,7 @@ void main() {
           );
         }
       },
-      variant: const TargetPlatformVariant({
-        TargetPlatform.android,
-        TargetPlatform.windows,
-      }),
+      variant: kBothPlatforms,
     );
   }
 
@@ -459,6 +453,6 @@ void main() {
         findsOneWidget,
       );
     },
-    variant: const TargetPlatformVariant({TargetPlatform.windows}),
+    variant: kWindowsPlatform,
   );
 }

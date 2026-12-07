@@ -274,10 +274,7 @@ void main() {
   testWidgets('WebDAV detail opens and returns from a pending child folder', (
     tester,
   ) async {
-    tester.view.devicePixelRatio = 1;
-    tester.view.physicalSize = const Size(1080, 1440);
-    addTearDown(tester.view.resetDevicePixelRatio);
-    addTearDown(tester.view.resetPhysicalSize);
+    setTestViewport(tester, const Size(1080, 1440));
     final sync = CrossPlatformSyncService();
     final controller = _BrowsableWebDav(syncService: sync);
     final fixture = AppRuntimeWidgetTestFixture();
@@ -854,10 +851,7 @@ void main() {
       );
       expect(tester.takeException(), isNull);
     },
-    variant: const TargetPlatformVariant({
-      TargetPlatform.android,
-      TargetPlatform.windows,
-    }),
+    variant: kBothPlatforms,
   );
 
   testWidgets(
@@ -1002,10 +996,7 @@ void main() {
       expect(registry.headersForUri(sourceUri), isEmpty);
       expect(secret, isNull);
     },
-    variant: const TargetPlatformVariant({
-      TargetPlatform.android,
-      TargetPlatform.windows,
-    }),
+    variant: kBothPlatforms,
   );
 
   testWidgets(
@@ -1430,10 +1421,7 @@ void main() {
       );
       expect(cardInkWell.onTap, isNull);
     },
-    variant: const TargetPlatformVariant({
-      TargetPlatform.android,
-      TargetPlatform.windows,
-    }),
+    variant: kBothPlatforms,
   );
 
   testWidgets(
@@ -2104,12 +2092,7 @@ void main() {
         expect(played, isTrue);
       });
 
-      tester.view.physicalSize = const Size(1280, 800);
-      tester.view.devicePixelRatio = 1.0;
-      addTearDown(() {
-        tester.view.resetPhysicalSize();
-        tester.view.resetDevicePixelRatio();
-      });
+      setTestViewport(tester, const Size(1280, 800));
 
       final runtimeSession = fixture!.playback.sessions.values.single;
       final session = PlaybackSessionSnapshot.fromRuntime(runtimeSession);
@@ -2177,12 +2160,7 @@ void main() {
       HttpOverrides.global = _DirectHttpOverrides();
       addTearDown(() => HttpOverrides.global = previousHttpOverrides);
 
-      tester.view.physicalSize = const Size(1280, 800);
-      tester.view.devicePixelRatio = 1.0;
-      addTearDown(() {
-        tester.view.resetPhysicalSize();
-        tester.view.resetDevicePixelRatio();
-      });
+      setTestViewport(tester, const Size(1280, 800));
 
       Database? rawDb;
       CrossPlatformSyncService? syncService;

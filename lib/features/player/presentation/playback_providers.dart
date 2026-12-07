@@ -9,6 +9,22 @@ import '../application/subtitle_overlay_controller.dart';
 import '../application/timer_facade.dart';
 import '../domain/playback_mode.dart';
 
+export '../application/notification_facade.dart'
+    show NotificationFacadeSubtitles, NotificationFacadeSync;
+export '../application/playback_command_coordinator.dart'
+    show
+        PlaybackCommandPreparation,
+        PlaybackCommandQueueSync,
+        PlaybackCommandRestore,
+        PlaybackCommandTransport;
+export '../application/playback_facade.dart'
+    show
+        PlaybackEffectsCoordinator,
+        PlaybackNativeStateCoordinator,
+        PlaybackQueuePathCoordinator,
+        PlaybackSessionPersistenceCoordinator;
+export '../application/timer_facade.dart' show TimerPersistenceExtension;
+
 final playbackFacadeProvider = Provider<PlaybackFacade>((ref) {
   throw UnimplementedError(
     'playbackFacadeProvider must be overridden in ProviderScope.',

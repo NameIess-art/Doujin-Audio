@@ -12,7 +12,6 @@ import '../application/remote_library_controller.dart';
 import '../../../core/media/audio_detail.dart';
 import '../application/library_state_models.dart';
 import '../application/work_text_service.dart';
-import '../../player/application/playback_session_launcher.dart';
 import '../../player/presentation/playback_providers.dart'
     show playbackFacadeProvider;
 
@@ -33,9 +32,7 @@ final remoteLibraryControllerProvider =
     ChangeNotifierProvider<RemoteLibraryController>((ref) {
       return RemoteLibraryController(
         syncService: ref.watch(crossPlatformSyncServiceProvider),
-        playbackLauncher: PlaybackFacadeSessionLauncher(
-          ref.watch(playbackFacadeProvider),
-        ),
+        playbackLauncher: ref.watch(playbackFacadeProvider),
       );
     });
 

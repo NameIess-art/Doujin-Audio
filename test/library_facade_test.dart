@@ -218,8 +218,7 @@ void main() {
   test(
     'stale destination index rejects a rename before moving the file',
     () async {
-      final root = await Directory.systemTemp.createTemp('stale_rename_');
-      addTearDown(() => root.delete(recursive: true));
+      final root = await createTempTestDir('stale_rename_');
       final source = await File(
         path.join(root.path, 'A.mp3'),
       ).writeAsString('audio');
@@ -259,8 +258,7 @@ void main() {
   test(
     'Windows case-only rename updates disk and the library index',
     () async {
-      final root = await Directory.systemTemp.createTemp('case_rename_');
-      addTearDown(() => root.delete(recursive: true));
+      final root = await createTempTestDir('case_rename_');
       final source = await File(path.join(root.path, 'Track.mp3')).create();
       final library = runtimeGraph.library;
       final repository = library.databaseRepository;
@@ -299,8 +297,7 @@ void main() {
     test(
       'renaming an excluded ${renameFolder ? 'folder' : 'track'} retains user state',
       () async {
-        final root = await Directory.systemTemp.createTemp('excluded_rename_');
-        addTearDown(() => root.delete(recursive: true));
+        final root = await createTempTestDir('excluded_rename_');
         final folder = await Directory(path.join(root.path, 'work')).create();
         final file = await File(
           path.join(folder.path, '01.mp3'),
@@ -516,8 +513,7 @@ void main() {
   test(
     'duration backfill waits for foreground and pauses between batches',
     () async {
-      final root = await Directory.systemTemp.createTemp('duration_idle_');
-      addTearDown(() => root.delete(recursive: true));
+      final root = await createTempTestDir('duration_idle_');
       final library = runtimeGraph.library;
       library.addWatchedFolder(root.path, notify: false);
       final tracks = List.generate(
@@ -560,8 +556,7 @@ void main() {
     test(
       'folder removal waits for refresh rollback (chunkApplied=$chunkApplied)',
       () async {
-        final root = await Directory.systemTemp.createTemp('scan_remove_');
-        addTearDown(() => root.delete(recursive: true));
+        final root = await createTempTestDir('scan_remove_');
         final library = runtimeGraph.library;
         library.configurePersistence(enabled: true);
         final original = _localDurationTrack(root.path, filename: 'old.mp3');
@@ -628,8 +623,7 @@ void main() {
 
   for (final kind in ['media', 'folder', 'detail']) {
     test('rename $kind waits for a captured scan to retire', () async {
-      final root = await Directory.systemTemp.createTemp('scan_rename_');
-      addTearDown(() => root.delete(recursive: true));
+      final root = await createTempTestDir('scan_rename_');
       final folder = await Directory(path.join(root.path, 'old')).create();
       final file = await File(
         path.join(folder.path, 'old.mp3'),
@@ -1081,8 +1075,7 @@ void main() {
 
   test('folder rename writes only the changed catalog lists once', () async {
     await runtimeGraph.runtime.dispose();
-    final root = await Directory.systemTemp.createTemp('catalog_rename_');
-    addTearDown(() => root.delete(recursive: true));
+    final root = await createTempTestDir('catalog_rename_');
     final source = await Directory(path.join(root.path, 'Old')).create();
     final repository = _CountingTestPersistenceRepository(AppDatabase.test(db));
     await repository.commitLibraryBatch(
@@ -1126,10 +1119,7 @@ void main() {
   test(
     'cold startup duration writes preserve tags and raw remote JSON',
     () async {
-      final root = await Directory.systemTemp.createTemp(
-        'startup_duration_write_',
-      );
-      addTearDown(() => root.delete(recursive: true));
+      final root = await createTempTestDir('startup_duration_write_');
       final database = AppDatabase.test(db);
       final repository = TestPersistenceRepository(database: database);
       final tracks =
@@ -1191,10 +1181,7 @@ void main() {
   test(
     'duration commit retains edits and deletions while persistence is pending',
     () async {
-      final root = await Directory.systemTemp.createTemp(
-        'duration_commit_race_',
-      );
-      addTearDown(() => root.delete(recursive: true));
+      final root = await createTempTestDir('duration_commit_race_');
       final repository = _BlockingDurationRepository(AppDatabase.test(db));
       final library = LibraryFacade.create(
         databaseRepository: repository,
@@ -1293,10 +1280,7 @@ void main() {
     test(
       'cold startup file rename preserves deferred data ($single)',
       () async {
-        final directory = await Directory.systemTemp.createTemp(
-          'startup_rename_',
-        );
-        addTearDown(() => directory.delete(recursive: true));
+        final directory = await createTempTestDir('startup_rename_');
         final folder = await Directory(
           path.join(directory.path, 'Old'),
         ).create();
@@ -1368,10 +1352,7 @@ void main() {
     test(
       'renamed file exclusion survives persisted state reload ($excludedBeforeRename)',
       () async {
-        final directory = await Directory.systemTemp.createTemp(
-          'rename_exclusion_',
-        );
-        addTearDown(() => directory.delete(recursive: true));
+        final directory = await createTempTestDir('rename_exclusion_');
         final audio = await File(
           path.join(directory.path, 'old.mp3'),
         ).writeAsBytes([1]);
@@ -1590,8 +1571,7 @@ void main() {
   test(
     'failed standalone folder reimport retains exclusions without adding tracks',
     () async {
-      final directory = await Directory.systemTemp.createTemp('reimport_');
-      addTearDown(() => directory.delete(recursive: true));
+      final directory = await createTempTestDir('reimport_');
       final root = directory.path;
       final excluded = _localDurationTrack(root, filename: 'excluded.mp3');
       final added = _localDurationTrack(root, filename: 'new.mp3');
@@ -1864,10 +1844,7 @@ void main() {
           ? 'startup JSON migration retries unreadable documents after repair'
           : 'startup JSON migration restores metadata despite completed v2',
       () async {
-        final work = await Directory.systemTemp.createTemp(
-          'startup_json_repair_',
-        );
-        addTearDown(() => work.delete(recursive: true));
+        final work = await createTempTestDir('startup_json_repair_');
         final target = AudioDetailTarget.libraryRootFolder(work.path);
         final file = File(path.join(work.path, audioDetailDocumentName));
         final source = AudioDetail.empty(target).copyWith(
@@ -2125,14 +2102,7 @@ void main() {
   );
 
   test('missing folder durations include every audio track', () async {
-    final folder = await Directory.systemTemp.createTemp(
-      'folder_duration_sum_',
-    );
-    addTearDown(() async {
-      if (await folder.exists()) {
-        await folder.delete(recursive: true);
-      }
-    });
+    final folder = await createTempTestDir('folder_duration_sum_');
     final firstPath = path.join(folder.path, '01.mp3');
     final secondFolder = path.join(folder.path, 'disc-1');
     final thirdFolder = path.join(secondFolder, 'bonus');
@@ -2257,14 +2227,7 @@ void main() {
   test(
     'duration backfill only adds duration to a richer local detail backup',
     () async {
-      final workFolder = await Directory.systemTemp.createTemp(
-        'detail_duration_backup_race_',
-      );
-      addTearDown(() async {
-        if (await workFolder.exists()) {
-          await workFolder.delete(recursive: true);
-        }
-      });
+      final workFolder = await createTempTestDir('detail_duration_backup_race_');
       final trackPath = path.join(workFolder.path, '01.mp3');
       final target = AudioDetailTarget.libraryRootFolder(workFolder.path);
       runtimeGraph.library.addWatchedFolder(workFolder.path, notify: false);
@@ -2327,10 +2290,7 @@ void main() {
   );
 
   test('missing duration is resolved for a single video file', () async {
-    final directory = await Directory.systemTemp.createTemp(
-      'single_video_duration_',
-    );
-    addTearDown(() => directory.delete(recursive: true));
+    final directory = await createTempTestDir('single_video_duration_');
     final videoPath = path.join(directory.path, 'standalone-video.mp4');
     runtimeGraph.library.addTracks(
       <MusicTrack>[
@@ -2520,8 +2480,7 @@ void main() {
   test(
     'duration backfill persists bounded batches before probing later works',
     () async {
-      final root = await Directory.systemTemp.createTemp('duration_batch_');
-      addTearDown(() => root.delete(recursive: true));
+      final root = await createTempTestDir('duration_batch_');
       final repository = _CountingTestPersistenceRepository(
         AppDatabase.test(db),
       );
@@ -2588,8 +2547,7 @@ void main() {
   test(
     'duration backfill retains edits and deletions and isolates probe failures',
     () async {
-      final root = await Directory.systemTemp.createTemp('duration_live_');
-      addTearDown(() => root.delete(recursive: true));
+      final root = await createTempTestDir('duration_live_');
       final repository = _CountingTestPersistenceRepository(
         AppDatabase.test(db),
       );
@@ -2678,8 +2636,7 @@ void main() {
   test(
     'duration backfill publishes completed details after a later save fails',
     () async {
-      final root = await Directory.systemTemp.createTemp('duration_partial_');
-      addTearDown(() => root.delete(recursive: true));
+      final root = await createTempTestDir('duration_partial_');
       final repository = _CountingTestPersistenceRepository(
         AppDatabase.test(db),
       );
@@ -2733,8 +2690,7 @@ void main() {
   test(
     'duration backfill repeats when a new work is added during probing',
     () async {
-      final root = await Directory.systemTemp.createTemp('duration_repeat_');
-      addTearDown(() => root.delete(recursive: true));
+      final root = await createTempTestDir('duration_repeat_');
       final repository = _CountingTestPersistenceRepository(
         AppDatabase.test(db),
       );
@@ -2838,10 +2794,7 @@ void main() {
   test(
     'known database duration creates missing JSON without probing again',
     () async {
-      final work = await Directory.systemTemp.createTemp(
-        'known_duration_json_',
-      );
-      addTearDown(() => work.delete(recursive: true));
+      final work = await createTempTestDir('known_duration_json_');
       final target = AudioDetailTarget.libraryRootFolder(work.path);
       runtimeGraph.library.addWatchedFolder(work.path, notify: false);
       runtimeGraph.library.addTracks(
@@ -3773,14 +3726,7 @@ void main() {
     test(
       'unchanged watched folder refresh keeps library revision stable',
       () async {
-        final folder = await Directory.systemTemp.createTemp(
-          'library_noop_refresh_',
-        );
-        addTearDown(() async {
-          if (await folder.exists()) {
-            await folder.delete(recursive: true);
-          }
-        });
+        final folder = await createTempTestDir('library_noop_refresh_');
 
         final trackPath = '${folder.path}${Platform.pathSeparator}01.mp3';
         await File(trackPath).writeAsBytes(const <int>[1, 2, 3]);
@@ -3913,14 +3859,7 @@ void main() {
     });
 
     test('folder rescan prunes tracks and entries deleted from disk', () async {
-      final libraryRoot = await Directory.systemTemp.createTemp(
-        'library_prune_',
-      );
-      addTearDown(() async {
-        if (await libraryRoot.exists()) {
-          await libraryRoot.delete(recursive: true);
-        }
-      });
+      final libraryRoot = await createTempTestDir('library_prune_');
 
       final keptPath = '${libraryRoot.path}${Platform.pathSeparator}kept.mp3';
       final keptFolderPath =
@@ -4566,14 +4505,7 @@ void main() {
     test(
       'folder exclusion keeps entry tree and restores tracks from it',
       () async {
-        final libraryRoot = await Directory.systemTemp.createTemp(
-          'library_entries_',
-        );
-        addTearDown(() async {
-          if (await libraryRoot.exists()) {
-            await libraryRoot.delete(recursive: true);
-          }
-        });
+        final libraryRoot = await createTempTestDir('library_entries_');
         final folder = '${libraryRoot.path}${Platform.pathSeparator}work';
         final trackPath = '$folder${Platform.pathSeparator}01.mp3';
 
@@ -4665,14 +4597,7 @@ void main() {
 
     test('standalone imported folder exclusions survive refresh semantics '
         'until cleared', () async {
-      final folder = await Directory.systemTemp.createTemp(
-        'standalone_folder_exclusion_',
-      );
-      addTearDown(() async {
-        if (await folder.exists()) {
-          await folder.delete(recursive: true);
-        }
-      });
+      final folder = await createTempTestDir('standalone_folder_exclusion_');
 
       final trackPath = '${folder.path}${Platform.pathSeparator}01.mp3';
       await File(trackPath).writeAsBytes(const <int>[1, 2, 3]);

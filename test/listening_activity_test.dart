@@ -1,5 +1,5 @@
+import 'support/test_helpers.dart';
 import 'dart:async';
-import 'dart:io';
 
 import 'package:doujin_audio/core/media/music_track.dart';
 import 'package:doujin_audio/core/media/audio_detail.dart';
@@ -109,8 +109,7 @@ void main() {
         ],
       );
       final acknowledged = <String>[];
-      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-          .setMockMethodCallHandler(channel, (call) async {
+      mockMethodChannel(channel, (call) async {
             if (call.method == 'readUsage') {
               return {
                 'ok': true,
@@ -123,10 +122,6 @@ void main() {
             );
             return {'ok': true, 'value': null};
           });
-      addTearDown(
-        () => TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-            .setMockMethodCallHandler(channel, null),
-      );
       final bridge = NativePlaybackBridge.instance;
       final service = ListeningActivityService(
         repository: repository,
@@ -904,10 +899,7 @@ void main() {
   test(
     'real version 13 backup without listening tables validates and migrates',
     () async {
-      final directory = await Directory.systemTemp.createTemp(
-        'listening-restore-',
-      );
-      addTearDown(() => directory.delete(recursive: true));
+      final directory = await createTempTestDir('listening-restore-');
       final path = '${directory.path}/old.db';
       final old = await databaseFactoryFfi.openDatabase(path);
       await AppDatabase.createSchemaForTest(old);

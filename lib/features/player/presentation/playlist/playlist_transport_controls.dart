@@ -1109,231 +1109,126 @@ class _SessionVolumeControlsState extends ConsumerState<SessionVolumeControls> {
             alpha: 0.3,
           ),
         );
-        if (widget.axis == Axis.vertical) {
-          return Padding(
-            key: const ValueKey('playback_volume_controls_row'),
-            padding: const EdgeInsets.symmetric(vertical: 3),
-            child: Column(
-              children: [
-                AppEntryInkWell(
-                  key: const ValueKey('session_volume_percent_text'),
-                  borderRadius: BorderRadius.circular(
-                    AppDesignTokens.of(context).radiusSmall,
-                  ),
-                  onTap: _showVolumeInput,
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 2,
-                      vertical: 4,
-                    ),
-                    child: SizedBox(
-                      width: playbackSecondaryControlButtonHeight,
-                      child: FittedBox(
-                        fit: BoxFit.scaleDown,
-                        child: ValueListenableBuilder<int?>(
-                          valueListenable: _hoverPercent,
-                          builder: (context, hoverPercent, _) => Text(
-                            '${hoverPercent ?? (displayVolume * 100).round()}%',
-                            style: labelStyle,
-                          ),
-                        ),
-                      ),
-                    ),
+        final isVertical = widget.axis == Axis.vertical;
+        final percentButton = AppEntryInkWell(
+          key: const ValueKey('session_volume_percent_text'),
+          borderRadius: BorderRadius.circular(
+            AppDesignTokens.of(context).radiusSmall,
+          ),
+          onTap: _showVolumeInput,
+          child: Padding(
+            padding: isVertical
+                ? const EdgeInsets.symmetric(horizontal: 2, vertical: 4)
+                : const EdgeInsets.symmetric(horizontal: 6),
+            child: SizedBox(
+              // Keep the track width stable as the preview gains digits.
+              width: isVertical
+                  ? playbackSecondaryControlButtonHeight
+                  : MediaQuery.textScalerOf(context).scale(30),
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                alignment: isVertical
+                    ? Alignment.center
+                    : Alignment.centerRight,
+                child: ValueListenableBuilder<int?>(
+                  valueListenable: _hoverPercent,
+                  builder: (context, hoverPercent, _) => Text(
+                    '${hoverPercent ?? (displayVolume * 100).round()}%',
+                    style: labelStyle,
                   ),
                 ),
-                Expanded(
-                  child: SliderTheme(
-                    data: sessionDetailVolumeSliderTheme(
-                      context,
-                      isBoosted: isBoosted,
-                    ),
-                    child: LayoutBuilder(
-                      builder: (context, constraints) {
-                        final trackHeight =
-                            constraints.maxHeight -
-                            2 * sessionDetailVolumeTrackInset;
-
-                        void previewVolume(double y) {
-                          if (widget.volumePreview.value != null ||
-                              trackHeight <= 0) {
-                            return;
-                          }
-                          final fraction =
-                              (1.0 -
-                                      (y - sessionDetailVolumeTrackInset) /
-                                          trackHeight)
-                                  .clamp(0.0, 1.0);
-                          _hoverPercent.value =
-                              (fraction * sessionVolumeDisplayMaximumPercent)
-                                  .round();
-                        }
-
-                        return MouseRegion(
-                          onEnter: (event) =>
-                              previewVolume(event.localPosition.dy),
-                          onHover: (event) =>
-                              previewVolume(event.localPosition.dy),
-                          onExit: (_) => _hoverPercent.value = null,
-                          child: RotatedBox(
-                            quarterTurns: 3,
-                            child: Slider(
-                              key: const ValueKey('session_volume_slider'),
-                              semanticFormatterCallback: (value) =>
-                                  '${(value * 100).round()}%',
-                              value: displayVolume,
-                              max: sessionVolumeDisplayMaximum,
-                              onChangeStart: (_) {
-                                _hoverPercent.value = null;
-                                widget.onInteractionStart?.call();
-                              },
-                              onChanged: _handleVolumeChange,
-                              onChangeEnd: _handleVolumeChangeEnd,
-                            ),
-                          ),
-                        );
-                      },
-                    ),
-                  ),
-                ),
-                _buildSecondaryControlSlot(
-                  _SecondaryControlButton(
-                    buttonKey: const ValueKey('session_volume_mute_button'),
-                    axis: Axis.vertical,
-                    icon: sessionVolumeIcon(gain),
-                    tooltip: gain <= 0.001
-                        ? i18n.tr('unmute')
-                        : i18n.tr('mute'),
-                    foregroundColor: isBoosted ? cs.primary : null,
-                    onPressed: () async {
-                      final ok = await widget.playback.toggleSessionMute(
-                        _sessionId,
-                      );
-                      if (!ok && mounted) widget.onOperationFailure?.call();
-                    },
-                  ),
-                  axis: Axis.vertical,
-                ),
-                if (widget.onBack case final onBack?)
-                  _buildSecondaryControlSlot(
-                    _SecondaryControlButton(
-                      buttonKey: const ValueKey('session_volume_exit_button'),
-                      axis: Axis.vertical,
-                      icon: Icons.arrow_back_rounded,
-                      tooltip: i18n.tr('back'),
-                      onPressed: onBack,
-                    ),
-                    axis: Axis.vertical,
-                  ),
-              ],
+              ),
             ),
-          );
-        }
+          ),
+        );
+        final slider = Expanded(
+          child: SliderTheme(
+            data: sessionDetailVolumeSliderTheme(context, isBoosted: isBoosted),
+            child: LayoutBuilder(
+              builder: (context, constraints) {
+                final trackSpan =
+                    (isVertical ? constraints.maxHeight : constraints.maxWidth) -
+                    2 * sessionDetailVolumeTrackInset;
+                final isRtl = Directionality.of(context) == TextDirection.rtl;
+
+                void previewVolume(Offset localPosition) {
+                  if (widget.volumePreview.value != null || trackSpan <= 0) {
+                    return;
+                  }
+                  final coord = isVertical ? localPosition.dy : localPosition.dx;
+                  final raw =
+                      ((coord - sessionDetailVolumeTrackInset) / trackSpan)
+                          .clamp(0.0, 1.0);
+                  final ratio = isVertical || isRtl ? 1.0 - raw : raw;
+                  _hoverPercent.value =
+                      (ratio * sessionVolumeDisplayMaximumPercent).round();
+                }
+
+                Widget sliderWidget = Slider(
+                  key: const ValueKey('session_volume_slider'),
+                  semanticFormatterCallback: (value) =>
+                      '${(value * 100).round()}%',
+                  value: displayVolume,
+                  max: sessionVolumeDisplayMaximum,
+                  onChangeStart: (_) {
+                    _hoverPercent.value = null;
+                    widget.onInteractionStart?.call();
+                  },
+                  onChanged: _handleVolumeChange,
+                  onChangeEnd: _handleVolumeChangeEnd,
+                );
+                if (isVertical) {
+                  sliderWidget = RotatedBox(
+                    quarterTurns: 3,
+                    child: sliderWidget,
+                  );
+                }
+                return MouseRegion(
+                  onEnter: (event) => previewVolume(event.localPosition),
+                  onHover: (event) => previewVolume(event.localPosition),
+                  onExit: (_) => _hoverPercent.value = null,
+                  child: sliderWidget,
+                );
+              },
+            ),
+          ),
+        );
+        final muteSlot = _buildSecondaryControlSlot(
+          _SecondaryControlButton(
+            buttonKey: const ValueKey('session_volume_mute_button'),
+            axis: widget.axis,
+            icon: sessionVolumeIcon(gain),
+            tooltip: gain <= 0.001 ? i18n.tr('unmute') : i18n.tr('mute'),
+            foregroundColor: isBoosted ? cs.primary : null,
+            onPressed: () async {
+              final ok = await widget.playback.toggleSessionMute(_sessionId);
+              if (!ok && mounted) widget.onOperationFailure?.call();
+            },
+          ),
+          axis: widget.axis,
+        );
+        final backSlot = widget.onBack == null
+            ? null
+            : _buildSecondaryControlSlot(
+                _SecondaryControlButton(
+                  buttonKey: const ValueKey('session_volume_exit_button'),
+                  axis: widget.axis,
+                  icon: Icons.arrow_back_rounded,
+                  tooltip: i18n.tr('back'),
+                  onPressed: widget.onBack!,
+                ),
+                axis: widget.axis,
+              );
         return Padding(
           key: const ValueKey('playback_volume_controls_row'),
-          padding: const EdgeInsets.symmetric(horizontal: 3),
-          child: Row(
-            children: [
-              if (widget.onBack case final onBack?)
-                _buildSecondaryControlSlot(
-                  _SecondaryControlButton(
-                    buttonKey: const ValueKey('session_volume_exit_button'),
-                    icon: Icons.arrow_back_rounded,
-                    tooltip: i18n.tr('back'),
-                    onPressed: onBack,
-                  ),
-                ),
-              _buildSecondaryControlSlot(
-                _SecondaryControlButton(
-                  buttonKey: const ValueKey('session_volume_mute_button'),
-                  icon: sessionVolumeIcon(gain),
-                  tooltip: gain <= 0.001 ? i18n.tr('unmute') : i18n.tr('mute'),
-                  foregroundColor: isBoosted ? cs.primary : null,
-                  onPressed: () async {
-                    final ok = await widget.playback.toggleSessionMute(
-                      _sessionId,
-                    );
-                    if (!ok && mounted) widget.onOperationFailure?.call();
-                  },
-                ),
-              ),
-              Expanded(
-                child: SliderTheme(
-                  data: sessionDetailVolumeSliderTheme(
-                    context,
-                    isBoosted: isBoosted,
-                  ),
-                  child: LayoutBuilder(
-                    builder: (context, constraints) {
-                      final trackWidth =
-                          constraints.maxWidth -
-                          2 * sessionDetailVolumeTrackInset;
-                      final isRtl =
-                          Directionality.of(context) == TextDirection.rtl;
-
-                      void previewVolume(double x) {
-                        if (widget.volumePreview.value != null ||
-                            trackWidth <= 0) {
-                          return;
-                        }
-                        final fraction =
-                            ((x - sessionDetailVolumeTrackInset) / trackWidth)
-                                .clamp(0.0, 1.0);
-                        final ratio = isRtl ? 1 - fraction : fraction;
-                        _hoverPercent.value =
-                            (ratio * sessionVolumeDisplayMaximumPercent)
-                                .round();
-                      }
-
-                      return MouseRegion(
-                        onEnter: (event) =>
-                            previewVolume(event.localPosition.dx),
-                        onHover: (event) =>
-                            previewVolume(event.localPosition.dx),
-                        onExit: (_) => _hoverPercent.value = null,
-                        child: Slider(
-                          key: const ValueKey('session_volume_slider'),
-                          semanticFormatterCallback: (value) =>
-                              '${(value * 100).round()}%',
-                          value: displayVolume,
-                          max: sessionVolumeDisplayMaximum,
-                          onChangeStart: (_) {
-                            _hoverPercent.value = null;
-                            widget.onInteractionStart?.call();
-                          },
-                          onChanged: _handleVolumeChange,
-                          onChangeEnd: _handleVolumeChangeEnd,
-                        ),
-                      );
-                    },
-                  ),
-                ),
-              ),
-              AppEntryInkWell(
-                key: const ValueKey('session_volume_percent_text'),
-                borderRadius: BorderRadius.circular(
-                  AppDesignTokens.of(context).radiusSmall,
-                ),
-                onTap: _showVolumeInput,
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 6),
-                  child: SizedBox(
-                    // Keep the track width stable as the preview gains digits.
-                    width: MediaQuery.textScalerOf(context).scale(30),
-                    child: FittedBox(
-                      fit: BoxFit.scaleDown,
-                      alignment: Alignment.centerRight,
-                      child: ValueListenableBuilder<int?>(
-                        valueListenable: _hoverPercent,
-                        builder: (context, hoverPercent, _) => Text(
-                          '${hoverPercent ?? (displayVolume * 100).round()}%',
-                          style: labelStyle,
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-            ],
+          padding: isVertical
+              ? const EdgeInsets.symmetric(vertical: 3)
+              : const EdgeInsets.symmetric(horizontal: 3),
+          child: Flex(
+            direction: widget.axis,
+            children: isVertical
+                ? [percentButton, slider, muteSlot, ?backSlot]
+                : [?backSlot, muteSlot, slider, percentButton],
           ),
         );
       },

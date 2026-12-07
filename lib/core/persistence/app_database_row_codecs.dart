@@ -7,7 +7,7 @@ Future<List<Map<String, dynamic>>> _queryTrackRows(
 }) {
   final where = paths == null
       ? ''
-      : 'WHERE t.path IN (${List.filled(paths.length, '?').join(', ')})';
+      : 'WHERE t.path IN (${_sqlPlaceholders(paths.length)})';
   return db.rawQuery('''
       SELECT
         t.path,
@@ -47,7 +47,7 @@ Future<Map<String, List<String>>> _loadTrackTags(
   final args = paths?.toList(growable: false);
   final where = args == null || args.isEmpty
       ? ''
-      : 'WHERE path IN (${List.filled(args.length, '?').join(', ')})';
+      : 'WHERE path IN (${_sqlPlaceholders(args.length)})';
   final rows = await db.rawQuery(
     'SELECT path, tag FROM track_tags $where ORDER BY sort_order ASC',
     args,
@@ -1029,15 +1029,42 @@ PlaybackQueueEntryRecord _queueEntryFromRows(
   tracks: trackRows.map(_queueTrackFromRow).toList(growable: false),
 );
 
-Iterable<List<String>> _stringChunks(List<String> values) sync* {
-  for (
-    var start = 0;
-    start < values.length;
-    start += _sqliteInClauseBatchSize
-  ) {
-    final end = (start + _sqliteInClauseBatchSize).clamp(0, values.length);
-    yield values.sublist(start, end);
+String _sqlPlaceholders(int count) => List.filled(count, '?').join(', ');
+
+Iterable<List<String>> _stringChunks(Iterable<String> values) sync* {
+  final list = values is List<String> ? values : values.toList(growable: false);
+  for (var start = 0; start < list.length; start += _sqliteInClauseBatchSize) {
+    yield list.sublist(
+      start,
+      (start + _sqliteInClauseBatchSize).clamp(0, list.length),
+    );
   }
+}
+
+Future<List<Map<String, Object?>>> _queryWhereIn(
+  DatabaseExecutor db,
+  String table,
+  String column,
+  Iterable<String> values, {
+  List<String>? columns,
+  String? extraWhere,
+  List<Object?> prefixArgs = const [],
+  String? orderBy,
+}) async {
+  final rows = <Map<String, Object?>>[];
+  for (final chunk in _stringChunks(values)) {
+    final inClause = '$column IN (${_sqlPlaceholders(chunk.length)})';
+    rows.addAll(
+      await db.query(
+        table,
+        columns: columns,
+        where: extraWhere == null ? inClause : '$extraWhere AND $inClause',
+        whereArgs: prefixArgs.isEmpty ? chunk : [...prefixArgs, ...chunk],
+        orderBy: orderBy,
+      ),
+    );
+  }
+  return rows;
 }
 
 String _queueEntryKey(String sessionId, String entryId) =>

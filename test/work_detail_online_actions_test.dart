@@ -138,10 +138,7 @@ void main() {
         );
         expect(tester.takeException(), isNull);
       },
-      variant: const TargetPlatformVariant({
-        TargetPlatform.android,
-        TargetPlatform.windows,
-      }),
+      variant: kBothPlatforms,
     );
   }
 
@@ -216,10 +213,7 @@ void main() {
         }
         expect(tester.takeException(), isNull);
       },
-      variant: const TargetPlatformVariant({
-        TargetPlatform.android,
-        TargetPlatform.windows,
-      }),
+      variant: kBothPlatforms,
     );
   }
 
@@ -307,10 +301,7 @@ void main() {
       expect(find.text('audio'), findsOneWidget);
       expect(tester.takeException(), isNull);
     },
-    variant: const TargetPlatformVariant({
-      TargetPlatform.android,
-      TargetPlatform.windows,
-    }),
+    variant: kBothPlatforms,
   );
 
   testWidgets(
@@ -334,7 +325,7 @@ void main() {
       await tester.runAsync(() => controller.initializeForVisiblePage());
       final coordinator = AsmrPlaybackCoordinator(
         source: controller,
-        launcher: PlaybackFacadeSessionLauncher(fixture.playback),
+        launcher: fixture.playback,
       );
       await tester.pumpWidget(
         fixture.build(
@@ -451,10 +442,7 @@ void main() {
       expect(find.text('Disc'), findsOneWidget);
       expect(find.text('audio'), findsNothing);
     },
-    variant: const TargetPlatformVariant({
-      TargetPlatform.android,
-      TargetPlatform.windows,
-    }),
+    variant: kBothPlatforms,
   );
 
   testWidgets(
@@ -631,10 +619,7 @@ void main() {
       await tester.pump();
       expect(tester.takeException(), isNull);
     },
-    variant: const TargetPlatformVariant({
-      TargetPlatform.android,
-      TargetPlatform.windows,
-    }),
+    variant: kBothPlatforms,
   );
 
   testWidgets(
@@ -829,10 +814,7 @@ void main() {
         reason: 'A loaded file tree must not animate each row separately.',
       );
     },
-    variant: const TargetPlatformVariant({
-      TargetPlatform.android,
-      TargetPlatform.windows,
-    }),
+    variant: kBothPlatforms,
   );
 }
 

@@ -130,7 +130,7 @@ void main() {
         expect(find.byType(WorkImageViewerPage), findsNothing);
         expect(find.text('Open viewer'), findsOneWidget);
       },
-      variant: const TargetPlatformVariant({TargetPlatform.android}),
+      variant: kAndroidPlatform,
     );
 
     testWidgets(
@@ -322,7 +322,7 @@ void main() {
         expect(blur, findsNothing);
         expect(await backgroundRed(), sharpBackground);
       },
-      variant: const TargetPlatformVariant({TargetPlatform.android}),
+      variant: kAndroidPlatform,
     );
 
     testWidgets('showAppSnackBar supports upward swipe-to-dismiss', (
@@ -398,7 +398,7 @@ void main() {
         expect(find.text('Second page'), findsNothing);
         expect(find.text('Push page'), findsOneWidget);
       },
-      variant: const TargetPlatformVariant({TargetPlatform.android}),
+      variant: kAndroidPlatform,
     );
 
     testWidgets('SwipeRevealCard fast closing fling closes an open card', (

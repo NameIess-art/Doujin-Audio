@@ -418,14 +418,23 @@ class LibraryService {
     );
   }
 
-  LibraryExclusionClearResult clearLibraryExclusions(String libraryPath) {
+  ({
+    bool changed,
+    List<String> restoredEntryPaths,
+    List<MusicTrack> restoredTracks,
+  })
+  clearLibraryExclusions(String libraryPath) {
     final normalizedLibraryPath = PathMatcher.normalize(libraryPath);
     final removedFolders = excludedLibraryFolders.remove(normalizedLibraryPath);
     final removedTracks = excludedLibraryTracks.remove(normalizedLibraryPath);
     _exclusionMatchers.remove(normalizedLibraryPath);
     if ((removedFolders == null || removedFolders.isEmpty) &&
         (removedTracks == null || removedTracks.isEmpty)) {
-      return const LibraryExclusionClearResult();
+      return (
+        changed: false,
+        restoredEntryPaths: const <String>[],
+        restoredTracks: const <MusicTrack>[],
+      );
     }
     final restoredEntryPaths = setLibraryEntriesSubtreeState(
       normalizedLibraryPath,
@@ -438,7 +447,7 @@ class LibraryService {
         )
         .map((entry) => entry.toTrack())
         .toList(growable: false);
-    return LibraryExclusionClearResult(
+    return (
       changed: true,
       restoredEntryPaths: restoredEntryPaths,
       restoredTracks: restoredTracks,
@@ -470,7 +479,12 @@ class LibraryService {
     return trackByPath(normalized) != null;
   }
 
-  LibraryFolderRetargetResult retargetLibraryFolder(
+  ({
+    Map<String, MusicTrack> retargetedTracks,
+    List<LibraryEntry> retargetedEntries,
+    List<String> removedEntryPaths,
+  })
+  retargetLibraryFolder(
     String oldFolderPath,
     String newFolderPath,
     String folderName, {
@@ -598,7 +612,7 @@ class LibraryService {
     );
     _syncGroupOrderFromTrackedGroups();
     markStructureChanged();
-    return LibraryFolderRetargetResult(
+    return (
       retargetedTracks: retargetedTracks,
       retargetedEntries: entryRetarget.retargetedEntries,
       removedEntryPaths: entryRetarget.removedEntryPaths,
@@ -625,7 +639,13 @@ class LibraryService {
       ..addAll(nextOrder);
   }
 
-  LibraryTrackRetargetResult retargetSingleTrack(
+  ({
+    String? originalTrackPath,
+    MusicTrack? updatedTrack,
+    List<LibraryEntry> retargetedEntries,
+    Map<String, List<String>> removedEntryPathsByLibrary,
+  })
+  retargetSingleTrack(
     String oldTrackPath,
     String newTrackPath,
     String displayName, {
@@ -654,7 +674,9 @@ class LibraryService {
     final track = libraryByPath[oldPath] ?? retainedTrack;
     if (track == null) {
       markStructureChanged();
-      return LibraryTrackRetargetResult(
+      return (
+        originalTrackPath: null,
+        updatedTrack: null,
         retargetedEntries: retargetedEntries,
         removedEntryPathsByLibrary: removedEntryPathsByLibrary,
       );
@@ -699,7 +721,7 @@ class LibraryService {
       }
     }
     markStructureChanged();
-    return LibraryTrackRetargetResult(
+    return (
       originalTrackPath: originalTrackPath,
       updatedTrack: updatedTrack,
       retargetedEntries: retargetedEntries,
@@ -1664,42 +1686,4 @@ class LibraryService {
   }
 
   Future<void> dispose() => slice.dispose();
-}
-
-class LibraryExclusionClearResult {
-  const LibraryExclusionClearResult({
-    this.changed = false,
-    this.restoredEntryPaths = const <String>[],
-    this.restoredTracks = const <MusicTrack>[],
-  });
-
-  final bool changed;
-  final List<String> restoredEntryPaths;
-  final List<MusicTrack> restoredTracks;
-}
-
-class LibraryFolderRetargetResult {
-  const LibraryFolderRetargetResult({
-    required this.retargetedTracks,
-    required this.retargetedEntries,
-    this.removedEntryPaths = const <String>[],
-  });
-
-  final Map<String, MusicTrack> retargetedTracks;
-  final List<LibraryEntry> retargetedEntries;
-  final List<String> removedEntryPaths;
-}
-
-class LibraryTrackRetargetResult {
-  const LibraryTrackRetargetResult({
-    this.originalTrackPath,
-    this.updatedTrack,
-    this.retargetedEntries = const <LibraryEntry>[],
-    this.removedEntryPathsByLibrary = const <String, List<String>>{},
-  });
-
-  final String? originalTrackPath;
-  final MusicTrack? updatedTrack;
-  final List<LibraryEntry> retargetedEntries;
-  final Map<String, List<String>> removedEntryPathsByLibrary;
 }

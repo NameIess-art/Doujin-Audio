@@ -421,25 +421,74 @@ class SettingsRepository {
     await onTranslationSettingsChanged?.call(translationSettings, secret);
   }
 
+  Future<void> _setSecretBackedSettings({
+    required bool shouldReadPrevious,
+    required Future<String?> Function() readSecret,
+    required Future<void> Function(String?) writeSecret,
+    required String? newSecret,
+    required bool clearSecret,
+    required bool hadConfiguredSecret,
+    required void Function(String? previousSecret) validateAndAssign,
+    required String rollbackLogKey,
+    required Future<void> Function(String? committedSecret) afterSave,
+  }) {
+    String? previousSecret;
+    String? committedSecret;
+    var secretChanged = false;
+    final hasNewSecret = newSecret != null && newSecret.isNotEmpty;
+    return _change(
+      () async {
+        previousSecret = shouldReadPrevious ? await readSecret() : null;
+        validateAndAssign(previousSecret);
+        if (hasNewSecret) {
+          await writeSecret(newSecret);
+          secretChanged = true;
+          committedSecret = newSecret;
+        } else if (clearSecret &&
+            (previousSecret != null || hadConfiguredSecret)) {
+          await writeSecret(null);
+          secretChanged = true;
+          committedSecret = null;
+        } else {
+          committedSecret = previousSecret;
+        }
+      },
+      forceSave: true,
+      onFailure: () async {
+        if (!secretChanged) return;
+        try {
+          await writeSecret(previousSecret);
+        } catch (error, stackTrace) {
+          AppLogService.warning(
+            rollbackLogKey,
+            error: error,
+            stackTrace: stackTrace,
+          );
+        }
+      },
+      afterSave: (_) => afterSave(committedSecret),
+    );
+  }
+
   Future<void> setTranslationSettings(
     TranslationServiceSettings value, {
     String? apiKey,
     bool clearApiKey = false,
   }) {
-    String? previousKey;
-    String? committedSecret;
-    var secretChanged = false;
     final trimmedKey = apiKey?.trim();
     final hasNewKey = trimmedKey != null && trimmedKey.isNotEmpty;
-    return _change(
-      () async {
-        previousKey =
-            value.apiKeyConfigured ||
-                translationSettings.apiKeyConfigured ||
-                hasNewKey ||
-                clearApiKey
-            ? await _readTranslationApiKey()
-            : null;
+    return _setSecretBackedSettings(
+      shouldReadPrevious:
+          value.apiKeyConfigured ||
+          translationSettings.apiKeyConfigured ||
+          hasNewKey ||
+          clearApiKey,
+      readSecret: _readTranslationApiKey,
+      writeSecret: _writeTranslationApiKey,
+      newSecret: trimmedKey,
+      clearSecret: clearApiKey,
+      hadConfiguredSecret: translationSettings.apiKeyConfigured,
+      validateAndAssign: (previousKey) {
         final committed = value.copyWith(
           apiBaseUrl: value.apiBaseUrl.trim(),
           model: value.model.trim(),
@@ -449,35 +498,11 @@ class SettingsRepository {
               (hasNewKey || previousKey?.trim().isNotEmpty == true),
         );
         committed.validate();
-        if (hasNewKey) {
-          await _writeTranslationApiKey(trimmedKey);
-          secretChanged = true;
-          committedSecret = trimmedKey;
-        } else if (clearApiKey &&
-            (previousKey != null || translationSettings.apiKeyConfigured)) {
-          await _writeTranslationApiKey(null);
-          secretChanged = true;
-          committedSecret = null;
-        } else {
-          committedSecret = previousKey;
-        }
         translationSettings = committed;
       },
-      forceSave: true,
-      onFailure: () async {
-        if (!secretChanged) return;
-        try {
-          await _writeTranslationApiKey(previousKey);
-        } catch (error, stackTrace) {
-          AppLogService.warning(
-            'settings_rollback_translation_api_key_failed',
-            error: error,
-            stackTrace: stackTrace,
-          );
-        }
-      },
-      afterSave: (_) => _applyTranslationSettings(
-        resolvedSecret: committedSecret,
+      rollbackLogKey: 'settings_rollback_translation_api_key_failed',
+      afterSave: (secret) => _applyTranslationSettings(
+        resolvedSecret: secret,
         hasResolvedSecret: true,
       ),
     );
@@ -495,20 +520,20 @@ class SettingsRepository {
     NetworkRouteSettings value, {
     String? password,
   }) {
-    String? previousPassword;
-    String? committedSecret;
-    var secretChanged = false;
     final hasNewPassword = password != null && password.isNotEmpty;
     final clearStoredPassword =
         !value.proxyAuthenticationEnabled && !hasNewPassword;
-    return _change(
-      () async {
-        previousPassword =
-            value.proxyPasswordConfigured ||
-                networkRouteSettings.proxyPasswordConfigured ||
-                hasNewPassword
-            ? await _readProxyPassword()
-            : null;
+    return _setSecretBackedSettings(
+      shouldReadPrevious:
+          value.proxyPasswordConfigured ||
+          networkRouteSettings.proxyPasswordConfigured ||
+          hasNewPassword,
+      readSecret: _readProxyPassword,
+      writeSecret: _writeProxyPassword,
+      newSecret: password,
+      clearSecret: clearStoredPassword,
+      hadConfiguredSecret: networkRouteSettings.proxyPasswordConfigured,
+      validateAndAssign: (previousPassword) {
         final committed = value.copyWith(
           proxyHost:
               NetworkRouteSettings.normalizeHost(value.proxyHost) ??
@@ -530,37 +555,11 @@ class SettingsRepository {
             'SOCKS5 password exceeds 255 UTF-8 bytes',
           );
         }
-        if (hasNewPassword) {
-          await _writeProxyPassword(password);
-          secretChanged = true;
-          committedSecret = password;
-        } else if (clearStoredPassword &&
-            (previousPassword != null ||
-                networkRouteSettings.proxyPasswordConfigured)) {
-          await _writeProxyPassword(null);
-          secretChanged = true;
-          committedSecret = null;
-        } else {
-          committedSecret = previousPassword;
-        }
         networkRouteSettings = committed;
       },
-      // An explicit apply also retries a previous native synchronization error.
-      forceSave: true,
-      onFailure: () async {
-        if (!secretChanged) return;
-        try {
-          await _writeProxyPassword(previousPassword);
-        } catch (error, stackTrace) {
-          AppLogService.warning(
-            'settings_rollback_proxy_password_failed',
-            error: error,
-            stackTrace: stackTrace,
-          );
-        }
-      },
-      afterSave: (_) => _applyNetworkRoute(
-        resolvedSecret: committedSecret,
+      rollbackLogKey: 'settings_rollback_proxy_password_failed',
+      afterSave: (secret) => _applyNetworkRoute(
+        resolvedSecret: secret,
         hasResolvedSecret: true,
       ),
     );
@@ -692,16 +691,6 @@ class SettingsRepository {
       librarySearchHistory = restored;
     }
   });
-
-  Future<void> pinPlaylistSessions(Iterable<String> sessionIds) {
-    final ids = sessionIds.toList(growable: false);
-    return _change(() async {
-      pinnedPlaylistSessionIds = <String>{
-        ...pinnedPlaylistSessionIds,
-        ...ids,
-      }.toList();
-    });
-  }
 
   Future<void> unpinPlaylistSessions(Iterable<String> sessionIds) {
     final targets = sessionIds.toSet();
@@ -1064,53 +1053,7 @@ class SettingsRepository {
         hapticFeedbackEnabled;
   }
 
-  void _resetValues() {
-    networkRouteSettings = const NetworkRouteSettings();
-    translationSettings = const TranslationServiceSettings();
-    selectedAsrModelId = SubtitleModelStore.defaultAsrModelId;
-    asmrApiDomain = asmrApiDomains.first;
-    autoCheckUpdates = false;
-    dlsiteMetadataLanguage = ContentLanguagePreference.followPage;
-    librarySortCriterion = LibrarySortCriterion.name;
-    librarySortAscending = true;
-    libraryGroupByLibrary = false;
-    pinnedLibraryPaths = <String>[];
-    librarySearchHistory = const <String>[];
-    asmrSearchHistory = const <String>[];
-    playlistSortCriterion = PlaylistSortCriterion.name;
-    playlistSortAscending = true;
-    playlistGroupByLibrary = false;
-    pinnedPlaylistSessionIds = <String>[];
-    customEqPresets = const <EqPreset>[];
-    maxCacheBytes = AppCacheService.defaultMaxCacheBytes;
-    asmrPlaybackCacheEnabled = true;
-    recordPlaybackProgress = true;
-    allowVideoPlayback = true;
-    hapticFeedbackEnabled = true;
-    AppInteractionFeedbackSettings.hapticFeedbackEnabled = true;
-    showLocalLibrary = true;
-    showAsmrOne = true;
-    showMyPage = true;
-    workNameDisplay = WorkNameDisplay.workTitle;
-    workLibraryDisplayMode = WorkLibraryDisplayMode.list;
-    listeningChartStyle = ListeningChartStyle.bar;
-    startupPage = StartupPage.library;
-    coverImageResolution = CoverImageResolution.balanced;
-    preferEmbeddedCover = false;
-    asmrDownloadDestinationRoot = null;
-    asmrDownloadConflictPolicy = AsmrDownloadConflictPolicy.overwrite;
-    asmrDownloadRetryCount = kDefaultAsmrDownloadRetryCount;
-    asmrDownloadThreadCount = kDefaultAsmrDownloadThreadCount;
-    asmrDownloadSaveMetadata = true;
-    asmrDownloadSaveCover = true;
-    asmrDownloadFolderNameFields = kDefaultAsmrDownloadFolderNameFields;
-    audioDeviceDisconnectBehavior = AudioDeviceDisconnectBehavior.pause;
-    audioFocusStrategy = AudioFocusStrategy.standard;
-    transientAudioFocusLossBehavior = TransientAudioFocusLossBehavior.duck;
-    interruptionResumeBehavior = InterruptionResumeBehavior.resume;
-    reduceAnimations = false;
-    sleepModeAutoTrigger = SleepModeAutoTrigger.manual;
-  }
+  void _resetValues() => _restore(SettingsState());
 
   String? _optionalString(Object? value) {
     if (value is! String) return null;

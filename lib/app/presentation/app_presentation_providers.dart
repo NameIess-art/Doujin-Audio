@@ -16,7 +16,6 @@ import 'dart:async';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/media/audio_detail.dart';
-import '../../core/media/music_track.dart';
 import '../../core/ui/ui_operation_service.dart';
 import '../../features/library/application/library_state_models.dart';
 import '../../features/library/application/audio_detail_cache_service.dart';
@@ -74,9 +73,7 @@ final globalSubtitleOverlaySessionProvider =
           break;
         }
       }
-      final session = selectedId == null
-          ? null
-          : playback.sessionById(selectedId);
+      final session = selectedId == null ? null : playback.sessions[selectedId];
       return session == null
           ? null
           : (session: session, trackPath: session.currentTrackPath);
@@ -733,16 +730,6 @@ final coverGenerationProvider = Provider<int>((ref) {
       ref.read(libraryFacadeProvider).coverGeneration;
 });
 
-final libraryTrackProvider = Provider.autoDispose.family<MusicTrack?, String>((
-  ref,
-  trackPath,
-) {
-  ref.watch(
-    libraryStateProvider.select((state) => state.value?.contentRevision ?? 0),
-  );
-  return ref.read(libraryFacadeProvider).trackByPath(trackPath);
-});
-
 final activeTrackPathsProvider = Provider<ActiveTrackPaths>((ref) {
   final sessions =
       ref.watch(
@@ -821,28 +808,6 @@ final mainOverlayUiProvider = Provider<MainOverlayUiState>((ref) {
     startupReady: startupReady,
   );
 });
-
-final _playbackSessionOrderProvider = Provider<SessionOrderState>((ref) {
-  final sessions =
-      ref.watch(
-        playbackCatalogProvider.select((state) => state.value?.sessions),
-      ) ??
-      ref.read(playbackFacadeProvider).catalogState.sessions;
-  return SessionOrderState(
-    sessionIds: List<String>.unmodifiable(
-      sessions.map((session) => session.id),
-    ),
-  );
-});
-
-final sessionDetailUiProvider = Provider.autoDispose
-    .family<SessionDetailUiState, String>((ref, sessionId) {
-      return SessionDetailUiState(
-        sessionOrder: ref.watch(_playbackSessionOrderProvider),
-        detail: ref.watch(sessionDetailTransportProvider(sessionId)),
-        coverGeneration: ref.watch(coverGenerationProvider),
-      );
-    });
 
 final sessionDetailTransportProvider = Provider.autoDispose
     .family<SessionDetailViewState?, String>((ref, sessionId) {

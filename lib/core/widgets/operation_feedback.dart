@@ -1,10 +1,7 @@
-import 'dart:math' as math;
-
 import 'app_buttons.dart';
 import 'package:flutter/material.dart';
 
 import '../../app/theme/app_design_tokens.dart';
-import 'shimmer_loading.dart';
 import 'windows_smooth_scroll_controller.dart';
 
 enum OperationStatusTone { info, success, warning, error }
@@ -137,95 +134,6 @@ class OperationStatusBanner extends StatelessWidget {
   }
 }
 
-class OperationSkeletonList extends StatelessWidget {
-  const OperationSkeletonList({
-    super.key,
-    this.itemCount = 4,
-    this.showHeader = true,
-    this.padding = EdgeInsets.zero,
-  });
-
-  final int itemCount;
-  final bool showHeader;
-  final EdgeInsetsGeometry padding;
-
-  @override
-  Widget build(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
-    final tokens = AppDesignTokens.of(context);
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final availableHeight = constraints.hasBoundedHeight
-            ? constraints.maxHeight
-            : MediaQuery.sizeOf(context).height;
-        final contentHeight = math.max(
-          0.0,
-          availableHeight -
-              padding.resolve(Directionality.of(context)).vertical -
-              (showHeader ? 66 : 0),
-        );
-        final rowCount = math.max(
-          itemCount,
-          ((contentHeight + 10) / 68).ceil(),
-        );
-        return ShimmerLoader(
-          child: ListView(
-            primary: false,
-            shrinkWrap: !constraints.hasBoundedHeight,
-            physics: const NeverScrollableScrollPhysics(),
-            padding: padding,
-            children: [
-              if (showHeader) ...[
-                const Align(
-                  alignment: Alignment.centerLeft,
-                  child: ShimmerContainer(width: 160, height: 20),
-                ),
-                const SizedBox(height: 12),
-                const ShimmerContainer(height: 14, borderRadius: 7),
-                const SizedBox(height: 20),
-              ],
-              for (var index = 0; index < rowCount; index++) ...[
-                Container(
-                  height: 58,
-                  decoration: BoxDecoration(
-                    color: cs.surfaceContainerHigh,
-                    borderRadius: BorderRadius.circular(tokens.radiusControl),
-                  ),
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 14,
-                    vertical: 12,
-                  ),
-                  child: const Row(
-                    children: [
-                      ShimmerContainer(width: 34, height: 34, borderRadius: 10),
-                      SizedBox(width: 12),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            ShimmerContainer(height: 14, borderRadius: 7),
-                            SizedBox(height: 8),
-                            ShimmerContainer(
-                              width: 140,
-                              height: 10,
-                              borderRadius: 5,
-                            ),
-                          ],
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                if (index != rowCount - 1) const SizedBox(height: 10),
-              ],
-            ],
-          ),
-        );
-      },
-    );
-  }
-}
-
 class AppEmptyState extends StatelessWidget {
   const AppEmptyState({
     super.key,
@@ -290,33 +198,6 @@ class AppEmptyState extends StatelessWidget {
           ).withWindowsSmoothScroll(),
         ),
       ),
-    );
-  }
-}
-
-class AppErrorState extends StatelessWidget {
-  const AppErrorState({
-    super.key,
-    required this.title,
-    required this.message,
-    this.retryLabel,
-    this.onRetry,
-  });
-
-  final String title;
-  final String message;
-  final String? retryLabel;
-  final VoidCallback? onRetry;
-
-  @override
-  Widget build(BuildContext context) {
-    return AppEmptyState(
-      icon: Icons.error_outline_rounded,
-      title: title,
-      message: message,
-      actionLabel: retryLabel,
-      onAction: onRetry,
-      actionIcon: Icons.refresh_rounded,
     );
   }
 }

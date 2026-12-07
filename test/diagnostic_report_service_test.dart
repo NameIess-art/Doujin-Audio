@@ -1,3 +1,4 @@
+import 'support/test_helpers.dart';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
@@ -12,8 +13,7 @@ import 'package:doujin_audio/core/platform/power_platform_service.dart';
 
 void main() {
   test('exports a local diagnostic report with sanitized logs', () async {
-    final directory = await Directory.systemTemp.createTemp('diagnostic_test_');
-    addTearDown(() => directory.delete(recursive: true));
+    final directory = await createTempTestDir('diagnostic_test_');
     final logFile = File('${directory.path}/doujin_audio.log');
     await logFile.writeAsString(
       'Bearer secret-token https://example.test/path?token=secret',

@@ -149,7 +149,7 @@ void main() {
       await tester.pump(const Duration(milliseconds: 50));
       expect(tester.widget<CustomPaint>(paint), same(original));
       expect(paint, paints..arc(sweepAngle: 2 * math.pi * (50050 / 100000)));
-    }, variant: TargetPlatformVariant.only(TargetPlatform.android));
+    }, variant: kAndroidPlatform);
   });
 
   group('ActiveSessionCarousel without legacy progress strip', () {

@@ -214,7 +214,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.byType(SessionDetailPage), findsNothing);
     },
-    variant: TargetPlatformVariant.only(TargetPlatform.windows),
+    variant: kWindowsPlatform,
   );
 
   testWidgets(
@@ -327,10 +327,7 @@ void main() {
       await tester.pumpWidget(const SizedBox.shrink());
       await tester.pump(const Duration(seconds: 6));
     },
-    variant: const TargetPlatformVariant({
-      TargetPlatform.android,
-      TargetPlatform.windows,
-    }),
+    variant: kBothPlatforms,
   );
 
   testWidgets(
@@ -440,10 +437,7 @@ void main() {
       expect(tester.getRect(cover), coverRect);
       expect(tester.takeException(), isNull);
     },
-    variant: const TargetPlatformVariant({
-      TargetPlatform.android,
-      TargetPlatform.windows,
-    }),
+    variant: kBothPlatforms,
   );
 
   testWidgets(
@@ -511,10 +505,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(surface, findsNothing);
     },
-    variant: const TargetPlatformVariant({
-      TargetPlatform.android,
-      TargetPlatform.windows,
-    }),
+    variant: kBothPlatforms,
   );
 
   for (final (entry, exitToDock) in [
@@ -532,10 +523,7 @@ void main() {
         tester.view.devicePixelRatio = 1;
         addTearDown(tester.view.reset);
         final cover = (await tester.runAsync(() async {
-          final directory = await Directory.systemTemp.createTemp(
-            'cover-flight-',
-          );
-          addTearDown(() => directory.delete(recursive: true));
+          final directory = await createTempTestDir('cover-flight-');
           final recorder = ui.PictureRecorder();
           ui.Canvas(recorder).drawColor(Colors.red, ui.BlendMode.src);
           final picture = recorder.endRecording();
@@ -846,10 +834,7 @@ void main() {
         await tester.pumpWidget(const SizedBox.shrink());
         await tester.pump(const Duration(seconds: 6));
       },
-      variant: const TargetPlatformVariant({
-        TargetPlatform.android,
-        TargetPlatform.windows,
-      }),
+      variant: kBothPlatforms,
     );
   }
 
@@ -997,10 +982,7 @@ void main() {
       await tester.pumpWidget(const SizedBox.shrink());
       await tester.pump(const Duration(seconds: 6));
     },
-    variant: const TargetPlatformVariant({
-      TargetPlatform.android,
-      TargetPlatform.windows,
-    }),
+    variant: kBothPlatforms,
   );
 
   testWidgets(
@@ -1173,10 +1155,7 @@ void main() {
       await tester.pumpWidget(const SizedBox.shrink());
       await tester.pump(const Duration(seconds: 6));
     },
-    variant: const TargetPlatformVariant({
-      TargetPlatform.android,
-      TargetPlatform.windows,
-    }),
+    variant: kBothPlatforms,
   );
 
   testWidgets(
@@ -1244,10 +1223,7 @@ void main() {
       await tester.pumpWidget(const SizedBox.shrink());
       await tester.pump(const Duration(seconds: 6));
     },
-    variant: const TargetPlatformVariant({
-      TargetPlatform.android,
-      TargetPlatform.windows,
-    }),
+    variant: kBothPlatforms,
   );
 
   for (final kind in ['normal', 'asmr', 'queue', 'fullscreen']) {
@@ -1256,13 +1232,9 @@ void main() {
       (tester) async {
         UiInteractionCoordinator.instance.resetForTest();
         addTearDown(UiInteractionCoordinator.instance.resetForTest);
-        tester.view.physicalSize = const Size(1280, 800);
-        tester.view.devicePixelRatio = 1;
-        addTearDown(tester.view.resetPhysicalSize);
-        addTearDown(tester.view.resetDevicePixelRatio);
+        setTestViewport(tester, const Size(1280, 800));
         final cover = (await tester.runAsync(() async {
-          final directory = await Directory.systemTemp.createTemp('detail-ui-');
-          addTearDown(() => directory.delete(recursive: true));
+          final directory = await createTempTestDir('detail-ui-');
           final recorder = ui.PictureRecorder();
           ui.Canvas(recorder).drawColor(Colors.red, ui.BlendMode.src);
           final picture = recorder.endRecording();
@@ -1467,10 +1439,7 @@ void main() {
         await tester.pumpWidget(const SizedBox.shrink());
         await tester.pump(const Duration(seconds: 6));
       },
-      variant: const TargetPlatformVariant({
-        TargetPlatform.android,
-        TargetPlatform.windows,
-      }),
+      variant: kBothPlatforms,
     );
   }
 
@@ -1547,10 +1516,7 @@ void main() {
       await tester.pumpWidget(const SizedBox.shrink());
       await tester.pump(const Duration(seconds: 6));
     },
-    variant: const TargetPlatformVariant({
-      TargetPlatform.android,
-      TargetPlatform.windows,
-    }),
+    variant: kBothPlatforms,
   );
 
   testWidgets('Windows detail blank space drags the window', (tester) async {
@@ -1619,7 +1585,7 @@ void main() {
     ]);
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pump(const Duration(seconds: 6));
-  }, variant: const TargetPlatformVariant({TargetPlatform.windows}));
+  }, variant: kWindowsPlatform);
 
   testWidgets(
     'detail renders blurred cover background and preserves original foreground size',
@@ -1783,10 +1749,7 @@ void main() {
       await tester.pumpWidget(const SizedBox.shrink());
       await tester.pump(const Duration(seconds: 6));
     },
-    variant: const TargetPlatformVariant({
-      TargetPlatform.android,
-      TargetPlatform.windows,
-    }),
+    variant: kBothPlatforms,
   );
 
 
@@ -2131,10 +2094,7 @@ void main() {
       await tester.pumpWidget(const SizedBox.shrink());
       await tester.pump(const Duration(seconds: 6));
     },
-    variant: const TargetPlatformVariant({
-      TargetPlatform.android,
-      TargetPlatform.windows,
-    }),
+    variant: kBothPlatforms,
   );
 }
 

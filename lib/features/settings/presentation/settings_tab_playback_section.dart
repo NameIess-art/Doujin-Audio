@@ -6,288 +6,97 @@ List<Widget> _buildSettingsPlaybackSection({
   required SettingsCommandController settingsController,
   required ColorScheme cs,
 }) {
+  final isNotWindows = defaultTargetPlatform != TargetPlatform.windows;
   return <Widget>[
     _SettingsSectionCard(
       title: i18n.tr('settings_group_playback_behavior'),
       children: [
-        Consumer(
-          builder: (context, ref, _) {
-            final allowVideoPlayback = ref.watch(
-              settingsStateProvider.select(
-                (s) => s.value?.allowVideoPlayback ?? true,
-              ),
-            );
-            return SwitchListTile(
-              key: const ValueKey<String>('allow_video_playback_switch'),
-              value: allowVideoPlayback,
-              onChanged: (value) => _saveSettingsSwitch(
-                context,
-                () => settings.setAllowVideoPlayback(value),
-              ),
-              title: _settingsTitle(i18n.tr('allow_video_playback')),
-              secondary: _settingsIcon(Icons.videocam_rounded, cs.primary),
-            );
-          },
+        _settingsSwitchTile(
+          key: const ValueKey<String>('allow_video_playback_switch'),
+          title: i18n.tr('allow_video_playback'),
+          icon: Icons.videocam_rounded,
+          iconColor: cs.primary,
+          select: (s) => s?.allowVideoPlayback ?? true,
+          onSave: settings.setAllowVideoPlayback,
+          contentPadding: null,
         ),
-        Consumer(
-          builder: (context, ref, _) {
-            final asmrPlaybackCacheEnabled = ref.watch(
-              settingsStateProvider.select(
-                (s) => s.value?.asmrPlaybackCacheEnabled ?? true,
-              ),
-            );
-            return SwitchListTile(
-              value: asmrPlaybackCacheEnabled,
-              onChanged: (value) => _saveSettingsSwitch(
-                context,
-                () => settings.setAsmrPlaybackCacheEnabled(value),
-              ),
-              title: _settingsTitle(i18n.tr('asmr_playback_cache')),
-              secondary: _settingsIcon(Icons.cached_rounded, cs.primary),
-            );
-          },
+        _settingsSwitchTile(
+          title: i18n.tr('asmr_playback_cache'),
+          icon: Icons.cached_rounded,
+          iconColor: cs.primary,
+          select: (s) => s?.asmrPlaybackCacheEnabled ?? true,
+          onSave: settings.setAsmrPlaybackCacheEnabled,
+          contentPadding: null,
         ),
-        Consumer(
-          builder: (context, ref, _) {
-            final recordProgress = ref.watch(
-              settingsStateProvider.select(
-                (s) => s.value?.recordPlaybackProgress ?? true,
-              ),
-            );
-            return SwitchListTile(
-              value: recordProgress,
-              onChanged: (value) => _saveSettingsSwitch(
-                context,
-                () => settings.setRecordPlaybackProgress(value),
-              ),
-              title: _settingsTitle(i18n.tr('record_playback_progress')),
-              secondary: _settingsIcon(Icons.history_rounded, cs.primary),
-            );
-          },
+        _settingsSwitchTile(
+          title: i18n.tr('record_playback_progress'),
+          icon: Icons.history_rounded,
+          iconColor: cs.primary,
+          select: (s) => s?.recordPlaybackProgress ?? true,
+          onSave: settings.setRecordPlaybackProgress,
+          contentPadding: null,
         ),
-        if (defaultTargetPlatform != TargetPlatform.windows)
-          Consumer(
-            builder: (context, ref, _) {
-              final trigger = ref.watch(
-              settingsStateProvider.select(
-                (state) =>
-                    state.value?.sleepModeAutoTrigger ??
-                    SleepModeAutoTrigger.manual,
-              ),
-            );
-            return ListTile(
-              title: _settingsTitle(i18n.tr('sleep_mode_auto_trigger')),
-              leading: _settingsIcon(Icons.bedtime_outlined, cs.primary),
-              trailing: _settingsDropdown<SleepModeAutoTrigger>(
-                context,
-                value: trigger,
-                onChanged: (value) {
-                  if (value != null) {
-                    unawaited(
-                      saveSettingsWithFeedback(
-                        context,
-                        () => settings.setSleepModeAutoTrigger(value),
-                      ),
-                    );
-                  }
-                },
-                items: SleepModeAutoTrigger.values
-                    .map(
-                      (value) => DropdownMenuItem<SleepModeAutoTrigger>(
-                        value: value,
-                        child: _settingsDropdownText(
-                          i18n.tr('sleep_mode_auto_trigger_${value.name}'),
-                        ),
-                      ),
-                    )
-                    .toList(),
-              ),
-              contentPadding: const EdgeInsets.symmetric(horizontal: 8),
-            );
-          },
-        ),
+        if (isNotWindows)
+          _settingsDropdownTile<SleepModeAutoTrigger>(
+            title: i18n.tr('sleep_mode_auto_trigger'),
+            icon: Icons.bedtime_outlined,
+            iconColor: cs.primary,
+            select: (s) =>
+                s?.sleepModeAutoTrigger ?? SleepModeAutoTrigger.manual,
+            values: SleepModeAutoTrigger.values,
+            labelFor: (v) => i18n.tr('sleep_mode_auto_trigger_${v.name}'),
+            onSave: settings.setSleepModeAutoTrigger,
+          ),
       ],
     ),
     _SettingsSectionCard(
       title: i18n.tr('settings_group_audio_recovery'),
       children: [
-        Consumer(
-          builder: (context, ref, _) {
-            final behavior = ref.watch(
-              settingsStateProvider.select(
-                (state) =>
-                    state.value?.audioDeviceDisconnectBehavior ??
-                    AudioDeviceDisconnectBehavior.pause,
-              ),
-            );
-            return ListTile(
-              title: _settingsTitle(
-                i18n.tr('audio_device_disconnect_behavior'),
-              ),
-              leading: _settingsIcon(Icons.headset_off_rounded, cs.primary),
-              trailing: _settingsDropdown<AudioDeviceDisconnectBehavior>(
-                context,
-                value: behavior,
-                onChanged: (value) {
-                  if (value != null) {
-                    unawaited(
-                      saveSettingsWithFeedback(
-                        context,
-                        () => settingsController
-                            .setAudioDeviceDisconnectBehavior(value),
-                      ),
-                    );
-                  }
-                },
-                items: AudioDeviceDisconnectBehavior.values
-                    .map(
-                      (value) =>
-                          DropdownMenuItem<AudioDeviceDisconnectBehavior>(
-                            value: value,
-                            child: _settingsDropdownText(
-                              i18n.tr('audio_device_disconnect_${value.name}'),
-                            ),
-                          ),
-                    )
-                    .toList(),
-              ),
-              contentPadding: const EdgeInsets.symmetric(horizontal: 8),
-            );
-          },
+        _settingsDropdownTile<AudioDeviceDisconnectBehavior>(
+          title: i18n.tr('audio_device_disconnect_behavior'),
+          icon: Icons.headset_off_rounded,
+          iconColor: cs.primary,
+          select: (s) =>
+              s?.audioDeviceDisconnectBehavior ??
+              AudioDeviceDisconnectBehavior.pause,
+          values: AudioDeviceDisconnectBehavior.values,
+          labelFor: (v) => i18n.tr('audio_device_disconnect_${v.name}'),
+          onSave: settingsController.setAudioDeviceDisconnectBehavior,
         ),
-        if (defaultTargetPlatform != TargetPlatform.windows)
-          Consumer(
-            builder: (context, ref, _) {
-              final strategy = ref.watch(
-                settingsStateProvider.select(
-                  (state) =>
-                      state.value?.audioFocusStrategy ??
-                      AudioFocusStrategy.standard,
-                ),
-              );
-              return ListTile(
-                title: _settingsTitle(i18n.tr('audio_focus_strategy')),
-                leading: _settingsIcon(
-                  Icons.multitrack_audio_rounded,
-                  cs.primary,
-                ),
-                trailing: _settingsDropdown<AudioFocusStrategy>(
-                  context,
-                  value: strategy,
-                  onChanged: (value) {
-                    if (value != null) {
-                      unawaited(
-                        saveSettingsWithFeedback(
-                          context,
-                          () => settingsController.setAudioFocusStrategy(value),
-                        ),
-                      );
-                    }
-                  },
-                  items: AudioFocusStrategy.values
-                      .map(
-                        (value) => DropdownMenuItem<AudioFocusStrategy>(
-                          value: value,
-                          child: _settingsDropdownText(
-                            i18n.tr('audio_focus_strategy_${value.name}'),
-                          ),
-                        ),
-                      )
-                      .toList(),
-                ),
-                contentPadding: const EdgeInsets.symmetric(horizontal: 8),
-              );
-            },
+        if (isNotWindows) ...[
+          _settingsDropdownTile<AudioFocusStrategy>(
+            title: i18n.tr('audio_focus_strategy'),
+            icon: Icons.multitrack_audio_rounded,
+            iconColor: cs.primary,
+            select: (s) =>
+                s?.audioFocusStrategy ?? AudioFocusStrategy.standard,
+            values: AudioFocusStrategy.values,
+            labelFor: (v) => i18n.tr('audio_focus_strategy_${v.name}'),
+            onSave: settingsController.setAudioFocusStrategy,
           ),
-        if (defaultTargetPlatform != TargetPlatform.windows)
-          Consumer(
-            builder: (context, ref, _) {
-              final behavior = ref.watch(
-                settingsStateProvider.select(
-                  (state) =>
-                      state.value?.transientAudioFocusLossBehavior ??
-                      TransientAudioFocusLossBehavior.duck,
-                ),
-              );
-              return ListTile(
-                title: _settingsTitle(
-                  i18n.tr('transient_audio_focus_loss_behavior'),
-                ),
-                leading: _settingsIcon(Icons.volume_down_rounded, cs.primary),
-                trailing: _settingsDropdown<TransientAudioFocusLossBehavior>(
-                  context,
-                  value: behavior,
-                  onChanged: (value) {
-                    if (value != null) {
-                      unawaited(
-                        saveSettingsWithFeedback(
-                          context,
-                          () => settingsController
-                              .setTransientAudioFocusLossBehavior(value),
-                        ),
-                      );
-                    }
-                  },
-                  items: TransientAudioFocusLossBehavior.values
-                      .map(
-                        (value) =>
-                            DropdownMenuItem<TransientAudioFocusLossBehavior>(
-                              value: value,
-                              child: _settingsDropdownText(
-                                i18n.tr(
-                                  'transient_audio_focus_loss_${value.name}',
-                                ),
-                              ),
-                            ),
-                      )
-                      .toList(),
-                ),
-                contentPadding: const EdgeInsets.symmetric(horizontal: 8),
-              );
-            },
+          _settingsDropdownTile<TransientAudioFocusLossBehavior>(
+            title: i18n.tr('transient_audio_focus_loss_behavior'),
+            icon: Icons.volume_down_rounded,
+            iconColor: cs.primary,
+            select: (s) =>
+                s?.transientAudioFocusLossBehavior ??
+                TransientAudioFocusLossBehavior.duck,
+            values: TransientAudioFocusLossBehavior.values,
+            labelFor: (v) => i18n.tr('transient_audio_focus_loss_${v.name}'),
+            onSave: settingsController.setTransientAudioFocusLossBehavior,
           ),
-        if (defaultTargetPlatform != TargetPlatform.windows)
-          Consumer(
-            builder: (context, ref, _) {
-              final behavior = ref.watch(
-                settingsStateProvider.select(
-                  (state) =>
-                      state.value?.interruptionResumeBehavior ??
-                      InterruptionResumeBehavior.resume,
-                ),
-              );
-              return ListTile(
-                title: _settingsTitle(i18n.tr('interruption_resume_behavior')),
-                leading: _settingsIcon(Icons.phone_in_talk_rounded, cs.primary),
-                trailing: _settingsDropdown<InterruptionResumeBehavior>(
-                  context,
-                  value: behavior,
-                  onChanged: (value) {
-                    if (value != null) {
-                      unawaited(
-                        saveSettingsWithFeedback(
-                          context,
-                          () => settingsController
-                              .setInterruptionResumeBehavior(value),
-                        ),
-                      );
-                    }
-                  },
-                  items: InterruptionResumeBehavior.values
-                      .map(
-                        (value) => DropdownMenuItem<InterruptionResumeBehavior>(
-                          value: value,
-                          child: _settingsDropdownText(
-                            i18n.tr('interruption_resume_${value.name}'),
-                          ),
-                        ),
-                      )
-                      .toList(),
-                ),
-                contentPadding: const EdgeInsets.symmetric(horizontal: 8),
-              );
-            },
+          _settingsDropdownTile<InterruptionResumeBehavior>(
+            title: i18n.tr('interruption_resume_behavior'),
+            icon: Icons.phone_in_talk_rounded,
+            iconColor: cs.primary,
+            select: (s) =>
+                s?.interruptionResumeBehavior ??
+                InterruptionResumeBehavior.resume,
+            values: InterruptionResumeBehavior.values,
+            labelFor: (v) => i18n.tr('interruption_resume_${v.name}'),
+            onSave: settingsController.setInterruptionResumeBehavior,
           ),
+        ],
       ],
     ),
   ];

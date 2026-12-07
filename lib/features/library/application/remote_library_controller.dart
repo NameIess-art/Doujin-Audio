@@ -307,29 +307,43 @@ class RemoteLibraryController extends ChangeNotifier {
     );
   }
 
+  WebDavClient _createWebDavClient(RemoteMediaSource source) =>
+      _webDavClientFactory(
+        baseUri: Uri.parse(source.baseUrl),
+        username: source.username,
+        password: _secretsBySourceId[source.id],
+      );
+
+  Future<T> _withWebDavClient<T>(
+    RemoteMediaSource source,
+    Future<T> Function(WebDavClient client) action, {
+    bool forceClose = false,
+  }) async {
+    final client = _createWebDavClient(source);
+    try {
+      return await action(client);
+    } finally {
+      client.close(force: forceClose);
+    }
+  }
+
   Future<bool> _runSourceProbe(
     RemoteMediaSource source,
     Duration timeout,
   ) async {
     try {
-      final baseUri = Uri.parse(source.baseUrl);
-      final effectiveSecret = _secretsBySourceId[source.id];
       if (source.isLan) {
-        final status = await _probeLanAccess(baseUri, effectiveSecret, timeout);
-        return status >= 200 && status < 300;
-      } else {
-        final client = _webDavClientFactory(
-          baseUri: baseUri,
-          username: source.username,
-          password: effectiveSecret,
+        final status = await _probeLanAccess(
+          Uri.parse(source.baseUrl),
+          _secretsBySourceId[source.id],
+          timeout,
         );
-        try {
-          await client.testConnection().timeout(timeout);
-          return true;
-        } finally {
-          client.close(force: true);
-        }
+        return status >= 200 && status < 300;
       }
+      return await _withWebDavClient(source, (client) async {
+        await client.testConnection().timeout(timeout);
+        return true;
+      }, forceClose: true);
     } on Object {
       return false;
     }
@@ -683,11 +697,7 @@ class RemoteLibraryController extends ChangeNotifier {
       if (source.isLan) {
         works = await _fetchLanWorks(source, isCurrent);
       } else {
-        final client = _webDavClientFactory(
-          baseUri: Uri.parse(source.baseUrl),
-          username: source.username,
-          password: _secretsBySourceId[source.id],
-        );
+        final client = _createWebDavClient(source);
         _webDavCatalogClients[sourceId] = client;
         try {
           works = await _webDavAdapter.fetchWorks(
@@ -949,11 +959,7 @@ class RemoteLibraryController extends ChangeNotifier {
     if (cached != null) return cached;
     final pending = cache.pendingDirectories[path];
     if (pending != null) return pending;
-    final client = _webDavClientFactory(
-      baseUri: Uri.parse(source.baseUrl),
-      username: source.username,
-      password: _secretsBySourceId[source.id],
-    );
+    final client = _createWebDavClient(source);
     cache.clients.add(client);
     final operation = _webDavAdapter
         .fetchWorkDirectory(work: work, client: client, relativePath: path)
@@ -1218,6 +1224,38 @@ class RemoteLibraryController extends ChangeNotifier {
     return added;
   }
 
+  Future<RemoteMediaSource> _requireEditableSource(String sourceId) async {
+    await initialize();
+    final source = sourceById(sourceId);
+    if (source == null) throw StateError('Remote media source not found');
+    if (!source.allowEdit) {
+      throw const HttpException('remote_source_edit_disabled');
+    }
+    return source;
+  }
+
+  Future<RemoteLibraryWork> _sendLanWorkMutation(
+    RemoteMediaSource source,
+    RemoteLibraryWork work,
+    String method,
+    String endpoint,
+    Map<String, Object?> payload,
+  ) async {
+    final baseUri = Uri.parse(source.baseUrl);
+    final json = await _sendLanJson(
+      source,
+      method,
+      _resolveLanPath(
+        baseUri,
+        '/api/v1/works/${Uri.encodeComponent(work.workId)}/$endpoint',
+      ),
+      payload,
+    );
+    final rawMap = json['work'];
+    if (rawMap is! Map) throw const FormatException('invalid_lan_response');
+    return _lanWorkFromMap(source, baseUri, Map<String, Object?>.from(rawMap));
+  }
+
   Future<RemoteLibraryWork> saveWorkDetail(
     RemoteLibraryWork work, {
     required DlsiteMetadata metadata,
@@ -1225,12 +1263,7 @@ class RemoteLibraryController extends ChangeNotifier {
     bool saveCover = false,
     bool preserveDuration = false,
   }) async {
-    await initialize();
-    final source = sourceById(work.sourceId);
-    if (source == null) throw StateError('Remote media source not found');
-    if (!source.allowEdit) {
-      throw const HttpException('remote_source_edit_disabled');
-    }
+    final source = await _requireEditableSource(work.sourceId);
 
     Uint8List? downloadedCoverBytes;
     var coverExt = 'jpg';
@@ -1244,58 +1277,37 @@ class RemoteLibraryController extends ChangeNotifier {
       }
     }
 
-    final RemoteLibraryWork updatedWork;
-    if (source.isLan) {
-      final baseUri = Uri.parse(source.baseUrl);
-      final uri = _resolveLanPath(
-        baseUri,
-        '/api/v1/works/${Uri.encodeComponent(work.workId)}/detail',
-      );
-      final json = await _sendLanJson(source, 'PUT', uri, <String, Object?>{
-        if (newFolderName != null && newFolderName.trim().isNotEmpty)
-          'newFolderName': newFolderName.trim(),
-        'rjCode': metadata.rjCode.trim(),
-        'title': metadata.workTitle.trim(),
-        'circleName': metadata.circleName.trim(),
-        'voiceActors': AudioDetail.normalizeList(metadata.voiceActors),
-        'tags': AudioDetail.normalizeList(metadata.tags),
-        'releaseDateMs': metadata.releaseDate?.millisecondsSinceEpoch,
-        'durationMs': metadata.duration?.inMilliseconds,
-        if (metadata.salesCount != null) 'salesCount': metadata.salesCount,
-        'rating': metadata.rating,
-        'preserveDuration': preserveDuration,
-        if (downloadedCoverBytes != null) ...<String, Object?>{
-          'coverBytesBase64': base64Encode(downloadedCoverBytes),
-          'coverExtension': coverExt,
-        },
-      });
-      final rawMap = json['work'];
-      if (rawMap is! Map) throw const FormatException('invalid_lan_response');
-      updatedWork = _lanWorkFromMap(
-        source,
-        baseUri,
-        Map<String, Object?>.from(rawMap),
-      );
-    } else {
-      final client = _webDavClientFactory(
-        baseUri: Uri.parse(source.baseUrl),
-        username: source.username,
-        password: _secretsBySourceId[source.id],
-      );
-      try {
-        updatedWork = await _webDavAdapter.saveWorkDetail(
-          work: work,
-          client: client,
-          metadata: metadata,
-          newFolderName: newFolderName,
-          coverBytes: downloadedCoverBytes,
-          coverExtension: coverExt,
-          preserveDuration: preserveDuration,
-        );
-      } finally {
-        client.close();
-      }
-    }
+    final updatedWork = source.isLan
+        ? await _sendLanWorkMutation(source, work, 'PUT', 'detail', {
+            if (newFolderName != null && newFolderName.trim().isNotEmpty)
+              'newFolderName': newFolderName.trim(),
+            'rjCode': metadata.rjCode.trim(),
+            'title': metadata.workTitle.trim(),
+            'circleName': metadata.circleName.trim(),
+            'voiceActors': AudioDetail.normalizeList(metadata.voiceActors),
+            'tags': AudioDetail.normalizeList(metadata.tags),
+            'releaseDateMs': metadata.releaseDate?.millisecondsSinceEpoch,
+            'durationMs': metadata.duration?.inMilliseconds,
+            if (metadata.salesCount != null) 'salesCount': metadata.salesCount,
+            'rating': metadata.rating,
+            'preserveDuration': preserveDuration,
+            if (downloadedCoverBytes != null) ...<String, Object?>{
+              'coverBytesBase64': base64Encode(downloadedCoverBytes),
+              'coverExtension': coverExt,
+            },
+          })
+        : await _withWebDavClient(
+            source,
+            (client) => _webDavAdapter.saveWorkDetail(
+              work: work,
+              client: client,
+              metadata: metadata,
+              newFolderName: newFolderName,
+              coverBytes: downloadedCoverBytes,
+              coverExtension: coverExt,
+              preserveDuration: preserveDuration,
+            ),
+          );
 
     await _replaceCachedWork(work, updatedWork);
     await _mirrorWorkToSyncLedger(updatedWork, detailEdited: true);
@@ -1308,55 +1320,24 @@ class RemoteLibraryController extends ChangeNotifier {
     required int? userRating,
     required String reviewText,
   }) async {
-    await initialize();
-    final source = sourceById(work.sourceId);
-    if (source == null) throw StateError('Remote media source not found');
-    if (!source.allowEdit) {
-      throw const HttpException('remote_source_edit_disabled');
-    }
+    final source = await _requireEditableSource(work.sourceId);
 
-    final RemoteLibraryWork updatedWork;
-    if (source.isLan) {
-      final baseUri = Uri.parse(source.baseUrl);
-      final uri = _resolveLanPath(
-        baseUri,
-        '/api/v1/works/${Uri.encodeComponent(work.workId)}/review',
-      );
-      final json = await _sendLanJson(
-        source,
-        'PUT',
-        uri,
-        <String, Object?>{
-          'listenStatus': listenStatus?.wireValue,
-          'userRating': userRating,
-          'reviewText': reviewText.trim(),
-        },
-      );
-      final rawMap = json['work'];
-      if (rawMap is! Map) throw const FormatException('invalid_lan_response');
-      updatedWork = _lanWorkFromMap(
-        source,
-        baseUri,
-        Map<String, Object?>.from(rawMap),
-      );
-    } else {
-      final client = _webDavClientFactory(
-        baseUri: Uri.parse(source.baseUrl),
-        username: source.username,
-        password: _secretsBySourceId[source.id],
-      );
-      try {
-        updatedWork = await _webDavAdapter.saveWorkReview(
-          work: work,
-          client: client,
-          listenStatus: listenStatus,
-          userRating: userRating,
-          reviewText: reviewText,
-        );
-      } finally {
-        client.close();
-      }
-    }
+    final updatedWork = source.isLan
+        ? await _sendLanWorkMutation(source, work, 'PUT', 'review', {
+            'listenStatus': listenStatus?.wireValue,
+            'userRating': userRating,
+            'reviewText': reviewText.trim(),
+          })
+        : await _withWebDavClient(
+            source,
+            (client) => _webDavAdapter.saveWorkReview(
+              work: work,
+              client: client,
+              listenStatus: listenStatus,
+              userRating: userRating,
+              reviewText: reviewText,
+            ),
+          );
 
     await _replaceCachedWork(work, updatedWork);
     await _mirrorWorkToSyncLedger(updatedWork, reviewEdited: true);
@@ -1370,42 +1351,34 @@ class RemoteLibraryController extends ChangeNotifier {
     required bool isDirectory,
     required bool isMedia,
   }) async {
-    await initialize();
-    final source = sourceById(work.sourceId);
-    if (source == null) throw StateError('Remote media source not found');
-    if (!source.allowEdit) {
-      throw const HttpException('remote_source_edit_disabled');
-    }
+    final source = await _requireEditableSource(work.sourceId);
 
     if (source.isLan) {
-      final baseUri = Uri.parse(source.baseUrl);
-      final uri = _resolveLanPath(
-        baseUri,
-        '/api/v1/works/${Uri.encodeComponent(work.workId)}/entry-rename',
+      await _sendLanJson(
+        source,
+        'POST',
+        _resolveLanPath(
+          Uri.parse(source.baseUrl),
+          '/api/v1/works/${Uri.encodeComponent(work.workId)}/entry-rename',
+        ),
+        <String, Object?>{
+          'relativePath': relativePath,
+          'newName': newName.trim(),
+          'isDirectory': isDirectory,
+          'isMedia': isMedia,
+        },
       );
-      await _sendLanJson(source, 'POST', uri, <String, Object?>{
-        'relativePath': relativePath,
-        'newName': newName.trim(),
-        'isDirectory': isDirectory,
-        'isMedia': isMedia,
-      });
     } else {
-      final client = _webDavClientFactory(
-        baseUri: Uri.parse(source.baseUrl),
-        username: source.username,
-        password: _secretsBySourceId[source.id],
-      );
-      try {
-        await _webDavAdapter.renameWorkEntry(
+      await _withWebDavClient(
+        source,
+        (client) => _webDavAdapter.renameWorkEntry(
           work: work,
           client: client,
           relativePath: relativePath,
           newName: newName,
           isDirectory: isDirectory,
-        );
-      } finally {
-        client.close();
-      }
+        ),
+      );
     }
     _workDirectories.remove(work.uniqueKey)?.close();
   }
@@ -1414,46 +1387,20 @@ class RemoteLibraryController extends ChangeNotifier {
     RemoteLibraryWork work, {
     required String relativeImagePath,
   }) async {
-    await initialize();
-    final source = sourceById(work.sourceId);
-    if (source == null) throw StateError('Remote media source not found');
-    if (!source.allowEdit) {
-      throw const HttpException('remote_source_edit_disabled');
-    }
+    final source = await _requireEditableSource(work.sourceId);
 
-    final RemoteLibraryWork updatedWork;
-    if (source.isLan) {
-      final baseUri = Uri.parse(source.baseUrl);
-      final uri = _resolveLanPath(
-        baseUri,
-        '/api/v1/works/${Uri.encodeComponent(work.workId)}/cover',
-      );
-      final json = await _sendLanJson(source, 'POST', uri, <String, Object?>{
-        'relativePath': relativeImagePath,
-      });
-      final rawMap = json['work'];
-      if (rawMap is! Map) throw const FormatException('invalid_lan_response');
-      updatedWork = _lanWorkFromMap(
-        source,
-        baseUri,
-        Map<String, Object?>.from(rawMap),
-      );
-    } else {
-      final client = _webDavClientFactory(
-        baseUri: Uri.parse(source.baseUrl),
-        username: source.username,
-        password: _secretsBySourceId[source.id],
-      );
-      try {
-        updatedWork = await _webDavAdapter.setWorkCoverFromRelativePath(
-          work: work,
-          client: client,
-          relativeImagePath: relativeImagePath,
-        );
-      } finally {
-        client.close();
-      }
-    }
+    final updatedWork = source.isLan
+        ? await _sendLanWorkMutation(source, work, 'POST', 'cover', {
+            'relativePath': relativeImagePath,
+          })
+        : await _withWebDavClient(
+            source,
+            (client) => _webDavAdapter.setWorkCoverFromRelativePath(
+              work: work,
+              client: client,
+              relativeImagePath: relativeImagePath,
+            ),
+          );
     await _replaceCachedWork(work, updatedWork);
     return updatedWork;
   }
@@ -1551,17 +1498,17 @@ class RemoteLibraryController extends ChangeNotifier {
     notifyListeners();
   }
 
+  PlaybackSessionLauncher get _requirePlaybackLauncher =>
+      _playbackLauncher ?? (throw StateError('Playback launcher unavailable'));
+
   Future<bool> playWork(RemoteLibraryWork work) async {
-    final launcher = _playbackLauncher;
-    if (launcher == null) throw StateError('Playback launcher unavailable');
+    final launcher = _requirePlaybackLauncher;
     _directPlayEpoch++;
-    final pending = _loadPlayableTracks(work);
-    return launcher.playDirect(pending);
+    return launcher.playDirect(_loadPlayableTracks(work));
   }
 
   Future<bool> playTrack(RemoteLibraryWork work, AsmrTrackFile target) async {
-    final launcher = _playbackLauncher;
-    if (launcher == null) throw StateError('Playback launcher unavailable');
+    final launcher = _requirePlaybackLauncher;
     final epoch = ++_directPlayEpoch;
     final pending = _loadPlayableTracks(work, startAt: target).then((tracks) {
       return epoch == _directPlayEpoch ? tracks : const <MusicTrack>[];
@@ -1573,16 +1520,14 @@ class RemoteLibraryController extends ChangeNotifier {
     RemoteLibraryWork work,
     AsmrTrackFile target,
   ) async {
-    final launcher = _playbackLauncher;
-    if (launcher == null) throw StateError('Playback launcher unavailable');
+    final launcher = _requirePlaybackLauncher;
     final tracks = await _loadPlayableTracks(work, startAt: target);
     if (tracks.isEmpty) return false;
     return launcher.addTrackToPlaylist(tracks.first, workTracks: tracks);
   }
 
   Future<void> launchWorkQueue(RemoteLibraryWork work) async {
-    final launcher = _playbackLauncher;
-    if (launcher == null) throw StateError('Playback launcher unavailable');
+    final launcher = _requirePlaybackLauncher;
     final tracks = await _loadPlayableTracks(work);
     if (tracks.isEmpty) return;
     await launcher.launchQueue(

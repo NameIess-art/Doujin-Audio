@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../app/state/app_runtime_providers.dart';
 import '../../../../app/theme/app_design_tokens.dart';
+import '../../../../core/media/time_segment_label.dart';
 import '../../../../core/media/time_text_formatters.dart';
 import '../../../../core/widgets/app_buttons.dart';
 import '../../../../core/widgets/app_edit_panel.dart';
@@ -19,7 +20,6 @@ import '../../../../core/widgets/windows_horizontal_wheel_scroll.dart';
 import '../../../../core/widgets/windows_smooth_scroll_controller.dart';
 import '../../application/playback_facade.dart';
 import '../../application/playback_session_snapshot.dart';
-import '../../domain/time_segment_label.dart';
 import 'playlist_audio_features.dart';
 import 'playlist_shared_helpers.dart';
 import 'playlist_speed_controls.dart';

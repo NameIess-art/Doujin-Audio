@@ -125,7 +125,7 @@ List<Uri>? _candidatePlaybackUris(MusicTrack? track) {
 }
 
 extension PlaybackCommandPreparation on PlaybackCommandCoordinator {
-  Future<bool> _prepareAndPlay(
+  Future<bool> prepareAndPlay(
     PlaybackSession session, {
     required String nextPath,
     bool autoPlay = true,
@@ -196,7 +196,7 @@ extension PlaybackCommandPreparation on PlaybackCommandCoordinator {
       if (trackChanged || forceStartAtZero) {
         session.resetStreamsForNewTrack();
         session.setOptimisticDuration(
-          _sessionTrackForPath(session, logicalPath)?.duration,
+          sessionTrackForPath(session, logicalPath)?.duration,
         );
       }
       session.setOptimisticState(
@@ -205,7 +205,7 @@ extension PlaybackCommandPreparation on PlaybackCommandCoordinator {
       );
       if (hadDetachedPlaybackQueueCurrent &&
           !_hasDetachedPlaybackQueueCurrent(session)) {
-        await _syncPlaybackQueueSession(session);
+        await syncPlaybackQueueSession(session);
       }
       _notifyPlaybackChanged(session.id);
       _playbackFacade.scheduleSessionStatePersistence(sessionId: session.id);
@@ -384,7 +384,7 @@ extension PlaybackCommandPreparation on PlaybackCommandCoordinator {
         hadDetachedPlaybackQueueCurrent &&
         session.hasDetachedQueueTrack &&
         !_hasDetachedPlaybackQueueCurrent(session)) {
-      final synced = await _syncPlaybackQueueSession(
+      final synced = await syncPlaybackQueueSession(
         session,
         preservePlaybackStarting: shouldStartPlayback,
       );
@@ -422,7 +422,7 @@ extension PlaybackCommandPreparation on PlaybackCommandCoordinator {
   }) {
     final logicalPath = PathMatcher.normalize(nextPath);
     final resolvedPath = _playbackFacade.resolveRetargetedPath(nextPath);
-    final track = _sessionTrackForPath(session, logicalPath);
+    final track = sessionTrackForPath(session, logicalPath);
     final uri =
         PathMatcher.isContentUri(resolvedPath) ||
             PathMatcher.isRemoteUri(resolvedPath)
@@ -459,7 +459,7 @@ extension PlaybackCommandPreparation on PlaybackCommandCoordinator {
       resolvedPath: resolvedPath,
       uri: uri,
       track: track,
-      candidateUris: _candidatePlaybackUrisForTrack(track),
+      candidateUris: candidatePlaybackUrisForTrack(track),
       coverPath: coverPath,
       isNewTrack: isNewTrack,
       resetProgress: !isInitialLoad || logicalTrackChanged,
@@ -746,7 +746,7 @@ extension PlaybackCommandPreparation on PlaybackCommandCoordinator {
     }
   }
 
-  List<Uri>? _candidatePlaybackUrisForTrack(MusicTrack? track) =>
+  List<Uri>? candidatePlaybackUrisForTrack(MusicTrack? track) =>
       _candidatePlaybackUris(track);
 
   void _syncAutomaticPlaybackCache(PlaybackSession session) {
@@ -765,7 +765,7 @@ extension PlaybackCommandPreparation on PlaybackCommandCoordinator {
       playedPath: playedPath,
     );
     if (_automaticPlaybackCacheTracks[session.id] == request) return;
-    final track = _sessionTrackForPath(session, session.currentTrackPath);
+    final track = sessionTrackForPath(session, session.currentTrackPath);
     if (track == null || !track.isRemoteAsmr) {
       _automaticPlaybackCacheTracks.remove(session.id);
       _asmrPlaybackCacheService.releaseOwner(session.id);
@@ -795,7 +795,7 @@ extension PlaybackCommandPreparation on PlaybackCommandCoordinator {
     _playbackFacade.rememberRetargetedPath(track.path, cachedPath);
   }
 
-  Future<List<Map<String, Object?>>> _nativePlaybackQueueFor(
+  Future<List<Map<String, Object?>>> nativePlaybackQueueFor(
     PlaybackSession session, {
     required String currentPath,
   }) async => (await _nativePlaybackQueueWithBaseKey(
@@ -832,7 +832,7 @@ extension PlaybackCommandPreparation on PlaybackCommandCoordinator {
       for (var index = 0; index < paths.length; index++) {
         final track = scope.isCustomQueue && customTracks != null
             ? customTracks[scope.queueIndices[index]]
-            : _sessionTrackForPath(session, paths[index]);
+            : sessionTrackForPath(session, paths[index]);
         final coverPath = resolvedPlaybackCoverPathForTrack(track);
         final String? artUri;
         if (coverPath == null) {
@@ -964,7 +964,7 @@ extension PlaybackCommandPreparation on PlaybackCommandCoordinator {
           for (final (index, trackPath) in paths.indexed) {
             final track = scope.isCustomQueue && customTracks != null
                 ? customTracks[scope.queueIndices[index]]
-                : _sessionTrackForPath(session, trackPath);
+                : sessionTrackForPath(session, trackPath);
             descriptors.add((
               path: trackPath,
               track: track,
@@ -1054,7 +1054,7 @@ extension PlaybackCommandPreparation on PlaybackCommandCoordinator {
         currentQueueIndex: session.currentQueueIndex,
       );
     }
-    final sessionTrack = _sessionTrackForPath(session, resolvedCurrentPath);
+    final sessionTrack = sessionTrackForPath(session, resolvedCurrentPath);
     final queueTracks = session.isPlaybackQueue
         ? (session.hasDetachedQueueTrack
               ? session.customQueueTracks
@@ -1090,7 +1090,7 @@ extension PlaybackCommandPreparation on PlaybackCommandCoordinator {
   }
 
   int _playbackQueueScopeKey(PlaybackSession session, String currentPath) {
-    final track = _sessionTrackForPath(session, currentPath);
+    final track = sessionTrackForPath(session, currentPath);
     final hasCustomQueue =
         session.isPlaybackQueue ||
         session.customQueueTracks?.isNotEmpty == true;
@@ -1119,7 +1119,7 @@ extension PlaybackCommandPreparation on PlaybackCommandCoordinator {
     return session.hasDetachedQueueTrack && session.currentQueueIndex == 0;
   }
 
-  MusicTrack? _sessionTrackForPath(PlaybackSession session, String trackPath) {
+  MusicTrack? sessionTrackForPath(PlaybackSession session, String trackPath) {
     final resolvedPath = _playbackFacade.resolveRetargetedPath(trackPath);
     var sessionTrack = session.trackForPath(
       trackPath,

@@ -1,3 +1,4 @@
+import 'support/test_helpers.dart';
 import 'dart:async';
 import 'dart:io';
 
@@ -35,7 +36,7 @@ void main() {
       addTearDown(facade.dispose);
       final hydration = Completer<void>();
       facade.configureUserLaunchInitialization(() => hydration.future);
-      final launcher = PlaybackFacadeSessionLauncher(facade);
+      final PlaybackSessionLauncher launcher = facade;
       final pendingLaunch = launcher.addTrackToPlaylist(track('clicked'));
       await Future<void>.value();
       expect(facade.sessions, isEmpty);
@@ -169,8 +170,7 @@ void main() {
 
   test('restart restores the last direct playback entry paused', () async {
     SharedPreferences.setMockInitialValues(const <String, Object>{});
-    final directory = await Directory.systemTemp.createTemp('direct_restore');
-    addTearDown(() => directory.delete(recursive: true));
+    final directory = await createTempTestDir('direct_restore');
     final tracks = [
       for (final name in ['a', 'b'])
         track(
@@ -276,8 +276,7 @@ void main() {
 
   test('direct playback does not reuse a temporary session being removed', () async {
     SharedPreferences.setMockInitialValues(const <String, Object>{});
-    final directory = await Directory.systemTemp.createTemp('direct_cleanup');
-    addTearDown(() => directory.delete(recursive: true));
+    final directory = await createTempTestDir('direct_cleanup');
     final missing = track(
       'missing',
       sourcePath: File.fromUri(directory.uri.resolve('missing.mp3')).path,
@@ -448,7 +447,7 @@ void main() {
       databaseRepository: TestPersistenceRepository(),
     );
     addTearDown(facade.dispose);
-    final launcher = PlaybackFacadeSessionLauncher(facade);
+    final PlaybackSessionLauncher launcher = facade;
     var prepared = false;
 
     facade.attachPlaybackCommands(

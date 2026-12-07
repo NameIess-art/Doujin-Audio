@@ -1,21 +1,18 @@
 part of 'notification_facade.dart';
 
 extension NotificationFacadeSubtitles on NotificationFacade {
-  void _handleSubtitleTrackLoaded(String trackPath, SubtitleTrack? track) {
+  void handleSubtitleTrackLoaded(String trackPath, SubtitleTrack? track) {
     if (!_notificationsEnabled) return;
     var shouldRefreshNotification = false;
     for (final session in _sessions.values) {
       if (session.currentTrackPath != trackPath) continue;
-      final changed = _refreshNotificationSubtitleForSession(
-        session,
-        syncNotification: false,
-      );
+      final changed = refreshSessionSubtitle(session, syncNotification: false);
       if (changed && _notificationFocusedSession?.id == session.id) {
         shouldRefreshNotification = true;
       }
     }
     if (shouldRefreshNotification) {
-      _syncNotificationState();
+      syncPlaybackState();
       _notifyNotificationChanged();
     } else if (track != null) {
       _notifyNotificationChanged();
@@ -23,10 +20,10 @@ extension NotificationFacadeSubtitles on NotificationFacade {
   }
 
   String? _notificationSubtitleForSession(PlaybackSession session) {
-    if (_notificationSubtitleTrackPaths[session.id] !=
+    if (_stateService.notificationSubtitleTrackPaths[session.id] !=
             session.currentTrackPath ||
-        !_notificationSubtitleTexts.containsKey(session.id)) {
-      _refreshNotificationSubtitleForSession(session, syncNotification: false);
+        !_stateService.notificationSubtitleTexts.containsKey(session.id)) {
+      refreshSessionSubtitle(session, syncNotification: false);
     } else if (_notificationsEnabled) {
       // Periodic notifications can observe source changes while paused.
       final (:loading, text: _) = _subtitleService.readPlaybackSubtitle(
@@ -35,17 +32,10 @@ extension NotificationFacadeSubtitles on NotificationFacade {
       );
       unawaited(loading);
     }
-    return _notificationSubtitleTexts[session.id];
+    return _stateService.notificationSubtitleTexts[session.id];
   }
 
-  bool get _shouldUseUnifiedPlaybackNotifications => true;
-
-  Duration get _notificationRefreshInterval =>
-      _shouldUseUnifiedPlaybackNotifications
-      ? NotificationFacade._multiSessionNotificationRefreshInterval
-      : NotificationFacade._notificationProgressRefreshInterval;
-
-  bool _refreshNotificationSubtitleForSession(
+  bool refreshSessionSubtitle(
     PlaybackSession session, {
     Duration? position,
     bool syncNotification = true,
@@ -57,23 +47,24 @@ extension NotificationFacadeSubtitles on NotificationFacade {
       position ?? session.position,
     );
     unawaited(loading);
-    final previousText = _notificationSubtitleTexts[session.id];
-    final previousTrackPath = _notificationSubtitleTrackPaths[session.id];
+    final previousText = _stateService.notificationSubtitleTexts[session.id];
+    final previousTrackPath =
+        _stateService.notificationSubtitleTrackPaths[session.id];
     if (previousTrackPath == trackPath && previousText == nextText) {
       return false;
     }
 
-    _notificationSubtitleTexts[session.id] = nextText;
-    _notificationSubtitleTrackPaths[session.id] = trackPath;
+    _stateService.notificationSubtitleTexts[session.id] = nextText;
+    _stateService.notificationSubtitleTrackPaths[session.id] = trackPath;
 
     if (syncNotification && _notificationFocusedSession?.id == session.id) {
-      _syncNotificationState();
+      syncPlaybackState();
     }
     return true;
   }
 
-  void _clearNotificationSubtitleForSession(String sessionId) {
-    _notificationSubtitleTexts.remove(sessionId);
-    _notificationSubtitleTrackPaths.remove(sessionId);
+  void clearSessionSubtitle(String sessionId) {
+    _stateService.notificationSubtitleTexts.remove(sessionId);
+    _stateService.notificationSubtitleTrackPaths.remove(sessionId);
   }
 }

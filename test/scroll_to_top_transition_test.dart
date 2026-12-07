@@ -1,3 +1,4 @@
+import 'support/test_helpers.dart';
 import 'dart:async';
 
 import 'package:doujin_audio/core/ui/ui_interaction_coordinator.dart';
@@ -68,7 +69,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(taps, 0);
     },
-    variant: const TargetPlatformVariant({TargetPlatform.android}),
+    variant: kAndroidPlatform,
   );
 
   testWidgets(

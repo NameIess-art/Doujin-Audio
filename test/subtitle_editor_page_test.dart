@@ -1,3 +1,4 @@
+import 'support/test_helpers.dart';
 import 'dart:async';
 
 import 'package:doujin_audio/app/localization/app_language_provider.dart';
@@ -191,10 +192,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.byType(SubtitleEditorPage), findsNothing);
     },
-    variant: const TargetPlatformVariant({
-      TargetPlatform.android,
-      TargetPlatform.windows,
-    }),
+    variant: kBothPlatforms,
   );
 
   testWidgets(
@@ -256,10 +254,7 @@ void main() {
       expect(find.byType(SubtitleEditorPage), findsNothing);
       expect(service.saved!.single.text, 'Draft');
     },
-    variant: const TargetPlatformVariant({
-      TargetPlatform.android,
-      TargetPlatform.windows,
-    }),
+    variant: kBothPlatforms,
   );
 
   testWidgets('incomplete draft disables exit save and can be discarded', (
@@ -335,10 +330,7 @@ void main() {
       }
       await tester.pumpWidget(const SizedBox.shrink());
     },
-    variant: const TargetPlatformVariant({
-      TargetPlatform.android,
-      TargetPlatform.windows,
-    }),
+    variant: kBothPlatforms,
   );
 
   for (final original in ['Changed original', 'Changed\noriginal\nlines']) {
@@ -715,7 +707,7 @@ void main() {
       expect(service.saved?[1].start, const Duration(milliseconds: 3200));
       expect(service.saved?[2].start, const Duration(seconds: 5));
     },
-    variant: TargetPlatformVariant.only(TargetPlatform.android),
+    variant: kAndroidPlatform,
   );
 
   testWidgets(
@@ -760,7 +752,7 @@ void main() {
       await tester.pump();
       expect(service.saved, isEmpty);
     },
-    variant: TargetPlatformVariant.only(TargetPlatform.android),
+    variant: kAndroidPlatform,
   );
 
   testWidgets(
@@ -802,7 +794,7 @@ void main() {
       expect(find.text('First'), findsOneWidget);
       expect(find.byType(SwipeRevealCard), findsNWidgets(2));
     },
-    variant: TargetPlatformVariant.only(TargetPlatform.windows),
+    variant: kWindowsPlatform,
   );
 
   testWidgets(

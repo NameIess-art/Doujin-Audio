@@ -51,7 +51,6 @@ import 'library_search_page.dart';
 import 'remote_library_work_detail.dart';
 import 'remote_source_sheets.dart';
 export 'library_tab_tree_widgets.dart' show LibraryTreeItem;
-export 'library_tab_category_widgets.dart' show LibraryCategoryTermBox;
 
 enum _LibraryAddAction { importFolder, importFiles, addLibrary }
 

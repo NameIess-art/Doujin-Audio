@@ -157,10 +157,7 @@ void main() {
       expect(openedTimerSettings, 2);
       expect(tester.takeException(), isNull);
     },
-    variant: const TargetPlatformVariant({
-      TargetPlatform.android,
-      TargetPlatform.windows,
-    }),
+    variant: kBothPlatforms,
   );
 
   testWidgets(
@@ -217,10 +214,7 @@ void main() {
       expect(fixture.timer.state.active, isFalse);
       expect(fixture.timer.state.duration, isNull);
     },
-    variant: const TargetPlatformVariant({
-      TargetPlatform.android,
-      TargetPlatform.windows,
-    }),
+    variant: kBothPlatforms,
   );
 }
 

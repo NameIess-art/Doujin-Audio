@@ -76,7 +76,7 @@ extension PlaybackCommandQueueSync on PlaybackCommandCoordinator {
     return true;
   }
 
-  Future<bool> _syncPlaybackQueueSession(
+  Future<bool> syncPlaybackQueueSession(
     PlaybackSession session, {
     bool selectFirst = false,
     bool preservePlaybackStarting = false,
@@ -252,7 +252,7 @@ extension PlaybackCommandQueueSync on PlaybackCommandCoordinator {
         _notifyPlaybackChanged(session.id);
         return true;
       } else {
-        await _prepareAndPlay(
+        await prepareAndPlay(
           session,
           nextPath: tracks[nextIndex].path,
           autoPlay: wasPlaying,

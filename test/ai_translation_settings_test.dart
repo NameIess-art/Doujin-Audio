@@ -442,10 +442,7 @@ void main() {
         expect(promptText(), 'Saved custom prompt');
         expect(tester.takeException(), isNull);
       },
-      variant: const TargetPlatformVariant({
-        TargetPlatform.android,
-        TargetPlatform.windows,
-      }),
+      variant: kBothPlatforms,
     );
 }
 

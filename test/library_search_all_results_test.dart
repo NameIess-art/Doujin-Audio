@@ -441,10 +441,7 @@ void main() {
       expect(published, hasLength(2));
       expect(tester.takeException(), isNull);
     },
-    variant: const TargetPlatformVariant({
-      TargetPlatform.android,
-      TargetPlatform.windows,
-    }),
+    variant: kBothPlatforms,
   );
 
   testWidgets('empty query starts no search and displays no works', (
@@ -568,10 +565,7 @@ void main() {
       expect(builds, 1);
       expect(tester.takeException(), isNull);
     },
-    variant: const TargetPlatformVariant({
-      TargetPlatform.android,
-      TargetPlatform.windows,
-    }),
+    variant: kBothPlatforms,
   );
 
   testWidgets(
@@ -700,10 +694,7 @@ void main() {
       ]);
       expect(tester.takeException(), isNull);
     },
-    variant: const TargetPlatformVariant({
-      TargetPlatform.android,
-      TargetPlatform.windows,
-    }),
+    variant: kBothPlatforms,
   );
 
   testWidgets('late earlier query cannot replace the latest result', (
@@ -885,10 +876,7 @@ void main() {
       );
       expect(fixture.settings.slice.state.librarySearchHistory, isEmpty);
     },
-    variant: const TargetPlatformVariant({
-      TargetPlatform.android,
-      TargetPlatform.windows,
-    }),
+    variant: kBothPlatforms,
   );
 
   testWidgets('editing a confirmed page cancels its pending result', (

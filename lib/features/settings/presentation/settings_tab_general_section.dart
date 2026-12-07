@@ -55,46 +55,20 @@ List<Widget> _buildSettingsLanguageSection({
           ),
           contentPadding: const EdgeInsets.symmetric(horizontal: 8),
         ),
-        Consumer(
-          builder: (context, ref, _) {
-            final dlsiteLanguage = ref.watch(
-              settingsStateProvider.select(
-                (s) =>
-                    s.value?.dlsiteMetadataLanguage ??
-                    ContentLanguagePreference.followPage,
-              ),
-            );
-            return ListTile(
-              title: _settingsTitle(i18n.tr('dlsite_metadata_language')),
-              leading: _settingsIcon(Icons.storefront_rounded, cs.primary),
-              trailing: _settingsDropdown<ContentLanguagePreference>(
-                context,
-                value: dlsiteLanguage,
-                onChanged: (value) {
-                  if (value != null) {
-                    unawaited(
-                      saveSettingsWithFeedback(
-                        context,
-                        () => settings.setDlsiteMetadataLanguage(value),
-                      ),
-                    );
-                  }
-                },
-                items: ContentLanguagePreference.values.map((preference) {
-                  final language = preference.explicitLanguage;
-                  return DropdownMenuItem<ContentLanguagePreference>(
-                    value: preference,
-                    child: _settingsDropdownText(
-                      language == null
-                          ? i18n.tr('follow_interface_language')
-                          : i18n.languageName(language),
-                    ),
-                  );
-                }).toList(),
-              ),
-              contentPadding: const EdgeInsets.symmetric(horizontal: 8),
-            );
+        _settingsDropdownTile<ContentLanguagePreference>(
+          title: i18n.tr('dlsite_metadata_language'),
+          icon: Icons.storefront_rounded,
+          iconColor: cs.primary,
+          select: (s) =>
+              s?.dlsiteMetadataLanguage ?? ContentLanguagePreference.followPage,
+          values: ContentLanguagePreference.values,
+          labelFor: (preference) {
+            final language = preference.explicitLanguage;
+            return language == null
+                ? i18n.tr('follow_interface_language')
+                : i18n.languageName(language);
           },
+          onSave: settings.setDlsiteMetadataLanguage,
         ),
         Consumer(
           builder: (context, ref, _) {
@@ -223,24 +197,12 @@ List<Widget> _buildSettingsGeneralSection({
     _SettingsSectionCard(
       title: i18n.tr('settings_group_general_behavior'),
       children: [
-        Consumer(
-          builder: (context, ref, _) {
-            final enabled = ref.watch(
-              settingsStateProvider.select(
-                (state) => state.value?.reduceAnimations ?? false,
-              ),
-            );
-            return SwitchListTile(
-              title: _settingsTitle(i18n.tr('reduce_animations')),
-              value: enabled,
-              onChanged: (value) => _saveSettingsSwitch(
-                context,
-                () => settings.setReduceAnimations(value),
-              ),
-              secondary: _settingsIcon(Icons.animation_rounded, cs.primary),
-              contentPadding: const EdgeInsets.symmetric(horizontal: 8),
-            );
-          },
+        _settingsSwitchTile(
+          title: i18n.tr('reduce_animations'),
+          icon: Icons.animation_rounded,
+          iconColor: cs.primary,
+          select: (s) => s?.reduceAnimations ?? false,
+          onSave: settings.setReduceAnimations,
         ),
         if (defaultTargetPlatform != TargetPlatform.windows)
           Consumer(

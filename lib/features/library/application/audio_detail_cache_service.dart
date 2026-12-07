@@ -667,10 +667,6 @@ class AudioDetailCacheService {
     });
   }
 
-  Future<String?> loadCardCoverPath(AudioDetailTarget target) async {
-    return (await loadCardCoverSelection(target)).path;
-  }
-
   Future<({String? path, bool selected})> loadCardCoverSelection(
     AudioDetailTarget target,
   ) async {

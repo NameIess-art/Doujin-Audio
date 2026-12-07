@@ -1,3 +1,4 @@
+import 'support/test_helpers.dart';
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
@@ -424,10 +425,7 @@ void main() {
     'settings clear waits for remote covers before deleting either cache',
     () async {
       SharedPreferences.setMockInitialValues({});
-      final directory = await Directory.systemTemp.createTemp(
-        'settings_cache_',
-      );
-      addTearDown(() => directory.delete(recursive: true));
+      final directory = await createTempTestDir('settings_cache_');
       final temporary = Directory('${directory.path}/temporary');
       final temporaryFile = File('${temporary.path}/asmr_subtitles/remote.srt');
       await temporaryFile.parent.create(recursive: true);

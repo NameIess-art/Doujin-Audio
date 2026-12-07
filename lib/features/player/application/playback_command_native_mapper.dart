@@ -54,7 +54,7 @@ extension PlaybackCommandNativeMapper on PlaybackCommandCoordinator {
       snapshot,
       hasLibraryTrack: (path) =>
           currentSession != null &&
-          _sessionTrackForPath(currentSession, path) != null,
+          sessionTrackForPath(currentSession, path) != null,
     );
     if (!application.applied) return;
     if (_onAudiblePlaybackChanged case final onChanged?) {
@@ -107,11 +107,11 @@ extension PlaybackCommandNativeMapper on PlaybackCommandCoordinator {
         !snapshot.discardedQueuePrefix &&
         session != null &&
         session.currentQueueIndex > 0) {
-      unawaited(_syncPlaybackQueueSession(session));
+      unawaited(syncPlaybackQueueSession(session));
     }
     final trackPath = session?.currentTrackPath;
     if (trackPath != null && normalizedSnapshot.duration != null) {
-      final track = _sessionTrackForPath(session!, trackPath);
+      final track = sessionTrackForPath(session!, trackPath);
       if (track != null && track.duration == Duration.zero) {
         final updatedTrack = track.copyWith(
           duration: normalizedSnapshot.duration!,

@@ -54,7 +54,10 @@ void main() {
         source: source,
         launcher: launcher,
       );
-      expect(await coordinator.playDirectWork(work), isTrue);
+      expect(
+        await coordinator.playDirectWorkWithStatus(work),
+        AsmrDirectPlayResult.started,
+      );
       expect(launcher.directCount, 1);
       expect(launcher.launchCount, 0);
       expect(launcher.tracks.map((track) => track.path), ['one', 'two']);
@@ -71,7 +74,10 @@ void main() {
         source: source,
         launcher: launcher,
       );
-      expect(await coordinator.playDirectWork(work), isFalse);
+      expect(
+        await coordinator.playDirectWorkWithStatus(work),
+        AsmrDirectPlayResult.empty,
+      );
       expect(launcher.launchCount, 0);
       expect(source.recordedWorks, isEmpty);
     },
@@ -117,27 +123,6 @@ void main() {
     expect(source.recordedWorks, <AsmrWork>[work]);
     expect(launcher.tracks.single.path, 'selected');
     expect(launcher.loopMode, SessionLoopMode.single);
-  });
-
-  test('prebuilt folder tracks use the same history and launch path', () async {
-    final source = _FakeAsmrPlaybackSource();
-    final launcher = _RecordingPlaybackSessionLauncher();
-    final coordinator = AsmrPlaybackCoordinator(
-      source: source,
-      launcher: launcher,
-    );
-
-    await coordinator.playTracks(work, <MusicTrack>[
-      _track('folder-one'),
-      _track('folder-two'),
-    ]);
-
-    expect(source.recordedWorks, <AsmrWork>[work]);
-    expect(launcher.tracks.map((track) => track.path), <String>[
-      'folder-one',
-      'folder-two',
-    ]);
-    expect(launcher.loopMode, SessionLoopMode.folderSequential);
   });
 
   test(
@@ -198,7 +183,6 @@ void main() {
 
       await expectLater(coordinator.playWork(work), throwsStateError);
       await expectLater(coordinator.playTrack(work, target), throwsStateError);
-      await expectLater(coordinator.playTracks(work, const []), throwsStateError);
 
       expect(source.recordedWorks, isEmpty);
       expect(launcher.launchCount, 0);
@@ -217,14 +201,14 @@ void main() {
       );
 
       final expectedEpoch = coordinator.directPlayEpoch + 1;
-      final firstCall = coordinator.playDirectWork(work);
+      final firstCall = coordinator.playDirectWorkWithStatus(work);
       expect(coordinator.directPlayEpoch, expectedEpoch);
 
       final secondCall = coordinator.playDirectTrack(work, target);
       expect(coordinator.directPlayEpoch, greaterThan(expectedEpoch));
 
       firstGate.complete([_track('one')]);
-      expect(await firstCall, isFalse);
+      expect(await firstCall, AsmrDirectPlayResult.superseded);
       expect(await secondCall, isTrue);
       expect(source.recordedWorks, [work]);
     },

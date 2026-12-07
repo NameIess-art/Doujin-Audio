@@ -1268,7 +1268,7 @@ class LibraryLikeMetadataWorkCardContent extends StatelessWidget {
             ? LibraryLikeInfoMetadata(workCode: metadata.workCode)
             : metadata;
         if (displayMode == WorkLibraryDisplayMode.grid) {
-          return _LibraryLikeGridWorkCardContent(
+          return LibraryLikeSingleAudioGridCardContent(
             title: translatedTitle,
             metadata: resolvedMetadata,
             voiceActorLabel: voiceActorLabel,
@@ -1325,63 +1325,6 @@ class LibraryLikeSingleAudioGridCardContent extends StatelessWidget {
     this.reviewNoteLabel,
     this.listSeparator = '\uFF0C',
     this.loading = false,
-    this.accentColor,
-    this.titleLeading,
-    this.translateTag,
-    this.elementBuilder,
-  });
-
-  final String title;
-  final LibraryLikeInfoMetadata metadata;
-  final String voiceActorLabel;
-  final String circleLabel;
-  final String tagsLabel;
-  final String releaseDateLabel;
-  final String ratingLabel;
-  final String? userRatingLabel;
-  final String? reviewNoteLabel;
-  final String listSeparator;
-  final bool loading;
-  final Color? accentColor;
-  final Widget? titleLeading;
-  final String Function(String)? translateTag;
-  final LibraryLikeElementBuilder? elementBuilder;
-
-  @override
-  Widget build(BuildContext context) {
-    return _LibraryLikeGridWorkCardContent(
-      title: title,
-      metadata: metadata,
-      voiceActorLabel: voiceActorLabel,
-      circleLabel: circleLabel,
-      tagsLabel: tagsLabel,
-      releaseDateLabel: releaseDateLabel,
-      ratingLabel: ratingLabel,
-      userRatingLabel: userRatingLabel,
-      reviewNoteLabel: reviewNoteLabel,
-      listSeparator: listSeparator,
-      loading: loading,
-      accentColor: accentColor,
-      titleLeading: titleLeading,
-      translateTag: translateTag,
-      elementBuilder: elementBuilder,
-    );
-  }
-}
-
-class _LibraryLikeGridWorkCardContent extends StatelessWidget {
-  const _LibraryLikeGridWorkCardContent({
-    required this.title,
-    required this.metadata,
-    required this.voiceActorLabel,
-    required this.circleLabel,
-    required this.tagsLabel,
-    required this.releaseDateLabel,
-    required this.ratingLabel,
-    this.userRatingLabel,
-    this.reviewNoteLabel,
-    required this.listSeparator,
-    required this.loading,
     this.coverBuilder,
     this.accentColor,
     this.titleLeading,

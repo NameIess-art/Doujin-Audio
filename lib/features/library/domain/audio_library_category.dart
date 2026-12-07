@@ -26,19 +26,6 @@ class AudioLibraryCategoryEntry {
   );
   late final List<String> voiceActorTerms =
       AudioLibraryCategorySnapshot.splitTerms(detail.voiceActors);
-  late final List<String> circleTerms = AudioLibraryCategorySnapshot.splitTerms(
-    <String>[detail.circleName],
-  );
-  late final List<String> statusTerms = <String>[
-    if (detail.listenStatus case final status?) status.wireValue,
-  ];
-
-  late final Set<String> normalizedTagTerms = _normalizeTerms(tagTerms);
-  late final Set<String> normalizedVoiceActorTerms = _normalizeTerms(
-    voiceActorTerms,
-  );
-  late final Set<String> normalizedCircleTerms = _normalizeTerms(circleTerms);
-  late final Set<String> normalizedStatusTerms = _normalizeTerms(statusTerms);
 
   MusicTrack? get firstTrack => tracks.isEmpty ? null : tracks.first;
 
@@ -57,24 +44,10 @@ class AudioLibraryCategoryEntry {
     return switch (type) {
       AudioLibraryCategoryType.tags => tagTerms,
       AudioLibraryCategoryType.voiceActors => voiceActorTerms,
-      AudioLibraryCategoryType.circles => circleTerms,
-      AudioLibraryCategoryType.status => statusTerms,
+      AudioLibraryCategoryType.circles ||
+      AudioLibraryCategoryType.status ||
       AudioLibraryCategoryType.all => const <String>[],
     };
-  }
-
-  Set<String> normalizedTermsForCategory(AudioLibraryCategoryType type) {
-    return switch (type) {
-      AudioLibraryCategoryType.tags => normalizedTagTerms,
-      AudioLibraryCategoryType.voiceActors => normalizedVoiceActorTerms,
-      AudioLibraryCategoryType.circles => normalizedCircleTerms,
-      AudioLibraryCategoryType.status => normalizedStatusTerms,
-      AudioLibraryCategoryType.all => const <String>{},
-    };
-  }
-
-  static Set<String> _normalizeTerms(Iterable<String> terms) {
-    return Set<String>.unmodifiable(terms.map((term) => term.toLowerCase()));
   }
 }
 
@@ -83,14 +56,12 @@ class AudioLibraryCategorySnapshot {
     required List<AudioLibraryCategoryEntry> entries,
     List<String>? tagTerms,
     List<String>? voiceActorTerms,
-    List<String>? circleTerms,
-    List<String>? statusTerms,
     required int structureRevision,
     required int detailRevision,
   }) {
-    final frequencies = {
-      for (final type in AudioLibraryCategoryType.values)
-        if (type != AudioLibraryCategoryType.all) type: <String, int>{},
+    final frequencies = <AudioLibraryCategoryType, Map<String, int>>{
+      AudioLibraryCategoryType.tags: <String, int>{},
+      AudioLibraryCategoryType.voiceActors: <String, int>{},
     };
     final indices = <AudioDetailTarget, List<int>>{};
     for (var i = 0; i < entries.length; i++) {
@@ -118,12 +89,6 @@ class AudioLibraryCategorySnapshot {
           sortTermsByFrequency(
             frequencies[AudioLibraryCategoryType.voiceActors]!,
           ),
-      circleTerms:
-          circleTerms ??
-          sortTermsByFrequency(frequencies[AudioLibraryCategoryType.circles]!),
-      statusTerms:
-          statusTerms ??
-          _orderedStatusTerms(frequencies[AudioLibraryCategoryType.status]!),
       structureRevision: structureRevision,
       detailRevision: detailRevision,
     );
@@ -135,23 +100,17 @@ class AudioLibraryCategorySnapshot {
     required Map<AudioLibraryCategoryType, Map<String, int>> frequencies,
     required List<String> tagTerms,
     required List<String> voiceActorTerms,
-    required List<String> circleTerms,
-    required List<String> statusTerms,
     required this.structureRevision,
     required this.detailRevision,
   }) : entries = immutableList(entries),
        _entryIndices = entryIndices,
        _frequencies = frequencies,
        tagTerms = immutableList(tagTerms),
-       voiceActorTerms = immutableList(voiceActorTerms),
-       circleTerms = immutableList(circleTerms),
-       statusTerms = immutableList(statusTerms);
+       voiceActorTerms = immutableList(voiceActorTerms);
 
   final List<AudioLibraryCategoryEntry> entries;
   final List<String> tagTerms;
   final List<String> voiceActorTerms;
-  final List<String> circleTerms;
-  final List<String> statusTerms;
   final int structureRevision;
   final int detailRevision;
   final Map<AudioDetailTarget, List<int>> _entryIndices;
@@ -213,9 +172,7 @@ class AudioLibraryCategorySnapshot {
     List<String> terms(AudioLibraryCategoryType type, List<String> previous) {
       final changed = changedFrequencies[type];
       if (changed == null) return previous;
-      return type == AudioLibraryCategoryType.status
-          ? _orderedStatusTerms(changed)
-          : sortTermsByFrequency(changed);
+      return sortTermsByFrequency(changed);
     }
 
     return AudioLibraryCategorySnapshot._(
@@ -231,18 +188,10 @@ class AudioLibraryCategorySnapshot {
         AudioLibraryCategoryType.voiceActors,
         voiceActorTerms,
       ),
-      circleTerms: terms(AudioLibraryCategoryType.circles, circleTerms),
-      statusTerms: terms(AudioLibraryCategoryType.status, statusTerms),
       structureRevision: structureRevision,
       detailRevision: detailRevision,
     );
   }
-
-  static List<String> _orderedStatusTerms(Map<String, int> frequencies) =>
-      List<String>.unmodifiable([
-        for (final status in WorkListenStatus.values)
-          if ((frequencies[status.wireValue] ?? 0) > 0) status.wireValue,
-      ]);
 
   static String targetKey(AudioDetailTarget target) {
     return '${target.targetType.dbValue}|${target.targetPath}';

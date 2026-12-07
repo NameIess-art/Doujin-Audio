@@ -177,10 +177,7 @@ void main() {
   });
   tearDown(UiInteractionCoordinator.instance.resetForTest);
 
-  const platforms = TargetPlatformVariant({
-    TargetPlatform.android,
-    TargetPlatform.windows,
-  });
+  const platforms = kBothPlatforms;
 
   for (final (name, page) in [
     ('catalog', const AsmrTab()),
@@ -327,7 +324,7 @@ void main() {
       expect(fixture.playback.activeSessions, isEmpty);
       await tester.pumpWidget(const SizedBox.shrink());
     },
-    variant: TargetPlatformVariant.only(TargetPlatform.windows),
+    variant: kWindowsPlatform,
   );
 
   testWidgets(
@@ -384,7 +381,7 @@ void main() {
       );
       await tester.pumpWidget(const SizedBox.shrink());
     },
-    variant: TargetPlatformVariant.only(TargetPlatform.windows),
+    variant: kWindowsPlatform,
   );
 
   testWidgets('search suggestion IO and publication wait for navigation', (

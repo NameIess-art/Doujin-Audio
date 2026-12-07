@@ -1,12 +1,12 @@
+import 'support/test_helpers.dart';
 import 'dart:async';
 import 'dart:io';
 import 'dart:ui' as ui;
 
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:doujin_audio/app/application/app_runtime_graph.dart';
 import 'package:doujin_audio/app/application/audio_path_coordinator.dart';
-import 'package:doujin_audio/app/application/notification_runtime_binding.dart';
-import 'package:doujin_audio/app/application/playback_keep_alive_coordinator.dart';
 import 'package:doujin_audio/core/errors/native_result.dart';
 import 'package:doujin_audio/core/media/music_track.dart';
 import 'package:doujin_audio/core/platform/notifications_platform_service.dart';
@@ -47,8 +47,7 @@ void main() {
         return <String, Object?>{'ok': true, 'value': null};
       });
       addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
-      final temp = await Directory.systemTemp.createTemp('taskbar_cover');
-      addTearDown(() => temp.delete(recursive: true));
+      final temp = await createTempTestDir('taskbar_cover');
 
       final recorder = ui.PictureRecorder();
       final canvas = ui.Canvas(recorder);
@@ -281,7 +280,7 @@ void main() {
         fixture.session,
         syncNotification: false,
       );
-      await subtitles.loadAutomatically(fixture.session.currentTrackPath);
+      await subtitles.load(fixture.session.currentTrackPath);
       expect(loads, 1);
     },
   );
@@ -642,31 +641,6 @@ void main() {
     expect(service.syncCount, 0);
   });
 
-  test('NotificationFacade owns foreground notification recovery', () async {
-    final stateService = NotificationCoordinatorService();
-    final facade = NotificationFacade.create(
-      service: PlaybackNotificationService(),
-      stateService: stateService,
-    );
-    addTearDown(facade.dispose);
-    var restoredCount = 0;
-    facade.attachRuntime(onNotificationsRestored: () => restoredCount++);
-    stateService
-      ..notificationsDismissedWhilePaused = true
-      ..unifiedNotificationSyncKey = 'stale';
-
-    facade.resyncAfterForegroundResume();
-    await Future<void>.delayed(Duration.zero);
-
-    expect(stateService.notificationsDismissedWhilePaused, isFalse);
-    expect(stateService.unifiedNotificationSyncKey, isNull);
-    expect(restoredCount, 1);
-
-    facade.resyncAfterForegroundResume();
-    await Future<void>.delayed(Duration.zero);
-    expect(restoredCount, 1);
-  });
-
   test('NotificationFacade owns guarded pause action coordination', () async {
     SharedPreferences.setMockInitialValues(const {});
     final library = _createLibraryFacade();
@@ -724,9 +698,6 @@ void main() {
       setFocusSessionId: (sessionId) => focusedSessionId = sessionId ?? '',
       notify: () {},
       syncKeepAlive: () {},
-      hasPlaybackToKeepAlive: () => true,
-      clearUnifiedNotifications: () async {},
-      preferredSessionId: () => session.id,
       notifyNotificationChanged: () {},
     );
 
@@ -783,9 +754,6 @@ void main() {
       setFocusSessionId: (_) {},
       notify: () {},
       syncKeepAlive: () {},
-      hasPlaybackToKeepAlive: () => true,
-      clearUnifiedNotifications: () async {},
-      preferredSessionId: () => session.id,
       notifyNotificationChanged: () {},
     );
     addTearDown(() async {
@@ -853,9 +821,6 @@ void main() {
         setFocusSessionId: (_) {},
         notify: () {},
         syncKeepAlive: () {},
-        hasPlaybackToKeepAlive: () => true,
-        clearUnifiedNotifications: () async {},
-        preferredSessionId: () => session.id,
         notifyNotificationChanged: () {},
       );
       addTearDown(() async {
@@ -886,50 +851,19 @@ void main() {
         databaseRepository:
             library.databaseRepository as PlaybackPersistenceRepository,
         nativeRepository: native,
-      )..configurePersistence(enabled: false);
+      );
       final timerService = TimerService();
       final timer = TimerFacade.create(service: timerService);
       final facade = NotificationFacade.create(
-        service: PlaybackNotificationService(),
+        service: _RecordingPlaybackNotificationService(),
       );
-      final subtitles = PlaybackSubtitleService(trackResolver: (_) => null);
-      final audioPaths = AudioPathCoordinator(
-        library: library,
-        playback: playback,
-      );
-      final keepAlive = PlaybackKeepAliveCoordinator(
-        playback: playback,
-        settings: SettingsRepository(),
-        enterBackgroundWarmup: () {},
-        resumeForegroundWarmup: () {},
-      );
-      final commands = PlaybackCommandCoordinator(
+      final graph = createAppRuntimeGraph(
         library: library,
         playback: playback,
         timer: timer,
         notifications: facade,
-        asmrPlaybackCacheEnabled: () => false,
-        audioPaths: audioPaths,
-        subtitles: subtitles,
-        activateAudioSession: () async => true,
-        asmrPlaybackCacheService: AsmrPlaybackCacheService(),
-        notifyPlaybackChanged: () {},
-        syncNotificationState: ({bool immediateUnifiedSync = false}) {},
-      );
-      playback.attachCommandPort(commands);
-      library.configureCoverArtworkRuntime(
-        isActiveCoverKey: facade.isActiveCoverKey,
-        onActiveCoverChanged: () {},
-      );
-      final binding = NotificationRuntimeBinding.attach(
-        library: library,
-        playback: playback,
-        notifications: facade,
-        playbackCommands: commands,
-        audioPaths: audioPaths,
-        keepAlive: keepAlive,
-        subtitles: subtitles,
-        syncPlaybackState: () {},
+        settings: SettingsRepository(),
+        persistenceEnabled: false,
       );
       final session = PlaybackSession(
         id: 'smtc-session',
@@ -942,16 +876,7 @@ void main() {
       )..loadedPath = '/tracks/smtc.mp3';
       playback.registerSession(session);
       facade.setFocusedSession(session.id);
-      addTearDown(() async {
-        await binding.dispose();
-        await session.shutdown();
-        await commands.dispose();
-        await timer.dispose();
-        await facade.dispose();
-        await playback.dispose();
-        await library.dispose();
-        subtitles.dispose();
-      });
+      addTearDown(graph.runtime.dispose);
 
       // 1. Trigger mode + timer-paused session: SMTC play clears timer pause,
       // resets fade multiplier to 1, and starts trigger countdown.
@@ -1036,9 +961,6 @@ _NotificationFixture _createNotificationFixture(
     setFocusSessionId: (_) {},
     notify: () {},
     syncKeepAlive: () {},
-    hasPlaybackToKeepAlive: () => true,
-    clearUnifiedNotifications: () async {},
-    preferredSessionId: () => session.id,
     notifyNotificationChanged: () {},
   );
   facade.attachSynchronization(

@@ -5,12 +5,12 @@ import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../../core/media/time_segment_label.dart';
 import '../../../../core/media/time_text_formatters.dart';
 import '../../../../core/widgets/app_feedback.dart';
 import '../../../../core/widgets/app_transitions.dart';
 import '../../application/playback_facade.dart';
 import '../../application/playback_session_snapshot.dart';
-import '../../domain/time_segment_label.dart';
 import '../playback_position_ui_gate.dart';
 import '../playback_providers.dart';
 import 'playlist_volume_timer_widgets.dart';

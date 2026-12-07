@@ -94,7 +94,9 @@ void main() {
         isNull,
       );
 
-      final replacement = await subtitles.loadAutomatically(audioPath);
+      final replacement = await subtitles
+          .readPlaybackSubtitle(audioPath, Duration.zero)
+          .loading;
       expect(replacement?.cues.single.text, 'new.srt');
       expect(replacement!.sourcePath, isNot(old.sourcePath));
       final restarted = service();

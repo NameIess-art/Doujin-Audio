@@ -3,7 +3,6 @@ import 'dart:collection';
 import 'package:path/path.dart' as path;
 
 import '../../../core/immutable_collections.dart';
-import '../../../core/media/path_display.dart';
 import '../../../core/media/path_matcher.dart';
 import '../domain/asmr_download.dart';
 import '../domain/asmr_models.dart';
@@ -205,8 +204,6 @@ class AsmrDownloadTaskSnapshot {
     }
     return path.join(destinationRoot, workFolderName);
   }
-
-  String get displayDestinationPath => PathDisplay.displayPathFor(workRootPath);
 
   bool get isActive =>
       status == AsmrDownloadTaskStatus.preparing ||

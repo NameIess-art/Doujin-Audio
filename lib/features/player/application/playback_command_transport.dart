@@ -38,7 +38,6 @@ extension PlaybackCommandTransport on PlaybackCommandCoordinator {
           session.loadGeneration == preparationGeneration &&
           session.playbackCommandGeneration == generation,
     );
-    _notificationFacade.markNotificationsAvailable();
     _notificationFacade.setFocusedSession(session.id);
     session.beginTransportCommand(commandId: generation, playing: true);
     _notifyPlaybackChanged(session.id);
@@ -66,7 +65,7 @@ extension PlaybackCommandTransport on PlaybackCommandCoordinator {
         if (fade.isFailure) {
           if (allowPreparationFallback && session.currentTrackPath.isNotEmpty) {
             session.loadedPath = null;
-            return _prepareAndPlay(
+            return prepareAndPlay(
               session,
               nextPath: session.currentTrackPath,
               shouldStartTriggerCountdown: shouldStartTriggerCountdown,
@@ -96,7 +95,7 @@ extension PlaybackCommandTransport on PlaybackCommandCoordinator {
             '($errorCode: $errorMessage); re-preparing session ${session.id}.',
           );
           session.loadedPath = null;
-          return await _prepareAndPlay(
+          return await prepareAndPlay(
             session,
             nextPath: session.currentTrackPath,
             shouldStartTriggerCountdown: shouldStartTriggerCountdown,
@@ -121,7 +120,7 @@ extension PlaybackCommandTransport on PlaybackCommandCoordinator {
           error: e,
         );
         session.loadedPath = null;
-        return await _prepareAndPlay(
+        return await prepareAndPlay(
           session,
           nextPath: session.currentTrackPath,
           shouldStartTriggerCountdown: shouldStartTriggerCountdown,
@@ -212,7 +211,7 @@ extension PlaybackCommandTransport on PlaybackCommandCoordinator {
     }
   }
 
-  String? get _preferredSingleSessionId {
+  String? get preferredSingleSessionId {
     for (final session in activeSessions) {
       if (session.effectivePlaying) return session.id;
     }
@@ -221,7 +220,7 @@ extension PlaybackCommandTransport on PlaybackCommandCoordinator {
     return sessions.first.id;
   }
 
-  Future<void> _handleSessionCompleted(String sessionId) async {
+  Future<void> handleSessionCompleted(String sessionId) async {
     final session = _sessions[sessionId];
     if (session == null || session.completedByTrackStop) return;
     final completionGeneration = session.playbackCommandGeneration;
@@ -271,7 +270,7 @@ extension PlaybackCommandTransport on PlaybackCommandCoordinator {
         );
       }
     } else {
-      await _prepareAndPlay(
+      await prepareAndPlay(
         session,
         nextPath: nextTarget.path,
         targetQueueIndex: nextTarget.queueIndex,

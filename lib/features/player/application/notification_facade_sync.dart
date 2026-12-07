@@ -1,40 +1,34 @@
 part of 'notification_facade.dart';
 
 extension NotificationFacadeSync on NotificationFacade {
-  List<PlaybackSession> get _notificationQueueSessions => activeSessions;
+  PlaybackSession? _focusedSessionFrom(Iterable<PlaybackSession> sessions) =>
+      _stateService.focusedSessionFrom(sessions);
 
-  PlaybackSession? _focusedSessionFrom(Iterable<PlaybackSession> sessions) {
-    return _notificationStateService.focusedSessionFrom(sessions);
-  }
+  PlaybackSession? get _notificationFocusedSession =>
+      _focusedSessionFrom(activeSessions);
 
-  PlaybackSession? get _notificationFocusedSession {
-    return _focusedSessionFrom(_notificationQueueSessions);
-  }
+  PlaybackSession? get notificationActionSession =>
+      _stateService.notificationActionSession(
+        activeSessions: activeSessions,
+        queueSessions: activeSessions,
+      );
 
-  PlaybackSession? get _notificationActionSession {
-    return _notificationStateService.notificationActionSession(
-      activeSessions: activeSessions,
-      queueSessions: _notificationQueueSessions,
-    );
-  }
-
-  PlaybackSession? _resolveNotificationSession([String? sessionId]) {
-    return _notificationStateService.resolveNotificationSession(
-      sessions: _sessions,
-      activeSessions: activeSessions,
-      queueSessions: _notificationQueueSessions,
-      sessionId: sessionId,
-    );
-  }
+  PlaybackSession? resolveNotificationSession([String? sessionId]) =>
+      _stateService.resolveNotificationSession(
+        sessions: _sessions,
+        activeSessions: activeSessions,
+        queueSessions: activeSessions,
+        sessionId: sessionId,
+      );
 
   Future<bool> _clearUnifiedPlaybackNotificationsOnPlatform() async {
-    _unifiedNotificationSyncKey = null;
+    _stateService.unifiedNotificationSyncKey = null;
     _lastNotificationItems = const <Map<String, dynamic>>[];
     _lastNotificationMainSessionId = null;
-    return (await _notificationService.clearUnifiedNotifications()).isOk;
+    return (await _service.clearUnifiedNotifications()).isOk;
   }
 
-  void _syncNotificationState({bool immediateUnifiedSync = false}) {
+  void syncPlaybackState({bool immediateUnifiedSync = false}) {
     if (!_synchronizationAttached) return;
     if (_stateService.synchronizationPaused) {
       _stateService.synchronizationPendingWhilePaused = true;
@@ -42,28 +36,18 @@ extension NotificationFacadeSync on NotificationFacade {
     }
 
     if (!_notificationsEnabled) {
-      _unifiedNotificationSyncTimer?.cancel();
-      _unifiedNotificationSyncTimer = null;
-      _notificationProgressRefreshTimer?.cancel();
-      _notificationProgressRefreshTimer = null;
-      _queuedNotificationRefreshSessionId = null;
+      _stateService.unifiedNotificationSyncTimer?.cancel();
+      _stateService.unifiedNotificationSyncTimer = null;
+      _stateService.notificationProgressRefreshTimer?.cancel();
+      _stateService.notificationProgressRefreshTimer = null;
+      _stateService.queuedNotificationRefreshSessionId = null;
       _clearUnifiedPlaybackNotificationsOnPlatform();
       return;
     }
 
-    if (_notificationsDismissedWhilePaused && !_hasPlaybackToKeepAlive) {
-      _unifiedNotificationSyncTimer?.cancel();
-      _unifiedNotificationSyncTimer = null;
-      _notificationProgressRefreshTimer?.cancel();
-      _notificationProgressRefreshTimer = null;
-      _queuedNotificationRefreshSessionId = null;
-      _requestUnifiedPlaybackNotificationFlush();
-      return;
-    }
-
     if (immediateUnifiedSync) {
-      _unifiedNotificationSyncTimer?.cancel();
-      _unifiedNotificationSyncTimer = null;
+      _stateService.unifiedNotificationSyncTimer?.cancel();
+      _stateService.unifiedNotificationSyncTimer = null;
       _requestUnifiedPlaybackNotificationFlush();
     } else {
       _scheduleUnifiedPlaybackNotificationSync();
@@ -71,16 +55,14 @@ extension NotificationFacadeSync on NotificationFacade {
   }
 
   void _scheduleUnifiedPlaybackNotificationSync() {
-    if (_unifiedNotificationSyncTimer != null) {
+    if (_stateService.unifiedNotificationSyncTimer != null ||
+        _stateService.notificationActionRefreshPending) {
       return;
     }
-    if (_notificationActionRefreshPending) {
-      return;
-    }
-    _unifiedNotificationSyncTimer = Timer(
+    _stateService.unifiedNotificationSyncTimer = Timer(
       NotificationFacade._unifiedNotificationDebounceInterval,
       () {
-        _unifiedNotificationSyncTimer = null;
+        _stateService.unifiedNotificationSyncTimer = null;
         _requestUnifiedPlaybackNotificationFlush();
       },
     );
@@ -92,43 +74,41 @@ extension NotificationFacadeSync on NotificationFacade {
       if (!runtimeChange) return;
     }
     _runtimeNotificationSyncPending |= runtimeChange;
-    _unifiedNotificationSyncPending = true;
-    if (_unifiedNotificationSyncInFlight) {
+    _stateService.unifiedNotificationSyncPending = true;
+    if (_stateService.unifiedNotificationSyncInFlight) {
       return;
     }
-    _unifiedNotificationSyncInFlight = true;
+    _stateService.unifiedNotificationSyncInFlight = true;
     unawaited(_flushUnifiedPlaybackNotificationState());
   }
 
   Future<void> _flushUnifiedPlaybackNotificationState() async {
     try {
-      while (_unifiedNotificationSyncPending) {
-        _unifiedNotificationSyncPending = false;
+      while (_stateService.unifiedNotificationSyncPending) {
+        _stateService.unifiedNotificationSyncPending = false;
         final runtimeChange = _runtimeNotificationSyncPending;
         _runtimeNotificationSyncPending = false;
         if (_stateService.synchronizationPaused && !runtimeChange) {
           _stateService.synchronizationPendingWhilePaused = true;
           break;
         }
-        final shouldShowUnifiedNotifications =
-            _notificationsEnabled && !_notificationsDismissedWhilePaused;
+        final shouldShowUnifiedNotifications = _notificationsEnabled;
         final succeeded = shouldShowUnifiedNotifications
             ? await _syncUnifiedPlaybackNotifications()
             : await _clearUnifiedPlaybackNotificationsOnPlatform();
         if (!succeeded) {
           if (!shouldShowUnifiedNotifications) {
-            _unifiedNotificationSyncPending =
-                _unifiedNotificationSyncPending &&
+            _stateService.unifiedNotificationSyncPending =
+                _stateService.unifiedNotificationSyncPending &&
                 _notificationsEnabled &&
-                !_notificationsDismissedWhilePaused &&
                 activeSessions.isNotEmpty;
           }
           break;
         }
       }
     } finally {
-      _unifiedNotificationSyncInFlight = false;
-      if (_unifiedNotificationSyncPending) {
+      _stateService.unifiedNotificationSyncInFlight = false;
+      if (_stateService.unifiedNotificationSyncPending) {
         _requestUnifiedPlaybackNotificationFlush(
           runtimeChange: _runtimeNotificationSyncPending,
         );
@@ -138,68 +118,53 @@ extension NotificationFacadeSync on NotificationFacade {
     }
   }
 
-  void _scheduleFocusedNotificationRefresh(
-    String sessionId, {
-    bool immediate = false,
-  }) {
+  void scheduleFocusedRefresh(String sessionId, {bool immediate = false}) {
     if (_stateService.synchronizationPaused) {
       _stateService.synchronizationPendingWhilePaused = true;
       return;
     }
-    if (!_notificationsEnabled ||
-        (_notificationsDismissedWhilePaused && !_hasPlaybackToKeepAlive)) {
-      _notificationProgressRefreshTimer?.cancel();
-      _notificationProgressRefreshTimer = null;
-      _queuedNotificationRefreshSessionId = null;
+    if (!_notificationsEnabled) {
+      _stateService.notificationProgressRefreshTimer?.cancel();
+      _stateService.notificationProgressRefreshTimer = null;
+      _stateService.queuedNotificationRefreshSessionId = null;
       return;
     }
 
-    if (!_isNotificationFocusedSessionId(sessionId)) {
+    if (!isFocusedSessionId(sessionId)) {
       return;
     }
 
-    if (_shouldUseUnifiedPlaybackNotifications) {
-      immediate = false;
+    if (_stateService.queuedNotificationRefreshSessionId != sessionId) {
+      _stateService.queuedNotificationRefreshSessionId = sessionId;
     }
-
-    if (immediate) {
-      _notificationProgressRefreshTimer?.cancel();
-      _notificationProgressRefreshTimer = null;
-      _queuedNotificationRefreshSessionId = null;
-      _syncNotificationState();
+    if (_stateService.notificationProgressRefreshTimer != null) {
       return;
     }
 
-    if (_queuedNotificationRefreshSessionId != sessionId) {
-      _queuedNotificationRefreshSessionId = sessionId;
-    }
-    if (_notificationProgressRefreshTimer != null) {
-      return;
-    }
-
-    _notificationProgressRefreshTimer = Timer(_notificationRefreshInterval, () {
-      _notificationProgressRefreshTimer = null;
-      final queuedSessionId = _queuedNotificationRefreshSessionId;
-      _queuedNotificationRefreshSessionId = null;
-      if (queuedSessionId == null ||
-          _notificationFocusedSession?.id != queuedSessionId) {
-        return;
-      }
-      if (!_notificationsEnabled ||
-          (_notificationsDismissedWhilePaused && !_hasPlaybackToKeepAlive)) {
-        return;
-      }
-      if (_stateService.synchronizationPaused) {
-        _queuedNotificationRefreshSessionId = queuedSessionId;
-        _stateService.synchronizationPendingWhilePaused = true;
-        return;
-      }
-      _syncNotificationState();
-    });
+    _stateService.notificationProgressRefreshTimer = Timer(
+      NotificationFacade._multiSessionNotificationRefreshInterval,
+      () {
+        _stateService.notificationProgressRefreshTimer = null;
+        final queuedSessionId =
+            _stateService.queuedNotificationRefreshSessionId;
+        _stateService.queuedNotificationRefreshSessionId = null;
+        if (queuedSessionId == null ||
+            _notificationFocusedSession?.id != queuedSessionId ||
+            !_notificationsEnabled) {
+          return;
+        }
+        if (_stateService.synchronizationPaused) {
+          _stateService.queuedNotificationRefreshSessionId = queuedSessionId;
+          _stateService.synchronizationPendingWhilePaused = true;
+          return;
+        }
+        syncPlaybackState();
+      },
+    );
   }
 
-  bool _isNotificationFocusedSessionId(String sessionId) {
-    final focusedId = _notificationFocusSessionId;
+  bool isFocusedSessionId(String sessionId) {
+    final focusedId = _stateService.notificationFocusSessionId;
     if (focusedId != null && focusedId != sessionId) {
       return false;
     }
@@ -224,7 +189,7 @@ extension NotificationFacadeSync on NotificationFacade {
     final unchangedItems =
         payload.length == _lastNotificationItems.length &&
         _notificationItemsEqual(payload, _lastNotificationItems);
-    if (_unifiedNotificationSyncKey != null &&
+    if (_stateService.unifiedNotificationSyncKey != null &&
         _lastNotificationMainSessionId == mainSession?.id &&
         unchangedItems) {
       return true;
@@ -236,18 +201,15 @@ extension NotificationFacadeSync on NotificationFacade {
 
     final succeeded = payload.isEmpty
         ? await _clearUnifiedPlaybackNotificationsOnPlatform()
-        : (await _notificationService.syncUnifiedNotifications(
-            syncPayload,
-          )).isOk;
+        : (await _service.syncUnifiedNotifications(syncPayload)).isOk;
     if (!succeeded) {
       // Native calls can fail after changing power or media-control state.
       // A previous success no longer proves the platform matches any payload.
-      _unifiedNotificationSyncKey = null;
+      _stateService.unifiedNotificationSyncKey = null;
       _lastNotificationItems = const <Map<String, dynamic>>[];
       _lastNotificationMainSessionId = null;
-      if (_unifiedNotificationSyncPending) {
-        final latestSessions =
-            _notificationsEnabled && !_notificationsDismissedWhilePaused
+      if (_stateService.unifiedNotificationSyncPending) {
+        final latestSessions = _notificationsEnabled
             ? activeSessions
             : const <PlaybackSession>[];
         final latestMainSession = _focusedSessionFrom(latestSessions);
@@ -263,13 +225,13 @@ extension NotificationFacadeSync on NotificationFacade {
             .toList(growable: false);
         // Preserve a newer pause/stop request, which may have no further
         // progress events, but wait for a later refresh to retry the same state.
-        _unifiedNotificationSyncPending =
+        _stateService.unifiedNotificationSyncPending =
             latestMainSession?.id != mainSession?.id ||
             !_notificationItemsEqual(latestItems, payload);
       }
       return false;
     }
-    _unifiedNotificationSyncKey = 'synced';
+    _stateService.unifiedNotificationSyncKey = 'synced';
     _lastNotificationItems = payload;
     _lastNotificationMainSessionId = mainSession?.id;
     return true;
@@ -322,7 +284,10 @@ extension NotificationFacadeSync on NotificationFacade {
         ? _notificationTrackForSession(session)
         : previous.track;
     final artPath = lookupArtwork
-        ? coverPathForTrack(track, trackPath: trackPath)
+        ? _coverArtworkCacheService.resolvedForPlaybackTrack(
+            track,
+            trackPath: trackPath,
+          )
         : metadataChanged
         ? null
         : previous.payload['artPath'] as String?;
@@ -365,7 +330,10 @@ extension NotificationFacadeSync on NotificationFacade {
       coverGeneration: coverGeneration,
       navigation: navigation,
       coverSearchKey: metadataChanged
-          ? _notificationCoverSearchKey(track, trackPath: trackPath)
+          ? _coverArtworkCacheService.coverSearchKeyForTrack(
+              track,
+              trackPath: trackPath,
+            )
           : previous.coverSearchKey,
       artworkRequested:
           lookupArtwork || (!metadataChanged && previous.artworkRequested),
@@ -374,7 +342,9 @@ extension NotificationFacadeSync on NotificationFacade {
     _notificationPresentations[session.id] = presentation;
     if (lookupArtwork && artPath == null) {
       unawaited(
-        _resolveNotificationCoverPathForTrack(track, trackPath: trackPath).then(
+        _coverArtworkCacheService
+            .futureForPlaybackTrack(track, trackPath: trackPath)
+            .then(
           (resolved) {
             final current = _notificationPresentations[session.id];
             if (resolved == null ||
@@ -391,14 +361,55 @@ extension NotificationFacadeSync on NotificationFacade {
               ...current.payload,
               'artPath': resolved,
             };
-            if (_isNotificationFocusedSessionId(session.id)) {
-              _syncNotificationState();
+            if (isFocusedSessionId(session.id)) {
+              syncPlaybackState();
             }
           },
         ),
       );
     }
     return payload;
+  }
+
+  MusicTrack? _notificationTrackForSession(PlaybackSession session) {
+    final trackPath = session.currentTrackPath;
+    final playback = _playback;
+    final resolvedPath = playback?.resolveRetargetedPath(trackPath);
+    final track = session.trackForPath(trackPath, resolvedPath: resolvedPath);
+    if (track != null) return track;
+    final originalPath =
+        playback?.originalPathForRetargeted(trackPath) ??
+        (resolvedPath == null
+            ? null
+            : playback?.originalPathForRetargeted(resolvedPath));
+    if (originalPath != null) {
+      final originalTrack = session.trackForPath(originalPath);
+      if (originalTrack != null) return originalTrack;
+    }
+    return trackByPath(trackPath);
+  }
+
+  bool isActiveCoverKey(String coverSearchKey) {
+    var active = false;
+    for (final session in _sessions.values) {
+      final cached = _notificationPresentations[session.id];
+      if (cached != null && cached.trackPath == session.currentTrackPath) {
+        if (cached.coverSearchKey == coverSearchKey) {
+          _notificationPresentations.remove(session.id);
+          active = true;
+        }
+        continue;
+      }
+      final track = _notificationTrackForSession(session);
+      if (_coverArtworkCacheService.coverSearchKeyForTrack(
+            track,
+            trackPath: session.currentTrackPath,
+          ) ==
+          coverSearchKey) {
+        active = true;
+      }
+    }
+    return active;
   }
 }
 

@@ -130,50 +130,47 @@ void main() {
     'filesystem worker waits for a committed chunk before reading metadata',
     () async {
       final root = await Directory.systemTemp.createTemp('scan_backpressure_');
-      try {
-        final files = <File>[];
-        for (var index = 0; index < 250; index++) {
-          files.add(await File('${root.path}/$index.mp3').writeAsString('a'));
-        }
-        final seen = <String>{};
-        var chunks = 0;
-        final result =
-            await PlatformLibraryScanDataSource(
-              isAndroid: () => false,
-            ).scanFileSystemFolderChunked(root.path, (chunk) async {
-              chunks++;
-              if (chunks == 1) {
-                expect(chunk.tracks, hasLength(120));
-                expect(
-                  chunk.tracks.every((track) => track.fileSizeBytes == 1),
-                  isTrue,
-                );
-                seen.addAll(
-                  chunk.tracks.map(
-                    (track) => PathMatcher.equivalenceKey(track.path),
-                  ),
-                );
-                // Leave the worker enough time to run ahead if no ACK is required.
-                await Future<void>.delayed(const Duration(milliseconds: 20));
-                for (final file in files) {
-                  if (!seen.contains(PathMatcher.equivalenceKey(file.path))) {
-                    await file.writeAsString('updated');
-                  }
-                }
-              } else {
-                expect(
-                  chunk.tracks.every((track) => track.fileSizeBytes == 7),
-                  isTrue,
-                );
-              }
-              return true;
-            });
-        expect(result.isComplete, isTrue);
-        expect(result.paths, hasLength(250));
-        expect(chunks, 3);
-      } finally {
-        await root.delete(recursive: true);
+      addTearDown(() async { await root.delete(recursive: true); });
+      final files = <File>[];
+      for (var index = 0; index < 250; index++) {
+        files.add(await File('${root.path}/$index.mp3').writeAsString('a'));
       }
+      final seen = <String>{};
+      var chunks = 0;
+      final result =
+          await PlatformLibraryScanDataSource(
+            isAndroid: () => false,
+          ).scanFileSystemFolderChunked(root.path, (chunk) async {
+            chunks++;
+            if (chunks == 1) {
+              expect(chunk.tracks, hasLength(120));
+              expect(
+                chunk.tracks.every((track) => track.fileSizeBytes == 1),
+                isTrue,
+              );
+              seen.addAll(
+                chunk.tracks.map(
+                  (track) => PathMatcher.equivalenceKey(track.path),
+                ),
+              );
+              // Leave the worker enough time to run ahead if no ACK is required.
+              await Future<void>.delayed(const Duration(milliseconds: 20));
+              for (final file in files) {
+                if (!seen.contains(PathMatcher.equivalenceKey(file.path))) {
+                  await file.writeAsString('updated');
+                }
+              }
+            } else {
+              expect(
+                chunk.tracks.every((track) => track.fileSizeBytes == 7),
+                isTrue,
+              );
+            }
+            return true;
+          });
+      expect(result.isComplete, isTrue);
+      expect(result.paths, hasLength(250));
+      expect(chunks, 3);
     },
   );
 
@@ -181,25 +178,22 @@ void main() {
     'filesystem cancellation stops at the current chunk and skips cleanup',
     () async {
       final root = await Directory.systemTemp.createTemp('scan_cancel_');
-      try {
-        for (var index = 0; index < 130; index++) {
-          await File('${root.path}/$index.mp3').writeAsString('a');
-        }
-        var callbacks = 0;
-        final result =
-            await PlatformLibraryScanDataSource(
-              isAndroid: () => false,
-            ).scanFileSystemFolderChunked(root.path, (chunk) async {
-              callbacks++;
-              return false;
-            });
-        expect(result.wasCancelled, isTrue);
-        expect(result.isComplete, isFalse);
-        expect(result.paths, hasLength(120));
-        expect(callbacks, 1);
-      } finally {
-        await root.delete(recursive: true);
+      addTearDown(() async { await root.delete(recursive: true); });
+      for (var index = 0; index < 130; index++) {
+        await File('${root.path}/$index.mp3').writeAsString('a');
       }
+      var callbacks = 0;
+      final result =
+          await PlatformLibraryScanDataSource(
+            isAndroid: () => false,
+          ).scanFileSystemFolderChunked(root.path, (chunk) async {
+            callbacks++;
+            return false;
+          });
+      expect(result.wasCancelled, isTrue);
+      expect(result.isComplete, isFalse);
+      expect(result.paths, hasLength(120));
+      expect(callbacks, 1);
     },
   );
 }

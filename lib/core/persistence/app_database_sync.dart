@@ -281,21 +281,14 @@ extension AppDatabaseSync on AppDatabase {
         .toSet()
         .toList(growable: false);
     if (keys.isEmpty) return Future.value(const {});
-    return _runDatabaseRead((db) async {
-      final results = <String, PersistedSyncWorkRow>{};
-      for (final chunk in _stringChunks(keys)) {
-        final placeholders = List.filled(chunk.length, '?').join(', ');
-        final rows = await db.query(
-          'sync_work_states',
-          where: 'work_key IN ($placeholders)',
-          whereArgs: chunk,
-        );
-        for (final row in rows) {
-          final work = _syncWorkRowFromDb(row);
-          results[work.workKey] = work;
-        }
-      }
-      return results;
+    return _runDatabaseRead((db) async => {
+      for (final row in await _queryWhereIn(
+        db,
+        'sync_work_states',
+        'work_key',
+        keys,
+      ))
+        row['work_key']! as String: _syncWorkRowFromDb(row),
     });
   }
 
@@ -403,19 +396,15 @@ extension AppDatabaseSync on AppDatabase {
               matchingWorks: matchingWorks,
             );
 
-      final existingSyncByKey = <String, PersistedSyncTrackRow>{};
-      for (final chunk in _stringChunks(syncKeys.toList(growable: false))) {
-        final placeholders = List.filled(chunk.length, '?').join(', ');
-        final rows = await txn.query(
+      final existingSyncByKey = <String, PersistedSyncTrackRow>{
+        for (final row in await _queryWhereIn(
+          txn,
           'sync_track_states',
-          where: 'sync_key IN ($placeholders)',
-          whereArgs: chunk,
-        );
-        for (final row in rows) {
-          final parsed = _syncTrackRowFromDb(row);
-          existingSyncByKey[parsed.syncKey] = parsed;
-        }
-      }
+          'sync_key',
+          syncKeys,
+        ))
+          row['sync_key']! as String: _syncTrackRowFromDb(row),
+      };
 
       final updatedTrackPaths = <String>{};
       var trackStatesMerged = 0;
@@ -705,9 +694,7 @@ extension AppDatabaseSync on AppDatabase {
         final matchedLocal = localIndex.findMatches(identity);
         final resolvedTrackKey = matchedLocal.isNotEmpty
             ? PathMatcher.normalize(matchedLocal.first.path)
-            : (identity.workKey.startsWith('asmr:')
-                  ? identity.timeSegmentTrackKey
-                  : identity.timeSegmentTrackKey);
+            : identity.timeSegmentTrackKey;
         final record = TimeSegmentLabelRecord(
           id: seg.id,
           trackKey: resolvedTrackKey,
@@ -833,20 +820,16 @@ Future<bool> _mergeListeningHistory(
   }
   if (keys.isEmpty) return false;
   final edits = await _loadListeningHistoryEdits(txn, keys);
-  final currentPlayed = <String, int>{};
-  for (final chunk in _stringChunks(keys.toList(growable: false))) {
-    final placeholders = List.filled(chunk.length, '?').join(', ');
-    final rows = await txn.query(
+  final currentPlayed = <String, int>{
+    for (final row in await _queryWhereIn(
+      txn,
       'listening_history',
-      columns: ['work_key', 'last_played_at_ms'],
-      where: 'work_key IN ($placeholders)',
-      whereArgs: chunk,
-    );
-    for (final row in rows) {
-      currentPlayed[row['work_key']! as String] =
-          row['last_played_at_ms']! as int;
-    }
-  }
+      'work_key',
+      keys,
+      columns: const ['work_key', 'last_played_at_ms'],
+    ))
+      row['work_key']! as String: row['last_played_at_ms']! as int,
+  };
   var changed = false;
   var newestEdit = 0;
   for (final workKey in keys) {
@@ -1001,18 +984,7 @@ Future<PersistedCrossPlatformSyncSnapshot> _exportSyncSnapshotInTxn(
     final workKey = row['work_key'] as String? ?? '';
     final lastPlayedAtMs = (row['last_played_at_ms'] as num?)?.toInt() ?? 0;
     if (lastPlayedAtMs <= 0) continue;
-    Map<String, Object?>? decodedTrack;
-    try {
-      final rawJson = row['track_json'] as String?;
-      if (rawJson != null && rawJson.isNotEmpty) {
-        final parsed = jsonDecode(rawJson);
-        if (parsed is Map) {
-          decodedTrack = parsed.cast<String, Object?>();
-        }
-      }
-    } on Object {
-      decodedTrack = null;
-    }
+    final decodedTrack = _decodeJsonMap(row['track_json']);
     final title =
         decodedTrack?['groupTitle']?.toString().trim().isNotEmpty == true
         ? decodedTrack!['groupTitle']!.toString().trim()
@@ -1108,16 +1080,13 @@ Future<Map<String, String?>> _loadSyncInterestSettings(
   Iterable<String> keys,
 ) async {
   final settings = <String, String?>{for (final key in keys) key: null};
-  for (final chunk in _stringChunks(settings.keys.toList(growable: false))) {
-    final placeholders = List.filled(chunk.length, '?').join(', ');
-    final rows = await db.query(
-      'app_kv_settings',
-      where: 'key IN ($placeholders)',
-      whereArgs: chunk,
-    );
-    for (final row in rows) {
-      settings[row['key'] as String] = row['value'] as String?;
-    }
+  for (final row in await _queryWhereIn(
+    db,
+    'app_kv_settings',
+    'key',
+    settings.keys,
+  )) {
+    settings[row['key'] as String] = row['value'] as String?;
   }
   return settings;
 }
@@ -1148,26 +1117,18 @@ Future<Map<String, String>> _loadTargetRjMap(
   Iterable<String>? targets,
 }) async {
   const fields = ['target_path', 'rj_code'];
-  final rows = <Map<String, Object?>>[];
-  if (targets == null) {
-    rows.addAll(
-      await db.query('audio_details', columns: fields, where: "rj_code != ''"),
-    );
-  } else {
-    for (final chunk in _stringChunks(targets.toList(growable: false))) {
-      final placeholders = List.filled(chunk.length, '?').join(', ');
-      rows.addAll(
-        await db.query(
+  final rows = targets == null
+      ? await db.query('audio_details', columns: fields, where: "rj_code != ''")
+      : await _queryWhereIn(
+          db,
           'audio_details',
+          'target_path',
+          targets,
           columns: fields,
-          where:
+          extraWhere:
               "target_type IN ('libraryRootFolder', 'singleAudioFile') "
-              "AND target_path IN ($placeholders) AND rj_code != ''",
-          whereArgs: chunk,
-        ),
-      );
-    }
-  }
+              "AND rj_code != ''",
+        );
   final map = <String, String>{};
   for (final row in rows) {
     final targetPath = row['target_path'] as String? ?? '';
@@ -1333,16 +1294,7 @@ _LocalTrackIdentityIndex _indexLocalSyncTracks(
     final rjOverride =
         targetRj[PathMatcher.equivalenceKey(isSingle ? path : groupKey)] ??
         targetRj[PathMatcher.equivalenceKey(path)];
-    Map<String, Object?>? remoteMetadata;
-    final rawMeta = row['remote_metadata_json'] as String?;
-    if (rawMeta != null && rawMeta.isNotEmpty) {
-      try {
-        final decoded = jsonDecode(rawMeta);
-        if (decoded is Map) remoteMetadata = decoded.cast<String, Object?>();
-      } on Object {
-        remoteMetadata = null;
-      }
-    }
+    final remoteMetadata = _decodeJsonMap(row['remote_metadata_json']);
     final workKey = CrossPlatformMediaIdentity.resolveWorkKey(
       rjCode: rjOverride,
       remoteMetadataKind: row['remote_metadata_kind'] as String?,

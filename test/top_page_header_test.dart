@@ -1,3 +1,4 @@
+import 'support/test_helpers.dart';
 import 'package:doujin_audio/app/theme/app_design_tokens.dart';
 import 'package:doujin_audio/app/theme/app_styles.dart';
 import 'package:doujin_audio/core/widgets/app_glass_surface.dart';
@@ -115,10 +116,7 @@ void main() {
           );
         }
       },
-      variant: const TargetPlatformVariant({
-        TargetPlatform.android,
-        TargetPlatform.windows,
-      }),
+      variant: kBothPlatforms,
     );
   }
 
@@ -192,10 +190,7 @@ void main() {
         }
       }
     },
-    variant: const TargetPlatformVariant({
-      TargetPlatform.android,
-      TargetPlatform.windows,
-    }),
+    variant: kBothPlatforms,
   );
 
   testWidgets(
@@ -232,10 +227,7 @@ void main() {
         expect(filters.last.backdropKey, same(filters.first.backdropKey));
       }
     },
-    variant: const TargetPlatformVariant({
-      TargetPlatform.android,
-      TargetPlatform.windows,
-    }),
+    variant: kBothPlatforms,
   );
 
   testWidgets(
@@ -299,10 +291,7 @@ void main() {
       expect(find.ancestor(of: mask, matching: fades), findsNothing);
       expect(tester.takeException(), isNull);
     },
-    variant: const TargetPlatformVariant({
-      TargetPlatform.android,
-      TargetPlatform.windows,
-    }),
+    variant: kBothPlatforms,
   );
 
   for (final reducedMotion in [false, true]) {
@@ -391,10 +380,7 @@ void main() {
         expect(find.byType(TopPageHeader), findsOneWidget);
         expect(tester.takeException(), isNull);
       },
-      variant: const TargetPlatformVariant({
-        TargetPlatform.android,
-        TargetPlatform.windows,
-      }),
+      variant: kBothPlatforms,
     );
   }
 
@@ -735,10 +721,7 @@ void main() {
       expect(capsuleBuilds, 0);
       await tester.pumpWidget(const SizedBox());
     },
-    variant: const TargetPlatformVariant({
-      TargetPlatform.android,
-      TargetPlatform.windows,
-    }),
+    variant: kBothPlatforms,
   );
 
   Widget header({
@@ -885,10 +868,7 @@ void main() {
       expect(last.left - second.right, closeTo(0, 0.01));
       expect(trailing.left - surface.right, greaterThanOrEqualTo(8));
     },
-    variant: const TargetPlatformVariant({
-      TargetPlatform.android,
-      TargetPlatform.windows,
-    }),
+    variant: kBothPlatforms,
   );
 
   testWidgets(
@@ -942,7 +922,7 @@ void main() {
       );
       await mouse.removePointer();
     },
-    variant: TargetPlatformVariant.only(TargetPlatform.windows),
+    variant: kWindowsPlatform,
   );
 
   testWidgets(

@@ -175,7 +175,6 @@ void main() {
       final initial = SubtitleSettingsState(
         showSubtitlesMap: const {'session': false},
         globalSubtitlesMap: const {'session': true},
-        positions: const {'session': 42},
         fontFamily: 'Test Font',
         fontColor: fontColor,
         backgroundOpacity: 0.4,
@@ -192,7 +191,6 @@ void main() {
 
       expect(updated.showSubtitlesMap, const {'other': true});
       expect(updated.globalSubtitlesMap, same(initial.globalSubtitlesMap));
-      expect(updated.positions, same(initial.positions));
       expect(updated.fontFamily, initial.fontFamily);
       expect(updated.fontColor, fontColor);
       expect(updated.backgroundOpacity, 0.7);
@@ -215,7 +213,6 @@ void main() {
     SharedPreferences.setMockInitialValues(<String, Object>{
       'subtitle_show_map': <String>['first|false', 'second|true', 'invalid'],
       'subtitle_global_map': <String>['first|true'],
-      'subtitle_positions': <String>['first|42.5', 'second|invalid'],
       'subtitle_background_opacity': '0.65',
       'subtitle_font_family': 'Noto Sans',
       'subtitle_font_color': 'ff112233',
@@ -234,7 +231,6 @@ void main() {
     expect(restored.isShowEnabled('first'), isFalse);
     expect(restored.isShowEnabled('second'), isTrue);
     expect(restored.isGlobalEnabled('first'), isTrue);
-    expect(restored.positions, <String, double>{'first': 42.5, 'second': -1});
     expect(restored.fontColor, const Color(0xFF112233));
     expect(restored.backgroundColor, const Color(0xAA445566));
     expect(restored.backgroundOpacity, 0.65);
@@ -246,30 +242,25 @@ void main() {
     SharedPreferences.setMockInitialValues(<String, Object>{
       'subtitle_show_map': <String>['session|true'],
       'subtitle_global_map': <String>['session|true'],
-      'subtitle_positions': <String>['session|80'],
     });
     await AppPreferences.init();
     final notifier = SubtitleSettingsNotifier();
     addTearDown(notifier.dispose);
     await notifier.stream.firstWhere(
-      (state) => state.positions['session'] == 80,
+      (state) => state.isGlobalEnabled('session'),
     );
 
     notifier.toggleShowSubtitles('session');
     expect(notifier.state.isShowEnabled('session'), isFalse);
     expect(notifier.state.isGlobalEnabled('session'), isFalse);
-    expect(notifier.state.positions['session'], 80);
 
     notifier.toggleShowSubtitles('session');
     expect(notifier.state.isShowEnabled('session'), isTrue);
-    expect(notifier.state.positions.containsKey('session'), isFalse);
 
     notifier.toggleGlobalSubtitles('session');
     notifier.setGlobalEnabled('session', true);
     notifier.setGlobalEnabled('session', true);
-    notifier.updatePosition('session', 96.5);
     expect(notifier.state.isGlobalEnabled('session'), isTrue);
-    expect(notifier.state.positions['session'], 96.5);
 
     notifier.resetForSession('session');
     expect(notifier.state.isShowEnabled('session'), isTrue);
@@ -282,20 +273,10 @@ void main() {
     notifier.ensureSubtitlesEnabled('other');
     expect(notifier.state.isShowEnabled('other'), isTrue);
 
-    notifier.turnOffAllSubtitles(const <String>['active']);
-    expect(notifier.state.isShowEnabled('active'), isFalse);
-    expect(notifier.state.isShowEnabled('other'), isFalse);
-    expect(notifier.state.isShowEnabled('global'), isFalse);
-    expect(notifier.state.globalSubtitlesMap, isEmpty);
-
     await Future<void>.delayed(const Duration(milliseconds: 10));
     final prefs = await SharedPreferences.getInstance();
-    expect(
-      prefs.getStringList('subtitle_show_map'),
-      containsAll(<String>['active|false', 'other|false', 'global|false']),
-    );
-    expect(prefs.getStringList('subtitle_global_map'), isEmpty);
-    expect(prefs.getStringList('subtitle_positions'), contains('session|96.5'));
+    expect(prefs.getStringList('subtitle_show_map'), contains('other|true'));
+    expect(prefs.getStringList('subtitle_global_map'), ['global|true']);
   });
 
   test('appearance setters persist values and clear optional colors', () async {
@@ -435,14 +416,14 @@ void main() {
         await firstGate.future;
       };
 
-      notifier.updatePosition('session', 10);
-      notifier.updatePosition('session', 20);
+      notifier.setGlobalEnabled('first', true);
+      notifier.setGlobalEnabled('second', true);
       notifier.setFontSize(22);
       await Future<void>.delayed(Duration.zero);
 
-      // Second position write waits for the first to finish.
+      // Second list write waits for the first to finish.
       expect(
-        store.writes.where((entry) => entry.$1 == 'flutter.subtitle_positions'),
+        store.writes.where((entry) => entry.$1 == 'flutter.subtitle_global_map'),
         hasLength(1),
       );
 
@@ -455,7 +436,10 @@ void main() {
       await flush;
       expect(flushed, isTrue);
       final prefs = await SharedPreferences.getInstance();
-      expect(prefs.getStringList('subtitle_positions'), ['session|20.0']);
+      expect(prefs.getStringList('subtitle_global_map'), [
+        'first|true',
+        'second|true',
+      ]);
       expect(prefs.getString('subtitle_font_size'), '22.0');
     },
   );

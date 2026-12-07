@@ -270,7 +270,7 @@ Dialogue: 0,0:00:10.00,0:00:14.00,Default,,0,0,0,,Middle line
         await tester.pumpWidget(const SizedBox.shrink());
         await tester.pump(const Duration(milliseconds: 200));
       },
-      variant: TargetPlatformVariant.only(TargetPlatform.windows),
+      variant: kWindowsPlatform,
     );
   });
 
@@ -405,7 +405,7 @@ Dialogue: 0,0:00:10.00,0:00:14.00,Default,,0,0,0,,Middle line
         await tester.pump();
         expect(SessionProgressBar.isInteracting, isFalse);
       },
-      variant: TargetPlatformVariant.only(TargetPlatform.android),
+      variant: kAndroidPlatform,
     );
 
     testWidgets(
@@ -638,7 +638,7 @@ Dialogue: 0,0:00:10.00,0:00:14.00,Default,,0,0,0,,Middle line
         await tester.pumpWidget(const SizedBox.shrink());
         await tester.pump(const Duration(milliseconds: 200));
       },
-      variant: TargetPlatformVariant.only(TargetPlatform.windows),
+      variant: kWindowsPlatform,
     );
 
     testWidgets(
@@ -906,7 +906,7 @@ Dialogue: 0,0:00:10.00,0:00:14.00,Default,,0,0,0,,Middle line
         await tester.pumpWidget(const SizedBox.shrink());
         await tester.pump(const Duration(milliseconds: 200));
       },
-      variant: TargetPlatformVariant.only(TargetPlatform.android),
+      variant: kAndroidPlatform,
     );
 
     testWidgets(
@@ -987,7 +987,7 @@ Dialogue: 0,0:00:10.00,0:00:14.00,Default,,0,0,0,,Middle line
         await tester.pumpWidget(const SizedBox.shrink());
         animation.dispose();
       },
-      variant: TargetPlatformVariant.only(TargetPlatform.android),
+      variant: kAndroidPlatform,
     );
 
     testWidgets(
@@ -1083,7 +1083,7 @@ Dialogue: 0,0:00:10.00,0:00:14.00,Default,,0,0,0,,Middle line
         await tester.pumpWidget(const SizedBox.shrink());
         await tester.pump(const Duration(milliseconds: 200));
       },
-      variant: TargetPlatformVariant.only(TargetPlatform.windows),
+      variant: kWindowsPlatform,
     );
 
     testWidgets(
@@ -1232,10 +1232,7 @@ Dialogue: 0,0:00:10.00,0:00:14.00,Default,,0,0,0,,Middle line
         await tester.pump();
         expect(seeks, [const Duration(seconds: 5)]);
       },
-      variant: const TargetPlatformVariant({
-        TargetPlatform.android,
-        TargetPlatform.windows,
-      }),
+      variant: kBothPlatforms,
     );
 
     test('P1-12: TimerFacade.extendCountdown supports positive and negative deltas safely', () {
@@ -1479,7 +1476,7 @@ Dialogue: 0,0:00:10.00,0:00:14.00,Default,,0,0,0,,Middle line
         await tester.pumpWidget(const SizedBox.shrink());
         await tester.pump(const Duration(milliseconds: 200));
       },
-      variant: TargetPlatformVariant.only(TargetPlatform.windows),
+      variant: kWindowsPlatform,
     );
   });
 
@@ -1514,7 +1511,7 @@ Dialogue: 0,0:00:10.00,0:00:14.00,Default,,0,0,0,,Middle line
           isInitialized: true,
         );
         await tester.runAsync(
-          () => fixture.settings.pinPlaylistSessions([
+          () => fixture.settings.togglePlaylistSessionsPinned([
             session1.id,
             session2.id,
           ]),
@@ -1624,10 +1621,7 @@ Dialogue: 0,0:00:10.00,0:00:14.00,Default,,0,0,0,,Middle line
         await tester.pumpWidget(const SizedBox.shrink());
         await tester.pump(const Duration(seconds: 1));
       },
-      variant: const TargetPlatformVariant({
-        TargetPlatform.android,
-        TargetPlatform.windows,
-      }),
+      variant: kBothPlatforms,
     );
 
     testWidgets(

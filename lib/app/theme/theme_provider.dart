@@ -721,6 +721,14 @@ extension ThemeAccentPresetValue on ThemeAccentPreset {
 
 typedef ThemePreferenceWriter = Future<bool> Function(String key, Object value);
 
+final class _PersistedField<T> {
+  _PersistedField(this.value) : persisted = value;
+  T value;
+  T persisted;
+  int mutation = 0;
+  void syncPersisted() => persisted = value;
+}
+
 class ThemeProvider with ChangeNotifier implements PersistedStateReloader {
   static const _themeModeKey = 'themeMode';
   static const _pureBlackThemeKey = 'pureBlackTheme';
@@ -729,27 +737,37 @@ class ThemeProvider with ChangeNotifier implements PersistedStateReloader {
   static const _customThemeColorKey = 'customThemeColor';
   static const _useSystemAccentColorKey = 'useSystemAccentColor';
 
-  ThemeMode _themeMode = ThemeMode.system;
-  bool _pureBlackTheme = false;
-  bool _barGlassEnabled = false;
-  ThemeAccentPreset _appThemeColor = ThemeAccentPreset.rose;
-  int? _customThemeColorValue;
-  bool _useSystemAccentColor = false;
+  final _themeModeField = _PersistedField<ThemeMode>(ThemeMode.system);
+  final _pureBlackThemeField = _PersistedField<bool>(false);
+  final _barGlassEnabledField = _PersistedField<bool>(false);
+  final _appThemeColorField = _PersistedField<ThemeAccentPreset>(
+    ThemeAccentPreset.rose,
+  );
+  final _customThemeColorField = _PersistedField<int?>(null);
+  final _useSystemAccentColorField = _PersistedField<bool>(false);
+  List<_PersistedField<Object?>> get _allPersistedFields => [
+    _themeModeField,
+    _pureBlackThemeField,
+    _barGlassEnabledField,
+    _appThemeColorField,
+    _customThemeColorField,
+    _useSystemAccentColorField,
+  ];
+  ThemeMode get _themeMode => _themeModeField.value;
+  set _themeMode(ThemeMode v) => _themeModeField.value = v;
+  bool get _pureBlackTheme => _pureBlackThemeField.value;
+  set _pureBlackTheme(bool v) => _pureBlackThemeField.value = v;
+  bool get _barGlassEnabled => _barGlassEnabledField.value;
+  set _barGlassEnabled(bool v) => _barGlassEnabledField.value = v;
+  ThemeAccentPreset get _appThemeColor => _appThemeColorField.value;
+  set _appThemeColor(ThemeAccentPreset v) => _appThemeColorField.value = v;
+  int? get _customThemeColorValue => _customThemeColorField.value;
+  set _customThemeColorValue(int? v) => _customThemeColorField.value = v;
+  bool get _useSystemAccentColor => _useSystemAccentColorField.value;
+  set _useSystemAccentColor(bool v) => _useSystemAccentColorField.value = v;
   Color? _systemAccentColor;
   final ValueNotifier<Color?> _systemAccentColorNotifier =
       ValueNotifier<Color?>(null);
-  late ThemeMode _persistedThemeMode;
-  late bool _persistedPureBlackTheme;
-  late bool _persistedBarGlassEnabled;
-  late ThemeAccentPreset _persistedAppThemeColor;
-  int? _persistedCustomThemeColorValue;
-  bool _persistedUseSystemAccentColor = false;
-  int _themeModeMutation = 0;
-  int _pureBlackThemeMutation = 0;
-  int _barGlassEnabledMutation = 0;
-  int _appThemeColorMutation = 0;
-  int _customThemeColorMutation = 0;
-  int _useSystemAccentColorMutation = 0;
   int _reloadGeneration = 0;
   bool _disposed = false;
   ThemeData? _lightTheme;
@@ -926,12 +944,9 @@ class ThemeProvider with ChangeNotifier implements PersistedStateReloader {
       _useSystemAccentColor =
           AppPreferences.getBoolSync(_useSystemAccentColorKey) ?? false;
     }
-    _persistedThemeMode = _themeMode;
-    _persistedPureBlackTheme = _pureBlackTheme;
-    _persistedBarGlassEnabled = _barGlassEnabled;
-    _persistedAppThemeColor = _appThemeColor;
-    _persistedCustomThemeColorValue = _customThemeColorValue;
-    _persistedUseSystemAccentColor = _useSystemAccentColor;
+    for (final field in _allPersistedFields) {
+      field.syncPersisted();
+    }
   }
 
   void _notifyIfActive() {
@@ -939,12 +954,9 @@ class ThemeProvider with ChangeNotifier implements PersistedStateReloader {
   }
 
   void _bumpAllMutations() {
-    _themeModeMutation++;
-    _pureBlackThemeMutation++;
-    _barGlassEnabledMutation++;
-    _appThemeColorMutation++;
-    _customThemeColorMutation++;
-    _useSystemAccentColorMutation++;
+    for (final field in _allPersistedFields) {
+      field.mutation++;
+    }
   }
 
   void setSystemAccentColor(Color? color) {
@@ -967,209 +979,104 @@ class ThemeProvider with ChangeNotifier implements PersistedStateReloader {
     super.dispose();
   }
 
-  Future<bool> setThemeMode(ThemeMode value) async {
+  Future<bool> _commitFields(
+    List<({_PersistedField<Object?> field, String key, Object pref, Object? next})>
+    changes, {
+    VoidCallback? onVisualChange,
+  }) async {
     if (_disposed) return false;
-    if (_themeMode == value) return true;
-    final mutation = ++_themeModeMutation;
+    if (changes.isEmpty) return true;
     final reloadGeneration = _reloadGeneration;
-    _themeMode = value;
-    _notifyIfActive();
-    final persisted = await _writePreferenceInOrder(_themeModeKey, value.name);
-    if (reloadGeneration != _reloadGeneration) return persisted;
-    if (persisted) {
-      _persistedThemeMode = value;
-      return true;
+    final mutations = [
+      for (final c in changes) ++c.field.mutation,
+    ];
+    for (final c in changes) {
+      c.field.value = c.next;
     }
-    if (mutation != _themeModeMutation) return false;
-    _themeMode = _persistedThemeMode;
+    onVisualChange?.call();
     _notifyIfActive();
+    final writes = [
+      for (final c in changes) _writePreferenceInOrder(c.key, c.pref),
+    ];
+    final results = [for (final w in writes) await w];
+    final allPersisted = results.every((ok) => ok);
+    if (reloadGeneration != _reloadGeneration) return allPersisted;
+    var rolledBack = false;
+    for (var i = 0; i < changes.length; i++) {
+      final c = changes[i];
+      if (results[i]) {
+        c.field.persisted = c.next;
+      } else if (mutations[i] == c.field.mutation) {
+        c.field.value = c.field.persisted;
+        rolledBack = true;
+      }
+    }
+    if (allPersisted) return true;
+    if (rolledBack) {
+      onVisualChange?.call();
+      _notifyIfActive();
+    }
     return false;
   }
 
-  Future<bool> setPureBlackTheme(bool value) async {
-    if (_disposed) return false;
-    if (_pureBlackTheme == value) return true;
-    final mutation = ++_pureBlackThemeMutation;
-    final reloadGeneration = _reloadGeneration;
-    _pureBlackTheme = value;
-    _darkTheme = null;
-    _highContrastDarkTheme = null;
-    _darkWindowBorderColor = null;
-    _notifyIfActive();
-    final persisted = await _writePreferenceInOrder(_pureBlackThemeKey, value);
-    if (reloadGeneration != _reloadGeneration) return persisted;
-    if (persisted) {
-      _persistedPureBlackTheme = value;
-      return true;
-    }
-    if (mutation != _pureBlackThemeMutation) return false;
-    _pureBlackTheme = _persistedPureBlackTheme;
-    _darkTheme = null;
-    _highContrastDarkTheme = null;
-    _darkWindowBorderColor = null;
-    _notifyIfActive();
-    return false;
-  }
+  Future<bool> setThemeMode(ThemeMode value) => _commitFields(
+    _themeMode == value
+        ? const []
+        : [(field: _themeModeField, key: _themeModeKey, pref: value.name, next: value)],
+  );
 
-  Future<bool> setBarGlassEnabled(bool value) async {
-    if (_disposed) return false;
-    if (_barGlassEnabled == value) return true;
-    final mutation = ++_barGlassEnabledMutation;
-    final reloadGeneration = _reloadGeneration;
-    _barGlassEnabled = value;
-    _rebuildThemes();
-    _notifyIfActive();
-    final persisted = await _writePreferenceInOrder(_barGlassEnabledKey, value);
-    if (reloadGeneration != _reloadGeneration) return persisted;
-    if (persisted) {
-      _persistedBarGlassEnabled = value;
-      return true;
-    }
-    if (mutation != _barGlassEnabledMutation) return false;
-    _barGlassEnabled = _persistedBarGlassEnabled;
-    _rebuildThemes();
-    _notifyIfActive();
-    return false;
-  }
+  Future<bool> setPureBlackTheme(bool value) => _commitFields(
+    _pureBlackTheme == value
+        ? const []
+        : [(field: _pureBlackThemeField, key: _pureBlackThemeKey, pref: value, next: value)],
+    onVisualChange: () {
+      _darkTheme = null;
+      _highContrastDarkTheme = null;
+      _darkWindowBorderColor = null;
+    },
+  );
 
-  Future<bool> setAppThemeColor(ThemeAccentPreset value) async {
-    if (_disposed) return false;
+  Future<bool> setBarGlassEnabled(bool value) => _commitFields(
+    _barGlassEnabled == value
+        ? const []
+        : [(field: _barGlassEnabledField, key: _barGlassEnabledKey, pref: value, next: value)],
+    onVisualChange: _rebuildThemes,
+  );
+
+  Future<bool> setAppThemeColor(ThemeAccentPreset value) {
     final clearingCustom = _customThemeColorValue != null;
     final clearingSystem = _useSystemAccentColor;
     if (_appThemeColor == value && !clearingCustom && !clearingSystem) {
-      return true;
+      return Future<bool>.value(!_disposed);
     }
-    final presetMutation = ++_appThemeColorMutation;
-    final customMutation = clearingCustom
-        ? ++_customThemeColorMutation
-        : _customThemeColorMutation;
-    final systemMutation = clearingSystem
-        ? ++_useSystemAccentColorMutation
-        : _useSystemAccentColorMutation;
-    final reloadGeneration = _reloadGeneration;
-    _appThemeColor = value;
-    _customThemeColorValue = null;
-    _useSystemAccentColor = false;
-    _rebuildThemes();
-    _notifyIfActive();
-
-    final presetWrite = _writePreferenceInOrder(_appThemeColorKey, value.name);
-    final customWrite = clearingCustom
-        ? _writePreferenceInOrder(_customThemeColorKey, 0)
-        : null;
-    final systemWrite = clearingSystem
-        ? _writePreferenceInOrder(_useSystemAccentColorKey, false)
-        : null;
-    final presetPersisted = await presetWrite;
-    final customPersisted = customWrite == null ? true : await customWrite;
-    final systemPersisted = systemWrite == null ? true : await systemWrite;
-    final allPersisted = presetPersisted && customPersisted && systemPersisted;
-    if (reloadGeneration != _reloadGeneration) return allPersisted;
-
-    var rolledBack = false;
-    if (presetPersisted) {
-      _persistedAppThemeColor = value;
-    } else if (presetMutation == _appThemeColorMutation) {
-      _appThemeColor = _persistedAppThemeColor;
-      rolledBack = true;
-    }
-    if (clearingCustom) {
-      if (customPersisted) {
-        _persistedCustomThemeColorValue = null;
-      } else if (customMutation == _customThemeColorMutation) {
-        _customThemeColorValue = _persistedCustomThemeColorValue;
-        rolledBack = true;
-      }
-    }
-    if (clearingSystem) {
-      if (systemPersisted) {
-        _persistedUseSystemAccentColor = false;
-      } else if (systemMutation == _useSystemAccentColorMutation) {
-        _useSystemAccentColor = _persistedUseSystemAccentColor;
-        rolledBack = true;
-      }
-    }
-    if (allPersisted) return true;
-    if (rolledBack) {
-      _rebuildThemes();
-      _notifyIfActive();
-    }
-    return false;
+    return _commitFields([
+      (field: _appThemeColorField, key: _appThemeColorKey, pref: value.name, next: value),
+      if (clearingCustom)
+        (field: _customThemeColorField, key: _customThemeColorKey, pref: 0, next: null),
+      if (clearingSystem)
+        (field: _useSystemAccentColorField, key: _useSystemAccentColorKey, pref: false, next: false),
+    ], onVisualChange: _rebuildThemes);
   }
 
-  Future<bool> setCustomThemeColor(Color? value) async {
-    if (_disposed) return false;
+  Future<bool> setCustomThemeColor(Color? value) {
     final normalized = value == null ? null : (value.toARGB32() | 0xFF000000);
     final clearingSystem = normalized != null && _useSystemAccentColor;
-    if (_customThemeColorValue == normalized && !clearingSystem) return true;
-    final customMutation = ++_customThemeColorMutation;
-    final systemMutation = clearingSystem
-        ? ++_useSystemAccentColorMutation
-        : _useSystemAccentColorMutation;
-    final reloadGeneration = _reloadGeneration;
-    _customThemeColorValue = normalized;
-    if (clearingSystem) _useSystemAccentColor = false;
-    _rebuildThemes();
-    _notifyIfActive();
-
-    final customWrite = _writePreferenceInOrder(
-      _customThemeColorKey,
-      normalized ?? 0,
-    );
-    final systemWrite = clearingSystem
-        ? _writePreferenceInOrder(_useSystemAccentColorKey, false)
-        : null;
-    final customPersisted = await customWrite;
-    final systemPersisted = systemWrite == null ? true : await systemWrite;
-    final allPersisted = customPersisted && systemPersisted;
-    if (reloadGeneration != _reloadGeneration) return allPersisted;
-
-    var rolledBack = false;
-    if (customPersisted) {
-      _persistedCustomThemeColorValue = normalized;
-    } else if (customMutation == _customThemeColorMutation) {
-      _customThemeColorValue = _persistedCustomThemeColorValue;
-      rolledBack = true;
+    if (_customThemeColorValue == normalized && !clearingSystem) {
+      return Future<bool>.value(!_disposed);
     }
-    if (clearingSystem) {
-      if (systemPersisted) {
-        _persistedUseSystemAccentColor = false;
-      } else if (systemMutation == _useSystemAccentColorMutation) {
-        _useSystemAccentColor = _persistedUseSystemAccentColor;
-        rolledBack = true;
-      }
-    }
-    if (allPersisted) return true;
-    if (rolledBack) {
-      _rebuildThemes();
-      _notifyIfActive();
-    }
-    return false;
+    return _commitFields([
+      (field: _customThemeColorField, key: _customThemeColorKey, pref: normalized ?? 0, next: normalized),
+      if (clearingSystem)
+        (field: _useSystemAccentColorField, key: _useSystemAccentColorKey, pref: false, next: false),
+    ], onVisualChange: _rebuildThemes);
   }
 
-  Future<bool> setUseSystemAccentColor(bool value) async {
-    if (_disposed) return false;
-    if (_useSystemAccentColor == value) return true;
-    final mutation = ++_useSystemAccentColorMutation;
-    final reloadGeneration = _reloadGeneration;
-    _useSystemAccentColor = value;
-    _rebuildThemes();
-    _notifyIfActive();
-    final persisted = await _writePreferenceInOrder(
-      _useSystemAccentColorKey,
-      value,
-    );
-    if (reloadGeneration != _reloadGeneration) return persisted;
-    if (persisted) {
-      _persistedUseSystemAccentColor = value;
-      return true;
-    }
-    if (mutation != _useSystemAccentColorMutation) return false;
-    _useSystemAccentColor = _persistedUseSystemAccentColor;
-    _rebuildThemes();
-    _notifyIfActive();
-    return false;
-  }
+  Future<bool> setUseSystemAccentColor(bool value) => _commitFields(
+    _useSystemAccentColor == value
+        ? const []
+        : [(field: _useSystemAccentColorField, key: _useSystemAccentColorKey, pref: value, next: value)],
+    onVisualChange: _rebuildThemes,
+  );
 
   @override
   Future<void> reloadPersistedState() async {

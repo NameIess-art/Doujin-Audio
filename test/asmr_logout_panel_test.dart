@@ -83,10 +83,7 @@ void main() {
       await tester.pump();
       expect(tester.widget<AppEditPanelForm>(form).onSubmit, isNotNull);
     },
-    variant: const TargetPlatformVariant({
-      TargetPlatform.android,
-      TargetPlatform.windows,
-    }),
+    variant: kBothPlatforms,
   );
 
   testWidgets('ASMR logout failure restores the action and shows feedback', (
@@ -258,7 +255,7 @@ void main() {
       await tester.pumpAndSettle();
       await mouse.removePointer();
     },
-    variant: TargetPlatformVariant.only(TargetPlatform.windows),
+    variant: kWindowsPlatform,
   );
 }
 

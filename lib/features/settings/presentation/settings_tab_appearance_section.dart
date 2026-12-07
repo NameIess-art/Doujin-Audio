@@ -259,25 +259,13 @@ List<Widget> _buildSettingsAppearanceSection({
           ),
           contentPadding: const EdgeInsets.symmetric(horizontal: 8),
         ),
-        Consumer(
-          builder: (context, ref, _) {
-            final enabled = ref.watch(
-              settingsStateProvider.select(
-                (state) => state.value?.preferEmbeddedCover ?? false,
-              ),
-            );
-            return SwitchListTile(
-              key: const ValueKey<String>('prefer_embedded_cover_switch'),
-              value: enabled,
-              onChanged: (value) => _saveSettingsSwitch(
-                context,
-                () => settingsController.setPreferEmbeddedCover(value),
-              ),
-              title: _settingsTitle(i18n.tr('prefer_embedded_cover')),
-              secondary: _settingsIcon(Icons.audio_file_rounded, cs.primary),
-              contentPadding: const EdgeInsets.symmetric(horizontal: 8),
-            );
-          },
+        _settingsSwitchTile(
+          key: const ValueKey<String>('prefer_embedded_cover_switch'),
+          title: i18n.tr('prefer_embedded_cover'),
+          icon: Icons.audio_file_rounded,
+          iconColor: cs.primary,
+          select: (s) => s?.preferEmbeddedCover ?? false,
+          onSave: settingsController.setPreferEmbeddedCover,
         ),
       ],
     ),

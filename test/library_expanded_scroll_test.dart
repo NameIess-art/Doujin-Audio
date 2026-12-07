@@ -25,10 +25,7 @@ void main() {
     testWidgets(
       'expanded library skips intermediate tracks on long scroll jumps at $width',
       (tester) async {
-        tester.view.devicePixelRatio = 1;
-        tester.view.physicalSize = Size(width, 650);
-        addTearDown(tester.view.resetDevicePixelRatio);
-        addTearDown(tester.view.resetPhysicalSize);
+        setTestViewport(tester, Size(width, 650));
         final fixture = AppRuntimeWidgetTestFixture();
         addTearDown(fixture.dispose);
         final scroll = ScrollController();
@@ -316,10 +313,7 @@ void main() {
         expect(extentReads, lessThan(referenceExtentReads ~/ 10));
         await tester.pumpWidget(const SizedBox.shrink());
       },
-      variant: const TargetPlatformVariant({
-        TargetPlatform.android,
-        TargetPlatform.windows,
-      }),
+      variant: kBothPlatforms,
     );
   }
 }

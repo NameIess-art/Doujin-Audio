@@ -291,8 +291,109 @@ class _AsmrBatchSelectionHeader extends ConsumerWidget {
   }
 }
 
+mixin _AsmrWorkSelectionMixin<T extends ConsumerStatefulWidget>
+    on ConsumerState<T> {
+  bool _isSelectionMode = false;
+  final Set<String> _selectedWorkIds = <String>{};
+  final ValueNotifier<({bool active, Set<String> ids})> _selectionListenable =
+      ValueNotifier((active: false, ids: const <String>{}));
+
+  bool get _rebuildOnSelectionChange => false;
+
+  List<AsmrWork> _selectedWorks();
+
+  void _syncSelectionListenable() {
+    _selectionListenable.value = (
+      active: _isSelectionMode,
+      ids: Set<String>.unmodifiable(_selectedWorkIds),
+    );
+  }
+
+  void _clearSelection() {
+    _isSelectionMode = false;
+    _selectedWorkIds.clear();
+    _syncSelectionListenable();
+  }
+
+  void _enterSelectionMode(AsmrWork work) {
+    AppInteractionFeedback.trigger(AppInteractionFeedbackType.selection);
+    final wasActive = _isSelectionMode;
+    _isSelectionMode = true;
+    _selectedWorkIds
+      ..clear()
+      ..add(work.workKey);
+    _syncSelectionListenable();
+    if (_rebuildOnSelectionChange && !wasActive) setState(() {});
+  }
+
+  void _exitSelectionMode() {
+    final wasActive = _isSelectionMode;
+    _clearSelection();
+    if (_rebuildOnSelectionChange && wasActive) setState(() {});
+  }
+
+  void _toggleWorkSelection(AsmrWork work) {
+    AppInteractionFeedback.trigger(AppInteractionFeedbackType.selection);
+    final wasActive = _isSelectionMode;
+    if (!_selectedWorkIds.add(work.workKey)) {
+      _selectedWorkIds.remove(work.workKey);
+      if (_selectedWorkIds.isEmpty) _isSelectionMode = false;
+    }
+    _syncSelectionListenable();
+    if (_rebuildOnSelectionChange && wasActive != _isSelectionMode) {
+      setState(() {});
+    }
+  }
+
+  Future<void> _addSelectedWorksToPlaylist() async {
+    final works = _selectedWorks();
+    if (works.isNotEmpty) {
+      unawaited(
+        AppInteractionFeedback.trigger(AppInteractionFeedbackType.selection),
+      );
+    }
+    await _addAsmrWorksToPlaylist(
+      context: context,
+      ref: ref,
+      works: works,
+      onFinished: (failedIds) {
+        final wasActive = _isSelectionMode;
+        _selectedWorkIds
+          ..clear()
+          ..addAll(failedIds);
+        _isSelectionMode = failedIds.isNotEmpty;
+        _syncSelectionListenable();
+        if (_rebuildOnSelectionChange && wasActive != _isSelectionMode) {
+          setState(() {});
+        }
+      },
+    );
+  }
+
+  Future<void> _toggleSelectedFavorites() async {
+    final works = _selectedWorks();
+    if (works.isNotEmpty) {
+      unawaited(
+        AppInteractionFeedback.trigger(AppInteractionFeedbackType.selection),
+      );
+    }
+    await _toggleSelectedAsmrWorksFavorite(
+      context: context,
+      ref: ref,
+      works: works,
+      refreshSelectionState: _syncSelectionListenable,
+    );
+  }
+
+  Future<void> _downloadSelectedWorks() async {
+    final works = _selectedWorks();
+    _exitSelectionMode();
+    await _downloadAsmrWorks(context, works);
+  }
+}
+
 class _AsmrTabState extends ConsumerState<AsmrTab>
-    with MainTabStateMixin<AsmrTab> {
+    with MainTabStateMixin<AsmrTab>, _AsmrWorkSelectionMixin<AsmrTab> {
   static const _headerCategories = <AsmrCategoryType>[
     AsmrCategoryType.collected,
     AsmrCategoryType.recommendation,
@@ -325,17 +426,6 @@ class _AsmrTabState extends ConsumerState<AsmrTab>
   late final String _languageCommitKey =
       'asmr_page_language_${identityHashCode(this)}';
   late final AppLanguageProvider _languageProvider;
-  bool _isSelectionMode = false;
-  final Set<String> _selectedWorkIds = <String>{};
-  final ValueNotifier<({bool active, Set<String> ids})> _selectionListenable =
-      ValueNotifier((active: false, ids: const <String>{}));
-
-  void _syncSelectionListenable() {
-    _selectionListenable.value = (
-      active: _isSelectionMode,
-      ids: Set<String>.unmodifiable(_selectedWorkIds),
-    );
-  }
 
   AsmrCategoryType get _selectedCategory =>
       _headerCategories[_activeCategoryIndex.value];
@@ -701,11 +791,7 @@ class _AsmrTabState extends ConsumerState<AsmrTab>
     if (_selectedCategory == category) return;
     AppInteractionFeedback.trigger(AppInteractionFeedbackType.selection);
     stopScroll();
-    if (_isSelectionMode) {
-      _isSelectionMode = false;
-      _selectedWorkIds.clear();
-      _syncSelectionListenable();
-    }
+    if (_isSelectionMode) _clearSelection();
     final targetIndex = _headerCategories.indexOf(category);
     if (targetIndex >= 0) {
       _activeCategoryIndex.value = targetIndex;
@@ -718,30 +804,7 @@ class _AsmrTabState extends ConsumerState<AsmrTab>
     _scheduleCategoryLoad();
   }
 
-  void _enterSelectionMode(AsmrWork work) {
-    AppInteractionFeedback.trigger(AppInteractionFeedbackType.selection);
-    _isSelectionMode = true;
-    _selectedWorkIds
-      ..clear()
-      ..add(work.workKey);
-    _syncSelectionListenable();
-  }
-
-  void _exitSelectionMode() {
-    _isSelectionMode = false;
-    _selectedWorkIds.clear();
-    _syncSelectionListenable();
-  }
-
-  void _toggleWorkSelection(AsmrWork work) {
-    AppInteractionFeedback.trigger(AppInteractionFeedbackType.selection);
-    if (!_selectedWorkIds.add(work.workKey)) {
-      _selectedWorkIds.remove(work.workKey);
-      if (_selectedWorkIds.isEmpty) _isSelectionMode = false;
-    }
-    _syncSelectionListenable();
-  }
-
+  @override
   List<AsmrWork> _selectedWorks() {
     return _selectedAsmrWorks(
       ref,
@@ -749,48 +812,6 @@ class _AsmrTabState extends ConsumerState<AsmrTab>
       searchQuery: '',
       selectedWorkIds: _selectedWorkIds,
     );
-  }
-
-  Future<void> _addSelectedWorksToPlaylist() async {
-    final works = _selectedWorks();
-    if (works.isNotEmpty) {
-      unawaited(
-        AppInteractionFeedback.trigger(AppInteractionFeedbackType.selection),
-      );
-    }
-    await _addAsmrWorksToPlaylist(
-      context: context,
-      ref: ref,
-      works: works,
-      onFinished: (failedIds) {
-        _selectedWorkIds
-          ..clear()
-          ..addAll(failedIds);
-        _isSelectionMode = failedIds.isNotEmpty;
-        _syncSelectionListenable();
-      },
-    );
-  }
-
-  Future<void> _toggleSelectedFavorites() async {
-    final works = _selectedWorks();
-    if (works.isNotEmpty) {
-      unawaited(
-        AppInteractionFeedback.trigger(AppInteractionFeedbackType.selection),
-      );
-    }
-    await _toggleSelectedAsmrWorksFavorite(
-      context: context,
-      ref: ref,
-      works: works,
-      refreshSelectionState: _syncSelectionListenable,
-    );
-  }
-
-  Future<void> _downloadSelectedWorks() async {
-    final works = _selectedWorks();
-    _exitSelectionMode();
-    await _downloadAsmrWorks(context, works);
   }
 
   Widget _buildCategorySwitcher(AppLanguageProvider i18n) {

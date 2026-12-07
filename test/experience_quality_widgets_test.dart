@@ -23,7 +23,6 @@ import 'package:doujin_audio/core/widgets/app_transitions.dart';
 import 'package:doujin_audio/core/widgets/async_cover_image.dart';
 import 'package:doujin_audio/core/widgets/library_like_cards.dart';
 import 'package:doujin_audio/core/widgets/marquee_text.dart';
-import 'package:doujin_audio/core/widgets/operation_feedback.dart';
 import 'package:doujin_audio/core/widgets/scroll_activity_gate.dart';
 import 'package:doujin_audio/core/widgets/shimmer_loading.dart';
 import 'package:doujin_audio/core/widgets/top_page_header.dart';
@@ -187,10 +186,7 @@ void main() {
         );
       }
     },
-    variant: const TargetPlatformVariant({
-      TargetPlatform.android,
-      TargetPlatform.windows,
-    }),
+    variant: kBothPlatforms,
   );
 
   for (final platform in [TargetPlatform.android, TargetPlatform.windows]) {
@@ -731,10 +727,7 @@ void main() {
       expect(find.byType(IconButton), findsNothing);
       expect(tester.takeException(), isNull);
     },
-    variant: const TargetPlatformVariant({
-      TargetPlatform.android,
-      TargetPlatform.windows,
-    }),
+    variant: kBothPlatforms,
   );
 
   for (final scale in [1.0, 2.0]) {
@@ -830,10 +823,7 @@ void main() {
         expect(outerTaps, 0);
         expect(tester.takeException(), isNull);
       },
-      variant: const TargetPlatformVariant({
-        TargetPlatform.android,
-        TargetPlatform.windows,
-      }),
+      variant: kBothPlatforms,
     );
   }
 
@@ -1026,10 +1016,7 @@ void main() {
     testWidgets(
       'library skeleton fills and resizes viewport with itemCount $count',
       (tester) async {
-        tester.view.devicePixelRatio = 1;
-        tester.view.physicalSize = const Size(390, 1200);
-        addTearDown(tester.view.resetPhysicalSize);
-        addTearDown(tester.view.resetDevicePixelRatio);
+        setTestViewport(tester, const Size(390, 1200));
         await tester.pumpWidget(
           MaterialApp(
             home: Scaffold(
@@ -1093,100 +1080,10 @@ void main() {
     );
   }
 
-  for (final showHeader in [false, true]) {
-    testWidgets(
-      'operation skeleton fills bounded viewport with header $showHeader',
-      (tester) async {
-        tester.view.devicePixelRatio = 1;
-        tester.view.physicalSize = const Size(390, 1200);
-        addTearDown(tester.view.resetPhysicalSize);
-        addTearDown(tester.view.resetDevicePixelRatio);
-        await tester.pumpWidget(
-          MaterialApp(
-            home: Scaffold(
-              body: OperationSkeletonList(
-                itemCount: 1,
-                showHeader: showHeader,
-                padding: const EdgeInsets.fromLTRB(12, 16, 12, 24),
-              ),
-            ),
-          ),
-        );
-        final rows = find.byWidgetPredicate(
-          (widget) =>
-              widget is Container &&
-              widget.constraints?.minHeight == 58 &&
-              widget.constraints?.maxHeight == 58,
-        );
-        for (final size in [const Size(390, 1200), const Size(1280, 1000)]) {
-          tester.view.physicalSize = size;
-          await tester.pump();
-          final first = tester.getRect(rows.first);
-          final last = tester.getRect(rows.last);
-          expect(first.top, 16 + (showHeader ? 66 : 0));
-          expect(first.left, 12);
-          expect(first.width, size.width - 24);
-          expect(last.bottom, greaterThanOrEqualTo(size.height - 24 - 10));
-          expect(rows.evaluate().length, greaterThan(1));
-          expect(tester.getRect(rows.at(1)).top - first.top, 68);
-          final list = find.descendant(
-            of: find.byType(OperationSkeletonList),
-            matching: find.byType(ListView),
-          );
-          expect(
-            tester.widget<ListView>(list).physics,
-            isA<NeverScrollableScrollPhysics>(),
-          );
-          final position = tester
-              .state<ScrollableState>(
-                find.descendant(of: list, matching: find.byType(Scrollable)),
-              )
-              .position;
-          await tester.drag(list, const Offset(0, -250));
-          await tester.pump(const Duration(milliseconds: 200));
-          expect(position.pixels, 0);
-          expect(tester.takeException(), isNull);
-        }
-      },
-    );
-  }
-
-  testWidgets('operation skeleton fills the screen when height is unbounded', (
-    tester,
-  ) async {
-    await tester.pumpWidget(
-      const MaterialApp(
-        home: Scaffold(
-          body: SingleChildScrollView(
-            child: OperationSkeletonList(itemCount: 2, showHeader: false),
-          ),
-        ),
-      ),
-    );
-    final rows = find.byWidgetPredicate(
-      (widget) =>
-          widget is Container &&
-          widget.constraints?.minHeight == 58 &&
-          widget.constraints?.maxHeight == 58,
-    );
-    expect(rows, findsAtLeastNWidgets(9));
-    final list = tester.widget<ListView>(find.byType(ListView));
-    expect(list.shrinkWrap, isTrue);
-    expect(list.physics, isA<NeverScrollableScrollPhysics>());
-    expect(
-      tester.getSize(find.byType(OperationSkeletonList)).height,
-      greaterThanOrEqualTo(600),
-    );
-    expect(tester.takeException(), isNull);
-  });
-
   testWidgets(
     'playlist skeleton fills visible area and resizes without scrolling',
     (tester) async {
-      tester.view.devicePixelRatio = 1;
-      tester.view.physicalSize = const Size(390, 1200);
-      addTearDown(tester.view.resetPhysicalSize);
-      addTearDown(tester.view.resetDevicePixelRatio);
+      setTestViewport(tester, const Size(390, 1200));
       await tester.pumpWidget(
         const MaterialApp(
           home: Scaffold(
@@ -1337,10 +1234,7 @@ void main() {
       expect(footer.left, greaterThan(content.left + 120));
       expect(tester.takeException(), isNull);
     },
-    variant: const TargetPlatformVariant({
-      TargetPlatform.android,
-      TargetPlatform.windows,
-    }),
+    variant: kBothPlatforms,
   );
 
   testWidgets('ASMR-style cards show a single truncated title', (tester) async {
@@ -1461,10 +1355,7 @@ void main() {
       }
       expect(tester.takeException(), isNull);
     },
-    variant: const TargetPlatformVariant({
-      TargetPlatform.android,
-      TargetPlatform.windows,
-    }),
+    variant: kBothPlatforms,
   );
 
   testWidgets(
@@ -1572,10 +1463,7 @@ void main() {
         }
       }
     },
-    variant: const TargetPlatformVariant({
-      TargetPlatform.android,
-      TargetPlatform.windows,
-    }),
+    variant: kBothPlatforms,
   );
 
   test('settings, feedback, and recovery labels stay available', () {
@@ -1697,10 +1585,7 @@ void main() {
       await tester.pump(const Duration(milliseconds: 85));
       expect(checkmarkFinder, findsNothing);
     },
-    variant: const TargetPlatformVariant({
-      TargetPlatform.android,
-      TargetPlatform.windows,
-    }),
+    variant: kBothPlatforms,
   );
 
   for (final kind in ['library', 'library anonymous', 'playlist']) {

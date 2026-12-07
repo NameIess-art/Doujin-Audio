@@ -1,3 +1,4 @@
+import 'support/test_helpers.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -65,10 +66,7 @@ void main() {
         );
       }
     },
-    variant: const TargetPlatformVariant({
-      TargetPlatform.android,
-      TargetPlatform.windows,
-    }),
+    variant: kBothPlatforms,
   );
 
   testWidgets('title capsules use larger text and icons within their row height', (
@@ -131,10 +129,7 @@ void main() {
         expect(tester.takeException(), isNull);
       }
     }
-  }, variant: const TargetPlatformVariant({
-    TargetPlatform.android,
-    TargetPlatform.windows,
-  }));
+  }, variant: kBothPlatforms);
 
   group('TopPageHeader and HeaderSegmentedCategoryBar theme & accent tests', () {
     testWidgets('TopPageHeader uses custom iconColor when provided', (

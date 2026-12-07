@@ -605,14 +605,16 @@ void main() {
     final winBackupFile = await winBackupService.exportBackup(
       '${tempDir.path}/win.dabackup',
     );
-    final andInspection = await andBackupService.inspectBackup(
+    final andInspection = await andBackupService.prepareBackup(
       winBackupFile.path,
     );
+    addTearDown(andInspection.dispose);
     expect(andInspection.isSamePlatform, isFalse);
     expect(andInspection.manifest.platform, 'windows');
     await andBackupService.mergeBackup(
       winBackupFile.path,
       syncService: andService,
+      inspection: andInspection,
     );
 
     final andBackupFile = await andBackupService.exportBackup(

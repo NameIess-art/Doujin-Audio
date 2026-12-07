@@ -1,3 +1,4 @@
+import 'support/test_helpers.dart';
 import 'package:doujin_audio/core/widgets/drag_only_scrollbar.dart';
 import 'package:doujin_audio/core/widgets/windows_smooth_scroll_controller.dart';
 import 'package:flutter/gestures.dart';
@@ -5,8 +6,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
-  final windows = TargetPlatformVariant.only(TargetPlatform.windows);
-  final android = TargetPlatformVariant.only(TargetPlatform.android);
+  const windows = kWindowsPlatform;
+  const android = kAndroidPlatform;
 
   Future<ScrollController> pumpList(
     WidgetTester tester, {

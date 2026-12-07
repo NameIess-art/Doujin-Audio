@@ -1,3 +1,4 @@
+import '../../support/test_helpers.dart';
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
@@ -264,12 +265,7 @@ void main() {
         await request.response.close();
       });
 
-      final tempRoot = await Directory.systemTemp.createTemp('asmr_bug31_');
-      addTearDown(() async {
-        if (await tempRoot.exists()) {
-          await tempRoot.delete(recursive: true);
-        }
-      });
+      final tempRoot = await createTempTestDir('asmr_bug31_');
 
       final manager = AsmrDownloadManager(
         maxConcurrentDownloads: 1,
@@ -371,12 +367,7 @@ void main() {
         await request.response.close();
       });
 
-      final tempRoot = await Directory.systemTemp.createTemp('asmr_bug57_');
-      addTearDown(() async {
-        if (await tempRoot.exists()) {
-          await tempRoot.delete(recursive: true);
-        }
-      });
+      final tempRoot = await createTempTestDir('asmr_bug57_');
 
       final manager = AsmrDownloadManager(
         maxConcurrentDownloads: 1,
@@ -469,12 +460,7 @@ void main() {
         await request.response.close();
       });
 
-      final tempRoot = await Directory.systemTemp.createTemp('asmr_m26_');
-      addTearDown(() async {
-        if (await tempRoot.exists()) {
-          await tempRoot.delete(recursive: true);
-        }
-      });
+      final tempRoot = await createTempTestDir('asmr_m26_');
 
       final manager = AsmrDownloadManager(
         maxConcurrentDownloads: 1,
@@ -573,12 +559,7 @@ void main() {
   test(
     'L12 deleteTask awaits an in-flight startDownload instead of returning as a no-op',
     () async {
-      final tempRoot = await Directory.systemTemp.createTemp('asmr_l12_');
-      addTearDown(() async {
-        if (await tempRoot.exists()) {
-          await tempRoot.delete(recursive: true);
-        }
-      });
+      final tempRoot = await createTempTestDir('asmr_l12_');
 
       final persistenceEntered = Completer<void>();
       final releasePersistence = Completer<void>();
@@ -649,12 +630,7 @@ void main() {
   test(
     'L13 AsmrDownloadOutputStore.targetFileExists probes .gif cover files',
     () async {
-      final tempRoot = await Directory.systemTemp.createTemp('asmr_l13_');
-      addTearDown(() async {
-        if (await tempRoot.exists()) {
-          await tempRoot.delete(recursive: true);
-        }
-      });
+      final tempRoot = await createTempTestDir('asmr_l13_');
 
       final gifCover = File(path.join(tempRoot.path, 'cover', 'cover.gif'));
       await gifCover.parent.create(recursive: true);

@@ -309,7 +309,7 @@ void main() {
     ) async {
       final publishedLoading = <bool>[];
       session.subscriptions.add(
-        session.stateStream.listen((_) {
+        session.stateTransitionStream.listen((_) {
           publishedLoading.add(session.isPlaybackLoading);
         }),
       );
@@ -2244,24 +2244,17 @@ void main() {
       session.id,
       SessionLoopMode.crossSequential,
     );
-    await playback.toggleSessionShuffle(session.id);
-    await playback.toggleSessionCrossFolder(session.id);
-    await playback.toggleSessionShuffle(session.id);
-    await playback.toggleSessionSingleLoop(session.id);
-    await playback.toggleSessionShuffle(session.id);
-    await playback.toggleSessionSingleLoop(session.id);
+    await playback.setSessionLoopMode(session.id, SessionLoopMode.folderRandom);
+    await playback.setSessionLoopMode(session.id, SessionLoopMode.single);
     await Future<void>.delayed(Duration.zero);
 
-    expect(session.loopMode, SessionLoopMode.folderRandom);
+    expect(session.loopMode, SessionLoopMode.single);
     expect(session.nonSingleLoopMode, SessionLoopMode.folderRandom);
-    expect(settingsChanges, 6);
+    expect(settingsChanges, 3);
     expect(synchronizedModes, <SessionLoopMode>[
       SessionLoopMode.crossSequential,
-      SessionLoopMode.crossOnce,
-      SessionLoopMode.folderOnce,
       SessionLoopMode.folderRandom,
       SessionLoopMode.single,
-      SessionLoopMode.folderRandom,
     ]);
   });
 

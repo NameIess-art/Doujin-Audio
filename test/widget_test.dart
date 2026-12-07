@@ -390,10 +390,7 @@ void main() {
       expect(find.byType(MyPage), findsNothing);
       expect(tester.takeException(), isNull);
     },
-    variant: const TargetPlatformVariant({
-      TargetPlatform.android,
-      TargetPlatform.windows,
-    }),
+    variant: kBothPlatforms,
   );
 
   testWidgets(
@@ -558,10 +555,7 @@ void main() {
       }
       expect(tester.takeException(), isNull);
     },
-    variant: const TargetPlatformVariant({
-      TargetPlatform.android,
-      TargetPlatform.windows,
-    }),
+    variant: kBothPlatforms,
   );
 
   testWidgets(
@@ -680,15 +674,10 @@ void main() {
       AppInteractionFeedback.hapticFeedbackEnabled = previousHaptics;
     });
     final platformCalls = <MethodCall>[];
-    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-        .setMockMethodCallHandler(SystemChannels.platform, (call) async {
+    mockMethodChannel(SystemChannels.platform, (call) async {
           platformCalls.add(call);
           return null;
         });
-    addTearDown(() {
-      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-          .setMockMethodCallHandler(SystemChannels.platform, null);
-    });
 
     await _pumpAppShell(tester, includePlaybackSession: false);
     AppInteractionFeedback.hapticFeedbackEnabled = true;
@@ -1046,7 +1035,7 @@ void main() {
     expect(windowCalls, isEmpty);
     UiInteractionCoordinator.instance.finishInteractionsForTest();
     await tester.pump(const Duration(milliseconds: 200));
-  }, variant: TargetPlatformVariant.only(TargetPlatform.windows));
+  }, variant: kWindowsPlatform);
 
   testWidgets('Windows foreground restore keeps subtitle overlay enabled', (
     tester,
@@ -1177,7 +1166,7 @@ void main() {
         expect(repository.maintenanceReads, greaterThan(0));
         await tester.pumpWidget(const SizedBox.shrink());
       },
-      variant: TargetPlatformVariant.only(TargetPlatform.android),
+      variant: kAndroidPlatform,
     );
   }
 
@@ -1212,10 +1201,7 @@ void main() {
       await tester.pumpWidget(const SizedBox.shrink());
       expect(coordinator.isInteracting, isFalse);
     },
-    variant: const TargetPlatformVariant({
-      TargetPlatform.android,
-      TargetPlatform.windows,
-    }),
+    variant: kBothPlatforms,
   );
 
   testWidgets(
@@ -1241,10 +1227,7 @@ void main() {
       await _pumpMainScreenAnimations(tester, startup: true);
       await tester.pumpWidget(const SizedBox.shrink());
     },
-    variant: const TargetPlatformVariant({
-      TargetPlatform.android,
-      TargetPlatform.windows,
-    }),
+    variant: kBothPlatforms,
   );
 
   testWidgets(
@@ -1275,10 +1258,7 @@ void main() {
       expect(coordinator.isVisualUpdateDeferred, isFalse);
       expect(coordinator.isInteracting, isFalse);
     },
-    variant: const TargetPlatformVariant({
-      TargetPlatform.android,
-      TargetPlatform.windows,
-    }),
+    variant: kBothPlatforms,
   );
 
   testWidgets(
@@ -1308,10 +1288,7 @@ void main() {
       expect(coordinator.navigationAllowed.value, isTrue);
       await tester.pumpWidget(const SizedBox.shrink());
     },
-    variant: const TargetPlatformVariant({
-      TargetPlatform.android,
-      TargetPlatform.windows,
-    }),
+    variant: kBothPlatforms,
   );
 
   testWidgets('capsule dock motion keeps static content out of frame rebuilds', (
@@ -2767,10 +2744,7 @@ void main() {
     );
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pump(UiInteractionCoordinator.instance.idleDelay);
-  }, variant: const TargetPlatformVariant({
-    TargetPlatform.android,
-    TargetPlatform.windows,
-  }));
+  }, variant: kBothPlatforms);
 
   testWidgets('Android main dock preserves cover flights across metrics events', (
     tester,
@@ -2858,21 +2832,16 @@ void main() {
     await tester.runAsync(
       () => Future<void>.delayed(const Duration(milliseconds: 50)),
     );
-  }, variant: TargetPlatformVariant.only(TargetPlatform.android));
+  }, variant: kAndroidPlatform);
 
   testWidgets('closing playback detail fades over its previous page', (
     tester,
   ) async {
     final platformCalls = <MethodCall>[];
-    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-        .setMockMethodCallHandler(SystemChannels.platform, (call) async {
+    mockMethodChannel(SystemChannels.platform, (call) async {
           platformCalls.add(call);
           return null;
         });
-    addTearDown(() {
-      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-          .setMockMethodCallHandler(SystemChannels.platform, null);
-    });
     tester.view.devicePixelRatio = 3;
     tester.view.physicalSize = const Size(1080, 2400);
     addTearDown(() {
@@ -3331,7 +3300,7 @@ void main() {
     } finally {
       await gesture.removePointer();
     }
-  }, variant: TargetPlatformVariant.only(TargetPlatform.windows));
+  }, variant: kWindowsPlatform);
 
   testWidgets('update download progress stays visible at the top of the app', (
     tester,
@@ -3516,7 +3485,7 @@ void main() {
       await _waitForAppShellInteractionIdle(tester);
       await tester.pumpWidget(const SizedBox.shrink());
     },
-    variant: TargetPlatformVariant.only(TargetPlatform.android),
+    variant: kAndroidPlatform,
   );
 
   testWidgets(
@@ -3586,7 +3555,7 @@ void main() {
       expect(tester.state(carousel), same(playingCard));
       await tester.pumpWidget(const SizedBox.shrink());
     },
-    variant: TargetPlatformVariant.only(TargetPlatform.android),
+    variant: kAndroidPlatform,
   );
 
   testWidgets('app shell search controls follow the 300 ms route fade', (
@@ -4046,12 +4015,7 @@ void main() {
   testWidgets(
     'switching between local library and ASMR tabs updates visible page',
     (tester) async {
-      tester.view.devicePixelRatio = 1;
-      tester.view.physicalSize = const Size(360, 800);
-      addTearDown(() {
-        tester.view.resetDevicePixelRatio();
-        tester.view.resetPhysicalSize();
-      });
+      setTestViewport(tester, const Size(360, 800));
       await _pumpAppShell(tester, includePlaybackSession: false);
 
       expect(
@@ -4472,20 +4436,10 @@ void main() {
   testWidgets('local and ASMR library cards start at the same height', (
     tester,
   ) async {
-    tester.view.devicePixelRatio = 1;
-    tester.view.physicalSize = const Size(360, 800);
-    addTearDown(() {
-      tester.view.resetDevicePixelRatio();
-      tester.view.resetPhysicalSize();
-    });
-    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-        .setMockMethodCallHandler(fileCacheChannel, (call) async {
+    setTestViewport(tester, const Size(360, 800));
+    mockMethodChannel(fileCacheChannel, (call) async {
           return <String, Object?>{'ok': true, 'value': null};
         });
-    addTearDown(
-      () => TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-          .setMockMethodCallHandler(fileCacheChannel, null),
-    );
     final fixture = AppRuntimeWidgetTestFixture();
     final asmrController = _QueuedEmptyAsmrLibraryController(
       services: createTestAsmrServices(),
@@ -5994,7 +5948,7 @@ void main() {
       await tester.pumpWidget(const SizedBox.shrink());
       await tester.pump(const Duration(milliseconds: 200));
     },
-    variant: TargetPlatformVariant.only(TargetPlatform.android),
+    variant: kAndroidPlatform,
   );
 
   testWidgets(
@@ -6055,7 +6009,7 @@ void main() {
       expect(modes, [SystemUiMode.immersiveSticky]);
       await tester.pumpWidget(const SizedBox.shrink());
     },
-    variant: TargetPlatformVariant.only(TargetPlatform.android),
+    variant: kAndroidPlatform,
   );
 
   for (final platform in [TargetPlatform.android, TargetPlatform.windows]) {
@@ -7930,10 +7884,7 @@ void main() {
       await tester.pumpWidget(const SizedBox.shrink());
       await tester.pump(const Duration(seconds: 6));
     },
-    variant: const TargetPlatformVariant({
-      TargetPlatform.android,
-      TargetPlatform.windows,
-    }),
+    variant: kBothPlatforms,
   );
 
   testWidgets(
@@ -7974,10 +7925,7 @@ void main() {
       await tester.pumpWidget(const SizedBox.shrink());
       await tester.pump(const Duration(seconds: 6));
     },
-    variant: const TargetPlatformVariant({
-      TargetPlatform.android,
-      TargetPlatform.windows,
-    }),
+    variant: kBothPlatforms,
   );
 
   testWidgets(
@@ -8381,10 +8329,7 @@ void main() {
       await tester.pumpWidget(const SizedBox.shrink());
       await tester.pump(const Duration(seconds: 6));
     },
-    variant: const TargetPlatformVariant({
-      TargetPlatform.android,
-      TargetPlatform.windows,
-    }),
+    variant: kBothPlatforms,
   );
 
   for (final systemSetting in [false, true]) {
@@ -8458,10 +8403,7 @@ void main() {
         await tester.pumpWidget(const SizedBox.shrink());
         await tester.pump(const Duration(milliseconds: 200));
       },
-      variant: const TargetPlatformVariant({
-        TargetPlatform.android,
-        TargetPlatform.windows,
-      }),
+      variant: kBothPlatforms,
     );
 
     testWidgets(
@@ -8529,10 +8471,7 @@ void main() {
         await tester.pumpWidget(const SizedBox.shrink());
         await tester.pump(const Duration(milliseconds: 200));
       },
-      variant: const TargetPlatformVariant({
-        TargetPlatform.android,
-        TargetPlatform.windows,
-      }),
+      variant: kBothPlatforms,
     );
   }
 
@@ -8683,7 +8622,7 @@ void main() {
       'next': '下一首',
       'exit': '退出',
     });
-  }, variant: TargetPlatformVariant.only(TargetPlatform.windows));
+  }, variant: kWindowsPlatform);
 
   testWidgets('main screen background follows the active theme surface', (
     tester,
@@ -9046,11 +8985,7 @@ final class _QueuedEmptyAsmrLibraryController extends AsmrLibraryController
       ? _initialCollectedRefresh.isCompleted
       : true;
 
-  @override
   int totalCountFor(AsmrCategoryType category) => worksFor(category).length;
-
-  @override
-  String activeQueryFor(AsmrCategoryType category) => '';
 
   @override
   AsmrCategoryViewState categoryViewState(
@@ -9220,12 +9155,7 @@ final class _QueuedEmptyAsmrLibraryController extends AsmrLibraryController
 }
 
 void _setLogicalTestViewSize(WidgetTester tester, Size size) {
-  tester.view.devicePixelRatio = 1;
-  tester.view.physicalSize = size;
-  addTearDown(() {
-    tester.view.resetDevicePixelRatio();
-    tester.view.resetPhysicalSize();
-  });
+  setTestViewport(tester, size);
 }
 
 Future<_AppShellHarness> _pumpAppShell(

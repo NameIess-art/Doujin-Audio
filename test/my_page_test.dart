@@ -181,10 +181,7 @@ void main() {
       expect(usageReads, readsBeforePlayback + 1);
       await tester.pumpWidget(const SizedBox.shrink());
     },
-    variant: const TargetPlatformVariant({
-      TargetPlatform.android,
-      TargetPlatform.windows,
-    }),
+    variant: kBothPlatforms,
   );
 
   testWidgets(
@@ -302,10 +299,7 @@ void main() {
       expect(find.text('Work 102'), findsOneWidget);
       expect(find.text('Work 99'), findsNothing);
     },
-    variant: const TargetPlatformVariant({
-      TargetPlatform.android,
-      TargetPlatform.windows,
-    }),
+    variant: kBothPlatforms,
   );
 
   testWidgets(
@@ -386,10 +380,7 @@ void main() {
       await pumpAndSettleWithAsync(tester);
       expect(entry, findsOneWidget);
     },
-    variant: const TargetPlatformVariant({
-      TargetPlatform.android,
-      TargetPlatform.windows,
-    }),
+    variant: kBothPlatforms,
   );
 
   testWidgets('first taste projections wait for scrolling to finish', (
@@ -617,10 +608,7 @@ void main() {
         addTearDown(() => directory.delete(recursive: true));
         fixture.libraryService.addWatchedFolder(work.path);
         fixture.libraryService.library.add(track);
-        tester.view.physicalSize = const Size(960, 1400);
-        tester.view.devicePixelRatio = 1;
-        addTearDown(tester.view.resetPhysicalSize);
-        addTearDown(tester.view.resetDevicePixelRatio);
+        setTestViewport(tester, const Size(960, 1400));
         await tester.pumpWidget(
           fixture.build(
             Theme(
@@ -670,10 +658,7 @@ void main() {
           controller.circles.learned[controller.circles.resolve('Circle')] = 10;
           addTearDown(fixture.dispose);
           addTearDown(controller.dispose);
-          tester.view.physicalSize = const Size(960, 1400);
-          tester.view.devicePixelRatio = 1;
-          addTearDown(tester.view.resetPhysicalSize);
-          addTearDown(tester.view.resetDevicePixelRatio);
+          setTestViewport(tester, const Size(960, 1400));
           await tester.pumpWidget(
             fixture.build(
               MediaQuery(
@@ -775,10 +760,7 @@ void main() {
         addTearDown(fixture.dispose);
         addTearDown(controller.dispose);
         addTearDown(updates.close);
-        tester.view.physicalSize = const Size(390, 700);
-        tester.view.devicePixelRatio = 1;
-        addTearDown(tester.view.resetPhysicalSize);
-        addTearDown(tester.view.resetDevicePixelRatio);
+        setTestViewport(tester, const Size(390, 700));
         await tester.pumpWidget(
           fixture.build(
             Theme(
@@ -885,10 +867,7 @@ void main() {
         }
         addTearDown(fixture.dispose);
         addTearDown(controller.dispose);
-        tester.view.physicalSize = const Size(360, 400);
-        tester.view.devicePixelRatio = 1;
-        addTearDown(tester.view.resetPhysicalSize);
-        addTearDown(tester.view.resetDevicePixelRatio);
+        setTestViewport(tester, const Size(360, 400));
         final days = _CountingListeningDays(
           List.generate(
             3650,
@@ -1367,10 +1346,7 @@ void main() {
         }
         addTearDown(fixture.dispose);
         addTearDown(controller.dispose);
-        tester.view.physicalSize = const Size(960, 1000);
-        tester.view.devicePixelRatio = 1;
-        addTearDown(tester.view.resetPhysicalSize);
-        addTearDown(tester.view.resetDevicePixelRatio);
+        setTestViewport(tester, const Size(960, 1000));
         await tester.pumpWidget(
           fixture.build(
             Theme(
@@ -2252,10 +2228,7 @@ void main() {
     ) async {
       final fixture = AppRuntimeWidgetTestFixture();
       addTearDown(fixture.dispose);
-      tester.view.physicalSize = const Size(960, 800);
-      tester.view.devicePixelRatio = 1;
-      addTearDown(tester.view.resetPhysicalSize);
-      addTearDown(tester.view.resetDevicePixelRatio);
+      setTestViewport(tester, const Size(960, 800));
       await tester.pumpWidget(
         fixture.build(
           Theme(
@@ -2533,12 +2506,6 @@ class _InterestController extends AsmrLibraryController {
   bool get tagCatalogComplete => true;
   @override
   Future<void> ensureTagCatalog({bool force = false}) async {}
-  @override
-  Future<void> setTagInterested(String key, bool interested) async {
-    if (!interested) removals++;
-    state.setInterested(key, interested);
-    notifyListeners();
-  }
 }
 
 class _PendingInterestController extends _InterestController {

@@ -75,10 +75,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(opened, [session.id]);
     },
-    variant: const TargetPlatformVariant({
-      TargetPlatform.android,
-      TargetPlatform.windows,
-    }),
+    variant: kBothPlatforms,
   );
 
   for (final (desktop, platform) in [
@@ -1235,6 +1232,6 @@ void main() {
       }
       expect(tester.takeException(), isNull);
     },
-    variant: TargetPlatformVariant.only(TargetPlatform.android),
+    variant: kAndroidPlatform,
   );
 }

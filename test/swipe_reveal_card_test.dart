@@ -1,3 +1,4 @@
+import 'support/test_helpers.dart';
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
@@ -70,7 +71,7 @@ void main() {
       expect(tester.renderObject(find.byKey(boundaryKey)), same(boundary));
       expect(tester.takeException(), isNull);
     },
-    variant: const TargetPlatformVariant({TargetPlatform.android}),
+    variant: kAndroidPlatform,
   );
 
   for (final singleAudio in [false, true]) {
@@ -148,7 +149,7 @@ void main() {
             );
             expect(tester.takeException(), isNull);
           },
-          variant: const TargetPlatformVariant({TargetPlatform.android}),
+          variant: kAndroidPlatform,
         );
       }
     }
@@ -814,23 +815,20 @@ void main() {
         await tester.pump(const Duration(milliseconds: 16));
         final redPixels = await tester.runAsync(() async {
           final image = await boundary.toImage();
-          try {
-            final bytes = (await image.toByteData())!;
-            var count = 0;
-            final start = direction > 0 ? image.width ~/ 2 : 0;
-            final end = direction > 0 ? image.width : image.width ~/ 2;
-            for (var y = 0; y < image.height; y++) {
-              for (var x = start; x < end; x++) {
-                final offset = (y * image.width + x) * 4;
-                if (bytes.getUint8(offset) > bytes.getUint8(offset + 1) + 20) {
-                  count++;
-                }
+          addTearDown(() => image.dispose());
+          final bytes = (await image.toByteData())!;
+          var count = 0;
+          final start = direction > 0 ? image.width ~/ 2 : 0;
+          final end = direction > 0 ? image.width : image.width ~/ 2;
+          for (var y = 0; y < image.height; y++) {
+            for (var x = start; x < end; x++) {
+              final offset = (y * image.width + x) * 4;
+              if (bytes.getUint8(offset) > bytes.getUint8(offset + 1) + 20) {
+                count++;
               }
             }
-            return count;
-          } finally {
-            image.dispose();
           }
+          return count;
         });
         expect(redPixels, 0, reason: 'Opposite underlayer at frame $frame');
       }
@@ -1176,7 +1174,7 @@ void main() {
       await tester.pump();
       expect(tester.state(find.byType(_StatefulCardChild)), same(initialState));
     },
-    variant: const TargetPlatformVariant({TargetPlatform.android}),
+    variant: kAndroidPlatform,
   );
 
   testWidgets(

@@ -12,6 +12,7 @@ import '../../../../app/state/app_runtime_providers.dart';
 import '../../../../core/ui/cover_image_retention.dart';
 import '../../../../core/ui/ui_interaction_coordinator.dart';
 import '../../../../core/ui/visual_settings_providers.dart';
+import '../../../../core/widgets/app_dialog.dart';
 import '../../../../core/widgets/app_transitions.dart';
 import '../../../library/presentation/library_providers.dart';
 import '../../../settings/presentation/settings_providers.dart';
@@ -108,6 +109,7 @@ class SessionDetailRoute extends AppPreparedPageRoute<void> {
   final _viewportKey = GlobalKey();
   final _fadeKey = GlobalKey();
   final _flight = ValueNotifier<SessionCoverFlight?>(null);
+  final _dismissBackdrop = ProxyAnimation();
   ValueNotifier<bool>? segmentPanelExpandedNotifier;
   SessionCoverAnchorState? _flightStart;
   SessionCoverAnchorState? _flightEnd;
@@ -354,7 +356,11 @@ class SessionDetailRoute extends AppPreparedPageRoute<void> {
   bool didPop(void result) {
     if (_exitPreparation == null &&
         (!requiresPortraitRestore || _portraitRestoreTimedOut)) {
-      return super.didPop(result);
+      final didPop = super.didPop(result);
+      if (didPop && _dismissBackdrop.value > 0) {
+        _dismissBackdrop.parent = animation!;
+      }
+      return didPop;
     }
     if (!_popPending) {
       _popPending = true;
@@ -430,6 +436,16 @@ class SessionDetailRoute extends AppPreparedPageRoute<void> {
       child: Stack(
         fit: StackFit.expand,
         children: [
+          // Paint outside the page fade so the filter samples the route below.
+          IgnorePointer(
+            child: AppModalBackground(
+              animation: _dismissBackdrop,
+              showScrim: false,
+              curve: Curves.linear,
+              reverseCurve: Curves.linear,
+              blurReverseCurve: Curves.linear,
+            ),
+          ),
           SlideTransition(
             position:
                 (_reducedMotion ||
@@ -590,9 +606,10 @@ class SessionDetailRoute extends AppPreparedPageRoute<void> {
     flight.upgradedImage?.dispose();
   }
 
-  void beginInteractiveDismiss() {
+  void beginInteractiveDismiss(Animation<double> dragProgress) {
     if (!isCurrent || _closing || requiresPortraitRestore) return;
     _setRevealBehind(true);
+    _dismissBackdrop.parent = dragProgress;
   }
 
   void endInteractiveDismiss() {
@@ -603,6 +620,7 @@ class SessionDetailRoute extends AppPreparedPageRoute<void> {
   void _setRevealBehind(bool value) {
     if (_revealBehind == value) return;
     _revealBehind = value;
+    if (!value) _dismissBackdrop.parent = kAlwaysDismissedAnimation;
     if (overlayEntries.isNotEmpty) overlayEntries.first.opaque = opaque;
   }
 

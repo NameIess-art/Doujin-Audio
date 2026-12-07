@@ -26,6 +26,45 @@ void main() {
   setUp(coordinator.resetForTest);
   tearDown(coordinator.resetForTest);
 
+  testWidgets('a dropdown opens above its trigger when there is no room below', (
+    tester,
+  ) async {
+    const trigger = ValueKey('dropdown-trigger');
+    int? selected;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: Align(
+            alignment: Alignment.bottomRight,
+            child: UnifiedPopupMenuButton<int>(
+              openBelow: true,
+              tooltip: 'Options',
+              triggerBuilder: (context, onPressed) => TextButton(
+                key: trigger,
+                onPressed: onPressed,
+                child: const Text('Options'),
+              ),
+              entries: const [
+                UnifiedMenuEntry.action(value: 1, label: 'Option one'),
+              ],
+              onSelected: (value) => selected = value,
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.byKey(trigger));
+    await tester.pumpAndSettle();
+    final item = find.text('Option one');
+    expect(
+      tester.getBottomLeft(item).dy,
+      lessThan(tester.getTopLeft(find.byKey(trigger)).dy),
+    );
+    await tester.tap(item);
+    await tester.pumpAndSettle();
+    expect(selected, 1);
+  });
+
   testWidgets(
     'menus blur the backdrop beyond the originating pane',
     (tester) async {
@@ -2094,6 +2133,183 @@ void main() {
       expect(find.byTooltip('Custom trailing action'), findsOneWidget);
       await tester.sendKeyEvent(LogicalKeyboardKey.escape);
       await tester.pumpAndSettle();
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.windows),
+  );
+
+  for (final isContextMenu in [false, true]) {
+    testWidgets(
+      '${isContextMenu ? 'context' : 'button'} menu glass blurs throughout entrance and exit without opacity isolation',
+      (tester) async {
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: ThemeData(
+              platform: defaultTargetPlatform,
+              extensions: [
+                AppDesignTokens.dark.copyWith(barGlassEnabled: true),
+              ],
+            ),
+            home: Scaffold(
+              body: Center(
+                child: isContextMenu
+                    ? UnifiedContextMenuRegion(
+                        openOnAndroidLongPress: true,
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                        buildEntries: () => [
+                          UnifiedMenuEntry.action(value: () {}, label: 'Item'),
+                        ],
+                        child: const SizedBox(width: 120, height: 80),
+                      )
+                    : UnifiedPopupMenuButton<int>(
+                        icon: Icons.add,
+                        tooltip: 'Add',
+                        entries: const [
+                          UnifiedMenuEntry.action(value: 1, label: 'Item'),
+                        ],
+                        onSelected: (_) {},
+                      ),
+              ),
+            ),
+          ),
+        );
+
+        if (isContextMenu) {
+          final target = tester.getCenter(
+            find.byType(UnifiedContextMenuRegion),
+          );
+          if (defaultTargetPlatform == TargetPlatform.windows) {
+            await tester.tapAt(
+              target,
+              kind: PointerDeviceKind.mouse,
+              buttons: kSecondaryMouseButton,
+            );
+          } else {
+            await tester.longPressAt(target);
+          }
+        } else {
+          await tester.tap(find.byTooltip('Add'));
+        }
+        await tester.pump();
+
+        void expectUnisolatedMenuBlur() {
+          final glass = find.byType(AppGlassSurface);
+          final filter = find.descendant(
+            of: glass,
+            matching: find.byType(BackdropFilter),
+          );
+          final renderFilter = tester.renderObject<RenderBackdropFilter>(
+            filter,
+          );
+          final backdrop = renderFilter.debugLayer;
+          expect(backdrop, isA<BackdropFilterLayer>());
+          for (var layer = backdrop!.parent;
+              layer != null;
+              layer = layer.parent) {
+            expect(
+              layer is OpacityLayer && layer.alpha != 255,
+              isFalse,
+              reason:
+                  'Menu BackdropFilter must not sit inside an isolated OpacityLayer.',
+            );
+          }
+        }
+
+        double blurProgress() =>
+            tester.widget<AppGlassSurface>(find.byType(AppGlassSurface)).blurProgress;
+
+        await tester.pump(const Duration(milliseconds: 30));
+        final earlyBlur = blurProgress();
+        expect(earlyBlur, inExclusiveRange(0, 1));
+        expectUnisolatedMenuBlur();
+
+        await tester.pump(const Duration(milliseconds: 50));
+        final midBlur = blurProgress();
+        expect(midBlur, inExclusiveRange(earlyBlur, 1));
+        expectUnisolatedMenuBlur();
+
+        await tester.pumpAndSettle();
+        expect(blurProgress(), 1);
+        expectUnisolatedMenuBlur();
+
+        await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 60));
+        expect(blurProgress(), inExclusiveRange(0, 1));
+        expectUnisolatedMenuBlur();
+
+        await tester.pumpAndSettle();
+        expect(find.byType(AppGlassSurface), findsNothing);
+      },
+      variant: const TargetPlatformVariant({
+        TargetPlatform.android,
+        TargetPlatform.windows,
+      }),
+    );
+  }
+
+  testWidgets(
+    'Windows text right-click menu blurs during entrance without opacity isolation',
+    (tester) async {
+      final controller = TextEditingController(text: 'Sample text');
+      final focusNode = FocusNode();
+      addTearDown(controller.dispose);
+      addTearDown(focusNode.dispose);
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: ThemeData(
+            platform: TargetPlatform.windows,
+            extensions: [
+              AppDesignTokens.dark.copyWith(barGlassEnabled: true),
+            ],
+          ),
+          home: Scaffold(
+            body: Center(
+              child: TextField(
+                controller: controller,
+                focusNode: focusNode,
+                contextMenuBuilder: buildAppEditableTextMenu,
+              ),
+            ),
+          ),
+        ),
+      );
+      final field = find.byType(TextField);
+      await tester.tapAt(tester.getTopLeft(field) + const Offset(20, 20));
+      await tester.pump();
+      await tester.tapAt(
+        tester.getTopLeft(field) + const Offset(20, 20),
+        buttons: kSecondaryMouseButton,
+        kind: PointerDeviceKind.mouse,
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 30));
+
+      final glass = find.byType(AppGlassSurface);
+      expect(
+        tester.widget<AppGlassSurface>(glass).blurProgress,
+        inExclusiveRange(0, 1),
+      );
+      final filter = find.descendant(
+        of: glass,
+        matching: find.byType(BackdropFilter),
+      );
+      final backdrop =
+          tester.renderObject<RenderBackdropFilter>(filter).debugLayer;
+      expect(backdrop, isA<BackdropFilterLayer>());
+      for (var layer = backdrop!.parent; layer != null; layer = layer.parent) {
+        expect(
+          layer is OpacityLayer && layer.alpha != 255,
+          isFalse,
+          reason:
+              'Text selection menu BackdropFilter must not sit inside an isolated OpacityLayer.',
+        );
+      }
+
+      await tester.pumpAndSettle();
+      expect(tester.widget<AppGlassSurface>(glass).blurProgress, 1);
+      await tester.pumpWidget(const SizedBox());
     },
     variant: TargetPlatformVariant.only(TargetPlatform.windows),
   );

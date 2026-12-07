@@ -5,7 +5,6 @@ import 'package:file_picker/file_picker.dart';
 // The plugin exposes its platform test seam from this library.
 // ignore: implementation_imports
 import 'package:file_picker/src/platform/file_picker_platform_interface.dart';
-import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
@@ -1760,10 +1759,13 @@ void main() {
             lessThan(tester.getTopLeft(longTitle).dx),
           );
           expect(
-            find.descendant(of: selection, matching: find.byType(Scrollbar)),
-            defaultTargetPlatform == TargetPlatform.windows
-                ? findsOneWidget
-                : findsNothing,
+            find.descendant(
+              of: selection,
+              matching: find.byWidgetPredicate(
+                (widget) => widget is RawScrollbar,
+              ),
+            ),
+            findsNothing,
           );
           if (fileCount > 2) {
             final scrollable = tester.state<ScrollableState>(

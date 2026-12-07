@@ -6,7 +6,7 @@ import '../../../core/immutable_collections.dart';
 import '../domain/asmr_models.dart';
 import 'asmr_download_planner.dart';
 
-enum AsmrDownloadFileGroup { all, image, mp3, wav, txt, pdf }
+enum AsmrDownloadFileGroup { image, mp3, wav, txt, pdf }
 
 class AsmrDownloadSelectionModel {
   AsmrDownloadSelectionModel(List<AsmrTrackFile> roots)
@@ -84,21 +84,10 @@ class AsmrDownloadSelectionModel {
   }
 
   /// Returns null when the group has no files to select.
-  bool? groupSelection(AsmrDownloadFileGroup group) {
-    if (group == AsmrDownloadFileGroup.all) {
-      if (!rootNodes.any((node) => node.totalLeafCount > 0)) return null;
-      return rootNodes.every((node) => node.selected);
-    }
-    return _filesByGroup[group]?.every((node) => node.selected);
-  }
+  bool? groupSelection(AsmrDownloadFileGroup group) =>
+      _filesByGroup[group]?.every((node) => node.selected);
 
   void toggleGroup(AsmrDownloadFileGroup group) {
-    if (group == AsmrDownloadFileGroup.all) {
-      final selected = groupSelection(group);
-      if (selected == true) clearAll();
-      if (selected == false) selectAll();
-      return;
-    }
     final files = _filesByGroup[group];
     if (files == null) return;
     final shouldSelect = files.any((node) => !node.selected);
@@ -149,21 +138,7 @@ class AsmrDownloadSelectionModel {
 
   int selectedTotalSizeBytes() => selectedSummary().totalSizeBytes;
 
-  void selectAll() {
-    _cachedSummary = null;
-    for (final node in rootNodes) {
-      _setSubtree(node, true);
-    }
-  }
-
   bool selectedHasUnknownSize() => selectedSummary().hasUnknownSize;
-
-  void clearAll() {
-    _cachedSummary = null;
-    for (final node in rootNodes) {
-      _setSubtree(node, false);
-    }
-  }
 
   void _index(AsmrDownloadSelectionNode node) {
     _nodesByPath[node.track.relativePath] = node;

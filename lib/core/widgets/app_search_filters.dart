@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -190,16 +192,27 @@ class AppSearchFiltersPanel extends StatelessWidget {
 
     Widget title(String key) => Text(translate(key), style: titleStyle);
 
-    // Natural rows size each wheel to its content instead of splitting the row
-    // evenly; only the last one may shrink its title to wrap when space runs out.
+    double titleWidth(String key) => TextPainter.computeMaxIntrinsicWidth(
+      text: TextSpan(
+        text: translate(key),
+        style: DefaultTextStyle.of(context).style.merge(titleStyle),
+      ),
+      textDirection: Directionality.of(context),
+      textScaler: MediaQuery.textScalerOf(context),
+      locale: Localizations.maybeLocaleOf(context),
+    ).ceilToDouble();
+    final rightTitleWidth = math.max(
+      titleWidth('search_listen_status'),
+      titleWidth('search_minimum_user_rating'),
+    );
+
     Widget wheel({
       required String key,
       required int selected,
       required int itemCount,
       required String Function(int) labelAt,
       required ValueChanged<int> onSelected,
-      bool natural = false,
-      bool shrinkTitle = false,
+      bool alignTitle = false,
     }) {
       final wheelBox = Semantics(
         label: translate(key),
@@ -216,26 +229,33 @@ class AppSearchFiltersPanel extends StatelessWidget {
           ),
         ),
       );
-      if (!natural) {
-        return Expanded(
-          child: Row(
-            children: [
-              Flexible(child: title(key)),
-              const SizedBox(width: 8),
-              Expanded(child: wheelBox),
-            ],
-          ),
-        );
-      }
-      final content = Row(
-        mainAxisSize: MainAxisSize.min,
+      const labelGap = 8.0;
+      const minimumWheelWidth = 36.0;
+      Widget row(Widget label) => Row(
         children: [
-          shrinkTitle ? Flexible(child: title(key)) : title(key),
-          const SizedBox(width: 8),
-          SizedBox(width: 48, child: wheelBox),
+          label,
+          const SizedBox(width: labelGap),
+          Expanded(child: wheelBox),
         ],
       );
-      return shrinkTitle ? Flexible(child: content) : content;
+      return Expanded(
+        child: alignTitle
+            ? LayoutBuilder(
+                builder: (context, constraints) => row(
+                  SizedBox(
+                    width: rightTitleWidth.clamp(
+                      0.0,
+                      math.max(
+                        0.0,
+                        constraints.maxWidth - labelGap - minimumWheelWidth,
+                      ),
+                    ),
+                    child: title(key),
+                  ),
+                ),
+              )
+            : row(Flexible(child: title(key))),
+      );
     }
 
     Widget endpoint({
@@ -340,12 +360,15 @@ class AppSearchFiltersPanel extends StatelessWidget {
                 ),
                 const SizedBox(width: 16),
                 wheel(
-                  key: 'search_minimum_rating',
-                  selected: ((filters.minimumRating ?? 0) * 10).round(),
-                  itemCount: 51,
-                  labelAt: _ratingLabel,
+                  key: 'search_listen_status',
+                  selected: listenStatusValues
+                      .indexOf(filters.listenStatus)
+                      .clamp(0, listenStatusValues.length - 1),
+                  itemCount: listenStatusValues.length,
+                  labelAt: (index) => listenStatusLabels[index],
                   onSelected: (index) =>
-                      _update(rating: (index == 0 ? null : index / 10,)),
+                      _update(listenStatus: (listenStatusValues[index],)),
+                  alignTitle: true,
                 ),
               ],
             ),
@@ -355,15 +378,12 @@ class AppSearchFiltersPanel extends StatelessWidget {
             Row(
               children: [
                 wheel(
-                  key: 'search_listen_status',
-                  selected: listenStatusValues
-                      .indexOf(filters.listenStatus)
-                      .clamp(0, listenStatusValues.length - 1),
-                  itemCount: listenStatusValues.length,
-                  labelAt: (index) => listenStatusLabels[index],
+                  key: 'search_minimum_rating',
+                  selected: ((filters.minimumRating ?? 0) * 10).round(),
+                  itemCount: 51,
+                  labelAt: _ratingLabel,
                   onSelected: (index) =>
-                      _update(listenStatus: (listenStatusValues[index],)),
-                  natural: true,
+                      _update(rating: (index == 0 ? null : index / 10,)),
                 ),
                 const SizedBox(width: 16),
                 wheel(
@@ -373,8 +393,7 @@ class AppSearchFiltersPanel extends StatelessWidget {
                   labelAt: _userRatingLabel,
                   onSelected: (index) =>
                       _update(userRating: (index == 0 ? null : index,)),
-                  natural: true,
-                  shrinkTitle: true,
+                  alignTitle: true,
                 ),
               ],
             ),

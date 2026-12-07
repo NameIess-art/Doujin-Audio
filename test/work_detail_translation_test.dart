@@ -282,7 +282,7 @@ void main() {
         final editRect = tester.getRect(
           find.byKey(const ValueKey('work_detail_edit')),
         );
-        expect(translationRect.left, greaterThanOrEqualTo(editRect.right));
+        expect(translationRect.bottom, lessThan(editRect.top));
         expect(translationRect.top, lessThan(80));
         await tester.tap(find.byKey(_button));
         await _batch(tester);

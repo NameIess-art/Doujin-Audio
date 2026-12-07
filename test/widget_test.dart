@@ -3284,42 +3284,54 @@ void main() {
     expect(find.text(label).evaluate().length, originalTextCount);
   });
 
-  testWidgets('windows production app shell hides tooltips on hover', (
+  testWidgets('Windows app shows button names after a hover delay', (
     tester,
   ) async {
-    await _pumpAppShell(tester);
-    debugDefaultTargetPlatformOverride = TargetPlatform.windows;
-    try {
-      tester.element(find.byType(MaterialApp)).markNeedsBuild();
-      await tester.pump();
-
-      expect(
-        find.byWidgetPredicate(
-          (widget) => widget is TooltipVisibility && !widget.visible,
-        ),
-        findsOneWidget,
-      );
-
-      final tooltipFinder = find.byWidgetPredicate(
-        (widget) => widget is Tooltip && widget.message?.isNotEmpty == true,
-      );
-      expect(tooltipFinder, findsWidgets);
-      final target = tooltipFinder.first;
-      final message = tester.widget<Tooltip>(target).message!;
-      final originalTextCount = find.text(message).evaluate().length;
-
-      final gesture = await tester.createGesture(kind: PointerDeviceKind.mouse);
-      await gesture.addPointer(location: Offset.zero);
-      await gesture.moveTo(tester.getCenter(target));
-      await tester.pump();
-      await tester.pump(const Duration(seconds: 1));
-
-      expect(find.text(message).evaluate().length, originalTextCount);
-      await gesture.removePointer();
-    } finally {
-      debugDefaultTargetPlatformOverride = null;
+    _setLogicalTestViewSize(tester, const Size(1280, 800));
+    final harness = await _pumpAppShell(
+      tester,
+      includePlaybackSession: false,
+      showWindowsTitleBar: true,
+    );
+    final sourceButton = find.byKey(
+      const ValueKey<String>('library_source_menu_button'),
+    );
+    if (sourceButton.evaluate().isEmpty) {
+      final rail = tester.widget<NavigationRail>(find.byType(NavigationRail));
+      rail.onDestinationSelected!(1);
+      await pumpUntilFound(tester, sourceButton);
     }
-  });
+    final gesture = await tester.createGesture(kind: PointerDeviceKind.mouse);
+    const outside = Offset(2, 2);
+    await gesture.addPointer(location: outside);
+    try {
+      for (final (target, label) in [
+        (sourceButton, harness.language.tr('remote_source_manage')),
+        (
+          find.descendant(
+            of: find.byType(WindowsWindowTitleBar),
+            matching: find.byTooltip(harness.language.tr('window_minimize')),
+          ),
+          harness.language.tr('window_minimize'),
+        ),
+      ]) {
+        final tooltip = find.text(label, findRichText: true);
+        await gesture.moveTo(tester.getCenter(target));
+        await tester.pump(const Duration(milliseconds: 599));
+        expect(tooltip, findsNothing);
+        await tester.pump(const Duration(milliseconds: 1));
+        await tester.pumpAndSettle();
+        expect(tooltip, findsOneWidget);
+
+        await gesture.moveTo(outside);
+        await tester.pump(const Duration(milliseconds: 300));
+        await tester.pumpAndSettle();
+        expect(tooltip, findsNothing);
+      }
+    } finally {
+      await gesture.removePointer();
+    }
+  }, variant: TargetPlatformVariant.only(TargetPlatform.windows));
 
   testWidgets('update download progress stays visible at the top of the app', (
     tester,
@@ -6658,16 +6670,13 @@ void main() {
       final closeRect = tester.getRect(closeButton);
       expect(closeRect.topLeft, const Offset(AppSpacing.lg, AppSpacing.sm));
       expect(tester.getRect(find.byType(SessionDetailContent)).top, 0);
-      final rightColumnRect = tester.getRect(
-        find.byKey(const ValueKey('session_detail_right_column')),
-      );
       expect(
         tester
             .getRect(
               find.byKey(const ValueKey('title_marquee_orientation_session')),
             )
             .top,
-        closeTo(rightColumnRect.top, 0.5),
+        closeTo(20, 0.5),
       );
       tester.view.physicalSize = const Size(800, 1400);
       tester.view.padding = const FakeViewPadding(top: 32);
@@ -6759,14 +6768,11 @@ void main() {
         await tester.pumpAndSettle();
         final contentRect = tester.getRect(find.byType(SessionDetailContent));
         expect(contentRect.top, 0);
-        final rightColumnRect = tester.getRect(
-          find.byKey(const ValueKey('session_detail_right_column')),
-        );
         final title = find.byKey(
           const ValueKey('title_marquee_orientation_session'),
         );
         final titleRect = tester.getRect(title);
-        expect(titleRect.top, closeTo(rightColumnRect.top, 0.5));
+        expect(titleRect.top, closeTo(20, 0.5));
         tester.view.padding = FakeViewPadding.zero;
         tester.view.viewPadding = FakeViewPadding.zero;
         await tester.pumpAndSettle();

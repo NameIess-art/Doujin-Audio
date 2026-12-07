@@ -612,16 +612,11 @@ class _MusicPlayerAppState extends ConsumerState<MusicPlayerApp>
                     },
                   ),
                 );
-                final platformContent = isWindows
-                    ? TooltipVisibility(
-                        visible: false,
-                        child: !widget.showWindowsTitleBar
-                            ? content
-                            : AppRootPageFrame(
-                                navigatorKey: _navigatorKey,
-                                builder: _windowsRootPageFrameBuilder,
-                                child: content,
-                              ),
+                final platformContent = isWindows && widget.showWindowsTitleBar
+                    ? AppRootPageFrame(
+                        navigatorKey: _navigatorKey,
+                        builder: _windowsRootPageFrameBuilder,
+                        child: content,
                       )
                     : content;
                 return ValueListenableBuilder<bool>(

@@ -1436,8 +1436,9 @@ class ThemeProvider with ChangeNotifier implements PersistedStateReloader {
       colorScheme: scheme,
       textTheme: textTheme,
       primaryTextTheme: _tabularTextTheme,
-      tooltipTheme: const TooltipThemeData(
+      tooltipTheme: TooltipThemeData(
         triggerMode: TooltipTriggerMode.manual,
+        waitDuration: isWindows ? const Duration(milliseconds: 600) : null,
       ),
       pageTransitionsTheme: const PageTransitionsTheme(
         builders: {

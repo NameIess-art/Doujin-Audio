@@ -5,6 +5,7 @@ import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
+import 'package:flutter/scheduler.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../app/state/app_runtime_providers.dart';
@@ -313,6 +314,15 @@ class _TimelineSubtitleViewState extends State<TimelineSubtitleView> {
 
   bool _handleScrollNotification(ScrollNotification notification) {
     if (_isProgrammaticScroll || _scrollController.isWheelScrolling) {
+      return false;
+    }
+    // Resizing the subtitle viewport can restart a scroll activity in layout.
+    // Let layout alignment handle it without entering manual browsing.
+    if (SchedulerBinding.instance.schedulerPhase ==
+        SchedulerPhase.persistentCallbacks) {
+      if (notification is ScrollEndNotification && _isBrowsing) {
+        _scheduleImmediateSnap();
+      }
       return false;
     }
     if (notification is ScrollStartNotification ||

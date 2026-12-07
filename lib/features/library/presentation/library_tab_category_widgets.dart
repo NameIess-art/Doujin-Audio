@@ -718,6 +718,7 @@ class AudioLibraryCategoryEntryCard extends ConsumerWidget {
           surfaceTintColor: Colors.transparent,
           child: AppEntryInkWell(
             customBorder: cardShape,
+            excludeMarkedRegions: true,
             canRequestFocus: isSelectionMode,
             onLongPress: onLongPress,
             onTap: isSelectionMode

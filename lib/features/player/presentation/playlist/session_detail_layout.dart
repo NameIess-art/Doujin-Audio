@@ -1,11 +1,10 @@
-import '../../../../core/widgets/app_transitions.dart';
 import 'dart:math';
 
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 import '../../../../app/presentation/element_action_menu.dart';
 import '../../../../core/widgets/app_buttons.dart';
+import '../../../../core/widgets/app_transitions.dart';
 import '../../../../core/widgets/horizontal_edge_fade_scroll.dart';
 import '../../../../core/widgets/marquee_text.dart';
 import '../../../../core/widgets/async_cover_image.dart';
@@ -21,7 +20,6 @@ class SessionDetailLayout extends StatelessWidget {
     required this.segmentPanelExpanded,
     required this.artwork,
     this.statusIndicators,
-    required this.isVideo,
     required this.title,
     this.circleName = '',
     this.voiceActors = const [],
@@ -40,7 +38,6 @@ class SessionDetailLayout extends StatelessWidget {
   final bool segmentPanelExpanded;
   final Widget artwork;
   final Widget? statusIndicators;
-  final bool isVideo;
   final String title;
   final String circleName;
   final List<String> voiceActors;
@@ -56,13 +53,10 @@ class SessionDetailLayout extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
-    final isAndroid = defaultTargetPlatform == TargetPlatform.android;
     final compactLandscape =
         isLandscape && MediaQuery.sizeOf(context).height < 520;
-    final titleOverArtwork =
-        !segmentPanelExpanded && (!isLandscape || (isVideo && !isAndroid));
-    final roomyLandscapeHeading =
-        isLandscape && !titleOverArtwork && !compactLandscape;
+    final titleOverArtwork = !isLandscape && !segmentPanelExpanded;
+    final roomyLandscapeHeading = isLandscape && !compactLandscape;
     final heading = IgnorePointer(
       ignoring: !showCoverOverlays,
       child: AnimatedOpacity(
@@ -73,7 +67,7 @@ class SessionDetailLayout extends StatelessWidget {
             : kAppFadeDuration,
         curve: kAppFadeCurve,
         child: Container(
-          padding: isLandscape && !titleOverArtwork
+          padding: isLandscape
               ? EdgeInsets.fromLTRB(
                   landscapeDetailTextInset,
                   0,
@@ -246,15 +240,12 @@ class SessionDetailLayout extends StatelessWidget {
             ),
             LayoutId(
               id: _LandscapeDetailSlot.details,
-              child: Column(
+              child: RepaintBoundary(
                 key: const ValueKey('session_detail_right_column'),
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  if (!titleOverArtwork) heading,
-                  Expanded(child: RepaintBoundary(child: subtitle)),
-                ],
+                child: subtitle,
               ),
             ),
+            LayoutId(id: _LandscapeDetailSlot.heading, child: heading),
           ],
         ),
       );
@@ -264,65 +255,59 @@ class SessionDetailLayout extends StatelessWidget {
       builder: (context, constraints) {
         final disableAnimations = MediaQuery.disableAnimationsOf(context);
         const coverHorizontalInset = 16.0;
-        const secondaryTopPadding = 8.0;
-        const minSubtitleHeight = 56.0;
-        const expandedHeadingReserve = 114.0;
-        const panelTopGap = 8.0;
-        final coverHorizontalMargin = segmentPanelExpanded
-            ? 0.0
-            : coverHorizontalInset;
-        final progressHeight = SessionProgressBar.preferredHeight(context);
-        final fixedControlsHeight =
-            progressHeight +
-            PrimaryPlaybackControls.portraitHeight +
-            secondaryTopPadding +
-            PlaybackSecondaryControlSurface.height;
         final expandedCoverHeight = min(
           max(0.0, (constraints.maxWidth - coverHorizontalInset * 2) * 3 / 4),
           max(
             0.0,
             constraints.maxHeight -
                 padding.vertical -
-                fixedControlsHeight -
-                minSubtitleHeight,
+                SessionProgressBar.preferredHeight(context) -
+                TransportPlaybackControlPanel.portraitHeight -
+                _portraitMinSubtitleHeight,
           ),
         );
-        final coverHeight = segmentPanelExpanded ? 0.0 : expandedCoverHeight;
 
         return Padding(
           padding: EdgeInsets.only(top: padding.top, bottom: padding.bottom),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
+          child: CustomMultiChildLayout(
+            delegate: _PortraitDetailLayoutDelegate(
+              controlsInset: padding.left,
+              expandedCoverHeight: expandedCoverHeight,
+            ),
             children: [
-              AnimatedContainer(
-                duration: disableAnimations
-                    ? Duration.zero
-                    : kAppMotionStandard,
-                curve: segmentPanelExpanded
-                    ? kAppSpringCurve
-                    : Curves.easeOutCubic,
-                margin: EdgeInsets.symmetric(horizontal: coverHorizontalMargin),
-                height: coverHeight,
-                width: double.infinity,
-                child: IgnorePointer(
-                  ignoring: segmentPanelExpanded,
-                  child: ExcludeFocus(
-                    excluding: segmentPanelExpanded,
-                    child: ExcludeSemantics(
+              LayoutId(
+                id: _PortraitDetailSlot.artwork,
+                child: AnimatedContainer(
+                  duration: disableAnimations
+                      ? Duration.zero
+                      : kAppMotionStandard,
+                  curve: segmentPanelExpanded
+                      ? kAppSpringCurve
+                      : Curves.easeOutCubic,
+                  margin: EdgeInsets.symmetric(
+                    horizontal: segmentPanelExpanded ? 0 : coverHorizontalInset,
+                  ),
+                  height: segmentPanelExpanded ? 0 : expandedCoverHeight,
+                  child: IgnorePointer(
+                    ignoring: segmentPanelExpanded,
+                    child: ExcludeFocus(
                       excluding: segmentPanelExpanded,
-                      child: AnimatedOpacity(
-                        opacity: segmentPanelExpanded ? 0 : 1,
-                        duration: disableAnimations
-                            ? Duration.zero
-                            : kAppMotionStandard,
-                        curve: kAppFadeCurve,
-                        child: CoverArtworkFrame(
-                          borderRadius: BorderRadius.circular(16),
-                          child: OverflowBox(
-                            alignment: Alignment.topCenter,
-                            minHeight: expandedCoverHeight,
-                            maxHeight: expandedCoverHeight,
-                            child: artworkWithHeading,
+                      child: ExcludeSemantics(
+                        excluding: segmentPanelExpanded,
+                        child: AnimatedOpacity(
+                          opacity: segmentPanelExpanded ? 0 : 1,
+                          duration: disableAnimations
+                              ? Duration.zero
+                              : kAppMotionStandard,
+                          curve: kAppFadeCurve,
+                          child: CoverArtworkFrame(
+                            borderRadius: BorderRadius.circular(16),
+                            child: OverflowBox(
+                              alignment: Alignment.topCenter,
+                              minHeight: expandedCoverHeight,
+                              maxHeight: expandedCoverHeight,
+                              child: artworkWithHeading,
+                            ),
                           ),
                         ),
                       ),
@@ -330,24 +315,26 @@ class SessionDetailLayout extends StatelessWidget {
                   ),
                 ),
               ),
-              if (!titleOverArtwork) heading,
-              Expanded(child: RepaintBoundary(child: subtitle)),
-              Padding(
-                padding: EdgeInsets.symmetric(horizontal: padding.left),
+              if (!titleOverArtwork)
+                LayoutId(id: _PortraitDetailSlot.heading, child: heading),
+              LayoutId(
+                id: _PortraitDetailSlot.subtitle,
+                child: ClipRect(child: RepaintBoundary(child: subtitle)),
+              ),
+              LayoutId(
+                id: _PortraitDetailSlot.progress,
                 child: RepaintBoundary(child: progress),
               ),
-              Padding(
-                padding: EdgeInsets.symmetric(horizontal: padding.left),
-                child: transport,
-              ),
-              AnimatedSwitcher(
-                duration: MediaQuery.disableAnimationsOf(context)
-                    ? Duration.zero
-                    : kAppMotionStandard,
-                switchInCurve: kAppSpringCurve,
-                switchOutCurve: Curves.easeInCubic,
-                transitionBuilder: (child, animation) {
-                  return SizeTransition(
+              LayoutId(id: _PortraitDetailSlot.transport, child: transport),
+              LayoutId(
+                id: _PortraitDetailSlot.segments,
+                child: AnimatedSwitcher(
+                  duration: disableAnimations
+                      ? Duration.zero
+                      : kAppMotionStandard,
+                  switchInCurve: kAppSpringCurve,
+                  switchOutCurve: Curves.easeInCubic,
+                  transitionBuilder: (child, animation) => SizeTransition(
                     sizeFactor: animation,
                     axisAlignment: -1.0,
                     child: SlideTransition(
@@ -357,39 +344,16 @@ class SessionDetailLayout extends StatelessWidget {
                       ).animate(animation),
                       child: FadeTransition(opacity: animation, child: child),
                     ),
-                  );
-                },
-                child: segmentPanelExpanded
-                    ? Padding(
-                        padding: const EdgeInsets.fromLTRB(
-                          16,
-                          panelTopGap,
-                          16,
-                          0,
-                        ),
-                        child: ConstrainedBox(
-                          constraints: BoxConstraints(
-                            maxHeight: max(
-                              200.0,
-                              min(
-                                460.0,
-                                constraints.maxHeight -
-                                    padding.vertical -
-                                    coverHeight -
-                                    progressHeight -
-                                    PrimaryPlaybackControls.portraitHeight -
-                                    expandedHeadingReserve -
-                                    minSubtitleHeight -
-                                    panelTopGap,
-                              ),
-                            ),
-                          ),
+                  ),
+                  child: segmentPanelExpanded
+                      ? Padding(
+                          padding: const EdgeInsets.only(top: 8),
                           child: segmentPanelBuilder(
                             const ValueKey('segments'),
                           ),
-                        ),
-                      )
-                    : const SizedBox.shrink(key: ValueKey('segments_closed')),
+                        )
+                      : const SizedBox.shrink(key: ValueKey('segments_closed')),
+                ),
               ),
             ],
           ),
@@ -449,12 +413,99 @@ class SessionDetailLayout extends StatelessWidget {
   }
 }
 
+const _portraitMinSubtitleHeight = 56.0;
+
+enum _PortraitDetailSlot {
+  artwork,
+  heading,
+  subtitle,
+  progress,
+  transport,
+  segments,
+}
+
+class _PortraitDetailLayoutDelegate extends MultiChildLayoutDelegate {
+  _PortraitDetailLayoutDelegate({
+    required this.controlsInset,
+    required this.expandedCoverHeight,
+  });
+
+  final double controlsInset;
+  final double expandedCoverHeight;
+
+  @override
+  void performLayout(Size size) {
+    final fullWidth = BoxConstraints.tightFor(width: size.width);
+    final controlsWidth = BoxConstraints.tightFor(
+      width: max(0.0, size.width - controlsInset * 2),
+    );
+    final progress = layoutChild(_PortraitDetailSlot.progress, controlsWidth);
+    final transport = layoutChild(_PortraitDetailSlot.transport, controlsWidth);
+    final headingHeight = hasChild(_PortraitDetailSlot.heading)
+        ? layoutChild(_PortraitDetailSlot.heading, fullWidth).height
+        : 0.0;
+    final remainingHeight = max(
+      0.0,
+      size.height - headingHeight - progress.height - transport.height,
+    );
+
+    // Let the console use the remaining height above the bottom inset. Its
+    // animated height leaves a shrinking viewport for the mounted subtitles.
+    const panelInset = 16.0;
+    final panel = layoutChild(
+      _PortraitDetailSlot.segments,
+      BoxConstraints.tightFor(
+        width: max(0.0, size.width - panelInset * 2),
+      ).copyWith(maxHeight: remainingHeight),
+    );
+    final artwork = layoutChild(
+      _PortraitDetailSlot.artwork,
+      fullWidth.copyWith(
+        maxHeight: min(expandedCoverHeight, remainingHeight - panel.height),
+      ),
+    );
+    positionChild(_PortraitDetailSlot.artwork, Offset.zero);
+    if (hasChild(_PortraitDetailSlot.heading)) {
+      positionChild(_PortraitDetailSlot.heading, Offset(0, artwork.height));
+    }
+    final subtitleTop = artwork.height + headingHeight;
+    final subtitleHeight = max(
+      0.0,
+      remainingHeight - artwork.height - panel.height,
+    );
+    layoutChild(
+      _PortraitDetailSlot.subtitle,
+      BoxConstraints.tight(Size(size.width, subtitleHeight)),
+    );
+    positionChild(_PortraitDetailSlot.subtitle, Offset(0, subtitleTop));
+    final progressTop = subtitleTop + subtitleHeight;
+    positionChild(
+      _PortraitDetailSlot.progress,
+      Offset(controlsInset, progressTop),
+    );
+    positionChild(
+      _PortraitDetailSlot.transport,
+      Offset(controlsInset, progressTop + progress.height),
+    );
+    positionChild(
+      _PortraitDetailSlot.segments,
+      Offset(panelInset, size.height - panel.height),
+    );
+  }
+
+  @override
+  bool shouldRelayout(covariant _PortraitDetailLayoutDelegate oldDelegate) =>
+      controlsInset != oldDelegate.controlsInset ||
+      expandedCoverHeight != oldDelegate.expandedCoverHeight;
+}
+
 enum _LandscapeDetailSlot {
   artwork,
   progress,
   primaryTransport,
   secondaryTransport,
   segments,
+  heading,
   details,
 }
 
@@ -480,7 +531,7 @@ class _LandscapeDetailLayoutDelegate extends MultiChildLayoutDelegate {
     // 1. Reserve the bottom-right vertical secondary controls column width,
     //    then lay out the main two-column stage to its left:
     //    Left  = cover (or expanded console panel) + progress bar below it.
-    //    Right = title/credits + subtitles + primary playback controls below.
+    //    Right = subtitles + primary playback controls below.
     final secondaryWidth = min(
       PlaybackSecondaryControlSurface.height,
       contentWidth,
@@ -532,6 +583,19 @@ class _LandscapeDetailLayoutDelegate extends MultiChildLayoutDelegate {
         detailsLeft + max(0.0, (rightWidth - primarySize.width) / 2);
     final primaryCenterY = primaryTop + primarySize.height / 2;
 
+    // The heading spans the subtitles and the rail. Both start below it.
+    final headingSize = layoutChild(
+      _LandscapeDetailSlot.heading,
+      BoxConstraints.tightFor(
+        width: max(0.0, contentLeft + contentWidth - detailsLeft),
+      ),
+    );
+    positionChild(
+      _LandscapeDetailSlot.heading,
+      Offset(detailsLeft, topPadding),
+    );
+    final headingBottom = topPadding + headingSize.height;
+
     // 2. Anchor the vertical secondary capsule so its collapsed orb (and the
     //    bottom toggle button when expanded) stays vertically centered on the
     //    same horizontal axis as the play button and progress bar.
@@ -541,7 +605,7 @@ class _LandscapeDetailLayoutDelegate extends MultiChildLayoutDelegate {
     );
     final secondaryMaxHeight = min(
       playbackSecondaryControlsVerticalHeight,
-      max(0.0, secondaryBottom - topPadding),
+      max(0.0, secondaryBottom - headingBottom),
     );
     final secondarySize = layoutChild(
       _LandscapeDetailSlot.secondaryTransport,
@@ -576,7 +640,7 @@ class _LandscapeDetailLayoutDelegate extends MultiChildLayoutDelegate {
     final coverTop = stageTop + (stageCoverHeight - coverHeight) / 2;
 
     final detailsToPrimaryGap = compactHeight ? 8.0 : 16.0;
-    final detailsTop = topPadding;
+    final detailsTop = headingBottom;
     final detailsHeight = max(
       0.0,
       primaryTop - detailsTop - detailsToPrimaryGap,
@@ -608,7 +672,10 @@ class _LandscapeDetailLayoutDelegate extends MultiChildLayoutDelegate {
       _LandscapeDetailSlot.details,
       BoxConstraints.tight(Size(rightWidth, detailsHeight)),
     );
-    positionChild(_LandscapeDetailSlot.details, Offset(detailsLeft, detailsTop));
+    positionChild(
+      _LandscapeDetailSlot.details,
+      Offset(detailsLeft, detailsTop),
+    );
 
     layoutChild(
       _LandscapeDetailSlot.segments,

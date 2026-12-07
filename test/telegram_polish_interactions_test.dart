@@ -19,6 +19,7 @@ import 'package:doujin_audio/features/player/presentation/playlist/playlist_prog
 import 'package:doujin_audio/features/player/presentation/playlist/session_detail_page.dart';
 import 'package:doujin_audio/features/player/presentation/playlist/timeline_subtitle_view.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'support/app_runtime_test_fixture.dart';
@@ -133,7 +134,7 @@ void main() {
     );
 
     testWidgets(
-      'SessionDetailScaffold portrait drag springs back under threshold and dismisses past threshold',
+      'Session detail keeps the background blur constant until drag dismissal',
       (tester) async {
         tester.view.devicePixelRatio = 1;
         tester.view.physicalSize = const Size(390, 820);
@@ -177,26 +178,62 @@ void main() {
           setSystemUiMode: (_) async {},
         );
 
+        final captureKey = GlobalKey();
         await tester.pumpWidget(
-          fixture.build(
-            Scaffold(
-              body: Builder(
-                builder: (context) => TextButton(
-                  onPressed: () {
-                    Navigator.of(context).push(
-                      buildSessionDetailRoute(sessionId: session.id),
-                    );
-                  },
-                  child: const Text('Open detail'),
+          RepaintBoundary(
+            key: captureKey,
+            child: fixture.build(
+              Scaffold(
+                body: Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    const Row(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Expanded(child: ColoredBox(color: Colors.black)),
+                        Expanded(child: ColoredBox(color: Colors.white)),
+                      ],
+                    ),
+                    Align(
+                      alignment: Alignment.bottomCenter,
+                      child: Builder(
+                        builder: (context) => TextButton(
+                          onPressed: () {
+                            Navigator.of(context).push(
+                              buildSessionDetailRoute(sessionId: session.id),
+                            );
+                          },
+                          child: const Text('Open detail'),
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
               ),
+              subtitleService: subtitles,
+              overrides: [
+                appOrientationControllerProvider.overrideWithValue(orientation),
+              ],
             ),
-            subtitleService: subtitles,
-            overrides: [
-              appOrientationControllerProvider.overrideWithValue(orientation),
-            ],
           ),
         );
+
+        Future<List<int>> backgroundRed() async {
+          final boundary =
+              captureKey.currentContext!.findRenderObject()!
+                  as RenderRepaintBoundary;
+          final image = boundary.toImageSync();
+          final bytes = (await tester.runAsync(() => image.toByteData()))!;
+          final samples = [
+            for (final x in [193, 197])
+              bytes.getUint8((8 * image.width + x) * 4),
+          ];
+          image.dispose();
+          return samples;
+        }
+
+        const sharpBackground = [0, 255];
+        expect(await backgroundRed(), sharpBackground);
         await tester.tap(find.text('Open detail'));
         await tester.pumpAndSettle();
         expect(
@@ -216,6 +253,8 @@ void main() {
         final offset = scrollPosition.pixels;
         expect(offset, greaterThan(0));
         final originalTop = tester.getTopLeft(timeline).dy;
+        final blur = find.byType(BackdropFilter);
+        expect(blur, findsNothing);
 
         void expectStableSubtitle() {
           expect(tester.state(timeline), same(timelineState));
@@ -229,13 +268,26 @@ void main() {
         // Small pull near top springs back without closing.
         final pull = await tester.startGesture(const Offset(195, 160));
         await pull.moveBy(const Offset(0, 24));
-        await pull.moveBy(const Offset(0, 26));
+        await pull.moveBy(const Offset(0, 12));
+        await tester.pump(const Duration(milliseconds: 16));
+        final smallPull = await backgroundRed();
+        expect(smallPull.first, greaterThan(40));
+        expect(smallPull.last - smallPull.first, lessThan(65));
+        final dragFilter = tester.widget<BackdropFilter>(blur).filter;
+
+        await pull.moveBy(const Offset(0, 40));
         await tester.pump(const Duration(milliseconds: 16));
         expect(tester.getTopLeft(timeline).dy, greaterThan(originalTop));
         expectStableSubtitle();
+        expect(await backgroundRed(), smallPull);
+        expect(tester.widget<BackdropFilter>(blur).filter, same(dragFilter));
         await pull.up();
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 32));
+        expect(await backgroundRed(), smallPull);
         await tester.pumpAndSettle();
         expectStableSubtitle();
+        expect(blur, findsNothing);
         expect(tester.getTopLeft(timeline).dy, originalTop);
         expect(
           find.byKey(const ValueKey('session_detail_close_button')),
@@ -248,18 +300,27 @@ void main() {
         await dismiss.moveBy(const Offset(0, 156));
         await tester.pump(const Duration(milliseconds: 16));
         expectStableSubtitle();
+        expect(await backgroundRed(), smallPull);
+        expect(tester.widget<BackdropFilter>(blur).filter, same(dragFilter));
         final releaseTop = tester.getTopLeft(timeline).dy;
         await dismiss.up();
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 32));
         expectStableSubtitle();
         expect(tester.getTopLeft(timeline).dy, closeTo(releaseTop, 0.1));
+        final closing = await backgroundRed();
+        expect(closing.first, greaterThan(5));
+        await tester.pump(const Duration(milliseconds: 100));
+        expect(tester.widget<BackdropFilter>(blur).filter, isNot(dragFilter));
+        expect((await backgroundRed()).first, greaterThan(5));
         await tester.pumpAndSettle();
         expect(
           find.byKey(const ValueKey('session_detail_close_button')),
           findsNothing,
         );
         expect(find.text('Open detail'), findsOneWidget);
+        expect(blur, findsNothing);
+        expect(await backgroundRed(), sharpBackground);
       },
       variant: const TargetPlatformVariant({TargetPlatform.android}),
     );

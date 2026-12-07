@@ -59,10 +59,7 @@ class AppBootstrapHost extends StatelessWidget {
           builder: (context, child) {
             final app = child ?? const SizedBox();
             if (defaultTargetPlatform == TargetPlatform.windows) {
-              return TooltipVisibility(
-                visible: false,
-                child: WindowsTitleBarShell(child: app),
-              );
+              return WindowsTitleBarShell(child: app);
             }
             return app;
           },

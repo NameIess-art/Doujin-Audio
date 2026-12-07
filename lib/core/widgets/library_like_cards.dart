@@ -1550,22 +1550,17 @@ class _LibraryLikeGridWorkCardContent extends StatelessWidget {
                           workCode,
                           SearchHighlightedText(
                             text: workCode,
-                            terms: hasRjPrefix
-                                ? [
-                                    'RJ',
-                                    ...SearchHighlightScope.termsOf(context),
-                                  ]
-                                : null,
+                            terms: hasRjPrefix ? const ['RJ'] : null,
                             showBackground: !hasRjPrefix,
                             maxLines: 1,
                             softWrap: false,
                             overflow: TextOverflow.visible,
-                            style: infoStyle.copyWith(
-                              color: hasRjPrefix
-                                  ? resolvedAccent
-                                  : cs.onSurfaceVariant,
-                              fontWeight: FontWeight.w700,
-                            ),
+                            style: hasRjPrefix
+                                ? infoStyle
+                                : infoStyle.copyWith(
+                                    color: cs.onSurfaceVariant,
+                                    fontWeight: FontWeight.w700,
+                                  ),
                           ),
                         ),
                       ),

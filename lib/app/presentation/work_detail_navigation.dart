@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 
 import '../theme/app_styles.dart';
@@ -455,18 +456,43 @@ class _MainContentNavigatorState extends State<MainContentNavigator> {
 class WorkDetailPane extends StatelessWidget {
   static const mainWidthFraction = 5 / 8;
   static const detailWidthFraction = 3 / 8;
+  static const _dividerWidth = 1.0;
 
-  static double detailPaneWidthFor(double contentWidth) {
-    final available = (contentWidth - 1).clamp(0.0, contentWidth);
+  static (double, double) _detailWidthBoundsFor(double available) {
+    // Keep both pages usable in compact windows while leaving room to resize.
+    final minDetail = math.max(
+      available * 0.30,
+      math.min(300.0, available * 0.35),
+    );
+    final minMain = math.max(
+      available * 0.45,
+      math.min(360.0, available * 0.50),
+    );
+    return (minDetail, available - minMain);
+  }
+
+  static double detailPaneWidthFor(
+    double contentWidth, {
+    double? detailFraction,
+  }) {
+    final available = math.max(0.0, contentWidth - _dividerWidth);
+    if (detailFraction != null) {
+      final (min, max) = _detailWidthBoundsFor(available);
+      return (available * detailFraction).clamp(min, max);
+    }
     final proportional = available * detailWidthFraction;
     if (available < 600) return proportional;
     final minUsable = math.min(340.0, available * 0.48);
     return math.max(proportional, minUsable).clamp(0.0, available);
   }
 
-  static double mainPaneWidthFor(double contentWidth) {
-    final available = (contentWidth - 1).clamp(0.0, contentWidth);
-    return (available - detailPaneWidthFor(contentWidth)).clamp(0.0, available);
+  static double mainPaneWidthFor(
+    double contentWidth, {
+    double? detailFraction,
+  }) {
+    final available = math.max(0.0, contentWidth - _dividerWidth);
+    return available -
+        detailPaneWidthFor(contentWidth, detailFraction: detailFraction);
   }
 
   const WorkDetailPane({
@@ -475,6 +501,7 @@ class WorkDetailPane extends StatelessWidget {
     required this.isLandscape,
     required this.sidebarWidth,
     this.sidebarWidthListenable,
+    this.detailWidthPreference,
     this.geometry,
   });
 
@@ -482,6 +509,7 @@ class WorkDetailPane extends StatelessWidget {
   final bool isLandscape;
   final double sidebarWidth;
   final ValueListenable<double>? sidebarWidthListenable;
+  final ValueNotifier<double?>? detailWidthPreference;
   final PlaybackDockGeometryController? geometry;
 
   @override
@@ -500,13 +528,18 @@ class WorkDetailPane extends StatelessWidget {
         final size = isOpen || isLandscape
             ? MediaQuery.sizeOf(context)
             : Size.zero;
+        final preference = detailWidthPreference;
+        double contentWidthFor(double currentSidebarWidth) =>
+            (size.width - currentSidebarWidth).clamp(0.0, size.width);
         double paneWidthFor(double currentSidebarWidth) {
-          final contentWidth = (size.width - currentSidebarWidth).clamp(
-            0.0,
-            size.width,
-          );
-          return isLandscape ? detailPaneWidthFor(contentWidth) : size.width;
+          return isLandscape
+              ? detailPaneWidthFor(
+                  contentWidthFor(currentSidebarWidth),
+                  detailFraction: preference?.value,
+                )
+              : size.width;
         }
+
         final detailNavigator = MainContentNavigator(
           key: const ValueKey('work_detail_pane'),
           navigation: navigation,
@@ -518,10 +551,10 @@ class WorkDetailPane extends StatelessWidget {
           child: const SizedBox.shrink(),
         );
         final detailWidthAnimation = isOpen && isLandscape
-            ? (sidebarWidthListenable ?? kAlwaysDismissedAnimation)
+            ? Listenable.merge([sidebarWidthListenable, preference])
             : kAlwaysDismissedAnimation;
         final outlineAnimation = Listenable.merge([
-          ?sidebarWidthListenable,
+          isOpen ? detailWidthAnimation : sidebarWidthListenable,
           navigation._coveringAnimation ??
               (navigation.isOpen
                   ? kAlwaysCompleteAnimation
@@ -625,33 +658,77 @@ class WorkDetailPane extends StatelessWidget {
               ),
               if (isLandscape)
                 Positioned.fill(
-                  child: IgnorePointer(
-                    child: AnimatedBuilder(
-                      animation: outlineAnimation,
-                      builder: (context, _) {
-                        final anim = navigation._coveringAnimation;
-                        final rawProgress = !navigation.isOpen
-                            ? 0.0
-                            : (anim == null
-                                  ? 1.0
-                                  : kAppSpringCurve.transform(
-                                      anim.value.clamp(0.0, 1.0),
-                                    ));
-                        final currentSidebarWidth =
-                            sidebarWidthListenable?.value ?? sidebarWidth;
-                        final paneWidth = paneWidthFor(currentSidebarWidth);
-                        return CustomPaint(
-                          key: const ValueKey('content_pane_outline'),
-                          painter: _ContentPaneOutlinePainter(
-                            color: Theme.of(context).colorScheme.outlineVariant,
-                            sidebarWidth: currentSidebarWidth,
-                            detailWidth: navigation.isOpen ? paneWidth : 0,
-                            dividerOpacity: rawProgress,
-                            roundCorners: roundCorners,
+                  child: AnimatedBuilder(
+                    animation: outlineAnimation,
+                    builder: (context, _) {
+                      final anim = navigation._coveringAnimation;
+                      final rawProgress = !navigation.isOpen
+                          ? 0.0
+                          : (anim == null
+                                ? 1.0
+                                : kAppSpringCurve.transform(
+                                    anim.value.clamp(0.0, 1.0),
+                                  ));
+                      final currentSidebarWidth =
+                          sidebarWidthListenable?.value ?? sidebarWidth;
+                      final paneWidth = paneWidthFor(currentSidebarWidth);
+                      final colors = Theme.of(context).colorScheme;
+                      return Stack(
+                        fit: StackFit.expand,
+                        children: [
+                          IgnorePointer(
+                            child: CustomPaint(
+                              key: const ValueKey('content_pane_outline'),
+                              painter: _ContentPaneOutlinePainter(
+                                color: colors.outlineVariant,
+                                sidebarWidth: currentSidebarWidth,
+                                detailWidth: isOpen ? paneWidth : 0,
+                                dividerOpacity: rawProgress,
+                                roundCorners: roundCorners,
+                              ),
+                            ),
                           ),
-                        );
-                      },
-                    ),
+                          if (isOpen && preference != null && paneWidth > 0)
+                            Positioned(
+                              right:
+                                  paneWidth +
+                                  (_dividerWidth -
+                                          _WorkDetailResizeHandle.width) /
+                                      2,
+                              width: _WorkDetailResizeHandle.width,
+                              top: 0,
+                              bottom: 0,
+                              child: Center(
+                                child: _WorkDetailResizeHandle(
+                                  color: colors.outline.withValues(
+                                    alpha: rawProgress,
+                                  ),
+                                  onDragUpdate: (details) {
+                                    final contentWidth = contentWidthFor(
+                                      currentSidebarWidth,
+                                    );
+                                    final available =
+                                        contentWidth - _dividerWidth;
+                                    final (min, max) = _detailWidthBoundsFor(
+                                      available,
+                                    );
+                                    // Several updates can arrive before the next frame.
+                                    final currentWidth = paneWidthFor(
+                                      currentSidebarWidth,
+                                    );
+                                    preference.value =
+                                        (currentWidth - details.delta.dx).clamp(
+                                          min,
+                                          max,
+                                        ) /
+                                        available;
+                                  },
+                                ),
+                              ),
+                            ),
+                        ],
+                      );
+                    },
                   ),
                 ),
             ],
@@ -683,6 +760,42 @@ class WorkDetailPane extends StatelessWidget {
       },
     );
   }
+}
+
+class _WorkDetailResizeHandle extends StatelessWidget {
+  const _WorkDetailResizeHandle({
+    required this.color,
+    required this.onDragUpdate,
+  });
+
+  static const width = 24.0;
+  final Color color;
+  final GestureDragUpdateCallback onDragUpdate;
+
+  @override
+  Widget build(BuildContext context) => MouseRegion(
+    cursor: SystemMouseCursors.resizeColumn,
+    child: GestureDetector(
+      key: const ValueKey('work_detail_divider'),
+      behavior: HitTestBehavior.opaque,
+      dragStartBehavior: DragStartBehavior.down,
+      onHorizontalDragUpdate: onDragUpdate,
+      child: SizedBox(
+        width: width,
+        height: 48,
+        child: Center(
+          child: Container(
+            width: 4,
+            height: 32,
+            decoration: BoxDecoration(
+              color: color,
+              borderRadius: BorderRadius.circular(AppRadius.pill),
+            ),
+          ),
+        ),
+      ),
+    ),
+  );
 }
 
 class _ContentPaneOutlinePainter extends CustomPainter {

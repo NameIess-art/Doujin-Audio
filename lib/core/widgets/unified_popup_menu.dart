@@ -8,7 +8,8 @@ import 'package:flutter/services.dart';
 
 import '../ui/ui_interaction_coordinator.dart';
 import '../../app/theme/app_design_tokens.dart';
-import 'app_buttons.dart' show appPressedTint;
+import 'app_buttons.dart'
+    show AppButtonPointerRegion, appHoverTint, appPressedTint;
 import 'app_dialog.dart';
 import 'app_entry_ink_well.dart';
 import 'app_feedback.dart';
@@ -133,6 +134,7 @@ class UnifiedMenuEntry<T> {
     this.trailingTooltip,
     this.destructive = false,
     this.enabled = true,
+    this.selected,
   }) : divider = false;
 
   const UnifiedMenuEntry.divider()
@@ -145,6 +147,7 @@ class UnifiedMenuEntry<T> {
       trailingTooltip = null,
       destructive = false,
       enabled = false,
+      selected = null,
       divider = true;
 
   final T? value;
@@ -156,6 +159,7 @@ class UnifiedMenuEntry<T> {
   final String? trailingTooltip;
   final bool destructive;
   final bool enabled;
+  final bool? selected;
   final bool divider;
 }
 
@@ -164,26 +168,35 @@ class UnifiedPopupMenuButton<T> extends StatefulWidget {
     super.key,
     this.icon,
     this.iconWidget,
+    this.triggerBuilder,
     required this.tooltip,
     required this.entries,
     required this.onSelected,
     this.onTrailingSelected,
     this.onOpened,
+    this.openBelow = false,
+    this.keepOpenValue,
     this.iconSize = 28,
+    this.iconColor,
     this.enabled = true,
     this.selectAfterDismiss = true,
     this.padding,
     this.constraints,
-  }) : assert(icon != null || iconWidget != null);
+  }) : assert(icon != null || iconWidget != null || triggerBuilder != null);
 
   final IconData? icon;
   final Widget? iconWidget;
+  final Widget Function(BuildContext context, VoidCallback? onPressed)?
+  triggerBuilder;
   final String tooltip;
   final List<UnifiedMenuEntry<T>> entries;
   final ValueChanged<T> onSelected;
   final ValueChanged<T>? onTrailingSelected;
   final VoidCallback? onOpened;
+  final bool openBelow;
+  final T? keepOpenValue;
   final double iconSize;
+  final Color? iconColor;
   final bool enabled;
   final bool selectAfterDismiss;
   final EdgeInsetsGeometry? padding;
@@ -295,6 +308,7 @@ class _UnifiedPopupMenuButtonState<T> extends State<UnifiedPopupMenuButton<T>>
         final menu = _UnifiedPopupOverlay<T>(
           animation: controller,
           anchorRect: anchorRect,
+          openBelow: widget.openBelow,
           menuInsets: menuInsets,
           entries: widget.entries,
           isWindows: isWindows,
@@ -302,6 +316,10 @@ class _UnifiedPopupMenuButtonState<T> extends State<UnifiedPopupMenuButton<T>>
           onDismiss: _removeOverlay,
           onSelected: (value) async {
             if (_closing != null) return;
+            if (value == widget.keepOpenValue) {
+              widget.onSelected(value);
+              return;
+            }
             if (widget.selectAfterDismiss) {
               await _removeOverlay();
               if (mounted) widget.onSelected(value);
@@ -386,6 +404,10 @@ class _UnifiedPopupMenuButtonState<T> extends State<UnifiedPopupMenuButton<T>>
 
   @override
   Widget build(BuildContext context) {
+    final triggerBuilder = widget.triggerBuilder;
+    if (triggerBuilder != null) {
+      return triggerBuilder(context, widget.enabled ? _toggle : null);
+    }
     return Semantics(
       button: true,
       label: widget.tooltip,
@@ -393,6 +415,7 @@ class _UnifiedPopupMenuButtonState<T> extends State<UnifiedPopupMenuButton<T>>
         tooltip: widget.tooltip,
         onPressed: widget.enabled ? _toggle : null,
         iconSize: widget.iconSize,
+        color: widget.iconColor,
         icon: widget.iconWidget ?? Icon(widget.icon, size: widget.iconSize),
         padding: widget.padding,
         constraints: widget.constraints,
@@ -414,6 +437,7 @@ class _UnifiedPopupOverlay<T> extends StatefulWidget {
     this.menuInsets = EdgeInsets.zero,
     this.layoutScale = 1,
     this.pointerAnchored = false,
+    this.openBelow = false,
     this.onTrailingSelected,
   });
 
@@ -426,6 +450,7 @@ class _UnifiedPopupOverlay<T> extends StatefulWidget {
   final bool hoverEnabled;
   final bool isWindows;
   final bool pointerAnchored;
+  final bool openBelow;
   final Future<void> Function() onDismiss;
   final ValueChanged<T> onSelected;
   final ValueChanged<T>? onTrailingSelected;
@@ -563,7 +588,12 @@ class _UnifiedPopupOverlayState<T> extends State<_UnifiedPopupOverlay<T>> {
                             ? widget.anchorRect.left
                             : null,
                         preferredRight: widget.anchorRect.right,
-                        preferredTop: widget.anchorRect.top,
+                        preferredTop: widget.openBelow
+                            ? widget.anchorRect.bottom + 4
+                            : widget.anchorRect.top,
+                        preferredBottom: widget.openBelow
+                            ? widget.anchorRect.top - 4
+                            : null,
                       );
                       return CustomSingleChildLayout(
                         delegate: layout,
@@ -576,30 +606,27 @@ class _UnifiedPopupOverlayState<T> extends State<_UnifiedPopupOverlay<T>> {
                                 layout.getPositionForChild(size, menuSize),
                             scale: _scale,
                             layoutScale: widget.layoutScale,
-                            child: FadeTransition(
-                              opacity: _curved,
-                              child: ValueListenableBuilder<bool>(
-                                valueListenable: _reversing,
-                                child: _UnifiedPopupMenuCard<T>(
-                                  entries: widget.entries,
-                                  fitContent: true,
-                                  suppressHover: !widget.hoverEnabled,
-                                  onSelected: widget.onSelected,
-                                  onTrailingSelected:
-                                      widget.onTrailingSelected,
-                                ),
-                                builder: (context, reversing, child) =>
-                                    ExcludeFocus(
+                            child: ValueListenableBuilder<bool>(
+                              valueListenable: _reversing,
+                              child: _UnifiedPopupMenuCard<T>(
+                                entries: widget.entries,
+                                fitContent: true,
+                                suppressHover: !widget.hoverEnabled,
+                                appearance: _curved,
+                                onSelected: widget.onSelected,
+                                onTrailingSelected: widget.onTrailingSelected,
+                              ),
+                              builder: (context, reversing, child) =>
+                                  ExcludeFocus(
+                                    excluding: reversing,
+                                    child: ExcludeSemantics(
                                       excluding: reversing,
-                                      child: ExcludeSemantics(
-                                        excluding: reversing,
-                                        child: IgnorePointer(
-                                          ignoring: reversing,
-                                          child: child,
-                                        ),
+                                      child: IgnorePointer(
+                                        ignoring: reversing,
+                                        child: child,
                                       ),
                                     ),
-                              ),
+                                  ),
                             ),
                           ),
                         ),
@@ -621,12 +648,14 @@ class _PopupMenuPositionDelegate extends SingleChildLayoutDelegate {
     required this.preferredRight,
     required this.preferredTop,
     this.preferredLeft,
+    this.preferredBottom,
     this.menuWidth,
   });
 
   final double preferredRight;
   final double preferredTop;
   final double? preferredLeft;
+  final double? preferredBottom;
   final double? menuWidth;
 
   @override
@@ -658,7 +687,10 @@ class _PopupMenuPositionDelegate extends SingleChildLayoutDelegate {
     }
     final resolvedLeft = desiredLeft.clamp(10.0, maxLeft);
     final maxTop = math.max(8.0, size.height - childSize.height - 8.0);
-    final resolvedTop = preferredTop.clamp(8.0, maxTop);
+    final desiredTop = preferredTop > maxTop && preferredBottom != null
+        ? preferredBottom! - childSize.height
+        : preferredTop;
+    final resolvedTop = desiredTop.clamp(8.0, maxTop);
     return Offset(resolvedLeft, resolvedTop);
   }
 
@@ -667,6 +699,7 @@ class _PopupMenuPositionDelegate extends SingleChildLayoutDelegate {
     return preferredLeft != oldDelegate.preferredLeft ||
         preferredRight != oldDelegate.preferredRight ||
         preferredTop != oldDelegate.preferredTop ||
+        preferredBottom != oldDelegate.preferredBottom ||
         menuWidth != oldDelegate.menuWidth;
   }
 }
@@ -678,6 +711,7 @@ class _UnifiedPopupMenuCard<T> extends StatelessWidget {
     required this.onSelected,
     this.onTrailingSelected,
     this.suppressHover = false,
+    this.appearance,
   });
 
   final bool fitContent;
@@ -685,6 +719,7 @@ class _UnifiedPopupMenuCard<T> extends StatelessWidget {
   final List<UnifiedMenuEntry<T>> entries;
   final ValueChanged<T> onSelected;
   final ValueChanged<T>? onTrailingSelected;
+  final Animation<double>? appearance;
 
   @override
   Widget build(BuildContext context) {
@@ -692,22 +727,52 @@ class _UnifiedPopupMenuCard<T> extends StatelessWidget {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final tokens = AppDesignTokens.of(context);
     final background = isDark ? cs.surfaceBright : cs.surfaceContainerHighest;
+    final borderRadius = BorderRadius.circular(tokens.radiusSection);
     final reserveIconSpace =
         fitContent &&
         entries.any((entry) => entry.icon != null || entry.iconWidget != null);
+    final applyGlass =
+        tokens.barGlassEnabled && !AppSolidSurfaceScope.isActiveOf(context);
 
-    final card = DecoratedBox(
+    final content = ScrollConfiguration(
+      // Page overscroll effects would stretch the menu's hit bounds.
+      behavior: ScrollConfiguration.of(context).copyWith(
+        overscroll: false,
+        physics: const ClampingScrollPhysics(),
+      ),
+      child: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            for (final entry in entries)
+              _UnifiedPopupMenuRow<T>(
+                entry: entry,
+                reserveIconSpace: reserveIconSpace,
+                suppressHover: suppressHover,
+                onSelected: onSelected,
+                onTrailingSelected: onTrailingSelected,
+              ),
+          ],
+        ),
+      ).withWindowsSmoothScroll(),
+    );
+
+    Widget buildSurface(double opacity, Widget foreground) => DecoratedBox(
       decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(tokens.radiusSection),
+        borderRadius: borderRadius,
         boxShadow: [
           BoxShadow(
-            color: cs.shadow.withValues(alpha: isDark ? 0.34 : 0.14),
+            color: cs.shadow.withValues(
+              alpha: (isDark ? 0.34 : 0.14) * opacity,
+            ),
             blurRadius: 24,
             spreadRadius: -4,
             offset: const Offset(0, 10),
           ),
           BoxShadow(
-            color: cs.shadow.withValues(alpha: isDark ? 0.18 : 0.06),
+            color: cs.shadow.withValues(
+              alpha: (isDark ? 0.18 : 0.06) * opacity,
+            ),
             blurRadius: 6,
             offset: const Offset(0, 2),
           ),
@@ -716,32 +781,32 @@ class _UnifiedPopupMenuCard<T> extends StatelessWidget {
       child: AppGlassSurface(
         enabled: tokens.barGlassEnabled,
         blurSigma: 10,
-        backgroundColor: background,
-        borderRadius: BorderRadius.circular(tokens.radiusSection),
-        child: ScrollConfiguration(
-          // Page overscroll effects would stretch the menu's hit bounds.
-          behavior: ScrollConfiguration.of(context).copyWith(
-            overscroll: false,
-            physics: const ClampingScrollPhysics(),
-          ),
-          child: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                for (final entry in entries)
-                  _UnifiedPopupMenuRow<T>(
-                    entry: entry,
-                    reserveIconSpace: reserveIconSpace,
-                    suppressHover: suppressHover,
-                    onSelected: onSelected,
-                    onTrailingSelected: onTrailingSelected,
-                  ),
-              ],
-            ),
-          ).withWindowsSmoothScroll(),
-        ),
+        blurProgress: opacity,
+        backgroundColor: background.withValues(alpha: background.a * opacity),
+        borderRadius: borderRadius,
+        child: foreground,
       ),
     );
+
+    final animation = appearance;
+    final Widget card;
+    if (animation == null) {
+      card = buildSurface(1, content);
+    } else if (!applyGlass) {
+      card = FadeTransition(
+        opacity: animation,
+        child: buildSurface(1, content),
+      );
+    } else {
+      // A fade around the glass surface isolates its BackdropFilter until
+      // opacity reaches 1, making blur pop in after the scale animation ends.
+      card = AnimatedBuilder(
+        animation: animation,
+        child: FadeTransition(opacity: animation, child: content),
+        builder: (_, child) =>
+            buildSurface(animation.value.clamp(0.0, 1.0), child!),
+      );
+    }
     return fitContent ? IntrinsicWidth(child: card) : card;
   }
 }
@@ -776,7 +841,7 @@ class _UnifiedPopupMenuRow<T> extends StatelessWidget {
     }
 
     final value = entry.value;
-    return Material(
+    final row = Material(
       color: Colors.transparent,
       child: AppEntryInkWell(
         hoverColor: suppressHover ? Colors.transparent : null,
@@ -800,6 +865,9 @@ class _UnifiedPopupMenuRow<T> extends StatelessWidget {
         ),
       ),
     );
+    return entry.selected == null
+        ? row
+        : Semantics(selected: entry.selected, child: row);
   }
 }
 
@@ -1304,6 +1372,7 @@ class UnifiedContextMenuRegion extends StatefulWidget {
     this.skipTraversal = false,
     this.openOnAndroidLongPress = false,
     this.openOnWindowsLongPress = false,
+    this.highlightPointer = false,
   });
 
   final List<UnifiedMenuEntry<VoidCallback>> Function() buildEntries;
@@ -1313,6 +1382,7 @@ class UnifiedContextMenuRegion extends StatefulWidget {
   final bool skipTraversal;
   final bool openOnAndroidLongPress;
   final bool openOnWindowsLongPress;
+  final bool highlightPointer;
 
   @override
   State<UnifiedContextMenuRegion> createState() =>
@@ -1377,6 +1447,42 @@ class _UnifiedContextMenuRegionState extends State<UnifiedContextMenuRegion> {
     final opensOnSecondaryTap =
         widget.enabled &&
         (platform != TargetPlatform.android || !widget.openOnAndroidLongPress);
+    Widget highlight(WidgetStatesController? pointerStates) {
+      return ListenableBuilder(
+        listenable: pointerStates == null
+            ? _highlightOpacity
+            : Listenable.merge([_highlightOpacity, pointerStates]),
+        child: widget.child,
+        builder: (context, child) {
+          final scheme = Theme.of(context).colorScheme;
+          final states = pointerStates?.value;
+          final pressed = states?.contains(WidgetState.pressed) ?? false;
+          final hovered = states?.contains(WidgetState.hovered) ?? false;
+          final menuOpacity = _highlightOpacity.value;
+          final tint = appPressedTint(scheme);
+          final color = pressed
+              ? tint
+              : menuOpacity > 0
+              ? tint.withValues(alpha: tint.a * menuOpacity)
+              : hovered
+              ? appHoverTint(scheme)
+              : null;
+          return DecoratedBox(
+            position: DecorationPosition.foreground,
+            decoration: color == null
+                ? const BoxDecoration()
+                : ShapeDecoration(
+                    color: color,
+                    shape: shape is OutlinedBorder
+                        ? shape.copyWith(side: BorderSide.none)
+                        : shape,
+                  ),
+            child: child,
+          );
+        },
+      );
+    }
+
     return CallbackShortcuts(
       bindings: widget.enabled
           ? {
@@ -1390,7 +1496,9 @@ class _UnifiedContextMenuRegionState extends State<UnifiedContextMenuRegion> {
         skipTraversal: widget.skipTraversal,
         child: GestureDetector(
           behavior: HitTestBehavior.translucent,
-          onSecondaryTapDown: opensOnSecondaryTap
+          // A nested element and its card can both see tap-down before the
+          // gesture is decided. Open only from the winning tap.
+          onSecondaryTapUp: opensOnSecondaryTap
               ? (details) => _openMenu(details.globalPosition)
               : null,
           onLongPressStart: opensOnLongPress
@@ -1403,25 +1511,14 @@ class _UnifiedContextMenuRegionState extends State<UnifiedContextMenuRegion> {
                   unawaited(_openMenu(details.globalPosition));
                 }
               : null,
-          child: ValueListenableBuilder<double>(
-            valueListenable: _highlightOpacity,
-            builder: (context, opacity, child) {
-              final color = appPressedTint(Theme.of(context).colorScheme);
-              return DecoratedBox(
-                position: DecorationPosition.foreground,
-                decoration: opacity == 0
-                    ? const BoxDecoration()
-                    : ShapeDecoration(
-                        color: color.withValues(alpha: color.a * opacity),
-                        shape: shape is OutlinedBorder
-                            ? shape.copyWith(side: BorderSide.none)
-                            : shape,
-                      ),
-                child: child,
-              );
-            },
-            child: widget.child,
-          ),
+          child: widget.highlightPointer
+              ? AppButtonPointerRegion(
+                  enabled: widget.enabled,
+                  touchOnly: platform != TargetPlatform.windows,
+                  cursor: SystemMouseCursors.contextMenu,
+                  builder: (_, states) => highlight(states),
+                )
+              : highlight(null),
         ),
       ),
     );
@@ -1505,38 +1602,111 @@ Widget _buildTextSelectionMenu(
   if (entries.isEmpty) return const SizedBox.shrink();
 
   final anchor = anchors.primaryAnchor;
-  final disableAnimations = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
-  final card = _UnifiedPopupMenuCard<VoidCallback>(
+  final disableAnimations =
+      MediaQuery.maybeDisableAnimationsOf(context) ?? false;
+  return _TextSelectionMenuEntrance(
+    anchor: anchor,
     entries: entries,
-    fitContent: false,
+    disableAnimations: disableAnimations,
     onSelected: (action) => action(),
   );
-  return CustomSingleChildLayout(
-    delegate: _PopupMenuPositionDelegate(
-      preferredLeft: anchor.dx,
-      preferredRight: anchor.dx,
-      preferredTop: anchor.dy,
-      menuWidth: _textSelectionMenuWidth,
-    ),
-    child: disableAnimations
-        ? card
-        : TweenAnimationBuilder<double>(
-            tween: Tween<double>(begin: 0.0, end: 1.0),
-            duration: const Duration(milliseconds: 160),
-            curve: kAppSpringCurve,
-            child: card,
-            builder: (context, progress, child) {
-              if (progress >= 0.999) return child!;
-              final scale = 0.92 + 0.08 * progress;
-              return Opacity(
-                opacity: progress.clamp(0.0, 1.0),
-                child: Transform.scale(
-                  scale: scale,
-                  alignment: Alignment.topLeft,
-                  child: child,
-                ),
-              );
-            },
+}
+
+class _TextSelectionMenuEntrance extends StatefulWidget {
+  const _TextSelectionMenuEntrance({
+    required this.anchor,
+    required this.entries,
+    required this.disableAnimations,
+    required this.onSelected,
+  });
+
+  final Offset anchor;
+  final List<UnifiedMenuEntry<VoidCallback>> entries;
+  final bool disableAnimations;
+  final ValueChanged<VoidCallback> onSelected;
+
+  @override
+  State<_TextSelectionMenuEntrance> createState() =>
+      _TextSelectionMenuEntranceState();
+}
+
+class _TextSelectionMenuEntranceState extends State<_TextSelectionMenuEntrance>
+    with SingleTickerProviderStateMixin {
+  final _portal = OverlayPortalController();
+  late final AnimationController _controller;
+  late final CurvedAnimation _curved;
+  late final Animation<double> _scale;
+  bool _started = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 160),
+    );
+    _curved = CurvedAnimation(parent: _controller, curve: kAppSpringCurve);
+    _scale = _curved.drive(Tween<double>(begin: 0.92, end: 1.0));
+    _portal.show();
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (widget.disableAnimations ||
+        (MediaQuery.maybeDisableAnimationsOf(context) ?? false)) {
+      _controller.value = 1;
+    } else if (!_started) {
+      _controller.forward(from: 0);
+    }
+    _started = true;
+  }
+
+  @override
+  void dispose() {
+    _curved.dispose();
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    // Render into the Overlay directly so Flutter's internal selection toolbar
+    // FadeTransition does not wrap the glass BackdropFilter in an OpacityLayer.
+    return OverlayPortal(
+      controller: _portal,
+      overlayChildBuilder: (context) {
+        final disableAnimations =
+            widget.disableAnimations ||
+            (MediaQuery.maybeDisableAnimationsOf(context) ?? false);
+        final card = _UnifiedPopupMenuCard<VoidCallback>(
+          entries: widget.entries,
+          fitContent: false,
+          appearance: disableAnimations ? null : _curved,
+          onSelected: widget.onSelected,
+        );
+        return TapRegion(
+          groupId: SelectableRegion,
+          child: TextFieldTapRegion(
+            child: CustomSingleChildLayout(
+              delegate: _PopupMenuPositionDelegate(
+                preferredLeft: widget.anchor.dx,
+                preferredRight: widget.anchor.dx,
+                preferredTop: widget.anchor.dy,
+                menuWidth: _textSelectionMenuWidth,
+              ),
+              child: disableAnimations
+                  ? card
+                  : ScaleTransition(
+                      scale: _scale,
+                      alignment: Alignment.topLeft,
+                      child: card,
+                    ),
+            ),
           ),
-  );
+        );
+      },
+      child: const SizedBox.shrink(),
+    );
+  }
 }

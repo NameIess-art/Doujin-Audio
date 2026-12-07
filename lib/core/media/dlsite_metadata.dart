@@ -1,6 +1,36 @@
 import '../immutable_collections.dart';
 import 'audio_detail.dart';
 
+typedef DlsiteLanguageEdition = ({
+  String rjCode,
+  String language,
+  String label,
+});
+
+List<DlsiteLanguageEdition> readDlsiteLanguageEditions(Object? raw) {
+  final rows = switch (raw) {
+    List<Object?>() => raw,
+    Map<Object?, Object?>() => raw.values,
+    _ => const <Object?>[],
+  };
+  final editions = <DlsiteLanguageEdition>[];
+  final seen = <String>{};
+  for (final row in rows.whereType<Map<Object?, Object?>>()) {
+    final rjCode = _stringValue(row['workno'])?.toUpperCase();
+    final language = _stringValue(row['lang']);
+    final label = _stringValue(row['label']) ?? language;
+    if (rjCode == null ||
+        AudioDetail.findRjCodeInText(rjCode) != rjCode ||
+        language == null ||
+        label == null ||
+        !seen.add(rjCode)) {
+      continue;
+    }
+    editions.add((rjCode: rjCode, language: language, label: label));
+  }
+  return editions;
+}
+
 class DlsiteMetadata {
   DlsiteMetadata({
     required this.rjCode,
@@ -14,8 +44,10 @@ class DlsiteMetadata {
     this.rating,
     this.coverUrl,
     this.dlsiteRegionRestricted = false,
+    List<DlsiteLanguageEdition> languageEditions = const [],
   }) : voiceActors = immutableList(voiceActors),
-       tags = immutableList(tags);
+       tags = immutableList(tags),
+       languageEditions = immutableList(languageEditions);
 
   factory DlsiteMetadata.fromProductJson(Map<String, dynamic> json) {
     final rjCode =
@@ -46,6 +78,7 @@ class DlsiteMetadata {
             json['rate_average_star'],
       ),
       coverUrl: _normalizeUrl(_nestedString(json['image_main'], 'url')),
+      languageEditions: readDlsiteLanguageEditions(json['language_editions']),
     );
   }
 
@@ -59,6 +92,7 @@ class DlsiteMetadata {
   final int? salesCount;
   final double? rating;
   final String? coverUrl;
+  final List<DlsiteLanguageEdition> languageEditions;
   // Acquisition status is shown during review and is not saved as work data.
   final bool dlsiteRegionRestricted;
 
@@ -78,6 +112,9 @@ class DlsiteMetadata {
           : fallback.coverUrl,
       dlsiteRegionRestricted:
           dlsiteRegionRestricted || fallback.dlsiteRegionRestricted,
+      languageEditions: languageEditions.isEmpty
+          ? fallback.languageEditions
+          : languageEditions,
     );
   }
 
@@ -93,6 +130,7 @@ class DlsiteMetadata {
     Object? rating = _copyUnset,
     String? coverUrl,
     bool? dlsiteRegionRestricted,
+    List<DlsiteLanguageEdition>? languageEditions,
   }) {
     return DlsiteMetadata(
       rjCode: rjCode ?? this.rjCode,
@@ -111,6 +149,7 @@ class DlsiteMetadata {
       coverUrl: coverUrl ?? this.coverUrl,
       dlsiteRegionRestricted:
           dlsiteRegionRestricted ?? this.dlsiteRegionRestricted,
+      languageEditions: languageEditions ?? this.languageEditions,
     );
   }
 }

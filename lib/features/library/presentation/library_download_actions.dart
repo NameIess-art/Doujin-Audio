@@ -10,6 +10,15 @@ import '../../asmr/presentation/asmr_download_page.dart';
 import 'library_providers.dart';
 import 'audio_detail_sheet.dart';
 
+String? resolveAudioTargetRjCode(
+  AudioDetailTarget target,
+  AudioDetail? detail,
+) =>
+    AudioDetail.findRjCodeInText(detail?.rjCode ?? '') ??
+    AudioDetail.findRjCodeInText(PathDisplay.folderName(target.targetPath)) ??
+    AudioDetail.findRjCodeInText(target.targetPath) ??
+    AudioDetail.findRjCodeInText(detail?.workTitle ?? '');
+
 Future<void> downloadAudioTargetFromAsmr({
   required BuildContext context,
   required WidgetRef ref,
@@ -21,22 +30,15 @@ Future<void> downloadAudioTargetFromAsmr({
     listen: false,
   ).read(appLanguageProviderInstanceProvider);
 
-  var detail = ref.read(libraryFacadeProvider).resolvedAudioDetail(target);
-  var rjCode =
-      (detail != null ? AudioDetail.findRjCodeInText(detail.rjCode) : null) ??
-      AudioDetail.findRjCodeInText(PathDisplay.folderName(target.targetPath)) ??
-      AudioDetail.findRjCodeInText(target.targetPath) ??
-      (detail != null ? AudioDetail.findRjCodeInText(detail.workTitle) : null);
+  final detail = ref.read(libraryFacadeProvider).resolvedAudioDetail(target);
+  var rjCode = resolveAudioTargetRjCode(target, detail);
 
   if (rjCode == null) {
     try {
       final loaded = await ref
           .read(libraryFacadeProvider)
           .loadAudioDetail(target);
-      detail = loaded.detail;
-      rjCode =
-          AudioDetail.findRjCodeInText(detail.rjCode) ??
-          AudioDetail.findRjCodeInText(detail.workTitle);
+      rjCode = resolveAudioTargetRjCode(target, loaded.detail);
     } catch (_) {
       // Best-effort load.
     }

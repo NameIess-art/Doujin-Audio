@@ -415,7 +415,7 @@ void main() {
               keyPrefix: 'library',
               i18n: i18n,
               selectedCount: 1,
-              onToggleSelectAll: () => toggleSelectAllCalls++,
+              onSelectAll: () => toggleSelectAllCalls++,
               onEditInfo: () => editInfoCalls++,
               onAddToPlaylist: () {},
               onCompleteMetadata: () {},

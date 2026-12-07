@@ -23,6 +23,10 @@ const Map<String, String> appLanguageEn = {
   'search_elements_invalid':
       'Enter a term inside each matching pair of parentheses.',
   'work_dlsite_show': 'Show DLsite information',
+  'work_detail_open_website': 'Open website',
+  'work_detail_website_unavailable': 'Source page unavailable',
+  'work_detail_language_unavailable': 'No language editions found',
+  'work_detail_menu_loading': 'Looking up…',
   'work_dlsite_original': 'Show original information',
   'work_dlsite_loading': 'Loading DLsite information',
   'work_dlsite_unavailable': 'DLsite information requires a valid RJ code',
@@ -1141,7 +1145,6 @@ const Map<String, String> appLanguageEn = {
   'batch_favorite': 'Batch favorite',
   'batch_unfavorite': 'Batch unfavorite',
   'selected_count': '{count} selected',
-  'keyboard_shortcuts_entry': 'Keyboard shortcuts',
   'subtitle_reset_all': 'Reset all',
   'subtitle_font_sans_serif': 'Sans-serif',
   'subtitle_font_serif': 'Serif',

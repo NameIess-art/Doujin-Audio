@@ -46,6 +46,7 @@ import '../../../core/widgets/app_transitions.dart';
 import '../../../core/widgets/file_tree_row.dart';
 import '../../../core/widgets/scroll_activity_gate.dart';
 import '../../../core/widgets/top_page_header.dart';
+import '../../asmr/presentation/asmr_providers.dart';
 import '../../player/presentation/playback_providers.dart';
 import '../../settings/presentation/settings_providers.dart';
 import '../application/cover_artwork_cache_service.dart';
@@ -111,6 +112,18 @@ abstract interface class RemoteWorkDetail {
   Future<void> download(BuildContext context);
   Future<bool> play(WidgetRef ref, WorkEntryItem item);
   Future<bool> addToPlaylist(WidgetRef ref, WorkEntryItem item);
+}
+
+typedef WorkDetailEdition = ({
+  String code,
+  String label,
+  Future<OnlineCatalogWorkDetail> Function() resolve,
+});
+
+abstract interface class OnlineCatalogWorkDetail implements RemoteWorkDetail {
+  List<WorkWebsite> get websites;
+  Future<List<WorkDetailEdition>> loadEditions(WidgetRef ref);
+  Future<void> playWork(WidgetRef ref);
 }
 
 class WorkDetailPage extends ConsumerStatefulWidget {
@@ -191,6 +204,8 @@ class _WorkDetailPageState extends ConsumerState<WorkDetailPage>
   WorkDirectorySource? _remoteDirectory;
   bool _loadingRemote = true;
   bool _requestingRemote = false;
+  int _remoteLoadRequest = 0;
+  bool _switchingEdition = false;
   Object? _remoteLoadError;
   DlsiteMetadata? _dlsiteMetadata;
   bool _showDlsiteMetadata = false;
@@ -352,6 +367,12 @@ class _WorkDetailPageState extends ConsumerState<WorkDetailPage>
   void didUpdateWidget(covariant WorkDetailPage oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (!widget.isLocal && oldWidget.remoteWork != widget.remoteWork) {
+      final oldKey = oldWidget.remoteWork?.navigationKey;
+      if (_activeRemoteWork is OnlineCatalogWorkDetail &&
+          _activeRemoteWork?.navigationKey != oldKey &&
+          widget.remoteWork?.navigationKey == oldKey) {
+        return;
+      }
       _activeRemoteWork = widget.remoteWork;
     }
   }
@@ -767,7 +788,11 @@ class _WorkDetailPageState extends ConsumerState<WorkDetailPage>
 
   Widget _directorySkeleton(double viewportHeight) => RepaintBoundary(
     key: const ValueKey('work_detail_entries_skeleton'),
-    child: FileTreeSkeleton(viewportHeight: viewportHeight),
+    child: FileTreeSkeleton(
+      viewportHeight: viewportHeight,
+      rowPadding: const EdgeInsets.only(left: 8, right: 12),
+      leadingGap: 14,
+    ),
   );
 
   Animation<double> _entryLoadOpacity(String id) {
@@ -782,6 +807,8 @@ class _WorkDetailPageState extends ConsumerState<WorkDetailPage>
   Future<void> _loadRemoteData({bool forceRefresh = false}) async {
     if (_requestingRemote) return;
     final work = _activeRemoteWork!;
+    final request = ++_remoteLoadRequest;
+    bool isCurrent() => mounted && request == _remoteLoadRequest;
     _requestingRemote = true;
     setState(() {
       _loadingRemote = true;
@@ -789,7 +816,7 @@ class _WorkDetailPageState extends ConsumerState<WorkDetailPage>
     });
     try {
       await work.initialize(ref);
-      if (!mounted || _route?.isActive == false) return;
+      if (!isCurrent() || _route?.isActive == false) return;
       if (!_isPageCurrent ||
           UiInteractionCoordinator.instance.isInteracting ||
           UiInteractionCoordinator.instance.isVisualUpdateDeferred) {
@@ -797,7 +824,7 @@ class _WorkDetailPageState extends ConsumerState<WorkDetailPage>
           key: _filesCommitKey,
           canRun: () => _isPageCurrent,
           commit: () {
-            if (mounted && _route?.isActive != false) {
+            if (isCurrent() && _route?.isActive != false) {
               unawaited(_loadRemoteData(forceRefresh: forceRefresh));
             }
           },
@@ -808,20 +835,22 @@ class _WorkDetailPageState extends ConsumerState<WorkDetailPage>
         ref,
         forceRefresh: forceRefresh,
       );
-      if (!mounted) return;
+      if (!isCurrent()) return;
       _publishDataUpdate(() {
+        if (!isCurrent()) return;
         _remoteDirectory = directory;
         _loadingRemote = false;
         _remoteLoadError = null;
       });
     } catch (error) {
-      if (!mounted) return;
+      if (!isCurrent()) return;
       _publishDataUpdate(() {
+        if (!isCurrent()) return;
         _loadingRemote = false;
         _remoteLoadError = error;
       });
     } finally {
-      _requestingRemote = false;
+      if (isCurrent()) _requestingRemote = false;
     }
   }
 
@@ -1567,7 +1596,6 @@ class _WorkDetailPageState extends ConsumerState<WorkDetailPage>
     ).push<void>(buildAppPageRoute(context: context, child: page));
   }
 
-  // Local actions: Download, Edit
   Future<void> _handleLocalEdit() async {
     final detail = _localDetail;
     if (detail == null) return;
@@ -1608,6 +1636,217 @@ class _WorkDetailPageState extends ConsumerState<WorkDetailPage>
     );
   }
 
+  Future<void> _playWholeWork(OnlineCatalogWorkDetail? online) async {
+    final request = ++_playRequest;
+    try {
+      if (online != null) {
+        await online.playWork(ref);
+        return;
+      }
+      final target = _localTarget!;
+      final List<MusicTrack> tracks;
+      if (target.targetType == AudioDetailTargetType.singleAudioFile) {
+        final track = ref
+            .read(libraryFacadeProvider)
+            .trackByPath(target.targetPath);
+        final hidden = ref
+            .read(undoableRemovalStateProvider)
+            .isHidden(libraryRemovalKey(target.targetPath));
+        tracks = [if (track != null && !hidden) track];
+      } else {
+        tracks = _collectPlayableLocalTracks();
+      }
+      if (tracks.isEmpty ||
+          !await ref.read(playbackFacadeProvider).playDirect(tracks)) {
+        throw StateError('The work could not be played.');
+      }
+    } catch (_) {
+      if (!mounted || request != _playRequest) return;
+      _showWorkActionFailed();
+    }
+  }
+
+  void _showWorkActionFailed() {
+    final i18n = ref.read(appLanguageProviderInstanceProvider);
+    showAppSnackBar(
+      context,
+      i18n.tr('operation_failed_retry'),
+      tone: AppFeedbackTone.destructive,
+    );
+  }
+
+  Future<void> _selectEdition(WorkDetailEdition edition) async {
+    if (_switchingEdition || _activeRemoteWork?.workCode == edition.code) {
+      return;
+    }
+    final original = _activeRemoteWork!.navigationKey;
+    bool isCurrent() =>
+        mounted &&
+        _route?.isActive != false &&
+        _activeRemoteWork?.navigationKey == original;
+    setState(() => _switchingEdition = true);
+    try {
+      final work = await edition.resolve();
+      if (!isCurrent()) return;
+      final source =
+          work.cachedDirectory(ref) ??
+          await work.refreshDirectory(ref, forceRefresh: false);
+      if (!isCurrent()) return;
+      final directory = source.resolved ?? await source.load();
+      if (!isCurrent()) return;
+
+      final coordinator = UiInteractionCoordinator.instance;
+      coordinator.cancelCommit(_filesCommitKey);
+      coordinator.cancelCommit(_dataCommitKey);
+      coordinator.cancelCommit(_directoryCommitKey);
+      _pendingDataUpdates.clear();
+      setState(() {
+        _remoteLoadRequest++;
+        _directoryRequest++;
+        _playRequest++;
+        _requestingRemote = false;
+        _preparingDirectory = false;
+        _loadingRemote = false;
+        _remoteLoadError = null;
+        _activeRemoteWork = work;
+        _remoteDirectory = source;
+        _directory = directory;
+        _currentPathSegments.clear();
+        _directoryScrollOffsets.clear();
+        _cancelDirectorySlide();
+        _retireEntryLoadBatches();
+        _resetDlsiteMetadata();
+      });
+      if (_scrollController.hasClients) _scrollController.jumpTo(0);
+    } catch (_) {
+      if (isCurrent()) _showWorkActionFailed();
+    } finally {
+      if (mounted) setState(() => _switchingEdition = false);
+    }
+  }
+
+  Widget _buildWorkActions(
+    AppLanguageProvider i18n,
+    OnlineCatalogWorkDetail? online,
+  ) {
+    final local = _localTarget;
+    final localRj = local == null
+        ? null
+        : resolveAudioTargetRjCode(local, _localDetail);
+    final origin = widget.remoteWork;
+    return WorkDetailActionBar(
+      key: const ValueKey('work_detail_action_bar'),
+      actions: [
+        WorkDetailActionButton(
+          key: const ValueKey('work_detail_play'),
+          label: i18n.tr('play'),
+          icon: Icons.play_arrow_rounded,
+          emphasized: true,
+          onPressed: _switchingEdition || (local != null && _loadingInitialTree)
+              ? null
+              : () => unawaited(_playWholeWork(online)),
+        ),
+        WorkDetailActionButton(
+          key: ValueKey(
+            online == null
+                ? 'work_detail_download'
+                : 'asmr_work_detail_download',
+          ),
+          label: i18n.tr('download'),
+          icon: Icons.download_rounded,
+          onPressed: _switchingEdition
+              ? null
+              : online == null
+              ? _handleLocalDownload
+              : () => online.download(context),
+        ),
+        if (origin is OnlineCatalogWorkDetail)
+          WorkDetailActionMenu<WorkDetailEdition>(
+            key: ValueKey(origin.navigationKey),
+            triggerKey: const ValueKey('work_detail_language'),
+            label: i18n.tr('language'),
+            icon: Icons.translate_rounded,
+            enabled: !_switchingEdition,
+            emptyLabel: i18n.tr('work_detail_language_unavailable'),
+            loadItems: () async {
+              final editions = await origin.loadEditions(ref);
+              final counts = <String, int>{};
+              for (final edition in editions) {
+                counts.update(
+                  edition.label,
+                  (count) => count + 1,
+                  ifAbsent: () => 1,
+                );
+              }
+              return [
+                for (final edition in editions)
+                  if (counts[edition.label] == 1)
+                    edition
+                  else
+                    (
+                      code: edition.code,
+                      label: '${edition.label} · ${edition.code}',
+                      resolve: edition.resolve,
+                    ),
+              ];
+            },
+            itemBuilder: (edition) {
+              final selected = edition.code == online?.workCode;
+              return UnifiedMenuEntry.action(
+                value: () => unawaited(_selectEdition(edition)),
+                icon: selected ? Icons.check_rounded : null,
+                label: edition.label,
+                selected: selected,
+              );
+            },
+          )
+        else
+          WorkDetailActionButton(
+            key: const ValueKey('work_detail_edit'),
+            label: i18n.tr('edit'),
+            icon: Icons.edit_rounded,
+            onPressed: _localDetail == null ? null : _handleLocalEdit,
+          ),
+        WorkDetailActionMenu<WorkWebsite>(
+          key: ValueKey((online?.navigationKey, localRj)),
+          triggerKey: const ValueKey('work_detail_open_website'),
+          label: i18n.tr('work_detail_open_website'),
+          icon: Icons.open_in_new_rounded,
+          enabled: !_switchingEdition,
+          initialItems:
+              online?.websites ??
+              [
+                (label: 'DLsite', uri: workDlsiteUri(localRj)),
+                if (localRj == null)
+                  (
+                    label: i18n.tr('work_detail_website_unavailable'),
+                    uri: null,
+                  ),
+              ],
+          loadItems: localRj == null
+              ? null
+              : () async {
+                  final controller = ref.read(asmrLibraryControllerProvider);
+                  final work = await controller?.findWorkByRjCode(localRj);
+                  return [if (work != null) asmrWorkWebsite(work)];
+                },
+          emptyLabel: i18n.tr('work_detail_website_unavailable'),
+          itemBuilder: (site) {
+            final uri = site.uri;
+            return UnifiedMenuEntry.action(
+              value: uri == null
+                  ? null
+                  : () => openWorkWebsite(context, uri),
+              enabled: uri != null,
+              icon: uri == null ? null : Icons.language_rounded,
+              label: site.label,
+            );
+          },
+        ),
+      ],
+    );
+  }
+
   AppLanguage _resolveDlsiteLanguage() => ref
       .read(settingsRepositoryProvider)
       .slice
@@ -1620,11 +1859,15 @@ class _WorkDetailPageState extends ConsumerState<WorkDetailPage>
     if (language == _dlsiteLanguage) return;
     setState(() {
       _dlsiteLanguage = language;
-      _dlsiteRequest++;
-      _dlsiteMetadata = null;
-      _showDlsiteMetadata = false;
-      _loadingDlsiteMetadata = false;
+      _resetDlsiteMetadata();
     });
+  }
+
+  void _resetDlsiteMetadata() {
+    _dlsiteRequest++;
+    _dlsiteMetadata = null;
+    _showDlsiteMetadata = false;
+    _loadingDlsiteMetadata = false;
   }
 
   Future<void> _toggleDlsiteMetadata() async {
@@ -1807,8 +2050,11 @@ class _WorkDetailPageState extends ConsumerState<WorkDetailPage>
         library != null && library.watchedLibraries.isNotEmpty;
     final isContentWork =
         workTargetPath != null && PathMatcher.isContentUri(workTargetPath);
+    final directoryEndPadding = defaultTargetPlatform == TargetPlatform.windows
+        ? 16.0
+        : 8.0;
     return SliverPadding(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+      padding: EdgeInsetsDirectional.fromSTEB(8, 4, directoryEndPadding, 4),
       sliver: SliverList(
         delegate: SliverChildBuilderDelegate(
           (context, index) {
@@ -1963,7 +2209,11 @@ class _WorkDetailPageState extends ConsumerState<WorkDetailPage>
 
     final topSafeArea = MediaQuery.paddingOf(context).top;
     final bottomOverlayInset = MobileOverlayInset.of(context);
-    const rjBarHeight = 44.0;
+    const rjBarHeight = 40.0;
+    final topOverlayClearance =
+        AppPageHeaderMetrics.padding.top +
+        AppPageHeaderMetrics.contentHeight +
+        4;
 
     final subtitleAccent = cs.primary;
     final subtitleTextStyle = Theme.of(context).textTheme.labelMedium;
@@ -2023,11 +2273,27 @@ class _WorkDetailPageState extends ConsumerState<WorkDetailPage>
       );
     }
 
-    Widget buildBody(BuildContext context, WidgetRef ref, double width) {
+    Widget buildBody(
+      BuildContext context,
+      WidgetRef ref,
+      double width,
+      double viewportHeight,
+    ) {
       // Include the safe area in the 4:3 cover and cap its height to keep the
-      // metadata and directory accessible in wide panes.
-      final coverMaxHeight = (width * 3 / 4 - topSafeArea).clamp(0.0, 380.0);
-      final coverMinHeight = coverMaxHeight.clamp(0.0, 120.0);
+      // metadata and directory accessible in wide or compact-height panes.
+      final compactViewport =
+          viewportHeight.isFinite && viewportHeight < 680.0;
+      final coverHeightCap = compactViewport
+          ? math.min(380.0, viewportHeight * 0.42)
+          : 380.0;
+      final coverMaxHeight = (width * 3 / 4 - topSafeArea).clamp(
+        0.0,
+        coverHeightCap,
+      );
+      final coverMinHeight = coverMaxHeight.clamp(
+        0.0,
+        compactViewport ? 96.0 : 120.0,
+      );
       _coverCollapseExtent = coverMaxHeight - coverMinHeight;
       final entryMenus =
           <(WorkEntryType, String?), List<UnifiedMenuEntry<WorkEntryAction>>>{};
@@ -2043,6 +2309,10 @@ class _WorkDetailPageState extends ConsumerState<WorkDetailPage>
           currentEntries.isEmpty &&
           _remoteLoadError == null;
       _updateDirectoryMotion(isLoading);
+      final breadcrumbBarHeight = math.max(
+        40.0,
+        MediaQuery.textScalerOf(context).scale(20) + 18,
+      );
       final body = Stack(
         key: _pageStackKey,
         children: [
@@ -2064,6 +2334,8 @@ class _WorkDetailPageState extends ConsumerState<WorkDetailPage>
                     rjBarHeight: rjBarHeight,
                     title: displayTitle,
                     rjCode: displayRj,
+                    rjMaxWidth: math.max(0, width - 32) * 0.45,
+                    topOverlayClearance: topOverlayClearance,
                     circleName: displayCircle,
                     subtitleStatus: _headerSubtitleWidget,
                     coverWidget: _headerCoverWidget!,
@@ -2076,12 +2348,7 @@ class _WorkDetailPageState extends ConsumerState<WorkDetailPage>
                 // 2. Collapsible Details: Voice Actors, Tags, and Review
                 SliverToBoxAdapter(
                   child: Padding(
-                    padding: EdgeInsets.fromLTRB(
-                      16,
-                      12,
-                      16,
-                      _currentPathSegments.isEmpty ? 8 : 0,
-                    ),
+                    padding: const EdgeInsets.fromLTRB(16, 4, 16, 0),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       mainAxisSize: MainAxisSize.min,
@@ -2091,6 +2358,14 @@ class _WorkDetailPageState extends ConsumerState<WorkDetailPage>
                           tags: displayTags,
                           onCopy: (value) => _copyText(context, value),
                         ),
+                        if (widget.isLocal ||
+                            remote is OnlineCatalogWorkDetail) ...[
+                          _buildWorkActions(
+                            i18n,
+                            remote is OnlineCatalogWorkDetail ? remote : null,
+                          ),
+                          const SizedBox(height: 10),
+                        ],
 
                         if (remote == null || remote.supportsReview)
                           Consumer(
@@ -2146,17 +2421,21 @@ class _WorkDetailPageState extends ConsumerState<WorkDetailPage>
                             },
                           ),
 
-                        const SizedBox(height: 12),
+                        const SizedBox(height: 10),
                         const Divider(height: 1),
-                        if (_currentPathSegments.isEmpty) ...[
-                          const SizedBox(height: 8),
-                          WorkDetailBreadcrumbs(
-                            segments: List.of(_currentPathSegments),
-                            entryCount: currentEntries.length,
-                            i18n: i18n,
-                            onNavigate: _navigateToBreadcrumbIndex,
+                        if (_currentPathSegments.isEmpty)
+                          SizedBox(
+                            height: breadcrumbBarHeight,
+                            child: Align(
+                              alignment: Alignment.centerLeft,
+                              child: WorkDetailBreadcrumbs(
+                                segments: List.of(_currentPathSegments),
+                                entryCount: currentEntries.length,
+                                i18n: i18n,
+                                onNavigate: _navigateToBreadcrumbIndex,
+                              ),
+                            ),
                           ),
-                        ],
                       ],
                     ),
                   ),
@@ -2172,10 +2451,7 @@ class _WorkDetailPageState extends ConsumerState<WorkDetailPage>
                       language: i18n.language,
                       surfaceColor: cs.surface,
                       borderColor: cs.outlineVariant.withValues(alpha: 0.35),
-                      height: math.max(
-                        44.0,
-                        MediaQuery.textScalerOf(context).scale(20) + 22,
-                      ),
+                      height: breadcrumbBarHeight,
                       onNavigate: _navigateToBreadcrumbIndex,
                     ),
                   ),
@@ -2205,9 +2481,13 @@ class _WorkDetailPageState extends ConsumerState<WorkDetailPage>
                   ),
                 if (isLoading)
                   SliverPadding(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 8,
-                      vertical: 4,
+                    padding: EdgeInsetsDirectional.fromSTEB(
+                      8,
+                      4,
+                      defaultTargetPlatform == TargetPlatform.windows
+                          ? 16
+                          : 8,
+                      4,
                     ),
                     sliver: SliverLayoutBuilder(
                       builder: (context, constraints) => SliverToBoxAdapter(
@@ -2341,8 +2621,12 @@ class _WorkDetailPageState extends ConsumerState<WorkDetailPage>
                   .viewportChanged,
               child: LayoutBuilder(
                 builder: (context, constraints) => Consumer(
-                  builder: (context, ref, _) =>
-                      buildBody(context, ref, constraints.maxWidth),
+                  builder: (context, ref, _) => buildBody(
+                    context,
+                    ref,
+                    constraints.maxWidth,
+                    constraints.maxHeight,
+                  ),
                 ),
               ),
             ),
@@ -2364,30 +2648,28 @@ class _WorkDetailPageState extends ConsumerState<WorkDetailPage>
               trailing: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  AppOverlayIconButton(
-                    buttonKey: ValueKey<String>(
-                      widget.isLocal
-                          ? 'work_detail_download'
-                          : 'asmr_work_detail_download',
+                  if (remote != null &&
+                      remote is! OnlineCatalogWorkDetail) ...[
+                    AppOverlayIconButton(
+                      buttonKey: const ValueKey<String>(
+                        'asmr_work_detail_download',
+                      ),
+                      onPressed: () => remote.download(context),
+                      tooltip: i18n.tr('download'),
+                      icon: const Icon(Icons.download_rounded, size: 20),
                     ),
-                    onPressed: remote == null
-                        ? _handleLocalDownload
-                        : () => remote.download(context),
-                    tooltip: i18n.tr('download'),
-                    icon: const Icon(Icons.download_rounded, size: 20),
-                  ),
-                  const SizedBox(width: 6),
-                  if (widget.isLocal || (remote?.supportsEditInfo ?? false)) ...[
+                    const SizedBox(width: 6),
+                  ],
+                  if (remote?.supportsEditInfo ?? false) ...[
                     AppOverlayIconButton(
                       buttonKey: const ValueKey<String>('work_detail_edit'),
-                      onPressed: widget.isLocal
-                          ? (_localDetail == null ? null : _handleLocalEdit)
-                          : () => unawaited(_handleRemoteEdit(remote!)),
+                      onPressed: () =>
+                          unawaited(_handleRemoteEdit(remote!)),
                       tooltip: i18n.tr('edit'),
                       icon: const Icon(Icons.edit_rounded, size: 20),
                     ),
                     const SizedBox(width: 6),
-                  ] else ...[
+                  ] else if (remote != null) ...[
                     Semantics(
                       toggled: _showDlsiteMetadata,
                       child: AppOverlayIconButton(
@@ -2499,6 +2781,7 @@ class _WorkDetailPageState extends ConsumerState<WorkDetailPage>
               useDefaultCacheWidth: false,
               deferLoadDuringInteraction: true,
               fit: BoxFit.cover,
+              alignment: const Alignment(0, -0.25),
             );
           }
 
@@ -2520,6 +2803,7 @@ class _WorkDetailPageState extends ConsumerState<WorkDetailPage>
             retryDelay: const Duration(seconds: 3),
             maxRetryAttempts: 3,
             fit: BoxFit.cover,
+            alignment: const Alignment(0, -0.25),
             cacheWidth: headerCacheWidth,
             useDefaultCacheWidth: headerCacheWidth != null,
             loadingBuilder: (context) =>
@@ -2575,11 +2859,15 @@ class _WorkDetailPageState extends ConsumerState<WorkDetailPage>
             cacheWidth: headerCacheWidth,
             useDefaultCacheWidth: false,
             fit: BoxFit.cover,
+            alignment: const Alignment(0, -0.25),
           );
         },
       );
     } else {
-      return const LocalCoverImage(fit: BoxFit.cover);
+      return const LocalCoverImage(
+        fit: BoxFit.cover,
+        alignment: Alignment(0, -0.25),
+      );
     }
   }
 
@@ -2643,9 +2931,9 @@ class _WorkDetailBreadcrumbsHeaderDelegate
         ),
       ),
       child: Padding(
-        padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
+        padding: const EdgeInsets.symmetric(horizontal: 16),
         child: Align(
-          alignment: Alignment.topLeft,
+          alignment: Alignment.centerLeft,
           child: WorkDetailBreadcrumbs(
             segments: segments,
             entryCount: entryCount,

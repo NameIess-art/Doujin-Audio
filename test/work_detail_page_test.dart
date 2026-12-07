@@ -2947,11 +2947,11 @@ void main() {
           await _settleDetail(tester);
           expect(
             find.byKey(const ValueKey<String>('work_detail_play')),
-            findsNothing,
+            findsOneWidget,
           );
           expect(
             find.text(fixture.languageProvider.tr('play')),
-            findsOneWidget,
+            findsNWidgets(2),
           );
           expect(find.text(removalLabel), findsOneWidget);
           final removalIcon = tester.element(
@@ -3255,21 +3255,15 @@ void main() {
             of: editButton,
             matching: find.text(fixture.languageProvider.tr('edit')),
           ),
-          findsNothing,
+          findsOneWidget,
         );
-        expect(tester.widget<IconButton>(editButton).tooltip, isNotEmpty);
         final translationButton = find.byKey(
           const ValueKey<String>('work_detail_translation'),
         );
         final downloadButton = find.byKey(
           const ValueKey<String>('work_detail_download'),
         );
-        for (final button in [
-          backButton,
-          downloadButton,
-          editButton,
-          translationButton,
-        ]) {
+        for (final button in [backButton, translationButton]) {
           expect(tester.getSize(button), const Size.square(38));
           final icon = find.descendant(of: button, matching: find.byType(Icon));
           final iconTheme = IconTheme.of(tester.element(icon));
@@ -3284,14 +3278,9 @@ void main() {
         final header = find.byKey(const ValueKey('work_detail_page_header'));
         expect(
           find.descendant(of: header, matching: downloadButton),
-          findsOneWidget,
+          findsNothing,
         );
-        expect(
-          tester.widget<IconButton>(downloadButton).tooltip,
-          fixture.languageProvider.tr('download'),
-        );
-        final downloadRect = tester.getRect(downloadButton);
-        expect(downloadRect.right, lessThan(tester.getRect(editButton).left));
+        expect(find.descendant(of: header, matching: editButton), findsNothing);
         expect(
           find.descendant(
             of: header,
@@ -3326,7 +3315,77 @@ void main() {
         expect(find.text('#Ear Cleaning'), findsOneWidget);
         expect(find.text('#Whisper'), findsOneWidget);
 
-        expect(tester.getRect(downloadButton.hitTestable()), downloadRect);
+        final actionBar = find.byKey(const ValueKey('work_detail_action_bar'));
+        final surface = tester.widget<Material>(
+          find.descendant(of: actionBar, matching: find.byType(Material)).first,
+        );
+        final actionTheme = Theme.of(tester.element(actionBar));
+        final isDark = actionTheme.brightness == Brightness.dark;
+        expect(
+          surface.color,
+          isDark
+              ? actionTheme.colorScheme.surfaceContainerHigh
+              : actionTheme.colorScheme.surfaceContainerLow,
+        );
+        expect(surface.surfaceTintColor, Colors.transparent);
+        expect(surface.elevation, greaterThan(0));
+        final playButton = find.byKey(const ValueKey('work_detail_play'));
+        final actionSegments = [
+          (playButton, Icons.play_arrow_rounded),
+          (downloadButton, Icons.download_rounded),
+          (editButton, Icons.edit_rounded),
+          (
+            find.byKey(const ValueKey('work_detail_open_website')),
+            Icons.open_in_new_rounded,
+          ),
+        ];
+        final first = tester.getRect(playButton.hitTestable());
+        var nextLeft = first.left;
+        for (final (segment, icon) in actionSegments) {
+          final rect = tester.getRect(segment.hitTestable());
+          final label = find.descendant(
+            of: segment,
+            matching: find.byType(Text),
+          );
+          final paragraph = tester.renderObject<RenderParagraph>(label);
+          final iconFinder = find.descendant(
+            of: segment,
+            matching: find.byIcon(icon),
+          );
+          final iconContext = tester.element(iconFinder);
+          final colors = Theme.of(iconContext).colorScheme;
+          expect(tester.widget<Icon>(iconFinder).color, colors.primary);
+          expect(
+            paragraph.text.style?.color,
+            segment == playButton ? colors.primary : colors.onSurface,
+          );
+          expect(rect.top, first.top);
+          expect(rect.height, 42);
+          expect(
+            paragraph.size.width,
+            greaterThanOrEqualTo(paragraph.getMaxIntrinsicWidth(double.infinity)),
+          );
+          expect(tester.getRect(label).width, closeTo(paragraph.size.width, 0.01));
+          expect(
+            tester.getRect(iconFinder).right,
+            lessThan(tester.getRect(label).left),
+          );
+          expect(rect.left, closeTo(nextLeft, 0.01));
+          nextLeft = rect.right;
+        }
+        expect(
+          tester.getSize(actionSegments.last.$1).width,
+          greaterThan(first.width),
+        );
+        expect(nextLeft, closeTo(tester.getRect(actionBar).right, 0.01));
+        expect(
+          find.descendant(of: actionBar, matching: find.byType(VerticalDivider)),
+          findsNWidgets(3),
+        );
+        expect(
+          tester.getRect(actionBar).top,
+          greaterThan(tester.getRect(find.text('#Whisper')).bottom),
+        );
         expect(
           find.byKey(const ValueKey<String>('work_detail_fetch_info')),
           findsNothing,
@@ -3750,18 +3809,37 @@ void main() {
       expect(find.text('#Roleplay'), findsOneWidget);
       expect(find.text('根目录'), findsOneWidget);
 
+      final playButton = find.byKey(const ValueKey('work_detail_play'));
       final downloadButton = find.byKey(
         const ValueKey<String>('asmr_work_detail_download'),
       );
-      expect(tester.getSize(downloadButton), const Size.square(38));
-      expect(
-        tester.getCenter(downloadButton).dy,
-        tester.getCenter(dlsiteButton).dy,
-      );
-      expect(
-        tester.getRect(downloadButton).right,
-        lessThan(tester.getRect(dlsiteButton).left),
-      );
+      final actionBar = find.byKey(const ValueKey('work_detail_action_bar'));
+      final onlineSegments = [
+        playButton,
+        downloadButton,
+        find.byKey(const ValueKey('work_detail_language')),
+        find.byKey(const ValueKey('work_detail_open_website')),
+      ];
+      final first = tester.getRect(playButton);
+      var nextLeft = first.left;
+      for (final segment in onlineSegments) {
+        expect(find.descendant(of: actionBar, matching: segment), findsOneWidget);
+        final rect = tester.getRect(segment);
+        final paragraph = tester.renderObject<RenderParagraph>(
+          find.descendant(of: segment, matching: find.byType(Text)),
+        );
+        expect(
+          paragraph.size.width,
+          greaterThanOrEqualTo(paragraph.getMaxIntrinsicWidth(double.infinity)),
+        );
+        expect(rect.top, first.top);
+        expect(rect.left, closeTo(nextLeft, 0.01));
+        nextLeft = rect.right;
+      }
+      expect(tester.getSize(onlineSegments.last).width, greaterThan(first.width));
+      expect(nextLeft, closeTo(tester.getRect(actionBar).right, 0.01));
+      expect(first.top, greaterThan(tester.getRect(find.text('#Roleplay')).bottom));
+      expect(first.top, greaterThan(tester.getRect(dlsiteButton).bottom));
       expect(
         find.byKey(const ValueKey<String>('work_review_status_marked')),
         findsOneWidget,
@@ -5637,7 +5715,7 @@ void main() {
             buttonRect.left - titleRect.right,
             closeTo(density.horizontal * 2, 0.01),
           );
-          expect(titleRect.left, closeTo(56 + density.horizontal * 2, 0.01));
+          expect(titleRect.left, closeTo(44 + density.horizontal * 2, 0.01));
           expect(tester.takeException(), isNull);
         }
       },

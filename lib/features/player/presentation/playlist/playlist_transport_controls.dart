@@ -2,7 +2,8 @@ import 'dart:async';
 import 'dart:math';
 
 import 'package:flutter/foundation.dart' show ValueListenable;
-import 'package:flutter/gestures.dart' show kPrimaryButton;
+import 'package:flutter/gestures.dart'
+    show PointerDeviceKind, PointerEvent, kPrimaryButton;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -34,6 +35,12 @@ const double playbackSecondaryControlsWidth = 282;
 const double playbackSecondaryControlsVerticalHeight = 286;
 
 class TransportPlaybackControlPanel extends StatelessWidget {
+  static const _portraitSecondaryTopPadding = 8.0;
+  static const portraitHeight =
+      PrimaryPlaybackControls.portraitHeight +
+      _portraitSecondaryTopPadding +
+      PlaybackSecondaryControlSurface.height;
+
   const TransportPlaybackControlPanel({
     super.key,
     required this.session,
@@ -561,6 +568,8 @@ class _PlaybackSecondaryControlsState
   bool _volumeMode = false;
   late bool _verticalBarExpanded;
   bool _verticalBarUserToggled = false;
+  bool _verticalBarHoverExpanded = false;
+  Timer? _verticalBarHoverExit;
   final _volumePreview = ValueNotifier<double?>(null);
 
   @override
@@ -585,12 +594,90 @@ class _PlaybackSecondaryControlsState
   void _toggleVerticalBarExpanded() {
     final next = !_verticalBarExpanded;
     _verticalBarUserToggled = true;
-    setState(() => _verticalBarExpanded = next);
+    _verticalBarHoverExit?.cancel();
+    setState(() {
+      _verticalBarExpanded = next;
+      _verticalBarHoverExpanded = false;
+    });
     unawaited(AppPreferences.setBool(_verticalBarExpandedPrefKey, next));
+  }
+
+  void _keepVerticalBarOpen(PointerEvent event) {
+    if (event.kind == PointerDeviceKind.mouse) _verticalBarHoverExit?.cancel();
+  }
+
+  void _scheduleVerticalBarCollapse(PointerEvent event) {
+    if (event.kind != PointerDeviceKind.mouse || !_verticalBarHoverExpanded) {
+      return;
+    }
+    // The rail exits before its tooltip receives the same mouse movement.
+    _verticalBarHoverExit?.cancel();
+    _verticalBarHoverExit = Timer(Duration.zero, () {
+      setState(() => _verticalBarHoverExpanded = false);
+    });
+  }
+
+  Widget _buildVerticalBarTooltip(String message, Widget button) {
+    if (!TooltipVisibility.of(context)) return button;
+    final theme = Theme.of(context);
+    final tooltipTheme = TooltipTheme.of(context);
+    final dark = theme.brightness == Brightness.dark;
+    final desktop = theme.platform == TargetPlatform.windows;
+    return RawTooltip(
+      semanticsTooltip: message,
+      hoverDelay: tooltipTheme.waitDuration ?? Duration.zero,
+      triggerMode: tooltipTheme.triggerMode ?? TooltipTriggerMode.longPress,
+      enableTapToDismiss: false,
+      positionDelegate: (position) => Offset(
+        max(
+          0,
+          position.target.dx -
+              position.targetSize.width / 2 -
+              position.tooltipSize.width,
+        ),
+        (position.target.dy - position.tooltipSize.height / 2).clamp(
+          0.0,
+          max(0.0, position.overlaySize.height - position.tooltipSize.height),
+        ),
+      ),
+      tooltipBuilder: (context, animation) => MouseRegion(
+        onEnter: _keepVerticalBarOpen,
+        onExit: _scheduleVerticalBarCollapse,
+        child: FadeTransition(
+          opacity: animation,
+          child: Container(
+            constraints: BoxConstraints(minHeight: desktop ? 24 : 32),
+            padding: EdgeInsets.symmetric(
+              horizontal: desktop ? 8 : 16,
+              vertical: 4,
+            ),
+            decoration: BoxDecoration(
+              color: (dark ? Colors.white : Colors.grey.shade700).withValues(
+                alpha: 0.9,
+              ),
+              borderRadius: const BorderRadius.all(Radius.circular(4)),
+            ),
+            child: Center(
+              widthFactor: 1,
+              heightFactor: 1,
+              child: Text(
+                message,
+                style: theme.textTheme.bodyMedium?.copyWith(
+                  color: dark ? Colors.black : Colors.white,
+                  fontSize: desktop ? 12 : 14,
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+      child: button,
+    );
   }
 
   @override
   void dispose() {
+    _verticalBarHoverExit?.cancel();
     final pendingVolume = _volumePreview.value;
     if (pendingVolume != null) {
       UiInteractionCoordinator.instance.cancelThrottledCommit(
@@ -619,6 +706,9 @@ class _PlaybackSecondaryControlsState
     );
 
     final axis = widget.isLandscape ? Axis.vertical : Axis.horizontal;
+    final verticalBarExpanded =
+        _verticalBarExpanded || _verticalBarHoverExpanded;
+    final tooltipBuilder = widget.isLandscape ? _buildVerticalBarTooltip : null;
 
     Widget buildButtonsBar() {
       final buttons = <Widget>[
@@ -626,12 +716,14 @@ class _PlaybackSecondaryControlsState
           session: widget.session,
           playback: widget.playback,
           axis: axis,
+          tooltipBuilder: tooltipBuilder,
         ),
         _SecondaryControlButton(
           key: const ValueKey('session_volume_button_anchor'),
           axis: axis,
           icon: sessionVolumeIcon(_currentVolume),
           tooltip: i18n.tr('volume'),
+          tooltipBuilder: tooltipBuilder,
           onPressed: () {
             setState(() => _volumeMode = true);
           },
@@ -641,6 +733,7 @@ class _PlaybackSecondaryControlsState
           axis: axis,
           icon: Icons.subtitles_rounded,
           tooltip: i18n.tr('subtitles'),
+          tooltipBuilder: tooltipBuilder,
           active: widget.subtitleEnabled && widget.hasSubtitle,
           onPressed: widget.onShowSubtitleMenu,
         ),
@@ -648,6 +741,7 @@ class _PlaybackSecondaryControlsState
           axis: axis,
           icon: Icons.tune_rounded,
           tooltip: i18n.tr('audio_features'),
+          tooltipBuilder: tooltipBuilder,
           active: widget.segmentPanelExpanded,
           onPressed: widget.onOpenFeatures,
         ),
@@ -655,6 +749,7 @@ class _PlaybackSecondaryControlsState
           axis: axis,
           icon: Icons.queue_music_rounded,
           tooltip: i18n.tr('switch_audio'),
+          tooltipBuilder: tooltipBuilder,
           onPressed: widget.hasSiblings ? widget.onShowTrackSwitcher : null,
         ),
         _SecondaryControlButton(
@@ -662,6 +757,7 @@ class _PlaybackSecondaryControlsState
           axis: axis,
           icon: Icons.info_outline_rounded,
           tooltip: i18n.tr('audio_detail'),
+          tooltipBuilder: tooltipBuilder,
           onPressed: widget.onShowWorkDetail,
         ),
       ];
@@ -679,11 +775,11 @@ class _PlaybackSecondaryControlsState
                   duration: disableAnimations
                       ? Duration.zero
                       : kAppMotionStandard,
-                  curve: _verticalBarExpanded
+                  curve: verticalBarExpanded
                       ? kAppSpringCurve
                       : Curves.easeOutCubic,
                   alignment: Alignment.bottomCenter,
-                  child: _verticalBarExpanded
+                  child: verticalBarExpanded
                       ? SingleChildScrollView(
                           key: const ValueKey(
                             'playback_secondary_controls_vertical_scroll',
@@ -704,18 +800,27 @@ class _PlaybackSecondaryControlsState
                 ),
               ),
               _buildSecondaryControlSlot(
-                _SecondaryControlButton(
-                  buttonKey: const ValueKey(
-                    'session_secondary_controls_toggle_button',
+                MouseRegion(
+                  onEnter: (event) {
+                    if (event.kind == PointerDeviceKind.mouse &&
+                        !verticalBarExpanded) {
+                      setState(() => _verticalBarHoverExpanded = true);
+                    }
+                  },
+                  child: _SecondaryControlButton(
+                    buttonKey: const ValueKey(
+                      'session_secondary_controls_toggle_button',
+                    ),
+                    axis: Axis.vertical,
+                    icon: Icons.keyboard_arrow_down_rounded,
+                    iconSize: 22,
+                    iconTurns: verticalBarExpanded ? 0.0 : 0.5,
+                    tooltipBuilder: _buildVerticalBarTooltip,
+                    tooltip: _verticalBarExpanded
+                        ? i18n.tr('collapse')
+                        : i18n.tr('expand'),
+                    onPressed: _toggleVerticalBarExpanded,
                   ),
-                  axis: Axis.vertical,
-                  icon: Icons.keyboard_arrow_down_rounded,
-                  iconSize: 22,
-                  iconTurns: _verticalBarExpanded ? 0.0 : 0.5,
-                  tooltip: _verticalBarExpanded
-                      ? i18n.tr('collapse')
-                      : i18n.tr('expand'),
-                  onPressed: _toggleVerticalBarExpanded,
                 ),
                 axis: Axis.vertical,
               ),
@@ -782,12 +887,25 @@ class _PlaybackSecondaryControlsState
       return SizedBox(
         key: const ValueKey('playback_secondary_controls'),
         width: PlaybackSecondaryControlSurface.height,
-        child: capsule,
+        child: MouseRegion(
+          onEnter: _keepVerticalBarOpen,
+          onExit: _scheduleVerticalBarCollapse,
+          child: ScrollConfiguration(
+            behavior: ScrollConfiguration.of(
+              context,
+            ).copyWith(scrollbars: false),
+            child: capsule,
+          ),
+        ),
       );
     }
 
     return Padding(
-      padding: const EdgeInsets.only(top: 8, left: 4, right: 4),
+      padding: const EdgeInsets.only(
+        top: TransportPlaybackControlPanel._portraitSecondaryTopPadding,
+        left: 4,
+        right: 4,
+      ),
       child: SizedBox(
         key: const ValueKey('playback_secondary_controls'),
         width: playbackSecondaryControlsWidth,
@@ -1424,6 +1542,7 @@ class _SecondaryControlButton extends StatelessWidget {
     this.iconSize = 20,
     this.iconTurns,
     required this.tooltip,
+    this.tooltipBuilder,
     this.active = false,
     this.foregroundColor,
     this.onPressed,
@@ -1435,6 +1554,7 @@ class _SecondaryControlButton extends StatelessWidget {
   final double iconSize;
   final double? iconTurns;
   final String tooltip;
+  final Widget Function(String message, Widget button)? tooltipBuilder;
   final bool active;
   final Color? foregroundColor;
   final VoidCallback? onPressed;
@@ -1455,11 +1575,11 @@ class _SecondaryControlButton extends StatelessWidget {
             curve: kAppSpringCurve,
             child: Icon(icon, size: iconSize),
           );
-    return IconButton(
+    final button = IconButton(
       key: buttonKey,
       constraints: playbackSecondaryControlButtonConstraintsForAxis(axis),
       padding: EdgeInsets.zero,
-      tooltip: tooltip,
+      tooltip: tooltipBuilder == null ? tooltip : null,
       style: playbackSecondaryControlButtonStyle(
         axis: axis,
         backgroundColor: active
@@ -1484,6 +1604,7 @@ class _SecondaryControlButton extends StatelessWidget {
           : null,
       icon: iconWidget,
     );
+    return tooltipBuilder?.call(tooltip, button) ?? button;
   }
 }
 

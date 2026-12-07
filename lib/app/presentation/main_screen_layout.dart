@@ -395,9 +395,6 @@ extension _MainScreenLayout on _MainScreenState {
       playbackGeometryKey: _desktopPlaybackGeometryKey,
       onReportPlaybackRect: _reportDesktopPlaybackRect,
       pageDragPosition: _pageDragPosition,
-      onShowShortcuts: defaultTargetPlatform == TargetPlatform.windows
-          ? () => unawaited(GlobalShortcuts.showHelp(context, ref))
-          : null,
     );
   }
 

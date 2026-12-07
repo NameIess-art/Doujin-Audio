@@ -262,6 +262,7 @@ void main() {
         double max = 240,
         double min = 120,
         double bar = 44,
+        double overlayClearance = 0,
         ValueChanged<String>? onCopy,
         Widget? subtitleStatus,
       }) => WorkDetailHeaderDelegate(
@@ -269,6 +270,7 @@ void main() {
         coverMaxHeight: max,
         coverMinHeight: min,
         rjBarHeight: bar,
+        topOverlayClearance: overlayClearance,
         title: 'Title',
         rjCode: 'RJ123456',
         circleName: 'Circle',
@@ -284,6 +286,7 @@ void main() {
       expect(header(max: 280).shouldRebuild(original), isTrue);
       expect(header(min: 100).shouldRebuild(original), isTrue);
       expect(header(bar: 48).shouldRebuild(original), isTrue);
+      expect(header(overlayClearance: 48).shouldRebuild(original), isTrue);
       expect(header(onCopy: (_) {}).shouldRebuild(original), isTrue);
       expect(
         header(subtitleStatus: const Text('Subtitles')).shouldRebuild(original),

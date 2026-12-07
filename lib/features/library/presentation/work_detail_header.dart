@@ -17,6 +17,8 @@ class WorkDetailHeaderDelegate extends SliverPersistentHeaderDelegate {
     required this.accentColor,
     required this.surfaceColor,
     required this.onCopyMetadata,
+    this.rjMaxWidth = double.infinity,
+    this.topOverlayClearance = 0.0,
     this.subtitleStatus,
   });
 
@@ -31,6 +33,8 @@ class WorkDetailHeaderDelegate extends SliverPersistentHeaderDelegate {
   final Color accentColor;
   final Color surfaceColor;
   final ValueChanged<String> onCopyMetadata;
+  final double rjMaxWidth;
+  final double topOverlayClearance;
   final Widget? subtitleStatus;
 
   // Reuse text and metadata while the sliver only changes cover geometry.
@@ -47,11 +51,12 @@ class WorkDetailHeaderDelegate extends SliverPersistentHeaderDelegate {
         begin: Alignment.topCenter,
         end: Alignment.bottomCenter,
         colors: [
-          Colors.black.withValues(alpha: 0.35 * 0.9),
+          Colors.black.withValues(alpha: 0.56),
+          Colors.black.withValues(alpha: 0.14),
           Colors.transparent,
-          Colors.black.withValues(alpha: 0.85 * 0.9),
+          Colors.black.withValues(alpha: 0.84),
         ],
-        stops: const [0.0, 0.4, 1.0],
+        stops: const [0.0, 0.24, 0.46, 1.0],
       ),
     ),
   );
@@ -118,21 +123,26 @@ class WorkDetailHeaderDelegate extends SliverPersistentHeaderDelegate {
       child: Row(
         children: [
           if (rjCode.isNotEmpty) ...[
-            Semantics(
-              button: true,
-              label: rjCode,
-              child: ElementActionMenu(
-                value: rjCode,
-                onCopy: () => onCopyMetadata(rjCode),
-                child: AppTextLink(
-                  key: const ValueKey<String>('work_detail_rj_copy'),
-                  onTap: () => onCopyMetadata(rjCode),
-                  label: rjCode,
-                  padding: const EdgeInsets.symmetric(vertical: 2),
-                  style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                    fontWeight: FontWeight.bold,
-                    fontSize: 13,
-                    color: accentColor,
+            ConstrainedBox(
+              constraints: BoxConstraints(maxWidth: rjMaxWidth),
+              child: Semantics(
+                button: true,
+                label: rjCode,
+                child: ElementActionMenu(
+                  value: rjCode,
+                  onCopy: () => onCopyMetadata(rjCode),
+                  child: AppTextLink(
+                    key: const ValueKey<String>('work_detail_rj_copy'),
+                    onTap: () => onCopyMetadata(rjCode),
+                    label: rjCode,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    padding: const EdgeInsets.symmetric(vertical: 2),
+                    style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                      fontWeight: FontWeight.bold,
+                      fontSize: 13,
+                      color: accentColor,
+                    ),
                   ),
                 ),
               ),
@@ -261,8 +271,29 @@ class WorkDetailHeaderDelegate extends SliverPersistentHeaderDelegate {
                   coverWidget,
                   // Gradient overlay
                   _coverGradient,
-                  // Work title (max 3 lines) at the bottom of the cover
-                  Positioned(left: 16, right: 16, bottom: 10, child: _title),
+                  // Work title (max 3 lines) at the bottom of the cover.
+                  // Clip below the top overlay bar so large text scales or
+                  // compact collapse heights never paint over header buttons
+                  // while preserving zero title relayout during scroll.
+                  Positioned(
+                    top: topSafeArea + topOverlayClearance,
+                    left: 0,
+                    right: 0,
+                    bottom: 0,
+                    child: ClipRect(
+                      child: Stack(
+                        fit: StackFit.expand,
+                        children: [
+                          Positioned(
+                            left: 16,
+                            right: 16,
+                            bottom: 10,
+                            child: _title,
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
                 ],
               ),
             ),
@@ -279,6 +310,8 @@ class WorkDetailHeaderDelegate extends SliverPersistentHeaderDelegate {
         oldDelegate.coverMinHeight != coverMinHeight ||
         oldDelegate.rjBarHeight != rjBarHeight ||
         oldDelegate.onCopyMetadata != onCopyMetadata ||
+        oldDelegate.rjMaxWidth != rjMaxWidth ||
+        oldDelegate.topOverlayClearance != topOverlayClearance ||
         oldDelegate.title != title ||
         oldDelegate.rjCode != rjCode ||
         oldDelegate.circleName != circleName ||

@@ -202,7 +202,7 @@ class GlobalShortcuts extends ConsumerWidget {
         !alt &&
         key == LogicalKeyboardKey.f1) {
       if (!_isHelpOpen) {
-        unawaited(showHelp(routeContext, ref));
+        unawaited(_showHelp(routeContext, ref));
       }
       return KeyEventResult.handled;
     }
@@ -287,7 +287,7 @@ class GlobalShortcuts extends ConsumerWidget {
 
   static bool _isHelpOpen = false;
 
-  static Future<void> showHelp(BuildContext context, WidgetRef ref) async {
+  static Future<void> _showHelp(BuildContext context, WidgetRef ref) async {
     if (_isHelpOpen) return;
     _isHelpOpen = true;
     final i18n = ref.read(appLanguageProviderInstanceProvider);
@@ -297,6 +297,9 @@ class GlobalShortcuts extends ConsumerWidget {
         maxWidth: 680,
         builder: (context) {
           final theme = Theme.of(context);
+          final sectionTitleStyle = theme.textTheme.titleSmall?.copyWith(
+            color: theme.colorScheme.primary,
+          );
           void closeHelp() {
             if (readAppRoute(context)?.isCurrent == true) {
               Navigator.of(context).pop();
@@ -368,7 +371,7 @@ class GlobalShortcuts extends ConsumerWidget {
                     children: [
                       Text(
                         i18n.tr('keyboard_shortcuts_local'),
-                        style: theme.textTheme.titleSmall,
+                        style: sectionTitleStyle,
                       ),
                       const SizedBox(height: 4),
                       table([
@@ -394,7 +397,7 @@ class GlobalShortcuts extends ConsumerWidget {
                       const SizedBox(height: 16),
                       Text(
                         i18n.tr('keyboard_shortcuts_global'),
-                        style: theme.textTheme.titleSmall,
+                        style: sectionTitleStyle,
                       ),
                       const SizedBox(height: 4),
                       Consumer(

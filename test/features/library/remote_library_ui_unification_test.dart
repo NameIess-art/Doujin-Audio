@@ -14,6 +14,7 @@ import 'package:doujin_audio/core/persistence/app_database.dart';
 import 'package:doujin_audio/core/persistence/app_preferences.dart';
 import 'package:doujin_audio/core/persistence/json_document_store.dart';
 import 'package:doujin_audio/core/ui/undoable_removal_service.dart';
+import 'package:doujin_audio/core/widgets/app_buttons.dart';
 import 'package:doujin_audio/core/widgets/app_entry_ink_well.dart';
 import 'package:doujin_audio/core/widgets/app_feedback.dart';
 import 'package:doujin_audio/core/widgets/async_cover_image.dart';
@@ -54,6 +55,7 @@ import 'package:doujin_audio/features/settings/presentation/settings_providers.d
 import 'package:doujin_audio/infrastructure/sqlite/sqlite_cross_platform_sync_repository.dart';
 import 'package:doujin_audio/infrastructure/sqlite/sqlite_library_repository.dart';
 import 'package:flutter/foundation.dart' show defaultTargetPlatform;
+import 'package:flutter/gestures.dart' show PointerDeviceKind;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -1194,6 +1196,12 @@ void main() {
                         topRowTrailing: const HeaderFloatingButton(
                           child: LibrarySourceMenuButton(),
                         ),
+                        trailing: HeaderFloatingButton(
+                          child: IconButton(
+                            onPressed: () {},
+                            icon: const Icon(Icons.sort_rounded),
+                          ),
+                        ),
                       ),
                       Expanded(
                         child: ListView(
@@ -1235,6 +1243,75 @@ void main() {
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
 
+      final sourceButton = find.byKey(
+        const ValueKey<String>('library_source_menu_button'),
+      );
+      final sortButton = find.widgetWithIcon(IconButton, Icons.sort_rounded);
+      final sourceTooltipLabel = find.text(
+        i18n.tr('remote_source_manage'),
+        findRichText: true,
+      );
+      Future<void> expectIconHover(
+        Finder button,
+        IconData icon,
+        Color restingColor,
+        Color hoverColor,
+      ) async {
+        final glyph = find.descendant(of: button, matching: find.byIcon(icon));
+        Color? color() => tester
+            .widget<RichText>(
+              find.descendant(of: glyph, matching: find.byType(RichText)),
+            )
+            .text
+            .style
+            ?.color;
+        final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+        await mouse.addPointer(location: Offset.zero);
+        try {
+          expect(color(), restingColor);
+          await mouse.moveTo(tester.getCenter(button));
+          await tester.pumpAndSettle();
+          expect(color(), hoverColor);
+          if (button == sourceButton) {
+            await tester.pump(const Duration(milliseconds: 600));
+            await tester.pumpAndSettle();
+            expect(sourceTooltipLabel, findsOneWidget);
+            final tooltip = find
+                .ancestor(
+                  of: sourceTooltipLabel,
+                  matching: find.byType(FadeTransition),
+                )
+                .first;
+            expect(
+              tester.getTopLeft(tooltip).dy,
+              greaterThan(tester.getBottomLeft(sortButton).dy),
+            );
+          }
+          await mouse.moveTo(Offset.zero);
+          await tester.pumpAndSettle();
+          expect(color(), restingColor);
+          expect(sourceTooltipLabel, findsNothing);
+        } finally {
+          await mouse.removePointer();
+        }
+      }
+
+      final colors = themeProvider.darkTheme.colorScheme;
+      if (defaultTargetPlatform == TargetPlatform.windows) {
+        await expectIconHover(
+          sortButton,
+          Icons.sort_rounded,
+          colors.onSurface,
+          colors.primary,
+        );
+        await expectIconHover(
+          sourceButton,
+          Icons.dns_rounded,
+          colors.onSurface,
+          colors.primary,
+        );
+      }
+
       // Verify unified card widgets match Local Library RootFolderCardContent.
       expect(find.byType(CoverArtworkFrame), findsOneWidget);
       expect(find.byType(DurationOverlay), findsOneWidget);
@@ -1258,6 +1335,14 @@ void main() {
       expect(tester.takeException(), isNull);
       expect(controller.selectedSource?.id, source.id);
       expect(find.text('1个作品 1首音频'), findsOneWidget);
+      if (defaultTargetPlatform == TargetPlatform.windows) {
+        await expectIconHover(
+          sourceButton,
+          Icons.desktop_windows_rounded,
+          colors.primary,
+          appAccentFeedbackColor(colors, colors.primary),
+        );
+      }
 
       // Open the source menu while 'pc' is selected: verify there is NO standalone
       // "同步进度" item, and verify the edit dialog opens cleanly without layout errors.
@@ -1345,6 +1430,10 @@ void main() {
       );
       expect(cardInkWell.onTap, isNull);
     },
+    variant: const TargetPlatformVariant({
+      TargetPlatform.android,
+      TargetPlatform.windows,
+    }),
   );
 
   testWidgets(
@@ -1444,7 +1533,7 @@ void main() {
                         i18n: i18n,
                         selectedCount: selectedIds.length,
                         allSelected: selectedIds.length == 1,
-                        onToggleSelectAll: () {},
+                        onSelectAll: () {},
                         onEditInfo: () {},
                         onAddToPlaylist: () {},
                         onCompleteMetadata: () {},
@@ -2329,6 +2418,25 @@ void main() {
       }
       expect(remoteBItem, findsOneWidget);
       await tester.pump(const Duration(milliseconds: 300));
+
+      await tester.longPress(remoteBItem);
+      await pumpUntilFound(
+        tester,
+        find.byKey(const ValueKey('library_batch_selection_header')),
+      );
+      final deselectAll = find.byKey(
+        const ValueKey('library_batch_select_all_button'),
+      );
+      expect(
+        tester.widget<IconButton>(deselectAll).tooltip,
+        fixture!.languageProvider.tr('deselect_all'),
+      );
+      await tester.tap(deselectAll);
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('library_batch_selection_header')),
+        findsNothing,
+      );
 
       remoteController!.selectSource(null);
       await tester.pump();

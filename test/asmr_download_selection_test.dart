@@ -99,7 +99,6 @@ void main() {
         ),
       ]);
       const mp3 = AsmrDownloadFileGroup.mp3;
-      const all = AsmrDownloadFileGroup.all;
 
       model.togglePath('Root/First.MP3', true);
       expect(model.groupSelection(mp3), isFalse);
@@ -133,11 +132,11 @@ void main() {
       expect(model.selectedSummary().hasUnknownSize, isTrue);
       expect(model.stateForPath('Root'), isNull);
 
-      model.toggleGroup(all);
-      expect(model.groupSelection(all), isTrue);
+      model.togglePath('Root', true);
+      expect(model.stateForPath('Root'), isTrue);
       expect(model.stateForPath('Root/Disc'), isTrue);
       expect(model.selectedDownloadRoots().single.relativePath, 'Root');
-      model.toggleGroup(all);
+      model.togglePath('Root', false);
       expect(model.stateForPath('Root'), isFalse);
       expect(model.selectedSummary().leafCount, 0);
     },
@@ -152,13 +151,13 @@ void main() {
     ]);
     expect(model.rootNodes.single.hasUnknownSize, isTrue);
     expect(model.selectedHasUnknownSize(), isFalse);
-    model.selectAll();
+    model.togglePath('Disc', true);
     expect(model.selectedHasUnknownSize(), isTrue);
     expect(model.selectedTotalSizeBytes(), 1024);
     model.togglePath('Disc/unknown.m4a', false);
     expect(model.selectedHasUnknownSize(), isFalse);
     expect(model.selectedLeafCount(), 1);
-    model.clearAll();
+    model.togglePath('Disc', false);
     expect(model.selectedHasUnknownSize(), isFalse);
   });
 
@@ -255,12 +254,12 @@ void main() {
       expect(root.children[0].totalSizeBytes, 512);
       expect(root.children[1].totalSizeBytes, 2048);
       expect(root.children[2].totalSizeBytes, 0);
-      model.selectAll();
+      model.togglePath('Root', true);
       expect(model.selectedTotalSizeBytes(), 2560);
       model.togglePath('Root/Nested/Cover', false);
       expect(model.selectedTotalSizeBytes(), 512);
       expect(root.totalSizeBytes, 2560);
-      model.clearAll();
+      model.togglePath('Root', false);
       expect(model.selectedTotalSizeBytes(), 0);
       expect(root.totalSizeBytes, 2560);
     },
@@ -287,7 +286,8 @@ void main() {
           ),
         ],
       );
-      final model = AsmrDownloadSelectionModel([root])..selectAll();
+      final model = AsmrDownloadSelectionModel([root])
+        ..togglePath('Root', true);
 
       expect(model.selectedLeafCount(), 2000);
       final initialReads = folderReads;
@@ -304,13 +304,13 @@ void main() {
       expect(model.selectedLeafCount(), 2000);
       expect(folderReads, initialReads);
 
-      model.clearAll();
+      model.togglePath('Root', false);
       expect(model.selectedLeafCount(), 0);
       model.togglePath('Root/Empty', true);
       expect(model.selectedLeafCount(), 0);
       model.togglePath('Root/0.mp3', true);
       expect(model.selectedLeafCount(), 1);
-      model.selectAll();
+      model.togglePath('Root', true);
       expect(model.selectedLeafCount(), 2000);
       expect(folderReads, initialReads);
     },

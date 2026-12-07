@@ -8,6 +8,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:doujin_audio/core/widgets/app_feedback.dart';
 import 'package:doujin_audio/core/widgets/app_search_page.dart';
+import 'package:doujin_audio/core/media/audio_detail.dart';
 import 'package:doujin_audio/core/media/search_query_utils.dart';
 
 void main() {
@@ -99,7 +100,9 @@ void main() {
                         'search_has_no_subtitle' => '无',
                         'search_minimum_rating' => '最低评分',
                         'search_listen_status' => '收听状态',
+                        'work_status_marked' => '想听',
                         'search_minimum_user_rating' => '最低个人评分',
+                        'work_user_rating_stars' => '{count} 星',
                         'search_duration_range' => '时长区间',
                         'search_release_range' => '发售区间',
                         _ => key,
@@ -129,6 +132,10 @@ void main() {
           find.descendant(of: toggle, matching: find.byIcon(icon));
       final subtitle = find.byKey(const ValueKey('search_subtitle_filter'));
       final rating = find.byKey(const ValueKey('search_minimum_rating'));
+      final listenStatus = find.byKey(const ValueKey('search_listen_status'));
+      final userRating = find.byKey(
+        const ValueKey('search_minimum_user_rating'),
+      );
       final minDuration = find.byKey(const ValueKey('search_minimum_duration'));
       final maxDuration = find.byKey(const ValueKey('search_maximum_duration'));
       final firstDate = find.byKey(const ValueKey('search_first_release'));
@@ -147,6 +154,36 @@ void main() {
       await tester.tap(toggle);
       await tester.pumpAndSettle();
       expect(arrow(Icons.expand_less_rounded), findsOneWidget);
+      for (final width in [640.0, 320.0, 360.0]) {
+        await tester.binding.setSurfaceSize(Size(width, 700));
+        await tester.pumpAndSettle();
+        expect(
+          tester.getCenter(subtitle).dy,
+          tester.getCenter(listenStatus).dy,
+        );
+        expect(tester.getCenter(rating).dy, tester.getCenter(userRating).dy);
+        expect(
+          tester.getCenter(subtitle).dy,
+          lessThan(tester.getCenter(rating).dy),
+        );
+        expect(
+          tester.getCenter(subtitle).dx,
+          lessThan(tester.getCenter(listenStatus).dx),
+        );
+        expect(
+          tester.getCenter(rating).dx,
+          lessThan(tester.getCenter(userRating).dx),
+        );
+        expect(
+          tester.getTopLeft(find.text('最低个人评分')).dx,
+          tester.getTopLeft(find.text('收听状态')).dx,
+        );
+        expect(
+          tester.getCenter(userRating).dx,
+          tester.getCenter(listenStatus).dx,
+        );
+        expect(tester.takeException(), isNull);
+      }
       expect(
         tester.getCenter(rating).dy,
         lessThan(tester.getCenter(minDuration).dy),
@@ -273,6 +310,12 @@ void main() {
       expect(haptics, isEmpty);
       AppInteractionFeedback.hapticFeedbackEnabled = previousHaptics;
       expect(find.byType(Dialog), findsNothing);
+
+      await scroll(listenStatus, delta);
+      expect(filters.listenStatus, WorkListenStatus.marked);
+      await scroll(userRating, delta);
+      expect(filters.minimumUserRating, 1);
+      expect(filters.minimumRating, 0.3);
 
       await tester.tap(minDuration);
       await tester.pumpAndSettle();

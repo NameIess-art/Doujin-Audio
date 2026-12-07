@@ -3,9 +3,9 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
-import '../../core/widgets/app_buttons.dart';
 import '../../core/widgets/app_feedback.dart';
 import '../../core/widgets/app_search_page.dart';
+import '../../core/widgets/app_tap_highlight.dart';
 import '../../core/widgets/app_transitions.dart';
 import '../../core/widgets/unified_popup_menu.dart';
 import '../../features/asmr/presentation/asmr_tab.dart';
@@ -114,27 +114,16 @@ class ElementActionMenu extends StatelessWidget {
             AppDesignTokens.of(context).radiusSmall,
           ),
         );
-    final theme = Theme.of(context);
-    final Widget content;
-    if (theme.platform != TargetPlatform.windows) {
-      content = child;
-    } else if (_isWorkCard) {
-      content = _WorkCardElementHover(
-        shape: resolvedShape,
-        color: appHoverTint(theme.colorScheme),
-        child: child,
-      );
-    } else {
-      content = MouseRegion(
-        cursor: SystemMouseCursors.contextMenu,
-        child: child,
-      );
-    }
+    final content =
+        !_isWorkCard && Theme.of(context).platform == TargetPlatform.windows
+        ? MouseRegion(cursor: SystemMouseCursors.contextMenu, child: child)
+        : child;
     return UnifiedContextMenuRegion(
       key: ValueKey(value),
       shape: resolvedShape,
       skipTraversal: true,
       openOnAndroidLongPress: true,
+      highlightPointer: _isWorkCard,
       buildEntries: () => [
         for (final action in _ElementAction.values)
           UnifiedMenuEntry.action(
@@ -145,41 +134,7 @@ class ElementActionMenu extends StatelessWidget {
             icon: action.icon,
           ),
       ],
-      child: content,
-    );
-  }
-}
-
-class _WorkCardElementHover extends StatefulWidget {
-  const _WorkCardElementHover({
-    required this.shape,
-    required this.color,
-    required this.child,
-  });
-
-  final ShapeBorder shape;
-  final Color color;
-  final Widget child;
-
-  @override
-  State<_WorkCardElementHover> createState() => _WorkCardElementHoverState();
-}
-
-class _WorkCardElementHoverState extends State<_WorkCardElementHover> {
-  bool _hovered = false;
-
-  @override
-  Widget build(BuildContext context) {
-    return MouseRegion(
-      cursor: SystemMouseCursors.contextMenu,
-      onEnter: (_) => setState(() => _hovered = true),
-      onExit: (_) => setState(() => _hovered = false),
-      child: DecoratedBox(
-        decoration: _hovered
-            ? ShapeDecoration(color: widget.color, shape: widget.shape)
-            : const BoxDecoration(),
-        child: widget.child,
-      ),
+      child: _isWorkCard ? ExcludeParentEntrySplash(child: content) : content,
     );
   }
 }

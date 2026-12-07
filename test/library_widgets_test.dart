@@ -773,17 +773,23 @@ void main() {
 
       final isWindows = defaultTargetPlatform == TargetPlatform.windows;
       if (isWindows) {
-        await tester.tap(
-          second,
+        final rightClick = await tester.startGesture(
+          tester.getCenter(second),
           kind: PointerDeviceKind.mouse,
           buttons: kSecondaryMouseButton,
         );
+        await tester.pump(kPressTimeout + const Duration(milliseconds: 50));
+        await rightClick.up();
       } else {
         await tester.longPress(second);
       }
       await tester.pumpAndSettle();
       final copy = find.text('Copy');
       expect(copy, findsOneWidget);
+      expect(
+        find.text(fixture.languageProvider.tr('select_multiple')),
+        findsNothing,
+      );
       expect(held, isEmpty);
       await tester.tapAt(
         tester.getBottomRight(find.byType(Scaffold).first) -
@@ -3403,8 +3409,16 @@ void main() {
       tester.getRect(searchFolder).top - tester.getRect(batchHeader).bottom,
       AppPageHeaderMetrics.firstContentSpacing,
     );
-    await tester.tap(exitSelection);
+    final deselectAll = find.byKey(
+      const ValueKey('library_search_batch_select_all_button'),
+    );
+    expect(
+      tester.widget<IconButton>(deselectAll).tooltip,
+      fixture.languageProvider.tr('deselect_all'),
+    );
+    await tester.tap(deselectAll);
     await pumpAndSettleWithAsync(tester);
+    expect(batchHeader, findsNothing);
     expect(scroll.offset, 0);
     await finishLibraryTest(tester, fixture);
   });
@@ -6483,6 +6497,19 @@ void main() {
         );
         expect(fixture.playback.activeSessions, isEmpty);
         expect(find.byType(WorkDetailPage), findsNothing);
+        final deselectAll = find.byKey(
+          const ValueKey('library_batch_select_all_button'),
+        );
+        expect(
+          tester.widget<IconButton>(deselectAll).tooltip,
+          fixture.languageProvider.tr('deselect_all'),
+        );
+        await tester.tap(deselectAll);
+        await tester.pumpAndSettle();
+        expect(
+          find.byKey(const ValueKey('library_batch_selection_header')),
+          findsNothing,
+        );
         await finishLibraryTest(tester, fixture);
       },
       variant: TargetPlatformVariant.only(TargetPlatform.windows),

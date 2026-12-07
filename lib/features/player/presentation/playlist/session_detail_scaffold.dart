@@ -80,6 +80,10 @@ class _SessionDetailScaffoldState extends ConsumerState<SessionDetailScaffold>
   late final AnimationController _dragResetController;
   Animation<double>? _dragResetAnimation;
   final ValueNotifier<double> _dragOffset = ValueNotifier(0);
+  late final _dragBlur = Animation<double>.fromValueListenable(
+    _dragOffset,
+    transformer: (offset) => offset > 0 ? 1.0 : 0.0,
+  );
   bool _dragThresholdReached = false;
   bool _dragDismissClosing = false;
   bool _dragDismissCanStart = false;
@@ -103,10 +107,8 @@ class _SessionDetailScaffoldState extends ConsumerState<SessionDetailScaffold>
             }
           })
           ..addStatusListener((status) {
-            if ((status == AnimationStatus.completed ||
-                    status == AnimationStatus.dismissed) &&
-                _dragOffset.value == 0 &&
-                mounted) {
+            if (status == AnimationStatus.completed && mounted) {
+              _dragOffset.value = 0;
               _detailRoute?.endInteractiveDismiss();
             }
           });
@@ -225,7 +227,7 @@ class _SessionDetailScaffoldState extends ConsumerState<SessionDetailScaffold>
           _dragDismissInteraction,
         );
       }
-      _detailRoute?.beginInteractiveDismiss();
+      _detailRoute?.beginInteractiveDismiss(_dragBlur);
     }
     final crossed = nextOffset >= _dragDismissThreshold;
     if (crossed != _dragThresholdReached) {
@@ -295,15 +297,10 @@ class _SessionDetailScaffoldState extends ConsumerState<SessionDetailScaffold>
       _detailRoute?.endInteractiveDismiss();
       return;
     }
-    _dragResetAnimation = _dragResetController;
     final spring = SpringDescription.withDampingRatio(
       mass: 1.0,
       stiffness: 520.0,
       ratio: 0.92,
-    );
-    _dragResetController.value = 0;
-    _dragResetAnimation = Tween<double>(begin: 0, end: 1).animate(
-      _dragResetController,
     );
     final normalizedVelocity = start > 0
         ? (-velocity / start).clamp(-8.0, 8.0)
@@ -699,15 +696,12 @@ class _SessionDetailScaffoldState extends ConsumerState<SessionDetailScaffold>
           return Stack(
             fit: StackFit.expand,
             children: [
-              IgnorePointer(
-                child: ColoredBox(
-                  color: Colors.black.withValues(
-                    alpha: effectiveOffset > 0
-                        ? 0.28 * (1.0 - dragFraction)
-                        : 0,
+              if (effectiveOffset > 0)
+                IgnorePointer(
+                  child: ColoredBox(
+                    color: Colors.black.withValues(alpha: 0.28),
                   ),
                 ),
-              ),
               Transform.translate(
                 offset: Offset(0, effectiveOffset),
                 child: Transform.scale(

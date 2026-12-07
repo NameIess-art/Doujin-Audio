@@ -54,105 +54,104 @@ class WorkUserReviewSection extends StatelessWidget {
     final statusHeight =
         MediaQuery.textScalerOf(context).scale(12) *
             (theme.textTheme.bodyMedium?.height ?? 1.4) +
-        12;
+        14;
 
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 10),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          HorizontalEdgeFadeScroll(
-            key: const ValueKey<String>('work_review_status_edge_fade'),
-            builder: (scrollController) => SizedBox(
-              height: statusHeight,
-              child: SingleChildScrollView(
-                key: const ValueKey<String>('work_review_status_scroller'),
-                controller: scrollController,
-                scrollDirection: Axis.horizontal,
-                child: Row(
-                  children: [
-                    for (
-                      var index = 0;
-                      index < WorkListenStatus.values.length;
-                      index++
-                    ) ...[
-                      if (index > 0) const SizedBox(width: 6),
-                      Builder(
-                        builder: (context) {
-                          final status = WorkListenStatus.values[index];
-                          final selected = listenStatus == status;
-                          final label = translate(
-                            workListenStatusTranslationKey(status),
-                          );
-                          return _StatusCapsule(
-                            capsuleKey: ValueKey<String>(
-                              'work_review_status_${status.wireValue}',
-                            ),
-                            status: status,
-                            label: label,
-                            selected: selected,
-                            onTap: () {
-                              unawaited(
-                                AppInteractionFeedback.trigger(
-                                  AppInteractionFeedbackType.selection,
-                                ),
-                              );
-                              onStatusChanged(selected ? null : status);
-                            },
-                          );
-                        },
-                      ),
-                    ],
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        HorizontalEdgeFadeScroll(
+          key: const ValueKey<String>('work_review_status_edge_fade'),
+          builder: (scrollController) => SizedBox(
+            height: statusHeight,
+            child: SingleChildScrollView(
+              key: const ValueKey<String>('work_review_status_scroller'),
+              controller: scrollController,
+              scrollDirection: Axis.horizontal,
+              child: Row(
+                children: [
+                  for (
+                    var index = 0;
+                    index < WorkListenStatus.values.length;
+                    index++
+                  ) ...[
+                    if (index > 0) const SizedBox(width: 6),
+                    Builder(
+                      builder: (context) {
+                        final status = WorkListenStatus.values[index];
+                        final selected = listenStatus == status;
+                        final label = translate(
+                          workListenStatusTranslationKey(status),
+                        );
+                        return _StatusCapsule(
+                          capsuleKey: ValueKey<String>(
+                            'work_review_status_${status.wireValue}',
+                          ),
+                          status: status,
+                          label: label,
+                          selected: selected,
+                          onTap: () {
+                            unawaited(
+                              AppInteractionFeedback.trigger(
+                                AppInteractionFeedbackType.selection,
+                              ),
+                            );
+                            onStatusChanged(selected ? null : status);
+                          },
+                        );
+                      },
+                    ),
                   ],
-                ),
+                ],
               ),
             ),
           ),
-          const SizedBox(height: 6),
-          Row(
-            children: [
-              _InteractiveStarBar(
-                rating: userRating,
-                starSize: 20,
-                keyPrefix: 'work_review_star',
-                onChanged: (next) {
-                  unawaited(
-                    AppInteractionFeedback.trigger(
-                      AppInteractionFeedbackType.selection,
-                    ),
-                  );
-                  onRatingChanged(next);
-                },
-              ),
-              const SizedBox(width: 6),
-              Expanded(
-                child: Text(
-                  userRating == null
-                      ? translate('work_unrated')
-                      : translate(
-                          'work_user_rating_stars',
-                        ).replaceAll('{count}', '$userRating'),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: theme.textTheme.labelMedium?.copyWith(
-                    fontSize: 12,
-                    fontWeight: userRating == null
-                        ? FontWeight.w500
-                        : FontWeight.w700,
-                    color: userRating == null ? cs.onSurfaceVariant : cs.primary,
+        ),
+        const SizedBox(height: 4),
+        Row(
+          children: [
+            _InteractiveStarBar(
+              rating: userRating,
+              starSize: 20,
+              flushStart: true,
+              keyPrefix: 'work_review_star',
+              onChanged: (next) {
+                unawaited(
+                  AppInteractionFeedback.trigger(
+                    AppInteractionFeedbackType.selection,
                   ),
+                );
+                onRatingChanged(next);
+              },
+            ),
+            const SizedBox(width: 6),
+            Expanded(
+              child: Text(
+                userRating == null
+                    ? translate('work_unrated')
+                    : translate(
+                        'work_user_rating_stars',
+                      ).replaceAll('{count}', '$userRating'),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: theme.textTheme.labelMedium?.copyWith(
+                  fontSize: 12,
+                  fontWeight: userRating == null
+                      ? FontWeight.w500
+                      : FontWeight.w700,
+                  color: userRating == null ? cs.onSurfaceVariant : cs.primary,
                 ),
               ),
-              AppEntryInkWell(
+            ),
+            const SizedBox(width: 8),
+            ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 156),
+              child: AppEntryInkWell(
                 key: const ValueKey<String>('work_review_note_button'),
                 onTap: onOpenNoteEditor,
-                borderRadius: BorderRadius.circular(999),
+                borderRadius: BorderRadius.circular(tokens.radiusSmall),
                 child: Padding(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 10,
-                    vertical: 5,
-                  ),
+                  padding: const EdgeInsetsDirectional.fromSTEB(8, 6, 0, 6),
                   child: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
@@ -164,77 +163,81 @@ class WorkUserReviewSection extends StatelessWidget {
                         color: cs.primary,
                       ),
                       const SizedBox(width: 4),
-                      Text(
-                        translate(
-                          hasNote
-                              ? 'work_review_note'
-                              : 'work_write_review_note',
-                        ),
-                        style: theme.textTheme.labelMedium?.copyWith(
-                          fontSize: 12,
-                          fontWeight: FontWeight.w700,
-                          color: cs.primary,
+                      Flexible(
+                        child: Text(
+                          translate(
+                            hasNote
+                                ? 'work_review_note'
+                                : 'work_write_review_note',
+                          ),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: theme.textTheme.labelMedium?.copyWith(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w700,
+                            color: cs.primary,
+                          ),
                         ),
                       ),
                     ],
                   ),
                 ),
               ),
-            ],
-          ),
-          if (hasNote) ...[
-            const SizedBox(height: 6),
-            Builder(
-              builder: (context) {
-                final cardRadius = BorderRadius.circular(tokens.radiusSmall);
-                final noteCard = Material(
-                  color: Colors.transparent,
-                  child: AppEntryInkWell(
-                    key: const ValueKey<String>('work_review_note_card'),
-                    onTap: onOpenNoteEditor,
-                    borderRadius: cardRadius,
-                    child: Ink(
-                      width: double.infinity,
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 12,
-                        vertical: 8,
-                      ),
-                      decoration: BoxDecoration(
-                        color: isDark
-                            ? cs.surfaceContainerHighest.withValues(alpha: 0.42)
-                            : cs.surfaceContainerHigh.withValues(alpha: 0.56),
-                        borderRadius: cardRadius,
-                        border: Border.all(
-                          color: cs.outlineVariant.withValues(
-                            alpha: isDark ? 0.28 : 0.36,
-                          ),
-                          width: 0.8,
+            ),
+          ],
+        ),
+        if (hasNote) ...[
+          const SizedBox(height: 6),
+          Builder(
+            builder: (context) {
+              final cardRadius = BorderRadius.circular(tokens.radiusSmall);
+              final noteCard = Material(
+                color: Colors.transparent,
+                child: AppEntryInkWell(
+                  key: const ValueKey<String>('work_review_note_card'),
+                  onTap: onOpenNoteEditor,
+                  borderRadius: cardRadius,
+                  child: Ink(
+                    width: double.infinity,
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 8,
+                    ),
+                    decoration: BoxDecoration(
+                      color: isDark
+                          ? cs.surfaceContainerHighest.withValues(alpha: 0.42)
+                          : cs.surfaceContainerHigh.withValues(alpha: 0.56),
+                      borderRadius: cardRadius,
+                      border: Border.all(
+                        color: cs.outlineVariant.withValues(
+                          alpha: isDark ? 0.28 : 0.36,
                         ),
+                        width: 0.8,
                       ),
-                      child: Text(
-                        normalizedNote,
-                        maxLines: 3,
-                        overflow: TextOverflow.ellipsis,
-                        style: theme.textTheme.bodySmall?.copyWith(
-                          fontSize: 12.5,
-                          height: 1.45,
-                          color: cs.onSurface,
-                        ),
+                    ),
+                    child: Text(
+                      normalizedNote,
+                      maxLines: 3,
+                      overflow: TextOverflow.ellipsis,
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        fontSize: 12.5,
+                        height: 1.45,
+                        color: cs.onSurface,
                       ),
                     ),
                   ),
-                );
-                return wrapCopyableNote?.call(
-                      context,
-                      normalizedNote,
-                      noteCard,
-                    ) ??
-                    noteCard;
-              },
-            ),
-          ],
+                ),
+              );
+              return wrapCopyableNote?.call(
+                    context,
+                    normalizedNote,
+                    noteCard,
+                  ) ??
+                  noteCard;
+            },
+          ),
         ],
-      ),
+      ],
     );
   }
 }
@@ -527,12 +530,14 @@ class _InteractiveStarBar extends StatelessWidget {
     required this.starSize,
     required this.keyPrefix,
     required this.onChanged,
+    this.flushStart = false,
   });
 
   final int? rating;
   final double starSize;
   final String keyPrefix;
   final ValueChanged<int?> onChanged;
+  final bool flushStart;
 
   @override
   Widget build(BuildContext context) {
@@ -547,7 +552,12 @@ class _InteractiveStarBar extends StatelessWidget {
             onTap: () => onChanged(current == star ? null : star),
             borderRadius: BorderRadius.circular(999),
             child: Padding(
-              padding: const EdgeInsets.all(2),
+              padding: EdgeInsetsDirectional.fromSTEB(
+                flushStart && star == 1 ? 0 : 3,
+                6,
+                3,
+                6,
+              ),
               child: Icon(
                 star <= current
                     ? Icons.star_rounded

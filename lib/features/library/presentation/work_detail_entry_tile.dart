@@ -132,10 +132,13 @@ class _WorkDetailEntryTileState extends State<WorkDetailEntryTile> {
           : (isFolder ? FontWeight.w600 : FontWeight.w500),
       color: isActiveTrack ? widget.accentColor : cs.onSurface,
     );
+    final tokens = AppDesignTokens.of(context);
     final infoStyle = Theme.of(context).textTheme.labelSmall!.copyWith(
-      fontSize: 11,
+      fontSize: 11.5,
       height: 1.2,
-      color: cs.onSurfaceVariant.withValues(alpha: 0.6),
+      color: tokens.highContrast
+          ? cs.onSurfaceVariant
+          : cs.onSurfaceVariant.withValues(alpha: 0.78),
     );
     final fileSize = item.fileSizeBytes;
     final info = <String>[
@@ -156,7 +159,6 @@ class _WorkDetailEntryTileState extends State<WorkDetailEntryTile> {
       WorkEntryType.text => AppDesignTokens.textFileIcon,
       WorkEntryType.image => AppDesignTokens.imageFileIcon,
     };
-    final tokens = AppDesignTokens.of(context);
     final color = switch (item.type) {
       WorkEntryType.folder => tokens.folderColor,
       WorkEntryType.audio => widget.accentColor,
@@ -199,10 +201,12 @@ class _WorkDetailEntryTileState extends State<WorkDetailEntryTile> {
         minVerticalPadding: 4,
         titleAlignment: ListTileTitleAlignment.center,
         horizontalTitleGap: 0,
-        // Make room for the wider thumbnail around the icon's center.
-        minLeadingWidth: 40 + thumbnailOutset,
+        // Make room for the wider thumbnail around the icon's center while
+        // keeping icons aligned with the 16 px page margin inside the list's
+        // 8 px horizontal sliver padding.
+        minLeadingWidth: 36 + thumbnailOutset,
         contentPadding: const EdgeInsetsDirectional.only(
-          start: 16 - thumbnailOutset,
+          start: 8 - thumbnailOutset,
         ),
         shape: _shape,
         selected: isHighlighted,

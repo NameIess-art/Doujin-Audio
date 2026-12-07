@@ -150,17 +150,14 @@ void main() {
             find.byKey(ValueKey('asmr_download_file_group_$name'));
         FilterChip chip(String name) => tester.widget<FilterChip>(group(name));
 
-        final groups = ['all', 'image', 'mp3', 'wav', 'txt', 'pdf'];
+        final groups = ['image', 'mp3', 'wav', 'txt', 'pdf'];
         expect(
           tester.widgetList<FilterChip>(find.byType(FilterChip)).map(
             (chip) => (chip.label as Text).data,
           ),
-          ['全选', '图片', 'mp3', 'wav', 'txt', 'pdf'],
+          ['图片', 'mp3', 'wav', 'txt', 'pdf'],
         );
-        expect(
-          find.byKey(const ValueKey('asmr_download_toggle_select_all')),
-          findsNothing,
-        );
+        expect(group('all'), findsNothing);
         final card = find.byKey(const ValueKey('asmr_download_summary'));
         final destination = find.byKey(
           const ValueKey('asmr_download_destination_path'),
@@ -177,7 +174,7 @@ void main() {
             lessThanOrEqualTo(tester.getTopLeft(destination).dy),
           );
         }
-        final firstPosition = tester.getTopLeft(group('all'));
+        final firstPosition = tester.getTopLeft(group('image'));
         final lastPosition = tester.getTopLeft(group('pdf'));
         expect(
           lastPosition.dy,
@@ -189,7 +186,7 @@ void main() {
           await tester.pumpAndSettle();
           expect(
             tester.getTopLeft(group('pdf')).dy,
-            tester.getTopLeft(group('all')).dy,
+            tester.getTopLeft(group('image')).dy,
           );
           expect(firstRow.hitTestable(), findsOneWidget);
         }
@@ -203,12 +200,11 @@ void main() {
         expect(find.text('Second.MP3'), findsNothing);
         await tester.tap(group('wav'));
         await tester.pumpAndSettle();
-        expect(chip('all').selected, isTrue);
+        expect(chip('wav').selected, isTrue);
         await tester.tap(group('mp3'));
         await tester.pumpAndSettle();
         expect(chip('mp3').selected, isFalse);
         expect(chip('wav').selected, isTrue);
-        expect(chip('all').selected, isFalse);
 
         await tester.tap(_downloadStartButton());
         await tester.pump();

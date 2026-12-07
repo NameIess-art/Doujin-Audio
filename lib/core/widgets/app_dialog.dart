@@ -311,7 +311,12 @@ class _AppOverlayPanelShell extends StatelessWidget {
                     child: AppSolidSurfaceScope(
                       child: Material(
                         type: MaterialType.transparency,
-                        child: child,
+                        child: ScrollConfiguration(
+                          behavior: ScrollConfiguration.of(
+                            context,
+                          ).copyWith(scrollbars: false),
+                          child: child,
+                        ),
                       ),
                     ),
                   ),
@@ -393,7 +398,12 @@ Future<T?> showAppDialog<T>({
                             child: AppSolidSurfaceScope(
                               child: Material(
                                 color: Colors.transparent,
-                                child: Builder(builder: builder),
+                                child: ScrollConfiguration(
+                                  behavior: ScrollConfiguration.of(
+                                    dialogContext,
+                                  ).copyWith(scrollbars: false),
+                                  child: Builder(builder: builder),
+                                ),
                               ),
                             ),
                           ),

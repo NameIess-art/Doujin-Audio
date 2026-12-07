@@ -424,39 +424,22 @@ class _LibraryTabState extends ConsumerState<LibraryTab>
     });
   }
 
-  void _toggleSelectAllRemote(List<RemoteLibraryWork> visibleWorks) {
-    if (visibleWorks.isEmpty) return;
-    final visibleIds = <String>[for (final w in visibleWorks) w.workId];
-    final allSelected = visibleIds.every(_selectedRemoteWorkIds.contains);
-    AppInteractionFeedback.trigger(AppInteractionFeedbackType.selection);
+  void _selectAllRemote(List<RemoteLibraryWork> visibleWorks) {
     setState(() {
-      if (allSelected) {
-        _selectedRemoteWorkIds.clear();
-      } else {
-        _selectedRemoteWorkIds
-          ..clear()
-          ..addAll(visibleIds);
-      }
+      _selectedRemoteWorkIds
+        ..clear()
+        ..addAll(visibleWorks.map((work) => work.workId));
       _selectionVersion.value++;
     });
   }
 
-  void _toggleSelectAllLibrary(List<LibraryNode> tree) {
-    final selectableKeys = <String>[
-      for (final node in tree)
-        if (isSelectableLibraryNode(node)) selectionKeyForLibraryNode(node),
-    ];
-    if (selectableKeys.isEmpty) return;
-    final allSelected = selectableKeys.every(_selectedLibraryPaths.contains);
-    AppInteractionFeedback.trigger(AppInteractionFeedbackType.selection);
+  void _selectAllLibrary(List<LibraryNode> tree) {
     setState(() {
-      if (allSelected) {
-        _selectedLibraryPaths.clear();
-      } else {
-        _selectedLibraryPaths
-          ..clear()
-          ..addAll(selectableKeys);
-      }
+      _selectedLibraryPaths
+        ..clear()
+        ..addAll(
+          tree.where(isSelectableLibraryNode).map(selectionKeyForLibraryNode),
+        );
       _selectionVersion.value++;
     });
   }
@@ -954,6 +937,8 @@ class _LibraryTabState extends ConsumerState<LibraryTab>
               left: 0,
               right: 0,
               child: AppHeaderTransition(
+                // The normal header can reappear while its old copy fades out.
+                key: headerKey,
                 child: _isSelectionMode
                     ? (selectedRemoteSource != null
                           ? Consumer(
@@ -985,11 +970,9 @@ class _LibraryTabState extends ConsumerState<LibraryTab>
                                   i18n: i18n,
                                   selectedCount: selectedWorks.length,
                                   allSelected: allSelected,
-                                  onToggleSelectAll: sortedVisible.isEmpty
+                                  onSelectAll: sortedVisible.isEmpty
                                       ? null
-                                      : () => _toggleSelectAllRemote(
-                                          sortedVisible,
-                                        ),
+                                      : () => _selectAllRemote(sortedVisible),
                                   onEditInfo: selectedWorks.length == 1
                                       ? () {
                                           final work = selectedWorks.single;
@@ -1093,9 +1076,9 @@ class _LibraryTabState extends ConsumerState<LibraryTab>
                                   i18n: i18n,
                                   selectedCount: selectedSelections.length,
                                   allSelected: allSelected,
-                                  onToggleSelectAll: selectableCount == 0
+                                  onSelectAll: selectableCount == 0
                                       ? null
-                                      : () => _toggleSelectAllLibrary(tree),
+                                      : () => _selectAllLibrary(tree),
                                   onEditInfo: selectedSelections.length == 1
                                       ? () {
                                           final target =
@@ -1219,7 +1202,6 @@ class _LibraryTabState extends ConsumerState<LibraryTab>
                                             .toString(),
                                       }));
                           return TopPageHeader(
-                            key: headerKey,
                             icon: selectedRemoteSource == null
                                 ? Icons.library_music_rounded
                                 : (selectedRemoteSource.isLan

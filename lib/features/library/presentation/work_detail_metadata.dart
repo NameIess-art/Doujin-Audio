@@ -5,9 +5,8 @@ import '../../../core/widgets/app_entry_ink_well.dart';
 import '../../../core/widgets/horizontal_edge_fade_scroll.dart';
 import '../../../core/widgets/page_translation_scope.dart';
 
-const double _workMetadataCapsuleRadius = 999;
-const EdgeInsets _workMetadataCapsulePadding = EdgeInsets.symmetric(
-  horizontal: 10,
+const EdgeInsets _workMetadataChipPadding = EdgeInsets.symmetric(
+  horizontal: 9,
   vertical: 4,
 );
 
@@ -44,7 +43,7 @@ class WorkDetailMetadata extends StatelessWidget {
               ),
             ],
           ),
-          const SizedBox(height: 8),
+          const SizedBox(height: 6),
         ],
 
         // Tags row
@@ -56,7 +55,7 @@ class WorkDetailMetadata extends StatelessWidget {
               Expanded(child: _buildTagScroller(context, cs, tags)),
             ],
           ),
-          const SizedBox(height: 10),
+          const SizedBox(height: 8),
         ],
       ],
     );
@@ -68,6 +67,8 @@ class WorkDetailMetadata extends StatelessWidget {
     String voiceActor,
   ) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
+    final tokens = AppDesignTokens.of(context);
+    final chipRadius = BorderRadius.circular(tokens.radiusSmall);
     return Semantics(
       button: true,
       label: voiceActor,
@@ -76,22 +77,26 @@ class WorkDetailMetadata extends StatelessWidget {
         child: ElementActionMenu(
           value: voiceActor,
           onCopy: () => onCopy(voiceActor),
-          shape: const StadiumBorder(),
+          shape: RoundedRectangleBorder(borderRadius: chipRadius),
           child: AppEntryInkWell(
             key: ValueKey<String>('work_detail_voice_actor_$voiceActor'),
             onTap: () => onCopy(voiceActor),
-            borderRadius: BorderRadius.circular(_workMetadataCapsuleRadius),
+            borderRadius: chipRadius,
             child: Ink(
-              padding: _workMetadataCapsulePadding,
+              padding: _workMetadataChipPadding,
               decoration: BoxDecoration(
                 color: cs.secondaryContainer.withValues(
-                  alpha: isDark ? 0.42 : 0.72,
+                  alpha: isDark ? 0.36 : 0.68,
                 ),
-                borderRadius: BorderRadius.circular(_workMetadataCapsuleRadius),
-                border: Border.all(
-                  color: cs.secondary.withValues(alpha: isDark ? 0.34 : 0.24),
-                  width: 0.8,
-                ),
+                borderRadius: chipRadius,
+                border: tokens.highContrast
+                    ? Border.all(
+                        color: cs.secondary.withValues(
+                          alpha: tokens.standardBorderAlpha,
+                        ),
+                        width: 0.8,
+                      )
+                    : null,
               ),
               child: Row(
                 mainAxisSize: MainAxisSize.min,
@@ -126,38 +131,49 @@ class WorkDetailMetadata extends StatelessWidget {
     final displayLabel = tag.startsWith('#') ? tag : '#$tag';
     final value = displayLabel.substring(1);
     final isDark = Theme.of(context).brightness == Brightness.dark;
+    final tokens = AppDesignTokens.of(context);
+    final chipRadius = BorderRadius.circular(tokens.radiusSmall);
 
-    return Material(
-      color: Colors.transparent,
-      child: ElementActionMenu(
-        value: value,
-        onCopy: () => onCopy(value),
-        shape: const StadiumBorder(),
-        child: AppEntryInkWell(
-          key: ValueKey<String>('work_detail_tag_$displayLabel'),
-          onTap: () => onCopy(value),
-          borderRadius: BorderRadius.circular(_workMetadataCapsuleRadius),
-          child: Ink(
-            padding: _workMetadataCapsulePadding,
-            decoration: BoxDecoration(
-              color: isDark
-                  ? cs.surfaceContainerHighest.withValues(alpha: 0.50)
-                  : cs.surfaceContainerHigh.withValues(alpha: 0.60),
-              borderRadius: BorderRadius.circular(_workMetadataCapsuleRadius),
-              border: Border.all(
-                color: cs.outlineVariant.withValues(
-                  alpha: isDark ? 0.25 : 0.35,
-                ),
-                width: 0.8,
+    return Semantics(
+      button: true,
+      label: displayLabel,
+      child: Material(
+        color: Colors.transparent,
+        child: ElementActionMenu(
+          value: value,
+          onCopy: () => onCopy(value),
+          shape: RoundedRectangleBorder(borderRadius: chipRadius),
+          child: AppEntryInkWell(
+            key: ValueKey<String>('work_detail_tag_$displayLabel'),
+            onTap: () => onCopy(value),
+            borderRadius: chipRadius,
+            child: Ink(
+              padding: _workMetadataChipPadding,
+              decoration: BoxDecoration(
+                color: isDark
+                    ? cs.surfaceContainerHighest.withValues(alpha: 0.42)
+                    : cs.surfaceContainerHigh.withValues(alpha: 0.58),
+                borderRadius: chipRadius,
+                border: tokens.highContrast
+                    ? Border.all(
+                        color: cs.outlineVariant.withValues(
+                          alpha: tokens.standardBorderAlpha,
+                        ),
+                        width: 0.8,
+                      )
+                    : null,
               ),
-            ),
-            child: WorkPageTranslationText(
-              value,
-              prefix: '#',
-              style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                fontSize: 12,
-                fontWeight: FontWeight.w500,
-                color: cs.onSurfaceVariant,
+              child: Center(
+                widthFactor: 1,
+                child: WorkPageTranslationText(
+                  value,
+                  prefix: '#',
+                  style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w500,
+                    color: cs.onSurfaceVariant,
+                  ),
+                ),
               ),
             ),
           ),
@@ -205,7 +221,7 @@ class WorkDetailMetadata extends StatelessWidget {
     final lineHeight = Theme.of(context).textTheme.bodyMedium?.height ?? 1.5;
     final height =
         MediaQuery.textScalerOf(context).scale(12) * lineHeight +
-        _workMetadataCapsulePadding.vertical +
+        _workMetadataChipPadding.vertical +
         2;
     return HorizontalEdgeFadeScroll(
       key: ValueKey<String>('work_detail_${keyPrefix}_edge_fade'),
@@ -215,7 +231,7 @@ class WorkDetailMetadata extends StatelessWidget {
           key: ValueKey<String>('work_detail_${keyPrefix}_scroller'),
           controller: scrollController,
           scrollDirection: Axis.horizontal,
-          padding: const EdgeInsets.symmetric(horizontal: 12),
+          padding: EdgeInsets.zero,
           itemCount: items.length,
           itemBuilder: (context, index) => Padding(
             padding: EdgeInsets.only(

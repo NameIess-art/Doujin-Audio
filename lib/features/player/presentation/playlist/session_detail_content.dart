@@ -905,7 +905,6 @@ class SessionDetailContentState extends ConsumerState<SessionDetailContent> {
       segmentPanelExpanded: _segmentPanelExpanded,
       artwork: KeyedSubtree(key: _artworkKey, child: widget.artworkWidget),
       statusIndicators: widget.statusIndicators,
-      isVideo: track?.isVideo == true,
       title: workTitle.replaceAll('\n', ' '),
       circleName: circleName,
       voiceActors: voiceActors,

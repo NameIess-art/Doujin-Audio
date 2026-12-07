@@ -1,6 +1,5 @@
 import 'dart:math';
 
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -162,13 +161,6 @@ class _TimeSegmentPanelState extends State<TimeSegmentPanel> {
         .where((label) => label.id == widget.selectedId)
         .firstOrNull;
     final loopActive = selected != null && selected.id == widget.loopSegmentId;
-    final mediaHeight = MediaQuery.sizeOf(context).height;
-    final isPortrait =
-        defaultTargetPlatform != TargetPlatform.windows &&
-        MediaQuery.orientationOf(context) == Orientation.portrait;
-    final targetHeight = isPortrait
-        ? max(420.0, min(560.0, mediaHeight * 0.54))
-        : max(360.0, mediaHeight * 0.5 - 130.0);
     const pageTopInset = 12.0;
     const panelRadius = BorderRadius.only(
       topLeft: Radius.circular(19),
@@ -256,9 +248,8 @@ class _TimeSegmentPanelState extends State<TimeSegmentPanel> {
         ),
       ],
     );
-    final panel = SizedBox(
+    final panel = SizedBox.expand(
       key: const ValueKey<String>('playback_expanded_control_panel'),
-      height: targetHeight,
       child: AppGlassSurface(
         enabled: AppDesignTokens.of(context).barGlassEnabled,
         backgroundColor: cs.surfaceContainerHigh.withValues(alpha: 0.9),

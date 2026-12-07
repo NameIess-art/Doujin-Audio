@@ -2,18 +2,29 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
+import 'package:doujin_audio/core/app_language.dart';
 import 'package:doujin_audio/core/ui/ui_interaction_coordinator.dart';
+import 'package:doujin_audio/core/media/audio_detail.dart';
+import 'package:doujin_audio/core/media/dlsite_metadata.dart';
+import 'package:doujin_audio/core/media/music_track.dart';
+import 'package:doujin_audio/core/widgets/app_dialog.dart';
+import 'package:doujin_audio/core/widgets/app_entry_ink_well.dart';
 import 'package:doujin_audio/features/asmr/application/asmr_api_service.dart';
 import 'package:doujin_audio/features/asmr/application/asmr_library_controller.dart';
 import 'package:doujin_audio/features/asmr/application/asmr_playback_coordinator.dart';
 import 'package:doujin_audio/features/asmr/domain/asmr_models.dart';
 import 'package:doujin_audio/features/asmr/presentation/asmr_providers.dart';
+import 'package:doujin_audio/features/asmr/presentation/asmr_download_page.dart';
 import 'package:doujin_audio/features/asmr/presentation/asmr_work_detail_sheet.dart';
 import 'package:doujin_audio/features/library/presentation/work_detail_page.dart';
+import 'package:doujin_audio/features/library/application/dlsite_metadata_service.dart';
 import 'package:doujin_audio/features/player/application/playback_session_launcher.dart';
+import 'package:doujin_audio/features/player/domain/playback_mode.dart';
 import 'support/app_runtime_test_fixture.dart';
 import 'support/asmr_controller_test_fixture.dart';
 
@@ -273,7 +284,8 @@ void main() {
       expect(
         api.treeRequests,
         1,
-        reason: 'Prepared directory rows are reused without redundant refreshes.',
+        reason:
+            'Prepared directory rows are reused without redundant refreshes.',
       );
       await tester.pump(const Duration(milliseconds: 500));
       await tester.pump(interaction.idleDelay);
@@ -340,7 +352,7 @@ void main() {
       final audioMore = find.byKey(const ValueKey('work_entry_more_audio.mp3'));
       await tester.tap(audioMore);
       await tester.pumpAndSettle();
-      expect(find.text(fixture.languageProvider.tr('play')), findsOneWidget);
+      expect(find.text(fixture.languageProvider.tr('play')), findsNWidgets(2));
       expect(find.text(fixture.languageProvider.tr('exclude')), findsNothing);
       expect(find.text(fixture.languageProvider.tr('remove')), findsNothing);
       await tester.tap(
@@ -446,6 +458,317 @@ void main() {
   );
 
   testWidgets(
+    'language editions switch the work actions and reset on reopen',
+    (tester) async {
+      await tester.binding.setSurfaceSize(const Size(320, 900));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      SharedPreferences.setMockInitialValues({});
+      final fixture = AppRuntimeWidgetTestFixture();
+      addTearDown(fixture.dispose);
+      final api = _EditionApi();
+      final services = createTestAsmrServices(
+        persistenceRepository: fixture.persistenceRepository,
+        apiService: api,
+      );
+      await tester.runAsync(services.preferencesStore.clearForTest);
+      final controller = AsmrLibraryController(
+        preferencesStore: services.preferencesStore,
+        remoteCatalogService: services.remoteCatalogService,
+        accountSyncService: services.accountSyncService,
+      );
+      addTearDown(controller.dispose);
+      await tester.runAsync(() async {
+        await controller.initializeForVisiblePage();
+        await controller.ensureTrackTree(_originalEdition);
+      });
+      final launcher = _EditionLauncher();
+      final playback = AsmrPlaybackCoordinator(
+        source: controller,
+        launcher: launcher,
+      );
+      const urlChannel = MethodChannel('plugins.flutter.io/url_launcher');
+      final launches = <MethodCall>[];
+      final messenger = tester.binding.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(urlChannel, (call) async {
+        launches.add(call);
+        return true;
+      });
+      addTearDown(() => messenger.setMockMethodCallHandler(urlChannel, null));
+      Widget page() => fixture.build(
+        MediaQuery(
+          data: const MediaQueryData(
+            size: Size(320, 900),
+            textScaler: TextScaler.linear(1.7),
+          ),
+          child: buildAsmrWorkDetailPage(work: _originalEdition),
+        ),
+        overrides: [
+          asmrLibraryControllerProvider.overrideWithValue(controller),
+          asmrPlaybackCoordinatorProvider.overrideWithValue(playback),
+        ],
+      );
+      await tester.pumpWidget(page());
+      await settleIo(tester);
+      final language = find.byKey(const ValueKey('work_detail_language'));
+      final play = find.byKey(const ValueKey('work_detail_play'));
+      final websites = find.byKey(const ValueKey('work_detail_open_website'));
+      final download = find.byKey(const ValueKey('asmr_work_detail_download'));
+      expect(api.infoRequests, isEmpty);
+      expect(find.text('Original disc'), findsOneWidget);
+      final actionBar = find.byKey(const ValueKey('work_detail_action_bar'));
+      final bar = tester.getRect(actionBar);
+      var nextLeft = bar.left;
+      for (final segment in [play, download, language, websites]) {
+        final rect = tester.getRect(segment.hitTestable());
+        final label = find.descendant(of: segment, matching: find.byType(Text));
+        final paragraph = tester.renderObject<RenderParagraph>(label);
+        final labelRect = tester.getRect(label);
+        expect(rect.left, closeTo(nextLeft, 0.01));
+        expect(rect.top, bar.top);
+        expect(rect.bottom, bar.bottom);
+        expect(paragraph.maxLines, 1);
+        expect(paragraph.didExceedMaxLines, isFalse);
+        expect(labelRect.left, greaterThan(rect.left));
+        expect(labelRect.right, lessThan(rect.right));
+        if (segment == websites) {
+          expect(labelRect.width, lessThan(paragraph.size.width));
+        }
+        nextLeft = rect.right;
+      }
+      expect(nextLeft, closeTo(bar.right, 0.01));
+      await tester.tap(play);
+      await settleIo(tester);
+      expect(launcher.played, [
+        ['original'],
+      ]);
+      await tester.tap(find.text('Original disc'));
+      await settleIo(tester);
+      expect(find.text('original'), findsOneWidget);
+
+      final languageLabel = find.descendant(
+        of: language,
+        matching: find.text(fixture.languageProvider.tr('language')),
+      );
+      Focus.of(tester.element(languageLabel)).requestFocus();
+      await tester.pump();
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pumpAndSettle();
+      final retry = find.text(fixture.languageProvider.tr('retry'));
+      expect(retry, findsOneWidget);
+      expect(find.byType(AppModalBackground), findsOneWidget);
+      expect(
+        tester.getTopLeft(retry).dy,
+        greaterThan(tester.getBottomLeft(language).dy),
+      );
+      await tester.tap(retry);
+      await tester.pumpAndSettle();
+      expect(find.text('日本語'), findsOneWidget);
+      expect(find.byIcon(Icons.check_rounded), findsOneWidget);
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      expect(find.text('English'), findsNothing);
+
+      await tester.tap(language);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('English'));
+      await settleIo(tester);
+      expect(find.text('Original edition'), findsOneWidget);
+      expect(find.text('English edition'), findsNothing);
+      expect(launcher.played, hasLength(1));
+
+      await tester.tap(language);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('English'));
+      await settleIo(tester);
+      expect(find.text('English edition'), findsOneWidget);
+      expect(find.text('Original disc'), findsNothing);
+      expect(find.text('english'), findsOneWidget);
+      expect(launcher.played, hasLength(1));
+      await tester.tap(play);
+      await settleIo(tester);
+      expect(launcher.played, [
+        ['original'],
+        ['english'],
+      ]);
+
+      await tester.tap(websites);
+      await tester.pumpAndSettle();
+      expect(find.text('DLsite'), findsOneWidget);
+      await tester.tap(find.text('ASMR.ONE'));
+      await tester.pumpAndSettle();
+      expect(
+        launches.single.arguments['url'],
+        'https://www.asmr.one/work/RJ008002',
+      );
+      expect(launches.single.arguments['useWebView'], isFalse);
+      await tester.tap(download);
+      await settleIo(tester);
+      final downloadPage = find.byType(AsmrDownloadPage);
+      expect(
+        tester.widget<AsmrDownloadPage>(downloadPage).work?.id,
+        _englishEdition.id,
+      );
+      Navigator.of(tester.element(downloadPage)).pop();
+      await settleIo(tester);
+
+      await tester.pumpWidget(const SizedBox());
+      await tester.pumpWidget(page());
+      await settleIo(tester);
+      expect(find.text('Original edition'), findsOneWidget);
+      expect(find.text('Original disc'), findsOneWidget);
+      expect(find.text('English edition'), findsNothing);
+
+      api.nextEdition = Completer<AsmrWorkInfo>();
+      await tester.tap(language);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('English'));
+      await tester.pump();
+      await tester.pumpWidget(const SizedBox());
+      api.nextEdition!.complete((
+        work: _englishEdition,
+        editions: const <AsmrWorkEdition>[],
+      ));
+      await tester.pump();
+      expect(tester.takeException(), isNull);
+    },
+    variant: const TargetPlatformVariant({
+      TargetPlatform.android,
+      TargetPlatform.windows,
+    }),
+  );
+
+  testWidgets(
+    'JP ASMR language menu verifies linked DLsite editions against the catalog',
+    (tester) async {
+      await setActionViewport(tester);
+      SharedPreferences.setMockInitialValues({});
+      final metadata = _JapaneseEditionMetadata();
+      final fixture = AppRuntimeWidgetTestFixture(
+        dlsiteMetadataService: metadata,
+      );
+      addTearDown(fixture.dispose);
+      final controller = _LocalWebsiteController(
+        createTestAsmrServices(),
+        matches: {'RJ008002': _englishEdition},
+      );
+      addTearDown(controller.dispose);
+      final work = AsmrWork.fromJson(const {
+        'id': 123,
+        'title': 'JP title',
+        'sourceId': 'RJ008001',
+        'sourceType': 'jp-asmr',
+        'sourceUrl': 'https://japaneseasmr.com/123/',
+      });
+      await tester.pumpWidget(
+        fixture.build(
+          buildAsmrWorkDetailPage(work: work),
+          overrides: [
+            asmrLibraryControllerProvider.overrideWithValue(controller),
+          ],
+        ),
+      );
+      await settleIo(tester);
+      expect(metadata.requests, isEmpty);
+      final language = find.byKey(const ValueKey('work_detail_language'));
+      await tester.tap(language);
+      await tester.pumpAndSettle();
+      expect(metadata.requests, ['RJ008001']);
+      expect(controller.lookups, ['RJ008002', 'RJ008003']);
+      expect(find.text('日本語'), findsOneWidget);
+      expect(find.text('English'), findsOneWidget);
+      expect(find.text('简体中文'), findsNothing);
+      await tester.tap(find.text('English'));
+      await settleIo(tester);
+      expect(find.text('English edition'), findsOneWidget);
+      final websites = find.byKey(const ValueKey('work_detail_open_website'));
+      await tester.tap(websites);
+      await tester.pumpAndSettle();
+      expect(find.text('ASMR.ONE'), findsOneWidget);
+      expect(find.text('JP ASMR'), findsNothing);
+    },
+  );
+
+  testWidgets(
+    'local website menu finds JP ASMR and disables DLsite without an RJ code',
+    (tester) async {
+      await setActionViewport(tester);
+      SharedPreferences.setMockInitialValues({});
+      final fixture = AppRuntimeWidgetTestFixture();
+      addTearDown(fixture.dispose);
+      final controller = _LocalWebsiteController(createTestAsmrServices());
+      addTearDown(controller.dispose);
+      const urlChannel = MethodChannel('plugins.flutter.io/url_launcher');
+      final messenger = tester.binding.defaultBinaryMessenger;
+      final urls = <String>[];
+      messenger.setMockMethodCallHandler(urlChannel, (call) async {
+        urls.add(call.arguments['url'] as String);
+        return true;
+      });
+      addTearDown(() => messenger.setMockMethodCallHandler(urlChannel, null));
+      Widget page(String folder) => fixture.build(
+        WorkDetailPage.forLocal(
+          target: AudioDetailTarget.libraryRootFolder(folder),
+        ),
+        overrides: [
+          asmrLibraryControllerProvider.overrideWithValue(controller),
+        ],
+      );
+      await tester.pumpWidget(page('/library/RJ008001'));
+      await settleIo(tester);
+      final websites = find.byKey(const ValueKey('work_detail_open_website'));
+      expect(controller.lookups, isEmpty);
+      await tester.tap(websites);
+      await tester.pumpAndSettle();
+      expect(controller.lookups, ['RJ008001']);
+      expect(find.text('DLsite'), findsOneWidget);
+      expect(find.text('ASMR.ONE'), findsNothing);
+      await tester.tap(find.text('DLsite'));
+      await tester.pumpAndSettle();
+      await tester.tap(websites);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('JP ASMR'));
+      await tester.pumpAndSettle();
+      expect(urls, [
+        'https://www.dlsite.com/maniax/work/=/product_id/RJ008001.html',
+        'https://japaneseasmr.com/123/',
+      ]);
+      await tester.tap(websites);
+      await tester.pumpAndSettle();
+      await tester.tapAt(const Offset(10, 100));
+      await tester.pumpAndSettle();
+      expect(find.text('JP ASMR'), findsNothing);
+
+      await tester.tap(find.byKey(const ValueKey('work_detail_download')));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 500));
+      final download = tester.widget<AsmrDownloadPage>(
+        find.byType(AsmrDownloadPage),
+      );
+      expect(download.initialRjCode, 'RJ008001');
+      expect(download.customWorkFolderName, 'RJ008001');
+      final lookupsBeforeUnidentifiedWork = List.of(controller.lookups);
+      await tester.pumpWidget(const SizedBox());
+      await tester.pumpWidget(page('/library/untitled'));
+      await settleIo(tester);
+      await tester.tap(websites);
+      await tester.pumpAndSettle();
+      final dlsite = find.ancestor(
+        of: find.text('DLsite'),
+        matching: find.byType(AppEntryInkWell),
+      );
+      expect(tester.widget<AppEntryInkWell>(dlsite).onTap, isNull);
+      expect(
+        find.text(
+          fixture.languageProvider.tr('work_detail_website_unavailable'),
+        ),
+        findsOneWidget,
+      );
+      expect(controller.lookups, lookupsBeforeUnidentifiedWork);
+      expect(urls, hasLength(2));
+    },
+  );
+
+  testWidgets(
     'online details show loaded file rows without extra animations',
     (tester) async {
       await setActionViewport(tester);
@@ -511,6 +834,126 @@ void main() {
       TargetPlatform.windows,
     }),
   );
+}
+
+final _originalEdition = AsmrWork.fromJson(const {
+  'id': 8001,
+  'sourceId': 'RJ008001',
+  'title': 'Original edition',
+});
+final _englishEdition = AsmrWork.fromJson(const {
+  'id': 8002,
+  'sourceId': 'RJ008002',
+  'title': 'English edition',
+});
+
+class _EditionApi extends AsmrApiService {
+  final infoRequests = <int>[];
+  int alternateRequests = 0;
+  Completer<AsmrWorkInfo>? nextEdition;
+
+  @override
+  Future<AsmrWorkInfo> fetchWorkInfo(
+    int workId, {
+    String? token,
+    required AsmrContentLanguage language,
+  }) async {
+    infoRequests.add(workId);
+    if (infoRequests.length == 1) throw StateError('Metadata error');
+    if (workId == _englishEdition.id) {
+      if (++alternateRequests == 1) throw StateError('Edition unavailable');
+      if (nextEdition != null) return nextEdition!.future;
+      return (work: _englishEdition, editions: const <AsmrWorkEdition>[]);
+    }
+    return (
+      work: _originalEdition,
+      editions: const [
+        (code: 'RJ008001', label: '日本語', asmrOneId: 8001),
+        (code: 'RJ008002', label: 'English', asmrOneId: 8002),
+      ],
+    );
+  }
+
+  @override
+  Future<List<AsmrTrackFile>> fetchTrackTree(
+    int workId, {
+    String? token,
+    AsmrRequestCancellationToken? cancellationToken,
+  }) async {
+    final original = workId == _originalEdition.id;
+    final file = original ? 'original.mp3' : 'english.mp3';
+    final track = AsmrTrackFile.fromJson({
+      'title': file,
+      'type': 'audio',
+      'hash': file,
+      'mediaStreamUrl': 'https://example.test/$file',
+    });
+    return original
+        ? [
+            AsmrTrackFile.fromJson(const {
+              'title': 'Original disc',
+              'type': 'folder',
+              'hash': 'original-disc',
+            }).withChildren([track]),
+          ]
+        : [track];
+  }
+}
+
+class _EditionLauncher implements PlaybackSessionLauncher {
+  final played = <List<String>>[];
+
+  @override
+  Future<bool> playDirect(
+    FutureOr<List<MusicTrack>> tracks, {
+    int startIndex = 0,
+    SessionLoopMode loopMode = SessionLoopMode.folderSequential,
+  }) async {
+    played.add((await tracks).map((track) => track.displayName).toList());
+    return true;
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+class _LocalWebsiteController extends LoadedEmptyAsmrLibraryController {
+  _LocalWebsiteController(super.services, {this.matches});
+
+  final Map<String, AsmrWork>? matches;
+  final lookups = <String>[];
+
+  @override
+  Future<AsmrWork?> findWorkByRjCode(String rjCode) async {
+    lookups.add(rjCode);
+    if (matches != null) return matches![rjCode];
+    return AsmrWork.fromJson({
+      'id': 123,
+      'sourceId': rjCode,
+      'sourceType': 'jp-asmr',
+      'sourceUrl': 'https://japaneseasmr.com/123/',
+    });
+  }
+}
+
+class _JapaneseEditionMetadata extends DlsiteMetadataService {
+  final requests = <String>[];
+
+  @override
+  Future<DlsiteMetadata> fetchByRjCode(
+    String rjCode, {
+    AppLanguage language = AppLanguage.ja,
+  }) async {
+    requests.add(rjCode);
+    return DlsiteMetadata.fromProductJson({
+      'workno': rjCode,
+      'language_editions': {
+        '1': {'workno': 'RJ008001', 'lang': 'JPN', 'label': '日本語'},
+        '3': {'workno': 'RJ008002', 'lang': 'ENG', 'label': 'English'},
+        '5': {'workno': 'RJ008003', 'lang': 'CHI_HANS', 'label': '简体中文'},
+      },
+    });
+  }
 }
 
 final _work = AsmrWork.fromJson(const {'id': 8001, 'title': 'Online actions'});

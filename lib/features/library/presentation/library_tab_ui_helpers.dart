@@ -253,7 +253,7 @@ class LibraryBatchSelectionHeader extends StatelessWidget {
     this.isPinned = false,
     required this.onRemove,
     this.allSelected = false,
-    this.onToggleSelectAll,
+    this.onSelectAll,
     required this.onExit,
   });
 
@@ -267,11 +267,12 @@ class LibraryBatchSelectionHeader extends StatelessWidget {
   final bool isPinned;
   final VoidCallback? onRemove;
   final bool allSelected;
-  final VoidCallback? onToggleSelectAll;
+  final VoidCallback? onSelectAll;
   final VoidCallback onExit;
 
   @override
   Widget build(BuildContext context) {
+    final selectAll = onSelectAll;
     final closeButton = HeaderFloatingButton(
       child: IconButton(
         key: ValueKey<String>('${keyPrefix}_exit_selection_button'),
@@ -345,7 +346,7 @@ class LibraryBatchSelectionHeader extends StatelessWidget {
           ),
         ],
       ),
-      trailing: onToggleSelectAll == null
+      trailing: selectAll == null
           ? closeButton
           : Row(
               mainAxisSize: MainAxisSize.min,
@@ -355,7 +356,14 @@ class LibraryBatchSelectionHeader extends StatelessWidget {
                     key: ValueKey<String>(
                       '${keyPrefix}_batch_select_all_button',
                     ),
-                    onPressed: onToggleSelectAll,
+                    onPressed: () {
+                      unawaited(
+                        AppInteractionFeedback.trigger(
+                          AppInteractionFeedbackType.selection,
+                        ),
+                      );
+                      (allSelected ? onExit : selectAll)();
+                    },
                     icon: Icon(
                       allSelected
                           ? Icons.deselect_rounded

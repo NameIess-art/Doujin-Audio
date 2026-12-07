@@ -9,8 +9,11 @@ import '../../../core/widgets/work_review_panel.dart';
 import '../../../app/localization/app_language_provider.dart';
 import '../../../core/ui/interaction_deferred_stream.dart';
 import '../../library/presentation/work_detail_entries.dart';
+import '../../library/presentation/library_providers.dart';
+import '../../library/presentation/work_detail_actions.dart';
 import '../../library/presentation/work_image_viewer_page.dart';
 import '../application/asmr_library_controller.dart';
+import '../application/asmr_playback_coordinator.dart';
 import '../../library/presentation/work_detail_page.dart';
 import '../domain/asmr_models.dart';
 import 'asmr_download_page.dart';
@@ -47,7 +50,7 @@ final _workReviewProvider = StreamProvider.autoDispose
       ).distinct();
     });
 
-class _AsmrWorkDetail implements RemoteWorkDetail {
+class _AsmrWorkDetail implements OnlineCatalogWorkDetail {
   const _AsmrWorkDetail(this.work);
 
   final AsmrWork work;
@@ -81,9 +84,65 @@ class _AsmrWorkDetail implements RemoteWorkDetail {
   @override
   List<String?> get alternateCoverUrls => work.browseCoverUrls;
 
+  @override
+  List<WorkWebsite> get websites => [
+    (
+      label: 'DLsite',
+      uri: workDlsiteUri(work.rjCode.isEmpty ? null : work.rjCode, work: work),
+    ),
+    asmrWorkWebsite(work),
+  ];
+
   AsmrLibraryController _controller(WidgetRef ref) =>
       ref.read(asmrLibraryControllerProvider) ??
       (throw StateError('asmr_controller_unavailable'));
+
+  @override
+  Future<List<WorkDetailEdition>> loadEditions(WidgetRef ref) async {
+    final controller = _controller(ref);
+    final one = work.resourceFor(AsmrCatalogSource.asmrOne);
+    if (one != null) {
+      final info = await controller.fetchWorkInfo(one.id);
+      if (info.work.id != one.id) {
+        throw const FormatException('Unexpected ASMR.ONE work information');
+      }
+      return [
+        for (final edition in info.editions)
+          (
+            code: edition.code,
+            label: edition.label,
+            resolve: () async {
+              if (edition.code == work.workCode) return this;
+              final next = await controller.fetchWorkInfo(edition.asmrOneId);
+              if (next.work.id != edition.asmrOneId ||
+                  next.work.workCode != edition.code) {
+                throw const FormatException('Unexpected ASMR.ONE edition');
+              }
+              return _AsmrWorkDetail(next.work);
+            },
+          ),
+      ];
+    }
+
+    if (work.rjCode.isEmpty) return const [];
+    final metadata = await ref
+        .read(libraryFacadeProvider)
+        .metadataService
+        .fetchByRjCode(work.rjCode);
+    final matches = <WorkDetailEdition>[];
+    for (final edition in metadata.languageEditions) {
+      final available = edition.rjCode == work.rjCode
+          ? work
+          : await controller.findWorkByRjCode(edition.rjCode);
+      if (available == null) continue;
+      matches.add((
+        code: edition.rjCode,
+        label: edition.label,
+        resolve: () async => _AsmrWorkDetail(available),
+      ));
+    }
+    return matches;
+  }
 
   @override
   WorkDirectorySource? cachedDirectory(WidgetRef ref) {
@@ -172,6 +231,16 @@ class _AsmrWorkDetail implements RemoteWorkDetail {
         child: AsmrDownloadPage(work: work),
       ),
     );
+  }
+
+  @override
+  Future<void> playWork(WidgetRef ref) async {
+    final playback = ref.read(asmrPlaybackCoordinatorProvider);
+    if (playback == null ||
+        await playback.playDirectWorkWithStatus(work) ==
+            AsmrDirectPlayResult.empty) {
+      throw StateError('The work could not be played.');
+    }
   }
 
   @override

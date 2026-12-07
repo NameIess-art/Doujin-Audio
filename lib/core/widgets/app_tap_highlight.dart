@@ -3,9 +3,21 @@ import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart' show BoxHitTestResult, RenderMetaData;
 import 'package:flutter/scheduler.dart';
 
 const kAppQuickTapFeedback = Duration(milliseconds: 80);
+
+enum _EntrySplashRegion { excluded }
+
+/// Excludes this part of an entry from its parent ripple without taking its taps.
+class ExcludeParentEntrySplash extends MetaData {
+  const ExcludeParentEntrySplash({super.key, required super.child})
+    : super(
+        metaData: _EntrySplashRegion.excluded,
+        behavior: HitTestBehavior.translucent,
+      );
+}
 
 class AppTapHighlightFactory extends InteractiveInkFeatureFactory {
   const AppTapHighlightFactory({
@@ -14,6 +26,7 @@ class AppTapHighlightFactory extends InteractiveInkFeatureFactory {
     this.animateRipple = true,
     this.dismissOnConfirm = false,
     this.fixedColor,
+    this.excludeMarkedRegions = false,
   });
 
   static const _standard = AppTapHighlightFactory();
@@ -42,11 +55,32 @@ class AppTapHighlightFactory extends InteractiveInkFeatureFactory {
     return platform == TargetPlatform.android ? _android : _standard;
   }
 
+  static AppTapHighlightFactory forEntry(
+    TargetPlatform platform, {
+    required bool animate,
+  }) => switch ((platform == TargetPlatform.android, animate)) {
+    (true, true) => const AppTapHighlightFactory(
+      showQuickTap: true,
+      excludeMarkedRegions: true,
+    ),
+    (true, false) => const AppTapHighlightFactory(
+      showQuickTap: true,
+      animate: false,
+      excludeMarkedRegions: true,
+    ),
+    (false, true) => const AppTapHighlightFactory(excludeMarkedRegions: true),
+    (false, false) => const AppTapHighlightFactory(
+      animate: false,
+      excludeMarkedRegions: true,
+    ),
+  };
+
   final bool showQuickTap;
   final bool animate;
   final bool animateRipple;
   final bool dismissOnConfirm;
   final Color? fixedColor;
+  final bool excludeMarkedRegions;
 
   @override
   InteractiveInkFeature create({
@@ -62,6 +96,16 @@ class AppTapHighlightFactory extends InteractiveInkFeatureFactory {
     double? radius,
     VoidCallback? onRemoved,
   }) {
+    if (excludeMarkedRegions && _excludesSplash(referenceBox, position)) {
+      return NoSplash.splashFactory.create(
+        controller: controller,
+        referenceBox: referenceBox,
+        position: position,
+        color: color,
+        textDirection: textDirection,
+        onRemoved: onRemoved,
+      );
+    }
     final reduceMotion =
         !animate ||
         SchedulerBinding
@@ -85,6 +129,16 @@ class AppTapHighlightFactory extends InteractiveInkFeatureFactory {
       dismissOnConfirm: dismissOnConfirm,
       fixedColor: fixedColor,
     );
+  }
+
+  static bool _excludesSplash(RenderBox referenceBox, Offset position) {
+    final hit = BoxHitTestResult();
+    referenceBox.hitTest(hit, position: position);
+    return hit.path.any((entry) {
+      final target = entry.target;
+      return target is RenderMetaData &&
+          target.metaData == _EntrySplashRegion.excluded;
+    });
   }
 }
 

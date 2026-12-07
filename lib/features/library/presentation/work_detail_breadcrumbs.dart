@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 import '../../../app/localization/app_language_provider.dart';
 import '../../../app/theme/app_design_tokens.dart';
 import '../../../core/widgets/app_entry_ink_well.dart';
-import '../../../core/widgets/windows_horizontal_wheel_scroll.dart';
+import '../../../core/widgets/horizontal_edge_fade_scroll.dart';
 import '../../../core/widgets/page_translation_scope.dart';
 import '../../../core/widgets/windows_smooth_scroll_controller.dart';
 
@@ -61,7 +61,8 @@ class _WorkDetailBreadcrumbsState extends State<WorkDetailBreadcrumbs> {
         Expanded(
           child: Material(
             color: Colors.transparent,
-            child: WindowsHorizontalWheelScroll(
+            child: HorizontalEdgeFadeScroll(
+              key: const ValueKey<String>('work_detail_breadcrumbs_edge_fade'),
               controller: _scrollController,
               builder: (scrollController) => SingleChildScrollView(
                 controller: scrollController,

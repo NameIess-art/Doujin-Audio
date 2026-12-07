@@ -8,6 +8,53 @@ import 'package:doujin_audio/features/asmr/domain/asmr_models.dart';
 
 void main() {
   test(
+    'work info exposes only cataloged language editions and their IDs',
+    () async {
+      final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      final subscription = server.listen((request) async {
+        expect(request.uri.path, '/api/workInfo/8001');
+        request.response.headers.contentType = ContentType.json;
+        request.response.write(
+          jsonEncode({
+            'id': 8001,
+            'source_id': 'RJ008001',
+            'title': 'Original',
+            'language_editions': [
+              {'lang': 'JPN', 'label': '日本語', 'workno': 'RJ008001'},
+              {'lang': 'ENG', 'label': 'English', 'workno': 'RJ008002'},
+              {'lang': 'CHI_HANS', 'label': '简体中文', 'workno': 'RJ008003'},
+            ],
+            'other_language_editions_in_db': [
+              {'id': 8004, 'lang': '简体中文', 'source_id': 'RJ008004'},
+              {'id': 8004, 'lang': '简体中文', 'source_id': 'RJ008004'},
+              {'id': 0, 'lang': 'English', 'source_id': 'RJ008002'},
+            ],
+          }),
+        );
+        await request.response.close();
+      });
+      final service = AsmrApiService(
+        baseUri: Uri.parse('http://${server.address.address}:${server.port}'),
+      );
+      try {
+        final info = await service.fetchWorkInfo(
+          8001,
+          language: AsmrContentLanguage.ja,
+        );
+        expect(info.work.workCode, 'RJ008001');
+        expect(info.editions, [
+          (code: 'RJ008001', label: '日本語', asmrOneId: 8001),
+          (code: 'RJ008004', label: '简体中文', asmrOneId: 8004),
+        ]);
+      } finally {
+        service.close();
+        await subscription.cancel();
+        await server.close(force: true);
+      }
+    },
+  );
+
+  test(
     'circle directory preserves stable IDs and multilingual aliases',
     () async {
       final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);

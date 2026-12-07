@@ -7,11 +7,15 @@ import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart';
 
+import '../../../core/media/dlsite_metadata.dart';
 import '../domain/asmr_models.dart';
 import '../domain/asmr_media_sources.dart';
 import 'asmr_request_cancellation.dart';
 
 export 'asmr_request_cancellation.dart';
+
+typedef AsmrWorkEdition = ({String code, String label, int asmrOneId});
+typedef AsmrWorkInfo = ({AsmrWork work, List<AsmrWorkEdition> editions});
 
 class AsmrApiService {
   AsmrApiService({HttpClient? httpClient, Uri? baseUri})
@@ -208,6 +212,21 @@ class AsmrApiService {
       }
       rethrow;
     }
+  }
+
+  Future<AsmrWorkInfo> fetchWorkInfo(
+    int workId, {
+    String? token,
+    required AsmrContentLanguage language,
+  }) async {
+    final response = await _send(
+      method: 'GET',
+      path: '/api/workInfo/$workId',
+      token: token,
+      decodeResponse: _workInfoDecoder(language),
+    );
+    if (response is AsmrWorkInfo) return response;
+    throw const FormatException('Invalid ASMR.ONE work information');
   }
 
   Future<void> putReviewProgress({
@@ -661,6 +680,58 @@ ComputeCallback<TransferableTypedData, Object?> _workPageDecoder(
     final response = _decodeJsonPayload(data);
     if (response is! Map<String, dynamic>) return response;
     return AsmrWorkPage.fromJson(response, language: language);
+  };
+}
+
+ComputeCallback<TransferableTypedData, Object?> _workInfoDecoder(
+  AsmrContentLanguage language,
+) {
+  return (data) {
+    final json = _decodeJsonPayload(data);
+    if (json is! Map<String, dynamic>) return null;
+    final work = AsmrWork.fromJson(json, language: language);
+    if (work.id <= 0) return null;
+
+    final declared = readDlsiteLanguageEditions(json['language_editions']);
+    final translation = json['translation_info'];
+    final ownLanguage = translation is Map<Object?, Object?>
+        ? translation['lang']
+        : null;
+    final ownLabel =
+        declared
+            .where((entry) => entry.rjCode == work.rjCode)
+            .firstOrNull
+            ?.label ??
+        declared
+            .where((entry) => entry.language == ownLanguage)
+            .firstOrNull
+            ?.label ??
+        (ownLanguage is String && ownLanguage.trim().isNotEmpty
+            ? ownLanguage.trim()
+            : null);
+    final editions = <AsmrWorkEdition>[
+      if (ownLabel != null && work.workCode.isNotEmpty)
+        (code: work.workCode, label: ownLabel, asmrOneId: work.id),
+    ];
+    final seen = {work.workCode};
+    // Storefront editions include products that are outside the playable catalog.
+    final siblings = json['other_language_editions_in_db'];
+    if (siblings is List) {
+      for (final item in siblings.whereType<Map<Object?, Object?>>()) {
+        final id = item['id'];
+        final code = normalizeAsmrWorkCode(item['source_id']?.toString() ?? '');
+        final label = item['lang']?.toString().trim() ?? '';
+        if (id is! int ||
+            id <= 0 ||
+            code.isEmpty ||
+            label.isEmpty ||
+            !seen.add(code)) {
+          continue;
+        }
+        editions.add((code: code, label: label, asmrOneId: id));
+      }
+    }
+    return (work: work, editions: editions);
   };
 }
 

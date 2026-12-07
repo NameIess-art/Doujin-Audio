@@ -1,4 +1,5 @@
 import 'package:flutter/foundation.dart' show defaultTargetPlatform;
+import 'package:flutter/gestures.dart' show PointerScrollEvent;
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -9,6 +10,7 @@ import 'package:doujin_audio/core/widgets/app_dialog.dart';
 import 'package:doujin_audio/core/widgets/app_glass_surface.dart';
 import 'package:doujin_audio/core/widgets/app_tap_highlight.dart';
 import 'package:doujin_audio/core/widgets/app_transitions.dart';
+import 'package:doujin_audio/core/widgets/drag_only_scrollbar.dart';
 import 'package:doujin_audio/core/widgets/unified_dropdown.dart';
 import 'package:doujin_audio/core/widgets/unified_popup_menu.dart';
 import 'package:doujin_audio/core/ui/ui_interaction_coordinator.dart';
@@ -22,6 +24,84 @@ double _effectiveScrimOpacity(WidgetTester tester, Finder scrim) {
 }
 
 void main() {
+  for (final usePanel in [false, true]) {
+    testWidgets(
+      '${usePanel ? 'Overlay panel' : 'Dialog'} scrolls without a scrollbar',
+      (tester) async {
+        const menuKey = ValueKey('scrollable_menu');
+        await tester.pumpWidget(
+          MaterialApp(
+            scrollBehavior: const AppScrollBehavior(),
+            home: Scaffold(
+              body: ListView(
+                children: [
+                  Builder(
+                    builder: (context) {
+                      Widget buildMenu(BuildContext _) => const SizedBox(
+                        width: 240,
+                        height: 160,
+                        child: SingleChildScrollView(
+                          key: menuKey,
+                          child: SizedBox(height: 640),
+                        ),
+                      );
+                      return TextButton(
+                        onPressed: () => usePanel
+                            ? showAppOverlayPanel<void>(
+                                context: context,
+                                mobileAlignment: Alignment.center,
+                                builder: buildMenu,
+                              )
+                            : showAppDialog<void>(
+                                context: context,
+                                builder: buildMenu,
+                              ),
+                        child: const Text('Open menu'),
+                      );
+                    },
+                  ),
+                  const SizedBox(height: 800),
+                ],
+              ),
+            ),
+          ),
+        );
+        final scrollbar = find.byWidgetPredicate(
+          (widget) => widget is RawScrollbar,
+        );
+        expect(scrollbar, findsOneWidget);
+        await tester.tap(find.text('Open menu'));
+        await tester.pumpAndSettle();
+        expect(scrollbar, findsOneWidget);
+        final menu = find.byKey(menuKey);
+        if (defaultTargetPlatform == TargetPlatform.windows) {
+          await tester.sendEventToBinding(
+            PointerScrollEvent(
+              position: tester.getCenter(menu),
+              scrollDelta: const Offset(0, 100),
+            ),
+          );
+        } else {
+          await tester.drag(menu, const Offset(0, -100));
+        }
+        await tester.pumpAndSettle();
+        final scrollable = find.descendant(
+          of: menu,
+          matching: find.byType(Scrollable),
+        );
+        expect(
+          tester.state<ScrollableState>(scrollable).position.pixels,
+          greaterThan(0),
+        );
+        expect(scrollbar, findsOneWidget);
+      },
+      variant: const TargetPlatformVariant({
+        TargetPlatform.android,
+        TargetPlatform.windows,
+      }),
+    );
+  }
+
   testWidgets('the modal only creates a blur layer above its blur threshold', (
     tester,
   ) async {

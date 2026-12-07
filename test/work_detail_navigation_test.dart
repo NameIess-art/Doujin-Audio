@@ -1575,6 +1575,83 @@ void main() {
     );
 
     testWidgets(
+      'work detail divider resizes both panes within their limits on $platform',
+      (tester) async {
+        await _pumpApp(tester);
+        final mainContext = tester.element(find.byType(MainScreen));
+        final divider = find.byKey(const ValueKey('work_detail_divider'));
+        final detailPage = find.byType(WorkDetailPage);
+        expect(divider, findsNothing);
+        unawaited(
+          showAudioDetailSheet(
+            mainContext,
+            AudioDetailTarget.libraryRootFolder('/library/resize'),
+          ),
+        );
+        await _finishRouteAnimation(tester);
+        final detailState = tester.state(detailPage);
+        final libraryState = tester.state(find.byType(LibraryTab));
+        final pointerKind = platform == TargetPlatform.windows
+            ? PointerDeviceKind.mouse
+            : PointerDeviceKind.touch;
+
+        void expectWidths(double available, double detailWidth) {
+          expect(
+            tester.getSize(_main).width,
+            closeTo(available - detailWidth, 0.01),
+          );
+          expect(tester.getSize(_pane).width, closeTo(detailWidth, 0.01));
+          expect(
+            tester.getRect(_pane).left - tester.getRect(_main).right,
+            closeTo(1, 0.01),
+          );
+          expect(
+            tester.getCenter(divider).dx,
+            closeTo(tester.getRect(_pane).left - 0.5, 0.01),
+          );
+          expect(
+            MediaQuery.sizeOf(tester.element(detailPage)).width,
+            closeTo(detailWidth, 0.01),
+          );
+          expect(tester.state(detailPage), same(detailState));
+          expect(tester.state(find.byType(LibraryTab)), same(libraryState));
+        }
+
+        expectWidths(1019, 1019 * 3 / 8);
+        final gesture = await tester.startGesture(
+          tester.getCenter(divider),
+          kind: pointerKind,
+        );
+        await gesture.moveBy(const Offset(-24, 0));
+        await gesture.moveBy(const Offset(-16, 0));
+        await tester.pump();
+        expectWidths(1019, 1019 * 3 / 8 + 40);
+        await gesture.moveBy(const Offset(420, 0));
+        await gesture.up();
+        await tester.pump();
+        expectWidths(1019, 1019 * 0.30);
+
+        await tester.drag(divider, const Offset(-500, 0), kind: pointerKind);
+        await tester.pump();
+        expectWidths(1019, 1019 * 0.55);
+
+        tester.view.physicalSize = const Size(820, 390);
+        await _finishRouteAnimation(tester);
+        expectWidths(739, 739 - 360);
+        if (platform == TargetPlatform.android) {
+          tester.view.physicalSize = const Size(390, 820);
+          await _finishRouteAnimation(tester);
+          expect(divider, findsNothing);
+          expect(tester.getSize(_pane).width, 390);
+        }
+        tester.view.physicalSize = const Size(1280, 800);
+        await _finishRouteAnimation(tester);
+        expectWidths(1019, 1019 * 0.55);
+      },
+      variant: TargetPlatformVariant({platform}),
+    );
+
+    testWidgets(
       'bottom library reflow remains clickable after detail closes on $platform',
       (tester) async {
         final navigation = await _pumpApp(

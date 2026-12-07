@@ -4,6 +4,7 @@ import 'package:doujin_audio/core/widgets/app_bottom_sheet.dart';
 import 'package:doujin_audio/core/widgets/drag_only_scrollbar.dart';
 import 'package:doujin_audio/core/widgets/sort_options_bottom_sheet.dart';
 import 'package:flutter/foundation.dart' show defaultTargetPlatform;
+import 'package:flutter/gestures.dart' show PointerScrollEvent;
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -210,7 +211,7 @@ void main() {
 
   for (final platform in [TargetPlatform.windows, TargetPlatform.android]) {
     testWidgets(
-      '$platform bottom sheet ${platform == TargetPlatform.windows ? 'keeps' : 'hides'} scrollbar and remains scrollable',
+      '$platform bottom sheet hides its scrollbar and remains scrollable',
       (tester) async {
         final sheetController = ScrollController();
         addTearDown(sheetController.dispose);
@@ -251,24 +252,23 @@ void main() {
         await tester.pumpAndSettle();
 
         final sheet = find.byType(BottomSheet);
-        if (platform == TargetPlatform.windows) {
-          expect(
-            find.descendant(of: sheet, matching: find.byType(DragOnlyScrollbar)),
-            findsOneWidget,
-          );
-          expect(find.byType(DragOnlyScrollbar), findsNWidgets(2));
-        } else {
-          expect(
-            find.descendant(of: sheet, matching: find.byType(DragOnlyScrollbar)),
-            findsNothing,
-          );
-          expect(find.byType(DragOnlyScrollbar), findsOneWidget);
-        }
-
-        await tester.drag(
-          find.descendant(of: sheet, matching: find.byType(ListView)),
-          const Offset(0, -250),
+        expect(
+          find.descendant(of: sheet, matching: find.byType(DragOnlyScrollbar)),
+          findsNothing,
         );
+        expect(find.byType(DragOnlyScrollbar), findsOneWidget);
+
+        final list = find.descendant(of: sheet, matching: find.byType(ListView));
+        if (platform == TargetPlatform.windows) {
+          await tester.sendEventToBinding(
+            PointerScrollEvent(
+              position: tester.getCenter(list),
+              scrollDelta: const Offset(0, 250),
+            ),
+          );
+        } else {
+          await tester.drag(list, const Offset(0, -250));
+        }
         await tester.pumpAndSettle();
         expect(sheetController.offset, greaterThan(0));
       },

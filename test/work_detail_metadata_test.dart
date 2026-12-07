@@ -75,7 +75,7 @@ void main() {
     );
 
     testWidgets(
-      'work card element hover paints within its own bounds in $brightness',
+      'work card element press paints within its own bounds in $brightness',
       (tester) async {
         final capture = GlobalKey();
         const element = ValueKey('work-card-element');
@@ -105,23 +105,40 @@ void main() {
         final rect = tester.getRect(find.byKey(element));
         final inside = rect.centerLeft + const Offset(8, 0);
         final outside = rect.centerLeft - const Offset(8, 0);
-        final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
-        await mouse.addPointer(location: outside);
-        addTearDown(mouse.removePointer);
+        final isWindows = defaultTargetPlatform == TargetPlatform.windows;
+        final pointer = await tester.createGesture(
+          kind: isWindows ? PointerDeviceKind.mouse : PointerDeviceKind.touch,
+        );
+        await pointer.addPointer(location: outside);
+        addTearDown(pointer.removePointer);
         await tester.pumpAndSettle();
         final before = await _pixel(tester, capture, inside);
         final outsideBefore = await _pixel(tester, capture, outside);
 
-        await mouse.moveTo(inside);
-        await tester.pumpAndSettle();
-        expect(await _pixel(tester, capture, inside), isNot(before));
+        if (isWindows) {
+          await pointer.moveTo(inside);
+          await tester.pumpAndSettle();
+          expect(await _pixel(tester, capture, inside), isNot(before));
+        }
+        final beforePress = await _pixel(tester, capture, inside);
+        await pointer.down(inside);
+        await tester.pump(const Duration(milliseconds: 200));
+        expect(await _pixel(tester, capture, inside), isNot(beforePress));
         expect(await _pixel(tester, capture, outside), outsideBefore);
 
-        await mouse.moveTo(outside);
+        await pointer.cancel();
         await tester.pumpAndSettle();
+        expect(await _pixel(tester, capture, inside), beforePress);
+        if (isWindows) {
+          await pointer.moveTo(outside);
+          await tester.pumpAndSettle();
+        }
         expect(await _pixel(tester, capture, inside), before);
       },
-      variant: const TargetPlatformVariant({TargetPlatform.windows}),
+      variant: const TargetPlatformVariant({
+        TargetPlatform.android,
+        TargetPlatform.windows,
+      }),
     );
   }
 
@@ -300,6 +317,32 @@ void main() {
       expect(copied, ['Voice']);
       await tester.tap(find.text('#Tag'));
       expect(copied, ['Voice', 'Tag']);
+      expect(
+        tester
+                .getRect(find.byKey(const ValueKey('work_detail_voice_actor_Voice')))
+                .left -
+            tester.getRect(find.byIcon(Icons.record_voice_over_rounded)).right,
+        closeTo(8, 0.01),
+      );
+      expect(
+        tester
+                .getRect(find.byKey(const ValueKey('work_detail_tag_#Tag')))
+                .left -
+            tester.getRect(find.byIcon(Icons.local_offer_rounded)).right,
+        closeTo(8, 0.01),
+      );
+      expect(
+        find.ancestor(
+          of: find.byKey(const ValueKey('work_detail_tag_#Tag')),
+          matching: find.byWidgetPredicate(
+            (widget) =>
+                widget is Semantics &&
+                widget.properties.button == true &&
+                widget.properties.label == '#Tag',
+          ),
+        ),
+        findsOneWidget,
+      );
 
       if (defaultTargetPlatform == TargetPlatform.windows) {
         await tester.tap(

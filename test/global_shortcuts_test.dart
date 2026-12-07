@@ -637,6 +637,16 @@ void main() {
       );
       expect(find.byType(AppDialog), findsOneWidget);
       expect(find.byType(AppGlassSurface), findsOneWidget);
+      for (final key in [
+        'keyboard_shortcuts_local',
+        'keyboard_shortcuts_global',
+      ]) {
+        final heading = find.text(language.tr(key));
+        expect(
+          tester.widget<Text>(heading).style?.color,
+          Theme.of(tester.element(heading)).colorScheme.primary,
+        );
+      }
       expect(
         find.descendant(
           of: find.byType(AppModalBackground),

@@ -32,7 +32,6 @@ class AppBottomSheet {
     Clip? clipBehavior,
     AnimationStyle? sheetAnimationStyle,
   }) {
-    final isWindows = defaultTargetPlatform == TargetPlatform.windows;
     final effectiveAnimationStyle = MediaQuery.disableAnimationsOf(context)
         ? AnimationStyle.noAnimation
         : sheetAnimationStyle ??
@@ -76,8 +75,10 @@ class AppBottomSheet {
         builder: (ctx) => ScrollConfiguration(
           behavior: ScrollConfiguration.of(
             ctx,
-          ).copyWith(scrollbars: isWindows),
-          child: RepaintBoundary(child: builder(ctx)).withWindowsSmoothScroll(),
+          ).copyWith(scrollbars: false),
+          child: RepaintBoundary(
+            child: Builder(builder: builder),
+          ).withWindowsSmoothScroll(),
         ),
       ),
     );

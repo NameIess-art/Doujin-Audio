@@ -122,14 +122,11 @@ class LibrarySourceMenuButton extends ConsumerWidget {
       return selected?.id == source.id ? activeCheck() : null;
     }
 
-    return UnifiedPopupMenuButton<_SourceMenuAction>(
+    final button = UnifiedPopupMenuButton<_SourceMenuAction>(
       key: const ValueKey<String>('library_source_menu_button'),
       onOpened: () => unawaited(controller.probeAllSourcesConnection()),
-      iconWidget: Icon(
-        buttonIcon,
-        size: 20,
-        color: selected == null ? cs.onSurface : cs.primary,
-      ),
+      icon: buttonIcon,
+      iconColor: selected == null ? null : cs.primary,
       tooltip: i18n.tr('remote_source_manage'),
       iconSize: 20,
       padding: EdgeInsets.zero,
@@ -186,6 +183,18 @@ class LibrarySourceMenuButton extends ConsumerWidget {
             unawaited(showManageRemoteSourcesDialog(context));
         }
       },
+    );
+    if (Theme.of(context).platform != TargetPlatform.windows) return button;
+
+    return TooltipTheme(
+      data: TooltipTheme.of(context).copyWith(
+        // The default offset places this first-row tooltip over the toolbar.
+        verticalOffset:
+            AppPageHeaderMetrics.secondRowOffset +
+            AppPageHeaderMetrics.contentHeight / 2 +
+            AppPageHeaderMetrics.firstContentSpacing,
+      ),
+      child: button,
     );
   }
 }
@@ -1143,6 +1152,7 @@ class RemoteWorkCardTile extends ConsumerWidget {
       surfaceTintColor: Colors.transparent,
       child: AppEntryInkWell(
         customBorder: LibraryLikeCardMetrics.cardShape,
+        excludeMarkedRegions: true,
         canRequestFocus: isSelectionMode && !isOffline,
         onLongPress: isOffline ? null : onLongPress,
         onTap: isOffline

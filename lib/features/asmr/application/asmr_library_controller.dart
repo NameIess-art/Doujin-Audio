@@ -13,6 +13,7 @@ import 'asmr_category_catalog.dart';
 import 'asmr_playback_coordinator.dart';
 import 'asmr_preferences.dart';
 import 'asmr_search_suggestions_seed.dart';
+import 'asmr_api_service.dart' show AsmrWorkInfo;
 import 'asmr_remote_catalog_service.dart';
 import 'asmr_request_cancellation.dart';
 import 'asmr_library_view_state.dart';
@@ -1728,6 +1729,13 @@ class AsmrLibraryController extends ChangeNotifier
       ...tracks.take(targetIndex),
     ];
   }
+
+  Future<AsmrWorkInfo> fetchWorkInfo(int workId) =>
+      _remoteCatalogService.fetchWorkInfo(
+        workId,
+        language: _contentLanguage,
+        token: _authSession?.token,
+      );
 
   Future<AsmrWork?> findWorkByRjCode(String rjCode) =>
       _remoteCatalogService.findWorkByRjCode(

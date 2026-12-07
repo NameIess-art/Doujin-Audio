@@ -238,6 +238,24 @@ void main() {
             ? PointerDeviceKind.mouse
             : PointerDeviceKind.touch;
 
+        Future<void> hold(Finder target, {required bool expectRipple}) async {
+          final dynamic ink = Material.of(tester.element(target));
+          final gesture = await tester.startGesture(
+            tester.getCenter(target),
+            kind: pointer,
+          );
+          await tester.pump(const Duration(milliseconds: 200));
+          final features = ink.debugInkFeatures as List<InkFeature>?;
+          final hasRipple =
+              features?.whereType<InteractiveInkFeature>().any(
+                (feature) => feature is! InkHighlight && feature is! NoSplash,
+              ) ??
+              false;
+          expect(hasRipple, expectRipple);
+          await tester.pump(kLongPressTimeout);
+          await gesture.up();
+        }
+
         if (isWindows) {
           await tester.tap(find.text('#First'), kind: pointer);
           final detail = find.byType(WorkDetailPage);
@@ -250,19 +268,31 @@ void main() {
 
         for (final tag in ['First', 'Second']) {
           final element = find.text('#$tag');
-          if (isWindows) {
+          if (isWindows && tag == 'Second') {
+            final rightClick = await tester.startGesture(
+              tester.getCenter(element),
+              kind: pointer,
+              buttons: kSecondaryMouseButton,
+            );
+            await tester.pump(kPressTimeout + const Duration(milliseconds: 50));
+            await rightClick.up();
+          } else if (isWindows) {
             await tester.tap(
               element,
               kind: pointer,
               buttons: kSecondaryMouseButton,
             );
           } else {
-            await tester.longPress(element, kind: pointer);
+            await hold(element, expectRipple: false);
           }
           await tester.pumpAndSettle();
 
           expect(find.text('Search online'), findsOneWidget);
           expect(find.text('Search locally'), findsOneWidget);
+          expect(
+            find.text(fixture.languageProvider.tr('select_multiple')),
+            findsNothing,
+          );
           expect(cardActionsEnabled(), isTrue);
           await tester.tap(find.text('Copy'));
           await tester.pumpAndSettle();
@@ -277,7 +307,7 @@ void main() {
                 matching: find.byIcon(Icons.local_offer_rounded),
               )
             : title;
-        await tester.longPress(selectionTarget, kind: pointer);
+        await hold(selectionTarget, expectRipple: !isWindows);
         await tester.pumpAndSettle();
 
         expect(find.text('Search locally'), findsNothing);

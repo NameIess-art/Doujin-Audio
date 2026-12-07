@@ -51,6 +51,7 @@ dependencies:
   flutter_markdown_plus: ^1.0.12
   markdown: ^7.3.1
   pdfx: ^2.11.0
+  url_launcher: ^6.3.3
 
 dev_dependencies:
   flutter_test:

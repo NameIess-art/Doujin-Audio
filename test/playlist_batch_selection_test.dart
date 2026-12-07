@@ -464,8 +464,20 @@ void main() {
           ),
           findsOneWidget,
         );
+        expect(
+          tester.widget<IconButton>(selectAll).tooltip,
+          fixture.languageProvider.tr('deselect_all'),
+        );
+        await tester.tap(selectAll);
+        await tester.pumpAndSettle();
+        expect(
+          find.byKey(const ValueKey('playlist_batch_selection_header')),
+          findsNothing,
+        );
 
         // Escape exits multi-select cleanly.
+        await tester.longPress(find.text('Item 1'));
+        await tester.pumpAndSettle();
         await tester.sendKeyDownEvent(LogicalKeyboardKey.escape);
         await tester.pumpAndSettle();
         expect(

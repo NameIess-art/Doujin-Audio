@@ -410,28 +410,17 @@ class _LibrarySearchPageState extends ConsumerState<LibrarySearchPage> {
     });
   }
 
-  void _toggleSelectAllRemoteSearchResults(List<RemoteLibraryWork> visible) {
-    if (visible.isEmpty) return;
-    final ids = <String>[for (final w in visible) w.workId];
-    final allSelected = ids.every(_selectedRemoteWorkIds.contains);
-    AppInteractionFeedback.trigger(AppInteractionFeedbackType.selection);
+  void _selectAllRemoteSearchResults(List<RemoteLibraryWork> visible) {
     setState(() {
-      _selectedRemoteWorkIds = allSelected ? const <String>{} : ids.toSet();
+      _selectedRemoteWorkIds = {for (final work in visible) work.workId};
     });
   }
 
-  void _toggleSelectAllSearchResults() {
-    final selectableKeys = <String>[
-      for (final node in _currentSearchTree)
-        if (isSelectableLibraryNode(node)) selectionKeyForLibraryNode(node),
-    ];
-    if (selectableKeys.isEmpty) return;
-    final allSelected = selectableKeys.every(_selectedLibraryPaths.contains);
-    AppInteractionFeedback.trigger(AppInteractionFeedbackType.selection);
+  void _selectAllSearchResults(List<LibraryNode> selectableNodes) {
     setState(() {
-      _selectedLibraryPaths = allSelected
-          ? const <String>{}
-          : selectableKeys.toSet();
+      _selectedLibraryPaths = selectableNodes
+          .map(selectionKeyForLibraryNode)
+          .toSet();
     });
   }
 
@@ -1200,9 +1189,9 @@ class _LibrarySearchPageState extends ConsumerState<LibrarySearchPage> {
       i18n: i18n,
       selectedCount: selectedSelections.length,
       allSelected: allSelected,
-      onToggleSelectAll: selectableNodes.isEmpty
+      onSelectAll: selectableNodes.isEmpty
           ? null
-          : _toggleSelectAllSearchResults,
+          : () => _selectAllSearchResults(selectableNodes),
       onEditInfo: selectedSelections.length == 1
           ? () {
               final target = selectedSelections.single.target;
@@ -1248,9 +1237,9 @@ class _LibrarySearchPageState extends ConsumerState<LibrarySearchPage> {
       i18n: i18n,
       selectedCount: selectedWorks.length,
       allSelected: allSelected,
-      onToggleSelectAll: visible.isEmpty
+      onSelectAll: visible.isEmpty
           ? null
-          : () => _toggleSelectAllRemoteSearchResults(visible),
+          : () => _selectAllRemoteSearchResults(visible),
       onEditInfo: selectedWorks.length == 1
           ? () {
               final work = selectedWorks.single;

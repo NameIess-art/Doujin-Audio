@@ -32,7 +32,6 @@ class DesktopMainNavigation extends StatefulWidget {
     required this.onReportPlaybackRect,
     this.expandAnimation,
     this.pageDragPosition,
-    this.onShowShortcuts,
   });
 
   static const double landscapeCollapsedWidth = 80.0;
@@ -51,7 +50,6 @@ class DesktopMainNavigation extends StatefulWidget {
   collapseOffset;
   final ValueChanged<int> onSwitchPage;
   final VoidCallback? onToggleMenu;
-  final VoidCallback? onShowShortcuts;
   final GlobalKey playbackGeometryKey;
   final void Function({
     required bool dockCollapsed,
@@ -802,36 +800,6 @@ class _DesktopMainNavigationState extends State<DesktopMainNavigation>
               },
             ),
           ),
-          if (widget.onShowShortcuts != null)
-            Padding(
-              padding: const EdgeInsets.only(top: AppSpacing.xs),
-              child: Align(
-                alignment: Alignment.centerLeft,
-                child: SizedBox(
-                  width: railMinWidth,
-                  child: Center(
-                    child: IconButton(
-                      key: const ValueKey<String>(
-                        'desktop_keyboard_shortcuts_button',
-                      ),
-                      tooltip: '${i18n.tr('keyboard_shortcuts_entry')} (F1)',
-                      style: appIconButtonStyle(
-                        IconButton.styleFrom(
-                          shape: const CircleBorder(),
-                          fixedSize: const Size.square(44),
-                        ),
-                      ),
-                      icon: Icon(
-                        Icons.keyboard_rounded,
-                        size: 20,
-                        color: cs.onSurfaceVariant,
-                      ),
-                      onPressed: widget.onShowShortcuts,
-                    ),
-                  ),
-                ),
-              ),
-            ),
           if (overlaySessions.isNotEmpty)
             Padding(
               padding: const EdgeInsets.only(top: AppSpacing.sm),

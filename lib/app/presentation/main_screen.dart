@@ -44,7 +44,6 @@ import 'mobile_dock_capsule_content.dart';
 import 'main_destination.dart';
 import 'my_page.dart';
 import 'desktop_main_navigation.dart';
-import 'global_shortcuts.dart';
 import 'work_detail_navigation.dart';
 export 'main_destination.dart' show MainDestinationType;
 export 'app_dock_panel.dart';
@@ -140,6 +139,7 @@ class _MainScreenState extends ConsumerState<MainScreen>
   late final AnimationController _sidebarExpandController;
   late final CurvedAnimation _sidebarExpandCurve;
   late final Animation<double> _landscapeSidebarWidth;
+  final _detailWidthPreference = ValueNotifier<double?>(null);
   final List<LayerLink> _menuIconLinks = List<LayerLink>.generate(
     MainDestinationType.values.length,
     (_) => LayerLink(),
@@ -714,6 +714,7 @@ class _MainScreenState extends ConsumerState<MainScreen>
     _observedDetailOpenListenable = null;
     _sidebarExpandCurve.dispose();
     _sidebarExpandController.dispose();
+    _detailWidthPreference.dispose();
     _permissionActionController.dispose();
     _pageDragPosition.dispose();
     _mobilePlaybackRaised.dispose();
@@ -1211,46 +1212,56 @@ class _MainScreenState extends ConsumerState<MainScreen>
                           Expanded(
                             child: Align(
                               alignment: Alignment.topLeft,
-                              child: LayoutBuilder(
-                                builder: (context, constraints) {
-                                  final contentWidth = splitContent
-                                      ? WorkDetailPane.mainPaneWidthFor(
-                                          constraints.maxWidth,
-                                        )
-                                      : constraints.maxWidth;
-                                  return SizedBox(
-                                    key: const ValueKey('main_content_region'),
-                                    width: contentWidth,
-                                    height: constraints.maxHeight,
-                                    child: Builder(
-                                      builder: (context) => MediaQuery(
-                                        data: MediaQuery.of(context).copyWith(
-                                          size: Size(
-                                            contentWidth,
-                                            constraints.maxHeight,
+                              child: ValueListenableBuilder<double?>(
+                                valueListenable: _detailWidthPreference,
+                                builder: (context, detailFraction, _) =>
+                                    LayoutBuilder(
+                                      builder: (context, constraints) {
+                                        final contentWidth = splitContent
+                                            ? WorkDetailPane.mainPaneWidthFor(
+                                                constraints.maxWidth,
+                                                detailFraction: detailFraction,
+                                              )
+                                            : constraints.maxWidth;
+                                        return SizedBox(
+                                          key: const ValueKey(
+                                            'main_content_region',
                                           ),
-                                        ),
-                                        child: ColoredBox(
-                                          color: isLandscape
-                                              ? landscapeNavigationBackground(
-                                                  Theme.of(context).colorScheme,
-                                                )
-                                              : Colors.transparent,
-                                          child: ClipRRect(
-                                            key: const ValueKey(
-                                              'main_content_clip',
+                                          width: contentWidth,
+                                          height: constraints.maxHeight,
+                                          child: Builder(
+                                            builder: (context) => MediaQuery(
+                                              data: MediaQuery.of(context)
+                                                  .copyWith(
+                                                    size: Size(
+                                                      contentWidth,
+                                                      constraints.maxHeight,
+                                                    ),
+                                                  ),
+                                              child: ColoredBox(
+                                                color: isLandscape
+                                                    ? landscapeNavigationBackground(
+                                                        Theme.of(
+                                                          context,
+                                                        ).colorScheme,
+                                                      )
+                                                    : Colors.transparent,
+                                                child: ClipRRect(
+                                                  key: const ValueKey(
+                                                    'main_content_clip',
+                                                  ),
+                                                  borderRadius: contentRadius,
+                                                  clipBehavior: isLandscape
+                                                      ? Clip.antiAlias
+                                                      : Clip.none,
+                                                  child: navigatorContent,
+                                                ),
+                                              ),
                                             ),
-                                            borderRadius: contentRadius,
-                                            clipBehavior: isLandscape
-                                                ? Clip.antiAlias
-                                                : Clip.none,
-                                            child: navigatorContent,
                                           ),
-                                        ),
-                                      ),
+                                        );
+                                      },
                                     ),
-                                  );
-                                },
                               ),
                             ),
                           ),
@@ -1292,6 +1303,7 @@ class _MainScreenState extends ConsumerState<MainScreen>
               sidebarWidthListenable: isDesktop && isLandscape
                   ? _landscapeSidebarWidth
                   : null,
+              detailWidthPreference: _detailWidthPreference,
               geometry: widget.playbackDockGeometry,
               child: bodyChild,
             ),

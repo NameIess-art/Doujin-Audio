@@ -19,7 +19,10 @@ class AppEntryInkWell extends InkWell {
     super.canRequestFocus,
     super.excludeFromSemantics,
     super.child,
+    this.excludeMarkedRegions = false,
   });
+
+  final bool excludeMarkedRegions;
 
   @override
   Widget build(BuildContext context) {
@@ -27,10 +30,12 @@ class AppEntryInkWell extends InkWell {
     final animate = !MediaQuery.disableAnimationsOf(context);
     return InkWell(
       mouseCursor: mouseCursor,
-      splashFactory: AppTapHighlightFactory.forPlatform(
-        theme.platform,
-        animate: animate,
-      ),
+      splashFactory: excludeMarkedRegions
+          ? AppTapHighlightFactory.forEntry(theme.platform, animate: animate)
+          : AppTapHighlightFactory.forPlatform(
+              theme.platform,
+              animate: animate,
+            ),
       highlightColor: Colors.transparent,
       hoverDuration: Duration.zero,
       splashColor: splashColor ?? appPressedTint(theme.colorScheme),

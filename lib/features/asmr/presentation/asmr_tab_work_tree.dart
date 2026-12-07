@@ -141,6 +141,7 @@ class _AsmrWorkTreeCardState extends ConsumerState<_AsmrWorkTreeCard> {
       // paint above the card's closed background.
       child: AppEntryInkWell(
         customBorder: cardShape,
+        excludeMarkedRegions: true,
         canRequestFocus: widget.isSelectionMode,
         onLongPress: widget.onLongPress,
         onTap: widget.isSelectionMode

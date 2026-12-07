@@ -602,7 +602,7 @@ void main() {
   }
 
   testWidgets(
-    'Windows desktop navigation provides collapsed tooltips and shortcuts button',
+    'Windows desktop navigation provides collapsed tooltips without a shortcuts button',
     (tester) async {
       SharedPreferences.setMockInitialValues({});
       await AppPreferences.init();
@@ -616,7 +616,6 @@ void main() {
         showLocalLibrary: true,
         showAsmrOne: true,
       );
-      var shortcutsOpened = 0;
       addTearDown(() {
         i18n.dispose();
         activePage.dispose();
@@ -639,7 +638,6 @@ void main() {
               collapseOffset: (_, _) => Offset.zero,
               onSwitchPage: (index) => activePage.value = index,
               onToggleMenu: () {},
-              onShowShortcuts: () => shortcutsOpened++,
               playbackGeometryKey: GlobalKey(),
               onReportPlaybackRect:
                   ({
@@ -658,14 +656,7 @@ void main() {
         expect(find.byTooltip(i18n.tr(destination.labelKey)), findsOneWidget);
       }
 
-      // Keyboard shortcuts help button is visible and invokes callback.
-      final shortcutsBtn = find.byKey(
-        const ValueKey<String>('desktop_keyboard_shortcuts_button'),
-      );
-      expect(shortcutsBtn, findsOneWidget);
-      await tester.tap(shortcutsBtn);
-      await tester.pump();
-      expect(shortcutsOpened, 1);
+      expect(find.byIcon(Icons.keyboard_rounded), findsNothing);
     },
     variant: TargetPlatformVariant.only(TargetPlatform.windows),
   );

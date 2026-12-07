@@ -713,6 +713,7 @@ class _FolderNodeWidgetState extends ConsumerState<LibraryFolderNodeWidget> {
       surfaceTintColor: Colors.transparent,
       child: AppEntryInkWell(
         customBorder: folderShape,
+        excludeMarkedRegions: isRootFolder,
         canRequestFocus: widget.isSelectionMode,
         onLongPress: widget.onLongPress,
         onTap: widget.isSelectionMode
@@ -989,6 +990,7 @@ class _TrackNodeWidget extends ConsumerWidget {
             onTap: isSelectionMode
                 ? onToggleSelect
                 : () => unawaited(playSingleTrack()),
+            excludeMarkedRegions: true,
             child: useFeaturedCard
                 ? (displayMode == WorkLibraryDisplayMode.grid
                       ? Padding(

@@ -232,7 +232,6 @@ class AsmrDownloadSummaryCard extends ConsumerWidget {
                       key: ValueKey('asmr_download_file_group_${group.name}'),
                       shape: const StadiumBorder(),
                       label: Text(switch (group) {
-                        AsmrDownloadFileGroup.all => i18n.tr('select_all'),
                         AsmrDownloadFileGroup.image => i18n.tr(
                           'asmr_download_file_group_image',
                         ),

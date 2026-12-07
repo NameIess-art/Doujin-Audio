@@ -582,6 +582,12 @@ class AsmrRemoteCatalogService {
     return await (cancellationToken?.waitFor(ranking) ?? ranking);
   }
 
+  Future<AsmrWorkInfo> fetchWorkInfo(
+    int workId, {
+    required AsmrContentLanguage language,
+    required String? token,
+  }) => _apiService.fetchWorkInfo(workId, language: language, token: token);
+
   Future<AsmrWork?> findWorkByRjCode(
     String value, {
     required AsmrContentLanguage language,

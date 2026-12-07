@@ -18,6 +18,7 @@ import 'package:doujin_audio/features/asmr/domain/asmr_models.dart';
 import 'package:doujin_audio/core/media/audio_detail.dart';
 import 'package:doujin_audio/core/media/music_track.dart';
 import 'package:doujin_audio/core/media/path_matcher.dart';
+import 'package:doujin_audio/core/ui/visual_settings_providers.dart';
 import 'package:doujin_audio/core/widgets/app_transitions.dart';
 import 'package:doujin_audio/core/widgets/async_cover_image.dart';
 import 'package:doujin_audio/core/widgets/library_like_cards.dart';
@@ -139,6 +140,58 @@ void main() {
     expect(workCode().style!.fontSize, 11);
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets(
+    'grid work codes highlight only RJ even during a search',
+    (tester) async {
+      final code = find.byWidgetPredicate(
+        (widget) =>
+            widget is SearchHighlightedText && widget.text == 'RJ123456',
+      );
+      for (final query in ['', 'RJ123456', '123456']) {
+        await tester.pumpWidget(
+          _buildSurface(
+            SearchHighlightScope(
+              query: query,
+              child: LibraryLikeMetadataWorkCardContent(
+                title: 'Work title',
+                metadata: const LibraryLikeInfoMetadata(
+                  circleName: 'Circle name',
+                  workCode: 'RJ123456',
+                ),
+                voiceActorLabel: 'Actor',
+                circleLabel: 'Circle',
+                tagsLabel: 'Tags',
+                releaseDateLabel: 'Release date',
+                ratingLabel: 'Rating',
+                coverBuilder: (_) => const SizedBox.shrink(),
+                displayMode: WorkLibraryDisplayMode.grid,
+              ),
+            ),
+          ),
+        );
+        final theme = Theme.of(tester.element(code));
+        final span =
+            tester.renderObject<RenderParagraph>(code).text as TextSpan;
+        final children = span.children!.cast<TextSpan>();
+        expect(children.map((child) => child.text), ['RJ', '123456']);
+        expect(children.first.style?.color, theme.colorScheme.primary);
+        expect(children.last.style, isNull);
+        expect(
+          span.style?.color,
+          theme.colorScheme.onSurface.withValues(alpha: 0.84),
+        );
+        expect(
+          tester.widget<SearchHighlightedText>(code).showBackground,
+          isFalse,
+        );
+      }
+    },
+    variant: const TargetPlatformVariant({
+      TargetPlatform.android,
+      TargetPlatform.windows,
+    }),
+  );
 
   for (final platform in [TargetPlatform.android, TargetPlatform.windows]) {
     testWidgets('nested search rows inherit category terms on $platform', (

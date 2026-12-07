@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
@@ -8,6 +9,7 @@ import '../../../../core/media/cover_image_resolution.dart';
 import '../../../../core/ui/cover_image_retention.dart';
 import '../../../../core/ui/ui_interaction_coordinator.dart';
 import '../../../../core/widgets/async_cover_image.dart';
+import 'session_detail_theme.dart';
 
 ImageProvider<Object> detailCoverImageProvider({
   required String coverPath,
@@ -28,13 +30,17 @@ void cancelDetailCoverPrewarm(Object ownerKey) {
   );
 }
 
-/// Decodes one active session's detail-resolution cover during idle time so
-/// opening playback detail can fly with the crisp image from the first frame.
+/// Decodes one active session's detail-resolution cover (and optionally its
+/// detail palette) during idle time so opening playback detail can fly sharp
+/// and render its final theme from the very first frame.
 void scheduleDetailCoverPrewarm({
   required Object ownerKey,
   required String coverPath,
   required CoverImageResolution resolution,
   bool isVideoBackdrop = false,
+  SessionDetailCoverRevision? coverRevision,
+  Brightness? brightness,
+  double contrast = 0.0,
   required bool Function() isStillValid,
 }) {
   if (coverPath.isEmpty) return;
@@ -43,13 +49,25 @@ void scheduleDetailCoverPrewarm({
     resolution: resolution,
     isVideoBackdrop: isVideoBackdrop,
   );
-  if (retainedCoverImageFor(provider)?.isAdequate == true) return;
+  final shouldPrewarmImage = retainedCoverImageFor(provider)?.isAdequate != true;
+  final shouldPrewarmPalette = coverRevision != null && brightness != null;
+  if (!shouldPrewarmImage && !shouldPrewarmPalette) return;
   UiInteractionCoordinator.instance.scheduleCommit(
     key: _detailCoverPrewarmKey(ownerKey),
     priority: 40,
     canRun: isStillValid,
     commit: () {
       if (!isStillValid()) return;
+      if (shouldPrewarmPalette) {
+        unawaited(
+          prewarmSessionDetailCoverPalette(
+            coverPath: coverPath,
+            coverRevision: coverRevision,
+            brightness: brightness,
+            contrast: contrast,
+          ),
+        );
+      }
       if (retainedCoverImageFor(provider)?.isAdequate == true) return;
       restoreRetainedCoverImage(provider);
       final stream = provider.resolve(ImageConfiguration.empty);

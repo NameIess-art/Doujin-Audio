@@ -496,48 +496,105 @@ class _SettingsCategoryPageState extends ConsumerState<_SettingsCategoryPage> {
     final bottomInset =
         MediaQuery.paddingOf(context).bottom + MobileOverlayInset.of(context);
 
-    return ValueListenableBuilder<AppUpdateInfo?>(
-      valueListenable: widget.updateInfoListenable,
-      builder: (context, updateInfo, _) {
-        final normalSections = switch (widget.category) {
-          _SettingsCategory.common => _buildSettingsGeneralSection(
-            context: context,
-            i18n: i18n,
-            settings: settings,
-            settingsController: settingsController,
-            cs: cs,
+    Widget buildSections(List<Widget> rawSections) {
+      final sections = <Widget>[];
+      final titles = <Widget>[];
+      final titleKeys = <GlobalKey>[];
+      for (final section in rawSections) {
+        if (section is! _SettingsSectionCard) {
+          sections.add(section);
+          continue;
+        }
+        final index = titles.length;
+        final sectionId = '${widget.category.name}_$index';
+        final titleKey = _sectionTitleKeys.putIfAbsent(index, GlobalKey.new);
+        titleKeys.add(titleKey);
+        titles.add(
+          _SettingsSectionTitlePill(
+            key: ValueKey('settings_section_pill_$sectionId'),
+            title: section.title,
           ),
-          _SettingsCategory.appearance => _buildSettingsAppearanceSection(
-            context: context,
-            ref: ref,
-            i18n: i18n,
-            settings: settings,
-            settingsController: settingsController,
-            cs: cs,
-            onShowSubtitleWindowSettings: widget.onShowSubtitleWindowSettings,
+        );
+        sections.add(
+          SizeChangedLayoutNotifier(
+            key: ValueKey('settings_section_slot_$sectionId'),
+            child: _SettingsSectionCard(
+              title: section.title,
+              titleKey: titleKey,
+              leadingContent: section.leadingContent,
+              childrenUseOwnCards: section.childrenUseOwnCards,
+              children: section.children,
+            ),
           ),
-          _SettingsCategory.playback => _buildSettingsPlaybackSection(
-            i18n: i18n,
-            settings: settings,
-            settingsController: settingsController,
-            cs: cs,
+        );
+      }
+      return Stack(
+        fit: StackFit.expand,
+        children: [
+          NotificationListener<SizeChangedLayoutNotification>(
+            onNotification: (_) {
+              _sectionTitleLayerKey.currentContext
+                  ?.findRenderObject()
+                  ?.markNeedsPaint();
+              return false;
+            },
+            child: ListView(
+              controller: _scrollController,
+              padding: EdgeInsets.fromLTRB(
+                16,
+                contentTopInset,
+                16,
+                bottomInset + 24,
+              ),
+              children: [
+                Center(
+                  child: ConstrainedBox(
+                    constraints: BoxConstraints(
+                      maxWidth: tokens.readableContentMaxWidth,
+                    ),
+                    child: SettingsTileTheme(
+                      child: Column(children: sections),
+                    ),
+                  ),
+                ),
+              ],
+            ),
           ),
-          _SettingsCategory.aiModels => null,
-          _SettingsCategory.asmrDownload => _buildSettingsAsmrSection(
-            i18n: i18n,
-            settings: settings,
-            cs: cs,
-            onChooseAsmrDownloadDestination:
-                widget.onChooseAsmrDownloadDestination,
+          Positioned(
+            top: contentTopInset,
+            bottom: 0,
+            left: 16,
+            right: 16,
+            child: Center(
+              child: ConstrainedBox(
+                constraints: BoxConstraints(
+                  maxWidth: tokens.readableContentMaxWidth,
+                ),
+                child: IgnorePointer(
+                  child: ExcludeSemantics(
+                    child: Flow(
+                      key: _sectionTitleLayerKey,
+                      delegate: _SettingsSectionTitleLayout(
+                        _sectionTitleLayerKey,
+                        titleKeys,
+                        _scrollController,
+                      ),
+                      children: titles,
+                    ),
+                  ),
+                ),
+              ),
+            ),
           ),
-          _SettingsCategory.network => null,
-          _SettingsCategory.dataStorage => _buildSettingsDataSection(
-            i18n: i18n,
-            settingsController: settingsController,
-            cs: cs,
-            onClearApplicationCache: widget.onClearApplicationCache,
-          ),
-          _SettingsCategory.updatesPermissions => _buildSettingsUpdateSection(
+        ],
+      );
+    }
+
+    if (widget.category == _SettingsCategory.updatesPermissions) {
+      return ValueListenableBuilder<AppUpdateInfo?>(
+        valueListenable: widget.updateInfoListenable,
+        builder: (context, updateInfo, _) => buildSections(
+          _buildSettingsUpdateSection(
             i18n: i18n,
             settings: settings,
             cs: cs,
@@ -545,117 +602,63 @@ class _SettingsCategoryPageState extends ConsumerState<_SettingsCategoryPage> {
             currentVersion: widget.currentVersion,
             onCheckForUpdates: widget.onCheckForUpdates,
           ),
-          _SettingsCategory.about => const <Widget>[],
-        };
+        ),
+      );
+    }
 
-        Widget buildSections(List<Widget> rawSections) {
-          final sections = <Widget>[];
-          final titles = <Widget>[];
-          final titleKeys = <GlobalKey>[];
-          for (final section in rawSections) {
-            if (section is! _SettingsSectionCard) {
-              sections.add(section);
-              continue;
-            }
-            final index = titles.length;
-            final sectionId = '${widget.category.name}_$index';
-            final titleKey = _sectionTitleKeys.putIfAbsent(index, GlobalKey.new);
-            titleKeys.add(titleKey);
-            titles.add(
-              _SettingsSectionTitlePill(
-                key: ValueKey('settings_section_pill_$sectionId'),
-                title: section.title,
-              ),
-            );
-            sections.add(
-              SizeChangedLayoutNotifier(
-                key: ValueKey('settings_section_slot_$sectionId'),
-                child: _SettingsSectionCard(
-                  title: section.title,
-                  titleKey: titleKey,
-                  leadingContent: section.leadingContent,
-                  childrenUseOwnCards: section.childrenUseOwnCards,
-                  children: section.children,
-                ),
-              ),
-            );
-          }
-          return Stack(
-            fit: StackFit.expand,
-            children: [
-              NotificationListener<SizeChangedLayoutNotification>(
-                onNotification: (_) {
-                  _sectionTitleLayerKey.currentContext
-                      ?.findRenderObject()
-                      ?.markNeedsPaint();
-                  return false;
-                },
-                child: ListView(
-                  controller: _scrollController,
-                  padding: EdgeInsets.fromLTRB(
-                    16,
-                    contentTopInset,
-                    16,
-                    bottomInset + 24,
-                  ),
-                  children: [
-                    Center(
-                      child: ConstrainedBox(
-                        constraints: BoxConstraints(
-                          maxWidth: tokens.readableContentMaxWidth,
-                        ),
-                        child: SettingsTileTheme(
-                          child: Column(children: sections),
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              Positioned(
-                top: contentTopInset,
-                bottom: 0,
-                left: 16,
-                right: 16,
-                child: Center(
-                  child: ConstrainedBox(
-                    constraints: BoxConstraints(
-                      maxWidth: tokens.readableContentMaxWidth,
-                    ),
-                    child: IgnorePointer(
-                      child: ExcludeSemantics(
-                        child: Flow(
-                          key: _sectionTitleLayerKey,
-                          delegate: _SettingsSectionTitleLayout(
-                            _sectionTitleLayerKey,
-                            titleKeys,
-                            _scrollController,
-                          ),
-                          children: titles,
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-            ],
-          );
-        }
+    final normalSections = switch (widget.category) {
+      _SettingsCategory.common => _buildSettingsGeneralSection(
+        context: context,
+        i18n: i18n,
+        settings: settings,
+        settingsController: settingsController,
+        cs: cs,
+      ),
+      _SettingsCategory.appearance => _buildSettingsAppearanceSection(
+        context: context,
+        ref: ref,
+        i18n: i18n,
+        settings: settings,
+        settingsController: settingsController,
+        cs: cs,
+        onShowSubtitleWindowSettings: widget.onShowSubtitleWindowSettings,
+      ),
+      _SettingsCategory.playback => _buildSettingsPlaybackSection(
+        i18n: i18n,
+        settings: settings,
+        settingsController: settingsController,
+        cs: cs,
+      ),
+      _SettingsCategory.aiModels => null,
+      _SettingsCategory.asmrDownload => _buildSettingsAsmrSection(
+        i18n: i18n,
+        settings: settings,
+        cs: cs,
+        onChooseAsmrDownloadDestination: widget.onChooseAsmrDownloadDestination,
+      ),
+      _SettingsCategory.network => null,
+      _SettingsCategory.dataStorage => _buildSettingsDataSection(
+        i18n: i18n,
+        settingsController: settingsController,
+        cs: cs,
+        onClearApplicationCache: widget.onClearApplicationCache,
+      ),
+      _SettingsCategory.updatesPermissions => null,
+      _SettingsCategory.about => const <Widget>[],
+    };
 
-        if (normalSections != null) {
-          return buildSections(normalSections);
-        }
-        return switch (widget.category) {
-          _SettingsCategory.network => _NetworkSettingsControls(
-            buildSections: buildSections,
-          ),
-          _SettingsCategory.aiModels => _AiSettingsControls(
-            buildSections: buildSections,
-          ),
-          _ => const SizedBox.shrink(),
-        };
-      },
-    );
+    if (normalSections != null) {
+      return buildSections(normalSections);
+    }
+    return switch (widget.category) {
+      _SettingsCategory.network => _NetworkSettingsControls(
+        buildSections: buildSections,
+      ),
+      _SettingsCategory.aiModels => _AiSettingsControls(
+        buildSections: buildSections,
+      ),
+      _ => const SizedBox.shrink(),
+    };
   }
 }
 
@@ -699,5 +702,7 @@ class _SettingsSectionTitleLayout extends FlowDelegate {
   }
 
   @override
-  bool shouldRepaint(_SettingsSectionTitleLayout oldDelegate) => true;
+  bool shouldRepaint(_SettingsSectionTitleLayout oldDelegate) =>
+      layerKey != oldDelegate.layerKey ||
+      !listEquals(titleKeys, oldDelegate.titleKeys);
 }

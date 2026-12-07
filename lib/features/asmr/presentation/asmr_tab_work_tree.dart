@@ -3,6 +3,7 @@ part of 'asmr_tab.dart';
 class _AsmrWorkTreeCard extends ConsumerStatefulWidget {
   const _AsmrWorkTreeCard({
     required this.work,
+    this.displayMode = WorkLibraryDisplayMode.list,
     required this.searchQuery,
     required this.isSelectionMode,
     required this.isSelected,
@@ -11,6 +12,7 @@ class _AsmrWorkTreeCard extends ConsumerStatefulWidget {
   });
 
   final AsmrWork work;
+  final WorkLibraryDisplayMode displayMode;
   final String searchQuery;
   final bool isSelectionMode;
   final bool isSelected;
@@ -88,6 +90,48 @@ class _AsmrWorkTreeCardState extends ConsumerState<_AsmrWorkTreeCard> {
         !_runningAction &&
         ref.watch(asmrPlaybackCoordinatorProvider) != null;
     const cardShape = LibraryLikeCardMetrics.cardShape;
+    final isGrid = widget.displayMode == WorkLibraryDisplayMode.grid;
+    final cardBody = Padding(
+      padding: const EdgeInsets.all(AppSpacing.xs),
+      child: SearchHighlightScope(
+        query: searchElementHighlight(widget.searchQuery),
+        child: LibraryLikeMetadataWorkCardContent(
+          title: widget.work.title,
+          metadata: _workMetadata(widget.work),
+          voiceActorLabel: i18n.tr('card_info_voice_actors'),
+          circleLabel: i18n.tr('asmr_circle_label'),
+          tagsLabel: i18n.tr('asmr_tags_label'),
+          releaseDateLabel: i18n.tr('card_info_release_date'),
+          ratingLabel: i18n.tr('card_info_rating'),
+          userRatingLabel: i18n.tr('work_user_rating'),
+          reviewNoteLabel: i18n.tr('work_review_note'),
+          listSeparator: '\u3001',
+          elementBuilder: ElementActionMenu.workCard,
+          displayMode: widget.displayMode,
+          coverBuilder: (coverWidth) => _AsmrWorkCover(
+            workKey: widget.work.workKey,
+            urls: widget.work.browseCoverUrls,
+            width: coverWidth,
+            duration: widget.work.duration,
+            listenStatus: widget.work.listenStatus,
+            isSelected: widget.isSelected,
+          ),
+          accentColor: cs.primary,
+          trailingActions: isGrid
+              ? null
+              : LibraryLikeCardActions(
+                  addLabel: i18n.tr('add'),
+                  playLabel: i18n.tr('play'),
+                  onAdd: actionsEnabled
+                      ? () => unawaited(_runAction(play: false))
+                      : null,
+                  onPlay: actionsEnabled
+                      ? () => unawaited(_runAction(play: true))
+                      : null,
+                ),
+        ),
+      ),
+    );
 
     final cardContent = Material(
       color: Colors.transparent,
@@ -102,46 +146,12 @@ class _AsmrWorkTreeCardState extends ConsumerState<_AsmrWorkTreeCard> {
         onTap: widget.isSelectionMode
             ? widget.onToggleSelect
             : () => unawaited(showAsmrWorkDetailSheet(context, widget.work)),
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(minHeight: _rootTileHeight),
-          child: Padding(
-            padding: const EdgeInsets.all(AppSpacing.xs),
-            child: SearchHighlightScope(
-              query: searchElementHighlight(widget.searchQuery),
-              child: LibraryLikeMetadataWorkCardContent(
-                title: widget.work.title,
-                metadata: _workMetadata(widget.work),
-                voiceActorLabel: i18n.tr('card_info_voice_actors'),
-                circleLabel: i18n.tr('asmr_circle_label'),
-                tagsLabel: i18n.tr('asmr_tags_label'),
-                releaseDateLabel: i18n.tr('card_info_release_date'),
-                ratingLabel: i18n.tr('card_info_rating'),
-                userRatingLabel: i18n.tr('work_user_rating'),
-                reviewNoteLabel: i18n.tr('work_review_note'),
-                listSeparator: '\u3001',
-                coverBuilder: (coverWidth) => _AsmrWorkCover(
-                  workKey: widget.work.workKey,
-                  url: _asmrWorkListCoverUrl(widget.work),
-                  width: coverWidth,
-                  duration: widget.work.duration,
-                  listenStatus: widget.work.listenStatus,
-                  isSelected: widget.isSelected,
-                ),
-                accentColor: cs.primary,
-                trailingActions: LibraryLikeCardActions(
-                  addLabel: i18n.tr('add'),
-                  playLabel: i18n.tr('play'),
-                  onAdd: actionsEnabled
-                      ? () => unawaited(_runAction(play: false))
-                      : null,
-                  onPlay: actionsEnabled
-                      ? () => unawaited(_runAction(play: true))
-                      : null,
-                ),
+        child: isGrid
+            ? cardBody
+            : ConstrainedBox(
+                constraints: const BoxConstraints(minHeight: _rootTileHeight),
+                child: cardBody,
               ),
-            ),
-          ),
-        ),
       ),
     );
 

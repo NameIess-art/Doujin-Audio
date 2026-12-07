@@ -84,7 +84,9 @@ Future<void> _waitForBackgroundCover(WidgetTester tester) async {
       () => Future<void>.delayed(const Duration(milliseconds: 10)),
     );
     await tester.pump(const Duration(milliseconds: 20));
-    if (find.byType(ImageFiltered).evaluate().isNotEmpty) return;
+    if (find.byType(SessionDetailBlurredCoverSurface).evaluate().isNotEmpty) {
+      return;
+    }
   }
   fail('The decoded background did not appear');
 }
@@ -168,12 +170,12 @@ void main() {
       await tester.pump(const Duration(milliseconds: 100));
       expect(route.animation!.status, AnimationStatus.forward);
       expect(creditReads, 0);
-      expect(find.byType(ImageFiltered), findsNothing);
+      expect(find.byType(SessionDetailBlurredCoverSurface), findsNothing);
 
       await tester.pumpAndSettle();
       expect(creditReads, 1);
       expect(find.text('Credits'), findsOneWidget);
-      expect(find.byType(ImageFiltered), findsNothing);
+      expect(find.byType(SessionDetailBlurredCoverSurface), findsNothing);
       returnPaints.clear();
       tester
           .renderObject<RenderCustomPaint>(
@@ -662,7 +664,7 @@ void main() {
         final flightFinder = find.byKey(
           const ValueKey('session_detail_cover_flight'),
         );
-        final blurredBackground = find.byType(ImageFiltered);
+        final blurredBackground = find.byType(SessionDetailBlurredCoverSurface);
         expect(blurredBackground, findsOneWidget);
         final enter =
             tester.widget<CustomPaint>(flightFinder).painter!
@@ -973,6 +975,12 @@ void main() {
               as SessionCoverFlight;
       expect(enter.image.width, 192);
       expect(enter.upgradedImage, isNull);
+      // Idle prewarm also warmed the cover palette so the first frame already
+      // renders with the blue cover accent without waiting for landing.
+      final entryPrimary = Theme.of(
+        tester.element(find.byType(SessionDetailContent)),
+      ).colorScheme.primary;
+      expect(entryPrimary.b, greaterThan(entryPrimary.r));
 
       await tester.pump(const Duration(milliseconds: 360));
       await tester.pump();
@@ -1158,7 +1166,7 @@ void main() {
       await pumpUntilFound(
         tester,
         find.ancestor(
-          of: find.byType(ImageFiltered),
+          of: find.byType(SessionDetailBlurredCoverSurface),
           matching: find.byType(Image),
         ),
       );
@@ -1592,12 +1600,8 @@ void main() {
     final closeRect = tester.getRect(
       find.byKey(const ValueKey('session_detail_close_button')),
     );
-    final coverRect = tester.getRect(
-      find.byKey(const ValueKey('session_detail_cover_area')),
-    );
     expect(closeRect.top, WindowsWindowTitleBar.height + 6.0);
-    expect(closeRect.right, lessThan(coverRect.left));
-    expect(closeRect.left, 36.0);
+    expect(closeRect.left, 24.0);
 
     await tester.drag(
       find.byKey(const ValueKey('session_detail_close_button')),
@@ -1673,7 +1677,7 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 16));
       expect(route.animation!.status, AnimationStatus.forward);
-      expect(find.byType(ImageFiltered), findsOneWidget);
+      expect(find.byType(SessionDetailBlurredCoverSurface), findsOneWidget);
       await tester.pump(const Duration(milliseconds: 200));
 
       expect(find.byType(SessionDetailContent), findsOneWidget);
@@ -1697,24 +1701,27 @@ void main() {
         same(entryContentState),
       );
 
-      final imageFilteredFinder = find.byType(ImageFiltered);
-      expect(imageFilteredFinder, findsOneWidget);
-      final filtered = tester.widget<ImageFiltered>(imageFilteredFinder);
+      final blurSurfaceFinder = find.byType(SessionDetailBlurredCoverSurface);
+      expect(blurSurfaceFinder, findsOneWidget);
+      final blurSurface = tester.widget<SessionDetailBlurredCoverSurface>(
+        blurSurfaceFinder,
+      );
       final isDark =
-          Theme.of(tester.element(imageFilteredFinder)).brightness ==
+          Theme.of(tester.element(blurSurfaceFinder)).brightness ==
           Brightness.dark;
       final expectedSigma = isDark ? 30.0 : 18.0;
+      expect(blurSurface.sigma, expectedSigma);
+      final blurRenderObject = tester
+          .renderObject<RenderSessionDetailBlurredCover>(blurSurfaceFinder);
+      final textureSize = blurRenderObject.debugBlurredTextureSize;
+      expect(textureSize, isNotNull);
       expect(
-        filtered.imageFilter,
-        ui.ImageFilter.blur(
-          sigmaX: expectedSigma,
-          sigmaY: expectedSigma,
-          tileMode: ui.TileMode.clamp,
-        ),
+        textureSize!.longestSide,
+        lessThanOrEqualTo(SessionDetailBlurredCoverSurface.maxTextureExtent),
       );
       final backgroundCover = tester.widget<RetryingFileImage>(
         find.ancestor(
-          of: imageFilteredFinder,
+          of: blurSurfaceFinder,
           matching: find.byType(RetryingFileImage),
         ),
       );
@@ -1820,17 +1827,11 @@ void main() {
       await tester.pump(const Duration(milliseconds: 230));
       await _waitForBackgroundCover(tester);
 
-      final lightFiltered = tester.widget<ImageFiltered>(
-        find.byType(ImageFiltered),
+      final lightSurface = tester.widget<SessionDetailBlurredCoverSurface>(
+        find.byType(SessionDetailBlurredCoverSurface),
       );
-      expect(
-        lightFiltered.imageFilter,
-        ui.ImageFilter.blur(
-          sigmaX: 18.0,
-          sigmaY: 18.0,
-          tileMode: ui.TileMode.clamp,
-        ),
-      );
+      expect(lightSurface.sigma, 18.0);
+      expect(lightSurface.scale, 1.08);
 
       // Dark mode verification:
       tester.platformDispatcher.platformBrightnessTestValue = Brightness.dark;
@@ -1840,25 +1841,30 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 230));
 
-      final darkFiltered = tester.widget<ImageFiltered>(
-        find.byType(ImageFiltered),
+      final darkSurface = tester.widget<SessionDetailBlurredCoverSurface>(
+        find.byType(SessionDetailBlurredCoverSurface),
       );
-      expect(
-        darkFiltered.imageFilter,
-        ui.ImageFilter.blur(
-          sigmaX: 30.0,
-          sigmaY: 30.0,
-          tileMode: ui.TileMode.clamp,
-        ),
-      );
+      expect(darkSurface.sigma, 30.0);
+      expect(darkSurface.scale, 1.12);
       final blurBoundary = find.byKey(
         const ValueKey('session_detail_blurred_cover_layer'),
       );
       expect(blurBoundary, findsOneWidget);
       expect(tester.widget(blurBoundary), isA<RepaintBoundary>());
       expect(
-        find.descendant(of: blurBoundary, matching: find.byType(ImageFiltered)),
+        find.descendant(
+          of: blurBoundary,
+          matching: find.byType(SessionDetailBlurredCoverSurface),
+        ),
         findsOneWidget,
+      );
+      final blurRenderObject = tester
+          .renderObject<RenderSessionDetailBlurredCover>(
+            find.byType(SessionDetailBlurredCoverSurface),
+          );
+      expect(
+        blurRenderObject.debugBlurredTextureSize?.longestSide,
+        lessThanOrEqualTo(SessionDetailBlurredCoverSurface.maxTextureExtent),
       );
       await tester.pumpWidget(const SizedBox.shrink());
       await tester.pump(const Duration(seconds: 6));
@@ -2053,6 +2059,82 @@ void main() {
       // Only probed/selected entries (<= 8 tracks -> <= 17 scope lookups), not all 200 entries.
       expect(cache.revisionLookups, lessThan(20));
     },
+  );
+
+  testWidgets(
+    'glass secondary controls suspend BackdropFilter during detail entrance',
+    (tester) async {
+      tester.view.physicalSize = defaultTargetPlatform == TargetPlatform.android
+          ? const Size(390, 820)
+          : const Size(1280, 800);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      UiInteractionCoordinator.instance.resetForTest();
+      addTearDown(UiInteractionCoordinator.instance.resetForTest);
+
+      SharedPreferences.setMockInitialValues({});
+      final themeProvider = ThemeProvider();
+      await themeProvider.setBarGlassEnabled(true);
+      final fixture = AppRuntimeWidgetTestFixture(
+        providedNotificationService: PlaybackNotificationService(
+          notificationsPlatformService: NotificationsPlatformService(
+            isWindowsOverride: false,
+          ),
+        ),
+      );
+      addTearDown(fixture.dispose);
+      final track = testMusicTrack(
+        name: 'Glass entry',
+        path: '/music/glass/track.mp3',
+        groupKey: '/music/glass',
+        groupTitle: 'Glass',
+      );
+      fixture.library.addTracks([track], persist: false);
+      final session = fixture.playback.createTrackSession(track);
+      addTearDown(session.shutdown);
+      fixture.playbackService.syncSlice(
+        activeSessions: [session],
+        playingSessionCount: 0,
+        focusedSessionId: session.id,
+        coverGeneration: 0,
+        isInitialized: true,
+      );
+      const homeKey = ValueKey('glass_detail_home');
+      await tester.pumpWidget(
+        fixture.build(
+          const Scaffold(key: homeKey, body: SizedBox.expand()),
+          themeProvider: themeProvider,
+        ),
+      );
+      final route = buildSessionDetailRoute(sessionId: session.id);
+      unawaited(Navigator.of(tester.element(find.byKey(homeKey))).push(route));
+      await tester.pump();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(route.animation!.status, AnimationStatus.forward);
+      expect(
+        find.descendant(
+          of: find.byType(SessionDetailPage),
+          matching: find.byType(BackdropFilter),
+        ),
+        findsNothing,
+      );
+
+      await tester.pumpAndSettle();
+      expect(
+        find.descendant(
+          of: find.byType(SessionDetailPage),
+          matching: find.byType(BackdropFilter),
+        ),
+        findsOneWidget,
+      );
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump(const Duration(seconds: 6));
+    },
+    variant: const TargetPlatformVariant({
+      TargetPlatform.android,
+      TargetPlatform.windows,
+    }),
   );
 }
 

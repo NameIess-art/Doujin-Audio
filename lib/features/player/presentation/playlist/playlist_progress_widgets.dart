@@ -190,6 +190,7 @@ class _ProgressSliderAndTimecodesState
   bool _tickerModeEnabled = true;
   double _devicePixelRatio = 1.0;
   final _sliderKey = GlobalKey();
+  RenderBox? _cachedSliderBox;
   final _frameKey = GlobalKey<_ProgressSliderFrameState>();
 
   bool get _animatePosition => defaultTargetPlatform == TargetPlatform.android;
@@ -343,15 +344,21 @@ class _ProgressSliderAndTimecodesState
     if (next.sliderValue <= 0 || next.sliderValue >= next.maxMillis) {
       return true;
     }
-    final box = _sliderKey.currentContext?.findRenderObject() as RenderBox?;
-    final width = box?.hasSize == true ? box!.size.width : 0.0;
+    var box = _cachedSliderBox;
+    if (box == null || !box.attached) {
+      box = _sliderKey.currentContext?.findRenderObject() as RenderBox?;
+      _cachedSliderBox = box;
+    }
+    final width = box != null && box.attached && box.hasSize
+        ? box.size.width
+        : 0.0;
     if (width <= 0 || next.maxMillis <= 0) return true;
     final trackWidth = _progressTrackWidth(width);
     final physicalPixelsDelta =
         ((next.sliderValue - current.sliderValue).abs() / next.maxMillis) *
         trackWidth *
         _devicePixelRatio;
-    return physicalPixelsDelta >= 0.5;
+    return physicalPixelsDelta >= 1.0;
   }
 
   _ProgressSliderValue _buildSliderValue(PlaybackPositionUiSnapshot snapshot) {

@@ -35,15 +35,22 @@ Future<void> warmBrowseThumbnail(
   ImageProvider<Object> provider,
   ImageConfiguration configuration, {
   required bool Function() isActive,
+  bool Function()? isQueuedEligible,
   int priority = 1000,
 }) {
   final existing = _browseLoads[provider];
   if (existing != null) {
-    existing.requesters[isActive] = priority;
+    existing.requesters[isActive] = (
+      priority: priority,
+      isQueuedEligible: isQueuedEligible,
+    );
     return existing.result.future;
   }
   final load = _BrowseThumbnailLoad(provider, configuration, ++_browseLoadId);
-  load.requesters[isActive] = priority;
+  load.requesters[isActive] = (
+    priority: priority,
+    isQueuedEligible: isQueuedEligible,
+  );
   _browseLoads[provider] = load;
   unawaited(load.enqueue());
   return load.result.future;
@@ -56,19 +63,30 @@ class _BrowseThumbnailLoad {
   final ImageConfiguration configuration;
   final int id;
   final result = Completer<void>();
-  final requesters = <bool Function(), int>{};
+  final requesters =
+      <bool Function(), ({int priority, bool Function()? isQueuedEligible})>{};
 
   bool get active => requesters.keys.any((requester) => requester());
-  int get priority => requesters.entries
-      .where((entry) => entry.key())
-      .fold(1 << 30, (value, entry) => math.min(value, entry.value));
+
+  // Avoid O(N^2) viewport matrix traversals during queue priority scans;
+  // full viewport visibility is re-checked right before decoding starts.
+  int get queuedPriority {
+    var best = 1 << 30;
+    for (final entry in requesters.entries) {
+      final eligible = entry.value.isQueuedEligible;
+      if (eligible != null ? eligible() : entry.key()) {
+        if (entry.value.priority < best) best = entry.value.priority;
+      }
+    }
+    return best;
+  }
 
   Future<void> enqueue() async {
     while (active) {
       final admitted = _browseDecodes.schedule(
         key: 'browse_decode_$id',
-        priority: priority,
-        priorityResolver: () => priority,
+        priority: queuedPriority,
+        priorityResolver: () => queuedPriority,
         generation: _browseDecodes.currentGeneration,
         onDiscard: finish,
         task: decode,
@@ -90,10 +108,14 @@ class _BrowseThumbnailLoad {
       return;
     }
     final scheduler = SchedulerBinding.instance;
-    // A visible row is admitted after layout. Use that frame for its first
-    // decode, and let later requests wait if the frame budget is spent.
-    if (scheduler.schedulerPhase != SchedulerPhase.postFrameCallbacks ||
-        _lastBrowseDecodeFrame == scheduler.currentSystemFrameTimeStamp) {
+    final frameTime = scheduler.currentSystemFrameTimeStamp;
+    // Start at most one cold decode per frame; once the previous decode finishes
+    // in a later frame, start the next one immediately without wasting a vsync.
+    final sameFrame = _lastBrowseDecodeFrame == frameTime;
+    final waitingForInitialFrame =
+        _lastBrowseDecodeFrame == null &&
+        scheduler.schedulerPhase != SchedulerPhase.postFrameCallbacks;
+    if (sameFrame || waitingForInitialFrame) {
       final started = Completer<void>();
       scheduler.scheduleFrameCallback((_) => started.complete());
       scheduler.scheduleFrame();
@@ -424,7 +446,10 @@ class _AsyncCoverImageState extends State<AsyncCoverImage> {
               canRun: () => _isVisible,
               allowDuringScroll: true,
               structural:
-                  path != null && path.isNotEmpty && _resolvedPath != path,
+                  !widget.browseThumbnail &&
+                  path != null &&
+                  path.isNotEmpty &&
+                  _resolvedPath != path,
               commit: applyPath,
             );
           }
@@ -1175,6 +1200,8 @@ class _RetryingImageState extends State<RetryingImage> {
         provider,
         createLocalImageConfiguration(context),
         priority: priority,
+        isQueuedEligible: () =>
+            mounted && identical(token, _decodeToken) && _canStartLoad,
         isActive: () =>
             mounted &&
             identical(token, _decodeToken) &&
@@ -1186,8 +1213,12 @@ class _RetryingImageState extends State<RetryingImage> {
           _decodeQueued = false;
           // A request may have been discarded while its row left the view.
           _cacheCheckKey = null;
+          if (widget.retainInImageCache &&
+              retainedCoverImageFor(provider)?.isAdequate == true) {
+            _loadEnabled = true;
+          }
           setState(() {});
-          _scheduleLoadWhenAllowed();
+          if (!_loadEnabled) _scheduleLoadWhenAllowed();
         },
         onError: (Object error, StackTrace stack) {
           if (!mounted || !identical(token, _decodeToken)) return;

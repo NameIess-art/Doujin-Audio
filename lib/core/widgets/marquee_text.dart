@@ -131,6 +131,7 @@ class MarqueeText extends StatefulWidget {
     this.edgePadding = 8.0,
     this.forceMarquee = false,
     this.animateOnAndroid = false,
+    this.keepLayoutWhilePaused = false,
     this.child,
   });
 
@@ -141,6 +142,7 @@ class MarqueeText extends StatefulWidget {
   final double edgePadding;
   final bool forceMarquee;
   final bool animateOnAndroid;
+  final bool keepLayoutWhilePaused;
   final Widget? child;
 
   @override
@@ -442,7 +444,8 @@ class _MarqueeTextState extends State<MarqueeText>
       _needsDependencySync = false;
       _syncDependencies();
     }
-    if (_usesStaticAndroidText || _pausedHoverScope) {
+    if (_usesStaticAndroidText ||
+        (_pausedHoverScope && !widget.keepLayoutWhilePaused)) {
       return widget.child ??
           Text(
             widget.text,

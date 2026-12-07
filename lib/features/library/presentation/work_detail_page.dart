@@ -1881,7 +1881,7 @@ class _WorkDetailPageState extends ConsumerState<WorkDetailPage>
             }
             final tile = FadeTransition(
               key: item.rowKey,
-              opacity: interactive
+              opacity: interactive && _entryLoadBatches.isNotEmpty
                   ? _entryLoadOpacity(id)
                   : const AlwaysStoppedAnimation<double>(1),
               child: entryTile,

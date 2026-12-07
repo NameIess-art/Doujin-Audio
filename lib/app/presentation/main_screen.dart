@@ -125,14 +125,21 @@ class MainScreen extends ConsumerStatefulWidget {
 }
 
 class _MainScreenState extends ConsumerState<MainScreen>
-    with WidgetsBindingObserver {
+    with WidgetsBindingObserver, SingleTickerProviderStateMixin {
   static const double _desktopBreakpoint = 980;
   static final Listenable _emptyListenable = Listenable.merge(
     const <Listenable?>[],
   );
   double _stablePortraitTopPadding = 0;
   bool _isMenuCollapsed = false;
+  bool _sidebarForcedCollapsed = false;
+  bool _sidebarDisableAnimations = false;
+  Orientation _mediaOrientation = Orientation.portrait;
   (bool, bool)? _previousNavigationLayout;
+  ValueListenable<bool>? _observedDetailOpenListenable;
+  late final AnimationController _sidebarExpandController;
+  late final CurvedAnimation _sidebarExpandCurve;
+  late final Animation<double> _landscapeSidebarWidth;
   final List<LayerLink> _menuIconLinks = List<LayerLink>.generate(
     MainDestinationType.values.length,
     (_) => LayerLink(),
@@ -298,6 +305,20 @@ class _MainScreenState extends ConsumerState<MainScreen>
     );
     _activePageIndex = ValueNotifier<int>(0);
     _pageDragPosition = ValueNotifier<double?>(null);
+    _sidebarExpandController = AnimationController(
+      vsync: this,
+      duration: kThemeAnimationDuration,
+      value: _isMenuCollapsed ? 0.0 : 1.0,
+    );
+    _sidebarExpandCurve = CurvedAnimation(
+      parent: _sidebarExpandController,
+      curve: kAppSpringCurve,
+      reverseCurve: Curves.easeInCubic,
+    );
+    _landscapeSidebarWidth = Tween<double>(
+      begin: DesktopMainNavigation.landscapeCollapsedWidth,
+      end: DesktopMainNavigation.landscapeExpandedWidth,
+    ).animate(_sidebarExpandCurve);
     ref.listenManual(_mainDestinationsProvider, (previous, next) {
       if (!_isDataReady || previous == null) return;
       final active = previous[_activePageIndex.value].type;
@@ -369,6 +390,7 @@ class _MainScreenState extends ConsumerState<MainScreen>
         setState(() {
           _isMenuCollapsed = next;
         });
+        _syncSidebarExpand(animate: false);
       }
     });
     Future.wait([
@@ -397,10 +419,72 @@ class _MainScreenState extends ConsumerState<MainScreen>
     });
   }
 
+  void _syncSidebarExpand({required bool animate}) {
+    final target = (_isMenuCollapsed || _sidebarForcedCollapsed) ? 0.0 : 1.0;
+    if (!animate || _sidebarDisableAnimations) {
+      if (_sidebarExpandController.value != target ||
+          _sidebarExpandController.isAnimating) {
+        _sidebarExpandController.value = target;
+      }
+      return;
+    }
+    if (_sidebarExpandController.value != target ||
+        _sidebarExpandController.isAnimating) {
+      _sidebarExpandController.animateTo(target);
+    }
+  }
+
+  void _syncSidebarLayoutState({bool? disableAnimations}) {
+    if (disableAnimations != null) {
+      _sidebarDisableAnimations = disableAnimations;
+    }
+    final isWindows = defaultTargetPlatform == TargetPlatform.windows;
+    final orientation = isWindows ? Orientation.landscape : _mediaOrientation;
+    final width = _layoutViewSize().width;
+    final isDesktop =
+        isWindows ||
+        orientation == Orientation.landscape ||
+        width >= _desktopBreakpoint;
+    final isLandscape = isWindows || orientation == Orientation.landscape;
+    final navigationLayout = (isDesktop, isLandscape);
+    final layoutChanged =
+        _previousNavigationLayout != null &&
+        _previousNavigationLayout != navigationLayout;
+    _previousNavigationLayout = navigationLayout;
+    final detailOpen = _observedDetailOpenListenable?.value ?? false;
+    final forcedCollapsed = isLandscape && detailOpen && width < 1120;
+    final forcedChanged = forcedCollapsed != _sidebarForcedCollapsed;
+    _sidebarForcedCollapsed = forcedCollapsed;
+    if (layoutChanged || forcedChanged || _sidebarDisableAnimations) {
+      _syncSidebarExpand(animate: false);
+    }
+  }
+
+  void _handleDetailPaneOpenChanged() {
+    if (!mounted) return;
+    _syncSidebarLayoutState();
+  }
+
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
     _observedView = View.maybeOf(context);
+    final detailOpenListenable = WorkDetailNavigationScope.maybeOf(
+      context,
+    )?.isOpenListenable;
+    if (!identical(_observedDetailOpenListenable, detailOpenListenable)) {
+      _observedDetailOpenListenable?.removeListener(
+        _handleDetailPaneOpenChanged,
+      );
+      _observedDetailOpenListenable = detailOpenListenable;
+      _observedDetailOpenListenable?.addListener(_handleDetailPaneOpenChanged);
+    }
+    if (defaultTargetPlatform != TargetPlatform.windows) {
+      _mediaOrientation = MediaQuery.orientationOf(context);
+    }
+    _syncSidebarLayoutState(
+      disableAnimations: MediaQuery.disableAnimationsOf(context),
+    );
   }
 
   void _handleStartupReadyChanged(bool startupReady) {
@@ -580,6 +664,7 @@ class _MainScreenState extends ConsumerState<MainScreen>
     setState(() {
       _isMenuCollapsed = !_isMenuCollapsed;
     });
+    _syncSidebarExpand(animate: true);
     unawaited(
       AppPreferences.setBool('desktop_menu_collapsed', _isMenuCollapsed),
     );
@@ -625,6 +710,10 @@ class _MainScreenState extends ConsumerState<MainScreen>
     _metricsRecoveryTimer?.cancel();
     _metricsWarmupTimer?.cancel();
     unawaited(_subtitleOverlay.detachRuntime());
+    _observedDetailOpenListenable?.removeListener(_handleDetailPaneOpenChanged);
+    _observedDetailOpenListenable = null;
+    _sidebarExpandCurve.dispose();
+    _sidebarExpandController.dispose();
     _permissionActionController.dispose();
     _pageDragPosition.dispose();
     _mobilePlaybackRaised.dispose();
@@ -724,6 +813,7 @@ class _MainScreenState extends ConsumerState<MainScreen>
         _windowsBreakpoints(previousSize) !=
             _windowsBreakpoints(_lastRecoveredViewSize!);
     if (shouldRebuildShell) {
+      _syncSidebarLayoutState();
       // Refresh the responsive chrome after the platform view settles. The
       // persistent page stack keeps each tab's State mounted during this rebuild.
       setState(() {});
@@ -1033,8 +1123,6 @@ class _MainScreenState extends ConsumerState<MainScreen>
         : isWindows
         ? const BorderRadius.only(topLeft: sectionCorner)
         : const BorderRadius.all(sectionCorner);
-    final navigationLayout = (isDesktop, isLandscape);
-    _previousNavigationLayout = navigationLayout;
     final detailNavigation = WorkDetailNavigationScope.maybeOf(context);
     final isTinyWindow = width < 300 || layoutSize.height < 300;
     final hasOverlaySessions =
@@ -1074,9 +1162,30 @@ class _MainScreenState extends ConsumerState<MainScreen>
         final menuCollapsed = _isMenuCollapsed || forcedCollapsed;
         final sidebarWidth = isDesktop
             ? (isLandscape
-                  ? (menuCollapsed ? 80.0 : 260.0)
+                  ? (menuCollapsed
+                        ? DesktopMainNavigation.landscapeCollapsedWidth
+                        : DesktopMainNavigation.landscapeExpandedWidth)
                   : (menuCollapsed ? 92.0 : 292.0))
             : 0.0;
+        final navigatorContent = _wrapMobileOverlayInset(
+          isDesktop: isDesktop,
+          hasOverlaySessions: hasOverlaySessions,
+          menuDismiss: detailNavigation?.menuDismiss,
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              _buildContentNavigator(
+                context,
+                isDesktop: isDesktop,
+                isLandscapeLayout: isLandscape,
+                isLargeScreen: isLargeScreen,
+                hasOverlaySessions: hasOverlaySessions,
+                tinyMode: isTinyWindow,
+              ),
+              Overlay(key: _mainMenuOverlayKey),
+            ],
+          ),
+        );
         final bodyChild = Stack(
           fit: StackFit.expand,
           children: [
@@ -1094,8 +1203,8 @@ class _MainScreenState extends ConsumerState<MainScreen>
                           ),
                         ),
                       Row(
-                        // Paint the left rail over the content while its
-                        // closing animation extends past the layout slot.
+                        // Paint the sidebar over the content when wide portrait
+                        // animates past its snapped layout slot.
                         textDirection: TextDirection.rtl,
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
@@ -1109,28 +1218,6 @@ class _MainScreenState extends ConsumerState<MainScreen>
                                           constraints.maxWidth,
                                         )
                                       : constraints.maxWidth;
-                                  final navigatorContent =
-                                      _wrapMobileOverlayInset(
-                                        isDesktop: isDesktop,
-                                        hasOverlaySessions: hasOverlaySessions,
-                                        menuDismiss:
-                                            detailNavigation?.menuDismiss,
-                                        child: Stack(
-                                          fit: StackFit.expand,
-                                          children: [
-                                            _buildContentNavigator(
-                                              context,
-                                              isDesktop: isDesktop,
-                                              isLandscapeLayout: isLandscape,
-                                              isLargeScreen: isLargeScreen,
-                                              hasOverlaySessions:
-                                                  hasOverlaySessions,
-                                              tinyMode: isTinyWindow,
-                                            ),
-                                            Overlay(key: _mainMenuOverlayKey),
-                                          ],
-                                        ),
-                                      );
                                   return SizedBox(
                                     key: const ValueKey('main_content_region'),
                                     width: contentWidth,
@@ -1154,6 +1241,9 @@ class _MainScreenState extends ConsumerState<MainScreen>
                                               'main_content_clip',
                                             ),
                                             borderRadius: contentRadius,
+                                            clipBehavior: isLandscape
+                                                ? Clip.antiAlias
+                                                : Clip.none,
                                             child: navigatorContent,
                                           ),
                                         ),
@@ -1199,6 +1289,9 @@ class _MainScreenState extends ConsumerState<MainScreen>
             body: WorkDetailPane(
               isLandscape: isLandscape,
               sidebarWidth: sidebarWidth,
+              sidebarWidthListenable: isDesktop && isLandscape
+                  ? _landscapeSidebarWidth
+                  : null,
               geometry: widget.playbackDockGeometry,
               child: bodyChild,
             ),

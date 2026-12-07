@@ -3,14 +3,14 @@ part of 'asmr_tab.dart';
 class _AsmrWorkCover extends ConsumerStatefulWidget {
   const _AsmrWorkCover({
     required this.workKey,
-    required this.url,
+    required this.urls,
     required this.width,
     this.isSelected = false,
     this.duration,
     this.listenStatus,
   });
 
-  final String url;
+  final List<String> urls;
   final String workKey;
   final double width;
   final bool isSelected;
@@ -23,31 +23,72 @@ class _AsmrWorkCover extends ConsumerStatefulWidget {
 
 class _AsmrWorkCoverState extends ConsumerState<_AsmrWorkCover> {
   Future<String?>? _coverPathFuture;
-  String? _lastUrl;
+  List<String>? _lastUrls;
   Object? _lastCoverRevision;
   LibraryCoverUiController? _lastCoverUi;
+  Object? _observedCache;
+  List<String>? _observedUrls;
+  Listenable? _scopeListenable;
+
+  Listenable _scopeListenableFor(
+    Object cache,
+    ValueListenable<int> Function(String scope) scopeNotifier,
+    List<String> urls,
+  ) {
+    if (!identical(_observedCache, cache) ||
+        !listEquals(_observedUrls, urls) ||
+        _scopeListenable == null) {
+      _observedCache = cache;
+      _observedUrls = urls;
+      if (urls.isEmpty) {
+        _scopeListenable = Listenable.merge(const <Listenable>[]);
+      } else if (urls.length == 1) {
+        _scopeListenable = scopeNotifier(urls.first);
+      } else {
+        _scopeListenable = Listenable.merge([
+          for (final candidate in urls) scopeNotifier(candidate),
+        ]);
+      }
+    }
+    return _scopeListenable!;
+  }
 
   Future<String?> _coverFutureFor(
     LibraryCoverUiController coverUi,
-    String url,
-    Object coverRevision,
+    List<String> urls,
+    ({String url, String? path, Object revision}) cover,
   ) {
-    if (_lastUrl != url ||
-        _lastCoverRevision != coverRevision ||
+    if (!listEquals(_lastUrls, urls) ||
+        _lastCoverRevision != cover ||
         !identical(_lastCoverUi, coverUi)) {
-      _lastUrl = url;
-      _lastCoverRevision = coverRevision;
+      _lastUrls = urls;
+      _lastCoverRevision = cover;
       _lastCoverUi = coverUi;
-      _coverPathFuture = coverUi.deferredRemoteCover(url, context: context);
+      _coverPathFuture = cover.path != null
+          ? SynchronousFuture(cover.path)
+          : _loadCover(coverUi, urls);
     }
     return _coverPathFuture!;
+  }
+
+  Future<String?> _loadCover(
+    LibraryCoverUiController coverUi,
+    List<String> urls,
+  ) async {
+    for (final url in urls) {
+      final path = await coverUi.deferredRemoteCover(url, context: context);
+      if (!mounted || !listEquals(widget.urls, urls)) return null;
+      if (path != null && path.isNotEmpty) return path;
+    }
+    return null;
   }
 
   @override
   Widget build(BuildContext context) {
     final width = widget.width;
     final height = width / kStandardCoverAspectRatio;
-    final url = widget.url.trim();
+    final urls = widget.urls;
+    final url = urls.firstOrNull ?? '';
     final coverResolution = ref.watch(coverImageResolutionProvider);
     final coverCacheWidth = coverThumbnailCacheWidth(
       logicalWidth: width,
@@ -55,103 +96,111 @@ class _AsmrWorkCoverState extends ConsumerState<_AsmrWorkCover> {
       resolution: coverResolution,
     );
     final library = ref.read(libraryFacadeProvider);
-    final (coverRevision, resolvedPath) = ref.watch(
-      coverGenerationProvider.select(
-        (_) => (
-          library.coverArtworkCacheService.revisionForScope(url),
-          library.resolvedCoverPathForRemoteCover(url),
-        ),
-      ),
-    );
+    final cache = library.coverArtworkCacheService;
     final coverUi = ref.read(libraryCoverUiControllerProvider);
-    final coverFuture = url.isEmpty
-        ? null
-        : _coverFutureFor(coverUi, url, (coverRevision, resolvedPath));
-    return SizedBox(
-      width: width,
-      height: height,
-      child: Stack(
-        clipBehavior: Clip.none,
-        children: [
-          SizedBox(
-            width: width,
-            height: height,
-            child: CoverArtworkFrame(
-              clipBehavior: Clip.hardEdge,
-              showShadow: false,
-              showBorder: true,
-              borderRadius: BorderRadius.circular(
-                LibraryLikeCardMetrics.coverRadius,
-              ),
-              child: Stack(
-                children: [
-                  SizedBox(
-                    width: width,
-                    height: height,
-                    child: url.isEmpty
-                        ? const CoverFallbackArtwork()
-                        : AsyncRemoteCoverImage(
-                            browseThumbnail: true,
-                            deferLoadDuringInteraction: true,
-                            onImageError: library
-                                .coverArtworkCacheService
-                                .reportArtworkReadFailure,
-                            url: url,
-                            future: coverFuture!,
-                            initialPath: resolvedPath,
-                            retryFutureBuilder: () => coverUi
-                                .deferredRemoteCover(url, context: context),
-                            retryDelay: const Duration(seconds: 5),
-                            maxRetryAttempts: 2,
-                            fit: BoxFit.cover,
-                            cacheWidth: coverCacheWidth,
-                            useDefaultCacheWidth: false,
-                            loadingBuilder: (_) => const CoverLoadingArtwork(
-                              placeholder: CoverFallbackArtwork(),
-                            ),
-                            fallbackBuilder: (_) =>
-                                const CoverFallbackArtwork(),
-                          ),
+    return ListenableBuilder(
+      listenable: _scopeListenableFor(cache, cache.scopeNotifier, urls),
+      builder: (context, _) {
+        ({String url, String? path, Object revision}) cover = (
+          url: url,
+          path: null,
+          revision: cache.revisionForScope(url),
+        );
+        for (final candidate in urls) {
+          final path = library.resolvedCoverPathForRemoteCover(candidate);
+          if (path != null) {
+            cover = (
+              url: candidate,
+              path: path,
+              revision: cache.revisionForScope(candidate),
+            );
+            break;
+          }
+        }
+        final coverFuture = url.isEmpty
+            ? null
+            : _coverFutureFor(coverUi, urls, cover);
+        return SizedBox(
+          width: width,
+          height: height,
+          child: Stack(
+            clipBehavior: Clip.none,
+            children: [
+              SizedBox(
+                width: width,
+                height: height,
+                child: CoverArtworkFrame(
+                  clipBehavior: Clip.hardEdge,
+                  showShadow: false,
+                  showBorder: true,
+                  borderRadius: BorderRadius.circular(
+                    LibraryLikeCardMetrics.coverRadius,
                   ),
-                  if (widget.listenStatus case final status?)
-                    Positioned(
-                      left: 4,
-                      top: 4,
-                      child: WorkListenStatusBadge(
-                        status: status,
-                        label: ref
-                            .read(appLanguageProviderInstanceProvider)
-                            .tr(workListenStatusTranslationKey(status)),
+                  child: Stack(
+                    children: [
+                      SizedBox(
+                        width: width,
+                        height: height,
+                        child: url.isEmpty
+                            ? const CoverFallbackArtwork()
+                            : AsyncRemoteCoverImage(
+                                browseThumbnail: true,
+                                deferLoadDuringInteraction: true,
+                                onImageError: cache.reportArtworkReadFailure,
+                                url: url,
+                                future: coverFuture!,
+                                initialPath: cover.path,
+                                retryFutureBuilder: () =>
+                                    _loadCover(coverUi, urls),
+                                retryDelay: const Duration(seconds: 5),
+                                maxRetryAttempts: 2,
+                                fit: BoxFit.cover,
+                                cacheWidth: coverCacheWidth,
+                                useDefaultCacheWidth: false,
+                                loadingBuilder: (_) =>
+                                    const CoverLoadingArtwork(
+                                      placeholder: CoverFallbackArtwork(),
+                                    ),
+                                fallbackBuilder: (_) =>
+                                    const CoverFallbackArtwork(),
+                              ),
                       ),
-                    ),
-                  if (widget.duration != null &&
-                      widget.duration! > Duration.zero)
-                    Positioned(
-                      left: 4,
-                      bottom: 4,
-                      child: DurationOverlay(duration: widget.duration!),
-                    ),
-                ],
+                      if (widget.listenStatus case final status?)
+                        Positioned(
+                          left: 4,
+                          top: 4,
+                          child: WorkListenStatusBadge(
+                            status: status,
+                            label: ref
+                                .read(appLanguageProviderInstanceProvider)
+                                .tr(workListenStatusTranslationKey(status)),
+                          ),
+                        ),
+                      if (widget.duration != null &&
+                          widget.duration! > Duration.zero)
+                        Positioned(
+                          left: 4,
+                          bottom: 4,
+                          child: DurationOverlay(duration: widget.duration!),
+                        ),
+                    ],
+                  ),
+                ),
               ),
-            ),
-          ),
-          Positioned(
-            right: -2,
-            bottom: -2,
-            child: SelectionCheckmark(
-              indicatorKey: ValueKey<String>(
-                'asmr_selection_indicator_${widget.workKey}',
+              Positioned(
+                right: -2,
+                bottom: -2,
+                child: SelectionCheckmark(
+                  indicatorKey: ValueKey<String>(
+                    'asmr_selection_indicator_${widget.workKey}',
+                  ),
+                  isSelected: widget.isSelected,
+                ),
               ),
-              isSelected: widget.isSelected,
-            ),
+            ],
           ),
-        ],
-      ),
+        );
+      },
     );
   }
-}
-
-String _asmrWorkListCoverUrl(AsmrWork work) {
-  final thumbnail = work.thumbnailUrl.trim();
-  return thumbnail.isNotEmpty ? thumbnail : work.preferredCoverUrl;
 }

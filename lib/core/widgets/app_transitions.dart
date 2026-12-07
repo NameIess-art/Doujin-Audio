@@ -1747,7 +1747,8 @@ class _PlaceholderContentTransitionState
             status != AnimationStatus.dismissed)) {
       return;
     }
-    _interaction.endInteraction(_interactionSource);
+    // Deterministic crossfade completion needs no post-scroll idle debounce.
+    _interaction.cancelInteraction(_interactionSource);
     setState(() {
       _fading = false;
       _departingContent = null;

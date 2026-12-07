@@ -1,11 +1,14 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:math' as math;
 
-import 'package:flutter/foundation.dart' show compute;
+import 'package:flutter/foundation.dart'
+    show SynchronousFuture, ValueListenable, compute;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../app/presentation/app_presentation_providers.dart';
+import '../../../app/presentation/element_action_menu.dart';
 import '../../../app/state/app_runtime_providers.dart';
 import '../../../app/theme/app_design_tokens.dart';
 import '../../../app/theme/app_styles.dart';
@@ -22,6 +25,7 @@ import '../../../core/widgets/async_cover_image.dart';
 import '../../../core/widgets/duration_overlay.dart';
 import '../../../core/widgets/glass_refresh_indicator.dart';
 import '../../../core/widgets/library_like_cards.dart';
+import '../../../core/widgets/sliver_masonry_grid.dart';
 import '../../../core/widgets/swipe_reveal_card.dart';
 import '../../../core/widgets/unified_popup_menu.dart';
 import '../../../core/widgets/work_listen_status_badge.dart';
@@ -662,9 +666,13 @@ class _RemoteLibraryBrowseViewState
     showSuccessFeedback: showSuccessFeedback,
   );
 
-  Widget _buildCard(RemoteLibraryWork work) {
+  Widget _buildCard(
+    RemoteLibraryWork work, {
+    WorkLibraryDisplayMode displayMode = WorkLibraryDisplayMode.list,
+  }) {
     return RemoteWorkCardTile(
       work: work,
+      displayMode: displayMode,
       isSelectionMode: widget.isSelectionMode,
       isSelected: widget.selectedWorkIds.contains(work.workId),
       onLongPress: widget.onEnterSelectionMode == null
@@ -698,6 +706,8 @@ class _RemoteLibraryBrowseViewState
     );
     final error = catalogError ?? projection.error;
     final works = projection.value?.works ?? const <RemoteLibraryWork>[];
+    final displayMode = ref.watch(workLibraryDisplayModeProvider);
+    final isGridMode = displayMode == WorkLibraryDisplayMode.grid;
     final cs = Theme.of(context).colorScheme;
     final initialLoading =
         (!hasLoadedCatalog && error == null) ||
@@ -729,11 +739,15 @@ class _RemoteLibraryBrowseViewState
         onRefresh: _refresh,
         child: LayoutBuilder(
               builder: (context, constraints) {
-                final columns = responsiveLibraryCardColumnCount(
+                final innerWidth = math.max(
+                  0.0,
                   constraints.maxWidth -
                       LibraryLikeCardMetrics.listHorizontalPadding * 2,
                 );
-                final rowCount = columns <= 1
+                final columns = isGridMode
+                    ? responsiveLibraryGridColumnCount(innerWidth)
+                    : responsiveLibraryCardColumnCount(innerWidth);
+                final rowCount = isGridMode || columns <= 1
                     ? works.length
                     : (works.length + columns - 1) ~/ columns;
                 final physics = AlwaysScrollableScrollPhysics(
@@ -870,32 +884,55 @@ class _RemoteLibraryBrowseViewState
                         LibraryLikeCardMetrics.listHorizontalPadding,
                         widget.bottomPadding,
                       ),
-                      sliver: SliverFixedExtentList.builder(
-                        itemExtent: LibraryLikeCardMetrics.rootTileHeight,
-                        itemCount: rowCount,
-                        itemBuilder: (context, rowIndex) {
-                          if (columns <= 1) {
-                            return _buildCard(works[rowIndex]);
-                          }
-                          final start = rowIndex * columns;
-                          return Row(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              for (var col = 0; col < columns; col++) ...[
-                                if (col > 0)
-                                  const SizedBox(
-                                    width: kResponsiveLibraryCardSpacing,
-                                  ),
-                                Expanded(
-                                  child: start + col < works.length
-                                      ? _buildCard(works[start + col])
-                                      : const SizedBox.shrink(),
-                                ),
-                              ],
-                            ],
-                          );
-                        },
-                      ),
+                      sliver: isGridMode
+                          ? SliverMasonryGrid.builder(
+                              crossAxisCount: columns,
+                              layoutKey: works,
+                              itemCount: works.length,
+                              itemBuilder: (context, index) => _buildCard(
+                                works[index],
+                                displayMode: displayMode,
+                              ),
+                            )
+                          : SliverFixedExtentList(
+                              itemExtent: LibraryLikeCardMetrics.rootTileHeight,
+                              delegate: SliverChildBuilderDelegate(
+                                (context, rowIndex) {
+                                  if (columns <= 1) {
+                                    return _buildCard(works[rowIndex]);
+                                  }
+                                  final start = rowIndex * columns;
+                                  return Row(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      for (
+                                        var col = 0;
+                                        col < columns;
+                                        col++
+                                      ) ...[
+                                        if (col > 0)
+                                          const SizedBox(
+                                            width:
+                                                kResponsiveLibraryCardSpacing,
+                                          ),
+                                        Expanded(
+                                          child: start + col < works.length
+                                              ? RepaintBoundary(
+                                                  child: _buildCard(
+                                                    works[start + col],
+                                                  ),
+                                                )
+                                              : const SizedBox.shrink(),
+                                        ),
+                                      ],
+                                    ],
+                                  );
+                                },
+                                childCount: rowCount,
+                                addRepaintBoundaries: columns <= 1,
+                              ),
+                            ),
                     ),
                   ],
                 );
@@ -913,6 +950,7 @@ class RemoteWorkCardTile extends ConsumerWidget {
   const RemoteWorkCardTile({
     super.key,
     required this.work,
+    this.displayMode = WorkLibraryDisplayMode.list,
     this.isSelectionMode = false,
     this.isSelected = false,
     this.onLongPress,
@@ -920,6 +958,7 @@ class RemoteWorkCardTile extends ConsumerWidget {
   });
 
   final RemoteLibraryWork work;
+  final WorkLibraryDisplayMode displayMode;
   final bool isSelectionMode;
   final bool isSelected;
   final VoidCallback? onLongPress;
@@ -974,21 +1013,21 @@ class RemoteWorkCardTile extends ConsumerWidget {
       ),
     );
     final i18n = ref.read(appLanguageProviderInstanceProvider);
-    final libraryFacade = ref.read(libraryFacadeProvider);
     final remoteController = ref.read(remoteLibraryControllerProvider);
-    final displayMode = ref.watch(workNameDisplayProvider);
+    final workNameDisplay = ref.watch(workNameDisplayProvider);
     final resolution = ref.watch(coverImageResolutionProvider);
     final cs = Theme.of(context).colorScheme;
     final coverUrl = work.coverUrl;
     final status = WorkListenStatus.tryFromWireValue(work.listenStatus);
     final duration = Duration(milliseconds: work.durationMs);
 
-    final displayTitle = displayMode.resolve(
+    final displayTitle = workNameDisplay.resolve(
       workTitle: work.title,
       folderName: work.folderName,
     );
 
     Widget buildCover(double coverWidth) {
+      final coverHeight = coverWidth / kStandardCoverAspectRatio;
       final coverCacheWidth = coverThumbnailCacheWidth(
         logicalWidth: coverWidth,
         devicePixelRatio: MediaQuery.devicePixelRatioOf(context),
@@ -998,44 +1037,21 @@ class RemoteWorkCardTile extends ConsumerWidget {
       if (coverUrl == null || coverUrl.isEmpty) {
         rawCover = const CoverFallbackArtwork();
       } else {
-        final (coverRevision, resolvedPath) = ref.watch(
-          coverGenerationProvider.select(
-            (_) => (
-              libraryFacade.coverArtworkCacheService.revisionForScope(coverUrl),
-              libraryFacade.resolvedCoverPathForRemoteCover(coverUrl),
-            ),
-          ),
-        );
-        final coverFuture = resolvedPath != null
-            ? Future<String?>.value(resolvedPath)
-            : libraryFacade.coverPathFutureForRemoteCover(coverUrl);
-        rawCover = AsyncRemoteCoverImage(
-          key: ValueKey<String>('remote_card_cover_${coverUrl}_$coverRevision'),
+        rawCover = _RemoteWorkCardCover(
           url: coverUrl,
-          initialPath: resolvedPath,
-          future: coverFuture,
-          retryFutureBuilder: () =>
-              libraryFacade.coverPathFutureForRemoteCover(coverUrl),
-          onImageError:
-              libraryFacade.coverArtworkCacheService.reportArtworkReadFailure,
-          fallbackBuilder: (_) => const CoverFallbackArtwork(),
           cacheWidth: coverCacheWidth,
-          useDefaultCacheWidth: false,
-          deferLoadDuringInteraction: true,
-          browseThumbnail: true,
-          fit: BoxFit.cover,
         );
       }
 
       return SizedBox(
         width: coverWidth,
-        height: LibraryLikeCardMetrics.coverHeight,
+        height: coverHeight,
         child: Stack(
           clipBehavior: Clip.none,
           children: [
             SizedBox(
               width: coverWidth,
-              height: LibraryLikeCardMetrics.coverHeight,
+              height: coverHeight,
               child: CoverArtworkFrame(
                 clipBehavior: Clip.hardEdge,
                 showShadow: false,
@@ -1093,6 +1109,34 @@ class RemoteWorkCardTile extends ConsumerWidget {
           : () => unawaited(remoteController.playWork(work)),
     );
 
+    final isGrid = displayMode == WorkLibraryDisplayMode.grid;
+    final metadataContent = LibraryLikeMetadataWorkCardContent(
+      title: displayTitle,
+      metadata: LibraryLikeInfoMetadata(
+        voiceActors: work.voiceActors,
+        circleName: work.circleName,
+        workCode: work.rjCode,
+        tags: work.tags,
+        releaseDate: work.releaseDateMs == null
+            ? null
+            : DateTime.fromMillisecondsSinceEpoch(work.releaseDateMs!),
+        rating: work.rating,
+        userRating: work.userRating,
+        hasReviewNote: work.hasReviewNote,
+      ),
+      voiceActorLabel: i18n.tr('card_info_voice_actors'),
+      circleLabel: i18n.tr('library_category_circles'),
+      tagsLabel: i18n.tr('library_category_tags'),
+      releaseDateLabel: i18n.tr('card_info_release_date'),
+      ratingLabel: i18n.tr('card_info_rating'),
+      userRatingLabel: i18n.tr('work_user_rating'),
+      reviewNoteLabel: i18n.tr('work_review_note'),
+      elementBuilder: isOffline ? null : ElementActionMenu.workCard,
+      displayMode: displayMode,
+      coverBuilder: buildCover,
+      trailingActions: isGrid ? null : actions,
+    );
+
     final tileContent = Material(
       color: Colors.transparent,
       shadowColor: Colors.transparent,
@@ -1106,35 +1150,19 @@ class RemoteWorkCardTile extends ConsumerWidget {
             : (isSelectionMode
                   ? onToggleSelect
                   : () => unawaited(openRemoteLibraryWorkDetail(context, work))),
-        child: ListTile(
-          contentPadding: LibraryLikeCardMetrics.rootTilePadding,
-          minTileHeight: LibraryLikeCardMetrics.rootTileHeight,
-          shape: LibraryLikeCardMetrics.cardShape,
-          title: LibraryLikeMetadataWorkCardContent(
-            title: displayTitle,
-            metadata: LibraryLikeInfoMetadata(
-              voiceActors: work.voiceActors,
-              circleName: work.circleName,
-              workCode: work.rjCode,
-              tags: work.tags,
-              releaseDate: work.releaseDateMs == null
-                  ? null
-                  : DateTime.fromMillisecondsSinceEpoch(work.releaseDateMs!),
-              rating: work.rating,
-              userRating: work.userRating,
-              hasReviewNote: work.hasReviewNote,
-            ),
-            voiceActorLabel: i18n.tr('card_info_voice_actors'),
-            circleLabel: i18n.tr('library_category_circles'),
-            tagsLabel: i18n.tr('library_category_tags'),
-            releaseDateLabel: i18n.tr('card_info_release_date'),
-            ratingLabel: i18n.tr('card_info_rating'),
-            userRatingLabel: i18n.tr('work_user_rating'),
-            reviewNoteLabel: i18n.tr('work_review_note'),
-            coverBuilder: buildCover,
-            trailingActions: actions,
-          ),
-        ),
+        child: isGrid
+            ? Padding(
+                padding: const EdgeInsets.all(
+                  LibraryLikeCardMetrics.coverDistance,
+                ),
+                child: metadataContent,
+              )
+            : ListTile(
+                contentPadding: LibraryLikeCardMetrics.rootTilePadding,
+                minTileHeight: LibraryLikeCardMetrics.rootTileHeight,
+                shape: LibraryLikeCardMetrics.cardShape,
+                title: metadataContent,
+              ),
       ),
     );
     final tile = isOffline
@@ -1631,6 +1659,85 @@ class _ManageRemoteSourcesDialog extends ConsumerWidget {
           ),
         ],
       ),
+    );
+  }
+}
+
+class _RemoteWorkCardCover extends ConsumerStatefulWidget {
+  const _RemoteWorkCardCover({required this.url, required this.cacheWidth});
+
+  final String url;
+  final int? cacheWidth;
+
+  @override
+  ConsumerState<_RemoteWorkCardCover> createState() =>
+      _RemoteWorkCardCoverState();
+}
+
+class _RemoteWorkCardCoverState extends ConsumerState<_RemoteWorkCardCover> {
+  Object? _observedCache;
+  String? _observedUrl;
+  ValueListenable<int>? _scopeListenable;
+  Object? _requestKey;
+  Future<String?>? _future;
+
+  ValueListenable<int> _listenableFor(
+    Object cache,
+    ValueListenable<int> Function(String scope) scopeNotifier,
+    String url,
+  ) {
+    if (!identical(_observedCache, cache) ||
+        _observedUrl != url ||
+        _scopeListenable == null) {
+      _observedCache = cache;
+      _observedUrl = url;
+      _scopeListenable = scopeNotifier(url);
+    }
+    return _scopeListenable!;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final libraryFacade = ref.read(libraryFacadeProvider);
+    final cache = libraryFacade.coverArtworkCacheService;
+    final coverUi = ref.read(libraryCoverUiControllerProvider);
+    return ValueListenableBuilder<int>(
+      valueListenable: _listenableFor(cache, cache.scopeNotifier, widget.url),
+      builder: (context, revisionToken, _) {
+        final coverRevision = cache.revisionForScope(widget.url);
+        final resolvedPath = libraryFacade.resolvedCoverPathForRemoteCover(
+          widget.url,
+        );
+        final requestKey = (
+          widget.url,
+          resolvedPath,
+          coverRevision,
+          revisionToken,
+        );
+        if (_requestKey != requestKey) {
+          _requestKey = requestKey;
+          _future = resolvedPath != null
+              ? SynchronousFuture<String?>(resolvedPath)
+              : coverUi.deferredRemoteCover(widget.url, context: context);
+        }
+        return AsyncRemoteCoverImage(
+          key: ValueKey<String>(
+            'remote_card_cover_${widget.url}_$coverRevision',
+          ),
+          url: widget.url,
+          initialPath: resolvedPath,
+          future: _future!,
+          retryFutureBuilder: () =>
+              coverUi.deferredRemoteCover(widget.url, context: context),
+          onImageError: cache.reportArtworkReadFailure,
+          fallbackBuilder: (_) => const CoverFallbackArtwork(),
+          cacheWidth: widget.cacheWidth,
+          useDefaultCacheWidth: false,
+          deferLoadDuringInteraction: true,
+          browseThumbnail: true,
+          fit: BoxFit.cover,
+        );
+      },
     );
   }
 }

@@ -6656,12 +6656,7 @@ void main() {
         const ValueKey('session_detail_close_button'),
       );
       final closeRect = tester.getRect(closeButton);
-      final coverRect = tester.getRect(
-        find.byKey(const ValueKey('session_detail_cover_area')),
-      );
-      expect(closeRect.left, closeTo(28.0, 0.5));
-      expect(closeRect.right, lessThan(coverRect.left));
-      expect(closeRect.top, closeTo(AppSpacing.sm, 0.5));
+      expect(closeRect.topLeft, const Offset(AppSpacing.lg, AppSpacing.sm));
       expect(tester.getRect(find.byType(SessionDetailContent)).top, 0);
       final rightColumnRect = tester.getRect(
         find.byKey(const ValueKey('session_detail_right_column')),

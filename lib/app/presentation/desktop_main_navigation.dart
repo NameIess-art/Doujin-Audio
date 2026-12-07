@@ -30,13 +30,19 @@ class DesktopMainNavigation extends StatefulWidget {
     required this.onToggleMenu,
     required this.playbackGeometryKey,
     required this.onReportPlaybackRect,
+    this.expandAnimation,
     this.pageDragPosition,
     this.onShowShortcuts,
   });
+
+  static const double landscapeCollapsedWidth = 80.0;
+  static const double landscapeExpandedWidth = 260.0;
+
   final AppLanguageProvider i18n;
   final List<PlaybackSessionSnapshot> overlaySessions;
   final List<MainDestination> destinations;
   final bool isMenuCollapsed;
+  final Animation<double>? expandAnimation;
   final ValueListenable<int> activePageIndex;
   final ValueListenable<double?>? pageDragPosition;
   final List<GlobalKey> menuIconKeys;
@@ -72,11 +78,13 @@ class _DesktopMainNavigationState extends State<DesktopMainNavigation>
   final _destinationStates = {
     for (final type in MainDestinationType.values) type: WidgetStatesController(),
   };
-  late final AnimationController _widthController;
-  late final CurvedAnimation _widthCurve;
-  late final Animation<double> _landscapeWidthAnimation;
-  late final Animation<double> _portraitContainerWidthAnimation;
-  late final Animation<double> _landscapeLabelOpacity;
+  AnimationController? _ownedWidthController;
+  CurvedAnimation? _ownedWidthCurve;
+  late Animation<double> _widthCurve;
+  late Animation<double> _landscapeWidthAnimation;
+  late Animation<double> _landscapeContainerWidthAnimation;
+  late Animation<double> _portraitContainerWidthAnimation;
+  late Animation<double> _landscapeLabelOpacity;
   late final AnimationController _collapseController;
   late final CurvedAnimation _collapseCurve;
   late final Animation<double> _inactiveFollowerOpacity;
@@ -89,34 +97,14 @@ class _DesktopMainNavigationState extends State<DesktopMainNavigation>
 
   bool get _shouldLockExpandedDockWidth =>
       !widget.isMenuCollapsed ||
-      _widthController.isAnimating ||
-      _widthController.value > 0;
+      _widthCurve.isAnimating ||
+      _widthCurve.value > 0;
 
   @override
   void initState() {
     super.initState();
     _expandedDockLayout = !widget.isMenuCollapsed;
-    _widthController = AnimationController(
-      vsync: this,
-      duration: kThemeAnimationDuration,
-      value: widget.isMenuCollapsed ? 0.0 : 1.0,
-    );
-    _widthCurve = CurvedAnimation(
-      parent: _widthController,
-      curve: kAppSpringCurve,
-      reverseCurve: Curves.easeInCubic,
-    );
-    _landscapeWidthAnimation = Tween<double>(
-      begin: _landscapeCollapsedRailWidth,
-      end: _landscapeExpandedRailWidth,
-    ).animate(_widthCurve);
-    _portraitContainerWidthAnimation = Tween<double>(
-      begin: _portraitCollapsedWidth,
-      end: _portraitExpandedWidth,
-    ).animate(_widthCurve);
-    _landscapeLabelOpacity = _widthCurve.drive(
-      CurveTween(curve: const Interval(0.35, 1.0)),
-    );
+    _attachWidthAnimation(widget.expandAnimation);
     _collapseController = AnimationController(
       vsync: this,
       duration: kAppFadeDuration,
@@ -129,18 +117,71 @@ class _DesktopMainNavigationState extends State<DesktopMainNavigation>
     _inactiveFollowerOpacity = _collapseCurve.drive(
       Tween<double>(begin: 1.0, end: 0.0),
     );
-    _widthController.addStatusListener((status) {
-      if (status.isDismissed || status.isCompleted) {
-        _finishMotion();
-        _pendingReportPlaybackRect?.call();
-        final expandedLayout = _shouldLockExpandedDockWidth;
-        if (mounted &&
-            widget.overlaySessions.isNotEmpty &&
-            expandedLayout != _expandedDockLayout) {
-          setState(() => _expandedDockLayout = expandedLayout);
-        }
+  }
+
+  void _attachWidthAnimation(Animation<double>? externalAnimation) {
+    if (externalAnimation != null) {
+      _widthCurve = externalAnimation;
+    } else {
+      final controller = AnimationController(
+        vsync: this,
+        duration: kThemeAnimationDuration,
+        value: widget.isMenuCollapsed ? 0.0 : 1.0,
+      );
+      final curve = CurvedAnimation(
+        parent: controller,
+        curve: kAppSpringCurve,
+        reverseCurve: Curves.easeInCubic,
+      );
+      _ownedWidthController = controller;
+      _ownedWidthCurve = curve;
+      _widthCurve = curve;
+    }
+    _landscapeWidthAnimation = Tween<double>(
+      begin: _landscapeCollapsedRailWidth,
+      end: _landscapeExpandedRailWidth,
+    ).animate(_widthCurve);
+    _landscapeContainerWidthAnimation = Tween<double>(
+      begin: DesktopMainNavigation.landscapeCollapsedWidth,
+      end: DesktopMainNavigation.landscapeExpandedWidth,
+    ).animate(_widthCurve);
+    _portraitContainerWidthAnimation = Tween<double>(
+      begin: _portraitCollapsedWidth,
+      end: _portraitExpandedWidth,
+    ).animate(_widthCurve);
+    _landscapeLabelOpacity = _widthCurve.drive(
+      CurveTween(curve: const Interval(0.35, 1.0)),
+    );
+    _widthCurve.addStatusListener(_handleWidthStatusChanged);
+  }
+
+  void _detachWidthAnimation() {
+    _widthCurve.removeStatusListener(_handleWidthStatusChanged);
+    _ownedWidthCurve?.dispose();
+    _ownedWidthCurve = null;
+    _ownedWidthController?.dispose();
+    _ownedWidthController = null;
+  }
+
+  void _handleWidthStatusChanged(AnimationStatus status) {
+    if (status == AnimationStatus.forward ||
+        status == AnimationStatus.reverse) {
+      if (!_motionActive && !_disableAnimations) {
+        _motionActive = true;
+        _syncMotionInteraction();
       }
-    });
+      return;
+    }
+    if (status.isDismissed || status.isCompleted) {
+      _finishMotion();
+      _pendingReportPlaybackRect?.call();
+      final expandedLayout = _shouldLockExpandedDockWidth;
+      if (mounted &&
+          widget.overlaySessions.isNotEmpty &&
+          expandedLayout != _expandedDockLayout) {
+        setState(() => _expandedDockLayout = expandedLayout);
+      }
+    }
   }
 
   void _syncCollapseAnimation() {
@@ -161,15 +202,17 @@ class _DesktopMainNavigationState extends State<DesktopMainNavigation>
   }
 
   void _syncWidthAnimation() {
+    final controller = _ownedWidthController;
+    if (controller == null) return;
     final target = widget.isMenuCollapsed ? 0.0 : 1.0;
     if (_disableAnimations) {
-      if (_widthController.value != target || _widthController.isAnimating) {
-        _widthController.value = target;
+      if (controller.value != target || controller.isAnimating) {
+        controller.value = target;
       }
       return;
     }
-    if (_widthController.value != target || _widthController.isAnimating) {
-      _widthController.animateTo(target);
+    if (controller.value != target || controller.isAnimating) {
+      controller.animateTo(target);
     }
   }
 
@@ -188,10 +231,14 @@ class _DesktopMainNavigationState extends State<DesktopMainNavigation>
   void didUpdateWidget(covariant DesktopMainNavigation oldWidget) {
     super.didUpdateWidget(oldWidget);
     _disableAnimations = MediaQuery.disableAnimationsOf(context);
+    if (oldWidget.expandAnimation != widget.expandAnimation) {
+      _detachWidthAnimation();
+      _attachWidthAnimation(widget.expandAnimation);
+    }
     if (oldWidget.isMenuCollapsed != widget.isMenuCollapsed) {
-      _motionActive = !_disableAnimations;
-      _syncMotionInteraction();
       _syncWidthAnimation();
+      _motionActive = !_disableAnimations && _widthCurve.isAnimating;
+      _syncMotionInteraction();
       _syncCollapseAnimation();
     }
     _expandedDockLayout = _shouldLockExpandedDockWidth;
@@ -218,8 +265,9 @@ class _DesktopMainNavigationState extends State<DesktopMainNavigation>
       _destinationStates.values.forEach(_clearDestinationFeedback);
     }
     _landscapeLayout = landscape;
-    _syncMotionInteraction();
     _syncWidthAnimation();
+    _motionActive = !_disableAnimations && _widthCurve.isAnimating;
+    _syncMotionInteraction();
     _syncCollapseAnimation();
     _expandedDockLayout = _shouldLockExpandedDockWidth;
   }
@@ -228,8 +276,7 @@ class _DesktopMainNavigationState extends State<DesktopMainNavigation>
   void dispose() {
     _pendingReportPlaybackRect = null;
     UiInteractionCoordinator.instance.cancelInteraction(_motionInteraction);
-    _widthCurve.dispose();
-    _widthController.dispose();
+    _detachWidthAnimation();
     _collapseCurve.dispose();
     _collapseController.dispose();
     _railScroll.dispose();
@@ -267,10 +314,10 @@ class _DesktopMainNavigationState extends State<DesktopMainNavigation>
         defaultTargetPlatform == TargetPlatform.windows ||
         MediaQuery.orientationOf(context) == Orientation.landscape;
     final double expandedWidth = isLandscapeLayout
-        ? 260
+        ? DesktopMainNavigation.landscapeExpandedWidth
         : _portraitExpandedWidth;
     final double collapsedWidth = isLandscapeLayout
-        ? 80
+        ? DesktopMainNavigation.landscapeCollapsedWidth
         : _portraitCollapsedWidth;
     final double containerWidth = isMenuCollapsed
         ? collapsedWidth
@@ -741,32 +788,15 @@ class _DesktopMainNavigationState extends State<DesktopMainNavigation>
                     ),
                   );
                 }
-                return Align(
-                  alignment: Alignment.topLeft,
-                  child: ValueListenableBuilder<double>(
-                    valueListenable: _landscapeWidthAnimation,
+                return ClipRect(
+                  key: const ValueKey('landscape_navigation_viewport'),
+                  // Keep the rail laid out at full width so its icon
+                  // column never moves as the shell width animates.
+                  child: OverflowBox(
+                    alignment: Alignment.topLeft,
+                    minWidth: railMinExtendedWidth,
+                    maxWidth: railMinExtendedWidth,
                     child: buildRail(_landscapeWidthAnimation),
-                    // The viewport can still paint during collapse after the
-                    // shell releases its space to the content pane.
-                    builder: (context, width, railChild) => OverflowBox(
-                      alignment: Alignment.topLeft,
-                      minWidth: width,
-                      maxWidth: width,
-                      child: ClipRect(
-                        key: const ValueKey('landscape_navigation_viewport'),
-                        child: ColoredBox(
-                          color: sidebarColor,
-                          // Keep the rail laid out at full width so its icon
-                          // column never moves as the viewport is resized.
-                          child: OverflowBox(
-                            alignment: Alignment.topLeft,
-                            minWidth: railMinExtendedWidth,
-                            maxWidth: railMinExtendedWidth,
-                            child: railChild,
-                          ),
-                        ),
-                      ),
-                    ),
                   ),
                 );
               },
@@ -805,18 +835,8 @@ class _DesktopMainNavigationState extends State<DesktopMainNavigation>
           if (overlaySessions.isNotEmpty)
             Padding(
               padding: const EdgeInsets.only(top: AppSpacing.sm),
-              child: LayoutBuilder(
-                builder: (context, constraints) {
-                  void reportPlaybackRect() {
-                    onReportPlaybackRect(
-                      dockCollapsed: isMenuCollapsed,
-                      dockAreaWidth: constraints.maxWidth,
-                      expandedDockWidth: expandedDockWidth,
-                    );
-                  }
-
-                  _pendingReportPlaybackRect = reportPlaybackRect;
-                  reportPlaybackRect();
+              child: Builder(
+                builder: (context) {
                   final collapsedLeadingInset = isLandscapeLayout
                       ? dockLeadingInset
                       : (railMinWidth - kActiveSessionCarouselDockHeight) / 2;
@@ -857,59 +877,78 @@ class _DesktopMainNavigationState extends State<DesktopMainNavigation>
                       ),
                     ),
                   );
-                  return SizedBox(
-                    height: kActiveSessionCarouselDockHeight,
-                    child: Align(
-                      alignment: Alignment.centerLeft,
-                      child: AnimatedBuilder(
-                        animation: _widthCurve,
-                        child: dockPanel,
-                        builder: (context, child) {
-                          final t = _widthCurve.value;
-                          final animatedDockWidth = lerpDouble(
-                            kActiveSessionCarouselDockHeight,
-                            expandedDockWidth,
-                            t,
-                          )!;
-                          final leadingInset = lerpDouble(
-                            collapsedLeadingInset,
-                            dockLeadingInset,
-                            t,
-                          )!;
-                          return Padding(
-                            padding: EdgeInsets.only(left: leadingInset),
-                            child: OverflowBox(
-                              alignment: Alignment.centerLeft,
-                              minWidth: animatedDockWidth,
-                              maxWidth: animatedDockWidth,
-                              minHeight: kActiveSessionCarouselDockHeight,
-                              maxHeight: kActiveSessionCarouselDockHeight,
-                              child: SizedBox(
-                                key: playbackGeometryKey,
-                                width: animatedDockWidth,
-                                height: kActiveSessionCarouselDockHeight,
-                                child: child,
-                              ),
-                            ),
-                          );
-                        },
-                      ),
-                    ),
+                  return LayoutBuilder(
+                    builder: (context, constraints) {
+                      void reportPlaybackRect() {
+                        onReportPlaybackRect(
+                          dockCollapsed: isMenuCollapsed,
+                          dockAreaWidth: constraints.maxWidth,
+                          expandedDockWidth: expandedDockWidth,
+                        );
+                      }
+
+                      _pendingReportPlaybackRect = reportPlaybackRect;
+                      reportPlaybackRect();
+                      return SizedBox(
+                        height: kActiveSessionCarouselDockHeight,
+                        child: Align(
+                          alignment: Alignment.centerLeft,
+                          child: AnimatedBuilder(
+                            animation: _widthCurve,
+                            child: dockPanel,
+                            builder: (context, child) {
+                              final t = _widthCurve.value;
+                              final animatedDockWidth = lerpDouble(
+                                kActiveSessionCarouselDockHeight,
+                                expandedDockWidth,
+                                t,
+                              )!;
+                              final leadingInset = lerpDouble(
+                                collapsedLeadingInset,
+                                dockLeadingInset,
+                                t,
+                              )!;
+                              return Padding(
+                                padding: EdgeInsets.only(left: leadingInset),
+                                child: OverflowBox(
+                                  alignment: Alignment.centerLeft,
+                                  minWidth: animatedDockWidth,
+                                  maxWidth: animatedDockWidth,
+                                  minHeight: kActiveSessionCarouselDockHeight,
+                                  maxHeight: kActiveSessionCarouselDockHeight,
+                                  child: SizedBox(
+                                    key: playbackGeometryKey,
+                                    width: animatedDockWidth,
+                                    height: kActiveSessionCarouselDockHeight,
+                                    child: child,
+                                  ),
+                                ),
+                              );
+                            },
+                          ),
+                        ),
+                      );
+                    },
                   );
                 },
               ),
             ),
         ],
     );
-    // Snap outer shell width in both landscape and wide portrait so adjacent
-    // content panes never relayout frame-by-frame during sidebar motion.
+    // Animate the landscape shell width directly so the adjacent page expands
+    // and contracts in lockstep with the rail, dock, and pane outline. Wide
+    // portrait keeps a snapped outer slot and overlays the sidebar animation.
     final Widget sidebar = isLandscapeLayout
-        ? Container(
-            key: const ValueKey<bool>(true),
-            width: containerWidth,
-            padding: const EdgeInsets.fromLTRB(8, 4, 8, 8),
-            decoration: sidebarDecoration,
+        ? ValueListenableBuilder<double>(
+            valueListenable: _landscapeContainerWidthAnimation,
             child: sidebarContent,
+            builder: (context, animatedWidth, child) => Container(
+              key: const ValueKey<bool>(true),
+              width: animatedWidth,
+              padding: const EdgeInsets.fromLTRB(8, 4, 8, 8),
+              decoration: sidebarDecoration,
+              child: child,
+            ),
           )
         : Padding(
             padding: const EdgeInsets.fromLTRB(

@@ -409,7 +409,7 @@ Future<AudioDetail> _loadColdLibraryDetail(
     return (await load()).detail;
   } finally {
     if (ref.mounted) {
-      if (gate.waitForCommit(structural: true) case final pending?) {
+      if (gate.waitForCommit() case final pending?) {
         await pending;
       }
     }

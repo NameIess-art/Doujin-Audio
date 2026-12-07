@@ -1091,22 +1091,25 @@ class AsmrLibraryController extends ChangeNotifier
     required bool restoreAccountSession,
   }) async {
     final initEpoch = _runtimeCacheEpoch;
-    final visibleCategories = await _preferencesStore.loadVisibleCategories();
+    final (
+      visibleCategories,
+      contentLanguagePreference,
+      accountSnapshot,
+      interests,
+    ) = await (
+      _preferencesStore.loadVisibleCategories(),
+      _preferencesStore.loadContentLanguagePreference(),
+      _accountSyncService.initialize(),
+      _preferencesStore.loadAllInterestPreferences(),
+    ).wait;
     if (_disposed || initEpoch != _runtimeCacheEpoch) return;
     _visibleCategories = visibleCategories;
     if (defaultLanguage != null) {
       _pageLanguage = defaultLanguage.appLanguage;
     }
-    final contentLanguagePreference = await _preferencesStore
-        .loadContentLanguagePreference();
-    if (_disposed || initEpoch != _runtimeCacheEpoch) return;
     _contentLanguagePreference = contentLanguagePreference;
     _contentLanguage = _resolveContentLanguage();
-    final accountSnapshot = await _accountSyncService.initialize();
-    if (_disposed || initEpoch != _runtimeCacheEpoch) return;
     _applyAccountSnapshot(accountSnapshot);
-    final interests = await _preferencesStore.loadAllInterestPreferences();
-    if (_disposed || initEpoch != _runtimeCacheEpoch) return;
     _tagPreferences = interests.tags;
     _voiceActorPreferences = interests.voiceActors;
     _circlePreferences = interests.circles;

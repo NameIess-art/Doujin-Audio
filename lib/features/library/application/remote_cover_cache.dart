@@ -91,6 +91,7 @@ final class RemoteCoverCache {
       try {
         final previous = _resolved[key]?.path;
         var coverPath = previous;
+        var validatedFromStore = false;
         if (coverPath == null && _download == null) {
           await _artworkStore.initialize();
           coverPath =
@@ -99,9 +100,11 @@ final class RemoteCoverCache {
                 CoverArtworkNamespace.remote,
                 '${_remoteCoverFileStem(remoteUrl)}.image',
               );
+          validatedFromStore = coverPath != null;
         }
         final usable =
-            coverPath != null && await _downloader.isUsablePath(coverPath);
+            validatedFromStore ||
+            (coverPath != null && await _downloader.isUsablePath(coverPath));
         if (!isCurrent()) return null;
         if (!usable) {
           _resolved.remove(key);
@@ -117,7 +120,9 @@ final class RemoteCoverCache {
           _failures.remove(key);
           _resolved.remove(key);
           _resolved[key] = _ResolvedRemoteCover(coverPath);
-          if (!_isClearing() && _artworkStore.isInitialized) {
+          if (!_isClearing() &&
+              _artworkStore.isInitialized &&
+              _artworkStore.resolvedPath(key) != coverPath) {
             await _artworkStore.bind(key, coverPath);
           }
           if (!isCurrent()) return null;

@@ -340,7 +340,7 @@ void main() {
   }
 
   testWidgets(
-    'Windows sheet hides drag handle by default and header offers close button',
+    'Windows sheet keeps drag handle by default and header offers close button',
     (tester) async {
       await tester.pumpWidget(
         MaterialApp(
@@ -372,7 +372,7 @@ void main() {
       await tester.pumpAndSettle();
 
       final sheetWidget = tester.widget<BottomSheet>(find.byType(BottomSheet));
-      expect(sheetWidget.showDragHandle, isFalse);
+      expect(sheetWidget.showDragHandle, isTrue);
       final closeBtn = find.byKey(
         const ValueKey<String>('app_bottom_sheet_close_button'),
       );

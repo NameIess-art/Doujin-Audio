@@ -16,11 +16,31 @@ class SearchHighlightScope extends InheritedWidget {
 
   final List<String> terms;
 
+  static final Expando<List<String>> _lowerTermsCache = Expando<List<String>>();
+
+  static List<String> _lowerTermsFor(List<String> terms) {
+    if (terms.isEmpty) return const <String>[];
+    final cached = _lowerTermsCache[terms];
+    if (cached != null) return cached;
+    final computed = <String>[
+      for (final term in terms)
+        if (term.isNotEmpty) term.toLowerCase(),
+    ];
+    _lowerTermsCache[terms] = computed;
+    return computed;
+  }
+
   static List<String> termsOf(BuildContext context) {
     return context
             .dependOnInheritedWidgetOfExactType<SearchHighlightScope>()
             ?.terms ??
         const <String>[];
+  }
+
+  static List<String> lowerTermsOf(BuildContext context) {
+    final scope = context
+        .dependOnInheritedWidgetOfExactType<SearchHighlightScope>();
+    return scope == null ? const <String>[] : _lowerTermsFor(scope.terms);
   }
 
   @override
@@ -52,7 +72,7 @@ class SearchHighlightedText extends StatelessWidget {
   final String text;
   final TextStyle style;
   final List<String>? terms;
-  final int maxLines;
+  final int? maxLines;
   final bool? softWrap;
   final StrutStyle? strutStyle;
   final TextOverflow overflow;
@@ -60,10 +80,12 @@ class SearchHighlightedText extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final activeTerms = terms ?? SearchHighlightScope.termsOf(context);
-    final ranges = activeTerms.isEmpty
+    final lowerTerms = terms != null
+        ? SearchHighlightScope._lowerTermsFor(terms!)
+        : SearchHighlightScope.lowerTermsOf(context);
+    final ranges = lowerTerms.isEmpty
         ? const <(int, int)>[]
-        : _matchedRanges(text, activeTerms);
+        : _matchedRangesLower(text, lowerTerms);
     if (ranges.isEmpty) {
       return Text(
         text,
@@ -178,13 +200,12 @@ class _RenderRoundedSearchHighlights extends RenderProxyBox {
   }
 }
 
-/// Non-overlapping, ascending `(start, end)` offsets of every term occurrence.
-List<(int, int)> _matchedRanges(String text, List<String> terms) {
+/// Non-overlapping, ascending `(start, end)` offsets of every lowercased term occurrence.
+List<(int, int)> _matchedRangesLower(String text, List<String> lowerTerms) {
   final lowerText = text.toLowerCase();
   if (lowerText.length != text.length) return const <(int, int)>[];
   final found = <(int, int)>[];
-  for (final term in terms) {
-    final needle = term.toLowerCase();
+  for (final needle in lowerTerms) {
     if (needle.isEmpty) continue;
     var index = lowerText.indexOf(needle);
     while (index != -1) {

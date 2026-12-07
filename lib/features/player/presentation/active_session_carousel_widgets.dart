@@ -823,7 +823,7 @@ class _ActiveSessionCover extends ConsumerStatefulWidget {
 
 class _ActiveSessionCoverState extends ConsumerState<_ActiveSessionCover> {
   bool _tickerEnabled = true;
-  (String, Object)? _lastPrewarmKey;
+  (String, Object, Object?, Brightness, double)? _lastPrewarmKey;
   Future<String?>? _observedCoverFuture;
   int _coverFutureGeneration = 0;
 
@@ -843,6 +843,9 @@ class _ActiveSessionCoverState extends ConsumerState<_ActiveSessionCover> {
     required String? initialPath,
     required Future<String?> coverFuture,
     required CoverImageResolution resolution,
+    required ({String scope, int epoch, int revision})? coverRevision,
+    required Brightness brightness,
+    required double contrast,
   }) {
     if (widget.track?.isVideo == true) {
       cancelDetailCoverPrewarm(this);
@@ -851,13 +854,22 @@ class _ActiveSessionCoverState extends ConsumerState<_ActiveSessionCover> {
     }
     void scheduleForPath(String? resolvedPath) {
       if (!mounted || resolvedPath == null || resolvedPath.isEmpty) return;
-      final key = (resolvedPath, resolution);
+      final key = (
+        resolvedPath,
+        resolution,
+        coverRevision,
+        brightness,
+        contrast,
+      );
       if (_lastPrewarmKey == key) return;
       _lastPrewarmKey = key;
       scheduleDetailCoverPrewarm(
         ownerKey: this,
         coverPath: resolvedPath,
         resolution: resolution,
+        coverRevision: coverRevision,
+        brightness: brightness,
+        contrast: contrast,
         isStillValid: () => mounted && _tickerEnabled,
       );
     }
@@ -877,22 +889,70 @@ class _ActiveSessionCoverState extends ConsumerState<_ActiveSessionCover> {
     );
   }
 
+  Object? _cachedCoverRequestKey;
+  Future<String?>? _cachedCoverFuture;
+
+  Future<String?> _resolveCoverFuture({
+    required Future<String?> Function() loadCover,
+    required String? initialPath,
+    required Object requestKey,
+  }) {
+    if (_cachedCoverRequestKey != requestKey || _cachedCoverFuture == null) {
+      _cachedCoverRequestKey = requestKey;
+      _cachedCoverFuture = initialPath != null && initialPath.isNotEmpty
+          ? SynchronousFuture<String?>(initialPath)
+          : loadCover();
+    }
+    return _cachedCoverFuture!;
+  }
+
   @override
   Widget build(BuildContext context) {
     final library = ref.read(libraryFacadeProvider);
-    final cs = Theme.of(context).colorScheme;
+    final theme = Theme.of(context);
+    final cs = theme.colorScheme;
     final effectiveColor = widget.activeColor ?? cs.primary;
     final d = widget.dimension ?? 48.0;
     final innerD = coverProgressInnerDimension(d);
     final resolution = ref.watch(coverImageResolutionProvider);
     final initialPath = library.resolvedPlaybackCoverPathForTrack(widget.track);
-    final coverFuture = ref
-        .read(libraryCoverUiControllerProvider)
-        .deferredPlaybackCover(widget.track, context: context);
+    final trackPath = widget.session?.currentTrackPath ?? widget.track?.path;
+    final coverCache = library.coverArtworkCacheService;
+    final coverScope =
+        coverCache.coverSearchKeyForTrack(widget.track, trackPath: trackPath) ??
+        trackPath;
+    final revision = coverScope == null
+        ? null
+        : coverCache.revisionForScope(coverScope);
+    final coverUi = ref.read(libraryCoverUiControllerProvider);
+    final coverFuture = _resolveCoverFuture(
+      loadCover: () =>
+          coverUi.deferredPlaybackCover(widget.track, context: context),
+      initialPath: initialPath,
+      requestKey: (
+        coverUi,
+        widget.track?.path,
+        widget.track?.manualCoverPath,
+        widget.track?.coverCachePath,
+        widget.track?.remoteCoverUrl,
+        initialPath,
+        coverScope,
+        revision,
+      ),
+    );
     _schedulePrewarmIfNeeded(
       initialPath: initialPath,
       coverFuture: coverFuture,
       resolution: resolution,
+      coverRevision: coverScope == null || revision == null
+          ? null
+          : (
+              scope: coverScope,
+              epoch: revision.epoch,
+              revision: revision.revision,
+            ),
+      brightness: theme.brightness,
+      contrast: MediaQuery.highContrastOf(context) ? 1.0 : 0.0,
     );
     final coverCacheWidth = coverThumbnailCacheWidth(
       logicalWidth: d,

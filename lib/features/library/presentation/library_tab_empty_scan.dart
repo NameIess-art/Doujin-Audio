@@ -8,6 +8,7 @@ import '../../../app/localization/app_language_provider.dart';
 import '../../../app/state/app_runtime_providers.dart';
 import '../../../app/theme/app_design_tokens.dart';
 import '../../../core/ui/ui_operation_service.dart';
+import '../../../core/ui/visual_settings_providers.dart';
 import '../application/library_scanner_service.dart';
 import '../../../core/widgets/library_like_cards.dart';
 import '../../../app/presentation/screen_view_models.dart';
@@ -254,6 +255,7 @@ class LibraryLoadingSkeleton extends ConsumerWidget {
     return LibrarySkeletonListView(
       topInset: topInset,
       bottomInset: bottomInset,
+      displayMode: ref.watch(workLibraryDisplayModeProvider),
     );
   }
 }

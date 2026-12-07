@@ -54,8 +54,6 @@ class SessionDetailContent extends ConsumerStatefulWidget {
     super.key,
     required this.session,
     required this.artworkWidget,
-    this.landscapeCloseButton,
-    this.landscapeCloseTop = 0,
     this.statusIndicators,
     this.segmentPanelExpandedNotifier,
     this.transitionActive,
@@ -71,8 +69,6 @@ class SessionDetailContent extends ConsumerStatefulWidget {
 
   final PlaybackSessionSnapshot session;
   final Widget artworkWidget;
-  final Widget? landscapeCloseButton;
-  final double landscapeCloseTop;
   final Widget? statusIndicators;
   final ValueNotifier<bool>? segmentPanelExpandedNotifier;
   final ValueListenable<bool>? transitionActive;
@@ -146,6 +142,14 @@ class SessionDetailContentState extends ConsumerState<SessionDetailContent> {
       _clearSegmentDraft();
     });
     widget.segmentPanelExpandedNotifier?.value = false;
+  }
+
+  void toggleSegmentPanel() {
+    if (_segmentPanelExpanded) {
+      collapseSegmentPanel();
+    } else {
+      expandSegmentPanel();
+    }
   }
 
   void _handleSegmentPanelNotifierChanged() {
@@ -272,13 +276,21 @@ class SessionDetailContentState extends ConsumerState<SessionDetailContent> {
   Future<void> _loadSegmentLabels(String trackKey) async {
     if (_segmentLoading) return;
     final generation = ++_segmentLoadGeneration;
-    setState(() {
-      _segmentLoading = true;
-    });
+    _segmentLoading = true;
+    if (_segmentPanelExpanded) {
+      setState(() {});
+    }
     try {
       final labels = await _timeSegments.loadLabels(trackKey);
       if (!mounted || generation != _segmentLoadGeneration) return;
       _pendingSegmentResult = () {
+        if (!_segmentPanelExpanded &&
+            labels.isEmpty &&
+            _segmentLabels.isEmpty) {
+          _segmentLabelsLoaded = true;
+          _segmentLoading = false;
+          return;
+        }
         final selected = labels
             .where((label) => label.id == _selectedSegmentId)
             .firstOrNull;
@@ -297,7 +309,12 @@ class SessionDetailContentState extends ConsumerState<SessionDetailContent> {
         error: error,
         stackTrace: stack,
       );
-      _pendingSegmentResult = () => setState(() => _segmentLoading = false);
+      _pendingSegmentResult = () {
+        _segmentLoading = false;
+        if (_segmentPanelExpanded) {
+          setState(() {});
+        }
+      };
       _scheduleSegmentResult();
     }
   }
@@ -861,11 +878,12 @@ class SessionDetailContentState extends ConsumerState<SessionDetailContent> {
         segmentPanelExpanded: _segmentPanelExpanded,
         isLandscape: widget.isLandscape,
         showPrimaryControls: !widget.isLandscape,
+        transitionActive: widget.transitionActive,
         hasSubtitle: widget.hasSubtitle,
         subtitleEnabled: widget.subtitleEnabled,
         subtitleGlobalEnabled: widget.subtitleGlobalEnabled,
         onShowTrackSwitcher: () => _showTrackSwitcher(context),
-        onOpenFeatures: expandSegmentPanel,
+        onOpenFeatures: toggleSegmentPanel,
         onToggleSubtitle: widget.onToggleSubtitle,
         onToggleGlobalSubtitle: widget.onToggleGlobalSubtitle,
         onShowSubtitleMenu: openSubtitleMenu,
@@ -886,8 +904,6 @@ class SessionDetailContentState extends ConsumerState<SessionDetailContent> {
       padding: resolvedDetailPadding,
       segmentPanelExpanded: _segmentPanelExpanded,
       artwork: KeyedSubtree(key: _artworkKey, child: widget.artworkWidget),
-      landscapeCloseButton: widget.landscapeCloseButton,
-      landscapeCloseTop: widget.landscapeCloseTop,
       statusIndicators: widget.statusIndicators,
       isVideo: track?.isVideo == true,
       title: workTitle.replaceAll('\n', ' '),

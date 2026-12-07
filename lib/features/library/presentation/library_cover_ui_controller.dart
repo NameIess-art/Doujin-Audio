@@ -12,6 +12,9 @@ import '../../../core/widgets/async_cover_image.dart';
 import '../application/library_facade.dart';
 
 final class LibraryCoverUiController {
+  static int get defaultMaxConcurrent =>
+      defaultTargetPlatform == TargetPlatform.windows ? 6 : 3;
+
   LibraryCoverUiController({
     required LibraryFacade library,
     WarmupScheduler? scheduler,
@@ -19,9 +22,8 @@ final class LibraryCoverUiController {
        _scheduler =
            scheduler ??
            WarmupScheduler(
-             maxConcurrent: defaultTargetPlatform == TargetPlatform.windows
-                 ? 4
-                 : 1,
+             maxConcurrent: defaultMaxConcurrent,
+             maxQueueSize: 32,
            ),
        _interactionPaused = scheduler?.isPaused ?? false;
 
@@ -419,6 +421,9 @@ final class LibraryCoverUiController {
         return true;
       });
       _pruneScrollPositions();
+      if (!_deferredLookups.values.any((request) => !request.submitted)) {
+        return;
+      }
       // Admit this frame's cards together after layout, so the first built
       // cache-extent item cannot start before the viewport's center is known.
       _scheduler.setPaused(true);

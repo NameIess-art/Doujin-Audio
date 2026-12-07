@@ -204,7 +204,7 @@ void main() {
     );
 
     testWidgets(
-      'landscape rail motion leaves ${platform.name} content constraints stable',
+      'landscape rail motion synchronizes ${platform.name} sidebar and content widths',
       (tester) async {
         SharedPreferences.setMockInitialValues({});
         await AppPreferences.init();
@@ -231,7 +231,6 @@ void main() {
           activePage.dispose();
         });
         var collapsed = false;
-        var contentLayouts = 0;
         await tester.pumpWidget(
           MaterialApp(
             home: StatefulBuilder(
@@ -262,15 +261,10 @@ void main() {
                             }) {},
                       ),
                     ),
-                    Expanded(
-                      child: LayoutBuilder(
-                        builder: (context, constraints) {
-                          contentLayouts++;
-                          return const ColoredBox(
-                            key: ValueKey('content'),
-                            color: Colors.white,
-                          );
-                        },
+                    const Expanded(
+                      child: ColoredBox(
+                        key: ValueKey('content'),
+                        color: Colors.white,
                       ),
                     ),
                   ],
@@ -500,24 +494,51 @@ void main() {
           await tester.pump();
           expect(destinationIcons.map(tester.getCenter), iconCenters);
           expect(selectedShape().width, collapsed ? 228 : 48);
-          final transitionLayouts = contentLayouts;
-          final contentWidth = tester
-              .getSize(find.byKey(const ValueKey('content')))
-              .width;
-          expect(contentWidth, collapsed ? 1200 : 1020);
+          final initialSidebarRect = tester.getRect(
+            find.byType(DesktopMainNavigation),
+          );
+          final initialContentRect = tester.getRect(
+            find.byKey(const ValueKey('content')),
+          );
+          expect(initialSidebarRect.width, closeTo(collapsed ? 260 : 80, 0.01));
+          expect(initialContentRect.left, closeTo(initialSidebarRect.right, 0.01));
+          expect(
+            initialContentRect.width,
+            closeTo(collapsed ? 1020 : 1200, 0.01),
+          );
           expect(UiInteractionCoordinator.instance.isInteracting, isTrue);
           var previousWidth = selectedShape().width;
+          var previousContentWidth = initialContentRect.width;
           for (final step in [1, 15, 30, 30, 30, 30, 30]) {
             await tester.pump(Duration(milliseconds: step));
             expect(destinationIcons.map(tester.getCenter), iconCenters);
             final indicator = selectedShape();
+            final sidebarRect = tester.getRect(
+              find.byType(DesktopMainNavigation),
+            );
+            final contentRect = tester.getRect(
+              find.byKey(const ValueKey('content')),
+            );
             expect(indicator.left, center.dx - 24);
             expect(indicator.height, 48);
             expect(
               indicator.width,
               collapsed ? lessThan(previousWidth) : greaterThan(previousWidth),
             );
+            expect(sidebarRect.width, closeTo(indicator.width + 32, 0.01));
+            expect(contentRect.left, closeTo(sidebarRect.right, 0.01));
+            expect(
+              contentRect.width,
+              closeTo(1280 - sidebarRect.width, 0.01),
+            );
+            expect(
+              contentRect.width,
+              collapsed
+                  ? greaterThan(previousContentWidth)
+                  : lessThan(previousContentWidth),
+            );
             previousWidth = indicator.width;
+            previousContentWidth = contentRect.width;
             expect(
               tester.getCenter(
                 find.widgetWithIcon(
@@ -527,14 +548,17 @@ void main() {
               ),
               toggleCenter,
             );
-            expect(contentLayouts, transitionLayouts);
-            expect(
-              tester.getSize(find.byKey(const ValueKey('content'))).width,
-              contentWidth,
-            );
           }
           await tester.pumpAndSettle();
           expect(selectedShape().size, Size(collapsed ? 48 : 228, 48));
+          expect(
+            tester.getSize(find.byType(DesktopMainNavigation)).width,
+            closeTo(collapsed ? 80 : 260, 0.01),
+          );
+          expect(
+            tester.getSize(find.byKey(const ValueKey('content'))).width,
+            closeTo(collapsed ? 1200 : 1020, 0.01),
+          );
           await expectSidebarBackgroundAtEdges();
           final otherTarget = find.byKey(
             iconKeys[MainDestinationType.settings.index],

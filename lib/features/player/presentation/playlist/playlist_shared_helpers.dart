@@ -28,6 +28,14 @@ const BoxConstraints playbackSecondaryControlButtonConstraints =
       width: playbackSecondaryControlButtonWidth,
       height: playbackSecondaryControlButtonHeight,
     );
+
+BoxConstraints playbackSecondaryControlButtonConstraintsForAxis(Axis axis) =>
+    axis == Axis.horizontal
+    ? playbackSecondaryControlButtonConstraints
+    : const BoxConstraints.tightFor(
+        width: playbackSecondaryControlButtonHeight,
+        height: playbackSecondaryControlButtonHeight,
+      );
 const double playlistRowHeight = 64;
 const double landscapeDetailTextInset = 4;
 const EdgeInsets playlistRowPadding = EdgeInsets.symmetric(
@@ -298,17 +306,22 @@ ButtonStyle playbackSecondaryControlButtonStyle({
   required Color foregroundColor,
   Color backgroundColor = Colors.transparent,
   Color? disabledForegroundColor,
+  Axis axis = Axis.horizontal,
 }) {
   return appIconButtonStyle(
     IconButton.styleFrom(
-      fixedSize: const Size(
-        playbackSecondaryControlButtonWidth,
-        playbackSecondaryControlButtonHeight,
-      ),
+      fixedSize: axis == Axis.horizontal
+          ? const Size(
+              playbackSecondaryControlButtonWidth,
+              playbackSecondaryControlButtonHeight,
+            )
+          : const Size.square(playbackSecondaryControlButtonHeight),
       padding: EdgeInsets.zero,
       visualDensity: VisualDensity.standard,
       tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-      shape: const StadiumBorder(),
+      shape: axis == Axis.horizontal
+          ? const StadiumBorder()
+          : const CircleBorder(),
       backgroundColor: backgroundColor,
       foregroundColor: foregroundColor,
       disabledForegroundColor: disabledForegroundColor,

@@ -412,6 +412,7 @@ class _SessionCoverProgressRingState
       _positionGate = PlaybackPositionUiGate(
         session: session,
         includeBufferedPosition: false,
+        minUpdateInterval: const Duration(milliseconds: 50),
         animatePosition: _animatePosition,
       )..addListener(_handlePositionTick);
       _positionGate!
@@ -469,7 +470,7 @@ class _SessionCoverProgressRingState
     final h = widget.height ?? widget.size ?? playlistCoverSize;
     final dpr = MediaQuery.maybeDevicePixelRatioOf(context) ?? 1.0;
     final circumference = math.max(w, h) * 4.0;
-    final nextResolution = (circumference * dpr * 2).round().clamp(360, 1440);
+    final nextResolution = (circumference * dpr).round().clamp(180, 360);
     if (_stepResolution != nextResolution) {
       _stepResolution = nextResolution;
       _quantizedStep.value = _computeQuantizedStep();

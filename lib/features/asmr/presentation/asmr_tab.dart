@@ -4,6 +4,7 @@ import '../../library/presentation/library_cover_ui_controller.dart';
 import '../../settings/presentation/settings_providers.dart';
 import 'dart:async';
 import 'dart:io';
+import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
@@ -17,6 +18,7 @@ import '../../../app/localization/app_language_provider.dart';
 import '../domain/asmr_models.dart';
 import '../../../app/state/app_runtime_providers.dart';
 import '../../../app/presentation/app_presentation_providers.dart';
+import '../../../app/presentation/element_action_menu.dart';
 import '../../../app/presentation/browse_page_scroll.dart';
 import '../application/asmr_download_models.dart';
 import '../application/asmr_api_service.dart';
@@ -49,6 +51,7 @@ import '../../../core/widgets/page_header_inset.dart';
 import '../../../core/widgets/operation_feedback.dart';
 import '../../../core/widgets/scroll_activity_gate.dart';
 import '../../../core/widgets/scroll_to_top_list.dart';
+import '../../../core/widgets/sliver_masonry_grid.dart';
 import '../../../core/widgets/search_highlight.dart';
 import '../../../core/widgets/selection_checkmark.dart';
 import '../../../core/widgets/swipe_reveal_card.dart';
@@ -514,7 +517,7 @@ class _AsmrTabState extends ConsumerState<AsmrTab>
             _activeCategoryIndex.value = _restoredCategoryIndex(controller);
             _activationCompleted = true;
           });
-          _scheduleCategoryLoad();
+          unawaited(_ensureCategoryLoaded(_selectedCategory));
           _scheduleAccountHydration(controller, coordinator.generation);
         },
       );
@@ -616,10 +619,9 @@ class _AsmrTabState extends ConsumerState<AsmrTab>
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    final mediaQuery = MediaQuery.of(context);
-    final width = mediaQuery.size.width;
-    final topPadding = mediaQuery.padding.top;
-    final textScale = mediaQuery.textScaler.scale(1);
+    final width = MediaQuery.sizeOf(context).width;
+    final topPadding = MediaQuery.paddingOf(context).top;
+    final textScale = MediaQuery.textScalerOf(context).scale(1);
     final metricsChanged =
         _lastHeaderMeasureWidth == null ||
         (width - _lastHeaderMeasureWidth!).abs() > 0.5 ||
@@ -993,6 +995,7 @@ class _AsmrTabState extends ConsumerState<AsmrTab>
                     placeholder: LibrarySkeletonListView(
                       topInset: headerContentHeight,
                       bottomInset: bottomInset + 16,
+                      displayMode: ref.watch(workLibraryDisplayModeProvider),
                     ),
                     builder: (_) => child!,
                   );
@@ -1009,6 +1012,9 @@ class _AsmrTabState extends ConsumerState<AsmrTab>
                           key: const ValueKey('asmr_initial_placeholder'),
                           topInset: headerContentHeight,
                           bottomInset: bottomInset + 16,
+                          displayMode: ref.watch(
+                            workLibraryDisplayModeProvider,
+                          ),
                         )
                       : ListView(
                           padding: EdgeInsets.fromLTRB(

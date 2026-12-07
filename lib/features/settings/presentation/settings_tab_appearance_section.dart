@@ -178,6 +178,46 @@ List<Widget> _buildSettingsAppearanceSection({
             );
           },
         ),
+        Consumer(
+          builder: (tileContext, ref, _) {
+            final displayMode = ref.watch(workLibraryDisplayModeProvider);
+            return ListTile(
+              key: const ValueKey<String>('work_library_display_mode_tile'),
+              title: _settingsTitle(i18n.tr('work_library_display_mode')),
+              leading: _settingsIcon(
+                displayMode == WorkLibraryDisplayMode.grid
+                    ? Icons.grid_view_rounded
+                    : Icons.view_agenda_rounded,
+                cs.primary,
+              ),
+              trailing: _settingsDropdown<WorkLibraryDisplayMode>(
+                tileContext,
+                value: displayMode,
+                onChanged: (value) {
+                  if (value != null && value != displayMode) {
+                    unawaited(
+                      saveSettingsWithFeedback(
+                        tileContext,
+                        () => settings.setWorkLibraryDisplayMode(value),
+                      ),
+                    );
+                  }
+                },
+                items: WorkLibraryDisplayMode.values
+                    .map(
+                      (mode) => DropdownMenuItem<WorkLibraryDisplayMode>(
+                        value: mode,
+                        child: _settingsDropdownText(
+                          i18n.tr('work_library_display_mode_${mode.name}'),
+                        ),
+                      ),
+                    )
+                    .toList(),
+              ),
+              contentPadding: const EdgeInsets.symmetric(horizontal: 8),
+            );
+          },
+        ),
       ],
     ),
     _SettingsSectionCard(

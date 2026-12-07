@@ -73,9 +73,13 @@ class _AsmrWorkDetail implements RemoteWorkDetail {
   @override
   List<String> get tags => work.tags;
   @override
-  String? get preferredCoverUrl => work.preferredCoverUrl;
+  String? get preferredCoverUrl {
+    final url = work.preferredCoverUrl;
+    return url.isEmpty ? work.browseCoverUrls.firstOrNull : url;
+  }
+
   @override
-  List<String?> get alternateCoverUrls => [work.thumbnailUrl, work.coverUrl];
+  List<String?> get alternateCoverUrls => work.browseCoverUrls;
 
   AsmrLibraryController _controller(WidgetRef ref) =>
       ref.read(asmrLibraryControllerProvider) ??

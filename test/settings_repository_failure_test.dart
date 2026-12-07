@@ -210,6 +210,45 @@ void main() {
     expect(settings.slice.state.listeningChartStyle, ListeningChartStyle.bar);
   });
 
+  test('work library display mode persists, defaults, and rolls back', () async {
+    expect(
+      settings.slice.state.workLibraryDisplayMode,
+      WorkLibraryDisplayMode.list,
+    );
+    await settings.setWorkLibraryDisplayMode(WorkLibraryDisplayMode.grid);
+    expect(
+      settings.slice.state.workLibraryDisplayMode,
+      WorkLibraryDisplayMode.grid,
+    );
+    expect(preferences.writes.last['workLibraryDisplayMode'], 'grid');
+
+    final restarted = SettingsRepository();
+    addTearDown(restarted.dispose);
+    await restarted.loadPersistedState(enforceCacheLimit: false);
+    expect(
+      restarted.slice.state.workLibraryDisplayMode,
+      WorkLibraryDisplayMode.grid,
+    );
+
+    preferences.beforeSave = () async => false;
+    await expectLater(
+      settings.setWorkLibraryDisplayMode(WorkLibraryDisplayMode.list),
+      throwsStateError,
+    );
+    expect(settings.workLibraryDisplayMode, WorkLibraryDisplayMode.grid);
+    expect(
+      settings.slice.state.workLibraryDisplayMode,
+      WorkLibraryDisplayMode.grid,
+    );
+
+    preferences.beforeSave = null;
+    await AppPreferences.writeJson('playback_settings_v1', {
+      'workLibraryDisplayMode': 'unknown',
+    });
+    await settings.loadPersistedState(enforceCacheLimit: false);
+    expect(settings.workLibraryDisplayMode, WorkLibraryDisplayMode.list);
+  });
+
   test(
     'failed chart style save rolls back and later updates preserve it',
     () async {

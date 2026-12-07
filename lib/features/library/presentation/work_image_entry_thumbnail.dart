@@ -93,48 +93,66 @@ class _RemoteImageEntryThumbnailState
     extends ConsumerState<_RemoteImageEntryThumbnail> {
   Object? _requestKey;
   Future<String?>? _future;
+  Object? _observedCache;
+  String? _observedUrl;
+  ValueListenable<int>? _scopeListenable;
+
+  ValueListenable<int> _listenableFor(
+    Object cache,
+    ValueListenable<int> Function(String scope) scopeNotifier,
+    String url,
+  ) {
+    if (!identical(_observedCache, cache) ||
+        _observedUrl != url ||
+        _scopeListenable == null) {
+      _observedCache = cache;
+      _observedUrl = url;
+      _scopeListenable = scopeNotifier(url);
+    }
+    return _scopeListenable!;
+  }
 
   @override
   Widget build(BuildContext context) {
     final library = ref.read(libraryFacadeProvider);
-    final (revision, resolved) = ref.watch(
-      coverGenerationProvider.select(
-        (_) => (
-          library.coverArtworkCacheService.revisionForScope(widget.url),
-          library.resolvedCoverPathForRemoteCover(widget.url),
-        ),
-      ),
-    );
+    final cache = library.coverArtworkCacheService;
     final coverUi = ref.read(libraryCoverUiControllerProvider);
     final cacheWidth = coverThumbnailCacheWidth(
       logicalWidth: WorkImageEntryThumbnail.size,
       devicePixelRatio: MediaQuery.devicePixelRatioOf(context),
       resolution: ref.watch(coverImageResolutionProvider),
     );
-    Future<String?> loadImage() =>
-        coverUi.deferredRemoteCover(widget.url, context: context);
-    final requestKey = (widget.url, resolved, revision);
-    if (_requestKey != requestKey) {
-      _requestKey = requestKey;
-      _future = resolved != null
-          ? SynchronousFuture<String?>(resolved)
-          : loadImage();
-    }
-    return AsyncRemoteCoverImage(
-      browseThumbnail: true,
-      deferLoadDuringInteraction: true,
-      onImageError: library.coverArtworkCacheService.reportArtworkReadFailure,
-      url: widget.url,
-      future: _future!,
-      initialPath: resolved,
-      retryFutureBuilder: loadImage,
-      retryDelay: const Duration(seconds: 5),
-      maxRetryAttempts: 2,
-      fit: BoxFit.cover,
-      cacheWidth: cacheWidth,
-      useDefaultCacheWidth: false,
-      loadingBuilder: widget.placeholderBuilder,
-      fallbackBuilder: widget.placeholderBuilder,
+    return ValueListenableBuilder<int>(
+      valueListenable: _listenableFor(cache, cache.scopeNotifier, widget.url),
+      builder: (context, revisionToken, _) {
+        final revision = cache.revisionForScope(widget.url);
+        final resolved = library.resolvedCoverPathForRemoteCover(widget.url);
+        Future<String?> loadImage() =>
+            coverUi.deferredRemoteCover(widget.url, context: context);
+        final requestKey = (widget.url, resolved, revision, revisionToken);
+        if (_requestKey != requestKey) {
+          _requestKey = requestKey;
+          _future = resolved != null
+              ? SynchronousFuture<String?>(resolved)
+              : loadImage();
+        }
+        return AsyncRemoteCoverImage(
+          browseThumbnail: true,
+          deferLoadDuringInteraction: true,
+          onImageError: cache.reportArtworkReadFailure,
+          url: widget.url,
+          future: _future!,
+          initialPath: resolved,
+          retryFutureBuilder: loadImage,
+          retryDelay: const Duration(seconds: 5),
+          maxRetryAttempts: 2,
+          fit: BoxFit.cover,
+          cacheWidth: cacheWidth,
+          useDefaultCacheWidth: false,
+          loadingBuilder: widget.placeholderBuilder,
+          fallbackBuilder: widget.placeholderBuilder,
+        );
+      },
     );
   }
 }

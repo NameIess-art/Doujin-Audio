@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:collection';
+import 'dart:math' as math;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -21,6 +22,7 @@ import '../../../core/widgets/async_cover_image.dart';
 import '../../../core/widgets/library_like_cards.dart';
 import '../../../core/widgets/operation_feedback.dart';
 import '../../../core/widgets/scroll_to_top_list.dart';
+import '../../../core/widgets/sliver_masonry_grid.dart';
 
 import 'library_tab_ui_helpers.dart';
 import 'library_providers.dart';
@@ -595,7 +597,7 @@ class _LibraryTreeListState extends ConsumerState<LibraryTreeList>
               reorderIds: _reorderItemIds,
               indices: _itemIndexById,
             )
-          : paths.length < 128
+          : paths.length < 1024
           ? _indexLibraryRows(paths)
           : await compute(_indexLibraryRows, paths);
       final rowLayout = reuseIndex ? _rowLayout : Object();
@@ -793,6 +795,7 @@ class _LibraryTreeListState extends ConsumerState<LibraryTreeList>
   @override
   Widget build(BuildContext context) {
     final coverResolution = ref.watch(coverImageResolutionProvider);
+    final displayMode = ref.watch(workLibraryDisplayModeProvider);
     _coverUi = ref.read(libraryCoverUiControllerProvider);
     ref.listen(undoableRemovalStateProvider, _handleRemovalChanged);
     _prepareVisibleItems();
@@ -846,7 +849,13 @@ class _LibraryTreeListState extends ConsumerState<LibraryTreeList>
       ref.listen(isUndoableRemovalHiddenProvider(key), (_, _) {});
     }
     final fixedTileExtents = libraryTileExtentsAreFixed(context);
+    final isGridMode =
+        displayMode == WorkLibraryDisplayMode.grid &&
+        _expandedCardPaths.isEmpty &&
+        _cardExpansionMotions.isEmpty &&
+        _uniformRoots;
     final uniformRootRows =
+        !isGridMode &&
         !_removalMotionActive &&
         _removingItemIds.isEmpty &&
         _expandedCardPaths.isEmpty &&
@@ -854,6 +863,7 @@ class _LibraryTreeListState extends ConsumerState<LibraryTreeList>
         _uniformRoots;
     final useFixedExtent = uniformRootRows && fixedTileExtents;
     final useKnownRowExtents =
+        !isGridMode &&
         !useFixedExtent &&
         visibleItems.isNotEmpty &&
         _presentedProjectionVersion == _visibleItemsVersion &&
@@ -915,6 +925,9 @@ class _LibraryTreeListState extends ConsumerState<LibraryTreeList>
             onToggleSelect: item.depth == 0
                 ? () => widget.onToggleSelect(node)
                 : null,
+            displayMode: isGridMode
+                ? WorkLibraryDisplayMode.grid
+                : WorkLibraryDisplayMode.list,
           ),
         ),
       );
@@ -959,6 +972,90 @@ class _LibraryTreeListState extends ConsumerState<LibraryTreeList>
 
     final list = LayoutBuilder(
       builder: (context, constraints) {
+        if (isGridMode) {
+          final columnCount = responsiveLibraryGridColumnCount(
+            math.max(
+              0.0,
+              constraints.maxWidth -
+                  LibraryLikeCardMetrics.listHorizontalPadding * 2,
+            ),
+          );
+          final gridCardWidth = responsiveLibraryGridCardWidth(
+            constraints.maxWidth,
+            columnCount: columnCount,
+          );
+          final coverLogicalWidth = math.max(
+            1.0,
+            gridCardWidth - LibraryLikeCardMetrics.coverDistance * 2,
+          );
+          _layoutColumns = columnCount;
+          BrowsePageScroll.setAnchorIds(
+            context,
+            _visibleItemIds,
+            topPadding: widget.topPadding,
+          );
+          final library = ref.read(libraryFacadeProvider);
+          _coverUi!.updateBrowsePrefetch(
+            owner: this,
+            context: context,
+            scrollController: widget.scrollController,
+            source: visibleItems,
+            itemCount: visibleItems.length,
+            columnCount: columnCount,
+            topPadding: widget.topPadding,
+            rowExtent:
+                coverLogicalWidth / LibraryLikeCardMetrics.coverAspectRatio +
+                148,
+            cacheWidth: coverThumbnailCacheWidth(
+              logicalWidth: coverLogicalWidth,
+              devicePixelRatio: MediaQuery.devicePixelRatioOf(context),
+              resolution: coverResolution,
+            ),
+            coverAt: (index) {
+              final item = visibleItems[index];
+              if (item.depth != 0 || item.isFolderError) return null;
+              return switch (item.node) {
+                FolderNode(:final path) => library.coverPathFutureForFolder(
+                  path,
+                ),
+                TrackNode(:final track) when track.isSingle && !track.isVideo =>
+                  library.coverPathFutureForTrack(track),
+                _ => null,
+              };
+            },
+            isActive: () =>
+                mounted && _tickerModeEnabled && _route?.isCurrent != false,
+          );
+          return AnimatedReorder(
+            order: itemIds,
+            child: CustomScrollView(
+              key: const PageStorageKey<String>('library_grid'),
+              controller: widget.scrollController,
+              clipBehavior: Clip.none,
+              cacheExtent: widget.cacheExtent,
+              physics: widget.physics,
+              keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+              slivers: [
+                SliverPadding(
+                  padding: EdgeInsets.fromLTRB(
+                    LibraryLikeCardMetrics.listHorizontalPadding,
+                    widget.topPadding,
+                    LibraryLikeCardMetrics.listHorizontalPadding,
+                    widget.bottomPadding,
+                  ),
+                  sliver: SliverMasonryGrid.builder(
+                    crossAxisCount: columnCount,
+                    layoutKey: _rowLayout,
+                    addRepaintBoundaries: false,
+                    itemCount: visibleItems.length,
+                    findChildIndexCallback: (key) => _itemKeyIndices[key],
+                    itemBuilder: buildTopLevelLibraryItem,
+                  ),
+                ),
+              ],
+            ),
+          );
+        }
         final columnCount = responsiveLibraryCardColumnCount(
           constraints.maxWidth,
         );

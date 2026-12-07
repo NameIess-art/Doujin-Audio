@@ -826,11 +826,6 @@ class _LibraryTabState extends ConsumerState<LibraryTab>
       listen: false,
     ).read(appLanguageProviderInstanceProvider);
     final libraryFacade = ref.read(libraryFacadeProvider);
-    ref.watch(
-      settingsStateProvider.select(
-        (state) => state.value?.pinnedLibraryPaths ?? const <String>[],
-      ),
-    );
     final listStateStructureRevision = ref.watch(
       libraryListUiProvider.select((s) => s.structureRevision),
     );

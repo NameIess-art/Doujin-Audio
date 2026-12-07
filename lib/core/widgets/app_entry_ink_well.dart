@@ -47,11 +47,17 @@ class AppEntryInkWell extends InkWell {
     );
   }
 
+  static final Expando<ThemeData> _animatedEntryThemes = Expando<ThemeData>();
+  static final Expando<ThemeData> _staticEntryThemes = Expando<ThemeData>();
+
   /// Applies entry feedback to Material controls that own their ink response.
   static ThemeData entryTheme(BuildContext context) {
     final theme = Theme.of(context);
     final animate = !MediaQuery.disableAnimationsOf(context);
-    return theme.copyWith(
+    final cache = animate ? _animatedEntryThemes : _staticEntryThemes;
+    final cached = cache[theme];
+    if (cached != null) return cached;
+    final resolved = theme.copyWith(
       splashFactory: AppTapHighlightFactory.forPlatform(
         theme.platform,
         animate: animate,
@@ -60,5 +66,8 @@ class AppEntryInkWell extends InkWell {
       hoverColor: appHoverTint(theme.colorScheme),
       highlightColor: Colors.transparent,
     );
+    cache[theme] = resolved;
+    cache[resolved] = resolved;
+    return resolved;
   }
 }

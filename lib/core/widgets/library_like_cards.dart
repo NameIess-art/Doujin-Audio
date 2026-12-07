@@ -9,15 +9,18 @@ import 'app_buttons.dart';
 import '../../app/theme/app_styles.dart';
 import '../media/time_text_formatters.dart';
 import '../translation/text_translation_service.dart';
+import '../ui/visual_settings_providers.dart' show WorkLibraryDisplayMode;
 import 'async_cover_image.dart';
 import 'marquee_text.dart';
 import 'search_highlight.dart';
 import 'shimmer_loading.dart';
+import 'sliver_masonry_grid.dart';
 import 'page_translation_scope.dart';
 
 const _libraryLikeInfoLineHeight = LibraryLikeCardMetrics.contentHeight / 5;
 
 const double kResponsiveLibraryCardMinWidth = 420;
+const double kResponsiveLibraryGridMinWidth = 188;
 const double kResponsiveLibraryCardSpacing = 8;
 const String kLibraryLikeTagSeparator = '   ';
 
@@ -28,6 +31,21 @@ int responsiveLibraryCardColumnCount(double availableWidth) {
               (kResponsiveLibraryCardMinWidth + kResponsiveLibraryCardSpacing))
           .floor();
   return count < 1 ? 1 : count;
+}
+
+int responsiveLibraryGridColumnCount(double availableWidth) {
+  if (!availableWidth.isFinite || availableWidth <= 0) return 2;
+  final count = (availableWidth / kResponsiveLibraryGridMinWidth).floor();
+  return count < 2 ? 2 : count;
+}
+
+double responsiveLibraryGridCardWidth(
+  double availableWidth, {
+  required int columnCount,
+  double horizontalPadding = LibraryLikeCardMetrics.listHorizontalPadding * 2,
+}) {
+  final usableWidth = math.max(0.0, availableWidth - horizontalPadding);
+  return columnCount <= 0 ? usableWidth : usableWidth / columnCount;
 }
 
 class LibraryLikeCardMetrics {
@@ -151,14 +169,65 @@ class LibrarySkeletonListView extends StatelessWidget {
     required this.topInset,
     required this.bottomInset,
     this.itemCount = 5,
+    this.displayMode = WorkLibraryDisplayMode.list,
   });
 
   final double topInset;
   final double bottomInset;
   final int itemCount;
+  final WorkLibraryDisplayMode displayMode;
 
   @override
   Widget build(BuildContext context) {
+    if (displayMode == WorkLibraryDisplayMode.grid) {
+      return LayoutBuilder(
+        builder: (context, constraints) {
+          final innerWidth = math.max(
+            0.0,
+            constraints.maxWidth -
+                LibraryLikeCardMetrics.listHorizontalPadding * 2,
+          );
+          final columnCount = responsiveLibraryGridColumnCount(innerWidth);
+          final cardWidth = responsiveLibraryGridCardWidth(
+            constraints.maxWidth,
+            columnCount: columnCount,
+          );
+          final estimatedHeight =
+              cardWidth / LibraryLikeCardMetrics.coverAspectRatio + 132;
+          final contentHeight = math.max(0.0, constraints.maxHeight - topInset);
+          final rows = math.max(2, (contentHeight / estimatedHeight).ceil());
+          final totalItems = math.max(itemCount, rows * columnCount);
+          return ExcludeSemantics(
+            child: ShimmerLoader(
+              child: CustomScrollView(
+                primary: false,
+                physics: const NeverScrollableScrollPhysics(),
+                slivers: [
+                  SliverPadding(
+                    padding: EdgeInsets.fromLTRB(
+                      LibraryLikeCardMetrics.listHorizontalPadding,
+                      topInset,
+                      LibraryLikeCardMetrics.listHorizontalPadding,
+                      bottomInset,
+                    ),
+                    sliver: SliverMasonryGrid.builder(
+                      crossAxisCount: columnCount,
+                      addAutomaticKeepAlives: false,
+                      addRepaintBoundaries: false,
+                      addSemanticIndexes: false,
+                      itemCount: totalItems,
+                      itemBuilder: (context, index) => _LibraryGridSkeletonCard(
+                        tagLineCount: 2 + (index % 3),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          );
+        },
+      );
+    }
     return LayoutBuilder(
       builder: (context, constraints) {
         final columnCount = responsiveLibraryCardColumnCount(
@@ -220,6 +289,103 @@ class LibrarySkeletonListView extends StatelessWidget {
   }
 }
 
+class _LibraryGridSkeletonCard extends StatelessWidget {
+  const _LibraryGridSkeletonCard({required this.tagLineCount});
+
+  final int tagLineCount;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.all(LibraryLikeCardMetrics.coverDistance),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          const AspectRatio(
+            aspectRatio: LibraryLikeCardMetrics.coverAspectRatio,
+            child: ShimmerContainer(
+              width: double.infinity,
+              height: double.infinity,
+              borderRadius: LibraryLikeCardMetrics.coverRadius,
+            ),
+          ),
+          const SizedBox(height: 8),
+          const ShimmerContainer(
+            width: double.infinity,
+            height: 13,
+            borderRadius: 4,
+          ),
+          const SizedBox(height: 5),
+          const Align(
+            alignment: Alignment.centerLeft,
+            child: ShimmerContainer(width: 110, height: 13, borderRadius: 4),
+          ),
+          const SizedBox(height: 8),
+          const Row(
+            children: [
+              ShimmerContainer(width: 11, height: 11, borderRadius: 4),
+              SizedBox(width: 6),
+              Expanded(
+                child: ShimmerContainer(
+                  width: double.infinity,
+                  height: 10,
+                  borderRadius: 4,
+                ),
+              ),
+              SizedBox(width: 10),
+              ShimmerContainer(width: 58, height: 10, borderRadius: 4),
+            ],
+          ),
+          const SizedBox(height: 6),
+          const Row(
+            children: [
+              ShimmerContainer(width: 11, height: 11, borderRadius: 4),
+              SizedBox(width: 6),
+              ShimmerContainer(width: 96, height: 10, borderRadius: 4),
+            ],
+          ),
+          for (var i = 0; i < tagLineCount; i++) ...[
+            const SizedBox(height: 5),
+            Row(
+              children: [
+                SizedBox(
+                  width: 11,
+                  height: 11,
+                  child: i == 0
+                      ? const ShimmerContainer(
+                          width: 11,
+                          height: 11,
+                          borderRadius: 4,
+                        )
+                      : null,
+                ),
+                const SizedBox(width: 6),
+                ShimmerContainer(
+                  width: i.isEven ? 116 : 84,
+                  height: 10,
+                  borderRadius: 4,
+                ),
+              ],
+            ),
+          ],
+          const SizedBox(height: 8),
+          const Row(
+            children: [
+              ShimmerContainer(width: 40, height: 10, borderRadius: 4),
+              Spacer(),
+              ShimmerContainer(width: 64, height: 10, borderRadius: 4),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+typedef LibraryLikeElementBuilder = Widget Function(String value, Widget child);
+typedef _LibraryLikeElement = ({String text, String value});
+
 class LibraryLikeInfoLineData {
   const LibraryLikeInfoLineData(
     this.label,
@@ -228,6 +394,8 @@ class LibraryLikeInfoLineData {
     this.isSecondary = false,
     this.highlightAccent = false,
     this.trailingText = '',
+    this.elements = const [],
+    this.separator = '',
   });
 
   final String label;
@@ -236,6 +404,8 @@ class LibraryLikeInfoLineData {
   final bool isSecondary;
   final bool highlightAccent;
   final String trailingText;
+  final List<({String text, String value})> elements;
+  final String separator;
 }
 
 class LibraryLikeInfoMetadata {
@@ -271,14 +441,18 @@ List<LibraryLikeInfoLineData> buildLibraryLikeInfoLines({
   String? reviewNoteLabel,
   String listSeparator = '\uFF0C',
   String tagSeparator = kLibraryLikeTagSeparator,
+  String Function(String)? translateTag,
 }) {
   final result = <LibraryLikeInfoLineData>[];
   if (metadata.voiceActors.isNotEmpty) {
+    final actors = _normalizeLibraryLikeList(metadata.voiceActors);
     result.add(
       LibraryLikeInfoLineData(
         voiceActorLabel,
-        _normalizeLibraryLikeList(metadata.voiceActors).join(listSeparator),
+        actors.join(listSeparator),
         icon: Icons.record_voice_over_rounded,
+        elements: [for (final actor in actors) (text: actor, value: actor)],
+        separator: listSeparator,
       ),
     );
   }
@@ -295,13 +469,14 @@ List<LibraryLikeInfoLineData> buildLibraryLikeInfoLines({
     );
   }
   if (metadata.tags.isNotEmpty) {
+    final tags = _libraryLikeTagElements(metadata.tags, translateTag);
     result.add(
       LibraryLikeInfoLineData(
         tagsLabel,
-        _normalizeLibraryLikeList(
-          metadata.tags,
-        ).map((tag) => tag.startsWith('#') ? tag : '#$tag').join(tagSeparator),
+        tags.map((tag) => tag.text).join(tagSeparator),
         icon: Icons.local_offer_rounded,
+        elements: tags,
+        separator: tagSeparator,
       ),
     );
   }
@@ -375,6 +550,69 @@ List<String> _normalizeLibraryLikeList(Iterable<String> values) {
   return result;
 }
 
+List<_LibraryLikeElement> _libraryLikeTagElements(
+  List<String> values,
+  String Function(String)? translate,
+) {
+  final seen = <String>{};
+  final result = <_LibraryLikeElement>[];
+  for (final value in values) {
+    final translated = (translate?.call(value) ?? value).trim();
+    if (translated.isEmpty || !seen.add(translated)) continue;
+    final original = value.trim();
+    result.add((
+      text: translated.startsWith('#') ? translated : '#$translated',
+      value: original.startsWith('#') ? original.substring(1) : original,
+    ));
+  }
+  return result;
+}
+
+Widget _libraryLikeElement(
+  LibraryLikeElementBuilder? builder,
+  String value,
+  Widget child,
+) => builder == null || value.isEmpty ? child : builder(value, child);
+
+Widget _libraryLikeElementSequence({
+  required List<_LibraryLikeElement> elements,
+  required String separator,
+  required LibraryLikeElementBuilder elementBuilder,
+  required TextStyle style,
+  bool wrap = false,
+  StrutStyle? strutStyle,
+}) {
+  return Text.rich(
+    TextSpan(
+      children: [
+        for (var i = 0; i < elements.length; i++) ...[
+          if (i > 0) TextSpan(text: separator),
+          WidgetSpan(
+            alignment: PlaceholderAlignment.baseline,
+            baseline: TextBaseline.alphabetic,
+            child: _libraryLikeElement(
+              elementBuilder,
+              elements[i].value,
+              SearchHighlightedText(
+                text: elements[i].text,
+                style: style,
+                maxLines: wrap ? null : 1,
+                softWrap: wrap,
+                strutStyle: strutStyle,
+              ),
+            ),
+          ),
+        ],
+      ],
+    ),
+    style: style,
+    maxLines: wrap ? null : 1,
+    softWrap: wrap,
+    overflow: wrap ? TextOverflow.visible : TextOverflow.ellipsis,
+    strutStyle: strutStyle,
+  );
+}
+
 class LibraryLikeWorkCardContent extends StatelessWidget {
   const LibraryLikeWorkCardContent({
     super.key,
@@ -383,6 +621,7 @@ class LibraryLikeWorkCardContent extends StatelessWidget {
     required this.coverBuilder,
     this.accentColor,
     this.trailingActions,
+    this.elementBuilder,
   });
 
   final String title;
@@ -390,6 +629,7 @@ class LibraryLikeWorkCardContent extends StatelessWidget {
   final Widget Function(double coverWidth) coverBuilder;
   final Color? accentColor;
   final Widget? trailingActions;
+  final LibraryLikeElementBuilder? elementBuilder;
 
   @override
   Widget build(BuildContext context) {
@@ -409,6 +649,7 @@ class LibraryLikeWorkCardContent extends StatelessWidget {
               lines: lines,
               accentColor: accentColor,
               trailingActions: trailingActions,
+              elementBuilder: elementBuilder,
             ),
           ),
         ],
@@ -431,6 +672,7 @@ class _LibraryLikeCardInfo extends StatelessWidget {
     this.accentColor,
     this.trailingActions,
     this.titleLeading,
+    this.elementBuilder,
   });
 
   final String title;
@@ -438,6 +680,7 @@ class _LibraryLikeCardInfo extends StatelessWidget {
   final Color? accentColor;
   final Widget? trailingActions;
   final Widget? titleLeading;
+  final LibraryLikeElementBuilder? elementBuilder;
 
   @override
   Widget build(BuildContext context) {
@@ -493,12 +736,16 @@ class _LibraryLikeCardInfo extends StatelessWidget {
             style: infoStyle,
             loading: false,
             accentColor: accentColor,
+            elements: line.elements,
+            separator: line.separator,
+            elementBuilder: elementBuilder,
           ),
         _libraryLikeSecondaryInfo(
           context,
           secondaryLines,
           accentColor: accentColor,
           trailingActions: trailingActions,
+          elementBuilder: elementBuilder,
         ),
       ],
     );
@@ -535,6 +782,7 @@ Widget _libraryLikeSecondaryInfo(
   List<LibraryLikeInfoLineData> lines, {
   Color? accentColor,
   Widget? trailingActions,
+  LibraryLikeElementBuilder? elementBuilder,
 }) {
   final theme = Theme.of(context);
   final isWindows = theme.platform == TargetPlatform.windows;
@@ -581,12 +829,16 @@ Widget _libraryLikeSecondaryInfo(
                       ),
                       if (lines[i].text.isNotEmpty) ...[
                         const SizedBox(width: 3),
-                        SearchHighlightedText(
-                          text: lines[i].text,
-                          maxLines: 1,
-                          style: lines[i].highlightAccent
-                              ? highlightStyle
-                              : style,
+                        _libraryLikeElement(
+                          elementBuilder,
+                          lines[i].text,
+                          SearchHighlightedText(
+                            text: lines[i].text,
+                            maxLines: 1,
+                            style: lines[i].highlightAccent
+                                ? highlightStyle
+                                : style,
+                          ),
                         ),
                       ],
                     ],
@@ -605,7 +857,11 @@ Widget _libraryLikeSecondaryInfo(
   if (isWindows || trailingActions == null) return row;
   // Expand the vertical touch target for compact mobile bottom-right actions
   // without altering the 18px line layout.
-  return _ExpandedVerticalHitBox(topOverflow: 10, bottomOverflow: 6, child: row);
+  return _ExpandedVerticalHitBox(
+    topOverflow: 10,
+    bottomOverflow: 6,
+    child: row,
+  );
 }
 
 class _ExpandedVerticalHitBox extends SingleChildRenderObjectWidget {
@@ -915,12 +1171,14 @@ class LibraryLikeCardText extends StatelessWidget {
     super.key,
     required this.text,
     required this.style,
+    this.interactiveText,
   });
 
   static final RegExp _lineBreakPattern = RegExp(r'[\r\n]+');
 
   final String text;
   final TextStyle style;
+  final Widget? interactiveText;
 
   @override
   Widget build(BuildContext context) {
@@ -929,23 +1187,28 @@ class LibraryLikeCardText extends StatelessWidget {
         : text;
     final animate =
         defaultTargetPlatform == TargetPlatform.windows &&
-        !MarqueePauseScope.isPausedOf(context) &&
+        (interactiveText != null || !MarqueePauseScope.isPausedOf(context)) &&
         !MediaQuery.disableAnimationsOf(context);
-    final child = SearchHighlightedText(
-      text: normalizedText,
-      style: style,
-      maxLines: 1,
-      softWrap: false,
-      strutStyle: _libraryLikeFixedLineStrut(style),
-    );
+    final child =
+        interactiveText ??
+        SearchHighlightedText(
+          text: normalizedText,
+          style: style,
+          maxLines: 1,
+          softWrap: false,
+          strutStyle: _libraryLikeFixedLineStrut(style),
+        );
     if (!animate) return child;
-    // Hover belongs to the whole card; wheel and drag must reach its parent.
+    // Mouse entry can coincide with pointer down. Keep the metadata's gesture
+    // recognizers mounted while the marquee goes from idle to scrolling.
     return IgnorePointer(
+      ignoring: interactiveText == null,
       child: MarqueeText(
         text: normalizedText,
         style: style,
         pauseDuration: const Duration(seconds: 1),
         edgePadding: 0,
+        keepLayoutWhilePaused: interactiveText != null,
         child: child,
       ),
     );
@@ -971,6 +1234,8 @@ class LibraryLikeMetadataWorkCardContent extends StatelessWidget {
     this.loading = false,
     this.accentColor,
     this.trailingActions,
+    this.displayMode = WorkLibraryDisplayMode.list,
+    this.elementBuilder,
   });
 
   final String title;
@@ -989,41 +1254,524 @@ class LibraryLikeMetadataWorkCardContent extends StatelessWidget {
   final Widget? trailingActions;
   final Widget Function(double coverWidth) coverBuilder;
   final Color? accentColor;
+  final WorkLibraryDisplayMode displayMode;
+  final LibraryLikeElementBuilder? elementBuilder;
 
   @override
   Widget build(BuildContext context) {
     final parts = textTranslationText(title, fileName: titleFileName);
     return WorkPageTranslationBuilder(
       texts: [parts.source, if (!loading) ...metadata.tags],
-      builder: (context, translate, _) => LibraryLikeWorkCardContent(
-        title: '${translate(parts.source)}${parts.suffix}',
-        lines: buildLibraryLikeInfoLines(
-          metadata: loading
-              ? LibraryLikeInfoMetadata(workCode: metadata.workCode)
-              : LibraryLikeInfoMetadata(
-                  voiceActors: metadata.voiceActors,
-                  circleName: metadata.circleName,
-                  workCode: metadata.workCode,
-                  tags: metadata.tags.map(translate).toList(),
-                  releaseDate: metadata.releaseDate,
-                  rating: metadata.rating,
-                  userRating: metadata.userRating,
-                  hasReviewNote: metadata.hasReviewNote,
-                ),
-          voiceActorLabel: voiceActorLabel,
-          circleLabel: circleLabel,
-          tagsLabel: tagsLabel,
-          releaseDateLabel: releaseDateLabel,
-          ratingLabel: ratingLabel,
-          userRatingLabel: userRatingLabel,
-          reviewNoteLabel: reviewNoteLabel,
-          listSeparator: listSeparator,
-          tagSeparator: tagSeparator,
-        ),
-        coverBuilder: coverBuilder,
-        accentColor: accentColor,
-        trailingActions: trailingActions,
+      builder: (context, translate, _) {
+        final translatedTitle = '${translate(parts.source)}${parts.suffix}';
+        final resolvedMetadata = loading
+            ? LibraryLikeInfoMetadata(workCode: metadata.workCode)
+            : metadata;
+        if (displayMode == WorkLibraryDisplayMode.grid) {
+          return _LibraryLikeGridWorkCardContent(
+            title: translatedTitle,
+            metadata: resolvedMetadata,
+            voiceActorLabel: voiceActorLabel,
+            circleLabel: circleLabel,
+            tagsLabel: tagsLabel,
+            releaseDateLabel: releaseDateLabel,
+            ratingLabel: ratingLabel,
+            userRatingLabel: userRatingLabel,
+            reviewNoteLabel: reviewNoteLabel,
+            listSeparator: listSeparator,
+            loading: loading,
+            coverBuilder: coverBuilder,
+            accentColor: accentColor,
+            translateTag: translate,
+            elementBuilder: elementBuilder,
+          );
+        }
+        return LibraryLikeWorkCardContent(
+          title: translatedTitle,
+          lines: buildLibraryLikeInfoLines(
+            metadata: resolvedMetadata,
+            voiceActorLabel: voiceActorLabel,
+            circleLabel: circleLabel,
+            tagsLabel: tagsLabel,
+            releaseDateLabel: releaseDateLabel,
+            ratingLabel: ratingLabel,
+            userRatingLabel: userRatingLabel,
+            reviewNoteLabel: reviewNoteLabel,
+            listSeparator: listSeparator,
+            tagSeparator: tagSeparator,
+            translateTag: translate,
+          ),
+          coverBuilder: coverBuilder,
+          accentColor: accentColor,
+          trailingActions: trailingActions,
+          elementBuilder: elementBuilder,
+        );
+      },
+    );
+  }
+}
+
+class LibraryLikeSingleAudioGridCardContent extends StatelessWidget {
+  const LibraryLikeSingleAudioGridCardContent({
+    super.key,
+    required this.title,
+    required this.metadata,
+    required this.voiceActorLabel,
+    required this.circleLabel,
+    required this.tagsLabel,
+    required this.releaseDateLabel,
+    required this.ratingLabel,
+    this.userRatingLabel,
+    this.reviewNoteLabel,
+    this.listSeparator = '\uFF0C',
+    this.loading = false,
+    this.accentColor,
+    this.titleLeading,
+    this.translateTag,
+    this.elementBuilder,
+  });
+
+  final String title;
+  final LibraryLikeInfoMetadata metadata;
+  final String voiceActorLabel;
+  final String circleLabel;
+  final String tagsLabel;
+  final String releaseDateLabel;
+  final String ratingLabel;
+  final String? userRatingLabel;
+  final String? reviewNoteLabel;
+  final String listSeparator;
+  final bool loading;
+  final Color? accentColor;
+  final Widget? titleLeading;
+  final String Function(String)? translateTag;
+  final LibraryLikeElementBuilder? elementBuilder;
+
+  @override
+  Widget build(BuildContext context) {
+    return _LibraryLikeGridWorkCardContent(
+      title: title,
+      metadata: metadata,
+      voiceActorLabel: voiceActorLabel,
+      circleLabel: circleLabel,
+      tagsLabel: tagsLabel,
+      releaseDateLabel: releaseDateLabel,
+      ratingLabel: ratingLabel,
+      userRatingLabel: userRatingLabel,
+      reviewNoteLabel: reviewNoteLabel,
+      listSeparator: listSeparator,
+      loading: loading,
+      accentColor: accentColor,
+      titleLeading: titleLeading,
+      translateTag: translateTag,
+      elementBuilder: elementBuilder,
+    );
+  }
+}
+
+class _LibraryLikeGridWorkCardContent extends StatelessWidget {
+  const _LibraryLikeGridWorkCardContent({
+    required this.title,
+    required this.metadata,
+    required this.voiceActorLabel,
+    required this.circleLabel,
+    required this.tagsLabel,
+    required this.releaseDateLabel,
+    required this.ratingLabel,
+    this.userRatingLabel,
+    this.reviewNoteLabel,
+    required this.listSeparator,
+    required this.loading,
+    this.coverBuilder,
+    this.accentColor,
+    this.titleLeading,
+    this.translateTag,
+    this.elementBuilder,
+  });
+
+  static final RegExp _lineBreakPattern = RegExp(r'[\r\n]+');
+
+  final String title;
+  final LibraryLikeInfoMetadata metadata;
+  final String voiceActorLabel;
+  final String circleLabel;
+  final String tagsLabel;
+  final String releaseDateLabel;
+  final String ratingLabel;
+  final String? userRatingLabel;
+  final String? reviewNoteLabel;
+  final String listSeparator;
+  final bool loading;
+  final Widget Function(double coverWidth)? coverBuilder;
+  final Color? accentColor;
+  final Widget? titleLeading;
+  final String Function(String)? translateTag;
+  final LibraryLikeElementBuilder? elementBuilder;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final cs = theme.colorScheme;
+    final isWindows = theme.platform == TargetPlatform.windows;
+    final resolvedAccent = accentColor ?? cs.primary;
+    final titleStyle = theme.textTheme.titleMedium!.copyWith(
+      fontWeight: isWindows ? FontWeight.w700 : FontWeight.w800,
+      fontSize: isWindows ? 13.5 : 13.5,
+      height: 1.28,
+      color: cs.onSurface,
+    );
+    final infoStyle = theme.textTheme.labelSmall!.copyWith(
+      fontWeight: isWindows ? FontWeight.w500 : FontWeight.w600,
+      fontSize: 11.5,
+      height: 1.32,
+      color: cs.onSurface.withValues(alpha: 0.84),
+    );
+    final tagStyle = infoStyle.copyWith(
+      color: Color.lerp(
+        infoStyle.color,
+        cs.onSurfaceVariant.withValues(alpha: 0.65),
+        0.45,
       ),
+    );
+    final footerColor = cs.onSurfaceVariant.withValues(alpha: 0.84);
+    final footerStyle =
+        (isWindows ? theme.textTheme.bodySmall! : const TextStyle()).copyWith(
+          fontSize: 11,
+          fontWeight: FontWeight.w500,
+          height: 1.2,
+          color: footerColor,
+        );
+    final highlightFooterStyle = footerStyle.copyWith(
+      color: resolvedAccent,
+      fontWeight: FontWeight.w700,
+    );
+
+    final normalizedTitle = title.contains('\n') || title.contains('\r')
+        ? title.replaceAll(_lineBreakPattern, ' ')
+        : title;
+    final circle = metadata.circleName.trim();
+    final workCode = metadata.workCode.trim();
+    final hasRjPrefix = workCode.toUpperCase().startsWith('RJ');
+    final voiceActors = _normalizeLibraryLikeList(metadata.voiceActors);
+    final tags = _libraryLikeTagElements(metadata.tags, translateTag);
+    final ratingText = formatLibraryLikeRating(metadata.rating);
+    final releaseDateText = formatLibraryLikeDate(metadata.releaseDate);
+    final hasUserRating =
+        metadata.userRating != null &&
+        metadata.userRating! >= 1 &&
+        metadata.userRating! <= 5;
+    final hasReviewNote = metadata.hasReviewNote;
+    final hasFooter =
+        !loading &&
+        (ratingText.isNotEmpty ||
+            releaseDateText.isNotEmpty ||
+            hasUserRating ||
+            hasReviewNote);
+
+    final infoLineHeight =
+        MediaQuery.textScalerOf(context).scale(infoStyle.fontSize!) *
+        (infoStyle.height ?? 1.32);
+
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final cardWidth = constraints.maxWidth.isFinite
+            ? constraints.maxWidth
+            : 0.0;
+        final titleWidget = SearchHighlightedText(
+          text: normalizedTitle,
+          style: titleStyle,
+          maxLines: 3,
+          softWrap: true,
+        );
+
+        final maxWorkCodeWidth = circle.isNotEmpty
+            ? math.max(0.0, cardWidth - 23)
+            : cardWidth;
+
+        return Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            if (coverBuilder != null) ...[
+              coverBuilder!(cardWidth),
+              const SizedBox(height: 6),
+            ],
+            if (titleLeading == null)
+              titleWidget
+            else
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  titleLeading!,
+                  Expanded(child: titleWidget),
+                ],
+              ),
+            if (circle.isNotEmpty || workCode.isNotEmpty) ...[
+              const SizedBox(height: 5),
+              Row(
+                children: [
+                  if (circle.isNotEmpty) ...[
+                    Tooltip(
+                      message: circleLabel,
+                      child: Icon(
+                        Icons.storefront_outlined,
+                        size: 12,
+                        color: resolvedAccent,
+                      ),
+                    ),
+                    const SizedBox(width: 5),
+                    Expanded(
+                      child: Align(
+                        alignment: AlignmentDirectional.centerStart,
+                        child: _libraryLikeElement(
+                          elementBuilder,
+                          circle,
+                          SearchHighlightedText(
+                            text: circle,
+                            style: infoStyle,
+                            maxLines: 1,
+                            softWrap: false,
+                          ),
+                        ),
+                      ),
+                    ),
+                    if (workCode.isNotEmpty) const SizedBox(width: 6),
+                  ],
+                  if (workCode.isNotEmpty)
+                    ConstrainedBox(
+                      constraints: BoxConstraints(maxWidth: maxWorkCodeWidth),
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        alignment: circle.isNotEmpty
+                            ? Alignment.centerRight
+                            : Alignment.centerLeft,
+                        child: _libraryLikeElement(
+                          elementBuilder,
+                          workCode,
+                          SearchHighlightedText(
+                            text: workCode,
+                            terms: hasRjPrefix
+                                ? [
+                                    'RJ',
+                                    ...SearchHighlightScope.termsOf(context),
+                                  ]
+                                : null,
+                            showBackground: !hasRjPrefix,
+                            maxLines: 1,
+                            softWrap: false,
+                            overflow: TextOverflow.visible,
+                            style: infoStyle.copyWith(
+                              color: hasRjPrefix
+                                  ? resolvedAccent
+                                  : cs.onSurfaceVariant,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            ],
+            if (!loading && voiceActors.isNotEmpty) ...[
+              const SizedBox(height: 4),
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  SizedBox(
+                    width: 12,
+                    height: infoLineHeight,
+                    child: Center(
+                      child: Tooltip(
+                        message: voiceActorLabel,
+                        child: Icon(
+                          Icons.record_voice_over_rounded,
+                          size: 12,
+                          color: resolvedAccent,
+                        ),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 5),
+                  Expanded(
+                    child: elementBuilder == null
+                        ? SearchHighlightedText(
+                            text: voiceActors.join(listSeparator),
+                            style: infoStyle,
+                            maxLines: null,
+                            softWrap: true,
+                            overflow: TextOverflow.visible,
+                          )
+                        : _libraryLikeElementSequence(
+                            elements: [
+                              for (final actor in voiceActors)
+                                (text: actor, value: actor),
+                            ],
+                            separator: listSeparator,
+                            elementBuilder: elementBuilder!,
+                            style: infoStyle,
+                            wrap: true,
+                          ),
+                  ),
+                ],
+              ),
+            ],
+            if (!loading && tags.isNotEmpty) ...[
+              const SizedBox(height: 4),
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  SizedBox(
+                    width: 12,
+                    height: infoLineHeight,
+                    child: Center(
+                      child: Tooltip(
+                        message: tagsLabel,
+                        child: Icon(
+                          Icons.local_offer_rounded,
+                          size: 12,
+                          color: resolvedAccent,
+                        ),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 5),
+                  Expanded(
+                    child: Wrap(
+                      spacing: 6,
+                      runSpacing: 2,
+                      children: [
+                        for (final tag in tags)
+                          _libraryLikeElement(
+                            elementBuilder,
+                            tag.value,
+                            SearchHighlightedText(
+                              text: tag.text,
+                              style: tagStyle,
+                              maxLines: null,
+                              softWrap: true,
+                              overflow: TextOverflow.visible,
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ],
+            if (loading) ...[
+              const SizedBox(height: 4),
+              Align(
+                alignment: Alignment.centerLeft,
+                child: Icon(
+                  Icons.hourglass_top_rounded,
+                  size: 12,
+                  color: resolvedAccent,
+                ),
+              ),
+            ],
+            if (hasFooter) ...[
+              const SizedBox(height: 6),
+              Row(
+                children: [
+                  if (ratingText.isNotEmpty || hasUserRating || hasReviewNote)
+                    Expanded(
+                      child: Align(
+                        alignment: Alignment.centerLeft,
+                        child: FittedBox(
+                          fit: BoxFit.scaleDown,
+                          alignment: Alignment.centerLeft,
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              if (ratingText.isNotEmpty) ...[
+                                Tooltip(
+                                  message: ratingLabel,
+                                  child: Icon(
+                                    Icons.star_rounded,
+                                    size: 12,
+                                    color: footerColor,
+                                  ),
+                                ),
+                                const SizedBox(width: 2),
+                                _libraryLikeElement(
+                                  elementBuilder,
+                                  ratingText,
+                                  SearchHighlightedText(
+                                    text: ratingText,
+                                    maxLines: 1,
+                                    softWrap: false,
+                                    style: footerStyle,
+                                  ),
+                                ),
+                              ],
+                              if (hasUserRating) ...[
+                                if (ratingText.isNotEmpty)
+                                  const SizedBox(width: 6),
+                                Tooltip(
+                                  message: userRatingLabel ?? ratingLabel,
+                                  child: Icon(
+                                    Icons.star_rounded,
+                                    size: 12,
+                                    color: resolvedAccent,
+                                  ),
+                                ),
+                                const SizedBox(width: 2),
+                                _libraryLikeElement(
+                                  elementBuilder,
+                                  '${metadata.userRating}',
+                                  SearchHighlightedText(
+                                    text: '${metadata.userRating}',
+                                    maxLines: 1,
+                                    softWrap: false,
+                                    style: highlightFooterStyle,
+                                  ),
+                                ),
+                              ],
+                              if (hasReviewNote) ...[
+                                if (ratingText.isNotEmpty || hasUserRating)
+                                  const SizedBox(width: 6),
+                                Tooltip(
+                                  message: reviewNoteLabel ?? '',
+                                  child: Icon(
+                                    Icons.notes_rounded,
+                                    size: 12,
+                                    color: resolvedAccent,
+                                  ),
+                                ),
+                              ],
+                            ],
+                          ),
+                        ),
+                      ),
+                    )
+                  else
+                    const Spacer(),
+                  if ((ratingText.isNotEmpty ||
+                          hasUserRating ||
+                          hasReviewNote) &&
+                      releaseDateText.isNotEmpty)
+                    const SizedBox(width: 6),
+                  if (releaseDateText.isNotEmpty)
+                    Tooltip(
+                      message: releaseDateLabel,
+                      child: _libraryLikeElement(
+                        elementBuilder,
+                        releaseDateText,
+                        SearchHighlightedText(
+                          text: releaseDateText,
+                          maxLines: 1,
+                          softWrap: false,
+                          style: footerStyle,
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            ],
+          ],
+        );
+      },
     );
   }
 }
@@ -1036,6 +1784,7 @@ class LibraryLikeSingleAudioCardContent extends StatelessWidget {
     this.accentColor,
     this.trailingActions,
     this.titleLeading,
+    this.elementBuilder,
   });
 
   final String title;
@@ -1043,6 +1792,7 @@ class LibraryLikeSingleAudioCardContent extends StatelessWidget {
   final Color? accentColor;
   final Widget? trailingActions;
   final Widget? titleLeading;
+  final LibraryLikeElementBuilder? elementBuilder;
 
   @override
   Widget build(BuildContext context) {
@@ -1052,6 +1802,7 @@ class LibraryLikeSingleAudioCardContent extends StatelessWidget {
       accentColor: accentColor,
       trailingActions: trailingActions,
       titleLeading: titleLeading,
+      elementBuilder: elementBuilder,
     );
     return defaultTargetPlatform == TargetPlatform.android
         ? content
@@ -1077,6 +1828,9 @@ class LibraryLikeDetailInfoLine extends StatelessWidget {
     this.accentColor,
     this.enableMarquee = true,
     this.trailingText = '',
+    this.elements = const [],
+    this.separator = '',
+    this.elementBuilder,
   });
 
   final String label;
@@ -1088,6 +1842,9 @@ class LibraryLikeDetailInfoLine extends StatelessWidget {
   final Color? accentColor;
   final bool enableMarquee;
   final String trailingText;
+  final List<({String text, String value})> elements;
+  final String separator;
+  final LibraryLikeElementBuilder? elementBuilder;
 
   @override
   Widget build(BuildContext context) {
@@ -1121,7 +1878,21 @@ class LibraryLikeDetailInfoLine extends StatelessWidget {
             lines: lineCount,
             enableMarquee: enableMarquee,
           )
-        : LibraryLikeCardText(text: value, style: fixedStyle);
+        : LibraryLikeCardText(
+            text: value,
+            style: fixedStyle,
+            interactiveText: elementBuilder == null || value.isEmpty
+                ? null
+                : _libraryLikeElementSequence(
+                    elements: elements.isEmpty
+                        ? [(text: value, value: value)]
+                        : elements,
+                    separator: separator,
+                    elementBuilder: elementBuilder!,
+                    style: fixedStyle,
+                    strutStyle: _libraryLikeFixedLineStrut(fixedStyle),
+                  ),
+          );
 
     return Row(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -1146,16 +1917,20 @@ class LibraryLikeDetailInfoLine extends StatelessWidget {
             child: FittedBox(
               fit: BoxFit.scaleDown,
               alignment: Alignment.topRight,
-              child: SearchHighlightedText(
-                text: trailingText,
-                terms: hasRjPrefix
-                    ? ['RJ', ...SearchHighlightScope.termsOf(context)]
-                    : null,
-                showBackground: !hasRjPrefix,
-                maxLines: 1,
-                softWrap: false,
-                style: fixedStyle.copyWith(color: cs.onSurfaceVariant),
-                strutStyle: _libraryLikeFixedLineStrut(fixedStyle),
+              child: _libraryLikeElement(
+                elementBuilder,
+                trailingText,
+                SearchHighlightedText(
+                  text: trailingText,
+                  terms: hasRjPrefix
+                      ? ['RJ', ...SearchHighlightScope.termsOf(context)]
+                      : null,
+                  showBackground: !hasRjPrefix,
+                  maxLines: 1,
+                  softWrap: false,
+                  style: fixedStyle.copyWith(color: cs.onSurfaceVariant),
+                  strutStyle: _libraryLikeFixedLineStrut(fixedStyle),
+                ),
               ),
             ),
           ),

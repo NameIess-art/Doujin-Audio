@@ -12,7 +12,6 @@ import 'package:doujin_audio/features/library/presentation/library_card_artwork.
 import 'package:doujin_audio/features/library/presentation/library_cover_ui_controller.dart';
 import 'package:doujin_audio/features/player/presentation/playlist/playlist_media_widgets.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -497,9 +496,7 @@ void main() {
           ],
         ),
       );
-      final concurrent = defaultTargetPlatform == TargetPlatform.windows
-          ? 4
-          : 1;
+      final concurrent = LibraryCoverUiController.defaultMaxConcurrent;
       expect(cache.requests, hasLength(concurrent));
       scroll.jumpTo(3000);
       await tester.pump();
@@ -554,7 +551,7 @@ void main() {
           ],
         ),
       );
-      final limit = defaultTargetPlatform == TargetPlatform.windows ? 4 : 1;
+      final limit = LibraryCoverUiController.defaultMaxConcurrent;
       expect(cache.requests, hasLength(limit));
       expect(cache.requests, everyElement(startsWith('playback:')));
       await tester.pumpWidget(const SizedBox.shrink());
@@ -628,7 +625,7 @@ void main() {
       await tester.pump();
       expect(
         cache.requests,
-        hasLength(defaultTargetPlatform == TargetPlatform.windows ? 4 : 1),
+        hasLength(LibraryCoverUiController.defaultMaxConcurrent),
       );
       cache.release.complete();
       await tester.pump();
@@ -1094,7 +1091,10 @@ void main() {
     final fixture = AppRuntimeWidgetTestFixture(
       coverArtworkCacheService: cache,
     );
-    final covers = LibraryCoverUiController(library: fixture.library);
+    final covers = LibraryCoverUiController(
+      library: fixture.library,
+      scheduler: WarmupScheduler(),
+    );
     addTearDown(fixture.dispose);
     addTearDown(covers.dispose);
     final futures = <Future<String?>>[];

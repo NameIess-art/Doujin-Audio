@@ -474,12 +474,14 @@ class WorkDetailPane extends StatelessWidget {
     required this.child,
     required this.isLandscape,
     required this.sidebarWidth,
+    this.sidebarWidthListenable,
     this.geometry,
   });
 
   final Widget child;
   final bool isLandscape;
   final double sidebarWidth;
+  final ValueListenable<double>? sidebarWidthListenable;
   final PlaybackDockGeometryController? geometry;
 
   @override
@@ -498,10 +500,13 @@ class WorkDetailPane extends StatelessWidget {
         final size = isOpen || isLandscape
             ? MediaQuery.sizeOf(context)
             : Size.zero;
-        final contentWidth = (size.width - sidebarWidth).clamp(0.0, size.width);
-        final paneWidth = isLandscape
-            ? detailPaneWidthFor(contentWidth)
-            : size.width;
+        double paneWidthFor(double currentSidebarWidth) {
+          final contentWidth = (size.width - currentSidebarWidth).clamp(
+            0.0,
+            size.width,
+          );
+          return isLandscape ? detailPaneWidthFor(contentWidth) : size.width;
+        }
         final detailNavigator = MainContentNavigator(
           key: const ValueKey('work_detail_pane'),
           navigation: navigation,
@@ -512,6 +517,16 @@ class WorkDetailPane extends StatelessWidget {
           backgroundColor: isLandscape ? null : Colors.transparent,
           child: const SizedBox.shrink(),
         );
+        final detailWidthAnimation = isOpen && isLandscape
+            ? (sidebarWidthListenable ?? kAlwaysDismissedAnimation)
+            : kAlwaysDismissedAnimation;
+        final outlineAnimation = Listenable.merge([
+          ?sidebarWidthListenable,
+          navigation._coveringAnimation ??
+              (navigation.isOpen
+                  ? kAlwaysCompleteAnimation
+                  : kAlwaysDismissedAnimation),
+        ]);
         // This PopScope owns both nested stacks. A child returning to its
         // first route must not tell Android to exit while the other stack
         // still has a page; only the owning route should publish back state.
@@ -550,54 +565,69 @@ class WorkDetailPane extends StatelessWidget {
                 right: 0,
                 top: 0,
                 bottom: 0,
-                width: paneWidth,
-                child: Offstage(
-                  offstage: !isOpen,
-                  child: Builder(
-                    builder: (context) {
-                      // Avoid subscribing to broad MediaQuery changes while the
-                      // detail pane is closed and offstage, while keeping the
-                      // MediaQuery wrapper in place so detailNavigator stays
-                      // mounted across open/close transitions.
-                      final mediaQuery = isOpen
-                          ? MediaQuery.of(context)
-                          : (context
-                                    .getInheritedWidgetOfExactType<MediaQuery>()
-                                    ?.data ??
-                                const MediaQueryData());
-                      return MediaQuery(
-                        data: mediaQuery.copyWith(
-                          size: Size(paneWidth, size.height),
-                          padding: mediaQuery.padding.copyWith(left: 0),
-                          viewPadding: mediaQuery.viewPadding.copyWith(left: 0),
+                child: AnimatedBuilder(
+                  animation: detailWidthAnimation,
+                  child: detailNavigator,
+                  builder: (context, detailChild) {
+                    final currentSidebarWidth =
+                        sidebarWidthListenable?.value ?? sidebarWidth;
+                    final paneWidth = paneWidthFor(currentSidebarWidth);
+                    return SizedBox(
+                      width: paneWidth,
+                      child: Offstage(
+                        offstage: !isOpen,
+                        child: Builder(
+                          builder: (context) {
+                            // Avoid subscribing to broad MediaQuery changes while the
+                            // detail pane is closed and offstage, while keeping the
+                            // MediaQuery wrapper in place so detailNavigator stays
+                            // mounted across open/close transitions.
+                            final mediaQuery = isOpen
+                                ? MediaQuery.of(context)
+                                : (context
+                                          .getInheritedWidgetOfExactType<
+                                            MediaQuery
+                                          >()
+                                          ?.data ??
+                                      const MediaQueryData());
+                            return MediaQuery(
+                              data: mediaQuery.copyWith(
+                                size: Size(paneWidth, size.height),
+                                padding: mediaQuery.padding.copyWith(left: 0),
+                                viewPadding: mediaQuery.viewPadding.copyWith(
+                                  left: 0,
+                                ),
+                              ),
+                              child: ColoredBox(
+                                color: isLandscape
+                                    ? landscapeNavigationBackground(
+                                        Theme.of(context).colorScheme,
+                                      )
+                                    : Colors.transparent,
+                                child: ClipRRect(
+                                  key: const ValueKey('work_detail_pane_clip'),
+                                  borderRadius: roundCorners
+                                      ? BorderRadius.circular(AppRadius.section)
+                                      : BorderRadius.zero,
+                                  clipBehavior: roundCorners
+                                      ? Clip.antiAlias
+                                      : Clip.none,
+                                  child: detailChild,
+                                ),
+                              ),
+                            );
+                          },
                         ),
-                        child: ColoredBox(
-                          color: isLandscape
-                              ? landscapeNavigationBackground(
-                                  Theme.of(context).colorScheme,
-                                )
-                              : Colors.transparent,
-                          child: ClipRRect(
-                            key: const ValueKey('work_detail_pane_clip'),
-                            borderRadius: roundCorners
-                                ? BorderRadius.circular(AppRadius.section)
-                                : BorderRadius.zero,
-                            child: detailNavigator,
-                          ),
-                        ),
-                      );
-                    },
-                  ),
+                      ),
+                    );
+                  },
                 ),
               ),
               if (isLandscape)
                 Positioned.fill(
                   child: IgnorePointer(
                     child: AnimatedBuilder(
-                      animation: navigation._coveringAnimation ??
-                          (navigation.isOpen
-                              ? kAlwaysCompleteAnimation
-                              : kAlwaysDismissedAnimation),
+                      animation: outlineAnimation,
                       builder: (context, _) {
                         final anim = navigation._coveringAnimation;
                         final rawProgress = !navigation.isOpen
@@ -607,11 +637,14 @@ class WorkDetailPane extends StatelessWidget {
                                   : kAppSpringCurve.transform(
                                       anim.value.clamp(0.0, 1.0),
                                     ));
+                        final currentSidebarWidth =
+                            sidebarWidthListenable?.value ?? sidebarWidth;
+                        final paneWidth = paneWidthFor(currentSidebarWidth);
                         return CustomPaint(
                           key: const ValueKey('content_pane_outline'),
                           painter: _ContentPaneOutlinePainter(
                             color: Theme.of(context).colorScheme.outlineVariant,
-                            sidebarWidth: sidebarWidth,
+                            sidebarWidth: currentSidebarWidth,
                             detailWidth: navigation.isOpen ? paneWidth : 0,
                             dividerOpacity: rawProgress,
                             roundCorners: roundCorners,

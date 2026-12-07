@@ -348,6 +348,18 @@ List<Override> createAppRuntimeOverrides({
               .state
               .coverImageResolution;
     }),
+    workLibraryDisplayModeProvider.overrideWith((ref) {
+      return ref.watch(
+            settingsStateProvider.select(
+              (s) => s.value?.workLibraryDisplayMode,
+            ),
+          ) ??
+          ref
+              .watch(settingsRepositoryProvider)
+              .slice
+              .state
+              .workLibraryDisplayMode;
+    }),
     powerPlatformGatewayProvider.overrideWithValue(
       powerPlatformGateway ?? timer.powerPlatformService,
     ),

@@ -1,3 +1,4 @@
+import 'dart:async';
 import '../../../library/presentation/library_providers.dart';
 import '../playback_providers.dart';
 
@@ -87,8 +88,11 @@ class _SessionDetailPageState extends ConsumerState<SessionDetailPage>
   ({int epoch, int revision})? _cachedCoverRevision;
   String? _initialCoverPath;
   Future<String?>? _cachedCoverFuture;
+  int _coverResolveGeneration = 0;
   String get _coverCommitKey =>
       'session_detail_${identityHashCode(this)}_cover';
+  String get _focusNotificationCommitKey =>
+      'session_detail_${identityHashCode(this)}_focus';
   late final ActiveSessionDetailIdsNotifier _activeSessionDetailIdsNotifier;
 
   SessionDetailRoute? _boundDetailRoute;
@@ -119,9 +123,18 @@ class _SessionDetailPageState extends ConsumerState<SessionDetailPage>
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) {
         _activeSessionDetailIdsNotifier.push(widget.sessionId);
-        ref
-            .read(notificationFacadeProvider)
-            .setFocusedSession(widget.sessionId);
+        final notifications = ref.read(notificationFacadeProvider);
+        if (notifications.focusedSessionId != widget.sessionId) {
+          UiInteractionCoordinator.instance.scheduleCommit(
+            key: _focusNotificationCommitKey,
+            canRun: () => mounted && !_transitionActive.value,
+            commit: () {
+              if (mounted) {
+                notifications.setFocusedSession(widget.sessionId);
+              }
+            },
+          );
+        }
       }
     });
   }
@@ -184,7 +197,9 @@ class _SessionDetailPageState extends ConsumerState<SessionDetailPage>
       _boundDetailRoute?.segmentPanelExpandedNotifier = null;
     }
     _boundDetailRoute = null;
+    _coverResolveGeneration++;
     UiInteractionCoordinator.instance.cancelCommit(_coverCommitKey);
+    UiInteractionCoordinator.instance.cancelCommit(_focusNotificationCommitKey);
     WidgetsBinding.instance.removeObserver(this);
     _segmentPanelExpandedNotifier.dispose();
     _transitionActive.dispose();
@@ -263,26 +278,60 @@ class _SessionDetailPageState extends ConsumerState<SessionDetailPage>
       _cachedTrack = detailTrack;
       _cachedCoverScope = coverScope;
       _cachedCoverRevision = coverRevision;
+      final resolveGeneration = ++_coverResolveGeneration;
       _initialCoverPath = library.resolvedPlaybackCoverPathForTrack(detailTrack);
-      _cachedCoverFuture = SynchronousFuture(_initialCoverPath);
-      // Display indexed artwork first; discovery and extraction must
-      // not compete with the route's moving first frames.
+      final cachedPlaybackFuture = detailTrack == null
+          ? null
+          : coverCache.cachedFutureForPlaybackTrack(detailTrack);
       final coordinator = UiInteractionCoordinator.instance;
       coordinator.cancelCommit(_coverCommitKey);
-      if (detailTrack != null) {
-        coordinator.scheduleCommit(
-          key: _coverCommitKey,
-          canRun: () => mounted && !_transitionActive.value,
-          commit: () {
-            if (!mounted) return;
-            final coverFuture = library.playbackCoverPathFutureForTrack(
-              detailTrack,
-            );
-            setState(() {
-              _cachedCoverFuture = coverFuture;
-            });
-          },
-        );
+      if (cachedPlaybackFuture != null) {
+        _cachedCoverFuture = cachedPlaybackFuture;
+      } else {
+        final initialPath = _initialCoverPath;
+        _cachedCoverFuture = SynchronousFuture(initialPath);
+        // Display indexed artwork first; discovery and extraction must
+        // not compete with the route's moving first frames.
+        if (detailTrack != null) {
+          coordinator.scheduleCommit(
+            key: _coverCommitKey,
+            canRun: () => mounted && !_transitionActive.value,
+            commit: () {
+              if (!mounted || resolveGeneration != _coverResolveGeneration) {
+                return;
+              }
+              final coverFuture = library.playbackCoverPathFutureForTrack(
+                detailTrack,
+              );
+              if (initialPath == null || initialPath.isEmpty) {
+                setState(() {
+                  _cachedCoverFuture = coverFuture;
+                });
+                return;
+              }
+              // Avoid replacing the Future (and rebuilding theme/background/cover)
+              // when background verification confirms the already displayed cover.
+              unawaited(
+                coverFuture.then(
+                  (resolvedPath) {
+                    if (!mounted ||
+                        resolveGeneration != _coverResolveGeneration ||
+                        resolvedPath == _initialCoverPath) {
+                      return;
+                    }
+                    setState(() {
+                      _initialCoverPath = resolvedPath;
+                      _cachedCoverFuture = SynchronousFuture(resolvedPath);
+                    });
+                  },
+                  onError: (_, _) {
+                    // Keep the already displayed initial artwork on lookup error.
+                  },
+                ),
+              );
+            },
+          );
+        }
       }
     }
     final coverPathFuture = _cachedCoverFuture!;

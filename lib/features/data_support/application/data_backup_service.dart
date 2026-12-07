@@ -48,6 +48,7 @@ const _portablePlaybackSettingKeys = <String>{
   'showAsmrOne',
   'showMyPage',
   'workNameDisplay',
+  'workLibraryDisplayMode',
   'listeningChartStyle',
   'coverImageResolution',
   'preferEmbeddedCover',

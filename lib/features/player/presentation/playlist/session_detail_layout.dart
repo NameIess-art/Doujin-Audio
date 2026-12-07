@@ -20,8 +20,6 @@ class SessionDetailLayout extends StatelessWidget {
     required this.padding,
     required this.segmentPanelExpanded,
     required this.artwork,
-    this.landscapeCloseButton,
-    this.landscapeCloseTop = 0,
     this.statusIndicators,
     required this.isVideo,
     required this.title,
@@ -41,8 +39,6 @@ class SessionDetailLayout extends StatelessWidget {
   final EdgeInsets padding;
   final bool segmentPanelExpanded;
   final Widget artwork;
-  final Widget? landscapeCloseButton;
-  final double landscapeCloseTop;
   final Widget? statusIndicators;
   final bool isVideo;
   final String title;
@@ -187,14 +183,13 @@ class SessionDetailLayout extends StatelessWidget {
           delegate: _LandscapeDetailLayoutDelegate(
             topPadding: padding.top,
             bottomPadding: padding.bottom,
-            closeTop: landscapeCloseTop,
+            estimatedProgressHeight: SessionProgressBar.preferredHeight(
+              context,
+              inlineTimecodes: true,
+              compactSeekTarget: true,
+            ),
           ),
           children: [
-            if (landscapeCloseButton != null)
-              LayoutId(
-                id: _LandscapeDetailSlot.closeButton,
-                child: landscapeCloseButton!,
-              ),
             LayoutId(
               id: _LandscapeDetailSlot.artwork,
               child: Visibility(
@@ -222,11 +217,7 @@ class SessionDetailLayout extends StatelessWidget {
             ),
             LayoutId(
               id: _LandscapeDetailSlot.secondaryTransport,
-              child: Align(
-                alignment: Alignment.centerRight,
-                heightFactor: 1,
-                child: transport,
-              ),
+              child: transport,
             ),
             LayoutId(
               id: _LandscapeDetailSlot.segments,
@@ -459,7 +450,6 @@ class SessionDetailLayout extends StatelessWidget {
 }
 
 enum _LandscapeDetailSlot {
-  closeButton,
   artwork,
   progress,
   primaryTransport,
@@ -472,12 +462,12 @@ class _LandscapeDetailLayoutDelegate extends MultiChildLayoutDelegate {
   _LandscapeDetailLayoutDelegate({
     required this.topPadding,
     required this.bottomPadding,
-    required this.closeTop,
+    required this.estimatedProgressHeight,
   });
 
   final double topPadding;
   final double bottomPadding;
-  final double closeTop;
+  final double estimatedProgressHeight;
 
   @override
   void performLayout(Size size) {
@@ -485,140 +475,117 @@ class _LandscapeDetailLayoutDelegate extends MultiChildLayoutDelegate {
     const maxContentWidth = 1680.0;
     final contentWidth = min(size.width, maxContentWidth);
     final contentLeft = (size.width - contentWidth) / 2;
-    final columnGap = (compactHeight || contentWidth < 680) ? 20.0 : 32.0;
-    final deckGap = compactHeight ? 12.0 : 20.0;
-    final progressToControlsGap = compactHeight ? 6.0 : 14.0;
-    final minControlsGap = compactHeight ? 16.0 : 28.0;
+    final bottomLine = max(topPadding, size.height - bottomPadding);
+
+    // 1. Reserve the bottom-right vertical secondary controls column width,
+    //    then lay out the main two-column stage to its left:
+    //    Left  = cover (or expanded console panel) + progress bar below it.
+    //    Right = title/credits + subtitles + primary playback controls below.
+    final secondaryWidth = min(
+      PlaybackSecondaryControlSurface.height,
+      contentWidth,
+    );
+    final railGap = compactHeight ? 12.0 : 24.0;
+    final mainWidth = max(0.0, contentWidth - secondaryWidth - railGap);
+    final columnGap = (compactHeight || mainWidth < 640) ? 20.0 : 32.0;
+    final coverToProgressGap = compactHeight ? 10.0 : 18.0;
+    final stageLeft = contentLeft;
+
+    final idealPrimaryWidth = compactHeight ? 248.0 : 304.0;
+    final minRightWidth = compactHeight
+        ? min(max(idealPrimaryWidth, mainWidth * 0.38), mainWidth * 0.50)
+        : min(max(idealPrimaryWidth, mainWidth * 0.34), mainWidth * 0.44);
+    final maxStageWidthByRight = max(
+      0.0,
+      contentLeft + mainWidth - stageLeft - columnGap - minRightWidth,
+    );
+    final estimatedPrimaryHeight = compactHeight
+        ? PrimaryPlaybackControls.compactLandscapeHeight
+        : PrimaryPlaybackControls.landscapeHeight;
+    final estimatedProgressTop =
+        bottomLine -
+        estimatedPrimaryHeight +
+        (estimatedPrimaryHeight - estimatedProgressHeight) / 2;
+    final estimatedStageHeight = max(
+      0.0,
+      estimatedProgressTop - topPadding - coverToProgressGap,
+    );
+    final stageCoverWidth = min(
+      maxStageWidthByRight,
+      estimatedStageHeight * 4 / 3,
+    ).floorToDouble();
 
     final progressSize = layoutChild(
       _LandscapeDetailSlot.progress,
-      BoxConstraints.tightFor(width: contentWidth),
+      BoxConstraints.tightFor(width: stageCoverWidth),
     );
 
-    final idealPrimaryWidth = compactHeight ? 248.0 : 304.0;
-    final minPrimaryWidth = compactHeight ? 220.0 : 256.0;
-    final maxPrimaryWidth = max(0.0, contentWidth);
-    final availableForPair = max(0.0, contentWidth - minControlsGap);
-    final primaryWidth =
-        (idealPrimaryWidth + playbackSecondaryControlsWidth <= availableForPair
-                ? idealPrimaryWidth
-                : min(
-                    idealPrimaryWidth,
-                    max(
-                      minPrimaryWidth,
-                      availableForPair - playbackSecondaryControlsWidth,
-                    ),
-                  ))
-            .clamp(0.0, maxPrimaryWidth)
-            .toDouble();
-    final secondaryWidth = min(
-      playbackSecondaryControlsWidth,
-      max(0.0, contentWidth - primaryWidth - minControlsGap),
-    );
-
+    final detailsLeft = stageLeft + stageCoverWidth + columnGap;
+    final rightWidth = max(0.0, contentLeft + mainWidth - detailsLeft);
+    final primaryWidth = min(idealPrimaryWidth, rightWidth);
     final primarySize = layoutChild(
       _LandscapeDetailSlot.primaryTransport,
       BoxConstraints.tightFor(width: primaryWidth),
     );
+    final primaryTop = bottomLine - primarySize.height;
+    final primaryLeft =
+        detailsLeft + max(0.0, (rightWidth - primarySize.width) / 2);
+    final primaryCenterY = primaryTop + primarySize.height / 2;
+
+    // 2. Anchor the vertical secondary capsule so its collapsed orb (and the
+    //    bottom toggle button when expanded) stays vertically centered on the
+    //    same horizontal axis as the play button and progress bar.
+    final secondaryBottom = min(
+      bottomLine,
+      primaryCenterY + PlaybackSecondaryControlSurface.height / 2,
+    );
+    final secondaryMaxHeight = min(
+      playbackSecondaryControlsVerticalHeight,
+      max(0.0, secondaryBottom - topPadding),
+    );
     final secondarySize = layoutChild(
       _LandscapeDetailSlot.secondaryTransport,
-      BoxConstraints.tightFor(width: secondaryWidth),
+      BoxConstraints(
+        minWidth: secondaryWidth,
+        maxWidth: secondaryWidth,
+        maxHeight: secondaryMaxHeight,
+      ),
     );
-
-    final controlsRowHeight = max(primarySize.height, secondarySize.height);
-    final controlsBottom = size.height - bottomPadding;
-    final controlsTop = controlsBottom - controlsRowHeight;
-    final primaryTop =
-        controlsTop + (controlsRowHeight - primarySize.height) / 2;
-    final secondaryTop =
-        controlsTop + (controlsRowHeight - secondarySize.height) / 2;
-    final progressTop =
-        controlsTop - progressToControlsGap - progressSize.height;
-
     final secondaryLeft = contentLeft + contentWidth - secondarySize.width;
-    final centeredPrimaryLeft = contentLeft + (contentWidth - primaryWidth) / 2;
-    final canCenterPrimary =
-        !compactHeight &&
-        centeredPrimaryLeft >= contentLeft &&
-        centeredPrimaryLeft + primaryWidth + minControlsGap <= secondaryLeft;
-    final primaryLeft = canCenterPrimary ? centeredPrimaryLeft : contentLeft;
+    final secondaryTop = secondaryBottom - secondarySize.height;
 
-    final stageBottom = progressTop - deckGap;
-    final stageAvailableHeight = max(0.0, stageBottom - topPadding);
-    final closeSize = hasChild(_LandscapeDetailSlot.closeButton)
-        ? layoutChild(
-            _LandscapeDetailSlot.closeButton,
-            BoxConstraints.loose(size),
-          )
-        : Size.zero;
-    final closeGap = compactHeight ? 10.0 : 16.0;
-    final minCoverLeft = closeSize.width > 0
-        ? contentLeft + closeSize.width + (compactHeight ? 8.0 : 10.0)
-        : contentLeft;
-    double computeStageCoverWidth(double availableStageWidth) {
-      final minRightWidth = compactHeight
-          ? min(220.0, availableStageWidth * 0.34)
-          : min(320.0, availableStageWidth * 0.30);
-      final maxCoverWidthByRight = max(
-        0.0,
-        availableStageWidth - columnGap - minRightWidth,
-      );
-      return min(
-        maxCoverWidthByRight,
-        stageAvailableHeight * 4 / 3,
-      ).floorToDouble();
-    }
+    // Keep the progress bar vertically aligned on the same axis as the
+    // right-side primary playback controls.
+    final progressTop =
+        primaryTop + (primarySize.height - progressSize.height) / 2;
 
-    // Prioritize the largest 4:3 cover that fits, keeping its left margin
-    // unchanged unless a very compact viewport needs extra room to clear the
-    // close button.
-    final coverScale = compactHeight ? 0.90 : 0.82;
-    var stageLeft = contentLeft;
-    var stageCoverWidth = computeStageCoverWidth(contentWidth);
-    var coverWidth = stageCoverWidth * coverScale;
-    var coverLeft = stageLeft + (stageCoverWidth - coverWidth) / 2;
-    if (coverLeft < minCoverLeft) {
-      final shift = minCoverLeft - coverLeft;
-      stageLeft = min(contentLeft + contentWidth, stageLeft + shift);
-      stageCoverWidth = computeStageCoverWidth(
-        max(0.0, contentLeft + contentWidth - stageLeft),
-      );
-      coverWidth = stageCoverWidth * coverScale;
-      coverLeft = stageLeft + (stageCoverWidth - coverWidth) / 2;
-    }
-    final stageCoverHeight = stageCoverWidth * 3 / 4;
-    final extraVertical = max(0.0, stageAvailableHeight - stageCoverHeight);
-    final stageTop = topPadding + extraVertical * 0.46;
+    final stageAvailableHeight = max(
+      0.0,
+      progressTop - topPadding - coverToProgressGap,
+    );
+    final stageCoverHeight = min(stageAvailableHeight, stageCoverWidth * 3 / 4);
+    final stageTop =
+        topPadding + max(0.0, stageAvailableHeight - stageCoverHeight) * 0.46;
 
-    // Give the cover balanced breathing room inside its left stage slot
-    // without shrinking the title/subtitle column or the expanded console.
+    // Give the cover generous breathing room around all four sides inside its
+    // left stage slot without shrinking the progress bar or expanded console.
+    final coverScale = compactHeight ? 0.84 : 0.76;
+    final coverWidth = stageCoverWidth * coverScale;
     final coverHeight = stageCoverHeight * coverScale;
+    final coverLeft = stageLeft + (stageCoverWidth - coverWidth) / 2;
     final coverTop = stageTop + (stageCoverHeight - coverHeight) / 2;
 
-    final detailsLeft = stageLeft + stageCoverWidth + columnGap;
-    final rightWidth = max(0.0, contentLeft + contentWidth - detailsLeft);
-
-    final segmentsGap = compactHeight ? 8.0 : 16.0;
-    final alignedSegmentsHeight = max(
+    final detailsToPrimaryGap = compactHeight ? 8.0 : 16.0;
+    final detailsTop = topPadding;
+    final detailsHeight = max(
       0.0,
-      progressTop - stageTop - segmentsGap,
+      primaryTop - detailsTop - detailsToPrimaryGap,
     );
-    final segmentsTop =
-        (alignedSegmentsHeight < 260 && stageTop - topPadding > 4)
-        ? topPadding
-        : stageTop;
-    final segmentsHeight = max(0.0, progressTop - segmentsTop - segmentsGap);
-    final segmentsLeft = closeSize.width > 0
-        ? max(stageLeft, contentLeft + closeSize.width + closeGap)
-        : stageLeft;
-    final segmentsWidth = max(0.0, detailsLeft - columnGap - segmentsLeft);
 
-    if (hasChild(_LandscapeDetailSlot.closeButton)) {
-      positionChild(
-        _LandscapeDetailSlot.closeButton,
-        Offset(contentLeft, closeTop),
-      );
-    }
+    final segmentsGap = compactHeight ? 8.0 : 14.0;
+    final segmentsTop = topPadding;
+    final segmentsHeight = max(0.0, progressTop - segmentsTop - segmentsGap);
+
     layoutChild(
       _LandscapeDetailSlot.artwork,
       BoxConstraints.tight(Size(coverWidth, coverHeight)),
@@ -626,7 +593,7 @@ class _LandscapeDetailLayoutDelegate extends MultiChildLayoutDelegate {
     positionChild(_LandscapeDetailSlot.artwork, Offset(coverLeft, coverTop));
     positionChild(
       _LandscapeDetailSlot.progress,
-      Offset(contentLeft, progressTop),
+      Offset(stageLeft, progressTop),
     );
     positionChild(
       _LandscapeDetailSlot.primaryTransport,
@@ -639,17 +606,17 @@ class _LandscapeDetailLayoutDelegate extends MultiChildLayoutDelegate {
 
     layoutChild(
       _LandscapeDetailSlot.details,
-      BoxConstraints.tight(Size(rightWidth, stageCoverHeight)),
+      BoxConstraints.tight(Size(rightWidth, detailsHeight)),
     );
-    positionChild(_LandscapeDetailSlot.details, Offset(detailsLeft, stageTop));
+    positionChild(_LandscapeDetailSlot.details, Offset(detailsLeft, detailsTop));
 
     layoutChild(
       _LandscapeDetailSlot.segments,
-      BoxConstraints.tight(Size(segmentsWidth, segmentsHeight)),
+      BoxConstraints.tight(Size(stageCoverWidth, segmentsHeight)),
     );
     positionChild(
       _LandscapeDetailSlot.segments,
-      Offset(segmentsLeft, segmentsTop),
+      Offset(stageLeft, segmentsTop),
     );
   }
 
@@ -657,5 +624,5 @@ class _LandscapeDetailLayoutDelegate extends MultiChildLayoutDelegate {
   bool shouldRelayout(_LandscapeDetailLayoutDelegate oldDelegate) =>
       topPadding != oldDelegate.topPadding ||
       bottomPadding != oldDelegate.bottomPadding ||
-      closeTop != oldDelegate.closeTop;
+      estimatedProgressHeight != oldDelegate.estimatedProgressHeight;
 }

@@ -706,7 +706,7 @@ void main() {
           everyElement(greaterThanOrEqualTo(pinnedTop - 0.5)),
         );
         expect(
-          visibleTops.where((top) => (top - pinnedTop).abs() <= 0.5),
+          visibleTops.where((top) => (top - pinnedTop).abs() <= 0.1),
           hasLength(1),
         );
       }
@@ -2232,6 +2232,51 @@ void main() {
       );
       expect(find.text('封面图片显示'), findsNothing);
       expect(find.byIcon(Icons.aspect_ratio_rounded), findsNothing);
+    },
+    variant: const TargetPlatformVariant({
+      TargetPlatform.android,
+      TargetPlatform.windows,
+    }),
+  );
+
+  testWidgets(
+    'appearance switches work library display mode between list and grid',
+    (tester) async {
+      final harness = AppRuntimeWidgetTestFixture();
+      addTearDown(harness.dispose);
+      await tester.pumpWidget(harness.build(const SettingsTab()));
+      await tester.pump();
+
+      final i18n = harness.languageProvider;
+      await tester.tap(find.text(i18n.tr('section_appearance')));
+      await tester.pumpAndSettle();
+
+      final tile = find.byKey(
+        const ValueKey<String>('work_library_display_mode_tile'),
+      );
+      await Scrollable.ensureVisible(tester.element(tile), alignment: 0.5);
+      await tester.pumpAndSettle();
+
+      expect(
+        harness.settings.workLibraryDisplayMode,
+        WorkLibraryDisplayMode.list,
+      );
+      expect(
+        find.text(i18n.tr('work_library_display_mode_list')),
+        findsOneWidget,
+      );
+
+      await tester.tap(
+        find.byType(UnifiedDropdownButton<WorkLibraryDisplayMode>),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(i18n.tr('work_library_display_mode_grid')));
+      await tester.pumpAndSettle();
+
+      expect(
+        harness.settings.workLibraryDisplayMode,
+        WorkLibraryDisplayMode.grid,
+      );
     },
     variant: const TargetPlatformVariant({
       TargetPlatform.android,

@@ -28,6 +28,7 @@ import 'package:doujin_audio/app/state/app_runtime_providers.dart';
 import 'package:doujin_audio/app/state/subtitle_settings_provider.dart';
 import 'package:doujin_audio/core/media/path_matcher.dart';
 import 'package:doujin_audio/core/media/subtitle_parser.dart';
+import 'package:doujin_audio/core/persistence/app_preferences.dart';
 import 'package:doujin_audio/core/ui/ui_interaction_coordinator.dart';
 import 'package:doujin_audio/core/ui/cover_image_retention.dart';
 import 'package:doujin_audio/core/ui/undoable_removal_service.dart';
@@ -15271,59 +15272,53 @@ void main() {
           );
           final secondaryRect = tester.getRect(secondary);
           final compactHeight = bounds.height < 520;
-          final expectedDeckGap = compactHeight ? 12.0 : 20.0;
-          final expectedPrimaryGap = compactHeight ? 6.0 : 14.0;
+          final expectedCoverToProgressGap = compactHeight ? 10.0 : 18.0;
+          final expectedCoverScale = compactHeight ? 0.84 : 0.76;
+          final expectedRailGap = compactHeight ? 12.0 : 24.0;
+          final expectedMainWidth =
+              bounds.width - secondaryRect.width - expectedRailGap;
           final expectedGap =
-              (bounds.height < 520 || bounds.width < 680) ? 20.0 : 32.0;
-          final expectedCoverScale = compactHeight ? 0.90 : 0.82;
-          final closeRect = tester.getRect(
-            find.byKey(const ValueKey('session_detail_close_button')),
-          );
+              (compactHeight || expectedMainWidth < 640) ? 20.0 : 32.0;
           final expectedCloseTop = platform == TargetPlatform.windows
               ? WindowsWindowTitleBar.height + 6.0
               : 6.0;
-          final stageSlotHeight = right.height;
-          final stageSlotWidth = (stageSlotHeight * 4 / 3).roundToDouble();
-          final stageLeft = right.left - expectedGap - stageSlotWidth;
-          final stageWidth = progress.right - stageLeft;
-          expect(closeRect.left, closeTo(progress.left, 0.5));
+          final closeRect = tester.getRect(
+            find.byKey(const ValueKey('session_detail_close_button')),
+          );
+          final expectedCloseLeft = platform == TargetPlatform.windows
+              ? AppSpacing.xl
+              : 16.0;
+          expect(closeRect.left, closeTo(expectedCloseLeft, 0.5));
           expect(closeRect.top, closeTo(expectedCloseTop, 0.5));
-          expect(closeRect.right, lessThan(cover.left));
-          if (!compactHeight) {
-            expect(stageLeft, closeTo(progress.left, 0.5));
-          } else {
-            expect(cover.left, greaterThanOrEqualTo(closeRect.right + 7.5));
-          }
-          expect(cover.top, greaterThanOrEqualTo(bounds.top + minTopClearance));
+          expect(progress.left, closeTo(bounds.left, 0.5));
+          expect(cover.left, greaterThan(progress.left));
+          expect(cover.right, lessThan(progress.right));
+          expect(cover.center.dx, closeTo(progress.center.dx, 0.5));
+          expect(cover.width, closeTo(progress.width * expectedCoverScale, 0.5));
+          expect(cover.top, greaterThan(bounds.top + minTopClearance));
           expect(cover.width / cover.height, closeTo(4 / 3, 0.001));
           expect(cover.center.dx, closeTo(left.center.dx, 0.5));
-          expect(cover.width, closeTo(stageSlotWidth * expectedCoverScale, 0.5));
-          expect(
-            cover.height,
-            closeTo(stageSlotHeight * expectedCoverScale, 0.5),
-          );
-          expect(
-            cover.center.dx,
-            closeTo(stageLeft + stageSlotWidth / 2, 0.5),
-          );
-          expect(cover.center.dy, closeTo(right.center.dy, 0.5));
-          expect(cover.left, greaterThan(stageLeft));
-          expect(cover.right, lessThan(right.left - expectedGap));
-          expect(right.top, closeTo(tester.getRect(titleFinder).top, 0.5));
+          expect(cover.width, closeTo(left.width, 0.5));
           expect(
             progress.top,
-            greaterThanOrEqualTo(right.bottom + expectedDeckGap - 0.5),
+            greaterThan(cover.bottom + expectedCoverToProgressGap),
           );
-          final minRightWidth = compactHeight
-              ? (stageWidth * 0.34 < 220.0 ? stageWidth * 0.34 : 220.0)
-              : (stageWidth * 0.30 < 320.0 ? stageWidth * 0.30 : 320.0);
-          final fillsHeight =
-              (progress.top - expectedDeckGap - right.bottom).abs() <= 1.0;
-          final fillsWidth = right.width <= minRightWidth + 1.0;
-          expect(fillsHeight || fillsWidth, isTrue);
+          expect(progress.center.dy, closeTo(primary.center.dy, 0.5));
+          expect(right.left - progress.right, closeTo(expectedGap, 0.5));
+          expect(right.left - cover.right, greaterThan(expectedGap));
+          expect(right.top, closeTo(tester.getRect(titleFinder).top, 0.5));
           expect(
-            primary.top,
-            closeTo(progress.bottom + expectedPrimaryGap, 0.5),
+            secondaryRect.left - right.right,
+            closeTo(expectedRailGap, 0.5),
+          );
+          expect(secondaryRect.right, closeTo(bounds.right, 0.5));
+          expect(
+            secondaryRect.width,
+            closeTo(PlaybackSecondaryControlSurface.height, 0.5),
+          );
+          expect(
+            secondaryRect.height,
+            lessThanOrEqualTo(playbackSecondaryControlsVerticalHeight + 0.5),
           );
           expect(
             primary.height,
@@ -15334,36 +15329,64 @@ void main() {
             closeTo(bounds.bottom - (compactHeight ? 12 : 24), 0.5),
           );
           expect(
-            secondaryRect.center.dy,
-            closeTo(primary.center.dy, 0.5),
+            secondaryRect.bottom,
+            closeTo(
+              primary.center.dy + PlaybackSecondaryControlSurface.height / 2,
+              0.5,
+            ),
           );
-          expect(progress.right, closeTo(right.right, 0.5));
-          expect(secondaryRect.right, closeTo(progress.right, 0.5));
-          final minControlsGap = compactHeight ? 16.0 : 28.0;
-          final centeredPrimaryLeft =
-              progress.left + (progress.width - primary.width) / 2;
-          final canCenterPrimary =
-              !compactHeight &&
-              centeredPrimaryLeft >= progress.left &&
-              centeredPrimaryLeft + primary.width + minControlsGap <=
-                  secondaryRect.left + 0.5;
-          expect(
-            primary.left,
-            closeTo(canCenterPrimary ? centeredPrimaryLeft : progress.left, 0.5),
-          );
+          expect(primary.top, greaterThan(right.bottom));
+          expect(primary.center.dx, closeTo(right.center.dx, 0.5));
+          expect(primary.left, greaterThanOrEqualTo(right.left - 0.5));
+          expect(primary.right, lessThanOrEqualTo(right.right + 0.5));
           final buttons = find.descendant(
             of: secondary,
             matching: find.byType(IconButton),
           );
-          expect(buttons, findsNWidgets(6));
-          for (var index = 1; index < 6; index++) {
+          expect(buttons, findsNWidgets(7));
+          final capsuleFitsWithoutScroll =
+              secondaryRect.height >=
+              playbackSecondaryControlsVerticalHeight - 0.5;
+          for (var index = 0; index < 7; index++) {
+            final buttonFinder = buttons.at(index);
+            final rect = tester.getRect(buttonFinder);
+            expect(rect.size, const Size.square(40));
             expect(
-              tester.getRect(buttons.at(index)).left -
-                  tester.getRect(buttons.at(index - 1)).right,
-              closeTo(0, 0.5),
+              tester.widget<IconButton>(buttonFinder).style!.shape!.resolve({}),
+              isA<CircleBorder>(),
+            );
+            if (index > 0 && (index < 6 || capsuleFitsWithoutScroll)) {
+              expect(
+                rect.top - tester.getRect(buttons.at(index - 1)).bottom,
+                closeTo(0, 0.5),
+              );
+            }
+          }
+          expect(
+            tester.getRect(
+              find.byKey(const ValueKey('session_work_detail_button')),
+            ).top,
+            lessThan(
+              tester.getRect(
+                find.byKey(const ValueKey('session_loop_button_anchor')),
+              ).top,
+            ),
+          );
+          final toggleRect = tester.getRect(
+            find.byKey(
+              const ValueKey('session_secondary_controls_toggle_button'),
+            ),
+          );
+          expect(toggleRect.bottom, closeTo(secondaryRect.bottom - 3, 0.5));
+          expect(toggleRect.center.dy, closeTo(primary.center.dy, 0.5));
+          if (capsuleFitsWithoutScroll) {
+            expect(
+              tester.getRect(
+                find.byKey(const ValueKey('session_loop_button_anchor')),
+              ).bottom,
+              closeTo(toggleRect.top, 0.5),
             );
           }
-          expect(cover.width, closeTo(left.width, 0.5));
         }
 
         final boundsRect = tester.getRect(
@@ -15378,15 +15401,25 @@ void main() {
           progressRect,
           rightRect,
         );
-        final expectedGap =
-            (boundsRect.height < 520 || boundsRect.width < 680) ? 20.0 : 32.0;
-        expect(rightRect.left - leftRect.right, greaterThan(expectedGap));
-        expect(rightRect.right, closeTo(boundsRect.right, 0.5));
-        expect(titleRect.left, closeTo(rightRect.left + 4, 0.5));
-        expect(rightRect.right - titleRect.right, closeTo(0, 0.5));
         final secondary = find.byKey(
           const ValueKey('playback_secondary_controls'),
         );
+        final secondaryRect = tester.getRect(secondary);
+        final compactHeight = boundsRect.height < 520;
+        final expectedRailGap = compactHeight ? 12.0 : 24.0;
+        final expectedMainWidth =
+            boundsRect.width - secondaryRect.width - expectedRailGap;
+        final expectedGap =
+            (compactHeight || expectedMainWidth < 640) ? 20.0 : 32.0;
+        expect(rightRect.left - progressRect.right, closeTo(expectedGap, 0.5));
+        expect(rightRect.left - leftRect.right, greaterThan(expectedGap));
+        expect(
+          secondaryRect.left - rightRect.right,
+          closeTo(expectedRailGap, 0.5),
+        );
+        expect(secondaryRect.right, closeTo(boundsRect.right, 0.5));
+        expect(titleRect.left, closeTo(rightRect.left + 4, 0.5));
+        expect(rightRect.right - titleRect.right, closeTo(0, 0.5));
         if (hasSubtitles) {
           final subtitle = find.text('Subtitle alignment');
           expect(tester.widget<Text>(subtitle).textAlign, TextAlign.left);
@@ -15400,7 +15433,7 @@ void main() {
         }
 
         if (platform == TargetPlatform.android) {
-          tester.view.physicalSize = const Size(1560, 810);
+          tester.view.physicalSize = const Size(1560, 720);
           await tester.pumpAndSettle();
           final resizedBounds = tester.getRect(
             find.byKey(const ValueKey('session_detail_landscape_layout')),
@@ -15415,8 +15448,12 @@ void main() {
           final resizedProgress = tester.getRect(
             find.byType(SessionProgressBar),
           );
+          expect(resizedRight.left - resizedProgress.right, closeTo(20, 0.5));
           expect(resizedRight.left - resizedLeft.right, greaterThan(20));
-          expect(resizedRight.right, closeTo(resizedBounds.right, 0.5));
+          expect(
+            tester.getRect(secondary).right,
+            closeTo(resizedBounds.right, 0.5),
+          );
           expectCoverAndProgressLayout(
             resizedCover,
             resizedLeft,
@@ -15424,10 +15461,6 @@ void main() {
             resizedRight,
           );
           expect(resizedCover.height, lessThan(coverRect.height));
-          expect(
-            tester.getRect(secondary).right,
-            closeTo(resizedRight.right, 0.5),
-          );
           final scroll = find.descendant(
             of: secondary,
             matching: find.byType(Scrollable),
@@ -15458,15 +15491,25 @@ void main() {
             final resizedProgress = tester.getRect(
               find.byType(SessionProgressBar),
             );
+            final resizedSecondary = tester.getRect(secondary);
+            final resizedCompact = resizedBounds.height < 520;
+            final resizedRailGap = resizedCompact ? 12.0 : 24.0;
+            final resizedMainWidth =
+                resizedBounds.width - resizedSecondary.width - resizedRailGap;
             final resizedGap =
-                (resizedBounds.height < 520 || resizedBounds.width < 680)
-                ? 20.0
-                : 32.0;
+                (resizedCompact || resizedMainWidth < 640) ? 20.0 : 32.0;
+            expect(
+              resizedRight.left - resizedProgress.right,
+              closeTo(resizedGap, 0.5),
+            );
             expect(
               resizedRight.left - resizedLeft.right,
               greaterThan(resizedGap),
             );
-            expect(resizedRight.right, closeTo(resizedBounds.right, 0.5));
+            expect(
+              resizedSecondary.right,
+              closeTo(resizedBounds.right, 0.5),
+            );
             expectCoverAndProgressLayout(
               resizedCover,
               resizedLeft,
@@ -15475,7 +15518,7 @@ void main() {
             );
             expect(
               tester.getRect(titleFinder).top,
-              lessThan(resizedCover.top),
+              lessThanOrEqualTo(resizedCover.top + 0.5),
             );
             expect(
               resizedCover.width / resizedCover.height,
@@ -15514,7 +15557,8 @@ void main() {
       final coverRect = tester.getRect(coverFinder);
       final progressRect = tester.getRect(progressBarFinder);
 
-      // Progress bar spans the unified bottom deck below the cover and right column
+      // Progress bar sits below the inset cover on the same vertical axis as
+      // the right-side primary playback controls.
       expect(progressRect.top - coverRect.bottom, greaterThan(5));
       final leftRect = tester.getRect(
         find.byKey(const ValueKey('session_detail_cover_area')),
@@ -15524,9 +15568,10 @@ void main() {
       );
       expect(rightSideFinder, findsWidgets);
       final rightRect = tester.getRect(rightSideFinder);
-      expect(progressRect.left, lessThan(leftRect.left));
-      expect(progressRect.right, closeTo(rightRect.right, 0.5));
-      expect(rightRect.left - leftRect.right, greaterThan(20));
+      expect(leftRect.left, greaterThan(progressRect.left));
+      expect(leftRect.right, lessThan(progressRect.right));
+      expect(leftRect.center.dx, closeTo(progressRect.center.dx, 0.5));
+      expect(rightRect.left - progressRect.right, closeTo(20, 0.5));
 
       final subtitleInRightSide = find.descendant(
         of: rightSideFinder,
@@ -15534,11 +15579,27 @@ void main() {
       );
       expect(subtitleInRightSide, findsOneWidget);
 
+      final primaryRect = tester.getRect(
+        find.byKey(const ValueKey('session_detail_primary_controls')),
+      );
       final transportRect = tester.getRect(
         find.byType(TransportPlaybackControlPanel),
       );
-      expect(transportRect.top, greaterThan(progressRect.bottom));
-      expect(transportRect.right, closeTo(progressRect.right, 0.5));
+      expect(progressRect.center.dy, closeTo(primaryRect.center.dy, 0.5));
+      expect(primaryRect.top, greaterThan(rightRect.bottom));
+      expect(primaryRect.center.dx, closeTo(rightRect.center.dx, 0.5));
+      expect(transportRect.left, greaterThan(rightRect.right));
+      expect(
+        transportRect.bottom,
+        closeTo(
+          primaryRect.center.dy + PlaybackSecondaryControlSurface.height / 2,
+          0.5,
+        ),
+      );
+      expect(
+        transportRect.width,
+        closeTo(PlaybackSecondaryControlSurface.height, 0.5),
+      );
 
       final progressInRightSide = find.descendant(
         of: rightSideFinder,
@@ -15682,11 +15743,11 @@ void main() {
           );
           final buttonRect = tester.getRect(button);
           final expectedLeft = platform == TargetPlatform.windows
-              ? 36.0
+              ? AppSpacing.xl
               : isPortrait
               ? AppSpacing.xl
               : isTabletLandscape
-              ? 28.0
+              ? AppSpacing.lg
               : 16.0;
           expect(
             buttonRect.left,
@@ -15761,8 +15822,10 @@ void main() {
                 : isTabletLandscape
                 ? AppSpacing.sm
                 : 6.0;
-            expect(buttonRect.right, lessThan(coverFrameRect.left));
             expect(buttonRect.top, closeTo(expectedLandscapeCloseTop, 0.5));
+            if (platform == TargetPlatform.windows || isTabletLandscape) {
+              expect(buttonRect.right, lessThan(coverFrameRect.left));
+            }
             if (platform == TargetPlatform.windows) {
               expect(
                 buttonRect.top,
@@ -15865,7 +15928,6 @@ void main() {
               find.byType(SegmentPanelPageHeader),
             );
             expect(menuHeaderRect.top, closeTo(titleRect.top, 0.5));
-            expect(buttonRect.right, lessThan(menuHeaderRect.left));
             await tester.tap(
               find.byKey(const ValueKey<String>('close_console_panel')),
             );
@@ -16188,13 +16250,19 @@ void main() {
       final primaryRect = tester.getRect(
         find.byKey(const ValueKey('session_detail_primary_controls')),
       );
-      expect(
-        tester.getRect(secondaryControlsFinder).center.dy,
-        closeTo(primaryRect.center.dy, 0.5),
+      final rightColumnRect = tester.getRect(
+        find.byKey(const ValueKey('session_detail_right_column')),
       );
       expect(
-        tester.getRect(find.byType(TransportPlaybackControlPanel)).right,
-        closeTo(progressRect.right, 0.5),
+        tester.getRect(secondaryControlsFinder).bottom,
+        closeTo(
+          primaryRect.center.dy + PlaybackSecondaryControlSurface.height / 2,
+          0.5,
+        ),
+      );
+      expect(
+        tester.getRect(secondaryControlsFinder).left,
+        greaterThan(rightColumnRect.right),
       );
       expect(closeButton, findsOneWidget);
       final headerRect = tester.getRect(find.byType(SegmentPanelPageHeader));
@@ -16223,13 +16291,11 @@ void main() {
         decoration.border,
         Border.all(color: colors.outlineVariant.withValues(alpha: 0.55)),
       );
-      final closeRect = tester.getRect(
-        find.byKey(const ValueKey('session_detail_close_button')),
-      );
       expect(headerRect.top, closeTo(surfaceRect.top, 1));
       expect(tester.getRect(find.byType(SessionProgressBar)), progressRect);
       expect(surfaceRect.top, closeTo(titleRect.top, 0.5));
-      expect(surfaceRect.left, closeTo(closeRect.right + 10.0, 0.5));
+      expect(surfaceRect.left, closeTo(progressRect.left, 0.5));
+      expect(surfaceRect.right, closeTo(progressRect.right, 0.5));
       expect(surfaceRect.right, greaterThan(coverRect.right));
       expect(progressRect.top - surfaceRect.bottom, closeTo(8, 0.5));
       expect(surfaceRect.contains(headerRect.center), isTrue);
@@ -16312,6 +16378,39 @@ void main() {
       expect(find.byKey(const ValueKey('segments_landscape')), findsNothing);
       expect(secondaryControlsFinder, findsOneWidget);
       expect(closeButton, findsOneWidget);
+
+      IconButton findTuneIconButton() => tester.widget<IconButton>(
+        find
+            .ancestor(of: tuneButtonFinder, matching: find.byType(IconButton))
+            .first,
+      );
+      expect(
+        findTuneIconButton().style!.backgroundColor!.resolve({}),
+        Colors.transparent,
+      );
+
+      // Tapping the console button highlights it while open and closes the
+      // console when tapped again.
+      await tester.tap(tuneButtonFinder);
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('segments_landscape')), findsOneWidget);
+      expect(
+        findTuneIconButton().style!.backgroundColor!.resolve({}),
+        colors.primaryContainer.withValues(alpha: 0.65),
+      );
+      expect(
+        findTuneIconButton().style!.foregroundColor!.resolve({}),
+        colors.onPrimaryContainer,
+      );
+
+      await tester.tap(tuneButtonFinder);
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('segments_landscape')), findsNothing);
+      expect(cover, findsOneWidget);
+      expect(
+        findTuneIconButton().style!.backgroundColor!.resolve({}),
+        Colors.transparent,
+      );
     },
     variant: const TargetPlatformVariant({
       TargetPlatform.android,
@@ -16372,7 +16471,28 @@ void main() {
       expect(playButtonRect.height, closeTo(playButtonRect.width, 0.001));
       final progress = find.byType(SessionProgressBar);
       final progressRect = tester.getRect(progress);
-      expect(progressRect.bottom, lessThan(primaryRect.top));
+      final coverRect = tester.getRect(
+        find.byKey(const ValueKey('session_detail_cover_area')),
+      );
+      final rightColumnRect = tester.getRect(
+        find.byKey(const ValueKey('session_detail_right_column')),
+      );
+      final secondaryRect = tester.getRect(secondaryControlsFinder);
+      expect(progressRect.top, greaterThan(coverRect.bottom));
+      expect(coverRect.left, greaterThan(progressRect.left));
+      expect(coverRect.right, lessThan(progressRect.right));
+      expect(coverRect.center.dx, closeTo(progressRect.center.dx, 0.5));
+      expect(progressRect.center.dy, closeTo(primaryRect.center.dy, 0.5));
+      expect(primaryRect.top, greaterThan(rightColumnRect.bottom));
+      expect(primaryRect.center.dx, closeTo(rightColumnRect.center.dx, 0.5));
+      expect(secondaryRect.left, greaterThan(rightColumnRect.right));
+      expect(
+        secondaryRect.bottom,
+        closeTo(
+          primaryRect.center.dy + PlaybackSecondaryControlSurface.height / 2,
+          0.5,
+        ),
+      );
       final sliderRect = tester.getRect(
         find.descendant(of: progress, matching: find.byType(Slider)),
       );
@@ -16387,7 +16507,214 @@ void main() {
       expect(remaining.left, greaterThan(sliderRect.right));
       expect(elapsed.center.dy, closeTo(sliderRect.center.dy, 0.5));
       expect(remaining.center.dy, closeTo(sliderRect.center.dy, 0.5));
-      expect(primaryRect.top, closeTo(progressRect.bottom + 6, 0.5));
+
+      // Opening volume inside the bottom-right vertical capsule shows a
+      // vertical slider with mute, percent readout, and back button.
+      await tester.tap(
+        find.byKey(const ValueKey('session_volume_button_anchor')),
+      );
+      await tester.pumpAndSettle();
+      final volumeSliderRect = tester.getRect(
+        find.byKey(const ValueKey('session_volume_slider')),
+      );
+      final volumePercentRect = tester.getRect(
+        find.byKey(const ValueKey('session_volume_percent_text')),
+      );
+      final volumeMuteRect = tester.getRect(
+        find.byKey(const ValueKey('session_volume_mute_button')),
+      );
+      final volumeExitRect = tester.getRect(
+        find.byKey(const ValueKey('session_volume_exit_button')),
+      );
+      expect(volumeSliderRect.height, greaterThan(volumeSliderRect.width));
+      expect(volumePercentRect.bottom, lessThanOrEqualTo(volumeSliderRect.top + 1));
+      expect(volumeMuteRect.top, greaterThanOrEqualTo(volumeSliderRect.bottom - 1));
+      expect(volumeExitRect.top, greaterThanOrEqualTo(volumeMuteRect.bottom - 1));
+      await tester.tap(find.byKey(const ValueKey('session_volume_exit_button')));
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('session_volume_button_anchor')),
+        findsOneWidget,
+      );
+
+      // Tapping the bottom toggle button collapses and expands the vertical
+      // capsule while keeping it anchored at the bottom-right corner.
+      final toggleButton = find.byKey(
+        const ValueKey('session_secondary_controls_toggle_button'),
+      );
+      expect(toggleButton, findsOneWidget);
+      final expandedCapsuleRect = tester.getRect(secondaryControlsFinder);
+      expect(
+        expandedCapsuleRect.size,
+        const Size(
+          PlaybackSecondaryControlSurface.height,
+          playbackSecondaryControlsVerticalHeight,
+        ),
+      );
+      await tester.tap(toggleButton);
+      await tester.pumpAndSettle();
+      final collapsedCapsuleRect = tester.getRect(secondaryControlsFinder);
+      expect(
+        collapsedCapsuleRect.size,
+        const Size.square(PlaybackSecondaryControlSurface.height),
+      );
+      expect(
+        collapsedCapsuleRect.center.dy,
+        closeTo(playButtonRect.center.dy, 0.5),
+      );
+      expect(
+        collapsedCapsuleRect.bottom,
+        closeTo(expandedCapsuleRect.bottom, 0.5),
+      );
+      expect(
+        collapsedCapsuleRect.right,
+        closeTo(expandedCapsuleRect.right, 0.5),
+      );
+      expect(
+        find.byKey(const ValueKey('session_volume_button_anchor')),
+        findsNothing,
+      );
+      await tester.tap(toggleButton);
+      await tester.pumpAndSettle();
+      expect(
+        tester.getRect(secondaryControlsFinder),
+        expandedCapsuleRect,
+      );
+      expect(
+        find.byKey(const ValueKey('session_volume_button_anchor')),
+        findsOneWidget,
+      );
+    },
+    variant: const TargetPlatformVariant({
+      TargetPlatform.android,
+      TargetPlatform.windows,
+    }),
+  );
+
+  testWidgets(
+    'landscape secondary controls remember collapsed and expanded state across sessions',
+    (tester) async {
+      await AppPreferences.init();
+      tester.view.devicePixelRatio = 3;
+      tester.view.physicalSize = const Size(2400, 1080);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      addTearDown(tester.view.resetPhysicalSize);
+
+      final track = MusicTrack(
+        path: '/library/remember/track.mp3',
+        displayName: 'Remember track',
+        groupKey: '/library/remember',
+        groupTitle: 'Remember work',
+        groupSubtitle: '/library/remember',
+        isSingle: false,
+      );
+      final fixture = AppRuntimeWidgetTestFixture();
+      addTearDown(fixture.dispose);
+      fixture.runtimeGraph.library.addTracks(<MusicTrack>[track], persist: false);
+      final firstSession = PlaybackSession(
+        id: 'remember-session-1',
+        currentTrackPath: track.path,
+        loopMode: SessionLoopMode.single,
+        nonSingleLoopMode: SessionLoopMode.single,
+        volume: 1,
+        createdAt: DateTime(2026),
+        state: const PlayerState(false, ProcessingState.ready),
+      );
+      final secondSession = PlaybackSession(
+        id: 'remember-session-2',
+        currentTrackPath: track.path,
+        loopMode: SessionLoopMode.single,
+        nonSingleLoopMode: SessionLoopMode.single,
+        volume: 1,
+        createdAt: DateTime(2026),
+        state: const PlayerState(false, ProcessingState.ready),
+      );
+      fixture.playbackService.registerSession(firstSession);
+      fixture.playbackService.registerSession(secondSession);
+      fixture.playbackService.syncSlice(
+        activeSessions: <PlaybackSession>[firstSession, secondSession],
+        playingSessionCount: 0,
+        focusedSessionId: firstSession.id,
+        coverGeneration: 0,
+        isInitialized: true,
+      );
+
+      final secondaryControlsFinder = find.byKey(
+        const ValueKey('playback_secondary_controls'),
+      );
+      final toggleButton = find.byKey(
+        const ValueKey('session_secondary_controls_toggle_button'),
+      );
+      final volumeButton = find.byKey(
+        const ValueKey('session_volume_button_anchor'),
+      );
+
+      Future<void> openSession(String sessionId) async {
+        await tester.pumpWidget(
+          fixture.build(
+            SessionDetailPage(
+              key: ValueKey('detail_$sessionId'),
+              sessionId: sessionId,
+            ),
+          ),
+        );
+      }
+
+      // Initially expanded by default.
+      await openSession(firstSession.id);
+      await tester.pumpAndSettle();
+      final expandedSize = tester.getSize(secondaryControlsFinder);
+      expect(
+        expandedSize,
+        const Size(
+          PlaybackSecondaryControlSurface.height,
+          playbackSecondaryControlsVerticalHeight,
+        ),
+      );
+      expect(volumeButton, findsOneWidget);
+
+      // Collapse on the first session.
+      await tester.tap(toggleButton);
+      await tester.pumpAndSettle();
+      expect(
+        tester.getSize(secondaryControlsFinder),
+        const Size.square(PlaybackSecondaryControlSurface.height),
+      );
+      expect(volumeButton, findsNothing);
+
+      // Close and open a different session: stays collapsed from the first frame.
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pumpAndSettle();
+      await openSession(secondSession.id);
+      await tester.pump();
+      expect(
+        tester.getSize(secondaryControlsFinder),
+        const Size.square(PlaybackSecondaryControlSurface.height),
+      );
+      expect(volumeButton, findsNothing);
+      await tester.pumpAndSettle();
+      expect(
+        tester.getSize(secondaryControlsFinder),
+        const Size.square(PlaybackSecondaryControlSurface.height),
+      );
+      expect(volumeButton, findsNothing);
+
+      // Expand on the second session.
+      await tester.tap(toggleButton);
+      await tester.pumpAndSettle();
+      expect(tester.getSize(secondaryControlsFinder), expandedSize);
+      expect(volumeButton, findsOneWidget);
+
+      // Reopen the first session: stays expanded from the first frame.
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pumpAndSettle();
+      await openSession(firstSession.id);
+      await tester.pump();
+      expect(tester.getSize(secondaryControlsFinder), expandedSize);
+      expect(volumeButton, findsOneWidget);
+      await tester.pumpAndSettle();
+      expect(tester.getSize(secondaryControlsFinder), expandedSize);
+      expect(volumeButton, findsOneWidget);
     },
     variant: const TargetPlatformVariant({
       TargetPlatform.android,

@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
@@ -2134,4 +2135,74 @@ void main() {
     },
     variant: TargetPlatformVariant.only(TargetPlatform.windows),
   );
+
+  for (final platform in [TargetPlatform.android, TargetPlatform.windows]) {
+    testWidgets(
+      '${platform.name} sidebar toggle keeps split panes and outline synchronized',
+      (tester) async {
+        final navigation = await _pumpApp(tester);
+        await _open(tester, navigation, 'A');
+        final sidebar = find.byType(DesktopMainNavigation);
+        final outlineFinder = find.byKey(
+          const ValueKey('content_pane_outline'),
+        );
+
+        Future<void> expectAlignedFrame() async {
+          final sidebarRect = tester.getRect(sidebar);
+          final mainRect = tester.getRect(_main);
+          final paneRect = tester.getRect(_pane);
+          expect(mainRect.left, closeTo(sidebarRect.right, 0.01));
+          expect(paneRect.left - mainRect.right, closeTo(1, 0.01));
+          expect(paneRect.right, closeTo(1280, 0.01));
+          if (platform == TargetPlatform.android) {
+            final outline = tester.widget<CustomPaint>(outlineFinder);
+            final size = tester.getSize(outlineFinder);
+            final alpha = (await tester.runAsync(() async {
+              final recorder = ui.PictureRecorder();
+              outline.painter!.paint(Canvas(recorder), size);
+              final picture = recorder.endRecording();
+              final image = await picture.toImage(
+                size.width.round(),
+                size.height.round(),
+              );
+              try {
+                final bytes = (await image.toByteData())!;
+                final y = (size.height / 2).floor();
+                final x = sidebarRect.right.floor().clamp(0, image.width - 1);
+                return bytes.getUint8((y * image.width + x) * 4 + 3);
+              } finally {
+                image.dispose();
+                picture.dispose();
+              }
+            }))!;
+            expect(alpha, greaterThan(0));
+          }
+        }
+
+        await expectAlignedFrame();
+        for (final icon in [Icons.menu_open_rounded, Icons.menu_rounded]) {
+          final collapsing = icon == Icons.menu_open_rounded;
+          await tester.tap(find.byIcon(icon));
+          await tester.pump();
+          var previousMainWidth = tester.getSize(_main).width;
+          await expectAlignedFrame();
+          for (var frame = 0; frame < 5; frame++) {
+            await tester.pump(const Duration(milliseconds: 25));
+            await expectAlignedFrame();
+            final mainWidth = tester.getSize(_main).width;
+            expect(
+              mainWidth,
+              collapsing
+                  ? greaterThan(previousMainWidth)
+                  : lessThan(previousMainWidth),
+            );
+            previousMainWidth = mainWidth;
+          }
+          await _settle(tester);
+          await expectAlignedFrame();
+        }
+      },
+      variant: TargetPlatformVariant({platform}),
+    );
+  }
 }

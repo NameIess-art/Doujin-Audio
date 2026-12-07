@@ -3,8 +3,28 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:doujin_audio/app/presentation/element_action_menu.dart';
 import 'package:doujin_audio/features/library/presentation/work_detail_metadata.dart';
 import 'package:doujin_audio/core/widgets/horizontal_edge_fade_scroll.dart';
+
+Future<List<int>> _pixel(
+  WidgetTester tester,
+  GlobalKey capture,
+  Offset globalPoint,
+) async => (await tester.runAsync(() async {
+  final boundary = tester.renderObject<RenderRepaintBoundary>(
+    find.byKey(capture),
+  );
+  final point = boundary.globalToLocal(globalPoint);
+  final image = await boundary.toImage();
+  final bytes = (await image.toByteData())!;
+  final offset = (point.dy.floor() * image.width + point.dx.floor()) * 4;
+  final result = bytes.buffer
+      .asUint8List(bytes.offsetInBytes + offset, 4)
+      .toList();
+  image.dispose();
+  return result;
+}))!;
 
 void main() {
   for (final brightness in Brightness.values) {
@@ -31,21 +51,6 @@ void main() {
           ),
         );
         await tester.pumpAndSettle();
-        Future<List<int>> pixel(Offset point) async =>
-            (await tester.runAsync(() async {
-              final boundary = tester.renderObject<RenderRepaintBoundary>(
-                find.byKey(capture),
-              );
-              final image = await boundary.toImage();
-              final bytes = (await image.toByteData())!;
-              final offset =
-                  (point.dy.floor() * image.width + point.dx.floor()) * 4;
-              final result = bytes.buffer
-                  .asUint8List(bytes.offsetInBytes + offset, 4)
-                  .toList();
-              image.dispose();
-              return result;
-            }))!;
         final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
         await mouse.addPointer(location: const Offset(500, 500));
         addTearDown(mouse.removePointer);
@@ -53,14 +58,68 @@ void main() {
           final capsule = find.byKey(ValueKey('work_detail_$name'));
           final rect = tester.getRect(capsule);
           final point = Offset(rect.center.dx, rect.top + 3);
-          final before = await pixel(point);
+          final before = await _pixel(tester, capture, point);
           await mouse.moveTo(rect.center);
           await tester.pumpAndSettle();
-          expect(await pixel(point), isNot(before), reason: name);
+          expect(
+            await _pixel(tester, capture, point),
+            isNot(before),
+            reason: name,
+          );
           await mouse.moveTo(const Offset(500, 500));
           await tester.pumpAndSettle();
-          expect(await pixel(point), before, reason: name);
+          expect(await _pixel(tester, capture, point), before, reason: name);
         }
+      },
+      variant: const TargetPlatformVariant({TargetPlatform.windows}),
+    );
+
+    testWidgets(
+      'work card element hover paints within its own bounds in $brightness',
+      (tester) async {
+        final capture = GlobalKey();
+        const element = ValueKey('work-card-element');
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: ThemeData(brightness: brightness),
+            home: Scaffold(
+              body: RepaintBoundary(
+                key: capture,
+                child: const Material(
+                  child: Center(
+                    child: ElementActionMenu.workCard(
+                      'Tag',
+                      SizedBox(
+                        key: element,
+                        width: 80,
+                        height: 24,
+                        child: Center(child: Text('#Tag')),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+        final rect = tester.getRect(find.byKey(element));
+        final inside = rect.centerLeft + const Offset(8, 0);
+        final outside = rect.centerLeft - const Offset(8, 0);
+        final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+        await mouse.addPointer(location: outside);
+        addTearDown(mouse.removePointer);
+        await tester.pumpAndSettle();
+        final before = await _pixel(tester, capture, inside);
+        final outsideBefore = await _pixel(tester, capture, outside);
+
+        await mouse.moveTo(inside);
+        await tester.pumpAndSettle();
+        expect(await _pixel(tester, capture, inside), isNot(before));
+        expect(await _pixel(tester, capture, outside), outsideBefore);
+
+        await mouse.moveTo(outside);
+        await tester.pumpAndSettle();
+        expect(await _pixel(tester, capture, inside), before);
       },
       variant: const TargetPlatformVariant({TargetPlatform.windows}),
     );

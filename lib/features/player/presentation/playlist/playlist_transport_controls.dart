@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:math';
 
+import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/gestures.dart' show kPrimaryButton;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -9,6 +10,7 @@ import '../../../../app/presentation/app_presentation_providers.dart';
 import '../../../../app/state/app_runtime_providers.dart';
 import '../../../../app/theme/app_design_tokens.dart';
 import '../../../../app/theme/app_styles.dart';
+import '../../../../core/persistence/app_preferences.dart';
 import '../../../../core/ui/ui_interaction_coordinator.dart';
 import '../../../../core/widgets/app_buttons.dart';
 import '../../../../core/widgets/app_edit_panel.dart';
@@ -27,6 +29,9 @@ const double _kPlaybackPrimaryControlsMaxWidth = 380;
 // Six 46x40px capsule buttons and 3px concentric insets on each side
 // yield a 46px-tall (23px-radius) bar around the 20px-radius end caps.
 const double playbackSecondaryControlsWidth = 282;
+// Six 40x40px circular action buttons plus one 40x40px expand/collapse toggle
+// button and 3px concentric insets yield a 46x286px vertical capsule.
+const double playbackSecondaryControlsVerticalHeight = 286;
 
 class TransportPlaybackControlPanel extends StatelessWidget {
   const TransportPlaybackControlPanel({
@@ -46,6 +51,7 @@ class TransportPlaybackControlPanel extends StatelessWidget {
     this.onShowWorkDetail,
     this.isLandscape = false,
     this.showPrimaryControls = true,
+    this.transitionActive,
   });
 
   final PlaybackSessionSnapshot session;
@@ -63,71 +69,75 @@ class TransportPlaybackControlPanel extends StatelessWidget {
   final VoidCallback? onShowWorkDetail;
   final bool isLandscape;
   final bool showPrimaryControls;
+  final ValueListenable<bool>? transitionActive;
 
   @override
   Widget build(BuildContext context) {
+    final secondarySwitcher = AnimatedSwitcher(
+      duration: MediaQuery.disableAnimationsOf(context)
+          ? Duration.zero
+          : kAppFadeDuration,
+      reverseDuration: MediaQuery.disableAnimationsOf(context)
+          ? Duration.zero
+          : kAppMotionFast,
+      switchInCurve: kAppFadeCurve,
+      switchOutCurve: Curves.easeInCubic,
+      transitionBuilder: (child, animation) => isLandscape
+          ? FadeTransition(opacity: animation, child: child)
+          : SizeTransition(
+              sizeFactor: animation,
+              axisAlignment: -1.0,
+              child: SizedBox(
+                width: double.infinity,
+                child: Center(
+                  child: FadeTransition(opacity: animation, child: child),
+                ),
+              ),
+            ),
+      layoutBuilder: (currentChild, previousChildren) => Stack(
+        alignment: Alignment.center,
+        children: [
+          for (final child in previousChildren)
+            ExcludeFocus(
+              child: ExcludeSemantics(child: IgnorePointer(child: child)),
+            ),
+          ?currentChild,
+        ],
+      ),
+      child: (isLandscape || !segmentPanelExpanded)
+          ? KeyedSubtree(
+              key: ValueKey('secondary_${session.id}'),
+              child: _PlaybackSecondaryControls(
+                session: session,
+                playback: playback,
+                hasSiblings: hasSiblings,
+                segmentPanelExpanded: segmentPanelExpanded,
+                hasSubtitle: hasSubtitle,
+                subtitleEnabled: subtitleEnabled,
+                subtitleGlobalEnabled: subtitleGlobalEnabled,
+                isLandscape: isLandscape,
+                transitionActive: transitionActive,
+                onShowTrackSwitcher: onShowTrackSwitcher,
+                onOpenFeatures: onOpenFeatures,
+                onToggleSubtitle: onToggleSubtitle,
+                onToggleGlobalSubtitle: onToggleGlobalSubtitle,
+                onShowSubtitleMenu: onShowSubtitleMenu,
+                onShowWorkDetail: onShowWorkDetail,
+              ),
+            )
+          : const SizedBox.shrink(key: ValueKey<String>('secondary_hidden')),
+    );
+    if (!showPrimaryControls) {
+      return secondarySwitcher;
+    }
     return Column(
       children: [
-        if (showPrimaryControls)
-          PrimaryPlaybackControls(
-            session: session,
-            playback: playback,
-            isLandscape: isLandscape,
-          ),
-        AnimatedSwitcher(
-          duration: MediaQuery.disableAnimationsOf(context)
-              ? Duration.zero
-              : kAppFadeDuration,
-          reverseDuration: MediaQuery.disableAnimationsOf(context)
-              ? Duration.zero
-              : kAppMotionFast,
-          switchInCurve: kAppFadeCurve,
-          switchOutCurve: Curves.easeInCubic,
-          transitionBuilder: (child, animation) => isLandscape
-              ? FadeTransition(opacity: animation, child: child)
-              : SizeTransition(
-                  sizeFactor: animation,
-                  axisAlignment: -1.0,
-                  child: SizedBox(
-                    width: double.infinity,
-                    child: Center(
-                      child: FadeTransition(opacity: animation, child: child),
-                    ),
-                  ),
-                ),
-          layoutBuilder: (currentChild, previousChildren) => Stack(
-            alignment: Alignment.center,
-            children: [
-              for (final child in previousChildren)
-                ExcludeFocus(
-                  child: ExcludeSemantics(child: IgnorePointer(child: child)),
-                ),
-              ?currentChild,
-            ],
-          ),
-          child: (isLandscape || !segmentPanelExpanded)
-              ? KeyedSubtree(
-                  key: ValueKey('secondary_${session.id}'),
-                  child: _PlaybackSecondaryControls(
-                    session: session,
-                    playback: playback,
-                    hasSiblings: hasSiblings,
-                    hasSubtitle: hasSubtitle,
-                    subtitleEnabled: subtitleEnabled,
-                    subtitleGlobalEnabled: subtitleGlobalEnabled,
-                    isLandscape: isLandscape,
-                    onShowTrackSwitcher: onShowTrackSwitcher,
-                    onOpenFeatures: onOpenFeatures,
-                    onToggleSubtitle: onToggleSubtitle,
-                    onToggleGlobalSubtitle: onToggleGlobalSubtitle,
-                    onShowSubtitleMenu: onShowSubtitleMenu,
-                    onShowWorkDetail: onShowWorkDetail,
-                  ),
-                )
-              : const SizedBox.shrink(
-                  key: ValueKey<String>('secondary_hidden'),
-                ),
+        PrimaryPlaybackControls(
+          session: session,
+          playback: playback,
+          isLandscape: isLandscape,
         ),
+        secondarySwitcher,
       ],
     );
   }
@@ -327,13 +337,28 @@ class _PrimaryPlaybackControlsState
           final double playIconSize;
           final double playButtonSize;
           if (isLandscape) {
+            final ultraTight = constraints.maxWidth < 216;
             final tight = compactLandscape || constraints.maxWidth < 290;
-            skipIconSize = tight ? 24.0 : 26.0;
-            sideButtonSize = tight ? 40.0 : 44.0;
-            playButtonSize = tight
+            skipIconSize = ultraTight
+                ? 20.0
+                : tight
+                ? 24.0
+                : 26.0;
+            sideButtonSize = ultraTight
+                ? max(28.0, (constraints.maxWidth - 44.0) / 4)
+                : tight
+                ? 40.0
+                : 44.0;
+            playButtonSize = ultraTight
+                ? 44.0
+                : tight
                 ? PrimaryPlaybackControls.compactLandscapeHeight
                 : PrimaryPlaybackControls.landscapeHeight;
-            playIconSize = tight ? 36.0 : 42.0;
+            playIconSize = ultraTight
+                ? 32.0
+                : tight
+                ? 36.0
+                : 42.0;
           } else {
             skipIconSize = compact ? 27.0 : 30.0;
             sideButtonSize = compact ? 46.0 : 50.0;
@@ -490,10 +515,12 @@ class _PlaybackSecondaryControls extends ConsumerStatefulWidget {
     required this.session,
     required this.playback,
     required this.hasSiblings,
+    required this.segmentPanelExpanded,
     required this.hasSubtitle,
     required this.subtitleEnabled,
     required this.subtitleGlobalEnabled,
     required this.isLandscape,
+    this.transitionActive,
     required this.onShowTrackSwitcher,
     required this.onOpenFeatures,
     this.onToggleSubtitle,
@@ -505,10 +532,12 @@ class _PlaybackSecondaryControls extends ConsumerStatefulWidget {
   final PlaybackSessionSnapshot session;
   final PlaybackFacade playback;
   final bool hasSiblings;
+  final bool segmentPanelExpanded;
   final bool hasSubtitle;
   final bool subtitleEnabled;
   final bool subtitleGlobalEnabled;
   final bool isLandscape;
+  final ValueListenable<bool>? transitionActive;
   final VoidCallback onShowTrackSwitcher;
   final VoidCallback onOpenFeatures;
   final VoidCallback? onToggleSubtitle;
@@ -523,11 +552,42 @@ class _PlaybackSecondaryControls extends ConsumerStatefulWidget {
 
 class _PlaybackSecondaryControlsState
     extends ConsumerState<_PlaybackSecondaryControls> {
+  static const _verticalBarExpandedPrefKey =
+      'player_landscape_secondary_controls_expanded_v1';
+
   double get _currentVolume =>
       widget.playback.sessionById(widget.session.id)?.volume ??
       widget.session.volume;
   bool _volumeMode = false;
+  late bool _verticalBarExpanded;
+  bool _verticalBarUserToggled = false;
   final _volumePreview = ValueNotifier<double?>(null);
+
+  @override
+  void initState() {
+    super.initState();
+    final cached = AppPreferences.getBoolSync(_verticalBarExpandedPrefKey);
+    _verticalBarExpanded = cached ?? true;
+    if (widget.isLandscape && cached == null) {
+      unawaited(_restoreVerticalBarExpanded());
+    }
+  }
+
+  Future<void> _restoreVerticalBarExpanded() async {
+    final persisted = await AppPreferences.getBool(_verticalBarExpandedPrefKey);
+    if (!mounted || _verticalBarUserToggled) return;
+    final next = persisted ?? true;
+    if (next != _verticalBarExpanded) {
+      setState(() => _verticalBarExpanded = next);
+    }
+  }
+
+  void _toggleVerticalBarExpanded() {
+    final next = !_verticalBarExpanded;
+    _verticalBarUserToggled = true;
+    setState(() => _verticalBarExpanded = next);
+    unawaited(AppPreferences.setBool(_verticalBarExpandedPrefKey, next));
+  }
 
   @override
   void dispose() {
@@ -558,14 +618,18 @@ class _PlaybackSecondaryControlsState
       ).select((state) => state == null ? null : sessionVolumeIcon(state.volume)),
     );
 
-    Widget buildButtonsRow() {
+    final axis = widget.isLandscape ? Axis.vertical : Axis.horizontal;
+
+    Widget buildButtonsBar() {
       final buttons = <Widget>[
         SessionLoopModeButton(
           session: widget.session,
           playback: widget.playback,
+          axis: axis,
         ),
         _SecondaryControlButton(
           key: const ValueKey('session_volume_button_anchor'),
+          axis: axis,
           icon: sessionVolumeIcon(_currentVolume),
           tooltip: i18n.tr('volume'),
           onPressed: () {
@@ -574,28 +638,91 @@ class _PlaybackSecondaryControlsState
         ),
         _SecondaryControlButton(
           key: const ValueKey('session_subtitle_menu_button'),
+          axis: axis,
           icon: Icons.subtitles_rounded,
           tooltip: i18n.tr('subtitles'),
           active: widget.subtitleEnabled && widget.hasSubtitle,
           onPressed: widget.onShowSubtitleMenu,
         ),
         _SecondaryControlButton(
+          axis: axis,
           icon: Icons.tune_rounded,
           tooltip: i18n.tr('audio_features'),
+          active: widget.segmentPanelExpanded,
           onPressed: widget.onOpenFeatures,
         ),
         _SecondaryControlButton(
+          axis: axis,
           icon: Icons.queue_music_rounded,
           tooltip: i18n.tr('switch_audio'),
           onPressed: widget.hasSiblings ? widget.onShowTrackSwitcher : null,
         ),
         _SecondaryControlButton(
           key: const ValueKey('session_work_detail_button'),
+          axis: axis,
           icon: Icons.info_outline_rounded,
           tooltip: i18n.tr('audio_detail'),
           onPressed: widget.onShowWorkDetail,
         ),
       ];
+      if (axis == Axis.vertical) {
+        final verticalButtons = buttons.reversed;
+        final disableAnimations = MediaQuery.disableAnimationsOf(context);
+        return Padding(
+          key: const ValueKey('playback_buttons_row'),
+          padding: const EdgeInsets.symmetric(vertical: 3),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Flexible(
+                child: AnimatedSize(
+                  duration: disableAnimations
+                      ? Duration.zero
+                      : kAppMotionStandard,
+                  curve: _verticalBarExpanded
+                      ? kAppSpringCurve
+                      : Curves.easeOutCubic,
+                  alignment: Alignment.bottomCenter,
+                  child: _verticalBarExpanded
+                      ? SingleChildScrollView(
+                          key: const ValueKey(
+                            'playback_secondary_controls_vertical_scroll',
+                          ),
+                          physics: const ClampingScrollPhysics(),
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              for (final button in verticalButtons)
+                                _buildSecondaryControlSlot(
+                                  button,
+                                  axis: Axis.vertical,
+                                ),
+                            ],
+                          ),
+                        )
+                      : const SizedBox.shrink(),
+                ),
+              ),
+              _buildSecondaryControlSlot(
+                _SecondaryControlButton(
+                  buttonKey: const ValueKey(
+                    'session_secondary_controls_toggle_button',
+                  ),
+                  axis: Axis.vertical,
+                  icon: Icons.keyboard_arrow_down_rounded,
+                  iconSize: 22,
+                  iconTurns: _verticalBarExpanded ? 0.0 : 0.5,
+                  tooltip: _verticalBarExpanded
+                      ? i18n.tr('collapse')
+                      : i18n.tr('expand'),
+                  onPressed: _toggleVerticalBarExpanded,
+                ),
+                axis: Axis.vertical,
+              ),
+            ],
+          ),
+        );
+      }
       return LayoutBuilder(
         key: const ValueKey('playback_buttons_row'),
         builder: (context, constraints) => HorizontalEdgeFadeScroll(
@@ -624,30 +751,47 @@ class _PlaybackSecondaryControlsState
       );
     }
 
+    final capsule = PlaybackSecondaryControlSurface(
+      axis: axis,
+      transitionActive: widget.transitionActive,
+      child: AnimatedSwitcher(
+        switchOutCurve: kAppFadeCurve,
+        switchInCurve: kAppFadeCurve,
+        duration: MediaQuery.disableAnimationsOf(context)
+            ? Duration.zero
+            : kAppFadeDuration,
+        child: _volumeMode
+            ? SizedBox(
+                key: const ValueKey('secondary_volume_mode'),
+                height: axis == Axis.vertical
+                    ? playbackSecondaryControlsVerticalHeight
+                    : null,
+                child: SessionVolumeControls(
+                  session: widget.session,
+                  playback: widget.playback,
+                  volumePreview: _volumePreview,
+                  axis: axis,
+                  onBack: () => setState(() => _volumeMode = false),
+                ),
+              )
+            : buildButtonsBar(),
+      ),
+    );
+
+    if (axis == Axis.vertical) {
+      return SizedBox(
+        key: const ValueKey('playback_secondary_controls'),
+        width: PlaybackSecondaryControlSurface.height,
+        child: capsule,
+      );
+    }
+
     return Padding(
-      padding: widget.isLandscape
-          ? EdgeInsets.zero
-          : const EdgeInsets.only(top: 8, left: 4, right: 4),
+      padding: const EdgeInsets.only(top: 8, left: 4, right: 4),
       child: SizedBox(
         key: const ValueKey('playback_secondary_controls'),
         width: playbackSecondaryControlsWidth,
-        child: PlaybackSecondaryControlSurface(
-          child: AnimatedSwitcher(
-            switchOutCurve: kAppFadeCurve,
-            switchInCurve: kAppFadeCurve,
-            duration: MediaQuery.disableAnimationsOf(context)
-                ? Duration.zero
-                : kAppFadeDuration,
-            child: _volumeMode
-                ? SessionVolumeControls(
-                    session: widget.session,
-                    playback: widget.playback,
-                    volumePreview: _volumePreview,
-                    onBack: () => setState(() => _volumeMode = false),
-                  )
-                : buildButtonsRow(),
-          ),
-        ),
+        child: capsule,
       ),
     );
   }
@@ -656,9 +800,16 @@ class _PlaybackSecondaryControlsState
 class PlaybackSecondaryControlSurface extends StatelessWidget {
   static const height = 46.0;
 
-  const PlaybackSecondaryControlSurface({super.key, required this.child});
+  const PlaybackSecondaryControlSurface({
+    super.key,
+    required this.child,
+    this.axis = Axis.horizontal,
+    this.transitionActive,
+  });
 
   final Widget child;
+  final Axis axis;
+  final ValueListenable<bool>? transitionActive;
 
   @override
   Widget build(BuildContext context) {
@@ -669,28 +820,39 @@ class PlaybackSecondaryControlSurface extends StatelessWidget {
         ? cs.surfaceBright
         : cs.surfaceContainerHigh;
     final glassEnabled = tokens.barGlassEnabled;
-    const capsuleHeight = height;
-    const borderRadius = BorderRadius.all(Radius.circular(capsuleHeight / 2));
-    return SizedBox(
-      height: capsuleHeight,
-      child: AppGlassSurface(
-        enabled: glassEnabled,
-        backgroundColor: glassEnabled
-            ? background.withValues(alpha: background.a * 0.9)
-            : background,
+    const capsuleThickness = height;
+    const borderRadius = BorderRadius.all(
+      Radius.circular(capsuleThickness / 2),
+    );
+    final borderedChild = DecoratedBox(
+      decoration: BoxDecoration(
         borderRadius: borderRadius,
-        child: DecoratedBox(
-          decoration: BoxDecoration(
-            borderRadius: borderRadius,
-            border: Border.all(
-              color: appOverlayBorderColor(cs, tokens, elevated: true),
-              width: 0.75,
-            ),
-          ),
-          child: child,
+        border: Border.all(
+          color: appOverlayBorderColor(cs, tokens, elevated: true),
+          width: 0.75,
         ),
       ),
+      child: child,
     );
+    Widget buildSurface(bool enableBlur) => AppGlassSurface(
+      enabled: enableBlur,
+      backgroundColor: enableBlur
+          ? background.withValues(alpha: background.a * 0.9)
+          : background,
+      borderRadius: borderRadius,
+      child: borderedChild,
+    );
+    final transition = transitionActive;
+    final surface = glassEnabled && transition != null
+        ? ValueListenableBuilder<bool>(
+            valueListenable: transition,
+            builder: (context, isTransitioning, _) =>
+                buildSurface(!isTransitioning),
+          )
+        : buildSurface(glassEnabled);
+    return axis == Axis.horizontal
+        ? SizedBox(height: capsuleThickness, child: surface)
+        : SizedBox(width: capsuleThickness, child: surface);
   }
 }
 
@@ -700,6 +862,7 @@ class SessionVolumeControls extends ConsumerStatefulWidget {
     required this.session,
     required this.playback,
     required this.volumePreview,
+    this.axis = Axis.horizontal,
     this.onBack,
     this.onInteractionStart,
     this.onInteractionEnd,
@@ -709,6 +872,7 @@ class SessionVolumeControls extends ConsumerStatefulWidget {
   final PlaybackSessionSnapshot session;
   final PlaybackFacade playback;
   final ValueNotifier<double?> volumePreview;
+  final Axis axis;
   final VoidCallback? onBack;
   final VoidCallback? onInteractionStart;
   final VoidCallback? onInteractionEnd;
@@ -827,6 +991,125 @@ class _SessionVolumeControlsState extends ConsumerState<SessionVolumeControls> {
             alpha: 0.3,
           ),
         );
+        if (widget.axis == Axis.vertical) {
+          return Padding(
+            key: const ValueKey('playback_volume_controls_row'),
+            padding: const EdgeInsets.symmetric(vertical: 3),
+            child: Column(
+              children: [
+                AppEntryInkWell(
+                  key: const ValueKey('session_volume_percent_text'),
+                  borderRadius: BorderRadius.circular(
+                    AppDesignTokens.of(context).radiusSmall,
+                  ),
+                  onTap: _showVolumeInput,
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 2,
+                      vertical: 4,
+                    ),
+                    child: SizedBox(
+                      width: playbackSecondaryControlButtonHeight,
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child: ValueListenableBuilder<int?>(
+                          valueListenable: _hoverPercent,
+                          builder: (context, hoverPercent, _) => Text(
+                            '${hoverPercent ?? (displayVolume * 100).round()}%',
+                            style: labelStyle,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+                Expanded(
+                  child: SliderTheme(
+                    data: sessionDetailVolumeSliderTheme(
+                      context,
+                      isBoosted: isBoosted,
+                    ),
+                    child: LayoutBuilder(
+                      builder: (context, constraints) {
+                        final trackHeight =
+                            constraints.maxHeight -
+                            2 * sessionDetailVolumeTrackInset;
+
+                        void previewVolume(double y) {
+                          if (widget.volumePreview.value != null ||
+                              trackHeight <= 0) {
+                            return;
+                          }
+                          final fraction =
+                              (1.0 -
+                                      (y - sessionDetailVolumeTrackInset) /
+                                          trackHeight)
+                                  .clamp(0.0, 1.0);
+                          _hoverPercent.value =
+                              (fraction * sessionVolumeDisplayMaximumPercent)
+                                  .round();
+                        }
+
+                        return MouseRegion(
+                          onEnter: (event) =>
+                              previewVolume(event.localPosition.dy),
+                          onHover: (event) =>
+                              previewVolume(event.localPosition.dy),
+                          onExit: (_) => _hoverPercent.value = null,
+                          child: RotatedBox(
+                            quarterTurns: 3,
+                            child: Slider(
+                              key: const ValueKey('session_volume_slider'),
+                              semanticFormatterCallback: (value) =>
+                                  '${(value * 100).round()}%',
+                              value: displayVolume,
+                              max: sessionVolumeDisplayMaximum,
+                              onChangeStart: (_) {
+                                _hoverPercent.value = null;
+                                widget.onInteractionStart?.call();
+                              },
+                              onChanged: _handleVolumeChange,
+                              onChangeEnd: _handleVolumeChangeEnd,
+                            ),
+                          ),
+                        );
+                      },
+                    ),
+                  ),
+                ),
+                _buildSecondaryControlSlot(
+                  _SecondaryControlButton(
+                    buttonKey: const ValueKey('session_volume_mute_button'),
+                    axis: Axis.vertical,
+                    icon: sessionVolumeIcon(gain),
+                    tooltip: gain <= 0.001
+                        ? i18n.tr('unmute')
+                        : i18n.tr('mute'),
+                    foregroundColor: isBoosted ? cs.primary : null,
+                    onPressed: () async {
+                      final ok = await widget.playback.toggleSessionMute(
+                        _sessionId,
+                      );
+                      if (!ok && mounted) widget.onOperationFailure?.call();
+                    },
+                  ),
+                  axis: Axis.vertical,
+                ),
+                if (widget.onBack case final onBack?)
+                  _buildSecondaryControlSlot(
+                    _SecondaryControlButton(
+                      buttonKey: const ValueKey('session_volume_exit_button'),
+                      axis: Axis.vertical,
+                      icon: Icons.arrow_back_rounded,
+                      tooltip: i18n.tr('back'),
+                      onPressed: onBack,
+                    ),
+                    axis: Axis.vertical,
+                  ),
+              ],
+            ),
+          );
+        }
         return Padding(
           key: const ValueKey('playback_volume_controls_row'),
           padding: const EdgeInsets.symmetric(horizontal: 3),
@@ -1114,11 +1397,20 @@ class _PrimaryTransportButtonState extends State<PrimaryTransportButton>
   }
 }
 
-Widget _buildSecondaryControlSlot(Widget child) => SizedBox(
-  width: playbackSecondaryControlButtonWidth,
+Widget _buildSecondaryControlSlot(
+  Widget child, {
+  Axis axis = Axis.horizontal,
+}) => SizedBox(
+  width: axis == Axis.horizontal
+      ? playbackSecondaryControlButtonWidth
+      : playbackSecondaryControlButtonHeight,
   height: playbackSecondaryControlButtonHeight,
   child: ClipPath(
-    clipper: const ShapeBorderClipper(shape: StadiumBorder()),
+    clipper: ShapeBorderClipper(
+      shape: axis == Axis.horizontal
+          ? const StadiumBorder()
+          : const CircleBorder(),
+    ),
     child: child,
   ),
 );
@@ -1127,7 +1419,10 @@ class _SecondaryControlButton extends StatelessWidget {
   const _SecondaryControlButton({
     super.key,
     this.buttonKey,
+    this.axis = Axis.horizontal,
     required this.icon,
+    this.iconSize = 20,
+    this.iconTurns,
     required this.tooltip,
     this.active = false,
     this.foregroundColor,
@@ -1135,7 +1430,10 @@ class _SecondaryControlButton extends StatelessWidget {
   });
 
   final Key? buttonKey;
+  final Axis axis;
   final IconData icon;
+  final double iconSize;
+  final double? iconTurns;
   final String tooltip;
   final bool active;
   final Color? foregroundColor;
@@ -1144,12 +1442,26 @@ class _SecondaryControlButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
+    final iconWidget = iconTurns == null
+        ? AppPlaybackIconTransition(
+            beginScale: 0.72,
+            child: Icon(icon, key: ValueKey(icon), size: iconSize),
+          )
+        : AnimatedRotation(
+            turns: iconTurns!,
+            duration: MediaQuery.disableAnimationsOf(context)
+                ? Duration.zero
+                : kAppMotionStandard,
+            curve: kAppSpringCurve,
+            child: Icon(icon, size: iconSize),
+          );
     return IconButton(
       key: buttonKey,
-      constraints: playbackSecondaryControlButtonConstraints,
+      constraints: playbackSecondaryControlButtonConstraintsForAxis(axis),
       padding: EdgeInsets.zero,
       tooltip: tooltip,
       style: playbackSecondaryControlButtonStyle(
+        axis: axis,
         backgroundColor: active
             ? cs.primaryContainer.withValues(alpha: 0.65)
             : Colors.transparent,
@@ -1170,10 +1482,7 @@ class _SecondaryControlButton extends StatelessWidget {
               onPressed!();
             }
           : null,
-      icon: AppPlaybackIconTransition(
-        beginScale: 0.72,
-        child: Icon(icon, key: ValueKey(icon), size: 20),
-      ),
+      icon: iconWidget,
     );
   }
 }

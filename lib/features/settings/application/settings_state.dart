@@ -5,6 +5,8 @@ import '../../../core/network/network_route_settings.dart';
 import '../../../core/translation/translation_service_settings.dart';
 import '../../../core/immutable_collections.dart';
 import '../../../core/media/cover_image_resolution.dart';
+import '../../../core/ui/visual_settings_providers.dart'
+    show WorkLibraryDisplayMode;
 import '../../asmr/domain/asmr_download.dart';
 import '../../library/domain/library_node.dart';
 import '../../player/application/subtitle_model_store.dart';
@@ -12,6 +14,8 @@ import '../../player/domain/audio_effects.dart';
 
 export '../../../core/media/cover_image_resolution.dart';
 export '../../../core/translation/translation_service_settings.dart';
+export '../../../core/ui/visual_settings_providers.dart'
+    show WorkLibraryDisplayMode;
 export '../../library/domain/library_node.dart'
     show LibrarySortCriterion, WorkNameDisplay;
 
@@ -66,6 +70,7 @@ class SettingsState {
     this.showAsmrOne = true,
     this.showMyPage = true,
     this.workNameDisplay = WorkNameDisplay.workTitle,
+    this.workLibraryDisplayMode = WorkLibraryDisplayMode.list,
     this.listeningChartStyle = ListeningChartStyle.bar,
     this.startupPage = StartupPage.library,
     this.coverImageResolution = CoverImageResolution.balanced,
@@ -120,6 +125,7 @@ class SettingsState {
   final bool showAsmrOne;
   final bool showMyPage;
   final WorkNameDisplay workNameDisplay;
+  final WorkLibraryDisplayMode workLibraryDisplayMode;
   final ListeningChartStyle listeningChartStyle;
   final StartupPage startupPage;
   final CoverImageResolution coverImageResolution;
@@ -168,6 +174,7 @@ class SettingsState {
         other.showAsmrOne == showAsmrOne &&
         other.showMyPage == showMyPage &&
         other.workNameDisplay == workNameDisplay &&
+        other.workLibraryDisplayMode == workLibraryDisplayMode &&
         other.listeningChartStyle == listeningChartStyle &&
         other.startupPage == startupPage &&
         other.coverImageResolution == coverImageResolution &&
@@ -220,6 +227,7 @@ class SettingsState {
     showAsmrOne,
     showMyPage,
     workNameDisplay,
+    workLibraryDisplayMode,
     listeningChartStyle,
     startupPage,
     coverImageResolution,

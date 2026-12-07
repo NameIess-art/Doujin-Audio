@@ -34,6 +34,7 @@ class _AsmrWorkRowsDelegate extends SliverChildBuilderDelegate {
     super.builder, {
     required this.works,
     required this.columnCount,
+    required this.displayMode,
     required this.searchQuery,
     required this.searchSession,
     required this.collapsingWorks,
@@ -45,6 +46,7 @@ class _AsmrWorkRowsDelegate extends SliverChildBuilderDelegate {
 
   final List<AsmrWork> works;
   final int columnCount;
+  final WorkLibraryDisplayMode displayMode;
   final String searchQuery;
   final bool searchSession;
   final Map<String, _CollapsingAsmrWork> collapsingWorks;
@@ -56,6 +58,7 @@ class _AsmrWorkRowsDelegate extends SliverChildBuilderDelegate {
     // Let mounted cards keep their layout and decoded covers for those commits.
     return !identical(works, oldDelegate.works) ||
         columnCount != oldDelegate.columnCount ||
+        displayMode != oldDelegate.displayMode ||
         searchQuery != oldDelegate.searchQuery ||
         searchSession != oldDelegate.searchSession ||
         !identical(collapsingWorks, oldDelegate.collapsingWorks) ||
@@ -139,6 +142,7 @@ class _AsmrCategoryListState extends ConsumerState<_AsmrCategoryList>
   List<AsmrWork> _visibleWorksCache = const [];
   Object? _visiblePaginationToken;
   Map<String, _CollapsingAsmrWork> _visibleCollapsing = const {};
+  int _gridLayoutGeneration = 0;
   Map<String, int> _workIndexById = {};
   Map<Key, int> _workKeyIndices = {};
   LibraryCoverUiController? _coverUi;
@@ -191,6 +195,7 @@ class _AsmrCategoryListState extends ConsumerState<_AsmrCategoryList>
     _visibleCollapsing = Map.of(_collapsingWorks);
     _visibleWorksCache = visible;
     if (!extendsVisibleOrder) {
+      _gridLayoutGeneration++;
       _workIndexById = {};
       _workKeyIndices = {};
     }
@@ -419,15 +424,13 @@ class _AsmrCategoryListState extends ConsumerState<_AsmrCategoryList>
     controller.forward().then((_) {
       if (!_loadingBatchControllers.remove(controller)) return;
       _loadingWorkAnimations.removeWhere((_, value) => value == animation);
+      // Keep the finished controller alive until the next natural rebuild or
+      // disposal so mounted FadeTransitions stay at opacity 1 without forcing
+      // an immediate full-list rebuild when each batch finishes fading in.
+      _pendingDisposedLoadControllers.add(controller);
       if (!mounted) {
-        controller.dispose();
-        return;
+        _disposePendingLoadControllers();
       }
-      // Rebuild first so mounted FadeTransitions detach before dispose.
-      _retireLoadControllers([controller]);
-      setState(() {
-        _loadAnimationRevision++;
-      });
     });
   }
 
@@ -435,6 +438,8 @@ class _AsmrCategoryListState extends ConsumerState<_AsmrCategoryList>
   Widget build(BuildContext context) {
     _coverUi = ref.read(libraryCoverUiControllerProvider);
     final coverResolution = ref.watch(coverImageResolutionProvider);
+    final displayMode = ref.watch(workLibraryDisplayModeProvider);
+    final isGridMode = displayMode == WorkLibraryDisplayMode.grid;
     final normalizedSearchQuery = canonicalElementQuery(widget.searchQuery);
     final request = (
       category: widget.category,
@@ -575,6 +580,7 @@ class _AsmrCategoryListState extends ConsumerState<_AsmrCategoryList>
       var card = _workCardCache[work.workKey];
       if (card == null ||
           !identical(card.work, work) ||
+          card.displayMode != displayMode ||
           card.searchQuery != widget.searchQuery ||
           !identical(card.selectionListenable, widget.selectionListenable)) {
         if (_workCardCache.length >= 128) {
@@ -586,6 +592,7 @@ class _AsmrCategoryListState extends ConsumerState<_AsmrCategoryList>
         // reuse their complete widget instead of rebuilding text and artwork.
         card = _SelectableAsmrWorkCard(
           work: work,
+          displayMode: displayMode,
           searchQuery: widget.searchQuery,
           selectionListenable: widget.selectionListenable,
           onLongPress: () => widget.onEnterSelectionMode(work),
@@ -707,44 +714,30 @@ class _AsmrCategoryListState extends ConsumerState<_AsmrCategoryList>
     final primaryColor = Theme.of(context).colorScheme.primary;
     double? listWidth;
     Widget? workList;
-    final content = ScrollActivityGate(
-      onMetricsChanged: ref
-          .read(libraryCoverUiControllerProvider)
-          .viewportChanged,
-      child: MediaQuery(
-        data: MediaQuery.of(context).copyWith(
-          padding: EdgeInsets.only(
-            top: widget.topInset,
-            bottom: widget.bottomInset,
-            right: 4,
-          ),
-        ),
-        child: NotificationListener<ScrollNotification>(
-          onNotification: (notification) {
-            if (notification is ScrollUpdateNotification) {
-              final nearBottom =
-                  notification.metrics.extentAfter <=
-                  notification.metrics.viewportDimension;
-              final towardBottom = (notification.scrollDelta ?? 0) > 0;
-              if (nearBottom &&
-                  towardBottom &&
-                  (!state.needsLoadMoreRetry ||
-                      notification.dragDetails != null)) {
-                _loadMoreOncePerScroll(state);
-              }
-            } else if (notification is OverscrollNotification) {
-              final isManualBottomOverscroll =
-                  notification.dragDetails != null &&
-                  notification.overscroll > 0;
-              if (state.needsLoadMoreRetry && isManualBottomOverscroll) {
-                _loadMoreOncePerScroll(state);
-              }
-            } else if (notification is ScrollEndNotification) {
-              _loadMoreTriggeredInCurrentScroll = false;
-            }
-            return false;
-          },
-          child: GlassRefreshIndicator(
+    final scrollable = NotificationListener<ScrollNotification>(
+      onNotification: (notification) {
+        if (notification is ScrollUpdateNotification) {
+          final nearBottom =
+              notification.metrics.extentAfter <=
+              notification.metrics.viewportDimension;
+          final towardBottom = (notification.scrollDelta ?? 0) > 0;
+          if (nearBottom &&
+              towardBottom &&
+              (!state.needsLoadMoreRetry || notification.dragDetails != null)) {
+            _loadMoreOncePerScroll(state);
+          }
+        } else if (notification is OverscrollNotification) {
+          final isManualBottomOverscroll =
+              notification.dragDetails != null && notification.overscroll > 0;
+          if (state.needsLoadMoreRetry && isManualBottomOverscroll) {
+            _loadMoreOncePerScroll(state);
+          }
+        } else if (notification is ScrollEndNotification) {
+          _loadMoreTriggeredInCurrentScroll = false;
+        }
+        return false;
+      },
+      child: GlassRefreshIndicator(
             key: _refreshIndicatorKey,
             lockChildWhileRefreshing: true,
             color: primaryColor,
@@ -762,6 +755,7 @@ class _AsmrCategoryListState extends ConsumerState<_AsmrCategoryList>
                 topInset: widget.topInset,
                 bottomInset:
                     widget.bottomInset + (widget.searchSession ? 0 : 16),
+                displayMode: displayMode,
               ),
               content: LayoutBuilder(
                 builder: (context, constraints) {
@@ -772,9 +766,31 @@ class _AsmrCategoryListState extends ConsumerState<_AsmrCategoryList>
                     return workList!;
                   }
                   listWidth = constraints.maxWidth;
-                  final columnCount = responsiveLibraryCardColumnCount(
-                    constraints.maxWidth,
-                  );
+                  final columnCount = isGridMode
+                      ? responsiveLibraryGridColumnCount(
+                          math.max(
+                            0.0,
+                            constraints.maxWidth -
+                                LibraryLikeCardMetrics.listHorizontalPadding *
+                                    2,
+                          ),
+                        )
+                      : responsiveLibraryCardColumnCount(constraints.maxWidth);
+                  final gridCardWidth = isGridMode
+                      ? responsiveLibraryGridCardWidth(
+                          constraints.maxWidth,
+                          columnCount: columnCount,
+                        )
+                      : 0.0;
+                  final prefetchCoverLogicalWidth = isGridMode
+                      ? math.max(1.0, gridCardWidth - AppSpacing.xs * 2)
+                      : LibraryLikeCardMetrics.coverHeight *
+                            LibraryLikeCardMetrics.coverAspectRatio;
+                  final prefetchRowExtent = isGridMode
+                      ? prefetchCoverLogicalWidth /
+                                LibraryLikeCardMetrics.coverAspectRatio +
+                            148
+                      : LibraryLikeCardMetrics.rootTileHeight;
                   if (!showPlaceholder &&
                       visibleWorks.isNotEmpty &&
                       _collapsingWorks.isEmpty) {
@@ -787,19 +803,18 @@ class _AsmrCategoryListState extends ConsumerState<_AsmrCategoryList>
                       itemCount: visibleWorks.length,
                       columnCount: columnCount,
                       topPadding: widget.topInset,
-                      rowExtent: LibraryLikeCardMetrics.rootTileHeight,
+                      rowExtent: prefetchRowExtent,
                       cacheWidth: coverThumbnailCacheWidth(
-                        logicalWidth:
-                            LibraryLikeCardMetrics.coverHeight *
-                            LibraryLikeCardMetrics.coverAspectRatio,
+                        logicalWidth: prefetchCoverLogicalWidth,
                         devicePixelRatio: MediaQuery.devicePixelRatioOf(
                           context,
                         ),
                         resolution: coverResolution,
                       ),
                       coverAt: (index) {
-                        final url = _asmrWorkListCoverUrl(visibleWorks[index]);
-                        return url.isEmpty
+                        final url =
+                            visibleWorks[index].browseCoverUrls.firstOrNull;
+                        return url == null
                             ? null
                             : library.coverPathFutureForRemoteCover(url);
                       },
@@ -812,14 +827,18 @@ class _AsmrCategoryListState extends ConsumerState<_AsmrCategoryList>
                     BrowsePageScroll.setAnchorIds(
                       context,
                       null,
-                      columnCount: _collapsingWorks.isEmpty
+                      columnCount: !isGridMode && _collapsingWorks.isEmpty
                           ? columnCount
                           : null,
-                      rowExtent: LibraryLikeCardMetrics.rootTileHeight,
+                      rowExtent: isGridMode
+                          ? null
+                          : LibraryLikeCardMetrics.rootTileHeight,
                       topPadding: widget.topInset,
                     );
                   }
-                  final rowCount = (visibleWorks.length / columnCount).ceil();
+                  final rowCount = isGridMode
+                      ? visibleWorks.length
+                      : (visibleWorks.length / columnCount).ceil();
                   final hasLoadMore = state.isLoadingMore || state.hasMore;
                   Widget buildRetry() {
                     if (defaultTargetPlatform == TargetPlatform.windows) {
@@ -987,7 +1006,7 @@ class _AsmrCategoryListState extends ConsumerState<_AsmrCategoryList>
 
                   final rows = _AsmrWorkRowsDelegate(
                     (context, rowIndex) {
-                      if (columnCount == 1) {
+                      if (isGridMode || columnCount == 1) {
                         return buildWorkCard(visibleWorks[rowIndex]);
                       }
                       return Row(
@@ -1018,12 +1037,13 @@ class _AsmrCategoryListState extends ConsumerState<_AsmrCategoryList>
                     },
                     works: visibleWorks,
                     columnCount: columnCount,
+                    displayMode: displayMode,
                     searchQuery: widget.searchQuery,
                     searchSession: widget.searchSession,
                     collapsingWorks: _visibleCollapsing,
                     loadAnimationRevision: _loadAnimationRevision,
                     childCount: rowCount,
-                    findChildIndexCallback: columnCount == 1
+                    findChildIndexCallback: isGridMode || columnCount == 1
                         ? (key) {
                             final index = workKeyIndices[key];
                             return index != null && index < visibleWorks.length
@@ -1076,7 +1096,13 @@ class _AsmrCategoryListState extends ConsumerState<_AsmrCategoryList>
                           0,
                         ),
                         // Retiring favorites shrink below the normal row height.
-                        sliver: _collapsingWorks.isEmpty
+                        sliver: isGridMode
+                            ? SliverMasonryGrid(
+                                crossAxisCount: columnCount,
+                                layoutKey: _gridLayoutGeneration,
+                                delegate: rows,
+                              )
+                            : _collapsingWorks.isEmpty
                             ? SliverFixedExtentList(
                                 itemExtent:
                                     LibraryLikeCardMetrics.rootTileHeight,
@@ -1117,6 +1143,21 @@ class _AsmrCategoryListState extends ConsumerState<_AsmrCategoryList>
               ),
             ),
           ),
+        );
+    final content = ScrollActivityGate(
+      onMetricsChanged: ref
+          .read(libraryCoverUiControllerProvider)
+          .viewportChanged,
+      child: Builder(
+        builder: (context) => MediaQuery(
+          data: MediaQuery.of(context).copyWith(
+            padding: EdgeInsets.only(
+              top: widget.topInset,
+              bottom: widget.bottomInset,
+              right: 4,
+            ),
+          ),
+          child: scrollable,
         ),
       ),
     );
@@ -1199,6 +1240,7 @@ class _AsmrCategoryListState extends ConsumerState<_AsmrCategoryList>
 class _SelectableAsmrWorkCard extends StatefulWidget {
   const _SelectableAsmrWorkCard({
     required this.work,
+    required this.displayMode,
     required this.searchQuery,
     required this.selectionListenable,
     required this.onLongPress,
@@ -1206,6 +1248,7 @@ class _SelectableAsmrWorkCard extends StatefulWidget {
   });
 
   final AsmrWork work;
+  final WorkLibraryDisplayMode displayMode;
   final String searchQuery;
   final ValueListenable<({bool active, Set<String> ids})> selectionListenable;
   final VoidCallback onLongPress;
@@ -1267,6 +1310,7 @@ class _SelectableAsmrWorkCardState extends State<_SelectableAsmrWorkCard> {
   @override
   Widget build(BuildContext context) => _AsmrWorkTreeCard(
     work: widget.work,
+    displayMode: widget.displayMode,
     searchQuery: widget.searchQuery,
     isSelectionMode: _selectionMode,
     isSelected: _selected,

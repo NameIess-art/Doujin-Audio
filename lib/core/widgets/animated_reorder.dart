@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 
+import '../immutable_collections.dart';
 import 'app_transitions.dart';
 
 /// Animates mounted entries between their measured positions in a lazy list.
@@ -83,7 +84,7 @@ class _ReorderViewport extends SingleChildRenderObjectWidget {
 
 class _RenderReorderViewport extends RenderProxyBox {
   _RenderReorderViewport(this.controller, List<Object> order)
-    : _order = List<Object>.of(order, growable: false);
+    : _order = immutableList(order);
 
   final AnimationController controller;
   List<Object> _order;
@@ -136,7 +137,7 @@ class _RenderReorderViewport extends RenderProxyBox {
   }
 
   void update(List<Object> order, bool enabled) {
-    if (!listEquals(_order, order)) {
+    if (!identical(_order, order) && !listEquals(_order, order)) {
       // Expanding a tree or adding/removing entries owns its own size motion.
       // Only changes to the relative order of surviving entries are reorders.
       _pending = enabled && _hasRelativeOrderChange(_order, order);
@@ -152,7 +153,7 @@ class _RenderReorderViewport extends RenderProxyBox {
           }
         }
       }
-      _order = List<Object>.of(order, growable: false);
+      _order = immutableList(order);
       if (_pending) {
         markNeedsPaint();
         for (final item in _items) {

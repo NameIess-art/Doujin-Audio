@@ -1,7 +1,10 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
+import '../../core/widgets/app_buttons.dart';
+import '../../core/widgets/app_feedback.dart';
 import '../../core/widgets/app_search_page.dart';
 import '../../core/widgets/app_transitions.dart';
 import '../../core/widgets/unified_popup_menu.dart';
@@ -31,21 +34,40 @@ class ElementActionMenu extends StatelessWidget {
     required this.onCopy,
     required this.child,
     this.shape,
-  });
+  }) : _isWorkCard = false;
+
+  const ElementActionMenu.workCard(this.value, this.child, {super.key})
+    : onCopy = null,
+      shape = null,
+      _isWorkCard = true;
 
   final String value;
-  final VoidCallback onCopy;
+  final VoidCallback? onCopy;
   final Widget child;
   final ShapeBorder? shape;
+  final bool _isWorkCard;
 
-  Future<void> _runAction(BuildContext context, _ElementAction action) async {
+  Future<void> _runAction(
+    BuildContext context,
+    _ElementAction action,
+    String copiedLabel,
+  ) async {
     final searchPage = switch (action) {
       _ElementAction.onlineSearch => AsmrSearchPage(initialQuery: value),
       _ElementAction.localSearch => LibrarySearchPage(initialQuery: value),
       _ElementAction.copy => null,
     };
     if (searchPage == null) {
-      onCopy();
+      if (onCopy case final copy?) {
+        copy();
+      } else {
+        unawaited(Clipboard.setData(ClipboardData(text: value)));
+        showAppSnackBar(
+          context,
+          copiedLabel.replaceAll('{value}', value),
+          icon: Icons.content_copy_rounded,
+        );
+      }
       return;
     }
     final origin = readAppRoute(context);
@@ -61,10 +83,7 @@ class ElementActionMenu extends StatelessWidget {
       return;
     }
     PageRoute<void> buildSearchRoute(BuildContext routeContext) =>
-        buildAppSearchPageRoute(
-          context: routeContext,
-          child: searchPage,
-        );
+        buildAppSearchPageRoute(context: routeContext, child: searchPage);
 
     if (navigation != null) {
       await navigation.openFromMain(
@@ -95,10 +114,22 @@ class ElementActionMenu extends StatelessWidget {
             AppDesignTokens.of(context).radiusSmall,
           ),
         );
-    final isWindows = Theme.of(context).platform == TargetPlatform.windows;
-    final Widget content = isWindows
-        ? MouseRegion(cursor: SystemMouseCursors.contextMenu, child: child)
-        : child;
+    final theme = Theme.of(context);
+    final Widget content;
+    if (theme.platform != TargetPlatform.windows) {
+      content = child;
+    } else if (_isWorkCard) {
+      content = _WorkCardElementHover(
+        shape: resolvedShape,
+        color: appHoverTint(theme.colorScheme),
+        child: child,
+      );
+    } else {
+      content = MouseRegion(
+        cursor: SystemMouseCursors.contextMenu,
+        child: child,
+      );
+    }
     return UnifiedContextMenuRegion(
       key: ValueKey(value),
       shape: resolvedShape,
@@ -107,12 +138,48 @@ class ElementActionMenu extends StatelessWidget {
       buildEntries: () => [
         for (final action in _ElementAction.values)
           UnifiedMenuEntry.action(
-            value: () => unawaited(_runAction(context, action)),
+            value: () => unawaited(
+              _runAction(context, action, labels['copied_to_clipboard']!),
+            ),
             label: labels[action.labelKey]!,
             icon: action.icon,
           ),
       ],
       child: content,
+    );
+  }
+}
+
+class _WorkCardElementHover extends StatefulWidget {
+  const _WorkCardElementHover({
+    required this.shape,
+    required this.color,
+    required this.child,
+  });
+
+  final ShapeBorder shape;
+  final Color color;
+  final Widget child;
+
+  @override
+  State<_WorkCardElementHover> createState() => _WorkCardElementHoverState();
+}
+
+class _WorkCardElementHoverState extends State<_WorkCardElementHover> {
+  bool _hovered = false;
+
+  @override
+  Widget build(BuildContext context) {
+    return MouseRegion(
+      cursor: SystemMouseCursors.contextMenu,
+      onEnter: (_) => setState(() => _hovered = true),
+      onExit: (_) => setState(() => _hovered = false),
+      child: DecoratedBox(
+        decoration: _hovered
+            ? ShapeDecoration(color: widget.color, shape: widget.shape)
+            : const BoxDecoration(),
+        child: widget.child,
+      ),
     );
   }
 }

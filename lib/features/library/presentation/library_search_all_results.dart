@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -11,12 +12,14 @@ import '../../../core/media/path_matcher.dart';
 import '../../../core/media/search_query_utils.dart';
 import '../../player/presentation/playback_providers.dart';
 import '../../../core/ui/ui_interaction_coordinator.dart';
+import '../../../core/ui/visual_settings_providers.dart';
 import '../../../core/widgets/app_buttons.dart';
 import '../../../core/widgets/app_search_page.dart';
 import '../../../core/widgets/app_transitions.dart';
 import '../../../core/widgets/library_like_cards.dart';
 import '../../../core/widgets/operation_feedback.dart';
 import '../../../core/widgets/scroll_to_top_list.dart';
+import '../../../core/widgets/sliver_masonry_grid.dart';
 import '../../../core/widgets/search_highlight.dart';
 import '../application/library_facade.dart';
 import '../domain/audio_library_category.dart';
@@ -389,11 +392,16 @@ class _LibrarySearchAllResultsState
       );
     } else {
       final visibleItems = result.initialRows;
+      final displayMode = ref.watch(workLibraryDisplayModeProvider);
       final errorItemCount = hasCurrentError ? 1 : 0;
       final canUseGrid =
           !hasCurrentError && result.expandedFolderPaths.isEmpty;
+      final useMasonryGrid =
+          canUseGrid && displayMode == WorkLibraryDisplayMode.grid;
       final fixedExtents =
-          !hasCurrentError && libraryTileExtentsAreFixed(context);
+          !useMasonryGrid &&
+          !hasCurrentError &&
+          libraryTileExtentsAreFixed(context);
       final highlightQuery = searchElementHighlight(
         _visibleSearchKey?.$3 ?? '',
       );
@@ -414,6 +422,9 @@ class _LibrarySearchAllResultsState
                 ignoring: !canInteract,
                 child: LibraryTreeItem(
                   node: node,
+                  displayMode: useMasonryGrid
+                      ? WorkLibraryDisplayMode.grid
+                      : WorkLibraryDisplayMode.list,
                   initiallyExpanded:
                       node is FolderNode &&
                       result.expandedFolderPaths.contains(
@@ -442,6 +453,38 @@ class _LibrarySearchAllResultsState
         query: highlightQuery,
         child: LayoutBuilder(
           builder: (context, constraints) {
+            if (useMasonryGrid) {
+              final columnCount = responsiveLibraryGridColumnCount(
+                math.max(
+                  0.0,
+                  constraints.maxWidth -
+                      LibraryLikeCardMetrics.listHorizontalPadding * 2,
+                ),
+              );
+              _layoutColumns = columnCount;
+              return CustomScrollView(
+                key: const ValueKey<String>('library_search_results_all'),
+                controller: widget.scrollController,
+                cacheExtent: 320,
+                physics: widget.physics,
+                slivers: [
+                  SliverPadding(
+                    padding: EdgeInsets.fromLTRB(
+                      LibraryLikeCardMetrics.listHorizontalPadding,
+                      topPadding,
+                      LibraryLikeCardMetrics.listHorizontalPadding,
+                      AppSearchPageScaffold.resultsBottomInset(context),
+                    ),
+                    sliver: SliverMasonryGrid.builder(
+                      crossAxisCount: columnCount,
+                      layoutKey: visibleItems,
+                      itemCount: visibleItems.length,
+                      itemBuilder: (context, index) => buildSearchItem(index),
+                    ),
+                  ),
+                ],
+              );
+            }
             final columnCount = canUseGrid
                 ? responsiveLibraryCardColumnCount(constraints.maxWidth)
                 : 1;
@@ -482,8 +525,9 @@ class _LibrarySearchAllResultsState
                 LibraryLikeCardMetrics.listHorizontalPadding,
                 AppSearchPageScaffold.resultsBottomInset(context),
               ),
-              cacheExtent: 120,
+              cacheExtent: 320,
               physics: widget.physics,
+              addRepaintBoundaries: columnCount == 1,
               itemCount: itemCount,
               rowOffsets: offsets,
               itemExtentBuilder: offsets == null
@@ -514,7 +558,11 @@ class _LibrarySearchAllResultsState
                       Expanded(
                         child:
                             index * columnCount + column < visibleItems.length
-                            ? buildSearchItem(index * columnCount + column)
+                            ? RepaintBoundary(
+                                child: buildSearchItem(
+                                  index * columnCount + column,
+                                ),
+                              )
                             : const SizedBox.shrink(),
                       ),
                     ],

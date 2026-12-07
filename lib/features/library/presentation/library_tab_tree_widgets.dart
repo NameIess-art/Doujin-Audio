@@ -29,6 +29,8 @@ import '../../../core/widgets/selection_checkmark.dart';
 import '../../../core/widgets/page_translation_scope.dart';
 import '../../../core/widgets/playlist_icon.dart';
 import '../../../core/translation/text_translation_service.dart';
+import '../../../core/ui/visual_settings_providers.dart'
+    show WorkLibraryDisplayMode;
 import '../../../core/widgets/swipe_reveal_card.dart';
 import '../../../core/widgets/unified_popup_menu.dart';
 import 'audio_detail_sheet.dart';
@@ -183,6 +185,7 @@ class LibraryTreeItem extends StatelessWidget {
     this.isSelected = false,
     this.onLongPress,
     this.onToggleSelect,
+    this.displayMode = WorkLibraryDisplayMode.list,
   });
 
   final LibraryNode node;
@@ -197,6 +200,7 @@ class LibraryTreeItem extends StatelessWidget {
   final bool isSelected;
   final VoidCallback? onLongPress;
   final VoidCallback? onToggleSelect;
+  final WorkLibraryDisplayMode displayMode;
 
   @override
   Widget build(BuildContext context) {
@@ -213,6 +217,7 @@ class LibraryTreeItem extends StatelessWidget {
         isSelected: isSelected,
         onLongPress: onLongPress,
         onToggleSelect: onToggleSelect,
+        displayMode: displayMode,
       );
     } else if (node is TrackNode) {
       return _TrackNodeWidget(
@@ -224,6 +229,7 @@ class LibraryTreeItem extends StatelessWidget {
         isSelected: isSelected,
         onLongPress: onLongPress,
         onToggleSelect: onToggleSelect,
+        displayMode: displayMode,
       );
     }
     return const SizedBox.shrink();
@@ -244,6 +250,7 @@ class LibraryFolderNodeWidget extends ConsumerStatefulWidget {
     this.isSelected = false,
     this.onLongPress,
     this.onToggleSelect,
+    this.displayMode = WorkLibraryDisplayMode.list,
   });
 
   final FolderNode folder;
@@ -258,6 +265,7 @@ class LibraryFolderNodeWidget extends ConsumerStatefulWidget {
   final bool isSelected;
   final VoidCallback? onLongPress;
   final VoidCallback? onToggleSelect;
+  final WorkLibraryDisplayMode displayMode;
 
   @override
   ConsumerState<LibraryFolderNodeWidget> createState() =>
@@ -496,25 +504,42 @@ class _FolderNodeWidgetState extends ConsumerState<LibraryFolderNodeWidget> {
               ],
             )
           : actions;
-      content = ListTile(
-        contentPadding: LibraryLikeCardMetrics.rootTilePadding,
-        minTileHeight: _rootFolderTileHeight,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(
-            LibraryLikeCardMetrics.cardRadius,
-          ),
-        ),
-        title: RootFolderCardContent(
-          folderPath: folder.path,
-          folderName: folder.name,
-          folderDuration: folder.totalDuration,
-          detailTarget: AudioDetailTarget.libraryRootFolder(folder.path),
-          trailingActions: trailingActions,
-          index: widget.index,
-          isSelected: widget.isSelected,
-          isPinned: isPinned,
-        ),
-      );
+      final isGrid = widget.displayMode == WorkLibraryDisplayMode.grid;
+      content = isGrid
+          ? Padding(
+              padding: const EdgeInsets.all(
+                LibraryLikeCardMetrics.coverDistance,
+              ),
+              child: RootFolderCardContent(
+                folderPath: folder.path,
+                folderName: folder.name,
+                folderDuration: folder.totalDuration,
+                detailTarget: AudioDetailTarget.libraryRootFolder(folder.path),
+                index: widget.index,
+                isSelected: widget.isSelected,
+                isPinned: isPinned,
+                displayMode: widget.displayMode,
+              ),
+            )
+          : ListTile(
+              contentPadding: LibraryLikeCardMetrics.rootTilePadding,
+              minTileHeight: _rootFolderTileHeight,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(
+                  LibraryLikeCardMetrics.cardRadius,
+                ),
+              ),
+              title: RootFolderCardContent(
+                folderPath: folder.path,
+                folderName: folder.name,
+                folderDuration: folder.totalDuration,
+                detailTarget: AudioDetailTarget.libraryRootFolder(folder.path),
+                trailingActions: trailingActions,
+                index: widget.index,
+                isSelected: widget.isSelected,
+                isPinned: isPinned,
+              ),
+            );
     } else {
       final canExpand =
           widget.renderChildrenInline || widget.onFolderExpansionChanged != null;
@@ -795,6 +820,7 @@ class _TrackNodeWidget extends ConsumerWidget {
     this.isSelected = false,
     this.onLongPress,
     this.onToggleSelect,
+    this.displayMode = WorkLibraryDisplayMode.list,
   });
 
   final TrackNode trackNode;
@@ -805,6 +831,7 @@ class _TrackNodeWidget extends ConsumerWidget {
   final bool isSelected;
   final VoidCallback? onLongPress;
   final VoidCallback? onToggleSelect;
+  final WorkLibraryDisplayMode displayMode;
 
   Future<void> _removeTrack(
     BuildContext context,
@@ -963,21 +990,40 @@ class _TrackNodeWidget extends ConsumerWidget {
                 ? onToggleSelect
                 : () => unawaited(playSingleTrack()),
             child: useFeaturedCard
-                ? ListTile(
-                    contentPadding: LibraryLikeCardMetrics.rootTilePadding,
-                    minTileHeight: _FolderNodeWidgetState._rootFolderTileHeight,
-                    title: SingleMediaFileCardContent(
-                      track: track,
-                      title: track.displayName,
-                      detailTarget: AudioDetailTarget.singleAudioFile(
-                        track.path,
-                      ),
-                      trailingActions: actions,
-                      index: index,
-                      isSelected: isSelected,
-                      isPinned: isPinned,
-                    ),
-                  )
+                ? (displayMode == WorkLibraryDisplayMode.grid
+                      ? Padding(
+                          padding: const EdgeInsets.all(
+                            LibraryLikeCardMetrics.coverDistance,
+                          ),
+                          child: SingleMediaFileCardContent(
+                            track: track,
+                            title: track.displayName,
+                            detailTarget: AudioDetailTarget.singleAudioFile(
+                              track.path,
+                            ),
+                            index: index,
+                            isSelected: isSelected,
+                            isPinned: isPinned,
+                            displayMode: displayMode,
+                          ),
+                        )
+                      : ListTile(
+                          contentPadding:
+                              LibraryLikeCardMetrics.rootTilePadding,
+                          minTileHeight:
+                              _FolderNodeWidgetState._rootFolderTileHeight,
+                          title: SingleMediaFileCardContent(
+                            track: track,
+                            title: track.displayName,
+                            detailTarget: AudioDetailTarget.singleAudioFile(
+                              track.path,
+                            ),
+                            trailingActions: actions,
+                            index: index,
+                            isSelected: isSelected,
+                            isPinned: isPinned,
+                          ),
+                        ))
                 : Padding(
                     padding: const EdgeInsets.all(
                       LibraryLikeCardMetrics.coverDistance,
@@ -990,7 +1036,11 @@ class _TrackNodeWidget extends ConsumerWidget {
                       detailTarget: AudioDetailTarget.singleAudioFile(
                         track.path,
                       ),
-                      trailingActions: actions,
+                      trailingActions:
+                          displayMode == WorkLibraryDisplayMode.grid
+                          ? null
+                          : actions,
+                      displayMode: displayMode,
                     ),
                   ),
           ),

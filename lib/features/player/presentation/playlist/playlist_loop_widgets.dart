@@ -298,10 +298,12 @@ class SessionLoopModeButton extends ConsumerWidget {
     super.key,
     required this.session,
     required this.playback,
+    this.axis = Axis.horizontal,
   });
 
   final PlaybackSessionSnapshot session;
   final PlaybackFacade playback;
+  final Axis axis;
 
   IconData _orderIcon(SessionLoopMode mode) {
     if (mode.isShuffle) return Icons.shuffle_rounded;
@@ -381,7 +383,7 @@ class SessionLoopModeButton extends ConsumerWidget {
 
     return IconButton(
       key: const ValueKey('session_loop_button_anchor'),
-      constraints: playbackSecondaryControlButtonConstraints,
+      constraints: playbackSecondaryControlButtonConstraintsForAxis(axis),
       padding: EdgeInsets.zero,
       tooltip: '${i18n.tr('loop_mode_title')}: ${_modeSummary(i18n, loopMode)}',
       style: playbackSecondaryControlButtonStyle(
@@ -389,6 +391,7 @@ class SessionLoopModeButton extends ConsumerWidget {
           Theme.of(context).colorScheme,
           SessionDetailForegroundLevel.muted,
         ),
+        axis: axis,
       ),
       onPressed: () {
         showLoopModeBottomSheet(

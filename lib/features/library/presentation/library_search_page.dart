@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart' show compute, setEquals;
 import 'package:flutter/material.dart';
@@ -12,11 +13,13 @@ import '../../../app/theme/app_styles.dart';
 import '../../../core/media/natural_sort.dart';
 import '../../../core/media/path_matcher.dart';
 import '../../../core/media/search_query_utils.dart';
+import '../../../core/ui/visual_settings_providers.dart';
 import '../../../core/widgets/app_buttons.dart';
 import '../../../core/widgets/app_feedback.dart';
 import '../../../core/widgets/app_search_page.dart';
 import '../../../core/widgets/app_transitions.dart';
 import '../../../core/widgets/library_like_cards.dart';
+import '../../../core/widgets/sliver_masonry_grid.dart';
 import '../../../core/widgets/operation_feedback.dart';
 import '../../../core/widgets/page_header_inset.dart';
 import '../../../core/widgets/search_highlight.dart';
@@ -163,7 +166,24 @@ class _LibrarySearchPageState extends ConsumerState<LibrarySearchPage> {
     super.initState();
     _controller.addListener(_handleControllerChanged);
     HardwareKeyboard.instance.addHandler(_handleHardwareKey);
-    if (widget.initialQuery.isEmpty) return;
+    // Warm up local category suggestions concurrently with the push transition
+    // when opening the suggestions view, keeping FutureBuilder error handling.
+    if (widget.initialQuery.isEmpty) {
+      final library = ref.read(libraryFacadeProvider);
+      if (library.categorySnapshot == null && library.library.isNotEmpty) {
+        final structureRevision = library.structureRevision;
+        final detailRevision = library.state.detailRevision;
+        _categorySnapshotStructureRevision = structureRevision;
+        _categorySnapshotDetailRevision = detailRevision;
+        _categorySnapshotFuture = library.audioLibraryCategorySnapshot(
+          isActive: () =>
+              mounted &&
+              _categorySnapshotStructureRevision == structureRevision &&
+              _categorySnapshotDetailRevision == detailRevision,
+        )..ignore();
+      }
+      return;
+    }
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) _onSubmitted(legacySearchElements(widget.initialQuery));
     });
@@ -848,9 +868,12 @@ class _LibrarySearchPageState extends ConsumerState<LibrarySearchPage> {
       );
     }
     final filtered = results.requireValue.works;
+    final displayMode = ref.watch(workLibraryDisplayModeProvider);
+    final isGridMode = displayMode == WorkLibraryDisplayMode.grid;
 
     Widget buildCard(RemoteLibraryWork work) => RemoteWorkCardTile(
       work: work,
+      displayMode: displayMode,
       isSelectionMode: _isSelectionMode,
       isSelected: _selectedRemoteWorkIds.contains(work.workId),
       onLongPress: () => _enterRemoteSelectionMode(work),
@@ -918,10 +941,15 @@ class _LibrarySearchPageState extends ConsumerState<LibrarySearchPage> {
       query: highlightQuery,
       child: LayoutBuilder(
         builder: (context, constraints) {
-          final columns = responsiveLibraryCardColumnCount(
-            constraints.maxWidth,
+          final innerWidth = math.max(
+            0.0,
+            constraints.maxWidth -
+                LibraryLikeCardMetrics.listHorizontalPadding * 2,
           );
-          final rowCount = columns <= 1
+          final columns = isGridMode
+              ? responsiveLibraryGridColumnCount(innerWidth)
+              : responsiveLibraryCardColumnCount(constraints.maxWidth);
+          final rowCount = isGridMode || columns <= 1
               ? filtered.length
               : (filtered.length / columns).ceil();
           return CustomScrollView(
@@ -937,30 +965,40 @@ class _LibrarySearchPageState extends ConsumerState<LibrarySearchPage> {
                   LibraryLikeCardMetrics.listHorizontalPadding,
                   AppSearchPageScaffold.resultsBottomInset(context),
                 ),
-                sliver: SliverFixedExtentList.builder(
-                  itemExtent: LibraryLikeCardMetrics.rootTileHeight,
-                  itemCount: rowCount,
-                  itemBuilder: (context, rowIndex) {
-                    if (columns <= 1) {
-                      return buildCard(filtered[rowIndex]);
-                    }
-                    final start = rowIndex * columns;
-                    return Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        for (var col = 0; col < columns; col++) ...[
-                          if (col > 0)
-                            const SizedBox(width: kResponsiveLibraryCardSpacing),
-                          Expanded(
-                            child: start + col < filtered.length
-                                ? buildCard(filtered[start + col])
-                                : const SizedBox.shrink(),
-                          ),
-                        ],
-                      ],
-                    );
-                  },
-                ),
+                sliver: isGridMode
+                    ? SliverMasonryGrid.builder(
+                        crossAxisCount: columns,
+                        layoutKey: filtered,
+                        itemCount: filtered.length,
+                        itemBuilder: (context, index) =>
+                            buildCard(filtered[index]),
+                      )
+                    : SliverFixedExtentList.builder(
+                        itemExtent: LibraryLikeCardMetrics.rootTileHeight,
+                        itemCount: rowCount,
+                        itemBuilder: (context, rowIndex) {
+                          if (columns <= 1) {
+                            return buildCard(filtered[rowIndex]);
+                          }
+                          final start = rowIndex * columns;
+                          return Row(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              for (var col = 0; col < columns; col++) ...[
+                                if (col > 0)
+                                  const SizedBox(
+                                    width: kResponsiveLibraryCardSpacing,
+                                  ),
+                                Expanded(
+                                  child: start + col < filtered.length
+                                      ? buildCard(filtered[start + col])
+                                      : const SizedBox.shrink(),
+                                ),
+                              ],
+                            ],
+                          );
+                        },
+                      ),
               ),
             ],
           );

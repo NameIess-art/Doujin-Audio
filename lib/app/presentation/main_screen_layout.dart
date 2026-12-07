@@ -385,6 +385,7 @@ extension _MainScreenLayout on _MainScreenState {
       overlaySessions: overlaySessions,
       destinations: destinations,
       isMenuCollapsed: isMenuCollapsed,
+      expandAnimation: _sidebarExpandCurve,
       activePageIndex: _activePageIndex,
       menuIconKeys: _menuIconKeys,
       menuIconLinks: _menuIconLinks,

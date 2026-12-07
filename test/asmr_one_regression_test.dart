@@ -61,6 +61,44 @@ void main() {
   });
 
   test(
+    'stored favorites derive missing covers from their ASMR.ONE resource',
+    () {
+      final favorite = AsmrWork.fromJson(const {
+        'id': 71,
+        'sourceId': 'RJ01234001',
+        'sourceType': 'DLSITE',
+        'isFavorite': true,
+        'thumbnailUrl': ' ',
+        'resources': [
+          {'source': 'asmrOne', 'id': 72, 'code': 'RJ01234001'},
+        ],
+      });
+      final restored = AsmrWork.fromJson(favorite.toJson());
+
+      expect(
+        restored.browseCoverUrls.first,
+        'https://api.asmr-300.com/api/cover/72.jpg?type=240x240',
+      );
+      expect(
+        restored.browseCoverUrls[1],
+        'https://api.asmr-300.com/api/cover/72.jpg?type=main',
+      );
+      expect(
+        restored.browseCoverUrls.last,
+        'https://img.dlsite.jp/modpub/images2/work/doujin/'
+        'RJ01235000/RJ01234001_img_main.jpg',
+      );
+      final japaneseOnly = AsmrWork.fromJson(const {
+        'id': 71,
+        'sourceId': 'RJ000071',
+        'sourceType': 'jp-asmr',
+        'isFavorite': true,
+      });
+      expect(japaneseOnly.browseCoverUrls, isEmpty);
+    },
+  );
+
+  test(
     'ASMR work preferred cover uses main cover then cover then thumbnail',
     () {
       final withMain = AsmrWork(

@@ -1,0 +1,201 @@
+import 'package:doujin_audio/core/widgets/sliver_masonry_grid.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+void main() {
+  testWidgets('packs variable-height items into shortest column without gaps', (
+    tester,
+  ) async {
+    const heights = <double>[120, 220, 100, 140, 90, 160];
+    const spacing = 8.0;
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: SizedBox(
+            width: 408,
+            height: 800,
+            child: CustomScrollView(
+              slivers: [
+                SliverMasonryGrid.builder(
+                  crossAxisCount: 2,
+                  mainAxisSpacing: spacing,
+                  crossAxisSpacing: spacing,
+                  itemCount: heights.length,
+                  itemBuilder: (context, index) => SizedBox(
+                    key: ValueKey<int>(index),
+                    height: heights[index],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+
+    final rect0 = tester.getRect(find.byKey(const ValueKey<int>(0)));
+    final rect1 = tester.getRect(find.byKey(const ValueKey<int>(1)));
+    final rect2 = tester.getRect(find.byKey(const ValueKey<int>(2)));
+    final rect3 = tester.getRect(find.byKey(const ValueKey<int>(3)));
+    final rect4 = tester.getRect(find.byKey(const ValueKey<int>(4)));
+
+    // Item 0 (col 0, h=120), Item 1 (col 1, h=220)
+    expect(rect0.left, 0);
+    expect(rect0.top, 0);
+    expect(rect0.width, 200);
+    expect(rect1.left, 208);
+    expect(rect1.top, 0);
+    expect(rect1.width, 200);
+
+    // Item 2 goes into col 0 directly below item 0 with exact spacing (no gap).
+    expect(rect2.left, 0);
+    expect(rect2.top, 120 + spacing);
+    // Col 0 is now at 120 + 8 + 100 = 228; col 1 is at 220, so item 3 goes to col 1.
+    expect(rect3.left, 208);
+    expect(rect3.top, 220 + spacing);
+    // Col 0 (228) < Col 1 (368), so item 4 goes to col 0 directly below item 2.
+    expect(rect4.left, 0);
+    expect(rect4.top, 120 + spacing + 100 + spacing);
+  });
+
+  testWidgets('reflows seamlessly when a mounted item changes height', (
+    tester,
+  ) async {
+    final expanded = ValueNotifier<bool>(false);
+    addTearDown(expanded.dispose);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: SizedBox(
+            width: 408,
+            height: 800,
+            child: ValueListenableBuilder<bool>(
+              valueListenable: expanded,
+              builder: (context, isExpanded, _) => CustomScrollView(
+                slivers: [
+                  SliverMasonryGrid.builder(
+                    crossAxisCount: 2,
+                    mainAxisSpacing: 8,
+                    crossAxisSpacing: 8,
+                    itemCount: 4,
+                    itemBuilder: (context, index) => SizedBox(
+                      key: ValueKey<int>(index),
+                      height: index == 0 ? (isExpanded ? 260 : 100) : 120,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+
+    // Initially item 0 (h=100) is shorter than item 1 (h=120), so item 2 is in col 0.
+    expect(tester.getRect(find.byKey(const ValueKey<int>(2))).left, 0);
+    expect(tester.getRect(find.byKey(const ValueKey<int>(2))).top, 108);
+
+    // Expand item 0 to 260: now col 1 (120) is shorter than col 0 (260), so
+    // item 2 moves cleanly to col 1 at y=128 without gap or overlap.
+    expanded.value = true;
+    await tester.pump();
+
+    final rect0 = tester.getRect(find.byKey(const ValueKey<int>(0)));
+    final rect2 = tester.getRect(find.byKey(const ValueKey<int>(2)));
+    final rect3 = tester.getRect(find.byKey(const ValueKey<int>(3)));
+    expect(rect0.height, 260);
+    expect(rect2.left, 208);
+    expect(rect2.top, 128);
+    expect(rect3.left, 208);
+    expect(rect3.top, 256);
+  });
+
+  testWidgets('scrolls down, scrolls back up, and jumps to top cleanly', (
+    tester,
+  ) async {
+    final controller = ScrollController();
+    addTearDown(controller.dispose);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: SizedBox(
+            width: 408,
+            height: 500,
+            child: CustomScrollView(
+              controller: controller,
+              slivers: [
+                SliverMasonryGrid.builder(
+                  crossAxisCount: 2,
+                  mainAxisSpacing: 8,
+                  crossAxisSpacing: 8,
+                  itemCount: 80,
+                  itemBuilder: (context, index) => SizedBox(
+                    key: ValueKey<int>(index),
+                    height: 90 + (index % 5) * 35,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+
+    final initialRect0 = tester.getRect(find.byKey(const ValueKey<int>(0)));
+
+    // Scroll down in steps so offscreen leading items are garbage collected.
+    for (var offset = 400.0; offset <= 2400.0; offset += 400.0) {
+      controller.jumpTo(offset);
+      await tester.pump();
+    }
+    expect(find.byKey(const ValueKey<int>(0)), findsNothing);
+
+    // Scroll back up to intermediate offset and then jump all the way to top.
+    controller.jumpTo(1200);
+    await tester.pump();
+    controller.jumpTo(0);
+    await tester.pump();
+
+    expect(find.byKey(const ValueKey<int>(0)), findsOneWidget);
+    expect(tester.getRect(find.byKey(const ValueKey<int>(0))), initialRect0);
+  });
+
+  testWidgets('zero-height item does not add double vertical spacing', (
+    tester,
+  ) async {
+    const heights = <double>[100, 140, 0, 80];
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: SizedBox(
+            width: 408,
+            height: 600,
+            child: CustomScrollView(
+              slivers: [
+                SliverMasonryGrid.builder(
+                  crossAxisCount: 2,
+                  mainAxisSpacing: 10,
+                  crossAxisSpacing: 8,
+                  itemCount: heights.length,
+                  itemBuilder: (context, index) => SizedBox(
+                    key: ValueKey<int>(index),
+                    height: heights[index],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+
+    final rect0 = tester.getRect(find.byKey(const ValueKey<int>(0)));
+    final rect3 = tester.getRect(find.byKey(const ValueKey<int>(3)));
+    expect(rect3.left, rect0.left);
+    expect(rect3.top, rect0.bottom + 10);
+  });
+}

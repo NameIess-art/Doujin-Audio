@@ -8,6 +8,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../app/theme/app_styles.dart';
 import '../../../app/state/app_runtime_providers.dart';
 import '../../../app/presentation/app_presentation_providers.dart';
+import '../../../app/presentation/element_action_menu.dart';
 import '../../../core/media/music_track.dart';
 import '../../../core/media/audio_detail.dart';
 import '../../../core/ui/visual_settings_providers.dart';
@@ -304,6 +305,7 @@ class RootFolderCardContent extends StatelessWidget {
     this.isPinned = false,
     this.index,
     this.trailingActions,
+    this.displayMode = WorkLibraryDisplayMode.list,
   });
 
   final String folderPath;
@@ -316,15 +318,23 @@ class RootFolderCardContent extends StatelessWidget {
   final bool isPinned;
   final int? index;
   final Widget? trailingActions;
+  final WorkLibraryDisplayMode displayMode;
 
   @override
   Widget build(BuildContext context) {
-    final cover = LibraryCoverThumbnail(
-      folderPath: folderPath,
-      width:
-          LibraryLikeCardMetrics.coverHeight *
-          LibraryLikeCardMetrics.coverAspectRatio,
-    );
+    double? cachedCoverWidth;
+    Widget? cachedCover;
+    Widget coverForWidth(double coverWidth) {
+      if (cachedCover != null && cachedCoverWidth == coverWidth) {
+        return cachedCover!;
+      }
+      cachedCoverWidth = coverWidth;
+      return cachedCover = LibraryCoverThumbnail(
+        folderPath: folderPath,
+        width: coverWidth,
+      );
+    }
+
     return AudioDetailWorkCardContent(
       title: folderName,
       path: folderPath,
@@ -334,7 +344,8 @@ class RootFolderCardContent extends StatelessWidget {
       detailLoading: detailLoading,
       index: index,
       trailingActions: trailingActions,
-      coverBuilder: (detail) {
+      displayMode: displayMode,
+      coverBuilder: (coverWidth, detail) {
         final i18n = ProviderScope.containerOf(
           context,
           listen: false,
@@ -343,7 +354,7 @@ class RootFolderCardContent extends StatelessWidget {
         return Stack(
           clipBehavior: Clip.none,
           children: [
-            cover,
+            coverForWidth(coverWidth),
             if (status != null)
               Positioned(
                 left: 4,
@@ -397,6 +408,7 @@ class AudioDetailWorkCardContent extends ConsumerWidget {
     required this.coverBuilder,
     this.index,
     this.trailingActions,
+    this.displayMode = WorkLibraryDisplayMode.list,
   });
 
   final String title;
@@ -406,9 +418,10 @@ class AudioDetailWorkCardContent extends ConsumerWidget {
   final AudioDetailTarget? detailTarget;
   final AudioDetail? detail;
   final bool detailLoading;
-  final Widget Function(AudioDetail? detail) coverBuilder;
+  final Widget Function(double coverWidth, AudioDetail? detail) coverBuilder;
   final int? index;
   final Widget? trailingActions;
+  final WorkLibraryDisplayMode displayMode;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -418,7 +431,7 @@ class AudioDetailWorkCardContent extends ConsumerWidget {
         : ref.watch(libraryDetailForTargetProvider(detailTarget!));
     final detail = detailState?.value ?? this.detail;
     final detailLoading = detailState?.isLoading ?? this.detailLoading;
-    final displayMode = useWorkTitle
+    final workNameDisplay = useWorkTitle
         ? ref.watch(workNameDisplayProvider)
         : null;
 
@@ -428,7 +441,7 @@ class AudioDetailWorkCardContent extends ConsumerWidget {
     ).read(appLanguageProviderInstanceProvider);
     return LibraryLikeMetadataWorkCardContent(
       title:
-          displayMode?.resolve(
+          workNameDisplay?.resolve(
             workTitle: detail?.workTitle,
             folderName: title,
           ) ??
@@ -442,9 +455,11 @@ class AudioDetailWorkCardContent extends ConsumerWidget {
       ratingLabel: i18n.tr('card_info_rating'),
       userRatingLabel: i18n.tr('work_user_rating'),
       reviewNoteLabel: i18n.tr('work_review_note'),
+      elementBuilder: ElementActionMenu.workCard,
       loading: detailLoading || detail == null,
       trailingActions: trailingActions,
-      coverBuilder: (_) => coverBuilder(detail),
+      displayMode: displayMode,
+      coverBuilder: (coverWidth) => coverBuilder(coverWidth, detail),
     );
   }
 }
@@ -460,6 +475,7 @@ class SingleAudioFileCardContent extends ConsumerWidget {
     this.detailLoading = false,
     this.detailTarget,
     this.trailingActions,
+    this.displayMode = WorkLibraryDisplayMode.list,
   });
 
   final String title;
@@ -470,6 +486,7 @@ class SingleAudioFileCardContent extends ConsumerWidget {
   final bool detailLoading;
   final AudioDetailTarget? detailTarget;
   final Widget? trailingActions;
+  final WorkLibraryDisplayMode displayMode;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -491,27 +508,9 @@ class SingleAudioFileCardContent extends ConsumerWidget {
         if (!detailLoading && detail != null) ...metadata.tags,
       ],
       builder: (context, translate, _) {
-        final lines = buildLibraryLikeInfoLines(
-          metadata: detailLoading
-              ? LibraryLikeInfoMetadata(workCode: metadata.workCode)
-              : LibraryLikeInfoMetadata(
-                  voiceActors: metadata.voiceActors,
-                  circleName: metadata.circleName,
-                  workCode: metadata.workCode,
-                  tags: metadata.tags.map(translate).toList(),
-                  releaseDate: metadata.releaseDate,
-                  rating: metadata.rating,
-                  userRating: metadata.userRating,
-                  hasReviewNote: metadata.hasReviewNote,
-                ),
-          voiceActorLabel: i18n.tr('card_info_voice_actors'),
-          circleLabel: i18n.tr('library_category_circles'),
-          tagsLabel: i18n.tr('library_category_tags'),
-          releaseDateLabel: i18n.tr('card_info_release_date'),
-          ratingLabel: i18n.tr('card_info_rating'),
-          userRatingLabel: i18n.tr('work_user_rating'),
-          reviewNoteLabel: i18n.tr('work_review_note'),
-        );
+        final resolvedMetadata = detailLoading
+            ? LibraryLikeInfoMetadata(workCode: metadata.workCode)
+            : metadata;
         final status = detail?.listenStatus;
         final pinLeading = AnimatedPadding(
           duration: MediaQuery.disableAnimationsOf(context)
@@ -539,32 +538,60 @@ class SingleAudioFileCardContent extends ConsumerWidget {
             ),
           ),
         );
+        final titleLeading = status == null
+            ? pinLeading
+            : Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  pinLeading,
+                  Padding(
+                    padding: const EdgeInsets.only(right: 6),
+                    child: WorkListenStatusBadge(
+                      status: status,
+                      label: i18n.tr(workListenStatusTranslationKey(status)),
+                    ),
+                  ),
+                ],
+              );
+        final translatedTitle = '${translate(parts.source)}${parts.suffix}';
         // The text content bounds the selection overlay inside lazy lists.
         return Stack(
           clipBehavior: Clip.none,
           children: [
-            LibraryLikeSingleAudioCardContent(
-              title: '${translate(parts.source)}${parts.suffix}',
-              lines: lines,
-              trailingActions: trailingActions,
-              titleLeading: status == null
-                  ? pinLeading
-                  : Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        pinLeading,
-                        Padding(
-                          padding: const EdgeInsets.only(right: 6),
-                          child: WorkListenStatusBadge(
-                            status: status,
-                            label: i18n.tr(
-                              workListenStatusTranslationKey(status),
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-            ),
+            if (displayMode == WorkLibraryDisplayMode.grid)
+              LibraryLikeSingleAudioGridCardContent(
+                title: translatedTitle,
+                metadata: resolvedMetadata,
+                voiceActorLabel: i18n.tr('card_info_voice_actors'),
+                circleLabel: i18n.tr('library_category_circles'),
+                tagsLabel: i18n.tr('library_category_tags'),
+                releaseDateLabel: i18n.tr('card_info_release_date'),
+                ratingLabel: i18n.tr('card_info_rating'),
+                userRatingLabel: i18n.tr('work_user_rating'),
+                reviewNoteLabel: i18n.tr('work_review_note'),
+                translateTag: translate,
+                elementBuilder: ElementActionMenu.workCard,
+                loading: detailLoading || detail == null,
+                titleLeading: titleLeading,
+              )
+            else
+              LibraryLikeSingleAudioCardContent(
+                title: translatedTitle,
+                lines: buildLibraryLikeInfoLines(
+                  metadata: resolvedMetadata,
+                  voiceActorLabel: i18n.tr('card_info_voice_actors'),
+                  circleLabel: i18n.tr('library_category_circles'),
+                  tagsLabel: i18n.tr('library_category_tags'),
+                  releaseDateLabel: i18n.tr('card_info_release_date'),
+                  ratingLabel: i18n.tr('card_info_rating'),
+                  userRatingLabel: i18n.tr('work_user_rating'),
+                  reviewNoteLabel: i18n.tr('work_review_note'),
+                  translateTag: translate,
+                ),
+                trailingActions: trailingActions,
+                titleLeading: titleLeading,
+                elementBuilder: ElementActionMenu.workCard,
+              ),
             Positioned(
               left: -2,
               bottom: -2,
@@ -592,6 +619,7 @@ class SingleMediaFileCardContent extends StatelessWidget {
     this.isPinned = false,
     this.index,
     this.trailingActions,
+    this.displayMode = WorkLibraryDisplayMode.list,
   });
 
   final MusicTrack track;
@@ -603,15 +631,23 @@ class SingleMediaFileCardContent extends StatelessWidget {
   final bool isPinned;
   final int? index;
   final Widget? trailingActions;
+  final WorkLibraryDisplayMode displayMode;
 
   @override
   Widget build(BuildContext context) {
-    final cover = LibraryTrackCoverThumbnail(
-      track: track,
-      width:
-          LibraryLikeCardMetrics.coverHeight *
-          LibraryLikeCardMetrics.coverAspectRatio,
-    );
+    double? cachedCoverWidth;
+    Widget? cachedCover;
+    Widget coverForWidth(double coverWidth) {
+      if (cachedCover != null && cachedCoverWidth == coverWidth) {
+        return cachedCover!;
+      }
+      cachedCoverWidth = coverWidth;
+      return cachedCover = LibraryTrackCoverThumbnail(
+        track: track,
+        width: coverWidth,
+      );
+    }
+
     return AudioDetailWorkCardContent(
       title: title,
       path: track.path,
@@ -621,7 +657,8 @@ class SingleMediaFileCardContent extends StatelessWidget {
       detailLoading: detailLoading,
       index: index,
       trailingActions: trailingActions,
-      coverBuilder: (detail) {
+      displayMode: displayMode,
+      coverBuilder: (coverWidth, detail) {
         final i18n = ProviderScope.containerOf(
           context,
           listen: false,
@@ -630,7 +667,7 @@ class SingleMediaFileCardContent extends StatelessWidget {
         return Stack(
           clipBehavior: Clip.none,
           children: [
-            cover,
+            coverForWidth(coverWidth),
             if (status != null)
               Positioned(
                 left: 4,

@@ -23,7 +23,7 @@ class AppBottomSheet {
     required WidgetBuilder builder,
     bool isScrollControlled = true,
     bool useRootNavigator = true,
-    bool? showDragHandle,
+    bool showDragHandle = true,
     bool enableDrag = true,
     bool isDismissible = true,
     Color? backgroundColor,
@@ -33,7 +33,6 @@ class AppBottomSheet {
     AnimationStyle? sheetAnimationStyle,
   }) {
     final isWindows = defaultTargetPlatform == TargetPlatform.windows;
-    final effectiveShowDragHandle = showDragHandle ?? !isWindows;
     final effectiveAnimationStyle = MediaQuery.disableAnimationsOf(context)
         ? AnimationStyle.noAnimation
         : sheetAnimationStyle ??
@@ -58,7 +57,7 @@ class AppBottomSheet {
         ),
         modalBarrierColor: Theme.of(context).bottomSheetTheme.modalBarrierColor,
         isScrollControlled: isScrollControlled,
-        showDragHandle: effectiveShowDragHandle,
+        showDragHandle: showDragHandle,
         enableDrag: enableDrag,
         isDismissible: isDismissible,
         sheetAnimationStyle: effectiveAnimationStyle,

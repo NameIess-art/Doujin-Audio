@@ -1455,6 +1455,43 @@ void registerAsmrAccountSyncTests({
     expect(controller.worksFor(AsmrCategoryType.history).first.id, 102);
   });
 
+  test('ASMR sync fills missing cover fields on a stored favorite', () async {
+    await resetPrefs();
+    final api = _FakeAsmrApiService();
+    final controller = createTestAsmrController(
+      preferencesStore: preferences,
+      apiService: api,
+      authService: AsmrAuthService(
+        apiService: api,
+        tokenStore: _MemoryAsmrTokenStore(),
+      ),
+      persistenceRepository: _FakeTestPersistenceRepository(
+        const <MusicTrack>[],
+      ),
+    );
+    addTearDown(controller.dispose);
+    await controller.initialize(defaultLanguage: AsmrContentLanguage.en);
+    await controller.toggleFavorite(_work(id: 105, title: 'Stored favorite'));
+    await controller.loginAsmrAccount('alice', 'password');
+    api.remoteReviewRecords.add(
+      AsmrReviewRecord.fromJson(const {
+        'id': 105,
+        'sourceId': 'RJ105',
+        'title': 'Remote favorite',
+        'progress': 'marked',
+        'thumbnailCoverUrl': 'https://cover/favorite-thumb.jpg',
+        'mainCoverUrl': 'https://cover/favorite-main.jpg',
+      }),
+    );
+
+    await controller.syncAsmrAccount(force: true);
+
+    final favorite = controller.worksFor(AsmrCategoryType.favorites).single;
+    expect(favorite.isFavorite, isTrue);
+    expect(favorite.thumbnailUrl, 'https://cover/favorite-thumb.jpg');
+    expect(favorite.mainCoverUrl, 'https://cover/favorite-main.jpg');
+  });
+
   test(
     'ASMR sync keeps local favorite first when remote timestamp lags',
     () async {

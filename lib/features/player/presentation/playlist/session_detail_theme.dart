@@ -1,5 +1,8 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:isolate';
+import 'dart:math' as math;
+import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
@@ -10,15 +13,33 @@ import '../../../../core/widgets/app_buttons.dart';
 import '../../../../core/cache/app_cache_service.dart';
 import '../../../../core/ui/ui_interaction_coordinator.dart';
 
+typedef SessionDetailCoverRevision = ({String scope, int epoch, int revision});
+
+typedef _CoverSeedKey = ({
+  String path,
+  SessionDetailCoverRevision revision,
+});
+
 typedef _CoverSchemeKey = ({
   String path,
-  ({String scope, int epoch, int revision}) revision,
+  SessionDetailCoverRevision revision,
   Brightness brightness,
   double contrast,
 });
 
+const int _kCoverExtractMaxDimension = 48;
+const int _kFallbackSeedArgb = 0xFF4285F4;
+
+final _coverSeedColors = <_CoverSeedKey, Color>{};
+final _pendingSeedColors = <_CoverSeedKey, Future<Color>>{};
 final _coverSchemes = <_CoverSchemeKey, ColorScheme>{};
 final _pendingCoverSchemes = <_CoverSchemeKey, Future<ColorScheme>>{};
+
+Color? _cachedCoverSeedColor(_CoverSeedKey key) {
+  final seed = _coverSeedColors.remove(key);
+  if (seed != null) _coverSeedColors[key] = seed;
+  return seed;
+}
 
 ColorScheme? _cachedCoverScheme(_CoverSchemeKey key) {
   final scheme = _coverSchemes.remove(key);
@@ -26,37 +47,255 @@ ColorScheme? _cachedCoverScheme(_CoverSchemeKey key) {
   return scheme;
 }
 
+ColorScheme _schemeFromSeedColor(
+  Color seedColor, {
+  required Brightness brightness,
+  required double contrast,
+}) => ColorScheme.fromSeed(
+  seedColor: seedColor,
+  brightness: brightness,
+  dynamicSchemeVariant: DynamicSchemeVariant.fidelity,
+  contrastLevel: contrast,
+);
+
+/// Extracts a dominant seed color from RGBA8888 bytes in a background isolate.
+int _selectSeedColorFromRgba(Uint8List rgba) {
+  final pixelCount = rgba.length >> 2;
+  if (pixelCount == 0) return _kFallbackSeedArgb;
+
+  final buckets = <int, List<int>>{};
+  var opaquePixels = 0;
+
+  for (var offset = 0; offset < rgba.length; offset += 4) {
+    final a = rgba[offset + 3];
+    if (a < 128) continue;
+    final r = rgba[offset];
+    final g = rgba[offset + 1];
+    final b = rgba[offset + 2];
+    opaquePixels++;
+    final key = ((r >> 3) << 10) | ((g >> 3) << 5) | (b >> 3);
+    final acc = buckets[key];
+    if (acc == null) {
+      buckets[key] = <int>[1, r, g, b];
+    } else {
+      acc[0] += 1;
+      acc[1] += r;
+      acc[2] += g;
+      acc[3] += b;
+    }
+  }
+
+  if (opaquePixels == 0 || buckets.isEmpty) {
+    return _kFallbackSeedArgb;
+  }
+
+  final huePopulation = List<int>.filled(360, 0);
+  final candidates = <({int argb, int count, int hue, double sat, double val})>[];
+  var dominantCount = -1;
+  var dominantArgb = _kFallbackSeedArgb;
+
+  for (final acc in buckets.values) {
+    final count = acc[0];
+    final r = (acc[1] + (count >> 1)) ~/ count;
+    final g = (acc[2] + (count >> 1)) ~/ count;
+    final b = (acc[3] + (count >> 1)) ~/ count;
+    final argb = 0xFF000000 | (r << 16) | (g << 8) | b;
+    if (count > dominantCount) {
+      dominantCount = count;
+      dominantArgb = argb;
+    }
+
+    final maxC = math.max(r, math.max(g, b));
+    final minC = math.min(r, math.min(g, b));
+    final delta = maxC - minC;
+    final val = maxC / 255.0;
+    final sat = maxC == 0 ? 0.0 : delta / maxC;
+    if (delta == 0) continue;
+
+    double hueDeg;
+    if (maxC == r) {
+      hueDeg = 60.0 * (((g - b) / delta) % 6.0);
+    } else if (maxC == g) {
+      hueDeg = 60.0 * (((b - r) / delta) + 2.0);
+    } else {
+      hueDeg = 60.0 * (((r - g) / delta) + 4.0);
+    }
+    if (hueDeg < 0) hueDeg += 360.0;
+    final hue = hueDeg.round() % 360;
+    if (sat >= 0.12 && val >= 0.12 && val <= 0.96) {
+      huePopulation[hue] += count;
+      candidates.add((
+        argb: argb,
+        count: count,
+        hue: hue,
+        sat: sat,
+        val: val,
+      ));
+    }
+  }
+
+  if (candidates.isEmpty) {
+    return dominantArgb;
+  }
+
+  var bestScore = -1.0;
+  var bestArgb = dominantArgb;
+  final invOpaque = 1.0 / opaquePixels;
+
+  for (final candidate in candidates) {
+    var excited = 0;
+    for (var offset = -14; offset <= 14; offset++) {
+      final h = (candidate.hue + offset + 360) % 360;
+      excited += huePopulation[h];
+    }
+    final hueShare = excited * invOpaque;
+    final bucketShare = candidate.count * invOpaque;
+    // Favor vibrant, readable mid-tone accents while respecting coverage.
+    final lightnessPenalty = (candidate.val - 0.58).abs();
+    final chromaScore = candidate.sat * (1.0 - lightnessPenalty * 0.55);
+    final score = hueShare * 68.0 + bucketShare * 12.0 + chromaScore * 20.0;
+    if (score > bestScore) {
+      bestScore = score;
+      bestArgb = candidate.argb;
+    }
+  }
+
+  return bestArgb;
+}
+
+Future<Color> _loadCoverSeedColor(_CoverSeedKey key) {
+  final cached = _cachedCoverSeedColor(key);
+  if (cached != null) return SynchronousFuture(cached);
+  return _pendingSeedColors.putIfAbsent(key, () async {
+    final lease = AppCacheService.protectPaths([key.path]);
+    ui.ImmutableBuffer? buffer;
+    ui.ImageDescriptor? descriptor;
+    ui.Codec? codec;
+    ui.Image? image;
+    try {
+      // Read directly from disk rather than PaintingBinding.imageCache so
+      // manual artwork replacement at the same path always reads fresh bytes
+      // without touching the displayed cover's cache or running an extra GPU
+      // PictureRecorder pass on the UI thread.
+      buffer = await ui.ImmutableBuffer.fromFilePath(key.path);
+      descriptor = await ui.ImageDescriptor.encoded(buffer);
+      final srcW = descriptor.width;
+      final srcH = descriptor.height;
+      int? targetW;
+      int? targetH;
+      if (srcW > _kCoverExtractMaxDimension ||
+          srcH > _kCoverExtractMaxDimension) {
+        if (srcW >= srcH) {
+          targetW = _kCoverExtractMaxDimension;
+          targetH = math.max(
+            1,
+            (srcH * _kCoverExtractMaxDimension / srcW).round(),
+          );
+        } else {
+          targetH = _kCoverExtractMaxDimension;
+          targetW = math.max(
+            1,
+            (srcW * _kCoverExtractMaxDimension / srcH).round(),
+          );
+        }
+      }
+      codec = await descriptor.instantiateCodec(
+        targetWidth: targetW,
+        targetHeight: targetH,
+      );
+      final frame = await codec.getNextFrame();
+      image = frame.image;
+      final byteData = await image.toByteData();
+      image.dispose();
+      image = null;
+      if (byteData == null) {
+        throw const FileSystemException('Unable to read cover pixels');
+      }
+      final rgba = Uint8List.fromList(
+        byteData.buffer.asUint8List(
+          byteData.offsetInBytes,
+          byteData.lengthInBytes,
+        ),
+      );
+      final seedArgb = await Isolate.run(
+        () => _selectSeedColorFromRgba(rgba),
+      );
+      final seedColor = Color(seedArgb);
+      _coverSeedColors[key] = seedColor;
+      if (_coverSeedColors.length > 64) {
+        _coverSeedColors.remove(_coverSeedColors.keys.first);
+      }
+      return seedColor;
+    } finally {
+      image?.dispose();
+      codec?.dispose();
+      descriptor?.dispose();
+      buffer?.dispose();
+      lease.release();
+      unawaited(_pendingSeedColors.remove(key));
+    }
+  });
+}
+
 Future<ColorScheme> _loadCoverScheme(_CoverSchemeKey key) {
   final cached = _cachedCoverScheme(key);
   if (cached != null) return SynchronousFuture(cached);
+  final seedKey = (path: key.path, revision: key.revision);
+  final cachedSeed = _cachedCoverSeedColor(seedKey);
+  if (cachedSeed != null) {
+    final scheme = _schemeFromSeedColor(
+      cachedSeed,
+      brightness: key.brightness,
+      contrast: key.contrast,
+    );
+    _storeCoverScheme(key, scheme);
+    return SynchronousFuture(scheme);
+  }
   return _pendingCoverSchemes.putIfAbsent(key, () async {
-    final lease = AppCacheService.protectPaths([key.path]);
     try {
-      final provider = ResizeImage(
-        FileImage(File(key.path)),
-        width: 112,
-        height: 112,
-        policy: ResizeImagePolicy.fit,
-      );
-      // Manual artwork can replace bytes at the same path. Invalidate only the
-      // small extraction image, leaving the displayed cover's cache untouched.
-      await provider.evict();
-      final scheme = await ColorScheme.fromImageProvider(
-        provider: provider,
+      final seedColor = await _loadCoverSeedColor(seedKey);
+      final scheme = _schemeFromSeedColor(
+        seedColor,
         brightness: key.brightness,
-        dynamicSchemeVariant: DynamicSchemeVariant.fidelity,
-        contrastLevel: key.contrast,
+        contrast: key.contrast,
       );
-      _coverSchemes[key] = scheme;
-      if (_coverSchemes.length > 32) {
-        _coverSchemes.remove(_coverSchemes.keys.first);
-      }
+      _storeCoverScheme(key, scheme);
       return scheme;
     } finally {
-      lease.release();
       unawaited(_pendingCoverSchemes.remove(key));
     }
   });
+}
+
+void _storeCoverScheme(_CoverSchemeKey key, ColorScheme scheme) {
+  _coverSchemes.remove(key);
+  _coverSchemes[key] = scheme;
+  if (_coverSchemes.length > 32) {
+    _coverSchemes.remove(_coverSchemes.keys.first);
+  }
+}
+
+/// Prewarms a cover's detail palette off the main thread during idle time so
+/// the first frame of playback detail opens with its final theme already warm.
+Future<void> prewarmSessionDetailCoverPalette({
+  required String coverPath,
+  required SessionDetailCoverRevision coverRevision,
+  required Brightness brightness,
+  required double contrast,
+}) async {
+  if (coverPath.isEmpty) return;
+  final key = (
+    path: coverPath,
+    revision: coverRevision,
+    brightness: brightness,
+    contrast: contrast,
+  );
+  if (_cachedCoverScheme(key) != null) return;
+  try {
+    await _loadCoverScheme(key);
+  } on Exception {
+    // Prewarm failures are non-fatal; detail falls back when opened.
+  }
 }
 
 /// Shares artwork colors without owning artwork discovery or playback state.
@@ -89,8 +328,8 @@ class _SessionDetailThemeState extends State<SessionDetailTheme>
   ColorScheme? _scheme;
   (Brightness, double)? _appearance;
   (ThemeData, ColorScheme?, int?)? _themeInputs;
-  ThemeDataTween? _themeTween;
-  (ThemeDataTween, double, ThemeData)? _displayedTheme;
+  _SessionDetailThemeTween? _themeTween;
+  (_SessionDetailThemeTween, double, ThemeData)? _displayedTheme;
   late final AnimationController _themeController;
   late final CurvedAnimation _themeProgress;
   int _request = 0;
@@ -189,6 +428,22 @@ class _SessionDetailThemeState extends State<SessionDetailTheme>
     if (cached != null) {
       _scheme = cached;
       _snap = true;
+    } else if (path != null) {
+      final cachedSeed = _cachedCoverSeedColor((
+        path: path,
+        revision: widget.coverRevision,
+      ));
+      if (cachedSeed != null) {
+        final key = _keyFor(path);
+        final scheme = _schemeFromSeedColor(
+          cachedSeed,
+          brightness: key.brightness,
+          contrast: key.contrast,
+        );
+        _storeCoverScheme(key, scheme);
+        _scheme = scheme;
+        _snap = true;
+      }
     }
     final future = widget.coverPathFuture;
     final revision = widget.coverRevision;
@@ -295,7 +550,11 @@ class _SessionDetailThemeState extends State<SessionDetailTheme>
           ? createPlaybackQueueSessionDetailTheme(base, Color(queueColor))
           : base;
       final current = _themeTween == null ? target : _currentTheme();
-      _themeTween = ThemeDataTween(begin: current, end: target);
+      _themeTween = _SessionDetailThemeTween(
+        base: base,
+        begin: current,
+        end: target,
+      );
       if (snap) {
         _themeController.value = 1;
       } else {
@@ -310,6 +569,42 @@ class _SessionDetailThemeState extends State<SessionDetailTheme>
       builder: (context, child) => Theme(data: _currentTheme(), child: child!),
       child: widget.child,
     );
+  }
+}
+
+class _SessionDetailThemeTween {
+  _SessionDetailThemeTween({
+    required this.base,
+    required this.begin,
+    required this.end,
+  });
+
+  // Quantize intermediate theme frames so high-refresh displays keep a smooth
+  // ~32fps color fade without rebuilding the entire detail subtree 45+ times.
+  static const int _interpolationSteps = 12;
+
+  final ThemeData base;
+  final ThemeData begin;
+  final ThemeData end;
+  int? _cachedStep;
+  ThemeData? _cachedTheme;
+
+  ThemeData evaluate(Animation<double> animation) {
+    final t = animation.value;
+    if (t <= 0.0) return begin;
+    if (t >= 1.0) return end;
+    if (begin.colorScheme == end.colorScheme) return end;
+    final step = (t * _interpolationSteps).round();
+    if (step <= 0) return begin;
+    if (step >= _interpolationSteps) return end;
+    if (_cachedStep == step && _cachedTheme != null) return _cachedTheme!;
+    final scheme = ColorScheme.lerp(
+      begin.colorScheme,
+      end.colorScheme,
+      step / _interpolationSteps,
+    );
+    _cachedStep = step;
+    return _cachedTheme = _applyDetailColorScheme(base, scheme);
   }
 }
 

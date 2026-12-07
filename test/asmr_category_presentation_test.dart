@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:doujin_audio/core/app_language.dart';
 import 'package:doujin_audio/core/immutable_collections.dart';
 import 'package:doujin_audio/core/ui/ui_interaction_coordinator.dart';
+import 'package:doujin_audio/core/ui/visual_settings_providers.dart';
 import 'package:doujin_audio/core/widgets/app_feedback.dart';
 import 'package:doujin_audio/core/widgets/app_transitions.dart';
 import 'package:doujin_audio/core/widgets/app_search_page.dart';
@@ -23,8 +24,10 @@ import 'package:doujin_audio/features/library/application/cover_artwork_cache_se
 import 'package:doujin_audio/features/library/application/library_service.dart';
 import 'package:doujin_audio/features/asmr/presentation/asmr_providers.dart';
 import 'package:doujin_audio/features/asmr/presentation/asmr_tab.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/gestures.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -99,6 +102,194 @@ void main() {
       await tester.pumpWidget(const SizedBox.shrink());
     },
   );
+
+  testWidgets(
+    'online favorites load a DLsite cover when ASMR.ONE covers are unavailable',
+    (tester) async {
+      const thumbnail = 'https://api.asmr-300.com/api/cover/7.jpg?type=240x240';
+      const main = 'https://api.asmr-300.com/api/cover/7.jpg?type=main';
+      const dlsite =
+          'https://img.dlsite.jp/modpub/images2/work/doujin/'
+          'RJ001000/RJ000007_img_main.jpg';
+      final requested = <String>[];
+      final service = LibraryService();
+      final cache = CoverArtworkCacheService(
+        libraryService: service,
+        remoteCoverDownloader: (url) async {
+          requested.add(url);
+          return url == dlsite ? 'assets/icons/app_mark_light.png' : null;
+        },
+      );
+      final controller = _PresentationController(createTestAsmrServices());
+      final fixture = AppRuntimeWidgetTestFixture(
+        coverArtworkCacheService: cache,
+      );
+      addTearDown(service.dispose);
+      addTearDown(controller.dispose);
+      addTearDown(fixture.dispose);
+      await tester.pumpWidget(
+        fixture.build(
+          const AsmrTab(),
+          overrides: [
+            asmrLibraryControllerProvider.overrideWithValue(controller),
+          ],
+        ),
+      );
+      await pumpUntilFound(tester, find.text('Published work'));
+
+      controller.publishedWorks = [
+        AsmrWork.fromJson(const {
+          'id': 7,
+          'source_id': 'RJ000007',
+          'source_type': 'DLSITE',
+          'title': 'Stored favorite',
+          'isFavorite': true,
+        }),
+      ];
+      tester
+          .widget<HeaderSegmentedCategoryBar<AsmrCategoryType>>(
+            find.byType(HeaderSegmentedCategoryBar<AsmrCategoryType>),
+          )
+          .onSelected(AsmrCategoryType.favorites);
+
+      final favoriteCover = find.descendant(
+        of: find.byKey(const PageStorageKey(AsmrCategoryType.favorites)),
+        matching: find.byType(RetryingFileImage),
+      );
+      await pumpUntilFound(tester, favoriteCover);
+      final decodedImage = find.descendant(
+        of: favoriteCover,
+        matching: find.byWidgetPredicate(
+          (widget) => widget is RawImage && widget.image != null,
+        ),
+      );
+      await pumpUntilFound(tester, decodedImage);
+      expect(requested, [
+        thumbnail,
+        main,
+        'https://api.asmr-200.com/api/cover/7.jpg?type=240x240',
+        'https://api.asmr-200.com/api/cover/7.jpg?type=main',
+        dlsite,
+      ]);
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+    variant: const TargetPlatformVariant({
+      TargetPlatform.android,
+      TargetPlatform.windows,
+    }),
+  );
+
+  for (final mode in WorkLibraryDisplayMode.values) {
+    testWidgets(
+      'online work metadata uses platform gestures before ${mode.name} card selection',
+      (tester) async {
+        final controller = _PresentationController(createTestAsmrServices())
+          ..publishedWorks = [
+            AsmrWork.fromJson(const {
+              'id': 1,
+              'title': 'Work with two tags',
+              'tags': ['First', 'Second'],
+            }),
+          ];
+        final fixture = AppRuntimeWidgetTestFixture(
+          configureSettingsRepository: (settings) {
+            settings.workLibraryDisplayMode = mode;
+            settings.syncSlice(isInitialized: true);
+          },
+        );
+        addTearDown(controller.dispose);
+        addTearDown(fixture.dispose);
+        final copied = <String>[];
+        final messenger = tester.binding.defaultBinaryMessenger;
+        messenger.setMockMethodCallHandler(
+          SystemChannels.platform,
+          (call) async {
+            if (call.method == 'Clipboard.setData') {
+              copied.add(call.arguments['text'] as String);
+            }
+            return null;
+          },
+        );
+        addTearDown(
+          () => messenger.setMockMethodCallHandler(
+            SystemChannels.platform,
+            null,
+          ),
+        );
+        await tester.pumpWidget(
+          fixture.build(
+            const AsmrTab(),
+            overrides: [
+              asmrLibraryControllerProvider.overrideWithValue(controller),
+            ],
+          ),
+        );
+        final title = find.text('Work with two tags');
+        await pumpUntilFound(tester, title);
+        await tester.pumpAndSettle();
+        final card = find.ancestor(
+          of: title,
+          matching: find.byType(SwipeRevealCard),
+        );
+        bool cardActionsEnabled() =>
+            tester.widget<SwipeRevealCard>(card).enabled;
+        final isWindows = defaultTargetPlatform == TargetPlatform.windows;
+        final pointer = isWindows
+            ? PointerDeviceKind.mouse
+            : PointerDeviceKind.touch;
+
+        if (isWindows) {
+          await tester.tap(find.text('#First'), kind: pointer);
+          final detail = find.byType(WorkDetailPage);
+          await pumpUntilFound(tester, detail);
+          expect(find.text('Search locally'), findsNothing);
+          Navigator.of(tester.element(detail)).pop();
+          await pumpUntilNotFound(tester, detail);
+          await tester.pumpAndSettle();
+        }
+
+        for (final tag in ['First', 'Second']) {
+          final element = find.text('#$tag');
+          if (isWindows) {
+            await tester.tap(
+              element,
+              kind: pointer,
+              buttons: kSecondaryMouseButton,
+            );
+          } else {
+            await tester.longPress(element, kind: pointer);
+          }
+          await tester.pumpAndSettle();
+
+          expect(find.text('Search online'), findsOneWidget);
+          expect(find.text('Search locally'), findsOneWidget);
+          expect(cardActionsEnabled(), isTrue);
+          await tester.tap(find.text('Copy'));
+          await tester.pumpAndSettle();
+        }
+        expect(copied, ['First', 'Second']);
+
+        final selectionTarget = isWindows
+            ? find.text('#Second')
+            : mode == WorkLibraryDisplayMode.list
+            ? find.descendant(
+                of: card,
+                matching: find.byIcon(Icons.local_offer_rounded),
+              )
+            : title;
+        await tester.longPress(selectionTarget, kind: pointer);
+        await tester.pumpAndSettle();
+
+        expect(find.text('Search locally'), findsNothing);
+        expect(cardActionsEnabled(), isFalse);
+        await tester.pumpWidget(const SizedBox.shrink());
+      },
+      variant: const TargetPlatformVariant({
+        TargetPlatform.android,
+        TargetPlatform.windows,
+      }),
+    );
+  }
 
   Widget pageStack(ValueNotifier<int> activeTab) =>
       AppFadeThroughIndexedStack.lazy(

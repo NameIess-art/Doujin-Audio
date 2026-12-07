@@ -7,6 +7,7 @@ import '../../../core/media/audio_detail.dart';
 import '../../../core/media/music_track.dart';
 import '../../../core/media/natural_sort.dart';
 import '../../../core/media/path_matcher.dart';
+import 'asmr_media_sources.dart';
 
 export '../../../core/media/audio_detail.dart' show WorkListenStatus;
 
@@ -517,7 +518,21 @@ class AsmrWork {
     final preferred = resourceFor(AsmrCatalogSource.asmrOne) != null
         ? this
         : other;
-    final merged = preferred.mergeResources([...resources, ...other.resources]);
+    final alternate = identical(preferred, this) ? other : this;
+    var merged = preferred.mergeResources([...resources, ...other.resources]);
+    final cover = _missingCoverFrom(merged.coverUrl, alternate.coverUrl);
+    final thumbnail = _missingCoverFrom(
+      merged.thumbnailUrl,
+      alternate.thumbnailUrl,
+    );
+    final main = _missingCoverFrom(merged.mainCoverUrl, alternate.mainCoverUrl);
+    if (cover != null || thumbnail != null || main != null) {
+      merged = merged.copyWith(
+        coverUrl: cover,
+        thumbnailUrl: thumbnail,
+        mainCoverUrl: main,
+      );
+    }
     final AsmrWork reviewSource;
     if (!hasUserReview && !other.hasUserReview) {
       final favorite = isFavorite || other.isFavorite;
@@ -560,6 +575,9 @@ class AsmrWork {
     );
   }
 
+  static String? _missingCoverFrom(String current, String alternate) =>
+      current.trim().isEmpty && alternate.trim().isNotEmpty ? alternate : null;
+
   String get preferredCoverUrl {
     for (final url in <String>[mainCoverUrl, coverUrl, thumbnailUrl]) {
       final trimmed = url.trim();
@@ -568,9 +586,49 @@ class AsmrWork {
     return '';
   }
 
+  late final List<String> browseCoverUrls = _browseCoverUrls();
+
+  List<String> _browseCoverUrls() {
+    final urls = <String>{
+      thumbnailUrl.trim(),
+      mainCoverUrl.trim(),
+      coverUrl.trim(),
+    }..remove('');
+    if (urls.isNotEmpty) return List.unmodifiable(urls);
+
+    final one = resourceFor(AsmrCatalogSource.asmrOne);
+    if (one == null || one.id <= 0 || workCode.isEmpty) return const [];
+    final dlsiteUrl = sourceType.toUpperCase() == 'DLSITE'
+        ? _dlsiteMainCoverUrl()
+        : null;
+    // Stored account records can have a work ID without any cover metadata.
+    return List.unmodifiable([
+      for (final domain in asmrApiDomains.take(2)) ...[
+        '$domain/api/cover/${one.id}.jpg?type=240x240',
+        '$domain/api/cover/${one.id}.jpg?type=main',
+      ],
+      ?dlsiteUrl,
+    ]);
+  }
+
+  String? _dlsiteMainCoverUrl() {
+    final code = rjCode;
+    if (code.isEmpty) return null;
+    final digits = code.substring(2);
+    final number = int.tryParse(digits);
+    if (number == null || number <= 0) return null;
+    final group = ((number - 1) ~/ 1000 + 1) * 1000;
+    final directory = 'RJ${group.toString().padLeft(digits.length, '0')}';
+    return 'https://img.dlsite.jp/modpub/images2/work/doujin/'
+        '$directory/${code}_img_main.jpg';
+  }
+
   AsmrWork copyWith({
     bool? isFavorite,
     List<AsmrWorkResource>? resources,
+    String? coverUrl,
+    String? thumbnailUrl,
+    String? mainCoverUrl,
     WorkListenStatus? listenStatus,
     bool clearListenStatus = false,
     int? userRating,
@@ -603,9 +661,9 @@ class AsmrWork {
       sourceId: sourceId,
       sourceType: sourceType,
       sourceUrl: sourceUrl,
-      coverUrl: coverUrl,
-      thumbnailUrl: thumbnailUrl,
-      mainCoverUrl: mainCoverUrl,
+      coverUrl: coverUrl ?? this.coverUrl,
+      thumbnailUrl: thumbnailUrl ?? this.thumbnailUrl,
+      mainCoverUrl: mainCoverUrl ?? this.mainCoverUrl,
       releaseDate: releaseDate,
       createDate: createDate,
       duration: duration,

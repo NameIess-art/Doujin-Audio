@@ -567,30 +567,21 @@ class _TimelineSubtitleViewState extends State<TimelineSubtitleView> {
 
   double _measureCueExtent(
     SubtitleCue cue, {
+    required TextPainter painter,
     required double textWidth,
     required TextStyle textStyle,
-    required TextDirection textDirection,
-    required TextScaler textScaler,
   }) {
     assert(() {
       debugMeasuredCueCount++;
       return true;
     }());
-    final painter = TextPainter(
-      text: TextSpan(text: cue.text, style: textStyle),
-      textAlign: TextAlign.center,
-      textDirection: textDirection,
-      textScaler: textScaler,
+    painter
+      ..text = TextSpan(text: cue.text, style: textStyle)
+      ..layout(maxWidth: textWidth);
+    return max(
+      _minimumItemExtent,
+      (painter.height * 1.03) + (_textVerticalPadding * 2),
     );
-    try {
-      painter.layout(maxWidth: textWidth);
-      return max(
-        _minimumItemExtent,
-        (painter.height * 1.03) + (_textVerticalPadding * 2),
-      );
-    } finally {
-      painter.dispose();
-    }
   }
 
   void _updateLayoutMetrics(
@@ -810,19 +801,28 @@ class _TimelineSubtitleViewState extends State<TimelineSubtitleView> {
               ? _itemCenters[_focusedIndex - previous.$2]
               : null;
           _layoutSignature = layoutSignature;
-          final itemExtents = <double>[
-            for (var index = _windowStart; index < _windowEnd; index++)
-              if (canReuse && index >= previous.$2 && index < previous.$3)
-                _itemExtents[index - previous.$2]
-              else
-                _measureCueExtent(
-                  widget.cues[index],
-                  textWidth: textWidth,
-                  textStyle: metricsStyle,
-                  textDirection: textDirection,
-                  textScaler: textScaler,
-                ),
-          ];
+          TextPainter? sharedPainter;
+          final List<double> itemExtents;
+          try {
+            itemExtents = <double>[
+              for (var index = _windowStart; index < _windowEnd; index++)
+                if (canReuse && index >= previous.$2 && index < previous.$3)
+                  _itemExtents[index - previous.$2]
+                else
+                  _measureCueExtent(
+                    widget.cues[index],
+                    painter: sharedPainter ??= TextPainter(
+                      textAlign: TextAlign.center,
+                      textDirection: textDirection,
+                      textScaler: textScaler,
+                    ),
+                    textWidth: textWidth,
+                    textStyle: metricsStyle,
+                  ),
+            ];
+          } finally {
+            sharedPainter?.dispose();
+          }
           _updateLayoutMetrics(itemExtents, availableHeight: availableHeight);
           if (previousCenter != null &&
               _scrollController.hasClients &&

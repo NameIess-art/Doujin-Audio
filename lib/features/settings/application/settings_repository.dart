@@ -88,6 +88,7 @@ class SettingsRepository {
   bool showAsmrOne = true;
   bool showMyPage = true;
   WorkNameDisplay workNameDisplay = WorkNameDisplay.workTitle;
+  WorkLibraryDisplayMode workLibraryDisplayMode = WorkLibraryDisplayMode.list;
   ListeningChartStyle listeningChartStyle = ListeningChartStyle.bar;
   StartupPage startupPage = StartupPage.library;
   CoverImageResolution coverImageResolution = CoverImageResolution.balanced;
@@ -194,6 +195,10 @@ class SettingsRepository {
       workNameDisplay = WorkNameDisplay.values.firstWhere(
         (value) => value.name == playback['workNameDisplay'],
         orElse: () => WorkNameDisplay.workTitle,
+      );
+      workLibraryDisplayMode = WorkLibraryDisplayMode.values.firstWhere(
+        (value) => value.name == playback['workLibraryDisplayMode'],
+        orElse: () => WorkLibraryDisplayMode.list,
       );
       listeningChartStyle = ListeningChartStyle.values.firstWhere(
         (value) => value.name == playback['listeningChartStyle'],
@@ -331,6 +336,7 @@ class SettingsRepository {
         'showAsmrOne': showAsmrOne,
         'showMyPage': showMyPage,
         'workNameDisplay': workNameDisplay.name,
+        'workLibraryDisplayMode': workLibraryDisplayMode.name,
         'listeningChartStyle': listeningChartStyle.name,
         'coverImageResolution': coverImageResolution.name,
         'preferEmbeddedCover': preferEmbeddedCover,
@@ -837,6 +843,12 @@ class SettingsRepository {
     update: () => workNameDisplay = mode,
   );
 
+  Future<void> setWorkLibraryDisplayMode(WorkLibraryDisplayMode mode) =>
+      _setValue(
+        unchanged: () => workLibraryDisplayMode == mode,
+        update: () => workLibraryDisplayMode = mode,
+      );
+
   Future<void> setListeningChartStyle(ListeningChartStyle style) => _setValue(
     unchanged: () => listeningChartStyle == style,
     update: () => listeningChartStyle = style,
@@ -1030,6 +1042,7 @@ class SettingsRepository {
     showAsmrOne = snapshot.showAsmrOne;
     showMyPage = snapshot.showMyPage;
     workNameDisplay = snapshot.workNameDisplay;
+    workLibraryDisplayMode = snapshot.workLibraryDisplayMode;
     listeningChartStyle = snapshot.listeningChartStyle;
     startupPage = snapshot.startupPage;
     coverImageResolution = snapshot.coverImageResolution;
@@ -1079,6 +1092,7 @@ class SettingsRepository {
     showAsmrOne = true;
     showMyPage = true;
     workNameDisplay = WorkNameDisplay.workTitle;
+    workLibraryDisplayMode = WorkLibraryDisplayMode.list;
     listeningChartStyle = ListeningChartStyle.bar;
     startupPage = StartupPage.library;
     coverImageResolution = CoverImageResolution.balanced;
@@ -1174,6 +1188,7 @@ class SettingsRepository {
       showAsmrOne: showAsmrOne,
       showMyPage: showMyPage,
       workNameDisplay: workNameDisplay,
+      workLibraryDisplayMode: workLibraryDisplayMode,
       listeningChartStyle: listeningChartStyle,
       startupPage: startupPage,
       coverImageResolution: coverImageResolution,

@@ -427,10 +427,13 @@ void main() {
       await tester.pump(const Duration(seconds: 1));
       await tester.pumpAndSettle();
       final navigation = tester.element(find.byType(DesktopMainNavigation));
+      final sidebar = find.byType(DesktopMainNavigation);
       final content = find.byKey(const ValueKey('main_content_region'));
       expect(tester.getSize(content).width, 1020);
       await tester.tap(find.byIcon(Icons.menu_open_rounded));
       await tester.pump();
+      expect(tester.getSize(sidebar).width, closeTo(260, 0.01));
+      expect(tester.getSize(content).width, closeTo(1020, 0.01));
 
       var navigationBuilds = 0;
       final previous = debugOnRebuildDirtyWidget;
@@ -439,15 +442,22 @@ void main() {
         if (identical(element, navigation)) navigationBuilds++;
       };
       addTearDown(() => debugOnRebuildDirtyWidget = previous);
+      var previousContentWidth = tester.getSize(content).width;
       for (var frame = 0; frame < 6; frame++) {
         await tester.pump(const Duration(milliseconds: 16));
+        final sidebarRect = tester.getRect(sidebar);
+        final contentRect = tester.getRect(content);
+        expect(contentRect.left, closeTo(sidebarRect.right, 0.01));
+        expect(contentRect.width, closeTo(1280 - sidebarRect.width, 0.01));
+        expect(contentRect.width, greaterThan(previousContentWidth));
+        previousContentWidth = contentRect.width;
       }
-      final movingContentWidth = tester.getSize(content).width;
-      expect(movingContentWidth, 1200);
+      expect(previousContentWidth, inExclusiveRange(1020, 1200));
       expect(navigationBuilds, 0);
       debugOnRebuildDirtyWidget = previous;
       await tester.pumpAndSettle();
-      expect(tester.getSize(content).width, 1200);
+      expect(tester.getSize(sidebar).width, closeTo(80, 0.01));
+      expect(tester.getSize(content).width, closeTo(1200, 0.01));
       expect(tester.takeException(), isNull);
       await tester.pumpWidget(const SizedBox.shrink());
     },

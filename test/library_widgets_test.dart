@@ -713,6 +713,7 @@ void main() {
     bool selecting = false,
     Set<String> selected = const {},
     ValueChanged<LibraryNode>? toggle,
+    ValueChanged<LibraryNode>? hold,
   }) => BrowsePageScroll(
     pageKey: 'library',
     controller: scroll,
@@ -729,7 +730,7 @@ void main() {
       physics: null,
       loadFolder: (_) async => null,
       currentStructureRevision: () => revision,
-      onLongPress: (_) {},
+      onLongPress: hold ?? (_) {},
       onToggleSelect: toggle ?? (_) {},
     ),
   );
@@ -738,6 +739,75 @@ void main() {
     (widget) =>
         widget is AnimatedReorderItem &&
         widget.id == PathMatcher.equivalenceKey(path),
+  );
+
+  testWidgets(
+    'local work separates voice actor long presses from the gap between actors',
+    (tester) async {
+      final fixture = AppRuntimeWidgetTestFixture(
+        coverArtworkCacheService: _NoCoverArtworkCacheService(),
+      );
+      final scroll = ScrollController();
+      addTearDown(fixture.dispose);
+      addTearDown(scroll.dispose);
+      final folder = FolderNode('Work with voices', '/library/voices');
+      final held = <LibraryNode>[];
+      await tester.pumpWidget(
+        fixture.build(
+          libraryRows(fixture, [folder], scroll, hold: held.add),
+          overrides: [
+            libraryDetailForTargetProvider.overrideWith(
+              (ref, target) async => AudioDetail.empty(target).copyWith(
+                voiceActors: ['Voice One', 'Voice Two'],
+              ),
+            ),
+          ],
+        ),
+      );
+      final first = find.text('Voice One');
+      final second = find.text('Voice Two');
+      await pumpUntilFound(tester, second);
+      final firstBounds = tester.getRect(first);
+      final secondBounds = tester.getRect(second);
+      expect(secondBounds.left, greaterThan(firstBounds.right));
+
+      final isWindows = defaultTargetPlatform == TargetPlatform.windows;
+      if (isWindows) {
+        await tester.tap(
+          second,
+          kind: PointerDeviceKind.mouse,
+          buttons: kSecondaryMouseButton,
+        );
+      } else {
+        await tester.longPress(second);
+      }
+      await tester.pumpAndSettle();
+      final copy = find.text('Copy');
+      expect(copy, findsOneWidget);
+      expect(held, isEmpty);
+      await tester.tapAt(
+        tester.getBottomRight(find.byType(Scaffold).first) -
+            const Offset(10, 10),
+      );
+      await tester.pumpAndSettle();
+
+      final gap = Offset(
+        (firstBounds.right + secondBounds.left) / 2,
+        firstBounds.center.dy,
+      );
+      await tester.longPressAt(
+        gap,
+        kind: isWindows ? PointerDeviceKind.mouse : PointerDeviceKind.touch,
+      );
+      await tester.pumpAndSettle();
+      expect(copy, findsNothing);
+      expect(held, [folder]);
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+    variant: const TargetPlatformVariant({
+      TargetPlatform.android,
+      TargetPlatform.windows,
+    }),
   );
 
   for (final platform in [TargetPlatform.android, TargetPlatform.windows]) {

@@ -146,9 +146,6 @@ class DataSupportFileService {
     inspection: inspection,
   );
 
-  Future<BackupInspectionResult?> inspectBackupFile(PlatformFile selected) =>
-      withBackupFilePath(selected, _backupService.inspectBackup);
-
   Future<BackupValidationResult?> stageBackupFile(PlatformFile selected) =>
       withBackupFilePath(selected, stageRestorePath);
 

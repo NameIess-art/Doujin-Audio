@@ -33,9 +33,6 @@ class LibraryHeaderState {
   final double? operationProgress;
   final Object? operationError;
 
-  bool get hasWatchedSources =>
-      watchedFolderCount > 0 || watchedLibraryCount > 0;
-
   @override
   bool operator ==(Object other) {
     return other is LibraryHeaderState &&

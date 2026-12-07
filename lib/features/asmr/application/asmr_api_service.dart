@@ -775,12 +775,6 @@ class AsmrApiException extends HttpException {
 
   bool get isServerError => statusCode >= 500 && statusCode <= 599;
 
-  bool get isAsmrOneOrigin =>
-      source == AsmrCatalogSource.asmrOne ||
-      (source == null &&
-          uri != null &&
-          AsmrApiService.isOfficialMediaUrl(uri.toString()));
-
   static bool isAuthenticationError(Object error) =>
       error is AsmrApiException && error.isAuthenticationFailure;
 

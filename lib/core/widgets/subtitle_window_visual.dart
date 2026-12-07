@@ -9,30 +9,6 @@ abstract interface class SubtitleWindowVisualStyle {
   double get fontSize;
 }
 
-class SubtitleWindowStyle implements SubtitleWindowVisualStyle {
-  const SubtitleWindowStyle({
-    this.fontFamily = '',
-    this.fontColor,
-    this.backgroundOpacity = 0.2,
-    this.backgroundColor,
-    this.borderDepth = 0.5,
-    this.fontSize = 16,
-  });
-
-  @override
-  final String fontFamily;
-  @override
-  final Color? fontColor;
-  @override
-  final double backgroundOpacity;
-  @override
-  final Color? backgroundColor;
-  @override
-  final double borderDepth;
-  @override
-  final double fontSize;
-}
-
 class SubtitleWindowVisual extends StatelessWidget {
   const SubtitleWindowVisual({
     super.key,

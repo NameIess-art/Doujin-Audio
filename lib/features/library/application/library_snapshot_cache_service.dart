@@ -385,10 +385,6 @@ class LibrarySnapshotCacheService {
     return _categorySnapshot;
   }
 
-  Future<LibraryCategoryFilterResult> filterCategoryEntries(
-    LibraryCategoryFilterRequest request,
-  ) => compute(filterLibraryCategoryEntries, request);
-
   Future<LibraryDerivedSnapshot> buildDerivedSnapshot() {
     return AppLogService.measureAsync(
       'library_derived_snapshot_build',

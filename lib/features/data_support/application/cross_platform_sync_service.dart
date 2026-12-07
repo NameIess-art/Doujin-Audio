@@ -90,7 +90,7 @@ class CrossPlatformSyncService extends ChangeNotifier {
   final CrossPlatformSyncRepository _repository;
   final _playbackTimesChanged = StreamController<void>.broadcast();
   final Future<void> Function()? _beforeExport;
-  SyncAppliedCallback? _onSyncApplied;
+  final SyncAppliedCallback? _onSyncApplied;
   final SyncSecretRead _readSecret;
   final WebDavClient Function({
     required Uri baseUri,
@@ -118,10 +118,6 @@ class CrossPlatformSyncService extends ChangeNotifier {
   void dispose() {
     unawaited(_playbackTimesChanged.close());
     super.dispose();
-  }
-
-  void bindOnSyncApplied(SyncAppliedCallback callback) {
-    _onSyncApplied = callback;
   }
 
   Future<void> initialize() => _initialization ??= _loadWebDavSettings();
@@ -524,7 +520,7 @@ class CrossPlatformSyncService extends ChangeNotifier {
   Future<void> upsertSyncedWorkState(SyncWorkStateEntry entry) async {
     final updatedTargets = await _repository.upsertSyncedWorkState(entry);
     if (_onSyncApplied != null && updatedTargets.isNotEmpty) {
-      await _onSyncApplied!(
+      await _onSyncApplied(
         const <String>{},
         false,
         updatedDetailTargets: updatedTargets,
@@ -956,7 +952,7 @@ class CrossPlatformSyncService extends ChangeNotifier {
   Future<void> _notifySyncApplied(_SyncChanges changes) async {
     if (changes.trackStatesMerged > 0) _notifyPlaybackTimesChanged();
     if (_onSyncApplied != null && changes.needsNotification) {
-      await _onSyncApplied!(
+      await _onSyncApplied(
         changes.updatedTrackPaths,
         changes.interestsChanged,
         updatedDetailTargets: changes.updatedDetailTargets,

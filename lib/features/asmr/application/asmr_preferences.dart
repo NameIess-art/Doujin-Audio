@@ -233,10 +233,6 @@ class AsmrPreferencesStore {
     return _repository.loadWorkList('reviewed');
   }
 
-  Future<void> saveReviewedWorks(List<AsmrWork> works) async {
-    await _repository.saveWorkList('reviewed', works);
-  }
-
   Future<List<AsmrWork>> loadHistoryWorks() async {
     return _repository.loadWorkList('history');
   }

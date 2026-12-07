@@ -103,7 +103,6 @@ class LanMediaServerService extends ChangeNotifier {
   LanDiscoveryResponder? _discoveryResponder;
   bool _initialized = false;
   bool _disposed = false;
-  String? _lastStartError;
 
   final Map<String, String> _groupKeyByWorkId = <String, String>{};
   final Map<String, String> _filePathByFileId = <String, String>{};
@@ -122,7 +121,6 @@ class LanMediaServerService extends ChangeNotifier {
   bool get isRunning => _httpServer != null;
   int? get boundPort => _httpServer?.port;
   List<String> get localAddresses => _localAddresses;
-  String? get lastStartError => _lastStartError;
 
   bool get isSupportedPlatform =>
       _allowNonWindowsForTest || (!kIsWeb && Platform.isWindows);
@@ -165,12 +163,6 @@ class LanMediaServerService extends ChangeNotifier {
     if (_settings.enabled) {
       await _startServer();
     }
-    notifyListeners();
-  }
-
-  Future<void> refreshLocalAddresses() async {
-    if (!isSupportedPlatform || _disposed) return;
-    _localAddresses = await LanDiscoveryClient.listLocalLanIpv4Addresses();
     notifyListeners();
   }
 
@@ -221,7 +213,6 @@ class LanMediaServerService extends ChangeNotifier {
 
   Future<void> _startServer() async {
     if (_disposed || _httpServer != null) return;
-    _lastStartError = null;
     try {
       _localAddresses = await LanDiscoveryClient.listLocalLanIpv4Addresses();
       final server = await HttpServer.bind(
@@ -265,7 +256,6 @@ class LanMediaServerService extends ChangeNotifier {
         }
       }
     } on Object catch (error, stack) {
-      _lastStartError = error.toString();
       AppLogService.error(
         'lan_media_server_start_failed',
         error: error,

@@ -1,8 +1,9 @@
 part of 'app_database.dart';
 
-Future<List<Map<String, dynamic>>> _queryFullTrackRows(
+Future<List<Map<String, dynamic>>> _queryTrackRows(
   DatabaseExecutor db, {
   List<String>? paths,
+  bool includeDeferredDetails = true,
 }) {
   final where = paths == null
       ? ''
@@ -20,45 +21,7 @@ Future<List<Map<String, dynamic>>> _queryFullTrackRows(
         scan.scanned_at_ms,
         scan.file_size_bytes,
         scan.modified_at_ms,
-        scan.scan_generation,
-        playback.last_played_position_ms,
-        playback.last_played_at_ms,
-        playback.is_favorite,
-        assets.cover_cache_path,
-        assets.lyrics_path,
-        assets.manual_cover_path,
-        assets.remote_cover_url,
-        remote.remote_metadata_kind,
-        remote.remote_metadata_json
-      FROM tracks t
-      LEFT JOIN track_scan_info scan ON scan.path = t.path
-      LEFT JOIN track_playback_state playback ON playback.path = t.path
-      LEFT JOIN track_assets assets ON assets.path = t.path
-      LEFT JOIN track_remote_metadata remote ON remote.path = t.path
-      $where
-    ''', paths);
-}
-
-Future<List<Map<String, dynamic>>> _queryStartupTrackRows(
-  DatabaseExecutor db, {
-  List<String>? paths,
-}) {
-  final where = paths == null
-      ? ''
-      : 'WHERE t.path IN (${List.filled(paths.length, '?').join(', ')})';
-  return db.rawQuery('''
-      SELECT
-        t.path,
-        t.display_name,
-        t.group_key,
-        t.group_title,
-        t.group_subtitle,
-        t.is_single,
-        t.is_video,
-        t.duration_ms,
-        scan.scanned_at_ms,
-        scan.file_size_bytes,
-        scan.modified_at_ms,
+        ${includeDeferredDetails ? 'scan.scan_generation,' : ''}
         playback.last_played_position_ms,
         playback.last_played_at_ms,
         playback.is_favorite,
@@ -67,6 +30,7 @@ Future<List<Map<String, dynamic>>> _queryStartupTrackRows(
         assets.manual_cover_path,
         assets.remote_cover_url,
         remote.remote_metadata_kind
+        ${includeDeferredDetails ? ', remote.remote_metadata_json' : ''}
       FROM tracks t
       LEFT JOIN track_scan_info scan ON scan.path = t.path
       LEFT JOIN track_playback_state playback ON playback.path = t.path
@@ -205,30 +169,6 @@ MusicTrack _trackSummaryFromRow(Map<String, dynamic> row) => MusicTrack(
   groupSubtitle: row['group_subtitle'] as String,
   isSingle: (row['is_single'] as int) == 1,
   isVideo: (row['is_video'] as int? ?? 0) == 1,
-  duration: Duration(milliseconds: (row['duration_ms'] as num?)?.toInt() ?? 0),
-);
-
-MusicTrack _trackStartupFromRow(Map<String, dynamic> row) => MusicTrack(
-  path: row['path'] as String,
-  displayName: row['display_name'] as String,
-  groupKey: row['group_key'] as String,
-  groupTitle: row['group_title'] as String,
-  groupSubtitle: row['group_subtitle'] as String,
-  isSingle: (row['is_single'] as int) == 1,
-  isVideo: (row['is_video'] as int? ?? 0) == 1,
-  scannedAt: _dateTimeFromMs(row['scanned_at_ms']),
-  fileSizeBytes: (row['file_size_bytes'] as num?)?.toInt(),
-  modifiedAt: _dateTimeFromMs(row['modified_at_ms']),
-  lastPlayedPosition: Duration(
-    milliseconds: (row['last_played_position_ms'] as num?)?.toInt() ?? 0,
-  ),
-  lastPlayedAt: _dateTimeFromMs(row['last_played_at_ms']),
-  isFavorite: (row['is_favorite'] as int? ?? 0) == 1,
-  coverCachePath: row['cover_cache_path'] as String?,
-  lyricsPath: row['lyrics_path'] as String?,
-  manualCoverPath: row['manual_cover_path'] as String?,
-  remoteCoverUrl: row['remote_cover_url'] as String?,
-  remoteMetadataKind: row['remote_metadata_kind'] as String?,
   duration: Duration(milliseconds: (row['duration_ms'] as num?)?.toInt() ?? 0),
 );
 
@@ -1147,7 +1087,7 @@ Map<String, Object?>? _decodeJsonMap(Object? value, {List<String>? keys}) {
 }
 
 List<MusicTrack> _startupTracksFromRows(List<Map<String, Object?>> rows) {
-  return rows.map(_trackStartupFromRow).toList(growable: false);
+  return rows.map((row) => _trackFromRow(row, null)).toList(growable: false);
 }
 
 List<MusicTrack> _recommendationTracksFromRows(

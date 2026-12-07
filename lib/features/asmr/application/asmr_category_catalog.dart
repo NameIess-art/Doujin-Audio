@@ -183,8 +183,6 @@ final class AsmrCategoryCatalog {
   bool isLoadingMore(AsmrCategoryType category) =>
       _state(category).isLoadingMore;
   bool hasMore(AsmrCategoryType category) => _state(category).hasMore;
-  bool needsLoadMoreRetry(AsmrCategoryType category) =>
-      _state(category).needsLoadMoreRetry;
   int totalCount(AsmrCategoryType category) =>
       _state(category).totalCount ?? worksFor(category).length;
   String activeQuery(AsmrCategoryType category) => _state(category).query ?? '';

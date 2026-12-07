@@ -122,10 +122,6 @@ class RemoteSourceHeaderRegistry {
     _revision++;
   }
 
-  void removeRule(String id) {
-    if (_rulesById.remove(id) != null) _revision++;
-  }
-
   void replaceAll(Iterable<RemoteSourceHeaderRule> rules) {
     _rulesById.clear();
     for (final rule in rules) {

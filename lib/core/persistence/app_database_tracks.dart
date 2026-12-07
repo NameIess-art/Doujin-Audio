@@ -5,7 +5,7 @@ extension AppDatabaseTracks on AppDatabase {
 
   Future<List<MusicTrack>> loadAllTracks() async {
     return _runDatabaseRead((db) async {
-      final rows = await _queryFullTrackRows(db);
+      final rows = await _queryTrackRows(db);
       final tagsByPath = await _loadTrackTags(db);
       return rows
           .map((row) => _trackFromRow(row, tagsByPath[row['path'] as String]))
@@ -57,7 +57,9 @@ extension AppDatabaseTracks on AppDatabase {
   }
 
   Future<List<MusicTrack>> loadStartupTracks() async {
-    final rows = await _runDatabaseRead(_queryStartupTrackRows);
+    final rows = await _runDatabaseRead(
+      (db) => _queryTrackRows(db, includeDeferredDetails: false),
+    );
     return compute(_startupTracksFromRows, rows);
   }
 
@@ -75,7 +77,11 @@ extension AppDatabaseTracks on AppDatabase {
       if (excluded.isNotEmpty) return const <Map<String, Object?>>[];
       return [
         for (final chunk in _stringChunks(paths.toList(growable: false)))
-          ...await _queryStartupTrackRows(db, paths: chunk),
+          ...await _queryTrackRows(
+            db,
+            paths: chunk,
+            includeDeferredDetails: false,
+          ),
       ];
     });
     return _startupTracksFromRows(rows);
@@ -93,7 +99,7 @@ extension AppDatabaseTracks on AppDatabase {
     return _runDatabaseRead((db) async {
       final tracks = <String, MusicTrack>{};
       for (final chunk in _stringChunks(uniquePaths)) {
-        final rows = await _queryFullTrackRows(db, paths: chunk);
+        final rows = await _queryTrackRows(db, paths: chunk);
         if (rows.isEmpty) continue;
         final tags = await _loadTrackTags(db, paths: chunk);
         for (final row in rows) {

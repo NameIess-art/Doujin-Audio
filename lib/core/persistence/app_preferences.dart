@@ -25,8 +25,6 @@ class AppPreferences {
   static bool get isInitialized => _instance != null;
 
   static String? getStringSync(String key) => _instance?.getString(key);
-  static List<String>? getStringListSync(String key) =>
-      _instance?.getStringList(key);
   static bool? getBoolSync(String key) => _instance?.getBool(key);
   static int? getIntSync(String key) => _instance?.getInt(key);
 

@@ -1409,10 +1409,6 @@ Future<String?> _computeLocalCoverContentKey(String coverPath) async {
   }
 }
 
-String? mostSpecificContainingCoverRoot(Iterable<String> roots, String value) {
-  return PathRootIndex(roots).mostSpecificContaining(value);
-}
-
 bool isStandaloneCoverAudioTrack(MusicTrack? track, {String? trackPath}) {
   final pathValue = trackPath ?? track?.path;
   final isVideo =

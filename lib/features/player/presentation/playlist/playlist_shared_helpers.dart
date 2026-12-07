@@ -121,18 +121,6 @@ UndoableRemovalAction _buildPlaybackSessionRemovalAction({
   );
 }
 
-UndoableRemovalAction playbackSessionRemovalAction(
-  WidgetRef ref,
-  String sessionId,
-) {
-  return _buildPlaybackSessionRemovalAction(
-    playback: ref.read(playbackFacadeProvider),
-    subtitles: ref.read(subtitleSettingsProvider.notifier),
-    settings: ref.read(settingsRepositoryProvider),
-    sessionId: sessionId,
-  );
-}
-
 Future<bool> stagePlaybackSessionRemovals(
   BuildContext context,
   WidgetRef ref,

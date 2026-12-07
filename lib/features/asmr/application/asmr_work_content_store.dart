@@ -44,7 +44,6 @@ final class AsmrWorkContentStore {
   _trackTreeTasks = {};
   final Map<String, int> _trackRevisions = <String, int>{};
 
-  bool isLoading(String workKey) => _loadingTrackWorkIds.contains(workKey);
   List<MusicTrack>? cachedPlayableTracks(AsmrWork work) {
     final cached = _playableTrackCache[work.workKey];
     return cached != null && identical(cached.work, work)

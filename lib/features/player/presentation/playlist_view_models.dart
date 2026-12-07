@@ -107,7 +107,6 @@ class MainOverlayUiState {
   final bool startupReady;
 
   bool get hasPlayingSession => playingSessionCount > 0;
-  bool get hasNowPlaying => overlaySessions.isNotEmpty;
 
   @override
   bool operator ==(Object other) {

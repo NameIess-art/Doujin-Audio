@@ -25,16 +25,6 @@ class AudioEffectsState {
   final double panning;
   final double frontBack;
 
-  bool get hasEnabledEffects =>
-      skipSilenceEnabled ||
-      noiseReductionEnabled ||
-      volumeNormalizationEnabled ||
-      eqEnabled ||
-      eqPresetId != null ||
-      eqBandLevels.isNotEmpty ||
-      panning != 0.0 ||
-      frontBack != 0.0;
-
   AudioEffectsState copyWith({
     bool? skipSilenceEnabled,
     bool? noiseReductionEnabled,

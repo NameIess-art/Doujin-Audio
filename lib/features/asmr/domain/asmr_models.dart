@@ -185,9 +185,6 @@ class AsmrReviewRecord {
   WorkListenStatus? get listenStatus =>
       WorkListenStatus.tryFromWireValue(progress);
 
-  bool get hasProtectedProgress =>
-      listenStatus?.isProtectedFromAutoListening ?? false;
-
   factory AsmrReviewRecord.fromJson(
     Map<String, dynamic> json, {
     AsmrContentLanguage language = AsmrContentLanguage.zh,

@@ -1669,10 +1669,6 @@ class AppHeaderTransition extends StatelessWidget {
   }
 }
 
-extension AppHeaderTransitionWidget on Widget {
-  Widget withAppHeaderTransition() => AppHeaderTransition(child: this);
-}
-
 class PlaceholderContentTransition extends StatefulWidget {
   const PlaceholderContentTransition({
     super.key,

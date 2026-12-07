@@ -41,13 +41,6 @@ final class PlaybackTimeSegmentService {
   late final StreamSubscription<Object?> _playbackSubscription;
   bool _disposed = false;
 
-  String? trackKeyForSession(String sessionId) {
-    final session = _playback.sessionById(sessionId);
-    final trackPath = session?.currentTrackPath;
-    if (session == null || trackPath == null || trackPath.isEmpty) return null;
-    return _resolveSessionTrackKey(sessionId, trackPath).trackKey;
-  }
-
   ({String trackKey, bool cacheable}) _resolveSessionTrackKey(
     String sessionId,
     String trackPath,

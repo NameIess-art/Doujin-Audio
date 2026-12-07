@@ -75,7 +75,7 @@ class RemoteLibraryController extends ChangeNotifier {
   }) => WebDavClient(baseUri: baseUri, username: username, password: password);
 
   final CrossPlatformSyncService _syncService;
-  PlaybackSessionLauncher? _playbackLauncher;
+  final PlaybackSessionLauncher? _playbackLauncher;
   final SyncSecretRead _readSecret;
   final SyncSecretWrite _writeSecret;
   final RemoteSourceHeaderRegistry _headerRegistry;
@@ -153,10 +153,6 @@ class RemoteLibraryController extends ChangeNotifier {
   RemoteMediaSource? get selectedSource => _selectedSourceId == null
       ? null
       : sourceById(_selectedSourceId!);
-
-  void bindPlaybackLauncher(PlaybackSessionLauncher launcher) {
-    _playbackLauncher = launcher;
-  }
 
   MusicTrack? resolveTrackByPath(String trackPath) =>
       _activeRemoteTracksByUrl[trackPath];

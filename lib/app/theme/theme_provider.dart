@@ -493,86 +493,54 @@ extension ThemeAccentPresetValue on ThemeAccentPreset {
       final primary = highContrast
           ? const Color(0xFFFFFFFF)
           : const Color(0xFFF5F5F7);
-      const onPrimary = Color(0xFF111114);
-      final primaryContainer = highContrast
-          ? const Color(0xFF42434A)
-          : const Color(0xFF2E3036);
-      const onPrimaryContainer = Color(0xFFFFFFFF);
-      final secondary = highContrast
-          ? const Color(0xFFEAECEF)
-          : const Color(0xFFD0D2D8);
-      const onSecondary = Color(0xFF17181B);
-      const secondaryContainer = Color(0xFF292B30);
-      const onSecondaryContainer = Color(0xFFE8E9ED);
-      const tertiary = Color(0xFFA6A9B0);
-      const onTertiary = Color(0xFF17181B);
-      const tertiaryContainer = Color(0xFF23252A);
-      const onTertiaryContainer = Color(0xFFD8DAE0);
-      const error = Color(0xFFFFB4AB);
-      const onError = Color(0xFF690005);
-      const errorContainer = Color(0xFF93000A);
-      const onErrorContainer = Color(0xFFFFDAD6);
-      const surface = Color(0xFF121315);
-      final onSurface = highContrast
-          ? const Color(0xFFFFFFFF)
-          : const Color(0xFFF0F1F4);
-      final onSurfaceVariant = highContrast
-          ? const Color(0xFFE2E4E9)
-          : const Color(0xFFBDC0C7);
-      final outline = highContrast
-          ? const Color(0xFFC2C5CC)
-          : const Color(0xFF8A8E96);
-      final outlineVariant = highContrast
-          ? const Color(0xFF72767E)
-          : const Color(0xFF3E4148);
-      const shadow = Color(0xFF000000);
-      const scrim = Color(0xFF000000);
-      const inverseSurface = Color(0xFFF0F1F4);
-      const onInverseSurface = Color(0xFF121315);
-      const inversePrimary = Color(0xFF141417);
-      const surfaceDim = Color(0xFF121315);
-      const surfaceBright = Color(0xFF27292E);
-      const surfaceContainerLowest = Color(0xFF0B0C0E);
-      const surfaceContainerLow = Color(0xFF18191D);
-      const surfaceContainer = Color(0xFF1F2126);
-      const surfaceContainerHigh = Color(0xFF27292E);
-      const surfaceContainerHighest = Color(0xFF32343B);
 
       final scheme = ColorScheme(
         brightness: Brightness.dark,
         primary: primary,
-        onPrimary: onPrimary,
-        primaryContainer: primaryContainer,
-        onPrimaryContainer: onPrimaryContainer,
-        secondary: secondary,
-        onSecondary: onSecondary,
-        secondaryContainer: secondaryContainer,
-        onSecondaryContainer: onSecondaryContainer,
-        tertiary: tertiary,
-        onTertiary: onTertiary,
-        tertiaryContainer: tertiaryContainer,
-        onTertiaryContainer: onTertiaryContainer,
-        error: error,
-        onError: onError,
-        errorContainer: errorContainer,
-        onErrorContainer: onErrorContainer,
-        surface: surface,
-        onSurface: onSurface,
-        onSurfaceVariant: onSurfaceVariant,
-        outline: outline,
-        outlineVariant: outlineVariant,
-        shadow: shadow,
-        scrim: scrim,
-        inverseSurface: inverseSurface,
-        onInverseSurface: onInverseSurface,
-        inversePrimary: inversePrimary,
-        surfaceDim: surfaceDim,
-        surfaceBright: surfaceBright,
-        surfaceContainerLowest: surfaceContainerLowest,
-        surfaceContainerLow: surfaceContainerLow,
-        surfaceContainer: surfaceContainer,
-        surfaceContainerHigh: surfaceContainerHigh,
-        surfaceContainerHighest: surfaceContainerHighest,
+        onPrimary: const Color(0xFF111114),
+        primaryContainer: highContrast
+            ? const Color(0xFF42434A)
+            : const Color(0xFF2E3036),
+        onPrimaryContainer: const Color(0xFFFFFFFF),
+        secondary: highContrast
+            ? const Color(0xFFEAECEF)
+            : const Color(0xFFD0D2D8),
+        onSecondary: const Color(0xFF17181B),
+        secondaryContainer: const Color(0xFF292B30),
+        onSecondaryContainer: const Color(0xFFE8E9ED),
+        tertiary: const Color(0xFFA6A9B0),
+        onTertiary: const Color(0xFF17181B),
+        tertiaryContainer: const Color(0xFF23252A),
+        onTertiaryContainer: const Color(0xFFD8DAE0),
+        error: const Color(0xFFFFB4AB),
+        onError: const Color(0xFF690005),
+        errorContainer: const Color(0xFF93000A),
+        onErrorContainer: const Color(0xFFFFDAD6),
+        surface: const Color(0xFF121315),
+        onSurface: highContrast
+            ? const Color(0xFFFFFFFF)
+            : const Color(0xFFF0F1F4),
+        onSurfaceVariant: highContrast
+            ? const Color(0xFFE2E4E9)
+            : const Color(0xFFBDC0C7),
+        outline: highContrast
+            ? const Color(0xFFC2C5CC)
+            : const Color(0xFF8A8E96),
+        outlineVariant: highContrast
+            ? const Color(0xFF72767E)
+            : const Color(0xFF3E4148),
+        shadow: const Color(0xFF000000),
+        scrim: const Color(0xFF000000),
+        inverseSurface: const Color(0xFFF0F1F4),
+        onInverseSurface: const Color(0xFF121315),
+        inversePrimary: const Color(0xFF141417),
+        surfaceDim: const Color(0xFF121315),
+        surfaceBright: const Color(0xFF27292E),
+        surfaceContainerLowest: const Color(0xFF0B0C0E),
+        surfaceContainerLow: const Color(0xFF18191D),
+        surfaceContainer: const Color(0xFF1F2126),
+        surfaceContainerHigh: const Color(0xFF27292E),
+        surfaceContainerHighest: const Color(0xFF32343B),
         surfaceTint: primary,
       );
       return pureBlack ? applyPureBlackSurface(scheme) : scheme;
@@ -581,84 +549,50 @@ extension ThemeAccentPresetValue on ThemeAccentPreset {
     final primary = highContrast
         ? const Color(0xFF000000)
         : const Color(0xFF141417);
-    const onPrimary = Color(0xFFFFFFFF);
-    const primaryContainer = Color(0xFFE4E5E9);
-    const onPrimaryContainer = Color(0xFF111215);
-    final secondary = highContrast
-        ? const Color(0xFF1C1D21)
-        : const Color(0xFF3A3C42);
-    const onSecondary = Color(0xFFFFFFFF);
-    const secondaryContainer = Color(0xFFE8E9ED);
-    const onSecondaryContainer = Color(0xFF17181B);
-    const tertiary = Color(0xFF555860);
-    const onTertiary = Color(0xFFFFFFFF);
-    const tertiaryContainer = Color(0xFFECEEF2);
-    const onTertiaryContainer = Color(0xFF1E2024);
-    const error = Color(0xFFBA1A1A);
-    const onError = Color(0xFFFFFFFF);
-    const errorContainer = Color(0xFFFFDAD6);
-    const onErrorContainer = Color(0xFF410002);
-    const surface = Color(0xFFF7F8FA);
-    final onSurface = highContrast
-        ? const Color(0xFF000000)
-        : const Color(0xFF141518);
-    final onSurfaceVariant = highContrast
-        ? const Color(0xFF202226)
-        : const Color(0xFF474A52);
-    final outline = highContrast
-        ? const Color(0xFF3E4148)
-        : const Color(0xFF72767E);
-    final outlineVariant = highContrast
-        ? const Color(0xFF848890)
-        : const Color(0xFFC5C8CE);
-    const shadow = Color(0xFF000000);
-    const scrim = Color(0xFF000000);
-    const inverseSurface = Color(0xFF1D1E22);
-    const onInverseSurface = Color(0xFFF4F5F7);
-    const inversePrimary = Color(0xFFF5F5F7);
-    const surfaceDim = Color(0xFFDCDFE4);
-    const surfaceBright = Color(0xFFF7F8FA);
-    const surfaceContainerLowest = Color(0xFFFFFFFF);
-    const surfaceContainerLow = Color(0xFFF0F2F5);
-    const surfaceContainer = Color(0xFFE9ECF0);
-    const surfaceContainerHigh = Color(0xFFE2E5EA);
-    const surfaceContainerHighest = Color(0xFFDADEE4);
 
     return ColorScheme(
       brightness: Brightness.light,
       primary: primary,
-      onPrimary: onPrimary,
-      primaryContainer: primaryContainer,
-      onPrimaryContainer: onPrimaryContainer,
-      secondary: secondary,
-      onSecondary: onSecondary,
-      secondaryContainer: secondaryContainer,
-      onSecondaryContainer: onSecondaryContainer,
-      tertiary: tertiary,
-      onTertiary: onTertiary,
-      tertiaryContainer: tertiaryContainer,
-      onTertiaryContainer: onTertiaryContainer,
-      error: error,
-      onError: onError,
-      errorContainer: errorContainer,
-      onErrorContainer: onErrorContainer,
-      surface: surface,
-      onSurface: onSurface,
-      onSurfaceVariant: onSurfaceVariant,
-      outline: outline,
-      outlineVariant: outlineVariant,
-      shadow: shadow,
-      scrim: scrim,
-      inverseSurface: inverseSurface,
-      onInverseSurface: onInverseSurface,
-      inversePrimary: inversePrimary,
-      surfaceDim: surfaceDim,
-      surfaceBright: surfaceBright,
-      surfaceContainerLowest: surfaceContainerLowest,
-      surfaceContainerLow: surfaceContainerLow,
-      surfaceContainer: surfaceContainer,
-      surfaceContainerHigh: surfaceContainerHigh,
-      surfaceContainerHighest: surfaceContainerHighest,
+      onPrimary: const Color(0xFFFFFFFF),
+      primaryContainer: const Color(0xFFE4E5E9),
+      onPrimaryContainer: const Color(0xFF111215),
+      secondary: highContrast
+          ? const Color(0xFF1C1D21)
+          : const Color(0xFF3A3C42),
+      onSecondary: const Color(0xFFFFFFFF),
+      secondaryContainer: const Color(0xFFE8E9ED),
+      onSecondaryContainer: const Color(0xFF17181B),
+      tertiary: const Color(0xFF555860),
+      onTertiary: const Color(0xFFFFFFFF),
+      tertiaryContainer: const Color(0xFFECEEF2),
+      onTertiaryContainer: const Color(0xFF1E2024),
+      error: const Color(0xFFBA1A1A),
+      onError: const Color(0xFFFFFFFF),
+      errorContainer: const Color(0xFFFFDAD6),
+      onErrorContainer: const Color(0xFF410002),
+      surface: const Color(0xFFF7F8FA),
+      onSurface: highContrast
+          ? const Color(0xFF000000)
+          : const Color(0xFF141518),
+      onSurfaceVariant: highContrast
+          ? const Color(0xFF202226)
+          : const Color(0xFF474A52),
+      outline: highContrast ? const Color(0xFF3E4148) : const Color(0xFF72767E),
+      outlineVariant: highContrast
+          ? const Color(0xFF848890)
+          : const Color(0xFFC5C8CE),
+      shadow: const Color(0xFF000000),
+      scrim: const Color(0xFF000000),
+      inverseSurface: const Color(0xFF1D1E22),
+      onInverseSurface: const Color(0xFFF4F5F7),
+      inversePrimary: const Color(0xFFF5F5F7),
+      surfaceDim: const Color(0xFFDCDFE4),
+      surfaceBright: const Color(0xFFF7F8FA),
+      surfaceContainerLowest: const Color(0xFFFFFFFF),
+      surfaceContainerLow: const Color(0xFFF0F2F5),
+      surfaceContainer: const Color(0xFFE9ECF0),
+      surfaceContainerHigh: const Color(0xFFE2E5EA),
+      surfaceContainerHighest: const Color(0xFFDADEE4),
       surfaceTint: primary,
     );
   }
@@ -672,92 +606,60 @@ extension ThemeAccentPresetValue on ThemeAccentPreset {
       final primary = highContrast
           ? const Color(0xFFDFE2E6)
           : const Color(0xFFB8BDC4);
-      final onPrimary = highContrast
-          ? const Color(0xFF000000)
-          : const Color(0xFF1B1B1F);
-      final primaryContainer = highContrast
-          ? const Color(0xFF5A5E63)
-          : const Color(0xFF44474B);
-      final onPrimaryContainer = highContrast
-          ? const Color(0xFFFFFFFF)
-          : const Color(0xFFE2E3E6);
-      final secondary = highContrast
-          ? const Color(0xFFE5E6E9)
-          : const Color(0xFFC6C7CA);
-      const onSecondary = Color(0xFF222426);
-      const secondaryContainer = Color(0xFF45484C);
-      const onSecondaryContainer = Color(0xFFE2E3E6);
-      final tertiary = highContrast
-          ? const Color(0xFFD5D7DA)
-          : const Color(0xFFA8A9AC);
-      const onTertiary = Color(0xFF222426);
-      const tertiaryContainer = Color(0xFF383A3D);
-      const onTertiaryContainer = Color(0xFFD6D7DA);
-      const error = Color(0xFFFFB4AB);
-      const onError = Color(0xFF690005);
-      const errorContainer = Color(0xFF93000A);
-      const onErrorContainer = Color(0xFFFFDAD6);
-      const surface = Color(0xFF121315);
-      final onSurface = highContrast
-          ? const Color(0xFFFFFFFF)
-          : const Color(0xFFE2E3E6);
-      final onSurfaceVariant = highContrast
-          ? const Color(0xFFE0E2E6)
-          : const Color(0xFFC4C7CB);
-      final outline = highContrast
-          ? const Color(0xFFB8BBC0)
-          : const Color(0xFF8E9195);
-      final outlineVariant = highContrast
-          ? const Color(0xFF6E7278)
-          : const Color(0xFF44474B);
-      const shadow = Color(0xFF000000);
-      const scrim = Color(0xFF000000);
-      const inverseSurface = Color(0xFFE2E3E6);
-      const onInverseSurface = Color(0xFF121315);
-      const inversePrimary = Color(0xFF5C5F62);
-      const surfaceDim = Color(0xFF121315);
-      const surfaceBright = Color(0xFF27282A);
-      const surfaceContainerLowest = Color(0xFF0C0C0E);
-      const surfaceContainerLow = Color(0xFF1A1B1D);
-      const surfaceContainer = Color(0xFF202123);
-      const surfaceContainerHigh = Color(0xFF27282A);
-      const surfaceContainerHighest = Color(0xFF313233);
 
       final scheme = ColorScheme(
         brightness: Brightness.dark,
         primary: primary,
-        onPrimary: onPrimary,
-        primaryContainer: primaryContainer,
-        onPrimaryContainer: onPrimaryContainer,
-        secondary: secondary,
-        onSecondary: onSecondary,
-        secondaryContainer: secondaryContainer,
-        onSecondaryContainer: onSecondaryContainer,
-        tertiary: tertiary,
-        onTertiary: onTertiary,
-        tertiaryContainer: tertiaryContainer,
-        onTertiaryContainer: onTertiaryContainer,
-        error: error,
-        onError: onError,
-        errorContainer: errorContainer,
-        onErrorContainer: onErrorContainer,
-        surface: surface,
-        onSurface: onSurface,
-        onSurfaceVariant: onSurfaceVariant,
-        outline: outline,
-        outlineVariant: outlineVariant,
-        shadow: shadow,
-        scrim: scrim,
-        inverseSurface: inverseSurface,
-        onInverseSurface: onInverseSurface,
-        inversePrimary: inversePrimary,
-        surfaceDim: surfaceDim,
-        surfaceBright: surfaceBright,
-        surfaceContainerLowest: surfaceContainerLowest,
-        surfaceContainerLow: surfaceContainerLow,
-        surfaceContainer: surfaceContainer,
-        surfaceContainerHigh: surfaceContainerHigh,
-        surfaceContainerHighest: surfaceContainerHighest,
+        onPrimary: highContrast
+            ? const Color(0xFF000000)
+            : const Color(0xFF1B1B1F),
+        primaryContainer: highContrast
+            ? const Color(0xFF5A5E63)
+            : const Color(0xFF44474B),
+        onPrimaryContainer: highContrast
+            ? const Color(0xFFFFFFFF)
+            : const Color(0xFFE2E3E6),
+        secondary: highContrast
+            ? const Color(0xFFE5E6E9)
+            : const Color(0xFFC6C7CA),
+        onSecondary: const Color(0xFF222426),
+        secondaryContainer: const Color(0xFF45484C),
+        onSecondaryContainer: const Color(0xFFE2E3E6),
+        tertiary: highContrast
+            ? const Color(0xFFD5D7DA)
+            : const Color(0xFFA8A9AC),
+        onTertiary: const Color(0xFF222426),
+        tertiaryContainer: const Color(0xFF383A3D),
+        onTertiaryContainer: const Color(0xFFD6D7DA),
+        error: const Color(0xFFFFB4AB),
+        onError: const Color(0xFF690005),
+        errorContainer: const Color(0xFF93000A),
+        onErrorContainer: const Color(0xFFFFDAD6),
+        surface: const Color(0xFF121315),
+        onSurface: highContrast
+            ? const Color(0xFFFFFFFF)
+            : const Color(0xFFE2E3E6),
+        onSurfaceVariant: highContrast
+            ? const Color(0xFFE0E2E6)
+            : const Color(0xFFC4C7CB),
+        outline: highContrast
+            ? const Color(0xFFB8BBC0)
+            : const Color(0xFF8E9195),
+        outlineVariant: highContrast
+            ? const Color(0xFF6E7278)
+            : const Color(0xFF44474B),
+        shadow: const Color(0xFF000000),
+        scrim: const Color(0xFF000000),
+        inverseSurface: const Color(0xFFE2E3E6),
+        onInverseSurface: const Color(0xFF121315),
+        inversePrimary: const Color(0xFF5C5F62),
+        surfaceDim: const Color(0xFF121315),
+        surfaceBright: const Color(0xFF27282A),
+        surfaceContainerLowest: const Color(0xFF0C0C0E),
+        surfaceContainerLow: const Color(0xFF1A1B1D),
+        surfaceContainer: const Color(0xFF202123),
+        surfaceContainerHigh: const Color(0xFF27282A),
+        surfaceContainerHighest: const Color(0xFF313233),
         surfaceTint: primary,
       );
       return pureBlack ? applyPureBlackSurface(scheme) : scheme;
@@ -766,86 +668,52 @@ extension ThemeAccentPresetValue on ThemeAccentPreset {
     final primary = highContrast
         ? const Color(0xFF2B2D30)
         : const Color(0xFF5A6068);
-    const onPrimary = Color(0xFFFFFFFF);
-    const primaryContainer = Color(0xFFE2E3E5);
-    const onPrimaryContainer = Color(0xFF191C1E);
-    final secondary = highContrast
-        ? const Color(0xFF34373A)
-        : const Color(0xFF5D6063);
-    const onSecondary = Color(0xFFFFFFFF);
-    const secondaryContainer = Color(0xFFE2E3E5);
-    const onSecondaryContainer = Color(0xFF1A1C1E);
-    final tertiary = highContrast
-        ? const Color(0xFF424549)
-        : const Color(0xFF707376);
-    const onTertiary = Color(0xFFFFFFFF);
-    const tertiaryContainer = Color(0xFFEAEBEE);
-    const onTertiaryContainer = Color(0xFF202224);
-    const error = Color(0xFFBA1A1A);
-    const onError = Color(0xFFFFFFFF);
-    const errorContainer = Color(0xFFFFDAD6);
-    const onErrorContainer = Color(0xFF410002);
-    const surface = Color(0xFFF7F8FA);
-    final onSurface = highContrast
-        ? const Color(0xFF0B0C0D)
-        : const Color(0xFF1A1C1E);
-    final onSurfaceVariant = highContrast
-        ? const Color(0xFF26282B)
-        : const Color(0xFF44474A);
-    final outline = highContrast
-        ? const Color(0xFF494C50)
-        : const Color(0xFF74777B);
-    final outlineVariant = highContrast
-        ? const Color(0xFF8C9095)
-        : const Color(0xFFC4C7CB);
-    const shadow = Color(0xFF000000);
-    const scrim = Color(0xFF000000);
-    const inverseSurface = Color(0xFF2F3133);
-    const onInverseSurface = Color(0xFFF1F0F4);
-    const inversePrimary = Color(0xFFC7C6C6);
-    const surfaceDim = Color(0xFFDCDFE2);
-    const surfaceBright = Color(0xFFF7F8FA);
-    const surfaceContainerLowest = Color(0xFFFFFFFF);
-    const surfaceContainerLow = Color(0xFFF1F3F5);
-    const surfaceContainer = Color(0xFFEBEDEF);
-    const surfaceContainerHigh = Color(0xFFE5E7EA);
-    const surfaceContainerHighest = Color(0xFFDFE2E4);
 
     return ColorScheme(
       brightness: Brightness.light,
       primary: primary,
-      onPrimary: onPrimary,
-      primaryContainer: primaryContainer,
-      onPrimaryContainer: onPrimaryContainer,
-      secondary: secondary,
-      onSecondary: onSecondary,
-      secondaryContainer: secondaryContainer,
-      onSecondaryContainer: onSecondaryContainer,
-      tertiary: tertiary,
-      onTertiary: onTertiary,
-      tertiaryContainer: tertiaryContainer,
-      onTertiaryContainer: onTertiaryContainer,
-      error: error,
-      onError: onError,
-      errorContainer: errorContainer,
-      onErrorContainer: onErrorContainer,
-      surface: surface,
-      onSurface: onSurface,
-      onSurfaceVariant: onSurfaceVariant,
-      outline: outline,
-      outlineVariant: outlineVariant,
-      shadow: shadow,
-      scrim: scrim,
-      inverseSurface: inverseSurface,
-      onInverseSurface: onInverseSurface,
-      inversePrimary: inversePrimary,
-      surfaceDim: surfaceDim,
-      surfaceBright: surfaceBright,
-      surfaceContainerLowest: surfaceContainerLowest,
-      surfaceContainerLow: surfaceContainerLow,
-      surfaceContainer: surfaceContainer,
-      surfaceContainerHigh: surfaceContainerHigh,
-      surfaceContainerHighest: surfaceContainerHighest,
+      onPrimary: const Color(0xFFFFFFFF),
+      primaryContainer: const Color(0xFFE2E3E5),
+      onPrimaryContainer: const Color(0xFF191C1E),
+      secondary: highContrast
+          ? const Color(0xFF34373A)
+          : const Color(0xFF5D6063),
+      onSecondary: const Color(0xFFFFFFFF),
+      secondaryContainer: const Color(0xFFE2E3E5),
+      onSecondaryContainer: const Color(0xFF1A1C1E),
+      tertiary: highContrast
+          ? const Color(0xFF424549)
+          : const Color(0xFF707376),
+      onTertiary: const Color(0xFFFFFFFF),
+      tertiaryContainer: const Color(0xFFEAEBEE),
+      onTertiaryContainer: const Color(0xFF202224),
+      error: const Color(0xFFBA1A1A),
+      onError: const Color(0xFFFFFFFF),
+      errorContainer: const Color(0xFFFFDAD6),
+      onErrorContainer: const Color(0xFF410002),
+      surface: const Color(0xFFF7F8FA),
+      onSurface: highContrast
+          ? const Color(0xFF0B0C0D)
+          : const Color(0xFF1A1C1E),
+      onSurfaceVariant: highContrast
+          ? const Color(0xFF26282B)
+          : const Color(0xFF44474A),
+      outline: highContrast ? const Color(0xFF494C50) : const Color(0xFF74777B),
+      outlineVariant: highContrast
+          ? const Color(0xFF8C9095)
+          : const Color(0xFFC4C7CB),
+      shadow: const Color(0xFF000000),
+      scrim: const Color(0xFF000000),
+      inverseSurface: const Color(0xFF2F3133),
+      onInverseSurface: const Color(0xFFF1F0F4),
+      inversePrimary: const Color(0xFFC7C6C6),
+      surfaceDim: const Color(0xFFDCDFE2),
+      surfaceBright: const Color(0xFFF7F8FA),
+      surfaceContainerLowest: const Color(0xFFFFFFFF),
+      surfaceContainerLow: const Color(0xFFF1F3F5),
+      surfaceContainer: const Color(0xFFEBEDEF),
+      surfaceContainerHigh: const Color(0xFFE5E7EA),
+      surfaceContainerHighest: const Color(0xFFDFE2E4),
       surfaceTint: primary,
     );
   }

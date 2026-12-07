@@ -887,22 +887,6 @@ class AsmrLibraryController extends ChangeNotifier
     if (normalized.isEmpty) return null;
     return _clearedReviewAtByRjCode[normalized];
   }
-  int favoritesFilterCount(AsmrFavoritesStatusFilter filter) {
-    if (filter == AsmrFavoritesStatusFilter.marked) {
-      return _favoriteWorks.length;
-    }
-    if (filter == AsmrFavoritesStatusFilter.all) {
-      return _reviewedWorks.length;
-    }
-    final targetStatus = filter.listenStatus;
-    final cached = _filteredReviewedCache[filter];
-    if (cached != null) return cached.length;
-    var count = 0;
-    for (final work in _reviewedWorks) {
-      if (work.listenStatus == targetStatus) count++;
-    }
-    return count;
-  }
   void setFavoritesStatusFilter(AsmrFavoritesStatusFilter filter) {
     if (_favoritesStatusFilter == filter) return;
     _favoritesStatusFilter = filter;
@@ -934,12 +918,9 @@ class AsmrLibraryController extends ChangeNotifier
   bool isLoadingMoreCategory(AsmrCategoryType category) =>
       _catalog.isLoadingMore(category);
   bool hasMoreCategory(AsmrCategoryType category) => _catalog.hasMore(category);
-  bool needsLoadMoreRetryCategory(AsmrCategoryType category) =>
-      _catalog.needsLoadMoreRetry(category);
   int totalCountFor(AsmrCategoryType category) => _catalog.totalCount(category);
   String activeQueryFor(AsmrCategoryType category) =>
       _catalog.activeQuery(category);
-  bool isTrackTreeLoading(String workKey) => _workContent.isLoading(workKey);
   List<AsmrTrackFile>? trackTreeFor(String workKey) =>
       _workContent.cachedTrackTree(workKey);
 

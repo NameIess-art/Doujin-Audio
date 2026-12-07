@@ -29,8 +29,6 @@ class ReleaseChannelConfig {
   final String tagPrefix;
   final String androidAssetPrefix;
 
-  String get platformAssetPrefix => androidAssetPrefix;
-
   String androidAssetPrefixFor(String? variant) {
     return switch (variant) {
       'arm64' => 'DoujinAudio-android-arm64-',

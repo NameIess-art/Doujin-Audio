@@ -80,11 +80,6 @@ class WebDavClient {
       '</d:prop>'
       '</d:propfind>';
 
-  Map<String, String> get authHeaders => <String, String>{
-    ..._extraHeaders,
-    if (_authHeader != null) HttpHeaders.authorizationHeader: _authHeader,
-  };
-
   static Uri normalizeDirectoryUri(Uri uri) {
     final path = uri.path.isEmpty
         ? '/'

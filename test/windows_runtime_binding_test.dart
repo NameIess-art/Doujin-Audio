@@ -4,6 +4,8 @@ import 'package:doujin_audio/app/application/app_runtime_lifecycle.dart';
 import 'package:doujin_audio/app/application/windows_runtime_binding.dart';
 import 'package:doujin_audio/app/presentation/app_presentation_providers.dart';
 import 'package:doujin_audio/core/platform/windows_desktop_service.dart';
+import 'package:doujin_audio/features/library/application/library_facade.dart';
+import 'package:doujin_audio/features/library/presentation/library_providers.dart';
 import 'package:doujin_audio/features/player/application/notification_facade.dart';
 import 'package:doujin_audio/features/player/application/playback_facade.dart';
 import 'package:doujin_audio/features/player/application/playback_notification_service.dart';
@@ -248,6 +250,43 @@ void main() {
         'playbackDisposed',
         'exit',
       ]);
+    },
+  );
+
+  test(
+    'tray exit releases the library with its prepared index provider paused',
+    () async {
+      final library = LibraryFacade.create(
+        databaseRepository: TestPersistenceRepository(),
+      );
+      final container = ProviderContainer(
+        overrides: [libraryFacadeProvider.overrideWithValue(library)],
+      );
+      final subscription = container.listen(
+        preparedLibraryRevisionProvider,
+        (_, _) {},
+      );
+      subscription.pause();
+      await container.pump();
+
+      runtime.disposePlayback = () async {
+        await library.dispose();
+        calls.add('libraryDisposed');
+      };
+      await attach();
+      try {
+        await _sendAction(channel, 'exit').timeout(const Duration(seconds: 2));
+        expect(calls, [
+          'ready',
+          'saveTimer',
+          'dispose',
+          'libraryDisposed',
+          'exit',
+        ]);
+      } finally {
+        // Release the paused listener even when testing the original deadlock.
+        container.dispose();
+      }
     },
   );
 

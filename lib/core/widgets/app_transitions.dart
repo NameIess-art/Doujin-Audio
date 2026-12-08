@@ -531,7 +531,8 @@ class _RenderPageTransitionHost extends RenderProxyBox {
       }
 
       final alpha = (entry.opacity * 255).round().clamp(0, 255);
-      if (alpha >= 255) {
+      final alignOpacity = defaultTargetPlatform == TargetPlatform.windows;
+      if (alpha >= 255 && !alignOpacity) {
         header.clearOpacityLayer();
         paintClipped(context, offset);
       } else {
@@ -539,7 +540,8 @@ class _RenderPageTransitionHost extends RenderProxyBox {
           offset,
           alpha,
           paintClipped,
-          oldLayer: header._opacityLayer.layer,
+          oldLayer: header._opacityLayer.layer ??
+              (alignOpacity ? _PixelAlignedOpacityLayer() : null),
         );
       }
     }
@@ -1002,42 +1004,104 @@ class _MultiplyAnimation extends CompoundAnimation<double> {
   double get value => first.value * next.value;
 }
 
+/// Keeps the same physical-pixel alignment while fading and at full opacity.
+class AppFadeTransition extends FadeTransition {
+  const AppFadeTransition({
+    super.key,
+    required super.opacity,
+    super.alwaysIncludeSemantics,
+    super.child,
+  });
+
+  @override
+  RenderAnimatedOpacity createRenderObject(BuildContext context) =>
+      Theme.of(context).platform == TargetPlatform.windows
+      ? _RenderAlignedOpacity(
+          opacity: opacity,
+          alwaysIncludeSemantics: alwaysIncludeSemantics,
+          alignOpaque: true,
+        )
+      : super.createRenderObject(context);
+}
+
+class AppAnimatedOpacity extends AnimatedOpacity {
+  const AppAnimatedOpacity({
+    super.key,
+    required super.opacity,
+    required super.duration,
+    super.curve,
+    super.onEnd,
+    super.alwaysIncludeSemantics,
+    super.child,
+  });
+
+  @override
+  ImplicitlyAnimatedWidgetState<AnimatedOpacity> createState() =>
+      _AppAnimatedOpacityState();
+}
+
+class _AppAnimatedOpacityState extends ImplicitlyAnimatedWidgetState<AnimatedOpacity> {
+  Tween<double>? _opacity;
+  late Animation<double> _fade;
+
+  @override
+  void forEachTween(TweenVisitor<dynamic> visitor) {
+    _opacity = visitor(
+      _opacity,
+      widget.opacity,
+      (dynamic value) => Tween<double>(begin: value as double),
+    ) as Tween<double>?;
+  }
+
+  @override
+  void didUpdateTweens() => _fade = animation.drive(_opacity!);
+
+  @override
+  Widget build(BuildContext context) => AppFadeTransition(
+    opacity: _fade,
+    alwaysIncludeSemantics: widget.alwaysIncludeSemantics,
+    child: widget.child,
+  );
+}
+
 /// Records the child's layers even at zero opacity so the first visible tick
 /// can reuse the paint work from a route's preparation frame.
-class AppPreparedFadeTransition extends FadeTransition {
+class AppPreparedFadeTransition extends AppFadeTransition {
   const AppPreparedFadeTransition({
     super.key,
     required super.opacity,
     required super.child,
-    this.snapFullOpacity = false,
   });
-
-  final bool snapFullOpacity;
 
   @override
   RenderAnimatedOpacity createRenderObject(BuildContext context) =>
       _RenderPreparedOpacity(
         opacity: opacity,
-        snapFullOpacity: snapFullOpacity,
+        alignOpaque: Theme.of(context).platform == TargetPlatform.windows,
       );
 }
 
-class _RenderPreparedOpacity extends RenderAnimatedOpacity {
-  _RenderPreparedOpacity({
+class _RenderAlignedOpacity extends RenderAnimatedOpacity {
+  _RenderAlignedOpacity({
     required super.opacity,
-    required this.snapFullOpacity,
+    super.alwaysIncludeSemantics,
+    required this.alignOpaque,
   });
 
-  final bool snapFullOpacity;
+  final bool alignOpaque;
 
   @override
   OffsetLayer updateCompositedLayer({
     required covariant OpacityLayer? oldLayer,
   }) {
     return super.updateCompositedLayer(
-      oldLayer: oldLayer ?? (snapFullOpacity ? _HeaderOpacityLayer() : null),
+      oldLayer: oldLayer ?? (alignOpaque ? _PixelAlignedOpacityLayer() : null),
     );
   }
+}
+
+class _RenderPreparedOpacity extends _RenderAlignedOpacity {
+  _RenderPreparedOpacity({required super.opacity, required super.alignOpaque});
 
   @override
   bool get isRepaintBoundary => child != null;
@@ -1051,7 +1115,9 @@ class _RenderPreparedOpacity extends RenderAnimatedOpacity {
   }
 }
 
-class _HeaderOpacityLayer extends OpacityLayer {
+class _PixelAlignedOpacityLayer extends OpacityLayer {
+  Offset? _lastAlignedOffset;
+
   static Offset _pixelCorrection(Matrix4 transform, Offset offset) {
     final values = transform.storage;
     final scaleX = values[0];
@@ -1060,8 +1126,11 @@ class _HeaderOpacityLayer extends OpacityLayer {
         scaleY == 0 ||
         values[1] != 0 ||
         values[4] != 0 ||
+        values[8] != 0 ||
+        values[9] != 0 ||
         values[3] != 0 ||
         values[7] != 0 ||
+        values[11] != 0 ||
         values[15] != 1) {
       return Offset.zero;
     }
@@ -1071,15 +1140,7 @@ class _HeaderOpacityLayer extends OpacityLayer {
     return Offset((x.round() - x) / scaleX, (y.round() - y) / scaleY);
   }
 
-  @override
-  void addToScene(ui.SceneBuilder builder) {
-    if (alpha != 255 || firstChild == null) {
-      super.addToScene(builder);
-      return;
-    }
-    // Skia can cache overlapping children of an opacity layer on their own,
-    // leaving a glass header without the page pixels behind it. Keep the same
-    // physical-pixel alignment at full opacity using an offset layer.
+  Offset _alignedOffset() {
     final ancestors = <ContainerLayer>[this];
     for (var ancestor = parent; ancestor != null; ancestor = ancestor.parent) {
       ancestors.add(ancestor);
@@ -1089,12 +1150,35 @@ class _HeaderOpacityLayer extends OpacityLayer {
       final ancestor = ancestors[i];
       ancestor.applyTransform(ancestors[i - 1], transform);
       if (ancestor is OpacityLayer &&
-          (ancestor.alpha != 255 || ancestor is _HeaderOpacityLayer)) {
+          (ancestor.alpha != 255 || ancestor is _PixelAlignedOpacityLayer)) {
         final correction = _pixelCorrection(transform, Offset.zero);
         transform.translateByDouble(correction.dx, correction.dy, 0, 1);
       }
     }
-    final aligned = offset + _pixelCorrection(transform, offset);
+    return offset + _pixelCorrection(transform, offset);
+  }
+
+  @override
+  void updateSubtreeNeedsAddToScene() {
+    // A moving or fading ancestor can change the correction without repainting
+    // this layer. Invalidate only when the composed offset actually changes.
+    if (alpha == 255 && _lastAlignedOffset != _alignedOffset()) {
+      markNeedsAddToScene();
+    }
+    super.updateSubtreeNeedsAddToScene();
+  }
+
+  @override
+  void addToScene(ui.SceneBuilder builder) {
+    if (alpha != 255 || firstChild == null) {
+      _lastAlignedOffset = null;
+      super.addToScene(builder);
+      return;
+    }
+    // Use an offset layer at full opacity so backdrop filters can still sample
+    // the page, while matching Skia's integral transform during the fade.
+    final aligned = _alignedOffset();
+    _lastAlignedOffset = aligned;
     engineLayer = builder.pushOffset(
       aligned.dx,
       aligned.dy,
@@ -1735,7 +1819,7 @@ class _CoveringPageTransitionState extends State<_CoveringPageTransition> {
             : body;
         if (!widget.separateHeader || !animatePage) return parallaxBody;
         if (!widget.slide) {
-          return FadeTransition(opacity: _opacity, child: parallaxBody);
+          return AppFadeTransition(opacity: _opacity, child: parallaxBody);
         }
         return AppSlideTransition(
           position: _position,
@@ -1749,14 +1833,13 @@ class _CoveringPageTransitionState extends State<_CoveringPageTransition> {
         final boundaryHeader = RepaintBoundary(child: header);
         final Widget fadedHeader;
         if (!animatePage || (!widget.slide && !widget.separateHeader)) {
-          fadedHeader = FadeTransition(
+          fadedHeader = AppFadeTransition(
             opacity: _coveredOpacity,
             child: boundaryHeader,
           );
         } else {
           fadedHeader = AppPreparedFadeTransition(
             opacity: _combinedHeaderOpacity,
-            snapFullOpacity: defaultTargetPlatform == TargetPlatform.windows,
             child: boundaryHeader,
           );
         }
@@ -1896,7 +1979,7 @@ class _AppMenuContentTransitionState extends State<AppMenuContentTransition>
         _buildPageActivity(widget.primary, interactive: _secondary == null),
         if (_secondary != null)
           Positioned.fill(
-            child: FadeTransition(
+            child: AppFadeTransition(
               opacity: _opacity,
               child: _buildPageActivity(
                 _secondary!,
@@ -1936,7 +2019,6 @@ class AppHeaderTransition extends StatelessWidget {
           return AppPageHeaderTransition(
             child: AppPreparedFadeTransition(
               opacity: animation,
-              snapFullOpacity: true,
               child: child,
             ),
           );
@@ -2814,7 +2896,7 @@ class _AppFadeTransitionState extends State<_AppFadeTransition> {
   }
 
   @override
-  Widget build(BuildContext context) => FadeTransition(
+  Widget build(BuildContext context) => AppFadeTransition(
     opacity: _opacity,
     child: _scale == null
         ? widget.child
@@ -3716,7 +3798,6 @@ class _AppFadeThroughIndexedStackState extends State<AppFadeThroughIndexedStack>
         headerBuilder: (context, header) {
           final faded = AppPreparedFadeTransition(
             opacity: opacity,
-            snapFullOpacity: defaultTargetPlatform == TargetPlatform.windows,
             child: header,
           );
           return parentMotion?.headerBuilder(context, faded) ?? faded;

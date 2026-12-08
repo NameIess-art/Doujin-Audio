@@ -6,6 +6,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../app/localization/app_language_provider.dart';
 import '../../../app/theme/app_styles.dart';
 import '../../../app/state/app_runtime_providers.dart';
 import '../../../app/presentation/app_presentation_providers.dart';
@@ -13,6 +14,7 @@ import '../../../app/presentation/element_action_menu.dart';
 import '../../../core/media/music_track.dart';
 import '../../../core/media/audio_detail.dart';
 import '../../../core/ui/visual_settings_providers.dart';
+import '../../settings/application/settings_state.dart';
 import '../application/cover_artwork_cache_service.dart';
 import '../application/library_facade.dart';
 import '../domain/library_work_index.dart';
@@ -26,6 +28,37 @@ import '../../../core/widgets/page_translation_scope.dart';
 import '../../../core/translation/text_translation_service.dart';
 
 import 'library_tab_tree_widgets.dart';
+
+/// Shares list-level display settings so scrolling cards avoid per-card
+/// Riverpod subscriptions and redundant [MediaQuery] lookups.
+class LibraryCardRenderScope extends InheritedWidget {
+  const LibraryCardRenderScope({
+    super.key,
+    required this.i18n,
+    required this.language,
+    required this.workNameDisplay,
+    required this.coverResolution,
+    required this.devicePixelRatio,
+    required super.child,
+  });
+
+  final AppLanguageProvider i18n;
+  final AppLanguage language;
+  final WorkNameDisplay workNameDisplay;
+  final CoverImageResolution coverResolution;
+  final double devicePixelRatio;
+
+  static LibraryCardRenderScope? maybeOf(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<LibraryCardRenderScope>();
+
+  @override
+  bool updateShouldNotify(LibraryCardRenderScope oldWidget) =>
+      language != oldWidget.language ||
+      workNameDisplay != oldWidget.workNameDisplay ||
+      coverResolution != oldWidget.coverResolution ||
+      devicePixelRatio != oldWidget.devicePixelRatio ||
+      !identical(i18n, oldWidget.i18n);
+}
 
 class PreparedLibraryCardScope extends InheritedWidget {
   const PreparedLibraryCardScope({
@@ -201,48 +234,53 @@ class _LibraryCoverThumbnailViewState
     if (prepared != null) {
       final width = widget.width;
       final height = width / kStandardCoverAspectRatio;
+      final renderScope = LibraryCardRenderScope.maybeOf(context);
+      final CoverImageResolution resolution =
+          renderScope?.coverResolution ??
+          ref.watch(coverImageResolutionProvider);
+      final cover = CoverArtworkFrame(
+        clipBehavior: Clip.hardEdge,
+        showShadow: false,
+        showBorder: true,
+        child: LocalCoverImage(
+          browseThumbnail: true,
+          path: prepared.thumbnailPath,
+          cacheWidth: coverThumbnailCacheWidth(
+            logicalWidth: width,
+            devicePixelRatio:
+                renderScope?.devicePixelRatio ??
+                MediaQuery.devicePixelRatioOf(context),
+            resolution: resolution,
+          ),
+          useDefaultCacheWidth: false,
+          fit: BoxFit.cover,
+          fallbackBuilder: (_) =>
+              CoverFallbackArtwork(iconSize: math.min(width, height)),
+        ),
+      );
+      final duration = widget.duration;
       return SizedBox(
         width: width,
         height: height,
-        child: Stack(
-          children: [
-            CoverArtworkFrame(
-              clipBehavior: Clip.hardEdge,
-              showShadow: false,
-              showBorder: true,
-              borderRadius: BorderRadius.circular(
-                LibraryLikeCardMetrics.coverRadius,
-              ),
-              child: AsyncLocalCoverImage(
-                browseThumbnail: true,
-                future: SynchronousFuture(prepared.thumbnailPath),
-                initialPath: prepared.thumbnailPath,
-                requestKey: (prepared.target, prepared.generation),
-                cacheWidth: coverThumbnailCacheWidth(
-                  logicalWidth: width,
-                  devicePixelRatio: MediaQuery.devicePixelRatioOf(context),
-                  resolution: ref.watch(coverImageResolutionProvider),
-                ),
-                useDefaultCacheWidth: false,
-                fit: BoxFit.cover,
-                fallbackBuilder: (_) =>
-                    CoverFallbackArtwork(iconSize: math.min(width, height)),
-              ),
-            ),
-            if (widget.duration case final duration?
-                when duration > Duration.zero)
-              Positioned(
-                left: 4,
-                bottom: 4,
-                child: DurationOverlay(duration: duration),
-              ),
-          ],
-        ),
+        child: duration != null && duration > Duration.zero
+            ? Stack(
+                children: [
+                  Positioned.fill(child: cover),
+                  Positioned(
+                    left: 4,
+                    bottom: 4,
+                    child: DurationOverlay(duration: duration),
+                  ),
+                ],
+              )
+            : cover,
       );
     }
     final libraryFacade = ref.read(libraryFacadeProvider);
     final cache = libraryFacade.coverArtworkCacheService;
-    final resolution = ref.watch(coverImageResolutionProvider);
+    final renderScope = LibraryCardRenderScope.maybeOf(context);
+    final CoverImageResolution resolution =
+        renderScope?.coverResolution ?? ref.watch(coverImageResolutionProvider);
     final coverUi = ref.read(libraryCoverUiControllerProvider);
     final scope = widget.scopeFor(cache);
     final width = widget.width;
@@ -250,7 +288,9 @@ class _LibraryCoverThumbnailViewState
     final fallbackIconSize = math.min(width, height);
     final coverCacheWidth = coverThumbnailCacheWidth(
       logicalWidth: width,
-      devicePixelRatio: MediaQuery.devicePixelRatioOf(context),
+      devicePixelRatio:
+          renderScope?.devicePixelRatio ??
+          MediaQuery.devicePixelRatioOf(context),
       resolution: resolution,
     );
     return ValueListenableBuilder<int>(
@@ -362,10 +402,12 @@ class RootFolderCardContent extends StatelessWidget {
       displayMode: displayMode,
       gridContentWidth: gridContentWidth,
       coverBuilder: (coverWidth, detail) {
-        final i18n = ProviderScope.containerOf(
-          context,
-          listen: false,
-        ).read(appLanguageProviderInstanceProvider);
+        final AppLanguageProvider i18n =
+            LibraryCardRenderScope.maybeOf(context)?.i18n ??
+            ProviderScope.containerOf(
+              context,
+              listen: false,
+            ).read(appLanguageProviderInstanceProvider);
         final status = detail?.listenStatus;
         return Stack(
           clipBehavior: Clip.none,
@@ -443,7 +485,8 @@ class AudioDetailWorkCardContent extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    ref.watch(appLanguageStateProvider);
+    final renderScope = LibraryCardRenderScope.maybeOf(context);
+    if (renderScope == null) ref.watch(appLanguageStateProvider);
     final prepared = PreparedLibraryCardScope.forPath(context, path);
     final detailState = detailTarget == null || prepared != null
         ? null
@@ -455,13 +498,15 @@ class AudioDetailWorkCardContent extends ConsumerWidget {
         ? false
         : detailState?.isLoading ?? this.detailLoading;
     final workNameDisplay = useWorkTitle
-        ? ref.watch(workNameDisplayProvider)
+        ? (renderScope?.workNameDisplay ?? ref.watch(workNameDisplayProvider))
         : null;
 
-    final i18n = ProviderScope.containerOf(
-      context,
-      listen: false,
-    ).read(appLanguageProviderInstanceProvider);
+    final AppLanguageProvider i18n =
+        renderScope?.i18n ??
+        ProviderScope.containerOf(
+          context,
+          listen: false,
+        ).read(appLanguageProviderInstanceProvider);
     return LibraryLikeMetadataWorkCardContent(
       title:
           workNameDisplay?.resolve(
@@ -516,11 +561,14 @@ class SingleAudioFileCardContent extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    ref.watch(appLanguageStateProvider);
-    final i18n = ProviderScope.containerOf(
-      context,
-      listen: false,
-    ).read(appLanguageProviderInstanceProvider);
+    final renderScope = LibraryCardRenderScope.maybeOf(context);
+    if (renderScope == null) ref.watch(appLanguageStateProvider);
+    final AppLanguageProvider i18n =
+        renderScope?.i18n ??
+        ProviderScope.containerOf(
+          context,
+          listen: false,
+        ).read(appLanguageProviderInstanceProvider);
     final prepared = PreparedLibraryCardScope.forPath(context, path);
     final detailState = detailTarget == null || prepared != null
         ? null
@@ -695,10 +743,12 @@ class SingleMediaFileCardContent extends StatelessWidget {
       displayMode: displayMode,
       gridContentWidth: gridContentWidth,
       coverBuilder: (coverWidth, detail) {
-        final i18n = ProviderScope.containerOf(
-          context,
-          listen: false,
-        ).read(appLanguageProviderInstanceProvider);
+        final AppLanguageProvider i18n =
+            LibraryCardRenderScope.maybeOf(context)?.i18n ??
+            ProviderScope.containerOf(
+              context,
+              listen: false,
+            ).read(appLanguageProviderInstanceProvider);
         final status = detail?.listenStatus;
         return Stack(
           clipBehavior: Clip.none,

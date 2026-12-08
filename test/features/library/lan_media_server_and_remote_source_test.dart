@@ -7,6 +7,7 @@ import 'package:doujin_audio/core/media/audio_detail.dart';
 import 'package:doujin_audio/core/media/dlsite_metadata.dart';
 import 'package:doujin_audio/core/media/media_file_support.dart';
 import 'package:doujin_audio/core/media/music_track.dart';
+import 'package:doujin_audio/core/media/path_matcher.dart';
 import 'package:doujin_audio/core/network/remote_source_headers.dart';
 import 'package:doujin_audio/core/network/webdav_client.dart';
 import 'package:doujin_audio/core/persistence/app_database.dart';
@@ -85,6 +86,7 @@ class _CatalogWebDav extends WebDavClient {
   int count = 120;
   int writes = 0;
   int moves = 0;
+  Uri? lastMoveDestination;
   bool failSidecarRead = false;
   String sidecar =
       '{"schemaVersion":1,"type":"audio-detail",'
@@ -145,6 +147,7 @@ class _CatalogWebDav extends WebDavClient {
     bool overwrite = false,
   }) async {
     moves++;
+    lastMoveDestination = destinationUri;
   }
 }
 
@@ -736,6 +739,30 @@ void main() {
     },
   );
 
+  test('WebDAV file rename preserves the original extension', () async {
+    final client = _CatalogWebDav();
+    addTearDown(client.close);
+    final work = RemoteLibraryWork(
+      sourceId: 'dav',
+      workId: 'one',
+      rjCode: 'RJ100000',
+      title: 'Work',
+      folderName: 'Work',
+      circleName: '',
+      directoryUri: client.baseUri.resolve('Work/').toString(),
+    );
+    for (final name in ['Opening', 'Opening.flac']) {
+      await const WebDavMediaSourceAdapter().renameWorkEntry(
+        work: work,
+        client: client,
+        relativePath: 'Disc/01.flac',
+        newName: name,
+        isDirectory: false,
+      );
+      expect(client.lastMoveDestination?.path, '/audio/Work/Disc/Opening.flac');
+    }
+  });
+
   test('LanMediaServerService enforces PIN auth, Range slicing, path sandbox, and 1-click LAN sync', () async {
     // 1. Prepare Windows server library root, work folder, excluded folder, and outside file.
     final libraryRoot = await Directory(p.join(tempDir.path, 'VoiceLib')).create();
@@ -866,6 +893,7 @@ void main() {
       deviceName: 'Windows-PC',
     );
     final pinnedPaths = <String>{};
+    final migratedPaths = <(String, String)>[];
     final lanServer = LanMediaServerService(
       library: libraryFacade,
       syncService: serverSync,
@@ -874,6 +902,7 @@ void main() {
       allowNonWindowsForTest: true,
       serverName: 'Study-PC',
       readPinnedPaths: () => pinnedPaths,
+      onPathRenamed: (from, to) async => migratedPaths.add((from, to)),
       togglePinnedPaths: (paths) async {
         for (final path in paths) {
           if (!pinnedPaths.remove(path)) pinnedPaths.add(path);
@@ -1176,6 +1205,11 @@ void main() {
       '01_ear_cleaning_fixed.mp3',
     );
     expect(await File(renamedTrackPath).exists(), isTrue);
+    expect(migratedPaths, [
+      (PathMatcher.normalize(workDir.path), PathMatcher.normalize(expectedNewDirPath)),
+      (PathMatcher.normalize(p.join(expectedNewDirPath, '01_ear_cleaning.mp3')),
+        PathMatcher.normalize(renamedTrackPath)),
+    ]);
     final refreshedTree = await remoteController.ensureWorkTree(reviewedWork);
     expect(
       refreshedTree.map((n) => n.title),

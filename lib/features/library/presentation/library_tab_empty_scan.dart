@@ -6,7 +6,6 @@ import 'package:lottie/lottie.dart';
 
 import '../../../app/localization/app_language_provider.dart';
 import '../../../app/state/app_runtime_providers.dart';
-import '../../../app/theme/app_design_tokens.dart';
 import '../../../core/ui/ui_operation_service.dart';
 import '../../../core/ui/visual_settings_providers.dart';
 import '../application/library_scanner_service.dart';
@@ -15,42 +14,8 @@ import '../../../app/presentation/screen_view_models.dart';
 import '../../../app/theme/app_styles.dart';
 
 import '../../../core/widgets/app_buttons.dart';
-import '../../../core/widgets/app_transitions.dart';
+import '../../../core/widgets/app_feedback.dart';
 import '../../../core/widgets/windows_smooth_scroll_controller.dart';
-
-class LibraryScanCountChip extends StatelessWidget {
-  const LibraryScanCountChip({
-    super.key,
-    required this.label,
-    required this.count,
-    required this.color,
-  });
-
-  final String label;
-  final int count;
-  final Color color;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(
-        horizontal: AppSpacing.sm,
-        vertical: 3,
-      ),
-      decoration: BoxDecoration(
-        color: color.withAlpha(30),
-        borderRadius: BorderRadius.circular(AppRadius.small),
-      ),
-      child: Text(
-        '$label: $count',
-        style: Theme.of(context).textTheme.labelSmall?.copyWith(
-          color: color,
-          fontWeight: FontWeight.w600,
-        ),
-      ),
-    );
-  }
-}
 
 class LibraryEmptyState extends StatelessWidget {
   const LibraryEmptyState({
@@ -260,8 +225,8 @@ class LibraryLoadingSkeleton extends ConsumerWidget {
   }
 }
 
-class LibraryScanProgressCard extends StatefulWidget {
-  const LibraryScanProgressCard({
+class LibraryScanProgressFeedback extends StatefulWidget {
+  const LibraryScanProgressFeedback({
     super.key,
     required this.i18n,
     required this.scanState,
@@ -272,15 +237,16 @@ class LibraryScanProgressCard extends StatefulWidget {
   final VoidCallback onCancel;
 
   @override
-  State<LibraryScanProgressCard> createState() =>
-      _LibraryScanProgressCardState();
+  State<LibraryScanProgressFeedback> createState() =>
+      _LibraryScanProgressFeedbackState();
 }
 
-class _LibraryScanProgressCardState extends State<LibraryScanProgressCard> {
+class _LibraryScanProgressFeedbackState
+    extends State<LibraryScanProgressFeedback> {
   bool _cancelling = false;
 
   @override
-  void didUpdateWidget(covariant LibraryScanProgressCard oldWidget) {
+  void didUpdateWidget(covariant LibraryScanProgressFeedback oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (_cancelling &&
         (widget.scanState.stage == FolderScanStage.idle ||
@@ -301,11 +267,7 @@ class _LibraryScanProgressCardState extends State<LibraryScanProgressCard> {
   Widget build(BuildContext context) {
     final i18n = widget.i18n;
     final scanState = widget.scanState;
-    final cs = Theme.of(context).colorScheme;
     final total = scanState.total;
-    final progress = total != null && total > 0
-        ? (scanState.processed / total).clamp(0.0, 1.0)
-        : null;
     final stageLabel = i18n.tr(switch (scanState.stage) {
       FolderScanStage.preparing => 'scan_stage_preparing',
       FolderScanStage.enumerating => 'scan_stage_enumerating',
@@ -315,143 +277,21 @@ class _LibraryScanProgressCardState extends State<LibraryScanProgressCard> {
       FolderScanStage.loadingCovers => 'scan_stage_covers',
       FolderScanStage.idle => 'scanning_title',
     });
-    final tokens = AppDesignTokens.of(context);
-    return Semantics(
-      liveRegion: true,
-      container: true,
-      label: stageLabel,
-      child: Card(
-        key: const ValueKey('library_scan_progress_card'),
-        color: cs.surfaceContainerHigh,
-        child: Padding(
-          padding: const EdgeInsets.all(12),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Row(
-                children: [
-                  SizedBox(
-                    width: 16,
-                    height: 16,
-                    child: CircularProgressIndicator(
-                      strokeWidth: 2,
-                      color: cs.primary,
-                    ),
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: AnimatedSwitcher(
-                      duration: MediaQuery.disableAnimationsOf(context)
-                          ? Duration.zero
-                          : kAppFadeDuration,
-                      switchInCurve: kAppFadeCurve,
-                      switchOutCurve: kAppFadeCurve,
-                      child: Text(
-                        stageLabel,
-                        key: ValueKey(scanState.stage),
-                        style: Theme.of(context).textTheme.titleSmall?.copyWith(
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                    ),
-                  ),
-                  AppLabelledButton(
-                    TextButton.icon,
-                    key: const ValueKey<String>('library_scan_cancel_button'),
-                    onPressed: _cancelling ? null : _handleCancel,
-                    icon: Icon(
-                      Icons.close_rounded,
-                      size: 16,
-                      color: _cancelling ? cs.onSurfaceVariant : cs.error,
-                    ),
-                    label: Text(
-                      i18n.tr('scan_cancel'),
-                      style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                        color: _cancelling ? cs.onSurfaceVariant : cs.error,
-                        fontSize: 12,
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-              if (scanState.source.isNotEmpty) ...[
-                const SizedBox(height: 8),
-                Row(
-                  children: [
-                    Icon(
-                      Icons.folder_open_rounded,
-                      size: 14,
-                      color: cs.onSurfaceVariant,
-                    ),
-                    const SizedBox(width: 6),
-                    Flexible(
-                      child: Text(
-                        scanState.source,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                          color: cs.onSurfaceVariant,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ],
-              const SizedBox(height: 8),
-              LinearProgressIndicator(
-                value: progress,
-                minHeight: 3,
-                borderRadius: BorderRadius.circular(tokens.radiusCapsule),
-              ),
-              const SizedBox(height: 6),
-              Align(
-                alignment: AlignmentDirectional.centerStart,
-                child: Text(
-                  total == null
-                      ? i18n.tr('scan_processed', {
-                          'processed': scanState.processed,
-                        })
-                      : i18n.tr('scan_processed_total', {
-                          'processed': scanState.processed,
-                          'total': total,
-                        }),
-                  style: Theme.of(
-                    context,
-                  ).textTheme.labelSmall?.copyWith(color: cs.onSurfaceVariant),
-                ),
-              ),
-              const SizedBox(height: 8),
-              Align(
-                alignment: AlignmentDirectional.centerStart,
-                child: Wrap(
-                  spacing: 8,
-                  runSpacing: 6,
-                  children: [
-                    LibraryScanCountChip(
-                      label: i18n.tr('scan_found'),
-                      count: scanState.foundCount,
-                      color: cs.primary,
-                    ),
-                    LibraryScanCountChip(
-                      label: i18n.tr('scan_duplicate'),
-                      count: scanState.duplicateCount,
-                      color: cs.tertiary,
-                    ),
-                    LibraryScanCountChip(
-                      key: const ValueKey<String>('library_scan_failure_chip'),
-                      label: i18n.tr('scan_failure'),
-                      count: scanState.failureCount,
-                      color: scanState.failureCount > 0
-                          ? cs.error
-                          : cs.onSurfaceVariant,
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
+    final processedLabel = total == null
+        ? i18n.tr('scan_processed', {'processed': scanState.processed})
+        : i18n.tr('scan_processed_total', {
+            'processed': scanState.processed,
+            'total': total,
+          });
+    return AppOperationFeedback(
+      key: const ValueKey('library_scan_progress_feedback'),
+      active: scanState.isScanning && !scanState.isBackgroundScanning,
+      persistent: true,
+      message: '$stageLabel\n$processedLabel',
+      tone: AppFeedbackTone.info,
+      icon: Icons.folder_open_rounded,
+      actionLabel: i18n.tr('scan_cancel'),
+      onAction: _cancelling ? null : _handleCancel,
     );
   }
 }

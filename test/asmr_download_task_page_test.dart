@@ -80,8 +80,8 @@ void main() {
         if (scenario == 'retry') {
           restored.completeError(StateError('restore failed'));
           await tester.pumpAndSettle();
-          expect(find.byType(OperationStatusBanner), findsOneWidget);
-          await tester.tap(find.byTooltip('Retry'));
+          expect(find.byType(AppOperationFeedback), findsOneWidget);
+          await tester.tap(find.text('Retry'));
         } else {
           restored.complete();
         }
@@ -310,8 +310,8 @@ void main() {
 
         read.completeError(StateError('read_failed'));
         await tester.pumpAndSettle();
-        expect(find.byType(OperationStatusBanner), findsOneWidget);
-        await tester.tap(find.byTooltip('Retry'));
+        expect(find.byType(AppOperationFeedback), findsOneWidget);
+        await tester.tap(find.text('Retry'));
         await tester.pumpAndSettle();
         expect(reads, 2);
         expect(taskReads, 1);

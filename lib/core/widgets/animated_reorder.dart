@@ -182,6 +182,39 @@ class _RenderReorderViewport extends RenderProxyBox {
   }
 
   @override
+  void attach(PipelineOwner owner) {
+    super.attach(owner);
+    controller.addListener(_tick);
+    controller.addStatusListener(_handleStatus);
+  }
+
+  @override
+  void detach() {
+    controller.removeListener(_tick);
+    controller.removeStatusListener(_handleStatus);
+    super.detach();
+  }
+
+  void _tick() {
+    for (final item in _items) {
+      if (item.delta == Offset.zero) continue;
+      item.markNeedsPaint();
+    }
+  }
+
+  void _handleStatus(AnimationStatus status) {
+    if (status != AnimationStatus.completed &&
+        status != AnimationStatus.dismissed) {
+      return;
+    }
+    for (final item in _items) {
+      if (item.delta == Offset.zero) continue;
+      item.delta = Offset.zero;
+      item.markNeedsSemanticsUpdate();
+    }
+  }
+
+  @override
   void paint(PaintingContext context, Offset offset) {
     _prepareReorder();
     super.paint(context, offset);
@@ -230,28 +263,10 @@ class _RenderReorderItem extends RenderProxyBox {
     }
     _viewport = ancestor as _RenderReorderViewport?;
     _viewport?._items.add(this);
-    _viewport?.controller.addListener(_tick);
-    _viewport?.controller.addStatusListener(_handleStatus);
-  }
-
-  void _tick() {
-    if (delta == Offset.zero) return;
-    markNeedsPaint();
-  }
-
-  void _handleStatus(AnimationStatus status) {
-    if ((status == AnimationStatus.completed ||
-            status == AnimationStatus.dismissed) &&
-        delta != Offset.zero) {
-      delta = Offset.zero;
-      markNeedsSemanticsUpdate();
-    }
   }
 
   @override
   void detach() {
-    _viewport?.controller.removeListener(_tick);
-    _viewport?.controller.removeStatusListener(_handleStatus);
     _viewport?._items.remove(this);
     _viewport = null;
     super.detach();

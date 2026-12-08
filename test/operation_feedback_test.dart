@@ -1,33 +1,81 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:doujin_audio/core/widgets/operation_feedback.dart';
+import 'package:doujin_audio/core/widgets/app_feedback.dart';
 
 void main() {
-  testWidgets('status banner exposes a full-size cancel action', (
-    tester,
-  ) async {
-    var cancelled = false;
-    await tester.pumpWidget(
-      MaterialApp(
-        home: Scaffold(
-          body: OperationStatusBanner(
-            label: 'Scanning folder',
-            semanticLabel: 'Scanning Music',
-            cancelTooltip: 'Cancel scan',
-            onCancel: () => cancelled = true,
+  for (final platform in [TargetPlatform.android, TargetPlatform.windows]) {
+    testWidgets(
+      'operation feedback floats at the header and keeps retry on $platform',
+      (tester) async {
+        var retries = 0;
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: Column(
+                children: [
+                  AppOperationFeedback(
+                    message: 'Loading failed',
+                    actionLabel: 'Retry',
+                    onAction: () => retries++,
+                  ),
+                  const SizedBox(key: ValueKey('content'), height: 100),
+                ],
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(tester.getTopLeft(find.byKey(const ValueKey('content'))).dy, 0);
+        final surface = find.byType(AppFeedbackSurface);
+        expect(surface, findsOneWidget);
+        expect(tester.getTopLeft(surface).dy, lessThan(100));
+        await tester.tap(find.text('Retry'));
+        expect(retries, 1);
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.pumpAndSettle();
+        expect(find.byType(AppFeedbackSurface), findsNothing);
+      },
+      variant: TargetPlatformVariant({platform}),
+    );
+  }
+
+  testWidgets(
+    'hidden operations do not show and removing them preserves newer feedback',
+    (tester) async {
+      var active = false;
+      late StateSetter update;
+      late BuildContext pageContext;
+      await tester.pumpWidget(
+        MaterialApp(
+          home: StatefulBuilder(
+            builder: (context, setState) {
+              update = setState;
+              pageContext = context;
+              return Scaffold(
+                body: AppOperationFeedback(
+                  message: 'Importing',
+                  active: active,
+                  persistent: true,
+                ),
+              );
+            },
           ),
         ),
-      ),
-    );
-
-    final cancel = find.byTooltip('Cancel scan');
-    expect(cancel, findsOneWidget);
-    expect(tester.getSize(cancel).width, greaterThanOrEqualTo(48));
-    expect(tester.getSize(cancel).height, greaterThanOrEqualTo(48));
-
-    await tester.tap(cancel);
-    expect(cancelled, isTrue);
-  });
+      );
+      await tester.pumpAndSettle();
+      expect(find.byType(AppFeedbackSurface), findsNothing);
+      update(() => active = true);
+      await tester.pumpAndSettle();
+      expect(find.text('Importing'), findsOneWidget);
+      showAppSnackBar(pageContext, 'Import complete');
+      update(() => active = false);
+      await tester.pumpAndSettle();
+      expect(find.text('Import complete'), findsOneWidget);
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pumpAndSettle();
+    },
+  );
 
   testWidgets('empty state remains usable with large text', (tester) async {
     var actionCount = 0;

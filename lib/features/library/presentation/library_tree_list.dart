@@ -28,7 +28,6 @@ import '../../../core/widgets/sliver_masonry_grid.dart';
 
 import 'library_tab_ui_helpers.dart';
 import 'library_card_artwork.dart';
-import 'library_view_models.dart';
 import 'library_providers.dart';
 import 'library_tab_tree_widgets.dart';
 import 'library_cover_ui_controller.dart';
@@ -46,12 +45,10 @@ typedef _ProjectionInput = ({
   Map<String, _LoadedLibraryFolder> loaded,
   Set<String> expanded,
   Map<String, bool> motions,
-  Set<String> errors,
 });
 
 typedef _LibraryProjection = ({
   List<String> ids,
-  List<String> reorderIds,
   Map<String, int> indices,
 });
 
@@ -79,16 +76,7 @@ Iterable<VisibleLibraryItem> _projectLibraryRows(_ProjectionInput input) {
       final animateChildren = animate || (showChildren && motion == true);
       final loaded = depth == 0 ? input.loaded[path]?.folder : null;
       final children = (loaded ?? node).children;
-      if (expanded && children.isEmpty && input.errors.contains(path)) {
-        yield VisibleLibraryItem(
-          node: node,
-          depth: depth + 1,
-          revealed: showChildren,
-          animateInitialReveal: animateChildren,
-          isFolderError: true,
-          errorFolderPath: node.path,
-        );
-      } else if (children.isNotEmpty) {
+      if (children.isNotEmpty) {
         yield* project(
           children,
           depth + 1,
@@ -102,26 +90,17 @@ Iterable<VisibleLibraryItem> _projectLibraryRows(_ProjectionInput input) {
   return project(input.tree, 0);
 }
 
-_LibraryProjection _indexLibraryRows(List<String?> paths) {
+_LibraryProjection _indexLibraryRows(List<String> paths) {
   final ids = <String>[];
-  List<String>? reorderIds;
   final indicesById = <String, int>{};
   for (final path in paths) {
-    // A folder error follows its folder and uses the same browse anchor.
-    if (path == null) {
-      reorderIds ??= List.of(ids);
-      ids.add(ids.last);
-      continue;
-    }
     final id = PathMatcher.equivalenceKey(path);
     indicesById[id] = ids.length;
     ids.add(id);
-    reorderIds?.add(id);
   }
   final visibleIds = immutableList(ids);
   return (
     ids: visibleIds,
-    reorderIds: reorderIds == null ? visibleIds : immutableList(reorderIds),
     indices: Map.unmodifiable(indicesById),
   );
 }
@@ -183,7 +162,6 @@ class _LibraryTreeListState extends ConsumerState<LibraryTreeList>
   List<VisibleLibraryItem> _visibleItemsCache = const <VisibleLibraryItem>[];
   Set<String> _presentedPinnedPaths = const {};
   List<String> _visibleItemIds = const [];
-  List<String> _reorderItemIds = const [];
   Map<String, int> _itemIndexById = const {};
   final Map<Key, int> _itemKeyIndices = {};
   int _visibleItemsVersion = 0;
@@ -212,36 +190,6 @@ class _LibraryTreeListState extends ConsumerState<LibraryTreeList>
   bool _removalMotionActive = false;
   Timer? _removalMotionTimer;
   LibraryCoverUiController? _coverUi;
-  LibraryWorkPageCache? _preparedPages;
-  (Object, int)? _preparedPageSource;
-  final _preparedNodeIndices = <String, int>{};
-  final _pendingPreparedPages = <int>{};
-
-  void _prepareWorkPage(int index) {
-    final pages = _preparedPages;
-    if (pages == null || pages.peek(index) != null) return;
-    final page = index ~/ pages.pageSize;
-    if (!_pendingPreparedPages.add(page)) return;
-    unawaited(
-      pages
-          .prepare(index)
-          .then(
-            (_) {
-              if (mounted && identical(pages, _preparedPages)) {
-                _pendingPreparedPages.remove(page);
-                setState(() {});
-              }
-            },
-            onError: (Object error, StackTrace stack) {
-              if (mounted && identical(pages, _preparedPages)) {
-                _pendingPreparedPages.remove(page);
-                setState(() => _projectionError = error);
-              }
-            },
-          ),
-    );
-  }
-
   @override
   void initState() {
     super.initState();
@@ -296,7 +244,6 @@ class _LibraryTreeListState extends ConsumerState<LibraryTreeList>
 
   @override
   void dispose() {
-    _preparedPages?.dispose();
     _coverUi?.cancelBrowsePrefetch(this);
     _tickerModeNotifier?.removeListener(_handleActivityChanged);
     UiInteractionCoordinator.instance.cancelCommit(_projectionCommitKey);
@@ -573,7 +520,6 @@ class _LibraryTreeListState extends ConsumerState<LibraryTreeList>
       loaded: Map<String, _LoadedLibraryFolder>.of(_loadedFolderTrees),
       expanded: Set<String>.of(_expandedCardPaths),
       motions: Map<String, bool>.of(_cardExpansionMotions),
-      errors: Set<String>.of(_folderTreeErrorPaths),
     );
     unawaited(_prepareProjection(input, request));
   }
@@ -591,7 +537,7 @@ class _LibraryTreeListState extends ConsumerState<LibraryTreeList>
       // parent-linked folder and track graphs.
       final previousItems = _visibleItemsCache;
       final items = <VisibleLibraryItem>[];
-      final paths = <String?>[];
+      final paths = <String>[];
       var sameRows = true;
       var uniformRoots = true;
       final slice = Stopwatch()..start();
@@ -600,10 +546,9 @@ class _LibraryTreeListState extends ConsumerState<LibraryTreeList>
         sameRows =
             sameRows &&
             index < previousItems.length &&
-            identical(item.node, previousItems[index].node) &&
-            item.isFolderError == previousItems[index].isFolderError;
+            identical(item.node, previousItems[index].node);
         items.add(item);
-        paths.add(item.isFolderError ? null : item.node.path);
+        paths.add(item.node.path);
         uniformRoots =
             uniformRoots &&
             item.depth == 0 &&
@@ -628,7 +573,6 @@ class _LibraryTreeListState extends ConsumerState<LibraryTreeList>
       final projection = reuseIndex
           ? (
               ids: _visibleItemIds,
-              reorderIds: _reorderItemIds,
               indices: _itemIndexById,
             )
           : paths.length < 1024
@@ -670,7 +614,6 @@ class _LibraryTreeListState extends ConsumerState<LibraryTreeList>
           // appear while the replacement projection is still being prepared.
           _presentedPinnedPaths = pinnedPaths;
           _visibleItemIds = projection.ids;
-          _reorderItemIds = projection.reorderIds;
           _itemIndexById = projection.indices;
           _itemKeys.removeWhere((id, _) => !_itemIndexById.containsKey(id));
           _itemKeyIndices
@@ -830,37 +773,13 @@ class _LibraryTreeListState extends ConsumerState<LibraryTreeList>
   Widget build(BuildContext context) {
     ref.watch(preparedLibraryRevisionProvider);
     final preparedLibrary = ref.read(libraryFacadeProvider);
-    if (preparedLibrary.hasPreparedWorkIndex) {
-      final source = (widget.tree, preparedLibrary.preparedWorkRevision);
-      if (_preparedPageSource != source) {
-        _preparedPageSource = source;
-        _preparedPages?.dispose();
-        _pendingPreparedPages.clear();
-        _preparedNodeIndices.clear();
-        final targets = <AudioDetailTarget>[];
-        for (final node in widget.tree) {
-          _preparedNodeIndices[PathMatcher.equivalenceKey(node.path)] =
-              targets.length;
-          targets.add(
-            node is FolderNode
-                ? AudioDetailTarget.libraryRootFolder(node.path)
-                : AudioDetailTarget.singleAudioFile(node.path),
-          );
-        }
-        _preparedPages = LibraryWorkPageCache(
-          targets: targets,
-          loadPage: preparedLibrary.loadPreparedWorkCardsForTargets,
-        );
-      }
-    } else if (_preparedPages != null) {
-      _preparedPages!.dispose();
-      _pendingPreparedPages.clear();
-      _preparedPages = null;
-      _preparedPageSource = null;
-      _preparedNodeIndices.clear();
-    }
+    final language =
+        ref.watch(appLanguageStateProvider).value?.language ??
+        widget.i18n.language;
+    final workNameDisplay = ref.watch(workNameDisplayProvider);
     final coverResolution = ref.watch(coverImageResolutionProvider);
     final displayMode = ref.watch(workLibraryDisplayModeProvider);
+    final devicePixelRatio = MediaQuery.devicePixelRatioOf(context);
     _coverUi = ref.read(libraryCoverUiControllerProvider);
     ref.listen(undoableRemovalStateProvider, _handleRemovalChanged);
     _prepareVisibleItems();
@@ -871,10 +790,10 @@ class _LibraryTreeListState extends ConsumerState<LibraryTreeList>
     if (widget.tree.isEmpty) return const SizedBox.expand();
     final errorBanner = _projectionError == null
         ? null
-        : OperationStatusBanner(
-            label: widget.i18n.tr('operation_failed_retry'),
-            retryTooltip: widget.i18n.tr('retry'),
-            onRetry: () {
+        : AppOperationFeedback(
+            message: widget.i18n.tr('operation_failed_retry'),
+            actionLabel: widget.i18n.tr('retry'),
+            onAction: () {
               setState(() {
                 _projectionError = null;
                 _projectionRequest = null;
@@ -887,7 +806,7 @@ class _LibraryTreeListState extends ConsumerState<LibraryTreeList>
     if (visibleItems.isEmpty) {
       return errorBanner ?? const SizedBox.expand();
     }
-    final itemIds = _reorderItemIds;
+    final itemIds = _visibleItemIds;
     _removingItemIds.addAll(
       ref
           .read(undoableRemovalStateProvider)
@@ -945,81 +864,49 @@ class _LibraryTreeListState extends ConsumerState<LibraryTreeList>
     }) {
       final item = visibleItems[index];
       final node = item.node;
-      if (item.isFolderError) {
-        final folderPath = item.errorFolderPath ?? node.path;
-        final errorBanner = Padding(
-          padding: EdgeInsets.only(left: item.depth * 8.0, top: 4, bottom: 8),
-          child: OperationStatusBanner(
-            key: ValueKey<String>('library_folder_error:$folderPath'),
-            label: widget.i18n.tr('operation_failed_retry'),
-            onRetry: () => unawaited(_loadExpandedFolderTree(folderPath)),
-            retryTooltip: widget.i18n.tr('retry'),
+      final id = _visibleItemIds[index];
+      Widget treeItem = RepaintBoundary(
+        child: LibraryTreeItem(
+          node: node,
+          isPinned: _presentedPinnedPaths.contains(
+            PathMatcher.normalize(node.path),
           ),
-        );
-        return KeyedSubtree(
-          key: ValueKey<String>('library_folder_error_subtree:$folderPath'),
-          child: item.depth == 0
-              ? errorBanner
-              : AnimatedTreeReveal(
-                  key: ValueKey<String>(
-                    'library-tree-reveal:error:$folderPath',
-                  ),
-                  visible: item.revealed,
-                  animateInitial: item.animateInitialReveal,
-                  child: errorBanner,
-                ),
-        );
-      }
-      Widget treeItem = Padding(
-        padding: EdgeInsets.only(left: item.depth * 8.0),
-        child: RepaintBoundary(
-          child: LibraryTreeItem(
-            node: node,
-            isPinned: _presentedPinnedPaths.contains(
-              PathMatcher.normalize(node.path),
-            ),
-            initiallyExpanded:
-                node is FolderNode &&
-                _expandedCardPaths.contains(PathMatcher.normalize(node.path)),
-            onFolderExpansionChanged: _handleCardExpansionChanged,
-            renderChildrenInline: false,
-            index: index,
-            isSelectionMode: item.depth == 0 && widget.isSelectionMode,
-            isSelected: widget.selectedPaths.contains(
-              selectionKeyForLibraryNode(node),
-            ),
-            onLongPress: item.depth == 0
-                ? () => widget.onLongPress(node)
-                : null,
-            onToggleSelect: item.depth == 0
-                ? () => widget.onToggleSelect(node)
-                : null,
-            displayMode: isGridMode
-                ? WorkLibraryDisplayMode.grid
-                : WorkLibraryDisplayMode.list,
-            gridContentWidth: gridContentWidth,
+          isHidden: _removingItemIds.contains(id),
+          initiallyExpanded:
+              node is FolderNode &&
+              _expandedCardPaths.contains(PathMatcher.normalize(node.path)),
+          onFolderExpansionChanged: _handleCardExpansionChanged,
+          renderChildrenInline: false,
+          index: index,
+          isSelectionMode: item.depth == 0 && widget.isSelectionMode,
+          isSelected: widget.selectedPaths.contains(
+            selectionKeyForLibraryNode(node),
           ),
+          onLongPress: item.depth == 0
+              ? () => widget.onLongPress(node)
+              : null,
+          onToggleSelect: item.depth == 0
+              ? () => widget.onToggleSelect(node)
+              : null,
+          displayMode: isGridMode
+              ? WorkLibraryDisplayMode.grid
+              : WorkLibraryDisplayMode.list,
+          gridContentWidth: gridContentWidth,
         ),
       );
-      if (item.depth == 0 && _preparedPages != null) {
-        final pages = _preparedPages!;
-        final pageIndex =
-            _preparedNodeIndices[PathMatcher.equivalenceKey(node.path)];
-        if (pageIndex != null) {
-          _prepareWorkPage(pageIndex);
-          if (pageIndex % pages.pageSize >= pages.pageSize - 10) {
-            final next = (pageIndex ~/ pages.pageSize + 1) * pages.pageSize;
-            if (next < pages.targets.length) _prepareWorkPage(next);
-          }
-          final prepared =
-              pages.peek(pageIndex) ??
-              preparedLibrary.resolvedPreparedWork(pages.targets[pageIndex]);
-          if (prepared != null) {
-            treeItem = PreparedLibraryCardScope(
-              work: prepared,
-              child: treeItem,
-            );
-          }
+      if (item.depth > 0) {
+        treeItem = Padding(
+          padding: EdgeInsets.only(left: item.depth * 8.0),
+          child: treeItem,
+        );
+      }
+      if (item.depth == 0 && preparedLibrary.hasPreparedWorkIndex) {
+        final target = node is FolderNode
+            ? AudioDetailTarget.libraryRootFolder(node.path)
+            : AudioDetailTarget.singleAudioFile(node.path);
+        final prepared = preparedLibrary.resolvedPreparedWork(target);
+        if (prepared != null) {
+          treeItem = PreparedLibraryCardScope(work: prepared, child: treeItem);
         }
       }
       if (item.depth > 0) {
@@ -1034,7 +921,6 @@ class _LibraryTreeListState extends ConsumerState<LibraryTreeList>
         }
         treeItem = FadeTransition(opacity: opacity, child: treeItem);
       }
-      final id = _visibleItemIds[index];
       // The sliver changes when expanding/removing rows. Keep every mounted
       // row on a consistent lifecycle-released GlobalKey so settling after a
       // fast scroll never swaps key types and rebuilds row state.
@@ -1104,7 +990,7 @@ class _LibraryTreeListState extends ConsumerState<LibraryTreeList>
             ),
             coverAt: (index) {
               final item = visibleItems[index];
-              if (item.depth != 0 || item.isFolderError) return null;
+              if (item.depth != 0) return null;
               if (library.hasPreparedWorkIndex) {
                 final target = item.node is FolderNode
                     ? AudioDetailTarget.libraryRootFolder(item.node.path)
@@ -1217,7 +1103,7 @@ class _LibraryTreeListState extends ConsumerState<LibraryTreeList>
             ),
             coverAt: (index) {
               final item = visibleItems[index];
-              if (item.depth != 0 || item.isFolderError) return null;
+              if (item.depth != 0) return null;
               if (library.hasPreparedWorkIndex) {
                 final target = item.node is FolderNode
                     ? AudioDetailTarget.libraryRootFolder(item.node.path)
@@ -1297,14 +1183,29 @@ class _LibraryTreeListState extends ConsumerState<LibraryTreeList>
         );
       },
     );
-    final content = errorBanner == null
-        ? list
-        : Column(
-            children: [
-              errorBanner,
-              Expanded(child: list),
-            ],
-          );
+    final scopedList = LibraryCardRenderScope(
+      i18n: widget.i18n,
+      language: language,
+      workNameDisplay: workNameDisplay,
+      coverResolution: coverResolution,
+      devicePixelRatio: devicePixelRatio,
+      child: list,
+    );
+    final content = Stack(
+      fit: StackFit.expand,
+      children: [
+        scopedList,
+        ?errorBanner,
+        for (final folderPath in _folderTreeErrorPaths)
+          if (_expandedCardPaths.contains(folderPath))
+            AppOperationFeedback(
+              key: ValueKey<String>('library_folder_error:$folderPath'),
+              message: widget.i18n.tr('operation_failed_retry'),
+              onAction: () => unawaited(_loadExpandedFolderTree(folderPath)),
+              actionLabel: widget.i18n.tr('retry'),
+            ),
+      ],
+    );
     return Builder(
       builder: (context) {
         _route = ModalRoute.of(context);

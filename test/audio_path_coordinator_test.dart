@@ -198,6 +198,7 @@ void main() {
         final oldA = isDirectory
             ? path.dirname(tracks[0].path)
             : tracks[0].path;
+        await fixture.settings.toggleLibraryPathPinned(oldA);
         final movedA = await graph.audioPaths.renameWorkEntryToName(
           libraryRootPath: root.path,
           entryPath: oldA,
@@ -215,6 +216,9 @@ void main() {
           isDirectory: isDirectory,
         );
         final firstPath = isDirectory ? path.join(movedA, 'track.mp3') : movedA;
+        expect(fixture.settings.pinnedLibraryPaths, [
+          PathMatcher.normalize(movedA),
+        ]);
         final reusedPath = tracks[0].path;
         expect(await File(firstPath).readAsString(), 'a');
         expect(await File(reusedPath).readAsString(), 'c');

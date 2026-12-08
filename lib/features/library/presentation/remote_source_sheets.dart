@@ -7,6 +7,7 @@ import 'package:flutter/foundation.dart'
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../app/localization/app_language_provider.dart';
 import '../../../app/presentation/app_presentation_providers.dart';
 import '../../../app/presentation/element_action_menu.dart';
 import '../../../app/state/app_runtime_providers.dart';
@@ -36,6 +37,7 @@ import '../../settings/presentation/settings_providers.dart';
 import '../application/lan_discovery_service.dart';
 import '../application/library_sorting.dart';
 import '../domain/remote_media_source.dart';
+import 'library_card_artwork.dart' show LibraryCardRenderScope;
 import 'library_providers.dart';
 import 'library_tab_empty_scan.dart';
 import 'library_tab_tree_widgets.dart'
@@ -681,10 +683,14 @@ class _RemoteLibraryBrowseViewState
   Widget _buildCard(
     RemoteLibraryWork work, {
     WorkLibraryDisplayMode displayMode = WorkLibraryDisplayMode.list,
+    bool? isHidden,
+    bool? isOffline,
   }) {
     return RemoteWorkCardTile(
       work: work,
       displayMode: displayMode,
+      isHidden: isHidden,
+      isOffline: isOffline,
       isSelectionMode: widget.isSelectionMode,
       isSelected: widget.selectedWorkIds.contains(work.workId),
       onLongPress: widget.onEnterSelectionMode == null
@@ -698,9 +704,19 @@ class _RemoteLibraryBrowseViewState
 
   @override
   Widget build(BuildContext context) {
-    ref.watch(appLanguageStateProvider);
     final i18n = ref.read(appLanguageProviderInstanceProvider);
+    final language =
+        ref.watch(appLanguageStateProvider).value?.language ?? i18n.language;
+    final workNameDisplay = ref.watch(workNameDisplayProvider);
+    final coverResolution = ref.watch(coverImageResolutionProvider);
+    final devicePixelRatio = MediaQuery.devicePixelRatioOf(context);
     final sourceId = widget.source.id;
+    final isOffline = ref.watch(
+      remoteLibraryControllerProvider.select((c) => c.isSourceOffline(sourceId)),
+    );
+    final hiddenKeys = ref.watch(
+      undoableRemovalStateProvider.select((state) => state.hiddenKeys),
+    );
     final activeSource = ref.watch(
       remoteLibraryControllerProvider.select(
         (c) => c.sourceById(sourceId) ?? widget.source,
@@ -884,7 +900,13 @@ class _RemoteLibraryBrowseViewState
               );
             }
 
-                return CustomScrollView(
+                return LibraryCardRenderScope(
+                  i18n: i18n,
+                  language: language,
+                  workNameDisplay: workNameDisplay,
+                  coverResolution: coverResolution,
+                  devicePixelRatio: devicePixelRatio,
+                  child: CustomScrollView(
                   controller: widget.scrollController,
                   cacheExtent: 320,
                   physics: physics,
@@ -902,17 +924,35 @@ class _RemoteLibraryBrowseViewState
                               layoutKey: works,
                               addAutomaticKeepAlives: false,
                               itemCount: works.length,
-                              itemBuilder: (context, index) => _buildCard(
-                                works[index],
-                                displayMode: displayMode,
-                              ),
+                              itemBuilder: (context, index) {
+                                final work = works[index];
+                                return _buildCard(
+                                  work,
+                                  displayMode: displayMode,
+                                  isOffline: isOffline,
+                                  isHidden:
+                                      hiddenKeys.isNotEmpty &&
+                                      hiddenKeys.contains(
+                                        remoteWorkRemovalKey(work),
+                                      ),
+                                );
+                              },
                             )
                           : SliverFixedExtentList(
                               itemExtent: LibraryLikeCardMetrics.rootTileHeight,
                               delegate: SliverChildBuilderDelegate(
                                 (context, rowIndex) {
                                   if (columns <= 1) {
-                                    return _buildCard(works[rowIndex]);
+                                    final work = works[rowIndex];
+                                    return _buildCard(
+                                      work,
+                                      isOffline: isOffline,
+                                      isHidden:
+                                          hiddenKeys.isNotEmpty &&
+                                          hiddenKeys.contains(
+                                            remoteWorkRemovalKey(work),
+                                          ),
+                                    );
                                   }
                                   final start = rowIndex * columns;
                                   return Row(
@@ -934,6 +974,14 @@ class _RemoteLibraryBrowseViewState
                                               ? RepaintBoundary(
                                                   child: _buildCard(
                                                     works[start + col],
+                                                    isOffline: isOffline,
+                                                    isHidden:
+                                                        hiddenKeys.isNotEmpty &&
+                                                        hiddenKeys.contains(
+                                                          remoteWorkRemovalKey(
+                                                            works[start + col],
+                                                          ),
+                                                        ),
                                                   ),
                                                 )
                                               : const SizedBox.shrink(),
@@ -949,6 +997,7 @@ class _RemoteLibraryBrowseViewState
                             ),
                     ),
                   ],
+                  ),
                 );
               },
             ),
@@ -965,6 +1014,8 @@ class RemoteWorkCardTile extends ConsumerWidget {
     super.key,
     required this.work,
     this.displayMode = WorkLibraryDisplayMode.list,
+    this.isHidden,
+    this.isOffline,
     this.isSelectionMode = false,
     this.isSelected = false,
     this.onLongPress,
@@ -973,6 +1024,8 @@ class RemoteWorkCardTile extends ConsumerWidget {
 
   final RemoteLibraryWork work;
   final WorkLibraryDisplayMode displayMode;
+  final bool? isHidden;
+  final bool? isOffline;
   final bool isSelectionMode;
   final bool isSelected;
   final VoidCallback? onLongPress;
@@ -1018,18 +1071,28 @@ class RemoteWorkCardTile extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final isHidden = ref.watch(
-      isUndoableRemovalHiddenProvider(remoteWorkRemovalKey(work)),
-    );
-    final isOffline = ref.watch(
-      remoteLibraryControllerProvider.select(
-        (c) => c.isSourceOffline(work.sourceId),
-      ),
-    );
-    final i18n = ref.read(appLanguageProviderInstanceProvider);
+    final renderScope = LibraryCardRenderScope.maybeOf(context);
+    final bool isHidden =
+        this.isHidden ??
+        ref.watch(
+          isUndoableRemovalHiddenProvider(remoteWorkRemovalKey(work)),
+        );
+    final bool isOffline =
+        this.isOffline ??
+        ref.watch(
+          remoteLibraryControllerProvider.select(
+            (c) => c.isSourceOffline(work.sourceId),
+          ),
+        );
+    final AppLanguageProvider i18n =
+        renderScope?.i18n ?? ref.read(appLanguageProviderInstanceProvider);
     final remoteController = ref.read(remoteLibraryControllerProvider);
-    final workNameDisplay = ref.watch(workNameDisplayProvider);
-    final resolution = ref.watch(coverImageResolutionProvider);
+    final WorkNameDisplay workNameDisplay =
+        renderScope?.workNameDisplay ?? ref.watch(workNameDisplayProvider);
+    final CoverImageResolution resolution =
+        renderScope?.coverResolution ?? ref.watch(coverImageResolutionProvider);
+    final double devicePixelRatio =
+        renderScope?.devicePixelRatio ?? MediaQuery.devicePixelRatioOf(context);
     final cs = Theme.of(context).colorScheme;
     final coverUrl = work.coverUrl;
     final status = WorkListenStatus.tryFromWireValue(work.listenStatus);
@@ -1044,7 +1107,7 @@ class RemoteWorkCardTile extends ConsumerWidget {
       final coverHeight = coverWidth / kStandardCoverAspectRatio;
       final coverCacheWidth = coverThumbnailCacheWidth(
         logicalWidth: coverWidth,
-        devicePixelRatio: MediaQuery.devicePixelRatioOf(context),
+        devicePixelRatio: devicePixelRatio,
         resolution: resolution,
       );
       final Widget rawCover;
@@ -1124,7 +1187,6 @@ class RemoteWorkCardTile extends ConsumerWidget {
           : () => unawaited(remoteController.playWork(work)),
     );
 
-    final isGrid = displayMode == WorkLibraryDisplayMode.grid;
     final metadataContent = LibraryLikeMetadataWorkCardContent(
       title: displayTitle,
       metadata: LibraryLikeInfoMetadata(
@@ -1153,9 +1215,7 @@ class RemoteWorkCardTile extends ConsumerWidget {
     );
 
     final tileContent = Material(
-      color: Colors.transparent,
-      shadowColor: Colors.transparent,
-      surfaceTintColor: Colors.transparent,
+      type: MaterialType.transparency,
       child: AppEntryInkWell(
         customBorder: LibraryLikeCardMetrics.cardShape,
         excludeMarkedRegions: true,
@@ -1166,19 +1226,10 @@ class RemoteWorkCardTile extends ConsumerWidget {
             : (isSelectionMode
                   ? onToggleSelect
                   : () => unawaited(openRemoteLibraryWorkDetail(context, work))),
-        child: isGrid
-            ? Padding(
-                padding: const EdgeInsets.all(
-                  LibraryLikeCardMetrics.coverDistance,
-                ),
-                child: metadataContent,
-              )
-            : ListTile(
-                contentPadding: LibraryLikeCardMetrics.rootTilePadding,
-                minTileHeight: LibraryLikeCardMetrics.rootTileHeight,
-                shape: LibraryLikeCardMetrics.cardShape,
-                title: metadataContent,
-              ),
+        child: Padding(
+          padding: const EdgeInsets.all(LibraryLikeCardMetrics.coverDistance),
+          child: metadataContent,
+        ),
       ),
     );
     final tile = isOffline

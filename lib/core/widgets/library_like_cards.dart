@@ -2,8 +2,10 @@ import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
+import 'package:flutter/services.dart';
 
 import 'app_buttons.dart';
 import 'interaction_effects.dart';
@@ -570,49 +572,495 @@ List<_LibraryLikeElement> _libraryLikeTagElements(
   return result;
 }
 
+Widget _libraryLikeText(
+  String text, {
+  required TextStyle style,
+  required bool hasSearchTerms,
+  int? maxLines = 2,
+  bool? softWrap,
+  StrutStyle? strutStyle,
+  TextOverflow overflow = TextOverflow.ellipsis,
+}) {
+  if (!hasSearchTerms) {
+    return Text(
+      text,
+      style: style,
+      maxLines: maxLines,
+      softWrap: softWrap,
+      strutStyle: strutStyle,
+      overflow: overflow,
+    );
+  }
+  return SearchHighlightedText(
+    text: text,
+    style: style,
+    maxLines: maxLines,
+    softWrap: softWrap,
+    strutStyle: strutStyle,
+    overflow: overflow,
+  );
+}
+
 Widget _libraryLikeElement(
   LibraryLikeElementBuilder? builder,
   String value,
   Widget child,
 ) => builder == null || value.isEmpty ? child : builder(value, child);
 
-Widget _libraryLikeElementSequence({
+Widget _libraryLikeElementSequence(
+  BuildContext context, {
   required List<_LibraryLikeElement> elements,
   required String separator,
   required LibraryLikeElementBuilder elementBuilder,
   required TextStyle style,
+  required bool hasSearchTerms,
   bool wrap = false,
   StrutStyle? strutStyle,
 }) {
-  return Text.rich(
-    TextSpan(
+  if (elements.length == 1) {
+    final element = elements.first;
+    return Align(
+      alignment: AlignmentDirectional.centerStart,
+      heightFactor: 1,
+      child: _libraryLikeElement(
+        elementBuilder,
+        element.value,
+        _libraryLikeText(
+          element.text,
+          style: style,
+          hasSearchTerms: hasSearchTerms,
+          maxLines: wrap ? null : 1,
+          softWrap: wrap,
+          overflow: wrap ? TextOverflow.visible : TextOverflow.ellipsis,
+          strutStyle: strutStyle,
+        ),
+      ),
+    );
+  }
+  if (wrap) {
+    return Wrap(
       children: [
-        for (var i = 0; i < elements.length; i++) ...[
-          if (i > 0) TextSpan(text: separator),
-          WidgetSpan(
-            alignment: PlaceholderAlignment.baseline,
-            baseline: TextBaseline.alphabetic,
-            child: _libraryLikeElement(
+        for (var i = 0; i < elements.length; i++)
+          if (i + 1 < elements.length && separator.isNotEmpty)
+            Row(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Flexible(
+                  child: _libraryLikeElement(
+                    elementBuilder,
+                    elements[i].value,
+                    _libraryLikeText(
+                      elements[i].text,
+                      style: style,
+                      hasSearchTerms: hasSearchTerms,
+                      maxLines: null,
+                      softWrap: true,
+                      overflow: TextOverflow.visible,
+                      strutStyle: strutStyle,
+                    ),
+                  ),
+                ),
+                Text(separator, style: style, strutStyle: strutStyle),
+              ],
+            )
+          else
+            _libraryLikeElement(
               elementBuilder,
               elements[i].value,
-              SearchHighlightedText(
-                text: elements[i].text,
+              _libraryLikeText(
+                elements[i].text,
                 style: style,
-                maxLines: wrap ? null : 1,
-                softWrap: wrap,
+                hasSearchTerms: hasSearchTerms,
+                maxLines: null,
+                softWrap: true,
+                overflow: TextOverflow.visible,
                 strutStyle: strutStyle,
               ),
             ),
-          ),
-        ],
       ],
-    ),
+    );
+  }
+  return _InlineElementSequenceRow(
+    separator: separator,
     style: style,
-    maxLines: wrap ? null : 1,
-    softWrap: wrap,
-    overflow: wrap ? TextOverflow.visible : TextOverflow.ellipsis,
     strutStyle: strutStyle,
+    textDirection: Directionality.of(context),
+    textScaler: MediaQuery.textScalerOf(context),
+    children: [
+      for (final element in elements)
+        _libraryLikeElement(
+          elementBuilder,
+          element.value,
+          _libraryLikeText(
+            element.text,
+            style: style,
+            hasSearchTerms: hasSearchTerms,
+            maxLines: 1,
+            softWrap: false,
+            strutStyle: strutStyle,
+          ),
+        ),
+    ],
   );
+}
+
+class _InlineElementSequenceRow extends MultiChildRenderObjectWidget {
+  const _InlineElementSequenceRow({
+    required this.separator,
+    required this.style,
+    required this.strutStyle,
+    required this.textDirection,
+    required this.textScaler,
+    required super.children,
+  });
+
+  final String separator;
+  final TextStyle style;
+  final StrutStyle? strutStyle;
+  final TextDirection textDirection;
+  final TextScaler textScaler;
+
+  @override
+  _RenderInlineElementSequenceRow createRenderObject(BuildContext context) =>
+      _RenderInlineElementSequenceRow(
+        separator: separator,
+        style: style,
+        strutStyle: strutStyle,
+        textDirection: textDirection,
+        textScaler: textScaler,
+      );
+
+  @override
+  void updateRenderObject(
+    BuildContext context,
+    _RenderInlineElementSequenceRow renderObject,
+  ) {
+    renderObject.update(
+      separator: separator,
+      style: style,
+      strutStyle: strutStyle,
+      textDirection: textDirection,
+      textScaler: textScaler,
+    );
+  }
+}
+
+class _InlineElementRowParentData extends ContainerBoxParentData<RenderBox> {
+  bool visible = true;
+}
+
+class _RenderInlineElementSequenceRow extends RenderBox
+    with
+        ContainerRenderObjectMixin<RenderBox, _InlineElementRowParentData>,
+        RenderBoxContainerDefaultsMixin<RenderBox, _InlineElementRowParentData> {
+  _RenderInlineElementSequenceRow({
+    required String separator,
+    required TextStyle style,
+    required StrutStyle? strutStyle,
+    required TextDirection textDirection,
+    required TextScaler textScaler,
+  }) : _separator = separator,
+       _style = style,
+       _strutStyle = strutStyle,
+       _textDirection = textDirection,
+       _textScaler = textScaler;
+
+  static final Map<Object, TextPainter> _painterCache = <Object, TextPainter>{};
+
+  static TextPainter _cachedPainter(
+    String text,
+    TextStyle style,
+    StrutStyle? strutStyle,
+    TextDirection direction,
+    TextScaler scaler,
+  ) {
+    final key = (text, style, strutStyle, direction, scaler);
+    final cached = _painterCache[key];
+    if (cached != null) return cached;
+    if (_painterCache.length >= 64) {
+      final oldestKey = _painterCache.keys.first;
+      _painterCache.remove(oldestKey)?.dispose();
+    }
+    final painter = TextPainter(
+      text: TextSpan(text: text, style: style),
+      textDirection: direction,
+      textScaler: scaler,
+      strutStyle: strutStyle,
+      maxLines: 1,
+    )..layout();
+    _painterCache[key] = painter;
+    return painter;
+  }
+
+  String _separator;
+  TextStyle _style;
+  StrutStyle? _strutStyle;
+  TextDirection _textDirection;
+  TextScaler _textScaler;
+
+  final List<double> _separatorXs = <double>[];
+  bool _paintEllipsis = false;
+  double _ellipsisX = 0.0;
+  double _rowHeight = 0.0;
+
+  void update({
+    required String separator,
+    required TextStyle style,
+    required StrutStyle? strutStyle,
+    required TextDirection textDirection,
+    required TextScaler textScaler,
+  }) {
+    if (_separator == separator &&
+        _style == style &&
+        _strutStyle == strutStyle &&
+        _textDirection == textDirection &&
+        _textScaler == textScaler) {
+      return;
+    }
+    _separator = separator;
+    _style = style;
+    _strutStyle = strutStyle;
+    _textDirection = textDirection;
+    _textScaler = textScaler;
+    markNeedsLayout();
+  }
+
+  @override
+  void setupParentData(RenderBox child) {
+    if (child.parentData is! _InlineElementRowParentData) {
+      child.parentData = _InlineElementRowParentData();
+    }
+  }
+
+  @override
+  void performLayout() {
+    _separatorXs.clear();
+    _paintEllipsis = false;
+    _ellipsisX = 0.0;
+
+    final maxWidth = constraints.maxWidth;
+    final bounded = maxWidth.isFinite;
+    final maxHeight = constraints.maxHeight;
+    final looseChildConstraints = BoxConstraints(maxHeight: maxHeight);
+
+    final sepPainter = _separator.isEmpty
+        ? null
+        : _cachedPainter(
+            _separator,
+            _style,
+            _strutStyle,
+            _textDirection,
+            _textScaler,
+          );
+    final sepWidth = sepPainter?.width ?? 0.0;
+    final ellipsisPainter = bounded
+        ? _cachedPainter(
+            '\u2026',
+            _style,
+            _strutStyle,
+            _textDirection,
+            _textScaler,
+          )
+        : null;
+    final ellipsisWidth = ellipsisPainter?.width ?? 0.0;
+
+    var x = 0.0;
+    var rowHeight = sepPainter?.height ?? 0.0;
+    var visibleCount = 0;
+    var overflowed = false;
+    RenderBox? lastVisibleChild;
+    var lastVisibleX = 0.0;
+
+    for (var child = firstChild; child != null; child = childAfter(child)) {
+      final parentData = child.parentData! as _InlineElementRowParentData;
+      if (overflowed) {
+        parentData.visible = false;
+        child.layout(const BoxConstraints.tightFor(width: 0, height: 0));
+        continue;
+      }
+
+      final leadingSep = visibleCount > 0 ? sepWidth : 0.0;
+      if (!bounded) {
+        child.layout(looseChildConstraints, parentUsesSize: true);
+        if (visibleCount > 0 && sepPainter != null) {
+          _separatorXs.add(x);
+        }
+        final childX = x + leadingSep;
+        parentData
+          ..visible = true
+          ..offset = Offset(childX, 0);
+        x = childX + child.size.width;
+        if (child.size.height > rowHeight) rowHeight = child.size.height;
+        visibleCount++;
+        lastVisibleChild = child;
+        lastVisibleX = childX;
+        continue;
+      }
+
+      final available = maxWidth - x - leadingSep;
+      if (available <= 0) {
+        overflowed = true;
+        parentData.visible = false;
+        child.layout(const BoxConstraints.tightFor(width: 0, height: 0));
+        if (visibleCount > 0) {
+          if (x + ellipsisWidth <= maxWidth) {
+            _paintEllipsis = true;
+            _ellipsisX = x;
+            x += ellipsisWidth;
+          } else if (lastVisibleChild != null) {
+            final shrunk = math.max(0.0, maxWidth - lastVisibleX);
+            lastVisibleChild.layout(
+              BoxConstraints(maxWidth: shrunk, maxHeight: maxHeight),
+              parentUsesSize: true,
+            );
+            x = lastVisibleX + lastVisibleChild.size.width;
+          }
+        }
+        continue;
+      }
+
+      child.layout(looseChildConstraints, parentUsesSize: true);
+      if (child.size.width <= available) {
+        if (visibleCount > 0 && sepPainter != null) {
+          _separatorXs.add(x);
+        }
+        final childX = x + leadingSep;
+        parentData
+          ..visible = true
+          ..offset = Offset(childX, 0);
+        x = childX + child.size.width;
+        if (child.size.height > rowHeight) rowHeight = child.size.height;
+        visibleCount++;
+        lastVisibleChild = child;
+        lastVisibleX = childX;
+        continue;
+      }
+
+      overflowed = true;
+      if (available >= ellipsisWidth) {
+        child.layout(
+          BoxConstraints(maxWidth: available, maxHeight: maxHeight),
+          parentUsesSize: true,
+        );
+        if (visibleCount > 0 && sepPainter != null) {
+          _separatorXs.add(x);
+        }
+        final childX = x + leadingSep;
+        parentData
+          ..visible = true
+          ..offset = Offset(childX, 0);
+        x = childX + child.size.width;
+        if (child.size.height > rowHeight) rowHeight = child.size.height;
+        visibleCount++;
+        lastVisibleChild = child;
+        lastVisibleX = childX;
+      } else {
+        parentData.visible = false;
+        child.layout(const BoxConstraints.tightFor(width: 0, height: 0));
+        if (visibleCount > 0) {
+          if (x + ellipsisWidth <= maxWidth) {
+            _paintEllipsis = true;
+            _ellipsisX = x;
+            x += ellipsisWidth;
+          } else if (lastVisibleChild != null) {
+            final shrunk = math.max(0.0, maxWidth - lastVisibleX);
+            lastVisibleChild.layout(
+              BoxConstraints(maxWidth: shrunk, maxHeight: maxHeight),
+              parentUsesSize: true,
+            );
+            x = lastVisibleX + lastVisibleChild.size.width;
+          }
+        }
+      }
+    }
+
+    _rowHeight = rowHeight;
+    size = constraints.constrain(Size(x, rowHeight));
+    final isRtl = _textDirection == TextDirection.rtl;
+    for (var child = firstChild; child != null; child = childAfter(child)) {
+      final parentData = child.parentData! as _InlineElementRowParentData;
+      if (!parentData.visible) continue;
+      final dy = (size.height - child.size.height) / 2;
+      final dx = isRtl
+          ? size.width - parentData.offset.dx - child.size.width
+          : parentData.offset.dx;
+      parentData.offset = Offset(dx, dy);
+    }
+    if (isRtl) {
+      for (var i = 0; i < _separatorXs.length; i++) {
+        _separatorXs[i] = size.width - _separatorXs[i] - sepWidth;
+      }
+      if (_paintEllipsis) {
+        _ellipsisX = size.width - _ellipsisX - ellipsisWidth;
+      }
+    }
+  }
+
+  @override
+  bool paintsChild(RenderBox child) =>
+      (child.parentData! as _InlineElementRowParentData).visible;
+
+  @override
+  void visitChildrenForSemantics(RenderObjectVisitor visitor) {
+    for (var child = firstChild; child != null; child = childAfter(child)) {
+      if ((child.parentData! as _InlineElementRowParentData).visible) {
+        visitor(child);
+      }
+    }
+  }
+
+  @override
+  void paint(PaintingContext context, Offset offset) {
+    for (var child = firstChild; child != null; child = childAfter(child)) {
+      final parentData = child.parentData! as _InlineElementRowParentData;
+      if (!parentData.visible) continue;
+      context.paintChild(child, parentData.offset + offset);
+    }
+    if (_separatorXs.isNotEmpty && _separator.isNotEmpty) {
+      final sepPainter = _cachedPainter(
+        _separator,
+        _style,
+        _strutStyle,
+        _textDirection,
+        _textScaler,
+      );
+      final sepY = (size.height - sepPainter.height) / 2;
+      for (final sx in _separatorXs) {
+        sepPainter.paint(context.canvas, offset + Offset(sx, sepY));
+      }
+    }
+    if (_paintEllipsis) {
+      final ellipsisPainter = _cachedPainter(
+        '\u2026',
+        _style,
+        _strutStyle,
+        _textDirection,
+        _textScaler,
+      );
+      final ellipsisY = (_rowHeight - ellipsisPainter.height) / 2;
+      ellipsisPainter.paint(
+        context.canvas,
+        offset + Offset(_ellipsisX, ellipsisY),
+      );
+    }
+  }
+
+  @override
+  bool hitTestChildren(BoxHitTestResult result, {required Offset position}) {
+    for (var child = lastChild; child != null; child = childBefore(child)) {
+      final parentData = child.parentData! as _InlineElementRowParentData;
+      if (!parentData.visible) continue;
+      final isHit = result.addWithPaintOffset(
+        offset: parentData.offset,
+        position: position,
+        hitTest: (result, transformed) =>
+            child!.hitTest(result, position: transformed),
+      );
+      if (isHit) return true;
+    }
+    return false;
+  }
 }
 
 class LibraryLikeWorkCardContent extends StatelessWidget {
@@ -702,6 +1150,7 @@ class _LibraryLikeCardInfo extends StatelessWidget {
     final primaryLines = lines.where((line) => !line.isSecondary).toList();
     final secondaryLines = lines.where((line) => line.isSecondary).toList();
     final textScaler = MediaQuery.textScalerOf(context);
+    final hasSearchTerms = SearchHighlightScope.lowerTermsOf(context).isNotEmpty;
     final info = Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -715,6 +1164,7 @@ class _LibraryLikeCardInfo extends StatelessWidget {
               ? LibraryLikeCardText(
                   text: title,
                   style: _libraryLikeFixedLineStyle(titleStyle),
+                  hasSearchTerms: hasSearchTerms,
                 )
               : Row(
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -724,6 +1174,7 @@ class _LibraryLikeCardInfo extends StatelessWidget {
                       child: LibraryLikeCardText(
                         text: title,
                         style: _libraryLikeFixedLineStyle(titleStyle),
+                        hasSearchTerms: hasSearchTerms,
                       ),
                     ),
                   ],
@@ -741,6 +1192,7 @@ class _LibraryLikeCardInfo extends StatelessWidget {
             elements: line.elements,
             separator: line.separator,
             elementBuilder: elementBuilder,
+            hasSearchTerms: hasSearchTerms,
           ),
         _libraryLikeSecondaryInfo(
           context,
@@ -748,6 +1200,7 @@ class _LibraryLikeCardInfo extends StatelessWidget {
           accentColor: accentColor,
           trailingActions: trailingActions,
           elementBuilder: elementBuilder,
+          hasSearchTerms: hasSearchTerms,
         ),
       ],
     );
@@ -785,7 +1238,10 @@ Widget _libraryLikeSecondaryInfo(
   Color? accentColor,
   Widget? trailingActions,
   LibraryLikeElementBuilder? elementBuilder,
+  bool? hasSearchTerms,
 }) {
+  final showSearchHighlight =
+      hasSearchTerms ?? SearchHighlightScope.lowerTermsOf(context).isNotEmpty;
   final theme = Theme.of(context);
   final isWindows = theme.platform == TargetPlatform.windows;
   final color = theme.colorScheme.onSurfaceVariant.withValues(alpha: 0.80);
@@ -819,7 +1275,7 @@ Widget _libraryLikeSecondaryInfo(
                     for (var i = 0; i < lines.length; i++) ...[
                       if (i > 0)
                         SizedBox(width: lines[i].highlightAccent ? 8 : 12),
-                      Tooltip(
+                      _LazyCardTooltip(
                         message: lines[i].label,
                         child: Icon(
                           lines[i].icon,
@@ -834,8 +1290,9 @@ Widget _libraryLikeSecondaryInfo(
                         _libraryLikeElement(
                           elementBuilder,
                           lines[i].text,
-                          SearchHighlightedText(
-                            text: lines[i].text,
+                          _libraryLikeText(
+                            lines[i].text,
+                            hasSearchTerms: showSearchHighlight,
                             maxLines: 1,
                             style: lines[i].highlightAccent
                                 ? highlightStyle
@@ -1065,9 +1522,9 @@ class _LibraryLikeCardActionState extends State<_LibraryLikeCardAction>
       size: _libraryLikeInfoLineHeight,
       color: opacity < 1 ? color.withValues(alpha: color.a * opacity) : color,
     );
-    return Tooltip(
+    return _LazyCardTooltip(
       message: widget.label,
-      excludeFromSemantics: true,
+      includeSemantics: false,
       child: Semantics(
         container: true,
         button: true,
@@ -1201,6 +1658,7 @@ class LibraryLikeCardText extends StatelessWidget {
     required this.text,
     required this.style,
     this.interactiveText,
+    this.hasSearchTerms,
   });
 
   static final RegExp _lineBreakPattern = RegExp(r'[\r\n]+');
@@ -1208,6 +1666,7 @@ class LibraryLikeCardText extends StatelessWidget {
   final String text;
   final TextStyle style;
   final Widget? interactiveText;
+  final bool? hasSearchTerms;
 
   @override
   Widget build(BuildContext context) {
@@ -1220,9 +1679,12 @@ class LibraryLikeCardText extends StatelessWidget {
         !MediaQuery.disableAnimationsOf(context);
     final child =
         interactiveText ??
-        SearchHighlightedText(
-          text: normalizedText,
+        _libraryLikeText(
+          normalizedText,
           style: style,
+          hasSearchTerms:
+              hasSearchTerms ??
+              SearchHighlightScope.lowerTermsOf(context).isNotEmpty,
           maxLines: 1,
           softWrap: false,
           strutStyle: _libraryLikeFixedLineStrut(style),
@@ -1448,11 +1910,13 @@ class LibraryLikeSingleAudioGridCardContent extends StatelessWidget {
     final infoLineHeight =
         MediaQuery.textScalerOf(context).scale(infoStyle.fontSize!) *
         (infoStyle.height ?? 1.32);
+    final hasSearchTerms = SearchHighlightScope.lowerTermsOf(context).isNotEmpty;
 
     Widget buildForWidth(double cardWidth) {
-      final titleWidget = SearchHighlightedText(
-        text: normalizedTitle,
+      final titleWidget = _libraryLikeText(
+        normalizedTitle,
         style: titleStyle,
+        hasSearchTerms: hasSearchTerms,
         maxLines: 3,
         softWrap: true,
       );
@@ -1484,7 +1948,7 @@ class LibraryLikeSingleAudioGridCardContent extends StatelessWidget {
               Row(
                 children: [
                   if (circle.isNotEmpty) ...[
-                    Tooltip(
+                    _LazyCardTooltip(
                       message: circleLabel,
                       child: Icon(
                         Icons.storefront_outlined,
@@ -1499,9 +1963,10 @@ class LibraryLikeSingleAudioGridCardContent extends StatelessWidget {
                         child: _libraryLikeElement(
                           elementBuilder,
                           circle,
-                          SearchHighlightedText(
-                            text: circle,
+                          _libraryLikeText(
+                            circle,
                             style: infoStyle,
+                            hasSearchTerms: hasSearchTerms,
                             maxLines: 1,
                             softWrap: false,
                           ),
@@ -1550,7 +2015,7 @@ class LibraryLikeSingleAudioGridCardContent extends StatelessWidget {
                     width: 12,
                     height: infoLineHeight,
                     child: Center(
-                      child: Tooltip(
+                      child: _LazyCardTooltip(
                         message: voiceActorLabel,
                         child: Icon(
                           Icons.record_voice_over_rounded,
@@ -1563,14 +2028,16 @@ class LibraryLikeSingleAudioGridCardContent extends StatelessWidget {
                   const SizedBox(width: 5),
                   Expanded(
                     child: elementBuilder == null
-                        ? SearchHighlightedText(
-                            text: voiceActors.join(listSeparator),
+                        ? _libraryLikeText(
+                            voiceActors.join(listSeparator),
                             style: infoStyle,
+                            hasSearchTerms: hasSearchTerms,
                             maxLines: null,
                             softWrap: true,
                             overflow: TextOverflow.visible,
                           )
                         : _libraryLikeElementSequence(
+                            context,
                             elements: [
                               for (final actor in voiceActors)
                                 (text: actor, value: actor),
@@ -1578,6 +2045,7 @@ class LibraryLikeSingleAudioGridCardContent extends StatelessWidget {
                             separator: listSeparator,
                             elementBuilder: elementBuilder!,
                             style: infoStyle,
+                            hasSearchTerms: hasSearchTerms,
                             wrap: true,
                           ),
                   ),
@@ -1593,7 +2061,7 @@ class LibraryLikeSingleAudioGridCardContent extends StatelessWidget {
                     width: 12,
                     height: infoLineHeight,
                     child: Center(
-                      child: Tooltip(
+                      child: _LazyCardTooltip(
                         message: tagsLabel,
                         child: Icon(
                           Icons.local_offer_rounded,
@@ -1613,9 +2081,10 @@ class LibraryLikeSingleAudioGridCardContent extends StatelessWidget {
                           _libraryLikeElement(
                             elementBuilder,
                             tag.value,
-                            SearchHighlightedText(
-                              text: tag.text,
+                            _libraryLikeText(
+                              tag.text,
                               style: tagStyle,
+                              hasSearchTerms: hasSearchTerms,
                               maxLines: null,
                               softWrap: true,
                               overflow: TextOverflow.visible,
@@ -1654,7 +2123,7 @@ class LibraryLikeSingleAudioGridCardContent extends StatelessWidget {
                             mainAxisSize: MainAxisSize.min,
                             children: [
                               if (ratingText.isNotEmpty) ...[
-                                Tooltip(
+                                _LazyCardTooltip(
                                   message: ratingLabel,
                                   child: Icon(
                                     Icons.star_rounded,
@@ -1666,8 +2135,9 @@ class LibraryLikeSingleAudioGridCardContent extends StatelessWidget {
                                 _libraryLikeElement(
                                   elementBuilder,
                                   ratingText,
-                                  SearchHighlightedText(
-                                    text: ratingText,
+                                  _libraryLikeText(
+                                    ratingText,
+                                    hasSearchTerms: hasSearchTerms,
                                     maxLines: 1,
                                     softWrap: false,
                                     style: footerStyle,
@@ -1677,7 +2147,7 @@ class LibraryLikeSingleAudioGridCardContent extends StatelessWidget {
                               if (hasUserRating) ...[
                                 if (ratingText.isNotEmpty)
                                   const SizedBox(width: 6),
-                                Tooltip(
+                                _LazyCardTooltip(
                                   message: userRatingLabel ?? ratingLabel,
                                   child: Icon(
                                     Icons.star_rounded,
@@ -1689,8 +2159,9 @@ class LibraryLikeSingleAudioGridCardContent extends StatelessWidget {
                                 _libraryLikeElement(
                                   elementBuilder,
                                   '${metadata.userRating}',
-                                  SearchHighlightedText(
-                                    text: '${metadata.userRating}',
+                                  _libraryLikeText(
+                                    '${metadata.userRating}',
+                                    hasSearchTerms: hasSearchTerms,
                                     maxLines: 1,
                                     softWrap: false,
                                     style: highlightFooterStyle,
@@ -1700,7 +2171,7 @@ class LibraryLikeSingleAudioGridCardContent extends StatelessWidget {
                               if (hasReviewNote) ...[
                                 if (ratingText.isNotEmpty || hasUserRating)
                                   const SizedBox(width: 6),
-                                Tooltip(
+                                _LazyCardTooltip(
                                   message: reviewNoteLabel ?? '',
                                   child: Icon(
                                     Icons.notes_rounded,
@@ -1728,13 +2199,14 @@ class LibraryLikeSingleAudioGridCardContent extends StatelessWidget {
                       child: FittedBox(
                         fit: BoxFit.scaleDown,
                         alignment: Alignment.centerRight,
-                        child: Tooltip(
+                        child: _LazyCardTooltip(
                           message: releaseDateLabel,
                           child: _libraryLikeElement(
                             elementBuilder,
                             releaseDateText,
-                            SearchHighlightedText(
-                              text: releaseDateText,
+                            _libraryLikeText(
+                              releaseDateText,
+                              hasSearchTerms: hasSearchTerms,
                               maxLines: 1,
                               softWrap: false,
                               style: footerStyle,
@@ -1821,6 +2293,7 @@ class LibraryLikeDetailInfoLine extends StatelessWidget {
     this.elements = const [],
     this.separator = '',
     this.elementBuilder,
+    this.hasSearchTerms,
   });
 
   final String label;
@@ -1835,12 +2308,15 @@ class LibraryLikeDetailInfoLine extends StatelessWidget {
   final List<({String text, String value})> elements;
   final String separator;
   final LibraryLikeElementBuilder? elementBuilder;
+  final bool? hasSearchTerms;
 
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
     final lineCount = lines.clamp(1, _maxLines);
     final hasRjPrefix = trailingText.toUpperCase().startsWith('RJ');
+    final showSearchHighlight =
+        hasSearchTerms ?? SearchHighlightScope.lowerTermsOf(context).isNotEmpty;
     final fixedStyle = _libraryLikeFixedLineStyle(
       icon == Icons.local_offer_rounded
           ? style.copyWith(
@@ -1871,15 +2347,18 @@ class LibraryLikeDetailInfoLine extends StatelessWidget {
         : LibraryLikeCardText(
             text: value,
             style: fixedStyle,
+            hasSearchTerms: showSearchHighlight,
             interactiveText: elementBuilder == null || value.isEmpty
                 ? null
                 : _libraryLikeElementSequence(
+                    context,
                     elements: elements.isEmpty
                         ? [(text: value, value: value)]
                         : elements,
                     separator: separator,
                     elementBuilder: elementBuilder!,
                     style: fixedStyle,
+                    hasSearchTerms: showSearchHighlight,
                     strutStyle: _libraryLikeFixedLineStrut(fixedStyle),
                   ),
           );
@@ -1891,7 +2370,7 @@ class LibraryLikeDetailInfoLine extends StatelessWidget {
           SizedBox(
             width: 11,
             height: _libraryLikeInfoLineHeight,
-            child: Tooltip(
+            child: _LazyCardTooltip(
               message: label,
               child: Center(
                 child: Icon(icon, size: 11, color: accentColor ?? cs.primary),
@@ -1913,7 +2392,9 @@ class LibraryLikeDetailInfoLine extends StatelessWidget {
                 SearchHighlightedText(
                   text: trailingText,
                   terms: hasRjPrefix
-                      ? ['RJ', ...SearchHighlightScope.termsOf(context)]
+                      ? (showSearchHighlight
+                            ? ['RJ', ...SearchHighlightScope.termsOf(context)]
+                            : const ['RJ'])
                       : null,
                   showBackground: !hasRjPrefix,
                   maxLines: 1,
@@ -2070,4 +2551,407 @@ bool _isLibraryLikeSplitChar(String char) {
     '+',
   };
   return separators.contains(char);
+}
+
+/// Lightweight [Tooltip] subclass for scrolling library cards.
+/// Avoids eagerly mounting [RawTooltip], [OverlayPortal], [MouseRegion],
+/// [Listener], and a [TickerProviderStateMixin] on every card icon while
+/// preserving hover tooltips, touch long-press tooltips, semantics tooltips,
+/// and `find.byTooltip` lookup.
+class _LazyCardTooltip extends Tooltip {
+  const _LazyCardTooltip({
+    required String super.message,
+    super.child,
+    bool includeSemantics = true,
+  }) : _includeSemantics = includeSemantics,
+       super(excludeFromSemantics: true);
+
+  final bool _includeSemantics;
+
+  @override
+  State<Tooltip> createState() => _LazyCardTooltipState();
+}
+
+class _LazyCardTooltipState extends State<_LazyCardTooltip> {
+  Timer? _showTimer;
+  Timer? _hideTimer;
+  OverlayEntry? _entry;
+  bool _hovered = false;
+
+  String get _message => widget.message ?? '';
+
+  void _cancelTimers() {
+    _showTimer?.cancel();
+    _showTimer = null;
+    _hideTimer?.cancel();
+    _hideTimer = null;
+  }
+
+  void _removeEntry() {
+    final entry = _entry;
+    if (entry == null) return;
+    _entry = null;
+    if (entry.mounted) {
+      entry.remove();
+    }
+    entry.dispose();
+  }
+
+  void _handleHoverChanged(bool hovered) {
+    if (_hovered == hovered) return;
+    _hovered = hovered;
+    if (!hovered) {
+      _cancelTimers();
+      _removeEntry();
+      return;
+    }
+    if (!mounted ||
+        _message.isEmpty ||
+        ScrollActivityGate.isScrollingWithoutDependencyOf(context)) {
+      return;
+    }
+    _cancelTimers();
+    final wait =
+        TooltipTheme.of(context).waitDuration ??
+        const Duration(milliseconds: 400);
+    _showTimer = Timer(wait, () {
+      _showTimer = null;
+      if (mounted && _hovered) {
+        _showOverlay(autoHide: false);
+      }
+    });
+  }
+
+  void _handleLongPress() {
+    if (!mounted || _message.isEmpty) return;
+    _cancelTimers();
+    _showOverlay(autoHide: true);
+  }
+
+  void _showOverlay({required bool autoHide}) {
+    if (!mounted || _message.isEmpty) return;
+    final box = context.findRenderObject() as RenderBox?;
+    final overlay = Overlay.maybeOf(context, rootOverlay: true);
+    final overlayBox = overlay?.context.findRenderObject() as RenderBox?;
+    if (box == null ||
+        !box.attached ||
+        !box.hasSize ||
+        overlay == null ||
+        overlayBox == null ||
+        !overlayBox.hasSize) {
+      return;
+    }
+    _removeEntry();
+    final target = box.localToGlobal(
+      box.size.center(Offset.zero),
+      ancestor: overlayBox,
+    );
+    final theme = Theme.of(context);
+    final tooltipTheme = TooltipTheme.of(context);
+    final isDark = theme.brightness == Brightness.dark;
+    final decoration =
+        tooltipTheme.decoration ??
+        BoxDecoration(
+          color: (isDark ? Colors.white : Colors.grey[700]!).withValues(
+            alpha: 0.9,
+          ),
+          borderRadius: const BorderRadius.all(Radius.circular(4)),
+        );
+    final textStyle =
+        tooltipTheme.textStyle ??
+        theme.textTheme.bodyMedium?.copyWith(
+          color: isDark ? Colors.black : Colors.white,
+          fontSize: 12,
+        );
+    final padding =
+        tooltipTheme.padding ??
+        const EdgeInsets.symmetric(horizontal: 10, vertical: 6);
+    final verticalOffset = tooltipTheme.verticalOffset ?? 20.0;
+    final preferBelow = tooltipTheme.preferBelow ?? true;
+    final margin = (tooltipTheme.margin ?? const EdgeInsets.all(8)).resolve(
+      Directionality.of(context),
+    );
+    final constraints =
+        tooltipTheme.constraints ?? const BoxConstraints(minHeight: 24);
+    final message = _message;
+
+    final entry = OverlayEntry(
+      builder: (_) => Positioned.fill(
+        child: IgnorePointer(
+          child: ExcludeSemantics(
+            child: CustomSingleChildLayout(
+              delegate: _LazyTooltipPositionDelegate(
+                target: target,
+                verticalOffset: verticalOffset,
+                preferBelow: preferBelow,
+                margin: margin.horizontal / 2,
+              ),
+              child: Material(
+                type: MaterialType.transparency,
+                child: ConstrainedBox(
+                  constraints: constraints,
+                  child: DecoratedBox(
+                    decoration: decoration,
+                    child: Padding(
+                      padding: padding,
+                      child: Text(message, style: textStyle),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    _entry = entry;
+    overlay.insert(entry);
+    if (autoHide) {
+      final showDuration =
+          tooltipTheme.showDuration ?? const Duration(milliseconds: 1500);
+      _hideTimer = Timer(showDuration, () {
+        _hideTimer = null;
+        _removeEntry();
+      });
+    }
+  }
+
+  @override
+  void didUpdateWidget(covariant _LazyCardTooltip oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.message != widget.message && _entry != null) {
+      if (_message.isEmpty) {
+        _cancelTimers();
+        _removeEntry();
+      } else {
+        _entry!.markNeedsBuild();
+      }
+    }
+  }
+
+  @override
+  void deactivate() {
+    _hovered = false;
+    _cancelTimers();
+    _removeEntry();
+    super.deactivate();
+  }
+
+  @override
+  void dispose() {
+    _hovered = false;
+    _cancelTimers();
+    _removeEntry();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return _LazyTooltipTrigger(
+      message: _message,
+      includeSemantics: widget._includeSemantics,
+      textDirection: Directionality.maybeOf(context) ?? TextDirection.ltr,
+      onHoverChanged: _handleHoverChanged,
+      onLongPress: _handleLongPress,
+      child: widget.child,
+    );
+  }
+}
+
+class _LazyTooltipTrigger extends SingleChildRenderObjectWidget {
+  const _LazyTooltipTrigger({
+    required this.message,
+    required this.includeSemantics,
+    required this.textDirection,
+    required this.onHoverChanged,
+    required this.onLongPress,
+    super.child,
+  });
+
+  final String message;
+  final bool includeSemantics;
+  final TextDirection textDirection;
+  final ValueChanged<bool> onHoverChanged;
+  final VoidCallback onLongPress;
+
+  @override
+  _RenderLazyTooltipTrigger createRenderObject(BuildContext context) =>
+      _RenderLazyTooltipTrigger(
+        message: message,
+        includeSemantics: includeSemantics,
+        textDirection: textDirection,
+        onHoverChanged: onHoverChanged,
+        onLongPress: onLongPress,
+      );
+
+  @override
+  void updateRenderObject(
+    BuildContext context,
+    _RenderLazyTooltipTrigger renderObject,
+  ) {
+    renderObject.update(
+      message: message,
+      includeSemantics: includeSemantics,
+      textDirection: textDirection,
+      onHoverChanged: onHoverChanged,
+      onLongPress: onLongPress,
+    );
+  }
+}
+
+class _RenderLazyTooltipTrigger extends RenderProxyBox
+    implements MouseTrackerAnnotation {
+  _RenderLazyTooltipTrigger({
+    required String message,
+    required bool includeSemantics,
+    required TextDirection textDirection,
+    required ValueChanged<bool> onHoverChanged,
+    required VoidCallback onLongPress,
+  }) : _message = message,
+       _includeSemantics = includeSemantics,
+       _textDirection = textDirection,
+       _onHoverChanged = onHoverChanged,
+       _onLongPress = onLongPress;
+
+  String _message;
+  bool _includeSemantics;
+  TextDirection _textDirection;
+  ValueChanged<bool> _onHoverChanged;
+  VoidCallback _onLongPress;
+  int? _touchPointer;
+  Offset? _touchOrigin;
+  Timer? _longPressTimer;
+
+  void update({
+    required String message,
+    required bool includeSemantics,
+    required TextDirection textDirection,
+    required ValueChanged<bool> onHoverChanged,
+    required VoidCallback onLongPress,
+  }) {
+    final semanticsChanged =
+        _message != message ||
+        _includeSemantics != includeSemantics ||
+        _textDirection != textDirection;
+    _message = message;
+    _includeSemantics = includeSemantics;
+    _textDirection = textDirection;
+    _onHoverChanged = onHoverChanged;
+    _onLongPress = onLongPress;
+    if (semanticsChanged) {
+      markNeedsSemanticsUpdate();
+    }
+  }
+
+  void _cancelTouchLongPress() {
+    _longPressTimer?.cancel();
+    _longPressTimer = null;
+    _touchPointer = null;
+    _touchOrigin = null;
+  }
+
+  @override
+  void detach() {
+    _cancelTouchLongPress();
+    super.detach();
+  }
+
+  @override
+  void dispose() {
+    _cancelTouchLongPress();
+    super.dispose();
+  }
+
+  @override
+  bool get validForMouseTracker => attached && _message.isNotEmpty;
+
+  @override
+  MouseCursor get cursor => MouseCursor.defer;
+
+  @override
+  PointerEnterEventListener? get onEnter =>
+      _message.isNotEmpty ? _handleEnter : null;
+
+  @override
+  PointerExitEventListener? get onExit =>
+      _message.isNotEmpty ? _handleExit : null;
+
+  void _handleEnter(PointerEnterEvent _) => _onHoverChanged(true);
+
+  void _handleExit(PointerExitEvent _) => _onHoverChanged(false);
+
+  @override
+  bool hitTestSelf(Offset position) => _message.isNotEmpty;
+
+  @override
+  void handleEvent(PointerEvent event, BoxHitTestEntry entry) {
+    if (_message.isEmpty) return;
+    // Observe touch presses passively instead of competing in the gesture arena
+    // so an enclosing card's long-press (e.g. multi-select) is never blocked.
+    if (event is PointerDownEvent && event.kind != PointerDeviceKind.mouse) {
+      if (_touchPointer != null) return;
+      _touchPointer = event.pointer;
+      _touchOrigin = event.position;
+      _longPressTimer = Timer(kLongPressTimeout, () {
+        _longPressTimer = null;
+        _touchPointer = null;
+        _touchOrigin = null;
+        if (attached) _onLongPress();
+      });
+    } else if (event is PointerMoveEvent && _touchPointer == event.pointer) {
+      final origin = _touchOrigin;
+      if (origin != null && (event.position - origin).distance > kTouchSlop) {
+        _cancelTouchLongPress();
+      }
+    } else if ((event is PointerUpEvent || event is PointerCancelEvent) &&
+        _touchPointer == event.pointer) {
+      _cancelTouchLongPress();
+    }
+  }
+
+  @override
+  void describeSemanticsConfiguration(SemanticsConfiguration config) {
+    super.describeSemanticsConfiguration(config);
+    if (_includeSemantics && _message.isNotEmpty) {
+      config
+        ..tooltip = _message
+        ..textDirection = _textDirection;
+    }
+  }
+}
+
+class _LazyTooltipPositionDelegate extends SingleChildLayoutDelegate {
+  const _LazyTooltipPositionDelegate({
+    required this.target,
+    required this.verticalOffset,
+    required this.preferBelow,
+    required this.margin,
+  });
+
+  final Offset target;
+  final double verticalOffset;
+  final bool preferBelow;
+  final double margin;
+
+  @override
+  BoxConstraints getConstraintsForChild(BoxConstraints constraints) =>
+      constraints.loosen();
+
+  @override
+  Offset getPositionForChild(Size size, Size childSize) =>
+      positionDependentBox(
+        size: size,
+        childSize: childSize,
+        target: target,
+        verticalOffset: verticalOffset,
+        preferBelow: preferBelow,
+        margin: margin,
+      );
+
+  @override
+  bool shouldRelayout(_LazyTooltipPositionDelegate oldDelegate) =>
+      target != oldDelegate.target ||
+      verticalOffset != oldDelegate.verticalOffset ||
+      preferBelow != oldDelegate.preferBelow ||
+      margin != oldDelegate.margin;
 }

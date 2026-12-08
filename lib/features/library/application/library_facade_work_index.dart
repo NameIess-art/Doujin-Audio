@@ -5,7 +5,8 @@ extension LibraryPreparedWorks on LibraryFacade {
       _workIndexStore != null &&
       _persistenceCoordinator.enabled &&
       _coverArtworkCacheService != null;
-  bool get hasPreparedWorkIndex => _workIndex?.initialized ?? false;
+  bool get hasPreparedWorkIndex =>
+      _workIndex?.initialized == true && _workIndex!.usable;
   int get preparedWorkRevision => _workIndex?.revision ?? 0;
   int get preparedWorkCount => _workIndex?.headers.length ?? 0;
   Object? get preparedWorkError => _workIndex?.error;
@@ -14,7 +15,7 @@ extension LibraryPreparedWorks on LibraryFacade {
       _workIndex?.headers ?? const [];
 
   LibraryWorkRecord? resolvedPreparedWork(AudioDetailTarget target) =>
-      _workIndex?.resolved(target);
+      hasPreparedWorkIndex ? _workIndex?.resolved(target) : null;
 
   List<LibraryNode> get preparedWorkNodes {
     final headers = preparedWorkHeaders;
@@ -117,10 +118,6 @@ extension LibraryPreparedWorks on LibraryFacade {
     int? limit,
   }) => _workIndexStore!.loadWorkCards(offset: offset, limit: limit);
 
-  Future<List<LibraryWorkRecord>> loadPreparedWorkCardsForTargets(
-    List<AudioDetailTarget> targets,
-  ) => _workIndexStore!.loadWorkCardsForTargets(targets);
-
   Future<LibraryWorkRecord?> loadPreparedWork(
     AudioDetailTarget target, {
     bool includeEntries = true,
@@ -194,7 +191,10 @@ extension LibraryPreparedWorks on LibraryFacade {
       if (state.isInitialized) {
         _workIndex?.detailChanged(
           change,
-          scheduleRefresh: !_preparingWorks && !_service.isScanning,
+          scheduleRefresh:
+              !_preparingWorks &&
+              !_service.isScanning &&
+              _pathMutationCompletion == null,
         );
       }
     });
@@ -206,6 +206,21 @@ extension LibraryPreparedWorks on LibraryFacade {
     _workIndex?.trackChanged(
       audioDetailTargetForTrack(track),
       scheduleRefresh: !_preparingWorks && !_service.isScanning,
+    );
+  }
+
+  Future<void> _refreshPreparedCover(
+    String folderPath,
+    String coverPath,
+  ) async {
+    final index = _workIndex;
+    final artwork = _coverArtworkCacheService;
+    if (index == null || artwork == null) return;
+    await index.refreshSavedCover(
+      AudioDetailTarget.libraryRootFolder(folderPath),
+      resolvedCover: () => artwork.resolvedForFolder(folderPath) ?? coverPath,
+      buildThumbnail: (source) =>
+          artwork.prepareLibraryThumbnail(source, maxEdge: 640),
     );
   }
 
@@ -231,7 +246,8 @@ extension LibraryPreparedWorks on LibraryFacade {
 
   Future<void> _refreshPreparedWorks({
     bool refreshFiles = false,
-    String? refreshWorkPath,
+    AudioDetailTarget? refreshTarget,
+    int? previousCatalogRevision,
     bool Function()? isActive,
   }) async {
     final index = _workIndex;
@@ -240,14 +256,38 @@ extension LibraryPreparedWorks on LibraryFacade {
     try {
       await index.refresh(
         refreshFiles: refreshFiles,
-        refreshTarget: refreshWorkPath == null
-            ? null
-            : AudioDetailTarget.libraryRootFolder(refreshWorkPath),
+        refreshTarget: refreshTarget,
+        previousCatalogRevision: previousCatalogRevision,
         isActive: isActive,
       );
       _observedWorkStructure = _service.structureRevision;
     } finally {
       _preparingWorks = false;
+    }
+  }
+
+  Future<void> _refreshAfterRename(
+    AudioDetailTarget target,
+    int revision,
+  ) async {
+    try {
+      await _refreshPreparedWorks(
+        refreshTarget: target,
+        previousCatalogRevision: revision,
+      );
+    } catch (error, stackTrace) {
+      // The source and authoritative catalog already moved. Use the catalog
+      // until the derived index can be rebuilt, without failing the rename.
+      _workIndex?.invalidateAfterRename();
+      _workIndex?.schedule(
+        refreshTarget: target,
+        previousCatalogRevision: revision,
+      );
+      AppLogService.warning(
+        'library_rename_index_refresh_failed',
+        error: error,
+        stackTrace: stackTrace,
+      );
     }
   }
 

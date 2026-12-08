@@ -543,7 +543,7 @@ void main() {
       await tester.pumpAndSettle();
       final retry = find.text(fixture.languageProvider.tr('retry'));
       expect(retry, findsOneWidget);
-      expect(find.byType(AppModalBackground), findsOneWidget);
+      expect(find.byType(AppModalBackground), findsNothing);
       expect(
         tester.getTopLeft(retry).dy,
         greaterThan(tester.getBottomLeft(language).dy),
@@ -582,6 +582,7 @@ void main() {
       await tester.tap(websites);
       await tester.pumpAndSettle();
       expect(find.text('DLsite'), findsOneWidget);
+      expect(find.byType(AppModalBackground), findsNothing);
       await tester.tap(find.text('ASMR.ONE'));
       await tester.pumpAndSettle();
       expect(
@@ -707,6 +708,7 @@ void main() {
       expect(controller.lookups, ['RJ008001']);
       expect(find.text('DLsite'), findsOneWidget);
       expect(find.text('ASMR.ONE'), findsNothing);
+      expect(find.byType(AppModalBackground), findsNothing);
       await tester.tap(find.text('DLsite'));
       await tester.pumpAndSettle();
       await tester.tap(websites);

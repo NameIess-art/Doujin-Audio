@@ -661,7 +661,7 @@ void main() {
             .widget<FadeTransition>(
               find.descendant(
                 of: find.byKey(ValueKey('session_detail_${name}_fade')),
-                matching: find.byType(FadeTransition),
+                matching: find.bySubtype<FadeTransition>(),
               ).first,
             )
             .opacity

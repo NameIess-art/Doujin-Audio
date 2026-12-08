@@ -10,8 +10,6 @@ import '../../../app/theme/app_design_tokens.dart';
 import '../../../app/theme/app_styles.dart';
 import '../../../core/media/path_display.dart';
 import '../../../core/ui/ui_interaction_coordinator.dart';
-import '../../../core/widgets/app_buttons.dart';
-import '../../../core/widgets/app_dialog.dart';
 import '../../../core/widgets/app_feedback.dart';
 import '../../../core/widgets/confirm_action_dialog.dart';
 import '../../../core/widgets/file_tree_row.dart';
@@ -148,9 +146,25 @@ class _DlsiteMetadataBatchResultsPageState
     setState(() {
       _savingAll = false;
     });
-    await showAppDialog<void>(
-      context: context,
-      builder: (_) => _BatchMetadataCompletionDialog(result: result),
+    showAppSnackBar(
+      context,
+      [
+        i18n.tr('batch_metadata_completion_saved', {
+          'count': result.savedCount.toString(),
+        }),
+        i18n.tr('batch_metadata_completion_skipped', {
+          'count': result.skippedCount.toString(),
+        }),
+        i18n.tr('batch_metadata_completion_failed', {
+          'count': result.failedCount.toString(),
+        }),
+      ].join(' · '),
+      title: i18n.tr('batch_metadata_completion_title'),
+      tone: result.failedCount > 0
+          ? AppFeedbackTone.warning
+          : AppFeedbackTone.success,
+      icon: Icons.task_alt_rounded,
+      duration: const Duration(seconds: 5),
     );
     if (!mounted || result.saveFailedCount > 0) return;
     setState(() => _allowPop = true);
@@ -469,62 +483,6 @@ class _DlsiteMetadataBatchResultsPageState
             ],
           ),
         ),
-      ),
-    );
-  }
-}
-
-class _BatchMetadataCompletionDialog extends ConsumerWidget {
-  const _BatchMetadataCompletionDialog({required this.result});
-
-  final DlsiteMetadataBatchApplyResult result;
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    ref.watch(appLanguageStateProvider);
-    final i18n = ProviderScope.containerOf(
-      context,
-      listen: false,
-    ).read(appLanguageProviderInstanceProvider);
-    return AppDialog(
-      key: const ValueKey<String>('batch_metadata_completion_dialog'),
-      title: i18n.tr('batch_metadata_completion_title'),
-      icon: Icons.task_alt_rounded,
-      scrollable: true,
-      content: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            i18n.tr('batch_metadata_completion_saved', {
-              'count': result.savedCount.toString(),
-            }),
-            key: const ValueKey<String>('batch_metadata_completion_saved'),
-          ),
-          const SizedBox(height: 8),
-          Text(
-            i18n.tr('batch_metadata_completion_skipped', {
-              'count': result.skippedCount.toString(),
-            }),
-            key: const ValueKey<String>('batch_metadata_completion_skipped'),
-          ),
-          const SizedBox(height: 8),
-          Text(
-            i18n.tr('batch_metadata_completion_failed', {
-              'count': result.failedCount.toString(),
-            }),
-            key: const ValueKey<String>('batch_metadata_completion_failed'),
-          ),
-        ],
-      ),
-      actions: AppDialogActions(
-        children: [
-          AppPrimaryButton(
-            key: const ValueKey<String>('batch_metadata_completion_confirm'),
-            onPressed: () => Navigator.of(context).pop(),
-            label: i18n.tr('confirm'),
-          ),
-        ],
       ),
     );
   }

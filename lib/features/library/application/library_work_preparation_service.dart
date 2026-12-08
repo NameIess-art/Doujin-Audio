@@ -157,33 +157,20 @@ final class LibraryWorkPreparationService {
           work.track.groupKey,
         );
     final selected = detail.cardCoverPath;
-    final coverUnchanged =
-        reusable &&
-        previous.detail?.cardCoverPath == selected &&
-        previous.detail?.cardCoverSelected == detail.cardCoverSelected &&
-        previous.firstTrack?.manualCoverPath ==
-            tracks.firstOrNull?.manualCoverPath &&
-        previous.firstTrack?.coverCachePath ==
-            tracks.firstOrNull?.coverCachePath;
-    String? cover;
-    String? thumbnail;
-    if (!refreshFiles && coverUnchanged) {
-      cover = previous.coverPath;
-      thumbnail = previous.thumbnailPath;
-    } else {
-      cover =
-          selected != null &&
-              !PathMatcher.isRemoteUri(selected) &&
-              await File(selected).exists()
-          ? selected
-          : work is FolderNode
-          ? await _covers.futureForFolder(work.path)
-          : await _covers.futureForTrack(tracks.firstOrNull);
-      check();
-      if (cover != null && !PathMatcher.isRemoteUri(cover)) {
-        thumbnail = await _covers.prepareLibraryThumbnail(cover, maxEdge: 640);
-      }
-    }
+    // The stored record's detail is hydrated from current metadata. Only the
+    // fingerprint above describes the inputs that produced its old artwork.
+    final cover =
+        selected != null &&
+            !PathMatcher.isRemoteUri(selected) &&
+            await File(selected).exists()
+        ? selected
+        : work is FolderNode
+        ? await _covers.futureForFolder(work.path)
+        : await _covers.futureForTrack(tracks.firstOrNull);
+    check();
+    final thumbnail = cover == null || PathMatcher.isRemoteUri(cover)
+        ? null
+        : await _covers.prepareLibraryThumbnail(cover, maxEdge: 640);
     check();
     return _record(
       work,

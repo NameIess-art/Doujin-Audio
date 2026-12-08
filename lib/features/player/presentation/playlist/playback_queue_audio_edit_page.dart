@@ -2293,9 +2293,14 @@ class _QueueAudioSourceListState extends ConsumerState<_QueueAudioSourceList>
       } else if (track.isSingle) {
         await queue.addTrack(sessionId, track);
       } else if (tree != null || work != null) {
-        final tracks = child == null
-            ? work?.allTracks ?? tree!.tracks
-            : tree!.tracksForFolder(child);
+        final tracks = child != null
+            ? tree!.tracksForFolder(child)
+            : work != null
+            ? await _loadLocalWorkTracks(work, tree)
+            : tree!.tracks;
+        if (tracks.isEmpty) {
+          throw StateError('No playable tracks for queue source $sourceId.');
+        }
         await queue.addWork(
           sessionId,
           track,
@@ -2312,6 +2317,24 @@ class _QueueAudioSourceListState extends ConsumerState<_QueueAudioSourceList>
     } catch (error, stackTrace) {
       if (mounted) _showQueueEditorReadFailure(context, ref, error, stackTrace);
     }
+  }
+
+  Future<List<MusicTrack>> _loadLocalWorkTracks(
+    FolderNode work,
+    _QueueEditorTree? tree,
+  ) async {
+    final tracks = tree?.tracks ?? work.allTracks;
+    if (tracks.isNotEmpty && tracks.length == work.totalTrackCount) {
+      return tracks;
+    }
+    // A prepared card may only contain counts and a representative track.
+    final library = ref.read(libraryFacadeProvider);
+    final target = AudioDetailTarget.libraryRootFolder(work.path);
+    if (library.resolvedPreparedWork(target) != null) {
+      return library.loadPreparedWorkTracks(target);
+    }
+    final folder = await library.loadLibraryFolderTree(work.path);
+    return folder?.allTracks ?? const [];
   }
 
   @override

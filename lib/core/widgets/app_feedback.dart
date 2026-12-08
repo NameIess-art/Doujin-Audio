@@ -41,6 +41,7 @@ class _FeedbackData {
     this.onAction,
     this.secondaryActionLabel,
     this.onSecondaryAction,
+    this.showProgress = false,
     required this.showCountdown,
     required this.showActionCountdown,
     required this.context,
@@ -59,6 +60,7 @@ class _FeedbackData {
   final VoidCallback? onAction;
   final String? secondaryActionLabel;
   final VoidCallback? onSecondaryAction;
+  final bool showProgress;
   final bool showCountdown;
   final bool showActionCountdown;
   final BuildContext context;
@@ -77,6 +79,7 @@ class _FeedbackData {
     VoidCallback? onAction,
     String? secondaryActionLabel,
     VoidCallback? onSecondaryAction,
+    bool? showProgress,
     bool? showCountdown,
     bool? showActionCountdown,
     BuildContext? context,
@@ -95,6 +98,7 @@ class _FeedbackData {
       onAction: onAction ?? this.onAction,
       secondaryActionLabel: secondaryActionLabel ?? this.secondaryActionLabel,
       onSecondaryAction: onSecondaryAction ?? this.onSecondaryAction,
+      showProgress: showProgress ?? this.showProgress,
       showCountdown: showCountdown ?? this.showCountdown,
       showActionCountdown: showActionCountdown ?? this.showActionCountdown,
       context: context ?? this.context,
@@ -136,6 +140,7 @@ class _QueuedFeedback {
     this.replacementOwner,
     this.onDismissed,
     required this.provideHapticFeedback,
+    this.showProgress = false,
     required this.showCountdown,
     required this.showActionCountdown,
   });
@@ -158,6 +163,7 @@ class _QueuedFeedback {
   final Object? replacementOwner;
   final ValueChanged<AppFeedbackDismissReason>? onDismissed;
   final bool provideHapticFeedback;
+  final bool showProgress;
   final bool showCountdown;
   final bool showActionCountdown;
 }
@@ -296,6 +302,7 @@ VoidCallback showAppProgressFeedback(
     title: title,
     icon: icon,
     duration: null,
+    showProgress: true,
     replacementOwner: owner,
     provideHapticFeedback: false,
   );
@@ -308,6 +315,113 @@ VoidCallback showAppProgressFeedback(
       _activeFeedbackRemove?.call(AppFeedbackDismissReason.replaced);
     }
   };
+}
+
+/// Binds page-owned operation feedback to the shared title-bar overlay.
+class AppOperationFeedback extends StatefulWidget {
+  const AppOperationFeedback({
+    super.key,
+    required this.message,
+    this.title,
+    this.icon = Icons.error_outline_rounded,
+    this.tone = AppFeedbackTone.destructive,
+    this.actionLabel,
+    this.onAction,
+    this.active = true,
+    this.persistent = false,
+    this.routeScoped = true,
+  });
+
+  final String message;
+  final String? title;
+  final IconData icon;
+  final AppFeedbackTone tone;
+  final String? actionLabel;
+  final VoidCallback? onAction;
+  final bool active;
+  final bool persistent;
+  final bool routeScoped;
+
+  @override
+  State<AppOperationFeedback> createState() => _AppOperationFeedbackState();
+}
+
+class _AppOperationFeedbackState extends State<AppOperationFeedback> {
+  final _owner = Object();
+  Object? _presentation;
+  bool _scheduled = false;
+  bool _active = false;
+
+  void _dismiss() {
+    if (identical(_queuedFeedback?.replacementOwner, _owner)) {
+      _queuedFeedback = null;
+    }
+    if (identical(_activeFeedbackReplacementOwner, _owner)) {
+      _activeFeedbackRemove?.call(AppFeedbackDismissReason.replaced);
+    }
+  }
+
+  @override
+  void dispose() {
+    // Overlay changes must run outside the page's build/disposal traversal.
+    scheduleMicrotask(_dismiss);
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    _active =
+        widget.active &&
+        (!widget.routeScoped ||
+            (TickerMode.valuesOf(context).enabled &&
+                ModalRoute.isCurrentOf(context) != false));
+    final presentation = (
+      _active,
+      widget.message,
+      widget.title,
+      widget.icon,
+      widget.tone,
+      widget.actionLabel,
+      widget.onAction != null,
+      widget.persistent,
+    );
+    if (_presentation != presentation) {
+      _presentation = presentation;
+      if (!_scheduled) {
+        _scheduled = true;
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          _scheduled = false;
+          if (!mounted) return;
+          if (!_active) {
+            _dismiss();
+            return;
+          }
+          _showTopFeedback(
+            context,
+            widget.message,
+            title: widget.title,
+            tone: widget.tone,
+            icon: widget.icon,
+            duration: widget.persistent ? null : const Duration(seconds: 6),
+            actionLabel:
+                widget.actionLabel ??
+                (widget.onAction == null
+                    ? null
+                    : MaterialLocalizations.of(
+                        context,
+                      ).refreshIndicatorSemanticLabel),
+            onAction: widget.onAction == null
+                ? null
+                : () => widget.onAction?.call(),
+            replacementGroup: _owner,
+            replacementOwner: _owner,
+            provideHapticFeedback: false,
+          );
+        });
+      }
+    }
+    return const SizedBox.shrink();
+  }
 }
 
 Future<bool> showUndoableRemovalFeedback(
@@ -503,6 +617,7 @@ void _showTopFeedback(
   Object? replacementOwner,
   ValueChanged<AppFeedbackDismissReason>? onDismissed,
   required bool provideHapticFeedback,
+  bool showProgress = false,
   bool showCountdown = false,
   bool showActionCountdown = false,
   OverlayState? explicitOverlay,
@@ -541,6 +656,7 @@ void _showTopFeedback(
       replacementOwner: replacementOwner,
       onDismissed: onDismissed,
       provideHapticFeedback: provideHapticFeedback,
+      showProgress: showProgress,
       showCountdown: showCountdown,
       showActionCountdown: showActionCountdown,
     );
@@ -585,6 +701,7 @@ void _showTopFeedback(
       onAction: onAction,
       secondaryActionLabel: secondaryActionLabel,
       onSecondaryAction: onSecondaryAction,
+      showProgress: showProgress,
       showCountdown: showCountdown,
       showActionCountdown: showActionCountdown,
       context: context,
@@ -618,6 +735,7 @@ void _showTopFeedback(
     onAction: onAction,
     secondaryActionLabel: secondaryActionLabel,
     onSecondaryAction: onSecondaryAction,
+    showProgress: showProgress,
     showCountdown: showCountdown,
     showActionCountdown: showActionCountdown,
     context: context,
@@ -677,6 +795,7 @@ void _showTopFeedback(
           replacementOwner: queued.replacementOwner,
           onDismissed: queued.onDismissed,
           provideHapticFeedback: queued.provideHapticFeedback,
+          showProgress: queued.showProgress,
           showCountdown: queued.showCountdown,
           showActionCountdown: queued.showActionCountdown,
           explicitOverlay: queued.overlay,
@@ -997,7 +1116,7 @@ void _showTopFeedback(
                                             ),
                                         ],
                                       )
-                                    : currentData.duration == null
+                                    : currentData.showProgress
                                     ? const SizedBox.square(
                                         dimension: 18,
                                         child: CircularProgressIndicator(
@@ -1499,6 +1618,47 @@ class AppFeedbackSurface extends StatelessWidget {
             ),
           );
 
+    final textContent = Column(
+      key: ValueKey((message, title)),
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        if (title != null) ...[
+          Text(
+            title!,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: theme.textTheme.labelMedium?.copyWith(
+              color: cs.onSurface,
+              fontWeight: FontWeight.w800,
+            ),
+          ),
+          const SizedBox(height: 1),
+        ],
+        Text(
+          displayMessage,
+          maxLines: 2,
+          overflow: TextOverflow.ellipsis,
+          style:
+              (title != null
+                      ? theme.textTheme.bodySmall
+                      : theme.textTheme.labelLarge)
+                  ?.copyWith(
+                    color: title != null
+                        ? cs.onSurfaceVariant
+                        : cs.onSurface,
+                    fontWeight: title != null
+                        ? FontWeight.w600
+                        : FontWeight.w700,
+                    height: 1.25,
+                    fontFeatures: const [
+                      FontFeature.tabularFigures(),
+                    ],
+                  ),
+        ),
+      ],
+    );
+
     final surface = DecoratedBox(
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(resolvedBorderRadius),
@@ -1520,61 +1680,20 @@ class AppFeedbackSurface extends StatelessWidget {
                     _verticalPadding - padding.vertical / 2,
                   ),
                 ),
-                child: AnimatedSize(
-                  duration: MediaQuery.disableAnimationsOf(context)
-                      ? Duration.zero
-                      : tokens.motionFast,
-                  curve: kAppSpringCurve,
-                  alignment: Alignment.centerLeft,
-                  child: AnimatedSwitcher(
-                    duration: MediaQuery.disableAnimationsOf(context)
-                        ? Duration.zero
-                        : tokens.motionFast,
-                    switchInCurve: kAppSpringCurve,
-                    switchOutCurve: Curves.easeInCubic,
-                    layoutBuilder: _feedbackContentLayout,
-                    child: Column(
-                      key: ValueKey((message, title)),
-                      mainAxisSize: MainAxisSize.min,
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        if (title != null) ...[
-                          Text(
-                            title!,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: theme.textTheme.labelMedium?.copyWith(
-                              color: cs.onSurface,
-                              fontWeight: FontWeight.w800,
-                            ),
-                          ),
-                          const SizedBox(height: 1),
-                        ],
-                        Text(
-                          displayMessage,
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
-                          style:
-                              (title != null
-                                      ? theme.textTheme.bodySmall
-                                      : theme.textTheme.labelLarge)
-                                  ?.copyWith(
-                                    color: title != null
-                                        ? cs.onSurfaceVariant
-                                        : cs.onSurface,
-                                    fontWeight: title != null
-                                        ? FontWeight.w600
-                                        : FontWeight.w700,
-                                    height: 1.25,
-                                    fontFeatures: const [
-                                      FontFeature.tabularFigures(),
-                                    ],
-                                  ),
+                child: MediaQuery.disableAnimationsOf(context)
+                    ? textContent
+                    : AnimatedSize(
+                        duration: tokens.motionFast,
+                        curve: kAppSpringCurve,
+                        alignment: Alignment.centerLeft,
+                        child: AnimatedSwitcher(
+                          duration: tokens.motionFast,
+                          switchInCurve: kAppSpringCurve,
+                          switchOutCurve: Curves.easeInCubic,
+                          layoutBuilder: _feedbackContentLayout,
+                          child: textContent,
                         ),
-                      ],
-                    ),
-                  ),
-                ),
+                      ),
               ),
             ),
             AnimatedSwitcher(

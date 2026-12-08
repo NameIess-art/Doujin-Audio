@@ -412,7 +412,7 @@ class _AppBottomSheetRoute<T> extends ModalBottomSheetRoute<T> {
       ),
     );
     _attachAnimation(animation);
-    return FadeTransition(
+    return AppFadeTransition(
       opacity: _visibleOpacityAnimation,
       child: constrainedPage,
     );

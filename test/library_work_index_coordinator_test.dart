@@ -179,6 +179,66 @@ void main() {
   );
 
   test(
+    'renaming one work preserves other records without a bulk directory read',
+    () async {
+      final fixture = _Fixture();
+      addTearDown(fixture.dispose);
+      fixture.cards.addAll([
+        for (var i = 0; i < 18; i++) FolderNode('$i', '/$i'),
+      ]);
+      await fixture.coordinator.restore();
+      await fixture.coordinator.refresh();
+      final untouched = fixture.store.records['/1'];
+      final previous = fixture.catalogRevision++;
+      fixture.cards[0] = FolderNode('Renamed', '/renamed');
+      fixture.store.allLoads = 0;
+      fixture.prepareCalls = 0;
+
+      await fixture.coordinator.refresh(
+        refreshTarget: _target('/renamed'),
+        previousCatalogRevision: previous,
+      );
+
+      expect(fixture.prepareCalls, 1);
+      expect(fixture.store.allLoads, 0);
+      expect(fixture.store.records['/0'], isNull);
+      expect(fixture.coordinator.resolved(_target('/renamed')), isNotNull);
+      expect(fixture.store.records['/1'], same(untouched));
+    },
+  );
+
+  test(
+    'saving a cover changes only its indexed header and keeps the directory',
+    () async {
+      final fixture = _Fixture();
+      addTearDown(fixture.dispose);
+      final first = fixture.record('/a', 1);
+      final other = fixture.record('/b', 2);
+      fixture.store.records.addAll({'/a': first, '/b': other});
+      await fixture.coordinator.restore();
+
+      await fixture.coordinator.refreshSavedCover(
+        first.target,
+        resolvedCover: () => '/new.jpg',
+        buildThumbnail: (source) async {
+          expect(source, '/new.jpg');
+          return null;
+        },
+      );
+
+      final header = fixture.coordinator.resolved(first.target)!;
+      expect(header.coverPath, '/new.jpg');
+      expect(header.thumbnailPath, isNull);
+      expect(header.generation, first.generation);
+      expect(fixture.store.records['/a']!.entries, first.entries);
+      expect(fixture.store.records['/b'], same(other));
+      expect(fixture.prepareCalls, 0);
+      expect(fixture.store.singleLoads, 0);
+      expect(fixture.store.allLoads, 0);
+    },
+  );
+
+  test(
     'startup detects missing attachment thumbnail even when cover is intact',
     () async {
       final fixture = _Fixture();
@@ -301,6 +361,20 @@ final class _Store implements LibraryWorkIndexStore {
   Future<void> Function()? beforeCommit;
   int singleLoads = 0;
   int allLoads = 0;
+
+  @override
+  Future<bool> updateWorkCover(
+    AudioDetailTarget target, {
+    required String coverPath,
+    required String? thumbnailPath,
+  }) async {
+    final work = records[target.targetPath];
+    if (work == null) return false;
+    records[target.targetPath] = work.copyWith(
+      artwork: (coverPath: coverPath, thumbnailPath: thumbnailPath),
+    );
+    return true;
+  }
 
   @override
   Future<void> replaceWorkIndex(

@@ -850,36 +850,26 @@ void main() {
         await _settleDetail(tester);
         final error = find.byKey(const ValueKey('work_detail_directory_error'));
         expect(error, findsOneWidget);
+        final surface = find.byType(AppFeedbackSurface);
+        expect(surface, findsOneWidget);
         expect(find.text('网络连接失败，请点击重试。'), findsOneWidget);
-        expect(
-          tester.getTopLeft(error).dy,
-          greaterThanOrEqualTo(
-            tester.getBottomLeft(find.byType(WorkDetailBreadcrumbs)).dy,
-          ),
-        );
+        expect(tester.getTopLeft(surface).dy, lessThan(100));
         expect(
           find.text(fixture.languageProvider.tr('empty_folder')),
           findsNothing,
         );
         expect(find.text('Retained'), cached ? findsOneWidget : findsNothing);
-        if (cached) {
-          expect(
-            tester.getTopLeft(find.text('Retained')).dy,
-            greaterThan(tester.getBottomLeft(error).dy),
-          );
-        }
         expect(controller.requests, 1);
 
         final pending = Completer<void>();
         controller
           ..loadError = null
           ..pendingLoad = pending;
-        final retry = find.descendant(
-          of: error,
-          matching: find.byType(IconButton),
-        );
+        final retry = find.text(fixture.languageProvider.tr('retry'));
         await tester.tap(retry);
         await tester.tap(retry);
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 350));
         await tester.pump();
         expect(controller.requests, 2);
         expect(error, findsNothing);
@@ -5124,6 +5114,63 @@ void main() {
         await tester.pump(const Duration(milliseconds: 400));
         expect(coverCheck, findsNothing);
         expect(tester.widget<IconButton>(setCoverBtn).onPressed, isNotNull);
+      },
+      variant: kBothPlatforms,
+    );
+
+    _detailTestWidgets(
+      'mouse wheel only zooms the current image without changing pages',
+      (tester) async {
+        final fixture = AppRuntimeWidgetTestFixture();
+        _detailFixtures.add(fixture);
+        addTearDown(fixture.dispose);
+        await tester.pumpWidget(
+          fixture.build(
+            const WorkImageViewerPage(
+              initialIndex: 1,
+              images: [
+                WorkImageItem(name: '1.jpg', path: '/covers/1.jpg'),
+                WorkImageItem(name: '2.jpg', path: '/covers/2.jpg'),
+                WorkImageItem(name: '3.jpg', path: '/covers/3.jpg'),
+              ],
+            ),
+          ),
+        );
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 100));
+
+        final viewport = find.byKey(const ValueKey('work_image_viewport'));
+        final pager = tester.widget<PageView>(viewport).controller!;
+        final initialPage = pager.page;
+        final image = find.byType(InteractiveViewer).hitTestable().first;
+        final transform = tester
+            .widget<InteractiveViewer>(image)
+            .transformationController!;
+        final point = tester.getCenter(viewport) - const Offset(0, 100);
+        Future<void> wheel(Offset delta) async {
+          await tester.sendEventToBinding(
+            PointerScrollEvent(
+              position: point,
+              scrollDelta: delta,
+            ),
+          );
+          await tester.pump();
+          await tester.pump(const Duration(milliseconds: 400));
+          expect(pager.page, initialPage);
+          expect(find.text('2 / 3'), findsOneWidget);
+        }
+
+        await wheel(const Offset(0, 120));
+        expect(transform.value.getMaxScaleOnAxis(), 1);
+        await wheel(const Offset(120, 0));
+        expect(transform.value.getMaxScaleOnAxis(), 1);
+        await wheel(const Offset(0, -120));
+        expect(transform.value.getMaxScaleOnAxis(), greaterThan(1));
+        await wheel(const Offset(0, 240));
+        expect(transform.value.getMaxScaleOnAxis(), closeTo(1, 0.001));
+        await wheel(const Offset(0, 120));
+        expect(transform.value.getMaxScaleOnAxis(), closeTo(1, 0.001));
+        expect(tester.takeException(), isNull);
       },
       variant: kBothPlatforms,
     );

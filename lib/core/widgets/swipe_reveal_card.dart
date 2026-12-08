@@ -137,8 +137,10 @@ class _SwipeRevealCardState extends State<SwipeRevealCard>
   bool _overscrollHapticFired = false;
   int _settleGeneration = 0;
   VoidCallback? _actionAfterClose;
-  late final _contentKey = GlobalKey();
+  GlobalKey? _contentKey;
   final Object _interactionSource = Object();
+
+  GlobalKey _ensureContentKey() => _contentKey ??= GlobalKey();
 
   AnimationController _ensureController() => _controller ??=
       AnimationController(vsync: this, duration: kAppMotionStandard);
@@ -187,9 +189,15 @@ class _SwipeRevealCardState extends State<SwipeRevealCard>
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    if (defaultTargetPlatform == TargetPlatform.windows) {
+    _syncTickerModeObserver();
+  }
+
+  void _syncTickerModeObserver() {
+    if (defaultTargetPlatform == TargetPlatform.windows ||
+        !widget.swipeEnabled) {
       _tickerModeNotifier?.removeListener(_handleTickerModeChanged);
       _tickerModeNotifier = null;
+      _tickerModeEnabled = true;
       return;
     }
     final notifier = TickerMode.getValuesNotifier(context);
@@ -219,6 +227,9 @@ class _SwipeRevealCardState extends State<SwipeRevealCard>
     if ((!widget.enabled && oldWidget.enabled) ||
         (!widget.swipeEnabled && oldWidget.swipeEnabled)) {
       _resetPaneState();
+    }
+    if (widget.swipeEnabled != oldWidget.swipeEnabled) {
+      _syncTickerModeObserver();
     }
     if (oldWidget.key != widget.key &&
         (_currentProgress != 0 || _actionPaneActive)) {
@@ -613,24 +624,27 @@ class _SwipeRevealCardState extends State<SwipeRevealCard>
     }
 
     if (defaultTargetPlatform == TargetPlatform.windows) {
-      return Padding(
-        padding: widget.margin,
-        child: UnifiedContextMenuRegion(
-          buildEntries: _buildContextMenuEntries,
-          shape: widget.shape,
-          enabled: widget.enabled,
-          skipTraversal: true,
-          child: buildClosedContent(widget.child, clip: false),
-        ),
+      final menuRegion = UnifiedContextMenuRegion(
+        buildEntries: _buildContextMenuEntries,
+        shape: widget.shape,
+        enabled: widget.enabled,
+        skipTraversal: true,
+        child: buildClosedContent(widget.child, clip: false),
       );
+      return widget.margin == EdgeInsets.zero
+          ? menuRegion
+          : Padding(padding: widget.margin, child: menuRegion);
     }
-    final keyedChild = KeyedSubtree(key: _contentKey, child: widget.child);
     if (!widget.swipeEnabled || !widget.enabled) {
-      return Padding(
-        padding: widget.margin,
-        child: buildClosedContent(keyedChild, clip: false),
-      );
+      final child = _contentKey != null
+          ? KeyedSubtree(key: _contentKey, child: widget.child)
+          : widget.child;
+      final closed = buildClosedContent(child, clip: false);
+      return widget.margin == EdgeInsets.zero
+          ? closed
+          : Padding(padding: widget.margin, child: closed);
     }
+    final keyedChild = KeyedSubtree(key: _ensureContentKey(), child: widget.child);
     final actionWidth = _activeActionWidth;
     final controller = _controller;
     // Lists own per-card repaint isolation. Adding it here duplicates the

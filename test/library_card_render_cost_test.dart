@@ -1,6 +1,7 @@
 import 'dart:ui' show Tristate;
 
 import 'support/test_helpers.dart';
+import 'package:doujin_audio/app/presentation/element_action_menu.dart';
 import 'package:doujin_audio/core/widgets/library_like_cards.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
@@ -279,6 +280,92 @@ void main() {
         } finally {
           semantics.dispose();
         }
+      },
+      variant: TargetPlatformVariant({platform}),
+    );
+
+    testWidgets(
+      'work card with ElementActionMenu and 12 tags stays lightweight on $platform',
+      (tester) async {
+        final lines = buildLibraryLikeInfoLines(
+          metadata: LibraryLikeInfoMetadata(
+            voiceActors: const ['Voice Actor A', 'Voice Actor B'],
+            circleName: 'Studio Circle',
+            workCode: 'RJ01001234',
+            tags: const [
+              'ASMR',
+              'Ear Cleaning',
+              'Binaural',
+              'Whispering',
+              'Healing',
+              'Sleep Aid',
+              'Gentle',
+              'Roleplay',
+              'Sweet',
+              'Ear Licking',
+              'Headpat',
+              'Japanese',
+            ],
+            releaseDate: DateTime(2026, 5),
+            rating: 4.8,
+            userRating: 5,
+            hasReviewNote: true,
+          ),
+          voiceActorLabel: 'Voice',
+          circleLabel: 'Circle',
+          tagsLabel: 'Tags',
+          releaseDateLabel: 'Release',
+          ratingLabel: 'Rating',
+          userRatingLabel: 'My rating',
+          reviewNoteLabel: 'Review note',
+        );
+        final content = LibraryLikeWorkCardContent(
+          title: 'A realistic work title',
+          lines: lines,
+          elementBuilder: ElementActionMenu.workCard,
+          trailingActions: LibraryLikeCardActions(
+            addLabel: 'Add',
+            playLabel: 'Play',
+            onAdd: () {},
+            onPlay: () {},
+          ),
+          coverBuilder: (width) => SizedBox(width: width, height: 90),
+        );
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: ThemeData(useMaterial3: true),
+            home: Material(
+              child: Center(child: SizedBox(width: 420, child: content)),
+            ),
+          ),
+        );
+        final root = find.byWidget(content).evaluate().single;
+        final cost = _countTree(root);
+        // Before optimizing ElementActionMenu.workCard, inline element sequences,
+        // and lazy card tooltips, this subtree mounted >520 elements, >280
+        // render objects, and >90 states.
+        expect(cost.elements, lessThanOrEqualTo(260));
+        // One Align keeps the single studio element's action bounds on its text.
+        expect(cost.renderObjects, lessThanOrEqualTo(146));
+        expect(cost.states, lessThanOrEqualTo(28));
+        expect(find.byType(OverlayPortal), findsNothing);
+        expect(find.byTooltip('Voice'), findsOneWidget);
+        expect(find.byTooltip('Add'), findsOneWidget);
+
+        if (platform == TargetPlatform.windows) {
+          final mouse = await tester.createGesture(
+            kind: PointerDeviceKind.mouse,
+          );
+          await mouse.addPointer(location: Offset.zero);
+          addTearDown(mouse.removePointer);
+          await mouse.moveTo(tester.getCenter(find.byTooltip('Voice')));
+          await tester.pump(const Duration(milliseconds: 500));
+          expect(find.text('Voice'), findsOneWidget);
+          await mouse.moveTo(Offset.zero);
+          await tester.pump();
+          expect(find.text('Voice'), findsNothing);
+        }
+        expect(tester.takeException(), isNull);
       },
       variant: TargetPlatformVariant({platform}),
     );

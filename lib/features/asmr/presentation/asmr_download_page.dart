@@ -16,7 +16,6 @@ import '../../../core/ui/ui_operation_service.dart';
 import '../../../core/ui/ui_interaction_coordinator.dart';
 import '../../../core/widgets/app_transitions.dart';
 import '../../../core/widgets/app_feedback.dart';
-import '../../../core/widgets/operation_feedback.dart';
 import '../../../core/widgets/file_tree_row.dart';
 import '../../../core/widgets/mobile_overlay_inset.dart';
 import '../../../core/widgets/page_header_inset.dart';
@@ -494,10 +493,9 @@ class _AsmrDownloadPageState extends ConsumerState<AsmrDownloadPage> {
                               ),
                               child: Align(
                                 alignment: Alignment.topCenter,
-                                child: OperationStatusBanner(
-                                  label: i18n.tr('asmr_detail_load_failed'),
-                                  error: _bootstrapError,
-                                  onRetry: () {
+                                child: AppOperationFeedback(
+                                  message: i18n.tr('asmr_detail_load_failed'),
+                                  onAction: () {
                                     setState(() {
                                       _loading = true;
                                       _bootstrapError = null;

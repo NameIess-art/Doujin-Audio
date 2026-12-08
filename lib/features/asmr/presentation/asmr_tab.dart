@@ -1037,25 +1037,7 @@ class _AsmrTabState extends ConsumerState<AsmrTab>
                             workLibraryDisplayModeProvider,
                           ),
                         )
-                      : ListView(
-                          padding: EdgeInsets.fromLTRB(
-                            16,
-                            headerContentHeight,
-                            16,
-                            bottomInset + 16,
-                          ),
-                          children: [
-                            OperationStatusBanner(
-                              label: localizedAsmrCatalogErrorText(
-                                i18n,
-                                _activationError,
-                              ),
-                              error: _activationError,
-                              onRetry: _retryActivation,
-                              retryTooltip: i18n.tr('retry'),
-                            ),
-                          ],
-                        ).withWindowsSmoothScroll(),
+                      : const SizedBox.expand(),
                   content: AppFadeThroughIndexedStack.lazy(
                     key: const ValueKey<String>('asmr_category_stack'),
                     indexListenable: _activeCategoryIndex,
@@ -1090,6 +1072,13 @@ class _AsmrTabState extends ConsumerState<AsmrTab>
               ),
             ),
           ),
+          if (_activationError != null)
+            AppOperationFeedback(
+              message: localizedAsmrCatalogErrorText(i18n, _activationError),
+              active: _isActive,
+              onAction: _retryActivation,
+              actionLabel: i18n.tr('retry'),
+            ),
           Positioned(
             top: 0,
             left: 0,

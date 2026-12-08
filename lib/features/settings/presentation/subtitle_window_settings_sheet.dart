@@ -10,6 +10,7 @@ import '../../../app/presentation/app_settings_group_card.dart';
 import '../../../core/widgets/unified_dropdown.dart';
 import '../../../core/widgets/app_bottom_sheet.dart';
 import '../../../core/widgets/app_buttons.dart';
+import '../../../core/widgets/app_feedback.dart';
 import '../../../core/widgets/windows_smooth_scroll_controller.dart';
 import '../../../app/state/subtitle_settings_provider.dart';
 
@@ -123,14 +124,10 @@ class _SubtitleWindowSettingsSheetState
             subtitleSettingsProvider.select((s) => s.appearanceSaveFailed),
           );
           if (!saveFailed) return const SizedBox.shrink();
-          return ListTile(
-            leading: Icon(Icons.error_outline_rounded, color: cs.error),
-            title: Text(i18n.tr('operation_failed_retry')),
-            trailing: TextButton(
-              onPressed: () =>
-                  unawaited(notifier.flushAppearancePersistence()),
-              child: Text(i18n.tr('retry')),
-            ),
+          return AppOperationFeedback(
+            message: i18n.tr('operation_failed_retry'),
+            actionLabel: i18n.tr('retry'),
+            onAction: () => unawaited(notifier.flushAppearancePersistence()),
           );
         },
       ),

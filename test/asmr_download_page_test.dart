@@ -5,7 +5,7 @@ import 'package:doujin_audio/app/state/app_runtime_providers.dart';
 import 'package:doujin_audio/core/ui/ui_interaction_coordinator.dart';
 import 'package:doujin_audio/core/widgets/app_transitions.dart';
 import 'package:doujin_audio/core/widgets/file_tree_row.dart';
-import 'package:doujin_audio/core/widgets/operation_feedback.dart';
+import 'package:doujin_audio/core/widgets/app_feedback.dart';
 import 'package:doujin_audio/core/widgets/top_page_header.dart';
 import 'package:doujin_audio/features/asmr/application/asmr_download_manager.dart';
 import 'package:doujin_audio/features/asmr/application/asmr_library_controller.dart';
@@ -62,15 +62,15 @@ void main() {
           );
           controller.tree.completeError(StateError('unavailable'));
           await tester.pumpAndSettle();
-          final banner = find.byType(OperationStatusBanner);
+          final banner = find.byType(AppFeedbackSurface);
           expect(banner, findsOneWidget);
           expect(tester.getSize(banner).height, lessThan(140));
           final retry = find.descendant(
             of: banner,
-            matching: find.byType(IconButton),
+            matching: find.byType(TextButton),
           );
           expect(retry.hitTestable(), findsOneWidget);
-          expect(tester.getSize(retry).shortestSide, greaterThanOrEqualTo(44));
+          expect(tester.getSize(retry).shortestSide, greaterThanOrEqualTo(36));
           controller.tree = Completer<List<AsmrTrackFile>>();
           await tester.tap(retry);
           await tester.pump();

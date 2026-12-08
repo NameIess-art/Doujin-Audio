@@ -1,10 +1,22 @@
-import 'dart:async';
-
 import 'package:doujin_audio/core/media/audio_detail.dart';
 import 'package:doujin_audio/features/library/domain/library_work_index.dart';
-import 'package:doujin_audio/features/library/presentation/library_view_models.dart';
 import 'package:doujin_audio/features/library/presentation/work_detail_entries.dart';
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:doujin_audio/app/presentation/browse_page_scroll.dart';
+import 'package:doujin_audio/core/persistence/app_database.dart';
+import 'package:doujin_audio/core/ui/visual_settings_providers.dart';
+import 'package:doujin_audio/features/library/application/cover_artwork_cache_service.dart';
+import 'package:doujin_audio/features/library/application/library_facade.dart';
+import 'package:doujin_audio/features/library/application/library_service.dart';
+import 'package:doujin_audio/features/library/presentation/library_card_artwork.dart';
+import 'package:doujin_audio/features/library/presentation/library_providers.dart';
+import 'package:doujin_audio/features/library/presentation/library_tree_list.dart';
+import 'package:doujin_audio/infrastructure/sqlite/sqlite_library_repository.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:sqflite_common_ffi/sqflite_ffi.dart';
+
+import 'support/app_runtime_test_fixture.dart';
 
 LibraryWorkRecord work(
   int index, {
@@ -21,62 +33,123 @@ LibraryWorkRecord work(
 );
 
 void main() {
-  test(
-    'prepared card pages preserve sorted target order and bound retention',
-    () async {
-      final works = List.generate(400, work).reversed.toList();
-      final queries = <List<AudioDetailTarget>>[];
-      final pager = LibraryWorkPageCache(
-        targets: works.map((entry) => entry.target).toList(),
-        loadPage: (targets) async {
-          queries.add(targets);
-          return targets
-              .map(
-                (target) => works.firstWhere((work) => work.target == target),
-              )
-              .toList();
-        },
-      );
-      await pager.prepare(319);
-      expect(
-        queries.single,
-        works.sublist(280, 320).map((entry) => entry.target),
-      );
-      expect(pager.peek(319)?.title, works[319].title);
-      await pager.prepare(281);
-      expect(queries, hasLength(1));
-      for (var page = 0; page < 7; page++) {
-        await pager.prepare(page * 40);
-      }
-      expect(pager.cachedPageCount, 6);
-      expect(pager.peek(319), isNull);
-      await pager.prepare(319);
-      expect(pager.peek(319)?.target, works[319].target);
-      pager.dispose();
-    },
-  );
-
-  test(
-    'prepared page requests coalesce and disposed results are discarded',
-    () async {
-      final completer = Completer<List<LibraryWorkRecord>>();
-      var calls = 0;
-      final pager = LibraryWorkPageCache(
-        targets: [work(0).target],
-        loadPage: (_) {
-          calls++;
-          return completer.future;
-        },
-      );
-      final first = pager.prepare(0);
-      final second = pager.prepare(0);
-      expect(calls, 1);
-      pager.dispose();
-      completer.complete([work(0)]);
-      await Future.wait([first, second]);
-      expect(pager.cachedPageCount, 0);
-    },
-  );
+  for (final mode in WorkLibraryDisplayMode.values) {
+    testWidgets(
+      'prepared $mode scroll reuses restored cards without page reads or list rebuilds',
+      (tester) async {
+        setTestViewport(tester, const Size(450, 650));
+        SharedPreferences.setMockInitialValues({});
+        late Database db;
+        late _CountingWorkRepository store;
+        late LibraryFacade library;
+        await tester.runAsync(() async {
+          sqfliteFfiInit();
+          db = await databaseFactoryFfi.openDatabase(inMemoryDatabasePath);
+          await AppDatabase.createSchemaForTest(db);
+          store = _CountingWorkRepository(database: AppDatabase.test(db));
+          await store.replaceWorkIndex(List.generate(200, work));
+          await store.upsertMany([
+            for (var index = 0; index < 200; index++)
+              AudioDetail.empty(work(index).target).copyWith(
+                workTitle: 'Prepared title $index',
+                voiceActors: ['Actor $index'],
+              ),
+          ]);
+          final service = LibraryService();
+          library = LibraryFacade.create(
+            databaseRepository: store,
+            workIndexStore: store,
+            service: service,
+            jsonDocumentStore: TestJsonDocumentStore(),
+            coverArtworkCacheService: CoverArtworkCacheService(
+              libraryService: service,
+            ),
+          );
+          await library.loadPersistedState();
+          // Freeze the restored projection for this browse test; the separately
+          // tested catalog preparation must not replace these seeded records.
+          service.libraryDerivedGeneration++;
+        });
+        final fixture = AppRuntimeWidgetTestFixture(
+          configureSettingsRepository: (settings) {
+            settings.workLibraryDisplayMode = mode;
+          },
+        );
+        final scroll = ScrollController();
+        final nodes = library.preparedWorkNodes;
+        expect(nodes, hasLength(200));
+        await tester.pumpWidget(
+          fixture.build(
+            BrowsePageScroll(
+              pageKey: 'prepared-scroll',
+              controller: scroll,
+              child: LibraryTreeList(
+                tree: nodes,
+                structureRevision: library.structureRevision,
+                selectedPaths: const {},
+                isSelectionMode: false,
+                scrollController: scroll,
+                i18n: fixture.languageProvider,
+                topPadding: 12,
+                bottomPadding: 20,
+                cacheExtent: 0,
+                physics: const ClampingScrollPhysics(),
+                loadFolder: (_) async => null,
+                currentStructureRevision: () => library.structureRevision,
+                onLongPress: (_) {},
+                onToggleSelect: (_) {},
+              ),
+            ),
+            overrides: [libraryFacadeProvider.overrideWithValue(library)],
+          ),
+        );
+        // Projection work intentionally yields outside the frame.
+        for (var attempt = 0; attempt < 100; attempt++) {
+          await tester.pump(const Duration(milliseconds: 16));
+          await tester.runAsync(() => Future<void>.delayed(Duration.zero));
+          if (find.byType(PreparedLibraryCardScope).evaluate().isNotEmpty) {
+            break;
+          }
+        }
+        await tester.pumpAndSettle();
+        expect(find.text('Actor 0', findRichText: true), findsOneWidget);
+        final first = tester.widget<PreparedLibraryCardScope>(
+          find.byType(PreparedLibraryCardScope).first,
+        );
+        expect(first.work, same(library.resolvedPreparedWork(work(0).target)));
+        final list = tester.element(find.byType(LibraryTreeList));
+        var listBuilds = 0;
+        final previousHook = debugOnRebuildDirtyWidget;
+        debugOnRebuildDirtyWidget = (element, builtOnce) {
+          previousHook?.call(element, builtOnce);
+          if (identical(element, list)) listBuilds++;
+        };
+        try {
+          for (var offset = 800.0; offset <= 12000; offset += 800) {
+            scroll.jumpTo(offset);
+            await tester.pump(const Duration(milliseconds: 16));
+            await tester.runAsync(() => Future<void>.delayed(Duration.zero));
+          }
+          scroll.jumpTo(0);
+          await tester.pumpAndSettle();
+          expect(find.text('Actor 0', findRichText: true), findsOneWidget);
+          expect(store.targetBatchReads, 0);
+          expect(listBuilds, 0);
+          expect(tester.takeException(), isNull);
+        } finally {
+          debugOnRebuildDirtyWidget = previousHook;
+          await tester.pumpWidget(const SizedBox.shrink());
+          scroll.dispose();
+          fixture.dispose();
+          await tester.runAsync(() async {
+            await library.dispose();
+            await db.close();
+          });
+        }
+      },
+      variant: kBothPlatforms,
+    );
+  }
 
   test(
     'indexed detail reads one parent and reuses the completed directory',
@@ -133,4 +206,18 @@ void main() {
       expect(completeReads, 1);
     },
   );
+}
+
+class _CountingWorkRepository extends SqliteLibraryRepository {
+  _CountingWorkRepository({required super.database});
+
+  int targetBatchReads = 0;
+
+  @override
+  Future<List<LibraryWorkRecord>> loadWorkCardsForTargets(
+    Iterable<AudioDetailTarget> targets,
+  ) {
+    targetBatchReads++;
+    return super.loadWorkCardsForTargets(targets);
+  }
 }

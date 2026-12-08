@@ -1,3 +1,4 @@
+import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
@@ -221,6 +222,111 @@ class _AppDialogRoute<T> extends RawDialogRoute<T> {
   final Duration reverseTransitionDuration;
 }
 
+class _AppModalLayout extends StatelessWidget {
+  const _AppModalLayout({
+    required this.outerPadding,
+    this.alignment = Alignment.center,
+    required this.child,
+  });
+
+  final EdgeInsets outerPadding;
+  final Alignment alignment;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    return TweenAnimationBuilder<EdgeInsets>(
+      tween: EdgeInsetsTween(end: MediaQuery.viewInsetsOf(context)),
+      duration: MediaQuery.disableAnimationsOf(context)
+          ? Duration.zero
+          : const Duration(milliseconds: 140),
+      curve: Curves.decelerate,
+      child: MediaQuery.removeViewInsets(
+        context: context,
+        removeLeft: true,
+        removeTop: true,
+        removeRight: true,
+        removeBottom: true,
+        child: child,
+      ),
+      builder: (context, insets, child) => CustomSingleChildLayout(
+        delegate: _AppModalLayoutDelegate(
+          safePadding: MediaQuery.viewPaddingOf(context),
+          outerPadding: outerPadding,
+          insets: insets,
+          alignment: alignment,
+        ),
+        child: child,
+      ),
+    );
+  }
+}
+
+class _AppModalLayoutDelegate extends SingleChildLayoutDelegate {
+  const _AppModalLayoutDelegate({
+    required this.safePadding,
+    required this.outerPadding,
+    required this.insets,
+    required this.alignment,
+  });
+
+  final EdgeInsets safePadding;
+  final EdgeInsets outerPadding;
+  final EdgeInsets insets;
+  final Alignment alignment;
+
+  Rect _availableRect(Size size) {
+    final left = math.max(safePadding.left, insets.left) + outerPadding.left;
+    final top = math.max(safePadding.top, insets.top) + outerPadding.top;
+    final right =
+        size.width -
+        math.max(safePadding.right, insets.right) -
+        outerPadding.right;
+    final bottom =
+        size.height -
+        math.max(safePadding.bottom, insets.bottom) -
+        (insets.bottom > safePadding.bottom
+            ? math.min(outerPadding.bottom, 8.0)
+            : outerPadding.bottom);
+    return Rect.fromLTRB(
+      left,
+      top,
+      math.max(left, right),
+      math.max(top, bottom),
+    );
+  }
+
+  @override
+  BoxConstraints getConstraintsForChild(BoxConstraints constraints) =>
+      BoxConstraints.loose(_availableRect(constraints.biggest).size);
+
+  @override
+  Offset getPositionForChild(Size size, Size childSize) {
+    final available = _availableRect(size);
+    final anchor = (safePadding + outerPadding).deflateRect(Offset.zero & size);
+    // Keep the original anchor until the keyboard would cover the panel.
+    final position =
+        anchor.topLeft +
+        alignment.alongOffset(
+          Offset(
+            anchor.width - childSize.width,
+            anchor.height - childSize.height,
+          ),
+        );
+    return Offset(
+      position.dx.clamp(available.left, available.right - childSize.width),
+      position.dy.clamp(available.top, available.bottom - childSize.height),
+    );
+  }
+
+  @override
+  bool shouldRelayout(_AppModalLayoutDelegate oldDelegate) =>
+      safePadding != oldDelegate.safePadding ||
+      outerPadding != oldDelegate.outerPadding ||
+      insets != oldDelegate.insets ||
+      alignment != oldDelegate.alignment;
+}
+
 Future<T?> showAppOverlayPanel<T>({
   required BuildContext context,
   required WidgetBuilder builder,
@@ -317,40 +423,43 @@ class _AppOverlayPanelShell extends StatelessWidget {
     final constraints = maxHeight == null
         ? BoxConstraints(maxWidth: maxWidth)
         : BoxConstraints(maxWidth: maxWidth, maxHeight: maxHeight!);
-    final panelBody = SafeArea(
-      child: Padding(
-        padding: outerPadding,
-        child: Align(
-          alignment: isDesktop ? Alignment.center : mobileAlignment,
-          child: ConstrainedBox(
-            constraints: constraints,
-            child: buildAppScaleFadeTransition(
-              context: context,
-              animation: animation,
-              beginScale: 0.88,
-              alignment: isDesktop ? Alignment.center : mobileAlignment,
-              curve: AppInteractionEffects.of(context).overlayCurve,
-              reverseCurve: AppInteractionEffects.of(
+    final panelContent = ConstrainedBox(
+      constraints: constraints,
+      child: buildAppScaleFadeTransition(
+        context: context,
+        animation: animation,
+        beginScale: 0.88,
+        alignment: isDesktop ? Alignment.center : mobileAlignment,
+        curve: AppInteractionEffects.of(context).overlayCurve,
+        reverseCurve: AppInteractionEffects.of(context).overlayReverseCurve,
+        // Ink must paint inside the transition so tile backgrounds
+        // and splashes fade and scale with the panel content.
+        child: AppSolidSurfaceScope(
+          child: Material(
+            type: MaterialType.transparency,
+            child: ScrollConfiguration(
+              behavior: ScrollConfiguration.of(
                 context,
-              ).overlayReverseCurve,
-              // Ink must paint inside the transition so tile backgrounds
-              // and splashes fade and scale with the panel content.
-              child: AppSolidSurfaceScope(
-                child: Material(
-                  type: MaterialType.transparency,
-                  child: ScrollConfiguration(
-                    behavior: ScrollConfiguration.of(
-                      context,
-                    ).copyWith(scrollbars: false),
-                    child: child,
-                  ),
-                ),
-              ),
+              ).copyWith(scrollbars: false),
+              child: child,
             ),
           ),
         ),
       ),
     );
+    final alignment = isDesktop ? Alignment.center : mobileAlignment;
+    final panelBody = avoidViewInsets
+        ? _AppModalLayout(
+            outerPadding: outerPadding,
+            alignment: alignment,
+            child: panelContent,
+          )
+        : SafeArea(
+            child: Padding(
+              padding: outerPadding,
+              child: Align(alignment: alignment, child: panelContent),
+            ),
+          );
     return Material(
       color: Colors.transparent,
       child: Stack(
@@ -372,24 +481,7 @@ class _AppOverlayPanelShell extends StatelessWidget {
               ),
             ),
           ),
-          if (avoidViewInsets)
-            AnimatedPadding(
-              padding: MediaQuery.viewInsetsOf(context),
-              duration: MediaQuery.disableAnimationsOf(context)
-                  ? Duration.zero
-                  : const Duration(milliseconds: 140),
-              curve: Curves.decelerate,
-              child: MediaQuery.removeViewInsets(
-                context: context,
-                removeLeft: true,
-                removeTop: true,
-                removeRight: true,
-                removeBottom: true,
-                child: panelBody,
-              ),
-            )
-          else
-            panelBody,
+          panelBody,
         ],
       ),
     );
@@ -441,47 +533,34 @@ Future<T?> showAppDialog<T>({
                   ),
                 ),
               ),
-              AnimatedPadding(
-                padding: MediaQuery.viewInsetsOf(dialogContext),
-                duration: MediaQuery.disableAnimationsOf(dialogContext)
-                    ? Duration.zero
-                    : const Duration(milliseconds: 140),
-                curve: Curves.decelerate,
-                // The host consumes IME insets once, including for Material
-                // dialogs that would otherwise apply the same insets again.
-                child: MediaQuery.removeViewInsets(
-                  context: dialogContext,
-                  removeLeft: true,
-                  removeTop: true,
-                  removeRight: true,
-                  removeBottom: true,
-                  child: SafeArea(
-                    child: Center(
-                      child: Padding(
-                        padding: outerPadding,
-                        child: ConstrainedBox(
-                          constraints: BoxConstraints(maxWidth: maxWidth),
-                          child: buildAppScaleFadeTransition(
-                            context: dialogContext,
-                            animation: animation,
-                            beginScale: 0.88,
-                            curve: AppInteractionEffects.of(
-                              context,
-                            ).overlayCurve,
-                            reverseCurve: AppInteractionEffects.of(
-                              context,
-                            ).overlayReverseCurve,
-                            child: AppSolidSurfaceScope(
-                              child: Material(
-                                color: Colors.transparent,
-                                child: ScrollConfiguration(
-                                  behavior: ScrollConfiguration.of(
-                                    dialogContext,
-                                  ).copyWith(scrollbars: false),
-                                  child: Builder(builder: builder),
-                                ),
-                              ),
-                            ),
+              _AppModalLayout(
+                outerPadding: outerPadding,
+                child: ConstrainedBox(
+                  constraints: BoxConstraints(maxWidth: maxWidth),
+                  child: buildAppScaleFadeTransition(
+                    context: dialogContext,
+                    animation: animation,
+                    beginScale: 0.88,
+                    curve: effects.overlayCurve,
+                    reverseCurve: effects.overlayReverseCurve,
+                    child: AppSolidSurfaceScope(
+                      child: Material(
+                        color: Colors.transparent,
+                        child: ScrollConfiguration(
+                          behavior: ScrollConfiguration.of(
+                            dialogContext,
+                          ).copyWith(scrollbars: false),
+                          child: Builder(
+                            builder: (context) {
+                              final content = builder(context);
+                              // Material dialogs fill the available height with
+                              // an Align; measure their surface before avoiding IME.
+                              return content is Dialog ||
+                                      content is AlertDialog ||
+                                      content is SimpleDialog
+                                  ? IntrinsicHeight(child: content)
+                                  : content;
+                            },
                           ),
                         ),
                       ),

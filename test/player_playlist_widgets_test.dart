@@ -56,7 +56,9 @@ import 'package:doujin_audio/features/player/presentation/session_video_viewport
 import 'package:doujin_audio/features/player/presentation/session_video_surface.dart';
 import 'package:doujin_audio/core/platform/platform_channels.dart';
 import 'package:doujin_audio/features/library/application/cover_artwork_cache_service.dart';
+import 'package:doujin_audio/features/library/application/library_facade.dart';
 import 'package:doujin_audio/features/library/application/library_service.dart';
+import 'package:doujin_audio/features/library/domain/library_work_index.dart';
 import 'package:doujin_audio/features/library/presentation/work_detail_page.dart';
 import 'package:doujin_audio/core/widgets/async_cover_image.dart';
 import 'package:doujin_audio/core/widgets/app_brand_icon.dart';
@@ -4496,16 +4498,12 @@ void main() {
       );
       expect(tester.widget<SwitchListTile>(toggle).subtitle, isNull);
       expect(tester.getSize(preset).width, tester.getSize(toggle).width);
-      final flatOption = find
-          .text(fixture.languageProvider.tr('eq_preset_flat'))
-          .hitTestable();
       await tester.tap(preset);
       await tester.pumpAndSettle();
-      expect(flatOption, findsOneWidget);
-      expect(find.byType(AppModalBackground), findsNothing);
+      expect(find.byType(AppModalBackground), findsOneWidget);
       await tester.tapAt(const Offset(1, 1));
       await tester.pumpAndSettle();
-      expect(flatOption, findsNothing);
+      expect(find.byType(AppModalBackground), findsNothing);
       expect(find.byType(EqBandSlider), findsNWidgets(8));
       expect(
         tester.widgetList<Slider>(find.byType(Slider)).map((s) => s.onChanged),
@@ -6157,8 +6155,8 @@ void main() {
       await tester.pumpAndSettle();
       final availableHeight = screen.height - keyboard.bottom / ratio;
       final rectWithKeyboard = tester.getRect(volumeSurface);
-      expect(rectWithKeyboard.center.dy, closeTo(availableHeight / 2, 0.01));
-      expect(rectWithKeyboard.bottom, lessThanOrEqualTo(availableHeight));
+      expect(rectWithKeyboard.bottom, closeTo(availableHeight - 8, 0.01));
+      expect(rectWithKeyboard.height, volumeRect.height);
 
       final confirm = find.descendant(
         of: volumeSurface,
@@ -9785,6 +9783,113 @@ void main() {
       await tester.pumpAndSettle();
       expect(blur(playlist), findsNothing);
       expect(tester.takeException(), isNull);
+    },
+    variant: kBothPlatforms,
+  );
+
+  testWidgets(
+    'queue editor adds a collapsed indexed local work with all tracks',
+    (tester) async {
+      setTestViewport(tester, const Size(960, 760));
+      final fixture = AppRuntimeWidgetTestFixture(
+        coverArtworkCacheService: _RecordingPlaybackCoverCacheService(),
+        usePreparedWorkIndex: true,
+      );
+      addTearDown(fixture.dispose);
+      final libraryRoot = PathMatcher.normalize('C:/queue-library');
+      final root = PathMatcher.join(libraryRoot, 'Indexed work');
+      final paths = [
+        PathMatcher.join(root, 'Disc 1/01.mp3'),
+        PathMatcher.join(root, 'Disc 2/02.mp3'),
+      ];
+      final tracks = [
+        for (final (i, trackPath) in paths.indexed)
+          testMusicTrack(
+            name: 'Track ${i + 1}',
+            path: trackPath,
+            groupKey: PathMatcher.join(root, 'Disc ${i + 1}'),
+            groupTitle: 'Disc ${i + 1}',
+          ),
+      ];
+      final store = fixture.persistenceRepository;
+      addTearDown(() async {
+        await store.clearWorkIndex();
+        await store.deleteTracks(paths);
+      });
+      await tester.runAsync(() async {
+        fixture.library.configurePersistence(enabled: true);
+        await store.upsertTracks(tracks);
+        await store.replaceWorkIndex([
+          LibraryWorkRecord(
+            target: AudioDetailTarget.libraryRootFolder(root),
+            title: 'Indexed work',
+            sourceRoot: libraryRoot,
+            durationMs: 0,
+            trackCount: tracks.length,
+            hasSubtitle: false,
+            sourceFingerprint: 'prepared',
+            entries: [
+              for (final (i, track) in tracks.indexed)
+                LibraryWorkEntry(
+                  sourcePath: track.path,
+                  relativePath: 'Disc ${i + 1}/0${i + 1}.mp3',
+                  parentPath: 'Disc ${i + 1}',
+                  name: track.displayName,
+                  kind: LibraryWorkEntryKind.audio,
+                  sortOrder: i,
+                ),
+            ],
+          ),
+        ]);
+        await fixture.library.loadPersistedState();
+        // This test uses the persisted projection without touching media files.
+        fixture.libraryService.libraryDerivedGeneration++;
+        await fixture.library.loadLibraryFolderTree(root);
+      });
+      expect(fixture.library.hasPreparedWorkIndex, isTrue);
+      final prepared = fixture.library.resolvedPreparedWork(
+        AudioDetailTarget.libraryRootFolder(root),
+      );
+      expect(prepared?.firstTrack?.path, paths.first);
+      final queue = fixture.playback.createPlaybackQueue('Queue');
+      await tester.pumpWidget(
+        fixture.build(PlaybackQueueAudioEditPage(sessionId: queue.id)),
+      );
+      await tester.pumpAndSettle();
+      final i18n = fixture.languageProvider;
+      await tester.tap(find.text(i18n.tr('show_local_library')));
+      await tester.pumpAndSettle();
+      final add = find.byTooltip(i18n.tr('add_work_to_queue'));
+      expect(add, findsOneWidget);
+      await tester.tap(add);
+      for (var frame = 0; frame < 100; frame++) {
+        await tester.pump(const Duration(milliseconds: 16));
+        if (queue.playbackQueue!.entries.isNotEmpty) break;
+        await tester.runAsync(() => Future<void>.delayed(Duration.zero));
+      }
+      await tester.pumpAndSettle();
+      expect(queue.playbackQueue!.entries, hasLength(1));
+      final entry = queue.playbackQueue!.entries.single;
+      expect(entry.workRootPath, root);
+      expect(entry.tracks.map((track) => track.path), paths);
+      Finder row(String title) => find.byWidgetPredicate(
+        (widget) => widget is FileTreeRow && widget.title == title,
+      );
+      final sourceWork = find.ancestor(
+        of: add,
+        matching: find.byType(FileTreeRow),
+      );
+      await tester.tap(sourceWork);
+      await tester.pumpAndSettle();
+      final addDisc = find.descendant(
+        of: row('Disc 1'),
+        matching: find.byTooltip(i18n.tr('add')),
+      );
+      await tester.tap(addDisc);
+      await tester.pumpAndSettle();
+      expect(queue.playbackQueue!.entries, hasLength(2));
+      expect(queue.playbackQueue!.entries.last.tracks.single.path, paths.first);
+      await tester.pump(const Duration(seconds: 1));
     },
     variant: kBothPlatforms,
   );

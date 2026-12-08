@@ -858,10 +858,10 @@ class _LibrarySearchPageState extends ConsumerState<LibrarySearchPage> {
         child: Padding(
           padding: EdgeInsets.only(top: topInset),
           child: results.hasError
-              ? OperationStatusBanner(
-                  label: i18n.tr('operation_failed_retry'),
-                  error: results.error,
-                  onRetry: onRetry,
+              ? AppOperationFeedback(
+                  message: i18n.tr('operation_failed_retry'),
+                  actionLabel: i18n.tr('retry'),
+                  onAction: onRetry,
                 )
               : const CircularProgressIndicator(),
         ),

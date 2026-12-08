@@ -1,5 +1,8 @@
 import 'dart:io';
 
+import 'package:doujin_audio/core/widgets/app_feedback.dart';
+import 'package:doujin_audio/core/widgets/app_dialog.dart';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:doujin_audio/app/localization/app_language_provider.dart';
@@ -212,7 +215,7 @@ void main() {
   );
 
   testWidgets(
-    'update dialog exposes release page link and closing failure dialog clears error banner',
+    'update download failure floats at the header and clears operation state',
     (tester) async {
       final operations = UiOperationService();
       final permissionController = PermissionActionController();
@@ -257,8 +260,10 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text(language.tr('update_download_failed')), findsOneWidget);
 
-      await tester.tap(find.text(language.tr('close')));
-      await tester.pumpAndSettle();
+      final feedback = find.byType(AppFeedbackSurface);
+      expect(feedback, findsOneWidget);
+      expect(tester.getTopLeft(feedback).dy, lessThan(100));
+      expect(find.byType(AppDialog), findsNothing);
       await flowFuture;
 
       expect(
@@ -269,6 +274,14 @@ void main() {
         operations.operationFor(UiOperationScope.settingsUpdate).phase,
         UiOperationPhase.idle,
       );
+      expect(find.text(language.tr('open_release_page')), findsOneWidget);
+      service
+        ..failDownload = false
+        ..installPermissionGranted = true;
+      await tester.tap(find.text(language.tr('retry')));
+      await tester.pumpAndSettle();
+      expect(service.installCalls, 1);
+      expect(find.text(language.tr('update_download_failed')), findsNothing);
     },
   );
 }

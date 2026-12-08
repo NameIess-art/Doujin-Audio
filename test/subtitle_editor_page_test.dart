@@ -490,8 +490,8 @@ void main() {
       bottom: 260 * tester.view.devicePixelRatio,
     );
     await tester.pumpAndSettle();
-    expect(tester.getCenter(panel).dy, closeTo((568 - 260) / 2, 0.01));
-    expect(tester.getBottomLeft(panel).dy, lessThanOrEqualTo(568 - 260));
+    expect(tester.getTopLeft(panel).dy, 24);
+    expect(tester.getBottomLeft(panel).dy, closeTo(568 - 260 - 8, 0.01));
     await tester.ensureVisible(bilingualField('subtitle_translated_text'));
     await tester.enterText(
       bilingualField('subtitle_translated_text'),

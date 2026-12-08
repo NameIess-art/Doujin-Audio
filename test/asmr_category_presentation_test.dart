@@ -881,7 +881,7 @@ void main() {
           activation.completeError(StateError('obsolete activation failed'));
           await tester.pump();
           expect(
-            find.byTooltip(fixture.languageProvider.tr('retry')),
+            find.text(fixture.languageProvider.tr('retry')),
             findsNothing,
           );
           if (hidden) {
@@ -894,7 +894,7 @@ void main() {
           expect(controller.initializations, 2);
           expect(controller.categoryLoads, 1);
           expect(
-            find.byTooltip(fixture.languageProvider.tr('retry')),
+            find.text(fixture.languageProvider.tr('retry')),
             findsNothing,
           );
           await tester.pumpWidget(const SizedBox.shrink());
@@ -924,7 +924,7 @@ void main() {
         await tester.pumpAndSettle();
         await tester.pump(interaction.idleDelay);
         await tester.pumpAndSettle();
-        final retry = find.byTooltip(fixture.languageProvider.tr('retry'));
+        final retry = find.text(fixture.languageProvider.tr('retry'));
         expect(retry, findsOneWidget);
         expect(controller.categoryLoads, 0);
         controller.initializationError = null;
@@ -1771,12 +1771,18 @@ void main() {
           await tester.pumpAndSettle();
           expect(controller.categoryRequestQueries, contains('Failed query'));
           expect(controller.refreshCount, 0);
-          final results = find.byKey(const ValueKey('asmr_search_collected'));
+          final feedback = find.byType(AppFeedbackSurface);
+          expect(feedback, findsOneWidget);
+          expect(tester.getTopLeft(feedback).dy, lessThan(100));
           final retry = find.descendant(
-            of: results,
+            of: feedback,
             matching: find.text(fixture.languageProvider.tr('retry')),
           );
           expect(retry, findsOneWidget);
+          expect(
+            find.text(fixture.languageProvider.tr('asmr_empty_category')),
+            findsOneWidget,
+          );
 
           final pending = Completer<void>();
           controller.pendingRefresh = pending;

@@ -19,7 +19,7 @@ import 'package:doujin_audio/core/ui/ui_interaction_coordinator.dart';
 double _effectiveScrimOpacity(WidgetTester tester, Finder scrim) {
   final box = tester.widget<ColoredBox>(scrim);
   final fade = tester.widget<FadeTransition>(
-    find.ancestor(of: scrim, matching: find.byType(FadeTransition)).first,
+    find.ancestor(of: scrim, matching: find.bySubtype<FadeTransition>()).first,
   );
   return box.color.a * fade.opacity.value.clamp(0.0, 1.0);
 }
@@ -88,7 +88,7 @@ void main() {
               expect(tester.widget<ScaleTransition>(scale).scale.value, 0.88);
             }
             double opacity() => tester.widget<FadeTransition>(
-              find.ancestor(of: text, matching: find.byType(FadeTransition)).first,
+              find.ancestor(of: text, matching: find.bySubtype<FadeTransition>()).first,
             ).opacity.value;
             expect(opacity(), 0);
             final restingBounds = tester.getRect(text);
@@ -616,9 +616,16 @@ void main() {
           await tester.tap(find.text('Open'));
           await tester.pumpAndSettle();
           final surface = material
-              ? find.byType(Dialog)
+              ? find.descendant(
+                  of: find.byType(Dialog),
+                  matching: find.byType(Material),
+                ).first
               : find.byKey(const ValueKey('app_dialog_surface'));
           final initialBounds = tester.getRect(surface);
+          // A keyboard that fits below the existing menu must not move it.
+          tester.view.viewInsets = const FakeViewPadding(bottom: 80);
+          await tester.pumpAndSettle();
+          expect(tester.getRect(surface), initialBounds);
           final keyboardHeight = platform == TargetPlatform.android
               ? 320.0
               : 220.0;
@@ -626,10 +633,15 @@ void main() {
           await tester.pumpAndSettle();
           final keyboardTop = size.height - keyboardHeight;
           expect(tester.getRect(surface).bottom, lessThan(keyboardTop));
-          expect(
-            tester.getRect(surface).center.dy,
-            closeTo(keyboardTop / 2, 0.01),
-          );
+          final bounds = tester.getRect(surface);
+          if (initialBounds.bottom > keyboardTop - (material ? 32 : 8)) {
+            expect(
+              bounds.bottom,
+              closeTo(keyboardTop - (material ? 32 : 8), 0.01),
+            );
+          } else {
+            expect(bounds, initialBounds);
+          }
           expect(
             MediaQuery.viewInsetsOf(tester.element(find.byType(TextFormField))),
             EdgeInsets.zero,
@@ -1247,7 +1259,7 @@ void main() {
         .widget<FadeTransition>(
           find.ancestor(
             of: find.byKey(const ValueKey('overlay_panel_content')),
-            matching: find.byType(FadeTransition),
+            matching: find.bySubtype<FadeTransition>(),
           ),
         )
         .opacity
@@ -1277,7 +1289,7 @@ void main() {
     expect(
       find.ancestor(
         of: find.byKey(const ValueKey('overlay_panel_content')),
-        matching: find.byType(FadeTransition),
+        matching: find.bySubtype<FadeTransition>(),
       ),
       findsOneWidget,
     );
@@ -1335,7 +1347,7 @@ void main() {
         .widget<FadeTransition>(
           find.ancestor(
             of: find.text('Partial overlay'),
-            matching: find.byType(FadeTransition),
+            matching: find.bySubtype<FadeTransition>(),
           ),
         )
         .opacity
@@ -1397,47 +1409,58 @@ void main() {
     expect(find.text('Back overlay'), findsNothing);
   });
 
-  testWidgets('shared overlay panel centers by default on mobile and avoids IME', (
-    tester,
-  ) async {
-    setTestViewport(tester, const Size(400, 800));
-    addTearDown(tester.view.resetViewInsets);
+  testWidgets(
+    'shared overlay panel centers by default on mobile and avoids IME',
+    (tester) async {
+      setTestViewport(tester, const Size(400, 800));
+      addTearDown(tester.view.resetViewInsets);
 
-    await tester.pumpWidget(
-      MaterialApp(
-        home: Scaffold(
-          body: Builder(
-            builder: (context) => TextButton(
-              onPressed: () => showAppOverlayPanel<void>(
-                context: context,
-                maxHeight: 240,
-                builder: (_) => const SizedBox(
-                  key: ValueKey('default_centered_mobile_overlay'),
-                  height: 240,
-                  child: TextField(autofocus: true),
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: Builder(
+              builder: (context) => TextButton(
+                onPressed: () => showAppOverlayPanel<void>(
+                  context: context,
+                  maxHeight: 240,
+                  builder: (_) => const SizedBox(
+                    key: ValueKey('default_centered_mobile_overlay'),
+                    height: 240,
+                    child: TextField(autofocus: true),
+                  ),
                 ),
+                child: const Text('Open centered overlay'),
               ),
-              child: const Text('Open centered overlay'),
             ),
           ),
         ),
-      ),
-    );
+      );
 
-    await tester.tap(find.text('Open centered overlay'));
-    await tester.pumpAndSettle();
+      await tester.tap(find.text('Open centered overlay'));
+      await tester.pumpAndSettle();
 
-    final panel = find.byKey(const ValueKey('default_centered_mobile_overlay'));
-    final initialRect = tester.getRect(panel);
-    expect(initialRect.height, 240);
-    expect(initialRect.center.dy, 400);
+      final panel = find.byKey(
+        const ValueKey('default_centered_mobile_overlay'),
+      );
+      final initialRect = tester.getRect(panel);
+      expect(initialRect.height, 240);
+      expect(initialRect.center.dy, 400);
 
-    tester.view.viewInsets = const FakeViewPadding(bottom: 320);
-    await tester.pumpAndSettle();
-    final shiftedRect = tester.getRect(panel);
-    expect(shiftedRect.bottom, lessThan(480));
-    expect(shiftedRect.center.dy, closeTo(240, 0.5));
-  });
+      tester.view.viewInsets = const FakeViewPadding(bottom: 160);
+      await tester.pumpAndSettle();
+      expect(tester.getRect(panel), initialRect);
+
+      tester.view.viewInsets = const FakeViewPadding(bottom: 320);
+      await tester.pumpAndSettle();
+      final shiftedRect = tester.getRect(panel);
+      expect(shiftedRect.bottom, closeTo(472, 0.01));
+      expect(shiftedRect.height, initialRect.height);
+
+      tester.view.viewInsets = FakeViewPadding.zero;
+      await tester.pumpAndSettle();
+      expect(tester.getRect(panel), initialRect);
+    },
+  );
 
   testWidgets('shared overlay panel can be centered on mobile', (tester) async {
     await tester.binding.setSurfaceSize(const Size(400, 800));
@@ -1500,7 +1523,7 @@ void main() {
     expect(
       find.ancestor(
         of: find.text('Reduced overlay'),
-        matching: find.byType(FadeTransition),
+        matching: find.bySubtype<FadeTransition>(),
       ),
       findsNothing,
     );

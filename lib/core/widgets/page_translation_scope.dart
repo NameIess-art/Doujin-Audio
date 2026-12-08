@@ -457,8 +457,8 @@ class _WorkPageTranslationBuilderState
     extends State<WorkPageTranslationBuilder> {
   _WorkPageTranslationHostState? _host;
   ValueListenable<TickerModeData>? _tickerModeNotifier;
-  final _parts = <String, List<String>>{};
-  Set<String> _sources = {};
+  Map<String, List<String>>? _parts;
+  Set<String>? _sources;
 
   @override
   void didChangeDependencies() {
@@ -479,12 +479,14 @@ class _WorkPageTranslationBuilderState
   @override
   void didUpdateWidget(WorkPageTranslationBuilder oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (!listEquals(widget.texts, oldWidget.texts)) _bind();
+    if (_host?._enabled.value == true && !listEquals(widget.texts, oldWidget.texts)) {
+      _bind();
+    }
   }
 
   void _bind() {
     final host = context
-        .dependOnInheritedWidgetOfExactType<_WorkTranslationScope>()
+        .getInheritedWidgetOfExactType<_WorkTranslationScope>()
         ?.state;
     if (host != _host) {
       _host?._enabled.removeListener(_translationModeChanged);
@@ -506,25 +508,38 @@ class _WorkPageTranslationBuilderState
     if (!active) {
       // Ordinary browsing does not need translation segmentation or per-text
       // subscriptions. The mode listener prepares mounted cards on demand.
-      _parts.clear();
-    } else {
-      _parts.removeWhere((text, _) => !widget.texts.contains(text));
-      for (final text in widget.texts) {
-        _parts.putIfAbsent(text, () => textTranslationSegments(text));
+      _parts = null;
+      final previousSources = _sources;
+      if (previousSources != null) {
+        for (final source in previousSources) {
+          _host?._unregister(source, _changed);
+        }
+        _sources = null;
       }
+      _host = host;
+      return;
+    }
+    final parts = _parts ??= <String, List<String>>{};
+    parts.removeWhere((text, _) => !widget.texts.contains(text));
+    for (final text in widget.texts) {
+      parts.putIfAbsent(text, () => textTranslationSegments(text));
     }
     // Retained categories stay mounted, so only their active text may enqueue
     // translation. Re-entering a category reuses the service cache.
-    final sources = active
-        ? _parts.values.expand((parts) => parts).where(canTranslateText).toSet()
-        : <String>{};
-    for (final source in _sources) {
-      if (host != _host || !sources.contains(source)) {
-        _host?._unregister(source, _changed);
+    final sources = parts.values
+        .expand((segments) => segments)
+        .where(canTranslateText)
+        .toSet();
+    final previousSources = _sources;
+    if (previousSources != null) {
+      for (final source in previousSources) {
+        if (host != _host || !sources.contains(source)) {
+          _host?._unregister(source, _changed);
+        }
       }
     }
     for (final source in sources) {
-      if (host != _host || !_sources.contains(source)) {
+      if (host != _host || previousSources == null || !previousSources.contains(source)) {
         host?._register(source, _changed);
       }
     }
@@ -540,8 +555,11 @@ class _WorkPageTranslationBuilderState
   void dispose() {
     _tickerModeNotifier?.removeListener(_activityChanged);
     _host?._enabled.removeListener(_translationModeChanged);
-    for (final source in _sources) {
-      _host?._unregister(source, _changed);
+    final sources = _sources;
+    if (sources != null) {
+      for (final source in sources) {
+        _host?._unregister(source, _changed);
+      }
     }
     super.dispose();
   }
@@ -551,7 +569,7 @@ class _WorkPageTranslationBuilderState
     final enabled = _host?._enabled.value == true;
     String translate(String text) => !enabled
         ? text
-        : (_parts[text] ?? [text])
+        : (_parts?[text] ?? [text])
               .map((part) => _host?._translations[part] ?? part)
               .join();
     return widget.builder(context, translate, enabled);

@@ -187,7 +187,8 @@ internal class DocumentStorageOperations(
             }
             throw error
         }
-        return hashMapOf("path" to renamedPath)
+        val actualName = DocumentFile.fromSingleUri(context, renamedUri)?.name ?: newName
+        return hashMapOf("path" to renamedPath, "name" to actualName)
     }
 
     /**

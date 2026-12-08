@@ -21,15 +21,19 @@ final class AudioPathCoordinator implements PlaybackTrackResolver {
     required PlaybackFacade playback,
     AsmrPlaybackSource? asmrPlaybackSource,
     MusicTrack? Function(String)? remoteTrackResolver,
+    Future<void> Function(String oldPath, String newPath)? retargetPinnedPaths,
   }) : _library = library,
        _playback = playback,
        _asmrPlaybackSource = asmrPlaybackSource,
-       _remoteTrackResolver = remoteTrackResolver;
+       _remoteTrackResolver = remoteTrackResolver,
+       _retargetPinnedPaths = retargetPinnedPaths;
 
   final LibraryFacade _library;
   final PlaybackFacade _playback;
   final AsmrPlaybackSource? _asmrPlaybackSource;
   final MusicTrack? Function(String)? _remoteTrackResolver;
+  final Future<void> Function(String oldPath, String newPath)?
+  _retargetPinnedPaths;
   static const _maxCachedWorks = 64;
   static const _inlineWorkLookupLimit = 64;
   final Map<String, _WorkTracksCache> _workTracksCache = {};
@@ -463,17 +467,11 @@ final class AudioPathCoordinator implements PlaybackTrackResolver {
   Future<AudioDetailRenameResult> renameAudioDetailTargetToName(
     AudioDetail detail,
     String targetName,
-  ) async {
-    final oldPath = detail.target.targetPath;
-    final result = await _library.renameAudioDetailTargetToName(
-      detail,
-      targetName,
-    );
-    if (result.renamed) {
-      await _playback.retargetPath(oldPath, result.detail.target.targetPath);
-    }
-    return result;
-  }
+  ) => _library.renameAudioDetailTargetToName(
+    detail,
+    targetName,
+    onRenamed: retargetRenamedPath,
+  );
 
   Future<String> renameWorkEntryToName({
     required String libraryRootPath,
@@ -481,19 +479,18 @@ final class AudioPathCoordinator implements PlaybackTrackResolver {
     required String targetName,
     required bool isMedia,
     required bool isDirectory,
-  }) async {
-    final renamedPath = await _library.renameWorkEntryToName(
-      libraryRootPath: libraryRootPath,
-      entryPath: entryPath,
-      targetName: targetName,
-      isMedia: isMedia,
-      isDirectory: isDirectory,
-    );
-    if (PathMatcher.normalize(entryPath) !=
-        PathMatcher.normalize(renamedPath)) {
-      await _playback.retargetPath(entryPath, renamedPath);
-    }
-    return renamedPath;
+  }) => _library.renameWorkEntryToName(
+    libraryRootPath: libraryRootPath,
+    entryPath: entryPath,
+    targetName: targetName,
+    isMedia: isMedia,
+    isDirectory: isDirectory,
+    onRenamed: retargetRenamedPath,
+  );
+
+  Future<void> retargetRenamedPath(String oldPath, String newPath) async {
+    await _playback.retargetPath(oldPath, newPath);
+    if (oldPath != newPath) await _retargetPinnedPaths?.call(oldPath, newPath);
   }
 }
 

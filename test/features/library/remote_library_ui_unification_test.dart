@@ -21,7 +21,6 @@ import 'package:doujin_audio/core/widgets/app_feedback.dart';
 import 'package:doujin_audio/core/widgets/async_cover_image.dart';
 import 'package:doujin_audio/core/widgets/duration_overlay.dart';
 import 'package:doujin_audio/core/widgets/library_like_cards.dart';
-import 'package:doujin_audio/core/widgets/operation_feedback.dart';
 import 'package:doujin_audio/core/widgets/top_page_header.dart';
 import 'package:doujin_audio/core/widgets/work_listen_status_badge.dart';
 import 'package:doujin_audio/core/widgets/work_review_panel.dart';
@@ -1622,7 +1621,7 @@ void main() {
   );
 
   testWidgets(
-    'RemoteLibraryBrowseView shows transient SnackBar without persistent top OperationStatusBanner when refresh fails',
+    'RemoteLibraryBrowseView shows transient SnackBar without persistent top AppOperationFeedback when refresh fails',
     (tester) async {
       Database? rawDb;
       LibraryFacade? libraryFacade;
@@ -1750,12 +1749,12 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 350));
 
-      // Transient feedback toast appears, and NO persistent OperationStatusBanner is shown!
+      // Transient feedback toast appears, and NO persistent AppOperationFeedback is shown!
       expect(
         find.textContaining(i18n.tr('remote_source_load_failed')),
         findsOneWidget,
       );
-      expect(find.byType(OperationStatusBanner), findsNothing);
+      expect(find.byType(AppOperationFeedback), findsNothing);
 
       // After toast duration elapses, nothing remains stuck on screen!
       await tester.pump(const Duration(seconds: 6));
@@ -1764,7 +1763,7 @@ void main() {
         find.textContaining(i18n.tr('remote_source_load_failed')),
         findsNothing,
       );
-      expect(find.byType(OperationStatusBanner), findsNothing);
+      expect(find.byType(AppOperationFeedback), findsNothing);
     },
   );
 

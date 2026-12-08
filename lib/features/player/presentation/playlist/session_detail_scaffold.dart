@@ -639,7 +639,7 @@ class _SessionDetailScaffoldState extends ConsumerState<SessionDetailScaffold>
                     excluding: !visible,
                     child: ExcludeSemantics(
                       excluding: !visible,
-                      child: AnimatedOpacity(
+                      child: AppAnimatedOpacity(
                         key: const ValueKey('session_detail_close_fade'),
                         opacity: visible ? 1 : 0,
                         duration: MediaQuery.disableAnimationsOf(context)

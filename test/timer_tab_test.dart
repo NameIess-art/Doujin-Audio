@@ -443,7 +443,7 @@ void main() {
       );
 
       permissions.nextResult = null;
-      await tester.tap(find.byTooltip(fixture.languageProvider.tr('retry')));
+      await tester.tap(find.text(fixture.languageProvider.tr('retry')));
       await tester.pumpAndSettle();
       expect(
         find.text(fixture.languageProvider.tr('timer_reliability_ready')),
@@ -673,7 +673,7 @@ void main() {
       final detailFade = find
           .ancestor(
             of: find.text('倒计时进行中'),
-            matching: find.byType(FadeTransition),
+            matching: find.bySubtype<FadeTransition>(),
           )
           .first;
       expect(

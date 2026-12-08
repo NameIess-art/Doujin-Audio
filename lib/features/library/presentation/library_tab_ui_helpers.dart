@@ -229,16 +229,12 @@ class VisibleLibraryItem {
     required this.depth,
     this.revealed = true,
     this.animateInitialReveal = false,
-    this.isFolderError = false,
-    this.errorFolderPath,
   });
 
   final LibraryNode node;
   final int depth;
   final bool revealed;
   final bool animateInitialReveal;
-  final bool isFolderError;
-  final String? errorFolderPath;
 }
 
 class LibraryBatchSelectionHeader extends StatelessWidget {

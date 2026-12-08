@@ -16,7 +16,6 @@ import '../../../app/theme/app_styles.dart';
 import '../../../core/logging/app_log_service.dart';
 import '../../../core/ui/ui_interaction_coordinator.dart';
 import '../../../core/widgets/app_bottom_sheet.dart';
-import '../../../core/widgets/app_buttons.dart';
 import '../../../core/widgets/app_entry_ink_well.dart';
 import '../../../core/widgets/app_feedback.dart';
 import '../../../core/widgets/file_tree_row.dart';
@@ -609,34 +608,11 @@ class _WorkTextViewerPageState extends ConsumerState<WorkTextViewerPage> {
         child: CircularProgressIndicator.adaptive(),
       );
     } else if (_loadFailed) {
-      content = Center(
+      content = AppOperationFeedback(
         key: const ValueKey('text_failed'),
-        child: Padding(
-          padding: const EdgeInsets.all(24),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(Icons.error_outline_rounded, size: 48, color: cs.error),
-              const SizedBox(height: 12),
-              Text(
-                i18n.tr('text_file_load_failed'),
-                textAlign: TextAlign.center,
-                style: theme.textTheme.bodyMedium?.copyWith(
-                  color: cs.onSurfaceVariant,
-                ),
-              ),
-              const SizedBox(height: 16),
-              AppPillButton(
-                onPressed: _loadFile,
-                style: FilledButton.styleFrom(
-                  backgroundColor: cs.secondaryContainer,
-                  foregroundColor: cs.onSecondaryContainer,
-                ),
-                child: Text(i18n.tr('retry')),
-              ),
-            ],
-          ),
-        ),
+        message: i18n.tr('text_file_load_failed'),
+        actionLabel: i18n.tr('retry'),
+        onAction: _loadFile,
       );
     } else {
       final file = _currentFile;
@@ -980,34 +956,11 @@ class _WorkPdfContentState extends State<_WorkPdfContent> {
       future: _opening,
       builder: (context, snapshot) {
         if (snapshot.hasError) {
-          return Center(
-            child: Padding(
-              padding: const EdgeInsets.all(24),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Icon(Icons.error_outline_rounded, size: 48, color: cs.error),
-                  const SizedBox(height: 12),
-                  Text(
-                    widget.errorMessage,
-                    textAlign: TextAlign.center,
-                    style: theme.textTheme.bodyMedium?.copyWith(
-                      color: cs.onSurfaceVariant,
-                    ),
-                  ),
-                  const SizedBox(height: 16),
-                  AppPillButton(
-                    key: const ValueKey<String>('work_pdf_retry_button'),
-                    onPressed: widget.onRetry,
-                    style: FilledButton.styleFrom(
-                      backgroundColor: cs.secondaryContainer,
-                      foregroundColor: cs.onSecondaryContainer,
-                    ),
-                    child: Text(widget.retryLabel),
-                  ),
-                ],
-              ),
-            ),
+          return AppOperationFeedback(
+            key: const ValueKey<String>('work_pdf_load_error'),
+            message: widget.errorMessage,
+            actionLabel: widget.retryLabel,
+            onAction: widget.onRetry,
           );
         }
         final controller = snapshot.data;

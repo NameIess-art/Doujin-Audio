@@ -80,55 +80,14 @@ class _WindowsInteractionEffects extends AppInteractionEffects {
     bool transport = false,
   }) => Duration(milliseconds: pressed ? 85 : 130);
 
+  // The volume panel shares stationary button slots with the function bar.
+  // Replace it directly: an opacity transition changes glyph compositing even
+  // when layout and scale stay fixed, and retains an obsolete button subtree.
   @override
   Widget buildControlPanelTransition(
     Widget child, {
     required bool disableAnimations,
-  }) {
-    final duration = overlayExitDuration + overlayEnterDuration;
-    // Different glyphs share button slots. Finish drawing the old controls
-    // before revealing the new ones instead of blending their outlines.
-    return AnimatedSwitcher(
-      duration: disableAnimations ? Duration.zero : duration,
-      switchInCurve: Interval(
-        overlayExitDuration.inMicroseconds / duration.inMicroseconds,
-        1,
-        curve: overlayCurve,
-      ),
-      switchOutCurve: Interval(
-        overlayEnterDuration.inMicroseconds / duration.inMicroseconds,
-        1,
-        curve: overlayReverseCurve,
-      ),
-      layoutBuilder: (currentChild, previousChildren) => Stack(
-        alignment: Alignment.center,
-        children: [
-          for (final previous in previousChildren)
-            IgnorePointer(
-              child: ExcludeFocus(child: ExcludeSemantics(child: previous)),
-            ),
-          ?currentChild,
-        ],
-      ),
-      transitionBuilder: (child, animation) => AnimatedBuilder(
-        animation: animation,
-        child: FadeTransition(opacity: animation, child: child),
-        builder: (context, content) {
-          final interactive =
-              animation.status != AnimationStatus.reverse &&
-              animation.value > 0;
-          return IgnorePointer(
-            ignoring: !interactive,
-            child: ExcludeFocus(
-              excluding: !interactive,
-              child: ExcludeSemantics(excluding: !interactive, child: content!),
-            ),
-          );
-        },
-      ),
-      child: child,
-    );
-  }
+  }) => child;
 
   @override
   Widget buildPlaybackIconTransition(Widget child, double beginScale) =>

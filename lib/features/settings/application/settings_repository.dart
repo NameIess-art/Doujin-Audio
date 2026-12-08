@@ -626,6 +626,18 @@ class SettingsRepository {
   Future<void> toggleLibraryPathPinned(String path) =>
       toggleLibraryPathsPinned([path]);
 
+  Future<void> retargetPinnedLibraryPaths(
+    String oldPath,
+    String newPath,
+  ) => _change(() async {
+    final seen = <String>{};
+    final updated = [
+      for (final pinned in pinnedLibraryPaths)
+        PathMatcher.replaceWithinOrEqual(pinned, oldPath, newPath),
+    ].where((value) => seen.add(PathMatcher.equivalenceKey(value))).toList();
+    pinnedLibraryPaths = updated;
+  });
+
   Future<void> recordSearchQuery(String query, {required bool online}) {
     final normalized = canonicalElementQuery(query);
     if (normalized.isEmpty) return Future<void>.value();

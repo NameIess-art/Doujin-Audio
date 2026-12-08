@@ -97,11 +97,10 @@ class _AsmrDownloadTaskPageState extends ConsumerState<AsmrDownloadTaskPage> {
                   return AppPageContentTransition(
                     child: Padding(
                       padding: listPadding,
-                      child: OperationStatusBanner(
-                        label: i18n.tr('asmr_detail_load_failed'),
-                        error: snapshot.error,
-                        retryTooltip: i18n.tr('retry'),
-                        onRetry: () => setState(_initialize),
+                      child: AppOperationFeedback(
+                        message: i18n.tr('asmr_detail_load_failed'),
+                        actionLabel: i18n.tr('retry'),
+                        onAction: () => setState(_initialize),
                       ),
                     ),
                   );

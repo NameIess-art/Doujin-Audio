@@ -1,3 +1,4 @@
+import 'package:doujin_audio/core/widgets/app_feedback.dart';
 import 'dart:async';
 import 'dart:io';
 
@@ -504,7 +505,7 @@ Dialogue: 0,0:00:10.00,0:00:14.00,Default,,0,0,0,,Middle line
     );
 
     testWidgets(
-      'P0-7/P0-8/P1-11: SessionVideoFullscreenPage shows error banner, center horizontal seek, hover-pinned controls, and subtitles',
+      'P0-7/P0-8/P1-11: SessionVideoFullscreenPage shows floating error feedback, center horizontal seek, hover-pinned controls, and subtitles',
       (tester) async {
         final fixture = AppRuntimeWidgetTestFixture();
         addTearDown(fixture.dispose);
@@ -604,7 +605,7 @@ Dialogue: 0,0:00:10.00,0:00:14.00,Default,,0,0,0,,Middle line
         await tester.pump();
         expect(session.position, greaterThan(const Duration(seconds: 10)));
 
-        // Playback error shows inline banner + retry button.
+        // Playback error uses title-bar floating feedback with a retry action.
         session.applyNativeSnapshot(
           NativePlaybackSnapshot(
             sessionId: session.id,
@@ -623,13 +624,16 @@ Dialogue: 0,0:00:10.00,0:00:14.00,Default,,0,0,0,,Middle line
         );
         fixture.playback.publishSessionState(session.id);
         await tester.pump();
+        await tester.pump(const Duration(milliseconds: 300));
+        expect(find.byType(AppFeedbackSurface), findsOneWidget);
         expect(
           find.byKey(const ValueKey('fullscreen_video_error_banner')),
-          findsOneWidget,
+          findsNothing,
         );
+        expect(find.text(fixture.languageProvider.tr('retry')), findsOneWidget);
         expect(
-          find.byKey(const ValueKey('fullscreen_video_retry_button')),
-          findsOneWidget,
+          tester.getTopLeft(find.byType(AppFeedbackSurface)).dy,
+          lessThan(100),
         );
 
         // Keyboard shortcut F exits fullscreen cleanly.

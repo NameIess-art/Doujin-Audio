@@ -59,7 +59,7 @@ class SessionDetailLayout extends StatelessWidget {
     final roomyLandscapeHeading = isLandscape && !compactLandscape;
     final heading = IgnorePointer(
       ignoring: !showCoverOverlays,
-      child: AnimatedOpacity(
+      child: AppAnimatedOpacity(
         key: const ValueKey('session_detail_title_fade'),
         opacity: showCoverOverlays ? 1 : 0,
         duration: MediaQuery.disableAnimationsOf(context)
@@ -294,7 +294,7 @@ class SessionDetailLayout extends StatelessWidget {
                       excluding: segmentPanelExpanded,
                       child: ExcludeSemantics(
                         excluding: segmentPanelExpanded,
-                        child: AnimatedOpacity(
+                        child: AppAnimatedOpacity(
                           opacity: segmentPanelExpanded ? 0 : 1,
                           duration: disableAnimations
                               ? Duration.zero

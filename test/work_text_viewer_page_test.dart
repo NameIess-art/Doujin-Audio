@@ -1,3 +1,4 @@
+import 'package:doujin_audio/core/widgets/app_feedback.dart';
 import 'support/test_helpers.dart';
 import 'dart:async';
 import 'dart:convert';
@@ -1005,6 +1006,14 @@ void main() {
       expect(find.text('manual.pdf'), findsNothing);
       expect(find.text(language.tr('text_file_load_failed')), findsOneWidget);
       expect(find.text(language.tr('retry')), findsOneWidget);
+      final feedback = find.byType(AppFeedbackSurface);
+      expect(feedback, findsOneWidget);
+      expect(tester.getTopLeft(feedback).dy, lessThan(100));
+      await tester.tap(find.text(language.tr('retry')));
+      await tester.pumpAndSettle();
+      expect(find.text(language.tr('text_file_load_failed')), findsOneWidget);
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox.shrink());
     });
   }
 

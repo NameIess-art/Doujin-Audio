@@ -38,6 +38,7 @@ final class LibraryMetadataCoordinator {
     required CoverArtworkCacheService Function() coverArtwork,
     required void Function() syncState,
     required void Function() notifyCoverChanged,
+    Future<void> Function(String folderPath, String coverPath)? onCoverSaved,
   }) : _databaseRepository = databaseRepository,
        _detailCacheService = detailCacheService,
        _metadataService = metadataService,
@@ -47,7 +48,8 @@ final class LibraryMetadataCoordinator {
        _snapshotCacheService = snapshotCacheService,
        _coverArtwork = coverArtwork,
        _syncState = syncState,
-       _notifyCoverChanged = notifyCoverChanged;
+       _notifyCoverChanged = notifyCoverChanged,
+       _onCoverSaved = onCoverSaved;
 
   static const _backupRestoreAuthoritativeKey =
       'backup_restore_authoritative_v1';
@@ -64,6 +66,8 @@ final class LibraryMetadataCoordinator {
   final CoverArtworkCacheService Function() _coverArtwork;
   final void Function() _syncState;
   final void Function() _notifyCoverChanged;
+  final Future<void> Function(String folderPath, String coverPath)?
+  _onCoverSaved;
   Future<void>? _missingDurationBackfill;
   bool _backfillRequestedAgain = false;
   bool _pendingCoverNotification = false;
@@ -1124,6 +1128,7 @@ final class LibraryMetadataCoordinator {
       newlySaved: newlySaved,
       sourcePath: sourcePath,
     );
+    if (stored != null) await _onCoverSaved?.call(folderPath, stored);
     if (deferNotification) {
       // The runtime cover callback also publishes detail revisions.
       _pendingCoverNotification = true;

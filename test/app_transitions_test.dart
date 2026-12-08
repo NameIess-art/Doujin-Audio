@@ -122,6 +122,83 @@ class _ListenerCountingMaterialRoute extends MaterialPageRoute<void> {
 }
 
 void main() {
+  for (final dpr in [1.0, 1.25, 1.5, 2.0]) {
+    testWidgets('Windows fades use the same physical origin at DPR $dpr', (
+      tester,
+    ) async {
+      tester.view.devicePixelRatio = dpr;
+      tester.view.physicalSize = const Size(64, 64);
+      addTearDown(tester.view.reset);
+      final routeOpacity = ValueNotifier<double>(1);
+      final top = ValueNotifier<double>(10.25 / dpr);
+      addTearDown(routeOpacity.dispose);
+      addTearDown(top.dispose);
+      const marker = SizedBox.square(
+        dimension: 4,
+        child: ColoredBox(color: Colors.white),
+      );
+      await tester.pumpWidget(
+        Theme(
+          data: ThemeData(platform: TargetPlatform.windows),
+          child: Directionality(
+            textDirection: TextDirection.ltr,
+            child: ColoredBox(
+              color: Colors.black,
+              child: Transform.translate(
+                offset: Offset(10.25 / dpr, 10.25 / dpr),
+                child: Align(
+                  alignment: Alignment.topLeft,
+                  child: ValueListenableBuilder(
+                    valueListenable: routeOpacity,
+                    builder: (context, opacity, child) =>
+                        buildAppScaleFadeTransition(
+                          context: context,
+                          animation: AlwaysStoppedAnimation(opacity),
+                          child: child!,
+                        ),
+                    child: ValueListenableBuilder(
+                      valueListenable: top,
+                      builder: (context, y, child) => Transform.translate(
+                        offset: Offset(0.3 / dpr, y - 10 / dpr),
+                        child: child,
+                      ),
+                      child: const AppAnimatedOpacity(
+                        opacity: 1,
+                        duration: kAppFadeDuration,
+                        child: marker,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      Future<double> light(int x, int y) async =>
+          (await tester.runAsync(() async {
+            final root = tester.binding.renderViews.single.debugLayer!;
+            final scene = root.buildScene(ui.SceneBuilder());
+            final image = await scene.toImage(64, 64);
+            try {
+              final bytes = (await image.toByteData())!;
+              return bytes.getUint8((64 * y + x) * 4).toDouble();
+            } finally {
+              image.dispose();
+              scene.dispose();
+            }
+          }))!;
+      expect(await light(10, 10), greaterThan(240));
+      expect(await light(9, 9), 0);
+      // A retained fully opaque child must update when its ancestor crosses a
+      // physical-pixel boundary, even though that child's opacity is unchanged.
+      top.value = 10.75 / dpr;
+      await tester.pump();
+      expect(await light(10, 10), 0);
+      expect(await light(10, 11), greaterThan(240));
+    });
+  }
+
   for (final deferred in [true, false]) {
     testWidgets(
       'departing ${deferred ? 'deferred' : 'placeholder'} content releases input and semantics',
@@ -1031,7 +1108,7 @@ void main() {
           find
               .ancestor(
                 of: find.text('Detail'),
-                matching: find.byType(FadeTransition),
+                matching: find.bySubtype<FadeTransition>(),
               )
               .first,
         )
@@ -1047,7 +1124,7 @@ void main() {
       expect(tester.state(find.byType(_StateProbe)), same(primaryState));
       final menuFade = find.descendant(
         of: find.byType(AppMenuContentTransition),
-        matching: find.byType(FadeTransition),
+        matching: find.bySubtype<FadeTransition>(),
       );
       expect(menuFade, findsOneWidget);
       expect(
@@ -1111,7 +1188,7 @@ void main() {
       if (next) {
         final fade = find.descendant(
           of: find.byType(AppMenuContentTransition),
-          matching: find.byType(FadeTransition),
+          matching: find.bySubtype<FadeTransition>(),
         );
         expect(tester.widget<FadeTransition>(fade).opacity.value, 1);
       }
@@ -1154,14 +1231,14 @@ void main() {
     final state = tester.state(find.byType(_StateProbe));
     expect(first.statusListeners, hasLength(1));
     final opacity = tester
-        .widget<FadeTransition>(find.byType(FadeTransition))
+        .widget<FadeTransition>(find.bySubtype<FadeTransition>())
         .opacity;
     for (var i = 0; i < 100; i++) {
       await rebuild(first);
     }
     expect(first.statusListeners, hasLength(1));
     expect(
-      tester.widget<FadeTransition>(find.byType(FadeTransition)).opacity,
+      tester.widget<FadeTransition>(find.bySubtype<FadeTransition>()).opacity,
       same(opacity),
     );
     expect(tester.state(find.byType(_StateProbe)), same(state));
@@ -1193,7 +1270,7 @@ void main() {
     expect(second.statusListeners, isEmpty);
     expect(
       tester
-          .widget<FadeTransition>(find.byType(FadeTransition))
+          .widget<FadeTransition>(find.bySubtype<FadeTransition>())
           .opacity
           .value,
       0.5,
@@ -1202,7 +1279,7 @@ void main() {
     expect(second.statusListeners, hasLength(1));
     await rebuild(second, reduced: true);
     expect(second.statusListeners, isEmpty);
-    expect(find.byType(FadeTransition), findsNothing);
+    expect(find.bySubtype<FadeTransition>(), findsNothing);
     await rebuild(second);
     expect(second.statusListeners, hasLength(1));
     await tester.pumpWidget(const SizedBox.shrink());

@@ -435,18 +435,28 @@ class _BrowseAnchorState extends State<BrowseAnchor> {
     super.didChangeDependencies();
     _owner?._anchors.remove(widget.id);
     _owner = context
-        .dependOnInheritedWidgetOfExactType<_BrowseAnchors>()
+        .getInheritedWidgetOfExactType<_BrowseAnchors>()
         ?.owner;
-    _owner?._anchors[widget.id] = context;
-    _owner?._scheduleRestore();
+    final owner = _owner;
+    if (owner != null) {
+      owner._anchors[widget.id] = context;
+      if (!owner._restored || !owner._anchorRestored) {
+        owner._scheduleRestore();
+      }
+    }
   }
 
   @override
   void didUpdateWidget(covariant BrowseAnchor oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.id != widget.id) _owner?._anchors.remove(oldWidget.id);
-    _owner?._anchors[widget.id] = context;
-    _owner?._scheduleRestore();
+    final owner = _owner;
+    if (owner != null) {
+      if (oldWidget.id != widget.id) owner._anchors.remove(oldWidget.id);
+      owner._anchors[widget.id] = context;
+      if (!owner._restored || !owner._anchorRestored) {
+        owner._scheduleRestore();
+      }
+    }
   }
 
   @override

@@ -84,6 +84,24 @@ extension AppDatabaseWorkIndex on AppDatabase {
     );
   }
 
+  Future<bool> updateLibraryWorkCover(
+    String type,
+    String path, {
+    required String coverPath,
+    required String? thumbnailPath,
+  }) async {
+    var count = 0;
+    await _runDatabaseWrite((db) async {
+      count = await db.update(
+        'library_work_index',
+        {'cover_path': coverPath, 'thumbnail_path': thumbnailPath},
+        where: 'target_type = ? AND target_match_key = ?',
+        whereArgs: [type, PathMatcher.equivalenceKey(path)],
+      );
+    });
+    return count != 0;
+  }
+
   Future<LibraryWorkIndexRecord?> loadLibraryWorkIndex(
     String type,
     String path, {

@@ -35,6 +35,18 @@ class SqliteLibraryRepository
   );
 
   @override
+  Future<bool> updateWorkCover(
+    AudioDetailTarget target, {
+    required String coverPath,
+    required String? thumbnailPath,
+  }) => _database.updateLibraryWorkCover(
+    target.targetType.dbValue,
+    target.targetPath,
+    coverPath: coverPath,
+    thumbnailPath: thumbnailPath,
+  );
+
+  @override
   Future<LibraryWorkRecord?> loadWorkIndex(
     AudioDetailTarget target, {
     bool includeEntries = true,

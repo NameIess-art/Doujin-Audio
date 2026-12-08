@@ -58,15 +58,25 @@ class LibraryEntryEditorService {
     return _loadFileSystemSnapshot(libraryPath);
   }
 
+  Future<bool> containsDocument(String root, String target) async {
+    final sources = await _fileCacheGateway.discoverWorkSourcePaths(root);
+    return sources.any((entry) {
+      final source = entry['path'];
+      return source is String && PathMatcher.equalsNormalized(source, target);
+    });
+  }
+
   Future<String?> renameAudioDetailTarget(
     AudioDetailTarget target,
     String safeName, {
     Future<void> Function(String oldPath, String newPath)? beforeLocalRename,
+    void Function(String name)? onRenamedInPlace,
   }) => renameEntry(
     target.targetPath,
     safeName,
     isDirectory: target.isLibraryRootFolder,
     beforeLocalRename: beforeLocalRename,
+    onRenamedInPlace: onRenamedInPlace,
   );
 
   Future<String?> renameEntry(
@@ -74,6 +84,7 @@ class LibraryEntryEditorService {
     String safeName, {
     required bool isDirectory,
     Future<void> Function(String oldPath, String newPath)? beforeLocalRename,
+    void Function(String name)? onRenamedInPlace,
   }) async {
     final oldPath = PathMatcher.normalize(entryPath);
     if (PathMatcher.isContentUri(oldPath)) {
@@ -83,6 +94,16 @@ class LibraryEntryEditorService {
         preserveExtension: !isDirectory,
       );
       final renamedPath = renamed?['path'] as String?;
+      final actualName = renamed?['name'] as String?;
+      if (actualName != null &&
+          renamedPath != null &&
+          PathMatcher.normalize(renamedPath) == oldPath) {
+        onRenamedInPlace?.call(
+          isDirectory
+              ? actualName
+              : path.posix.basenameWithoutExtension(actualName),
+        );
+      }
       return renamedPath == null || renamedPath.isEmpty ? null : renamedPath;
     }
 

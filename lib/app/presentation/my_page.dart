@@ -381,25 +381,14 @@ class _MyPageState extends ConsumerState<MyPage>
       );
     }
 
-    Widget sectionError({Key? key, required VoidCallback onRetry}) {
-      final cs = theme.colorScheme;
-      return Row(
-        key: key,
-        children: [
-          Icon(Icons.error_outline_rounded, size: 18, color: cs.error),
-          const SizedBox(width: 8),
-          Expanded(
-            child: Text(
-              i18n.tr('my_load_failed'),
-              style: theme.textTheme.bodyMedium?.copyWith(
-                color: cs.onSurfaceVariant,
-              ),
-            ),
-          ),
-          TextButton(onPressed: onRetry, child: Text(i18n.tr('my_retry'))),
-        ],
-      );
-    }
+    Widget sectionError({Key? key, required VoidCallback onRetry}) =>
+        AppOperationFeedback(
+          key: key,
+          active: _isActive,
+          message: i18n.tr('my_load_failed'),
+          actionLabel: i18n.tr('my_retry'),
+          onAction: onRetry,
+        );
 
     Widget interestTab(MyInterestType type) {
       final selected = _interestType == type;

@@ -86,11 +86,10 @@ extension _TimerTabBody on _TimerTabState {
           }
 
           if (status == null) {
-            return OperationStatusBanner(
-              label: i18n.tr('operation_failed_retry'),
-              tone: OperationStatusTone.error,
-              onRetry: _refreshReliabilityStatus,
-              retryTooltip: i18n.tr('retry'),
+            return AppOperationFeedback(
+              message: i18n.tr('operation_failed_retry'),
+              onAction: _refreshReliabilityStatus,
+              actionLabel: i18n.tr('retry'),
             );
           }
           final toneColor = status.isStronglyReliable ? cs.primary : cs.error;

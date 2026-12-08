@@ -156,6 +156,7 @@ AppRuntimeGraph createAppRuntimeGraph({
     playback: playback,
     asmrPlaybackSource: asmrPlaybackSource,
     remoteTrackResolver: remoteTrackResolver,
+    retargetPinnedPaths: settings.retargetPinnedLibraryPaths,
   );
   final resolvedLibraryScans = libraryScans ?? LibraryScanCoordinator();
   final subtitles = PlaybackSubtitleService(
@@ -606,6 +607,8 @@ ProductionAppRuntime createProductionAppRuntime({
     readPinnedPaths: () =>
         settingsRepository.slice.state.pinnedLibraryPaths.toSet(),
     togglePinnedPaths: settingsRepository.toggleLibraryPathsPinned,
+    onPathRenamed: (from, to) =>
+        runtimeGraph.audioPaths.retargetRenamedPath(from, to),
   );
   final remoteLibraryController = RemoteLibraryController(
     syncService: crossPlatformSyncService,

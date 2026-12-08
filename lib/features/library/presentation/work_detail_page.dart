@@ -37,7 +37,6 @@ import '../../../core/widgets/app_buttons.dart';
 import '../../../core/widgets/app_edit_panel.dart';
 import '../../../core/widgets/app_entry_ink_well.dart';
 import '../../../core/widgets/drag_only_scrollbar.dart';
-import '../../../core/widgets/operation_feedback.dart';
 import '../../../core/widgets/playlist_icon.dart';
 import '../../../core/widgets/unified_popup_menu.dart';
 import '../../../core/widgets/async_cover_image.dart';
@@ -422,10 +421,17 @@ class _WorkDetailPageState extends ConsumerState<WorkDetailPage>
     final folderPath = target.targetPath;
     final library = ref.read(libraryFacadeProvider);
 
-    if (_indexedLocalDirectory != null ||
-        library.resolvedPreparedWork(target) != null) {
+    if (library.resolvedPreparedWork(target) != null) {
       await _loadPreparedLocal(request);
       return;
+    }
+    if (_indexedLocalDirectory != null) {
+      setState(() {
+        _indexedLocalDirectory = null;
+        _indexedWork = null;
+        _directory = null;
+        _remoteLoadError = null;
+      });
     }
 
     if (!_loadingLocal) setState(() => _loadingLocal = true);
@@ -1441,10 +1447,12 @@ class _WorkDetailPageState extends ConsumerState<WorkDetailPage>
                     item.fullPathOrUrl,
                   )
             : item.fullPathOrUrl);
-    final name = PathDisplay.fileName(
-      sourcePath,
-      withoutExtension: item.type != WorkEntryType.folder,
-    );
+    final name = PathMatcher.isContentUri(sourcePath)
+        ? item.displayName
+        : PathDisplay.fileName(
+            sourcePath,
+            withoutExtension: item.type != WorkEntryType.folder,
+          );
     final targetName = await showAppTextInputPanel<String>(
       context: context,
       header: AppEditPanelHeader(
@@ -2535,33 +2543,6 @@ class _WorkDetailPageState extends ConsumerState<WorkDetailPage>
                   ),
 
                 // 4. Directory File Tree List
-                if (_remoteLoadError case final error?)
-                  SliverToBoxAdapter(
-                    child: Padding(
-                      padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
-                      child: OperationStatusBanner(
-                        key: const ValueKey('work_detail_directory_error'),
-                        label: widget.isLocal
-                            ? i18n.tr('operation_failed_retry')
-                            : (remote ?? _activeRemoteWork!)
-                                  .directoryErrorLabel(i18n, error),
-                        error: error,
-                        retryTooltip: i18n.tr('retry'),
-                        onRetry: () {
-                          if (widget.isLocal) {
-                            unawaited(_loadLocalData(refresh: true));
-                          } else if (_remoteDirectory
-                                  is BrowsableWorkDirectory &&
-                              _currentPathSegments.isNotEmpty) {
-                            setState(() => _remoteLoadError = null);
-                            unawaited(_prepareDirectory());
-                          } else {
-                            unawaited(_loadRemoteData(forceRefresh: true));
-                          }
-                        },
-                      ),
-                    ),
-                  ),
                 if (isLoading)
                   SliverPadding(
                     padding: EdgeInsetsDirectional.fromSTEB(
@@ -2713,6 +2694,27 @@ class _WorkDetailPageState extends ConsumerState<WorkDetailPage>
                   ),
                 ),
               ),
+              if (_remoteLoadError case final error?)
+                AppOperationFeedback(
+                  key: const ValueKey('work_detail_directory_error'),
+                  message: widget.isLocal
+                      ? i18n.tr('operation_failed_retry')
+                      : (remote ?? _activeRemoteWork!)
+                            .directoryErrorLabel(i18n, error),
+                  actionLabel: i18n.tr('retry'),
+                  onAction: () {
+                    if (widget.isLocal) {
+                      unawaited(_loadLocalData(refresh: true));
+                    } else if (_remoteDirectory
+                            is BrowsableWorkDirectory &&
+                        _currentPathSegments.isNotEmpty) {
+                      setState(() => _remoteLoadError = null);
+                      unawaited(_prepareDirectory());
+                    } else {
+                      unawaited(_loadRemoteData(forceRefresh: true));
+                    }
+                  },
+                ),
               Positioned(
                 top: 0,
                 left: 0,

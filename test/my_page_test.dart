@@ -1,3 +1,4 @@
+import 'package:doujin_audio/core/widgets/app_feedback.dart';
 import 'package:doujin_audio/core/widgets/app_buttons.dart';
 import 'dart:async';
 import 'dart:collection';
@@ -1321,6 +1322,9 @@ void main() {
           find.text(fixture.languageProvider.tr('my_retry')),
           findsWidgets,
         );
+        final feedback = find.byType(AppFeedbackSurface);
+        expect(feedback, findsOneWidget);
+        expect(tester.getTopLeft(feedback).dy, lessThan(100));
         activity.add(const ListeningActivityView());
         await pumpAndSettleWithAsync(tester);
         expect(find.byType(ListeningTimeChart), findsOneWidget);

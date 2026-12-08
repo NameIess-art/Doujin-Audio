@@ -1,3 +1,4 @@
+import 'package:doujin_audio/core/widgets/app_feedback.dart';
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
@@ -1427,12 +1428,15 @@ void main() {
     testWidgets(
       'library motion: reduced scan stages replace text immediately',
       (tester) async {
+        tester.platformDispatcher.accessibilityFeaturesTestValue =
+            const FakeAccessibilityFeatures(disableAnimations: true);
+        addTearDown(tester.platformDispatcher.clearAccessibilityFeaturesTestValue);
         final fixture = AppRuntimeWidgetTestFixture();
         addTearDown(fixture.dispose);
         Widget page(FolderScanStage stage) => fixture.build(
           MediaQuery(
             data: const MediaQueryData(disableAnimations: true),
-            child: LibraryScanProgressCard(
+            child: LibraryScanProgressFeedback(
               i18n: fixture.languageProvider,
               onCancel: () {},
               scanState: LibraryScanUiState(
@@ -1451,12 +1455,13 @@ void main() {
         );
         await tester.pumpWidget(page(FolderScanStage.preparing));
         await tester.pumpWidget(page(FolderScanStage.saving));
+        await tester.pump();
         expect(
-          find.text(fixture.languageProvider.tr('scan_stage_preparing')),
+          find.textContaining(fixture.languageProvider.tr('scan_stage_preparing')),
           findsNothing,
         );
         expect(
-          find.text(fixture.languageProvider.tr('scan_stage_saving')),
+          find.textContaining(fixture.languageProvider.tr('scan_stage_saving')),
           findsOneWidget,
         );
         await tester.pumpWidget(const SizedBox.shrink());
@@ -2437,7 +2442,7 @@ void main() {
         addTearDown(cardImage.dispose);
         expect(cardImage.width, 256);
 
-        await tester.tap(find.byType(ListTile).first);
+        await tester.tap(find.byType(LibraryTreeItem).first);
         final detailSurface = find.descendant(
           of: find.byType(WorkDetailPage, skipOffstage: false),
           matching: find.byType(AsyncLocalCoverImage, skipOffstage: false),
@@ -2711,10 +2716,10 @@ void main() {
     await tester.pumpWidget(fixture.build(const LibraryTab()));
     await tester.pump();
     await pumpUntilLibraryTreeReady(tester, runtimeGraph.library);
-    await pumpUntilFound(tester, find.byType(ListTile));
+    await pumpUntilFound(tester, find.byType(LibraryTreeItem));
 
     expect(tester.takeException(), isNull);
-    expect(find.byType(ListTile), findsOneWidget);
+    expect(find.byType(LibraryTreeItem), findsOneWidget);
 
     await tester.runAsync(
       () => Future<void>.delayed(const Duration(milliseconds: 30)),
@@ -2749,7 +2754,7 @@ void main() {
       await tester.pump();
       await pumpUntilLibraryTreeReady(tester, fixture.runtimeGraph.library);
       await pumpUntilNotFound(tester, find.byType(LibraryLikeSkeletonCard));
-      await tester.tap(find.byType(ListTile).first);
+      await tester.tap(find.byType(LibraryTreeItem).first);
       await pumpUntilFound(tester, find.byType(WorkDetailPage));
       await pumpUntilNotFound(
         tester,
@@ -2803,7 +2808,7 @@ void main() {
     await pumpUntilNotFound(tester, find.byType(LibraryLikeSkeletonCard));
     expect(find.text('Content track', findRichText: true), findsNothing);
 
-    await tester.tap(find.byType(ListTile).first);
+    await tester.tap(find.byType(LibraryTreeItem).first);
     await pumpUntilFound(tester, find.byType(WorkDetailPage));
     final contentTrack = find.text(
       'Content track',
@@ -2847,7 +2852,7 @@ void main() {
     await pumpUntilNotFound(tester, find.byType(LibraryLikeSkeletonCard));
 
     final expansionStopwatch = Stopwatch()..start();
-    await tester.tap(find.byType(ListTile).first);
+    await tester.tap(find.byType(LibraryTreeItem).first);
     await pumpUntilFound(tester, find.byType(WorkDetailPage));
     final firstTrack = find.text(
       'Lazy track 0000',
@@ -3844,18 +3849,14 @@ void main() {
       );
       await tester.pump(const Duration(milliseconds: 180));
       expect(
-        find.byKey(const ValueKey('library_scan_progress_card')),
+        find.byKey(const ValueKey('library_scan_progress_feedback')),
         findsOneWidget,
       );
-      final progress = tester.widget<LinearProgressIndicator>(
-        find.descendant(
-          of: find.byKey(const ValueKey('library_scan_progress_card')),
-          matching: find.byType(LinearProgressIndicator),
-        ),
-      );
-      expect(progress.value, closeTo(0.24, 0.001));
+      await tester.pump();
+      expect(find.byType(AppFeedbackSurface), findsOneWidget);
+      expect(find.byType(LinearProgressIndicator), findsNothing);
       expect(
-        find.text(
+        find.textContaining(
           languageProvider.tr('scan_processed_total', {
             'processed': 120,
             'total': 500,

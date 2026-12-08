@@ -512,8 +512,12 @@ class LibraryService {
         groupKey: nextGroupKey,
         groupTitle: PathMatcher.equalsNormalized(nextGroupKey, newRoot)
             ? folderName
+            : nextGroupKey == track.groupKey
+            ? track.groupTitle
             : PathDisplay.folderName(nextGroupKey),
-        groupSubtitle: PathDisplay.displayPathFor(nextGroupKey),
+        groupSubtitle: nextGroupKey == track.groupKey
+            ? track.groupSubtitle
+            : PathDisplay.displayPathFor(nextGroupKey),
         coverCachePath: _retargetNullablePath(
           track.coverCachePath,
           oldRoot,
@@ -530,7 +534,11 @@ class LibraryService {
 
     for (var i = 0; i < library.length; i++) {
       final track = library[i];
-      if (!PathMatcher.isWithinOrEqual(track.path, oldRoot)) continue;
+      if (!PathMatcher.isWithinOrEqual(track.path, oldRoot) &&
+          !(PathMatcher.isContentUri(oldRoot) &&
+              PathMatcher.isWithinOrEqual(track.groupKey, oldRoot))) {
+        continue;
+      }
       final updatedTrack = retargetTrack(track);
       library[i] = updatedTrack;
       retargetedTracks[track.path] = updatedTrack;

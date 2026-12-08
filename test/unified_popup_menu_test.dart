@@ -881,7 +881,7 @@ void main() {
       find
           .ancestor(
             of: find.text('Fading action'),
-            matching: find.byType(FadeTransition),
+            matching: find.bySubtype<FadeTransition>(),
           )
           .first,
     );
@@ -1334,7 +1334,7 @@ void main() {
         find
             .ancestor(
               of: find.text('Action'),
-              matching: find.byType(FadeTransition),
+              matching: find.bySubtype<FadeTransition>(),
             )
             .first,
       );
@@ -1712,7 +1712,7 @@ void main() {
       await tester.pump(const Duration(milliseconds: 45));
       final action = find.text('Action');
       final fade = find
-          .ancestor(of: action, matching: find.byType(FadeTransition))
+          .ancestor(of: action, matching: find.bySubtype<FadeTransition>())
           .first;
       double opacity() => tester.widget<FadeTransition>(fade).opacity.value;
 
@@ -1756,7 +1756,7 @@ void main() {
         final fades = tester.widgetList<FadeTransition>(
           find.ancestor(
             of: find.text('Action'),
-            matching: find.byType(FadeTransition),
+            matching: find.bySubtype<FadeTransition>(),
           ),
         );
         expect(fades.every((fade) => fade.opacity.value == 1), isTrue);

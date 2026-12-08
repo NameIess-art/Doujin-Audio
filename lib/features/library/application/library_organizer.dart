@@ -557,6 +557,11 @@ class LibraryOrganizer {
   }
 
   String _resolveRootNodeName(String rootPath, MusicTrack track) {
+    if (PathMatcher.isContentUri(rootPath) &&
+        PathMatcher.equalsNormalized(track.groupKey, rootPath) &&
+        track.groupTitle.isNotEmpty) {
+      return track.groupTitle;
+    }
     final displayName = PathDisplay.folderName(rootPath);
     if (displayName.isNotEmpty && displayName != rootPath) {
       return displayName;

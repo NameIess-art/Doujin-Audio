@@ -165,6 +165,7 @@ final class LibraryFacade
         coverArtwork: () => coverArtworkCacheService,
         syncState: _syncStateSlice,
         notifyCoverChanged: () => _coverChangeHandler?.call(),
+        onCoverSaved: _refreshPreparedCover,
       );
   late final LibraryMutationCoordinator _mutationCoordinator =
       LibraryMutationCoordinator(
@@ -1003,11 +1004,24 @@ final class LibraryFacade
 
   Future<AudioDetailRenameResult> renameAudioDetailTargetToName(
     AudioDetail detail,
-    String targetName,
-  ) => _withScanPaused(
-    () =>
-        _mutationCoordinator.renameAudioDetailTargetToName(detail, targetName),
-  );
+    String targetName, {
+    Future<void> Function(String oldPath, String newPath)? onRenamed,
+  }) async {
+    final result = await _withScanPaused(
+      () => _mutationCoordinator.renameAudioDetailTargetToName(
+        detail,
+        targetName,
+      ),
+      renamedWork: (result) => result.renamed ? result.detail.target : null,
+    );
+    if (result.renamed) {
+      await onRenamed?.call(
+        detail.target.targetPath,
+        result.detail.target.targetPath,
+      );
+    }
+    return result;
+  }
 
   Future<String> renameWorkEntryToName({
     required String libraryRootPath,
@@ -1015,20 +1029,27 @@ final class LibraryFacade
     required String targetName,
     required bool isMedia,
     required bool isDirectory,
-  }) => _withScanPaused(
-    () => _mutationCoordinator.renameWorkEntryToName(
-      libraryRootPath: libraryRootPath,
-      entryPath: entryPath,
-      targetName: targetName,
-      isMedia: isMedia,
-      isDirectory: isDirectory,
-    ),
-    refreshWorkPath: libraryRootPath,
-  );
+    Future<void> Function(String oldPath, String newPath)? onRenamed,
+  }) async {
+    final result = await _withScanPaused(
+      () => _mutationCoordinator.renameWorkEntryToName(
+        libraryRootPath: libraryRootPath,
+        entryPath: entryPath,
+        targetName: targetName,
+        isMedia: isMedia,
+        isDirectory: isDirectory,
+      ),
+      renamedWork: (result) => result.renamed
+          ? AudioDetailTarget.libraryRootFolder(libraryRootPath)
+          : null,
+    );
+    if (result.renamed) await onRenamed?.call(entryPath, result.path);
+    return result.path;
+  }
 
   Future<T> _withScanPaused<T>(
     Future<T> Function() mutation, {
-    String? refreshWorkPath,
+    AudioDetailTarget? Function(T result)? renamedWork,
   }) async {
     final previous = _pathMutationCompletion;
     final completion = _pathMutationCompletion = Completer<void>();
@@ -1038,9 +1059,12 @@ final class LibraryFacade
       await scanIdle;
       await previous?.future;
       if (_disposed) throw StateError('LibraryFacade has been disposed.');
+      final revision = structureRevision;
       final result = await mutation();
-      if (_workIndex != null) {
-        await _refreshPreparedWorks(refreshWorkPath: refreshWorkPath);
+      if (renamedWork == null) {
+        await _refreshPreparedWorks();
+      } else if (renamedWork(result) case final target?) {
+        await _refreshAfterRename(target, revision);
       }
       return result;
     } finally {
@@ -1377,6 +1401,7 @@ final class LibraryFacade
         current.isInitialized &&
         !current.isScanning &&
         !_preparingWorks &&
+        _pathMutationCompletion == null &&
         !_service.isScanning &&
         _observedWorkStructure != _service.structureRevision) {
       _observedWorkStructure = _service.structureRevision;
@@ -1390,7 +1415,9 @@ final class LibraryFacade
     await _workDetailSubscription?.cancel();
     await _workIndex?.dispose();
     await _workIndexSubscription?.cancel();
-    await _preparedChanges.close();
+    // Offstage Riverpod consumers can pause this UI-only stream. Their done
+    // delivery must not hold up persistence and the remaining shutdown work.
+    unawaited(_preparedChanges.close());
     await _preparationTexts?.dispose();
     final pendingPersistence = _persistenceCoordinator.prepareForReset();
     snapshotCacheService.dispose();

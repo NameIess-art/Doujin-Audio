@@ -44,6 +44,7 @@ class LanMediaServerService extends ChangeNotifier {
     required CrossPlatformSyncService syncService,
     Set<String> Function()? readPinnedPaths,
     Future<void> Function(List<String> paths)? togglePinnedPaths,
+    Future<void> Function(String oldPath, String newPath)? onPathRenamed,
     SyncSecretRead? readSecret,
     SyncSecretWrite? writeSecret,
     InternetAddress? bindAddress,
@@ -54,6 +55,7 @@ class LanMediaServerService extends ChangeNotifier {
        _syncService = syncService,
        _readPinnedPaths = readPinnedPaths,
        _togglePinnedPaths = togglePinnedPaths,
+       _onPathRenamed = onPathRenamed,
        _readSecret = readSecret ?? _defaultSecretRead,
        _writeSecret = writeSecret ?? _defaultSecretWrite,
        _bindAddress = bindAddress ?? InternetAddress.anyIPv4,
@@ -73,6 +75,7 @@ class LanMediaServerService extends ChangeNotifier {
   final CrossPlatformSyncService _syncService;
   final Set<String> Function()? _readPinnedPaths;
   final Future<void> Function(List<String> paths)? _togglePinnedPaths;
+  final Future<void> Function(String oldPath, String newPath)? _onPathRenamed;
   final SyncSecretRead _readSecret;
   final SyncSecretWrite _writeSecret;
   final InternetAddress _bindAddress;
@@ -529,10 +532,10 @@ class LanMediaServerService extends ChangeNotifier {
       },
       onError: (Object error, StackTrace stack) {
         if (identical(_workCatalog?.bytes, bytes)) _workCatalog = null;
+    _workCatalog = (revision: revision, pinned: Set.unmodifiable(pinned), bytes: bytes);
         Error.throwWithStackTrace(error, stack);
       },
     );
-    _workCatalog = (revision: revision, pinned: Set.unmodifiable(pinned), bytes: bytes);
     return bytes;
   }
 
@@ -747,6 +750,7 @@ class LanMediaServerService extends ChangeNotifier {
         final renameResult = await _library.renameAudioDetailTargetToName(
           detail,
           newFolderName,
+          onRenamed: _onPathRenamed,
         );
         detail = renameResult.detail;
         _groupKeyByWorkId.remove(workId);
@@ -897,15 +901,14 @@ class LanMediaServerService extends ChangeNotifier {
     );
     if (entryPath == null) return;
 
-    final libraryRoot =
-        _library.libraryRootForPath(entryPath) ?? prepared.groupKey;
     try {
       await _library.renameWorkEntryToName(
-        libraryRootPath: libraryRoot,
+        libraryRootPath: prepared.groupKey,
         entryPath: entryPath,
         targetName: newName,
         isMedia: body['isMedia'] == true,
         isDirectory: body['isDirectory'] == true,
+        onRenamed: _onPathRenamed,
       );
       _writeJson(request.response, HttpStatus.ok, const <String, Object?>{
         'ok': true,

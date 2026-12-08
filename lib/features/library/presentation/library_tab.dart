@@ -26,7 +26,6 @@ import '../../../core/logging/app_log_service.dart';
 import '../../../core/widgets/app_feedback.dart';
 import '../../../core/widgets/app_search_page.dart';
 import '../../../core/widgets/bold_add_icon.dart';
-import '../../../core/widgets/operation_feedback.dart';
 import '../../../core/widgets/app_transitions.dart';
 import '../../../core/widgets/mobile_overlay_inset.dart';
 import '../../../core/widgets/page_header_inset.dart';
@@ -815,9 +814,6 @@ class _LibraryTabState extends ConsumerState<LibraryTab>
     final listStateIsScanning = ref.watch(
       libraryListUiProvider.select((s) => s.isScanning),
     );
-    final listStateIsBackgroundScanning = ref.watch(
-      libraryListUiProvider.select((s) => s.isBackgroundScanning),
-    );
     final listStateIsInitialized = ref.watch(
       libraryListUiProvider.select((s) => s.isInitialized),
     );
@@ -909,27 +905,12 @@ class _LibraryTabState extends ConsumerState<LibraryTab>
                 },
               ),
             ),
-            // Scan progress card
-            Positioned(
-              top: listTopPadding + 10,
-              left: 12,
-              right: 12,
-              child: AppDeferredFade(
-                visible: listStateIsScanning && !listStateIsBackgroundScanning,
-                child: AppPageContentTransition(
-                  child: Consumer(
-                    builder: (context, ref, _) {
-                      final scanState = ref.watch(libraryScanUiProvider);
-                      return LibraryScanProgressCard(
-                        i18n: i18n,
-                        scanState: scanState,
-                        onCancel: () => _scanCoordinator.cancel(
-                          ref.read(libraryFacadeProvider),
-                        ),
-                      );
-                    },
-                  ),
-                ),
+            Consumer(
+              builder: (context, ref, _) => LibraryScanProgressFeedback(
+                i18n: i18n,
+                scanState: ref.watch(libraryScanUiProvider),
+                onCancel: () =>
+                    _scanCoordinator.cancel(ref.read(libraryFacadeProvider)),
               ),
             ),
 
@@ -1391,7 +1372,8 @@ class _LibraryTabState extends ConsumerState<LibraryTab>
                     preparationError != null ||
                     (listStateIsInitialized && libraryFacade.library.isEmpty)
               : listStateIsInitialized &&
-                    !libraryFacade.supportsPreparedWorkIndex &&
+                    (!libraryFacade.supportsPreparedWorkIndex ||
+                        preparationError != null) &&
                     listStateStructureRevision ==
                         libraryFacade.structureRevision;
           final libraryEmpty = libraryFacade.hasPreparedWorkIndex
@@ -1548,26 +1530,18 @@ class _LibraryTabState extends ConsumerState<LibraryTab>
                     ),
                   ),
                 ),
-                Positioned(
-                  top: topPadding + 16,
-                  left: 12,
-                  right: 12,
-                  child: AppDeferredFade(
-                    visible: sortingError != null,
-                    child: OperationStatusBanner(
-                      label: i18n.tr('operation_failed_retry'),
-                      error: sortingError,
-                      retryTooltip: i18n.tr('retry'),
-                      onRetry: () {
-                        if (libraryFacade.preparedWorkError != null) {
-                          unawaited(_runLibraryPullRefresh());
-                        } else {
-                          ref.invalidate(librarySortedSnapshotUiProvider);
-                        }
-                      },
-                    ),
+                if (sortingError != null)
+                  AppOperationFeedback(
+                    message: i18n.tr('operation_failed_retry'),
+                    actionLabel: i18n.tr('retry'),
+                    onAction: () {
+                      if (libraryFacade.preparedWorkError != null) {
+                        unawaited(_runLibraryPullRefresh());
+                      } else {
+                        ref.invalidate(librarySortedSnapshotUiProvider);
+                      }
+                    },
                   ),
-                ),
               ],
             );
           },

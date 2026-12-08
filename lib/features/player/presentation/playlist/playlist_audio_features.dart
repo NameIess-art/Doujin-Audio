@@ -609,7 +609,6 @@ class EqualizerPage extends ConsumerWidget {
         UnifiedDropdownButtonFormField<String>(
           initialValue: selectedPresetId,
           expandWidth: true,
-          blurBackground: false,
           decoration: InputDecoration(
             labelText: i18n.tr('eq_preset'),
             contentPadding: const EdgeInsets.symmetric(

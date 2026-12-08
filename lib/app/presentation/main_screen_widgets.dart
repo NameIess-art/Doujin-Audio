@@ -88,66 +88,27 @@ class _GlobalUpdateOperationBanner extends ConsumerWidget {
 
     ref.watch(appLanguageStateProvider);
     final i18n = ref.read(appLanguageProviderInstanceProvider);
-    final top =
-        MediaQuery.paddingOf(context).top +
-        AppPageHeaderMetrics.toolbarHeight +
-        8;
     final hasError = operation.hasError;
     final progress = operation.progress;
     final percent = progress == null ? '--' : '${(progress * 100).round()}';
     final message = hasError
         ? i18n.tr('update_download_failed_next_step')
         : i18n.tr('downloading_update', {'percent': percent});
-    final label = message;
-
-    return Positioned(
-      top: top,
-      left: 12,
-      right: 12,
-      child: IgnorePointer(
-        ignoring: !hasError,
-        child: Center(
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 520),
-            child: Material(
-              color: Colors.transparent,
-              child: AppFeedbackSurface(
-                tone: hasError
-                    ? AppFeedbackTone.destructive
-                    : AppFeedbackTone.info,
-                icon: hasError
-                    ? Icons.error_outline_rounded
-                    : Icons.download_rounded,
-                title: hasError
-                    ? i18n.tr('update_download_failed')
-                    : i18n.tr('download_update'),
-                message: label,
-                trailing: hasError
-                    ? IconButton(
-                        key: const ValueKey<String>(
-                          'global_update_error_dismiss',
-                        ),
-                        tooltip: i18n.tr('close'),
-                        onPressed: () => ref
-                            .read(uiOperationServiceProvider)
-                            .clear(UiOperationScope.settingsUpdate),
-                        icon: const Icon(Icons.close_rounded, size: 18),
-                        padding: EdgeInsets.zero,
-                        constraints: const BoxConstraints.tightFor(
-                          width: 36,
-                          height: 36,
-                        ),
-                        visualDensity: VisualDensity.compact,
-                      )
-                    : SizedBox(
-                        width: 72,
-                        child: LinearProgressIndicator(value: progress),
-                      ),
-              ),
-            ),
-          ),
-        ),
-      ),
+    return AppOperationFeedback(
+      routeScoped: false,
+      persistent: !hasError,
+      tone: hasError ? AppFeedbackTone.destructive : AppFeedbackTone.info,
+      icon: hasError ? Icons.error_outline_rounded : Icons.download_rounded,
+      title: hasError
+          ? i18n.tr('update_download_failed')
+          : i18n.tr('download_update'),
+      message: message,
+      actionLabel: hasError ? i18n.tr('close') : null,
+      onAction: hasError
+          ? () => ref
+                .read(uiOperationServiceProvider)
+                .clear(UiOperationScope.settingsUpdate)
+          : null,
     );
   }
 }

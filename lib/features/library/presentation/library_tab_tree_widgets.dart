@@ -9,6 +9,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../app/localization/app_language_provider.dart';
 import '../../../app/state/app_runtime_providers.dart';
 import '../../../app/presentation/app_presentation_providers.dart';
 import '../../../core/media/music_track.dart';
@@ -24,7 +25,6 @@ import '../../../core/widgets/animated_reorder.dart';
 import '../../../core/widgets/async_cover_image.dart';
 import '../../../core/widgets/app_transitions.dart';
 import '../../../core/widgets/library_like_cards.dart';
-import '../../../core/widgets/operation_feedback.dart';
 import '../../../core/widgets/search_highlight.dart';
 import '../../../core/widgets/selection_checkmark.dart';
 import '../../../core/widgets/page_translation_scope.dart';
@@ -147,8 +147,14 @@ class LibraryPinnedIndicator extends StatefulWidget {
 }
 
 class _LibraryPinnedIndicatorState extends State<LibraryPinnedIndicator> {
-  late bool _wasEverPinned = widget.isPinned;
+  bool _wasEverPinned = false;
   bool _animateInitialMount = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _wasEverPinned = widget.isPinned;
+  }
 
   @override
   void didUpdateWidget(covariant LibraryPinnedIndicator oldWidget) {
@@ -199,6 +205,7 @@ class LibraryTreeItem extends StatelessWidget {
     super.key,
     required this.node,
     this.isPinned,
+    this.isHidden,
     this.initiallyExpanded = false,
     this.searchQuery = '',
     this.index,
@@ -214,6 +221,7 @@ class LibraryTreeItem extends StatelessWidget {
 
   final LibraryNode node;
   final bool? isPinned;
+  final bool? isHidden;
   final bool initiallyExpanded;
   final String searchQuery;
   final int? index;
@@ -233,6 +241,7 @@ class LibraryTreeItem extends StatelessWidget {
       return LibraryFolderNodeWidget(
         folder: node as FolderNode,
         isPinned: isPinned,
+        isHidden: isHidden,
         initiallyExpanded: initiallyExpanded,
         onFolderExpansionChanged: onFolderExpansionChanged,
         renderChildrenInline: renderChildrenInline,
@@ -249,6 +258,7 @@ class LibraryTreeItem extends StatelessWidget {
       return _TrackNodeWidget(
         trackNode: node as TrackNode,
         isPinned: isPinned,
+        isHidden: isHidden,
         searchQuery: searchQuery,
         index: index,
         isSelectionMode: isSelectionMode,
@@ -268,6 +278,7 @@ class LibraryFolderNodeWidget extends ConsumerStatefulWidget {
     super.key,
     required this.folder,
     this.isPinned,
+    this.isHidden,
     required this.initiallyExpanded,
     required this.searchQuery,
     this.index,
@@ -283,6 +294,7 @@ class LibraryFolderNodeWidget extends ConsumerStatefulWidget {
 
   final FolderNode folder;
   final bool? isPinned;
+  final bool? isHidden;
   final bool initiallyExpanded;
   final String searchQuery;
   final int? index;
@@ -302,8 +314,6 @@ class LibraryFolderNodeWidget extends ConsumerStatefulWidget {
 }
 
 class _FolderNodeWidgetState extends ConsumerState<LibraryFolderNodeWidget> {
-  static const double _rootFolderTileHeight =
-      LibraryLikeCardMetrics.rootTileHeight;
   static const double _childFolderTileHeight = kLibraryChildFolderTileHeight;
   static const double _childFolderTitleBlockHeight = 36;
 
@@ -434,14 +444,21 @@ class _FolderNodeWidgetState extends ConsumerState<LibraryFolderNodeWidget> {
 
   @override
   Widget build(BuildContext context) {
-    ref.watch(appLanguageStateProvider);
-    final isHidden = ref.watch(
-      isUndoableRemovalHiddenProvider(libraryRemovalKey(widget.folder.path)),
-    );
-    final i18n = ProviderScope.containerOf(
-      context,
-      listen: false,
-    ).read(appLanguageProviderInstanceProvider);
+    final renderScope = LibraryCardRenderScope.maybeOf(context);
+    if (renderScope == null) ref.watch(appLanguageStateProvider);
+    final bool isHidden =
+        widget.isHidden ??
+        ref.watch(
+          isUndoableRemovalHiddenProvider(
+            libraryRemovalKey(widget.folder.path),
+          ),
+        );
+    final AppLanguageProvider i18n =
+        renderScope?.i18n ??
+        ProviderScope.containerOf(
+          context,
+          listen: false,
+        ).read(appLanguageProviderInstanceProvider);
     final cs = Theme.of(context).colorScheme;
     final folder = _loadedFolder ?? widget.folder;
     final isRootFolder = folder.depth == 0;
@@ -538,44 +555,21 @@ class _FolderNodeWidgetState extends ConsumerState<LibraryFolderNodeWidget> {
               ],
             )
           : actions;
-      final isGrid = widget.displayMode == WorkLibraryDisplayMode.grid;
-      content = isGrid
-          ? Padding(
-              padding: const EdgeInsets.all(
-                LibraryLikeCardMetrics.coverDistance,
-              ),
-              child: RootFolderCardContent(
-                folderPath: folder.path,
-                folderName: folder.name,
-                folderDuration: folder.totalDuration,
-                detailTarget: AudioDetailTarget.libraryRootFolder(folder.path),
-                index: widget.index,
-                isSelected: widget.isSelected,
-                isPinned: isPinned,
-                displayMode: widget.displayMode,
-                gridContentWidth: widget.gridContentWidth,
-                trailingActions: trailingActions,
-              ),
-            )
-          : ListTile(
-              contentPadding: LibraryLikeCardMetrics.rootTilePadding,
-              minTileHeight: _rootFolderTileHeight,
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(
-                  LibraryLikeCardMetrics.cardRadius,
-                ),
-              ),
-              title: RootFolderCardContent(
-                folderPath: folder.path,
-                folderName: folder.name,
-                folderDuration: folder.totalDuration,
-                detailTarget: AudioDetailTarget.libraryRootFolder(folder.path),
-                trailingActions: trailingActions,
-                index: widget.index,
-                isSelected: widget.isSelected,
-                isPinned: isPinned,
-              ),
-            );
+      content = Padding(
+        padding: const EdgeInsets.all(LibraryLikeCardMetrics.coverDistance),
+        child: RootFolderCardContent(
+          folderPath: folder.path,
+          folderName: folder.name,
+          folderDuration: folder.totalDuration,
+          detailTarget: AudioDetailTarget.libraryRootFolder(folder.path),
+          index: widget.index,
+          isSelected: widget.isSelected,
+          isPinned: isPinned,
+          displayMode: widget.displayMode,
+          gridContentWidth: widget.gridContentWidth,
+          trailingActions: trailingActions,
+        ),
+      );
     } else {
       final canExpand =
           widget.renderChildrenInline ||
@@ -696,21 +690,7 @@ class _FolderNodeWidgetState extends ConsumerState<LibraryFolderNodeWidget> {
                       child: Center(child: CircularProgressIndicator()),
                     ),
                     content: _hasLoadError
-                        ? Padding(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 8,
-                              vertical: 6,
-                            ),
-                            child: OperationStatusBanner(
-                              key: ValueKey<String>(
-                                'folder_children_error:${folder.path}',
-                              ),
-                              label: i18n.tr('operation_failed_retry'),
-                              onRetry: () =>
-                                  unawaited(_loadChildren(refresh: true)),
-                              retryTooltip: i18n.tr('retry'),
-                            ),
-                          )
+                        ? const SizedBox.shrink()
                         : Column(
                             children: folder.children
                                 .map(
@@ -745,9 +725,7 @@ class _FolderNodeWidgetState extends ConsumerState<LibraryFolderNodeWidget> {
         ? cardShape
         : RoundedRectangleBorder(borderRadius: folderRadius);
     final cardContent = Material(
-      color: Colors.transparent,
-      shadowColor: Colors.transparent,
-      surfaceTintColor: Colors.transparent,
+      type: MaterialType.transparency,
       child: AppEntryInkWell(
         customBorder: folderShape,
         excludeMarkedRegions: isRootFolder,
@@ -846,7 +824,21 @@ class _FolderNodeWidgetState extends ConsumerState<LibraryFolderNodeWidget> {
       child: cardContent,
     );
 
-    return UndoableRemovalTransition(hidden: isHidden, child: card);
+    final transition = UndoableRemovalTransition(hidden: isHidden, child: card);
+    if (!_expanded || !widget.renderChildrenInline || !_hasLoadError) {
+      return transition;
+    }
+    return Stack(
+      children: [
+        transition,
+        AppOperationFeedback(
+          key: ValueKey<String>('folder_children_error:${folder.path}'),
+          message: i18n.tr('operation_failed_retry'),
+          onAction: () => unawaited(_loadChildren(refresh: true)),
+          actionLabel: i18n.tr('retry'),
+        ),
+      ],
+    );
   }
 }
 
@@ -854,6 +846,7 @@ class _TrackNodeWidget extends ConsumerWidget {
   const _TrackNodeWidget({
     required this.trackNode,
     this.isPinned,
+    this.isHidden,
     this.searchQuery = '',
     this.index,
     this.isSelectionMode = false,
@@ -866,6 +859,7 @@ class _TrackNodeWidget extends ConsumerWidget {
 
   final TrackNode trackNode;
   final bool? isPinned;
+  final bool? isHidden;
   final String searchQuery;
   final int? index;
   final bool isSelectionMode;
@@ -890,14 +884,21 @@ class _TrackNodeWidget extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    ref.watch(appLanguageStateProvider);
-    final isHidden = ref.watch(
-      isUndoableRemovalHiddenProvider(libraryRemovalKey(trackNode.track.path)),
-    );
-    final i18n = ProviderScope.containerOf(
-      context,
-      listen: false,
-    ).read(appLanguageProviderInstanceProvider);
+    final renderScope = LibraryCardRenderScope.maybeOf(context);
+    if (renderScope == null) ref.watch(appLanguageStateProvider);
+    final bool isHidden =
+        this.isHidden ??
+        ref.watch(
+          isUndoableRemovalHiddenProvider(
+            libraryRemovalKey(trackNode.track.path),
+          ),
+        );
+    final AppLanguageProvider i18n =
+        renderScope?.i18n ??
+        ProviderScope.containerOf(
+          context,
+          listen: false,
+        ).read(appLanguageProviderInstanceProvider);
     final library = ref.read(libraryFacadeProvider);
     final playback = ref.read(playbackFacadeProvider);
     final cs = Theme.of(context).colorScheme;
@@ -938,7 +939,9 @@ class _TrackNodeWidget extends ConsumerWidget {
                       ),
                     ),
                   )));
-    final isAlreadyPlaying = ref.watch(isTrackActiveProvider(track.path));
+    final isAlreadyPlaying = ref.watch(
+      activeTrackPathsProvider.select((paths) => paths.contains(track.path)),
+    );
     const cardShape = LibraryLikeCardMetrics.cardShape;
 
     Future<void> playSingleTrack() async {
@@ -1046,42 +1049,24 @@ class _TrackNodeWidget extends ConsumerWidget {
                 : () => unawaited(playSingleTrack()),
             excludeMarkedRegions: true,
             child: useFeaturedCard
-                ? (displayMode == WorkLibraryDisplayMode.grid
-                      ? Padding(
-                          padding: const EdgeInsets.all(
-                            LibraryLikeCardMetrics.coverDistance,
-                          ),
-                          child: SingleMediaFileCardContent(
-                            track: track,
-                            title: track.displayName,
-                            detailTarget: AudioDetailTarget.singleAudioFile(
-                              track.path,
-                            ),
-                            index: index,
-                            isSelected: isSelected,
-                            isPinned: isPinned,
-                            displayMode: displayMode,
-                            gridContentWidth: gridContentWidth,
-                            trailingActions: actions,
-                          ),
-                        )
-                      : ListTile(
-                          contentPadding:
-                              LibraryLikeCardMetrics.rootTilePadding,
-                          minTileHeight:
-                              _FolderNodeWidgetState._rootFolderTileHeight,
-                          title: SingleMediaFileCardContent(
-                            track: track,
-                            title: track.displayName,
-                            detailTarget: AudioDetailTarget.singleAudioFile(
-                              track.path,
-                            ),
-                            trailingActions: actions,
-                            index: index,
-                            isSelected: isSelected,
-                            isPinned: isPinned,
-                          ),
-                        ))
+                ? Padding(
+                    padding: const EdgeInsets.all(
+                      LibraryLikeCardMetrics.coverDistance,
+                    ),
+                    child: SingleMediaFileCardContent(
+                      track: track,
+                      title: track.displayName,
+                      detailTarget: AudioDetailTarget.singleAudioFile(
+                        track.path,
+                      ),
+                      index: index,
+                      isSelected: isSelected,
+                      isPinned: isPinned,
+                      displayMode: displayMode,
+                      gridContentWidth: gridContentWidth,
+                      trailingActions: actions,
+                    ),
+                  )
                 : Padding(
                     padding: const EdgeInsets.all(
                       LibraryLikeCardMetrics.coverDistance,

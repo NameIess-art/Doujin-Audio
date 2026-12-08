@@ -364,6 +364,7 @@ final class AppRuntimeWidgetTestFixture {
     TestPersistenceRepository? providedPersistenceRepository,
     PlaybackPersistenceRepository? providedPlaybackPersistenceRepository,
     bool persistenceEnabled = false,
+    bool usePreparedWorkIndex = false,
     SettingsRepository? providedSettingsRepository,
     LibraryTreeSnapshotBuilder? libraryTreeSnapshotBuilder,
     LibraryCardSnapshotBuilder? libraryCardSnapshotBuilder,
@@ -405,6 +406,7 @@ final class AppRuntimeWidgetTestFixture {
           );
     library = LibraryFacade.create(
       databaseRepository: persistenceRepository,
+      workIndexStore: usePreparedWorkIndex ? persistenceRepository : null,
       detailCacheService: detailCache,
       service: libraryService,
       snapshotCacheService: snapshotCache,

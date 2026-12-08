@@ -90,7 +90,6 @@ class _LibrarySearchAllResultsState
   FilteredLibraryTreeResult? _visibleSearchResult;
   _SearchKey? _visibleSearchKey;
   ({_SearchKey key, Object token})? _pendingSearch;
-  Object? _visibleSearchError;
   _SearchKey? _visibleSearchErrorKey;
 
   int get _effectiveSubtitleRevision =>
@@ -310,7 +309,6 @@ class _LibrarySearchAllResultsState
           );
           setState(() {
             _pendingSearch = null;
-            _visibleSearchError = error;
             _visibleSearchErrorKey = requestKey;
           });
         },
@@ -319,7 +317,6 @@ class _LibrarySearchAllResultsState
   }
 
   void _clearSearchError() {
-    _visibleSearchError = null;
     _visibleSearchErrorKey = null;
   }
 
@@ -361,17 +358,7 @@ class _LibrarySearchAllResultsState
     final hasActiveFilters = widget.filters != emptySearchFilters;
     final Widget content;
     if (result == null) {
-      content = hasCurrentError
-          ? AppEmptyState(
-              key: const ValueKey<String>('library_search_error'),
-              icon: Icons.error_outline_rounded,
-              title: i18n.tr('error'),
-              message: i18n.tr('operation_failed_retry'),
-              actionLabel: i18n.tr('retry'),
-              onAction: _retrySearch,
-              actionIcon: Icons.refresh_rounded,
-            )
-          : const SizedBox.shrink();
+      content = const SizedBox.expand();
     } else if (result.tree.isEmpty) {
       final hasRecoveryActions =
           (hasActiveFilters && widget.onClearFilters != null) ||
@@ -429,13 +416,11 @@ class _LibrarySearchAllResultsState
     } else {
       final visibleItems = result.initialRows;
       final displayMode = ref.watch(workLibraryDisplayModeProvider);
-      final errorItemCount = hasCurrentError ? 1 : 0;
-      final canUseGrid = !hasCurrentError && result.expandedFolderPaths.isEmpty;
+      final canUseGrid = result.expandedFolderPaths.isEmpty;
       final useMasonryGrid =
           canUseGrid && displayMode == WorkLibraryDisplayMode.grid;
       final fixedExtents =
           !useMasonryGrid &&
-          !hasCurrentError &&
           libraryTileExtentsAreFixed(context);
       final highlightQuery = searchElementHighlight(
         _visibleSearchKey?.$3 ?? '',
@@ -562,7 +547,7 @@ class _LibrarySearchAllResultsState
               );
             }
             final itemCount = columnCount == 1
-                ? visibleItems.length + errorItemCount
+                ? visibleItems.length
                 : (visibleItems.length / columnCount).ceil();
             return ScrollToTopListView.builder(
               key: const ValueKey<String>('library_search_results_all'),
@@ -583,20 +568,8 @@ class _LibrarySearchAllResultsState
                   ? null
                   : (index, _) => offsets[index + 1] - offsets[index],
               itemBuilder: (context, index) {
-                if (hasCurrentError && index == 0) {
-                  return Padding(
-                    key: const ValueKey<String>('library_search_stale_error'),
-                    padding: const EdgeInsets.only(bottom: 8),
-                    child: OperationStatusBanner(
-                      label: i18n.tr('operation_failed_retry'),
-                      error: _visibleSearchError,
-                      onRetry: _retrySearch,
-                      retryTooltip: i18n.tr('retry'),
-                    ),
-                  );
-                }
                 if (columnCount == 1) {
-                  return buildSearchItem(index - errorItemCount);
+                  return buildSearchItem(index);
                 }
                 return Row(
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -628,13 +601,27 @@ class _LibrarySearchAllResultsState
         ref.read(libraryCoverUiControllerProvider).viewportChanged();
         return false;
       },
-      child: PlaceholderContentTransition(
-        showPlaceholder: result == null && !hasCurrentError,
-        placeholder: LibraryLoadingSkeleton(
-          bottomInset: 16,
-          topInset: topPadding,
-        ),
-        content: content,
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          PlaceholderContentTransition(
+            showPlaceholder: result == null && !hasCurrentError,
+            placeholder: LibraryLoadingSkeleton(
+              bottomInset: 16,
+              topInset: topPadding,
+            ),
+            content: content,
+          ),
+          if (hasCurrentError)
+            AppOperationFeedback(
+              key: ValueKey<String>(result == null
+                  ? 'library_search_error'
+                  : 'library_search_stale_error'),
+              message: i18n.tr('operation_failed_retry'),
+              onAction: _retrySearch,
+              actionLabel: i18n.tr('retry'),
+            ),
+        ],
       ),
     );
   }

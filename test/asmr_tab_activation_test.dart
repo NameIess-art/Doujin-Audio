@@ -5,7 +5,7 @@ import 'package:doujin_audio/core/ui/ui_interaction_coordinator.dart';
 import 'package:doujin_audio/core/widgets/library_like_cards.dart';
 import 'package:doujin_audio/core/widgets/app_search_suggestions.dart';
 import 'package:doujin_audio/core/widgets/app_transitions.dart';
-import 'package:doujin_audio/core/widgets/operation_feedback.dart';
+import 'package:doujin_audio/core/widgets/app_feedback.dart';
 import 'package:doujin_audio/core/widgets/top_page_header.dart';
 import 'package:doujin_audio/features/asmr/application/asmr_library_controller.dart';
 import 'package:doujin_audio/features/asmr/domain/asmr_models.dart';
@@ -598,17 +598,22 @@ void main() {
       ),
     );
     await _pumpFrames(tester);
-    expect(find.byType(OperationStatusBanner), findsOneWidget);
+    expect(find.byType(AppOperationFeedback), findsOneWidget);
+    expect(find.byType(AppFeedbackSurface), findsOneWidget);
+    expect(
+      tester.getTopLeft(find.byType(AppFeedbackSurface)).dy,
+      lessThan(100),
+    );
     expect(find.text('Cached work', skipOffstage: false), findsNothing);
 
     final barrier = Completer<void>();
     controller
       ..fail = false
       ..barrier = barrier;
-    await tester.tap(find.byTooltip(fixture.languageProvider.tr('retry')));
+    await tester.tap(find.text(fixture.languageProvider.tr('retry')));
     await _pumpFrames(tester);
     expect(controller.attempts, 2);
-    expect(find.byType(OperationStatusBanner), findsNothing);
+    expect(find.byType(AppOperationFeedback), findsNothing);
     expect(find.byType(LibrarySkeletonListView), findsOneWidget);
     expect(find.text('Cached work', skipOffstage: false), findsNothing);
 
@@ -638,7 +643,7 @@ void main() {
     );
     await _pumpFrames(tester);
     expect(controller.attempts, 1);
-    expect(find.byType(OperationStatusBanner), findsOneWidget);
+    expect(find.byType(AppOperationFeedback), findsOneWidget);
     expect(
       find.text(fixture.languageProvider.tr('operation_failed_retry')),
       findsOneWidget,
@@ -651,18 +656,18 @@ void main() {
     expect(controller.attempts, 1);
 
     // Two taps before the next frame must share the same activation task.
-    await tester.tap(find.byTooltip(fixture.languageProvider.tr('retry')));
-    await tester.tap(find.byTooltip(fixture.languageProvider.tr('retry')));
+    await tester.tap(find.text(fixture.languageProvider.tr('retry')));
+    await tester.tap(find.text(fixture.languageProvider.tr('retry')));
     await _pumpFrames(tester);
     expect(controller.attempts, 2);
-    expect(find.byType(OperationStatusBanner), findsOneWidget);
+    expect(find.byType(AppOperationFeedback), findsOneWidget);
 
     controller.fail = false;
-    await tester.tap(find.byTooltip(fixture.languageProvider.tr('retry')));
+    await tester.tap(find.text(fixture.languageProvider.tr('retry')));
     await _pumpFrames(tester);
     expect(controller.attempts, 3);
     expect(controller.categoryLoads, 1);
-    expect(find.byType(OperationStatusBanner), findsNothing);
+    expect(find.byType(AppOperationFeedback), findsNothing);
     expect(
       find.text(fixture.languageProvider.tr('asmr_empty_category')),
       findsOneWidget,

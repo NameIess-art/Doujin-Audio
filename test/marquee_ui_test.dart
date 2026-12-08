@@ -78,6 +78,155 @@ Future<void> _pumpMarqueeFrames(WidgetTester tester, int milliseconds) async {
 }
 
 void main() {
+  for (final paused in [true, false]) {
+    testWidgets(
+      'single metadata element keeps its menu bounds around text (paused: $paused)',
+      (tester) async {
+        await tester.pumpWidget(
+          _buildApp(
+            SizedBox(
+              width: 360,
+              child: MarqueePauseScope(
+                isPaused: paused,
+                child: const LibraryLikeDetailInfoLine(
+                  label: 'Voice',
+                  icon: Icons.record_voice_over_rounded,
+                  text: 'MOMOKA',
+                  style: TextStyle(fontSize: 14),
+                  loading: false,
+                  elementBuilder: ElementActionMenu.workCard,
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pump();
+        final element = find.byWidgetPredicate(
+          (widget) => widget is ElementActionMenu && widget.value == 'MOMOKA',
+        );
+        final bounds = tester.getRect(element);
+        final lineBounds = tester.getRect(find.byType(LibraryLikeCardText));
+        expect(bounds.width, lessThan(120));
+        final blank = Offset(bounds.right + 20, bounds.center.dy);
+        expect(lineBounds.contains(blank), isTrue);
+        await tester.tapAt(
+          blank,
+          buttons: kSecondaryMouseButton,
+          kind: PointerDeviceKind.mouse,
+        );
+        await tester.pumpAndSettle();
+        expect(find.text('Copy'), findsNothing);
+        if (defaultTargetPlatform == TargetPlatform.windows) {
+          await tester.tap(
+            element,
+            buttons: kSecondaryMouseButton,
+            kind: PointerDeviceKind.mouse,
+          );
+        } else {
+          await tester.longPress(element);
+        }
+        await tester.pumpAndSettle();
+        expect(find.text('Copy'), findsOneWidget);
+        await tester.tapAt(const Offset(500, 500));
+        await tester.pumpAndSettle();
+      },
+      variant: kBothPlatforms,
+    );
+  }
+
+  for (final workCard in [false, true]) {
+    testWidgets(
+      '${workCard ? 'work card' : 'regular'} element menu freezes its marquee until dismissal',
+      (tester) async {
+        await _withPlatform(TargetPlatform.windows, () async {
+          const title =
+              'A long interactive title that keeps scrolling across the card';
+          const marqueeKey = ValueKey('menu-marquee');
+          const otherKey = ValueKey('other-marquee');
+          const text = Text(title);
+          await tester.pumpWidget(
+            _buildApp(
+              Align(
+                alignment: Alignment.topLeft,
+                child: SizedBox(
+                  width: 240,
+                  child: Column(
+                    children: [
+                      MarqueePauseScope(
+                        isPaused: false,
+                        child: MarqueeText(
+                          key: marqueeKey,
+                          text: title,
+                          pauseDuration: Duration.zero,
+                          child: workCard
+                              ? const ElementActionMenu.workCard(title, text)
+                              : ElementActionMenu(
+                                  value: title,
+                                  onCopy: () {},
+                                  child: text,
+                                ),
+                        ),
+                      ),
+                      const MarqueeText(
+                        key: otherKey,
+                        text: title,
+                        pauseDuration: Duration.zero,
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          );
+          final marquee = find.byKey(marqueeKey);
+          final mouse = await tester.createGesture(
+            kind: PointerDeviceKind.mouse,
+          );
+          await mouse.addPointer(location: const Offset(500, 500));
+          await mouse.moveTo(tester.getCenter(marquee));
+          await tester.pump();
+          await _pumpMarqueeFrames(tester, 500);
+          ScrollController controllerFor(Finder finder) => tester
+              .widget<SingleChildScrollView>(
+                find.descendant(
+                  of: finder,
+                  matching: find.byType(SingleChildScrollView),
+                ),
+              )
+              .controller!;
+          final controller = controllerFor(marquee);
+          final otherController = controllerFor(find.byKey(otherKey));
+          final state = tester.state(marquee);
+          expect(controller.offset, greaterThan(0));
+
+          await tester.tap(
+            marquee,
+            buttons: kSecondaryMouseButton,
+            kind: PointerDeviceKind.mouse,
+          );
+          await tester.pump();
+          final stoppedOffset = controller.offset;
+          final otherOffset = otherController.offset;
+          await _pumpMarqueeFrames(tester, 800);
+          expect(find.text('Copy'), findsOneWidget);
+          expect(controller.offset, stoppedOffset);
+          expect(otherController.offset, greaterThan(otherOffset));
+          expect(tester.state(marquee), same(state));
+
+          await tester.tapAt(const Offset(500, 500));
+          await _pumpMarqueeFrames(tester, 600);
+          await mouse.moveTo(tester.getCenter(marquee));
+          await tester.pump();
+          await _pumpMarqueeFrames(tester, 500);
+          expect(find.text('Copy'), findsNothing);
+          expect(controllerFor(marquee).offset, greaterThan(stoppedOffset));
+          await mouse.removePointer();
+          await tester.pumpWidget(const SizedBox.shrink());
+        });
+      },
+    );
+  }
+
   testWidgets(
     'muting a page pauses a marquee at its painted offset',
     (tester) async {
@@ -1594,6 +1743,46 @@ void main() {
         await mouse.moveTo(tester.getCenter(find.byKey(cardKey)));
         await tester.pump();
         expect(find.byType(MarqueeText), findsNWidgets(3));
+        await _pumpMarqueeFrames(tester, 500);
+        final marquees = tester.stateList(find.byType(MarqueeText)).toList();
+        final controllers = tester
+            .widgetList<SingleChildScrollView>(find.byType(SingleChildScrollView))
+            .map((view) => view.controller!)
+            .toList();
+        for (final controller in controllers) {
+          controller.jumpTo(10);
+        }
+        final offsets = controllers.map((controller) => controller.offset).toList();
+        expect(offsets.any((offset) => offset > 0), isTrue);
+        final cardBounds = tester.getRect(find.byKey(cardKey));
+        final visibleElement = tester
+            .elementList(find.byType(ElementActionMenu))
+            .map((element) => tester.getRect(find.byWidget(element.widget)))
+            .map((bounds) => bounds.intersect(cardBounds))
+            .firstWhere((bounds) => bounds.width > 10 && bounds.height > 10);
+        await tester.tapAt(
+          visibleElement.center,
+          buttons: kSecondaryMouseButton,
+          kind: PointerDeviceKind.mouse,
+        );
+        await tester.pump();
+        await mouse.moveTo(const Offset(500, 500));
+        await _pumpMarqueeFrames(tester, 800);
+        expect(find.text('Copy'), findsOneWidget);
+        expect(controllers.map((controller) => controller.offset), offsets);
+        expect(tester.stateList(find.byType(MarqueeText)).toList(), marquees);
+        final resumePoint = cardBounds.centerLeft + const Offset(10, 0);
+        await mouse.moveTo(resumePoint);
+        await tester.tapAt(resumePoint, kind: PointerDeviceKind.mouse);
+        for (var frame = 0; frame < 40; frame++) {
+          await tester.pump(const Duration(milliseconds: 16));
+          expect(tester.stateList(find.byType(MarqueeText)).toList(), marquees);
+          for (var index = 0; index < controllers.length; index++) {
+            expect(controllers[index].offset, greaterThanOrEqualTo(offsets[index]));
+          }
+        }
+        expect(find.text('Copy'), findsNothing);
+        expect(controllers.first.offset, greaterThan(offsets.first));
         await mouse.removePointer();
       });
     },

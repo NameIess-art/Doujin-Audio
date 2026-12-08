@@ -484,9 +484,16 @@ class WebDavMediaSourceAdapter {
     final encodedRel = relSegments.map(Uri.encodeComponent).join('/');
     final sourceUri = dirUri.resolve(isDirectory ? '$encodedRel/' : encodedRel);
     final parentSegments = relSegments.sublist(0, relSegments.length - 1);
-    final destSegments = <String>[...parentSegments, trimmedName];
+    final extension = isDirectory ? '' : path.posix.extension(relSegments.last);
+    final newEntryName =
+        extension.isNotEmpty &&
+            !trimmedName.toLowerCase().endsWith(extension.toLowerCase())
+        ? '$trimmedName$extension'
+        : trimmedName;
+    final destSegments = <String>[...parentSegments, newEntryName];
     final encodedDest = destSegments.map(Uri.encodeComponent).join('/');
     final destUri = dirUri.resolve(isDirectory ? '$encodedDest/' : encodedDest);
+    if (sourceUri == destUri) return;
 
     try {
       await client.moveUri(

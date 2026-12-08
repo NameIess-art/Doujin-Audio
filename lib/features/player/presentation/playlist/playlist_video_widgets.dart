@@ -1397,11 +1397,25 @@ class _SessionVideoFullscreenPageState
                                       ),
                                     _buildFeedback(),
                                     if (transport.playbackError != null)
-                                      _buildErrorBanner(
-                                        context,
-                                        playbackError: transport.playbackError!,
-                                        useAsmrOneText:
-                                            track?.isRemoteAsmr ?? false,
+                                      AppOperationFeedback(
+                                        key: const ValueKey<String>(
+                                          'fullscreen_video_error_feedback',
+                                        ),
+                                        message: localizedPlaybackErrorText(
+                                          languageProvider,
+                                          transport.playbackError!,
+                                          useAsmrOneText:
+                                              track?.isRemoteAsmr ?? false,
+                                        ),
+                                        actionLabel: languageProvider.tr('retry'),
+                                        onAction: () {
+                                          _showControls();
+                                          unawaited(
+                                            _playback.toggleSessionPlayPause(
+                                              widget.sessionId,
+                                            ),
+                                          );
+                                        },
                                       ),
                                     Builder(
                                       builder: (context) => _buildControls(
@@ -1430,67 +1444,6 @@ class _SessionVideoFullscreenPageState
           ),
         ),
       );
-  }
-
-  Widget _buildErrorBanner(
-    BuildContext context, {
-    required String playbackError,
-    required bool useAsmrOneText,
-  }) {
-    final i18n = ref.read(appLanguageProviderInstanceProvider);
-    final cs = Theme.of(context).colorScheme;
-    return Center(
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 420),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 24),
-          child: Material(
-            key: const ValueKey<String>('fullscreen_video_error_banner'),
-            color: Colors.black.withValues(alpha: 0.82),
-            borderRadius: BorderRadius.circular(18),
-            child: Container(
-              decoration: BoxDecoration(
-                borderRadius: BorderRadius.circular(18),
-                border: Border.all(color: cs.error.withValues(alpha: 0.45)),
-              ),
-              padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Icon(Icons.error_outline_rounded, color: cs.error, size: 28),
-                  const SizedBox(height: 8),
-                  Text(
-                    localizedPlaybackErrorText(
-                      i18n,
-                      playbackError,
-                      useAsmrOneText: useAsmrOneText,
-                    ),
-                    textAlign: TextAlign.center,
-                    style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                      color: Colors.white,
-                      fontWeight: FontWeight.w600,
-                      height: 1.35,
-                    ),
-                  ),
-                  const SizedBox(height: 12),
-                  FilledButton.icon(
-                    key: const ValueKey<String>('fullscreen_video_retry_button'),
-                    onPressed: () {
-                      _showControls();
-                      unawaited(
-                        _playback.toggleSessionPlayPause(widget.sessionId),
-                      );
-                    },
-                    icon: const Icon(Icons.refresh_rounded, size: 18),
-                    label: Text(i18n.tr('retry')),
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
   }
 
   Widget _buildFeedback() {

@@ -198,4 +198,125 @@ void main() {
     expect(rect3.left, rect0.left);
     expect(rect3.top, rect0.bottom + 10);
   });
+
+  testWidgets(
+    'cached jumps build only the destination viewport in both directions',
+    (tester) async {
+      final controller = ScrollController();
+      addTearDown(controller.dispose);
+      final built = <int>[];
+      final placements = <({int column, double offset})>[];
+      final ends = [0.0, 0.0];
+      double heightAt(int index) => index % 17 == 0 ? 0 : 90 + (index % 5) * 35;
+      for (var index = 0; index < 600; index++) {
+        final column = ends[0] <= ends[1] ? 0 : 1;
+        final height = heightAt(index);
+        final offset = height == 0 || ends[column] == 0
+            ? ends[column]
+            : ends[column] + 8;
+        placements.add((column: column, offset: offset));
+        if (height > 0) ends[column] = offset + height;
+      }
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: CustomScrollView(
+              controller: controller,
+              cacheExtent: 0,
+              slivers: [
+                SliverMasonryGrid.builder(
+                  crossAxisCount: 2,
+                  mainAxisSpacing: 8,
+                  crossAxisSpacing: 8,
+                  itemCount: placements.length,
+                  itemBuilder: (context, index) {
+                    built.add(index);
+                    return SizedBox(
+                      key: ValueKey<int>(index),
+                      height: heightAt(index),
+                    );
+                  },
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+      // Measure the region once, then jump between already measured middle pages.
+      for (var offset = 1000.0; offset <= 42000; offset += 1000) {
+        controller.jumpTo(offset);
+        await tester.pump();
+      }
+      for (final offset in [3000.0, 24000.0, 9000.0, 36000.0]) {
+        built.clear();
+        controller.jumpTo(offset);
+        await tester.pump();
+        expect(
+          built.length,
+          lessThan(30),
+          reason: 'Jump to $offset rebuilt ${built.length} items',
+        );
+        expect(built, isNotEmpty);
+        final itemWidth =
+            (tester.getSize(find.byType(CustomScrollView)).width - 8) / 2;
+        for (final index in built) {
+          final finder = find.byKey(ValueKey<int>(index));
+          if (finder.evaluate().isEmpty) continue;
+          final rect = tester.getRect(finder);
+          expect(rect.top, closeTo(placements[index].offset - offset, 0.01));
+          expect(
+            rect.left,
+            closeTo(placements[index].column * (itemWidth + 8), 0.01),
+          );
+        }
+        expect(tester.takeException(), isNull);
+      }
+    },
+  );
+
+  testWidgets('layout key invalidation remeasures offscreen heights', (
+    tester,
+  ) async {
+    final controller = ScrollController();
+    final revision = ValueNotifier<int>(0);
+    addTearDown(controller.dispose);
+    addTearDown(revision.dispose);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: ValueListenableBuilder<int>(
+            valueListenable: revision,
+            builder: (context, value, _) => CustomScrollView(
+              controller: controller,
+              cacheExtent: 0,
+              slivers: [
+                SliverMasonryGrid.builder(
+                  crossAxisCount: 2,
+                  layoutKey: value,
+                  itemCount: 120,
+                  itemBuilder: (context, index) => SizedBox(
+                    key: ValueKey<int>(index),
+                    height: index == 0 && value > 0 ? 200 : 100,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+    controller.jumpTo(2400);
+    await tester.pump();
+    expect(tester.getTopLeft(find.byKey(const ValueKey<int>(48))), Offset.zero);
+    expect(find.byKey(const ValueKey<int>(0)), findsNothing);
+    revision.value++;
+    await tester.pump();
+    expect(
+      tester.getTopLeft(find.byKey(const ValueKey<int>(48))),
+      Offset(tester.getSize(find.byType(CustomScrollView)).width / 2, 0),
+    );
+    expect(tester.getTopLeft(find.byKey(const ValueKey<int>(47))), Offset.zero);
+    expect(tester.takeException(), isNull);
+  });
 }

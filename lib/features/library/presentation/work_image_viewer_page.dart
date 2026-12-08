@@ -14,7 +14,6 @@ import '../../../app/theme/app_styles.dart';
 import '../../../app/theme/app_design_tokens.dart';
 import '../../../core/media/path_matcher.dart';
 import '../../../core/ui/ui_interaction_coordinator.dart';
-import '../../../core/widgets/app_buttons.dart';
 import '../../../core/widgets/app_feedback.dart';
 import '../../../core/widgets/async_cover_image.dart';
 import '../../../core/widgets/app_transitions.dart';
@@ -112,7 +111,6 @@ class _WorkImageViewerPageState extends ConsumerState<WorkImageViewerPage>
   bool _fullscreenTarget = false;
   bool _movingFullscreen = false;
   final Map<String, int> _localRetrySeeds = <String, int>{};
-  DateTime _lastWheelTurnAt = DateTime.fromMillisecondsSinceEpoch(0);
 
   static int _pageForIndex(int index, int length) {
     if (length <= 1) return index;
@@ -470,38 +468,18 @@ class _WorkImageViewerPageState extends ConsumerState<WorkImageViewerPage>
   }
 
   void _handlePointerSignal(PointerSignalEvent event) {
-    if (defaultTargetPlatform != TargetPlatform.windows ||
-        event is! PointerScrollEvent ||
-        _isCurrentZoomed.value ||
-        widget.images.length <= 1) {
-      return;
+    if (event is PointerScrollEvent) {
+      // InteractiveViewer already handles zoom; keep the same wheel event
+      // from scrolling the enclosing PageView, including horizontal wheels.
+      GestureBinding.instance.pointerSignalResolver.register(event, (_) {});
     }
-    final delta = event.scrollDelta.dy != 0
-        ? event.scrollDelta.dy
-        : event.scrollDelta.dx;
-    if (delta == 0) return;
-    GestureBinding.instance.pointerSignalResolver.register(event, (_) {
-      if (!mounted || _isCurrentZoomed.value || widget.images.length <= 1) {
-        return;
-      }
-      final now = DateTime.now();
-      if (now.difference(_lastWheelTurnAt) <
-          const Duration(milliseconds: 160)) {
-        return;
-      }
-      _lastWheelTurnAt = now;
-      if (delta > 0) {
-        _goToNext();
-      } else {
-        _goToPrevious();
-      }
-    });
   }
 
   Widget _buildImage(
     WorkImageItem image,
     ColorScheme cs, {
     required int maxDecodeSide,
+    required bool isActive,
   }) {
     final imagePath = image.path.trim();
     final isRemoteImage =
@@ -515,6 +493,7 @@ class _WorkImageViewerPageState extends ConsumerState<WorkImageViewerPage>
     if (isRemoteImage) {
       return _RemoteWorkImage(
         url: imagePath,
+        isActive: isActive,
         maxDecodeSide: maxDecodeSide,
         loadingBuilder: loadingIndicator,
       );
@@ -532,6 +511,7 @@ class _WorkImageViewerPageState extends ConsumerState<WorkImageViewerPage>
       useDefaultCacheWidth: false,
       loadingBuilder: loadingIndicator,
       fallbackBuilder: (context) => _ImageLoadErrorView(
+        isActive: isActive,
         onRetry: () {
           setState(() {
             _localRetrySeeds[imagePath] = retrySeed + 1;
@@ -798,7 +778,14 @@ class _WorkImageViewerPageState extends ConsumerState<WorkImageViewerPage>
                         : index == _currentIndex,
                     onToggleChrome: _toggleChrome,
                     onZoomChanged: (zoomed) => _isCurrentZoomed.value = zoomed,
-                    child: _buildImage(img, cs, maxDecodeSide: maxDecodeSide),
+                    child: _buildImage(
+                      img,
+                      cs,
+                      maxDecodeSide: maxDecodeSide,
+                      isActive: widget.images.length > 1
+                          ? page == _currentPage
+                          : index == _currentIndex,
+                    ),
                   ),
                 );
               },
@@ -1054,48 +1041,21 @@ class _WorkImageViewerPageState extends ConsumerState<WorkImageViewerPage>
 }
 
 class _ImageLoadErrorView extends ConsumerWidget {
-  const _ImageLoadErrorView({required this.onRetry});
+  const _ImageLoadErrorView({required this.onRetry, required this.isActive});
 
   final VoidCallback onRetry;
+  final bool isActive;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final i18n = ref.read(appLanguageProviderInstanceProvider);
-    final theme = Theme.of(context);
-    final cs = theme.colorScheme;
-    return Center(
+    return AppOperationFeedback(
       key: const ValueKey<String>('work_image_load_error'),
-      child: Padding(
-        padding: const EdgeInsets.all(24),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(
-              Icons.broken_image_outlined,
-              size: 48,
-              color: cs.onSurfaceVariant,
-            ),
-            const SizedBox(height: 12),
-            Text(
-              i18n.tr('image_load_failed'),
-              textAlign: TextAlign.center,
-              style: theme.textTheme.bodyMedium?.copyWith(
-                color: cs.onSurfaceVariant,
-              ),
-            ),
-            const SizedBox(height: 16),
-            AppPillButton(
-              key: const ValueKey<String>('image_viewer_retry_button'),
-              onPressed: onRetry,
-              style: FilledButton.styleFrom(
-                backgroundColor: cs.secondaryContainer,
-                foregroundColor: cs.onSecondaryContainer,
-              ),
-              child: Text(i18n.tr('retry')),
-            ),
-          ],
-        ),
-      ),
+      active: isActive,
+      message: i18n.tr('image_load_failed'),
+      icon: Icons.broken_image_outlined,
+      actionLabel: i18n.tr('retry'),
+      onAction: onRetry,
     );
   }
 }
@@ -1103,11 +1063,13 @@ class _ImageLoadErrorView extends ConsumerWidget {
 class _RemoteWorkImage extends ConsumerStatefulWidget {
   const _RemoteWorkImage({
     required this.url,
+    required this.isActive,
     required this.maxDecodeSide,
     required this.loadingBuilder,
   });
 
   final String url;
+  final bool isActive;
   final int maxDecodeSide;
   final WidgetBuilder loadingBuilder;
 
@@ -1156,6 +1118,7 @@ class _RemoteWorkImageState extends ConsumerState<_RemoteWorkImage> {
       useDefaultCacheWidth: false,
       loadingBuilder: widget.loadingBuilder,
       fallbackBuilder: (_) => _ImageLoadErrorView(
+        isActive: widget.isActive,
         onRetry: () {
           library.invalidateRemoteCover(widget.url);
           setState(() {

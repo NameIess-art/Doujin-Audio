@@ -662,9 +662,11 @@ final class LibraryMutationCoordinator {
     }
 
     final oldPath = PathMatcher.normalize(oldTarget.targetPath);
+    String? renamedInPlace;
     final renamedPath = await entryEditorService.renameAudioDetailTarget(
       oldTarget,
       safeName,
+      onRenamedInPlace: (name) => renamedInPlace = name,
       beforeLocalRename: (source, destination) => _checkRenameDestination(
         source,
         destination,
@@ -675,7 +677,7 @@ final class LibraryMutationCoordinator {
       throw const AudioDetailRenameException('renameFailed');
     }
     final newPath = PathMatcher.normalize(renamedPath);
-    if (oldPath == newPath) {
+    if (oldPath == newPath && renamedInPlace == null) {
       return AudioDetailRenameResult(detail: detail, renamed: false);
     }
 
@@ -688,10 +690,10 @@ final class LibraryMutationCoordinator {
         libraryRootPath: oldPath,
         oldFolderPath: oldPath,
         newFolderPath: newPath,
-        folderName: safeName,
+        folderName: renamedInPlace ?? safeName,
       );
     } else {
-      await _retargetSingleTrack(oldPath, newPath, safeName);
+      await _retargetSingleTrack(oldPath, newPath, renamedInPlace ?? safeName);
     }
 
     final renamedDetail = detail.copyWith(
@@ -716,7 +718,7 @@ final class LibraryMutationCoordinator {
     );
   }
 
-  Future<String> renameWorkEntryToName({
+  Future<({String path, bool renamed})> renameWorkEntryToName({
     required String libraryRootPath,
     required String entryPath,
     required String targetName,
@@ -731,17 +733,25 @@ final class LibraryMutationCoordinator {
           )
         : rawOldPath;
     if (PathMatcher.equalsNormalized(rootPath, oldPath) ||
-        !PathMatcher.isWithinOrEqual(oldPath, rootPath)) {
+        !(PathMatcher.isWithinOrEqual(oldPath, rootPath) ||
+            (PathMatcher.isContentUri(rootPath) &&
+                PathMatcher.isContentUri(oldPath) &&
+                await entryEditorService.containsDocument(
+                  rootPath,
+                  oldPath,
+                )))) {
       throw const AudioDetailRenameException('invalidTarget');
     }
     final safeName = PathDisplay.safeFileName(targetName.trim());
     if (safeName.isEmpty) {
       throw const AudioDetailRenameException('invalidTitle');
     }
+    String? renamedInPlace;
     final renamedPath = await entryEditorService.renameEntry(
       oldPath,
       safeName,
       isDirectory: isDirectory,
+      onRenamedInPlace: (name) => renamedInPlace = name,
       beforeLocalRename: isMedia || isDirectory
           ? (source, destination) => _checkRenameDestination(
               source,
@@ -754,17 +764,19 @@ final class LibraryMutationCoordinator {
       throw const AudioDetailRenameException('renameFailed');
     }
     final newPath = PathMatcher.normalize(renamedPath);
-    if (oldPath == newPath) return newPath;
+    if (oldPath == newPath && renamedInPlace == null) {
+      return (path: newPath, renamed: false);
+    }
 
     if (isDirectory) {
       await _retargetLibraryFolder(
         libraryRootPath: rootPath,
         oldFolderPath: oldPath,
         newFolderPath: newPath,
-        folderName: safeName,
+        folderName: renamedInPlace ?? safeName,
       );
     } else if (isMedia) {
-      await _retargetSingleTrack(oldPath, newPath, safeName);
+      await _retargetSingleTrack(oldPath, newPath, renamedInPlace ?? safeName);
     } else {
       await _retargetManualCoverFile(
         libraryRootPath: rootPath,
@@ -775,7 +787,7 @@ final class LibraryMutationCoordinator {
       snapshotCacheService.markStructureChanged();
       _syncStateSlice();
     }
-    return newPath;
+    return (path: newPath, renamed: true);
   }
 
   Future<void> _retargetManualCoverFile({
@@ -871,10 +883,12 @@ final class LibraryMutationCoordinator {
       oldFolderPath,
       newFolderPath,
     );
-    await databaseRepository.retargetTimeSegmentLabelsWithinPath(
-      oldRoot: oldFolderPath,
-      newRoot: newFolderPath,
-    );
+    if (oldFolderPath != newFolderPath) {
+      await databaseRepository.retargetTimeSegmentLabelsWithinPath(
+        oldRoot: oldFolderPath,
+        newRoot: newFolderPath,
+      );
+    }
     if (!PathMatcher.equalsNormalized(libraryRootPath, oldFolderPath)) {
       final target = AudioDetailTarget.libraryRootFolder(libraryRootPath);
       final detail = (await detailCacheService.load(target)).detail;
@@ -962,14 +976,16 @@ final class LibraryMutationCoordinator {
         break;
       }
     }
-    await databaseRepository.retargetTimeSegmentLabels(
-      oldTrackKey: PathMatcher.normalize(
-        _service.trackByPath(oldTrackPath)?.path ??
-            storedEntryPath ??
-            oldTrackPath,
-      ),
-      newTrackKey: PathMatcher.normalize(newTrackPath),
-    );
+    if (oldTrackPath != newTrackPath) {
+      await databaseRepository.retargetTimeSegmentLabels(
+        oldTrackKey: PathMatcher.normalize(
+          _service.trackByPath(oldTrackPath)?.path ??
+              storedEntryPath ??
+              oldTrackPath,
+        ),
+        newTrackKey: PathMatcher.normalize(newTrackPath),
+      );
+    }
     final retainedTrack =
         _persistenceCoordinator.enabled &&
             _service.trackByPath(oldTrackPath) == null
@@ -983,7 +999,11 @@ final class LibraryMutationCoordinator {
       displayName,
       retainedTrack: retainedTrack,
     );
-    _coverArtwork().invalidateAll();
+    final artwork = _coverArtwork();
+    artwork.invalidateFolders([oldTrackPath, newTrackPath]);
+    if (retargetResult.updatedTrack case final track?) {
+      artwork.invalidateCatalogTracks([track]);
+    }
     snapshotCacheService.markStructureChanged();
     _syncStateSlice();
     if (_persistenceCoordinator.enabled) {

@@ -21,6 +21,12 @@ abstract interface class LibraryWorkIndexStore {
   Future<List<LibraryWorkRecord>> loadWorkCardsForTargets(
     Iterable<AudioDetailTarget> targets,
   );
+
+  Future<bool> updateWorkCover(
+    AudioDetailTarget target, {
+    required String coverPath,
+    required String? thumbnailPath,
+  });
   Future<int> countWorkCards();
   Future<List<LibraryWorkEntry>> loadWorkDirectory(
     AudioDetailTarget target, {

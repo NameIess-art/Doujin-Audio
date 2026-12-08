@@ -7909,7 +7909,7 @@ void main() {
         final fade = tester.widget<FadeTransition>(
           find.descendant(
             of: find.byKey(ValueKey('session_detail_${name}_fade')),
-            matching: find.byType(FadeTransition),
+            matching: find.bySubtype<FadeTransition>(),
           ).first,
         );
         expect(fade.opacity.value, 1);

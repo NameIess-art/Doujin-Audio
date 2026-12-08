@@ -40,7 +40,7 @@ void main() {
             find
                 .ancestor(
                   of: find.byType(BottomSheet),
-                  matching: find.byType(FadeTransition),
+                  matching: find.bySubtype<FadeTransition>(),
                 )
                 .first,
           )
@@ -103,7 +103,7 @@ void main() {
       final sheet = find.byType(BottomSheet);
       double opacity() => tester
           .widget<FadeTransition>(
-            find.ancestor(of: sheet, matching: find.byType(FadeTransition)).first,
+            find.ancestor(of: sheet, matching: find.bySubtype<FadeTransition>()).first,
           )
           .opacity
           .value;
@@ -155,7 +155,7 @@ void main() {
     final sheet = find.byType(BottomSheet);
     double opacity() => tester
         .widget<FadeTransition>(
-          find.ancestor(of: sheet, matching: find.byType(FadeTransition)).first,
+          find.ancestor(of: sheet, matching: find.bySubtype<FadeTransition>()).first,
         )
         .opacity
         .value;

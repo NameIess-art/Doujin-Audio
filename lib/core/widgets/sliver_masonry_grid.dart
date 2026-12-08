@@ -355,16 +355,22 @@ class RenderSliverMasonryGrid extends RenderSliverMultiBoxAdaptor {
       _rebuildPlacements(cols);
     }
 
-    // Fast reset when jumping back near the top from far down the list.
+    // Re-enter measured destinations directly instead of rebuilding every item
+    // between disjoint viewports during scrollbar drags or restored positions.
     if (firstChild != null) {
       final firstIndex = indexOf(firstChild!);
       if (firstIndex >= _extents.length) {
         collectGarbage(childCount, 0);
-      } else if (constraints.scrollOffset <=
-              constraints.viewportMainAxisExtent * 2 &&
-          firstIndex > 0 &&
-          _offsets[firstIndex] > targetEndScrollOffset) {
-        collectGarbage(childCount, 0);
+      } else {
+        final lastIndex = indexOf(lastChild!);
+        final beforeLiveRange = _offsets[firstIndex] > targetEndScrollOffset;
+        final afterLiveRange =
+            lastIndex < _prefixMaxTrailing.length &&
+            _prefixMaxTrailing[lastIndex] < scrollOffset &&
+            _firstIndexReaching(scrollOffset) < _extents.length;
+        if (beforeLiveRange || afterLiveRange) {
+          collectGarbage(childCount, 0);
+        }
       }
     }
 

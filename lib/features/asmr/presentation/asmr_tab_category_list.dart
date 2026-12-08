@@ -934,36 +934,16 @@ class _AsmrCategoryListState extends ConsumerState<_AsmrCategoryList>
                               child: Column(
                                 children: [
                                   AppEmptyState(
-                                    icon: state.lastError != null
-                                        ? Icons.error_outline_rounded
-                                        : Icons.search_off_rounded,
-                                    title: state.lastError != null
-                                        ? i18n.tr('error')
-                                        : i18n.tr('asmr_empty_category'),
-                                    message: state.lastError == null
-                                        ? ''
-                                        : localizedAsmrCatalogErrorText(
-                                            i18n,
-                                            state.lastError,
-                                          ),
-                                    actionLabel: state.lastError != null
-                                        ? i18n.tr('retry')
-                                        : widget.filters !=
-                                                  emptySearchFilters &&
-                                              widget.onClearFilters != null
+                                    icon: Icons.search_off_rounded,
+                                    title: i18n.tr('asmr_empty_category'),
+                                    actionLabel:
+                                        widget.filters != emptySearchFilters &&
+                                            widget.onClearFilters != null
                                         ? i18n.tr('clear_filters')
                                         : null,
-                                    actionIcon: state.lastError != null
-                                        ? Icons.refresh_rounded
-                                        : Icons.filter_alt_off_rounded,
+                                    actionIcon: Icons.filter_alt_off_rounded,
                                     onAction:
-                                        state.lastError != null &&
-                                            !state.isLoading &&
-                                            !state.isRefreshing
-                                        ? () => unawaited(_handleRefresh())
-                                        : state.lastError == null &&
-                                              widget.filters !=
-                                                  emptySearchFilters
+                                        widget.filters != emptySearchFilters
                                         ? widget.onClearFilters
                                         : null,
                                   ),
@@ -1186,7 +1166,23 @@ class _AsmrCategoryListState extends ConsumerState<_AsmrCategoryList>
       builder: (context) {
         _route = ModalRoute.of(context);
         _handleActivityChanged();
-        return page;
+        return Stack(
+          children: [
+            page,
+            if (activeError != null &&
+                !shouldShowAsmrUnavailableFeedback(activeError))
+              AppOperationFeedback(
+                message: localizedAsmrCatalogErrorText(i18n, activeError),
+                active: _isActive &&
+                    !showPlaceholder &&
+                    !state.isLoading &&
+                    !state.isRefreshing &&
+                    state.hasAttemptedLoad,
+                actionLabel: i18n.tr('retry'),
+                onAction: () => unawaited(_handleRefresh()),
+              ),
+          ],
+        );
       },
     );
   }

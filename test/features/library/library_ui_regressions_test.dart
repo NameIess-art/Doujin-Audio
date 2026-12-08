@@ -351,7 +351,7 @@ void main() {
   );
 
   testWidgets(
-    'LibraryScanProgressCard disables cancel immediately and mutes zero failure count',
+    'LibraryScanProgressFeedback uses two text lines and cancels only once',
     (tester) async {
       var cancelCalls = 0;
       const state = LibraryScanUiState(
@@ -370,7 +370,7 @@ void main() {
         MaterialApp(
           theme: ThemeData(extensions: const [AppDesignTokens.light]),
           home: Scaffold(
-            body: LibraryScanProgressCard(
+            body: LibraryScanProgressFeedback(
               i18n: i18n,
               scanState: state,
               onCancel: () => cancelCalls++,
@@ -379,25 +379,20 @@ void main() {
         ),
       );
 
-      final failureText = tester.widget<Text>(
-        find.text('${i18n.tr('scan_failure')}: 0'),
-      );
-      final cs = Theme.of(
-        tester.element(find.byType(LibraryScanProgressCard)),
-      ).colorScheme;
-      expect(failureText.style?.color, cs.onSurfaceVariant);
-
-      await tester.tap(
-        find.byKey(const ValueKey('library_scan_cancel_button')),
-      );
-      await tester.pump();
+      await tester.pumpAndSettle();
+      final surface = find.byType(AppFeedbackSurface);
+      expect(surface, findsOneWidget);
+      expect(find.descendant(of: surface, matching: find.byType(Text)), findsNWidgets(2));
+      expect(find.text('WorkA'), findsNothing);
+      expect(tester.widget<AppFeedbackSurface>(surface).message.split('\n'), hasLength(2));
+      expect(find.byType(LinearProgressIndicator), findsNothing);
+      expect(find.byType(CircularProgressIndicator), findsNothing);
+      final cancel = find.text(i18n.tr('scan_cancel'));
+      await tester.tap(cancel);
+      await tester.pumpAndSettle();
       expect(cancelCalls, 1);
 
-      // Second tap while cancelling must be ignored.
-      await tester.tap(
-        find.byKey(const ValueKey('library_scan_cancel_button')),
-      );
-      await tester.pump();
+      expect(find.text(i18n.tr('scan_cancel')), findsNothing);
       expect(cancelCalls, 1);
     },
   );
@@ -491,7 +486,7 @@ void main() {
       await tester.pump(const Duration(milliseconds: 400));
       expect(find.text('1 / 2'), findsOneWidget);
 
-      // Missing local image displays error view with retry button instead of spinner.
+      // Missing local image shows the shared header feedback with a retry action.
       await tester.runAsync(
         () => Future<void>.delayed(const Duration(milliseconds: 50)),
       );
@@ -505,10 +500,17 @@ void main() {
         find.byKey(const ValueKey('work_image_load_error')),
         findsOneWidget,
       );
+      await tester.pump(const Duration(milliseconds: 350));
       expect(
-        find.byKey(const ValueKey('image_viewer_retry_button')),
+        find.text(i18n.tr('retry')),
         findsOneWidget,
       );
+      final feedback = find.byType(AppFeedbackSurface);
+      expect(feedback, findsOneWidget);
+      expect(tester.getTopLeft(feedback).dy, lessThan(100));
+      await tester.tap(find.text(i18n.tr('retry')));
+      await tester.pump();
+      expect(tester.takeException(), isNull);
 
       await tester.sendKeyEvent(LogicalKeyboardKey.escape);
       await tester.pump();

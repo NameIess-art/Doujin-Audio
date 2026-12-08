@@ -174,6 +174,7 @@ class UnifiedPopupMenuButton<T> extends StatefulWidget {
     this.onTrailingSelected,
     this.onOpened,
     this.openBelow = false,
+    this.blurBackground = true,
     this.keepOpenValue,
     this.iconSize = 28,
     this.iconColor,
@@ -193,6 +194,7 @@ class UnifiedPopupMenuButton<T> extends StatefulWidget {
   final ValueChanged<T>? onTrailingSelected;
   final VoidCallback? onOpened;
   final bool openBelow;
+  final bool blurBackground;
   final T? keepOpenValue;
   final double iconSize;
   final Color? iconColor;
@@ -309,6 +311,7 @@ class _UnifiedPopupMenuButtonState<T> extends State<UnifiedPopupMenuButton<T>>
           animation: controller,
           anchorRect: anchorRect,
           openBelow: widget.openBelow,
+          blurBackground: widget.blurBackground,
           menuInsets: menuInsets,
           entries: widget.entries,
           isWindows: isWindows,
@@ -438,6 +441,7 @@ class _UnifiedPopupOverlay<T> extends StatefulWidget {
     this.layoutScale = 1,
     this.pointerAnchored = false,
     this.openBelow = false,
+    this.blurBackground = true,
     this.onTrailingSelected,
   });
 
@@ -451,6 +455,7 @@ class _UnifiedPopupOverlay<T> extends StatefulWidget {
   final bool isWindows;
   final bool pointerAnchored;
   final bool openBelow;
+  final bool blurBackground;
   final Future<void> Function() onDismiss;
   final ValueChanged<T> onSelected;
   final ValueChanged<T>? onTrailingSelected;
@@ -543,18 +548,21 @@ class _UnifiedPopupOverlayState<T> extends State<_UnifiedPopupOverlay<T>> {
 
   @override
   Widget build(BuildContext context) {
-    final effects = AppInteractionEffects.forPlatform(
-      widget.isWindows ? TargetPlatform.windows : TargetPlatform.android,
-    );
-    final backgroundReverseCurve = effects.menuBackdropReverseCurve;
-    Widget background = AppModalBackground(
-      animation: widget.animation,
-      curve: effects.menuBackdropCurve,
-      reverseCurve: backgroundReverseCurve,
-      blurReverseCurve: backgroundReverseCurve,
-    );
-    if (widget.backdropClipper case final clipper?) {
-      background = ClipPath(clipper: clipper, child: background);
+    Widget? background;
+    if (widget.blurBackground) {
+      final effects = AppInteractionEffects.forPlatform(
+        widget.isWindows ? TargetPlatform.windows : TargetPlatform.android,
+      );
+      final backgroundReverseCurve = effects.menuBackdropReverseCurve;
+      background = AppModalBackground(
+        animation: widget.animation,
+        curve: effects.menuBackdropCurve,
+        reverseCurve: backgroundReverseCurve,
+        blurReverseCurve: backgroundReverseCurve,
+      );
+      if (widget.backdropClipper case final clipper?) {
+        background = ClipPath(clipper: clipper, child: background);
+      }
     }
     return CallbackShortcuts(
       bindings: {
@@ -572,7 +580,7 @@ class _UnifiedPopupOverlayState<T> extends State<_UnifiedPopupOverlay<T>> {
             child: Stack(
               fit: StackFit.expand,
               children: [
-                IgnorePointer(child: background),
+                if (background != null) IgnorePointer(child: background),
                 Positioned.fill(
                   child: GestureDetector(
                     behavior: HitTestBehavior.opaque,
@@ -836,7 +844,7 @@ class _UnifiedPopupMenuCard<T> extends StatelessWidget {
     if (animation == null) {
       card = buildSurface(1, content);
     } else if (!applyGlass) {
-      card = FadeTransition(
+      card = AppFadeTransition(
         opacity: animation,
         child: buildSurface(1, content),
       );
@@ -845,7 +853,7 @@ class _UnifiedPopupMenuCard<T> extends StatelessWidget {
       // opacity reaches 1, making blur pop in after the scale animation ends.
       card = AnimatedBuilder(
         animation: animation,
-        child: FadeTransition(opacity: animation, child: content),
+        child: AppFadeTransition(opacity: animation, child: content),
         builder: (_, child) =>
             buildSurface(animation.value.clamp(0.0, 1.0), child!),
       );
@@ -1513,6 +1521,10 @@ class UnifiedContextMenuRegion extends StatefulWidget {
 class _UnifiedContextMenuRegionState extends State<UnifiedContextMenuRegion> {
   final _highlightOpacity = ValueNotifier(0.0);
   final _childHovered = ValueNotifier(false);
+  late final Listenable _highlightListenable = Listenable.merge([
+    _highlightOpacity,
+    _childHovered,
+  ]);
   final _hoveredChildren = <Object>{};
   bool _pressed = false;
   bool _hovered = false;
@@ -1657,7 +1669,7 @@ class _UnifiedContextMenuRegionState extends State<UnifiedContextMenuRegion> {
 
     final dismissal = ValueNotifier(false);
     _menuDismissal = dismissal;
-    final releaseHoverLock = MarqueePauseScope.holdHoverTransitions();
+    final releaseHoverLock = MarqueePauseScope.holdForContextMenu(context);
     _holdingHoverHandoff = false;
     _highlightOpacity.value = reduceMotion ? 1.0 : openStartOpacity;
     final VoidCallback? action;
@@ -1753,7 +1765,7 @@ class _UnifiedContextMenuRegionState extends State<UnifiedContextMenuRegion> {
     Widget content = ListenableBuilder(
       listenable: widget.highlightPointer
           ? _highlightOpacity
-          : Listenable.merge([_highlightOpacity, _childHovered]),
+          : _highlightListenable,
       child: trackedChild,
       builder: (context, child) {
         final scheme = Theme.of(context).colorScheme;
@@ -1882,14 +1894,20 @@ Future<T?> showUnifiedContextMenu<T>({
   required BuildContext context,
   required Offset globalPosition,
   required List<UnifiedMenuEntry<T>> entries,
+  Rect? globalAnchorRect,
   Listenable? dismissOn,
   MenuHighlightedItem? highlightedItem,
+  ValueChanged<bool>? onHighlightDismissStart,
+  Offset? initialMousePosition,
 }) => _showUnifiedContextMenu<T>(
   context: context,
   globalPosition: globalPosition,
+  globalAnchorRect: globalAnchorRect,
   entries: entries,
   dismissOn: dismissOn,
   highlightedItem: highlightedItem,
+  onHighlightDismissStart: onHighlightDismissStart,
+  initialMousePosition: initialMousePosition,
 );
 
 Future<T?> _showUnifiedContextMenu<T>({

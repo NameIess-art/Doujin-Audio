@@ -221,12 +221,24 @@ class AppUpdateFlow {
         operations.clear(UiOperationScope.settingsUpdate);
         return;
       }
-      final retry = await _showDownloadFailureDialog(context, info, i18n);
-      if (retry == true && context.mounted) {
-        unawaited(_downloadAndInstall(context, operations, info));
-      } else {
-        operations.clear(UiOperationScope.settingsUpdate);
-      }
+      operations.clear(UiOperationScope.settingsUpdate);
+      showAppSnackBar(
+        context,
+        i18n.tr('update_download_failed_next_step'),
+        title: i18n.tr('update_download_failed'),
+        tone: AppFeedbackTone.destructive,
+        icon: Icons.error_outline_rounded,
+        duration: const Duration(seconds: 8),
+        actionLabel: i18n.tr('retry'),
+        onAction: () {
+          if (context.mounted) {
+            unawaited(_downloadAndInstall(context, operations, info));
+          }
+        },
+        secondaryActionLabel: i18n.tr('open_release_page'),
+        onSecondaryAction: () =>
+            unawaited(_updateService.openReleasePage(info.releaseUrl)),
+      );
       return;
     }
 
@@ -248,43 +260,6 @@ class AppUpdateFlow {
       duration: const Duration(seconds: 8),
     );
     await _install(context, operations, updateFile);
-  }
-
-  Future<bool?> _showDownloadFailureDialog(
-    BuildContext context,
-    AppUpdateInfo info,
-    AppLanguageProvider i18n,
-  ) {
-    return showAppDialog<bool>(
-      context: context,
-      builder: (dialogContext) => AppDialog(
-        title: i18n.tr('update_download_failed'),
-        icon: Icons.error_outline_rounded,
-        accentColor: Theme.of(dialogContext).colorScheme.error,
-        content: Text(i18n.tr('update_download_failed_next_step')),
-        actions: AppDialogActions(
-          children: [
-            AppSecondaryButton(
-              onPressed: () => Navigator.of(dialogContext).pop(false),
-              label: i18n.tr('close'),
-            ),
-            AppSecondaryButton(
-              onPressed: () {
-                Navigator.of(dialogContext).pop(false);
-                unawaited(_updateService.openReleasePage(info.releaseUrl));
-              },
-              label: i18n.tr('open_release_page'),
-              icon: Icons.open_in_new_rounded,
-            ),
-            AppPrimaryButton(
-              onPressed: () => Navigator.of(dialogContext).pop(true),
-              label: i18n.tr('retry'),
-              icon: Icons.refresh_rounded,
-            ),
-          ],
-        ),
-      ),
-    );
   }
 
   Future<void> _install(

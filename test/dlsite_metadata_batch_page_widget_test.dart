@@ -12,6 +12,7 @@ import 'package:doujin_audio/app/theme/theme_provider.dart';
 import 'package:doujin_audio/core/media/audio_detail.dart';
 import 'package:doujin_audio/core/media/dlsite_metadata.dart';
 import 'package:doujin_audio/core/widgets/file_tree_row.dart';
+import 'package:doujin_audio/core/widgets/app_feedback.dart';
 import 'package:doujin_audio/core/widgets/top_page_header.dart';
 import 'package:doujin_audio/features/library/application/cover_artwork_cache_service.dart';
 import 'package:doujin_audio/features/library/application/dlsite_metadata_batch_session.dart';
@@ -534,17 +535,17 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(
-      find.byKey(const ValueKey<String>('batch_metadata_completion_dialog')),
+      find.byType(AppFeedbackSurface),
       findsOneWidget,
     );
     expect(
-      find.text(
+      find.textContaining(
         languageProvider.tr('batch_metadata_completion_saved', {'count': '1'}),
       ),
       findsOneWidget,
     );
     expect(
-      find.text(
+      find.textContaining(
         languageProvider.tr('batch_metadata_completion_skipped', {
           'count': '1',
         }),
@@ -552,7 +553,7 @@ void main() {
       findsOneWidget,
     );
     expect(
-      find.text(
+      find.textContaining(
         languageProvider.tr('batch_metadata_completion_failed', {'count': '0'}),
       ),
       findsOneWidget,
@@ -761,7 +762,7 @@ void main() {
     );
   });
 
-  testWidgets('failed saves retain the result page after the summary closes', (
+  testWidgets('failed saves retain the result page with floating summary', (
     tester,
   ) async {
     final session = DlsiteMetadataBatchSession(
@@ -810,10 +811,7 @@ void main() {
         .onTap!
         .call();
     await tester.pumpAndSettle();
-    await tester.tap(
-      find.byKey(const ValueKey<String>('batch_metadata_completion_confirm')),
-    );
-    await tester.pumpAndSettle();
+    expect(find.byType(AppFeedbackSurface), findsOneWidget);
 
     expect(
       find.byKey(const ValueKey<String>('batch_metadata_results_header')),
@@ -1174,9 +1172,9 @@ void main() {
     expect(saved.length, 1);
     expect(saved.single.entry.title, 'Work 001');
 
-    // Dialog shows completion with 1 saved and 1 skipped
+    // Floating feedback shows completion with 1 saved and 1 skipped
     expect(
-      find.byKey(const ValueKey<String>('batch_metadata_completion_dialog')),
+      find.byType(AppFeedbackSurface),
       findsOneWidget,
     );
   });

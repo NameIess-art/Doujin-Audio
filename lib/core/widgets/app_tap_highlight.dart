@@ -10,6 +10,10 @@ const kAppQuickTapFeedback = Duration(milliseconds: 80);
 
 enum _EntrySplashRegion { excluded }
 
+/// Render objects implementing this marker exclude their hit bounds from an
+/// ancestor [AppEntryInkWell] ripple without mounting a separate [MetaData].
+abstract interface class EntrySplashExclusionTarget {}
+
 /// Excludes this part of an entry from its parent ripple without taking its taps.
 class ExcludeParentEntrySplash extends MetaData {
   const ExcludeParentEntrySplash({super.key, required super.child})
@@ -136,8 +140,9 @@ class AppTapHighlightFactory extends InteractiveInkFeatureFactory {
     referenceBox.hitTest(hit, position: position);
     return hit.path.any((entry) {
       final target = entry.target;
-      return target is RenderMetaData &&
-          target.metaData == _EntrySplashRegion.excluded;
+      return target is EntrySplashExclusionTarget ||
+          (target is RenderMetaData &&
+              target.metaData == _EntrySplashRegion.excluded);
     });
   }
 }

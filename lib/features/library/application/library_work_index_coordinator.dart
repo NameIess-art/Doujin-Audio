@@ -52,6 +52,7 @@ final class LibraryWorkIndexCoordinator {
   int _epoch = 0;
   int revision = 0;
   bool initialized = false;
+  bool usable = true;
   bool _disposed = false;
   Object? error;
   int _catalogRevision = -1;
@@ -109,12 +110,18 @@ final class LibraryWorkIndexCoordinator {
     if (scheduleRefresh) schedule();
   }
 
-  void schedule() {
+  void schedule({
+    AudioDetailTarget? refreshTarget,
+    int? previousCatalogRevision,
+  }) {
     if (_disposed || !initialized) return;
     _scheduled ??= Timer(Duration.zero, () {
       _scheduled = null;
       unawaited(
-        refresh().catchError((Object error, StackTrace stackTrace) {
+        refresh(
+          refreshTarget: refreshTarget,
+          previousCatalogRevision: previousCatalogRevision,
+        ).catchError((Object error, StackTrace stackTrace) {
           AppLogService.warning(
             'library_work_preparation_failed',
             error: error,
@@ -141,19 +148,19 @@ final class LibraryWorkIndexCoordinator {
   Future<void> refresh({
     bool refreshFiles = false,
     AudioDetailTarget? refreshTarget,
+    int? previousCatalogRevision,
     bool Function()? isActive,
   }) {
     _scheduled?.cancel();
     _scheduled = null;
-    final epoch = _epoch;
-    final predecessor = _tail ?? Future<void>.value();
-    final task = predecessor.then((_) async {
+    return _enqueue((epoch) async {
       final dirty = Set<String>.of(_changedDetails);
       try {
         await _refresh(
           epoch,
           refreshFiles: refreshFiles,
           refreshTarget: refreshTarget,
+          previousCatalogRevision: previousCatalogRevision,
           isActive: isActive,
         );
         error = null;
@@ -166,6 +173,45 @@ final class LibraryWorkIndexCoordinator {
         rethrow;
       }
     });
+  }
+
+  Future<void> refreshSavedCover(
+    AudioDetailTarget target, {
+    required String Function() resolvedCover,
+    required Future<String?> Function(String path) buildThumbnail,
+  }) {
+    if (!initialized || _disposed) return Future<void>.value();
+    return _enqueue((epoch) async {
+      final key = _key(target);
+      bool current() => !_disposed && epoch == _epoch;
+      if (!current() || !_headers.containsKey(key)) return;
+      final coverPath = resolvedCover();
+      final thumbnailPath = await buildThumbnail(coverPath);
+      if (!current()) return;
+      final previous = _headers[key]!;
+      if (previous.coverPath == coverPath &&
+          previous.thumbnailPath == thumbnailPath) {
+        return;
+      }
+      final updated = await store.updateWorkCover(
+        target,
+        coverPath: coverPath,
+        thumbnailPath: thumbnailPath,
+      );
+      if (!current() || !updated) return;
+      final header = _headers[key]!;
+      _headers[key] = header.copyWith(
+        artwork: (coverPath: coverPath, thumbnailPath: thumbnailPath),
+        detail: details.resolvedDetail(target),
+      );
+      _publish();
+    });
+  }
+
+  Future<void> _enqueue(Future<void> Function(int epoch) operation) {
+    final epoch = _epoch;
+    final predecessor = _tail ?? Future<void>.value();
+    final task = predecessor.then((_) => operation(epoch));
     final tail = task.then<void>((_) {}, onError: (Object _, StackTrace _) {});
     _tail = tail;
     unawaited(
@@ -180,6 +226,7 @@ final class LibraryWorkIndexCoordinator {
     int epoch, {
     required bool refreshFiles,
     required AudioDetailTarget? refreshTarget,
+    required int? previousCatalogRevision,
     bool Function()? isActive,
   }) async {
     bool current() =>
@@ -187,6 +234,7 @@ final class LibraryWorkIndexCoordinator {
     if (!current()) throw const AudioDetailOperationCancelled();
     if (!refreshFiles &&
         refreshTarget == null &&
+        usable &&
         _catalogRevision == catalogRevision() &&
         _changedDetails.isEmpty &&
         _missingArtifacts.isEmpty) {
@@ -204,17 +252,26 @@ final class LibraryWorkIndexCoordinator {
         if (!liveKeys.contains(_key(header.target))) header.target,
     ];
     // Reads stay batched even after the small detail LRU has been trimmed.
-    final changedDetails = Set<String>.of(_changedDetails);
-    _changedDetails.removeAll(changedDetails);
-    final catalogChanged = _catalogRevision != sourceRevision;
     final refreshKey = refreshTarget == null ? null : _key(refreshTarget);
+    final targeted =
+        !refreshFiles &&
+        refreshKey != null &&
+        (_catalogRevision == previousCatalogRevision ||
+            _catalogRevision == sourceRevision);
+    final changedDetails = targeted
+        ? _changedDetails
+              .where((key) => key == refreshKey || !liveKeys.contains(key))
+              .toSet()
+        : Set<String>.of(_changedDetails);
+    _changedDetails.removeAll(changedDetails);
+    final catalogChanged = !targeted && _catalogRevision != sourceRevision;
     final candidates = [
       for (var i = 0; i < cards.length; i++)
         if (refreshFiles ||
             catalogChanged ||
             refreshKey == _key(targets[i]) ||
             changedDetails.contains(_key(targets[i])) ||
-            _missingArtifacts.contains(_key(targets[i])))
+            (!targeted && _missingArtifacts.contains(_key(targets[i]))))
           i,
     ];
     final loaded = await details.loadMany(
@@ -325,12 +382,20 @@ final class LibraryWorkIndexCoordinator {
       _missingArtifacts.remove(_key(record.target));
     }
     initialized = true;
+    if (failures.isEmpty) usable = true;
     error = failures.isEmpty ? null : failures.first.error;
     _publish();
     if (failures.isNotEmpty) {
       _changedDetails.addAll(changedDetails);
       Error.throwWithStackTrace(failures.first.error, failures.first.stack);
     }
+    if (targeted && _changedDetails.isNotEmpty) schedule();
+  }
+
+  void invalidateAfterRename() {
+    if (_disposed) return;
+    usable = false;
+    _publish();
   }
 
   Future<void> flush() async {
@@ -352,6 +417,7 @@ final class LibraryWorkIndexCoordinator {
     error = null;
     _missingArtifacts.clear();
     initialized = false;
+    usable = true;
     _publish();
   }
 

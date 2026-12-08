@@ -46,10 +46,11 @@ class _Files extends Fake implements WorkTextService {
 class _Covers extends Fake implements CoverArtworkCacheService {
   int lookups = 0;
   int thumbnails = 0;
+  String? resolvedFolderCover;
   @override
   Future<String?> futureForFolder(String folderPath) async {
     lookups++;
-    return null;
+    return resolvedFolderCover;
   }
 
   @override
@@ -178,6 +179,24 @@ void main() {
     expect(files.reads, 1);
     expect(covers.lookups, 1);
     expect(covers.thumbnails, 1);
+
+    final selected = detail.copyWith(
+      cardCoverPath: 'content://provider/tree/root/document/selected',
+      cardCoverSelected: true,
+    );
+    covers.resolvedFolderCover = 'C:/Cache/selected.jpg';
+    final changed = await service.prepare(
+      work: work,
+      detail: selected,
+      sourceRoot: 'C:/Library',
+      isCurrent: () => true,
+      // SQLite hydrates the old index row with the latest saved detail.
+      previous: first.copyWith(detail: selected),
+    );
+    expect(changed.coverPath, 'C:/Cache/selected.jpg');
+    expect(covers.lookups, 2);
+    expect(covers.thumbnails, 2);
+    expect(files.reads, 1);
   });
 
   test(

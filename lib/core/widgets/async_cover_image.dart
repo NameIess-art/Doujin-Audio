@@ -982,6 +982,7 @@ class _BrowseDecodeViewport {
 
   void schedule() {
     if (_scheduled || _pending.isEmpty) return;
+    if (!_pending.any((state) => state._canStartLoad)) return;
     _scheduled = true;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _scheduled = false;
@@ -1006,11 +1007,14 @@ class _RetryingImageState extends State<RetryingImage> {
   ImageProvider<Object>? _retainedProvider;
   ImageProvider<Object>? _previewProvider;
   bool _hasDisplayedFrame = false;
+  bool _startedWithPlaceholder = false;
   ValueListenable<bool>? _fastScrolling;
   ValueListenable<TickerModeData>? _tickerMode;
   ScrollPosition? _scrollPosition;
   _BrowseDecodeViewport? _decodeViewport;
   Object _decodeToken = Object();
+  bool _interactionListening = false;
+  bool _hasCheckedBuildCache = false;
   bool _decodeQueued = false;
   bool _admissionScheduled = false;
   Object? _decodeError;
@@ -1031,16 +1035,11 @@ class _RetryingImageState extends State<RetryingImage> {
   bool get _canLoadImmediately =>
       !widget.deferLoadDuringInteraction && !widget.browseThumbnail;
 
-  @override
-  void initState() {
-    super.initState();
-    _loadEnabled = _canLoadImmediately;
-    _interaction.addListener(_scheduleLoadWhenAllowed);
-  }
-
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
+  void _ensureDeferredListeners() {
+    if (widget.deferLoadDuringInteraction && !_interactionListening) {
+      _interactionListening = true;
+      _interaction.addListener(_scheduleLoadWhenAllowed);
+    }
     final fastScrolling = widget.browseThumbnail
         ? ScrollActivityGate.fastScrollingListenableOf(context)
         : null;
@@ -1062,7 +1061,34 @@ class _RetryingImageState extends State<RetryingImage> {
       _stopWatchingDecodeViewport();
       _scrollPosition = position;
     }
-    if (!_loadEnabled) _scheduleLoadWhenAllowed();
+  }
+
+  void _detachDeferredListeners() {
+    if (_interactionListening) {
+      _interactionListening = false;
+      _interaction.removeListener(_scheduleLoadWhenAllowed);
+    }
+    _fastScrolling?.removeListener(_scheduleLoadWhenAllowed);
+    _fastScrolling = null;
+    _tickerMode?.removeListener(_handleTickerModeChanged);
+    _tickerMode = null;
+    _stopWatchingDecodeViewport();
+    _scrollPosition = null;
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _loadEnabled = _canLoadImmediately;
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (_hasCheckedBuildCache && !_loadEnabled) {
+      _ensureDeferredListeners();
+      _scheduleLoadWhenAllowed();
+    }
   }
 
   @override
@@ -1075,6 +1101,7 @@ class _RetryingImageState extends State<RetryingImage> {
       _retryAttempt = 0;
       _loadEnabled = _canLoadImmediately;
       _cacheCheckKey = null;
+      _hasCheckedBuildCache = false;
       _requestedProvider = null;
       _requestedProviderKey = null;
       _resolvedProvider = null;
@@ -1082,6 +1109,7 @@ class _RetryingImageState extends State<RetryingImage> {
       _stopWatchingDecodeViewport();
       _previewProvider = null;
       _hasDisplayedFrame = false;
+      _startedWithPlaceholder = false;
       _decodeToken = Object();
       _decodeQueued = false;
       _decodeError = null;
@@ -1090,7 +1118,10 @@ class _RetryingImageState extends State<RetryingImage> {
       _retainedProvider = null;
     }
     if (_canLoadImmediately) _loadEnabled = true;
-    if (!_loadEnabled) _scheduleLoadWhenAllowed();
+    if (_hasCheckedBuildCache && !_loadEnabled) {
+      _ensureDeferredListeners();
+      _scheduleLoadWhenAllowed();
+    }
   }
 
   ImageProvider<Object> _resolveRequestedProvider() {
@@ -1108,12 +1139,9 @@ class _RetryingImageState extends State<RetryingImage> {
   @override
   void dispose() {
     _retryTimer?.cancel();
-    _interaction.removeListener(_scheduleLoadWhenAllowed);
     _interaction.cancelCommit(_retryCommitKey);
     _interaction.cancelCommit(_loadCommitKey);
-    _fastScrolling?.removeListener(_scheduleLoadWhenAllowed);
-    _tickerMode?.removeListener(_handleTickerModeChanged);
-    _stopWatchingDecodeViewport();
+    _detachDeferredListeners();
     super.dispose();
   }
 
@@ -1311,6 +1339,7 @@ class _RetryingImageState extends State<RetryingImage> {
           _cacheCheckKey = null;
         });
         if (_previewProvider != null || widget.browseThumbnail) {
+          _ensureDeferredListeners();
           _scheduleLoadWhenAllowed();
         }
       }
@@ -1356,7 +1385,7 @@ class _RetryingImageState extends State<RetryingImage> {
               preview,
               errorBuilder: (_, _, _) => widget.fallbackBuilder(context),
             );
-      return widget.browseThumbnail
+      return widget.browseThumbnail && _startedWithPlaceholder
           ? _browseTransition(content, loading: false)
           : content;
     }
@@ -1378,19 +1407,24 @@ class _RetryingImageState extends State<RetryingImage> {
         } else if (_previewProvider == null && !_hasDisplayedFrame) {
           _previewProvider = retained.provider;
           _loadEnabled = false;
-          _scheduleLoadWhenAllowed();
         }
       }
     }
+    _hasCheckedBuildCache = true;
     if (_loadEnabled) {
       _interaction.cancelCommit(_loadCommitKey);
-      _stopWatchingDecodeViewport();
+      _detachDeferredListeners();
+    } else {
+      _ensureDeferredListeners();
+      _scheduleLoadWhenAllowed();
     }
     if (!_loadEnabled) provider ??= _previewProvider;
     if (!_loadEnabled && provider == null) {
-      return widget.browseThumbnail
-          ? _browseTransition(const SizedBox.shrink(), loading: true)
-          : _loadingArtwork(context);
+      if (widget.browseThumbnail) {
+        _startedWithPlaceholder = true;
+        return _browseTransition(const SizedBox.shrink(), loading: true);
+      }
+      return _loadingArtwork(context);
     }
     final imageProvider = provider ?? requested;
     final isResolvedProvider = _loadEnabled;
@@ -1452,7 +1486,7 @@ class _RetryingImageState extends State<RetryingImage> {
         return widget.fallbackBuilder(context);
       },
     );
-    return widget.browseThumbnail
+    return widget.browseThumbnail && _startedWithPlaceholder
         ? _browseTransition(image, loading: false)
         : image;
   }

@@ -530,6 +530,53 @@ void main() {
             final outgoingCenter = tester.getCenter(trigger);
             await tester.tap(trigger, kind: PointerDeviceKind.mouse);
             await tester.pump();
+            if (defaultTargetPlatform == TargetPlatform.windows) {
+              final switchingBack = trigger == back;
+              expect(switchingBack ? bar : volume, findsOneWidget);
+              expect(switchingBack ? volume : bar, findsNothing);
+              final surfaceFades = find
+                  .descendant(
+                    of: find.byType(PlaybackSecondaryControlSurface),
+                    matching: find.byType(FadeTransition),
+                  )
+                  .evaluate()
+                  .toSet();
+              final visibleControls = switchingBack ? bar : volume;
+              expect(
+                find
+                    .ancestor(
+                      of: visibleControls,
+                      matching: find.byType(FadeTransition),
+                    )
+                    .evaluate()
+                    .any(surfaceFades.contains),
+                isFalse,
+                reason:
+                    'Windows panel replacement must not create an opacity layer.',
+              );
+              final incoming = find.byKey(
+                ValueKey(
+                  switchingBack
+                      ? 'session_volume_button_anchor'
+                      : 'session_volume_exit_button',
+                ),
+              );
+              final ink = find
+                  .descendant(
+                    of: incoming,
+                    matching: find.bySubtype<InkResponse>(),
+                  )
+                  .first;
+              final inkRender = tester.renderObject<RenderBox>(ink);
+              expect(
+                tester
+                    .hitTestOnBinding(tester.getCenter(incoming))
+                    .path
+                    .any((entry) => identical(entry.target, inkRender)),
+                isTrue,
+                reason: 'The replacement button must accept input immediately.',
+              );
+            }
             var sawOverlappingControls = false;
             final glyphBounds = <String, Rect>{};
             for (var frame = 0; frame < 25; frame++) {

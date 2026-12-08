@@ -92,6 +92,8 @@ internal object SubtitleOverlayMethods {
 }
 
 internal object FileCacheMethods {
+    const val CREATE_IMAGE_THUMBNAIL = "createImageThumbnail"
+    const val DISCOVER_WORK_SOURCE_PATHS = "discoverWorkSourcePaths"
     const val CACHE_FROM_URI = "cacheFromUri"
     const val COPY_FILE_TO_FOLDER = "copyFileToFolder"
     const val DELETE_DOCUMENT_PATH = "deleteDocumentPath"

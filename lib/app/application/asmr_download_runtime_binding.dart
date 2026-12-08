@@ -96,6 +96,7 @@ final class AsmrDownloadRuntimeBinding implements RuntimeBinding {
         final outcome = await _scans.refresh(
           catalog: _library,
           labels: _scanLabels(),
+          refreshWorkFiles: false,
           onScanStarted: (generation) {
             _scanGeneration = generation;
             if (_disposed) _scans.cancel(_library);

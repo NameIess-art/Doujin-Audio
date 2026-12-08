@@ -408,6 +408,44 @@ class WorkTextService {
   bool canCombineWorkFiles(String folderPath) =>
       _canUseCombinedWindowsDiscovery(folderPath);
 
+  /// Import must not publish stale cached files after a failed discovery.
+  Future<({List<WorkTextFile> texts, List<CoverImageReference> images})>
+  prepareWorkFiles(String folderPath) async {
+    if (_disposed) throw StateError('WorkTextService is disposed.');
+    if (_canUseCombinedWindowsDiscovery(folderPath)) {
+      final files = await _platformGateway.discoverWindowsWorkFiles(
+        folderPath,
+        strict: true,
+      );
+      return (texts: _parseWorkTextFiles(files.texts), images: files.images);
+    }
+    final texts = _discoverWorkTextFiles(folderPath);
+    final images =
+        _discoverImagesWithRefresh?.call(folderPath, refresh: true) ??
+        _discoverImages?.call(folderPath) ??
+        _platformGateway.discoverRootImages(
+          path: folderPath,
+          rootFolder: folderPath,
+        );
+    final result = await (texts, images).wait;
+    return (texts: result.$1, images: result.$2);
+  }
+
+  Future<List<Map<String, Object?>>> prepareWorkSourcePaths(
+    String folderPath,
+  ) => _platformGateway.discoverWorkSourcePaths(folderPath);
+
+  Future<bool> hasTrackSubtitleForPreparation(
+    String trackPath,
+    String groupKey,
+  ) async {
+    final subtitles = await _platformGateway.listTrackSubtitles(
+      trackPath: trackPath,
+      groupKey: groupKey,
+    );
+    return subtitles.any((item) => !isTranslatedSubtitleFile(item.name));
+  }
+
   bool _canUseCombinedWindowsDiscovery(String folderPath) {
     if (!Platform.isWindows ||
         defaultTargetPlatform != TargetPlatform.windows ||

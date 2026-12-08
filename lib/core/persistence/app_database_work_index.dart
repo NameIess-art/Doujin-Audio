@@ -1,0 +1,375 @@
+part of 'app_database.dart';
+
+extension AppDatabaseWorkIndex on AppDatabase {
+  Future<void> replaceLibraryWorkIndex(
+    Iterable<LibraryWorkIndexRecord> works, {
+    Iterable<(String, String)> removedTargets = const [],
+    void Function()? checkCurrent,
+  }) async {
+    final records = works.toList(growable: false);
+    final removed = removedTargets.toList(growable: false);
+    if (records.isEmpty && removed.isEmpty) return;
+    await _runDatabaseWrite(
+      (db) => db.transaction((txn) async {
+        checkCurrent?.call();
+        var batch = txn.batch();
+        Future<void> flush() async {
+          if (batch.length == 0) return;
+          await batch.commit(noResult: true);
+          checkCurrent?.call();
+          batch = txn.batch();
+        }
+
+        void remove(String type, String path) {
+          final args = [type, PathMatcher.equivalenceKey(path)];
+          for (final table in ['library_work_entries', 'library_work_index']) {
+            batch.delete(
+              table,
+              where: 'target_type = ? AND target_match_key = ?',
+              whereArgs: args,
+            );
+          }
+        }
+
+        for (final (type, path) in removed) {
+          remove(type, path);
+          if (batch.length >= 400) await flush();
+        }
+        for (final work in records) {
+          if (work.targetPath.trim().isEmpty ||
+              work.sourceRoot.trim().isEmpty) {
+            throw ArgumentError('Prepared work paths must not be empty.');
+          }
+          remove(work.targetType, work.targetPath);
+          final key = PathMatcher.equivalenceKey(work.targetPath);
+          batch.insert('library_work_index', {
+            'target_type': work.targetType,
+            'target_path': PathMatcher.normalize(work.targetPath),
+            'target_match_key': key,
+            'source_root': PathMatcher.normalize(work.sourceRoot),
+            'title': work.title,
+            'track_count': work.trackCount,
+            'duration_ms': work.durationMs,
+            'has_subtitle': work.hasSubtitle ? 1 : 0,
+            'cover_path': work.coverPath,
+            'thumbnail_path': work.thumbnailPath,
+            'source_fingerprint': work.sourceFingerprint,
+            'preparation_version': work.preparationVersion,
+            'generation': work.generation,
+          });
+          for (final entry in work.entries) {
+            batch.insert('library_work_entries', {
+              'target_type': work.targetType,
+              'target_match_key': key,
+              'source_path': PathMatcher.normalize(entry.sourcePath),
+              'relative_path': entry.relativePath,
+              'parent_path': entry.parentPath,
+              'name': entry.name,
+              'kind': entry.kind,
+              'size_bytes': entry.sizeBytes,
+              'modified_at_ms': entry.modifiedAtMs,
+              'sort_order': entry.sortOrder,
+              'thumbnail_path': entry.thumbnailPath,
+              'display_path': entry.displayPath,
+              'duration_ms': entry.durationMs,
+            });
+            // Keep channel encoding bounded while the enclosing transaction
+            // still publishes all of the prepared works together.
+            if (batch.length >= 400) await flush();
+          }
+          if (batch.length >= 400) await flush();
+        }
+        await flush();
+      }),
+    );
+  }
+
+  Future<LibraryWorkIndexRecord?> loadLibraryWorkIndex(
+    String type,
+    String path, {
+    bool includeEntries = true,
+  }) => _runDatabaseRead((db) async {
+    final key = PathMatcher.equivalenceKey(path);
+    final rows = await db.query(
+      'library_work_index',
+      where: 'target_type = ? AND target_match_key = ?',
+      whereArgs: [type, key],
+    );
+    if (rows.isEmpty) return null;
+    final entries = includeEntries
+        ? await db.query(
+            'library_work_entries',
+            where: 'target_type = ? AND target_match_key = ?',
+            whereArgs: [type, key],
+            orderBy: 'sort_order, relative_path',
+          )
+        : const <Map<String, Object?>>[];
+    final row = rows.single;
+    return (await _hydrateWorkIndexRows(db, [
+      row,
+    ], entries: entries.map(_workEntryFromRow).toList(growable: false))).single;
+  });
+
+  Future<List<LibraryWorkIndexRecord>> loadLibraryWorkCards({
+    int offset = 0,
+    int? limit,
+  }) {
+    if (offset < 0 || (limit != null && limit < 0)) {
+      throw ArgumentError('Work pagination must not be negative.');
+    }
+    if (limit == 0) return Future.value(const []);
+    return _runDatabaseRead((db) async {
+      final rows = await db.query(
+        'library_work_index',
+        orderBy: 'target_type, target_match_key',
+        offset: offset == 0 ? null : offset,
+        limit: limit ?? (offset > 0 ? -1 : null),
+      );
+      return _hydrateWorkIndexRows(db, rows);
+    });
+  }
+
+  Future<List<LibraryWorkIndexRecord>> loadLibraryWorkCardsForTargets(
+    Iterable<(String, String)> targets,
+  ) {
+    final ordered = targets
+        .map((target) => (target.$1, PathMatcher.equivalenceKey(target.$2)))
+        .toList();
+    if (ordered.isEmpty) return Future.value(const []);
+    return _runDatabaseRead((db) async {
+      final rows = <String, Map<String, Object?>>{};
+      for (var start = 0; start < ordered.length; start += 400) {
+        final chunk = ordered.skip(start).take(400).toList();
+        final values = await db.query(
+          'library_work_index',
+          where: List.filled(
+            chunk.length,
+            '(target_type = ? AND target_match_key = ?)',
+          ).join(' OR '),
+          whereArgs: [
+            for (final (type, path) in chunk) ...[type, path],
+          ],
+        );
+        for (final row in values) {
+          rows['${row['target_type']}\x1f${row['target_match_key']}'] = row;
+        }
+      }
+      return _hydrateWorkIndexRows(db, [
+        for (final (type, path) in ordered) ?rows['$type\x1f$path'],
+      ]);
+    });
+  }
+
+  Future<List<LibraryWorkIndexRecord>> loadLibraryWorkIndexes({
+    bool forSearch = false,
+  }) => _runDatabaseRead((db) async {
+    final rows = await db.query(
+      'library_work_index',
+      orderBy: 'target_type, target_match_key',
+    );
+    final entries = await db.query(
+      'library_work_entries',
+      where: forSearch ? "kind IN ('folder','audio','video')" : null,
+      orderBy: 'target_type, target_match_key, sort_order, relative_path',
+    );
+    final byTarget = <String, List<LibraryWorkEntryRecord>>{};
+    for (final row in entries) {
+      final key = '${row['target_type']}\x1f${row['target_match_key']}';
+      byTarget.putIfAbsent(key, () => []).add(_workEntryFromRow(row));
+    }
+    if (!forSearch) {
+      return _hydrateWorkIndexRows(db, rows, entriesByTarget: byTarget);
+    }
+    return [
+      for (final row in rows)
+        _workIndexFromRow(
+          row,
+          entries:
+              byTarget['${row['target_type']}\x1f${row['target_match_key']}'] ??
+              const [],
+        ),
+    ];
+  });
+
+  Future<int> countLibraryWorkCards() => _runDatabaseRead(
+    (db) async => Sqflite.firstIntValue(
+      await db.rawQuery('SELECT COUNT(*) FROM library_work_index'),
+    )!,
+  );
+
+  Future<List<LibraryWorkEntryRecord>> loadLibraryWorkDirectory(
+    String type,
+    String path, {
+    String parentPath = '',
+  }) => _runDatabaseRead(
+    (db) async => (await db.query(
+      'library_work_entries',
+      where: 'target_type = ? AND target_match_key = ? AND parent_path = ?',
+      whereArgs: [type, PathMatcher.equivalenceKey(path), parentPath],
+      orderBy: 'sort_order, relative_path',
+    )).map(_workEntryFromRow).toList(growable: false),
+  );
+
+  Future<List<LibraryWorkIndexRecord>> loadLibraryWorkPreparationStates() =>
+      _runDatabaseRead(
+        (db) async => (await db.query(
+          'library_work_index',
+          orderBy: 'target_type, target_match_key',
+        )).map(_workIndexFromRow).toList(growable: false),
+      );
+
+  Future<void> clearLibraryWorkIndex() => _runDatabaseWrite(
+    (db) => db.transaction((txn) async {
+      await txn.delete('library_work_entries');
+      await txn.delete('library_work_index');
+    }),
+  );
+
+  Future<Map<(String, String), List<String>>> loadLibraryWorkArtifactPaths() =>
+      _runDatabaseRead((db) async {
+        final rows = await db.rawQuery('''
+          SELECT target_type, target_path, cover_path AS artifact
+            FROM library_work_index WHERE cover_path IS NOT NULL
+          UNION ALL
+          SELECT target_type, target_path, thumbnail_path AS artifact
+            FROM library_work_index WHERE thumbnail_path IS NOT NULL
+          UNION ALL
+          SELECT w.target_type, w.target_path, e.thumbnail_path AS artifact
+            FROM library_work_entries e JOIN library_work_index w
+            ON w.target_type=e.target_type AND w.target_match_key=e.target_match_key
+            WHERE e.thumbnail_path IS NOT NULL
+        ''');
+        final grouped = <(String, String), Set<String>>{};
+        for (final row in rows) {
+          final path = row['artifact']! as String;
+          if (path.isEmpty) continue;
+          grouped
+              .putIfAbsent((
+                row['target_type']! as String,
+                row['target_path']! as String,
+              ), () => {})
+              .add(path);
+        }
+        return grouped.map(
+          (target, paths) => MapEntry(target, paths.toList(growable: false)),
+        );
+      });
+}
+
+LibraryWorkIndexRecord _workIndexFromRow(
+  Map<String, Object?> row, {
+  List<LibraryWorkEntryRecord> entries = const [],
+  AudioDetailRecord? detail,
+  MusicTrack? firstTrack,
+  int? addedAtMs,
+  int? lastPlayedAtMs,
+}) => LibraryWorkIndexRecord(
+  targetType: row['target_type']! as String,
+  targetPath: row['target_path']! as String,
+  sourceRoot: row['source_root']! as String,
+  title: row['title']! as String,
+  trackCount: row['track_count']! as int,
+  durationMs: row['duration_ms']! as int,
+  hasSubtitle: row['has_subtitle'] == 1,
+  coverPath: row['cover_path'] as String?,
+  thumbnailPath: row['thumbnail_path'] as String?,
+  sourceFingerprint: row['source_fingerprint']! as String,
+  preparationVersion: row['preparation_version']! as int,
+  generation: row['generation']! as int,
+  entries: entries,
+  detail: detail,
+  firstTrack: firstTrack,
+  addedAtMs: addedAtMs,
+  lastPlayedAtMs: lastPlayedAtMs,
+);
+
+LibraryWorkEntryRecord _workEntryFromRow(Map<String, Object?> row) =>
+    LibraryWorkEntryRecord(
+      sourcePath: row['source_path']! as String,
+      relativePath: row['relative_path']! as String,
+      parentPath: row['parent_path']! as String,
+      name: row['name']! as String,
+      kind: row['kind']! as String,
+      sizeBytes: row['size_bytes'] as int?,
+      modifiedAtMs: row['modified_at_ms'] as int?,
+      sortOrder: row['sort_order']! as int,
+      thumbnailPath: row['thumbnail_path'] as String?,
+      displayPath: row['display_path'] as String?,
+      durationMs: row['duration_ms']! as int,
+    );
+
+Future<List<LibraryWorkIndexRecord>> _hydrateWorkIndexRows(
+  DatabaseExecutor db,
+  List<Map<String, Object?>> rows, {
+  List<LibraryWorkEntryRecord> entries = const [],
+  Map<String, List<LibraryWorkEntryRecord>> entriesByTarget = const {},
+}) async {
+  if (rows.isEmpty) return const [];
+  final details = await _loadAudioDetailRecords(db, [
+    for (final row in rows)
+      (row['target_type']! as String, row['target_path']! as String),
+  ]);
+  final byTarget = {
+    for (final detail in details)
+      '${detail.targetType}\x1f${PathMatcher.equivalenceKey(detail.targetPath)}':
+          detail,
+  };
+  final summaries = <String, Map<String, Object?>>{};
+  for (var start = 0; start < rows.length; start += 400) {
+    final chunk = rows.skip(start).take(400).toList();
+    final summaryRows = await db.rawQuery(
+      '''
+      SELECT w.target_type, w.target_match_key,
+        (SELECT e.source_path FROM library_work_entries e
+          WHERE e.target_type=w.target_type AND e.target_match_key=w.target_match_key
+            AND e.kind IN ('audio','video') ORDER BY e.sort_order,e.relative_path LIMIT 1) AS first_path,
+        (SELECT MIN(s.scanned_at_ms) FROM library_work_entries e
+          JOIN track_scan_info s ON s.path=e.source_path
+          WHERE e.target_type=w.target_type AND e.target_match_key=w.target_match_key) AS added_at_ms,
+        (SELECT MAX(p.last_played_at_ms) FROM library_work_entries e
+          JOIN track_playback_state p ON p.path=e.source_path
+          WHERE e.target_type=w.target_type AND e.target_match_key=w.target_match_key) AS last_played_at_ms
+      FROM library_work_index w WHERE ${List.filled(chunk.length, '(w.target_type=? AND w.target_match_key=?)').join(' OR ')}
+    ''',
+      [
+        for (final row in chunk) ...[
+          row['target_type'],
+          row['target_match_key'],
+        ],
+      ],
+    );
+    for (final row in summaryRows) {
+      summaries['${row['target_type']}\x1f${row['target_match_key']}'] = row;
+    }
+  }
+  final firstPaths = summaries.values
+      .map((row) => row['first_path'])
+      .whereType<String>()
+      .toSet();
+  final tracks = <String, MusicTrack>{};
+  for (final chunk in _stringChunks(firstPaths)) {
+    for (final row in await _queryTrackRows(
+      db,
+      paths: chunk,
+      includeDeferredDetails: false,
+    )) {
+      tracks[row['path']! as String] = _trackFromRow(row, null);
+    }
+  }
+  final result = <LibraryWorkIndexRecord>[];
+  for (final row in rows) {
+    final key = '${row['target_type']}\x1f${row['target_match_key']}';
+    final summary = summaries[key];
+    result.add(
+      _workIndexFromRow(
+        row,
+        entries: entriesByTarget[key] ?? entries,
+        detail: byTarget[key],
+        firstTrack: tracks[summary?['first_path']],
+        addedAtMs: summary?['added_at_ms'] as int?,
+        lastPlayedAtMs: summary?['last_played_at_ms'] as int?,
+      ),
+    );
+  }
+  return result;
+}

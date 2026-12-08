@@ -92,8 +92,7 @@ class _LibraryTabState extends ConsumerState<LibraryTab>
       (widget.activeSectionListenable == null ||
           widget.activeSectionListenable!.value == widget.sectionIndex);
 
-  bool get _isActive =>
-      !_covered && (_route?.isCurrent ?? true) && _isSelected;
+  bool get _isActive => !_covered && (_route?.isCurrent ?? true) && _isSelected;
 
   bool get _canStartStartupRefresh {
     final lifecycle = WidgetsBinding.instance.lifecycleState;
@@ -344,7 +343,9 @@ class _LibraryTabState extends ConsumerState<LibraryTab>
 
   Future<void> _openBatchMetadataPage() async {
     if (!mounted) return;
-    final remoteSource = ref.read(remoteLibraryControllerProvider).selectedSource;
+    final remoteSource = ref
+        .read(remoteLibraryControllerProvider)
+        .selectedSource;
     await Navigator.of(context).push(
       buildAppPageRoute<void>(
         context: context,
@@ -873,7 +874,9 @@ class _LibraryTabState extends ConsumerState<LibraryTab>
     final listBottomPadding = listBottomInset + 16.0;
 
     final page = ScrollActivityGate(
-      onMetricsChanged: ref.read(libraryCoverUiControllerProvider).viewportChanged,
+      onMetricsChanged: ref
+          .read(libraryCoverUiControllerProvider)
+          .viewportChanged,
       child: PageHeaderInset(
         topInset: listTopPadding,
         child: Stack(
@@ -1096,12 +1099,14 @@ class _LibraryTabState extends ConsumerState<LibraryTab>
                                       selectedSelections.isEmpty ||
                                           !ref.watch(coreRuntimeReadyProvider)
                                       ? null
-                                      : () => addLibraryBatchSelectionsToPlaylist(
-                                          context: context,
-                                          ref: ref,
-                                          selections: selectedSelections,
-                                          exitSelectionMode: _exitSelectionMode,
-                                        ),
+                                      : () =>
+                                            addLibraryBatchSelectionsToPlaylist(
+                                              context: context,
+                                              ref: ref,
+                                              selections: selectedSelections,
+                                              exitSelectionMode:
+                                                  _exitSelectionMode,
+                                            ),
                                   onCompleteMetadata: selectedSelections.isEmpty
                                       ? null
                                       : () =>
@@ -1379,10 +1384,19 @@ class _LibraryTabState extends ConsumerState<LibraryTab>
           final listStateIsInitialized = ref.watch(
             libraryListUiProvider.select((s) => s.isInitialized),
           );
-          final rawSnapshotReady =
-              listStateIsInitialized &&
-              listStateStructureRevision == libraryFacade.structureRevision;
-          final libraryEmpty = libraryFacade.libraryCards.isEmpty;
+          ref.watch(preparedLibraryRevisionProvider);
+          final preparationError = libraryFacade.preparedWorkError;
+          final rawSnapshotReady = libraryFacade.hasPreparedWorkIndex
+              ? libraryFacade.preparedWorkCount > 0 ||
+                    preparationError != null ||
+                    (listStateIsInitialized && libraryFacade.library.isEmpty)
+              : listStateIsInitialized &&
+                    !libraryFacade.supportsPreparedWorkIndex &&
+                    listStateStructureRevision ==
+                        libraryFacade.structureRevision;
+          final libraryEmpty = libraryFacade.hasPreparedWorkIndex
+              ? libraryFacade.preparedWorkNodes.isEmpty
+              : libraryFacade.libraryCards.isEmpty;
           var hasSortedRows = false;
           var sortFailed = false;
           if (_hasWatchedLibrarySort ||
@@ -1412,7 +1426,7 @@ class _LibraryTabState extends ConsumerState<LibraryTab>
                   // Mount the tree for row preparation under the same
                   // skeleton that covered restoration and sorting.
                   holdPlaceholder:
-                      !listStateIsInitialized ||
+                      (!rawSnapshotReady && !hasSortedRows) ||
                       !hasSnapshot ||
                       (hasSortedRows && !projectionAvailable),
                   animatePlaceholder: true,
@@ -1471,9 +1485,13 @@ class _LibraryTabState extends ConsumerState<LibraryTab>
                   )
                 : null;
             final tree = ref.watch(librarySortedTreeUiProvider);
-            final sortingError = ref.watch(
-              librarySortedSnapshotUiProvider.select((state) => state.error),
-            );
+            final sortingError =
+                libraryFacade.preparedWorkError ??
+                ref.watch(
+                  librarySortedSnapshotUiProvider.select(
+                    (state) => state.error,
+                  ),
+                );
             final emptyBody = sortingError == null
                 ? LibraryEmptyState(
                     onImportLibrary: _addLibrary,
@@ -1540,8 +1558,13 @@ class _LibraryTabState extends ConsumerState<LibraryTab>
                       label: i18n.tr('operation_failed_retry'),
                       error: sortingError,
                       retryTooltip: i18n.tr('retry'),
-                      onRetry: () =>
-                          ref.invalidate(librarySortedSnapshotUiProvider),
+                      onRetry: () {
+                        if (libraryFacade.preparedWorkError != null) {
+                          unawaited(_runLibraryPullRefresh());
+                        } else {
+                          ref.invalidate(librarySortedSnapshotUiProvider);
+                        }
+                      },
                     ),
                   ),
                 ),

@@ -7,16 +7,102 @@ import '../../core/media/time_segment_label.dart';
 import '../../features/library/domain/library_entry.dart';
 import '../../features/library/domain/audio_detail_store.dart';
 import '../../features/library/domain/library_persistence_repository.dart';
+import '../../features/library/domain/library_work_index.dart';
+import '../../features/library/domain/library_work_index_store.dart';
 
 class SqliteLibraryRepository
     implements
         LibraryPersistenceRepository,
         LibraryStartupTrackStorage,
+        LibraryWorkIndexStore,
         AudioDetailFastQueryStore {
   SqliteLibraryRepository({required AppDatabase database})
     : _database = database;
 
   final AppDatabase _database;
+
+  @override
+  Future<void> replaceWorkIndex(
+    Iterable<LibraryWorkRecord> works, {
+    Iterable<AudioDetailTarget> removedTargets = const [],
+    void Function()? checkCurrent,
+  }) => _database.replaceLibraryWorkIndex(
+    works.map(_workToRecord),
+    removedTargets: removedTargets.map(
+      (target) => (target.targetType.dbValue, target.targetPath),
+    ),
+    checkCurrent: checkCurrent,
+  );
+
+  @override
+  Future<LibraryWorkRecord?> loadWorkIndex(
+    AudioDetailTarget target, {
+    bool includeEntries = true,
+  }) async {
+    final record = await _database.loadLibraryWorkIndex(
+      target.targetType.dbValue,
+      target.targetPath,
+      includeEntries: includeEntries,
+    );
+    return record == null ? null : _workFromRecord(record);
+  }
+
+  @override
+  Future<List<LibraryWorkRecord>> loadWorkCards({
+    int offset = 0,
+    int? limit,
+  }) async => (await _database.loadLibraryWorkCards(
+    offset: offset,
+    limit: limit,
+  )).map(_workFromRecord).toList(growable: false);
+
+  @override
+  Future<List<LibraryWorkRecord>> loadWorkCardsForTargets(
+    Iterable<AudioDetailTarget> targets,
+  ) async => (await _database.loadLibraryWorkCardsForTargets(
+    targets.map((target) => (target.targetType.dbValue, target.targetPath)),
+  )).map(_workFromRecord).toList(growable: false);
+
+  @override
+  Future<int> countWorkCards() => _database.countLibraryWorkCards();
+
+  @override
+  Future<List<LibraryWorkRecord>> loadWorkIndexes({
+    bool forSearch = false,
+  }) async => (await _database.loadLibraryWorkIndexes(
+    forSearch: forSearch,
+  )).map(_workFromRecord).toList(growable: false);
+
+  @override
+  Future<List<LibraryWorkEntry>> loadWorkDirectory(
+    AudioDetailTarget target, {
+    String parentPath = '',
+  }) async => (await _database.loadLibraryWorkDirectory(
+    target.targetType.dbValue,
+    target.targetPath,
+    parentPath: parentPath,
+  )).map(_workEntryFromRecord).toList(growable: false);
+
+  @override
+  Future<List<LibraryWorkRecord>> loadWorkPreparationStates() async =>
+      (await _database.loadLibraryWorkPreparationStates())
+          .map(_workFromRecord)
+          .toList(growable: false);
+
+  @override
+  Future<void> clearWorkIndex() => _database.clearLibraryWorkIndex();
+
+  @override
+  Future<Map<AudioDetailTarget, List<String>>> loadWorkArtifactPaths() async =>
+      (await _database.loadLibraryWorkArtifactPaths()).map(
+        (target, paths) => MapEntry(
+          AudioDetailTarget(
+            targetType: AudioDetailTargetType.fromDbValue(target.$1)!,
+            targetPath: target.$2,
+          ),
+          paths,
+        ),
+      );
 
   @override
   Future<List<MusicTrack>> loadAllTracks() => _database.loadAllTracks();
@@ -226,6 +312,76 @@ class SqliteLibraryRepository
     newRoot: newRoot,
   );
 }
+
+LibraryWorkIndexRecord _workToRecord(LibraryWorkRecord work) =>
+    LibraryWorkIndexRecord(
+      targetType: work.target.targetType.dbValue,
+      targetPath: work.target.targetPath,
+      sourceRoot: work.sourceRoot,
+      title: work.title,
+      trackCount: work.trackCount,
+      durationMs: work.durationMs,
+      hasSubtitle: work.hasSubtitle,
+      sourceFingerprint: work.sourceFingerprint,
+      coverPath: work.coverPath,
+      thumbnailPath: work.thumbnailPath,
+      preparationVersion: work.preparationVersion,
+      generation: work.generation,
+      entries: [
+        for (final entry in work.entries)
+          LibraryWorkEntryRecord(
+            sourcePath: entry.sourcePath,
+            relativePath: entry.relativePath,
+            parentPath: entry.parentPath,
+            name: entry.name,
+            kind: entry.kind.name,
+            sizeBytes: entry.sizeBytes,
+            modifiedAtMs: entry.modifiedAtMs,
+            sortOrder: entry.sortOrder,
+            thumbnailPath: entry.thumbnailPath,
+            displayPath: entry.displayPath,
+            durationMs: entry.durationMs,
+          ),
+      ],
+    );
+
+LibraryWorkRecord _workFromRecord(LibraryWorkIndexRecord work) =>
+    LibraryWorkRecord(
+      target: AudioDetailTarget(
+        targetType: AudioDetailTargetType.fromDbValue(work.targetType)!,
+        targetPath: work.targetPath,
+      ),
+      sourceRoot: work.sourceRoot,
+      title: work.title,
+      trackCount: work.trackCount,
+      durationMs: work.durationMs,
+      hasSubtitle: work.hasSubtitle,
+      sourceFingerprint: work.sourceFingerprint,
+      coverPath: work.coverPath,
+      thumbnailPath: work.thumbnailPath,
+      preparationVersion: work.preparationVersion,
+      generation: work.generation,
+      entries: work.entries.map(_workEntryFromRecord).toList(growable: false),
+      detail: work.detail == null ? null : _audioDetailFromRecord(work.detail!),
+      firstTrack: work.firstTrack,
+      addedAtMs: work.addedAtMs,
+      lastPlayedAtMs: work.lastPlayedAtMs,
+    );
+
+LibraryWorkEntry _workEntryFromRecord(LibraryWorkEntryRecord entry) =>
+    LibraryWorkEntry(
+      sourcePath: entry.sourcePath,
+      relativePath: entry.relativePath,
+      parentPath: entry.parentPath,
+      name: entry.name,
+      kind: LibraryWorkEntryKind.values.byName(entry.kind),
+      sizeBytes: entry.sizeBytes,
+      modifiedAtMs: entry.modifiedAtMs,
+      sortOrder: entry.sortOrder,
+      thumbnailPath: entry.thumbnailPath,
+      displayPath: entry.displayPath,
+      durationMs: entry.durationMs,
+    );
 
 LibraryEntryRecord _entryToRecord(LibraryEntry entry) => LibraryEntryRecord(
   libraryPath: entry.libraryPath,

@@ -745,6 +745,10 @@ Future<void> _validateRestoreSchema(
     )).map((row) => row['name']).toSet();
     for (final table in requiredTables) {
       final name = table['name']! as String;
+      if (version < 26 &&
+          (name == 'library_work_index' || name == 'library_work_entries')) {
+        continue;
+      }
       if (version < 24 && name == 'sync_listening_history_edits') continue;
       if (version < 22 && name.startsWith('sync_')) continue;
       if (version < 14 && name.startsWith('listening_')) continue;

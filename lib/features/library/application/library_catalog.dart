@@ -103,3 +103,14 @@ abstract interface class LibraryCatalogWriter {
 
 abstract interface class LibraryCatalog
     implements LibraryCatalogReader, LibraryCatalogWriter {}
+
+/// Supported by persistent production catalogs; simple in-memory catalogs do
+/// not need a browse index or a preparation lifecycle.
+abstract interface class LibraryCatalogPreparation {
+  bool get preparesLibraryWorks;
+
+  Future<void> prepareLibraryWorks({
+    bool refreshFiles = false,
+    bool Function()? isActive,
+  });
+}

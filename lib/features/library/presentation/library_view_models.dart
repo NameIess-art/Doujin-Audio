@@ -12,6 +12,65 @@ import '../../../core/media/music_track.dart';
 import '../../../core/media/path_matcher.dart';
 import '../../../core/media/search_query_utils.dart';
 import '../domain/audio_library_category.dart';
+import '../domain/library_work_index.dart';
+
+/// Pages follow the current sorted target order rather than database row order.
+final class LibraryWorkPageCache {
+  LibraryWorkPageCache({
+    required List<AudioDetailTarget> targets,
+    required this.loadPage,
+    this.pageSize = 40,
+    this.maxPages = 6,
+  }) : targets = List.unmodifiable(targets);
+
+  final List<AudioDetailTarget> targets;
+  final Future<List<LibraryWorkRecord>> Function(List<AudioDetailTarget>)
+  loadPage;
+  final int pageSize;
+  final int maxPages;
+  final _pages = <int, Map<AudioDetailTarget, LibraryWorkRecord>>{};
+  final _pending = <int, Future<void>>{};
+  bool _disposed = false;
+
+  int get cachedPageCount => _pages.length;
+
+  LibraryWorkRecord? peek(int index) {
+    final page = index ~/ pageSize;
+    final records = _pages.remove(page);
+    if (records == null) return null;
+    _pages[page] = records;
+    return records[targets[index]];
+  }
+
+  Future<void> prepare(int index) async {
+    if (_disposed || index < 0 || index >= targets.length) return;
+    final page = index ~/ pageSize;
+    if (_pages.containsKey(page)) return;
+    final pending = _pending[page];
+    if (pending != null) return pending;
+    final start = page * pageSize;
+    final end = (start + pageSize).clamp(0, targets.length);
+    final request = loadPage(targets.sublist(start, end)).then((records) {
+      if (_disposed) return;
+      _pages[page] = {for (final record in records) record.target: record};
+      while (_pages.length > maxPages) {
+        _pages.remove(_pages.keys.first);
+      }
+    });
+    _pending[page] = request;
+    try {
+      await request;
+    } finally {
+      if (identical(_pending[page], request)) unawaited(_pending.remove(page));
+    }
+  }
+
+  void dispose() {
+    _disposed = true;
+    _pages.clear();
+    _pending.clear();
+  }
+}
 
 @immutable
 class LibraryHeaderState {

@@ -4,9 +4,11 @@ import 'package:doujin_audio/core/media/audio_detail.dart';
 import 'package:doujin_audio/core/media/music_track.dart';
 import 'package:doujin_audio/core/persistence/app_database.dart';
 import 'package:doujin_audio/features/library/application/library_facade.dart';
+import 'package:doujin_audio/features/library/application/library_prepared_projection.dart';
 import 'package:doujin_audio/features/library/application/library_scan_models.dart';
 import 'package:doujin_audio/features/library/application/library_scanner_isolate.dart';
 import 'package:doujin_audio/features/library/domain/library_entry.dart';
+import 'package:doujin_audio/features/library/domain/library_work_index.dart';
 import 'package:doujin_audio/features/library/presentation/library_view_models.dart';
 import 'package:doujin_audio/infrastructure/sqlite/sqlite_library_repository.dart';
 import 'package:flutter/foundation.dart';
@@ -128,6 +130,85 @@ void main() {
           _report('sqlite_audio_details_read', detailTargets.length, detailsUs);
           _report('first_search', trackCount, firstSearchUs);
           _report('four_new_searches', trackCount, repeatSearchUs);
+          final byWork = <String, List<MusicTrack>>{};
+          for (final track in tracks) {
+            byWork.putIfAbsent(track.groupKey, () => []).add(track);
+          }
+          final write = Stopwatch()..start();
+          await repository.replaceWorkIndex(
+            byWork.entries.map(
+              (work) => LibraryWorkRecord(
+                target: AudioDetailTarget.libraryRootFolder(work.key),
+                sourceRoot: _root,
+                title: work.value.first.groupTitle,
+                trackCount: work.value.length,
+                durationMs: 0,
+                hasSubtitle: false,
+                sourceFingerprint: 'benchmark',
+                entries: [
+                  for (final (index, track) in work.value.indexed)
+                    LibraryWorkEntry(
+                      sourcePath: track.path,
+                      relativePath: track.displayName,
+                      parentPath: '',
+                      name: track.displayName,
+                      kind: LibraryWorkEntryKind.audio,
+                      sortOrder: index,
+                    ),
+                ],
+              ),
+            ),
+          );
+          _report('prepared_index_write', trackCount, [
+            write.elapsedMicroseconds,
+          ]);
+          final firstPages = <int>[];
+          final distantPages = <int>[];
+          final directories = <int>[];
+          final headers = <int>[];
+          final indexedSearch = <int>[];
+          for (var sample = 0; sample < _samples; sample++) {
+            final clock = Stopwatch()..start();
+            final first = await repository.loadWorkCardsForTargets(
+              detailTargets.take(40),
+            );
+            firstPages.add(clock.elapsedMicroseconds);
+            expect(first, hasLength(40));
+            clock.reset();
+            final distant = await repository.loadWorkCardsForTargets(
+              detailTargets.skip(detailTargets.length - 40),
+            );
+            distantPages.add(clock.elapsedMicroseconds);
+            expect(distant, hasLength(40));
+            clock.reset();
+            final directory = await repository.loadWorkDirectory(
+              distant.last.target,
+            );
+            directories.add(clock.elapsedMicroseconds);
+            expect(directory, hasLength(10));
+            clock.reset();
+            final allHeaders = await repository.loadWorkCards();
+            headers.add(clock.elapsedMicroseconds);
+            expect(allHeaders, hasLength(detailTargets.length));
+            clock.reset();
+            final tree = await prepareIndexedLibraryTree(
+              await repository.loadWorkIndexes(forSearch: true),
+            );
+            final index = LibrarySearchIndex();
+            expect(
+              index
+                  .resolve(tree: tree, query: 'Track 0', structureRevision: 1)
+                  .matchCount,
+              workPaths.length,
+            );
+            indexedSearch.add(clock.elapsedMicroseconds);
+            index.dispose();
+          }
+          _report('prepared_first_page', trackCount, firstPages);
+          _report('prepared_distant_page', trackCount, distantPages);
+          _report('prepared_one_directory', trackCount, directories);
+          _report('prepared_startup_headers', trackCount, headers);
+          _report('prepared_search_cold', trackCount, indexedSearch);
         } finally {
           await db.close();
         }

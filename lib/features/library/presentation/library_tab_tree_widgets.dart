@@ -15,6 +15,7 @@ import '../../../core/media/music_track.dart';
 import '../../../core/media/audio_detail.dart';
 import '../../../core/media/search_query_utils.dart';
 import '../domain/library_node.dart';
+import '../application/library_facade.dart';
 import '../../../core/media/path_matcher.dart';
 import '../../../app/theme/app_design_tokens.dart';
 import '../../../core/widgets/app_feedback.dart';
@@ -465,7 +466,9 @@ class _FolderNodeWidgetState extends ConsumerState<LibraryFolderNodeWidget> {
     final Widget content;
     if (isRootFolder) {
       final selection = LibraryBatchSelection.fromNode(folder);
-      final canPlay = !widget.isSelectionMode && selection.firstTrack != null;
+      final canPlay =
+          !widget.isSelectionMode &&
+          (selection.firstTrack != null || folder.totalTrackCount > 0);
       final actions = LibraryLikeCardActions(
         compact: widget.displayMode == WorkLibraryDisplayMode.grid,
         onAdd: canPlay
@@ -575,7 +578,8 @@ class _FolderNodeWidgetState extends ConsumerState<LibraryFolderNodeWidget> {
             );
     } else {
       final canExpand =
-          widget.renderChildrenInline || widget.onFolderExpansionChanged != null;
+          widget.renderChildrenInline ||
+          widget.onFolderExpansionChanged != null;
       content = Theme(
         data: AppEntryInkWell.entryTheme(context).copyWith(
           dividerColor: Colors.transparent,
@@ -836,7 +840,9 @@ class _FolderNodeWidgetState extends ConsumerState<LibraryFolderNodeWidget> {
           : null,
       secondaryLeadingActionIcon: Icons.rate_review_rounded,
       onRemove: () => _removeFolder(context),
-      onWillReveal: isRootFolder ? null : () => _expansionController?.collapse(),
+      onWillReveal: isRootFolder
+          ? null
+          : () => _expansionController?.collapse(),
       child: cardContent,
     );
 
@@ -914,22 +920,34 @@ class _TrackNodeWidget extends ConsumerWidget {
             ));
     // A changed cover path only updates the thumbnail. The shell participates
     // when artwork availability changes the covered/uncovered card layout.
+    final prepared =
+        PreparedLibraryCardScope.forPath(context, track.path) ??
+        library.resolvedPreparedWork(
+          AudioDetailTarget.singleAudioFile(track.path),
+        );
     final useFeaturedSingleCard =
         track.isVideo ||
         (track.isSingle &&
-            ref.watch(
-              libraryCoverForTrackProvider(track.path).select(
-                (state) => hasDisplayableCoverArtwork(
-                  track,
-                  state.value ?? library.resolvedCoverPathForTrack(track),
-                ),
-              ),
-            ));
+            (prepared != null
+                ? prepared.thumbnailPath != null
+                : ref.watch(
+                    libraryCoverForTrackProvider(track.path).select(
+                      (state) => hasDisplayableCoverArtwork(
+                        track,
+                        state.value ?? library.resolvedCoverPathForTrack(track),
+                      ),
+                    ),
+                  )));
     final isAlreadyPlaying = ref.watch(isTrackActiveProvider(track.path));
     const cardShape = LibraryLikeCardMetrics.cardShape;
 
     Future<void> playSingleTrack() async {
-      final succeeded = await playback.playDirect([track]);
+      final tracks = library.hasPreparedWorkIndex
+          ? await library.loadPreparedWorkTracks(
+              AudioDetailTarget.singleAudioFile(track.path),
+            )
+          : [track];
+      final succeeded = await playback.playDirect(tracks);
       if (!context.mounted) return;
       if (!succeeded) {
         showAppSnackBar(

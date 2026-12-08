@@ -521,6 +521,7 @@ ProductionAppRuntime createProductionAppRuntime({
   final asmrMetadataService = AsmrMetadataService(apiService: asmrApiService);
   final libraryFacade = LibraryFacade.create(
     databaseRepository: libraryRepository,
+    workIndexStore: libraryRepository,
     jsonDocumentStore: jsonDocumentStore,
     service: libraryService,
     asmrMetadataService: asmrMetadataService,

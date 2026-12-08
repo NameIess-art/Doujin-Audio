@@ -9,7 +9,7 @@ import 'work_detail_header.dart';
 import 'dart:async';
 import 'dart:math' as math;
 import '../application/library_facade.dart'
-    show AudioDetailRenameException, LibraryFacade;
+    show AudioDetailRenameException, LibraryFacade, LibraryPreparedWorks;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
@@ -54,6 +54,7 @@ import '../application/cover_artwork_cache_service.dart';
 import '../application/work_text_service.dart';
 import '../application/dlsite_metadata_service.dart';
 import '../domain/library_node.dart' show FolderNode, TrackNode;
+import '../domain/library_work_index.dart';
 import 'audio_detail_sheet.dart' show showAudioDetailEditor;
 import 'library_providers.dart';
 import 'library_removal_feedback.dart';
@@ -189,6 +190,9 @@ class _WorkDetailPageState extends ConsumerState<WorkDetailPage>
   AudioDetail? _localDetail;
   StreamSubscription<AudioDetailCacheChange>? _localDetailSubscription;
   FolderNode? _localFolderNode;
+  IndexedLocalWorkDirectory? _indexedLocalDirectory;
+  LibraryWorkRecord? _indexedWork;
+  StreamSubscription<int>? _preparedWorkSubscription;
   List<WorkTextFile> _localTextFiles = const [];
   List<CoverImageReference> _localImageReferences = const [];
   String? _localManualCover;
@@ -265,10 +269,8 @@ class _WorkDetailPageState extends ConsumerState<WorkDetailPage>
       parent: _directoryFade,
       curve: kAppFadeCurve,
     );
-    _directorySlide = AnimationController(
-      vsync: this,
-      value: 1,
-    )..addStatusListener(_handleDirectorySlideStatus);
+    _directorySlide = AnimationController(vsync: this, value: 1)
+      ..addStatusListener(_handleDirectorySlideStatus);
     _directorySlideProgress = CurvedAnimation(
       parent: _directorySlide,
       curve: Curves.easeOutCubic,
@@ -299,11 +301,14 @@ class _WorkDetailPageState extends ConsumerState<WorkDetailPage>
       final library = ref.read(libraryFacadeProvider);
       final folderPath = _localTarget!.targetPath;
       final textService = ref.read(workTextServiceProvider);
-      _localFolderNode = library.resolvedLibraryFolderTree(folderPath);
-      _localTextFiles =
-          textService.resolvedWorkTextFiles(folderPath) ?? const [];
-      _localImageReferences =
-          textService.resolvedWorkImageFiles(folderPath) ?? const [];
+      final prepared = library.resolvedPreparedWork(_localTarget!);
+      if (prepared == null) {
+        _localFolderNode = library.resolvedLibraryFolderTree(folderPath);
+        _localTextFiles =
+            textService.resolvedWorkTextFiles(folderPath) ?? const [];
+        _localImageReferences =
+            textService.resolvedWorkImageFiles(folderPath) ?? const [];
+      }
       _localDetail =
           widget.initialDetail ??
           library.resolvedAudioDetail(_localTarget!) ??
@@ -322,6 +327,25 @@ class _WorkDetailPageState extends ConsumerState<WorkDetailPage>
           setState(() => _localDetail = updated);
         }
       });
+      if (prepared != null) {
+        _usePreparedWork(library, prepared);
+        _preparedWorkSubscription = library.preparedWorkChanges.listen((_) {
+          if (!mounted) return;
+          final updated = library.resolvedPreparedWork(_localTarget!);
+          if (identical(updated, _indexedWork)) return;
+          final request = ++_localLoadRequest;
+          _publishDataUpdate(() {
+            if (updated == null) {
+              _remoteLoadError = StateError(
+                'The prepared work is unavailable.',
+              );
+            } else {
+              _usePreparedWork(library, updated);
+              _remoteLoadError = null;
+            }
+          }, request: request);
+        });
+      }
     } else {
       _activeRemoteWork = widget.remoteWork;
       _remoteDirectory = _activeRemoteWork!.cachedDirectory(ref);
@@ -329,7 +353,15 @@ class _WorkDetailPageState extends ConsumerState<WorkDetailPage>
     }
     _directory = _directoryInput?.resolved;
     final initialRequest = ++_localLoadRequest;
-    if (widget.isLocal && (_localFolderNode == null || _directory == null)) {
+    final indexed = _indexedLocalDirectory != null;
+    if (indexed) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && initialRequest == _localLoadRequest) {
+          unawaited(_prepareDirectory(allowInitialDuringNavigation: true));
+        }
+      });
+    } else if (widget.isLocal &&
+        (_localFolderNode == null || _directory == null)) {
       _loadingInitialTree = true;
       final folderPath = _localTarget!.targetPath;
       WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -345,7 +377,9 @@ class _WorkDetailPageState extends ConsumerState<WorkDetailPage>
       canRun: () => _isPageCurrent,
       commit: () {
         if (!mounted || initialRequest != _localLoadRequest) return;
-        if (widget.isLocal) {
+        if (indexed) {
+          return;
+        } else if (widget.isLocal) {
           if (_localDetail == null) {
             unawaited(_loadLocalData(initial: true));
           } else {
@@ -388,6 +422,12 @@ class _WorkDetailPageState extends ConsumerState<WorkDetailPage>
     final folderPath = target.targetPath;
     final library = ref.read(libraryFacadeProvider);
 
+    if (_indexedLocalDirectory != null ||
+        library.resolvedPreparedWork(target) != null) {
+      await _loadPreparedLocal(request);
+      return;
+    }
+
     if (!_loadingLocal) setState(() => _loadingLocal = true);
 
     try {
@@ -417,6 +457,50 @@ class _WorkDetailPageState extends ConsumerState<WorkDetailPage>
       if (!mounted || request != _localLoadRequest) return;
       _publishDataUpdate(() {
         _loadingLocal = false;
+      }, request: request);
+    }
+  }
+
+  void _usePreparedWork(LibraryFacade library, LibraryWorkRecord work) {
+    final previous = _indexedWork;
+    _indexedWork = work;
+    _localDetail = work.detail ?? AudioDetail.empty(work.target);
+    _localManualCover = work.coverPath ?? work.thumbnailPath;
+    if (previous?.target == work.target &&
+        previous?.generation == work.generation) {
+      return;
+    }
+    _indexedLocalDirectory = IndexedLocalWorkDirectory(
+      work: work,
+      loadEntries: (parent) =>
+          library.loadPreparedWorkDirectory(work.target, parentPath: parent),
+      loadCompleteEntries: () async =>
+          (await library.loadPreparedWork(work.target))?.entries ?? const [],
+      trackForPath: library.trackByPath,
+    );
+    _loadingLocal = false;
+    _loadingInitialTree = false;
+  }
+
+  Future<void> _loadPreparedLocal(int request) async {
+    final library = ref.read(libraryFacadeProvider);
+    try {
+      final work = await library.loadPreparedWork(
+        _localTarget!,
+        includeEntries: false,
+      );
+      if (!mounted || request != _localLoadRequest) return;
+      if (work == null) throw StateError('The prepared work is unavailable.');
+      _publishDataUpdate(() {
+        _usePreparedWork(library, work);
+        _remoteLoadError = null;
+      }, request: request);
+    } catch (error) {
+      if (!mounted || request != _localLoadRequest) return;
+      _publishDataUpdate(() {
+        _loadingLocal = false;
+        _loadingInitialTree = false;
+        _remoteLoadError = error;
       }, request: request);
     }
   }
@@ -567,6 +651,7 @@ class _WorkDetailPageState extends ConsumerState<WorkDetailPage>
 
   Object get _directorySourceKey => widget.isLocal
       ? (
+          _indexedLocalDirectory,
           _localFolderNode,
           _localTextFiles,
           _localImageReferences,
@@ -578,6 +663,7 @@ class _WorkDetailPageState extends ConsumerState<WorkDetailPage>
 
   WorkDirectorySource? get _directoryInput {
     if (!widget.isLocal) return _remoteDirectory;
+    if (_indexedLocalDirectory case final source?) return source;
     // Wait for a real source instead of computing an empty intermediate tree.
     if ((_loadingLocal || _loadingInitialTree) &&
         _localFolderNode == null &&
@@ -716,6 +802,7 @@ class _WorkDetailPageState extends ConsumerState<WorkDetailPage>
     UiInteractionCoordinator.instance.cancelCommit(_entriesCommitKey);
     _pendingDataUpdates.clear();
     unawaited(_localDetailSubscription?.cancel());
+    unawaited(_preparedWorkSubscription?.cancel());
     _scrollController.dispose();
     _directoryOpacity.dispose();
     _directoryFade.dispose();
@@ -790,7 +877,7 @@ class _WorkDetailPageState extends ConsumerState<WorkDetailPage>
     key: const ValueKey('work_detail_entries_skeleton'),
     child: FileTreeSkeleton(
       viewportHeight: viewportHeight,
-      rowPadding: const EdgeInsets.only(left: 8, right: 12),
+      rowPadding: const EdgeInsets.only(left: 12, right: 12),
       leadingGap: 14,
     ),
   );
@@ -865,7 +952,7 @@ class _WorkDetailPageState extends ConsumerState<WorkDetailPage>
 
   void _switchDirectory(List<String> nextPath) {
     if (listEquals(nextPath, _currentPathSegments)) return;
-    final source = _remoteDirectory;
+    final source = _directoryInput;
     final browsable = source is BrowsableWorkDirectory;
     final incoming = browsable ? source.atPath(nextPath).resolved : null;
     _retireEntryLoadBatches();
@@ -960,7 +1047,8 @@ class _WorkDetailPageState extends ConsumerState<WorkDetailPage>
     if (library != null) {
       ref.watch(
         libraryStateProvider.select(
-          (state) => state.value?.structureRevision ?? library.structureRevision,
+          (state) =>
+              state.value?.structureRevision ?? library.structureRevision,
         ),
       );
     }
@@ -1013,7 +1101,8 @@ class _WorkDetailPageState extends ConsumerState<WorkDetailPage>
         indices,
         isVisible: isVisible,
         sourceIsCurrent: () =>
-            _entriesKey == key && library.structureRevision == structureRevision,
+            _entriesKey == key &&
+            library.structureRevision == structureRevision,
       );
       _findEntryIndex = null;
       return _currentEntries = const [];
@@ -1040,6 +1129,7 @@ class _WorkDetailPageState extends ConsumerState<WorkDetailPage>
     if (hidden.isNotEmpty && hidden.contains(libraryRemovalKey(removalPath))) {
       return false;
     }
+    if (_indexedLocalDirectory != null) return true;
     if (entry.track != null) return library.trackByPath(removalPath) != null;
     final root = library.libraryRootForPath(removalPath);
     if (root != null) {
@@ -1153,11 +1243,23 @@ class _WorkDetailPageState extends ConsumerState<WorkDetailPage>
     setState(() => _localManualCover = imagePath);
   }
 
-  List<MusicTrack> _collectPlayableLocalTracks() {
+  Future<List<MusicTrack>> _collectPlayableLocalTracks() async {
     if (!widget.isLocal) return const [];
     final library = ref.read(libraryFacadeProvider);
     final removals = ref.read(undoableRemovalStateProvider);
     final tree = _localFolderNode;
+    if (_indexedLocalDirectory != null) {
+      final tracks = await library.loadPreparedWorkTracks(_localTarget!);
+      return tracks
+          .where(
+            (track) => !removals.hiddenKeys.any(
+              (key) =>
+                  key.namespace == 'library' &&
+                  PathMatcher.isWithinOrEqual(track.path, key.id),
+            ),
+          )
+          .toList(growable: false);
+    }
     if (tree == null) return const [];
     final hiddenFolderTracks = <String>{};
     void collectHiddenFolders(FolderNode folder) {
@@ -1189,8 +1291,8 @@ class _WorkDetailPageState extends ConsumerState<WorkDetailPage>
       final library = ref.read(libraryFacadeProvider);
       final removals = ref.read(undoableRemovalStateProvider);
       final tree = _localFolderNode;
-      final tracks = tree != null
-          ? _collectPlayableLocalTracks()
+      final tracks = tree != null || _indexedLocalDirectory != null
+          ? await _collectPlayableLocalTracks()
           : [item.track!]
                 .where(
                   (track) =>
@@ -1237,7 +1339,16 @@ class _WorkDetailPageState extends ConsumerState<WorkDetailPage>
           final added = widget.isLocal && item.track != null
               ? await ref
                     .read(playbackFacadeProvider)
-                    .addTrackToPlaylist(item.track!)
+                    .addTrackToPlaylist(
+                      _indexedLocalDirectory == null
+                          ? item.track!
+                          : (await ref
+                                    .read(libraryFacadeProvider)
+                                    .loadPreparedWorkTracks(_localTarget!))
+                                .firstWhere(
+                                  (track) => track.path == item.track!.path,
+                                ),
+                    )
               : await _activeRemoteWork!.addToPlaylist(ref, item);
           if (mounted) {
             showAppSnackBar(
@@ -1291,14 +1402,16 @@ class _WorkDetailPageState extends ConsumerState<WorkDetailPage>
         case WorkEntryAction.openContainingFolder:
           if (widget.isLocal &&
               defaultTargetPlatform == TargetPlatform.windows) {
-            final sourcePath = item.type == WorkEntryType.image
-                ? ref
-                      .read(workTextServiceProvider)
-                      .sourcePathForWorkImage(
-                        _localTarget!.targetPath,
-                        item.fullPathOrUrl,
-                      )
-                : item.fullPathOrUrl;
+            final sourcePath =
+                item.imageItem?.sourcePath ??
+                (item.type == WorkEntryType.image
+                    ? ref
+                          .read(workTextServiceProvider)
+                          .sourcePathForWorkImage(
+                            _localTarget!.targetPath,
+                            item.fullPathOrUrl,
+                          )
+                    : item.fullPathOrUrl);
             await openLocalContainingFolder(context, ref, sourcePath);
           }
         case WorkEntryAction.copy:
@@ -1318,14 +1431,16 @@ class _WorkDetailPageState extends ConsumerState<WorkDetailPage>
   Future<void> _renameLocalEntry(WorkEntryItem item) async {
     if (!widget.isLocal || item.fullPathOrUrl.isEmpty) return;
     final i18n = ref.read(appLanguageProviderInstanceProvider);
-    final sourcePath = item.type == WorkEntryType.image
-        ? ref
-              .read(workTextServiceProvider)
-              .sourcePathForWorkImage(
-                _localTarget!.targetPath,
-                item.fullPathOrUrl,
-              )
-        : item.fullPathOrUrl;
+    final sourcePath =
+        item.imageItem?.sourcePath ??
+        (item.type == WorkEntryType.image
+            ? ref
+                  .read(workTextServiceProvider)
+                  .sourcePathForWorkImage(
+                    _localTarget!.targetPath,
+                    item.fullPathOrUrl,
+                  )
+            : item.fullPathOrUrl);
     final name = PathDisplay.fileName(
       sourcePath,
       withoutExtension: item.type != WorkEntryType.folder,
@@ -1439,7 +1554,7 @@ class _WorkDetailPageState extends ConsumerState<WorkDetailPage>
   }
 
   Widget _buildRemoteViewer(Widget Function(WorkDirectorySnapshot?) viewer) {
-    final source = _remoteDirectory;
+    final source = _directoryInput;
     final initial = _directory;
     return source is BrowsableWorkDirectory
         ? FutureBuilder<WorkDirectorySnapshot>(
@@ -1471,7 +1586,7 @@ class _WorkDetailPageState extends ConsumerState<WorkDetailPage>
     await Navigator.of(context).push<void>(
       buildAppPageRoute(
         context: context,
-        child: widget.isLocal
+        child: widget.isLocal && _indexedLocalDirectory == null
             ? viewer(
                 _localTextFiles
                     .where((file) => !file.isSubtitle)
@@ -1524,6 +1639,10 @@ class _WorkDetailPageState extends ConsumerState<WorkDetailPage>
     final Widget page;
     if (folderPath == null) {
       page = _buildRemoteViewer((data) => viewer(data?.images ?? const []));
+    } else if (_indexedLocalDirectory != null) {
+      page = _buildRemoteViewer(
+        (data) => viewer(data?.images ?? const [], _localManualCover),
+      );
     } else {
       final images = _directory?.images ?? const <WorkImageItem>[];
       final library = ref.read(libraryFacadeProvider);
@@ -1599,7 +1718,9 @@ class _WorkDetailPageState extends ConsumerState<WorkDetailPage>
       }
       final target = _localTarget!;
       final List<MusicTrack> tracks;
-      if (target.targetType == AudioDetailTargetType.singleAudioFile) {
+      if (_indexedLocalDirectory != null) {
+        tracks = await _collectPlayableLocalTracks();
+      } else if (target.targetType == AudioDetailTargetType.singleAudioFile) {
         final track = ref
             .read(libraryFacadeProvider)
             .trackByPath(target.targetPath);
@@ -1608,7 +1729,7 @@ class _WorkDetailPageState extends ConsumerState<WorkDetailPage>
             .isHidden(libraryRemovalKey(target.targetPath));
         tracks = [if (track != null && !hidden) track];
       } else {
-        tracks = _collectPlayableLocalTracks();
+        tracks = await _collectPlayableLocalTracks();
       }
       if (tracks.isEmpty ||
           !await ref.read(playbackFacadeProvider).playDirect(tracks)) {
@@ -1789,9 +1910,7 @@ class _WorkDetailPageState extends ConsumerState<WorkDetailPage>
           itemBuilder: (site) {
             final uri = site.uri;
             return UnifiedMenuEntry.action(
-              value: uri == null
-                  ? null
-                  : () => openWorkWebsite(context, uri),
+              value: uri == null ? null : () => openWorkWebsite(context, uri),
               enabled: uri != null,
               icon: uri == null ? null : Icons.language_rounded,
               label: site.label,
@@ -2009,7 +2128,7 @@ class _WorkDetailPageState extends ConsumerState<WorkDetailPage>
         ? 16.0
         : 8.0;
     return SliverPadding(
-      padding: EdgeInsetsDirectional.fromSTEB(8, 4, directoryEndPadding, 4),
+      padding: EdgeInsetsDirectional.fromSTEB(4, 4, directoryEndPadding, 4),
       sliver: Theme(
         data: AppEntryInkWell.entryTheme(context),
         child: SliverList(
@@ -2044,10 +2163,10 @@ class _WorkDetailPageState extends ConsumerState<WorkDetailPage>
               }
               final id = item.id;
               final menus = interactive
-                  ? entryMenus.putIfAbsent(
-                      (item.type, removalLabel),
-                      () => _entryMenuItems(item.type, removalLabel),
-                    )
+                  ? entryMenus.putIfAbsent((
+                      item.type,
+                      removalLabel,
+                    ), () => _entryMenuItems(item.type, removalLabel))
                   : const <UnifiedMenuEntry<WorkEntryAction>>[];
               final onAction = interactive
                   ? (WorkEntryAction action) => _handleEntryAction(item, action)
@@ -2139,7 +2258,7 @@ class _WorkDetailPageState extends ConsumerState<WorkDetailPage>
       );
       displayRj = detail?.rjCode ?? '';
       displayCircle = detail?.circleName ?? '';
-      hasSubtitle = _directory?.hasSubtitle;
+      hasSubtitle = _indexedWork?.hasSubtitle ?? _directory?.hasSubtitle;
       displayVoiceActors = detail?.voiceActors ?? const [];
       displayTags = detail?.tags ?? const [];
       coverPath = _localManualCover ?? detail?.cardCoverPath;
@@ -2241,8 +2360,7 @@ class _WorkDetailPageState extends ConsumerState<WorkDetailPage>
     ) {
       // Include the safe area in the 4:3 cover and cap its height to keep the
       // metadata and directory accessible in wide or compact-height panes.
-      final compactViewport =
-          viewportHeight.isFinite && viewportHeight < 680.0;
+      final compactViewport = viewportHeight.isFinite && viewportHeight < 680.0;
       final coverHeightCap = compactViewport
           ? math.min(380.0, viewportHeight * 0.42)
           : 380.0;
@@ -2423,12 +2541,17 @@ class _WorkDetailPageState extends ConsumerState<WorkDetailPage>
                       padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
                       child: OperationStatusBanner(
                         key: const ValueKey('work_detail_directory_error'),
-                        label: (remote ?? _activeRemoteWork!)
-                            .directoryErrorLabel(i18n, error),
+                        label: widget.isLocal
+                            ? i18n.tr('operation_failed_retry')
+                            : (remote ?? _activeRemoteWork!)
+                                  .directoryErrorLabel(i18n, error),
                         error: error,
                         retryTooltip: i18n.tr('retry'),
                         onRetry: () {
-                          if (_remoteDirectory is BrowsableWorkDirectory &&
+                          if (widget.isLocal) {
+                            unawaited(_loadLocalData(refresh: true));
+                          } else if (_remoteDirectory
+                                  is BrowsableWorkDirectory &&
                               _currentPathSegments.isNotEmpty) {
                             setState(() => _remoteLoadError = null);
                             unawaited(_prepareDirectory());
@@ -2442,11 +2565,9 @@ class _WorkDetailPageState extends ConsumerState<WorkDetailPage>
                 if (isLoading)
                   SliverPadding(
                     padding: EdgeInsetsDirectional.fromSTEB(
-                      8,
                       4,
-                      defaultTargetPlatform == TargetPlatform.windows
-                          ? 16
-                          : 8,
+                      4,
+                      defaultTargetPlatform == TargetPlatform.windows ? 16 : 8,
                       4,
                     ),
                     sliver: SliverLayoutBuilder(
@@ -2494,7 +2615,8 @@ class _WorkDetailPageState extends ConsumerState<WorkDetailPage>
                           ? null
                           : _buildDirectorySliver(
                               entries: _outgoingDirectory!.entries,
-                              findEntryIndex: _outgoingDirectory!.findEntryIndex,
+                              findEntryIndex:
+                                  _outgoingDirectory!.findEntryIndex,
                               hasError: _outgoingDirectory!.hasError,
                               cs: cs,
                               emptyFolderLabel: i18n.tr('empty_folder'),
@@ -2568,114 +2690,121 @@ class _WorkDetailPageState extends ConsumerState<WorkDetailPage>
         }
       },
       child: Scaffold(
-      backgroundColor: Colors.transparent,
-      body: PageHeaderInset(
-        topInset: AppPageHeaderMetrics.contentTopInset(context),
-        child: Stack(
-          children: [
-            AppPageContentTransition(
-            backgroundColor: cs.surface,
-            child: ScrollActivityGate(
-              onMetricsChanged: ref
-                  .read(libraryCoverUiControllerProvider)
-                  .viewportChanged,
-              child: LayoutBuilder(
-                builder: (context, constraints) => Consumer(
-                  builder: (context, ref, _) => buildBody(
-                    context,
-                    ref,
-                    constraints.maxWidth,
-                    constraints.maxHeight,
+        backgroundColor: Colors.transparent,
+        body: PageHeaderInset(
+          topInset: AppPageHeaderMetrics.contentTopInset(context),
+          child: Stack(
+            children: [
+              AppPageContentTransition(
+                backgroundColor: cs.surface,
+                child: ScrollActivityGate(
+                  onMetricsChanged: ref
+                      .read(libraryCoverUiControllerProvider)
+                      .viewportChanged,
+                  child: LayoutBuilder(
+                    builder: (context, constraints) => Consumer(
+                      builder: (context, ref, _) => buildBody(
+                        context,
+                        ref,
+                        constraints.maxWidth,
+                        constraints.maxHeight,
+                      ),
+                    ),
                   ),
                 ),
               ),
-            ),
-          ),
-          Positioned(
-            top: 0,
-            left: 0,
-            right: 0,
-            child: TopPageHeader(
-              key: const ValueKey('work_detail_page_header'),
-              showFadeMask: false,
-              titleWidget: const SizedBox.shrink(),
-              leading: AppOverlayIconButton(
-                buttonKey: const ValueKey<String>('work_detail_back_button'),
-                icon: const Icon(Icons.chevron_left_rounded),
-                onPressed: () => Navigator.of(context).maybePop(),
-                tooltip: MaterialLocalizations.of(context).backButtonTooltip,
-              ),
-              trailing: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  if (remote != null &&
-                      remote is! OnlineCatalogWorkDetail) ...[
-                    AppOverlayIconButton(
-                      buttonKey: const ValueKey<String>(
-                        'asmr_work_detail_download',
-                      ),
-                      onPressed: () => remote.download(context),
-                      tooltip: i18n.tr('download'),
-                      icon: const Icon(Icons.download_rounded, size: 20),
+              Positioned(
+                top: 0,
+                left: 0,
+                right: 0,
+                child: TopPageHeader(
+                  key: const ValueKey('work_detail_page_header'),
+                  showFadeMask: false,
+                  titleWidget: const SizedBox.shrink(),
+                  leading: AppOverlayIconButton(
+                    buttonKey: const ValueKey<String>(
+                      'work_detail_back_button',
                     ),
-                    const SizedBox(width: 6),
-                  ],
-                  if (remote?.supportsEditInfo ?? false) ...[
-                    AppOverlayIconButton(
-                      buttonKey: const ValueKey<String>('work_detail_edit'),
-                      onPressed: () =>
-                          unawaited(_handleRemoteEdit(remote!)),
-                      tooltip: i18n.tr('edit'),
-                      icon: const Icon(Icons.edit_rounded, size: 20),
-                    ),
-                    const SizedBox(width: 6),
-                  ] else if (remote != null) ...[
-                    Semantics(
-                      toggled: _showDlsiteMetadata,
-                      child: AppOverlayIconButton(
-                        buttonKey: const ValueKey('work_detail_dlsite'),
-                        onPressed: _loadingDlsiteMetadata || !hasDlsiteRj
-                            ? null
-                            : _toggleDlsiteMetadata,
-                        tooltip: i18n.tr(dlsiteTooltip),
-                        icon: _loadingDlsiteMetadata
-                            ? const SizedBox.square(
-                                dimension: 20,
-                                child: CircularProgressIndicator(
-                                  key: ValueKey('work_detail_dlsite_loading'),
-                                  strokeWidth: 2,
-                                ),
-                              )
-                            : _showDlsiteMetadata
-                            ? const Icon(
-                                Icons.undo_rounded,
-                                key: ValueKey('work_detail_dlsite_revert'),
-                                size: 20,
-                              )
-                            : Builder(
-                                builder: (context) => Text(
-                                  'DL',
-                                  style: TextStyle(
-                                    color: IconTheme.of(context).color,
-                                    fontSize: 15,
-                                    fontWeight: FontWeight.bold,
-                                    shadows: AppOverlayIconButton.iconShadows,
+                    icon: const Icon(Icons.chevron_left_rounded),
+                    onPressed: () => Navigator.of(context).maybePop(),
+                    tooltip: MaterialLocalizations.of(
+                      context,
+                    ).backButtonTooltip,
+                  ),
+                  trailing: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      if (remote != null &&
+                          remote is! OnlineCatalogWorkDetail) ...[
+                        AppOverlayIconButton(
+                          buttonKey: const ValueKey<String>(
+                            'asmr_work_detail_download',
+                          ),
+                          onPressed: () => remote.download(context),
+                          tooltip: i18n.tr('download'),
+                          icon: const Icon(Icons.download_rounded, size: 20),
+                        ),
+                        const SizedBox(width: 6),
+                      ],
+                      if (remote?.supportsEditInfo ?? false) ...[
+                        AppOverlayIconButton(
+                          buttonKey: const ValueKey<String>('work_detail_edit'),
+                          onPressed: () =>
+                              unawaited(_handleRemoteEdit(remote!)),
+                          tooltip: i18n.tr('edit'),
+                          icon: const Icon(Icons.edit_rounded, size: 20),
+                        ),
+                        const SizedBox(width: 6),
+                      ] else if (remote != null) ...[
+                        Semantics(
+                          toggled: _showDlsiteMetadata,
+                          child: AppOverlayIconButton(
+                            buttonKey: const ValueKey('work_detail_dlsite'),
+                            onPressed: _loadingDlsiteMetadata || !hasDlsiteRj
+                                ? null
+                                : _toggleDlsiteMetadata,
+                            tooltip: i18n.tr(dlsiteTooltip),
+                            icon: _loadingDlsiteMetadata
+                                ? const SizedBox.square(
+                                    dimension: 20,
+                                    child: CircularProgressIndicator(
+                                      key: ValueKey(
+                                        'work_detail_dlsite_loading',
+                                      ),
+                                      strokeWidth: 2,
+                                    ),
+                                  )
+                                : _showDlsiteMetadata
+                                ? const Icon(
+                                    Icons.undo_rounded,
+                                    key: ValueKey('work_detail_dlsite_revert'),
+                                    size: 20,
+                                  )
+                                : Builder(
+                                    builder: (context) => Text(
+                                      'DL',
+                                      style: TextStyle(
+                                        color: IconTheme.of(context).color,
+                                        fontSize: 15,
+                                        fontWeight: FontWeight.bold,
+                                        shadows:
+                                            AppOverlayIconButton.iconShadows,
+                                      ),
+                                    ),
                                   ),
-                                ),
-                              ),
-                      ),
-                    ),
-                    const SizedBox(width: 6),
-                  ],
-                  const WorkPageTranslationButton(overlay: true),
-                ],
+                          ),
+                        ),
+                        const SizedBox(width: 6),
+                      ],
+                      const WorkPageTranslationButton(overlay: true),
+                    ],
+                  ),
+                ),
               ),
-            ),
+            ],
           ),
-        ],
+        ),
       ),
-      ),
-    ),
     );
   }
 
@@ -2772,6 +2901,17 @@ class _WorkDetailPageState extends ConsumerState<WorkDetailPage>
           );
         },
       );
+    } else if (widget.isLocal && _indexedWork != null) {
+      final path = _indexedWork!.thumbnailPath;
+      return AsyncLocalCoverImage(
+        future: SynchronousFuture<String?>(path),
+        initialPath: path,
+        requestKey: (_indexedWork!.target, _indexedWork!.generation),
+        cacheWidth: headerCacheWidth,
+        useDefaultCacheWidth: false,
+        fit: BoxFit.cover,
+        alignment: const Alignment(0, -0.25),
+      );
     } else if (widget.isLocal) {
       final library = ref.read(libraryFacadeProvider);
       final cache = library.coverArtworkCacheService;
@@ -2797,7 +2937,10 @@ class _WorkDetailPageState extends ConsumerState<WorkDetailPage>
             final request = _localLoadRequest;
             final path = await ref
                 .read(libraryCoverUiControllerProvider)
-                .deferredFolderCover(_localTarget!.targetPath, context: context);
+                .deferredFolderCover(
+                  _localTarget!.targetPath,
+                  context: context,
+                );
             if (mounted &&
                 request == _localLoadRequest &&
                 _localManualCover != path) {

@@ -1,9 +1,11 @@
 import 'asmr_download_format.dart';
 import 'asmr_providers.dart';
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../library/presentation/work_image_entry_thumbnail.dart';
 import '../../settings/presentation/settings_providers.dart';
 
 import '../../../app/localization/app_language_provider.dart';
@@ -784,12 +786,25 @@ class _AsmrDownloadDetailsFileTile extends ConsumerWidget {
         state.fraction ??
         (total > 0 ? (downloaded / total).clamp(0.0, 1.0) : 0.0);
 
+    final rowHeight = FileTreeRow.layoutHeight(
+      context,
+      minHeight: 52,
+      reserveSubtitleSpace: true,
+    );
+    final thumbnailInset = math.max(
+      6.0,
+      (rowHeight - WorkImageEntryThumbnail.size) / 2,
+    );
     return FileTreeRow(
       title: state.outputName,
       titleColor: isFileFailed && !isManualRetrying ? cs.error : null,
       minHeight: 52,
       depth: depth,
-      leading: asmrDownloadFileLeading(context, node),
+      horizontalPadding: thumbnailInset,
+      leading: SizedBox(
+        width: WorkImageEntryThumbnail.size,
+        child: Center(child: asmrDownloadFileLeading(context, node)),
+      ),
       subtitleWidget: Row(
         children: [
           Expanded(

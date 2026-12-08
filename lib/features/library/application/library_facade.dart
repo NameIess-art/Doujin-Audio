@@ -33,6 +33,12 @@ import '../domain/library_node.dart';
 import '../domain/library_entry.dart';
 import '../domain/library_persistence_repository.dart';
 import 'library_state_models.dart';
+import 'library_work_index_coordinator.dart';
+import 'library_work_preparation_service.dart';
+import 'work_text_service.dart';
+import 'library_prepared_projection.dart';
+import '../domain/library_work_index.dart';
+import '../domain/library_work_index_store.dart';
 
 export 'library_mutation_coordinator.dart'
     show
@@ -40,8 +46,14 @@ export 'library_mutation_coordinator.dart'
         AudioDetailRenameResult,
         LibraryRemovalKind;
 
+part 'library_facade_work_index.dart';
+
 /// Coordinates library services while mutable state stays in [LibraryService].
-final class LibraryFacade implements LibraryCatalog, PlaybackLibraryCatalog {
+final class LibraryFacade
+    implements
+        LibraryCatalog,
+        PlaybackLibraryCatalog,
+        LibraryCatalogPreparation {
   LibraryFacade({
     required this.databaseRepository,
     required this.detailCacheService,
@@ -50,10 +62,12 @@ final class LibraryFacade implements LibraryCatalog, PlaybackLibraryCatalog {
     this.japaneseMetadataService,
     required LibraryService service,
     required this.snapshotCacheService,
+    LibraryWorkIndexStore? workIndexStore,
     LibraryEntryEditorService? entryEditorService,
     CoverArtworkCacheService? coverArtworkCacheService,
     FileCachePlatformGateway? fileCacheGateway,
   }) : _service = service,
+       _workIndexStore = workIndexStore,
        entryEditorService = entryEditorService ?? LibraryEntryEditorService(),
        _coverArtworkCacheService = coverArtworkCacheService,
        _fileCacheGateway =
@@ -70,6 +84,7 @@ final class LibraryFacade implements LibraryCatalog, PlaybackLibraryCatalog {
     LibraryMetadataSource? japaneseMetadataService,
     LibraryService? service,
     LibrarySnapshotCacheService? snapshotCacheService,
+    LibraryWorkIndexStore? workIndexStore,
     LibraryEntryEditorService? entryEditorService,
     CoverArtworkCacheService? coverArtworkCacheService,
     FileCachePlatformGateway? fileCacheGateway,
@@ -101,6 +116,7 @@ final class LibraryFacade implements LibraryCatalog, PlaybackLibraryCatalog {
       asmrMetadataService: asmrMetadataService,
       japaneseMetadataService: japaneseMetadataService,
       service: resolvedService,
+      workIndexStore: workIndexStore,
       snapshotCacheService:
           snapshotCacheService ??
           LibrarySnapshotCacheService(
@@ -114,6 +130,7 @@ final class LibraryFacade implements LibraryCatalog, PlaybackLibraryCatalog {
   }
 
   final LibraryPersistenceRepository databaseRepository;
+  final LibraryWorkIndexStore? _workIndexStore;
   final AudioDetailCacheService detailCacheService;
   final DlsiteMetadataService metadataService;
   final LibraryMetadataSource? asmrMetadataService;
@@ -165,6 +182,19 @@ final class LibraryFacade implements LibraryCatalog, PlaybackLibraryCatalog {
   CoverArtworkCacheService? _coverArtworkCacheService;
   bool _disposed = false;
   Future<void>? _loadFuture;
+  LibraryWorkIndexCoordinator? _workIndex;
+  StreamSubscription<AudioDetailCacheChange>? _workDetailSubscription;
+  WorkTextService? _preparationTexts;
+  int _observedWorkStructure = -1;
+  bool _preparingWorks = false;
+  final _preparedChanges = StreamController<int>.broadcast();
+  StreamSubscription<int>? _workIndexSubscription;
+  List<LibraryWorkRecord>? _preparedNodeHeaders;
+  List<LibraryNode> _preparedNodes = const [];
+  Future<List<LibraryNode>>? _preparedTree;
+  int _preparedTreeRevision = -1;
+  AudioLibraryCategorySnapshot? _preparedCategory;
+  (int, int, int)? _preparedCategoryRevision;
   int _scanOperationGeneration = 0;
   Completer<void>? _scanCompletion;
   Completer<void>? _pathMutationCompletion;
@@ -237,8 +267,9 @@ final class LibraryFacade implements LibraryCatalog, PlaybackLibraryCatalog {
   int get scanDuplicateCount => _service.scanDuplicateCount;
   @override
   int get scanFailureCount => _service.scanFailureCount;
-  AudioLibraryCategorySnapshot? get categorySnapshot =>
-      snapshotCacheService.categorySnapshotSync;
+  AudioLibraryCategorySnapshot? get categorySnapshot => hasPreparedWorkIndex
+      ? _preparedCategorySnapshot()
+      : snapshotCacheService.categorySnapshotSync;
 
   Future<List<MusicTrack>> loadPlaybackStartupTracks(Set<String> paths) =>
       _persistenceCoordinator.loadPlaybackStartupTracks(paths);
@@ -256,7 +287,10 @@ final class LibraryFacade implements LibraryCatalog, PlaybackLibraryCatalog {
 
   Future<void> _loadPersistedState() async {
     final generation = ++_service.libraryDerivedGeneration;
-    final persisted = await _persistenceCoordinator.load();
+    final (persisted, _) = await (
+      _persistenceCoordinator.load(),
+      _restoreWorkIndex(),
+    ).wait;
     if (_disposed || generation != _service.libraryDerivedGeneration) return;
 
     _service
@@ -277,12 +311,14 @@ final class LibraryFacade implements LibraryCatalog, PlaybackLibraryCatalog {
     _catalogWrites.applyDerivedSnapshot(persisted.derived);
     // Startup caches shallow cards; nested trees stay lazy until requested.
     _syncStateSlice(isInitialized: true);
+    _scheduleInitialWorkPreparation();
   }
 
   Future<void> prepareForPersistedStateReset() async {
     _metadataCoordinator.prepareForReset();
     cancelScan();
     await waitForScanAvailability();
+    await _workIndex?.reset();
     await _startupMaintenanceCoordinator.cancelAndWait();
     await _catalogWrites.flushPendingBatches();
     await _persistenceCoordinator.prepareForReset();
@@ -294,6 +330,7 @@ final class LibraryFacade implements LibraryCatalog, PlaybackLibraryCatalog {
     await _catalogWrites.flushPendingBatches();
     await _persistenceCoordinator.flush();
     await detailCacheService.waitForPendingOperations();
+    await _workIndex?.flush();
   }
 
   Future<void> resetPersistedState() async {
@@ -337,6 +374,7 @@ final class LibraryFacade implements LibraryCatalog, PlaybackLibraryCatalog {
   }
 
   Future<List<LibraryNode>> loadLibraryTree() async {
+    if (hasPreparedWorkIndex) return _loadPreparedTree();
     final snapshot = await snapshotCacheService.treeSnapshot(
       onCommitted: _syncStateSlice,
     );
@@ -355,13 +393,20 @@ final class LibraryFacade implements LibraryCatalog, PlaybackLibraryCatalog {
   Future<AudioLibraryCategorySnapshot> audioLibraryCategorySnapshot({
     void Function()? onCommitted,
     bool Function()? isActive,
-  }) => snapshotCacheService.categorySnapshot(
-    isActive: isActive,
-    onCommitted: () {
-      _syncStateSlice();
+  }) async {
+    if (hasPreparedWorkIndex) {
+      final snapshot = _preparedCategorySnapshot();
       onCommitted?.call();
-    },
-  );
+      return snapshot;
+    }
+    return snapshotCacheService.categorySnapshot(
+      isActive: isActive,
+      onCommitted: () {
+        _syncStateSlice();
+        onCommitted?.call();
+      },
+    );
+  }
 
   Future<AudioDetailLoadResult> loadAudioDetail(
     AudioDetailTarget target, {
@@ -434,6 +479,41 @@ final class LibraryFacade implements LibraryCatalog, PlaybackLibraryCatalog {
     waitForIdle: () => _waitForContinuousUiIdle(Duration.zero, () => _disposed),
   );
 
+  @override
+  bool get preparesLibraryWorks => supportsPreparedWorkIndex;
+
+  @override
+  Future<void> prepareLibraryWorks({
+    bool refreshFiles = false,
+    bool Function()? isActive,
+  }) async {
+    if (_workIndex == null || _coverArtworkCacheService == null) return;
+    await _startupMaintenanceCoordinator.cancelAndWait();
+    await scanIdle;
+    if (_disposed || !(isActive?.call() ?? true)) return;
+    final generation = tryBeginScan(source: 'prepare_library');
+    if (generation == 0) {
+      throw StateError('Library preparation requires the catalog scan lease.');
+    }
+    bool current() =>
+        isScanGenerationActive(generation) && (isActive?.call() ?? true);
+    _preparingWorks = true;
+    try {
+      setScanProgress(stage: FolderScanStage.preparingWorks);
+      await _metadataCoordinator.backfillMissingDurations(
+        waitForIdle: () async => current(),
+      );
+      if (!current()) throw const AudioDetailOperationCancelled();
+      await _refreshPreparedWorks(
+        refreshFiles: refreshFiles,
+        isActive: current,
+      );
+    } finally {
+      _preparingWorks = false;
+      finishScan(generation);
+    }
+  }
+
   Future<Duration?> calculateMissingLibraryDuration(
     String targetPath, {
     Future<Duration?> Function(String path)? durationReader,
@@ -466,7 +546,8 @@ final class LibraryFacade implements LibraryCatalog, PlaybackLibraryCatalog {
   );
 
   AudioDetail? resolvedAudioDetail(AudioDetailTarget target) =>
-      _metadataCoordinator.resolvedDetail(target);
+      _metadataCoordinator.resolvedDetail(target) ??
+      resolvedPreparedWork(target)?.detail;
 
   @override
   MusicTrack? trackByPath(String trackPath) => _service.trackByPath(trackPath);
@@ -484,6 +565,12 @@ final class LibraryFacade implements LibraryCatalog, PlaybackLibraryCatalog {
       lastPlayedAt: updatePlayedAt ? now : track.lastPlayedAt,
     );
     _replaceTrackInIndexes(updated);
+    if (updatePlayedAt) {
+      _workIndex?.updatePlaybackTime(
+        audioDetailTargetForTrack(updated),
+        updated,
+      );
+    }
     return updated;
   }
 
@@ -494,6 +581,8 @@ final class LibraryFacade implements LibraryCatalog, PlaybackLibraryCatalog {
     for (final track in loaded.values) {
       if (_service.libraryByPath.containsKey(track.path)) {
         _replaceTrackInIndexes(track);
+        _workIndex?.updatePlaybackTime(audioDetailTargetForTrack(track), track);
+        _markPreparedTrackChanged(track);
       }
     }
     snapshotCacheService.clear();
@@ -596,8 +685,13 @@ final class LibraryFacade implements LibraryCatalog, PlaybackLibraryCatalog {
     sourcePath: sourcePath,
   );
 
-  void invalidateCoverArtwork() =>
-      _metadataCoordinator.invalidateCoverArtwork();
+  Future<void> invalidateCoverArtwork() async {
+    _metadataCoordinator.invalidateCoverArtwork();
+    if (hasPreparedWorkIndex) {
+      await waitForScanAvailability();
+      await prepareLibraryWorks(refreshFiles: true);
+    }
+  }
 
   Future<DlsiteMetadataApplyResult> applyDlsiteMetadata(
     AudioDetail detail,
@@ -929,9 +1023,13 @@ final class LibraryFacade implements LibraryCatalog, PlaybackLibraryCatalog {
       isMedia: isMedia,
       isDirectory: isDirectory,
     ),
+    refreshWorkPath: libraryRootPath,
   );
 
-  Future<T> _withScanPaused<T>(Future<T> Function() mutation) async {
+  Future<T> _withScanPaused<T>(
+    Future<T> Function() mutation, {
+    String? refreshWorkPath,
+  }) async {
     final previous = _pathMutationCompletion;
     final completion = _pathMutationCompletion = Completer<void>();
     try {
@@ -940,7 +1038,11 @@ final class LibraryFacade implements LibraryCatalog, PlaybackLibraryCatalog {
       await scanIdle;
       await previous?.future;
       if (_disposed) throw StateError('LibraryFacade has been disposed.');
-      return await mutation();
+      final result = await mutation();
+      if (_workIndex != null) {
+        await _refreshPreparedWorks(refreshWorkPath: refreshWorkPath);
+      }
+      return result;
     } finally {
       if (identical(_pathMutationCompletion, completion)) {
         _pathMutationCompletion = null;
@@ -1174,7 +1276,11 @@ final class LibraryFacade implements LibraryCatalog, PlaybackLibraryCatalog {
     _replaceTrackInIndexes(updatedTrack);
     if (_persistenceCoordinator.enabled) {
       unawaited(
-        databaseRepository.updateTrackDurations({currentTrack.path: duration}),
+        databaseRepository
+            .updateTrackDurations({currentTrack.path: duration})
+            .then((_) {
+              _markPreparedTrackChanged(updatedTrack);
+            }),
       );
     }
   }
@@ -1267,11 +1373,25 @@ final class LibraryFacade implements LibraryCatalog, PlaybackLibraryCatalog {
       treeSnapshotRevision: snapshotCacheService.cardSnapshotRevision,
       categorySnapshotRevision: snapshotCacheService.categorySnapshotRevision,
     );
+    if (!_disposed &&
+        current.isInitialized &&
+        !current.isScanning &&
+        !_preparingWorks &&
+        !_service.isScanning &&
+        _observedWorkStructure != _service.structureRevision) {
+      _observedWorkStructure = _service.structureRevision;
+      _workIndex?.schedule();
+    }
   }
 
   Future<void> dispose() async {
     _disposed = true;
     _service.libraryDerivedGeneration++;
+    await _workDetailSubscription?.cancel();
+    await _workIndex?.dispose();
+    await _workIndexSubscription?.cancel();
+    await _preparedChanges.close();
+    await _preparationTexts?.dispose();
     final pendingPersistence = _persistenceCoordinator.prepareForReset();
     snapshotCacheService.dispose();
     _metadataCoordinator.dispose();

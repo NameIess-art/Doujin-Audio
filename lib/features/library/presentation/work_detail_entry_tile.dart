@@ -151,11 +151,12 @@ class _WorkDetailEntryTileState extends State<WorkDetailEntryTile> {
     ].join(' · ');
     final icon = switch (item.type) {
       WorkEntryType.folder => AppDesignTokens.folderIcon,
-      WorkEntryType.audio => isActiveTrack
-          ? Icons.graphic_eq_rounded
-          : (item.track?.isVideo ?? item.isRemoteVideo)
-          ? Icons.videocam_outlined
-          : AppDesignTokens.audioFileIcon,
+      WorkEntryType.audio =>
+        isActiveTrack
+            ? Icons.graphic_eq_rounded
+            : (item.track?.isVideo ?? item.isRemoteVideo)
+            ? Icons.videocam_outlined
+            : AppDesignTokens.audioFileIcon,
       WorkEntryType.text => AppDesignTokens.textFileIcon,
       WorkEntryType.image => AppDesignTokens.imageFileIcon,
     };
@@ -181,8 +182,11 @@ class _WorkDetailEntryTileState extends State<WorkDetailEntryTile> {
       size: AppDesignTokens.fileEntryIconSize,
     );
     final imagePath = item.type == WorkEntryType.image
-        ? (item.imageItem?.path ?? item.fullPathOrUrl).trim()
+        ? (item.thumbnailPath ?? item.imageItem?.path ?? item.fullPathOrUrl)
+              .trim()
         : '';
+    const minTileHeight = 44.0;
+    const thumbnailInset = (minTileHeight - WorkImageEntryThumbnail.size) / 2;
     const thumbnailOutset =
         (WorkImageEntryThumbnail.size - AppDesignTokens.fileEntryIconSize) / 2;
     final leading = imagePath.isNotEmpty && !PathMatcher.isContentUri(imagePath)
@@ -197,17 +201,14 @@ class _WorkDetailEntryTileState extends State<WorkDetailEntryTile> {
       builder: (context, opacity, title) => ListTile(
         dense: true,
         enableFeedback: false,
-        minTileHeight: 44,
+        minTileHeight: minTileHeight,
         minVerticalPadding: 4,
         titleAlignment: ListTileTitleAlignment.center,
         horizontalTitleGap: 0,
-        // Make room for the wider thumbnail around the icon's center while
-        // keeping icons aligned with the 16 px page margin inside the list's
-        // 8 px horizontal sliver padding.
+        // Match the image thumbnail's left inset to its top/bottom inset inside
+        // the tile while keeping icons centered on the same vertical axis.
         minLeadingWidth: 36 + thumbnailOutset,
-        contentPadding: const EdgeInsetsDirectional.only(
-          start: 8 - thumbnailOutset,
-        ),
+        contentPadding: const EdgeInsetsDirectional.only(start: thumbnailInset),
         shape: _shape,
         selected: isHighlighted,
         selectedTileColor: widget.accentColor.withValues(

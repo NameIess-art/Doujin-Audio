@@ -385,6 +385,22 @@ internal class FileCacheMethodHandler(
                     operations.mediaMetadata.resolveVideoFrame(trackPath, modifiedAtMs)
                 }
             }
+            FileCacheMethods.CREATE_IMAGE_THUMBNAIL -> {
+                val source = arguments.requiredString("path")
+                val destination = arguments.requiredString("destination")
+                val maxEdge = arguments.requiredInt("maxEdge")
+                val quality = arguments.requiredInt("quality")
+                require(maxEdge in 1..4096 && quality in 1..100) { "Invalid thumbnail size or quality" }
+                runAsync(result, errorCode = { "thumbnail_failed" }, metadata = true) {
+                    operations.createImageThumbnail(source, destination, maxEdge, quality)
+                }
+            }
+            FileCacheMethods.DISCOVER_WORK_SOURCE_PATHS -> {
+                val folder = arguments.requiredString("folder")
+                runAsync(result, errorCode = { "work_paths_failed" }, metadata = true) {
+                    operations.discoverWorkSourcePaths(folder)
+                }
+            }
             FileCacheMethods.RESOLVE_MEDIA_DURATION -> {
                 val trackPath = arguments.requiredString("path")
                 val background = arguments.optionalBoolean("background", false)

@@ -311,6 +311,7 @@ class _LibraryScanProgressCardState extends State<LibraryScanProgressCard> {
       FolderScanStage.enumerating => 'scan_stage_enumerating',
       FolderScanStage.merging => 'scan_stage_merging',
       FolderScanStage.saving => 'scan_stage_saving',
+      FolderScanStage.preparingWorks => 'scan_stage_preparing_works',
       FolderScanStage.loadingCovers => 'scan_stage_covers',
       FolderScanStage.idle => 'scanning_title',
     });

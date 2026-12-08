@@ -304,6 +304,27 @@ void main() {
     await expectLater(scan, completion(isNull));
   });
 
+  test('scan success waits for the prepared catalog to be ready', () async {
+    final preparation = Completer<void>();
+    final catalog = _PreparingCatalog(preparation.future);
+    final coordinator = LibraryScanCoordinator(
+      scanner: _FakeScanner(
+        (_, _) async => LibraryScanOutcome(
+          code: LibraryScanOutcomeCode.refreshAdded,
+          source: 'refresh',
+        ),
+      ),
+    );
+    addTearDown(coordinator.dispose);
+    final result = coordinator.refresh(catalog: catalog, labels: labels);
+    await pumpEventQueue();
+    expect(catalog.prepareCalls, 1);
+    expect(coordinator.state.phase, LibraryScanPhase.running);
+    preparation.complete();
+    expect((await result)?.code, LibraryScanOutcomeCode.refreshAdded);
+    expect(coordinator.state.phase, LibraryScanPhase.success);
+  });
+
   test('new scan after cancel waits for catalog scanIdle rollback', () async {
     final rollback = Completer<void>();
     final catalog = _FakeCatalog(pendingScanIdle: rollback.future);
@@ -338,6 +359,27 @@ typedef _RefreshHandler =
       LibraryCatalog catalog,
       LibraryScanLabels labels,
     );
+
+class _PreparingCatalog extends _FakeCatalog
+    implements LibraryCatalogPreparation {
+  _PreparingCatalog(this.preparation);
+
+  final Future<void> preparation;
+  int prepareCalls = 0;
+
+  @override
+  bool get preparesLibraryWorks => true;
+
+  @override
+  Future<void> prepareLibraryWorks({
+    bool refreshFiles = false,
+    bool Function()? isActive,
+  }) {
+    prepareCalls++;
+    expect(isActive?.call(), isTrue);
+    return preparation;
+  }
+}
 
 class _FakeScanner extends LibraryScannerService {
   _FakeScanner(this._refresh);

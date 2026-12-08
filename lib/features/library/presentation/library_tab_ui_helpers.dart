@@ -20,6 +20,7 @@ import '../../../core/widgets/playlist_icon.dart';
 import '../../../core/widgets/swipe_reveal_card.dart';
 import '../../../core/widgets/top_page_header.dart';
 import 'dlsite_metadata_batch_page.dart';
+import '../application/library_facade.dart';
 
 bool isSelectableLibraryNode(LibraryNode node) =>
     node is FolderNode && node.depth == 0 ||
@@ -84,18 +85,26 @@ Future<void> runLibraryCardAction({
   required LibraryBatchSelection selection,
   required bool temporary,
 }) async {
-  final track = selection.firstTrack;
-  if (track == null) return;
   final playback = ref.read(playbackFacadeProvider);
   final library = ref.read(libraryFacadeProvider);
   final i18n = ref.read(appLanguageProviderInstanceProvider);
+  final preparedTracks =
+      temporary && library.resolvedPreparedWork(selection.target) != null
+      ? await library.loadPreparedWorkTracks(selection.target)
+      : null;
+  final first = preparedTracks?.firstOrNull ?? selection.firstTrack;
+  final track = first == null ? null : library.trackByPath(first.path) ?? first;
+  if (track == null) return;
   final succeeded = temporary
       ? await playback.playDirect(
-          selection.removalTarget == LibraryRemovalTarget.folder
-              ? library.loadLibraryFolderTree(selection.path).then(
-                  (folder) => folder?.allTracks ?? const <MusicTrack>[],
-                )
-              : [track],
+          preparedTracks ??
+              (selection.removalTarget == LibraryRemovalTarget.folder
+                  ? library
+                        .loadLibraryFolderTree(selection.path)
+                        .then(
+                          (folder) => folder?.allTracks ?? const <MusicTrack>[],
+                        )
+                  : [track]),
         )
       : await playback.spawnSession(track);
   if (!context.mounted) return;
@@ -123,9 +132,13 @@ Future<void> addLibraryBatchSelectionsToPlaylist({
     );
   }
   final playback = ref.read(playbackFacadeProvider);
+  final library = ref.read(libraryFacadeProvider);
   var addedCount = 0;
   for (final selection in selections) {
-    final track = selection.firstTrack;
+    final first = selection.firstTrack;
+    final track = first == null
+        ? null
+        : library.trackByPath(first.path) ?? first;
     if (track != null && await playback.spawnSession(track)) {
       addedCount += 1;
     }

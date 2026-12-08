@@ -2696,6 +2696,20 @@ class _QueueAudioRowState extends ConsumerState<_QueueAudioRow> {
     final addHint = widget.folder
         ? (root ? 'add_work_to_queue' : 'add')
         : 'add_audio_to_queue';
+    const rootCoverSize = 40.0;
+    final rootHorizontalPadding = root
+        ? math.max(
+            6.0,
+            (FileTreeRow.layoutHeight(
+                      context,
+                      minHeight: 64,
+                      titleMaxLines: 2,
+                      reserveSubtitleSpace: true,
+                    ) -
+                    rootCoverSize) /
+                2,
+          )
+        : 6.0;
     final tile = FileTreeRow(
       availableWidth: widget.availableWidth,
       title: resolvedTitle,
@@ -2705,6 +2719,7 @@ class _QueueAudioRowState extends ConsumerState<_QueueAudioRow> {
       depth: widget.depth,
       minHeight: root ? 64 : _queueChildRowMinHeight,
       titleMaxLines: !root && widget.folder ? 1 : 2,
+      horizontalPadding: rootHorizontalPadding,
       verticalPadding: root ? 4 : 2,
       reserveSubtitleSpace: root || widget.folder,
       isFolder: widget.folder,
@@ -2712,7 +2727,7 @@ class _QueueAudioRowState extends ConsumerState<_QueueAudioRow> {
       onTap: widget.toggle == null ? null : _handleToggle,
       titleColor: widget.expanded ? cs.primary : null,
       leading: root
-          ? SizedBox.square(dimension: 40, child: cover)
+          ? SizedBox.square(dimension: rootCoverSize, child: cover)
           : Icon(
               widget.folder
                   ? (widget.expanded

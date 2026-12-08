@@ -389,7 +389,7 @@ class FileCachePlatformGateway {
   }
 
   Future<({List<Map<String, String>> texts, List<CoverImageReference> images})>
-  discoverWindowsWorkFiles(String folderPath) async {
+  discoverWindowsWorkFiles(String folderPath, {bool strict = false}) async {
     if (!_isWindows() || _isAndroid()) {
       throw UnsupportedError(
         'Combined local work file discovery is only supported on Windows.',
@@ -403,6 +403,7 @@ class FileCachePlatformGateway {
         recursive: true,
         preferredOnly: false,
         missingMessage: 'Document directory is unavailable.',
+        strict: strict,
       ),
       debugName: 'windows_work_files_discovery',
     );
@@ -423,6 +424,7 @@ class FileCachePlatformGateway {
     required bool recursive,
     required bool preferredOnly,
     required String missingMessage,
+    bool strict = false,
   }) {
     final directory = Directory(folderPath);
     if (!directory.existsSync()) {
@@ -438,7 +440,7 @@ class FileCachePlatformGateway {
       try {
         entries = current.listSync(followLinks: false);
       } on FileSystemException {
-        if (isRoot) rethrow;
+        if (isRoot || strict) rethrow;
         continue;
       }
       final scanningRoot = isRoot;
@@ -470,6 +472,7 @@ class FileCachePlatformGateway {
                 'fileSizeBytes': entity.lengthSync().toString(),
               });
             } on FileSystemException {
+              if (strict) rethrow;
               // Skip unreadable or vanished text files.
             }
           }
@@ -492,6 +495,7 @@ class FileCachePlatformGateway {
               ],
             );
           } on FileSystemException {
+            if (strict) rethrow;
             // Skip unreadable or vanished image files.
           }
         }
@@ -518,6 +522,7 @@ class FileCachePlatformGateway {
           );
           if (preferredOnly) break;
         } on FileSystemException {
+          if (strict) rethrow;
           // Skip unreadable or vanished image files.
         }
       }
@@ -647,6 +652,74 @@ class FileCachePlatformGateway {
       _logOptionalFailure(FileCacheMethod.resolveTrackCover, result);
     }
     return result.valueOrNull;
+  }
+
+  /// Writes one bounded, aspect-preserving thumbnail outside the UI isolate.
+  Future<bool> createImageThumbnail({
+    required String source,
+    required String destination,
+    required int maxEdge,
+    int quality = 88,
+  }) async {
+    if (source.isEmpty ||
+        destination.isEmpty ||
+        maxEdge < 1 ||
+        maxEdge > 4096 ||
+        quality < 1 ||
+        quality > 100) {
+      throw ArgumentError('Invalid thumbnail arguments.');
+    }
+    if (_isWindows() && !_isAndroid()) {
+      return WindowsMediaTools.instance.createImageThumbnail(
+        source,
+        destination: destination,
+        maxEdge: maxEdge,
+        quality: quality,
+      );
+    }
+    if (!_isAndroid()) return false;
+    final result = await _client.invoke<bool>(
+      FileCacheMethod.createImageThumbnail,
+      arguments: {
+        'path': source,
+        'destination': destination,
+        'maxEdge': maxEdge,
+        'quality': quality,
+      },
+      decode: (value) => value == true,
+    );
+    if (result is NativeFailure<bool>) {
+      throw PlatformException(
+        code: result.code,
+        message: result.message,
+        details: result.details,
+      );
+    }
+    return result.valueOrNull ?? false;
+  }
+
+  /// Display paths cannot establish parenthood for opaque SAF document IDs.
+  Future<List<Map<String, Object?>>> discoverWorkSourcePaths(
+    String folder,
+  ) async {
+    if (!_isAndroid()) {
+      throw UnsupportedError('SAF source mapping requires Android.');
+    }
+    final result = await _client.invoke<List<Map<String, Object?>>>(
+      FileCacheMethod.discoverWorkSourcePaths,
+      arguments: {'folder': folder},
+      decode: (value) => (value as List)
+          .map((row) => Map<String, Object?>.from(row as Map))
+          .toList(),
+    );
+    if (result is NativeFailure<List<Map<String, Object?>>>) {
+      throw PlatformException(
+        code: result.code,
+        message: result.message,
+        details: result.details,
+      );
+    }
+    return result.valueOrNull ?? const [];
   }
 
   Future<String?> resolveVideoFrame({

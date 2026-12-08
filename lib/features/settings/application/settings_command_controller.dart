@@ -75,7 +75,7 @@ final class SettingsCommandController {
           );
     applyCoverImageCachePolicy(_settings.coverImageResolution, clear: true);
     _clearImageCache?.call();
-    _library?.invalidateCoverArtwork();
+    await _library?.invalidateCoverArtwork();
     return deletedBytes;
   }
 

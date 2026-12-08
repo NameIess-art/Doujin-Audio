@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:collection';
 import 'dart:convert';
 import 'dart:io';
+import 'package:crypto/crypto.dart';
 
 import 'package:flutter/foundation.dart';
 import 'package:path/path.dart' as path;
@@ -289,6 +290,50 @@ class CoverArtworkCacheService {
       value == null || value.trim().isEmpty
       ? Future<void>.value()
       : _artworkStore.preserveReference(value);
+
+  /// Durable browse artifacts are bound in the existing artwork index, so
+  /// ordinary orphan collection cannot remove a prepared work's thumbnails.
+  Future<String?> prepareLibraryThumbnail(
+    String source, {
+    required int maxEdge,
+  }) async {
+    if (_disposed || PathMatcher.isRemoteUri(source)) return null;
+    await _artworkStore.initialize();
+    final stat = await File(source).stat();
+    if (stat.type != FileSystemEntityType.file) return null;
+    final key = sha256
+        .convert(
+          utf8.encode(
+            '${PathMatcher.equivalenceKey(source)}|${stat.size}|${stat.modified.microsecondsSinceEpoch}|$maxEdge|thumb1',
+          ),
+        )
+        .toString();
+    final logicalKey = 'library-thumbnail:$key';
+    final existing = await _artworkStore.validatedPath(logicalKey);
+    if (existing != null) return existing;
+    final staging = await _artworkStore.openStagingWrite(
+      namespace: CoverArtworkNamespace.generated,
+    );
+    if (staging == null) return null;
+    try {
+      await staging.sink.close();
+      final written = await _fileCacheGateway.createImageThumbnail(
+        source: source,
+        destination: staging.file.path,
+        maxEdge: maxEdge,
+      );
+      if (!written) return null;
+      return await _artworkStore.commitStagedFile(
+        logicalKey: logicalKey,
+        stagedFile: staging.file,
+        fileStem: key,
+        namespace: CoverArtworkNamespace.generated,
+      );
+    } finally {
+      if (await staging.file.exists()) await staging.file.delete();
+      staging.release();
+    }
+  }
 
   Future<T> withPreservedCoverReference<T>(
     String? value,

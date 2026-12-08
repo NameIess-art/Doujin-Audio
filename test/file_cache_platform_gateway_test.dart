@@ -63,6 +63,40 @@ void main() {
   });
 
   test(
+    'thumbnail request preserves source URI, destination and explicit bounds',
+    () async {
+      messenger.setMockMethodCallHandler(channel, (call) async {
+        calls.add(call);
+        return success(true);
+      });
+      expect(
+        await gateway.createImageThumbnail(
+          source: 'content://provider/document/opaque',
+          destination: '/app/artwork/staging.part',
+          maxEdge: 640,
+        ),
+        isTrue,
+      );
+      expect(calls.single.method, FileCacheMethod.createImageThumbnail);
+      expect(calls.single.arguments, {
+        'path': 'content://provider/document/opaque',
+        'destination': '/app/artwork/staging.part',
+        'maxEdge': 640,
+        'quality': 88,
+      });
+      await expectLater(
+        gateway.createImageThumbnail(
+          source: 'image',
+          destination: 'out',
+          maxEdge: 0,
+        ),
+        throwsArgumentError,
+      );
+      expect(calls, hasLength(1));
+    },
+  );
+
+  test(
     'ensureFolderPath returns the actual provider directory names',
     () async {
       messenger.setMockMethodCallHandler(channel, (call) async {
@@ -1577,11 +1611,10 @@ final class _FailingSubtitleBackupDeleteFile implements File {
   }) => _delegate.writeAsBytes(bytes, mode: mode, flush: flush);
 
   @override
-  Future<File> rename(String newPath) async =>
-      _FailingSubtitleBackupDeleteFile(
-        await _delegate.rename(newPath),
-        _onFailure,
-      );
+  Future<File> rename(String newPath) async => _FailingSubtitleBackupDeleteFile(
+    await _delegate.rename(newPath),
+    _onFailure,
+  );
 
   @override
   Future<FileSystemEntity> delete({bool recursive = false}) {

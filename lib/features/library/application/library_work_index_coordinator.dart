@@ -1,0 +1,375 @@
+import 'dart:async';
+import 'dart:io';
+
+import '../../../core/logging/app_log_service.dart';
+import '../../../core/media/audio_detail.dart';
+import '../../../core/media/music_track.dart';
+import '../domain/library_node.dart';
+import '../domain/library_work_index.dart';
+import '../domain/library_work_index_store.dart';
+import 'audio_detail_cache_service.dart';
+import 'audio_detail_repository.dart';
+
+typedef PrepareLibraryWork =
+    Future<LibraryWorkRecord> Function(
+      LibraryNode work,
+      AudioDetail detail,
+      LibraryWorkRecord? previous,
+      bool refreshFiles,
+      bool Function() isCurrent,
+    );
+
+/// Owns only the published, rebuildable browse projection. Catalog mutations
+/// continue to belong to LibraryService and its existing write coordinators.
+final class LibraryWorkIndexCoordinator {
+  LibraryWorkIndexCoordinator({
+    required this.store,
+    required this.details,
+    required this.loadCards,
+    required this.prepare,
+    required this.waitForWrites,
+    required this.catalogRevision,
+    required this.progress,
+    required this.inputFingerprint,
+    this.currentWork,
+  });
+
+  final LibraryWorkIndexStore store;
+  final AudioDetailCacheService details;
+  final Future<List<LibraryNode>> Function() loadCards;
+  final PrepareLibraryWork prepare;
+  final Future<void> Function() waitForWrites;
+  final int Function() catalogRevision;
+  final void Function(String title, int processed, int total) progress;
+  final String Function(LibraryNode work, AudioDetail detail) inputFingerprint;
+  final LibraryNode Function(LibraryNode)? currentWork;
+  final _changes = StreamController<int>.broadcast();
+  Map<String, LibraryWorkRecord> _headers = {};
+  List<LibraryWorkRecord> _headerList = const [];
+  Future<void>? _tail;
+  Timer? _scheduled;
+  final Set<String> _changedDetails = {};
+  int _epoch = 0;
+  int revision = 0;
+  bool initialized = false;
+  bool _disposed = false;
+  Object? error;
+  int _catalogRevision = -1;
+  final _missingArtifacts = <String>{};
+
+  Stream<int> get changes => _changes.stream;
+  List<LibraryWorkRecord> get headers => _headerList;
+  LibraryWorkRecord? resolved(AudioDetailTarget target) =>
+      _headers[_key(target)];
+
+  static String _key(AudioDetailTarget target) =>
+      AudioLibraryDetailKey.forTarget(target);
+
+  Future<void> restore() async {
+    final epoch = _epoch;
+    final rows = await store.loadWorkCards();
+    if (_disposed || epoch != _epoch) return;
+    _headers = {for (final row in rows) _key(row.target): row};
+    initialized = true;
+    _publish();
+    // Validate generated files once during startup, never from card builds.
+    final artifacts = await store.loadWorkArtifactPaths();
+    final owners = artifacts.entries.toList(growable: false);
+    for (var start = 0; start < owners.length; start += 32) {
+      await Future.wait(
+        owners.skip(start).take(32).map((owner) async {
+          for (final artifact in owner.value) {
+            if (!await File(artifact).exists()) {
+              _missingArtifacts.add(_key(owner.key));
+              break;
+            }
+          }
+        }),
+      );
+      if (_disposed || epoch != _epoch) return;
+    }
+  }
+
+  void detailChanged(
+    AudioDetailCacheChange change, {
+    bool scheduleRefresh = true,
+  }) {
+    if (!initialized || _disposed) return;
+    if (change.targetKeys == null) {
+      _changedDetails.addAll(_headers.keys);
+    } else {
+      _changedDetails.addAll(change.targetKeys!);
+    }
+    if (scheduleRefresh) schedule();
+  }
+
+  void trackChanged(AudioDetailTarget target, {required bool scheduleRefresh}) {
+    if (!initialized || _disposed) return;
+    _changedDetails.add(_key(target));
+    if (scheduleRefresh) schedule();
+  }
+
+  void schedule() {
+    if (_disposed || !initialized) return;
+    _scheduled ??= Timer(Duration.zero, () {
+      _scheduled = null;
+      unawaited(
+        refresh().catchError((Object error, StackTrace stackTrace) {
+          AppLogService.warning(
+            'library_work_preparation_failed',
+            error: error,
+            stackTrace: stackTrace,
+          );
+        }),
+      );
+    });
+  }
+
+  void updatePlaybackTime(AudioDetailTarget target, MusicTrack track) {
+    final playedAt = track.lastPlayedAt?.millisecondsSinceEpoch;
+    if (playedAt == null) return;
+    final key = _key(target);
+    final header = _headers[key];
+    if (header == null || (header.lastPlayedAtMs ?? 0) >= playedAt) return;
+    _headers[key] = header.copyWith(
+      lastPlayedAtMs: playedAt,
+      firstTrack: target.isLibraryRootFolder ? null : track,
+    );
+    _publish();
+  }
+
+  Future<void> refresh({
+    bool refreshFiles = false,
+    AudioDetailTarget? refreshTarget,
+    bool Function()? isActive,
+  }) {
+    _scheduled?.cancel();
+    _scheduled = null;
+    final epoch = _epoch;
+    final predecessor = _tail ?? Future<void>.value();
+    final task = predecessor.then((_) async {
+      final dirty = Set<String>.of(_changedDetails);
+      try {
+        await _refresh(
+          epoch,
+          refreshFiles: refreshFiles,
+          refreshTarget: refreshTarget,
+          isActive: isActive,
+        );
+        error = null;
+      } catch (failure) {
+        _changedDetails.addAll(dirty);
+        if (failure is! AudioDetailOperationCancelled) {
+          error = failure;
+          _publish();
+        }
+        rethrow;
+      }
+    });
+    final tail = task.then<void>((_) {}, onError: (Object _, StackTrace _) {});
+    _tail = tail;
+    unawaited(
+      tail.whenComplete(() {
+        if (identical(_tail, tail)) _tail = null;
+      }),
+    );
+    return task;
+  }
+
+  Future<void> _refresh(
+    int epoch, {
+    required bool refreshFiles,
+    required AudioDetailTarget? refreshTarget,
+    bool Function()? isActive,
+  }) async {
+    bool current() =>
+        !_disposed && epoch == _epoch && (isActive?.call() ?? true);
+    if (!current()) throw const AudioDetailOperationCancelled();
+    if (!refreshFiles &&
+        refreshTarget == null &&
+        _catalogRevision == catalogRevision() &&
+        _changedDetails.isEmpty &&
+        _missingArtifacts.isEmpty) {
+      return;
+    }
+    await waitForWrites();
+    if (!current()) throw const AudioDetailOperationCancelled();
+    final sourceRevision = catalogRevision();
+    final cards = await loadCards();
+    if (!current()) throw const AudioDetailOperationCancelled();
+    final targets = [for (final card in cards) targetFor(card)];
+    final liveKeys = {for (final target in targets) _key(target)};
+    final removed = [
+      for (final header in _headers.values)
+        if (!liveKeys.contains(_key(header.target))) header.target,
+    ];
+    // Reads stay batched even after the small detail LRU has been trimmed.
+    final changedDetails = Set<String>.of(_changedDetails);
+    _changedDetails.removeAll(changedDetails);
+    final catalogChanged = _catalogRevision != sourceRevision;
+    final refreshKey = refreshTarget == null ? null : _key(refreshTarget);
+    final candidates = [
+      for (var i = 0; i < cards.length; i++)
+        if (refreshFiles ||
+            catalogChanged ||
+            refreshKey == _key(targets[i]) ||
+            changedDetails.contains(_key(targets[i])) ||
+            _missingArtifacts.contains(_key(targets[i])))
+          i,
+    ];
+    final loaded = await details.loadMany(
+      candidates.map((index) => targets[index]),
+      isActive: current,
+    );
+    final detailsByIndex = {
+      for (var i = 0; i < candidates.length; i++)
+        candidates[i]: loaded[i].detail,
+    };
+    final previousByKey = <String, LibraryWorkRecord>{};
+    if (refreshFiles || candidates.length > 16) {
+      for (final record in await store.loadWorkIndexes()) {
+        previousByKey[_key(record.target)] = record;
+      }
+    }
+    final next = Map<String, LibraryWorkRecord>.of(_headers);
+    final writes = <LibraryWorkRecord>[];
+    final failures = <({Object error, StackTrace stack})>[];
+    var completed = 0;
+    final concurrency = Platform.isWindows ? 4 : 2;
+    for (var start = 0; start < candidates.length; start += concurrency) {
+      if (!current() || sourceRevision != catalogRevision()) {
+        throw const AudioDetailOperationCancelled();
+      }
+      final end = (start + concurrency).clamp(0, candidates.length);
+      await Future.wait([
+        for (var j = start; j < end; j++)
+          () async {
+            final i = candidates[j];
+            final target = targets[i];
+            final key = _key(target);
+            final previousHeader = _headers[key];
+            final detail = detailsByIndex[i]!;
+            final work = currentWork?.call(cards[i]) ?? cards[i];
+            final refreshThisWork = refreshFiles || key == refreshKey;
+            try {
+              if (!refreshThisWork &&
+                  previousHeader?.preparationVersion == 1 &&
+                  !_missingArtifacts.contains(key) &&
+                  previousHeader!.sourceFingerprint ==
+                      inputFingerprint(work, detail)) {
+                next[key] = previousHeader.copyWith(detail: detail);
+                return;
+              }
+              final previous = previousHeader == null
+                  ? null
+                  : previousByKey[key] ?? await store.loadWorkIndex(target);
+              final record = await prepare(
+                work,
+                detail,
+                previous,
+                refreshThisWork,
+                current,
+              );
+              if (!current()) throw const AudioDetailOperationCancelled();
+              writes.add(record);
+              next[key] = _withoutEntries(record);
+            } on AudioDetailOperationCancelled {
+              rethrow;
+            } catch (error, stack) {
+              _changedDetails.add(key);
+              failures.add((error: error, stack: stack));
+              AppLogService.warning(
+                'library_work_preparation_failed target=${target.targetPath}',
+                error: error,
+                stackTrace: stack,
+              );
+            } finally {
+              progress(cards[i].name, ++completed, candidates.length);
+            }
+          }(),
+      ]);
+      // Let playback and input messages run between bounded work batches.
+      await Future<void>.delayed(Duration.zero);
+    }
+    void checkCurrent() {
+      if (!current() || sourceRevision != catalogRevision()) {
+        throw const AudioDetailOperationCancelled();
+      }
+    }
+
+    checkCurrent();
+    // A cancelled preparation never publishes a partial directory. Failed
+    // refreshes retain that work's previously committed generation.
+    await store.replaceWorkIndex(
+      writes,
+      removedTargets: removed,
+      checkCurrent: checkCurrent,
+    );
+    if (_disposed || epoch != _epoch) {
+      throw const AudioDetailOperationCancelled();
+    }
+    for (final target in removed) {
+      final key = _key(target);
+      next.remove(key);
+      _missingArtifacts.remove(key);
+    }
+    for (final entry in next.entries.toList(growable: false)) {
+      final played = _headers[entry.key]?.lastPlayedAtMs;
+      if (played != null && played > (entry.value.lastPlayedAtMs ?? 0)) {
+        next[entry.key] = entry.value.copyWith(lastPlayedAtMs: played);
+      }
+    }
+    _headers = next;
+    _catalogRevision = sourceRevision;
+    for (final record in writes) {
+      _missingArtifacts.remove(_key(record.target));
+    }
+    initialized = true;
+    error = failures.isEmpty ? null : failures.first.error;
+    _publish();
+    if (failures.isNotEmpty) {
+      _changedDetails.addAll(changedDetails);
+      Error.throwWithStackTrace(failures.first.error, failures.first.stack);
+    }
+  }
+
+  Future<void> flush() async {
+    if (_scheduled != null) {
+      await refresh();
+    } else {
+      await _tail;
+    }
+  }
+
+  Future<void> reset() async {
+    _epoch++;
+    _scheduled?.cancel();
+    _scheduled = null;
+    await _tail;
+    _headers = {};
+    _changedDetails.clear();
+    _catalogRevision = -1;
+    error = null;
+    _missingArtifacts.clear();
+    initialized = false;
+    _publish();
+  }
+
+  void _publish() {
+    _headerList = List.unmodifiable(_headers.values);
+    _changes.add(++revision);
+  }
+
+  Future<void> dispose() async {
+    _disposed = true;
+    await reset();
+    await _changes.close();
+  }
+
+  static AudioDetailTarget targetFor(LibraryNode node) => node is TrackNode
+      ? AudioDetailTarget.singleAudioFile(node.path)
+      : AudioDetailTarget.libraryRootFolder(node.path);
+
+  static LibraryWorkRecord _withoutEntries(LibraryWorkRecord value) =>
+      value.copyWith(entries: const []);
+}

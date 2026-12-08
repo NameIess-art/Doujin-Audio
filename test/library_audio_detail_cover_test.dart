@@ -369,7 +369,7 @@ void main() {
       'setFolderManualCover syncs the folder card cover to audio covers',
       () async {
         await fixture.settings.setPreferEmbeddedCover(false);
-        runtimeGraph.library.invalidateCoverArtwork();
+        await runtimeGraph.library.invalidateCoverArtwork();
         final workDir = await createTempTestDir('folder_manual_');
 
         final discDir = Directory(

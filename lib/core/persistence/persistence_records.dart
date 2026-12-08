@@ -1,5 +1,71 @@
 import '../media/music_track.dart';
 
+final class LibraryWorkEntryRecord {
+  const LibraryWorkEntryRecord({
+    required this.sourcePath,
+    required this.relativePath,
+    required this.parentPath,
+    required this.name,
+    required this.kind,
+    this.sizeBytes,
+    this.modifiedAtMs,
+    this.sortOrder = 0,
+    this.thumbnailPath,
+    this.displayPath,
+    this.durationMs = 0,
+  });
+  final String sourcePath;
+  final String relativePath;
+  final String parentPath;
+  final String name;
+  final String kind;
+  final int? sizeBytes;
+  final int? modifiedAtMs;
+  final int sortOrder;
+  final String? thumbnailPath;
+  final String? displayPath;
+  final int durationMs;
+}
+
+final class LibraryWorkIndexRecord {
+  LibraryWorkIndexRecord({
+    required this.targetType,
+    required this.targetPath,
+    required this.sourceRoot,
+    required this.title,
+    required this.trackCount,
+    required this.durationMs,
+    required this.hasSubtitle,
+    required this.sourceFingerprint,
+    this.coverPath,
+    this.thumbnailPath,
+    this.preparationVersion = 1,
+    this.generation = 0,
+    this.entries = const [],
+    this.detail,
+    this.firstTrack,
+    this.addedAtMs,
+    this.lastPlayedAtMs,
+  });
+  final String targetType;
+  final String targetPath;
+  final String sourceRoot;
+  final String title;
+  final int trackCount;
+  final int durationMs;
+  final bool hasSubtitle;
+  final String sourceFingerprint;
+  final String? coverPath;
+  final String? thumbnailPath;
+  final int preparationVersion;
+  final int generation;
+  final List<LibraryWorkEntryRecord> entries;
+  final AudioDetailRecord? detail;
+  final MusicTrack? firstTrack;
+  final int? addedAtMs;
+  final int? lastPlayedAtMs;
+}
+
 final class ListeningWorkRecord {
   const ListeningWorkRecord({
     required this.workKey,

@@ -5765,7 +5765,7 @@ void main() {
             buttonRect.left - titleRect.right,
             closeTo(density.horizontal * 2, 0.01),
           );
-          expect(titleRect.left, closeTo(44 + density.horizontal * 2, 0.01));
+          expect(titleRect.left, closeTo(48 + density.horizontal * 2, 0.01));
           expect(tester.takeException(), isNull);
         }
       },
@@ -6554,6 +6554,11 @@ void main() {
         expect(validThumbnail, findsOneWidget);
         expect(tester.widget<Image>(validThumbnail).fit, BoxFit.cover);
         expect(tester.getSize(validThumbnail), const Size(32, 32));
+        final validRowRect = tester.getRect(validRow);
+        final validThumbRect = tester.getRect(validThumbnail);
+        expect(validThumbRect.left - validRowRect.left, closeTo(6, 0.01));
+        expect(validThumbRect.top - validRowRect.top, closeTo(6, 0.01));
+        expect(validRowRect.bottom - validThumbRect.bottom, closeTo(6, 0.01));
         expect(tester.getCenter(validThumbnail).dx, closeTo(iconCenterX, 0.01));
         expect(tester.getTopLeft(find.text('cover')).dx, closeTo(titleX, 0.01));
         expect(

@@ -42,6 +42,7 @@ class LibraryScanCoordinator extends ChangeNotifier {
     required LibraryCatalog catalog,
     required LibraryScanLabels labels,
     bool importAudioDetails = true,
+    bool refreshWorkFiles = true,
     void Function(int generation)? onScanStarted,
   }) => _run(
     catalog: catalog,
@@ -57,6 +58,7 @@ class LibraryScanCoordinator extends ChangeNotifier {
       enabled: importAudioDetails,
       skipWhenUnchanged: true,
       onlyMissing: true,
+      refreshWorkFiles: refreshWorkFiles && importAudioDetails,
     ),
   );
 
@@ -106,10 +108,11 @@ class LibraryScanCoordinator extends ChangeNotifier {
     bool enabled = true,
     bool skipWhenUnchanged = false,
     bool onlyMissing = false,
+    bool refreshWorkFiles = false,
   }) async {
     final outcome = await scan();
     if (!_isCurrent(generation)) return null;
-    if (!enabled || outcome == null) {
+    if (outcome == null || (!enabled && _preparationFor(catalog) == null)) {
       return outcome;
     }
     final partialRefresh =
@@ -121,15 +124,22 @@ class LibraryScanCoordinator extends ChangeNotifier {
     }
     if (skipWhenUnchanged &&
         outcome.code == LibraryScanOutcomeCode.refreshNoChanges) {
-      unawaited(_backfillDurations(catalog));
+      await _prepareCatalog(
+        catalog,
+        generation,
+        refreshFiles: refreshWorkFiles,
+      );
       return outcome;
     }
-    final import = await catalog.importAudioDetailBackups(
-      onlyMissing: onlyMissing,
-    );
+    final import = !enabled
+        ? null
+        : await catalog.importAudioDetailBackups(onlyMissing: onlyMissing);
     if (!_isCurrent(generation)) return null;
-    unawaited(_backfillDurations(catalog));
-    if (import.failureCount == 0 && import.importedCount == 0) return outcome;
+    await _prepareCatalog(catalog, generation, refreshFiles: refreshWorkFiles);
+    if (import == null ||
+        (import.failureCount == 0 && import.importedCount == 0)) {
+      return outcome;
+    }
     return LibraryScanOutcome(
       code: outcome.code,
       source: outcome.source,
@@ -139,6 +149,28 @@ class LibraryScanCoordinator extends ChangeNotifier {
         'detailImportFailureCount': import.failureCount,
       },
     );
+  }
+
+  Future<void> _prepareCatalog(
+    LibraryCatalog catalog,
+    int generation, {
+    required bool refreshFiles,
+  }) async {
+    final preparation = _preparationFor(catalog);
+    if (preparation != null) {
+      await preparation.prepareLibraryWorks(
+        refreshFiles: refreshFiles,
+        isActive: () => _isCurrent(generation),
+      );
+    } else {
+      unawaited(_backfillDurations(catalog));
+    }
+  }
+
+  LibraryCatalogPreparation? _preparationFor(LibraryCatalog catalog) {
+    if (catalog is! LibraryCatalogPreparation) return null;
+    final preparation = catalog as LibraryCatalogPreparation;
+    return preparation.preparesLibraryWorks ? preparation : null;
   }
 
   Future<void> _backfillDurations(LibraryCatalog catalog) async {

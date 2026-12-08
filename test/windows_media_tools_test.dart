@@ -48,6 +48,36 @@ void main() {
     expect(tools.arguments!.last, 'C:\\音频 文件\\track.mp3');
   });
 
+  test(
+    'thumbnail bounds preserve small images and support staging paths',
+    () async {
+      final destination = File('${directory.path}/thumbnail.part');
+      final tools = _Tools((_, arguments) async {
+        await File(arguments.last).writeAsBytes([1, 2, 3]);
+        return _Process();
+      });
+      expect(
+        await tools.createImageThumbnail(
+          'C:/作品/cover.png',
+          destination: destination.path,
+          maxEdge: 160,
+        ),
+        isTrue,
+      );
+      expect(
+        tools.arguments,
+        contains(
+          "scale='min(160,iw)':'min(160,ih)':force_original_aspect_ratio=decrease",
+        ),
+      );
+      expect(
+        tools.arguments,
+        containsAllInOrder(['-f', 'image2', '-c:v', 'mjpeg']),
+      );
+      expect(tools.arguments!.last, destination.path);
+    },
+  );
+
   test('invalid media propagates ffprobe failure', () async {
     final tools = _Tools(
       (_, _) async => _Process(code: 1, error: 'Invalid data'),
@@ -238,10 +268,9 @@ void main() {
       expect(result, firstOutput);
       expect(await File(firstOutput).exists(), isTrue);
       final frameDir = Directory('${directory.path}/video_frames');
-      final scratchDirs = frameDir
-          .listSync()
-          .whereType<Directory>()
-          .where((dir) => dir.path.contains('extract_'));
+      final scratchDirs = frameDir.listSync().whereType<Directory>().where(
+        (dir) => dir.path.contains('extract_'),
+      );
       expect(scratchDirs, isEmpty);
     },
   );

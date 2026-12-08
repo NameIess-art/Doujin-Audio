@@ -23,6 +23,7 @@ Future<void> _onCreate(Database db, int version) async {
   await _createAsmrAccountOutboxIndex(db);
   await _createAudioDetailsTable(db);
   await _createLibraryEntriesTable(db);
+  await _createLibraryWorkIndexTables(db);
   await _createTimeSegmentLabelsTable(db);
   await _createTimeSegmentPortableKeys(db);
   await _createListeningTables(db);
@@ -252,6 +253,52 @@ Future<void> _onUpgrade(Database db, int oldVersion, int newVersion) async {
     );
     await _createAsmrAccountOutboxIndex(db);
   }
+  if (oldVersion < 26 && newVersion >= 26) {
+    await _createLibraryWorkIndexTables(db);
+  }
+}
+
+Future<void> _createLibraryWorkIndexTables(Database db) async {
+  await db.execute('''
+    CREATE TABLE IF NOT EXISTS library_work_index (
+      target_type TEXT NOT NULL,
+      target_path TEXT NOT NULL,
+      target_match_key TEXT NOT NULL,
+      source_root TEXT NOT NULL,
+      title TEXT NOT NULL,
+      track_count INTEGER NOT NULL CHECK(track_count >= 0),
+      duration_ms INTEGER NOT NULL CHECK(duration_ms >= 0),
+      has_subtitle INTEGER NOT NULL,
+      cover_path TEXT,
+      thumbnail_path TEXT,
+      source_fingerprint TEXT NOT NULL,
+      preparation_version INTEGER NOT NULL,
+      generation INTEGER NOT NULL,
+      PRIMARY KEY(target_type, target_match_key)
+    )
+  ''');
+  await db.execute('''
+    CREATE TABLE IF NOT EXISTS library_work_entries (
+      target_type TEXT NOT NULL,
+      target_match_key TEXT NOT NULL,
+      source_path TEXT NOT NULL,
+      relative_path TEXT NOT NULL,
+      parent_path TEXT NOT NULL,
+      name TEXT NOT NULL,
+      kind TEXT NOT NULL CHECK(kind IN ('folder','audio','video','text','image')),
+      size_bytes INTEGER,
+      modified_at_ms INTEGER,
+      sort_order INTEGER NOT NULL,
+      thumbnail_path TEXT,
+      display_path TEXT,
+      duration_ms INTEGER NOT NULL DEFAULT 0,
+      PRIMARY KEY(target_type, target_match_key, relative_path)
+    )
+  ''');
+  await db.execute('''
+    CREATE INDEX IF NOT EXISTS idx_library_work_entries_parent
+    ON library_work_entries(target_type, target_match_key, parent_path, sort_order)
+  ''');
 }
 
 Future<void> _createListeningWorkKeyIndex(Database db) => db.execute(

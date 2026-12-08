@@ -138,6 +138,7 @@ enum FolderScanStage {
   enumerating,
   merging,
   saving,
+  preparingWorks,
   loadingCovers;
 
   static FolderScanStage fromPayload(Object? value) {
@@ -146,6 +147,7 @@ enum FolderScanStage {
       'enumerating' => FolderScanStage.enumerating,
       'merging' => FolderScanStage.merging,
       'saving' => FolderScanStage.saving,
+      'preparingWorks' => FolderScanStage.preparingWorks,
       'loadingCovers' => FolderScanStage.loadingCovers,
       _ => FolderScanStage.idle,
     };

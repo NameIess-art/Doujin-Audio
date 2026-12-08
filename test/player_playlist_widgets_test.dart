@@ -2857,7 +2857,7 @@ void main() {
       expect(coverCache.requestedPaths, contains(track.path));
       coverCache.requestedPaths.clear();
 
-      fixture.runtimeGraph.library.invalidateCoverArtwork();
+      await fixture.runtimeGraph.library.invalidateCoverArtwork();
       await tester.pumpAndSettle();
 
       expect(coverCache.requestedPaths, contains(track.path));
@@ -4496,12 +4496,16 @@ void main() {
       );
       expect(tester.widget<SwitchListTile>(toggle).subtitle, isNull);
       expect(tester.getSize(preset).width, tester.getSize(toggle).width);
+      final flatOption = find
+          .text(fixture.languageProvider.tr('eq_preset_flat'))
+          .hitTestable();
       await tester.tap(preset);
       await tester.pumpAndSettle();
-      expect(find.byType(AppModalBackground), findsOneWidget);
+      expect(flatOption, findsOneWidget);
+      expect(find.byType(AppModalBackground), findsNothing);
       await tester.tapAt(const Offset(1, 1));
       await tester.pumpAndSettle();
-      expect(find.byType(AppModalBackground), findsNothing);
+      expect(flatOption, findsNothing);
       expect(find.byType(EqBandSlider), findsNWidgets(8));
       expect(
         tester.widgetList<Slider>(find.byType(Slider)).map((s) => s.onChanged),
@@ -14237,7 +14241,7 @@ void main() {
       );
       expect(
         tester.getTopLeft(trackIndicator).dx,
-        tester.getTopLeft(trackContent).dx + 40,
+        tester.getTopLeft(trackContent).dx + playlistRowPadding.left + 32,
       );
       expect(
         tester.getBottomLeft(trackIndicator).dy,

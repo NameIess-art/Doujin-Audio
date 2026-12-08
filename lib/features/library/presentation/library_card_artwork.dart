@@ -15,6 +15,7 @@ import '../../../core/media/audio_detail.dart';
 import '../../../core/ui/visual_settings_providers.dart';
 import '../application/cover_artwork_cache_service.dart';
 import '../application/library_facade.dart';
+import '../domain/library_work_index.dart';
 import 'library_cover_ui_controller.dart';
 import '../../../core/widgets/app_transitions.dart';
 import '../../../core/widgets/async_cover_image.dart';
@@ -25,6 +26,25 @@ import '../../../core/widgets/page_translation_scope.dart';
 import '../../../core/translation/text_translation_service.dart';
 
 import 'library_tab_tree_widgets.dart';
+
+class PreparedLibraryCardScope extends InheritedWidget {
+  const PreparedLibraryCardScope({
+    super.key,
+    required this.work,
+    required super.child,
+  });
+  final LibraryWorkRecord work;
+
+  static LibraryWorkRecord? forPath(BuildContext context, String path) {
+    final scope = context
+        .dependOnInheritedWidgetOfExactType<PreparedLibraryCardScope>();
+    return scope?.work.target.targetPath == path ? scope?.work : null;
+  }
+
+  @override
+  bool updateShouldNotify(PreparedLibraryCardScope oldWidget) =>
+      !identical(work, oldWidget.work);
+}
 
 Future<String?> deferLibraryCardCoverLookup({
   required bool Function() isMounted,
@@ -170,6 +190,56 @@ class _LibraryCoverThumbnailViewState
 
   @override
   Widget build(BuildContext context) {
+    final facade = ref.read(libraryFacadeProvider);
+    final prepared =
+        PreparedLibraryCardScope.forPath(context, widget.requestKey) ??
+        facade.resolvedPreparedWork(
+          widget.wrapRootSizedBox
+              ? AudioDetailTarget.libraryRootFolder(widget.requestKey)
+              : AudioDetailTarget.singleAudioFile(widget.requestKey),
+        );
+    if (prepared != null) {
+      final width = widget.width;
+      final height = width / kStandardCoverAspectRatio;
+      return SizedBox(
+        width: width,
+        height: height,
+        child: Stack(
+          children: [
+            CoverArtworkFrame(
+              clipBehavior: Clip.hardEdge,
+              showShadow: false,
+              showBorder: true,
+              borderRadius: BorderRadius.circular(
+                LibraryLikeCardMetrics.coverRadius,
+              ),
+              child: AsyncLocalCoverImage(
+                browseThumbnail: true,
+                future: SynchronousFuture(prepared.thumbnailPath),
+                initialPath: prepared.thumbnailPath,
+                requestKey: (prepared.target, prepared.generation),
+                cacheWidth: coverThumbnailCacheWidth(
+                  logicalWidth: width,
+                  devicePixelRatio: MediaQuery.devicePixelRatioOf(context),
+                  resolution: ref.watch(coverImageResolutionProvider),
+                ),
+                useDefaultCacheWidth: false,
+                fit: BoxFit.cover,
+                fallbackBuilder: (_) =>
+                    CoverFallbackArtwork(iconSize: math.min(width, height)),
+              ),
+            ),
+            if (widget.duration case final duration?
+                when duration > Duration.zero)
+              Positioned(
+                left: 4,
+                bottom: 4,
+                child: DurationOverlay(duration: duration),
+              ),
+          ],
+        ),
+      );
+    }
     final libraryFacade = ref.read(libraryFacadeProvider);
     final cache = libraryFacade.coverArtworkCacheService;
     final resolution = ref.watch(coverImageResolutionProvider);
@@ -186,7 +256,11 @@ class _LibraryCoverThumbnailViewState
     return ValueListenableBuilder<int>(
       valueListenable: _listenableFor(cache, scope),
       builder: (context, revisionToken, _) {
-        final coverRevision = (cache, cache.revisionForScope(scope), revisionToken);
+        final coverRevision = (
+          cache,
+          cache.revisionForScope(scope),
+          revisionToken,
+        );
         final coverPathFuture = _coverFutureFor(cache, coverUi, coverRevision);
         final stack = Stack(
           children: [
@@ -370,11 +444,16 @@ class AudioDetailWorkCardContent extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     ref.watch(appLanguageStateProvider);
-    final detailState = detailTarget == null
+    final prepared = PreparedLibraryCardScope.forPath(context, path);
+    final detailState = detailTarget == null || prepared != null
         ? null
         : ref.watch(libraryDetailForTargetProvider(detailTarget!));
-    final detail = detailState?.value ?? this.detail;
-    final detailLoading = detailState?.isLoading ?? this.detailLoading;
+    final detail = prepared == null
+        ? detailState?.value ?? this.detail
+        : prepared.detail ?? AudioDetail.empty(prepared.target);
+    final detailLoading = prepared != null
+        ? false
+        : detailState?.isLoading ?? this.detailLoading;
     final workNameDisplay = useWorkTitle
         ? ref.watch(workNameDisplayProvider)
         : null;
@@ -442,11 +521,16 @@ class SingleAudioFileCardContent extends ConsumerWidget {
       context,
       listen: false,
     ).read(appLanguageProviderInstanceProvider);
-    final detailState = detailTarget == null
+    final prepared = PreparedLibraryCardScope.forPath(context, path);
+    final detailState = detailTarget == null || prepared != null
         ? null
         : ref.watch(libraryDetailForTargetProvider(detailTarget!));
-    final detail = detailState?.value ?? this.detail;
-    final detailLoading = detailState?.isLoading ?? this.detailLoading;
+    final detail = prepared == null
+        ? detailState?.value ?? this.detail
+        : prepared.detail ?? AudioDetail.empty(prepared.target);
+    final detailLoading = prepared != null
+        ? false
+        : detailState?.isLoading ?? this.detailLoading;
     final metadata = _audioDetailMetadata(detail, title: title, path: path);
     final parts = textTranslationText(title, fileName: true);
     return WorkPageTranslationBuilder(

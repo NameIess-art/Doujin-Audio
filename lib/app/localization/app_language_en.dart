@@ -295,6 +295,8 @@ const Map<String, String> appLanguageEn = {
   'scan_stage_enumerating': 'Finding audio files…',
   'scan_stage_merging': 'Loading track info…',
   'scan_stage_saving': 'Saving library…',
+  'scan_stage_preparing_works':
+      'Preparing work details, folders, and thumbnails…',
   'scan_stage_covers': 'Loading covers…',
   'scan_processed': '{processed} items processed',
   'scan_processed_total': '{processed} / {total} items processed',

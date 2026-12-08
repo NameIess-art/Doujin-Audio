@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:path/path.dart' as path;
 
@@ -8,6 +10,7 @@ import '../../../core/media/path_matcher.dart';
 import '../../../core/platform/file_cache_platform_gateway.dart';
 import '../application/work_text_service.dart';
 import '../domain/library_node.dart';
+import '../domain/library_work_index.dart';
 import 'work_image_viewer_page.dart';
 
 enum WorkEntryType { folder, audio, text, image }
@@ -36,6 +39,7 @@ class WorkEntryItem {
     this.remoteReference,
     this.remoteExtension,
     this.isRemoteVideo = false,
+    this.thumbnailPath,
     this.textFile,
     this.imageItem,
   });
@@ -51,6 +55,7 @@ class WorkEntryItem {
   final Object? remoteReference;
   final String? remoteExtension;
   final bool isRemoteVideo;
+  final String? thumbnailPath;
   final WorkTextFile? textFile;
   final WorkImageItem? imageItem;
 
@@ -86,6 +91,143 @@ abstract interface class WorkDirectorySource {
 abstract interface class BrowsableWorkDirectory implements WorkDirectorySource {
   WorkDirectorySource atPath(List<String> segments);
   Future<WorkDirectorySnapshot> loadComplete();
+}
+
+/// Reads the prepared directory a folder at a time, without touching its source.
+class IndexedLocalWorkDirectory implements BrowsableWorkDirectory {
+  IndexedLocalWorkDirectory({
+    required this.work,
+    required this.loadEntries,
+    required this.loadCompleteEntries,
+    this.trackForPath,
+  });
+
+  final LibraryWorkRecord work;
+  final Future<List<LibraryWorkEntry>> Function(String parentPath) loadEntries;
+  final Future<List<LibraryWorkEntry>> Function() loadCompleteEntries;
+  final MusicTrack? Function(String path)? trackForPath;
+  final _snapshots = <String, WorkDirectorySnapshot>{};
+  final _requests = <String, Future<WorkDirectorySnapshot>>{};
+  Future<WorkDirectorySnapshot>? _complete;
+
+  @override
+  WorkDirectorySnapshot? get resolved => _snapshots[''];
+
+  @override
+  Future<WorkDirectorySnapshot> load() => _load('');
+
+  @override
+  WorkDirectorySource atPath(List<String> segments) =>
+      _IndexedLocalDirectoryPath(this, segments.join('/'));
+
+  Future<WorkDirectorySnapshot> _load(String parent) {
+    final cached = _snapshots[parent];
+    if (cached != null) return Future.value(cached);
+    return _requests.putIfAbsent(parent, () async {
+      try {
+        final entries = await loadEntries(parent);
+        final snapshot = _snapshots[parent] = _build(entries, parent: parent);
+        if (_snapshots.length > 16) _snapshots.remove(_snapshots.keys.first);
+        return snapshot;
+      } finally {
+        unawaited(_requests.remove(parent));
+      }
+    });
+  }
+
+  @override
+  Future<WorkDirectorySnapshot> loadComplete() =>
+      _complete ??= loadCompleteEntries().then((entries) => _build(entries));
+
+  WorkDirectorySnapshot _build(
+    List<LibraryWorkEntry> entries, {
+    String? parent,
+  }) {
+    final directories = <String, List<WorkEntryItem>>{parent ?? '': [], '': []};
+    final images = <WorkImageItem>[];
+    final texts = <WorkTextFile>[];
+    for (final entry in entries) {
+      final siblings = directories.putIfAbsent(entry.parentPath, () => []);
+      final type = switch (entry.kind) {
+        LibraryWorkEntryKind.folder => WorkEntryType.folder,
+        LibraryWorkEntryKind.audio ||
+        LibraryWorkEntryKind.video => WorkEntryType.audio,
+        LibraryWorkEntryKind.text => WorkEntryType.text,
+        LibraryWorkEntryKind.image => WorkEntryType.image,
+      };
+      MusicTrack? track;
+      WorkTextFile? text;
+      WorkImageItem? image;
+      if (type == WorkEntryType.audio) {
+        track =
+            trackForPath?.call(entry.sourcePath) ??
+            MusicTrack(
+              path: entry.sourcePath,
+              displayName: entry.name,
+              groupKey: work.target.targetPath,
+              groupTitle: work.title,
+              groupSubtitle: '',
+              isSingle: !work.target.isLibraryRootFolder,
+              isVideo: entry.kind == LibraryWorkEntryKind.video,
+              duration: Duration(milliseconds: entry.durationMs),
+              fileSizeBytes: entry.sizeBytes,
+            );
+      } else if (type == WorkEntryType.text) {
+        text = WorkTextFile(
+          name: entry.name,
+          relativePath: entry.relativePath,
+          path: entry.sourcePath,
+          fileSizeBytes: entry.sizeBytes,
+        );
+        texts.add(text);
+        if (text.isSubtitle) continue;
+      } else if (type == WorkEntryType.image) {
+        image = WorkImageItem(
+          name: entry.name,
+          path: entry.displayPath ?? entry.sourcePath,
+          relativePath: entry.relativePath,
+          sourcePath: entry.sourcePath,
+        );
+        images.add(image);
+      } else {
+        directories.putIfAbsent(entry.relativePath, () => []);
+      }
+      siblings.add(
+        WorkEntryItem(
+          name: entry.name,
+          relativePath: entry.relativePath,
+          type: type,
+          fullPathOrUrl: entry.sourcePath,
+          duration: track?.duration,
+          fileSizeBytes: entry.sizeBytes,
+          track: track,
+          textFile: text,
+          imageItem: image,
+          // An empty prepared preview keeps the row from decoding its original.
+          thumbnailPath: type == WorkEntryType.image
+              ? (entry.thumbnailPath ?? '')
+              : null,
+        ),
+      );
+    }
+    return WorkDirectorySnapshot(
+      directories: directories,
+      images: images,
+      texts: texts,
+      hasSubtitle: work.hasSubtitle,
+      entriesAlreadySorted: true,
+    );
+  }
+}
+
+class _IndexedLocalDirectoryPath implements WorkDirectorySource {
+  const _IndexedLocalDirectoryPath(this.source, this.path);
+  final IndexedLocalWorkDirectory source;
+  final String path;
+  @override
+  WorkDirectorySnapshot? get resolved => source._snapshots[path];
+  @override
+  Future<WorkDirectorySnapshot> load() => source._load(path);
 }
 
 // Weak keys release derived directories with their source snapshots.
@@ -160,18 +302,21 @@ class WorkDirectorySnapshot {
     required List<WorkImageItem> images,
     List<WorkTextFile> texts = const [],
     required this.hasSubtitle,
+    bool entriesAlreadySorted = false,
   }) : _directories = Map.unmodifiable(
          directories.map((path, entries) {
-           entries.sort(
-             (a, b) => compareNaturalTreeEntries(
-               leftIsFolder: a.type == WorkEntryType.folder,
-               leftName: a.name,
-               leftPath: a.relativePath,
-               rightIsFolder: b.type == WorkEntryType.folder,
-               rightName: b.name,
-               rightPath: b.relativePath,
-             ),
-           );
+           if (!entriesAlreadySorted) {
+             entries.sort(
+               (a, b) => compareNaturalTreeEntries(
+                 leftIsFolder: a.type == WorkEntryType.folder,
+                 leftName: a.name,
+                 leftPath: a.relativePath,
+                 rightIsFolder: b.type == WorkEntryType.folder,
+                 rightName: b.name,
+                 rightPath: b.relativePath,
+               ),
+             );
+           }
            return MapEntry(path, List<WorkEntryItem>.unmodifiable(entries));
          }),
        ),

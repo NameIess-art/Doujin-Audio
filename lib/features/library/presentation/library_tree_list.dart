@@ -10,6 +10,8 @@ import '../../../app/presentation/app_presentation_providers.dart';
 
 import '../../../app/localization/app_language_provider.dart';
 import '../domain/library_node.dart';
+import '../application/library_facade.dart';
+import '../../../core/media/audio_detail.dart';
 import '../../../core/media/path_matcher.dart';
 import '../../../core/immutable_collections.dart';
 import '../../../core/logging/app_log_service.dart';
@@ -25,6 +27,8 @@ import '../../../core/widgets/scroll_to_top_list.dart';
 import '../../../core/widgets/sliver_masonry_grid.dart';
 
 import 'library_tab_ui_helpers.dart';
+import 'library_card_artwork.dart';
+import 'library_view_models.dart';
 import 'library_providers.dart';
 import 'library_tab_tree_widgets.dart';
 import 'library_cover_ui_controller.dart';
@@ -208,6 +212,35 @@ class _LibraryTreeListState extends ConsumerState<LibraryTreeList>
   bool _removalMotionActive = false;
   Timer? _removalMotionTimer;
   LibraryCoverUiController? _coverUi;
+  LibraryWorkPageCache? _preparedPages;
+  (Object, int)? _preparedPageSource;
+  final _preparedNodeIndices = <String, int>{};
+  final _pendingPreparedPages = <int>{};
+
+  void _prepareWorkPage(int index) {
+    final pages = _preparedPages;
+    if (pages == null || pages.peek(index) != null) return;
+    final page = index ~/ pages.pageSize;
+    if (!_pendingPreparedPages.add(page)) return;
+    unawaited(
+      pages
+          .prepare(index)
+          .then(
+            (_) {
+              if (mounted && identical(pages, _preparedPages)) {
+                _pendingPreparedPages.remove(page);
+                setState(() {});
+              }
+            },
+            onError: (Object error, StackTrace stack) {
+              if (mounted && identical(pages, _preparedPages)) {
+                _pendingPreparedPages.remove(page);
+                setState(() => _projectionError = error);
+              }
+            },
+          ),
+    );
+  }
 
   @override
   void initState() {
@@ -263,6 +296,7 @@ class _LibraryTreeListState extends ConsumerState<LibraryTreeList>
 
   @override
   void dispose() {
+    _preparedPages?.dispose();
     _coverUi?.cancelBrowsePrefetch(this);
     _tickerModeNotifier?.removeListener(_handleActivityChanged);
     UiInteractionCoordinator.instance.cancelCommit(_projectionCommitKey);
@@ -794,6 +828,37 @@ class _LibraryTreeListState extends ConsumerState<LibraryTreeList>
 
   @override
   Widget build(BuildContext context) {
+    ref.watch(preparedLibraryRevisionProvider);
+    final preparedLibrary = ref.read(libraryFacadeProvider);
+    if (preparedLibrary.hasPreparedWorkIndex) {
+      final source = (widget.tree, preparedLibrary.preparedWorkRevision);
+      if (_preparedPageSource != source) {
+        _preparedPageSource = source;
+        _preparedPages?.dispose();
+        _pendingPreparedPages.clear();
+        _preparedNodeIndices.clear();
+        final targets = <AudioDetailTarget>[];
+        for (final node in widget.tree) {
+          _preparedNodeIndices[PathMatcher.equivalenceKey(node.path)] =
+              targets.length;
+          targets.add(
+            node is FolderNode
+                ? AudioDetailTarget.libraryRootFolder(node.path)
+                : AudioDetailTarget.singleAudioFile(node.path),
+          );
+        }
+        _preparedPages = LibraryWorkPageCache(
+          targets: targets,
+          loadPage: preparedLibrary.loadPreparedWorkCardsForTargets,
+        );
+      }
+    } else if (_preparedPages != null) {
+      _preparedPages!.dispose();
+      _pendingPreparedPages.clear();
+      _preparedPages = null;
+      _preparedPageSource = null;
+      _preparedNodeIndices.clear();
+    }
     final coverResolution = ref.watch(coverImageResolutionProvider);
     final displayMode = ref.watch(workLibraryDisplayModeProvider);
     _coverUi = ref.read(libraryCoverUiControllerProvider);
@@ -936,6 +1001,27 @@ class _LibraryTreeListState extends ConsumerState<LibraryTreeList>
           ),
         ),
       );
+      if (item.depth == 0 && _preparedPages != null) {
+        final pages = _preparedPages!;
+        final pageIndex =
+            _preparedNodeIndices[PathMatcher.equivalenceKey(node.path)];
+        if (pageIndex != null) {
+          _prepareWorkPage(pageIndex);
+          if (pageIndex % pages.pageSize >= pages.pageSize - 10) {
+            final next = (pageIndex ~/ pages.pageSize + 1) * pages.pageSize;
+            if (next < pages.targets.length) _prepareWorkPage(next);
+          }
+          final prepared =
+              pages.peek(pageIndex) ??
+              preparedLibrary.resolvedPreparedWork(pages.targets[pageIndex]);
+          if (prepared != null) {
+            treeItem = PreparedLibraryCardScope(
+              work: prepared,
+              child: treeItem,
+            );
+          }
+        }
+      }
       if (item.depth > 0) {
         Animation<double> opacity = const AlwaysStoppedAnimation(1);
         if (!MediaQuery.disableAnimationsOf(context)) {
@@ -1019,6 +1105,14 @@ class _LibraryTreeListState extends ConsumerState<LibraryTreeList>
             coverAt: (index) {
               final item = visibleItems[index];
               if (item.depth != 0 || item.isFolderError) return null;
+              if (library.hasPreparedWorkIndex) {
+                final target = item.node is FolderNode
+                    ? AudioDetailTarget.libraryRootFolder(item.node.path)
+                    : AudioDetailTarget.singleAudioFile(item.node.path);
+                return SynchronousFuture(
+                  library.resolvedPreparedWork(target)?.thumbnailPath,
+                );
+              }
               return switch (item.node) {
                 FolderNode(:final path) => library.coverPathFutureForFolder(
                   path,
@@ -1124,6 +1218,14 @@ class _LibraryTreeListState extends ConsumerState<LibraryTreeList>
             coverAt: (index) {
               final item = visibleItems[index];
               if (item.depth != 0 || item.isFolderError) return null;
+              if (library.hasPreparedWorkIndex) {
+                final target = item.node is FolderNode
+                    ? AudioDetailTarget.libraryRootFolder(item.node.path)
+                    : AudioDetailTarget.singleAudioFile(item.node.path);
+                return SynchronousFuture(
+                  library.resolvedPreparedWork(target)?.thumbnailPath,
+                );
+              }
               return switch (item.node) {
                 FolderNode(:final path) => library.coverPathFutureForFolder(
                   path,

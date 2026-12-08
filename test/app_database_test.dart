@@ -41,8 +41,8 @@ void main() {
 
   tearDown(() => db.close());
 
-  test('schema starts from version 25', () {
-    expect(AppDatabase.schemaVersion, 25);
+  test('schema starts from version 26', () {
+    expect(AppDatabase.schemaVersion, 26);
   });
 
   test('v24 ASMR outbox restores without claiming legacy operations', () async {
@@ -74,7 +74,7 @@ void main() {
     );
     addTearDown(upgraded.close);
     final restored = SqliteAsmrRepository(database: AppDatabase.test(upgraded));
-    expect(await upgraded.getVersion(), 25);
+    expect(await upgraded.getVersion(), AppDatabase.schemaVersion);
     expect(
       (await restored.loadSyncOperations(accountKey: '')).single.workId,
       10,

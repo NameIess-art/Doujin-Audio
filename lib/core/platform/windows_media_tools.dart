@@ -208,6 +208,40 @@ class WindowsMediaTools {
       await work.delete(recursive: true);
     }
   }
+
+  Future<bool> createImageThumbnail(
+    String source, {
+    required String destination,
+    required int maxEdge,
+    int quality = 88,
+  }) async {
+    if (maxEdge < 1 || maxEdge > 4096 || quality < 1 || quality > 100) {
+      throw ArgumentError('Invalid thumbnail size or quality.');
+    }
+    // Explicit mjpeg output also supports the artwork store's .part filenames.
+    final result = await _run('ffmpeg', [
+      '-nostdin',
+      '-v',
+      'error',
+      '-y',
+      '-i',
+      source,
+      '-frames:v',
+      '1',
+      '-vf',
+      "scale='min($maxEdge,iw)':'min($maxEdge,ih)':force_original_aspect_ratio=decrease",
+      '-q:v',
+      (2 + ((100 - quality) * 29 / 100).round()).toString(),
+      '-f',
+      'image2',
+      '-c:v',
+      'mjpeg',
+      destination,
+    ]);
+    if (result.exitCode != 0) return false;
+    final file = File(destination);
+    return await file.exists() && await file.length() > 0;
+  }
 }
 
 Future<Map<String, Duration>> _readHeaderDurationsBatch(
@@ -380,10 +414,7 @@ Future<Duration?> _parseMp3Duration(
   if (audioEnd - offset >= 128) {
     await raf.setPosition(audioEnd - 128);
     final tag = await raf.read(3);
-    if (tag.length == 3 &&
-        tag[0] == 0x54 &&
-        tag[1] == 0x41 &&
-        tag[2] == 0x47) {
+    if (tag.length == 3 && tag[0] == 0x54 && tag[1] == 0x41 && tag[2] == 0x47) {
       // Trailing ID3v1 tag ('TAG').
       audioEnd -= 128;
     }

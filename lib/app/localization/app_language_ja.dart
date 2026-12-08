@@ -281,6 +281,7 @@ const Map<String, String> appLanguageJa = {
   'scan_stage_enumerating': '音声検索中…',
   'scan_stage_merging': '曲情報読み込み中…',
   'scan_stage_saving': 'ライブラリ保存中…',
+  'scan_stage_preparing_works': '作品情報・フォルダ・サムネイルを準備中…',
   'scan_stage_covers': 'カバー読み込み中…',
   'scan_processed': '{processed}件処理済み',
   'scan_processed_total': '{processed} / {total}件処理済み',

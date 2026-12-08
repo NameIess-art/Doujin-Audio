@@ -277,6 +277,7 @@ const Map<String, String> appLanguageZh = {
   'scan_stage_enumerating': '正在查找音频文件...',
   'scan_stage_merging': '正在读取歌曲信息...',
   'scan_stage_saving': '正在保存音乐库...',
+  'scan_stage_preparing_works': '正在准备作品资料、目录和缩略图…',
   'scan_stage_covers': '正在加载封面...',
   'scan_processed': '已处理 {processed} 项',
   'scan_processed_total': '已处理 {processed} / {total} 项',

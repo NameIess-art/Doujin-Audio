@@ -9,6 +9,7 @@ import android.content.Context
 import android.net.Uri
 import android.os.Environment
 import android.os.StatFs
+import android.provider.DocumentsContract
 import java.io.File
 
 internal class FileCacheOperations(private val context: Context) {
@@ -17,6 +18,44 @@ internal class FileCacheOperations(private val context: Context) {
     internal val mediaMetadata = MediaMetadataOperations(context, documentStorage)
     internal val subtitles = SubtitleOperations(context, documentStorage)
     internal val covers = CoverArtworkOperations(context, documentStorage, mediaMetadata)
+
+    fun createImageThumbnail(source: String, destination: String, maxEdge: Int, quality: Int): Boolean =
+        writeImageThumbnail(context, source, destination, maxEdge, quality)
+
+    fun discoverWorkSourcePaths(folder: String): List<Map<String, Any?>> {
+        val root = documentStorage.resolveDocumentFileForFolderPath(folder)
+            ?: throw IllegalStateException("Work directory is unavailable")
+        check(root.isDirectory && root.canRead()) { "Work directory is unreadable" }
+        val result = ArrayList<Map<String, Any?>>()
+        val pending = ArrayDeque<Pair<Uri, String>>()
+        pending.add(root.uri to "")
+        val projection = arrayOf(DocumentsContract.Document.COLUMN_DOCUMENT_ID,
+            DocumentsContract.Document.COLUMN_DISPLAY_NAME, DocumentsContract.Document.COLUMN_MIME_TYPE,
+            DocumentsContract.Document.COLUMN_SIZE, DocumentsContract.Document.COLUMN_LAST_MODIFIED)
+        while (pending.isNotEmpty()) {
+            check(!Thread.currentThread().isInterrupted) { "Work directory scan cancelled" }
+            val (uri, parent) = pending.removeFirst()
+            val children = DocumentsContract.buildChildDocumentsUriUsingTree(uri,
+                DocumentsContract.getDocumentId(uri))
+            val cursor = context.contentResolver.query(children, projection, null, null, null)
+                ?: throw IllegalStateException("Work directory query failed")
+            cursor.use {
+                while (it.moveToNext()) {
+                    val name = it.getString(1).orEmpty()
+                    if (name.isBlank()) continue
+                    val relative = if (parent.isEmpty()) name else "$parent/$name"
+                    val child = DocumentsContract.buildDocumentUriUsingTree(uri, it.getString(0))
+                    val directory = it.getString(2) == DocumentsContract.Document.MIME_TYPE_DIR
+                    result.add(mapOf("path" to child.toString(), "relativePath" to relative,
+                        "isDirectory" to directory,
+                        "sizeBytes" to if (it.isNull(3)) null else it.getLong(3),
+                        "modifiedAtMs" to if (it.isNull(4)) null else it.getLong(4)))
+                    if (directory) pending.add(child to relative)
+                }
+            }
+        }
+        return result
+    }
 
     fun reconcilePersistedUriPermissions(retainedUris: Set<String>): Map<String, Any> =
         PersistedUriPermissionOperations.reconcile(

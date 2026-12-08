@@ -223,13 +223,18 @@ final class LibraryPersistenceCoordinator {
 
   Future<void> saveCatalogLists() => _service.libraryBatchDepth > 0
       ? Future<void>.value()
-      : commitLibraryBatch(tracks: const [], entries: const []);
+      : commitLibraryBatch(
+          tracks: const [],
+          entries: const [],
+          retainSnapshotFailure: true,
+        );
 
   Future<void> commitLibraryBatch({
     required List<MusicTrack> tracks,
     required List<LibraryEntry> entries,
     List<String> removedTrackPaths = const [],
     Map<String, List<String>> removedEntryPaths = const {},
+    bool retainSnapshotFailure = false,
   }) {
     final lists = {
       _groupOrderKey: List<String>.of(_service.groupOrder),
@@ -262,11 +267,7 @@ final class LibraryPersistenceCoordinator {
         _committedCatalogLists.addAll(changed);
       },
       snapshotKey: _catalogSnapshotKey,
-      retainFailure:
-          tracks.isEmpty &&
-          entries.isEmpty &&
-          removedTrackPaths.isEmpty &&
-          removedEntryPaths.isEmpty,
+      retainFailure: retainSnapshotFailure,
     );
   }
 

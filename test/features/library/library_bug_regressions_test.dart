@@ -85,6 +85,7 @@ void main() {
   late LibraryFacade library;
 
   setUp(() async {
+    SharedPreferences.setMockInitialValues(const <String, Object>{});
     final created = await _createLibraryFixture();
     db = created.db;
     repo = created.repo;
@@ -555,7 +556,6 @@ void main() {
   test(
     'C2 concurrent catalog batches preserve both SQLite commits and reconcile handles commit failure cleanly',
     () async {
-      SharedPreferences.setMockInitialValues(const <String, Object>{});
       final firstCommitGate = Completer<void>();
       var commitIndex = 0;
       var failNextCommit = false;
@@ -624,6 +624,8 @@ void main() {
         ),
       );
       await facade.flushPendingPersistence();
+      expect(failNextCommit, isFalse);
+      expect(facade.watchedFolders, contains(deletedWork));
       final scanGen = facade.tryBeginScan(source: libRoot);
       expect(scanGen, isNonZero);
       facade.finishScan(scanGen);
@@ -633,7 +635,6 @@ void main() {
   test(
     'H14 removeFolder awaits excludeLibraryFolder so active tracks are removed before returning',
     () async {
-      SharedPreferences.setMockInitialValues(const <String, Object>{});
       library.configurePersistence(enabled: true);
       const libRoot = 'C:\\AwaitExcludeLib';
       const workDir = '$libRoot\\Work1';
@@ -1226,6 +1227,7 @@ final class _FakeWindowsRenameEntryEditorService
     String safeName, {
     required bool isDirectory,
     Future<void> Function(String oldPath, String newPath)? beforeLocalRename,
+    void Function(String name)? onRenamedInPlace,
   }) async {
     final oldPath = PathMatcher.normalize(entryPath);
     final newPath = isDirectory

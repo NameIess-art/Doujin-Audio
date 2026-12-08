@@ -12,6 +12,7 @@ import '../../core/widgets/app_feedback.dart';
 import '../../core/widgets/app_search_page.dart';
 import '../../core/widgets/app_tap_highlight.dart';
 import '../../core/widgets/app_transitions.dart';
+import '../../core/widgets/library_like_cards.dart' show WorkCardThemeScope;
 import '../../core/widgets/marquee_text.dart' show MarqueePauseScope;
 import '../../core/widgets/scroll_activity_gate.dart';
 import '../../core/widgets/unified_popup_menu.dart';
@@ -109,21 +110,35 @@ class ElementActionMenu extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    if (value.trim().isEmpty) return child;
-    final theme = Theme.of(context);
-    final radius =
-        theme.extension<AppDesignTokens>()?.radiusSmall ?? AppRadius.small;
+    if (value.isEmpty || value.trim().isEmpty) return child;
     if (_isWorkCard) {
+      final scope = WorkCardThemeScope.readOf(context);
+      final TargetPlatform platform;
+      final ColorScheme colorScheme;
+      final double radius;
+      if (scope != null) {
+        platform = scope.platform;
+        colorScheme = scope.colorScheme;
+        radius = scope.borderRadius;
+      } else {
+        final theme = Theme.of(context);
+        platform = theme.platform;
+        colorScheme = theme.colorScheme;
+        radius =
+            theme.extension<AppDesignTokens>()?.radiusSmall ?? AppRadius.small;
+      }
       return _WorkCardElementActionRegion(
-        key: ValueKey(value),
         value: value,
-        platform: theme.platform,
-        colorScheme: theme.colorScheme,
+        platform: platform,
+        colorScheme: colorScheme,
         borderRadius: radius,
         onAction: _runAction,
         child: child,
       );
     }
+    final theme = Theme.of(context);
+    final radius =
+        theme.extension<AppDesignTokens>()?.radiusSmall ?? AppRadius.small;
     final labels = _elementActionLabelsFor(context);
     final resolvedShape =
         shape ?? RoundedRectangleBorder(borderRadius: BorderRadius.circular(radius));
@@ -171,7 +186,6 @@ typedef _RunElementAction =
 /// for every tag, voice actor, and badge in a scrolling list.
 class _WorkCardElementActionRegion extends SingleChildRenderObjectWidget {
   const _WorkCardElementActionRegion({
-    super.key,
     required this.value,
     required this.platform,
     required this.colorScheme,

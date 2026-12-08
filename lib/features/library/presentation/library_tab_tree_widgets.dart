@@ -170,7 +170,9 @@ class _LibraryPinnedIndicatorState extends State<LibraryPinnedIndicator> {
     if (!widget.isPinned && !_wasEverPinned) {
       return const SizedBox.shrink();
     }
-    final cs = Theme.of(context).colorScheme;
+    final cs =
+        WorkCardThemeScope.readOf(context)?.colorScheme ??
+        Theme.of(context).colorScheme;
     final path = widget.path;
     final normalizedPath = path == null ? null : PathMatcher.normalize(path);
     return IgnorePointer(
@@ -459,7 +461,9 @@ class _FolderNodeWidgetState extends ConsumerState<LibraryFolderNodeWidget> {
           context,
           listen: false,
         ).read(appLanguageProviderInstanceProvider);
-    final cs = Theme.of(context).colorScheme;
+    final cs =
+        WorkCardThemeScope.readOf(context)?.colorScheme ??
+        Theme.of(context).colorScheme;
     final folder = _loadedFolder ?? widget.folder;
     final isRootFolder = folder.depth == 0;
     final isPinned =
@@ -477,8 +481,9 @@ class _FolderNodeWidgetState extends ConsumerState<LibraryFolderNodeWidget> {
     final hasChildren =
         folder.children.isNotEmpty || folder.totalTrackCount > 0;
     const cardShape = LibraryLikeCardMetrics.cardShape;
-    final tokens = AppDesignTokens.of(context);
-    final folderRadius = BorderRadius.circular(tokens.radiusSmall);
+    final folderRadius = isRootFolder
+        ? BorderRadius.zero
+        : BorderRadius.circular(AppDesignTokens.of(context).radiusSmall);
 
     final Widget content;
     if (isRootFolder) {
@@ -729,6 +734,8 @@ class _FolderNodeWidgetState extends ConsumerState<LibraryFolderNodeWidget> {
       child: AppEntryInkWell(
         customBorder: folderShape,
         excludeMarkedRegions: isRootFolder,
+        lightweight: true,
+        hoverWhileScrolling: true,
         canRequestFocus: widget.isSelectionMode,
         onLongPress: widget.onLongPress,
         onTap: widget.isSelectionMode
@@ -901,7 +908,9 @@ class _TrackNodeWidget extends ConsumerWidget {
         ).read(appLanguageProviderInstanceProvider);
     final library = ref.read(libraryFacadeProvider);
     final playback = ref.read(playbackFacadeProvider);
-    final cs = Theme.of(context).colorScheme;
+    final cs =
+        WorkCardThemeScope.readOf(context)?.colorScheme ??
+        Theme.of(context).colorScheme;
     final track = trackNode.track;
     final removalLabel = i18n.tr(
       library.isLibraryTrack(track.path) ? 'exclude' : 'remove',
@@ -1048,6 +1057,8 @@ class _TrackNodeWidget extends ConsumerWidget {
                 ? onToggleSelect
                 : () => unawaited(playSingleTrack()),
             excludeMarkedRegions: true,
+            lightweight: true,
+            hoverWhileScrolling: true,
             child: useFeaturedCard
                 ? Padding(
                     padding: const EdgeInsets.all(
@@ -1120,6 +1131,8 @@ class _TrackNodeWidget extends ConsumerWidget {
           child: AppEntryInkWell(
             customBorder: cardShape,
             canRequestFocus: isSelectionMode,
+            lightweight: true,
+            hoverWhileScrolling: true,
             onLongPress: onLongPress,
             onTap: isSelectionMode
                 ? onToggleSelect

@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/scheduler.dart';
+import 'package:flutter/services.dart';
 
 import 'horizontal_edge_fade_scroll.dart';
 import 'scroll_activity_gate.dart';
@@ -26,14 +27,17 @@ class MarqueePauseScope extends StatefulWidget {
   /// Hover layout swaps stay frozen until the context menu closes.
   static VoidCallback holdForContextMenu(BuildContext context) {
     final scope = context.findAncestorStateOfType<_MarqueePauseScopeState>();
-    final menuLocks = scope?._menuLocks;
+    final menuLocks = scope?._ensureMenuLocks();
     _hoverLockCount.value++;
     if (menuLocks != null) menuLocks.value++;
     var released = false;
     return () {
       if (released) return;
       released = true;
-      if (scope != null && scope.mounted) scope._menuLocks.value--;
+      if (scope != null && scope.mounted) {
+        final locks = scope._menuLocks;
+        if (locks != null) locks.value--;
+      }
       // Overlay removal reaches MouseTracker after the next layout. Keep the
       // hovered text tree until its underlying card receives pointer re-entry.
       WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -54,13 +58,15 @@ class MarqueePauseScope extends StatefulWidget {
 }
 
 class _MarqueePauseScopeState extends State<MarqueePauseScope> {
-  final _menuLocks = ValueNotifier<int>(0);
+  ValueNotifier<int>? _menuLocks;
   bool _hovered = false;
   bool _pointerInside = false;
   bool _pointerDown = false;
   bool _hoverActivatedThisFrame = false;
   bool _waitingForHoverUnlock = false;
   ValueListenable<bool>? _scrollActivity;
+
+  ValueNotifier<int> _ensureMenuLocks() => _menuLocks ??= ValueNotifier<int>(0);
 
   @override
   void didChangeDependencies() {
@@ -181,7 +187,7 @@ class _MarqueePauseScopeState extends State<MarqueePauseScope> {
   void dispose() {
     _stopWaitingForHoverUnlock();
     _scrollActivity?.removeListener(_syncHover);
-    _menuLocks.dispose();
+    _menuLocks?.dispose();
     super.dispose();
   }
 
@@ -191,7 +197,7 @@ class _MarqueePauseScopeState extends State<MarqueePauseScope> {
     final parentScope = context
         .dependOnInheritedWidgetOfExactType<_MarqueePauseScope>();
     final child = _MarqueePauseScope(
-      menuLocks: _menuLocks,
+      scopeState: this,
       isPaused:
           widget.isPaused ||
           (parentScope?.isPaused ?? false) ||
@@ -200,31 +206,97 @@ class _MarqueePauseScopeState extends State<MarqueePauseScope> {
       child: widget.child,
     );
     return widget.hoverToRun
-        ? MouseRegion(
-            onEnter: (_) => _setPointerInside(true),
-            onExit: (_) => _setPointerInside(false),
-            child: Listener(
-              behavior: HitTestBehavior.translucent,
-              onPointerDown: _handlePointerDown,
-              onPointerUp: (_) => _handlePointerReleased(),
-              onPointerCancel: (_) => _handlePointerReleased(),
-              child: child,
-            ),
+        ? _MarqueeHoverPointerRegion(
+            onEnter: _setPointerInside,
+            onPointerDown: _handlePointerDown,
+            onPointerReleased: _handlePointerReleased,
+            child: child,
           )
         : child;
   }
 }
 
+class _MarqueeHoverPointerRegion extends SingleChildRenderObjectWidget {
+  const _MarqueeHoverPointerRegion({
+    required this.onEnter,
+    required this.onPointerDown,
+    required this.onPointerReleased,
+    required super.child,
+  });
+
+  final ValueChanged<bool> onEnter;
+  final PointerDownEventListener onPointerDown;
+  final VoidCallback onPointerReleased;
+
+  @override
+  _RenderMarqueeHoverPointerRegion createRenderObject(BuildContext context) =>
+      _RenderMarqueeHoverPointerRegion(
+        onEnter: onEnter,
+        onPointerDown: onPointerDown,
+        onPointerReleased: onPointerReleased,
+      );
+
+  @override
+  void updateRenderObject(
+    BuildContext context,
+    _RenderMarqueeHoverPointerRegion renderObject,
+  ) {
+    renderObject
+      .._onEnter = onEnter
+      .._onPointerDown = onPointerDown
+      .._onPointerReleased = onPointerReleased;
+  }
+}
+
+class _RenderMarqueeHoverPointerRegion extends RenderProxyBoxWithHitTestBehavior
+    implements MouseTrackerAnnotation {
+  _RenderMarqueeHoverPointerRegion({
+    required ValueChanged<bool> onEnter,
+    required PointerDownEventListener onPointerDown,
+    required VoidCallback onPointerReleased,
+  }) : _onEnter = onEnter,
+       _onPointerDown = onPointerDown,
+       _onPointerReleased = onPointerReleased,
+       super(behavior: HitTestBehavior.translucent);
+
+  ValueChanged<bool> _onEnter;
+  PointerDownEventListener _onPointerDown;
+  VoidCallback _onPointerReleased;
+
+  @override
+  bool get validForMouseTracker => attached;
+
+  @override
+  MouseCursor get cursor => MouseCursor.defer;
+
+  @override
+  PointerEnterEventListener get onEnter => (_) => _onEnter(true);
+
+  @override
+  PointerExitEventListener get onExit => (_) => _onEnter(false);
+
+  @override
+  void handleEvent(PointerEvent event, BoxHitTestEntry entry) {
+    if (event is PointerDownEvent) {
+      _onPointerDown(event);
+    } else if (event is PointerUpEvent || event is PointerCancelEvent) {
+      _onPointerReleased();
+    }
+  }
+}
+
 class _MarqueePauseScope extends InheritedWidget {
   const _MarqueePauseScope({
-    required this.menuLocks,
+    required this.scopeState,
     required this.isPaused,
     required this.hoverToRun,
     required super.child,
   });
   final bool isPaused;
   final bool hoverToRun;
-  final ValueListenable<int> menuLocks;
+  final _MarqueePauseScopeState scopeState;
+
+  ValueListenable<int> get menuLocks => scopeState._ensureMenuLocks();
 
   @override
   bool updateShouldNotify(_MarqueePauseScope oldWidget) =>

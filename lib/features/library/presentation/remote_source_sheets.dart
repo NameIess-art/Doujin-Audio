@@ -900,13 +900,21 @@ class _RemoteLibraryBrowseViewState
               );
             }
 
-                return LibraryCardRenderScope(
-                  i18n: i18n,
-                  language: language,
-                  workNameDisplay: workNameDisplay,
-                  coverResolution: coverResolution,
-                  devicePixelRatio: devicePixelRatio,
-                  child: CustomScrollView(
+                return WorkCardThemeScope.provide(
+                  context,
+                  listTagLineMaxWidth: isGridMode
+                      ? null
+                      : LibraryLikeCardMetrics.listTagLineMaxWidth(
+                          constraints.maxWidth,
+                          columnCount: columns,
+                        ),
+                  child: LibraryCardRenderScope(
+                    i18n: i18n,
+                    language: language,
+                    workNameDisplay: workNameDisplay,
+                    coverResolution: coverResolution,
+                    devicePixelRatio: devicePixelRatio,
+                    child: CustomScrollView(
                   controller: widget.scrollController,
                   cacheExtent: 320,
                   physics: physics,
@@ -997,6 +1005,7 @@ class _RemoteLibraryBrowseViewState
                             ),
                     ),
                   ],
+                  ),
                   ),
                 );
               },
@@ -1219,6 +1228,7 @@ class RemoteWorkCardTile extends ConsumerWidget {
       child: AppEntryInkWell(
         customBorder: LibraryLikeCardMetrics.cardShape,
         excludeMarkedRegions: true,
+        lightweight: true,
         canRequestFocus: isSelectionMode && !isOffline,
         onLongPress: isOffline ? null : onLongPress,
         onTap: isOffline

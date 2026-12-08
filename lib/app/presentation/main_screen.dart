@@ -772,13 +772,18 @@ class _MainScreenState extends ConsumerState<MainScreen>
   bool get _isKeyboardVisible => _currentLogicalKeyboardInset() > 0.5;
 
   Size _layoutViewSize() {
+    final current = _currentLogicalViewSize();
+    if ((current.width <= 0 || current.height <= 0) &&
+        _lastRecoveredViewSize != null) {
+      return _lastRecoveredViewSize!;
+    }
     if (_isKeyboardVisible && _lastRecoveredViewSize != null) {
       return Size(
-        _currentLogicalViewSize().width,
+        current.width,
         _lastRecoveredViewSize!.height,
       );
     }
-    return _currentLogicalViewSize();
+    return current;
   }
 
   void _rememberCurrentViewMetrics() {
@@ -789,6 +794,7 @@ class _MainScreenState extends ConsumerState<MainScreen>
     if (_isKeyboardVisible) return false;
 
     final size = _currentLogicalViewSize();
+    if (size.width <= 0 || size.height <= 0) return false;
     final previousSize = _lastRecoveredViewSize;
 
     _lastRecoveredViewSize = size;
@@ -890,7 +896,7 @@ class _MainScreenState extends ConsumerState<MainScreen>
     _protectForegroundFrame(reconcileRuntime: true);
     if (shouldRunGlobalSubtitleOverlay(appInForeground: _appInForeground)) {
       _subtitleOverlay.requestRuntimeSync();
-    } else {
+    } else if (_subtitleOverlay.hasActiveOrPendingRuntime) {
       unawaited(_subtitleOverlay.stopRuntime(immediate: true));
     }
     unawaited(_permissionActionController.handleAppResumed());
@@ -909,7 +915,9 @@ class _MainScreenState extends ConsumerState<MainScreen>
           generation != _foregroundInteractionGeneration) {
         return;
       }
-      interaction.endInteraction(_foregroundInteraction);
+      // The restored frame has already been drawn; release immediately instead
+      // of stalling visual commits and cover loads behind the scroll idle delay.
+      interaction.cancelInteraction(_foregroundInteraction);
       if (reconcileRuntime) {
         // Let Flutter build the restored frame before requesting native state.
         unawaited(_reconcileForegroundRuntime(generation));

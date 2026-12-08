@@ -38,7 +38,7 @@ class _SubtitleEditorPageState extends ConsumerState<SubtitleEditorPage> {
     r'^(\d+):(\d{2})(?:[.,](\d{1,3}))?$',
   );
 
-  final ScrollController _scrollController = ScrollController();
+  final ScrollController _scrollController = WindowsSmoothScrollController();
   SubtitleTrack? _sourceTrack;
   List<SubtitleCue>? _cues;
   bool _saving = false;
@@ -926,7 +926,7 @@ class _SubtitleEditorPageState extends ConsumerState<SubtitleEditorPage> {
                                 ),
                               );
                             },
-                          ).withWindowsSmoothScroll(),
+                          ),
                         ),
                 ),
               ),

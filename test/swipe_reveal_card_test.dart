@@ -681,16 +681,18 @@ void main() {
         await tester.pumpWidget(_tickerCard(ticking));
         final gesture = find.descendant(
           of: find.byType(SwipeRevealCard),
-          matching: find.byType(GestureDetector),
+          matching: platform == TargetPlatform.windows
+              ? find.bySubtype<DecoratedBox>()
+              : find.byType(GestureDetector),
         );
-        final original = tester.widget<GestureDetector>(gesture);
+        final original = tester.widget(gesture);
         for (var i = 0; i < 3; i++) {
           ticking.value = false;
           await tester.pump();
           ticking.value = true;
           await tester.pump();
         }
-        expect(tester.widget<GestureDetector>(gesture), same(original));
+        expect(tester.widget(gesture), same(original));
         await tester.pumpWidget(const SizedBox.shrink());
       },
       variant: TargetPlatformVariant({platform}),

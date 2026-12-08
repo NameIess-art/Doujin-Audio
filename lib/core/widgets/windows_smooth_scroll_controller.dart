@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/rendering.dart';
@@ -124,6 +126,11 @@ class _WindowsSmoothScrollPosition extends ScrollPositionWithSingleContext {
     required super.keepScrollOffset,
   });
 
+  static const _maxPendingWheelSeconds = 0.25;
+
+  double get _maxWheelVelocity =>
+      axis == Axis.vertical ? physics.maxFlingVelocity : double.infinity;
+
   bool get isWheelScrolling => activity is _WheelScrollActivity;
 
   bool get _disableAnimations =>
@@ -153,7 +160,10 @@ class _WindowsSmoothScrollPosition extends ScrollPositionWithSingleContext {
         current is _WheelScrollActivity && (current.target - pixels) * delta > 0
         ? current.target
         : pixels;
-    final target = (base + delta).clamp(minScrollExtent, maxScrollExtent);
+    // Bound untraveled input so a wheel burst stops shortly after release.
+    final maxPending = _maxWheelVelocity * _maxPendingWheelSeconds;
+    final pending = (base - pixels + delta).clamp(-maxPending, maxPending);
+    final target = (pixels + pending).clamp(minScrollExtent, maxScrollExtent);
     scrollWheelTo(target);
   }
 
@@ -179,7 +189,7 @@ class _WindowsSmoothScrollPosition extends ScrollPositionWithSingleContext {
     beginActivity(
       _WheelScrollActivity(
         this,
-        _WheelScrollSimulation(pixels, target),
+        _WheelScrollSimulation(pixels, target, maxVelocity: _maxWheelVelocity),
         vsync: context.vsync,
       ),
     );
@@ -218,15 +228,18 @@ class _WheelScrollActivity extends DrivenScrollActivity {
 }
 
 class _WheelScrollSimulation extends Simulation {
-  _WheelScrollSimulation(this._from, this.target);
+  _WheelScrollSimulation(this._from, this.target, {required this.maxVelocity}) {
+    _restartCurve();
+  }
 
   static const _baseSeconds = 0.2;
   static const _maxRetargetSeconds = 0.25;
   static const _startingSlope = 1.62;
+  final double maxVelocity;
   double _from;
   double target;
-  double _duration = _baseSeconds;
-  double _initialSlope = _startingSlope;
+  late double _duration;
+  late double _initialSlope;
   double _startTime = 0;
   double _lastSampleTime = 0;
   bool _hasMoved = false;
@@ -242,8 +255,7 @@ class _WheelScrollSimulation extends Simulation {
       // Multiple wheel ticks arriving before the first motion frame accumulate
       // into the same launch from rest; keep full starting slope instead of
       // diluting it by the larger combined distance.
-      _duration = _baseSeconds;
-      _initialSlope = _startingSlope;
+      _restartCurve();
       _sameFrameVelocity = null;
       return;
     }
@@ -255,16 +267,25 @@ class _WheelScrollSimulation extends Simulation {
       // while keeping exact C1 velocity continuity at t = 0.
       final absDistance = distance.abs();
       final extra = ((absDistance - 80.0) / 320.0).clamp(0.0, 1.0);
-      _duration =
-          _baseSeconds + (_maxRetargetSeconds - _baseSeconds) * extra;
-      _initialSlope = (incomingVelocity * _duration / distance).clamp(
-        0.0,
-        3.0,
+      // With this duration, the Hermite curve's peak stays below the cap
+      // for any incoming speed between zero and the cap.
+      _duration = math.max(
+        _baseSeconds + (_maxRetargetSeconds - _baseSeconds) * extra,
+        1.5 * absDistance / maxVelocity,
       );
+      _initialSlope = (incomingVelocity * _duration / distance).clamp(0.0, 3.0);
     } else {
-      _duration = _baseSeconds;
-      _initialSlope = _startingSlope;
+      _restartCurve();
     }
+  }
+
+  void _restartCurve() {
+    // This curve reaches its peak speed at the starting slope.
+    _duration = math.max(
+      _baseSeconds,
+      _startingSlope * (target - _from).abs() / maxVelocity,
+    );
+    _initialSlope = _startingSlope;
   }
 
   void shift(double offset) {

@@ -174,7 +174,6 @@ class UnifiedPopupMenuButton<T> extends StatefulWidget {
     this.onTrailingSelected,
     this.onOpened,
     this.openBelow = false,
-    this.blurBackground = true,
     this.keepOpenValue,
     this.iconSize = 28,
     this.iconColor,
@@ -194,7 +193,6 @@ class UnifiedPopupMenuButton<T> extends StatefulWidget {
   final ValueChanged<T>? onTrailingSelected;
   final VoidCallback? onOpened;
   final bool openBelow;
-  final bool blurBackground;
   final T? keepOpenValue;
   final double iconSize;
   final Color? iconColor;
@@ -311,7 +309,6 @@ class _UnifiedPopupMenuButtonState<T> extends State<UnifiedPopupMenuButton<T>>
           animation: controller,
           anchorRect: anchorRect,
           openBelow: widget.openBelow,
-          blurBackground: widget.blurBackground,
           menuInsets: menuInsets,
           entries: widget.entries,
           isWindows: isWindows,
@@ -441,7 +438,6 @@ class _UnifiedPopupOverlay<T> extends StatefulWidget {
     this.layoutScale = 1,
     this.pointerAnchored = false,
     this.openBelow = false,
-    this.blurBackground = true,
     this.onTrailingSelected,
   });
 
@@ -455,7 +451,6 @@ class _UnifiedPopupOverlay<T> extends StatefulWidget {
   final bool isWindows;
   final bool pointerAnchored;
   final bool openBelow;
-  final bool blurBackground;
   final Future<void> Function() onDismiss;
   final ValueChanged<T> onSelected;
   final ValueChanged<T>? onTrailingSelected;
@@ -548,21 +543,18 @@ class _UnifiedPopupOverlayState<T> extends State<_UnifiedPopupOverlay<T>> {
 
   @override
   Widget build(BuildContext context) {
-    Widget? background;
-    if (widget.blurBackground) {
-      final effects = AppInteractionEffects.forPlatform(
-        widget.isWindows ? TargetPlatform.windows : TargetPlatform.android,
-      );
-      final backgroundReverseCurve = effects.menuBackdropReverseCurve;
-      background = AppModalBackground(
-        animation: widget.animation,
-        curve: effects.menuBackdropCurve,
-        reverseCurve: backgroundReverseCurve,
-        blurReverseCurve: backgroundReverseCurve,
-      );
-      if (widget.backdropClipper case final clipper?) {
-        background = ClipPath(clipper: clipper, child: background);
-      }
+    final effects = AppInteractionEffects.forPlatform(
+      widget.isWindows ? TargetPlatform.windows : TargetPlatform.android,
+    );
+    final backgroundReverseCurve = effects.menuBackdropReverseCurve;
+    Widget background = AppModalBackground(
+      animation: widget.animation,
+      curve: effects.menuBackdropCurve,
+      reverseCurve: backgroundReverseCurve,
+      blurReverseCurve: backgroundReverseCurve,
+    );
+    if (widget.backdropClipper case final clipper?) {
+      background = ClipPath(clipper: clipper, child: background);
     }
     return CallbackShortcuts(
       bindings: {
@@ -580,7 +572,7 @@ class _UnifiedPopupOverlayState<T> extends State<_UnifiedPopupOverlay<T>> {
             child: Stack(
               fit: StackFit.expand,
               children: [
-                if (background != null) IgnorePointer(child: background),
+                IgnorePointer(child: background),
                 Positioned.fill(
                   child: GestureDetector(
                     behavior: HitTestBehavior.opaque,
@@ -1519,13 +1511,9 @@ class UnifiedContextMenuRegion extends StatefulWidget {
 }
 
 class _UnifiedContextMenuRegionState extends State<UnifiedContextMenuRegion> {
-  final _highlightOpacity = ValueNotifier(0.0);
-  final _childHovered = ValueNotifier(false);
-  late final Listenable _highlightListenable = Listenable.merge([
-    _highlightOpacity,
-    _childHovered,
-  ]);
   final _hoveredChildren = <Object>{};
+  double _menuOpacity = 0.0;
+  bool _childHovered = false;
   bool _pressed = false;
   bool _hovered = false;
   bool _sawChildHover = false;
@@ -1534,6 +1522,8 @@ class _UnifiedContextMenuRegionState extends State<UnifiedContextMenuRegion> {
   Offset? _touchOrigin;
   Timer? _minimumTouchFeedback;
   ValueNotifier<bool>? _menuDismissal;
+
+  bool get _hasActiveHighlight => _pressed || _hovered || _menuOpacity > 0;
 
   @override
   void didUpdateWidget(covariant UnifiedContextMenuRegion oldWidget) {
@@ -1544,7 +1534,7 @@ class _UnifiedContextMenuRegionState extends State<UnifiedContextMenuRegion> {
     }
     if (widget.highlightPointer && !oldWidget.highlightPointer) {
       _hoveredChildren.clear();
-      _childHovered.value = false;
+      _childHovered = false;
     }
   }
 
@@ -1552,9 +1542,16 @@ class _UnifiedContextMenuRegionState extends State<UnifiedContextMenuRegion> {
   void dispose() {
     _minimumTouchFeedback?.cancel();
     _menuDismissal?.value = true;
-    _childHovered.dispose();
-    _highlightOpacity.dispose();
     super.dispose();
+  }
+
+  void _setMenuOpacity(double value) {
+    if (_menuOpacity == value) return;
+    if (mounted) {
+      setState(() => _menuOpacity = value);
+    } else {
+      _menuOpacity = value;
+    }
   }
 
   void _handleChildHoverChanged(Object token, bool hovered) {
@@ -1564,18 +1561,29 @@ class _UnifiedContextMenuRegionState extends State<UnifiedContextMenuRegion> {
     if (!changed) return;
     if (hovered) _sawChildHover = true;
     final nextHovered = _hoveredChildren.isNotEmpty;
+    if (!nextHovered && !_childHovered) return;
+
     void sync() {
       if (!mounted) return;
-      if (nextHovered && _holdingHoverHandoff) {
+      final hadActiveHighlight = _hasActiveHighlight;
+      final releasingHandoff = nextHovered && _holdingHoverHandoff;
+      if (releasingHandoff) {
         _holdingHoverHandoff = false;
-        _highlightOpacity.value = 0;
+        _menuOpacity = 0;
       }
-      _childHovered.value = nextHovered;
+      _childHovered = nextHovered;
+      if (hadActiveHighlight || releasingHandoff) {
+        setState(() {});
+      }
     }
 
     if (SchedulerBinding.instance.schedulerPhase ==
         SchedulerPhase.persistentCallbacks) {
-      WidgetsBinding.instance.addPostFrameCallback((_) => sync());
+      if (_hasActiveHighlight || _holdingHoverHandoff) {
+        WidgetsBinding.instance.addPostFrameCallback((_) => sync());
+      } else {
+        _childHovered = nextHovered;
+      }
     } else {
       sync();
     }
@@ -1656,7 +1664,7 @@ class _UnifiedContextMenuRegionState extends State<UnifiedContextMenuRegion> {
     final pressedAlpha = appPressedTint(scheme).a;
     final hoverAlpha = appHoverTint(scheme).a;
     final hoverRatio = pressedAlpha > 0 ? hoverAlpha / pressedAlpha : 0.0;
-    final openedFromHover = !fromLongPress && (_childHovered.value || _hovered);
+    final openedFromHover = !fromLongPress && (_childHovered || _hovered);
     final openStartOpacity = fromLongPress
         ? 1.0
         : openedFromHover
@@ -1671,7 +1679,7 @@ class _UnifiedContextMenuRegionState extends State<UnifiedContextMenuRegion> {
     _menuDismissal = dismissal;
     final releaseHoverLock = MarqueePauseScope.holdForContextMenu(context);
     _holdingHoverHandoff = false;
-    _highlightOpacity.value = reduceMotion ? 1.0 : openStartOpacity;
+    _setMenuOpacity(reduceMotion ? 1.0 : openStartOpacity);
     final VoidCallback? action;
     try {
       action = await _showUnifiedContextMenu<VoidCallback>(
@@ -1689,7 +1697,7 @@ class _UnifiedContextMenuRegionState extends State<UnifiedContextMenuRegion> {
         initialMousePosition: initialMousePosition,
         onHighlightDismissStart: (pointerInsideItem) {
           dismissing = true;
-          closeStartOpacity = _highlightOpacity.value;
+          closeStartOpacity = _menuOpacity;
           closeEndOpacity =
               pointerInsideItem &&
                   (openedFromHover || _sawChildHover || widget.highlightPointer)
@@ -1701,10 +1709,12 @@ class _UnifiedContextMenuRegionState extends State<UnifiedContextMenuRegion> {
           shape: widget.shape,
           onFade: (progress) {
             if (!mounted) return;
-            _highlightOpacity.value = dismissing
-                ? closeEndOpacity +
-                      (closeStartOpacity - closeEndOpacity) * progress
-                : openStartOpacity + (1.0 - openStartOpacity) * progress;
+            _setMenuOpacity(
+              dismissing
+                  ? closeEndOpacity +
+                        (closeStartOpacity - closeEndOpacity) * progress
+                  : openStartOpacity + (1.0 - openStartOpacity) * progress,
+            );
           },
         ),
       );
@@ -1713,10 +1723,10 @@ class _UnifiedContextMenuRegionState extends State<UnifiedContextMenuRegion> {
       dismissal.dispose();
       _menuDismissal = null;
       if (mounted) {
-        final currentlyHovered = _childHovered.value || _hovered;
+        final currentlyHovered = _childHovered || _hovered;
         if (closeEndOpacity > 0 && !currentlyHovered) {
           _holdingHoverHandoff = true;
-          _highlightOpacity.value = closeEndOpacity;
+          _setMenuOpacity(closeEndOpacity);
           // Hold resting hover tint across the single frame before MouseTracker
           // re-enters the underlying item after the overlay barrier is removed.
           WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -1725,24 +1735,101 @@ class _UnifiedContextMenuRegionState extends State<UnifiedContextMenuRegion> {
             WidgetsBinding.instance.addPostFrameCallback((_) {
               if (mounted && _holdingHoverHandoff) {
                 _holdingHoverHandoff = false;
-                _highlightOpacity.value = 0;
+                _setMenuOpacity(0);
               }
             });
           });
         } else {
           _holdingHoverHandoff = false;
-          _highlightOpacity.value = 0;
+          _setMenuOpacity(0);
         }
       }
     }
     if (mounted && widget.enabled) action?.call();
   }
 
+  void _handlePointerHover(bool hovered) {
+    if (!hovered) {
+      if (_hovered) setState(() => _hovered = false);
+      return;
+    }
+    if (!widget.enabled ||
+        ScrollActivityGate.isScrollingWithoutDependencyOf(context)) {
+      return;
+    }
+    if (_holdingHoverHandoff) {
+      _holdingHoverHandoff = false;
+      _menuOpacity = 0;
+    }
+    if (!_hovered) {
+      setState(() => _hovered = true);
+    } else if (_menuOpacity == 0) {
+      setState(() {});
+    }
+  }
+
+  KeyEventResult _handleShortcutKey(FocusNode _, KeyEvent event) {
+    if (event is! KeyDownEvent || !widget.enabled) {
+      return KeyEventResult.ignored;
+    }
+    final key = event.logicalKey;
+    final keyboard = HardwareKeyboard.instance;
+    if (key == LogicalKeyboardKey.contextMenu &&
+        !keyboard.isShiftPressed &&
+        !keyboard.isControlPressed &&
+        !keyboard.isAltPressed &&
+        !keyboard.isMetaPressed) {
+      unawaited(_openMenu());
+      return KeyEventResult.handled;
+    }
+    if (key == LogicalKeyboardKey.f10 &&
+        keyboard.isShiftPressed &&
+        !keyboard.isControlPressed &&
+        !keyboard.isAltPressed &&
+        !keyboard.isMetaPressed) {
+      unawaited(_openMenu());
+      return KeyEventResult.handled;
+    }
+    return KeyEventResult.ignored;
+  }
+
+  Decoration _buildForegroundDecoration(ColorScheme scheme) {
+    if (!_hasActiveHighlight) return const BoxDecoration();
+    final pressedTint = appPressedTint(scheme);
+    final hoverTint = appHoverTint(scheme);
+    final childHovered = !widget.highlightPointer && _childHovered;
+    final targetAlpha = _pressed
+        ? pressedTint.a
+        : math.max(
+            pressedTint.a * _menuOpacity,
+            _hovered ? hoverTint.a : 0.0,
+          );
+    final double foregroundAlpha;
+    if (targetAlpha <= 0) {
+      foregroundAlpha = 0.0;
+    } else if (childHovered) {
+      // A descendant AppEntryInkWell already paints hoverTint underneath;
+      // paint only the residual alpha needed for srcOver to equal targetAlpha.
+      final residual = (targetAlpha - hoverTint.a) / (1.0 - hoverTint.a);
+      foregroundAlpha = residual > 0.0001 ? residual : 0.0;
+    } else {
+      foregroundAlpha = targetAlpha;
+    }
+    if (foregroundAlpha <= 0) return const BoxDecoration();
+    final shape = widget.shape;
+    return ShapeDecoration(
+      color: pressedTint.withValues(alpha: foregroundAlpha),
+      shape: shape is OutlinedBorder
+          ? shape.copyWith(side: BorderSide.none)
+          : shape,
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
-    final shape = widget.shape;
     final theme = Theme.of(context);
     final platform = theme.platform;
+    final isWindows = platform == TargetPlatform.windows;
     final opensOnLongPress =
         widget.enabled &&
         (switch (platform) {
@@ -1760,103 +1847,34 @@ class _UnifiedContextMenuRegionState extends State<UnifiedContextMenuRegion> {
             onHoverChanged: _handleChildHoverChanged,
             child: widget.child,
           );
+
     // Keep the foreground DecoratedBox stably mounted around child so toggling
-    // menu or pointer highlight never unmounts and remounts the item subtree.
-    Widget content = ListenableBuilder(
-      listenable: widget.highlightPointer
-          ? _highlightOpacity
-          : _highlightListenable,
-      child: trackedChild,
-      builder: (context, child) {
-        final scheme = Theme.of(context).colorScheme;
-        final pressedTint = appPressedTint(scheme);
-        final hoverTint = appHoverTint(scheme);
-        final menuOpacity = _highlightOpacity.value;
-        final childHovered = !widget.highlightPointer && _childHovered.value;
-        final targetAlpha = _pressed
-            ? pressedTint.a
-            : math.max(
-                pressedTint.a * menuOpacity,
-                _hovered ? hoverTint.a : 0.0,
-              );
-        final double foregroundAlpha;
-        if (targetAlpha <= 0) {
-          foregroundAlpha = 0.0;
-        } else if (childHovered) {
-          // A descendant AppEntryInkWell already paints hoverTint underneath;
-          // paint only the residual alpha needed for srcOver to equal targetAlpha.
-          final residual = (targetAlpha - hoverTint.a) / (1.0 - hoverTint.a);
-          foregroundAlpha = residual > 0.0001 ? residual : 0.0;
-        } else {
-          foregroundAlpha = targetAlpha;
-        }
-        final color = foregroundAlpha > 0
-            ? pressedTint.withValues(alpha: foregroundAlpha)
-            : null;
-        return DecoratedBox(
-          position: DecorationPosition.foreground,
-          decoration: color == null
-              ? const BoxDecoration()
-              : ShapeDecoration(
-                  color: color,
-                  shape: shape is OutlinedBorder
-                      ? shape.copyWith(side: BorderSide.none)
-                      : shape,
-                ),
-          child: child,
-        );
-      },
-    );
-
-    if (widget.highlightPointer) {
-      final android = platform != TargetPlatform.windows;
-      content = Listener(
-        behavior: HitTestBehavior.translucent,
-        onPointerDown: (event) => _handlePointerDown(event, android: android),
-        onPointerMove: _handlePointerMove,
-        onPointerUp: _handlePointerUp,
-        onPointerCancel: _handlePointerCancel,
-        child: content,
-      );
-      if (!android) {
-        content = MouseRegion(
-          cursor: widget.enabled
-              ? SystemMouseCursors.contextMenu
-              : MouseCursor.defer,
-          hitTestBehavior: HitTestBehavior.translucent,
-          onEnter: widget.enabled
-              ? (_) {
-                  if (ScrollActivityGate.isScrollingWithoutDependencyOf(
-                    context,
-                  )) {
-                    return;
-                  }
-                  if (_holdingHoverHandoff) {
-                    _holdingHoverHandoff = false;
-                    _highlightOpacity.value = 0;
-                  }
-                  if (!_hovered) setState(() => _hovered = true);
-                }
-              : null,
-          onExit: (_) {
-            if (_hovered) setState(() => _hovered = false);
-          },
-          child: content,
-        );
-      }
-    }
-
-    content = GestureDetector(
-      behavior: HitTestBehavior.translucent,
-      // A nested element and its card can both see tap-down before the
-      // gesture is decided. Open only from the winning tap.
+    // menu or pointer highlight never unmounts and remounts the item subtree,
+    // while handling pointer/context-menu gestures lazily in the same box.
+    final Widget surface = _ContextMenuSurface(
+      decoration: _buildForegroundDecoration(theme.colorScheme),
+      enabled: widget.enabled,
+      highlightPointer: widget.highlightPointer,
+      trackHover: widget.highlightPointer && isWindows,
+      opensOnSecondaryTap: opensOnSecondaryTap,
+      opensOnLongPress: opensOnLongPress,
+      onPointerDown: widget.highlightPointer
+          ? (event) => _handlePointerDown(event, android: !isWindows)
+          : null,
+      onPointerMove: widget.highlightPointer ? _handlePointerMove : null,
+      onPointerUp: widget.highlightPointer ? _handlePointerUp : null,
+      onPointerCancel: widget.highlightPointer ? _handlePointerCancel : null,
+      onHoverChanged:
+          widget.highlightPointer && isWindows ? _handlePointerHover : null,
       onSecondaryTapUp: opensOnSecondaryTap
-          ? (details) => _openMenu(
-              details.globalPosition,
-              false,
-              details.kind == PointerDeviceKind.mouse
-                  ? details.globalPosition
-                  : null,
+          ? (details) => unawaited(
+              _openMenu(
+                details.globalPosition,
+                false,
+                details.kind == PointerDeviceKind.mouse
+                    ? details.globalPosition
+                    : null,
+              ),
             )
           : null,
       onLongPressStart: opensOnLongPress
@@ -1869,24 +1887,251 @@ class _UnifiedContextMenuRegionState extends State<UnifiedContextMenuRegion> {
               unawaited(_openMenu(details.globalPosition, true));
             }
           : null,
-      child: content,
+      child: trackedChild,
     );
 
-    if (!widget.enableShortcuts || !widget.enabled) {
-      return content;
+    if (!widget.enableShortcuts) {
+      return surface;
     }
 
-    return CallbackShortcuts(
-      bindings: {
-        const SingleActivator(LogicalKeyboardKey.f10, shift: true): _openMenu,
-        const SingleActivator(LogicalKeyboardKey.contextMenu): _openMenu,
-      },
-      child: Focus(
-        canRequestFocus: true,
-        skipTraversal: widget.skipTraversal,
-        child: content,
-      ),
+    return Focus(
+      canRequestFocus: widget.enabled,
+      skipTraversal: widget.skipTraversal,
+      onKeyEvent: _handleShortcutKey,
+      child: surface,
     );
+  }
+}
+
+class _ContextMenuSurface extends DecoratedBox {
+  const _ContextMenuSurface({
+    required super.decoration,
+    required this.enabled,
+    required this.highlightPointer,
+    required this.trackHover,
+    required this.opensOnSecondaryTap,
+    required this.opensOnLongPress,
+    required this.onPointerDown,
+    required this.onPointerMove,
+    required this.onPointerUp,
+    required this.onPointerCancel,
+    required this.onHoverChanged,
+    required this.onSecondaryTapUp,
+    required this.onLongPressStart,
+    required super.child,
+  }) : super(position: DecorationPosition.foreground);
+
+  final bool enabled;
+  final bool highlightPointer;
+  final bool trackHover;
+  final bool opensOnSecondaryTap;
+  final bool opensOnLongPress;
+  final PointerDownEventListener? onPointerDown;
+  final PointerMoveEventListener? onPointerMove;
+  final PointerUpEventListener? onPointerUp;
+  final PointerCancelEventListener? onPointerCancel;
+  final ValueChanged<bool>? onHoverChanged;
+  final GestureTapUpCallback? onSecondaryTapUp;
+  final GestureLongPressStartCallback? onLongPressStart;
+
+  @override
+  _RenderContextMenuSurface createRenderObject(BuildContext context) =>
+      _RenderContextMenuSurface(
+        decoration: decoration,
+        position: position,
+        configuration: createLocalImageConfiguration(context),
+        enabled: enabled,
+        highlightPointer: highlightPointer,
+        trackHover: trackHover,
+        opensOnSecondaryTap: opensOnSecondaryTap,
+        opensOnLongPress: opensOnLongPress,
+        onPointerDown: onPointerDown,
+        onPointerMove: onPointerMove,
+        onPointerUp: onPointerUp,
+        onPointerCancel: onPointerCancel,
+        onHoverChanged: onHoverChanged,
+        onSecondaryTapUp: onSecondaryTapUp,
+        onLongPressStart: onLongPressStart,
+      );
+
+  @override
+  void updateRenderObject(
+    BuildContext context,
+    covariant _RenderContextMenuSurface renderObject,
+  ) {
+    super.updateRenderObject(context, renderObject);
+    renderObject.updateInteraction(
+      enabled: enabled,
+      highlightPointer: highlightPointer,
+      trackHover: trackHover,
+      opensOnSecondaryTap: opensOnSecondaryTap,
+      opensOnLongPress: opensOnLongPress,
+      onPointerDown: onPointerDown,
+      onPointerMove: onPointerMove,
+      onPointerUp: onPointerUp,
+      onPointerCancel: onPointerCancel,
+      onHoverChanged: onHoverChanged,
+      onSecondaryTapUp: onSecondaryTapUp,
+      onLongPressStart: onLongPressStart,
+    );
+  }
+}
+
+class _RenderContextMenuSurface extends RenderDecoratedBox
+    implements MouseTrackerAnnotation {
+  _RenderContextMenuSurface({
+    required super.decoration,
+    required super.position,
+    required super.configuration,
+    required bool enabled,
+    required bool highlightPointer,
+    required bool trackHover,
+    required bool opensOnSecondaryTap,
+    required bool opensOnLongPress,
+    required PointerDownEventListener? onPointerDown,
+    required PointerMoveEventListener? onPointerMove,
+    required PointerUpEventListener? onPointerUp,
+    required PointerCancelEventListener? onPointerCancel,
+    required ValueChanged<bool>? onHoverChanged,
+    required GestureTapUpCallback? onSecondaryTapUp,
+    required GestureLongPressStartCallback? onLongPressStart,
+  }) : _enabled = enabled,
+       _highlightPointer = highlightPointer,
+       _trackHover = trackHover,
+       _opensOnSecondaryTap = opensOnSecondaryTap,
+       _opensOnLongPress = opensOnLongPress,
+       _onPointerDown = onPointerDown,
+       _onPointerMove = onPointerMove,
+       _onPointerUp = onPointerUp,
+       _onPointerCancel = onPointerCancel,
+       _onHoverChanged = onHoverChanged,
+       _onSecondaryTapUp = onSecondaryTapUp,
+       _onLongPressStart = onLongPressStart;
+
+  bool _enabled;
+  bool _highlightPointer;
+  bool _trackHover;
+  bool _opensOnSecondaryTap;
+  bool _opensOnLongPress;
+  PointerDownEventListener? _onPointerDown;
+  PointerMoveEventListener? _onPointerMove;
+  PointerUpEventListener? _onPointerUp;
+  PointerCancelEventListener? _onPointerCancel;
+  ValueChanged<bool>? _onHoverChanged;
+  GestureTapUpCallback? _onSecondaryTapUp;
+  GestureLongPressStartCallback? _onLongPressStart;
+  TapGestureRecognizer? _secondaryTapRecognizer;
+  LongPressGestureRecognizer? _longPressRecognizer;
+
+  void updateInteraction({
+    required bool enabled,
+    required bool highlightPointer,
+    required bool trackHover,
+    required bool opensOnSecondaryTap,
+    required bool opensOnLongPress,
+    required PointerDownEventListener? onPointerDown,
+    required PointerMoveEventListener? onPointerMove,
+    required PointerUpEventListener? onPointerUp,
+    required PointerCancelEventListener? onPointerCancel,
+    required ValueChanged<bool>? onHoverChanged,
+    required GestureTapUpCallback? onSecondaryTapUp,
+    required GestureLongPressStartCallback? onLongPressStart,
+  }) {
+    _enabled = enabled;
+    _highlightPointer = highlightPointer;
+    _trackHover = trackHover;
+    _opensOnSecondaryTap = opensOnSecondaryTap;
+    _opensOnLongPress = opensOnLongPress;
+    _onPointerDown = onPointerDown;
+    _onPointerMove = onPointerMove;
+    _onPointerUp = onPointerUp;
+    _onPointerCancel = onPointerCancel;
+    _onHoverChanged = onHoverChanged;
+    _onSecondaryTapUp = onSecondaryTapUp;
+    _onLongPressStart = onLongPressStart;
+    if (!opensOnSecondaryTap) {
+      _secondaryTapRecognizer?.dispose();
+      _secondaryTapRecognizer = null;
+    }
+    if (!opensOnLongPress) {
+      _longPressRecognizer?.dispose();
+      _longPressRecognizer = null;
+    }
+  }
+
+  void _disposeRecognizers() {
+    _secondaryTapRecognizer?.dispose();
+    _secondaryTapRecognizer = null;
+    _longPressRecognizer?.dispose();
+    _longPressRecognizer = null;
+  }
+
+  @override
+  void detach() {
+    _disposeRecognizers();
+    super.detach();
+  }
+
+  @override
+  void dispose() {
+    _disposeRecognizers();
+    super.dispose();
+  }
+
+  @override
+  bool hitTestSelf(Offset position) => true;
+
+  @override
+  bool get validForMouseTracker => attached && _trackHover;
+
+  @override
+  MouseCursor get cursor =>
+      _trackHover && _enabled ? SystemMouseCursors.contextMenu : MouseCursor.defer;
+
+  @override
+  PointerEnterEventListener? get onEnter =>
+      _trackHover && _enabled ? _handleEnter : null;
+
+  @override
+  PointerExitEventListener? get onExit => _trackHover ? _handleExit : null;
+
+  void _handleEnter(PointerEnterEvent _) => _onHoverChanged?.call(true);
+
+  void _handleExit(PointerExitEvent _) => _onHoverChanged?.call(false);
+
+  @override
+  void handleEvent(PointerEvent event, BoxHitTestEntry entry) {
+    if (_highlightPointer) {
+      if (event is PointerDownEvent) {
+        _onPointerDown?.call(event);
+      } else if (event is PointerMoveEvent) {
+        _onPointerMove?.call(event);
+      } else if (event is PointerUpEvent) {
+        _onPointerUp?.call(event);
+      } else if (event is PointerCancelEvent) {
+        _onPointerCancel?.call(event);
+      }
+    }
+    if (event is PointerDownEvent) {
+      if (_opensOnSecondaryTap &&
+          (event.buttons == kSecondaryMouseButton ||
+              event.buttons == kSecondaryStylusButton)) {
+        final recognizer = _secondaryTapRecognizer ??= TapGestureRecognizer()
+          ..onSecondaryTapUp = (details) {
+            _onSecondaryTapUp?.call(details);
+          };
+        recognizer.addPointer(event);
+      }
+      if (_opensOnLongPress &&
+          (event.kind != PointerDeviceKind.mouse ||
+              event.buttons == kPrimaryMouseButton)) {
+        final recognizer = _longPressRecognizer ??= LongPressGestureRecognizer()
+          ..onLongPressStart = (details) {
+            _onLongPressStart?.call(details);
+          };
+        recognizer.addPointer(event);
+      }
+    }
   }
 }
 

@@ -245,7 +245,6 @@ class _WorkDetailActionMenuState<T> extends State<WorkDetailActionMenu<T>> {
       tooltip: widget.label,
       enabled: widget.enabled,
       openBelow: true,
-      blurBackground: false,
       keepOpenValue: _load,
       onSelected: (action) => action(),
       onOpened: () {

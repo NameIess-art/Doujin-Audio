@@ -97,7 +97,7 @@ void main() {
         final center = tester.getCenter(action);
         final otherAction = find.ancestor(
           of: find.byIcon(otherIcon),
-          matching: find.byType(InkResponse),
+          matching: find.bySubtype<InkResponse>(),
         );
         final retainedOtherAction = tester.widget<InkResponse>(otherAction);
         await mouse.moveTo(center);

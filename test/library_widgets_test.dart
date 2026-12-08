@@ -11,6 +11,7 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'support/runtime_test_models.dart';
 import 'package:doujin_audio/features/library/presentation/library_tab.dart';
+import 'package:doujin_audio/core/widgets/app_entry_ink_well.dart';
 import 'package:doujin_audio/core/widgets/bold_add_icon.dart';
 import 'package:doujin_audio/core/widgets/library_edit_icon.dart';
 import 'package:doujin_audio/core/widgets/scroll_activity_gate.dart';
@@ -1593,6 +1594,101 @@ void main() {
     },
     variant: kBothPlatforms,
   );
+
+  for (final displayMode in WorkLibraryDisplayMode.values) {
+    testWidgets(
+      'Windows library wheel moves hover to the card under a stationary mouse in $displayMode',
+      (tester) async {
+        setTestViewport(tester, const Size(1280, 1000));
+        final fixture = AppRuntimeWidgetTestFixture(
+          coverArtworkCacheService: _NoCoverArtworkCacheService(),
+          configureSettingsRepository: (settings) =>
+              settings.workLibraryDisplayMode = displayMode,
+        );
+        addTearDown(fixture.dispose);
+        fixture.library.addTracks([
+          for (var i = 0; i < 90; i++)
+            testMusicTrack(
+              name: 'Hover track ${i.toString().padLeft(2, '0')}',
+              path: '/library/hover-$i.mp3',
+              groupKey: '',
+              groupTitle: '',
+              isSingle: true,
+            ),
+        ], persist: false);
+        fixture.libraryService.syncSlice(isInitialized: true, detailRevision: 0);
+
+        await tester.pumpWidget(fixture.build(const LibraryTab()));
+        await pumpUntilLibraryTreeReady(tester, fixture.library);
+        await pumpUntilNotFound(tester, find.byType(LibraryLikeSkeletonCard));
+        final cards = find.byType(LibraryTreeItem);
+        await pumpUntilFound(tester, cards);
+        await tester.pump(const Duration(milliseconds: 350));
+
+        final first = cards.first;
+        final firstRect = tester.getRect(first);
+        final next = find.byWidget(
+          cards.evaluate().map((element) => element.widget).firstWhere((card) {
+            final rect = tester.getRect(find.byWidget(card));
+            return rect.left == firstRect.left && rect.top > firstRect.top;
+          }),
+        );
+        final firstCard = tester.widget<LibraryTreeItem>(first);
+        expect(firstCard.displayMode, displayMode);
+        final original = find.byWidget(firstCard);
+        final delta = tester.getTopLeft(next).dy - firstRect.top;
+        final position = Offset(firstRect.left + 10, firstRect.center.dy);
+
+        BuildContext entryContext(Finder card) => tester.element(
+          find.descendant(of: card, matching: find.byType(AppEntryInkWell)),
+        );
+        bool isHighlighted(Finder card) {
+          final dynamic material = Material.of(entryContext(card));
+          final features = material.debugInkFeatures as List<InkFeature>?;
+          return features?.whereType<InkHighlight>().isNotEmpty ?? false;
+        }
+
+        final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+        await mouse.addPointer(location: position);
+        await tester.pumpAndSettle();
+        expect(isHighlighted(original), isTrue);
+        expect(isHighlighted(next), isFalse);
+
+        await tester.sendEventToBinding(
+          PointerScrollEvent(position: position, scrollDelta: Offset(0, delta)),
+        );
+        await tester.pump();
+        for (
+          var frame = 0;
+          frame < 10 && !tester.getRect(next).contains(position);
+          frame++
+        ) {
+          await tester.pump(const Duration(milliseconds: 16));
+        }
+        expect(tester.getRect(next).contains(position), isTrue);
+        expect(
+          ScrollActivityGate.isScrollingWithoutDependencyOf(entryContext(next)),
+          isTrue,
+        );
+        expect(isHighlighted(original), isFalse);
+        expect(isHighlighted(next), isTrue);
+
+        await tester.pumpAndSettle();
+        await tester.pump(const Duration(milliseconds: 160));
+        expect(
+          ScrollActivityGate.isScrollingWithoutDependencyOf(entryContext(next)),
+          isFalse,
+        );
+        expect(isHighlighted(next), isTrue);
+        await mouse.moveTo(Offset.zero);
+        await tester.pumpAndSettle();
+        expect(isHighlighted(next), isFalse);
+        await mouse.removePointer();
+        await tester.pumpWidget(const SizedBox.shrink());
+      },
+      variant: kWindowsPlatform,
+    );
+  }
 
   testWidgets(
     'Windows scrollbar starts below the page header',
@@ -6693,11 +6789,11 @@ void main() {
       );
       expect(card, findsOneWidget);
       expect(
-        find.ancestor(of: card, matching: find.byType(InkWell)),
+        find.ancestor(of: card, matching: find.bySubtype<InkWell>()),
         findsNothing,
       );
       expect(
-        find.descendant(of: card, matching: find.byType(InkWell)),
+        find.descendant(of: card, matching: find.bySubtype<InkWell>()),
         findsWidgets,
       );
 

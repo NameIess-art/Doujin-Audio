@@ -9,6 +9,7 @@ import 'package:flutter/services.dart';
 
 import 'app_buttons.dart';
 import 'interaction_effects.dart';
+import '../../app/theme/app_design_tokens.dart';
 import '../../app/theme/app_styles.dart';
 import '../media/time_text_formatters.dart';
 import '../translation/text_translation_service.dart';
@@ -70,6 +71,32 @@ class LibraryLikeCardMetrics {
   static const RoundedRectangleBorder cardShape = RoundedRectangleBorder(
     borderRadius: BorderRadius.all(Radius.circular(cardRadius)),
   );
+
+  /// Conservative upper bound for a single-line tag/actor row inside a list
+  /// card, including a +16px safety margin so exact truncation still happens
+  /// during [_RenderInlineElementSequenceRow.performLayout].
+  static double listTagLineMaxWidth(
+    double availableWidth, {
+    required int columnCount,
+  }) {
+    final innerWidth = math.max(
+      0.0,
+      availableWidth - listHorizontalPadding * 2,
+    );
+    final cols = columnCount < 1 ? 1 : columnCount;
+    final cardWidth =
+        (innerWidth - (cols - 1) * kResponsiveLibraryCardSpacing) / cols;
+    return math.max(
+      0.0,
+      cardWidth -
+          coverDistance * 2 -
+          coverHeight * coverAspectRatio -
+          10 -
+          11 -
+          8 +
+          16,
+    );
+  }
 }
 
 class LibraryLikeSkeletonCard extends StatelessWidget {
@@ -572,16 +599,785 @@ List<_LibraryLikeElement> _libraryLikeTagElements(
   return result;
 }
 
+/// Shares card-level theme and text environment so scrolling metadata elements
+/// avoid redundant `Theme.of`, `DefaultTextStyle.of`, `MediaQuery`, and
+/// `Directionality` dependency registrations on every tag and badge.
+class WorkCardThemeScope extends InheritedWidget {
+  WorkCardThemeScope({
+    super.key,
+    required this.platform,
+    required this.colorScheme,
+    required this.borderRadius,
+    required this.textDirection,
+    this.defaultStyle,
+    this.textScaler,
+    this.locale,
+    this.theme,
+    this.listTagLineMaxWidth,
+    required super.child,
+  }) : _cachedTextContext =
+           defaultStyle != null && textScaler != null && theme != null
+           ? _CardTextContext(
+               defaultStyle: defaultStyle,
+               textDirection: textDirection,
+               textScaler: textScaler,
+               locale: locale,
+               theme: theme,
+               borderRadius: borderRadius,
+               listTagLineMaxWidth: listTagLineMaxWidth,
+             )
+           : null;
+
+  factory WorkCardThemeScope.provide(
+    BuildContext context, {
+    Key? key,
+    double? listTagLineMaxWidth,
+    required Widget child,
+  }) {
+    final theme = Theme.of(context);
+    final radius =
+        theme.extension<AppDesignTokens>()?.radiusSmall ?? AppRadius.small;
+    return WorkCardThemeScope(
+      key: key,
+      platform: theme.platform,
+      colorScheme: theme.colorScheme,
+      borderRadius: radius,
+      textDirection: Directionality.of(context),
+      defaultStyle: DefaultTextStyle.of(context).style,
+      textScaler: MediaQuery.textScalerOf(context),
+      locale: Localizations.maybeLocaleOf(context),
+      theme: theme,
+      listTagLineMaxWidth: listTagLineMaxWidth,
+      child: child,
+    );
+  }
+
+  final TargetPlatform platform;
+  final ColorScheme colorScheme;
+  final double borderRadius;
+  final TextDirection textDirection;
+  final TextStyle? defaultStyle;
+  final TextScaler? textScaler;
+  final Locale? locale;
+  final ThemeData? theme;
+  final double? listTagLineMaxWidth;
+  final _CardTextContext? _cachedTextContext;
+
+  static WorkCardThemeScope? readOf(BuildContext context) =>
+      context.getInheritedWidgetOfExactType<WorkCardThemeScope>();
+
+  static WorkCardThemeScope? maybeOf(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<WorkCardThemeScope>();
+
+  _CardTextContext? get _textContext => _cachedTextContext;
+
+  @override
+  bool updateShouldNotify(WorkCardThemeScope oldWidget) =>
+      platform != oldWidget.platform ||
+      colorScheme != oldWidget.colorScheme ||
+      borderRadius != oldWidget.borderRadius ||
+      textDirection != oldWidget.textDirection ||
+      defaultStyle != oldWidget.defaultStyle ||
+      textScaler != oldWidget.textScaler ||
+      locale != oldWidget.locale ||
+      theme != oldWidget.theme ||
+      listTagLineMaxWidth != oldWidget.listTagLineMaxWidth;
+}
+
+class _CardTextContext {
+  _CardTextContext({
+    required this.defaultStyle,
+    required this.textDirection,
+    required this.textScaler,
+    required this.locale,
+    required this.theme,
+    this.borderRadius,
+    this.listTagLineMaxWidth,
+  });
+
+  factory _CardTextContext.of(BuildContext context) {
+    final scoped = WorkCardThemeScope.maybeOf(context)?._textContext;
+    if (scoped != null) return scoped;
+    final theme = Theme.of(context);
+    return _CardTextContext(
+      defaultStyle: DefaultTextStyle.of(context).style,
+      textDirection: Directionality.of(context),
+      textScaler: MediaQuery.textScalerOf(context),
+      locale: Localizations.maybeLocaleOf(context),
+      theme: theme,
+      borderRadius:
+          theme.extension<AppDesignTokens>()?.radiusSmall ?? AppRadius.small,
+    );
+  }
+
+  final TextStyle defaultStyle;
+  final TextDirection textDirection;
+  final TextScaler textScaler;
+  final Locale? locale;
+  final ThemeData theme;
+  final double? borderRadius;
+  final double? listTagLineMaxWidth;
+
+  final Map<TextStyle, TextStyle> _resolvedStyles = <TextStyle, TextStyle>{};
+
+  late final double resolvedBorderRadius =
+      borderRadius ??
+      theme.extension<AppDesignTokens>()?.radiusSmall ??
+      AppRadius.small;
+
+  late final bool isWindows = theme.platform == TargetPlatform.windows;
+  late final ColorScheme colorScheme = theme.colorScheme;
+
+  late final TextStyle listTitleStyle = theme.textTheme.titleMedium!.copyWith(
+    fontWeight: isWindows ? null : FontWeight.w800,
+    fontSize: isWindows ? null : 14,
+    color: colorScheme.onSurface,
+  );
+  late final TextStyle listTitleFixedStyle = _libraryLikeFixedLineStyle(
+    listTitleStyle,
+  );
+  late final TextStyle listInfoStyle = theme.textTheme.labelSmall!.copyWith(
+    fontWeight: isWindows ? null : FontWeight.w700,
+    fontSize: isWindows ? null : 11,
+    color: colorScheme.onSurface.withValues(alpha: 0.82),
+  );
+  late final TextStyle listInfoFixedStyle = _libraryLikeFixedLineStyle(
+    listInfoStyle,
+  );
+  late final StrutStyle? listInfoStrut = _libraryLikeFixedLineStrut(
+    listInfoFixedStyle,
+  );
+  late final TextStyle listTagFixedStyle = _libraryLikeFixedLineStyle(
+    listInfoStyle.copyWith(
+      color: Color.lerp(
+        listInfoStyle.color,
+        colorScheme.onSurfaceVariant.withValues(alpha: 0.6),
+        0.5,
+      ),
+    ),
+  );
+  late final StrutStyle? listTagStrut = _libraryLikeFixedLineStrut(
+    listTagFixedStyle,
+  );
+  late final TextStyle listWorkCodeStyle = listInfoFixedStyle.copyWith(
+    color: colorScheme.onSurfaceVariant,
+  );
+  late final Color listSecondaryColor = colorScheme.onSurfaceVariant.withValues(
+    alpha: 0.80,
+  );
+  late final TextStyle listSecondaryStyle = isWindows
+      ? theme.textTheme.bodySmall!.copyWith(
+          fontSize: 11,
+          fontWeight: FontWeight.w400,
+          color: listSecondaryColor,
+        )
+      : TextStyle(
+          fontSize: 11,
+          fontWeight: FontWeight.w400,
+          color: listSecondaryColor,
+        );
+  late final TextStyle listSecondaryHighlightStyle = listSecondaryStyle
+      .copyWith(color: colorScheme.primary, fontWeight: FontWeight.w700);
+
+  late final TextStyle gridTitleStyle = theme.textTheme.titleMedium!.copyWith(
+    fontWeight: isWindows ? FontWeight.w700 : FontWeight.w800,
+    fontSize: 13.5,
+    height: 1.28,
+    color: colorScheme.onSurface,
+  );
+  late final TextStyle gridInfoStyle = theme.textTheme.labelSmall!.copyWith(
+    fontWeight: isWindows ? FontWeight.w500 : FontWeight.w600,
+    fontSize: 11.5,
+    height: 1.32,
+    color: colorScheme.onSurface.withValues(alpha: 0.84),
+  );
+  late final TextStyle gridTagStyle = gridInfoStyle.copyWith(
+    color: Color.lerp(
+      gridInfoStyle.color,
+      colorScheme.onSurfaceVariant.withValues(alpha: 0.65),
+      0.45,
+    ),
+  );
+  late final Color gridFooterColor = colorScheme.onSurfaceVariant.withValues(
+    alpha: 0.84,
+  );
+  late final TextStyle gridFooterStyle =
+      (isWindows ? theme.textTheme.bodySmall! : const TextStyle()).copyWith(
+        fontSize: 11,
+        fontWeight: FontWeight.w500,
+        height: 1.2,
+        color: gridFooterColor,
+      );
+  late final TextStyle gridHighlightFooterStyle = gridFooterStyle.copyWith(
+    color: colorScheme.primary,
+    fontWeight: FontWeight.w700,
+  );
+  late final double gridInfoLineHeight =
+      textScaler.scale(gridInfoStyle.fontSize!) *
+      (gridInfoStyle.height ?? 1.32);
+
+  TextStyle resolveStyle(TextStyle style) {
+    if (!style.inherit) return style;
+    return _resolvedStyles.putIfAbsent(style, () => defaultStyle.merge(style));
+  }
+}
+
+/// Lightweight [Text] subclass for scrolling cards. Preserves `find.text` and
+/// `Text.style` / `maxLines` / `overflow` inspection while bypassing per-text
+/// `DefaultTextStyle`, `MediaQuery`, `SelectionRegistrar`, `Directionality`,
+/// and `Localizations` lookups.
+class _FastCardText extends Text {
+  const _FastCardText(
+    super.data, {
+    required super.style,
+    required TextDirection super.textDirection,
+    required TextScaler super.textScaler,
+    super.locale,
+    super.maxLines,
+    super.softWrap,
+    super.strutStyle,
+    super.overflow,
+    required this.resolvedStyle,
+    this.useCachedLeaf = true,
+  });
+
+  final TextStyle resolvedStyle;
+  final bool useCachedLeaf;
+
+  @override
+  Widget build(BuildContext context) {
+    if (useCachedLeaf) {
+      return _FastTextLeaf(
+        rawText: data ?? '',
+        resolvedStyle: resolvedStyle,
+        textDirection: textDirection ?? TextDirection.ltr,
+        textScaler: textScaler ?? TextScaler.noScaling,
+        locale: locale,
+        maxLines: maxLines,
+        softWrap: softWrap ?? true,
+        strutStyle: strutStyle,
+        overflow: overflow ?? TextOverflow.clip,
+      );
+    }
+    return RichText(
+      text: TextSpan(text: data, style: resolvedStyle),
+      textDirection: textDirection,
+      textScaler: textScaler ?? TextScaler.noScaling,
+      locale: locale,
+      maxLines: maxLines,
+      softWrap: softWrap ?? true,
+      strutStyle: strutStyle,
+      overflow: overflow ?? TextOverflow.clip,
+    );
+  }
+}
+
+class _FastTextLeaf extends RichText {
+  _FastTextLeaf({
+    required this.rawText,
+    required this.resolvedStyle,
+    required TextDirection super.textDirection,
+    required super.textScaler,
+    super.locale,
+    super.maxLines,
+    required super.softWrap,
+    super.strutStyle,
+    required super.overflow,
+  }) : super(
+         text: TextSpan(text: rawText, style: resolvedStyle),
+       );
+
+  final String rawText;
+  final TextStyle resolvedStyle;
+
+  @override
+  _RenderFastTextLeaf createRenderObject(BuildContext context) =>
+      _RenderFastTextLeaf(
+        rawText: rawText,
+        resolvedStyle: resolvedStyle,
+        text: text,
+        textDirection: textDirection!,
+        textScaler: textScaler,
+        locale: locale,
+        maxLines: maxLines,
+        softWrap: softWrap,
+        strutStyle: strutStyle,
+        overflow: overflow,
+      );
+
+  @override
+  void updateRenderObject(
+    BuildContext context,
+    covariant _RenderFastTextLeaf renderObject,
+  ) {
+    renderObject.updateFast(
+      rawText: rawText,
+      resolvedStyle: resolvedStyle,
+      text: text,
+      textDirection: textDirection!,
+      textScaler: textScaler,
+      locale: locale,
+      maxLines: maxLines,
+      softWrap: softWrap,
+      strutStyle: strutStyle,
+      overflow: overflow,
+    );
+  }
+}
+
+class _RenderFastTextLeaf extends RenderParagraph {
+  _RenderFastTextLeaf({
+    required String rawText,
+    required TextStyle resolvedStyle,
+    required InlineSpan text,
+    required super.textDirection,
+    required super.textScaler,
+    super.locale,
+    super.maxLines,
+    required super.softWrap,
+    super.strutStyle,
+    required super.overflow,
+  }) : _rawText = rawText,
+       _resolvedStyle = resolvedStyle,
+       super(text);
+
+  static const int _maxCacheEntries = 512;
+  static const int _maxCachedTextLength = 64;
+  static final Map<Object, TextPainter> _singleLineCache =
+      <Object, TextPainter>{};
+
+  static TextPainter _cachedSingleLinePainter(
+    String text,
+    TextStyle style,
+    StrutStyle? strutStyle,
+    TextDirection direction,
+    TextScaler scaler,
+    Locale? locale,
+  ) {
+    final key = (text, style, strutStyle, direction, scaler, locale);
+    final cached = _singleLineCache.remove(key);
+    if (cached != null) {
+      _singleLineCache[key] = cached;
+      return cached;
+    }
+    if (_singleLineCache.length >= _maxCacheEntries) {
+      final oldestKey = _singleLineCache.keys.first;
+      _singleLineCache.remove(oldestKey)?.dispose();
+    }
+    final painter = TextPainter(
+      text: TextSpan(text: text, style: style),
+      textDirection: direction,
+      textScaler: scaler,
+      locale: locale,
+      strutStyle: strutStyle,
+      maxLines: 1,
+    )..layout();
+    _singleLineCache[key] = painter;
+    return painter;
+  }
+
+  static double measureSingleLineWidth(
+    String text,
+    TextStyle style,
+    StrutStyle? strutStyle,
+    TextDirection direction,
+    TextScaler scaler,
+    Locale? locale,
+  ) {
+    if (text.length <= _maxCachedTextLength && !text.contains('\n')) {
+      return _cachedSingleLinePainter(
+        text,
+        style,
+        strutStyle,
+        direction,
+        scaler,
+        locale,
+      ).width;
+    }
+    final painter = TextPainter(
+      text: TextSpan(text: text, style: style),
+      textDirection: direction,
+      textScaler: scaler,
+      locale: locale,
+      strutStyle: strutStyle,
+      maxLines: 1,
+    )..layout();
+    final width = painter.width;
+    painter.dispose();
+    return width;
+  }
+
+  String _rawText;
+  TextStyle _resolvedStyle;
+  TextPainter? _cachedPainter;
+  bool _zeroWidth = false;
+
+  void updateFast({
+    required String rawText,
+    required TextStyle resolvedStyle,
+    required InlineSpan text,
+    required TextDirection textDirection,
+    required TextScaler textScaler,
+    required Locale? locale,
+    required int? maxLines,
+    required bool softWrap,
+    required StrutStyle? strutStyle,
+    required TextOverflow overflow,
+  }) {
+    if (_rawText == rawText &&
+        _resolvedStyle == resolvedStyle &&
+        this.textDirection == textDirection &&
+        this.textScaler == textScaler &&
+        this.locale == locale &&
+        this.maxLines == maxLines &&
+        this.softWrap == softWrap &&
+        this.strutStyle == strutStyle &&
+        this.overflow == overflow) {
+      return;
+    }
+    _rawText = rawText;
+    _resolvedStyle = resolvedStyle;
+    _cachedPainter = null;
+    _zeroWidth = false;
+    this.text = text;
+    this.textDirection = textDirection;
+    this.textScaler = textScaler;
+    this.locale = locale;
+    this.maxLines = maxLines;
+    this.softWrap = softWrap;
+    this.strutStyle = strutStyle;
+    this.overflow = overflow;
+  }
+
+  bool get _canTrySingleLineCache =>
+      _rawText.length <= _maxCachedTextLength && !_rawText.contains('\n');
+
+  @override
+  double computeMinIntrinsicWidth(double height) {
+    if (_canTrySingleLineCache && !softWrap) {
+      return _cachedSingleLinePainter(
+        _rawText,
+        _resolvedStyle,
+        strutStyle,
+        textDirection,
+        textScaler,
+        locale,
+      ).width;
+    }
+    return super.computeMinIntrinsicWidth(height);
+  }
+
+  @override
+  double computeMaxIntrinsicWidth(double height) {
+    if (_canTrySingleLineCache) {
+      return _cachedSingleLinePainter(
+        _rawText,
+        _resolvedStyle,
+        strutStyle,
+        textDirection,
+        textScaler,
+        locale,
+      ).width;
+    }
+    return super.computeMaxIntrinsicWidth(height);
+  }
+
+  @override
+  double computeDistanceToActualBaseline(TextBaseline baseline) {
+    final cached = _cachedPainter;
+    if (cached != null) {
+      return cached.computeDistanceToActualBaseline(baseline);
+    }
+    if (_zeroWidth) return 0.0;
+    return super.computeDistanceToActualBaseline(baseline);
+  }
+
+  @override
+  Size computeDryLayout(BoxConstraints constraints) {
+    if (constraints.maxWidth <= 0) return constraints.smallest;
+    if (_canTrySingleLineCache) {
+      final cached = _cachedSingleLinePainter(
+        _rawText,
+        _resolvedStyle,
+        strutStyle,
+        textDirection,
+        textScaler,
+        locale,
+      );
+      if (cached.width <= constraints.maxWidth ||
+          (!softWrap && overflow != TextOverflow.ellipsis)) {
+        return constraints.constrain(cached.size);
+      }
+    }
+    return super.computeDryLayout(constraints);
+  }
+
+  @override
+  void performLayout() {
+    // Overflowed inline-row items receive 0x0 constraints; skip shaping entirely.
+    if (constraints.maxWidth <= 0) {
+      _cachedPainter = null;
+      _zeroWidth = true;
+      size = constraints.smallest;
+      return;
+    }
+    _zeroWidth = false;
+    if (_canTrySingleLineCache) {
+      final cached = _cachedSingleLinePainter(
+        _rawText,
+        _resolvedStyle,
+        strutStyle,
+        textDirection,
+        textScaler,
+        locale,
+      );
+      if (cached.width <= constraints.maxWidth ||
+          (!softWrap && overflow != TextOverflow.ellipsis)) {
+        _cachedPainter = cached;
+        size = constraints.constrain(cached.size);
+        return;
+      }
+    }
+    _cachedPainter = null;
+    super.performLayout();
+  }
+
+  @override
+  bool hitTestSelf(Offset position) => !_zeroWidth;
+
+  @override
+  bool hitTestChildren(BoxHitTestResult result, {required Offset position}) =>
+      false;
+
+  @override
+  void paint(PaintingContext context, Offset offset) {
+    if (_zeroWidth) return;
+    final painter = _cachedPainter;
+    if (painter == null) {
+      super.paint(context, offset);
+      return;
+    }
+    if (size.isEmpty) return;
+    final needsClip =
+        overflow != TextOverflow.visible &&
+        (painter.width > size.width + 0.01 ||
+            painter.height > size.height + 0.01);
+    if (needsClip) {
+      context.canvas.save();
+      context.canvas.clipRect(offset & size);
+      painter.paint(context.canvas, offset);
+      context.canvas.restore();
+    } else {
+      painter.paint(context.canvas, offset);
+    }
+  }
+
+  @override
+  void describeSemanticsConfiguration(SemanticsConfiguration config) {
+    if (_cachedPainter != null || _zeroWidth) {
+      config
+        ..label = _rawText
+        ..textDirection = textDirection;
+      return;
+    }
+    super.describeSemanticsConfiguration(config);
+  }
+
+  @override
+  void assembleSemanticsNode(
+    SemanticsNode node,
+    SemanticsConfiguration config,
+    Iterable<SemanticsNode> children,
+  ) {
+    if (_cachedPainter != null || _zeroWidth) {
+      node.updateWith(
+        config: config,
+        childrenInInversePaintOrder: children.toList(growable: false),
+      );
+      return;
+    }
+    super.assembleSemanticsNode(node, config, children);
+  }
+}
+
+/// Lightweight [Icon] subclass for scrolling cards. Preserves `find.byIcon`
+/// and `Icon.color` / `Icon.size` inspection while painting via a globally
+/// cached [TextPainter] in a single [LeafRenderObjectWidget].
+class _CompactCardIcon extends Icon {
+  const _CompactCardIcon(
+    super.icon, {
+    super.size,
+    super.color,
+    super.textDirection,
+  });
+
+  @override
+  Widget build(BuildContext context) => _FastGlyphIcon(
+    icon: icon!,
+    size: size ?? 24.0,
+    color: color ?? IconTheme.of(context).color ?? const Color(0xFF000000),
+    textDirection: textDirection ?? TextDirection.ltr,
+  );
+}
+
+class _FastGlyphIcon extends LeafRenderObjectWidget {
+  const _FastGlyphIcon({
+    required this.icon,
+    required this.size,
+    required this.color,
+    required this.textDirection,
+  });
+
+  final IconData icon;
+  final double size;
+  final Color color;
+  final TextDirection textDirection;
+
+  @override
+  _RenderFastGlyphIcon createRenderObject(BuildContext context) =>
+      _RenderFastGlyphIcon(
+        icon: icon,
+        iconSize: size,
+        color: color,
+        textDirection: textDirection,
+      );
+
+  @override
+  void updateRenderObject(
+    BuildContext context,
+    _RenderFastGlyphIcon renderObject,
+  ) {
+    renderObject.update(
+      icon: icon,
+      iconSize: size,
+      color: color,
+      textDirection: textDirection,
+    );
+  }
+}
+
+class _RenderFastGlyphIcon extends RenderBox {
+  _RenderFastGlyphIcon({
+    required IconData icon,
+    required double iconSize,
+    required Color color,
+    required TextDirection textDirection,
+  }) : _icon = icon,
+       _iconSize = iconSize,
+       _color = color,
+       _textDirection = textDirection;
+
+  static final Map<Object, TextPainter> _painterCache = <Object, TextPainter>{};
+
+  static TextPainter _cachedPainter(
+    IconData icon,
+    double size,
+    Color color,
+    TextDirection direction,
+  ) {
+    final key = (icon.codePoint, icon.fontFamily, icon.fontPackage, size, color.toARGB32(), direction);
+    final cached = _painterCache[key];
+    if (cached != null) return cached;
+    if (_painterCache.length >= 128) {
+      final oldestKey = _painterCache.keys.first;
+      _painterCache.remove(oldestKey)?.dispose();
+    }
+    final painter = TextPainter(
+      text: TextSpan(
+        text: String.fromCharCode(icon.codePoint),
+        style: TextStyle(
+          inherit: false,
+          color: color,
+          fontSize: size,
+          fontFamily: icon.fontFamily,
+          package: icon.fontPackage,
+          height: 1.0,
+        ),
+      ),
+      textDirection: direction,
+      maxLines: 1,
+    )..layout();
+    _painterCache[key] = painter;
+    return painter;
+  }
+
+  IconData _icon;
+  double _iconSize;
+  Color _color;
+  TextDirection _textDirection;
+
+  void update({
+    required IconData icon,
+    required double iconSize,
+    required Color color,
+    required TextDirection textDirection,
+  }) {
+    final sizeChanged = _iconSize != iconSize;
+    final paintChanged =
+        sizeChanged ||
+        _icon != icon ||
+        _color != color ||
+        _textDirection != textDirection;
+    if (!paintChanged) return;
+    _icon = icon;
+    _iconSize = iconSize;
+    _color = color;
+    _textDirection = textDirection;
+    if (sizeChanged) {
+      markNeedsLayout();
+    } else {
+      markNeedsPaint();
+    }
+  }
+
+  @override
+  bool get sizedByParent => false;
+
+  @override
+  Size computeDryLayout(BoxConstraints constraints) =>
+      constraints.constrain(Size.square(_iconSize));
+
+  @override
+  void performLayout() {
+    size = constraints.constrain(Size.square(_iconSize));
+  }
+
+  @override
+  void paint(PaintingContext context, Offset offset) {
+    final painter = _cachedPainter(_icon, _iconSize, _color, _textDirection);
+    final dx = (size.width - painter.width) / 2;
+    final dy = (size.height - painter.height) / 2;
+    painter.paint(context.canvas, offset + Offset(dx, dy));
+  }
+}
+
 Widget _libraryLikeText(
   String text, {
   required TextStyle style,
   required bool hasSearchTerms,
+  _CardTextContext? textContext,
   int? maxLines = 2,
   bool? softWrap,
   StrutStyle? strutStyle,
   TextOverflow overflow = TextOverflow.ellipsis,
+  bool useCachedLeaf = true,
 }) {
   if (!hasSearchTerms) {
+    if (textContext != null) {
+      return _FastCardText(
+        text,
+        style: style,
+        resolvedStyle: textContext.resolveStyle(style),
+        textDirection: textContext.textDirection,
+        textScaler: textContext.textScaler,
+        locale: textContext.locale,
+        maxLines: maxLines,
+        softWrap: softWrap,
+        strutStyle: strutStyle,
+        overflow: overflow,
+        useCachedLeaf: useCachedLeaf,
+      );
+    }
     return Text(
       text,
       style: style,
@@ -601,6 +1397,98 @@ Widget _libraryLikeText(
   );
 }
 
+class _FastWorkCodeText extends SearchHighlightedText {
+  const _FastWorkCodeText({
+    required super.text,
+    required super.style,
+    required this.resolvedStyle,
+    required this.primaryColor,
+    required this.textDirection,
+    required this.textScaler,
+    this.locale,
+    super.strutStyle,
+    super.overflow,
+  }) : super(
+         terms: const ['RJ'],
+         showBackground: false,
+         maxLines: 1,
+         softWrap: false,
+       );
+
+  final TextStyle resolvedStyle;
+  final Color primaryColor;
+  final TextDirection textDirection;
+  final TextScaler textScaler;
+  final Locale? locale;
+
+  @override
+  Widget build(BuildContext context) => RichText(
+    text: TextSpan(
+      style: resolvedStyle,
+      children: [
+        TextSpan(
+          text: text.substring(0, 2),
+          style: TextStyle(color: primaryColor, fontWeight: FontWeight.w900),
+        ),
+        if (text.length > 2) TextSpan(text: text.substring(2)),
+      ],
+    ),
+    textDirection: textDirection,
+    textScaler: textScaler,
+    locale: locale,
+    maxLines: 1,
+    softWrap: false,
+    strutStyle: strutStyle,
+    overflow: overflow,
+  );
+}
+
+Widget _libraryLikeWorkCodeText({
+  required BuildContext context,
+  required String workCode,
+  required bool hasRjPrefix,
+  required bool showSearchHighlight,
+  required TextStyle style,
+  required ColorScheme colorScheme,
+  required TextOverflow overflow,
+  StrutStyle? strutStyle,
+  _CardTextContext? textContext,
+}) {
+  if (hasRjPrefix && !showSearchHighlight) {
+    final baseStyle = textContext?.resolveStyle(style) ?? style;
+    return _FastWorkCodeText(
+      text: workCode,
+      style: style,
+      resolvedStyle: baseStyle,
+      primaryColor: colorScheme.primary,
+      textDirection: textContext?.textDirection ?? Directionality.of(context),
+      textScaler: textContext?.textScaler ?? MediaQuery.textScalerOf(context),
+      locale: textContext?.locale,
+      strutStyle: strutStyle,
+      overflow: overflow,
+    );
+  }
+  return SearchHighlightedText(
+    text: workCode,
+    terms: hasRjPrefix
+        ? (showSearchHighlight
+              ? ['RJ', ...SearchHighlightScope.termsOf(context)]
+              : const ['RJ'])
+        : null,
+    showBackground: !hasRjPrefix,
+    maxLines: 1,
+    softWrap: false,
+    overflow: overflow,
+    style: hasRjPrefix
+        ? style
+        : style.copyWith(
+            color: colorScheme.onSurfaceVariant,
+            fontWeight: FontWeight.w700,
+          ),
+    strutStyle: strutStyle,
+  );
+}
+
 Widget _libraryLikeElement(
   LibraryLikeElementBuilder? builder,
   String value,
@@ -614,6 +1502,7 @@ Widget _libraryLikeElementSequence(
   required LibraryLikeElementBuilder elementBuilder,
   required TextStyle style,
   required bool hasSearchTerms,
+  _CardTextContext? textContext,
   bool wrap = false,
   StrutStyle? strutStyle,
 }) {
@@ -629,6 +1518,7 @@ Widget _libraryLikeElementSequence(
           element.text,
           style: style,
           hasSearchTerms: hasSearchTerms,
+          textContext: textContext,
           maxLines: wrap ? null : 1,
           softWrap: wrap,
           overflow: wrap ? TextOverflow.visible : TextOverflow.ellipsis,
@@ -654,6 +1544,7 @@ Widget _libraryLikeElementSequence(
                       elements[i].text,
                       style: style,
                       hasSearchTerms: hasSearchTerms,
+                      textContext: textContext,
                       maxLines: null,
                       softWrap: true,
                       overflow: TextOverflow.visible,
@@ -661,7 +1552,16 @@ Widget _libraryLikeElementSequence(
                     ),
                   ),
                 ),
-                Text(separator, style: style, strutStyle: strutStyle),
+                _libraryLikeText(
+                  separator,
+                  style: style,
+                  hasSearchTerms: false,
+                  textContext: textContext,
+                  maxLines: 1,
+                  softWrap: false,
+                  overflow: TextOverflow.visible,
+                  strutStyle: strutStyle,
+                ),
               ],
             )
           else
@@ -672,6 +1572,7 @@ Widget _libraryLikeElementSequence(
                 elements[i].text,
                 style: style,
                 hasSearchTerms: hasSearchTerms,
+                textContext: textContext,
                 maxLines: null,
                 softWrap: true,
                 overflow: TextOverflow.visible,
@@ -681,14 +1582,18 @@ Widget _libraryLikeElementSequence(
       ],
     );
   }
-  return _InlineElementSequenceRow(
+  Widget buildInlineRow(
+    List<_LibraryLikeElement> rowElements,
+    TextDirection direction,
+    TextScaler scaler,
+  ) => _InlineElementSequenceRow(
     separator: separator,
     style: style,
     strutStyle: strutStyle,
-    textDirection: Directionality.of(context),
-    textScaler: MediaQuery.textScalerOf(context),
+    textDirection: direction,
+    textScaler: scaler,
     children: [
-      for (final element in elements)
+      for (final element in rowElements)
         _libraryLikeElement(
           elementBuilder,
           element.value,
@@ -696,6 +1601,7 @@ Widget _libraryLikeElementSequence(
             element.text,
             style: style,
             hasSearchTerms: hasSearchTerms,
+            textContext: textContext,
             maxLines: 1,
             softWrap: false,
             strutStyle: strutStyle,
@@ -703,6 +1609,51 @@ Widget _libraryLikeElementSequence(
         ),
     ],
   );
+
+  final textDirection = textContext?.textDirection ?? Directionality.of(context);
+  final textScaler = textContext?.textScaler ?? MediaQuery.textScalerOf(context);
+  final maxRowWidth = textContext?.listTagLineMaxWidth;
+  if (!hasSearchTerms &&
+      textContext != null &&
+      maxRowWidth != null &&
+      maxRowWidth.isFinite &&
+      elements.length > 6 &&
+      !(defaultTargetPlatform == TargetPlatform.windows &&
+          !MarqueePauseScope.isPausedOf(context))) {
+    final resolvedStyle = textContext.resolveStyle(style);
+    final sepWidth = separator.isEmpty
+        ? 0.0
+        : _RenderInlineElementSequenceRow._cachedPainter(
+            separator,
+            style,
+            strutStyle,
+            textDirection,
+            textScaler,
+          ).width;
+    var x = 0.0;
+    var count = 0;
+    for (var i = 0; i < elements.length; i++) {
+      final width = _RenderFastTextLeaf.measureSingleLineWidth(
+        elements[i].text,
+        resolvedStyle,
+        strutStyle,
+        textDirection,
+        textScaler,
+        textContext.locale,
+      );
+      final nextX = (i > 0 ? x + sepWidth : 0.0) + width;
+      count = i + 1;
+      // Retain the first overflowing element so the row computes the exact
+      // same truncation and ellipsis behavior without mounting hidden tails.
+      if (nextX > maxRowWidth) break;
+      x = nextX;
+    }
+    final visibleElements = count < elements.length
+        ? elements.sublist(0, count)
+        : elements;
+    return buildInlineRow(visibleElements, textDirection, textScaler);
+  }
+  return buildInlineRow(elements, textDirection, textScaler);
 }
 
 class _InlineElementSequenceRow extends MultiChildRenderObjectWidget {
@@ -1134,22 +2085,23 @@ class _LibraryLikeCardInfo extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final cs = theme.colorScheme;
-    final isWindows = theme.platform == TargetPlatform.windows;
-    final titleStyle = theme.textTheme.titleMedium!.copyWith(
-      fontWeight: isWindows ? null : FontWeight.w800,
-      fontSize: isWindows ? null : 14,
-      color: cs.onSurface,
-    );
-    final infoStyle = theme.textTheme.labelSmall!.copyWith(
-      fontWeight: isWindows ? null : FontWeight.w700,
-      fontSize: isWindows ? null : 11,
-      color: cs.onSurface.withValues(alpha: 0.82),
-    );
-    final primaryLines = lines.where((line) => !line.isSecondary).toList();
-    final secondaryLines = lines.where((line) => line.isSecondary).toList();
-    final textScaler = MediaQuery.textScalerOf(context);
+    final inheritedScope = WorkCardThemeScope.maybeOf(context);
+    final inheritedContext = inheritedScope?._textContext;
+    final textContext = inheritedContext ?? _CardTextContext.of(context);
+    final theme = textContext.theme;
+    final cs = textContext.colorScheme;
+    final titleStyle = textContext.listTitleStyle;
+    final infoStyle = textContext.listInfoStyle;
+    final primaryLines = <LibraryLikeInfoLineData>[];
+    final secondaryLines = <LibraryLikeInfoLineData>[];
+    for (final line in lines) {
+      if (line.isSecondary) {
+        secondaryLines.add(line);
+      } else {
+        primaryLines.add(line);
+      }
+    }
+    final textScaler = textContext.textScaler;
     final hasSearchTerms = SearchHighlightScope.lowerTermsOf(context).isNotEmpty;
     final info = Column(
       mainAxisSize: MainAxisSize.min,
@@ -1163,7 +2115,7 @@ class _LibraryLikeCardInfo extends StatelessWidget {
           child: titleLeading == null
               ? LibraryLikeCardText(
                   text: title,
-                  style: _libraryLikeFixedLineStyle(titleStyle),
+                  style: textContext.listTitleFixedStyle,
                   hasSearchTerms: hasSearchTerms,
                 )
               : Row(
@@ -1173,7 +2125,7 @@ class _LibraryLikeCardInfo extends StatelessWidget {
                     Expanded(
                       child: LibraryLikeCardText(
                         text: title,
-                        style: _libraryLikeFixedLineStyle(titleStyle),
+                        style: textContext.listTitleFixedStyle,
                         hasSearchTerms: hasSearchTerms,
                       ),
                     ),
@@ -1201,6 +2153,7 @@ class _LibraryLikeCardInfo extends StatelessWidget {
           trailingActions: trailingActions,
           elementBuilder: elementBuilder,
           hasSearchTerms: hasSearchTerms,
+          textContext: textContext,
         ),
       ],
     );
@@ -1212,7 +2165,7 @@ class _LibraryLikeCardInfo extends StatelessWidget {
         primaryLines.length <= 3 &&
         textScaler.scale(titleSize) <= titleSize &&
         textScaler.scale(infoSize) <= infoSize;
-    return SizedBox(
+    final content = SizedBox(
       height: LibraryLikeCardMetrics.contentHeight,
       child: fitsWithoutScaling
           ? info
@@ -1229,6 +2182,18 @@ class _LibraryLikeCardInfo extends StatelessWidget {
               ),
             ),
     );
+    if (inheritedContext != null) return content;
+    return WorkCardThemeScope(
+      platform: theme.platform,
+      colorScheme: cs,
+      borderRadius: textContext.resolvedBorderRadius,
+      textDirection: textContext.textDirection,
+      defaultStyle: textContext.defaultStyle,
+      textScaler: textContext.textScaler,
+      locale: textContext.locale,
+      theme: theme,
+      child: content,
+    );
   }
 }
 
@@ -1239,24 +2204,29 @@ Widget _libraryLikeSecondaryInfo(
   Widget? trailingActions,
   LibraryLikeElementBuilder? elementBuilder,
   bool? hasSearchTerms,
+  _CardTextContext? textContext,
 }) {
   final showSearchHighlight =
       hasSearchTerms ?? SearchHighlightScope.lowerTermsOf(context).isNotEmpty;
-  final theme = Theme.of(context);
-  final isWindows = theme.platform == TargetPlatform.windows;
-  final color = theme.colorScheme.onSurfaceVariant.withValues(alpha: 0.80);
+  final theme = textContext?.theme ?? Theme.of(context);
+  final isWindows = textContext?.isWindows ?? (theme.platform == TargetPlatform.windows);
+  final textDirection = textContext?.textDirection ?? TextDirection.ltr;
+  final color =
+      textContext?.listSecondaryColor ??
+      theme.colorScheme.onSurfaceVariant.withValues(alpha: 0.80);
   final highlightColor = accentColor ?? theme.colorScheme.primary;
-  final style = isWindows
-      ? theme.textTheme.bodySmall!.copyWith(
-          fontSize: 11,
-          fontWeight: FontWeight.w400,
-          color: color,
-        )
-      : TextStyle(fontSize: 11, fontWeight: FontWeight.w400, color: color);
-  final highlightStyle = style.copyWith(
-    color: highlightColor,
-    fontWeight: FontWeight.w700,
-  );
+  final style =
+      textContext?.listSecondaryStyle ??
+      (isWindows
+          ? theme.textTheme.bodySmall!.copyWith(
+              fontSize: 11,
+              fontWeight: FontWeight.w400,
+              color: color,
+            )
+          : TextStyle(fontSize: 11, fontWeight: FontWeight.w400, color: color));
+  final highlightStyle = accentColor == null && textContext != null
+      ? textContext.listSecondaryHighlightStyle
+      : style.copyWith(color: highlightColor, fontWeight: FontWeight.w700);
   final row = SizedBox(
     height: _libraryLikeInfoLineHeight,
     child: Align(
@@ -1277,12 +2247,14 @@ Widget _libraryLikeSecondaryInfo(
                         SizedBox(width: lines[i].highlightAccent ? 8 : 12),
                       _LazyCardTooltip(
                         message: lines[i].label,
-                        child: Icon(
+                        textDirection: textDirection,
+                        child: _CompactCardIcon(
                           lines[i].icon,
                           size: 12,
                           color: lines[i].highlightAccent
                               ? highlightColor
                               : color,
+                          textDirection: textDirection,
                         ),
                       ),
                       if (lines[i].text.isNotEmpty) ...[
@@ -1293,6 +2265,7 @@ Widget _libraryLikeSecondaryInfo(
                           _libraryLikeText(
                             lines[i].text,
                             hasSearchTerms: showSearchHighlight,
+                            textContext: textContext,
                             maxLines: 1,
                             style: lines[i].highlightAccent
                                 ? highlightStyle
@@ -1504,10 +2477,14 @@ class _LibraryLikeCardActionState extends State<_LibraryLikeCardAction>
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final isWindows = theme.platform == TargetPlatform.windows;
+    final scope = WorkCardThemeScope.maybeOf(context);
+    final platform = scope?.platform ?? Theme.of(context).platform;
+    final colorScheme = scope?.colorScheme ?? Theme.of(context).colorScheme;
+    final textDirection =
+        scope?.textDirection ?? Directionality.maybeOf(context) ?? TextDirection.ltr;
+    final isWindows = platform == TargetPlatform.windows;
     final motion = _motion;
-    final baseColor = _baseColor(theme.colorScheme);
+    final baseColor = _baseColor(colorScheme);
     final color = motion == null ? baseColor : motion.resolveColor(baseColor);
     final opacity = motion?.opacity ?? 1.0;
     final scale = motion?.scale ?? 1.0;
@@ -1517,48 +2494,317 @@ class _LibraryLikeCardActionState extends State<_LibraryLikeCardAction>
           ? _libraryLikeInfoLineHeight
           : (isWindows ? 20.0 : 26.0);
     }
-    final glyph = Icon(
+    final glyph = _CompactCardIcon(
       widget.icon,
       size: _libraryLikeInfoLineHeight,
       color: opacity < 1 ? color.withValues(alpha: color.a * opacity) : color,
+      textDirection: textDirection,
     );
+    final scaledGlyph =
+        motion == null ||
+            scale == 1.0 ||
+            !AppInteractionEffects.of(context).animateDecorativeScale
+        ? glyph
+        : Transform.scale(
+            scale: scale,
+            transformHitTests: false,
+            child: glyph,
+          );
     return _LazyCardTooltip(
       message: widget.label,
       includeSemantics: false,
-      child: Semantics(
-        container: true,
-        button: true,
-        enabled: _enabled,
+      textDirection: textDirection,
+      child: _CompactActionInkResponse(
         label: widget.label,
-        child: InkResponse(
-          mouseCursor: WidgetStateMouseCursor.clickable,
-          onTap: widget.onTap,
-          canRequestFocus: _enabled,
-          hoverColor: Colors.transparent,
-          highlightColor: Colors.transparent,
-          splashFactory: NoSplash.splashFactory,
-          onHover: _enabled ? _setHover : null,
-          onHighlightChanged: _enabled ? _setPressed : null,
-          containedInkWell: true,
-          customBorder: const CircleBorder(),
-          radius: isWindows ? 12 : 18,
-          child: SizedBox(
-            width: buttonWidth,
-            height: _libraryLikeInfoLineHeight,
-            child: Center(
-              child: !AppInteractionEffects.of(context).animateDecorativeScale ||
-                      scale == 1.0
-                  ? glyph
-                  : Transform.scale(
-                      scale: scale,
-                      transformHitTests: false,
-                      child: glyph,
-                    ),
-            ),
-          ),
-        ),
+        width: buttonWidth,
+        height: _libraryLikeInfoLineHeight,
+        textDirection: textDirection,
+        onTap: widget.onTap,
+        canRequestFocus: _enabled,
+        onHover: _enabled ? _setHover : null,
+        onHighlightChanged: _enabled ? _setPressed : null,
+        child: scaledGlyph,
       ),
     );
+  }
+}
+
+/// Lightweight [InkResponse] subclass for card trailing action buttons.
+/// Preserves `find.byType(InkResponse)`, keyboard focus activation, hover/press
+/// feedback, and button semantics without mounting full Material ink,
+/// [Actions], [GestureDetector], [MouseRegion], [Semantics], [SizedBox], and
+/// [Center] trees per button.
+class _CompactActionInkResponse extends InkResponse {
+  const _CompactActionInkResponse({
+    required this.label,
+    required this.width,
+    required this.height,
+    required this.textDirection,
+    required super.onTap,
+    required super.canRequestFocus,
+    required super.onHover,
+    required super.onHighlightChanged,
+    required super.child,
+  }) : super(
+         mouseCursor: WidgetStateMouseCursor.clickable,
+         hoverColor: Colors.transparent,
+         highlightColor: Colors.transparent,
+         splashFactory: NoSplash.splashFactory,
+         containedInkWell: true,
+         customBorder: const CircleBorder(),
+       );
+
+  final String label;
+  final double width;
+  final double height;
+  final TextDirection textDirection;
+
+  KeyEventResult _handleKeyEvent(FocusNode _, KeyEvent event) {
+    if (onTap == null || event is! KeyDownEvent) {
+      return KeyEventResult.ignored;
+    }
+    final key = event.logicalKey;
+    if (key == LogicalKeyboardKey.enter ||
+        key == LogicalKeyboardKey.numpadEnter ||
+        key == LogicalKeyboardKey.space) {
+      onTap!();
+      return KeyEventResult.handled;
+    }
+    return KeyEventResult.ignored;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final hitRegion = _CompactActionHitRegion(
+      label: label,
+      width: width,
+      height: height,
+      textDirection: textDirection,
+      enabled: onTap != null,
+      onTap: onTap,
+      onHover: onHover,
+      onHighlightChanged: onHighlightChanged,
+      child: child,
+    );
+    if (!canRequestFocus) return hitRegion;
+    return Focus(
+      canRequestFocus: true,
+      includeSemantics: false,
+      onKeyEvent: _handleKeyEvent,
+      child: hitRegion,
+    );
+  }
+}
+
+class _CompactActionHitRegion extends SingleChildRenderObjectWidget {
+  const _CompactActionHitRegion({
+    required this.label,
+    required this.width,
+    required this.height,
+    required this.textDirection,
+    required this.enabled,
+    required this.onTap,
+    required this.onHover,
+    required this.onHighlightChanged,
+    super.child,
+  });
+
+  final String label;
+  final double width;
+  final double height;
+  final TextDirection textDirection;
+  final bool enabled;
+  final VoidCallback? onTap;
+  final ValueChanged<bool>? onHover;
+  final ValueChanged<bool>? onHighlightChanged;
+
+  @override
+  _RenderCompactActionHitRegion createRenderObject(BuildContext context) =>
+      _RenderCompactActionHitRegion(
+        label: label,
+        width: width,
+        height: height,
+        textDirection: textDirection,
+        enabled: enabled,
+        onTap: onTap,
+        onHover: onHover,
+        onHighlightChanged: onHighlightChanged,
+      );
+
+  @override
+  void updateRenderObject(
+    BuildContext context,
+    _RenderCompactActionHitRegion renderObject,
+  ) {
+    renderObject.update(
+      label: label,
+      width: width,
+      height: height,
+      textDirection: textDirection,
+      enabled: enabled,
+      onTap: onTap,
+      onHover: onHover,
+      onHighlightChanged: onHighlightChanged,
+    );
+  }
+}
+
+class _RenderCompactActionHitRegion extends RenderShiftedBox
+    implements MouseTrackerAnnotation {
+  _RenderCompactActionHitRegion({
+    required String label,
+    required double width,
+    required double height,
+    required TextDirection textDirection,
+    required bool enabled,
+    required VoidCallback? onTap,
+    required ValueChanged<bool>? onHover,
+    required ValueChanged<bool>? onHighlightChanged,
+  }) : _label = label,
+       _width = width,
+       _height = height,
+       _textDirection = textDirection,
+       _enabled = enabled,
+       _onTap = onTap,
+       _onHover = onHover,
+       _onHighlightChanged = onHighlightChanged,
+       super(null);
+
+  String _label;
+  double _width;
+  double _height;
+  TextDirection _textDirection;
+  bool _enabled;
+  VoidCallback? _onTap;
+  ValueChanged<bool>? _onHover;
+  ValueChanged<bool>? _onHighlightChanged;
+  TapGestureRecognizer? _tapRecognizer;
+
+  void update({
+    required String label,
+    required double width,
+    required double height,
+    required TextDirection textDirection,
+    required bool enabled,
+    required VoidCallback? onTap,
+    required ValueChanged<bool>? onHover,
+    required ValueChanged<bool>? onHighlightChanged,
+  }) {
+    final sizeChanged = _width != width || _height != height;
+    final semanticsChanged =
+        _label != label ||
+        _enabled != enabled ||
+        _textDirection != textDirection ||
+        (_onTap == null) != (onTap == null);
+    _label = label;
+    _width = width;
+    _height = height;
+    _textDirection = textDirection;
+    _enabled = enabled;
+    _onTap = onTap;
+    _onHover = onHover;
+    _onHighlightChanged = onHighlightChanged;
+    if (!enabled) {
+      _disposeRecognizer();
+    }
+    if (sizeChanged) {
+      markNeedsLayout();
+    }
+    if (semanticsChanged) {
+      markNeedsSemanticsUpdate();
+    }
+  }
+
+  void _disposeRecognizer() {
+    _tapRecognizer?.dispose();
+    _tapRecognizer = null;
+  }
+
+  @override
+  void detach() {
+    _disposeRecognizer();
+    super.detach();
+  }
+
+  @override
+  void dispose() {
+    _disposeRecognizer();
+    super.dispose();
+  }
+
+  @override
+  Size computeDryLayout(BoxConstraints constraints) =>
+      constraints.constrain(Size(_width, _height));
+
+  @override
+  void performLayout() {
+    size = constraints.constrain(Size(_width, _height));
+    final target = child;
+    if (target == null) return;
+    target.layout(BoxConstraints.loose(size), parentUsesSize: true);
+    final parentData = target.parentData! as BoxParentData;
+    parentData.offset = Offset(
+      (size.width - target.size.width) / 2,
+      (size.height - target.size.height) / 2,
+    );
+  }
+
+  @override
+  bool hitTestSelf(Offset position) => true;
+
+  @override
+  bool get validForMouseTracker => attached;
+
+  @override
+  MouseCursor get cursor =>
+      _enabled ? SystemMouseCursors.click : MouseCursor.defer;
+
+  @override
+  PointerEnterEventListener? get onEnter =>
+      _onHover != null ? _handleEnter : null;
+
+  @override
+  PointerExitEventListener? get onExit => _onHover != null ? _handleExit : null;
+
+  void _handleEnter(PointerEnterEvent _) => _onHover?.call(true);
+
+  void _handleExit(PointerExitEvent _) => _onHover?.call(false);
+
+  @override
+  void handleEvent(PointerEvent event, BoxHitTestEntry entry) {
+    if (!_enabled || _onTap == null) return;
+    if (event is PointerDownEvent &&
+        (event.kind != PointerDeviceKind.mouse ||
+            event.buttons == kPrimaryMouseButton)) {
+      final recognizer = _tapRecognizer ??= TapGestureRecognizer()
+        ..onTapDown = (_) {
+          _onHighlightChanged?.call(true);
+        }
+        ..onTapUp = (_) {
+          _onHighlightChanged?.call(false);
+        }
+        ..onTapCancel = () {
+          _onHighlightChanged?.call(false);
+        }
+        ..onTap = () {
+          _onTap?.call();
+        };
+      recognizer.addPointer(event);
+    }
+  }
+
+  @override
+  void describeSemanticsConfiguration(SemanticsConfiguration config) {
+    super.describeSemanticsConfiguration(config);
+    config
+      ..isSemanticBoundary = true
+      ..isButton = true
+      ..isEnabled = _enabled
+      ..label = _label
+      ..textDirection = _textDirection;
+    if (_enabled && _onTap != null) {
+      config.onTap = () => _onTap?.call();
+    }
   }
 }
 
@@ -1685,9 +2931,11 @@ class LibraryLikeCardText extends StatelessWidget {
           hasSearchTerms:
               hasSearchTerms ??
               SearchHighlightScope.lowerTermsOf(context).isNotEmpty,
+          textContext: WorkCardThemeScope.readOf(context)?._textContext,
           maxLines: 1,
           softWrap: false,
           strutStyle: _libraryLikeFixedLineStrut(style),
+          useCachedLeaf: false,
         );
     if (!animate) return child;
     return IgnorePointer(
@@ -1849,41 +3097,24 @@ class LibraryLikeSingleAudioGridCardContent extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final cs = theme.colorScheme;
-    final isWindows = theme.platform == TargetPlatform.windows;
+    final inheritedScope = WorkCardThemeScope.maybeOf(context);
+    final inheritedContext = inheritedScope?._textContext;
+    final textContext = inheritedContext ?? _CardTextContext.of(context);
+    final theme = textContext.theme;
+    final cs = textContext.colorScheme;
+    final textDirection = textContext.textDirection;
     final resolvedAccent = accentColor ?? cs.primary;
-    final titleStyle = theme.textTheme.titleMedium!.copyWith(
-      fontWeight: isWindows ? FontWeight.w700 : FontWeight.w800,
-      fontSize: isWindows ? 13.5 : 13.5,
-      height: 1.28,
-      color: cs.onSurface,
-    );
-    final infoStyle = theme.textTheme.labelSmall!.copyWith(
-      fontWeight: isWindows ? FontWeight.w500 : FontWeight.w600,
-      fontSize: 11.5,
-      height: 1.32,
-      color: cs.onSurface.withValues(alpha: 0.84),
-    );
-    final tagStyle = infoStyle.copyWith(
-      color: Color.lerp(
-        infoStyle.color,
-        cs.onSurfaceVariant.withValues(alpha: 0.65),
-        0.45,
-      ),
-    );
-    final footerColor = cs.onSurfaceVariant.withValues(alpha: 0.84);
-    final footerStyle =
-        (isWindows ? theme.textTheme.bodySmall! : const TextStyle()).copyWith(
-          fontSize: 11,
-          fontWeight: FontWeight.w500,
-          height: 1.2,
-          color: footerColor,
-        );
-    final highlightFooterStyle = footerStyle.copyWith(
-      color: resolvedAccent,
-      fontWeight: FontWeight.w700,
-    );
+    final titleStyle = textContext.gridTitleStyle;
+    final infoStyle = textContext.gridInfoStyle;
+    final tagStyle = textContext.gridTagStyle;
+    final footerColor = textContext.gridFooterColor;
+    final footerStyle = textContext.gridFooterStyle;
+    final highlightFooterStyle = accentColor == null
+        ? textContext.gridHighlightFooterStyle
+        : footerStyle.copyWith(
+            color: resolvedAccent,
+            fontWeight: FontWeight.w700,
+          );
 
     final normalizedTitle = title.contains('\n') || title.contains('\r')
         ? title.replaceAll(_lineBreakPattern, ' ')
@@ -1907,9 +3138,7 @@ class LibraryLikeSingleAudioGridCardContent extends StatelessWidget {
             hasUserRating ||
             hasReviewNote);
 
-    final infoLineHeight =
-        MediaQuery.textScalerOf(context).scale(infoStyle.fontSize!) *
-        (infoStyle.height ?? 1.32);
+    final infoLineHeight = textContext.gridInfoLineHeight;
     final hasSearchTerms = SearchHighlightScope.lowerTermsOf(context).isNotEmpty;
 
     Widget buildForWidth(double cardWidth) {
@@ -1917,6 +3146,7 @@ class LibraryLikeSingleAudioGridCardContent extends StatelessWidget {
         normalizedTitle,
         style: titleStyle,
         hasSearchTerms: hasSearchTerms,
+        textContext: textContext,
         maxLines: 3,
         softWrap: true,
       );
@@ -1926,315 +3156,346 @@ class LibraryLikeSingleAudioGridCardContent extends StatelessWidget {
           : cardWidth;
 
       return Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            if (coverBuilder != null) ...[
-              coverBuilder!(cardWidth),
-              const SizedBox(height: 6),
-            ],
-            if (titleLeading == null)
-              titleWidget
-            else
-              Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  titleLeading!,
-                  Expanded(child: titleWidget),
-                ],
-              ),
-            if (circle.isNotEmpty || workCode.isNotEmpty) ...[
-              const SizedBox(height: 5),
-              Row(
-                children: [
-                  if (circle.isNotEmpty) ...[
-                    _LazyCardTooltip(
-                      message: circleLabel,
-                      child: Icon(
-                        Icons.storefront_outlined,
-                        size: 12,
-                        color: resolvedAccent,
-                      ),
-                    ),
-                    const SizedBox(width: 5),
-                    Expanded(
-                      child: Align(
-                        alignment: AlignmentDirectional.centerStart,
-                        child: _libraryLikeElement(
-                          elementBuilder,
-                          circle,
-                          _libraryLikeText(
-                            circle,
-                            style: infoStyle,
-                            hasSearchTerms: hasSearchTerms,
-                            maxLines: 1,
-                            softWrap: false,
-                          ),
-                        ),
-                      ),
-                    ),
-                    if (workCode.isNotEmpty) const SizedBox(width: 6),
-                  ],
-                  if (workCode.isNotEmpty)
-                    ConstrainedBox(
-                      constraints: BoxConstraints(maxWidth: maxWorkCodeWidth),
-                      child: FittedBox(
-                        fit: BoxFit.scaleDown,
-                        alignment: circle.isNotEmpty
-                            ? Alignment.centerRight
-                            : Alignment.centerLeft,
-                        child: _libraryLikeElement(
-                          elementBuilder,
-                          workCode,
-                          SearchHighlightedText(
-                            text: workCode,
-                            terms: hasRjPrefix ? const ['RJ'] : null,
-                            showBackground: !hasRjPrefix,
-                            maxLines: 1,
-                            softWrap: false,
-                            overflow: TextOverflow.visible,
-                            style: hasRjPrefix
-                                ? infoStyle
-                                : infoStyle.copyWith(
-                                    color: cs.onSurfaceVariant,
-                                    fontWeight: FontWeight.w700,
-                                  ),
-                          ),
-                        ),
-                      ),
-                    ),
-                ],
-              ),
-            ],
-            if (!loading && voiceActors.isNotEmpty) ...[
-              const SizedBox(height: 4),
-              Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  SizedBox(
-                    width: 12,
-                    height: infoLineHeight,
-                    child: Center(
-                      child: _LazyCardTooltip(
-                        message: voiceActorLabel,
-                        child: Icon(
-                          Icons.record_voice_over_rounded,
-                          size: 12,
-                          color: resolvedAccent,
-                        ),
-                      ),
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (coverBuilder != null) ...[
+            coverBuilder!(cardWidth),
+            const SizedBox(height: 6),
+          ],
+          if (titleLeading == null)
+            titleWidget
+          else
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                titleLeading!,
+                Expanded(child: titleWidget),
+              ],
+            ),
+          if (circle.isNotEmpty || workCode.isNotEmpty) ...[
+            const SizedBox(height: 5),
+            Row(
+              children: [
+                if (circle.isNotEmpty) ...[
+                  _LazyCardTooltip(
+                    message: circleLabel,
+                    textDirection: textDirection,
+                    child: _CompactCardIcon(
+                      Icons.storefront_outlined,
+                      size: 12,
+                      color: resolvedAccent,
+                      textDirection: textDirection,
                     ),
                   ),
                   const SizedBox(width: 5),
                   Expanded(
-                    child: elementBuilder == null
-                        ? _libraryLikeText(
-                            voiceActors.join(listSeparator),
-                            style: infoStyle,
+                    child: Align(
+                      alignment: AlignmentDirectional.centerStart,
+                      child: _libraryLikeElement(
+                        elementBuilder,
+                        circle,
+                        _libraryLikeText(
+                          circle,
+                          style: infoStyle,
+                          hasSearchTerms: hasSearchTerms,
+                          textContext: textContext,
+                          maxLines: 1,
+                          softWrap: false,
+                        ),
+                      ),
+                    ),
+                  ),
+                  if (workCode.isNotEmpty) const SizedBox(width: 6),
+                ],
+                if (workCode.isNotEmpty)
+                  ConstrainedBox(
+                    constraints: BoxConstraints(maxWidth: maxWorkCodeWidth),
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      alignment: circle.isNotEmpty
+                          ? Alignment.centerRight
+                          : Alignment.centerLeft,
+                      child: _libraryLikeElement(
+                        elementBuilder,
+                        workCode,
+                        _libraryLikeWorkCodeText(
+                          context: context,
+                          workCode: workCode,
+                          hasRjPrefix: hasRjPrefix,
+                          showSearchHighlight: false,
+                          style: infoStyle,
+                          colorScheme: cs,
+                          overflow: TextOverflow.visible,
+                          textContext: textContext,
+                        ),
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ],
+          if (!loading && voiceActors.isNotEmpty) ...[
+            const SizedBox(height: 4),
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                SizedBox(
+                  width: 12,
+                  height: infoLineHeight,
+                  child: Center(
+                    child: _LazyCardTooltip(
+                      message: voiceActorLabel,
+                      textDirection: textDirection,
+                      child: _CompactCardIcon(
+                        Icons.record_voice_over_rounded,
+                        size: 12,
+                        color: resolvedAccent,
+                        textDirection: textDirection,
+                      ),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 5),
+                Expanded(
+                  child: elementBuilder == null
+                      ? _libraryLikeText(
+                          voiceActors.join(listSeparator),
+                          style: infoStyle,
+                          hasSearchTerms: hasSearchTerms,
+                          textContext: textContext,
+                          maxLines: null,
+                          softWrap: true,
+                          overflow: TextOverflow.visible,
+                        )
+                      : _libraryLikeElementSequence(
+                          context,
+                          elements: [
+                            for (final actor in voiceActors)
+                              (text: actor, value: actor),
+                          ],
+                          separator: listSeparator,
+                          elementBuilder: elementBuilder!,
+                          style: infoStyle,
+                          hasSearchTerms: hasSearchTerms,
+                          textContext: textContext,
+                          wrap: true,
+                        ),
+                ),
+              ],
+            ),
+          ],
+          if (!loading && tags.isNotEmpty) ...[
+            const SizedBox(height: 4),
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                SizedBox(
+                  width: 12,
+                  height: infoLineHeight,
+                  child: Center(
+                    child: _LazyCardTooltip(
+                      message: tagsLabel,
+                      textDirection: textDirection,
+                      child: _CompactCardIcon(
+                        Icons.local_offer_rounded,
+                        size: 12,
+                        color: resolvedAccent,
+                        textDirection: textDirection,
+                      ),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 5),
+                Expanded(
+                  child: Wrap(
+                    spacing: 6,
+                    runSpacing: 2,
+                    children: [
+                      for (final tag in tags)
+                        _libraryLikeElement(
+                          elementBuilder,
+                          tag.value,
+                          _libraryLikeText(
+                            tag.text,
+                            style: tagStyle,
                             hasSearchTerms: hasSearchTerms,
+                            textContext: textContext,
                             maxLines: null,
                             softWrap: true,
                             overflow: TextOverflow.visible,
-                          )
-                        : _libraryLikeElementSequence(
-                            context,
-                            elements: [
-                              for (final actor in voiceActors)
-                                (text: actor, value: actor),
-                            ],
-                            separator: listSeparator,
-                            elementBuilder: elementBuilder!,
-                            style: infoStyle,
-                            hasSearchTerms: hasSearchTerms,
-                            wrap: true,
                           ),
-                  ),
-                ],
-              ),
-            ],
-            if (!loading && tags.isNotEmpty) ...[
-              const SizedBox(height: 4),
-              Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  SizedBox(
-                    width: 12,
-                    height: infoLineHeight,
-                    child: Center(
-                      child: _LazyCardTooltip(
-                        message: tagsLabel,
-                        child: Icon(
-                          Icons.local_offer_rounded,
-                          size: 12,
-                          color: resolvedAccent,
                         ),
-                      ),
-                    ),
+                    ],
                   ),
-                  const SizedBox(width: 5),
-                  Expanded(
-                    child: Wrap(
-                      spacing: 6,
-                      runSpacing: 2,
-                      children: [
-                        for (final tag in tags)
-                          _libraryLikeElement(
-                            elementBuilder,
-                            tag.value,
-                            _libraryLikeText(
-                              tag.text,
-                              style: tagStyle,
-                              hasSearchTerms: hasSearchTerms,
-                              maxLines: null,
-                              softWrap: true,
-                              overflow: TextOverflow.visible,
-                            ),
-                          ),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-            ],
-            if (loading) ...[
-              const SizedBox(height: 4),
-              Align(
-                alignment: Alignment.centerLeft,
-                child: Icon(
-                  Icons.hourglass_top_rounded,
-                  size: 12,
-                  color: resolvedAccent,
                 ),
+              ],
+            ),
+          ],
+          if (loading) ...[
+            const SizedBox(height: 4),
+            Align(
+              alignment: Alignment.centerLeft,
+              child: _CompactCardIcon(
+                Icons.hourglass_top_rounded,
+                size: 12,
+                color: resolvedAccent,
+                textDirection: textDirection,
               ),
-            ],
-            if (hasFooter || trailingActions != null) ...[
-              const SizedBox(height: 6),
-              Row(
-                children: [
-                  if (hasFooter &&
-                      (ratingText.isNotEmpty || hasUserRating || hasReviewNote))
-                    Expanded(
-                      child: Align(
-                        alignment: Alignment.centerLeft,
-                        child: FittedBox(
-                          fit: BoxFit.scaleDown,
-                          alignment: Alignment.centerLeft,
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              if (ratingText.isNotEmpty) ...[
-                                _LazyCardTooltip(
-                                  message: ratingLabel,
-                                  child: Icon(
-                                    Icons.star_rounded,
-                                    size: 12,
-                                    color: footerColor,
-                                  ),
-                                ),
-                                const SizedBox(width: 2),
-                                _libraryLikeElement(
-                                  elementBuilder,
-                                  ratingText,
-                                  _libraryLikeText(
-                                    ratingText,
-                                    hasSearchTerms: hasSearchTerms,
-                                    maxLines: 1,
-                                    softWrap: false,
-                                    style: footerStyle,
-                                  ),
-                                ),
-                              ],
-                              if (hasUserRating) ...[
-                                if (ratingText.isNotEmpty)
-                                  const SizedBox(width: 6),
-                                _LazyCardTooltip(
-                                  message: userRatingLabel ?? ratingLabel,
-                                  child: Icon(
-                                    Icons.star_rounded,
-                                    size: 12,
-                                    color: resolvedAccent,
-                                  ),
-                                ),
-                                const SizedBox(width: 2),
-                                _libraryLikeElement(
-                                  elementBuilder,
-                                  '${metadata.userRating}',
-                                  _libraryLikeText(
-                                    '${metadata.userRating}',
-                                    hasSearchTerms: hasSearchTerms,
-                                    maxLines: 1,
-                                    softWrap: false,
-                                    style: highlightFooterStyle,
-                                  ),
-                                ),
-                              ],
-                              if (hasReviewNote) ...[
-                                if (ratingText.isNotEmpty || hasUserRating)
-                                  const SizedBox(width: 6),
-                                _LazyCardTooltip(
-                                  message: reviewNoteLabel ?? '',
-                                  child: Icon(
-                                    Icons.notes_rounded,
-                                    size: 12,
-                                    color: resolvedAccent,
-                                  ),
-                                ),
-                              ],
-                            ],
-                          ),
-                        ),
-                      ),
-                    )
-                  else
-                    const Spacer(),
-                  if (hasFooter &&
-                      (ratingText.isNotEmpty ||
-                          hasUserRating ||
-                          hasReviewNote) &&
-                      releaseDateText.isNotEmpty)
-                    const SizedBox(width: 6),
-                  if (hasFooter && releaseDateText.isNotEmpty)
-                    Expanded(
-                      flex: 2,
+            ),
+          ],
+          if (hasFooter || trailingActions != null) ...[
+            const SizedBox(height: 6),
+            Row(
+              children: [
+                if (hasFooter &&
+                    (ratingText.isNotEmpty || hasUserRating || hasReviewNote))
+                  Expanded(
+                    child: Align(
+                      alignment: Alignment.centerLeft,
                       child: FittedBox(
                         fit: BoxFit.scaleDown,
-                        alignment: Alignment.centerRight,
-                        child: _LazyCardTooltip(
-                          message: releaseDateLabel,
-                          child: _libraryLikeElement(
-                            elementBuilder,
+                        alignment: Alignment.centerLeft,
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            if (ratingText.isNotEmpty) ...[
+                              _LazyCardTooltip(
+                                message: ratingLabel,
+                                textDirection: textDirection,
+                                child: _CompactCardIcon(
+                                  Icons.star_rounded,
+                                  size: 12,
+                                  color: footerColor,
+                                  textDirection: textDirection,
+                                ),
+                              ),
+                              const SizedBox(width: 2),
+                              _libraryLikeElement(
+                                elementBuilder,
+                                ratingText,
+                                _libraryLikeText(
+                                  ratingText,
+                                  hasSearchTerms: hasSearchTerms,
+                                  textContext: textContext,
+                                  maxLines: 1,
+                                  softWrap: false,
+                                  style: footerStyle,
+                                ),
+                              ),
+                            ],
+                            if (hasUserRating) ...[
+                              if (ratingText.isNotEmpty)
+                                const SizedBox(width: 6),
+                              _LazyCardTooltip(
+                                message: userRatingLabel ?? ratingLabel,
+                                textDirection: textDirection,
+                                child: _CompactCardIcon(
+                                  Icons.star_rounded,
+                                  size: 12,
+                                  color: resolvedAccent,
+                                  textDirection: textDirection,
+                                ),
+                              ),
+                              const SizedBox(width: 2),
+                              _libraryLikeElement(
+                                elementBuilder,
+                                '${metadata.userRating}',
+                                _libraryLikeText(
+                                  '${metadata.userRating}',
+                                  hasSearchTerms: hasSearchTerms,
+                                  textContext: textContext,
+                                  maxLines: 1,
+                                  softWrap: false,
+                                  style: highlightFooterStyle,
+                                ),
+                              ),
+                            ],
+                            if (hasReviewNote) ...[
+                              if (ratingText.isNotEmpty || hasUserRating)
+                                const SizedBox(width: 6),
+                              _LazyCardTooltip(
+                                message: reviewNoteLabel ?? '',
+                                textDirection: textDirection,
+                                child: _CompactCardIcon(
+                                  Icons.notes_rounded,
+                                  size: 12,
+                                  color: resolvedAccent,
+                                  textDirection: textDirection,
+                                ),
+                              ),
+                            ],
+                          ],
+                        ),
+                      ),
+                    ),
+                  )
+                else
+                  const Spacer(),
+                if (hasFooter &&
+                    (ratingText.isNotEmpty ||
+                        hasUserRating ||
+                        hasReviewNote) &&
+                    releaseDateText.isNotEmpty)
+                  const SizedBox(width: 6),
+                if (hasFooter && releaseDateText.isNotEmpty)
+                  Expanded(
+                    flex: 2,
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      alignment: Alignment.centerRight,
+                      child: _LazyCardTooltip(
+                        message: releaseDateLabel,
+                        textDirection: textDirection,
+                        child: _libraryLikeElement(
+                          elementBuilder,
+                          releaseDateText,
+                          _libraryLikeText(
                             releaseDateText,
-                            _libraryLikeText(
-                              releaseDateText,
-                              hasSearchTerms: hasSearchTerms,
-                              maxLines: 1,
-                              softWrap: false,
-                              style: footerStyle,
-                            ),
+                            hasSearchTerms: hasSearchTerms,
+                            textContext: textContext,
+                            maxLines: 1,
+                            softWrap: false,
+                            style: footerStyle,
                           ),
                         ),
                       ),
                     ),
-                  if (trailingActions != null) ...[
-                    if (hasFooter) const SizedBox(width: 4),
-                    trailingActions!,
-                  ],
+                  ),
+                if (trailingActions != null) ...[
+                  if (hasFooter) const SizedBox(width: 4),
+                  trailingActions!,
                 ],
-              ),
-            ],
+              ],
+            ),
           ],
-        );
-      }
-
-      final knownWidth = contentWidth;
-      if (knownWidth != null) {
-        return buildForWidth(knownWidth);
-      }
-      return LayoutBuilder(
-        builder: (context, constraints) => buildForWidth(
-          constraints.maxWidth.isFinite ? constraints.maxWidth : 0.0,
-        ),
+        ],
       );
+    }
+
+    final knownWidth = contentWidth;
+    final body = knownWidth != null
+        ? buildForWidth(knownWidth)
+        : LayoutBuilder(
+            builder: (context, constraints) => buildForWidth(
+              constraints.maxWidth.isFinite ? constraints.maxWidth : 0.0,
+            ),
+          );
+    if (inheritedScope != null ||
+        (elementBuilder == null && trailingActions == null)) {
+      return body;
+    }
+    return WorkCardThemeScope(
+      platform: theme.platform,
+      colorScheme: cs,
+      borderRadius: textContext.resolvedBorderRadius,
+      textDirection: textDirection,
+      defaultStyle: textContext.defaultStyle,
+      textScaler: textContext.textScaler,
+      locale: textContext.locale,
+      theme: theme,
+      child: body,
+    );
   }
 }
 
@@ -2312,29 +3573,43 @@ class LibraryLikeDetailInfoLine extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
+    final textContext = WorkCardThemeScope.readOf(context)?._textContext;
+    final cs = (textContext?.theme ?? Theme.of(context)).colorScheme;
+    final textDirection = textContext?.textDirection ?? TextDirection.ltr;
     final lineCount = lines.clamp(1, _maxLines);
     final hasRjPrefix = trailingText.toUpperCase().startsWith('RJ');
     final showSearchHighlight =
         hasSearchTerms ?? SearchHighlightScope.lowerTermsOf(context).isNotEmpty;
-    final fixedStyle = _libraryLikeFixedLineStyle(
-      icon == Icons.local_offer_rounded
-          ? style.copyWith(
-              color: Color.lerp(
-                style.color,
-                cs.onSurfaceVariant.withValues(alpha: 0.6),
-                0.5,
-              ),
-            )
-          : style,
-    );
+    final bool usePrecomputedStyles =
+        textContext != null && identical(style, textContext.listInfoStyle);
+    final fixedStyle = usePrecomputedStyles
+        ? (icon == Icons.local_offer_rounded
+              ? textContext.listTagFixedStyle
+              : textContext.listInfoFixedStyle)
+        : _libraryLikeFixedLineStyle(
+            icon == Icons.local_offer_rounded
+                ? style.copyWith(
+                    color: Color.lerp(
+                      style.color,
+                      cs.onSurfaceVariant.withValues(alpha: 0.6),
+                      0.5,
+                    ),
+                  )
+                : style,
+          );
+    final fixedStrut = usePrecomputedStyles
+        ? (icon == Icons.local_offer_rounded
+              ? textContext.listTagStrut
+              : textContext.listInfoStrut)
+        : _libraryLikeFixedLineStrut(fixedStyle);
     Widget buildValue(String value) => loading
         ? Align(
             alignment: Alignment.centerLeft,
-            child: Icon(
+            child: _CompactCardIcon(
               Icons.hourglass_top_rounded,
               size: 12,
               color: accentColor ?? cs.primary,
+              textDirection: textDirection,
             ),
           )
         : lineCount > 1
@@ -2359,7 +3634,8 @@ class LibraryLikeDetailInfoLine extends StatelessWidget {
                     elementBuilder: elementBuilder!,
                     style: fixedStyle,
                     hasSearchTerms: showSearchHighlight,
-                    strutStyle: _libraryLikeFixedLineStrut(fixedStyle),
+                    textContext: textContext,
+                    strutStyle: fixedStrut,
                   ),
           );
 
@@ -2372,8 +3648,14 @@ class LibraryLikeDetailInfoLine extends StatelessWidget {
             height: _libraryLikeInfoLineHeight,
             child: _LazyCardTooltip(
               message: label,
+              textDirection: textDirection,
               child: Center(
-                child: Icon(icon, size: 11, color: accentColor ?? cs.primary),
+                child: _CompactCardIcon(
+                  icon,
+                  size: 11,
+                  color: accentColor ?? cs.primary,
+                  textDirection: textDirection,
+                ),
               ),
             ),
           ),
@@ -2389,18 +3671,18 @@ class LibraryLikeDetailInfoLine extends StatelessWidget {
               child: _libraryLikeElement(
                 elementBuilder,
                 trailingText,
-                SearchHighlightedText(
-                  text: trailingText,
-                  terms: hasRjPrefix
-                      ? (showSearchHighlight
-                            ? ['RJ', ...SearchHighlightScope.termsOf(context)]
-                            : const ['RJ'])
-                      : null,
-                  showBackground: !hasRjPrefix,
-                  maxLines: 1,
-                  softWrap: false,
-                  style: fixedStyle.copyWith(color: cs.onSurfaceVariant),
-                  strutStyle: _libraryLikeFixedLineStrut(fixedStyle),
+                _libraryLikeWorkCodeText(
+                  context: context,
+                  workCode: trailingText,
+                  hasRjPrefix: hasRjPrefix,
+                  showSearchHighlight: showSearchHighlight,
+                  style: usePrecomputedStyles
+                      ? textContext.listWorkCodeStyle
+                      : fixedStyle.copyWith(color: cs.onSurfaceVariant),
+                  colorScheme: cs,
+                  overflow: TextOverflow.ellipsis,
+                  strutStyle: fixedStrut,
+                  textContext: textContext,
                 ),
               ),
             ),
@@ -2563,10 +3845,12 @@ class _LazyCardTooltip extends Tooltip {
     required String super.message,
     super.child,
     bool includeSemantics = true,
+    this.textDirection,
   }) : _includeSemantics = includeSemantics,
        super(excludeFromSemantics: true);
 
   final bool _includeSemantics;
+  final TextDirection? textDirection;
 
   @override
   State<Tooltip> createState() => _LazyCardTooltipState();
@@ -2750,7 +4034,10 @@ class _LazyCardTooltipState extends State<_LazyCardTooltip> {
     return _LazyTooltipTrigger(
       message: _message,
       includeSemantics: widget._includeSemantics,
-      textDirection: Directionality.maybeOf(context) ?? TextDirection.ltr,
+      textDirection:
+          widget.textDirection ??
+          Directionality.maybeOf(context) ??
+          TextDirection.ltr,
       onHoverChanged: _handleHoverChanged,
       onLongPress: _handleLongPress,
       child: widget.child,

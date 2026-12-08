@@ -180,10 +180,8 @@ class MaxScrollVelocityPhysics extends ScrollPhysics {
 
   /// Default maximum scroll velocity cap.
   ///
-  /// Standard Flutter [kMaxFlingVelocity] is 8000.0 px/s. Capping vertical scroll
-  /// velocity to 3000.0 px/s prevents rapid swiping from overwhelming image
-  /// decoding, widget construction, and data loading.
-  static const double kDefaultMaxScrollVelocity = 3000.0;
+  /// Limits how quickly swipes expose new rows that need layout and images.
+  static const double kDefaultMaxScrollVelocity = 2400.0;
 
   @override
   MaxScrollVelocityPhysics applyTo(ScrollPhysics? ancestor) {

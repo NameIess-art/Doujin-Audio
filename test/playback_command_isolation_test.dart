@@ -430,6 +430,64 @@ void main() {
     },
   );
 
+  test('reconnect skips redundant UI notifications when native state is idle', () async {
+    var notifyCount = 0;
+    var syncCount = 0;
+    final tracked = PlaybackCommandCoordinator(
+      library: catalog,
+      playback: playback,
+      timer: timer,
+      notifications: notifications,
+      asmrPlaybackCacheEnabled: () => false,
+      audioPaths: _Paths(),
+      subtitles: subtitles,
+      activateAudioSession: () async => true,
+      asmrPlaybackCacheService: AsmrPlaybackCacheService(),
+      notifyPlaybackChanged: () => notifyCount++,
+      syncNotificationState: ({bool immediateUnifiedSync = false}) =>
+          syncCount++,
+    );
+    addTearDown(tracked.dispose);
+    final session = register('a');
+    native.runtimeSnapshots = [
+      NativePlaybackSnapshot(
+        sessionId: session.id,
+        path: catalog.tracks.first.path,
+        playing: false,
+        playWhenReady: false,
+        processingState: 'idle',
+        position: Duration.zero,
+        bufferedPosition: Duration.zero,
+        volume: 1,
+        boostGain: 1,
+        channelSwapEnabled: false,
+      ),
+    ];
+
+    await tracked.reconcileNativeRuntime();
+    expect(notifyCount, 0);
+    expect(syncCount, 0);
+
+    native.runtimeSnapshots = [
+      NativePlaybackSnapshot(
+        sessionId: session.id,
+        path: catalog.tracks.first.path,
+        playing: true,
+        playWhenReady: true,
+        processingState: 'ready',
+        position: const Duration(seconds: 5),
+        bufferedPosition: const Duration(seconds: 10),
+        volume: 1,
+        boostGain: 1,
+        channelSwapEnabled: false,
+      ),
+    ];
+
+    await tracked.reconcileNativeRuntime();
+    expect(notifyCount, 1);
+    expect(syncCount, 1);
+  });
+
   test('reconnect ignores stale idle native definitions', () async {
     final session = register('a');
     session.currentTrackPath = catalog.tracks.last.path;

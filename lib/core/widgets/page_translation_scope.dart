@@ -139,7 +139,9 @@ class _WorkPageTranslationHostState
   void _toggle() {
     _stop();
     _pendingTranslations.clear();
-    _enabled.value = !_enabled.value;
+    setState(() {
+      _enabled.value = !_enabled.value;
+    });
     _failed = false;
     _updateActivity();
   }
@@ -322,18 +324,26 @@ class _WorkPageTranslationHostState
   }
 
   @override
-  Widget build(BuildContext context) =>
-      _WorkTranslationScope(state: this, child: widget.child);
+  Widget build(BuildContext context) => _WorkTranslationScope(
+    state: this,
+    enabled: _enabled.value,
+    child: widget.child,
+  );
 }
 
 class _WorkTranslationScope extends InheritedWidget {
-  const _WorkTranslationScope({required this.state, required super.child});
+  const _WorkTranslationScope({
+    required this.state,
+    required this.enabled,
+    required super.child,
+  });
 
   final _WorkPageTranslationHostState state;
+  final bool enabled;
 
   @override
   bool updateShouldNotify(_WorkTranslationScope oldWidget) =>
-      state != oldWidget.state;
+      enabled != oldWidget.enabled || state != oldWidget.state;
 }
 
 class WorkPageTranslationButton extends StatelessWidget {
@@ -438,7 +448,9 @@ class WorkPageTranslationText extends StatelessWidget {
   }
 }
 
-class WorkPageTranslationBuilder extends StatefulWidget {
+String _identityTranslate(String text) => text;
+
+class WorkPageTranslationBuilder extends StatelessWidget {
   const WorkPageTranslationBuilder({
     super.key,
     required this.texts,
@@ -449,12 +461,38 @@ class WorkPageTranslationBuilder extends StatefulWidget {
   final Widget Function(BuildContext, String Function(String), bool) builder;
 
   @override
-  State<WorkPageTranslationBuilder> createState() =>
-      _WorkPageTranslationBuilderState();
+  Widget build(BuildContext context) {
+    final scope = context
+        .dependOnInheritedWidgetOfExactType<_WorkTranslationScope>();
+    if (scope == null || !scope.enabled) {
+      return builder(context, _identityTranslate, false);
+    }
+    return _ActiveWorkPageTranslationBuilder(
+      host: scope.state,
+      texts: texts,
+      builder: builder,
+    );
+  }
 }
 
-class _WorkPageTranslationBuilderState
-    extends State<WorkPageTranslationBuilder> {
+class _ActiveWorkPageTranslationBuilder extends StatefulWidget {
+  const _ActiveWorkPageTranslationBuilder({
+    required this.host,
+    required this.texts,
+    required this.builder,
+  });
+
+  final _WorkPageTranslationHostState host;
+  final List<String> texts;
+  final Widget Function(BuildContext, String Function(String), bool) builder;
+
+  @override
+  State<_ActiveWorkPageTranslationBuilder> createState() =>
+      _ActiveWorkPageTranslationBuilderState();
+}
+
+class _ActiveWorkPageTranslationBuilderState
+    extends State<_ActiveWorkPageTranslationBuilder> {
   _WorkPageTranslationHostState? _host;
   ValueListenable<TickerModeData>? _tickerModeNotifier;
   Map<String, List<String>>? _parts;
@@ -471,43 +509,25 @@ class _WorkPageTranslationBuilderState
     if (_host?._enabled.value == true) _changed();
   }
 
-  void _translationModeChanged() {
-    _bind();
-    _changed();
-  }
-
   @override
-  void didUpdateWidget(WorkPageTranslationBuilder oldWidget) {
+  void didUpdateWidget(_ActiveWorkPageTranslationBuilder oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (_host?._enabled.value == true && !listEquals(widget.texts, oldWidget.texts)) {
+    if (oldWidget.host != widget.host ||
+        !listEquals(widget.texts, oldWidget.texts)) {
       _bind();
     }
   }
 
   void _bind() {
-    final host = context
-        .getInheritedWidgetOfExactType<_WorkTranslationScope>()
-        ?.state;
-    if (host != _host) {
-      _host?._enabled.removeListener(_translationModeChanged);
-      host?._enabled.addListener(_translationModeChanged);
-    }
-    // Ordinary list cards need no per-row activity listener until translation
-    // is enabled. The host's mode listener still activates retained cards.
-    final notifier = host?._enabled.value == true
-        ? TickerMode.getValuesNotifier(context)
-        : null;
+    final host = widget.host;
+    final notifier = TickerMode.getValuesNotifier(context);
     if (!identical(notifier, _tickerModeNotifier)) {
       _tickerModeNotifier?.removeListener(_activityChanged);
       _tickerModeNotifier = notifier;
-      notifier?.addListener(_activityChanged);
+      notifier.addListener(_activityChanged);
     }
-    final active =
-        host?._enabled.value == true &&
-        (_tickerModeNotifier?.value.enabled ?? true);
+    final active = host._enabled.value && notifier.value.enabled;
     if (!active) {
-      // Ordinary browsing does not need translation segmentation or per-text
-      // subscriptions. The mode listener prepares mounted cards on demand.
       _parts = null;
       final previousSources = _sources;
       if (previousSources != null) {
@@ -539,8 +559,10 @@ class _WorkPageTranslationBuilderState
       }
     }
     for (final source in sources) {
-      if (host != _host || previousSources == null || !previousSources.contains(source)) {
-        host?._register(source, _changed);
+      if (host != _host ||
+          previousSources == null ||
+          !previousSources.contains(source)) {
+        host._register(source, _changed);
       }
     }
     _host = host;
@@ -554,7 +576,6 @@ class _WorkPageTranslationBuilderState
   @override
   void dispose() {
     _tickerModeNotifier?.removeListener(_activityChanged);
-    _host?._enabled.removeListener(_translationModeChanged);
     final sources = _sources;
     if (sources != null) {
       for (final source in sources) {

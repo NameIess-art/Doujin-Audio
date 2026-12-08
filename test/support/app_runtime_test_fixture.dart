@@ -100,6 +100,7 @@ AppRuntimeGraph createTestRuntimeGraph({
   bool startRuntime = false,
   Future<void> Function()? initializeSecondaryData,
   Future<void> Function()? initializeListeningHistory,
+  Future<void> Function()? onBackgroundSync,
   void Function()? disposeSecondaryData,
   ListeningActivityService? listeningActivity,
 }) {
@@ -166,6 +167,7 @@ AppRuntimeGraph createTestRuntimeGraph({
     persistenceEnabled: !skipPersistence,
     initializeSecondaryData: initializeSecondaryData,
     initializeListeningHistory: initializeListeningHistory,
+    onBackgroundSync: onBackgroundSync,
     disposeSecondaryData: disposeSecondaryData,
     listeningActivity: listeningActivity,
   );

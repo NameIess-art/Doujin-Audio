@@ -51,6 +51,14 @@ final class SubtitleOverlayController {
   SubtitleOverlayRuntimeStyle Function()? _runtimeStyle;
   bool get _runtimeEnabled => !_disposed && _isRuntimeEnabled?.call() == true;
 
+  bool get hasActiveOrPendingRuntime =>
+      _runtimeRunning ||
+      _runtimeSyncing ||
+      _stopTimer != null ||
+      _runtimePositionSubscription != null ||
+      _observedRuntimeSession != null ||
+      _observedRuntimeSubtitles != null;
+
   void attachRuntime({
     required bool Function() enabled,
     required PlaybackSession? Function() session,

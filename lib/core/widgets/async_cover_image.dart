@@ -167,6 +167,7 @@ class CoverArtworkFrame extends StatelessWidget {
     this.clipBehavior = Clip.antiAlias,
     this.showShadow = true,
     this.showBorder = false,
+    this.borderColor,
   });
 
   final Widget child;
@@ -174,6 +175,7 @@ class CoverArtworkFrame extends StatelessWidget {
   final Clip clipBehavior;
   final bool showShadow;
   final bool showBorder;
+  final Color? borderColor;
 
   @override
   Widget build(BuildContext context) {
@@ -189,9 +191,11 @@ class CoverArtworkFrame extends StatelessWidget {
         decoration: BoxDecoration(
           borderRadius: borderRadius,
           border: Border.all(
-            color: Theme.of(
-              context,
-            ).colorScheme.outlineVariant.withValues(alpha: 0.32),
+            color:
+                borderColor ??
+                Theme.of(
+                  context,
+                ).colorScheme.outlineVariant.withValues(alpha: 0.32),
             width: 0.75,
           ),
         ),
@@ -703,23 +707,37 @@ class AsyncLocalCoverImage extends StatelessWidget {
 }
 
 class CoverFallbackArtwork extends StatelessWidget {
-  const CoverFallbackArtwork({super.key, this.iconSize});
+  const CoverFallbackArtwork({
+    super.key,
+    this.iconSize,
+    this.primaryColor,
+    this.devicePixelRatio,
+  });
 
   final double? iconSize;
+  final Color? primaryColor;
+  final double? devicePixelRatio;
 
   @override
   Widget build(BuildContext context) {
-    final primary = Theme.of(context).colorScheme.primary;
+    final primary = primaryColor ?? Theme.of(context).colorScheme.primary;
     final knownSize = iconSize;
     return ColoredBox(
       color: primary.withValues(alpha: 0.08),
       child: knownSize != null
-          ? Center(child: AppBrandIcon(size: knownSize, color: primary))
+          ? Center(
+              child: AppBrandIcon(
+                size: knownSize,
+                color: primary,
+                devicePixelRatio: devicePixelRatio,
+              ),
+            )
           : LayoutBuilder(
               builder: (context, constraints) => Center(
                 child: AppBrandIcon(
                   size: constraints.biggest.shortestSide,
                   color: primary,
+                  devicePixelRatio: devicePixelRatio,
                 ),
               ),
             ),
@@ -819,7 +837,7 @@ class AsyncRemoteCoverImage extends StatelessWidget {
   }
 }
 
-class RetryingFileImage extends ConsumerWidget {
+class RetryingFileImage extends StatelessWidget {
   const RetryingFileImage({
     super.key,
     this.onImageError,
@@ -866,47 +884,56 @@ class RetryingFileImage extends ConsumerWidget {
 
   final ValueChanged<String>? onImageError;
 
+  Widget _buildRetrying(int? effectiveCacheWidth) => RetryingImage(
+    retryKey: (path, effectiveCacheWidth, cacheHeight, resizePolicy),
+    onImageError: () => onImageError?.call(path),
+    imageProviderBuilder: () => resizeFileImageIfNeeded(
+      path: path,
+      cacheWidth: effectiveCacheWidth,
+      cacheHeight: cacheHeight,
+      resizePolicy: resizePolicy,
+      useDefaultCacheWidth: false,
+    ),
+    fallbackBuilder: fallbackBuilder,
+    loadingBuilder: loadingBuilder,
+    resolvedFrameBuilder: resolvedFrameBuilder,
+    fit: fit,
+    alignment: alignment,
+    color: color,
+    colorBlendMode: colorBlendMode,
+    filterQuality: filterQuality,
+    gaplessPlayback: gaplessPlayback,
+    retryDelay: retryDelay,
+    maxRetryAttempts: maxRetryAttempts,
+    browseThumbnail: browseThumbnail,
+    deferLoadDuringInteraction: deferLoadDuringInteraction,
+    retainInImageCache:
+        retainInImageCache ??
+        (defaultTargetPlatform == TargetPlatform.windows ||
+            defaultTargetPlatform == TargetPlatform.android),
+  );
+
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  Widget build(BuildContext context) {
     if (path.isEmpty) {
       return fallbackBuilder(context);
     }
-    final effectiveCacheWidth =
-        cacheWidth ??
-        (!useDefaultCacheWidth
-            ? null
-            : coverCacheWidthForResolution(
-                ref.watch(coverImageResolutionProvider),
-              ));
-    return RetryingImage(
-      retryKey: (path, effectiveCacheWidth, cacheHeight, resizePolicy),
-      onImageError: () => onImageError?.call(path),
-      imageProviderBuilder: () => resizeFileImageIfNeeded(
-        path: path,
-        cacheWidth: effectiveCacheWidth,
-        cacheHeight: cacheHeight,
-        resizePolicy: resizePolicy,
-        useDefaultCacheWidth: false,
-      ),
-      fallbackBuilder: fallbackBuilder,
-      loadingBuilder: loadingBuilder,
-      resolvedFrameBuilder: resolvedFrameBuilder,
-      fit: fit,
-      alignment: alignment,
-      color: color,
-      colorBlendMode: colorBlendMode,
-      filterQuality: filterQuality,
-      gaplessPlayback: gaplessPlayback,
-      retryDelay: retryDelay,
-      maxRetryAttempts: maxRetryAttempts,
-      browseThumbnail: browseThumbnail,
-      deferLoadDuringInteraction: deferLoadDuringInteraction,
-      retainInImageCache:
-          retainInImageCache ??
-          (defaultTargetPlatform == TargetPlatform.windows ||
-              defaultTargetPlatform == TargetPlatform.android),
-    );
+    if (cacheWidth != null || !useDefaultCacheWidth) {
+      return _buildRetrying(cacheWidth);
+    }
+    return _DefaultResolutionRetryingFileImage(buildRetrying: _buildRetrying);
   }
+}
+
+class _DefaultResolutionRetryingFileImage extends ConsumerWidget {
+  const _DefaultResolutionRetryingFileImage({required this.buildRetrying});
+
+  final Widget Function(int? effectiveCacheWidth) buildRetrying;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) => buildRetrying(
+    coverCacheWidthForResolution(ref.watch(coverImageResolutionProvider)),
+  );
 }
 
 class RetryingImage extends StatefulWidget {
@@ -963,21 +990,41 @@ final _browseDecodeViewports = Expando<_BrowseDecodeViewport>();
 class _BrowseDecodeViewport {
   _BrowseDecodeViewport(this.position);
 
+  static const double _scrollRecheckThreshold = 24.0;
+
   final ScrollPosition position;
   final _pending = <_RetryingImageState>{};
   bool _scheduled = false;
+  bool _hasNewPending = false;
+  double? _lastEvaluatedPixels;
 
   void add(_RetryingImageState state) {
     if (_pending.add(state) && _pending.length == 1) {
-      position.addListener(schedule);
+      position.addListener(_handleScroll);
     }
+    _hasNewPending = true;
     schedule();
   }
 
   void remove(_RetryingImageState state) {
     if (_pending.remove(state) && _pending.isEmpty) {
-      position.removeListener(schedule);
+      position.removeListener(_handleScroll);
+      _lastEvaluatedPixels = null;
+      _hasNewPending = false;
     }
+  }
+
+  void _handleScroll() {
+    if (_scheduled || _pending.isEmpty) return;
+    final currentPixels = position.hasPixels ? position.pixels : null;
+    final lastPixels = _lastEvaluatedPixels;
+    if (!_hasNewPending &&
+        currentPixels != null &&
+        lastPixels != null &&
+        (currentPixels - lastPixels).abs() < _scrollRecheckThreshold) {
+      return;
+    }
+    schedule();
   }
 
   void schedule() {
@@ -986,11 +1033,18 @@ class _BrowseDecodeViewport {
     _scheduled = true;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _scheduled = false;
+      _hasNewPending = false;
+      _lastEvaluatedPixels = position.hasPixels ? position.pixels : null;
+      RenderBox? sharedViewport;
       for (final state in _pending.toList(growable: false)) {
-        state._startBrowseDecode();
+        sharedViewport = state._startBrowseDecode(
+          cachedViewport: sharedViewport,
+        );
       }
     });
-    WidgetsBinding.instance.ensureVisualUpdate();
+    if (SchedulerBinding.instance.schedulerPhase == SchedulerPhase.idle) {
+      WidgetsBinding.instance.ensureVisualUpdate();
+    }
   }
 }
 
@@ -1055,7 +1109,7 @@ class _RetryingImageState extends State<RetryingImage> {
       _tickerMode?.addListener(_handleTickerModeChanged);
     }
     final position = widget.browseThumbnail
-        ? Scrollable.maybeOf(context)?.position
+        ? context.findAncestorStateOfType<ScrollableState>()?.position
         : null;
     if (!identical(position, _scrollPosition)) {
       _stopWatchingDecodeViewport();
@@ -1175,24 +1229,34 @@ class _RetryingImageState extends State<RetryingImage> {
     );
   }
 
-  int? _visiblePriority() {
+  (int?, RenderBox?) _visiblePriorityWithViewport({RenderBox? cachedViewport}) {
     final box = context.findRenderObject();
-    if (box is! RenderBox || !box.attached || !box.hasSize) return null;
-    final ancestor = RenderAbstractViewport.maybeOf(box);
-    final viewport = ancestor is RenderBox ? ancestor as RenderBox : null;
-    if (viewport == null || !viewport.hasSize) return -2000;
+    if (box is! RenderBox || !box.attached || !box.hasSize) {
+      return (null, cachedViewport);
+    }
+    RenderBox? viewport = cachedViewport;
+    if (viewport == null || !viewport.attached || !viewport.hasSize) {
+      final ancestor = RenderAbstractViewport.maybeOf(box);
+      viewport = ancestor is RenderBox ? ancestor as RenderBox : null;
+    }
+    if (viewport == null || !viewport.hasSize) return (-2000, viewport);
     final bounds = MatrixUtils.transformRect(
       box.getTransformTo(viewport),
       Offset.zero & box.size,
     );
-    if (!bounds.overlaps(viewport.paintBounds)) return null;
+    if (!bounds.overlaps(viewport.paintBounds)) return (null, viewport);
     final distance = (bounds.center - viewport.paintBounds.center).distance;
-    return -2000 +
-        (distance * 1000 / viewport.paintBounds.longestSide).round().clamp(
-          0,
-          999,
-        );
+    return (
+      -2000 +
+          (distance * 1000 / viewport.paintBounds.longestSide).round().clamp(
+            0,
+            999,
+          ),
+      viewport,
+    );
   }
+
+  int? _visiblePriority() => _visiblePriorityWithViewport().$1;
 
   void _scheduleBrowseDecode() {
     if (_decodeQueued || _admissionScheduled || _decodeError != null) return;
@@ -1216,16 +1280,29 @@ class _RetryingImageState extends State<RetryingImage> {
     _decodeViewport = null;
   }
 
-  void _startBrowseDecode() {
+  ImageConfiguration _configurationFor(
+    BuildContext context,
+    ImageProvider<Object> provider,
+  ) {
+    if (provider is FileImage ||
+        (provider is ResizeImage && provider.imageProvider is FileImage)) {
+      return ImageConfiguration.empty;
+    }
+    return createLocalImageConfiguration(context);
+  }
+
+  RenderBox? _startBrowseDecode({RenderBox? cachedViewport}) {
     if (!mounted ||
         _loadEnabled ||
         _decodeQueued ||
         _decodeError != null ||
         !_canStartLoad) {
-      return;
+      return cachedViewport;
     }
-    final priority = _visiblePriority();
-    if (priority == null) return;
+    final (priority, resolvedViewport) = _visiblePriorityWithViewport(
+      cachedViewport: cachedViewport,
+    );
+    if (priority == null) return resolvedViewport;
     _stopWatchingDecodeViewport();
     final token = _decodeToken;
     final provider = _resolveRequestedProvider();
@@ -1233,7 +1310,7 @@ class _RetryingImageState extends State<RetryingImage> {
     unawaited(
       warmBrowseThumbnail(
         provider,
-        createLocalImageConfiguration(context),
+        _configurationFor(context, provider),
         priority: priority,
         isQueuedEligible: () =>
             mounted && identical(token, _decodeToken) && _canStartLoad,
@@ -1263,6 +1340,7 @@ class _RetryingImageState extends State<RetryingImage> {
         },
       ),
     );
+    return resolvedViewport;
   }
 
   ImageProvider<Object>? _cachedProviderForBuild(
@@ -1276,7 +1354,7 @@ class _RetryingImageState extends State<RetryingImage> {
     if (widget.retainInImageCache) {
       restoreRetainedCoverImage(provider);
     }
-    final configuration = createLocalImageConfiguration(context);
+    final configuration = _configurationFor(context, provider);
     var callbackIsSynchronous = true;
     var cachedSynchronously = false;
     unawaited(
@@ -1365,6 +1443,7 @@ class _RetryingImageState extends State<RetryingImage> {
         // cached cards start at the final opacity without replaying the fade.
         showPlaceholder: loading,
         protectInteraction: false,
+        excludeFocus: false,
         placeholder: _loadingArtwork(context),
         content: content,
       );
@@ -1442,7 +1521,7 @@ class _RetryingImageState extends State<RetryingImage> {
             _retainedProvider = imageProvider;
             retainCoverImage(
               imageProvider,
-              createLocalImageConfiguration(context),
+              _configurationFor(context, imageProvider),
             );
           }
         }
@@ -1464,6 +1543,7 @@ class _RetryingImageState extends State<RetryingImage> {
         return PlaceholderContentTransition(
           // Artwork fades must leave prefetch and metadata commits running.
           protectInteraction: false,
+          excludeFocus: false,
           showPlaceholder: frame == null,
           placeholder: _loadingArtwork(context),
           content: child,

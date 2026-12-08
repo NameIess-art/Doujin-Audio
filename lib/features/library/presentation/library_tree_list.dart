@@ -865,23 +865,30 @@ class _LibraryTreeListState extends ConsumerState<LibraryTreeList>
       final item = visibleItems[index];
       final node = item.node;
       final id = _visibleItemIds[index];
+      final needsNormalizedPath =
+          _presentedPinnedPaths.isNotEmpty ||
+          (node is FolderNode && _expandedCardPaths.isNotEmpty);
+      final normalizedPath = needsNormalizedPath
+          ? PathMatcher.normalize(node.path)
+          : null;
       Widget treeItem = RepaintBoundary(
         child: LibraryTreeItem(
           node: node,
-          isPinned: _presentedPinnedPaths.contains(
-            PathMatcher.normalize(node.path),
-          ),
+          isPinned:
+              normalizedPath != null &&
+              _presentedPinnedPaths.contains(normalizedPath),
           isHidden: _removingItemIds.contains(id),
           initiallyExpanded:
               node is FolderNode &&
-              _expandedCardPaths.contains(PathMatcher.normalize(node.path)),
+              normalizedPath != null &&
+              _expandedCardPaths.contains(normalizedPath),
           onFolderExpansionChanged: _handleCardExpansionChanged,
           renderChildrenInline: false,
           index: index,
           isSelectionMode: item.depth == 0 && widget.isSelectionMode,
-          isSelected: widget.selectedPaths.contains(
-            selectionKeyForLibraryNode(node),
-          ),
+          isSelected:
+              widget.selectedPaths.isNotEmpty &&
+              widget.selectedPaths.contains(selectionKeyForLibraryNode(node)),
           onLongPress: item.depth == 0
               ? () => widget.onLongPress(node)
               : null,
@@ -1011,9 +1018,11 @@ class _LibraryTreeListState extends ConsumerState<LibraryTreeList>
             isActive: () =>
                 mounted && _tickerModeEnabled && _route?.isCurrent != false,
           );
-          return AnimatedReorder(
-            order: itemIds,
-            child: CustomScrollView(
+          return WorkCardThemeScope.provide(
+            context,
+            child: AnimatedReorder(
+              order: itemIds,
+              child: CustomScrollView(
               key: const PageStorageKey<String>('library_grid'),
               controller: widget.scrollController,
               clipBehavior: Clip.none,
@@ -1043,6 +1052,7 @@ class _LibraryTreeListState extends ConsumerState<LibraryTreeList>
                   ),
                 ),
               ],
+            ),
             ),
           );
         }
@@ -1127,58 +1137,67 @@ class _LibraryTreeListState extends ConsumerState<LibraryTreeList>
         } else {
           _coverUi!.cancelBrowsePrefetch(this);
         }
-        return AnimatedReorder(
-          order: itemIds,
-          child: ScrollToTopListView.builder(
-            key: const PageStorageKey<String>('library_list'),
-            controller: widget.scrollController,
-            clipBehavior: Clip.none,
-            padding: EdgeInsets.fromLTRB(
-              LibraryLikeCardMetrics.listHorizontalPadding,
-              widget.topPadding,
-              LibraryLikeCardMetrics.listHorizontalPadding,
-              widget.bottomPadding,
-            ),
-            cacheExtent: widget.cacheExtent,
-            addAutomaticKeepAlives: false,
-            addRepaintBoundaries: false,
-            itemExtent: useFixedExtent
-                ? LibraryLikeCardMetrics.rootTileHeight
-                : null,
-            rowOffsets: rowOffsets,
-            itemExtentBuilder: rowOffsets == null
-                ? null
-                : (rowIndex, _) =>
-                      rowOffsets[rowIndex + 1] - rowOffsets[rowIndex],
-            physics: widget.physics,
-            keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-            itemCount: rowCount,
-            findChildIndexCallback: columnCount == 1
-                ? (key) => _itemKeyIndices[key]
-                : null,
-            itemBuilder: (context, rowIndex) {
-              if (columnCount == 1) {
-                return buildTopLevelLibraryItem(context, rowIndex);
-              }
-              return Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  for (var column = 0; column < columnCount; column++) ...[
-                    if (column > 0)
-                      const SizedBox(width: kResponsiveLibraryCardSpacing),
-                    Expanded(
-                      child:
-                          rowIndex * columnCount + column < visibleItems.length
-                          ? buildTopLevelLibraryItem(
-                              context,
-                              rowIndex * columnCount + column,
-                            )
-                          : const SizedBox.shrink(),
-                    ),
+        final listTagLineMaxWidth = LibraryLikeCardMetrics.listTagLineMaxWidth(
+          constraints.maxWidth,
+          columnCount: columnCount,
+        );
+        return WorkCardThemeScope.provide(
+          context,
+          listTagLineMaxWidth: listTagLineMaxWidth,
+          child: AnimatedReorder(
+            order: itemIds,
+            child: ScrollToTopListView.builder(
+              key: const PageStorageKey<String>('library_list'),
+              controller: widget.scrollController,
+              clipBehavior: Clip.none,
+              padding: EdgeInsets.fromLTRB(
+                LibraryLikeCardMetrics.listHorizontalPadding,
+                widget.topPadding,
+                LibraryLikeCardMetrics.listHorizontalPadding,
+                widget.bottomPadding,
+              ),
+              cacheExtent: widget.cacheExtent,
+              addAutomaticKeepAlives: false,
+              addRepaintBoundaries: false,
+              itemExtent: useFixedExtent
+                  ? LibraryLikeCardMetrics.rootTileHeight
+                  : null,
+              rowOffsets: rowOffsets,
+              itemExtentBuilder: rowOffsets == null
+                  ? null
+                  : (rowIndex, _) =>
+                        rowOffsets[rowIndex + 1] - rowOffsets[rowIndex],
+              physics: widget.physics,
+              keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+              itemCount: rowCount,
+              findChildIndexCallback: columnCount == 1
+                  ? (key) => _itemKeyIndices[key]
+                  : null,
+              itemBuilder: (context, rowIndex) {
+                if (columnCount == 1) {
+                  return buildTopLevelLibraryItem(context, rowIndex);
+                }
+                return Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    for (var column = 0; column < columnCount; column++) ...[
+                      if (column > 0)
+                        const SizedBox(width: kResponsiveLibraryCardSpacing),
+                      Expanded(
+                        child:
+                            rowIndex * columnCount + column <
+                                visibleItems.length
+                            ? buildTopLevelLibraryItem(
+                                context,
+                                rowIndex * columnCount + column,
+                              )
+                            : const SizedBox.shrink(),
+                      ),
+                    ],
                   ],
-                ],
-              );
-            },
+                );
+              },
+            ),
           ),
         );
       },

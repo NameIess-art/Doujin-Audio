@@ -9,7 +9,9 @@ import 'package:doujin_audio/app/presentation/work_detail_navigation.dart';
 import 'package:doujin_audio/core/ui/ui_interaction_coordinator.dart';
 import 'package:doujin_audio/core/ui/cover_image_retention.dart';
 import 'package:doujin_audio/core/platform/notifications_platform_service.dart';
+import 'package:doujin_audio/core/platform/platform_channels.dart';
 import 'package:doujin_audio/core/widgets/app_transitions.dart';
+import 'package:flutter/services.dart';
 import 'package:doujin_audio/core/widgets/top_page_header.dart';
 import 'package:doujin_audio/features/player/application/playback_session_snapshot.dart';
 import 'package:doujin_audio/features/player/application/playback_notification_service.dart';
@@ -456,5 +458,114 @@ void main() {
       await tester.pumpWidget(const SizedBox.shrink());
     },
     variant: kBothPlatforms,
+  );
+
+  testWidgets(
+    'Android resume releases foreground frame guard immediately and skips no-op subtitle overlay stop',
+    (tester) async {
+      setTestViewport(tester, const Size(400, 800));
+      const subtitleChannel = MethodChannel(SubtitleOverlayChannel.name);
+      final subtitleCalls = <String>[];
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(subtitleChannel, (call) async {
+        subtitleCalls.add(call.method);
+        return <String, Object?>{'ok': true, 'value': true};
+      });
+      addTearDown(
+        () => messenger.setMockMethodCallHandler(subtitleChannel, null),
+      );
+      final fixture = AppRuntimeWidgetTestFixture(
+        configureSettingsRepository: (settings) {
+          settings.showAsmrOne = false;
+          settings.showLocalLibrary = false;
+        },
+      );
+      addTearDown(fixture.dispose);
+      fixture.settings.syncSlice(isInitialized: true);
+      fixture.libraryService.syncSlice(isInitialized: true, detailRevision: 0);
+      fixture.playbackService.syncSlice(
+        activeSessions: [],
+        playingSessionCount: 0,
+        focusedSessionId: null,
+        coverGeneration: 0,
+        isInitialized: true,
+      );
+      await tester.pumpWidget(fixture.build(const MainScreen()));
+      await tester.pumpAndSettle();
+      subtitleCalls.clear();
+
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+      await tester.pump();
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      expect(UiInteractionCoordinator.instance.isVisualUpdateDeferred, isTrue);
+
+      // One restored frame should release the foreground guard without waiting
+      // for the 160ms scroll idle delay.
+      await tester.pump();
+      expect(UiInteractionCoordinator.instance.isInteracting, isFalse);
+      expect(UiInteractionCoordinator.instance.isVisualUpdateDeferred, isFalse);
+      expect(subtitleCalls, isEmpty);
+
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump(const Duration(seconds: 1));
+    },
+    variant: kAndroidPlatform,
+  );
+
+  testWidgets(
+    'Windows minimize and restore preserves desktop navigation layout state',
+    (tester) async {
+      setTestViewport(tester, const Size(1280, 800));
+      final fixture = AppRuntimeWidgetTestFixture(
+        configureSettingsRepository: (settings) {
+          settings.showAsmrOne = false;
+          settings.showLocalLibrary = false;
+        },
+      );
+      addTearDown(fixture.dispose);
+      fixture.settings.syncSlice(isInitialized: true);
+      fixture.libraryService.syncSlice(isInitialized: true, detailRevision: 0);
+      fixture.playbackService.syncSlice(
+        activeSessions: [],
+        playingSessionCount: 0,
+        focusedSessionId: null,
+        coverGeneration: 0,
+        isInitialized: true,
+      );
+      await tester.pumpWidget(fixture.build(const MainScreen()));
+      await tester.pumpAndSettle();
+
+      final navigationState = tester.state(find.byType(DesktopMainNavigation));
+      final mainPageStack = tester.element(
+        find.byKey(const ValueKey('main_page_stack')),
+      );
+
+      tester.view.physicalSize = Size.zero;
+      await tester.pump(const Duration(milliseconds: 50));
+      expect(
+        tester.state(find.byType(DesktopMainNavigation)),
+        same(navigationState),
+      );
+      expect(
+        tester.element(find.byKey(const ValueKey('main_page_stack'))),
+        same(mainPageStack),
+      );
+
+      tester.view.physicalSize = const Size(1280, 800);
+      await tester.pump(const Duration(milliseconds: 50));
+      expect(
+        tester.state(find.byType(DesktopMainNavigation)),
+        same(navigationState),
+      );
+      expect(
+        tester.element(find.byKey(const ValueKey('main_page_stack'))),
+        same(mainPageStack),
+      );
+
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump(const Duration(seconds: 1));
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.windows),
   );
 }

@@ -204,7 +204,7 @@ final class LibraryCoverUiController {
         ? (last + 1) * request.columnCount
         : first * request.columnCount - 1;
     final count = (rowsAhead * request.columnCount).clamp(0, 24);
-    final configuration = createLocalImageConfiguration(request.context);
+    const configuration = ImageConfiguration.empty;
     final cacheWidth = request.cacheWidth;
     final coverAt = request.coverAt;
     request.running = true;

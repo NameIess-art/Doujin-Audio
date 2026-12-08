@@ -1992,7 +1992,7 @@ class _AppMenuContentTransitionState extends State<AppMenuContentTransition>
   }
 }
 
-class AppHeaderTransition extends StatelessWidget {
+class AppHeaderTransition extends StatefulWidget {
   const AppHeaderTransition({
     super.key,
     required this.child,
@@ -2001,6 +2001,63 @@ class AppHeaderTransition extends StatelessWidget {
 
   final Widget child;
   final bool showBackground;
+
+  @override
+  State<AppHeaderTransition> createState() => _AppHeaderTransitionState();
+}
+
+class _AppHeaderTransitionState extends State<AppHeaderTransition>
+    with SingleTickerProviderStateMixin {
+  AnimationController? _heightController;
+  _RenderHeaderSwitchHeightBox? _heightBox;
+  double? _fromHeight;
+
+  void _handleStatusChanged(AnimationStatus status) {
+    if (status == AnimationStatus.completed) {
+      _fromHeight = null;
+      _heightBox?.updateTransition(fromHeight: null, progress: 1.0);
+    }
+  }
+
+  void _handleTick() {
+    final controller = _heightController;
+    final fromHeight = _fromHeight;
+    if (controller == null || fromHeight == null) return;
+    _heightBox?.updateTransition(
+      fromHeight: fromHeight,
+      progress: kAppFadeCurve.transform(controller.value),
+    );
+  }
+
+  @override
+  void didUpdateWidget(covariant AppHeaderTransition oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!Widget.canUpdate(oldWidget.child, widget.child)) {
+      final box = _heightBox;
+      final reduceMotion = MediaQuery.disableAnimationsOf(context);
+      if (!reduceMotion && box != null && box.hasSize) {
+        _fromHeight = box.size.height;
+        final controller = _heightController ??=
+            AnimationController(vsync: this, duration: kAppFadeDuration)
+              ..addListener(_handleTick)
+              ..addStatusListener(_handleStatusChanged);
+        controller.duration = kAppFadeDuration;
+        controller.forward(from: 0.0);
+        box.updateTransition(fromHeight: _fromHeight, progress: 0.0);
+      } else {
+        _fromHeight = null;
+        _heightController?.stop();
+        box?.updateTransition(fromHeight: null, progress: 1.0);
+      }
+    }
+  }
+
+  @override
+  void dispose() {
+    _heightBox = null;
+    _heightController?.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -2045,13 +2102,19 @@ class AppHeaderTransition extends StatelessWidget {
           ?currentChild,
         ],
       ),
-      child: child,
+      child: widget.child,
     );
+    // Only animate height while switching between distinct headers (e.g.
+    // browse <-> batch selection). Scroll-driven TopPageHeader collapse
+    // already animates frame-by-frame with the scroll offset.
+    final progress = _heightController != null
+        ? kAppFadeCurve.transform(_heightController!.value)
+        : 1.0;
     return Stack(
       fit: StackFit.passthrough,
       alignment: Alignment.topLeft,
       children: [
-        if (showBackground)
+        if (widget.showBackground)
           const Positioned.fill(
             child: AppPageHeaderTransition(
               child: AppEdgeFadeMask(
@@ -2059,18 +2122,87 @@ class AppHeaderTransition extends StatelessWidget {
               ),
             ),
           ),
-        if (duration == Duration.zero)
-          controls
-        else
-          AnimatedSize(
-            alignment: Alignment.topCenter,
-            duration: duration,
-            curve: kAppFadeCurve,
-            clipBehavior: Clip.none,
-            child: controls,
-          ),
+        _HeaderSwitchHeightBox(
+          fromHeight: duration == Duration.zero ? null : _fromHeight,
+          progress: progress,
+          onAttach: (box) => _heightBox = box,
+          child: controls,
+        ),
       ],
     );
+  }
+}
+
+class _HeaderSwitchHeightBox extends SingleChildRenderObjectWidget {
+  const _HeaderSwitchHeightBox({
+    required this.fromHeight,
+    required this.progress,
+    required this.onAttach,
+    required super.child,
+  });
+
+  final double? fromHeight;
+  final double progress;
+  final ValueChanged<_RenderHeaderSwitchHeightBox> onAttach;
+
+  @override
+  _RenderHeaderSwitchHeightBox createRenderObject(BuildContext context) {
+    final box = _RenderHeaderSwitchHeightBox(
+      fromHeight: fromHeight,
+      progress: progress,
+    );
+    onAttach(box);
+    return box;
+  }
+
+  @override
+  void updateRenderObject(
+    BuildContext context,
+    _RenderHeaderSwitchHeightBox renderObject,
+  ) {
+    onAttach(renderObject);
+    renderObject.updateTransition(fromHeight: fromHeight, progress: progress);
+  }
+}
+
+class _RenderHeaderSwitchHeightBox extends RenderShiftedBox {
+  _RenderHeaderSwitchHeightBox({
+    required double? fromHeight,
+    required double progress,
+  }) : _fromHeight = fromHeight,
+       _progress = progress,
+       super(null);
+
+  double? _fromHeight;
+  double _progress;
+
+  void updateTransition({
+    required double? fromHeight,
+    required double progress,
+  }) {
+    if (_fromHeight == fromHeight && _progress == progress) return;
+    _fromHeight = fromHeight;
+    _progress = progress;
+    markNeedsLayout();
+  }
+
+  @override
+  void performLayout() {
+    final target = child;
+    if (target == null) {
+      size = constraints.smallest;
+      return;
+    }
+    target.layout(constraints, parentUsesSize: true);
+    final parentData = target.parentData! as BoxParentData;
+    parentData.offset = Offset.zero;
+    final fromHeight = _fromHeight;
+    if (fromHeight == null || _progress >= 1.0) {
+      size = target.size;
+      return;
+    }
+    final height = fromHeight + (target.size.height - fromHeight) * _progress;
+    size = constraints.constrain(Size(target.size.width, height));
   }
 }
 
@@ -2087,6 +2219,7 @@ class PlaceholderContentTransition extends StatefulWidget {
     this.protectInteraction = true,
     this.maintainContent = false,
     this.prepareContentPaint = false,
+    this.excludeFocus = true,
   });
 
   final bool showPlaceholder;
@@ -2103,6 +2236,10 @@ class PlaceholderContentTransition extends StatefulWidget {
 
   /// Record retained content while the loading placeholder still covers it.
   final bool prepareContentPaint;
+
+  /// Non-interactive artwork can skip [ExcludeFocus] to avoid FocusNode churn
+  /// on every scrolling card.
+  final bool excludeFocus;
 
   @override
   State<PlaceholderContentTransition> createState() =>
@@ -2250,6 +2387,13 @@ class _PlaceholderContentTransitionState
         (widget.showPlaceholder
             ? kAlwaysDismissedAnimation
             : kAlwaysCompleteAnimation);
+    Widget wrapExcluded(Widget child, {required bool excluded}) {
+      final semanticChild = ExcludeSemantics(excluding: excluded, child: child);
+      return widget.excludeFocus
+          ? ExcludeFocus(excluding: excluded, child: semanticChild)
+          : semanticChild;
+    }
+
     return Stack(
       fit: widget.fit,
       alignment: widget.alignment,
@@ -2258,32 +2402,26 @@ class _PlaceholderContentTransitionState
           IgnorePointer(
             key: const ValueKey('placeholder_transition_placeholder'),
             ignoring: !widget.showPlaceholder,
-            child: ExcludeFocus(
-              excluding: !widget.showPlaceholder,
-              child: ExcludeSemantics(
-                excluding: !widget.showPlaceholder,
-                child: FadeTransition(
-                  opacity: placeholderOpacity,
-                  child: widget.placeholder,
-                ),
+            child: wrapExcluded(
+              FadeTransition(
+                opacity: placeholderOpacity,
+                child: widget.placeholder,
               ),
+              excluded: !widget.showPlaceholder,
             ),
           ),
         if (!widget.showPlaceholder || _fading || widget.maintainContent)
           IgnorePointer(
             key: const ValueKey('placeholder_transition_content'),
             ignoring: widget.showPlaceholder,
-            child: ExcludeFocus(
-              excluding: widget.showPlaceholder,
-              child: ExcludeSemantics(
-                excluding: widget.showPlaceholder,
-                child: widget.prepareContentPaint
-                    ? AppPreparedFadeTransition(
-                        opacity: contentOpacity,
-                        child: content,
-                      )
-                    : FadeTransition(opacity: contentOpacity, child: content),
-              ),
+            child: wrapExcluded(
+              widget.prepareContentPaint
+                  ? AppPreparedFadeTransition(
+                      opacity: contentOpacity,
+                      child: content,
+                    )
+                  : FadeTransition(opacity: contentOpacity, child: content),
+              excluded: widget.showPlaceholder,
             ),
           ),
       ],

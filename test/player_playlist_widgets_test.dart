@@ -4498,12 +4498,16 @@ void main() {
       );
       expect(tester.widget<SwitchListTile>(toggle).subtitle, isNull);
       expect(tester.getSize(preset).width, tester.getSize(toggle).width);
+      final flatOption = find
+          .text(fixture.languageProvider.tr('eq_preset_flat'))
+          .hitTestable();
       await tester.tap(preset);
       await tester.pumpAndSettle();
-      expect(find.byType(AppModalBackground), findsOneWidget);
+      expect(flatOption, findsOneWidget);
+      expect(find.byType(AppModalBackground), findsNothing);
       await tester.tapAt(const Offset(1, 1));
       await tester.pumpAndSettle();
-      expect(find.byType(AppModalBackground), findsNothing);
+      expect(flatOption, findsNothing);
       expect(find.byType(EqBandSlider), findsNWidgets(8));
       expect(
         tester.widgetList<Slider>(find.byType(Slider)).map((s) => s.onChanged),

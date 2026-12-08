@@ -145,6 +145,53 @@ void main() {
   }, variant: windows);
 
   testWidgets(
+    'large vertical wheel steps stay within the page speed limit',
+    (tester) async {
+      final controller = await pumpList(tester);
+      final speedLimit = controller.position.physics.maxFlingVelocity;
+      const frame = Duration(milliseconds: 10);
+      final maxTravel = speedLimit * frame.inMilliseconds / 1000;
+
+      await wheel(tester, 1200);
+      await tester.pump();
+      for (var i = 0; i < 50; i++) {
+        final previous = controller.offset;
+        await tester.pump(frame);
+        expect(controller.offset - previous, inInclusiveRange(0, maxTravel));
+      }
+      expect(controller.offset, greaterThan(0));
+      expect(controller.position.isScrollingNotifier.value, isFalse);
+    },
+    variant: windows,
+  );
+
+  testWidgets('rapid wheel input caps travel and settles promptly', (
+    tester,
+  ) async {
+    final controller = await pumpList(tester);
+    final speedLimit = controller.position.physics.maxFlingVelocity;
+    const frame = Duration(milliseconds: 10);
+    final maxTravel = speedLimit * frame.inMilliseconds / 1000;
+
+    await wheel(tester, 120);
+    await tester.pump();
+    for (var i = 0; i < 10; i++) {
+      final previous = controller.offset;
+      await wheel(tester, 120);
+      await tester.pump(frame);
+      expect(controller.offset - previous, inExclusiveRange(0, maxTravel));
+    }
+
+    final offsetAtRelease = controller.offset;
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(controller.position.isScrollingNotifier.value, isFalse);
+    expect(
+      controller.offset - offsetAtRelease,
+      lessThanOrEqualTo(speedLimit / 4),
+    );
+  }, variant: windows);
+
+  testWidgets(
     'reversing before the first frame cancels travel at either edge',
     (tester) async {
       final controller = await pumpList(tester);

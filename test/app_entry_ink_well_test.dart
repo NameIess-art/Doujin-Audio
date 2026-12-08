@@ -269,4 +269,70 @@ void main() {
     await tester.pump();
     expect(visibleInk(), isEmpty);
   });
+
+  for (final platform in [TargetPlatform.android, TargetPlatform.windows]) {
+    testWidgets(
+      'lightweight entry preserves tap, long press, and cancellation on $platform',
+      (tester) async {
+        var taps = 0;
+        var longPresses = 0;
+        late BuildContext entryContext;
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: ThemeData(platform: platform),
+            home: Scaffold(
+              body: Center(
+                child: Material(
+                  child: Builder(
+                    builder: (context) {
+                      entryContext = context;
+                      return AppEntryInkWell(
+                        lightweight: true,
+                        canRequestFocus: false,
+                        onTap: () => taps++,
+                        onLongPress: () => longPresses++,
+                        child: const SizedBox(width: 240, height: 80),
+                      );
+                    },
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+        final entry = find.byType(AppEntryInkWell);
+        Iterable<InteractiveInkFeature> splashes() {
+          final dynamic controller = Material.of(entryContext);
+          final features = controller.debugInkFeatures as List<InkFeature>?;
+          return (features ?? <InkFeature>[])
+              .whereType<InteractiveInkFeature>()
+              .where((feature) => feature.color.a > 0);
+        }
+
+        final cancelled = await tester.startGesture(tester.getCenter(entry));
+        await tester.pump(const Duration(milliseconds: 120));
+        expect(splashes(), isNotEmpty);
+        await cancelled.cancel();
+        expect(splashes(), isEmpty);
+        expect(taps, 0);
+
+        final held = await tester.startGesture(tester.getCenter(entry));
+        await tester.pump(kLongPressTimeout + const Duration(milliseconds: 1));
+        expect(longPresses, 1);
+        await tester.pump(const Duration(milliseconds: 160));
+        expect(splashes(), isEmpty);
+        await held.up();
+        expect(taps, 0);
+
+        await tester.tap(entry);
+        expect(taps, 1);
+        await tester.pump();
+        expect(splashes(), hasLength(1));
+        await tester.pump(const Duration(milliseconds: 210));
+        expect(splashes(), isEmpty);
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+      },
+    );
+  }
 }

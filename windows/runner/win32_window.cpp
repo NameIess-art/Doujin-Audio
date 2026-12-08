@@ -201,8 +201,15 @@ Win32Window::MessageHandler(HWND hwnd,
       return 0;
     }
     case WM_SIZE: {
+      // Minimizing reports a 0x0 client rect; keep the Flutter view at its
+      // last valid size so restore avoids a 0x0 -> restored full-tree rebuild
+      // and surface resize.
+      if (wparam == SIZE_MINIMIZED) {
+        return 0;
+      }
       RECT rect = GetClientArea();
-      if (child_content_ != nullptr) {
+      if (child_content_ != nullptr && rect.right > rect.left &&
+          rect.bottom > rect.top) {
         // Size and position the child window.
         MoveWindow(child_content_, rect.left, rect.top, rect.right - rect.left,
                    rect.bottom - rect.top, TRUE);

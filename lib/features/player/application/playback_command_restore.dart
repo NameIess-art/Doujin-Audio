@@ -42,6 +42,8 @@ extension PlaybackCommandRestore on PlaybackCommandCoordinator {
       return null;
     }
     _playbackFacade.replaceNativeRetainedContentUris(bundle.sessions);
+    final previousFocus = _notificationFacade.focusedSessionId;
+    var appliedLiveSnapshot = false;
     for (final snapshot in bundle.sessions) {
       if (!_sessions.containsKey(snapshot.sessionId)) {
         AppLogService.warning(
@@ -87,12 +89,15 @@ extension PlaybackCommandRestore on PlaybackCommandCoordinator {
       } else {
         _handleNativePlaybackSnapshot(playbackSnapshot);
       }
+      appliedLiveSnapshot = true;
     }
     final focusedSessionId = bundle.focusedSessionId;
     if (focusedSessionId != null && _sessions.containsKey(focusedSessionId)) {
       _notificationFacade.setFocusedSession(focusedSessionId);
     }
-    if (syncUi) {
+    if (syncUi &&
+        (appliedLiveSnapshot ||
+            _notificationFacade.focusedSessionId != previousFocus)) {
       _syncNotificationState(immediateUnifiedSync: true);
       // Applying each live snapshot already publishes its session. Refresh
       // shared presentation state for focus changes without rebuilding the list.

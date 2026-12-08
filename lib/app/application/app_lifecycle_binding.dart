@@ -11,7 +11,6 @@ import '../../features/library/application/library_facade.dart';
 import '../../features/player/application/notification_facade.dart';
 import '../../features/player/application/playback_facade.dart';
 import '../../features/player/application/timer_facade.dart';
-import '../../core/cache/app_cache_service.dart';
 import '../../features/settings/application/settings_repository.dart';
 import 'app_persistence_coordinator.dart';
 import 'app_runtime_lifecycle.dart';
@@ -145,8 +144,12 @@ final class AppLifecycleBinding implements RuntimeBinding, AppRuntimeLifecycle {
   final Future<void> Function()? _onBackgroundSync;
   final Future<void> Function(bool fastShutdown)? _stopLanServer;
   final void Function()? _disposeSecondaryData;
+  @visibleForTesting
+  static Duration resumeBackgroundSyncDelay = const Duration(seconds: 2);
+
   Future<void>? _secondaryInitialization;
   Future<void>? _listeningInitialization;
+  Timer? _resumeBackgroundSyncTimer;
   bool _secondaryInitialized = false;
   bool _historyInitialized = false;
   bool _closing = false;
@@ -212,6 +215,7 @@ final class AppLifecycleBinding implements RuntimeBinding, AppRuntimeLifecycle {
   @override
   Future<void> enterBackground() {
     if (_closing) return Future<void>.value();
+    _cancelResumeBackgroundSync();
     _library.setBackgroundMode(true);
     return _runtime.enterBackground();
   }
@@ -241,6 +245,7 @@ final class AppLifecycleBinding implements RuntimeBinding, AppRuntimeLifecycle {
 
   Future<void> _dispose() async {
     _closing = true;
+    _cancelResumeBackgroundSync();
     _persistence.invalidatePendingLoad();
     try {
       final downloads = _asmrDownloads?.shutdown();
@@ -257,10 +262,10 @@ final class AppLifecycleBinding implements RuntimeBinding, AppRuntimeLifecycle {
   void _handleMemoryPressure() {
     trimCoverImageCacheOnMemoryPressure();
     _library.trimMemory();
-    AppCacheService.scheduleEnforce();
   }
 
   Future<void> _enterBackground() async {
+    _cancelResumeBackgroundSync();
     _playback.setBackgroundMode(true);
     _keepAlive.enterBackground();
     try {
@@ -292,9 +297,27 @@ final class AppLifecycleBinding implements RuntimeBinding, AppRuntimeLifecycle {
     if (_closing) return;
     _timer.retryOverdueAutoResume();
     _refreshListeningActivity();
-    if (!_fastShutdown && _onBackgroundSync != null) {
+    _scheduleResumeBackgroundSync();
+  }
+
+  void _scheduleResumeBackgroundSync() {
+    _cancelResumeBackgroundSync();
+    if (_closing || _fastShutdown || _onBackgroundSync == null) return;
+    final delay = resumeBackgroundSyncDelay;
+    if (delay <= Duration.zero) {
       unawaited(_onBackgroundSync());
+      return;
     }
+    _resumeBackgroundSyncTimer = Timer(delay, () {
+      _resumeBackgroundSyncTimer = null;
+      if (_closing || _fastShutdown) return;
+      unawaited(_onBackgroundSync());
+    });
+  }
+
+  void _cancelResumeBackgroundSync() {
+    _resumeBackgroundSyncTimer?.cancel();
+    _resumeBackgroundSyncTimer = null;
   }
 
   void _refreshListeningActivity() {

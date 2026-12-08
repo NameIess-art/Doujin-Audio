@@ -530,6 +530,40 @@ void main() {
       );
     },
   );
+
+  test(
+    'resumeForeground defers background sync and cancels it if backgrounded again',
+    () async {
+      final previousDelay = AppLifecycleBinding.resumeBackgroundSyncDelay;
+      AppLifecycleBinding.resumeBackgroundSyncDelay = const Duration(
+        milliseconds: 40,
+      );
+      addTearDown(
+        () => AppLifecycleBinding.resumeBackgroundSyncDelay = previousDelay,
+      );
+      var syncCalls = 0;
+      final graph = createTestRuntimeGraph(
+        onBackgroundSync: () async => syncCalls++,
+      );
+      addTearDown(graph.runtime.dispose);
+      await graph.runtime.start();
+
+      await graph.runtime.resumeForeground();
+      expect(syncCalls, 0);
+
+      // Re-entering background cancels the pending resume sync and runs the
+      // background sync directly once.
+      await graph.runtime.enterBackground();
+      expect(syncCalls, 1);
+      await Future<void>.delayed(const Duration(milliseconds: 60));
+      expect(syncCalls, 1);
+
+      await graph.runtime.resumeForeground();
+      expect(syncCalls, 1);
+      await Future<void>.delayed(const Duration(milliseconds: 60));
+      expect(syncCalls, 2);
+    },
+  );
 }
 
 class _CountingListeningRepository extends _EmptyListeningRepository {

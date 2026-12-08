@@ -756,6 +756,39 @@ void main() {
   );
 
   testWidgets(
+    'Windows subtitle cue list applies the page wheel speed limit',
+    (tester) async {
+      SharedPreferences.setMockInitialValues(<String, Object>{});
+      final service = _RecordingSubtitleService([
+        for (var i = 0; i < 40; i++)
+          SubtitleCue(
+            start: Duration(seconds: i * 2),
+            end: Duration(seconds: i * 2 + 1),
+            text: 'Cue $i',
+          ),
+      ]);
+      await _showEditor(tester, service);
+      final list = find.byType(ListView);
+      final position = tester.widget<ListView>(list).controller!.position;
+      await tester.sendEventToBinding(
+        PointerScrollEvent(
+          position: tester.getCenter(list),
+          scrollDelta: const Offset(0, 1200),
+        ),
+      );
+      expect(position.pixels, 0);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 10));
+      expect(
+        position.pixels,
+        inExclusiveRange(0, position.physics.maxFlingVelocity / 100),
+      );
+      await tester.pumpAndSettle();
+    },
+    variant: kWindowsPlatform,
+  );
+
+  testWidgets(
     'Windows right-click deletion shows a five-second countdown and can be undone',
     (tester) async {
       SharedPreferences.setMockInitialValues(<String, Object>{});

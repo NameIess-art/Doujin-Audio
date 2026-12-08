@@ -15,7 +15,9 @@ import android.animation.AnimatorSet
 import android.animation.ObjectAnimator
 import android.animation.PropertyValuesHolder
 import android.animation.ValueAnimator
+import android.app.ActivityManager
 import android.content.ComponentCallbacks2
+import android.content.Context
 import android.content.Intent
 import android.content.res.Configuration
 import android.graphics.Color
@@ -129,11 +131,24 @@ open class MainActivity : FlutterFragmentActivity() {
     override fun getRenderMode(): RenderMode = RenderMode.surface
 
     override fun onTrimMemory(level: Int) {
-        // UI_HIDDEN only reports leaving the foreground. Flutter treats its
-        // numeric value as memory pressure and clears decoded cover caches.
-        // Forward real pressure levels so bounded caches can still be freed.
+        // UI_HIDDEN reports leaving the foreground, and Android 14+ delivers
+        // TRIM_MEMORY_BACKGROUND routinely on background transitions even with
+        // ample free RAM. Flutter treats any level >= TRIM_MEMORY_RUNNING_LOW
+        // as low-memory pressure, purging GPU glyph/texture caches and Dart
+        // image/library caches and causing first-operation jank on resume.
         if (level == ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN) return
+        if (level == ComponentCallbacks2.TRIM_MEMORY_BACKGROUND && !isSystemLowMemory()) {
+            return
+        }
         super.onTrimMemory(level)
+    }
+
+    internal open fun isSystemLowMemory(): Boolean {
+        val manager = getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
+            ?: return false
+        val memoryInfo = ActivityManager.MemoryInfo()
+        manager.getMemoryInfo(memoryInfo)
+        return memoryInfo.lowMemory
     }
 
     private fun isDarkTheme(mode: String): Boolean = when (mode) {

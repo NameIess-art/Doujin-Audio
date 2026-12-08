@@ -96,6 +96,61 @@ Future<String?> deferLibraryCardCoverLookup({
   return completer.future;
 }
 
+Widget _buildPreparedCoverThumbnail({
+  required BuildContext context,
+  required LibraryWorkRecord prepared,
+  required double width,
+  required Duration? duration,
+  required double devicePixelRatio,
+  required CoverImageResolution resolution,
+}) {
+  final height = width / kStandardCoverAspectRatio;
+  final cardScope = WorkCardThemeScope.readOf(context);
+  final borderColor = cardScope?.colorScheme.outlineVariant.withValues(
+    alpha: 0.32,
+  );
+  final primaryColor = cardScope?.colorScheme.primary;
+  final cover = CoverArtworkFrame(
+    clipBehavior: Clip.hardEdge,
+    showShadow: false,
+    showBorder: true,
+    borderColor: borderColor,
+    child: LocalCoverImage(
+      browseThumbnail: true,
+      path: prepared.thumbnailPath,
+      cacheWidth: coverThumbnailCacheWidth(
+        logicalWidth: width,
+        devicePixelRatio: devicePixelRatio,
+        resolution: resolution,
+      ),
+      useDefaultCacheWidth: false,
+      fit: BoxFit.cover,
+      filterQuality: FilterQuality.low,
+      fallbackBuilder: (_) => CoverFallbackArtwork(
+        iconSize: math.min(width, height),
+        primaryColor: primaryColor,
+        devicePixelRatio: devicePixelRatio,
+      ),
+    ),
+  );
+  return SizedBox(
+    width: width,
+    height: height,
+    child: duration != null && duration > Duration.zero
+        ? Stack(
+            children: [
+              Positioned.fill(child: cover),
+              Positioned(
+                left: 4,
+                bottom: 4,
+                child: DurationOverlay(duration: duration),
+              ),
+            ],
+          )
+        : cover,
+  );
+}
+
 class LibraryCoverThumbnail extends StatelessWidget {
   const LibraryCoverThumbnail({
     super.key,
@@ -109,17 +164,31 @@ class LibraryCoverThumbnail extends StatelessWidget {
   final Duration? duration;
 
   @override
-  Widget build(BuildContext context) => _LibraryCoverThumbnailView(
-    requestKey: folderPath,
-    width: width,
-    duration: duration,
-    wrapRootSizedBox: true,
-    scopeFor: (_) => folderPath,
-    initialPathFor: (facade) => facade.resolvedCoverPathForFolder(folderPath),
-    cachedFutureFor: (cache) => cache.cachedFutureForFolder(folderPath),
-    deferredLookup: (coverUi, context) =>
-        coverUi.deferredFolderCover(folderPath, context: context),
-  );
+  Widget build(BuildContext context) {
+    final prepared = PreparedLibraryCardScope.forPath(context, folderPath);
+    final renderScope = LibraryCardRenderScope.maybeOf(context);
+    if (prepared != null && renderScope != null) {
+      return _buildPreparedCoverThumbnail(
+        context: context,
+        prepared: prepared,
+        width: width,
+        duration: duration,
+        devicePixelRatio: renderScope.devicePixelRatio,
+        resolution: renderScope.coverResolution,
+      );
+    }
+    return _LibraryCoverThumbnailView(
+      requestKey: folderPath,
+      width: width,
+      duration: duration,
+      wrapRootSizedBox: true,
+      scopeFor: (_) => folderPath,
+      initialPathFor: (facade) => facade.resolvedCoverPathForFolder(folderPath),
+      cachedFutureFor: (cache) => cache.cachedFutureForFolder(folderPath),
+      deferredLookup: (coverUi, context) =>
+          coverUi.deferredFolderCover(folderPath, context: context),
+    );
+  }
 }
 
 class LibraryTrackCoverThumbnail extends StatelessWidget {
@@ -135,17 +204,31 @@ class LibraryTrackCoverThumbnail extends StatelessWidget {
   final Duration? duration;
 
   @override
-  Widget build(BuildContext context) => _LibraryCoverThumbnailView(
-    requestKey: track.path,
-    width: width,
-    duration: duration,
-    wrapRootSizedBox: false,
-    scopeFor: (cache) => cache.coverSearchKeyForTrack(track) ?? track.path,
-    initialPathFor: (facade) => facade.resolvedCoverPathForTrack(track),
-    cachedFutureFor: (cache) => cache.cachedFutureForTrack(track),
-    deferredLookup: (coverUi, context) =>
-        coverUi.deferredTrackCover(track, context: context),
-  );
+  Widget build(BuildContext context) {
+    final prepared = PreparedLibraryCardScope.forPath(context, track.path);
+    final renderScope = LibraryCardRenderScope.maybeOf(context);
+    if (prepared != null && renderScope != null) {
+      return _buildPreparedCoverThumbnail(
+        context: context,
+        prepared: prepared,
+        width: width,
+        duration: duration,
+        devicePixelRatio: renderScope.devicePixelRatio,
+        resolution: renderScope.coverResolution,
+      );
+    }
+    return _LibraryCoverThumbnailView(
+      requestKey: track.path,
+      width: width,
+      duration: duration,
+      wrapRootSizedBox: false,
+      scopeFor: (cache) => cache.coverSearchKeyForTrack(track) ?? track.path,
+      initialPathFor: (facade) => facade.resolvedCoverPathForTrack(track),
+      cachedFutureFor: (cache) => cache.cachedFutureForTrack(track),
+      deferredLookup: (coverUi, context) =>
+          coverUi.deferredTrackCover(track, context: context),
+    );
+  }
 }
 
 class _LibraryCoverThumbnailView extends ConsumerStatefulWidget {
@@ -232,48 +315,19 @@ class _LibraryCoverThumbnailViewState
               : AudioDetailTarget.singleAudioFile(widget.requestKey),
         );
     if (prepared != null) {
-      final width = widget.width;
-      final height = width / kStandardCoverAspectRatio;
       final renderScope = LibraryCardRenderScope.maybeOf(context);
       final CoverImageResolution resolution =
           renderScope?.coverResolution ??
           ref.watch(coverImageResolutionProvider);
-      final cover = CoverArtworkFrame(
-        clipBehavior: Clip.hardEdge,
-        showShadow: false,
-        showBorder: true,
-        child: LocalCoverImage(
-          browseThumbnail: true,
-          path: prepared.thumbnailPath,
-          cacheWidth: coverThumbnailCacheWidth(
-            logicalWidth: width,
-            devicePixelRatio:
-                renderScope?.devicePixelRatio ??
-                MediaQuery.devicePixelRatioOf(context),
-            resolution: resolution,
-          ),
-          useDefaultCacheWidth: false,
-          fit: BoxFit.cover,
-          fallbackBuilder: (_) =>
-              CoverFallbackArtwork(iconSize: math.min(width, height)),
-        ),
-      );
-      final duration = widget.duration;
-      return SizedBox(
-        width: width,
-        height: height,
-        child: duration != null && duration > Duration.zero
-            ? Stack(
-                children: [
-                  Positioned.fill(child: cover),
-                  Positioned(
-                    left: 4,
-                    bottom: 4,
-                    child: DurationOverlay(duration: duration),
-                  ),
-                ],
-              )
-            : cover,
+      return _buildPreparedCoverThumbnail(
+        context: context,
+        prepared: prepared,
+        width: widget.width,
+        duration: widget.duration,
+        devicePixelRatio:
+            renderScope?.devicePixelRatio ??
+            MediaQuery.devicePixelRatioOf(context),
+        resolution: resolution,
       );
     }
     final libraryFacade = ref.read(libraryFacadeProvider);
@@ -453,7 +507,7 @@ class RootFolderCardContent extends StatelessWidget {
   }
 }
 
-class AudioDetailWorkCardContent extends ConsumerWidget {
+class AudioDetailWorkCardContent extends StatelessWidget {
   const AudioDetailWorkCardContent({
     super.key,
     required this.title,
@@ -483,57 +537,100 @@ class AudioDetailWorkCardContent extends ConsumerWidget {
   final WorkLibraryDisplayMode displayMode;
   final double? gridContentWidth;
 
+  Widget _buildContent({
+    required AppLanguageProvider i18n,
+    required AudioDetail? detail,
+    required bool detailLoading,
+    required WorkNameDisplay? workNameDisplay,
+  }) => LibraryLikeMetadataWorkCardContent(
+    title:
+        workNameDisplay?.resolve(
+          workTitle: detail?.workTitle,
+          folderName: title,
+        ) ??
+        title,
+    titleFileName: titleFileName,
+    metadata: _audioDetailMetadata(detail, title: title, path: path),
+    voiceActorLabel: i18n.tr('card_info_voice_actors'),
+    circleLabel: i18n.tr('library_category_circles'),
+    tagsLabel: i18n.tr('library_category_tags'),
+    releaseDateLabel: i18n.tr('card_info_release_date'),
+    ratingLabel: i18n.tr('card_info_rating'),
+    userRatingLabel: i18n.tr('work_user_rating'),
+    reviewNoteLabel: i18n.tr('work_review_note'),
+    elementBuilder: ElementActionMenu.workCard,
+    loading: detailLoading || detail == null,
+    trailingActions: trailingActions,
+    displayMode: displayMode,
+    gridContentWidth: gridContentWidth,
+    coverBuilder: (coverWidth) => coverBuilder(coverWidth, detail),
+  );
+
+  @override
+  Widget build(BuildContext context) {
+    final renderScope = LibraryCardRenderScope.maybeOf(context);
+    final prepared = PreparedLibraryCardScope.forPath(context, path);
+    if (renderScope != null && (prepared != null || detailTarget == null)) {
+      final resolvedDetail = prepared == null
+          ? detail
+          : prepared.detail ?? AudioDetail.empty(prepared.target);
+      return _buildContent(
+        i18n: renderScope.i18n,
+        detail: resolvedDetail,
+        detailLoading: prepared != null ? false : detailLoading,
+        workNameDisplay: useWorkTitle ? renderScope.workNameDisplay : null,
+      );
+    }
+    return _ConsumerAudioDetailWorkCardContent(
+      parent: this,
+      renderScope: renderScope,
+      prepared: prepared,
+    );
+  }
+}
+
+class _ConsumerAudioDetailWorkCardContent extends ConsumerWidget {
+  const _ConsumerAudioDetailWorkCardContent({
+    required this.parent,
+    required this.renderScope,
+    required this.prepared,
+  });
+
+  final AudioDetailWorkCardContent parent;
+  final LibraryCardRenderScope? renderScope;
+  final LibraryWorkRecord? prepared;
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final renderScope = LibraryCardRenderScope.maybeOf(context);
     if (renderScope == null) ref.watch(appLanguageStateProvider);
-    final prepared = PreparedLibraryCardScope.forPath(context, path);
-    final detailState = detailTarget == null || prepared != null
+    final detailState = parent.detailTarget == null || prepared != null
         ? null
-        : ref.watch(libraryDetailForTargetProvider(detailTarget!));
+        : ref.watch(libraryDetailForTargetProvider(parent.detailTarget!));
     final detail = prepared == null
-        ? detailState?.value ?? this.detail
-        : prepared.detail ?? AudioDetail.empty(prepared.target);
+        ? detailState?.value ?? parent.detail
+        : prepared!.detail ?? AudioDetail.empty(prepared!.target);
     final detailLoading = prepared != null
         ? false
-        : detailState?.isLoading ?? this.detailLoading;
-    final workNameDisplay = useWorkTitle
+        : detailState?.isLoading ?? parent.detailLoading;
+    final workNameDisplay = parent.useWorkTitle
         ? (renderScope?.workNameDisplay ?? ref.watch(workNameDisplayProvider))
         : null;
-
     final AppLanguageProvider i18n =
         renderScope?.i18n ??
         ProviderScope.containerOf(
           context,
           listen: false,
         ).read(appLanguageProviderInstanceProvider);
-    return LibraryLikeMetadataWorkCardContent(
-      title:
-          workNameDisplay?.resolve(
-            workTitle: detail?.workTitle,
-            folderName: title,
-          ) ??
-          title,
-      titleFileName: titleFileName,
-      metadata: _audioDetailMetadata(detail, title: title, path: path),
-      voiceActorLabel: i18n.tr('card_info_voice_actors'),
-      circleLabel: i18n.tr('library_category_circles'),
-      tagsLabel: i18n.tr('library_category_tags'),
-      releaseDateLabel: i18n.tr('card_info_release_date'),
-      ratingLabel: i18n.tr('card_info_rating'),
-      userRatingLabel: i18n.tr('work_user_rating'),
-      reviewNoteLabel: i18n.tr('work_review_note'),
-      elementBuilder: ElementActionMenu.workCard,
-      loading: detailLoading || detail == null,
-      trailingActions: trailingActions,
-      displayMode: displayMode,
-      gridContentWidth: gridContentWidth,
-      coverBuilder: (coverWidth) => coverBuilder(coverWidth, detail),
+    return parent._buildContent(
+      i18n: i18n,
+      detail: detail,
+      detailLoading: detailLoading,
+      workNameDisplay: workNameDisplay,
     );
   }
 }
 
-class SingleAudioFileCardContent extends ConsumerWidget {
+class SingleAudioFileCardContent extends StatelessWidget {
   const SingleAudioFileCardContent({
     super.key,
     required this.title,
@@ -559,26 +656,12 @@ class SingleAudioFileCardContent extends ConsumerWidget {
   final WorkLibraryDisplayMode displayMode;
   final double? gridContentWidth;
 
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final renderScope = LibraryCardRenderScope.maybeOf(context);
-    if (renderScope == null) ref.watch(appLanguageStateProvider);
-    final AppLanguageProvider i18n =
-        renderScope?.i18n ??
-        ProviderScope.containerOf(
-          context,
-          listen: false,
-        ).read(appLanguageProviderInstanceProvider);
-    final prepared = PreparedLibraryCardScope.forPath(context, path);
-    final detailState = detailTarget == null || prepared != null
-        ? null
-        : ref.watch(libraryDetailForTargetProvider(detailTarget!));
-    final detail = prepared == null
-        ? detailState?.value ?? this.detail
-        : prepared.detail ?? AudioDetail.empty(prepared.target);
-    final detailLoading = prepared != null
-        ? false
-        : detailState?.isLoading ?? this.detailLoading;
+  Widget _buildContent(
+    BuildContext context, {
+    required AppLanguageProvider i18n,
+    required AudioDetail? detail,
+    required bool detailLoading,
+  }) {
     final metadata = _audioDetailMetadata(detail, title: title, path: path);
     final parts = textTranslationText(title, fileName: true);
     return WorkPageTranslationBuilder(
@@ -684,6 +767,66 @@ class SingleAudioFileCardContent extends ConsumerWidget {
           ],
         );
       },
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final renderScope = LibraryCardRenderScope.maybeOf(context);
+    final prepared = PreparedLibraryCardScope.forPath(context, path);
+    if (renderScope != null && (prepared != null || detailTarget == null)) {
+      final resolvedDetail = prepared == null
+          ? detail
+          : prepared.detail ?? AudioDetail.empty(prepared.target);
+      return _buildContent(
+        context,
+        i18n: renderScope.i18n,
+        detail: resolvedDetail,
+        detailLoading: prepared != null ? false : detailLoading,
+      );
+    }
+    return _ConsumerSingleAudioFileCardContent(
+      parent: this,
+      renderScope: renderScope,
+      prepared: prepared,
+    );
+  }
+}
+
+class _ConsumerSingleAudioFileCardContent extends ConsumerWidget {
+  const _ConsumerSingleAudioFileCardContent({
+    required this.parent,
+    required this.renderScope,
+    required this.prepared,
+  });
+
+  final SingleAudioFileCardContent parent;
+  final LibraryCardRenderScope? renderScope;
+  final LibraryWorkRecord? prepared;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    if (renderScope == null) ref.watch(appLanguageStateProvider);
+    final AppLanguageProvider i18n =
+        renderScope?.i18n ??
+        ProviderScope.containerOf(
+          context,
+          listen: false,
+        ).read(appLanguageProviderInstanceProvider);
+    final detailState = parent.detailTarget == null || prepared != null
+        ? null
+        : ref.watch(libraryDetailForTargetProvider(parent.detailTarget!));
+    final detail = prepared == null
+        ? detailState?.value ?? parent.detail
+        : prepared!.detail ?? AudioDetail.empty(prepared!.target);
+    final detailLoading = prepared != null
+        ? false
+        : detailState?.isLoading ?? parent.detailLoading;
+    return parent._buildContent(
+      context,
+      i18n: i18n,
+      detail: detail,
+      detailLoading: detailLoading,
     );
   }
 }

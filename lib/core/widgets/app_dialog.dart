@@ -213,9 +213,16 @@ Future<T?> showAppOverlayPanel<T>({
   double mobileMaxWidth = 404,
   double desktopMaxWidth = 472,
   double? maxHeight,
-  Alignment mobileAlignment = Alignment.topCenter,
+  Alignment mobileAlignment = Alignment.center,
   EdgeInsets? mobileOuterPadding,
+  bool captureLocalThemes = false,
+  bool avoidViewInsets = true,
 }) {
+  final navigatorContext = Navigator.of(context, rootNavigator: true).context;
+  final capturedThemes = InheritedTheme.capture(
+    from: captureLocalThemes ? context : navigatorContext,
+    to: navigatorContext,
+  );
   return showGeneralDialog<T>(
     context: context,
     barrierLabel:
@@ -226,23 +233,35 @@ Future<T?> showAppOverlayPanel<T>({
     transitionDuration: MediaQuery.disableAnimationsOf(context)
         ? Duration.zero
         : kAppOverlayDuration,
-    pageBuilder: (dialogContext, animation, secondaryAnimation) {
-      final mediaSize = MediaQuery.sizeOf(dialogContext);
-      final isDesktop =
-          mediaSize.width >= 760 ||
-          MediaQuery.orientationOf(dialogContext) == Orientation.landscape;
-      final outerPadding = isDesktop
-          ? const EdgeInsets.all(28)
-          : mobileOuterPadding ?? const EdgeInsets.fromLTRB(16, 176, 16, 132);
-      return _AppOverlayPanelShell(
-        animation: animation,
-        outerPadding: outerPadding,
-        maxWidth: isDesktop ? desktopMaxWidth : mobileMaxWidth,
-        maxHeight: maxHeight,
-        isDesktop: isDesktop,
-        mobileAlignment: mobileAlignment,
-        barrierDismissible: barrierDismissible,
-        child: Builder(builder: builder),
+    pageBuilder: (_, animation, secondaryAnimation) {
+      return capturedThemes.wrap(
+        Builder(
+          builder: (dialogContext) {
+            final mediaSize = MediaQuery.sizeOf(dialogContext);
+            final isDesktop =
+                mediaSize.width >= 760 ||
+                MediaQuery.orientationOf(dialogContext) ==
+                    Orientation.landscape;
+            final outerPadding = isDesktop
+                ? const EdgeInsets.all(28)
+                : mobileOuterPadding ??
+                      const EdgeInsets.symmetric(
+                        horizontal: AppSpacing.md,
+                        vertical: AppSpacing.xl,
+                      );
+            return _AppOverlayPanelShell(
+              animation: animation,
+              outerPadding: outerPadding,
+              maxWidth: isDesktop ? desktopMaxWidth : mobileMaxWidth,
+              maxHeight: maxHeight,
+              isDesktop: isDesktop,
+              mobileAlignment: mobileAlignment,
+              barrierDismissible: barrierDismissible,
+              avoidViewInsets: avoidViewInsets,
+              child: Builder(builder: builder),
+            );
+          },
+        ),
       );
     },
     transitionBuilder: (context, animation, secondaryAnimation, child) => child,
@@ -258,6 +277,7 @@ class _AppOverlayPanelShell extends StatelessWidget {
     required this.isDesktop,
     required this.mobileAlignment,
     required this.barrierDismissible,
+    required this.avoidViewInsets,
     required this.child,
   });
 
@@ -268,6 +288,7 @@ class _AppOverlayPanelShell extends StatelessWidget {
   final bool isDesktop;
   final Alignment mobileAlignment;
   final bool barrierDismissible;
+  final bool avoidViewInsets;
   final Widget child;
 
   @override
@@ -275,6 +296,38 @@ class _AppOverlayPanelShell extends StatelessWidget {
     final constraints = maxHeight == null
         ? BoxConstraints(maxWidth: maxWidth)
         : BoxConstraints(maxWidth: maxWidth, maxHeight: maxHeight!);
+    final panelBody = SafeArea(
+      child: Padding(
+        padding: outerPadding,
+        child: Align(
+          alignment: isDesktop ? Alignment.center : mobileAlignment,
+          child: ConstrainedBox(
+            constraints: constraints,
+            child: buildAppScaleFadeTransition(
+              context: context,
+              animation: animation,
+              beginScale: 0.88,
+              alignment: isDesktop ? Alignment.center : mobileAlignment,
+              curve: kSecondaryOverlayConfig.curve,
+              reverseCurve: kSecondaryOverlayConfig.reverseCurve,
+              // Ink must paint inside the transition so tile backgrounds
+              // and splashes fade and scale with the panel content.
+              child: AppSolidSurfaceScope(
+                child: Material(
+                  type: MaterialType.transparency,
+                  child: ScrollConfiguration(
+                    behavior: ScrollConfiguration.of(
+                      context,
+                    ).copyWith(scrollbars: false),
+                    child: child,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
     return Material(
       color: Colors.transparent,
       child: Stack(
@@ -292,38 +345,24 @@ class _AppOverlayPanelShell extends StatelessWidget {
               ),
             ),
           ),
-          SafeArea(
-            child: Padding(
-              padding: outerPadding,
-              child: Align(
-                alignment: isDesktop ? Alignment.center : mobileAlignment,
-                child: ConstrainedBox(
-                  constraints: constraints,
-                  child: buildAppScaleFadeTransition(
-                    context: context,
-                    animation: animation,
-                    beginScale: 0.88,
-                    alignment: isDesktop ? Alignment.center : mobileAlignment,
-                    curve: kSecondaryOverlayConfig.curve,
-                    reverseCurve: kSecondaryOverlayConfig.reverseCurve,
-                    // Ink must paint inside the transition so tile backgrounds
-                    // and splashes fade and scale with the panel content.
-                    child: AppSolidSurfaceScope(
-                      child: Material(
-                        type: MaterialType.transparency,
-                        child: ScrollConfiguration(
-                          behavior: ScrollConfiguration.of(
-                            context,
-                          ).copyWith(scrollbars: false),
-                          child: child,
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
+          if (avoidViewInsets)
+            AnimatedPadding(
+              padding: MediaQuery.viewInsetsOf(context),
+              duration: MediaQuery.disableAnimationsOf(context)
+                  ? Duration.zero
+                  : const Duration(milliseconds: 140),
+              curve: Curves.decelerate,
+              child: MediaQuery.removeViewInsets(
+                context: context,
+                removeLeft: true,
+                removeTop: true,
+                removeRight: true,
+                removeBottom: true,
+                child: panelBody,
               ),
-            ),
-          ),
+            )
+          else
+            panelBody,
         ],
       ),
     );
@@ -444,6 +483,8 @@ class AppDialog extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final cs = theme.colorScheme;
+    final tokens = AppDesignTokens.of(context);
+    final borderRadius = BorderRadius.circular(tokens.radiusOverlay);
     final resolvedAccentColor = accentColor ?? cs.primary;
 
     return Semantics(
@@ -454,85 +495,151 @@ class AppDialog extends StatelessWidget {
       child: Container(
         key: const ValueKey('app_dialog_surface'),
         decoration: BoxDecoration(
-          borderRadius: AppRadius.borderDialog,
-          boxShadow: [
-            BoxShadow(
-              color: cs.shadow.withValues(alpha: 0.24),
-              blurRadius: 38,
-              offset: const Offset(0, 22),
-            ),
-            BoxShadow(
-              color: cs.shadow.withValues(alpha: 0.08),
-              blurRadius: 14,
-              offset: const Offset(0, 6),
-            ),
-          ],
+          borderRadius: borderRadius,
+          boxShadow: appOverlayBoxShadows(cs),
         ),
-        child: AppGlassSurface(
-          enabled: false,
-          backgroundColor: cs.surfaceContainerHigh,
-          borderRadius: AppRadius.borderDialog,
-          child: Padding(
-            padding: const EdgeInsets.all(AppSpacing.lg),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    if (icon != null) ...[
-                      Container(
-                        width: 42,
-                        height: 42,
-                        decoration: BoxDecoration(
-                          color: resolvedAccentColor.withValues(alpha: 0.12),
-                          borderRadius: AppRadius.borderMedium,
-                        ),
-                        child: Icon(
-                          icon,
-                          size: AppDesignTokens.opticalIconSize(icon, 24),
-                          color: resolvedAccentColor,
-                        ),
-                      ),
-                      const SizedBox(width: AppSpacing.md),
-                    ],
-                    Expanded(
-                      child: Padding(
-                        padding: EdgeInsets.only(top: icon == null ? 0 : 8),
-                        child: Text(
-                          title,
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
-                          style: theme.textTheme.titleMedium?.copyWith(
-                            fontWeight: FontWeight.bold,
-                          ),
-                        ),
+        child: DecoratedBox(
+          position: DecorationPosition.foreground,
+          decoration: BoxDecoration(
+            borderRadius: borderRadius,
+            border: Border.all(
+              color: appOverlayBorderColor(cs, tokens, elevated: true),
+            ),
+          ),
+          child: AppGlassSurface(
+            enabled: false,
+            backgroundColor: appFloatingSurfaceColor(cs),
+            borderRadius: borderRadius,
+            child: Padding(
+              padding: const EdgeInsets.all(AppSpacing.lg),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  if (icon != null)
+                    AppEditPanelHeader(
+                      icon: icon,
+                      title: title,
+                      accentColor: resolvedAccentColor,
+                    )
+                  else
+                    Text(
+                      title,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: theme.textTheme.titleMedium?.copyWith(
+                        fontWeight: FontWeight.w800,
                       ),
                     ),
-                  ],
-                ),
-                const SizedBox(height: AppSpacing.md),
-                Flexible(
-                  // Paint row ink above the dialog surface.
-                  child: Material(
-                    type: MaterialType.transparency,
-                    child: scrollable
-                        ? SingleChildScrollView(
-                            child: content,
-                          ).withWindowsSmoothScroll()
-                        : content,
+                  const SizedBox(height: AppSpacing.md),
+                  Flexible(
+                    // Paint row ink above the dialog surface.
+                    child: Material(
+                      type: MaterialType.transparency,
+                      child: scrollable
+                          ? SingleChildScrollView(
+                              child: content,
+                            ).withWindowsSmoothScroll()
+                          : content,
+                    ),
                   ),
-                ),
-                if (actions != null) ...[
-                  const SizedBox(height: AppSpacing.lg),
-                  actions!,
+                  if (actions != null) ...[
+                    const SizedBox(height: AppSpacing.lg),
+                    actions!,
+                  ],
                 ],
-              ],
+              ),
             ),
           ),
         ),
       ),
+    );
+  }
+}
+
+class AppEditPanelHeader extends StatelessWidget {
+  const AppEditPanelHeader({
+    super.key,
+    this.iconKey,
+    this.icon,
+    this.iconWidget,
+    required this.title,
+    this.subtitle,
+    this.accentColor,
+    this.titleColor,
+    this.maxLines = 2,
+  }) : assert(icon != null || iconWidget != null);
+
+  final Key? iconKey;
+  final IconData? icon;
+  final Widget? iconWidget;
+  final String title;
+  final String? subtitle;
+  final Color? accentColor;
+  final Color? titleColor;
+  final int maxLines;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final cs = theme.colorScheme;
+    final accent = accentColor ?? cs.primary;
+    final subtitleText = subtitle;
+    return Row(
+      children: [
+        Container(
+          width: 40,
+          height: 40,
+          decoration: BoxDecoration(
+            color: accent.withValues(alpha: 0.14),
+            borderRadius: BorderRadius.circular(
+              AppDesignTokens.of(context).radiusSmall,
+            ),
+          ),
+          child: iconWidget == null
+              ? Icon(
+                  icon,
+                  key: iconKey,
+                  color: accent,
+                  size: AppDesignTokens.opticalIconSize(icon, 22),
+                )
+              : Center(
+                  key: iconKey,
+                  child: IconTheme.merge(
+                    data: IconThemeData(color: accent, size: 22),
+                    child: iconWidget!,
+                  ),
+                ),
+        ),
+        const SizedBox(width: AppSpacing.sm),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                title,
+                maxLines: maxLines,
+                overflow: TextOverflow.ellipsis,
+                style: theme.textTheme.titleMedium?.copyWith(
+                  color: titleColor,
+                  fontWeight: FontWeight.w800,
+                ),
+              ),
+              if (subtitleText != null && subtitleText.isNotEmpty)
+                Text(
+                  subtitleText,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: cs.onSurfaceVariant,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+            ],
+          ),
+        ),
+      ],
     );
   }
 }

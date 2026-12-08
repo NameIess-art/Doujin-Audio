@@ -1,4 +1,6 @@
 import 'package:doujin_audio/app/theme/app_design_tokens.dart';
+import 'package:doujin_audio/core/app_language.dart';
+import 'package:doujin_audio/core/widgets/app_buttons.dart';
 import 'package:doujin_audio/core/widgets/app_edit_panel.dart';
 import 'package:doujin_audio/core/widgets/app_entry_ink_well.dart';
 import 'package:doujin_audio/core/widgets/app_dialog.dart';
@@ -4280,18 +4282,19 @@ void main() {
         );
 
         Offset translation(int index) => tester
-            .widget<FractionalTranslation>(
+            .widget<AppSlideTransition>(
               find
                   .descendant(
                     of: find.descendant(
                       of: stack,
                       matching: find.byKey(ValueKey('app_indexed_page_$index')),
                     ),
-                    matching: find.byType(FractionalTranslation),
+                    matching: find.byType(AppSlideTransition),
                   )
                   .first,
             )
-            .translation;
+            .position
+            .value;
 
         bool excludesSemantics(Finder page) {
           var excluding = false;
@@ -15846,6 +15849,89 @@ void main() {
   }
 
   testWidgets(
+    'Windows playlist header shows pause all and resume last session hover names',
+    (tester) async {
+      final harness = await _pumpSubtitleDetail(
+        tester: tester,
+        subtitleTrack: SubtitleTrack(sourcePath: 'empty.srt', cues: const []),
+        initialPosition: Duration.zero,
+        physicalSize: const Size(3840, 2400),
+        openDetail: false,
+      );
+      await harness.fixture.languageProvider.setLanguage(AppLanguage.zh);
+      final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+      await mouse.addPointer(location: Offset.zero);
+      addTearDown(mouse.removePointer);
+      for (final playing in [false, true, false]) {
+        harness.session.setOptimisticState(playing: playing);
+        harness.fixture.playback.publishSessionState(harness.session.id);
+        await pumpFiniteTransitions(tester);
+        final button = find.byKey(ValueKey<String>(
+          playing ? 'playlist_pause_all_button' : 'playlist_resume_last_button',
+        ));
+        final label = playing ? '全部暂停' : '恢复上次会话';
+        expect(tester.widget<IconButton>(button).tooltip, label);
+        await mouse.moveTo(tester.getCenter(button));
+        await tester.pump(const Duration(seconds: 1));
+        await pumpFiniteTransitions(tester);
+        expect(find.text(label), findsOneWidget);
+        await mouse.moveTo(Offset.zero);
+        await pumpFiniteTransitions(tester);
+        await tester.pump(const Duration(milliseconds: 500));
+        expect(find.text(label), findsNothing);
+      }
+    },
+    variant: kWindowsPlatform,
+  );
+
+  testWidgets(
+    'Windows detail and playlist playback buttons do not show hover names',
+    (tester) async {
+      await _pumpSubtitleDetail(
+        tester: tester,
+        subtitleTrack: SubtitleTrack(sourcePath: 'empty.srt', cues: const []),
+        initialPosition: Duration.zero,
+        physicalSize: const Size(3840, 2400),
+      );
+      final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+      await mouse.addPointer(location: Offset.zero);
+      addTearDown(mouse.removePointer);
+
+      Future<void> expectNoHoverName(Finder button) async {
+        final label = tester.widget<IconButton>(button).tooltip!;
+        await mouse.moveTo(tester.getCenter(button));
+        await tester.pump(const Duration(seconds: 1));
+        await tester.pumpAndSettle();
+        expect(find.text(label), findsNothing);
+        expect(TooltipVisibility.of(tester.element(button)), isFalse);
+        await mouse.moveTo(Offset.zero);
+        await tester.pumpAndSettle();
+      }
+
+      final transportButtons = find.descendant(
+        of: find.byType(PrimaryPlaybackControls),
+        matching: find.byType(IconButton),
+      );
+      expect(transportButtons, findsNWidgets(5));
+      for (var index = 0; index < 5; index++) {
+        await expectNoHoverName(transportButtons.at(index));
+      }
+      await tester.tap(find.byKey(const ValueKey('session_detail_close_button')));
+      await tester.pumpAndSettle();
+      final rowPlayback = find.descendant(
+        of: find.byType(SessionListCard).first,
+        matching: find.byType(AppPlaybackTooltip),
+      );
+      expect(rowPlayback, findsOneWidget);
+      await expectNoHoverName(
+        find.descendant(of: rowPlayback, matching: find.byType(IconButton)),
+      );
+      expect(tester.takeException(), isNull);
+    },
+    variant: kWindowsPlatform,
+  );
+
+  testWidgets(
     'landscape session detail keeps the transport beside the feature panel',
     (tester) async {
       final themeProvider = ThemeProvider(
@@ -16346,15 +16432,40 @@ void main() {
       expect(tester.getCenter(toggleButton), toggleCenter);
 
       for (final (button, label) in [
-        (toggleButton, 'expand'),
-        (volumeButton, 'volume'),
+        (toggleButton, fixture.languageProvider.tr('expand')),
+        (
+          find.byKey(const ValueKey('session_loop_button_anchor')),
+          '${fixture.languageProvider.tr('loop_mode_title')}: '
+              '${fixture.languageProvider.tr('single_loop')}',
+        ),
+        (volumeButton, fixture.languageProvider.tr('volume')),
       ]) {
         final center = tester.getCenter(button);
         await mouse.moveTo(center);
         await tester.pump(const Duration(milliseconds: 650));
         await tester.pumpAndSettle();
-        final tooltip = find.text(fixture.languageProvider.tr(label));
+        final tooltip = find.text(label);
         expect(tooltip, findsOneWidget);
+        if (defaultTargetPlatform == TargetPlatform.windows) {
+          final context = tester.element(button);
+          final theme = Theme.of(context);
+          final tooltipTheme = TooltipTheme.of(context);
+          final surface = tester.widget<DecoratedBox>(
+            find.ancestor(of: tooltip, matching: find.byType(DecoratedBox)).first,
+          );
+          final decoration = surface.decoration as BoxDecoration;
+          expect(decoration.color, appFloatingSurfaceColor(theme.colorScheme));
+          expect(decoration, tooltipTheme.decoration);
+          expect(
+            decoration.borderRadius,
+            BorderRadius.circular(AppDesignTokens.of(context).radiusSmall),
+          );
+          expect(tester.widget<Text>(tooltip).style, tooltipTheme.textStyle);
+          expect(
+            tester.getRect(tooltip).right,
+            lessThanOrEqualTo(tester.getRect(button).left),
+          );
+        }
 
         final tooltipCenter = tester.getCenter(tooltip);
         await mouse.moveTo(tooltipCenter);

@@ -1651,6 +1651,13 @@ class WindowsPlaybackBridge
     });
   }
 
+  @override
+  Future<NativeResult<void>> updateArtwork(
+    String sessionId, {
+    required String path,
+    Uri? artUri,
+  }) async => const NativeSuccess<void>();
+
   Future<void> _updateQueue(
     _WindowsPlaybackSession session,
     List<Map<String, Object?>> queue, {

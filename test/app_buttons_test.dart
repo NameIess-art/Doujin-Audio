@@ -9,8 +9,55 @@ import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'support/test_helpers.dart';
 
 void main() {
+  testWidgets(
+    'playback buttons hide Windows hover names and retain accessible actions',
+    (tester) async {
+      final provider = ThemeProvider(loadPersistedState: false);
+      addTearDown(provider.dispose);
+      final semantics = tester.ensureSemantics();
+      var taps = 0;
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: provider.lightTheme,
+          home: Scaffold(
+            body: Center(
+              child: AppPlaybackTooltip(
+                message: 'Play',
+                child: IconButton(
+                  tooltip: 'Play',
+                  icon: const Icon(Icons.play_arrow_rounded),
+                  onPressed: () => taps++,
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+      await mouse.addPointer(location: Offset.zero);
+      await mouse.moveTo(tester.getCenter(find.byType(IconButton)));
+      await tester.pump(const Duration(seconds: 1));
+      await tester.pumpAndSettle();
+      final isWindows = Theme.of(
+        tester.element(find.byType(IconButton)),
+      ).platform == TargetPlatform.windows;
+      expect(find.text('Play'), isWindows ? findsNothing : findsOneWidget);
+      final node = tester.getSemantics(find.byType(AppPlaybackTooltip));
+      final semanticsData = node.getSemanticsData();
+      semantics.dispose();
+      expect(isWindows ? semanticsData.label : semanticsData.tooltip, 'Play');
+      await tester.tap(find.byType(IconButton));
+      await tester.pumpAndSettle();
+      expect(taps, 1);
+      await mouse.removePointer();
+      await tester.pumpAndSettle();
+    },
+    variant: kBothPlatforms,
+  );
+
   testWidgets('Android buttons show feedback for a quick tap in a scroll view', (
     tester,
   ) async {
@@ -1061,6 +1108,8 @@ void main() {
       );
       final restBg1 = _surfaceColor(tester, chip1);
       final restBorder1 = _surfaceBorderColor(tester, chip1);
+      expect(restBg1, appChipUnselectedFill(cs));
+      expect(restBorder1, isNull);
 
       final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
       await mouse.addPointer(location: Offset.zero);
@@ -1075,6 +1124,9 @@ void main() {
 
       final restBg0 = _surfaceColor(tester, chip0);
       final restBorder0 = _surfaceBorderColor(tester, chip0);
+      expect(restBg0, appChipSelectedFill(cs));
+      expect(restBorder0, isNotNull);
+      expect(_glyphColor(tester, find.text('Opt 0')), cs.primary);
       await mouse.moveTo(tester.getCenter(chip0));
       await tester.pumpAndSettle();
       expect(_surfaceColor(tester, chip0), isNot(equals(restBg0)));

@@ -1107,6 +1107,54 @@ void main() {
       expect(native.startPositions.last, const Duration(seconds: 10));
     },
   );
+
+  test(
+    'Android pushes asynchronously resolved cover artwork to native playback and deduplicates unchanged updates',
+    () async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.android;
+      addTearDown(() => debugDefaultTargetPlatformOverride = null);
+
+      final coverCompleter = Completer<String?>();
+      catalog.pendingCoverFuture = () async {
+        final path = await coverCompleter.future;
+        catalog.resolvedCoverPath = path;
+        return path;
+      };
+      final track = catalog.tracks.first;
+
+      expect(await playback.playDirect([track]), isTrue);
+      expect(native.artworkUpdates, isEmpty);
+
+      coverCompleter.complete('/cache/cover_1.webp');
+      await Future<void>.delayed(Duration.zero);
+      await Future<void>.delayed(Duration.zero);
+
+      expect(native.artworkUpdates, hasLength(1));
+      expect(
+        native.artworkUpdates.single.artUri,
+        Uri.file('/cache/cover_1.webp'),
+      );
+
+      // Repeated sync with the same resolved cover is a no-op.
+      commands.syncNativePlaybackArtwork();
+      expect(native.artworkUpdates, hasLength(1));
+
+      // Changing the cover triggers one new native artwork update.
+      catalog.resolvedCoverPath = '/cache/cover_2.webp';
+      commands.syncNativePlaybackArtwork();
+      expect(native.artworkUpdates, hasLength(2));
+      expect(
+        native.artworkUpdates.last.artUri,
+        Uri.file('/cache/cover_2.webp'),
+      );
+
+      // Windows skips native artwork sync because it uses NotificationFacade.
+      debugDefaultTargetPlatformOverride = TargetPlatform.windows;
+      catalog.resolvedCoverPath = '/cache/cover_3.webp';
+      commands.syncNativePlaybackArtwork();
+      expect(native.artworkUpdates, hasLength(2));
+    },
+  );
 }
 
 class _Persistence extends Fake implements PlaybackPersistenceRepository {
@@ -1139,6 +1187,8 @@ class _Catalog implements PlaybackLibraryCatalog {
   int coverReads = 0;
   int groupReads = 0;
   int coverGenerationValue = 0;
+  String? resolvedCoverPath;
+  Future<String?> Function()? pendingCoverFuture;
   void Function()? onCoverRead;
   @override
   int get structureRevision => 0;
@@ -1169,14 +1219,14 @@ class _Catalog implements PlaybackLibraryCatalog {
   }) {
     coverReads++;
     onCoverRead?.call();
-    return null;
+    return resolvedCoverPath;
   }
 
   @override
   Future<String?> playbackCoverPathFutureForTrack(
     MusicTrack? track, {
     String? trackPath,
-  }) async => null;
+  }) async => pendingCoverFuture?.call();
 }
 
 class _Native extends NativePlaybackRepository {
@@ -1202,6 +1252,7 @@ class _Native extends NativePlaybackRepository {
   final played = <String>[];
   final paused = <String>[];
   final queueUpdates = <String>[];
+  final artworkUpdates = <({String sessionId, String path, Uri? artUri})>[];
   final _paths = <String, String>{};
   int lastQueueRevision = 0;
   int repeatUpdates = 0;
@@ -1317,6 +1368,16 @@ class _Native extends NativePlaybackRepository {
     queueUpdates.add(sessionId);
     lastQueueRevision = queueRevision;
     return NativeSuccess(_snapshot(sessionId, playing: true));
+  }
+
+  @override
+  Future<NativeResult<void>> updateArtwork(
+    String sessionId, {
+    required String path,
+    Uri? artUri,
+  }) async {
+    artworkUpdates.add((sessionId: sessionId, path: path, artUri: artUri));
+    return const NativeSuccess<void>();
   }
 
   @override

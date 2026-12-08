@@ -50,6 +50,51 @@ Color appOverlayBorderColor(
   return colors.outlineVariant.withValues(alpha: alpha);
 }
 
+/// Shared two-layer shadow for centered dialogs, edit panels, and modal overlays.
+List<BoxShadow> appOverlayBoxShadows(ColorScheme colors) => [
+  BoxShadow(
+    color: colors.shadow.withValues(alpha: 0.24),
+    blurRadius: 38,
+    offset: const Offset(0, 22),
+  ),
+  BoxShadow(
+    color: colors.shadow.withValues(alpha: 0.08),
+    blurRadius: 14,
+    offset: const Offset(0, 6),
+  ),
+];
+
+TooltipThemeData appTooltipTheme({
+  required TooltipThemeData base,
+  required ColorScheme colorScheme,
+  required TextTheme textTheme,
+  required AppDesignTokens tokens,
+  required TargetPlatform platform,
+}) {
+  if (platform != TargetPlatform.windows) return base;
+  return base.copyWith(
+    decoration: BoxDecoration(
+      color: appFloatingSurfaceColor(colorScheme),
+      borderRadius: BorderRadius.circular(tokens.radiusSmall),
+      border: Border.all(
+        color: appOverlayBorderColor(colorScheme, tokens, elevated: true),
+      ),
+      boxShadow: [
+        BoxShadow(
+          color: colorScheme.shadow.withValues(alpha: 0.14),
+          blurRadius: 12,
+          offset: const Offset(0, 4),
+        ),
+      ],
+    ),
+    textStyle: textTheme.labelMedium?.copyWith(color: colorScheme.onSurface),
+    padding: EdgeInsets.symmetric(
+      horizontal: tokens.spaceSm,
+      vertical: tokens.spaceXs,
+    ),
+  );
+}
+
 class AppSpacing {
   AppSpacing._();
 

@@ -3,12 +3,14 @@ import 'dart:io';
 import 'dart:ui' as ui;
 
 import 'package:doujin_audio/app/theme/app_design_tokens.dart';
+import 'package:doujin_audio/app/theme/app_styles.dart';
 import 'package:doujin_audio/app/theme/theme_provider.dart';
 import 'package:doujin_audio/core/ui/ui_interaction_coordinator.dart';
 import 'package:doujin_audio/features/player/presentation/playlist/session_detail_theme.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'support/test_helpers.dart';
 
 const _probeKey = ValueKey('theme-probe');
 
@@ -208,6 +210,18 @@ void main() {
           );
           expect(theme.scaffoldBackgroundColor, scheme.surface);
           expect(theme.sliderTheme.activeTrackColor, scheme.primary);
+          if (defaultTargetPlatform == TargetPlatform.windows) {
+            final tooltip = theme.tooltipTheme;
+            final decoration = tooltip.decoration as BoxDecoration;
+            expect(decoration.color, appFloatingSurfaceColor(scheme));
+            expect(tooltip.textStyle!.color, scheme.onSurface);
+            expect(
+              decoration.borderRadius,
+              BorderRadius.circular(
+                theme.extension<AppDesignTokens>()!.radiusSmall,
+              ),
+            );
+          }
           final border = theme.inputDecorationTheme.focusedBorder!;
           expect(border.borderSide.color, scheme.primary);
           expect(border.borderSide.width, 1.4);
@@ -234,6 +248,7 @@ void main() {
           }
         }
       },
+      variant: kBothPlatforms,
     );
   }
 

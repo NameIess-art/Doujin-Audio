@@ -1150,10 +1150,11 @@ class _SessionVideoFullscreenPageState
       _clearSkipTarget();
       _coverFuture = library.playbackCoverPathFutureForTrack(track);
     }
-    final baseControlTheme = ref.read(themeProviderInstanceProvider).darkTheme;
-    final controlsLabel = ref
-        .read(appLanguageProviderInstanceProvider)
-        .tr('video_controls');
+    final languageProvider = ref.read(appLanguageProviderInstanceProvider);
+    final baseControlTheme = ref
+        .read(themeProviderInstanceProvider)
+        .darkThemeFor(locale: languageProvider.locale);
+    final controlsLabel = languageProvider.tr('video_controls');
 
     return Theme(
       data: baseControlTheme,
@@ -1775,61 +1776,64 @@ class _SessionVideoFullscreenPageState
                                             primaryColor,
                                             enabled: true,
                                           ),
-                                      child: IconButton(
-                                        key: const ValueKey<String>(
-                                          'fullscreen_video_play_pause',
-                                        ),
-                                        tooltip: playing
-                                            ? i18n.tr('pause')
-                                            : i18n.tr('play'),
-                                        onPressed: () {
-                                          _showControls();
-                                          unawaited(
-                                            AppInteractionFeedback.trigger(
-                                              AppInteractionFeedbackType
-                                                  .confirmation,
-                                            ),
-                                          );
-                                          unawaited(
-                                            _playback.toggleSessionPlayPause(
-                                              widget.sessionId,
-                                            ),
-                                          );
-                                        },
-                                        style: appTransportIconButtonStyle(
-                                          IconButton.styleFrom(
-                                            fixedSize: const Size(48, 48),
-                                            minimumSize: const Size(48, 48),
-                                            foregroundColor: onPrimaryColor,
-                                            shape: const CircleBorder(),
-                                            padding: EdgeInsets.zero,
+                                      child: AppPlaybackTooltip(
+                                        message: i18n.tr(playing ? 'pause' : 'play'),
+                                        child: IconButton(
+                                          key: const ValueKey<String>(
+                                            'fullscreen_video_play_pause',
                                           ),
-                                        ),
-                                        iconSize: 30,
-                                        constraints:
-                                            const BoxConstraints.tightFor(
-                                              width: 48,
-                                              height: 48,
-                                            ),
-                                        icon: loading && playing
-                                            ? SizedBox(
-                                                width: 20,
-                                                height: 20,
-                                                child:
-                                                    CircularProgressIndicator(
-                                                      strokeWidth: 3,
-                                                      color: onPrimaryColor,
-                                                    ),
-                                              )
-                                            : AppPlaybackIconTransition(
-                                                child: Icon(
-                                                  playing
-                                                      ? Icons.pause_rounded
-                                                      : Icons
-                                                            .play_arrow_rounded,
-                                                  key: ValueKey<bool>(playing),
-                                                ),
+                                          tooltip: playing
+                                              ? i18n.tr('pause')
+                                              : i18n.tr('play'),
+                                          onPressed: () {
+                                            _showControls();
+                                            unawaited(
+                                              AppInteractionFeedback.trigger(
+                                                AppInteractionFeedbackType
+                                                    .confirmation,
                                               ),
+                                            );
+                                            unawaited(
+                                              _playback.toggleSessionPlayPause(
+                                                widget.sessionId,
+                                              ),
+                                            );
+                                          },
+                                          style: appTransportIconButtonStyle(
+                                            IconButton.styleFrom(
+                                              fixedSize: const Size(48, 48),
+                                              minimumSize: const Size(48, 48),
+                                              foregroundColor: onPrimaryColor,
+                                              shape: const CircleBorder(),
+                                              padding: EdgeInsets.zero,
+                                            ),
+                                          ),
+                                          iconSize: 30,
+                                          constraints:
+                                              const BoxConstraints.tightFor(
+                                                width: 48,
+                                                height: 48,
+                                              ),
+                                          icon: loading && playing
+                                              ? SizedBox(
+                                                  width: 20,
+                                                  height: 20,
+                                                  child:
+                                                      CircularProgressIndicator(
+                                                        strokeWidth: 3,
+                                                        color: onPrimaryColor,
+                                                      ),
+                                                )
+                                              : AppPlaybackIconTransition(
+                                                  child: Icon(
+                                                    playing
+                                                        ? Icons.pause_rounded
+                                                        : Icons
+                                                              .play_arrow_rounded,
+                                                    key: ValueKey<bool>(playing),
+                                                  ),
+                                                ),
+                                        ),
                                       ),
                                     ),
                                     const SizedBox(width: 4),

@@ -90,9 +90,8 @@ class _SubtitleWindowSettingsSheetState
   }
 
   static const double _previewHeight = 136;
-  static const double _previewTopInset = 8;
-  static const double _previewSideInset = 24;
-  static const double _previewBottomGap = 20;
+  static const double _previewSideInset = 20;
+  static const double _previewBottomGap = 16;
 
   @override
   Widget build(BuildContext context) {
@@ -152,6 +151,7 @@ class _SubtitleWindowSettingsSheetState
                   key: ValueKey(selectedFamily),
                   initialValue: selectedFamily,
                   expandWidth: true,
+                  blurBackground: false,
                   decoration: InputDecoration(
                     labelText: i18n.tr('font_setting'),
                     contentPadding: const EdgeInsets.symmetric(
@@ -361,7 +361,7 @@ class _SubtitleWindowSettingsSheetState
             !constraints.hasBoundedHeight || constraints.maxHeight >= 420;
         if (!pinPreview) {
           return SingleChildScrollView(
-            padding: const EdgeInsets.fromLTRB(24, 8, 24, 32),
+            padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
             child: Column(
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -380,7 +380,7 @@ class _SubtitleWindowSettingsSheetState
             Padding(
               padding: const EdgeInsets.fromLTRB(
                 _previewSideInset,
-                _previewTopInset,
+                0,
                 _previewSideInset,
                 16,
               ),
@@ -388,7 +388,7 @@ class _SubtitleWindowSettingsSheetState
             ),
             Flexible(
               child: SingleChildScrollView(
-                padding: const EdgeInsets.fromLTRB(24, 4, 24, 32),
+                padding: const EdgeInsets.fromLTRB(20, 4, 20, 20),
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -401,11 +401,12 @@ class _SubtitleWindowSettingsSheetState
       },
     );
     return SafeArea(
+      top: false,
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
           Padding(
-            padding: AppBottomSheet.contentPadding,
+            padding: AppBottomSheet.headerPadding,
             child: AppBottomSheetHeader(
               icon: Icons.subtitles_rounded,
               title: i18n.tr('subtitle_window_settings'),

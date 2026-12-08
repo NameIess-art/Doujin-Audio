@@ -20,6 +20,20 @@ class MarqueePauseScope extends StatefulWidget {
   final Widget child;
   final bool hoverToRun;
 
+  static final ValueNotifier<int> _hoverLockCount = ValueNotifier<int>(0);
+
+  /// Freezes hover-driven marquee layout swaps while an inline context menu is
+  /// open so entering/leaving the card does not unmount the menu's trigger.
+  static VoidCallback holdHoverTransitions() {
+    _hoverLockCount.value++;
+    var released = false;
+    return () {
+      if (released) return;
+      released = true;
+      if (_hoverLockCount.value > 0) _hoverLockCount.value--;
+    };
+  }
+
   static bool isPausedOf(BuildContext context) =>
       context
           .dependOnInheritedWidgetOfExactType<_MarqueePauseScope>()
@@ -33,6 +47,9 @@ class MarqueePauseScope extends StatefulWidget {
 class _MarqueePauseScopeState extends State<MarqueePauseScope> {
   bool _hovered = false;
   bool _pointerInside = false;
+  bool _pointerDown = false;
+  bool _hoverActivatedThisFrame = false;
+  bool _waitingForHoverUnlock = false;
   ValueListenable<bool>? _scrollActivity;
 
   @override
@@ -45,7 +62,9 @@ class _MarqueePauseScopeState extends State<MarqueePauseScope> {
   void didUpdateWidget(covariant MarqueePauseScope oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (widget.hoverToRun != oldWidget.hoverToRun) {
-      _pointerInside = _hovered = false;
+      _stopWaitingForHoverUnlock();
+      _pointerInside = _hovered = _pointerDown = _hoverActivatedThisFrame =
+          false;
       _bindScrollActivity();
     }
   }
@@ -62,16 +81,43 @@ class _MarqueePauseScopeState extends State<MarqueePauseScope> {
     _syncHover();
   }
 
+  void _stopWaitingForHoverUnlock() {
+    if (!_waitingForHoverUnlock) return;
+    _waitingForHoverUnlock = false;
+    MarqueePauseScope._hoverLockCount.removeListener(_handleHoverLockChanged);
+  }
+
+  void _handleHoverLockChanged() {
+    if (MarqueePauseScope._hoverLockCount.value > 0) return;
+    _stopWaitingForHoverUnlock();
+    if (mounted) _syncHover();
+  }
+
   void _syncHover() {
     // Wheel scrolling moves cards beneath a stationary pointer. Keep the
     // existing text tree until idle instead of mounting horizontal viewports
     // for every card the pointer crosses; their tickers already pause on scroll.
+    // Also freeze layout swaps while a pointer press or context menu is active
+    // so direct clicks and menu navigation never remount the menu trigger.
     if (!widget.hoverToRun ||
         (_scrollActivity?.value ?? false) ||
+        (_pointerInside && _pointerDown && !_hovered) ||
         _hovered == _pointerInside) {
       return;
     }
-    setState(() => _hovered = _pointerInside);
+    if (MarqueePauseScope._hoverLockCount.value > 0) {
+      if (!_waitingForHoverUnlock) {
+        _waitingForHoverUnlock = true;
+        MarqueePauseScope._hoverLockCount.addListener(_handleHoverLockChanged);
+      }
+      return;
+    }
+    _stopWaitingForHoverUnlock();
+    final activating = !_hovered && _pointerInside;
+    setState(() {
+      _hovered = _pointerInside;
+      _hoverActivatedThisFrame = activating;
+    });
   }
 
   void _setPointerInside(bool value) {
@@ -79,14 +125,39 @@ class _MarqueePauseScopeState extends State<MarqueePauseScope> {
     _syncHover();
   }
 
+  void _handlePointerDown(PointerDownEvent _) {
+    _pointerDown = true;
+    // Pointer enter runs in MouseTracker right before Listener.onPointerDown
+    // within the same event dispatch. Undo a pending idle->hovered flip before
+    // the frame builds so nested recognizers stay mounted for this press.
+    if (_hoverActivatedThisFrame && _hovered) {
+      setState(() {
+        _hovered = false;
+        _hoverActivatedThisFrame = false;
+      });
+    }
+  }
+
+  void _handlePointerReleased() {
+    if (!_pointerDown) return;
+    _pointerDown = false;
+    // GestureArena resolves secondary tap right after Listener.onPointerUp.
+    // Sync hover in a microtask so an opening context menu can hold the lock.
+    scheduleMicrotask(() {
+      if (mounted) _syncHover();
+    });
+  }
+
   @override
   void dispose() {
+    _stopWaitingForHoverUnlock();
     _scrollActivity?.removeListener(_syncHover);
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
+    _hoverActivatedThisFrame = false;
     final parentScope = context
         .dependOnInheritedWidgetOfExactType<_MarqueePauseScope>();
     final child = _MarqueePauseScope(
@@ -101,7 +172,13 @@ class _MarqueePauseScopeState extends State<MarqueePauseScope> {
         ? MouseRegion(
             onEnter: (_) => _setPointerInside(true),
             onExit: (_) => _setPointerInside(false),
-            child: child,
+            child: Listener(
+              behavior: HitTestBehavior.translucent,
+              onPointerDown: _handlePointerDown,
+              onPointerUp: (_) => _handlePointerReleased(),
+              onPointerCancel: (_) => _handlePointerReleased(),
+              child: child,
+            ),
           )
         : child;
   }
@@ -131,7 +208,6 @@ class MarqueeText extends StatefulWidget {
     this.edgePadding = 8.0,
     this.forceMarquee = false,
     this.animateOnAndroid = false,
-    this.keepLayoutWhilePaused = false,
     this.child,
   });
 
@@ -142,7 +218,6 @@ class MarqueeText extends StatefulWidget {
   final double edgePadding;
   final bool forceMarquee;
   final bool animateOnAndroid;
-  final bool keepLayoutWhilePaused;
   final Widget? child;
 
   @override
@@ -444,8 +519,7 @@ class _MarqueeTextState extends State<MarqueeText>
       _needsDependencySync = false;
       _syncDependencies();
     }
-    if (_usesStaticAndroidText ||
-        (_pausedHoverScope && !widget.keepLayoutWhilePaused)) {
+    if (_usesStaticAndroidText || _pausedHoverScope) {
       return widget.child ??
           Text(
             widget.text,

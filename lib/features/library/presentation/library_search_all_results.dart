@@ -407,7 +407,7 @@ class _LibrarySearchAllResultsState
       final highlightQuery = searchElementHighlight(
         _visibleSearchKey?.$3 ?? '',
       );
-      Widget buildSearchItem(int itemIndex) {
+      Widget buildSearchItem(int itemIndex, {double? gridContentWidth}) {
         final item = visibleItems[itemIndex];
         final node = item.node;
         final isRoot = item.depth == 0;
@@ -427,6 +427,7 @@ class _LibrarySearchAllResultsState
                   displayMode: useMasonryGrid
                       ? WorkLibraryDisplayMode.grid
                       : WorkLibraryDisplayMode.list,
+                  gridContentWidth: gridContentWidth,
                   initiallyExpanded:
                       node is FolderNode &&
                       result.expandedFolderPaths.contains(
@@ -463,6 +464,14 @@ class _LibrarySearchAllResultsState
                       LibraryLikeCardMetrics.listHorizontalPadding * 2,
                 ),
               );
+              final gridCardWidth = responsiveLibraryGridCardWidth(
+                constraints.maxWidth,
+                columnCount: columnCount,
+              );
+              final gridContentWidth = math.max(
+                1.0,
+                gridCardWidth - LibraryLikeCardMetrics.coverDistance * 2,
+              );
               _layoutColumns = columnCount;
               return CustomScrollView(
                 key: const ValueKey<String>('library_search_results_all'),
@@ -480,8 +489,12 @@ class _LibrarySearchAllResultsState
                     sliver: SliverMasonryGrid.builder(
                       crossAxisCount: columnCount,
                       layoutKey: visibleItems,
+                      addAutomaticKeepAlives: false,
                       itemCount: visibleItems.length,
-                      itemBuilder: (context, index) => buildSearchItem(index),
+                      itemBuilder: (context, index) => buildSearchItem(
+                        index,
+                        gridContentWidth: gridContentWidth,
+                      ),
                     ),
                   ),
                 ],
@@ -529,6 +542,7 @@ class _LibrarySearchAllResultsState
               ),
               cacheExtent: 320,
               physics: widget.physics,
+              addAutomaticKeepAlives: false,
               addRepaintBoundaries: columnCount == 1,
               itemCount: itemCount,
               rowOffsets: offsets,

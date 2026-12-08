@@ -394,6 +394,12 @@ abstract interface class NativePlaybackBridgeBase {
     bool shuffle = false,
   });
 
+  Future<NativeResult<void>> updateArtwork(
+    String sessionId, {
+    required String path,
+    Uri? artUri,
+  });
+
   Future<NativeResult<NativePlaybackSnapshot>> setFadeMultiplier(
     String sessionId,
     double multiplier,
@@ -849,6 +855,17 @@ class NativePlaybackBridge
     'repeatOne': repeatOne,
     'repeatAll': repeatAll,
     'shuffle': shuffle,
+  });
+
+  @override
+  Future<NativeResult<void>> updateArtwork(
+    String sessionId, {
+    required String path,
+    Uri? artUri,
+  }) => _invokeVoid(NativePlaybackMethod.updateArtwork, {
+    'sessionId': sessionId,
+    'path': path,
+    'artUri': artUri?.toString(),
   });
 
   @override

@@ -446,6 +446,7 @@ class _SettingsCategoryPageState extends ConsumerState<_SettingsCategoryPage> {
   final ScrollController _scrollController = WindowsSmoothScrollController();
   final Map<int, GlobalKey> _sectionTitleKeys = <int, GlobalKey>{};
   final _sectionTitleLayerKey = GlobalKey();
+  final BackdropKey _sectionTitleBackdropKey = BackdropKey();
 
   @override
   void dispose() {
@@ -460,26 +461,28 @@ class _SettingsCategoryPageState extends ConsumerState<_SettingsCategoryPage> {
     final cs = Theme.of(context).colorScheme;
     final contentTopInset = AppPageHeaderMetrics.contentTopInset(context);
 
-    return Scaffold(
-      backgroundColor: cs.surface,
-      body: PageHeaderInset(
-        topInset: contentTopInset,
-        child: Stack(
-          children: [
-            AppPageContentTransition(child: Consumer(builder: _buildContent)),
-            Positioned(
-              top: 0,
-              left: 0,
-              right: 0,
-              child: TopPageHeader(
-                icon: widget.category.icon,
-                title: i18n.tr(
-                  widget.category.labelKeyFor(defaultTargetPlatform),
+    return ScrollActivityGate(
+      child: Scaffold(
+        backgroundColor: cs.surface,
+        body: PageHeaderInset(
+          topInset: contentTopInset,
+          child: Stack(
+            children: [
+              AppPageContentTransition(child: Consumer(builder: _buildContent)),
+              Positioned(
+                top: 0,
+                left: 0,
+                right: 0,
+                child: TopPageHeader(
+                  icon: widget.category.icon,
+                  title: i18n.tr(
+                    widget.category.labelKeyFor(defaultTargetPlatform),
+                  ),
+                  leading: const AppHeaderBackButton(),
                 ),
-                leading: const AppHeaderBackButton(),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );
@@ -528,6 +531,15 @@ class _SettingsCategoryPageState extends ConsumerState<_SettingsCategoryPage> {
           ),
         );
       }
+      final titleLayer = Flow(
+        key: _sectionTitleLayerKey,
+        delegate: _SettingsSectionTitleLayout(
+          _sectionTitleLayerKey,
+          titleKeys,
+          _scrollController,
+        ),
+        children: titles,
+      );
       return Stack(
         fit: StackFit.expand,
         children: [
@@ -572,15 +584,12 @@ class _SettingsCategoryPageState extends ConsumerState<_SettingsCategoryPage> {
                 ),
                 child: IgnorePointer(
                   child: ExcludeSemantics(
-                    child: Flow(
-                      key: _sectionTitleLayerKey,
-                      delegate: _SettingsSectionTitleLayout(
-                        _sectionTitleLayerKey,
-                        titleKeys,
-                        _scrollController,
-                      ),
-                      children: titles,
-                    ),
+                    child: defaultTargetPlatform == TargetPlatform.android
+                        ? titleLayer
+                        : BackdropGroup(
+                            backdropKey: _sectionTitleBackdropKey,
+                            child: titleLayer,
+                          ),
                   ),
                 ),
               ),

@@ -9,6 +9,80 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  testWidgets(
+    'cover gradient has no bright bottom seam at fractional pixels',
+    (tester) async {
+      final scroll = ScrollController();
+      addTearDown(scroll.dispose);
+      final capture = GlobalKey();
+      for (final dpr in [1.0, 1.25, 1.5, 2.0]) {
+        setTestViewport(tester, const Size(400, 400), dpr: dpr);
+        await tester.pumpWidget(
+          MaterialApp(
+            home: RepaintBoundary(
+              key: capture,
+              child: Scaffold(
+                backgroundColor: const Color(0xff111111),
+                body: CustomScrollView(
+                  controller: scroll,
+                  slivers: [
+                    SliverPersistentHeader(
+                      pinned: true,
+                      delegate: WorkDetailHeaderDelegate(
+                        topSafeArea: 0,
+                        coverMaxHeight: 240.6,
+                        coverMinHeight: 120.3,
+                        rjBarHeight: 40,
+                        title: '',
+                        rjCode: '',
+                        circleName: '',
+                        coverWidget: const ColoredBox(color: Colors.white),
+                        accentColor: Colors.pink,
+                        surfaceColor: const Color(0xff111111),
+                        onCopyMetadata: (_) {},
+                      ),
+                    ),
+                    const SliverToBoxAdapter(child: SizedBox(height: 800)),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        );
+        for (final offset in [0.0, 0.2, 0.4, 1.0, 59.25, 120.3, 140.0]) {
+          scroll.jumpTo(offset);
+          await tester.pumpAndSettle();
+          final bottom = tester
+              .getRect(find.byKey(const ValueKey('work_detail_cover_bounds')))
+              .bottom;
+          await tester.runAsync(() async {
+            final boundary = tester.renderObject<RenderRepaintBoundary>(
+              find.byKey(capture),
+            );
+            final image = await boundary.toImage(pixelRatio: dpr);
+            try {
+              final bytes = (await image.toByteData())!;
+              int redAt(int y) =>
+                  bytes.getUint8((y * image.width + image.width ~/ 2) * 4);
+              final lastRow = (bottom * dpr).ceil() - 1;
+              for (var row = lastRow - 2; row <= lastRow; row++) {
+                expect(
+                  redAt(row),
+                  lessThanOrEqualTo(redAt(row - 1) + 1),
+                  reason: 'Bottom seam at DPR $dpr, scroll $offset, row $row',
+                );
+              }
+            } finally {
+              image.dispose();
+            }
+          });
+        }
+      }
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+    variant: kBothPlatforms,
+  );
+
   for (final brightness in Brightness.values) {
     testWidgets(
       'RJ and circle support tap, action menus and hover in $brightness',

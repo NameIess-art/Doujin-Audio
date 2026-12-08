@@ -1,0 +1,570 @@
+package com.doujin.audio
+
+import android.app.Notification
+import android.app.NotificationManager
+import android.content.Context
+import android.content.Intent
+import android.graphics.Bitmap
+import android.media.AudioManager
+import android.net.Uri
+import android.os.Looper
+import androidx.media3.common.MediaItem
+import androidx.media3.common.MediaMetadata
+import androidx.media3.common.Player
+import androidx.media3.exoplayer.ExoPlayer
+import com.doujin.audio.channel.ChannelErrorCodes
+import com.doujin.audio.channel.NativePlaybackMethods
+import com.doujin.audio.player.common.NativePlaybackBridge
+import com.doujin.audio.player.common.NativePrepareSessionArguments
+import com.doujin.audio.player.common.parsePlaybackCommand
+import com.doujin.audio.player.notification.NativeForegroundPlaybackNotification
+import com.doujin.audio.player.notification.NativeNotificationArtworkLoader
+import com.doujin.audio.player.notification.PausedNotificationSession
+import com.doujin.audio.player.notification.computeNotificationArtworkSampleSize
+import com.doujin.audio.player.notification.readBoundedBytes
+import com.doujin.audio.player.notification.scaleDownBitmapIfNeeded
+import com.doujin.audio.player.recovery.NativePlaybackWakeLockController
+import com.doujin.audio.player.service.NATIVE_PLAYBACK_TRANSPORT_DISMISS
+import com.doujin.audio.player.service.NATIVE_PLAYBACK_TRANSPORT_NEXT
+import com.doujin.audio.player.service.NATIVE_PLAYBACK_TRANSPORT_PLAY_PAUSE
+import com.doujin.audio.player.service.NativePlaybackForegroundCoordinator
+import com.doujin.audio.player.service.NativePlaybackService
+import com.doujin.audio.player.service.nativePlaybackTransportAction
+import com.doujin.audio.player.session.MediaSessionPlayer
+import com.doujin.audio.player.session.NativeAudioEffects
+import com.doujin.audio.player.session.NativeMediaItemDescriptor
+import com.doujin.audio.player.session.NativeMediaSessionHost
+import com.doujin.audio.player.session.NativePlaybackSessionManager
+import com.doujin.audio.player.session.NativePlaybackStatePersistenceCoordinator
+import com.doujin.audio.player.session.NativePlaybackStateStore
+import com.doujin.audio.player.session.PausedMediaSessionPlayer
+import io.flutter.plugin.common.MethodCall
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
+import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.Robolectric
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
+import org.robolectric.util.ReflectionHelpers
+import java.io.ByteArrayInputStream
+import java.io.File
+import java.io.FileOutputStream
+import java.util.concurrent.Executor
+import java.util.concurrent.TimeUnit
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [33], manifest = Config.NONE)
+class NativePlaybackNotificationTest {
+    private val context: Context get() = RuntimeEnvironment.getApplication()
+
+    @Test
+    fun `artwork loader caches deduplicates enforces failure cooldown and scales local files`() {
+        var now = 1_000L
+        var loads = 0
+        val loadedCallbacks = mutableListOf<String>()
+        val pendingTasks = mutableListOf<Runnable>()
+        val bitmap = Bitmap.createBitmap(64, 64, Bitmap.Config.ARGB_8888)
+        val loader = NativeNotificationArtworkLoader(
+            context = context,
+            onArtworkLoaded = loadedCallbacks::add,
+            postMain = { it.run() },
+            executor = Executor { pendingTasks += it },
+            elapsedRealtimeMs = { now },
+            loadFromUriOverride = { uri ->
+                loads += 1
+                if (uri.toString().contains("missing")) null else bitmap
+            }
+        )
+
+        val uri = Uri.parse("file:///cover.jpg")
+        val first = loader.loadBitmap(uri)
+        val second = loader.loadBitmap(uri)
+        assertSame(first, second)
+        assertEquals(1, pendingTasks.size)
+
+        pendingTasks.removeAt(0).run()
+        assertSame(bitmap, first.get(1, TimeUnit.SECONDS))
+        assertSame(bitmap, loader.peekCached(uri.toString()))
+        assertEquals(listOf(uri.toString()), loadedCallbacks)
+        assertEquals(1, loads)
+
+        // Cache hit does not schedule another load.
+        val third = loader.loadBitmap(uri)
+        assertSame(bitmap, third.get(1, TimeUnit.SECONDS))
+        assertTrue(pendingTasks.isEmpty())
+
+        // Failed URI enters cooldown so requestIfNeeded does not spin-loop.
+        loader.requestIfNeeded("https://example.test/missing.jpg")
+        assertEquals(1, pendingTasks.size)
+        pendingTasks.removeAt(0).run()
+        assertEquals(2, loads)
+
+        loader.requestIfNeeded("https://example.test/missing.jpg")
+        assertTrue(pendingTasks.isEmpty())
+
+        // Invalidate clears failure cooldown and allows an immediate retry.
+        loader.invalidate("https://example.test/missing.jpg")
+        loader.requestIfNeeded("https://example.test/missing.jpg")
+        assertEquals(1, pendingTasks.size)
+        pendingTasks.removeAt(0).run()
+        assertEquals(3, loads)
+
+        // After cooldown expires, retry is allowed again.
+        now += NativeNotificationArtworkLoader.FAILURE_COOLDOWN_MS + 1L
+        loader.requestIfNeeded("https://example.test/missing.jpg")
+        assertEquals(1, pendingTasks.size)
+        loader.shutdown()
+    }
+
+    @Test
+    fun `artwork sampling and byte cap helpers constrain oversized images`() {
+        assertEquals(1, computeNotificationArtworkSampleSize(512, 512, 512))
+        assertEquals(2, computeNotificationArtworkSampleSize(1200, 800, 512))
+        assertEquals(4, computeNotificationArtworkSampleSize(2400, 2400, 512))
+
+        val oversized = Bitmap.createBitmap(1024, 512, Bitmap.Config.ARGB_8888)
+        val scaled = scaleDownBitmapIfNeeded(oversized, 512)
+        assertEquals(512, scaled.width)
+        assertEquals(256, scaled.height)
+
+        val small = ByteArray(16) { it.toByte() }
+        assertEquals(16, readBoundedBytes(ByteArrayInputStream(small), 16)?.size)
+        assertNull(readBoundedBytes(ByteArrayInputStream(small), 15))
+
+        // Verify local PNG file decode path end-to-end.
+        val tempFile = File(context.cacheDir, "notif_cover_test.png")
+        try {
+            val source = Bitmap.createBitmap(800, 800, Bitmap.Config.ARGB_8888)
+            FileOutputStream(tempFile).use { stream ->
+                source.compress(Bitmap.CompressFormat.PNG, 100, stream)
+            }
+            val fileLoader = NativeNotificationArtworkLoader(
+                context = context,
+                postMain = { it.run() },
+                executor = Executor { it.run() }
+            )
+            try {
+                val decoded = fileLoader.loadBitmap(Uri.fromFile(tempFile)).get(2, TimeUnit.SECONDS)
+                assertTrue(decoded.width <= NativeNotificationArtworkLoader.MAX_ARTWORK_DIMENSION_PX)
+                assertTrue(decoded.height <= NativeNotificationArtworkLoader.MAX_ARTWORK_DIMENSION_PX)
+            } finally {
+                fileLoader.shutdown()
+            }
+        } finally {
+            tempFile.delete()
+        }
+    }
+
+    @Test
+    fun `notification uses monochrome status icon vector actions artwork and swipe dismiss when paused`() {
+        val service = Robolectric.buildService(NativePlaybackService::class.java).get()
+        val notificationHelper = NativeForegroundPlaybackNotification(service) { command ->
+            Intent(service, NativePlaybackService::class.java).apply {
+                action = nativePlaybackTransportAction
+                putExtra("transport_command", command)
+            }
+        }
+        val artwork = Bitmap.createBitmap(128, 128, Bitmap.Config.ARGB_8888)
+        val playIntent = android.app.PendingIntent.getService(
+            service, 1, Intent(service, NativePlaybackService::class.java),
+            android.app.PendingIntent.FLAG_IMMUTABLE
+        )
+        val prevIntent = android.app.PendingIntent.getService(
+            service, 2, Intent(service, NativePlaybackService::class.java),
+            android.app.PendingIntent.FLAG_IMMUTABLE
+        )
+        val nextIntent = android.app.PendingIntent.getService(
+            service, 3, Intent(service, NativePlaybackService::class.java),
+            android.app.PendingIntent.FLAG_IMMUTABLE
+        )
+        val dismissIntent = android.app.PendingIntent.getService(
+            service, 4, Intent(service, NativePlaybackService::class.java),
+            android.app.PendingIntent.FLAG_IMMUTABLE
+        )
+
+        val playing = notificationHelper.buildNotification(
+            title = "Track A",
+            subtitle = "Work A",
+            isPlaying = true,
+            ongoing = true,
+            hasPrevious = true,
+            hasNext = true,
+            previousIntent = prevIntent,
+            playPauseIntent = playIntent,
+            nextIntent = nextIntent,
+            deleteIntent = dismissIntent,
+            artwork = artwork
+        )
+        assertEquals(R.drawable.ic_stat_playback, playing.smallIcon.resId)
+        assertTrue((playing.flags and Notification.FLAG_ONGOING_EVENT) != 0)
+        assertNull(playing.deleteIntent)
+        assertNotNull(playing.getLargeIcon())
+        assertEquals(3, playing.actions.size)
+        assertEquals(R.drawable.ic_notification_previous, playing.actions[0].getIcon().resId)
+        assertEquals(R.drawable.ic_notification_pause, playing.actions[1].getIcon().resId)
+        assertEquals(R.drawable.ic_notification_next, playing.actions[2].getIcon().resId)
+
+        val paused = notificationHelper.buildNotification(
+            title = "Track A",
+            subtitle = "Work A",
+            isPlaying = false,
+            ongoing = false,
+            hasPrevious = true,
+            hasNext = false,
+            previousIntent = prevIntent,
+            playPauseIntent = playIntent,
+            nextIntent = nextIntent,
+            deleteIntent = dismissIntent,
+            artwork = artwork
+        )
+        assertEquals(R.drawable.ic_stat_playback, paused.smallIcon.resId)
+        assertTrue((paused.flags and Notification.FLAG_ONGOING_EVENT) == 0)
+        assertSame(dismissIntent, paused.deleteIntent)
+        assertNotNull(paused.getLargeIcon())
+        assertEquals(2, paused.actions.size)
+        assertEquals(R.drawable.ic_notification_previous, paused.actions[0].getIcon().resId)
+        assertEquals(R.drawable.ic_notification_play, paused.actions[1].getIcon().resId)
+    }
+
+    @Test
+    fun `paused media session player exposes metadata and dispatches resume skip seek and stop`() {
+        var resumed = 0
+        var previous = 0
+        var next = 0
+        var seekedTo: Long? = null
+        var stopped = 0
+        val player = PausedMediaSessionPlayer(
+            looper = Looper.getMainLooper(),
+            initialSnapshot = PausedNotificationSession(
+                sessionId = "s1",
+                path = "/a.mp3",
+                title = "Track 1",
+                subtitle = "Work 1",
+                artUri = "file:///cover1.jpg",
+                hasPrevious = true,
+                hasNext = true,
+                positionMs = 15_000L,
+                durationMs = 60_000L
+            ),
+            onResume = { resumed++ },
+            onPrevious = { previous++ },
+            onNext = { next++ },
+            onSeek = { seekedTo = it },
+            onStop = { stopped++ }
+        )
+        try {
+            assertFalse(player.playWhenReady)
+            assertEquals(Player.STATE_READY, player.playbackState)
+            assertEquals("Track 1", player.mediaMetadata.title?.toString())
+            assertEquals("Work 1", player.mediaMetadata.artist?.toString())
+            assertEquals("file:///cover1.jpg", player.mediaMetadata.artworkUri?.toString())
+            assertEquals(15_000L, player.currentPosition)
+            assertEquals(60_000L, player.duration)
+            assertTrue(player.hasPreviousMediaItem())
+            assertTrue(player.hasNextMediaItem())
+
+            player.play()
+            player.seekToPreviousMediaItem()
+            player.seekToNextMediaItem()
+            player.seekTo(30_000L)
+            player.stop()
+            shadowOf(Looper.getMainLooper()).idle()
+
+            assertEquals(1, resumed)
+            assertEquals(1, previous)
+            assertEquals(1, next)
+            assertEquals(30_000L, seekedTo)
+            assertEquals(1, stopped)
+
+            player.updateSnapshot(
+                PausedNotificationSession(
+                    sessionId = "s1",
+                    path = "/a.mp3",
+                    title = "Track 1",
+                    subtitle = "Work 1",
+                    artUri = "file:///cover2.jpg",
+                    hasPrevious = false,
+                    hasNext = true,
+                    positionMs = 30_000L,
+                    durationMs = 60_000L
+                )
+            )
+            shadowOf(Looper.getMainLooper()).idle()
+            assertEquals("file:///cover2.jpg", player.mediaMetadata.artworkUri?.toString())
+            assertFalse(player.hasPreviousMediaItem())
+            assertTrue(player.hasNextMediaItem())
+        } finally {
+            player.release()
+        }
+    }
+
+    @Test
+    fun `media session player serves live artwork override for matching item and notifies listeners`() {
+        val delegate = ExoPlayer.Builder(context).setUsePlatformDiagnostics(false).build()
+        val item = MediaItem.Builder()
+            .setMediaId("/audio/a.mp3")
+            .setUri("file:///audio/a.mp3")
+            .setMediaMetadata(MediaMetadata.Builder().setTitle("A").build())
+            .build()
+        delegate.setMediaItem(item)
+        var overrideUri: String? = null
+        var hasOverride = false
+        val wrapped = MediaSessionPlayer(
+            delegate = delegate,
+            onSetPlayWhenReady = { true },
+            hasArtworkOverride = { it == "/audio/a.mp3" && hasOverride },
+            artworkOverrideFor = { overrideUri }
+        )
+        val receivedArtUris = mutableListOf<String?>()
+        val listener = object : Player.Listener {
+            override fun onMediaMetadataChanged(mediaMetadata: MediaMetadata) {
+                receivedArtUris += mediaMetadata.artworkUri?.toString()
+            }
+        }
+        wrapped.addListener(listener)
+        try {
+            assertNull(wrapped.mediaMetadata.artworkUri)
+            hasOverride = true
+            overrideUri = "file:///cache/cover.webp"
+            wrapped.notifyMediaMetadataChanged()
+
+            assertEquals("file:///cache/cover.webp", wrapped.mediaMetadata.artworkUri?.toString())
+            assertEquals("file:///cache/cover.webp", wrapped.currentMediaItem?.mediaMetadata?.artworkUri?.toString())
+            assertEquals(listOf("file:///cache/cover.webp"), receivedArtUris)
+        } finally {
+            wrapped.removeListener(listener)
+            delegate.release()
+        }
+    }
+
+    @Test
+    fun `pausing active session retains dismissible notification supports resume skip artwork update and dismiss`() {
+        val service = Robolectric.buildService(NativePlaybackService::class.java).create().get()
+        val sessions = ReflectionHelpers.callInstanceMethod<NativePlaybackSessionManager>(service, "getSessionManager")
+        val foreground = ReflectionHelpers.callInstanceMethod<NativePlaybackForegroundCoordinator>(service, "getForegroundCoordinator")
+        val wakeLocks = ReflectionHelpers.callInstanceMethod<NativePlaybackWakeLockController>(service, "getWakeLocks")
+        val mediaHost = ReflectionHelpers.callInstanceMethod<NativeMediaSessionHost>(service, "getMediaSessionHost")
+        val persistence = ReflectionHelpers.callInstanceMethod<NativePlaybackStatePersistenceCoordinator>(service, "getStatePersistence")
+        val audioManager = service.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+        shadowOf(audioManager).setNextFocusRequestResponse(AudioManager.AUDIOFOCUS_REQUEST_GRANTED)
+        val notificationManager = shadowOf(service.getSystemService(NotificationManager::class.java))
+        notificationManager.setNotificationsEnabled(true)
+
+        val wav1 = writeSilentWav(File(context.cacheDir, "notif_t1.wav"))
+        val wav2 = writeSilentWav(File(context.cacheDir, "notif_t2.wav"))
+        val track1 = NativeMediaItemDescriptor(wav1.absolutePath, wav1.toURI().toString(), "Track 1", "Work 1", null)
+        val track2 = NativeMediaItemDescriptor(wav2.absolutePath, wav2.toURI().toString(), "Track 2", "Work 1", null)
+        val sessionId = "notif-lifecycle"
+        try {
+            val prepared = service.prepareSession(
+                NativePrepareSessionArguments(
+                    sessionId = sessionId,
+                    uri = track1.uri,
+                    path = track1.path,
+                    title = track1.title,
+                    subtitle = track1.subtitle,
+                    artUri = null,
+                    startPositionMs = 0L,
+                    autoPlay = true,
+                    volume = 1f,
+                    speed = 1f,
+                    audioEffects = NativeAudioEffects(),
+                    repeatOne = false,
+                    queue = listOf(track1, track2),
+                    queueStartIndex = 0,
+                    repeatAll = true,
+                    shuffle = false,
+                    candidateUris = emptyList(),
+                    deferPlayerCreation = false,
+                    definitionRevision = NativePlaybackStateStore.sessionRevision(sessionId)
+                )
+            )
+            assertEquals(true, prepared["ok"])
+            assertTrue(foreground.isStarted)
+            assertNotNull(mediaHost.current())
+
+            // Live artwork update reaches the active session without recreating ExoPlayer.
+            val activePlayer = checkNotNull(sessions.get(sessionId)?.playerOrNull())
+            assertEquals(true, service.updateArtwork(sessionId, track1.path, "file:///cover1.png")["ok"])
+            assertEquals("file:///cover1.png", sessions.get(sessionId)?.artUri)
+            assertSame(activePlayer, sessions.get(sessionId)?.playerOrNull())
+
+            // Pausing demotes foreground, releases wake locks, retires ExoPlayer, and keeps a
+            // dismissible paused notification backed by PausedMediaSessionPlayer.
+            assertEquals(true, service.pause(sessionId)["ok"])
+            shadowOf(Looper.getMainLooper()).idle()
+
+            assertFalse(foreground.isStarted)
+            assertFalse(wakeLocks.isCpuWakeHeld)
+            assertFalse(wakeLocks.isWifiWakeHeld)
+            assertTrue(mediaHost.isAttachedToPausedSession(sessionId))
+            assertFalse(shadowOf(service).isStoppedBySelf)
+            val posted = notificationManager.getNotification(NativeForegroundPlaybackNotification.NOTIFICATION_ID)
+            assertNotNull(posted)
+            assertTrue((posted.flags and Notification.FLAG_ONGOING_EVENT) == 0)
+            assertNotNull(posted.deleteIntent)
+
+            // Artwork update while paused updates PausedMediaSessionPlayer too.
+            assertEquals(true, service.updateArtwork(sessionId, track1.path, "file:///cover1_hd.png")["ok"])
+            assertEquals(
+                "file:///cover1_hd.png",
+                mediaHost.current()?.player?.mediaMetadata?.artworkUri?.toString()
+            )
+
+            // Wait for persistence so next/play can restore from stored state.
+            assertTrue(NativePlaybackStateStore.awaitPendingPersistence())
+
+            // Transport NEXT while paused steps queue to Track 2 and updates paused notification.
+            val token = ReflectionHelpers.getStaticField<String>(NativePlaybackService::class.java, "internalStartToken")
+            service.onStartCommand(
+                Intent(nativePlaybackTransportAction)
+                    .putExtra("internal_start_token", token)
+                    .putExtra("transport_command", NATIVE_PLAYBACK_TRANSPORT_NEXT),
+                0,
+                1
+            )
+            shadowOf(Looper.getMainLooper()).idle()
+            // Restore runs asynchronously on background executor; wait briefly and drain main looper.
+            var waited = 0
+            while (mediaHost.current()?.player?.mediaMetadata?.title?.toString() != "Track 2" && waited < 40) {
+                Thread.sleep(25)
+                shadowOf(Looper.getMainLooper()).idle()
+                waited++
+            }
+            assertEquals("Track 2", mediaHost.current()?.player?.mediaMetadata?.title?.toString())
+            assertFalse(foreground.isStarted)
+            assertTrue(NativePlaybackStateStore.awaitPendingPersistence())
+
+            // Transport PLAY_PAUSE while paused restores the retired session and promotes foreground again.
+            shadowOf(audioManager).setNextFocusRequestResponse(AudioManager.AUDIOFOCUS_REQUEST_GRANTED)
+            service.onStartCommand(
+                Intent(nativePlaybackTransportAction)
+                    .putExtra("internal_start_token", token)
+                    .putExtra("transport_command", NATIVE_PLAYBACK_TRANSPORT_PLAY_PAUSE),
+                0,
+                2
+            )
+            waited = 0
+            while (!foreground.isStarted && waited < 40) {
+                Thread.sleep(25)
+                shadowOf(Looper.getMainLooper()).idle()
+                waited++
+            }
+            assertTrue(foreground.isStarted)
+            assertEquals("Track 2", sessions.get(sessionId)?.title)
+            assertFalse(mediaHost.isAttachedToPausedSession(sessionId))
+
+            // Pause again, then swipe away the paused notification (DISMISS) to release MediaSession and stop service.
+            assertEquals(true, service.pause(sessionId)["ok"])
+            assertTrue(NativePlaybackStateStore.awaitPendingPersistence())
+            shadowOf(Looper.getMainLooper()).idle()
+            assertFalse(foreground.isStarted)
+            assertTrue(mediaHost.isAttachedToPausedSession(sessionId))
+
+            service.onStartCommand(
+                Intent(nativePlaybackTransportAction)
+                    .putExtra("internal_start_token", token)
+                    .putExtra("transport_command", NATIVE_PLAYBACK_TRANSPORT_DISMISS),
+                0,
+                3
+            )
+            assertTrue(NativePlaybackStateStore.awaitPendingPersistence())
+            shadowOf(Looper.getMainLooper()).idle()
+
+            assertNull(mediaHost.current())
+            assertNull(notificationManager.getNotification(NativeForegroundPlaybackNotification.NOTIFICATION_ID))
+            assertTrue(shadowOf(service).isStoppedBySelf)
+        } finally {
+            service.onDestroy()
+            assertTrue(persistence.awaitTermination())
+            NativePlaybackStateStore.clearSessions(service)
+            wav1.delete()
+            wav2.delete()
+        }
+    }
+
+    private fun writeSilentWav(file: File): File {
+        val sampleRate = 8000
+        val dataSize = sampleRate * 2 // 1 second of 16-bit mono silence
+        val header = ByteArray(44)
+        fun putAscii(offset: Int, value: String) {
+            value.forEachIndexed { index, ch -> header[offset + index] = ch.code.toByte() }
+        }
+        fun putIntLE(offset: Int, value: Int) {
+            header[offset] = (value and 0xff).toByte()
+            header[offset + 1] = ((value ushr 8) and 0xff).toByte()
+            header[offset + 2] = ((value ushr 16) and 0xff).toByte()
+            header[offset + 3] = ((value ushr 24) and 0xff).toByte()
+        }
+        fun putShortLE(offset: Int, value: Int) {
+            header[offset] = (value and 0xff).toByte()
+            header[offset + 1] = ((value ushr 8) and 0xff).toByte()
+        }
+        putAscii(0, "RIFF")
+        putIntLE(4, 36 + dataSize)
+        putAscii(8, "WAVE")
+        putAscii(12, "fmt ")
+        putIntLE(16, 16)
+        putShortLE(20, 1) // PCM
+        putShortLE(22, 1) // mono
+        putIntLE(24, sampleRate)
+        putIntLE(28, sampleRate * 2)
+        putShortLE(32, 2)
+        putShortLE(34, 16)
+        putAscii(36, "data")
+        putIntLE(40, dataSize)
+        FileOutputStream(file).use { out ->
+            out.write(header)
+            out.write(ByteArray(dataSize))
+        }
+        return file
+    }
+
+    @Test
+    fun `updateArtwork bridge validates arguments and is a safe no-op when service is inactive`() {
+        val validCall = MethodCall(
+            NativePlaybackMethods.UPDATE_ARTWORK,
+            mapOf("sessionId" to "s1", "path" to "/a.mp3", "artUri" to "file:///cover.png")
+        )
+        val parsed = parsePlaybackCommand(validCall)
+        assertFalse(parsed.canStartService)
+        val inactiveResponse = checkNotNull(parsed.dispatchInactive).invoke(context)
+        assertEquals(true, inactiveResponse["ok"])
+
+        val nullableCall = MethodCall(
+            NativePlaybackMethods.UPDATE_ARTWORK,
+            mapOf("sessionId" to "s1", "path" to "/a.mp3", "artUri" to null)
+        )
+        assertEquals(true, checkNotNull(parsePlaybackCommand(nullableCall).dispatchInactive).invoke(context)["ok"])
+
+        val missingPath = MethodCall(
+            NativePlaybackMethods.UPDATE_ARTWORK,
+            mapOf("sessionId" to "s1", "artUri" to null)
+        )
+        try {
+            parsePlaybackCommand(missingPath)
+            fail("Expected IllegalArgumentException for missing path")
+        } catch (_: IllegalArgumentException) {
+            // Expected.
+        }
+
+        val badScheme = MethodCall(
+            NativePlaybackMethods.UPDATE_ARTWORK,
+            mapOf("sessionId" to "s1", "path" to "/a.mp3", "artUri" to "javascript:alert(1)")
+        )
+        try {
+            parsePlaybackCommand(badScheme)
+            fail("Expected IllegalArgumentException for unsupported artUri scheme")
+        } catch (_: IllegalArgumentException) {
+            // Expected.
+        }
+    }
+}

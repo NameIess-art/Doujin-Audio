@@ -130,10 +130,15 @@ class _ModeSelector extends ConsumerWidget {
 }
 
 class _TimerPanelCard extends StatelessWidget {
-  const _TimerPanelCard({required this.child, this.border});
+  const _TimerPanelCard({
+    required this.child,
+    this.border,
+    this.elevated = false,
+  });
 
   final Widget child;
   final Border? border;
+  final bool elevated;
 
   @override
   Widget build(BuildContext context) {
@@ -144,8 +149,9 @@ class _TimerPanelCard extends StatelessWidget {
         borderRadius: BorderRadius.circular(
           AppDesignTokens.of(context).radiusOverlay,
         ),
-        color: cs.surfaceContainerLow,
+        color: elevated ? appFloatingSurfaceColor(cs) : cs.surfaceContainerLow,
         border: border,
+        boxShadow: elevated ? appOverlayBoxShadows(cs) : null,
       ),
       child: child,
     );
@@ -207,60 +213,6 @@ class _TimerSummaryChip extends StatelessWidget {
           ),
         ],
       ),
-    );
-  }
-}
-
-class _TimerSectionTitle extends StatelessWidget {
-  const _TimerSectionTitle({
-    required this.icon,
-    required this.title,
-    this.subtitle = '',
-  });
-
-  final IconData icon;
-  final String title;
-  final String subtitle;
-
-  @override
-  Widget build(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
-    final tokens = AppDesignTokens.of(context);
-
-    return Row(
-      children: [
-        Container(
-          width: 40,
-          height: 40,
-          decoration: BoxDecoration(
-            color: cs.primary.withValues(alpha: 0.14),
-            borderRadius: BorderRadius.circular(tokens.radiusSmall),
-          ),
-          child: Icon(icon, color: cs.primary, size: 22),
-        ),
-        const SizedBox(width: 12),
-        Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                title,
-                style: Theme.of(
-                  context,
-                ).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w800),
-              ),
-              if (subtitle.isNotEmpty)
-                Text(
-                  subtitle,
-                  style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                    color: cs.onSurfaceVariant,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-            ],
-          ),
-        ),
-      ],
     );
   }
 }

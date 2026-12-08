@@ -288,6 +288,7 @@ class _SessionCoverThumbnailState extends ConsumerState<SessionCoverThumbnail> {
       cacheWidth: widget.coverCacheWidth,
       useDefaultCacheWidth: widget.coverCacheWidth != null,
       fit: BoxFit.cover,
+      fallbackBuilder: (_) => CoverFallbackArtwork(iconSize: widget.dimension),
     );
     return SizedBox.square(
       key: ValueKey<String>('playlist_cover_${widget.sessionId}'),

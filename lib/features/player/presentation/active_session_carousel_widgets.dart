@@ -586,7 +586,7 @@ class _ActiveSessionPlayPauseButton extends StatelessWidget {
       button: true,
       enabled: enabled,
       label: semanticLabel,
-      child: showTooltip
+      child: showTooltip && Theme.of(context).platform != TargetPlatform.windows
           ? Tooltip(message: semanticLabel, child: button)
           : button,
     );

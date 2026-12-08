@@ -231,7 +231,8 @@ class NativePlaybackServiceStartPolicyTest {
         for (command in listOf(
             NATIVE_PLAYBACK_TRANSPORT_PREVIOUS,
             NATIVE_PLAYBACK_TRANSPORT_PLAY_PAUSE,
-            NATIVE_PLAYBACK_TRANSPORT_NEXT
+            NATIVE_PLAYBACK_TRANSPORT_NEXT,
+            NATIVE_PLAYBACK_TRANSPORT_DISMISS
         )) {
             val accepted = evaluateNativePlaybackStart(
                 intentPresent = true,

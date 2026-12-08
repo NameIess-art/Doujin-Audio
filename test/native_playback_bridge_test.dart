@@ -577,4 +577,38 @@ void main() {
       }
     },
   );
+
+  test('updateArtwork forwards sessionId, path, and nullable artUri', () async {
+    final calls = <MethodCall>[];
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(channel, (call) async {
+          calls.add(call);
+          return <String, Object?>{'ok': true};
+        });
+
+    final withArt = await NativePlaybackBridge.instance.updateArtwork(
+      'session-1',
+      path: '/audio/track.mp3',
+      artUri: Uri.file('/cache/cover.webp'),
+    );
+    final cleared = await NativePlaybackBridge.instance.updateArtwork(
+      'session-1',
+      path: '/audio/track.mp3',
+    );
+
+    expect(withArt.isOk, isTrue);
+    expect(cleared.isOk, isTrue);
+    expect(calls, hasLength(2));
+    expect(calls.first.method, NativePlaybackMethod.updateArtwork);
+    expect(calls.first.arguments, <String, Object?>{
+      'sessionId': 'session-1',
+      'path': '/audio/track.mp3',
+      'artUri': Uri.file('/cache/cover.webp').toString(),
+    });
+    expect(calls.last.arguments, <String, Object?>{
+      'sessionId': 'session-1',
+      'path': '/audio/track.mp3',
+      'artUri': null,
+    });
+  });
 }

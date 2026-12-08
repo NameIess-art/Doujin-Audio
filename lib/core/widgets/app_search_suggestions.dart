@@ -2,6 +2,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
+import '../../app/theme/app_design_tokens.dart';
 import 'app_buttons.dart';
 import 'app_entry_ink_well.dart';
 import 'app_search_filters.dart';
@@ -522,10 +523,28 @@ class AppElementChip extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final cs = theme.colorScheme;
+    final tokens = AppDesignTokens.of(context);
+    final isDark = theme.brightness == Brightness.dark;
     final highlighted = selected && !muted;
+    final borderRadius = BorderRadius.circular(tokens.radiusSmall);
+    final side = highlighted
+        ? BorderSide(
+            color: accentColor.withValues(
+              alpha: tokens.highContrast ? 0.85 : (isDark ? 0.48 : 0.36),
+            ),
+            width: 0.8,
+          )
+        : tokens.highContrast
+        ? BorderSide(
+            color: cs.outlineVariant.withValues(
+              alpha: tokens.standardBorderAlpha,
+            ),
+            width: 0.8,
+          )
+        : BorderSide.none;
     final shape = RoundedRectangleBorder(
-      borderRadius: _radius,
-      side: BorderSide(color: highlighted ? accentColor : cs.outlineVariant),
+      borderRadius: borderRadius,
+      side: side,
     );
     final chip = ConstrainedBox(
       constraints: BoxConstraints(maxWidth: maxWidth, minHeight: 28),
@@ -538,11 +557,11 @@ class AppElementChip extends StatelessWidget {
               ? cs.surfaceContainerHighest
               : highlighted
               ? accentColor.withValues(alpha: .16)
-              : Colors.transparent,
+              : appChipUnselectedFill(cs),
           shape: shape,
           child: AppEntryInkWell(
             onTap: onPressed,
-            borderRadius: _radius,
+            borderRadius: borderRadius,
             child: Padding(
               padding: const EdgeInsets.symmetric(
                 horizontal: _paddingWidth / 2,
@@ -559,6 +578,8 @@ class AppElementChip extends StatelessWidget {
                           ?.copyWith(
                             color: highlighted
                                 ? accentColor
+                                : muted
+                                ? cs.onSurfaceVariant.withValues(alpha: 0.68)
                                 : cs.onSurfaceVariant,
                           ),
                   maxLines: 1,
@@ -633,29 +654,40 @@ class _AppSearchElementTabsState extends State<AppSearchElementTabs> {
               appNoPointerInkTheme(
                 context: context,
                 androidPressHighlight: true,
-                child: FilterChip(
-                  key: const ValueKey('search_other_filters'),
-                  label: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Flexible(child: Text(translate('search_other_filters'))),
-                      const SizedBox(width: 4),
-                      Icon(
-                        _showFilters
-                            ? Icons.expand_less_rounded
-                            : Icons.expand_more_rounded,
-                        size: 14,
+                child: Builder(
+                  builder: (context) {
+                    final cs = Theme.of(context).colorScheme;
+                    final filtersSelected =
+                        _showFilters || widget.filters != emptySearchFilters;
+                    return FilterChip(
+                      key: const ValueKey('search_other_filters'),
+                      label: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Flexible(
+                            child: Text(translate('search_other_filters')),
+                          ),
+                          const SizedBox(width: 4),
+                          Icon(
+                            _showFilters
+                                ? Icons.expand_less_rounded
+                                : Icons.expand_more_rounded,
+                            size: 14,
+                            color: filtersSelected
+                                ? cs.primary
+                                : cs.onSurfaceVariant,
+                          ),
+                        ],
                       ),
-                    ],
-                  ),
-                  padding: chipPadding,
-                  labelPadding: EdgeInsets.zero,
-                  selected:
-                      _showFilters || widget.filters != emptySearchFilters,
-                  showCheckmark: false,
-                  mouseCursor: WidgetStateMouseCursor.clickable,
-                  onSelected: (_) =>
-                      setState(() => _showFilters = !_showFilters),
+                      padding: chipPadding,
+                      labelPadding: EdgeInsets.zero,
+                      selected: filtersSelected,
+                      showCheckmark: false,
+                      mouseCursor: WidgetStateMouseCursor.clickable,
+                      onSelected: (_) =>
+                          setState(() => _showFilters = !_showFilters),
+                    );
+                  },
                 ),
               ),
             ],

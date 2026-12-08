@@ -83,9 +83,9 @@ void main() {
       expect(dropdown.borderRadius, AppRadius.borderMedium);
       expect(
         dropdown.dropdownColor,
-        Theme.of(
-          tester.element(find.text('Alpha').first),
-        ).colorScheme.surfaceContainerHigh,
+        appFloatingSurfaceColor(
+          Theme.of(tester.element(find.text('Alpha').first)).colorScheme,
+        ),
       );
       expect(dropdown.alignment, AlignmentDirectional.centerStart);
       expect(dropdown.itemHeight, kMinInteractiveDimension);

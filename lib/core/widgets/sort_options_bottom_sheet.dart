@@ -132,6 +132,7 @@ class _SortOptionsSheetState<T> extends State<_SortOptionsSheet<T>> {
     return LayoutBuilder(
       builder: (context, constraints) {
         return SafeArea(
+          top: false,
           child: Padding(
             padding: AppBottomSheet.contentPadding,
             child: SizedBox(
@@ -144,7 +145,7 @@ class _SortOptionsSheetState<T> extends State<_SortOptionsSheet<T>> {
                     icon: Icons.sort_rounded,
                     title: widget.title,
                   ),
-                  const SizedBox(height: 18),
+                  const SizedBox(height: AppBottomSheet.headerSpacing),
                   Flexible(
                     child: SingleChildScrollView(
                       padding: const EdgeInsets.only(bottom: 8),
@@ -188,7 +189,7 @@ class _SortOptionsSheetState<T> extends State<_SortOptionsSheet<T>> {
                                           borderRadius: BorderRadius.circular(
                                             AppDesignTokens.of(
                                               context,
-                                            ).radiusControl,
+                                            ).radiusCard,
                                           ),
                                         ),
                                         selected: isSelected,

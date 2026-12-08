@@ -23,6 +23,8 @@ class _SelectionCheckmarkState extends State<SelectionCheckmark>
     with SingleTickerProviderStateMixin {
   AnimationController? _strokeController;
   Animation<double>? _strokeProgress;
+  late bool _wasEverSelected = widget.isSelected;
+  bool _animateInitialMount = false;
 
   AnimationController _ensureStrokeController() {
     final existing = _strokeController;
@@ -43,6 +45,10 @@ class _SelectionCheckmarkState extends State<SelectionCheckmark>
   @override
   void didUpdateWidget(covariant SelectionCheckmark oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (widget.isSelected && !_wasEverSelected) {
+      _wasEverSelected = true;
+      _animateInitialMount = true;
+    }
     if (oldWidget.isSelected == widget.isSelected) return;
     final reducedMotion =
         MediaQuery.maybeDisableAnimationsOf(context) ?? false;
@@ -65,6 +71,11 @@ class _SelectionCheckmarkState extends State<SelectionCheckmark>
 
   @override
   Widget build(BuildContext context) {
+    if (!widget.isSelected &&
+        !_wasEverSelected &&
+        !widget.showUnselectedOutline) {
+      return const SizedBox.shrink();
+    }
     final tokens = AppDesignTokens.of(context);
     final cs = Theme.of(context).colorScheme;
     final stroke = _strokeProgress;
@@ -93,6 +104,7 @@ class _SelectionCheckmarkState extends State<SelectionCheckmark>
     );
     final animatedCheck = AppDeferredFade(
       visible: widget.isSelected,
+      animateInitial: _animateInitialMount,
       beginScale: 0.72,
       fadeInDuration: kAppMotionFast,
       fadeOutDuration: const Duration(milliseconds: 160),

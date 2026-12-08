@@ -149,10 +149,10 @@ void main() {
         final slide = find
             .ancestor(
               of: find.byType(PlaylistTab),
-              matching: find.byType(SlideTransition),
+              matching: find.byType(AppSlideTransition),
             )
             .first;
-        expect(tester.widget<SlideTransition>(slide).position.value.dx, 1);
+        expect(tester.widget<AppSlideTransition>(slide).position.value.dx, 1);
         expect(content, findsNothing);
         expect(find.byType(SessionListCard), findsNothing);
         expect(
@@ -162,7 +162,7 @@ void main() {
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 16));
         expect(
-          tester.widget<SlideTransition>(slide).position.value.dx,
+          tester.widget<AppSlideTransition>(slide).position.value.dx,
           lessThan(1),
         );
         expect(content, findsNothing);

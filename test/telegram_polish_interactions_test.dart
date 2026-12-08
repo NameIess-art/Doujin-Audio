@@ -835,7 +835,7 @@ void main() {
         expect(searchRoute.reverseTransitionDuration, kAppMotionFast);
         final searchBody = find.byKey(const ValueKey<String>('search_polish_body'));
         expect(
-          find.ancestor(of: searchBody, matching: find.byType(SlideTransition)),
+          find.ancestor(of: searchBody, matching: find.byType(AppSlideTransition)),
           findsNothing,
         );
         expect(

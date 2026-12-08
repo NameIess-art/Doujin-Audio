@@ -4,6 +4,7 @@ import 'dart:math' as math;
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 
+import '../../app/theme/app_design_tokens.dart';
 import '../../app/theme/app_styles.dart';
 import 'app_tap_highlight.dart';
 import 'app_transitions.dart';
@@ -421,23 +422,72 @@ ButtonStyle appSelectablePillButtonStyle({
   ),
 );
 
+Color appChipUnselectedFill(ColorScheme colorScheme) {
+  final isDark = colorScheme.brightness == Brightness.dark;
+  return colorScheme.surfaceContainerHighest.withValues(
+    alpha: isDark ? 0.45 : 0.58,
+  );
+}
+
+Color appChipSelectedFill(ColorScheme colorScheme) {
+  final isDark = colorScheme.brightness == Brightness.dark;
+  return colorScheme.primary.withValues(alpha: isDark ? 0.20 : 0.14);
+}
+
 ChipThemeData appChipTheme({
   required ColorScheme colorScheme,
   required TargetPlatform platform,
+  AppDesignTokens? tokens,
   TextStyle? baseLabelStyle,
-}) => ChipThemeData(
-  showCheckmark: false,
-  color: appChipColor(colorScheme: colorScheme, platform: platform),
-  labelStyle: (baseLabelStyle ?? const TextStyle(fontSize: 14)).copyWith(
-    color: WidgetStateColor.resolveWith(
-      (states) => states.contains(WidgetState.disabled)
-          ? colorScheme.onSurface.withValues(alpha: 0.38)
-          : states.contains(WidgetState.selected)
-          ? colorScheme.onSecondaryContainer
-          : colorScheme.onSurfaceVariant,
+}) {
+  final isDark = colorScheme.brightness == Brightness.dark;
+  final resolvedTokens =
+      tokens ?? (isDark ? AppDesignTokens.dark : AppDesignTokens.light);
+  return ChipThemeData(
+    showCheckmark: false,
+    shape: RoundedRectangleBorder(
+      borderRadius: BorderRadius.circular(resolvedTokens.radiusSmall),
     ),
-  ),
-);
+    side: WidgetStateBorderSide.resolveWith((states) {
+      if (states.contains(WidgetState.disabled)) {
+        return resolvedTokens.highContrast
+            ? BorderSide(
+                color: colorScheme.onSurface.withValues(alpha: 0.24),
+                width: 0.8,
+              )
+            : BorderSide.none;
+      }
+      if (states.contains(WidgetState.selected)) {
+        return BorderSide(
+          color: colorScheme.primary.withValues(
+            alpha: resolvedTokens.highContrast
+                ? 0.85
+                : (isDark ? 0.48 : 0.36),
+          ),
+          width: 0.8,
+        );
+      }
+      return resolvedTokens.highContrast
+          ? BorderSide(
+              color: colorScheme.outlineVariant.withValues(
+                alpha: resolvedTokens.standardBorderAlpha,
+              ),
+              width: 0.8,
+            )
+          : BorderSide.none;
+    }),
+    color: appChipColor(colorScheme: colorScheme, platform: platform),
+    labelStyle: (baseLabelStyle ?? const TextStyle(fontSize: 14)).copyWith(
+      color: WidgetStateColor.resolveWith(
+        (states) => states.contains(WidgetState.disabled)
+            ? colorScheme.onSurface.withValues(alpha: 0.38)
+            : states.contains(WidgetState.selected)
+            ? colorScheme.primary
+            : colorScheme.onSurfaceVariant,
+      ),
+    ),
+  );
+}
 
 WidgetStateProperty<Color?> appChipColor({
   required ColorScheme colorScheme,
@@ -447,8 +497,8 @@ WidgetStateProperty<Color?> appChipColor({
 }) => WidgetStateProperty.resolveWith((states) {
   if (states.contains(WidgetState.disabled)) return null;
   final base = states.contains(WidgetState.selected)
-      ? selectedBackground
-      : background;
+      ? (selectedBackground ?? appChipSelectedFill(colorScheme))
+      : (background ?? appChipUnselectedFill(colorScheme));
   final pressed =
       platform != TargetPlatform.android &&
       states.contains(WidgetState.pressed);
@@ -458,10 +508,7 @@ WidgetStateProperty<Color?> appChipColor({
   if (!pressed && !hovered) return base;
   return appSurfaceHighlight(
     colorScheme,
-    base ??
-        (states.contains(WidgetState.selected)
-            ? colorScheme.secondaryContainer
-            : colorScheme.surface),
+    base,
     pressed: pressed,
     hovered: hovered,
   );
@@ -1096,6 +1143,26 @@ class AppLabelledButton extends StatelessWidget {
           label: label,
         );
       },
+    );
+  }
+}
+
+class AppPlaybackTooltip extends StatelessWidget {
+  const AppPlaybackTooltip({
+    super.key,
+    required this.message,
+    required this.child,
+  });
+
+  final String? message;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    if (Theme.of(context).platform != TargetPlatform.windows) return child;
+    return Semantics(
+      label: message,
+      child: TooltipVisibility(visible: false, child: child),
     );
   }
 }

@@ -204,6 +204,8 @@ void main() {
     ];
     await tester.pump();
     expect(provider.language, AppLanguage.zh);
+    expect(provider.locale, AppLanguageProvider.zhLocale);
+    expect(provider.locale.toLanguageTag(), 'zh-Hans-CN');
   });
 
   testWidgets('stored explicit interface language remains compatible', (

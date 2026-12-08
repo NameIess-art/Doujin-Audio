@@ -9,16 +9,20 @@ import 'app_transitions.dart';
 import 'windows_smooth_scroll_controller.dart';
 import 'unified_popup_menu.dart';
 
+export 'app_dialog.dart' show AppEditPanelHeader;
+
 const double _singleFieldPanelHeight = 192;
 
 Future<T?> showAppInputPanel<T>({
   required BuildContext context,
   required AppEditPanelHeader header,
   double? preferredHeight = _singleFieldPanelHeight,
+  double maxWidth = 420,
   Key? surfaceKey,
   required Widget Function(BuildContext context, double? height) builder,
 }) => showAppDialog<T>(
   context: context,
+  maxWidth: maxWidth,
   // The queue name editor uses the root theme in the overlay route.
   captureLocalThemes: false,
   builder: (context) => Semantics(
@@ -140,13 +144,7 @@ class AppEditPanelSurface extends StatelessWidget {
       key: surfaceKey,
       decoration: BoxDecoration(
         borderRadius: radius,
-        boxShadow: [
-          BoxShadow(
-            color: colors.shadow.withValues(alpha: 0.22),
-            blurRadius: 32,
-            offset: const Offset(0, 18),
-          ),
-        ],
+        boxShadow: appOverlayBoxShadows(colors),
       ),
       child: Material(
         color: appFloatingSurfaceColor(colors),
@@ -159,65 +157,6 @@ class AppEditPanelSurface extends StatelessWidget {
         clipBehavior: Clip.antiAlias,
         child: child,
       ),
-    );
-  }
-}
-
-class AppEditPanelHeader extends StatelessWidget {
-  const AppEditPanelHeader({
-    super.key,
-    this.iconKey,
-    this.icon,
-    this.iconWidget,
-    required this.title,
-    this.accentColor,
-    this.titleColor,
-  }) : assert(icon != null || iconWidget != null);
-
-  final Key? iconKey;
-  final IconData? icon;
-  final Widget? iconWidget;
-  final String title;
-  final Color? accentColor;
-  final Color? titleColor;
-
-  @override
-  Widget build(BuildContext context) {
-    final accent = accentColor ?? Theme.of(context).colorScheme.primary;
-    return Row(
-      children: [
-        Container(
-          width: 40,
-          height: 40,
-          decoration: BoxDecoration(
-            color: accent.withValues(alpha: 0.14),
-            borderRadius: BorderRadius.circular(
-              AppDesignTokens.of(context).radiusSmall,
-            ),
-          ),
-          child: iconWidget == null
-              ? Icon(icon, key: iconKey, color: accent, size: 22)
-              : Center(
-                  key: iconKey,
-                  child: IconTheme.merge(
-                    data: IconThemeData(color: accent, size: 22),
-                    child: iconWidget!,
-                  ),
-                ),
-        ),
-        const SizedBox(width: 12),
-        Expanded(
-          child: Text(
-            title,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: Theme.of(context).textTheme.titleMedium?.copyWith(
-              color: titleColor,
-              fontWeight: FontWeight.w800,
-            ),
-          ),
-        ),
-      ],
     );
   }
 }
@@ -327,7 +266,7 @@ class AppEditPanelForm extends StatelessWidget {
             header,
             const SizedBox(height: 12),
             fields,
-            const SizedBox(height: 8),
+            const SizedBox(height: 12),
             AppBottomSheetActions(
               cancelLabel: cancelLabel,
               confirmLabel: submitLabel,

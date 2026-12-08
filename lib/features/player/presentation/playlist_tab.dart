@@ -539,33 +539,41 @@ class _PlaylistTabState extends ConsumerState<PlaylistTab>
                                   leading: HeaderActionPill(
                                     shrinkSpacingToFit: true,
                                     children: [
-                                      IconButton(
-                                        key: const ValueKey('batch_play_button'),
-                                        onPressed: isPlayEnabled
-                                            ? _handleBatchPlay
-                                            : null,
-                                        icon: const Icon(
-                                          Icons.play_arrow_rounded,
+                                      AppPlaybackTooltip(
+                                        message: i18n.tr('play'),
+                                        child: IconButton(
+                                          key: const ValueKey(
+                                            'batch_play_button',
+                                          ),
+                                          onPressed: isPlayEnabled
+                                              ? _handleBatchPlay
+                                              : null,
+                                          icon: const Icon(
+                                            Icons.play_arrow_rounded,
+                                          ),
+                                          tooltip: i18n.tr('play'),
+                                          iconSize: 20,
+                                          padding: EdgeInsets.zero,
+                                          constraints: HeaderActionPill
+                                              .buttonConstraints,
                                         ),
-                                        tooltip: i18n.tr('play'),
-                                        iconSize: 20,
-                                        padding: EdgeInsets.zero,
-                                        constraints:
-                                            HeaderActionPill.buttonConstraints,
                                       ),
-                                      IconButton(
-                                        key: const ValueKey(
-                                          'batch_pause_button',
+                                      AppPlaybackTooltip(
+                                        message: i18n.tr('pause'),
+                                        child: IconButton(
+                                          key: const ValueKey(
+                                            'batch_pause_button',
+                                          ),
+                                          onPressed: isPauseEnabled
+                                              ? _handleBatchPause
+                                              : null,
+                                          icon: const Icon(Icons.pause_rounded),
+                                          tooltip: i18n.tr('pause'),
+                                          iconSize: 20,
+                                          padding: EdgeInsets.zero,
+                                          constraints: HeaderActionPill
+                                              .buttonConstraints,
                                         ),
-                                        onPressed: isPauseEnabled
-                                            ? _handleBatchPause
-                                            : null,
-                                        icon: const Icon(Icons.pause_rounded),
-                                        tooltip: i18n.tr('pause'),
-                                        iconSize: 20,
-                                        padding: EdgeInsets.zero,
-                                        constraints:
-                                            HeaderActionPill.buttonConstraints,
                                       ),
                                       IconButton(
                                         key: const ValueKey(
@@ -996,6 +1004,7 @@ class _PlaylistTabState extends ConsumerState<PlaylistTab>
                 // Match the library's small prefetch window. A wide viewport
                 // already lays out more cards without another screen of cache.
                 cacheExtent: 320,
+                addAutomaticKeepAlives: false,
                 addRepaintBoundaries: false,
                 clipBehavior: Clip.none,
                 keyboardDismissBehavior:

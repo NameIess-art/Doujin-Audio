@@ -301,33 +301,34 @@ class ScrollToTopTransitionState extends State<ScrollToTopTransition> {
         fit: StackFit.passthrough,
         children: [
           RepaintBoundary(key: _boundaryKey, child: widget.child),
-          Positioned.fill(
-            child: IgnorePointer(
-              ignoring: image == null,
-              child: ClipRect(
-                clipper: _SnapshotContentClipper(_snapshotInsets),
-                // The outgoing image shields live rows from taps. Keep its
-                // recognizer mounted so the same touch can drag after it clears.
-                child: GestureDetector(
-                  behavior: HitTestBehavior.opaque,
-                  supportedDevices: const {
-                    PointerDeviceKind.touch,
-                    PointerDeviceKind.stylus,
-                    PointerDeviceKind.invertedStylus,
-                  },
-                  onVerticalDragDown: (_) => _touchDragPosition = _position,
-                  onVerticalDragStart: _startTouchDrag,
-                  onVerticalDragUpdate: (details) =>
-                      _touchDrag?.update(details),
-                  onVerticalDragEnd: _endTouchDrag,
-                  onVerticalDragCancel: _endTouchDrag,
-                  child: image == null || position == null
-                      ? const SizedBox.expand()
-                      : _buildSnapshot(image, position),
+          if (image != null || position != null || _touchDrag != null)
+            Positioned.fill(
+              child: IgnorePointer(
+                ignoring: image == null,
+                child: ClipRect(
+                  clipper: _SnapshotContentClipper(_snapshotInsets),
+                  // The outgoing image shields live rows from taps. Keep its
+                  // recognizer mounted so the same touch can drag after it clears.
+                  child: GestureDetector(
+                    behavior: HitTestBehavior.opaque,
+                    supportedDevices: const {
+                      PointerDeviceKind.touch,
+                      PointerDeviceKind.stylus,
+                      PointerDeviceKind.invertedStylus,
+                    },
+                    onVerticalDragDown: (_) => _touchDragPosition = _position,
+                    onVerticalDragStart: _startTouchDrag,
+                    onVerticalDragUpdate: (details) =>
+                        _touchDrag?.update(details),
+                    onVerticalDragEnd: _endTouchDrag,
+                    onVerticalDragCancel: _endTouchDrag,
+                    child: image == null || position == null
+                        ? const SizedBox.expand()
+                        : _buildSnapshot(image, position),
+                  ),
                 ),
               ),
             ),
-          ),
         ],
       ),
     );

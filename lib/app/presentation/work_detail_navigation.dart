@@ -658,38 +658,59 @@ class WorkDetailPane extends StatelessWidget {
               ),
               if (isLandscape)
                 Positioned.fill(
-                  child: AnimatedBuilder(
-                    animation: outlineAnimation,
-                    builder: (context, _) {
-                      final anim = navigation._coveringAnimation;
-                      final rawProgress = !navigation.isOpen
-                          ? 0.0
-                          : (anim == null
-                                ? 1.0
-                                : kAppSpringCurve.transform(
-                                    anim.value.clamp(0.0, 1.0),
-                                  ));
-                      final currentSidebarWidth =
-                          sidebarWidthListenable?.value ?? sidebarWidth;
-                      final paneWidth = paneWidthFor(currentSidebarWidth);
-                      final colors = Theme.of(context).colorScheme;
-                      return Stack(
-                        fit: StackFit.expand,
-                        children: [
-                          IgnorePointer(
-                            child: CustomPaint(
-                              key: const ValueKey('content_pane_outline'),
-                              painter: _ContentPaneOutlinePainter(
-                                color: colors.outlineVariant,
-                                sidebarWidth: currentSidebarWidth,
-                                detailWidth: isOpen ? paneWidth : 0,
-                                dividerOpacity: rawProgress,
-                                roundCorners: roundCorners,
-                              ),
+                  child: Stack(
+                    fit: StackFit.expand,
+                    children: [
+                      IgnorePointer(
+                        child: RepaintBoundary(
+                          child: CustomPaint(
+                            key: const ValueKey('content_pane_outline'),
+                            painter: _ContentPaneOutlinePainter(
+                              color: Theme.of(context).colorScheme.outlineVariant,
+                              sidebarWidth: sidebarWidth,
+                              sidebarWidthListenable: sidebarWidthListenable,
+                              isOpen: isOpen,
+                              paneWidthFor: paneWidthFor,
+                              coveringAnimation: navigation._coveringAnimation,
+                              roundCorners: roundCorners,
+                              repaint: outlineAnimation,
                             ),
                           ),
-                          if (isOpen && preference != null && paneWidth > 0)
-                            Positioned(
+                        ),
+                      ),
+                      if (isOpen && preference != null)
+                        AnimatedBuilder(
+                          animation: detailWidthAnimation,
+                          builder: (context, _) {
+                            final currentSidebarWidth =
+                                sidebarWidthListenable?.value ?? sidebarWidth;
+                            final paneWidth = paneWidthFor(currentSidebarWidth);
+                            if (paneWidth <= 0) return const SizedBox.shrink();
+                            final colors = Theme.of(context).colorScheme;
+                            final coverAnim = navigation._coveringAnimation;
+                            final handle = _WorkDetailResizeHandle(
+                              color: colors.outline,
+                              onDragUpdate: (details) {
+                                final contentWidth = contentWidthFor(
+                                  currentSidebarWidth,
+                                );
+                                final available = contentWidth - _dividerWidth;
+                                final (min, max) = _detailWidthBoundsFor(
+                                  available,
+                                );
+                                // Several updates can arrive before the next frame.
+                                final currentWidth = paneWidthFor(
+                                  currentSidebarWidth,
+                                );
+                                preference.value =
+                                    (currentWidth - details.delta.dx).clamp(
+                                      min,
+                                      max,
+                                    ) /
+                                    available;
+                              },
+                            );
+                            return Positioned(
                               right:
                                   paneWidth +
                                   (_dividerWidth -
@@ -699,36 +720,21 @@ class WorkDetailPane extends StatelessWidget {
                               top: 0,
                               bottom: 0,
                               child: Center(
-                                child: _WorkDetailResizeHandle(
-                                  color: colors.outline.withValues(
-                                    alpha: rawProgress,
-                                  ),
-                                  onDragUpdate: (details) {
-                                    final contentWidth = contentWidthFor(
-                                      currentSidebarWidth,
-                                    );
-                                    final available =
-                                        contentWidth - _dividerWidth;
-                                    final (min, max) = _detailWidthBoundsFor(
-                                      available,
-                                    );
-                                    // Several updates can arrive before the next frame.
-                                    final currentWidth = paneWidthFor(
-                                      currentSidebarWidth,
-                                    );
-                                    preference.value =
-                                        (currentWidth - details.delta.dx).clamp(
-                                          min,
-                                          max,
-                                        ) /
-                                        available;
-                                  },
+                                child: RepaintBoundary(
+                                  child: coverAnim == null
+                                      ? handle
+                                      : FadeTransition(
+                                          opacity: coverAnim.drive(
+                                            CurveTween(curve: kAppSpringCurve),
+                                          ),
+                                          child: handle,
+                                        ),
                                 ),
                               ),
-                            ),
-                        ],
-                      );
-                    },
+                            );
+                          },
+                        ),
+                    ],
                   ),
                 ),
             ],
@@ -802,20 +808,33 @@ class _ContentPaneOutlinePainter extends CustomPainter {
   const _ContentPaneOutlinePainter({
     required this.color,
     required this.sidebarWidth,
-    required this.detailWidth,
-    this.dividerOpacity = 1.0,
+    required this.sidebarWidthListenable,
+    required this.isOpen,
+    required this.paneWidthFor,
+    required this.coveringAnimation,
     required this.roundCorners,
+    super.repaint,
   });
 
   final Color color;
   final double sidebarWidth;
-  final double detailWidth;
-  final double dividerOpacity;
+  final ValueListenable<double>? sidebarWidthListenable;
+  final bool isOpen;
+  final double Function(double currentSidebarWidth) paneWidthFor;
+  final Animation<double>? coveringAnimation;
   final bool roundCorners;
 
   @override
   void paint(Canvas canvas, Size size) {
-    final left = sidebarWidth + 0.5;
+    final currentSidebarWidth = sidebarWidthListenable?.value ?? sidebarWidth;
+    final detailWidth = isOpen ? paneWidthFor(currentSidebarWidth) : 0.0;
+    final anim = coveringAnimation;
+    final dividerOpacity = !isOpen
+        ? 0.0
+        : (anim == null
+              ? 1.0
+              : kAppSpringCurve.transform(anim.value.clamp(0.0, 1.0)));
+    final left = currentSidebarWidth + 0.5;
     final right = size.width - 0.5;
     if (right <= left || size.height <= 1) return;
     const top = 0.5;
@@ -908,7 +927,8 @@ class _ContentPaneOutlinePainter extends CustomPainter {
   bool shouldRepaint(_ContentPaneOutlinePainter oldDelegate) =>
       color != oldDelegate.color ||
       sidebarWidth != oldDelegate.sidebarWidth ||
-      detailWidth != oldDelegate.detailWidth ||
-      dividerOpacity != oldDelegate.dividerOpacity ||
+      sidebarWidthListenable != oldDelegate.sidebarWidthListenable ||
+      isOpen != oldDelegate.isOpen ||
+      coveringAnimation != oldDelegate.coveringAnimation ||
       roundCorners != oldDelegate.roundCorners;
 }

@@ -30,6 +30,7 @@ class WorkImageEntryThumbnail extends StatelessWidget {
       dimension: size,
       child: ClipRRect(
         borderRadius: BorderRadius.circular(_radius),
+        clipBehavior: Clip.hardEdge,
         child: isRemote
             ? _RemoteImageEntryThumbnail(
                 url: path,

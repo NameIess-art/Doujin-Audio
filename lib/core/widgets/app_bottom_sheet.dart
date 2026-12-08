@@ -1,10 +1,10 @@
 import 'dart:math' as math;
 
-import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/physics.dart';
 
+import '../../app/theme/app_design_tokens.dart';
 import '../../app/theme/app_styles.dart';
 import 'app_buttons.dart';
 import 'app_dialog.dart';
@@ -12,7 +12,9 @@ import 'app_transitions.dart';
 import 'windows_smooth_scroll_controller.dart';
 
 class AppBottomSheet {
-  static const contentPadding = EdgeInsets.fromLTRB(20, 8, 20, 12);
+  static const headerSpacing = 8.0;
+  static const headerPadding = EdgeInsets.fromLTRB(20, 0, 20, headerSpacing);
+  static const contentPadding = EdgeInsets.fromLTRB(20, 0, 20, 12);
 
   /// Shows a standardized bottom sheet with a drag handle and rounded top corners.
   static Duration reverseAnimationDurationOf(BuildContext context) =>
@@ -44,6 +46,9 @@ class AppBottomSheet {
 
     final navigator = Navigator.of(context, rootNavigator: useRootNavigator);
     final localizations = MaterialLocalizations.of(context);
+    final theme = Theme.of(context);
+    final tokens = AppDesignTokens.of(context);
+    final sheetTheme = theme.bottomSheetTheme;
     return navigator.push<T>(
       _AppBottomSheetRoute<T>(
         capturedThemes: InheritedTheme.capture(
@@ -54,20 +59,29 @@ class AppBottomSheet {
         barrierOnTapHint: localizations.scrimOnTapHint(
           localizations.bottomSheetLabel,
         ),
-        modalBarrierColor: Theme.of(context).bottomSheetTheme.modalBarrierColor,
+        modalBarrierColor:
+            sheetTheme.modalBarrierColor ??
+            kSecondaryOverlayConfig.scrimColor(context, 1.0),
         isScrollControlled: isScrollControlled,
         showDragHandle: showDragHandle,
         enableDrag: enableDrag,
         isDismissible: isDismissible,
         sheetAnimationStyle: effectiveAnimationStyle,
         backgroundColor: backgroundColor,
-        elevation: elevation,
+        elevation: elevation ?? sheetTheme.modalElevation ?? 8,
         shape:
             shape ??
-            Theme.of(context).bottomSheetTheme.shape ??
-            const RoundedRectangleBorder(
+            sheetTheme.shape ??
+            RoundedRectangleBorder(
               borderRadius: BorderRadius.vertical(
-                top: Radius.circular(AppRadius.dialog),
+                top: Radius.circular(tokens.radiusOverlay),
+              ),
+              side: BorderSide(
+                color: appOverlayBorderColor(
+                  theme.colorScheme,
+                  tokens,
+                  elevated: true,
+                ),
               ),
             ),
         clipBehavior: clipBehavior,
@@ -77,7 +91,10 @@ class AppBottomSheet {
             ctx,
           ).copyWith(scrollbars: false),
           child: RepaintBoundary(
-            child: Builder(builder: builder),
+            child: SafeArea(
+              top: false,
+              child: Builder(builder: builder),
+            ),
           ).withWindowsSmoothScroll(),
         ),
       ),
@@ -106,38 +123,44 @@ class AppBottomSheetHeader extends StatelessWidget {
     final theme = Theme.of(context);
     final effectiveShowClose =
         showCloseButton ??
-        (defaultTargetPlatform == TargetPlatform.windows &&
-            trailing == null &&
+        (theme.platform == TargetPlatform.windows &&
             ModalRoute.of(context) is ModalBottomSheetRoute<dynamic>);
-    return Row(
-      children: [
-        Icon(icon, key: iconKey, size: 24, color: theme.colorScheme.primary),
-        const SizedBox(width: 12),
-        Expanded(
-          child: Text(
-            title,
-            maxLines: 2,
-            overflow: TextOverflow.ellipsis,
-            style: theme.textTheme.titleLarge?.copyWith(
-              fontSize: 22,
-              fontWeight: FontWeight.w700,
+    return ConstrainedBox(
+      constraints: const BoxConstraints(minHeight: 36),
+      child: Row(
+        children: [
+          Icon(
+            icon,
+            key: iconKey,
+            size: AppDesignTokens.opticalIconSize(icon, 24),
+            color: theme.colorScheme.primary,
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Text(
+              title,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: theme.textTheme.titleLarge?.copyWith(
+                fontWeight: FontWeight.w700,
+              ),
             ),
           ),
-        ),
-        if (trailing != null) ...[const SizedBox(width: 12), trailing!],
-        if (effectiveShowClose) ...[
-          const SizedBox(width: 8),
-          IconButton(
-            key: const ValueKey<String>('app_bottom_sheet_close_button'),
-            tooltip: MaterialLocalizations.of(context).closeButtonTooltip,
-            onPressed: () => Navigator.of(context).maybePop(),
-            icon: const Icon(Icons.keyboard_arrow_down_rounded, size: 24),
-            padding: EdgeInsets.zero,
-            constraints: const BoxConstraints.tightFor(width: 36, height: 36),
-            visualDensity: VisualDensity.compact,
-          ),
+          if (trailing != null) ...[const SizedBox(width: 12), trailing!],
+          if (effectiveShowClose) ...[
+            const SizedBox(width: 8),
+            IconButton(
+              key: const ValueKey<String>('app_bottom_sheet_close_button'),
+              tooltip: MaterialLocalizations.of(context).closeButtonTooltip,
+              onPressed: () => Navigator.of(context).maybePop(),
+              icon: const Icon(Icons.keyboard_arrow_down_rounded, size: 24),
+              padding: EdgeInsets.zero,
+              constraints: const BoxConstraints.tightFor(width: 36, height: 36),
+              visualDensity: VisualDensity.compact,
+            ),
+          ],
         ],
-      ],
+      ),
     );
   }
 }
@@ -162,30 +185,19 @@ class AppBottomSheetActions extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return SizedBox(
-      width: double.infinity,
-      child: Wrap(
-        alignment: WrapAlignment.end,
-        crossAxisAlignment: WrapCrossAlignment.center,
-        spacing: 8,
-        runSpacing: 4,
-        children: [
-          TextButton(
-            key: cancelKey,
-            onPressed: onCancel,
-            child: Text(cancelLabel),
-          ),
-          AppPillButton(
-            key: confirmKey,
-            onPressed: onConfirm,
-            style: FilledButton.styleFrom(
-              minimumSize: const Size(72, 40),
-              padding: const EdgeInsets.symmetric(horizontal: 20),
-            ),
-            child: Text(confirmLabel),
-          ),
-        ],
-      ),
+    return AppDialogActions(
+      children: [
+        AppSecondaryButton(
+          key: cancelKey,
+          onPressed: onCancel,
+          label: cancelLabel,
+        ),
+        AppPrimaryButton(
+          key: confirmKey,
+          onPressed: onConfirm,
+          label: confirmLabel,
+        ),
+      ],
     );
   }
 }
@@ -334,7 +346,7 @@ class _AppBottomSheetRoute<T> extends ModalBottomSheetRoute<T> {
   ) {
     final size = MediaQuery.sizeOf(context);
     _lastSheetViewportHeight = size.height;
-    final isWindows = defaultTargetPlatform == TargetPlatform.windows;
+    final isWindows = Theme.of(context).platform == TargetPlatform.windows;
     final constrainWidth = isWindows || size.width > size.height;
     final rawPage = super.buildPage(context, animation, secondaryAnimation);
     final page = isScrollControlled

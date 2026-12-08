@@ -106,12 +106,18 @@ void main() {
       await tester.pumpAndSettle();
 
       final dialog = tester.widget<Dialog>(find.byType(Dialog));
-      expect(dialog.backgroundColor, theme.colorScheme.surfaceContainerLow);
+      final tokens = theme.extension<AppDesignTokens>()!;
+      expect(dialog.backgroundColor, appFloatingSurfaceColor(theme.colorScheme));
       expect(
         dialog.shape,
         RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(
-            theme.extension<AppDesignTokens>()!.radiusOverlay,
+          borderRadius: BorderRadius.circular(tokens.radiusOverlay),
+          side: BorderSide(
+            color: appOverlayBorderColor(
+              theme.colorScheme,
+              tokens,
+              elevated: true,
+            ),
           ),
         ),
       );

@@ -518,65 +518,79 @@ Future<AsmrDownloadTaskRemovalAction?> showAsmrDownloadTaskRemovalMenu(
 }) {
   return AppBottomSheet.show<AsmrDownloadTaskRemovalAction>(
     context: context,
-    isScrollControlled: false,
     builder: (sheetContext) {
       final cs = Theme.of(sheetContext).colorScheme;
-      return SafeArea(
-        top: false,
-        child: Padding(
-          padding: AppBottomSheet.contentPadding,
-          child: Theme(
-            data: AppEntryInkWell.entryTheme(sheetContext),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Padding(
-                  padding: const EdgeInsets.only(bottom: 8),
-                  child: AppBottomSheetHeader(
-                    icon: Icons.delete_outline_rounded,
-                    title: title,
-                  ),
+      return Padding(
+        padding: AppBottomSheet.contentPadding,
+        child: Theme(
+          data: AppEntryInkWell.entryTheme(sheetContext),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Padding(
+                padding: const EdgeInsets.only(
+                  bottom: AppBottomSheet.headerSpacing,
                 ),
-                ListTile(
-                  key: const ValueKey<String>(
-                    'asmr_download_remove_entry_option',
-                  ),
-                  leading: const Icon(Icons.remove_circle_outline_rounded),
-                  title: Text(removeEntryLabel),
-                  onTap: () {
-                    unawaited(
-                      AppInteractionFeedback.trigger(
-                        AppInteractionFeedbackType.destructive,
+                child: AppBottomSheetHeader(
+                  icon: Icons.delete_outline_rounded,
+                  title: title,
+                ),
+              ),
+              Flexible(
+                child: SingleChildScrollView(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      ListTile(
+                        key: const ValueKey<String>(
+                          'asmr_download_remove_entry_option',
+                        ),
+                        leading: Icon(
+                          Icons.remove_circle_outline_rounded,
+                          color: cs.primary,
+                        ),
+                        title: Text(removeEntryLabel),
+                        onTap: () {
+                          unawaited(
+                            AppInteractionFeedback.trigger(
+                              AppInteractionFeedbackType.destructive,
+                            ),
+                          );
+                          Navigator.of(
+                            sheetContext,
+                          ).pop(AsmrDownloadTaskRemovalAction.removeEntry);
+                        },
                       ),
-                    );
-                    Navigator.of(
-                      sheetContext,
-                    ).pop(AsmrDownloadTaskRemovalAction.removeEntry);
-                  },
-                ),
-                ListTile(
-                  key: const ValueKey<String>(
-                    'asmr_download_delete_downloaded_option',
-                  ),
-                  leading: Icon(Icons.delete_forever_rounded, color: cs.error),
-                  title: Text(
-                    deleteDownloadedLabel,
-                    style: TextStyle(color: cs.error),
-                  ),
-                  onTap: () {
-                    unawaited(
-                      AppInteractionFeedback.trigger(
-                        AppInteractionFeedbackType.destructive,
+                      ListTile(
+                        key: const ValueKey<String>(
+                          'asmr_download_delete_downloaded_option',
+                        ),
+                        leading: Icon(
+                          Icons.delete_forever_rounded,
+                          color: cs.error,
+                        ),
+                        title: Text(
+                          deleteDownloadedLabel,
+                          style: TextStyle(color: cs.error),
+                        ),
+                        onTap: () {
+                          unawaited(
+                            AppInteractionFeedback.trigger(
+                              AppInteractionFeedbackType.destructive,
+                            ),
+                          );
+                          Navigator.of(
+                            sheetContext,
+                          ).pop(AsmrDownloadTaskRemovalAction.deleteDownloaded);
+                        },
                       ),
-                    );
-                    Navigator.of(
-                      sheetContext,
-                    ).pop(AsmrDownloadTaskRemovalAction.deleteDownloaded);
-                  },
+                    ],
+                  ),
                 ),
-              ],
-            ),
+              ),
+            ],
           ),
         ),
       );

@@ -2298,4 +2298,205 @@ void main() {
     },
     variant: kWindowsPlatform,
   );
+
+  testWidgets(
+    'Windows right-click transitions hovered entry highlight gradually without flashing or remounting child',
+    (tester) async {
+      final captureKey = GlobalKey();
+      final regionKey = GlobalKey();
+      var childMounts = 0;
+
+      await tester.pumpWidget(
+        RepaintBoundary(
+          key: captureKey,
+          child: MaterialApp(
+            theme: ThemeData(
+              useMaterial3: true,
+              platform: TargetPlatform.windows,
+              colorScheme: ColorScheme.fromSeed(
+                seedColor: Colors.blue,
+                brightness: Brightness.dark,
+              ),
+              extensions: const [AppDesignTokens.dark],
+            ),
+            home: Scaffold(
+              backgroundColor: const Color(0xFF121212),
+              body: Center(
+                child: SizedBox(
+                  width: 300,
+                  height: 80,
+                  child: UnifiedContextMenuRegion(
+                    key: regionKey,
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(14),
+                    ),
+                    buildEntries: () => [
+                      UnifiedMenuEntry.action(value: () {}, label: 'Remove'),
+                    ],
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(
+                        color: const Color(0xFF202020),
+                        borderRadius: BorderRadius.circular(14),
+                      ),
+                      child: Material(
+                        color: Colors.transparent,
+                        child: AppEntryInkWell(
+                          customBorder: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(14),
+                          ),
+                          onTap: () {},
+                          child: _MountCountingChild(
+                            onMount: () => childMounts++,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(childMounts, 1);
+
+      Future<int> sampleBlueChannel(Offset point) async {
+        final boundary =
+            captureKey.currentContext!.findRenderObject()!
+                as RenderRepaintBoundary;
+        final image = boundary.toImageSync();
+        try {
+          final bytes = (await tester.runAsync(image.toByteData))!;
+          final offset = (point.dy.round() * image.width + point.dx.round()) * 4;
+          return bytes.getUint8(offset + 2);
+        } finally {
+          image.dispose();
+        }
+      }
+
+      final rect = tester.getRect(find.byKey(regionKey));
+      final samplePoint = Offset(rect.left + 30, rect.center.dy);
+      final clickPoint = Offset(rect.right - 20, rect.center.dy);
+
+      final restingBlue = await sampleBlueChannel(samplePoint);
+      final mouse = await tester.createGesture(
+        kind: PointerDeviceKind.mouse,
+        buttons: kSecondaryMouseButton,
+      );
+      addTearDown(mouse.removePointer);
+
+      await mouse.addPointer(location: const Offset(10, 10));
+      await tester.pump();
+      await mouse.moveTo(clickPoint);
+      await tester.pump();
+      final hoveredBlue = await sampleBlueChannel(samplePoint);
+      expect(hoveredBlue, greaterThan(restingBlue));
+
+      await mouse.down(clickPoint);
+      await tester.pump();
+      await mouse.up();
+
+      final openSamples = <int>[];
+      for (var i = 0; i <= 14; i++) {
+        await tester.pump(
+          i == 0 ? Duration.zero : const Duration(milliseconds: 16),
+        );
+        openSamples.add(await sampleBlueChannel(samplePoint));
+      }
+      final openBlue = openSamples.last;
+      expect(openBlue, greaterThan(hoveredBlue));
+      expect(openSamples.first, hoveredBlue);
+      for (var i = 1; i < openSamples.length; i++) {
+        expect(
+          openSamples[i],
+          greaterThanOrEqualTo(openSamples[i - 1]),
+          reason: 'Open highlight must rise monotonically: $openSamples',
+        );
+        expect(
+          openSamples[i],
+          lessThanOrEqualTo(openBlue),
+          reason: 'Open highlight must never spike above pressed tint: $openSamples',
+        );
+      }
+      expect(
+        openSamples.any((value) => value > hoveredBlue && value < openBlue),
+        isTrue,
+        reason: 'Open highlight should transition gradually: $openSamples',
+      );
+      expect(childMounts, 1);
+
+      // Dismiss via Escape while cursor stays over the item: fade smoothly back
+      // to hover tint without dipping to resting color.
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      final hoverCloseSamples = <int>[];
+      for (var i = 0; i <= 15; i++) {
+        await tester.pump(
+          i == 0 ? Duration.zero : const Duration(milliseconds: 16),
+        );
+        hoverCloseSamples.add(await sampleBlueChannel(samplePoint));
+      }
+      expect(hoverCloseSamples.last, hoveredBlue);
+      for (var i = 1; i < hoverCloseSamples.length; i++) {
+        expect(
+          hoverCloseSamples[i],
+          lessThanOrEqualTo(hoverCloseSamples[i - 1]),
+          reason: 'Hover close must fall monotonically: $hoverCloseSamples',
+        );
+        expect(
+          hoverCloseSamples[i],
+          greaterThanOrEqualTo(hoveredBlue),
+          reason: 'Hover close must not dip below hover tint: $hoverCloseSamples',
+        );
+      }
+      expect(childMounts, 1);
+
+      // Re-open, move mouse outside, and click outside: fade smoothly to resting.
+      await mouse.down(clickPoint);
+      await tester.pump();
+      await mouse.up();
+      await tester.pumpAndSettle();
+      await mouse.moveTo(const Offset(10, 10));
+      await tester.pump();
+      await tester.tapAt(const Offset(10, 10), kind: PointerDeviceKind.mouse);
+
+      final outsideCloseSamples = <int>[];
+      for (var i = 0; i <= 15; i++) {
+        await tester.pump(
+          i == 0 ? Duration.zero : const Duration(milliseconds: 16),
+        );
+        outsideCloseSamples.add(await sampleBlueChannel(samplePoint));
+      }
+      expect(outsideCloseSamples.last, restingBlue);
+      for (var i = 1; i < outsideCloseSamples.length; i++) {
+        expect(
+          outsideCloseSamples[i],
+          lessThanOrEqualTo(outsideCloseSamples[i - 1]),
+          reason: 'Outside close must fall monotonically: $outsideCloseSamples',
+        );
+      }
+      expect(childMounts, 1);
+    },
+    variant: kWindowsPlatform,
+  );
+}
+
+class _MountCountingChild extends StatefulWidget {
+  const _MountCountingChild({required this.onMount});
+
+  final VoidCallback onMount;
+
+  @override
+  State<_MountCountingChild> createState() => _MountCountingChildState();
+}
+
+class _MountCountingChildState extends State<_MountCountingChild> {
+  @override
+  void initState() {
+    super.initState();
+    widget.onMount();
+  }
+
+  @override
+  Widget build(BuildContext context) => const SizedBox.expand();
 }

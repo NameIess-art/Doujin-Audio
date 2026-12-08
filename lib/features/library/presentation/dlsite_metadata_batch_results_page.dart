@@ -490,6 +490,7 @@ class _BatchMetadataCompletionDialog extends ConsumerWidget {
       key: const ValueKey<String>('batch_metadata_completion_dialog'),
       title: i18n.tr('batch_metadata_completion_title'),
       icon: Icons.task_alt_rounded,
+      scrollable: true,
       content: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,

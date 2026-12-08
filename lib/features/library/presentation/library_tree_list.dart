@@ -873,7 +873,11 @@ class _LibraryTreeListState extends ConsumerState<LibraryTreeList>
         _folderLoadAnimations.isEmpty &&
         _folderTreeErrorPaths.isEmpty &&
         fixedTileExtents;
-    Widget buildTopLevelLibraryItem(BuildContext context, int index) {
+    Widget buildTopLevelLibraryItem(
+      BuildContext context,
+      int index, {
+      double? gridContentWidth,
+    }) {
       final item = visibleItems[index];
       final node = item.node;
       if (item.isFolderError) {
@@ -928,6 +932,7 @@ class _LibraryTreeListState extends ConsumerState<LibraryTreeList>
             displayMode: isGridMode
                 ? WorkLibraryDisplayMode.grid
                 : WorkLibraryDisplayMode.list,
+            gridContentWidth: gridContentWidth,
           ),
         ),
       );
@@ -1046,10 +1051,15 @@ class _LibraryTreeListState extends ConsumerState<LibraryTreeList>
                   sliver: SliverMasonryGrid.builder(
                     crossAxisCount: columnCount,
                     layoutKey: _rowLayout,
+                    addAutomaticKeepAlives: false,
                     addRepaintBoundaries: false,
                     itemCount: visibleItems.length,
                     findChildIndexCallback: (key) => _itemKeyIndices[key],
-                    itemBuilder: buildTopLevelLibraryItem,
+                    itemBuilder: (context, index) => buildTopLevelLibraryItem(
+                      context,
+                      index,
+                      gridContentWidth: coverLogicalWidth,
+                    ),
                   ),
                 ),
               ],
@@ -1142,6 +1152,7 @@ class _LibraryTreeListState extends ConsumerState<LibraryTreeList>
               widget.bottomPadding,
             ),
             cacheExtent: widget.cacheExtent,
+            addAutomaticKeepAlives: false,
             addRepaintBoundaries: false,
             itemExtent: useFixedExtent
                 ? LibraryLikeCardMetrics.rootTileHeight

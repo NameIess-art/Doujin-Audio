@@ -862,50 +862,62 @@ class _MobileBottomBarContentState extends State<_MobileBottomBarContent> {
         activeIndex: activeIndex,
         slotAt: _indicatorRect,
         onSelectIndex: widget.onSwitchPage,
-        builder: (context, dragPosition) => ValueListenableBuilder<double?>(
-          valueListenable: widget.pageDragPosition,
-          builder: (context, pageDragPosition, _) => SlidingSelectionIndicator(
-            index: activeIndex,
-            layoutKey: layoutKey,
-            overridePosition: dragPosition ?? pageDragPosition,
-            child: const SizedBox.shrink(),
-            builder: (context, position, _) => AnimatedBuilder(
-              animation: _motionListenable,
-              builder: (context, _) {
-                final geometry = _geometry();
-                final indicatorRect = SlidingSelectionIndicator.rectAt(
-                  position,
-                  geometry.indicatorRect,
-                )!;
-                return Stack(
-                  fit: StackFit.expand,
-                  children: [
-                    Positioned.fromRect(
-                      rect: indicatorRect,
-                      child: indicatorBox,
-                    ),
-                    for (final entry in layeredEntries)
-                      Positioned.fromRect(
-                        key: ValueKey(entry.value.type),
-                        rect: geometry.destinationRect(entry.key),
-                        child: entry.key == activeIndex
-                            ? destinationChildren[entry.key]!
-                            : Offstage(
-                                offstage: geometry.fadeProgress == 1,
-                                child: FadeTransition(
-                                  opacity: _inactiveOpacity,
-                                  child: Transform.scale(
-                                    scale: 1 - 0.15 * geometry.fadeProgress,
-                                    child: destinationChildren[entry.key]!,
-                                  ),
+        builder: (context, dragPosition) => AnimatedBuilder(
+          animation: _motionListenable,
+          builder: (context, _) {
+            final geometry = _geometry();
+            return Stack(
+              fit: StackFit.expand,
+              children: [
+                Positioned.fill(
+                  child: ValueListenableBuilder<double?>(
+                    valueListenable: widget.pageDragPosition,
+                    child: RepaintBoundary(child: indicatorBox),
+                    builder: (context, pageDragPosition, cachedIndicator) =>
+                        SlidingSelectionIndicator(
+                          index: activeIndex,
+                          layoutKey: layoutKey,
+                          overridePosition: dragPosition ?? pageDragPosition,
+                          child: cachedIndicator!,
+                          builder: (context, position, child) {
+                            final indicatorRect =
+                                SlidingSelectionIndicator.rectAt(
+                                  position,
+                                  geometry.indicatorRect,
+                                )!;
+                            return Stack(
+                              fit: StackFit.expand,
+                              children: [
+                                Positioned.fromRect(
+                                  rect: indicatorRect,
+                                  child: child!,
                                 ),
+                              ],
+                            );
+                          },
+                        ),
+                  ),
+                ),
+                for (final entry in layeredEntries)
+                  Positioned.fromRect(
+                    key: ValueKey(entry.value.type),
+                    rect: geometry.destinationRect(entry.key),
+                    child: entry.key == activeIndex
+                        ? destinationChildren[entry.key]!
+                        : Offstage(
+                            offstage: geometry.fadeProgress == 1,
+                            child: FadeTransition(
+                              opacity: _inactiveOpacity,
+                              child: Transform.scale(
+                                scale: 1 - 0.15 * geometry.fadeProgress,
+                                child: destinationChildren[entry.key]!,
                               ),
-                      ),
-                  ],
-                );
-              },
-            ),
-          ),
+                            ),
+                          ),
+                  ),
+              ],
+            );
+          },
         ),
       ),
     );

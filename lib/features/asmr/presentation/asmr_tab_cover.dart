@@ -87,6 +87,7 @@ class _AsmrWorkCoverState extends ConsumerState<_AsmrWorkCover> {
   Widget build(BuildContext context) {
     final width = widget.width;
     final height = width / kStandardCoverAspectRatio;
+    final fallbackIconSize = math.min(width, height);
     final urls = widget.urls;
     final url = urls.firstOrNull ?? '';
     final coverResolution = ref.watch(coverImageResolutionProvider);
@@ -142,7 +143,7 @@ class _AsmrWorkCoverState extends ConsumerState<_AsmrWorkCover> {
                         width: width,
                         height: height,
                         child: url.isEmpty
-                            ? const CoverFallbackArtwork()
+                            ? CoverFallbackArtwork(iconSize: fallbackIconSize)
                             : AsyncRemoteCoverImage(
                                 browseThumbnail: true,
                                 deferLoadDuringInteraction: true,
@@ -157,12 +158,14 @@ class _AsmrWorkCoverState extends ConsumerState<_AsmrWorkCover> {
                                 fit: BoxFit.cover,
                                 cacheWidth: coverCacheWidth,
                                 useDefaultCacheWidth: false,
-                                loadingBuilder: (_) =>
-                                    const CoverLoadingArtwork(
-                                      placeholder: CoverFallbackArtwork(),
-                                    ),
-                                fallbackBuilder: (_) =>
-                                    const CoverFallbackArtwork(),
+                                loadingBuilder: (_) => CoverLoadingArtwork(
+                                  placeholder: CoverFallbackArtwork(
+                                    iconSize: fallbackIconSize,
+                                  ),
+                                ),
+                                fallbackBuilder: (_) => CoverFallbackArtwork(
+                                  iconSize: fallbackIconSize,
+                                ),
                               ),
                       ),
                       if (widget.listenStatus case final status?)

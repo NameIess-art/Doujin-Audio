@@ -280,10 +280,60 @@ ColorScheme buildAppColorScheme({
   );
 }
 
+const _windowsChineseFontFallback = <String>[
+  'Microsoft YaHei UI',
+  'Microsoft YaHei',
+  'Yu Gothic UI',
+  'Yu Gothic',
+  'Meiryo UI',
+  'Meiryo',
+];
+
+const _windowsJapaneseFontFallback = <String>[
+  'Yu Gothic UI',
+  'Yu Gothic',
+  'Meiryo UI',
+  'Meiryo',
+  'Microsoft YaHei UI',
+  'Microsoft YaHei',
+];
+
+/// Returns explicit CJK fallback families on Windows so Latin-only `Outfit`
+/// does not mix Japanese `Yu Gothic` medium glyphs with Chinese `Microsoft YaHei`
+/// regular glyphs on the same line.
+List<String>? appFontFamilyFallbackFor({
+  required TargetPlatform platform,
+  Locale? locale,
+}) {
+  if (platform != TargetPlatform.windows) return null;
+  return locale?.languageCode == 'ja'
+      ? _windowsJapaneseFontFallback
+      : _windowsChineseFontFallback;
+}
+
 const _tabularDigits = TextStyle(
   fontFamily: 'Outfit',
   fontFeatures: [FontFeature.tabularFigures()],
 );
+
+TextTheme _buildTabularTextTheme(TextStyle base) => TextTheme(
+  displayLarge: base,
+  displayMedium: base,
+  displaySmall: base,
+  headlineLarge: base,
+  headlineMedium: base,
+  headlineSmall: base,
+  titleLarge: base,
+  titleMedium: base,
+  titleSmall: base,
+  bodyLarge: base,
+  bodyMedium: base,
+  bodySmall: base,
+  labelLarge: base,
+  labelMedium: base,
+  labelSmall: base,
+);
+
 const _tabularTextTheme = TextTheme(
   displayLarge: _tabularDigits,
   displayMedium: _tabularDigits,
@@ -770,10 +820,8 @@ class ThemeProvider with ChangeNotifier implements PersistedStateReloader {
       ValueNotifier<Color?>(null);
   int _reloadGeneration = 0;
   bool _disposed = false;
-  ThemeData? _lightTheme;
-  ThemeData? _darkTheme;
-  ThemeData? _highContrastLightTheme;
-  ThemeData? _highContrastDarkTheme;
+  final Map<(Brightness, bool, bool), ThemeData> _themeCache =
+      <(Brightness, bool, bool), ThemeData>{};
   int? _lightWindowBorderColor;
   int? _darkWindowBorderColor;
 
@@ -806,32 +854,51 @@ class ThemeProvider with ChangeNotifier implements PersistedStateReloader {
   }
 
   ThemeData get lightTheme =>
-      _lightTheme ??= _buildTheme(_colorSchemeFor(Brightness.light));
+      _themeForKey(Brightness.light, highContrast: false);
   ThemeData get darkTheme =>
-      _darkTheme ??= _buildTheme(_colorSchemeFor(Brightness.dark));
+      _themeForKey(Brightness.dark, highContrast: false);
   ThemeData get highContrastLightTheme =>
-      _highContrastLightTheme ??= _buildTheme(
-        _colorSchemeFor(Brightness.light, highContrast: true),
-        highContrast: true,
-      );
+      _themeForKey(Brightness.light, highContrast: true);
   ThemeData get highContrastDarkTheme =>
-      _highContrastDarkTheme ??= _buildTheme(
-        _colorSchemeFor(Brightness.dark, highContrast: true),
-        highContrast: true,
-      );
+      _themeForKey(Brightness.dark, highContrast: true);
 
-  ThemeData themeFor(Brightness platformBrightness, {required bool highContrast}) {
+  ThemeData darkThemeFor({bool highContrast = false, Locale? locale}) =>
+      _themeForKey(Brightness.dark, highContrast: highContrast, locale: locale);
+
+  ThemeData themeFor(
+    Brightness platformBrightness, {
+    required bool highContrast,
+    Locale? locale,
+  }) {
     final brightness = switch (_themeMode) {
       ThemeMode.light => Brightness.light,
       ThemeMode.dark => Brightness.dark,
       ThemeMode.system => platformBrightness,
     };
-    return switch ((brightness, highContrast)) {
-      (Brightness.light, false) => lightTheme,
-      (Brightness.dark, false) => darkTheme,
-      (Brightness.light, true) => highContrastLightTheme,
-      (Brightness.dark, true) => highContrastDarkTheme,
-    };
+    return _themeForKey(
+      brightness,
+      highContrast: highContrast,
+      locale: locale,
+    );
+  }
+
+  ThemeData _themeForKey(
+    Brightness brightness, {
+    required bool highContrast,
+    Locale? locale,
+  }) {
+    final preferJapaneseFallback =
+        defaultTargetPlatform == TargetPlatform.windows &&
+        locale?.languageCode == 'ja';
+    final key = (brightness, highContrast, preferJapaneseFallback);
+    return _themeCache.putIfAbsent(
+      key,
+      () => _buildTheme(
+        _colorSchemeFor(brightness, highContrast: highContrast),
+        highContrast: highContrast,
+        locale: locale,
+      ),
+    );
   }
 
   /// Computes the Windows window border RGB value for [brightness] without
@@ -841,9 +908,11 @@ class ThemeProvider with ChangeNotifier implements PersistedStateReloader {
         ? _darkWindowBorderColor
         : _lightWindowBorderColor;
     if (cached != null) return cached;
-    final colors = brightness == Brightness.dark
-        ? (_darkTheme?.colorScheme ?? _colorSchemeFor(Brightness.dark))
-        : (_lightTheme?.colorScheme ?? _colorSchemeFor(Brightness.light));
+    final cachedTheme =
+        _themeCache[(brightness, false, false)] ??
+        _themeCache[(brightness, false, true)];
+    final colors =
+        cachedTheme?.colorScheme ?? _colorSchemeFor(brightness);
     final border = Color.alphaBlend(
       colors.outlineVariant.withValues(
         alpha: colors.brightness == Brightness.dark ? 0.45 : 0.65,
@@ -1030,8 +1099,7 @@ class ThemeProvider with ChangeNotifier implements PersistedStateReloader {
         ? const []
         : [(field: _pureBlackThemeField, key: _pureBlackThemeKey, pref: value, next: value)],
     onVisualChange: () {
-      _darkTheme = null;
-      _highContrastDarkTheme = null;
+      _themeCache.removeWhere((key, _) => key.$1 == Brightness.dark);
       _darkWindowBorderColor = null;
     },
   );
@@ -1107,10 +1175,7 @@ class ThemeProvider with ChangeNotifier implements PersistedStateReloader {
   }
 
   void _rebuildThemes() {
-    _lightTheme = null;
-    _darkTheme = null;
-    _highContrastLightTheme = null;
-    _highContrastDarkTheme = null;
+    _themeCache.clear();
     _lightWindowBorderColor = null;
     _darkWindowBorderColor = null;
   }
@@ -1136,8 +1201,22 @@ class ThemeProvider with ChangeNotifier implements PersistedStateReloader {
     );
   }
 
-  ThemeData _buildTheme(ColorScheme scheme, {bool highContrast = false}) {
+  ThemeData _buildTheme(
+    ColorScheme scheme, {
+    bool highContrast = false,
+    Locale? locale,
+  }) {
     final isWindows = defaultTargetPlatform == TargetPlatform.windows;
+    final fontFamilyFallback = appFontFamilyFallbackFor(
+      platform: defaultTargetPlatform,
+      locale: locale,
+    );
+    final tabularDigits = fontFamilyFallback == null
+        ? _tabularDigits
+        : _tabularDigits.copyWith(fontFamilyFallback: fontFamilyFallback);
+    final tabularTextTheme = fontFamilyFallback == null
+        ? _tabularTextTheme
+        : _buildTabularTextTheme(tabularDigits);
     const mobileText = TextTheme(
       bodyMedium: TextStyle(fontSize: 14, height: 1.5),
       bodyLarge: TextStyle(fontSize: 15, height: 1.5),
@@ -1187,7 +1266,7 @@ class ThemeProvider with ChangeNotifier implements PersistedStateReloader {
     final textTheme = applyAppTextThemeColors(
       bodyText,
       scheme,
-    ).merge(_tabularTextTheme);
+    ).merge(tabularTextTheme);
     final inputBorder = OutlineInputBorder(
       borderRadius: BorderRadius.circular(tokens.radiusControl),
       borderSide: BorderSide(color: scheme.outlineVariant),
@@ -1195,8 +1274,12 @@ class ThemeProvider with ChangeNotifier implements PersistedStateReloader {
     final focusedInputBorder = inputBorder.copyWith(
       borderSide: BorderSide(color: scheme.primary, width: 1.4),
     );
+    final overlayBorder = BorderSide(
+      color: appOverlayBorderColor(scheme, tokens, elevated: true),
+    );
     final pickerShape = RoundedRectangleBorder(
       borderRadius: BorderRadius.circular(tokens.radiusOverlay),
+      side: overlayBorder,
     );
     final pickerActionStyle = appEditPanelActionStyle();
     final pickerTitleStyle = textTheme.titleMedium?.copyWith(
@@ -1209,11 +1292,18 @@ class ThemeProvider with ChangeNotifier implements PersistedStateReloader {
       extensions: <ThemeExtension<dynamic>>[tokens],
       visualDensity: VisualDensity.standard,
       colorScheme: scheme,
+      fontFamilyFallback: fontFamilyFallback,
       textTheme: textTheme,
-      primaryTextTheme: _tabularTextTheme,
-      tooltipTheme: TooltipThemeData(
-        triggerMode: TooltipTriggerMode.manual,
-        waitDuration: isWindows ? const Duration(milliseconds: 600) : null,
+      primaryTextTheme: tabularTextTheme,
+      tooltipTheme: appTooltipTheme(
+        base: TooltipThemeData(
+          triggerMode: TooltipTriggerMode.manual,
+          waitDuration: isWindows ? const Duration(milliseconds: 600) : null,
+        ),
+        colorScheme: scheme,
+        textTheme: textTheme,
+        tokens: tokens,
+        platform: defaultTargetPlatform,
       ),
       pageTransitionsTheme: const PageTransitionsTheme(
         builders: {
@@ -1270,11 +1360,11 @@ class ThemeProvider with ChangeNotifier implements PersistedStateReloader {
           color: scheme.onSurfaceVariant,
           size: 21,
         ),
-        selectedLabelTextStyle: _tabularDigits.copyWith(
+        selectedLabelTextStyle: tabularDigits.copyWith(
           fontWeight: isWindows ? FontWeight.w600 : FontWeight.w700,
           color: scheme.primary,
         ),
-        unselectedLabelTextStyle: _tabularDigits.copyWith(
+        unselectedLabelTextStyle: tabularDigits.copyWith(
           fontWeight: isWindows ? FontWeight.w400 : FontWeight.w600,
           color: scheme.onSurfaceVariant,
         ),
@@ -1285,7 +1375,7 @@ class ThemeProvider with ChangeNotifier implements PersistedStateReloader {
           style: FilledButton.styleFrom(
             minimumSize: const Size.fromHeight(52),
             shape: buttonShape,
-            textStyle: _tabularDigits.copyWith(
+            textStyle: tabularDigits.copyWith(
               fontWeight: isWindows ? FontWeight.w600 : FontWeight.w700,
             ),
           ),
@@ -1300,7 +1390,7 @@ class ThemeProvider with ChangeNotifier implements PersistedStateReloader {
             minimumSize: const Size.fromHeight(48),
             shape: buttonShape,
             side: BorderSide(color: scheme.outlineVariant),
-            textStyle: _tabularDigits.copyWith(
+            textStyle: tabularDigits.copyWith(
               fontWeight: isWindows ? FontWeight.w600 : FontWeight.w700,
             ),
           ),
@@ -1334,6 +1424,7 @@ class ThemeProvider with ChangeNotifier implements PersistedStateReloader {
       chipTheme: appChipTheme(
         colorScheme: scheme,
         platform: isWindows ? TargetPlatform.windows : defaultTargetPlatform,
+        tokens: tokens,
         baseLabelStyle: textTheme.labelLarge,
       ),
       sliderTheme: SliderThemeData(
@@ -1376,7 +1467,7 @@ class ThemeProvider with ChangeNotifier implements PersistedStateReloader {
         indicatorColor: scheme.primaryContainer,
         labelTextStyle: WidgetStateProperty.resolveWith((states) {
           final selected = states.contains(WidgetState.selected);
-          return _tabularDigits.copyWith(
+          return tabularDigits.copyWith(
             fontSize: 11,
             fontWeight: selected ? FontWeight.w700 : FontWeight.w600,
             color: selected ? scheme.primary : scheme.onSurfaceVariant,
@@ -1402,7 +1493,7 @@ class ThemeProvider with ChangeNotifier implements PersistedStateReloader {
         focusedBorder: focusedInputBorder,
       ),
       datePickerTheme: DatePickerThemeData(
-        backgroundColor: scheme.surfaceContainerLow,
+        backgroundColor: floatingSurface,
         surfaceTintColor: Colors.transparent,
         shape: pickerShape,
         headerHelpStyle: pickerTitleStyle,
@@ -1410,7 +1501,7 @@ class ThemeProvider with ChangeNotifier implements PersistedStateReloader {
         confirmButtonStyle: pickerActionStyle,
       ),
       timePickerTheme: TimePickerThemeData(
-        backgroundColor: scheme.surfaceContainerLow,
+        backgroundColor: floatingSurface,
         shape: pickerShape,
         helpTextStyle: pickerTitleStyle,
         cancelButtonStyle: pickerActionStyle,
@@ -1422,7 +1513,7 @@ class ThemeProvider with ChangeNotifier implements PersistedStateReloader {
           border: inputBorder,
           enabledBorder: inputBorder,
           focusedBorder: focusedInputBorder,
-          hintStyle: _tabularDigits.copyWith(color: scheme.onSurfaceVariant),
+          hintStyle: tabularDigits.copyWith(color: scheme.onSurfaceVariant),
         ),
       ),
       appBarTheme: AppBarTheme(
@@ -1434,31 +1525,37 @@ class ThemeProvider with ChangeNotifier implements PersistedStateReloader {
       ),
       snackBarTheme: SnackBarThemeData(
         backgroundColor: floatingSurface,
-        contentTextStyle: _tabularDigits.copyWith(
+        contentTextStyle: tabularDigits.copyWith(
           color: scheme.onSurface,
           fontWeight: FontWeight.w500,
         ),
       ),
       dialogTheme: DialogThemeData(
-        backgroundColor: scheme.surfaceContainerHigh,
+        backgroundColor: floatingSurface,
         elevation: 0,
         shadowColor: scheme.shadow.withValues(alpha: 0.14),
         surfaceTintColor: Colors.transparent,
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(tokens.radiusOverlay),
+          side: overlayBorder,
         ),
       ),
       bottomSheetTheme: BottomSheetThemeData(
         backgroundColor: floatingSurface,
         modalBackgroundColor: floatingSurface,
+        modalBarrierColor: scheme.scrim.withValues(
+          alpha: kSecondaryOverlayConfig.backgroundOpacity,
+        ),
         surfaceTintColor: Colors.transparent,
+        shadowColor: scheme.shadow.withValues(alpha: 0.24),
         elevation: 0,
-        modalElevation: 0,
+        modalElevation: 8,
         dragHandleColor: scheme.onSurfaceVariant.withValues(alpha: 0.42),
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.vertical(
             top: Radius.circular(tokens.radiusOverlay),
           ),
+          side: overlayBorder,
         ),
       ),
       popupMenuTheme: PopupMenuThemeData(
@@ -1467,7 +1564,7 @@ class ThemeProvider with ChangeNotifier implements PersistedStateReloader {
         surfaceTintColor: Colors.transparent,
         elevation: 0,
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(tokens.radiusCard),
+          borderRadius: BorderRadius.circular(tokens.radiusSection),
         ),
       ),
       scrollbarTheme: ScrollbarThemeData(

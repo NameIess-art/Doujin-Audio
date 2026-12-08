@@ -138,7 +138,9 @@ class _UnifiedDropdownButtonState<T> extends State<UnifiedDropdownButton<T>> {
             alignment: widget.alignment,
             menuMaxHeight: widget.menuMaxHeight,
             itemHeight: widget.multilineItems ? null : kMinInteractiveDimension,
-            dropdownColor: Theme.of(context).colorScheme.surfaceContainerHigh,
+            dropdownColor: appFloatingSurfaceColor(
+              Theme.of(context).colorScheme,
+            ),
             borderRadius: AppRadius.borderMedium,
           ),
         ),
@@ -172,6 +174,7 @@ class UnifiedDropdownButtonFormField<T> extends StatefulWidget {
     this.expandWidth = false,
     this.menuMaxHeight,
     this.multilineItems = false,
+    this.blurBackground = true,
   });
 
   final T? initialValue;
@@ -182,6 +185,7 @@ class UnifiedDropdownButtonFormField<T> extends StatefulWidget {
   final bool expandWidth;
   final double? menuMaxHeight;
   final bool multilineItems;
+  final bool blurBackground;
 
   @override
   State<UnifiedDropdownButtonFormField<T>> createState() =>
@@ -223,6 +227,7 @@ class _UnifiedDropdownButtonFormFieldState<T>
     final field = _UnifiedDropdownPointerShell(
       enabled: widget.onChanged != null,
       paintSurface: false,
+      blurBackground: widget.blurBackground,
       builder: (context, feedback) {
         return ButtonTheme.fromButtonThemeData(
           data: ButtonTheme.of(context).copyWith(alignedDropdown: true),
@@ -244,7 +249,9 @@ class _UnifiedDropdownButtonFormFieldState<T>
             alignment: widget.alignment,
             menuMaxHeight: widget.menuMaxHeight,
             itemHeight: widget.multilineItems ? null : kMinInteractiveDimension,
-            dropdownColor: Theme.of(context).colorScheme.surfaceContainerHigh,
+            dropdownColor: appFloatingSurfaceColor(
+              Theme.of(context).colorScheme,
+            ),
             borderRadius: AppRadius.borderMedium,
           ),
         );
@@ -305,9 +312,9 @@ class _UnifiedDropdownPointerShell extends StatelessWidget {
   const _UnifiedDropdownPointerShell({
     required this.enabled,
     required this.paintSurface,
+    required this.blurBackground,
     this.builder,
     this.child,
-    this.blurBackground = true,
   }) : assert(builder != null || child != null);
 
   final bool enabled;

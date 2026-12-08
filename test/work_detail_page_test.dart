@@ -895,6 +895,67 @@ void main() {
   }
 
   group('WorkDetailPage', () {
+    _detailTestWidgets(
+      'subfolder breadcrumbs stay below the work header when scrolling',
+      (tester) async {
+        final fixture = AppRuntimeWidgetTestFixture();
+        _detailFixtures.add(fixture);
+        addTearDown(fixture.dispose);
+        final controller = _DeferredDetailAsmrController([
+          AsmrTrackFile.fromJson({
+            'type': 'folder',
+            'title': 'Long directory',
+            'children': [
+              for (var i = 1; i <= 40; i++)
+                {
+                  'type': 'audio',
+                  'title': 'Track $i.mp3',
+                  'mediaStreamUrl': 'https://example.test/track_$i.mp3',
+                },
+            ],
+          }),
+        ], cached: true);
+        addTearDown(controller.dispose);
+        await tester.pumpWidget(
+          fixture.build(
+            buildAsmrWorkDetailPage(
+              work: AsmrWork.fromJson(const {'id': 42, 'title': 'Work'}),
+            ),
+            overrides: [
+              asmrLibraryControllerProvider.overrideWithValue(controller),
+            ],
+          ),
+        );
+        await _settleDetail(tester);
+
+        await tester.tap(find.text('Long directory'));
+        await _settleDetail(tester);
+        final scroll = tester
+            .widget<CustomScrollView>(find.byType(CustomScrollView))
+            .controller!;
+        scroll.jumpTo(scroll.position.maxScrollExtent);
+        await _settleDetail(tester);
+
+        final metadata = find.byKey(const ValueKey('work_detail_metadata_bar'));
+        final breadcrumbs = find.byKey(
+          const ValueKey('work_detail_pinned_breadcrumbs'),
+        );
+        final root = find.text(fixture.languageProvider.tr('root_directory'));
+        expect(find.text('Track 40').hitTestable(), findsOneWidget);
+        expect(root.hitTestable(), findsOneWidget);
+        expect(
+          tester.getTopLeft(breadcrumbs).dy,
+          tester.getRect(metadata).bottom,
+        );
+
+        await tester.tap(root);
+        await _settleDetail(tester);
+        expect(find.text('Long directory').hitTestable(), findsOneWidget);
+        expect(find.text('Track 40'), findsNothing);
+      },
+      variant: kBothPlatforms,
+    );
+
     for (final reducedMotion in [false, true]) {
       _detailTestWidgets(
         'directory switches slide horizontally by depth, reduced=$reducedMotion',

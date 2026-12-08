@@ -6,11 +6,13 @@ internal const val nativePlaybackTransportAction = "com.doujin.audio.native.TRAN
 internal const val NATIVE_PLAYBACK_TRANSPORT_PREVIOUS = "previous"
 internal const val NATIVE_PLAYBACK_TRANSPORT_PLAY_PAUSE = "play_pause"
 internal const val NATIVE_PLAYBACK_TRANSPORT_NEXT = "next"
+internal const val NATIVE_PLAYBACK_TRANSPORT_DISMISS = "dismiss"
 
 private val allowedTransportCommands = setOf(
     NATIVE_PLAYBACK_TRANSPORT_PREVIOUS,
     NATIVE_PLAYBACK_TRANSPORT_PLAY_PAUSE,
-    NATIVE_PLAYBACK_TRANSPORT_NEXT
+    NATIVE_PLAYBACK_TRANSPORT_NEXT,
+    NATIVE_PLAYBACK_TRANSPORT_DISMISS
 )
 
 internal enum class NativePlaybackStartSource {

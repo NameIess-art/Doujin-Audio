@@ -307,6 +307,9 @@ class NativePlaybackCommandSnapshotTest {
             assertNull(session.playerOrNull())
             assertNull(sessions.get("video"))
         } finally {
+            ReflectionHelpers.callInstanceMethod<NativeMediaSessionHost>(
+                service, "getMediaSessionHost"
+            ).release("test")
             session.release()
             shutdownPersistence(service)
         }
@@ -390,6 +393,9 @@ class NativePlaybackCommandSnapshotTest {
             assertEquals(false, snapshots.single()["playing"])
         } finally {
             service.removeStateListener("ui")
+            ReflectionHelpers.callInstanceMethod<NativeMediaSessionHost>(
+                service, "getMediaSessionHost"
+            ).release("test")
             session.release()
             shutdownPersistence(service)
             NativePlaybackStateStore.clearSessions(service)

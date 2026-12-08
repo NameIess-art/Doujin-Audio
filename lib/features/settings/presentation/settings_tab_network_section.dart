@@ -210,6 +210,7 @@ class _NetworkSettingsControlsState
                     value: asmrApiDomain,
                     key: ValueKey(asmrApiDomain),
                     insetTrigger: false,
+                    blurBackground: false,
                     items: [
                       for (final domain in asmrApiDomains)
                         DropdownMenuItem(

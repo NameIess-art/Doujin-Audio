@@ -201,26 +201,31 @@ class _AiSettingsControlsState extends ConsumerState<_AiSettingsControls> {
         title: i18n.tr('translation_select_model_title'),
         icon: Icons.auto_awesome_outlined,
         scrollable: true,
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            for (final item in models)
-              ListTile(
-                dense: true,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(8),
+        content: Theme(
+          data: AppEntryInkWell.entryTheme(dialogContext),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              for (final item in models)
+                ListTile(
+                  dense: true,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(
+                      AppDesignTokens.of(dialogContext).radiusCard,
+                    ),
+                  ),
+                  title: Text(item),
+                  trailing: item == _model.text.trim()
+                      ? Icon(
+                          Icons.check_rounded,
+                          color: Theme.of(dialogContext).colorScheme.primary,
+                        )
+                      : null,
+                  onTap: () => Navigator.pop(dialogContext, item),
                 ),
-                title: Text(item),
-                trailing: item == _model.text.trim()
-                    ? Icon(
-                        Icons.check_rounded,
-                        color: Theme.of(dialogContext).colorScheme.primary,
-                      )
-                    : null,
-                onTap: () => Navigator.pop(dialogContext, item),
-              ),
-          ],
+            ],
+          ),
         ),
         actions: AppDialogActions(
           children: [

@@ -243,11 +243,15 @@ AppRuntimeGraph createAppRuntimeGraph({
     });
     library.attachCoverChangeHandler(() {
       notifications.syncPlaybackState();
+      playbackCommands.syncNativePlaybackArtwork();
       syncLibraryState();
     });
     library.configureCoverArtworkRuntime(
       isActiveCoverKey: notifications.isActiveCoverKey,
-      onActiveCoverChanged: () => notifications.syncPlaybackState(),
+      onActiveCoverChanged: () {
+        notifications.syncPlaybackState();
+        playbackCommands.syncNativePlaybackArtwork();
+      },
       preferEmbeddedCover: () => settings.preferEmbeddedCover,
     );
     return CallbackRuntimeBinding(library.detachRuntimeHandlers);

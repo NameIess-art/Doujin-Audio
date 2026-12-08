@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import '../../app/theme/app_design_tokens.dart';
 import '../media/audio_detail.dart';
 import '../media/search_query_utils.dart';
+import 'app_dialog.dart';
 import 'app_edit_panel.dart';
 import 'app_entry_ink_well.dart';
 import 'app_fixed_extent_wheel.dart';
@@ -147,19 +148,23 @@ class AppSearchFiltersPanel extends StatelessWidget {
         : DateTime(2100, 12, 31);
     final current = first ? filters.firstReleaseDate : filters.lastReleaseDate;
     final reference = current ?? DateUtils.dateOnly(DateTime.now());
-    final selected = await showDatePicker(
+    final selected = await showAppDialog<DateTime>(
       context: context,
-      initialDate: reference.isBefore(lower)
-          ? lower
-          : reference.isAfter(upper)
-          ? upper
-          : reference,
-      firstDate: lower,
-      lastDate: upper,
-      cancelText: translate('cancel'),
-      confirmText: translate('confirm'),
-      helpText: translate(
-        first ? 'search_first_release' : 'search_last_release',
+      maxWidth: double.infinity,
+      outerPadding: EdgeInsets.zero,
+      builder: (_) => DatePickerDialog(
+        initialDate: reference.isBefore(lower)
+            ? lower
+            : reference.isAfter(upper)
+            ? upper
+            : reference,
+        firstDate: lower,
+        lastDate: upper,
+        cancelText: translate('cancel'),
+        confirmText: translate('confirm'),
+        helpText: translate(
+          first ? 'search_first_release' : 'search_last_release',
+        ),
       ),
     );
     if (!context.mounted || selected == null) return;

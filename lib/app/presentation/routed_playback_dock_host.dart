@@ -738,10 +738,8 @@ class _RoutedPlaybackDockState extends ConsumerState<_RoutedPlaybackDock> {
       },
     );
 
-    Widget dockContent() => AppDockPanel(
-      showTopHighlight: false,
-      child: ClipRRect(borderRadius: dockBorderRadius, child: carousel()),
-    );
+    Widget dockContent() =>
+        AppDockPanel(showTopHighlight: false, child: carousel());
 
     if (isLandscapeDock) {
       final fallbackWidth = (size.width - 16).clamp(0.0, 244.0);

@@ -1,0 +1,341 @@
+@file:androidx.annotation.OptIn(markerClass = [androidx.media3.common.util.UnstableApi::class])
+
+package com.doujin.audio.player.notification
+
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.net.Uri
+import android.os.Handler
+import android.os.Looper
+import android.os.SystemClock
+import android.util.LruCache
+import androidx.media3.common.util.BitmapLoader
+import androidx.media3.common.util.Util
+import com.doujin.audio.common.network.NetworkRouteRuntime
+import com.doujin.audio.player.common.nativePlaybackRequestHeadersForHost
+import com.google.common.util.concurrent.Futures
+import com.google.common.util.concurrent.ListenableFuture
+import com.google.common.util.concurrent.SettableFuture
+import okhttp3.Request
+import java.io.ByteArrayOutputStream
+import java.io.File
+import java.io.IOException
+import java.io.InputStream
+import java.util.concurrent.Executor
+import java.util.concurrent.ExecutorService
+import java.util.concurrent.Executors
+import kotlin.math.max
+import kotlin.math.roundToInt
+
+internal class NativeNotificationArtworkLoader(
+    private val context: Context,
+    private val onArtworkLoaded: (String) -> Unit = {},
+    private val postMain: (Runnable) -> Unit = defaultPostMain(),
+    private val executor: Executor? = null,
+    private val elapsedRealtimeMs: () -> Long = SystemClock::elapsedRealtime,
+    private val loadFromUriOverride: ((Uri) -> Bitmap?)? = null,
+    private val decodeBytesOverride: ((ByteArray) -> Bitmap?)? = null
+) : BitmapLoader {
+    private val ownedExecutor: ExecutorService? = if (executor == null) {
+        Executors.newSingleThreadExecutor { runnable ->
+            Thread(runnable, "doujin-notif-artwork").apply { isDaemon = true }
+        }
+    } else null
+    private val workerExecutor: Executor
+        get() = executor ?: checkNotNull(ownedExecutor)
+
+    private val lock = Any()
+    private val cache = LruCache<String, Bitmap>(MAX_CACHED_BITMAPS)
+    private val inFlight = mutableMapOf<String, SettableFuture<Bitmap>>()
+    private val failedUntilElapsedMs = LinkedHashMap<String, Long>()
+    @Volatile
+    private var closed = false
+
+    fun peekCached(artUri: String?): Bitmap? {
+        val key = artUri?.trim()?.takeIf(String::isNotEmpty) ?: return null
+        return synchronized(lock) {
+            cache.get(key)?.takeUnless(Bitmap::isRecycled)
+        }
+    }
+
+    fun requestIfNeeded(artUri: String?) {
+        val key = artUri?.trim()?.takeIf(String::isNotEmpty) ?: return
+        if (closed) return
+        val now = elapsedRealtimeMs()
+        synchronized(lock) {
+            if (cache.get(key)?.takeUnless(Bitmap::isRecycled) != null) return
+            if (inFlight.containsKey(key)) return
+            val cooldownUntil = failedUntilElapsedMs[key]
+            if (cooldownUntil != null && now < cooldownUntil) return
+        }
+        val uri = runCatching { Uri.parse(key) }.getOrNull() ?: return
+        loadBitmap(uri)
+    }
+
+    fun invalidate(artUri: String?) {
+        val key = artUri?.trim()?.takeIf(String::isNotEmpty) ?: return
+        synchronized(lock) {
+            cache.remove(key)
+            failedUntilElapsedMs.remove(key)
+        }
+    }
+
+    fun shutdown() {
+        val pending: List<SettableFuture<Bitmap>>
+        synchronized(lock) {
+            if (closed) return
+            closed = true
+            pending = inFlight.values.toList()
+            inFlight.clear()
+            failedUntilElapsedMs.clear()
+            cache.evictAll()
+        }
+        pending.forEach { it.cancel(false) }
+        ownedExecutor?.shutdownNow()
+    }
+
+    override fun supportsMimeType(mimeType: String): Boolean =
+        Util.isBitmapFactorySupportedMimeType(mimeType)
+
+    override fun decodeBitmap(data: ByteArray): ListenableFuture<Bitmap> {
+        if (closed) {
+            return Futures.immediateFailedFuture(IOException("Artwork loader is closed."))
+        }
+        val future = SettableFuture.create<Bitmap>()
+        try {
+            workerExecutor.execute {
+                if (closed) {
+                    future.setException(IOException("Artwork loader is closed."))
+                    return@execute
+                }
+                val bitmap = runCatching {
+                    decodeBytesOverride?.invoke(data) ?: decodeSampledBitmap(data, MAX_ARTWORK_DIMENSION_PX)
+                }.getOrNull()
+                if (bitmap != null) {
+                    future.set(bitmap)
+                } else {
+                    future.setException(IOException("Failed to decode notification artwork bytes."))
+                }
+            }
+        } catch (error: RuntimeException) {
+            future.setException(IOException("Artwork decode rejected.", error))
+        }
+        return future
+    }
+
+    override fun loadBitmap(uri: Uri): ListenableFuture<Bitmap> {
+        val key = uri.toString().trim()
+        if (key.isEmpty()) {
+            return Futures.immediateFailedFuture(IOException("Artwork URI is empty."))
+        }
+        val future: SettableFuture<Bitmap>
+        synchronized(lock) {
+            if (closed) {
+                return Futures.immediateFailedFuture(IOException("Artwork loader is closed."))
+            }
+            cache.get(key)?.takeUnless(Bitmap::isRecycled)?.let { cached ->
+                return Futures.immediateFuture(cached)
+            }
+            inFlight[key]?.let { existing ->
+                return existing
+            }
+            future = SettableFuture.create<Bitmap>()
+            inFlight[key] = future
+        }
+        try {
+            workerExecutor.execute {
+                val bitmap = runCatching {
+                    if (closed) null else loadBitmapBlocking(uri)
+                }.getOrNull()?.takeUnless(Bitmap::isRecycled)
+
+                val shouldNotify: Boolean
+                synchronized(lock) {
+                    if (inFlight[key] === future) {
+                        inFlight.remove(key)
+                    }
+                    if (bitmap != null && !closed) {
+                        cache.put(key, bitmap)
+                        failedUntilElapsedMs.remove(key)
+                        shouldNotify = true
+                    } else {
+                        if (!closed) {
+                            recordFailureLocked(key, elapsedRealtimeMs() + FAILURE_COOLDOWN_MS)
+                        }
+                        shouldNotify = false
+                    }
+                }
+                if (bitmap != null && !closed) {
+                    future.set(bitmap)
+                    if (shouldNotify) {
+                        postMain(Runnable {
+                            if (!closed) onArtworkLoaded(key)
+                        })
+                    }
+                } else {
+                    future.setException(IOException("Unable to load notification artwork: $key"))
+                }
+            }
+        } catch (error: RuntimeException) {
+            synchronized(lock) {
+                if (inFlight[key] === future) {
+                    inFlight.remove(key)
+                }
+            }
+            future.setException(IOException("Artwork request rejected.", error))
+        }
+        return future
+    }
+
+    private fun recordFailureLocked(key: String, retryAfterMs: Long) {
+        failedUntilElapsedMs.remove(key)
+        failedUntilElapsedMs[key] = retryAfterMs
+        while (failedUntilElapsedMs.size > MAX_FAILED_URI_ENTRIES) {
+            val eldest = failedUntilElapsedMs.keys.firstOrNull() ?: break
+            failedUntilElapsedMs.remove(eldest)
+        }
+    }
+
+    private fun loadBitmapBlocking(uri: Uri): Bitmap? {
+        loadFromUriOverride?.let { return it(uri) }
+        return when (uri.scheme?.lowercase()) {
+            "file" -> loadFileBitmap(uri)
+            "content" -> loadContentBitmap(uri)
+            "http", "https" -> loadRemoteBitmap(uri)
+            null, "" -> loadFilePathBitmap(uri.toString())
+            else -> null
+        }
+    }
+
+    private fun loadFileBitmap(uri: Uri): Bitmap? =
+        uri.path?.let(::loadFilePathBitmap)
+
+    private fun loadFilePathBitmap(path: String): Bitmap? {
+        val file = File(path)
+        if (!file.isFile || !file.canRead()) return null
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeFile(file.absolutePath, bounds)
+        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+        val decodeOptions = BitmapFactory.Options().apply {
+            inSampleSize = computeNotificationArtworkSampleSize(
+                bounds.outWidth,
+                bounds.outHeight,
+                MAX_ARTWORK_DIMENSION_PX
+            )
+            inPreferredConfig = Bitmap.Config.ARGB_8888
+        }
+        val decoded = BitmapFactory.decodeFile(file.absolutePath, decodeOptions) ?: return null
+        return scaleDownBitmapIfNeeded(decoded, MAX_ARTWORK_DIMENSION_PX)
+    }
+
+    private fun loadContentBitmap(uri: Uri): Bitmap? {
+        val resolver = context.contentResolver
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        resolver.openInputStream(uri)?.use { stream ->
+            BitmapFactory.decodeStream(stream, null, bounds)
+        } ?: return null
+        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+        val decodeOptions = BitmapFactory.Options().apply {
+            inSampleSize = computeNotificationArtworkSampleSize(
+                bounds.outWidth,
+                bounds.outHeight,
+                MAX_ARTWORK_DIMENSION_PX
+            )
+            inPreferredConfig = Bitmap.Config.ARGB_8888
+        }
+        val decoded = resolver.openInputStream(uri)?.use { stream ->
+            BitmapFactory.decodeStream(stream, null, decodeOptions)
+        } ?: return null
+        return scaleDownBitmapIfNeeded(decoded, MAX_ARTWORK_DIMENSION_PX)
+    }
+
+    private fun loadRemoteBitmap(uri: Uri): Bitmap? {
+        val requestBuilder = Request.Builder().url(uri.toString())
+        nativePlaybackRequestHeadersForHost(uri.host).forEach { (name, value) ->
+            requestBuilder.header(name, value)
+        }
+        val client = NetworkRouteRuntime.get(context)
+        client.newCall(requestBuilder.build()).execute().use { response ->
+            if (!response.isSuccessful) return null
+            val body = response.body ?: return null
+            val contentLength = body.contentLength()
+            if (contentLength > MAX_REMOTE_ARTWORK_BYTES) return null
+            val bytes = readBoundedBytes(body.byteStream(), MAX_REMOTE_ARTWORK_BYTES) ?: return null
+            return decodeSampledBitmap(bytes, MAX_ARTWORK_DIMENSION_PX)
+        }
+    }
+
+    internal companion object {
+        const val MAX_ARTWORK_DIMENSION_PX = 512
+        const val MAX_CACHED_BITMAPS = 8
+        const val MAX_FAILED_URI_ENTRIES = 24
+        const val FAILURE_COOLDOWN_MS = 30_000L
+        const val MAX_REMOTE_ARTWORK_BYTES = 10 * 1024 * 1024
+
+        private fun defaultPostMain(): (Runnable) -> Unit {
+            val handler = Handler(Looper.getMainLooper())
+            return { runnable -> handler.post(runnable) }
+        }
+    }
+}
+
+internal fun computeNotificationArtworkSampleSize(
+    width: Int,
+    height: Int,
+    maxDimensionPx: Int
+): Int {
+    if (width <= 0 || height <= 0 || maxDimensionPx <= 0) return 1
+    var sampleSize = 1
+    var sampledWidth = width
+    var sampledHeight = height
+    while (max(sampledWidth, sampledHeight) > maxDimensionPx * 2) {
+        sampleSize *= 2
+        sampledWidth /= 2
+        sampledHeight /= 2
+    }
+    return sampleSize
+}
+
+internal fun decodeSampledBitmap(bytes: ByteArray, maxDimensionPx: Int): Bitmap? {
+    if (bytes.isEmpty()) return null
+    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+    if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+    val options = BitmapFactory.Options().apply {
+        inSampleSize = computeNotificationArtworkSampleSize(
+            bounds.outWidth,
+            bounds.outHeight,
+            maxDimensionPx
+        )
+        inPreferredConfig = Bitmap.Config.ARGB_8888
+    }
+    val decoded = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options) ?: return null
+    return scaleDownBitmapIfNeeded(decoded, maxDimensionPx)
+}
+
+internal fun scaleDownBitmapIfNeeded(bitmap: Bitmap, maxDimensionPx: Int): Bitmap {
+    val maxSide = max(bitmap.width, bitmap.height)
+    if (maxSide <= maxDimensionPx || maxDimensionPx <= 0) return bitmap
+    val scale = maxDimensionPx.toFloat() / maxSide.toFloat()
+    val targetWidth = (bitmap.width * scale).roundToInt().coerceAtLeast(1)
+    val targetHeight = (bitmap.height * scale).roundToInt().coerceAtLeast(1)
+    val scaled = Bitmap.createScaledBitmap(bitmap, targetWidth, targetHeight, true)
+    if (scaled !== bitmap) {
+        bitmap.recycle()
+    }
+    return scaled
+}
+
+internal fun readBoundedBytes(stream: InputStream, maxBytes: Int): ByteArray? {
+    val output = ByteArrayOutputStream()
+    val buffer = ByteArray(8192)
+    var total = 0
+    while (true) {
+        val read = stream.read(buffer)
+        if (read < 0) break
+        total += read
+        if (total > maxBytes) return null
+        output.write(buffer, 0, read)
+    }
+    return output.toByteArray()
+}

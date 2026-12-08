@@ -2436,7 +2436,7 @@ void main() {
         expect(
           find.ancestor(
             of: find.byType(_StateProbe),
-            matching: find.byType(SlideTransition),
+            matching: find.byType(AppSlideTransition),
           ),
           findsOneWidget,
         );
@@ -2598,7 +2598,7 @@ void main() {
       expect(_effectiveOpacity(tester, header), inExclusiveRange(0, 1));
       expect(_effectiveOpacity(tester, body), 1);
       expect(
-        find.ancestor(of: body, matching: find.byType(SlideTransition)),
+        find.ancestor(of: body, matching: find.byType(AppSlideTransition)),
         findsOneWidget,
       );
       expect(find.byType(ShaderMask), findsNothing);
@@ -2724,7 +2724,7 @@ void main() {
     final headerLeft = tester.getRect(outgoing).left;
     expect(tester.getRect(incoming).left, closeTo(headerLeft, 0.01));
     expect(
-      find.ancestor(of: incoming, matching: find.byType(SlideTransition)),
+      find.ancestor(of: incoming, matching: find.byType(AppSlideTransition)),
       findsOneWidget,
     );
     await tester.pumpAndSettle();
@@ -2770,7 +2770,7 @@ void main() {
           final rect = tester.getRect(body);
           expect(_effectiveOpacity(tester, body), reduced ? 1 : 0);
           expect(
-            find.ancestor(of: body, matching: find.byType(SlideTransition)),
+            find.ancestor(of: body, matching: find.byType(AppSlideTransition)),
             findsNothing,
           );
           if (!reduced) {
@@ -3084,7 +3084,7 @@ void main() {
     expect(
       find.descendant(
         of: find.byType(AppFadeThroughIndexedStack),
-        matching: find.byType(FractionalTranslation),
+        matching: find.byType(AppSlideTransition),
       ),
       findsNothing,
     );
@@ -3640,13 +3640,13 @@ void main() {
         expect(completed, [3]);
         expect(
           tester
-              .widgetList<FractionalTranslation>(
+              .widgetList<AppSlideTransition>(
                 find.ancestor(
                   of: find.text('reduced-3'),
-                  matching: find.byType(FractionalTranslation),
+                  matching: find.byType(AppSlideTransition),
                 ),
               )
-              .every((widget) => widget.translation == Offset.zero),
+              .every((widget) => widget.position.value == Offset.zero),
           isTrue,
         );
         expect(tester.binding.transientCallbackCount, 0);
@@ -3687,7 +3687,7 @@ void main() {
         expect(
           find.descendant(
             of: find.byType(AppFadeThroughIndexedStack),
-            matching: find.byType(SlideTransition),
+            matching: find.byType(AppSlideTransition),
           ),
           findsNothing,
         );
@@ -5932,28 +5932,237 @@ void main() {
       variant: kAndroidPlatform,
     );
   });
+
+  group('Composited transition performance', () {
+    testWidgets(
+      'page push and pop slide ticks do not rebuild or repaint page content',
+      (tester) async {
+        final navigatorKey = GlobalKey<NavigatorState>();
+        var homePaints = 0;
+        var detailPaints = 0;
+        await tester.pumpWidget(
+          MaterialApp(
+            navigatorKey: navigatorKey,
+            theme: ThemeData(
+              pageTransitionsTheme: const PageTransitionsTheme(
+                builders: {
+                  TargetPlatform.android: AppPageTransitionsBuilder(),
+                  TargetPlatform.windows: AppPageTransitionsBuilder(),
+                },
+              ),
+            ),
+            builder: (_, child) => AppPageTransitionHost(child: child!),
+            home: Scaffold(
+              body: Stack(
+                fit: StackFit.expand,
+                children: [
+                  AppPageContentTransition(
+                    child: CustomPaint(
+                      painter: _CountingPainter(() => homePaints++),
+                    ),
+                  ),
+                  const Positioned(
+                    top: 0,
+                    left: 0,
+                    right: 0,
+                    height: 56,
+                    child: AppPageHeaderTransition(child: Text('home-header')),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        final route = buildAppPageRoute<void>(
+          context: navigatorKey.currentContext!,
+          child: Scaffold(
+            body: Stack(
+              fit: StackFit.expand,
+              children: [
+                AppPageContentTransition(
+                  child: CustomPaint(
+                    painter: _CountingPainter(() => detailPaints++),
+                  ),
+                ),
+                const Positioned(
+                  top: 0,
+                  left: 0,
+                  right: 0,
+                  height: 56,
+                  child: AppPageHeaderTransition(child: Text('detail-header')),
+                ),
+              ],
+            ),
+          ),
+        );
+        unawaited(navigatorKey.currentState!.push(route));
+        await tester.pump();
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 32));
+
+        final homePaintsBefore = homePaints;
+        final detailPaintsBefore = detailPaints;
+        var slideRebuilds = 0;
+        final previous = debugOnRebuildDirtyWidget;
+        debugOnRebuildDirtyWidget = (element, builtOnce) {
+          previous?.call(element, builtOnce);
+          if (element.widget is AppSlideTransition ||
+              element.widget is SlideTransition ||
+              element.widget is Transform) {
+            slideRebuilds++;
+          }
+        };
+        try {
+          for (var frame = 0; frame < 6; frame++) {
+            await tester.pump(const Duration(milliseconds: 16));
+          }
+          expect(slideRebuilds, 0);
+          expect(homePaints, homePaintsBefore);
+          expect(detailPaints, detailPaintsBefore);
+        } finally {
+          debugOnRebuildDirtyWidget = previous;
+        }
+        await tester.pumpAndSettle();
+
+        navigatorKey.currentState!.pop();
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 32));
+        final homePopBefore = homePaints;
+        final detailPopBefore = detailPaints;
+        slideRebuilds = 0;
+        debugOnRebuildDirtyWidget = (element, builtOnce) {
+          previous?.call(element, builtOnce);
+          if (element.widget is AppSlideTransition ||
+              element.widget is SlideTransition ||
+              element.widget is Transform) {
+            slideRebuilds++;
+          }
+        };
+        try {
+          for (var frame = 0; frame < 6; frame++) {
+            await tester.pump(const Duration(milliseconds: 16));
+          }
+          expect(slideRebuilds, 0);
+          expect(homePaints, homePopBefore);
+          expect(detailPaints, detailPopBefore);
+        } finally {
+          debugOnRebuildDirtyWidget = previous;
+        }
+        await tester.pumpAndSettle();
+      },
+      variant: kBothPlatforms,
+    );
+
+    testWidgets(
+      'indexed stack tab switch ticks do not repaint page bodies',
+      (tester) async {
+        final index = ValueNotifier<int>(0);
+        addTearDown(index.dispose);
+        final paints = <int>[0, 0];
+        await tester.pumpWidget(
+          MaterialApp(
+            home: AppFadeThroughIndexedStack.lazy(
+              indexListenable: index,
+              itemCount: 2,
+              separateHeader: true,
+              itemBuilder: (_, page) => Stack(
+                fit: StackFit.expand,
+                children: [
+                  AppPageContentTransition(
+                    child: CustomPaint(
+                      painter: _CountingPainter(() => paints[page]++),
+                    ),
+                  ),
+                  Positioned(
+                    top: 0,
+                    left: 0,
+                    right: 0,
+                    height: 56,
+                    child: AppPageHeaderTransition(
+                      child: Text('tab-header-$page'),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        index.value = 1;
+        await tester.pump();
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 32));
+
+        final before = List<int>.of(paints);
+        for (var frame = 0; frame < 6; frame++) {
+          await tester.pump(const Duration(milliseconds: 16));
+        }
+        expect(paints, before);
+        await tester.pumpAndSettle();
+      },
+      variant: kBothPlatforms,
+    );
+  });
+}
+
+class _CountingPainter extends CustomPainter {
+  _CountingPainter(this.onPaint);
+
+  final VoidCallback onPaint;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    onPaint();
+    canvas.drawRect(Offset.zero & size, Paint()..color = Colors.blue);
+  }
+
+  @override
+  bool shouldRepaint(_CountingPainter oldDelegate) => false;
+}
+
+Offset _paintedSlideFraction(WidgetTester tester, Element element) {
+  final renderObject = element.renderObject;
+  if (renderObject is RenderBox && renderObject.hasSize) {
+    final layer = renderObject.debugLayer;
+    if (layer is TransformLayer && layer.transform != null) {
+      final storage = layer.transform!.storage;
+      final width = renderObject.size.width;
+      final height = renderObject.size.height;
+      return Offset(
+        width > 0 ? storage[12] / width : 0.0,
+        height > 0 ? storage[13] / height : 0.0,
+      );
+    }
+  }
+  return (element.widget as AppSlideTransition).position.value;
 }
 
 Offset _translationFor(WidgetTester tester, String label) {
   final finder = find.ancestor(
     of: find.text(label),
-    matching: find.byType(FractionalTranslation),
+    matching: find.byType(AppSlideTransition),
   );
   return tester
-      .widgetList<FractionalTranslation>(finder)
-      .map((widget) => widget.translation)
+      .elementList(finder)
+      .map((element) => _paintedSlideFraction(tester, element))
       .firstWhere((translation) => translation.dx.abs() > 0.001);
 }
 
 double _pageFractionDx(WidgetTester tester, String label) {
   return tester
-      .widgetList<FractionalTranslation>(
+      .elementList(
         find.ancestor(
           of: find.text(label),
-          matching: find.byType(FractionalTranslation),
+          matching: find.byType(AppSlideTransition),
         ),
       )
-      .fold(0.0, (sum, widget) => sum + widget.translation.dx);
+      .fold(
+        0.0,
+        (sum, element) => sum + _paintedSlideFraction(tester, element).dx,
+      );
 }
 
 double _effectiveOpacity(WidgetTester tester, Finder child) {

@@ -125,6 +125,8 @@ final class PlaybackCommandCoordinator
   final Map<String, ({String trackPath, String playedPath})>
   _automaticPlaybackCacheTracks = {};
   final _audibleTrackPaths = <String, String>{};
+  final _lastSyncedNativeArtwork =
+      <String, ({String path, String? artUri})>{};
   final _nativeSnapshotsWaitingForQueue =
       <PlaybackSession, NativePlaybackSnapshot>{};
 
@@ -132,6 +134,7 @@ final class PlaybackCommandCoordinator
     if (_audibleTrackPaths.remove(sessionId) != null) {
       _onAudiblePlaybackChanged?.call();
     }
+    _lastSyncedNativeArtwork.remove(sessionId);
     _automaticPlaybackCacheTracks.remove(sessionId);
     _asmrPlaybackCacheService.releaseOwner(sessionId);
     unawaited(_timerFacade.clearTimerPauseForManualStop(sessionId));
@@ -147,6 +150,7 @@ final class PlaybackCommandCoordinator
     _activePlaybackCachePaths.clear();
     _automaticPlaybackCacheTracks.clear();
     _audibleTrackPaths.clear();
+    _lastSyncedNativeArtwork.clear();
     _nativeSnapshotsWaitingForQueue.clear();
     await _asmrPlaybackCacheService.dispose();
   }
@@ -206,6 +210,34 @@ final class PlaybackCommandCoordinator
 
   Future<String?> _resolveNotificationCoverPathForTrack(MusicTrack? track) =>
       _libraryFacade.playbackCoverPathFutureForTrack(track);
+
+  void syncNativePlaybackArtwork() {
+    if (defaultTargetPlatform != TargetPlatform.android) return;
+    for (final session in _sessions.values) {
+      final loadedPath = session.loadedPath;
+      if (loadedPath == null || loadedPath.isEmpty) continue;
+      final track = sessionTrackForPath(session, session.currentTrackPath);
+      final coverPath = resolvedPlaybackCoverPathForTrack(
+        track,
+        trackPath: session.currentTrackPath,
+      );
+      final artUri = coverPath != null
+          ? Uri.file(coverPath)
+          : (track?.remoteCoverUrl == null
+                ? null
+                : Uri.tryParse(track!.remoteCoverUrl!));
+      final next = (path: loadedPath, artUri: artUri?.toString());
+      if (_lastSyncedNativeArtwork[session.id] == next) continue;
+      _lastSyncedNativeArtwork[session.id] = next;
+      unawaited(
+        _nativePlaybackRepository.updateArtwork(
+          session.id,
+          path: loadedPath,
+          artUri: artUri,
+        ),
+      );
+    }
+  }
 
   bool _refreshNotificationSubtitleForSession(
     PlaybackSession session, {

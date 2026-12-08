@@ -1395,7 +1395,7 @@ void main() {
   );
 
   testWidgets(
-    'network domain label aligns with site names before and after opening',
+    'network domain dropdown stays aligned and opens without backdrop blur',
     (tester) async {
       await tester.binding.setSurfaceSize(const Size(390, 840));
       addTearDown(() => tester.binding.setSurfaceSize(null));
@@ -1419,13 +1419,14 @@ void main() {
 
       await tester.tap(label);
       await tester.pumpAndSettle();
-      expect(find.byType(AppModalBackground), findsOneWidget);
+      expect(find.byType(AppModalBackground), findsNothing);
       expect(label, findsNWidgets(2));
       expect(tester.getTopLeft(label.last).dx, x);
       await tester.tapAt(const Offset(2, 2));
       await tester.pumpAndSettle();
       await tester.pumpWidget(const SizedBox.shrink());
     },
+    variant: kBothPlatforms,
   );
 
   testWidgets(
@@ -1605,11 +1606,10 @@ void main() {
       final label = find.text(harness.languageProvider.tr('system_default'));
       await tester.tap(find.descendant(of: field, matching: label));
       await tester.pumpAndSettle();
-      expect(find.byType(AppModalBackground), findsOneWidget);
+      expect(find.byType(AppModalBackground), findsNothing);
       final monoLabel = harness.languageProvider.tr('subtitle_font_monospace');
       await tester.tap(find.text(monoLabel));
       await tester.pumpAndSettle();
-      expect(find.byType(AppModalBackground), findsNothing);
 
       expect(
         find.descendant(of: field, matching: find.text(monoLabel)),
@@ -2549,15 +2549,15 @@ void main() {
       final confirm = find.byKey(
         const ValueKey('asmr_download_folder_name_confirm'),
       );
-      final save = tester.widget<AppPillButton>(confirm).onPressed!;
+      final save = tester.widget<AppPrimaryButton>(confirm).onPressed!;
       save();
       save();
       await tester.pump();
       expect(repository.folderNameFieldUpdates, hasLength(1));
-      expect(tester.widget<AppPillButton>(confirm).onPressed, isNull);
+      expect(tester.widget<AppPrimaryButton>(confirm).onPressed, isNull);
       expect(
         tester
-            .widget<TextButton>(
+            .widget<AppSecondaryButton>(
               find.byKey(const ValueKey('asmr_download_folder_name_cancel')),
             )
             .onPressed,

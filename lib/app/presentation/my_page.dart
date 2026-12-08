@@ -63,6 +63,8 @@ class _MyPageState extends ConsumerState<MyPage>
   AsyncValue<ListeningActivityView>? _cachedActivity;
   late final _refreshCommitKey =
       'my_activity_refresh_${identityHashCode(this)}';
+  late final _activeCommitKey =
+      'my_active_state_${identityHashCode(this)}';
   bool get _isTabActive =>
       widget.activeTabIndexListenable == null ||
       widget.activeTabIndexListenable!.value == widget.tabIndex;
@@ -127,9 +129,19 @@ class _MyPageState extends ConsumerState<MyPage>
   }
 
   void _handleActiveTabChanged() {
-    if (_applyActiveState(_isTabActive)) {
-      setState(() {});
+    if (!_applyActiveState(_isTabActive)) return;
+    final coordinator = UiInteractionCoordinator.instance;
+    if (coordinator.isVisualUpdateDeferred) {
+      coordinator.scheduleCommit(
+        key: _activeCommitKey,
+        commit: () {
+          if (mounted) setState(() {});
+        },
+      );
+      return;
     }
+    coordinator.cancelCommit(_activeCommitKey);
+    setState(() {});
   }
 
   @override
@@ -137,6 +149,7 @@ class _MyPageState extends ConsumerState<MyPage>
     widget.activeTabIndexListenable?.removeListener(_handleActiveTabChanged);
     disposeTabState();
     UiInteractionCoordinator.instance.cancelCommit(_refreshCommitKey);
+    UiInteractionCoordinator.instance.cancelCommit(_activeCommitKey);
     _scroll.dispose();
     super.dispose();
   }
@@ -537,11 +550,6 @@ class _MyPageState extends ConsumerState<MyPage>
                                       materialTapTargetSize:
                                           MaterialTapTargetSize.shrinkWrap,
                                       showCheckmark: false,
-                                      side: BorderSide(
-                                        color: Theme.of(
-                                          context,
-                                        ).colorScheme.outlineVariant,
-                                      ),
                                       label: Text(
                                         interest.tag.name,
                                         maxLines: 1,
@@ -630,7 +638,7 @@ class _MyPageState extends ConsumerState<MyPage>
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                for (final child in children) _RetainedMySection(child: child),
+                for (final child in children) RepaintBoundary(child: child),
               ],
             ),
           ),
@@ -794,26 +802,6 @@ class _MyPageState extends ConsumerState<MyPage>
         ),
       ),
     );
-  }
-}
-
-class _RetainedMySection extends StatefulWidget {
-  const _RetainedMySection({required this.child});
-  final Widget child;
-
-  @override
-  State<_RetainedMySection> createState() => _RetainedMySectionState();
-}
-
-class _RetainedMySectionState extends State<_RetainedMySection>
-    with AutomaticKeepAliveClientMixin {
-  @override
-  bool get wantKeepAlive => true;
-
-  @override
-  Widget build(BuildContext context) {
-    super.build(context);
-    return widget.child;
   }
 }
 
@@ -1006,11 +994,13 @@ class _HistoryListState extends ConsumerState<_HistoryList> {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             for (final entry in widget.history)
-              _HistoryWorkRow(
+              RepaintBoundary(
                 key: ValueKey(entry.workKey),
-                entry: entry,
-                onOpen: widget.onOpen,
-                onRemove: widget.onRemove,
+                child: _HistoryWorkRow(
+                  entry: entry,
+                  onOpen: widget.onOpen,
+                  onRemove: widget.onRemove,
+                ),
               ),
           ],
         ),
@@ -1083,7 +1073,6 @@ final _historyWorkTitleProvider = FutureProvider.autoDispose
 
 class _HistoryWorkRow extends ConsumerStatefulWidget {
   const _HistoryWorkRow({
-    super.key,
     required this.entry,
     required this.onOpen,
     required this.onRemove,
@@ -1170,6 +1159,7 @@ class _HistoryWorkRowState extends ConsumerState<_HistoryWorkRow> {
         width: _HistoryWorkRow._coverWidth,
         height: _HistoryWorkRow.coverHeight,
         child: CoverArtworkFrame(
+          clipBehavior: Clip.hardEdge,
           showShadow: false,
           child: AsyncLocalCoverImage(
             requestKey: entry.workKey,
@@ -1177,6 +1167,9 @@ class _HistoryWorkRowState extends ConsumerState<_HistoryWorkRow> {
             initialPath: initialCoverPath,
             fit: BoxFit.cover,
             deferLoadDuringInteraction: true,
+            fallbackBuilder: (_) => const CoverFallbackArtwork(
+              iconSize: _HistoryWorkRow.coverHeight,
+            ),
             cacheWidth:
                 (_HistoryWorkRow._coverWidth *
                         MediaQuery.devicePixelRatioOf(context))

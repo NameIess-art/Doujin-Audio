@@ -16,6 +16,7 @@ class ScrollToTopListView extends ListView {
     super.itemExtent,
     super.itemExtentBuilder,
     super.findChildIndexCallback,
+    super.addAutomaticKeepAlives,
     super.addRepaintBoundaries,
     required super.itemBuilder,
   }) : assert(rowOffsets == null || itemExtentBuilder != null),

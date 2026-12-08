@@ -123,6 +123,7 @@ class _LoopModeSheetState extends ConsumerState<LoopModeSheet> {
     return LayoutBuilder(
       builder: (context, constraints) {
         return SafeArea(
+          top: false,
           child: Padding(
             padding: AppBottomSheet.contentPadding,
             child: SizedBox(
@@ -136,7 +137,7 @@ class _LoopModeSheetState extends ConsumerState<LoopModeSheet> {
                     iconKey: const ValueKey('loop_mode_header_icon'),
                     title: i18n.tr('loop_mode_title'),
                   ),
-                  const SizedBox(height: 18),
+                  const SizedBox(height: AppBottomSheet.headerSpacing),
                   Flexible(
                     child: SingleChildScrollView(
                       padding: const EdgeInsets.only(bottom: 8),

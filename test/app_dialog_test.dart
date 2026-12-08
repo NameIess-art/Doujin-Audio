@@ -50,7 +50,6 @@ void main() {
                         onPressed: () => usePanel
                             ? showAppOverlayPanel<void>(
                                 context: context,
-                                mobileAlignment: Alignment.center,
                                 builder: buildMenu,
                               )
                             : showAppDialog<void>(
@@ -221,7 +220,6 @@ void main() {
                                 onPressed: () => switch (overlay) {
                                   'Overlay panel' => showAppOverlayPanel<void>(
                                     context: context,
-                                    mobileAlignment: Alignment.center,
                                     builder: (_) => foreground,
                                   ),
                                   'Bottom sheet' => AppBottomSheet.show<void>(
@@ -572,7 +570,6 @@ void main() {
                     ? showAppDialog<void>(context: context, builder: content)
                     : showAppOverlayPanel<void>(
                         context: context,
-                        mobileAlignment: Alignment.center,
                         builder: content,
                       ),
                 child: const Text('Open'),
@@ -1295,6 +1292,48 @@ void main() {
     expect(find.text('Back overlay'), findsNothing);
   });
 
+  testWidgets('shared overlay panel centers by default on mobile and avoids IME', (
+    tester,
+  ) async {
+    setTestViewport(tester, const Size(400, 800));
+    addTearDown(tester.view.resetViewInsets);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: Builder(
+            builder: (context) => TextButton(
+              onPressed: () => showAppOverlayPanel<void>(
+                context: context,
+                maxHeight: 240,
+                builder: (_) => const SizedBox(
+                  key: ValueKey('default_centered_mobile_overlay'),
+                  height: 240,
+                  child: TextField(autofocus: true),
+                ),
+              ),
+              child: const Text('Open centered overlay'),
+            ),
+          ),
+        ),
+      ),
+    );
+
+    await tester.tap(find.text('Open centered overlay'));
+    await tester.pumpAndSettle();
+
+    final panel = find.byKey(const ValueKey('default_centered_mobile_overlay'));
+    final initialRect = tester.getRect(panel);
+    expect(initialRect.height, 240);
+    expect(initialRect.center.dy, 400);
+
+    tester.view.viewInsets = const FakeViewPadding(bottom: 320);
+    await tester.pumpAndSettle();
+    final shiftedRect = tester.getRect(panel);
+    expect(shiftedRect.bottom, lessThan(480));
+    expect(shiftedRect.center.dy, closeTo(240, 0.5));
+  });
+
   testWidgets('shared overlay panel can be centered on mobile', (tester) async {
     await tester.binding.setSurfaceSize(const Size(400, 800));
     addTearDown(() => tester.binding.setSurfaceSize(null));
@@ -1307,7 +1346,6 @@ void main() {
               onPressed: () => showAppOverlayPanel<void>(
                 context: context,
                 maxHeight: 560,
-                mobileAlignment: Alignment.center,
                 mobileOuterPadding: const EdgeInsets.symmetric(
                   horizontal: 16,
                   vertical: 24,

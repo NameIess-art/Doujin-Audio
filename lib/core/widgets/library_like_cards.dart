@@ -12,6 +12,7 @@ import '../translation/text_translation_service.dart';
 import '../ui/visual_settings_providers.dart' show WorkLibraryDisplayMode;
 import 'async_cover_image.dart';
 import 'marquee_text.dart';
+import 'scroll_activity_gate.dart';
 import 'search_highlight.dart';
 import 'shimmer_loading.dart';
 import 'sliver_masonry_grid.dart';
@@ -931,29 +932,32 @@ class LibraryLikeCardActions extends StatelessWidget {
     required this.playLabel,
     this.onAdd,
     this.onPlay,
+    this.compact = false,
   });
 
   final String addLabel;
   final String playLabel;
   final VoidCallback? onAdd;
   final VoidCallback? onPlay;
+  final bool compact;
 
   @override
   Widget build(BuildContext context) => Row(
     mainAxisSize: MainAxisSize.min,
     children: [
-      _LibraryLikeCardAction(Icons.add_circle_rounded, addLabel, onAdd),
-      _LibraryLikeCardAction(Icons.play_arrow_rounded, playLabel, onPlay),
+      _LibraryLikeCardAction(Icons.add_circle_rounded, addLabel, onAdd, compact),
+      _LibraryLikeCardAction(Icons.play_arrow_rounded, playLabel, onPlay, compact),
     ],
   );
 }
 
 class _LibraryLikeCardAction extends StatefulWidget {
-  const _LibraryLikeCardAction(this.icon, this.label, this.onTap);
+  const _LibraryLikeCardAction(this.icon, this.label, this.onTap, this.compact);
 
   final IconData icon;
   final String label;
   final VoidCallback? onTap;
+  final bool compact;
 
   @override
   State<_LibraryLikeCardAction> createState() => _LibraryLikeCardActionState();
@@ -961,9 +965,12 @@ class _LibraryLikeCardAction extends StatefulWidget {
 
 class _LibraryLikeCardActionState extends State<_LibraryLikeCardAction>
     with TickerProviderStateMixin {
-  late final _motion = _ActionMotion(this, _onMotionChanged);
+  _ActionMotion? _motion;
 
   bool get _enabled => widget.onTap != null;
+
+  _ActionMotion _ensureMotion() =>
+      _motion ??= _ActionMotion(this, _onMotionChanged);
 
   void _onMotionChanged() {
     if (mounted) setState(() {});
@@ -974,20 +981,22 @@ class _LibraryLikeCardActionState extends State<_LibraryLikeCardAction>
       : colors.onSurface.withValues(alpha: 0.38);
 
   void _syncMotion() {
+    final motion = _motion;
+    if (motion == null) return;
     if (!_enabled) {
-      _motion.hovered = false;
-      _motion.pressed = false;
+      motion.hovered = false;
+      motion.pressed = false;
     }
     final theme = Theme.of(context);
     final baseColor = _baseColor(theme.colorScheme);
     final feedback = resolveAppButtonIconFeedback(
       context: context,
-      pressed: _motion.pressed,
-      hovered: _motion.hovered,
+      pressed: motion.pressed,
+      hovered: motion.hovered,
       enabled: _enabled,
       baseColor: baseColor,
     );
-    _motion.animateTo(
+    motion.animateTo(
       feedback.scale,
       feedback.color ?? baseColor,
       feedback.opacity,
@@ -999,30 +1008,39 @@ class _LibraryLikeCardActionState extends State<_LibraryLikeCardAction>
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    _syncMotion();
+    if (_motion != null) _syncMotion();
   }
 
   @override
   void didUpdateWidget(covariant _LibraryLikeCardAction oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if ((oldWidget.onTap != null) != _enabled) _syncMotion();
+    if (_motion != null && (oldWidget.onTap != null) != _enabled) {
+      _syncMotion();
+    }
   }
 
   @override
   void dispose() {
-    _motion.dispose();
+    _motion?.dispose();
     super.dispose();
   }
 
   void _setHover(bool value) {
-    if (_motion.hovered == value) return;
-    _motion.hovered = value;
+    if (value && ScrollActivityGate.isScrollingWithoutDependencyOf(context)) {
+      return;
+    }
+    if (!value && _motion == null) return;
+    final motion = _ensureMotion();
+    if (motion.hovered == value) return;
+    motion.hovered = value;
     _syncMotion();
   }
 
   void _setPressed(bool value) {
-    if (_motion.pressed == value) return;
-    _motion.pressed = value;
+    if (!value && _motion == null) return;
+    final motion = _ensureMotion();
+    if (motion.pressed == value) return;
+    motion.pressed = value;
     _syncMotion();
   }
 
@@ -1030,13 +1048,21 @@ class _LibraryLikeCardActionState extends State<_LibraryLikeCardAction>
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final isWindows = theme.platform == TargetPlatform.windows;
-    final color = _motion.resolveColor(_baseColor(theme.colorScheme));
+    final motion = _motion;
+    final baseColor = _baseColor(theme.colorScheme);
+    final color = motion == null ? baseColor : motion.resolveColor(baseColor);
+    final opacity = motion?.opacity ?? 1.0;
+    final scale = motion?.scale ?? 1.0;
+    var buttonWidth = isWindows ? 22.0 : 34.0;
+    if (widget.compact) {
+      buttonWidth = widget.icon == Icons.play_arrow_rounded
+          ? _libraryLikeInfoLineHeight
+          : (isWindows ? 20.0 : 26.0);
+    }
     final glyph = Icon(
       widget.icon,
       size: _libraryLikeInfoLineHeight,
-      color: _motion.opacity < 1
-          ? color.withValues(alpha: color.a * _motion.opacity)
-          : color,
+      color: opacity < 1 ? color.withValues(alpha: color.a * opacity) : color,
     );
     return Tooltip(
       message: widget.label,
@@ -1059,13 +1085,13 @@ class _LibraryLikeCardActionState extends State<_LibraryLikeCardAction>
           customBorder: const CircleBorder(),
           radius: isWindows ? 12 : 18,
           child: SizedBox(
-            width: isWindows ? 22 : 34,
+            width: buttonWidth,
             height: _libraryLikeInfoLineHeight,
             child: Center(
-              child: isWindows
+              child: isWindows || scale == 1.0
                   ? glyph
                   : Transform.scale(
-                      scale: _motion.scale,
+                      scale: scale,
                       transformHitTests: false,
                       child: glyph,
                     ),
@@ -1187,7 +1213,7 @@ class LibraryLikeCardText extends StatelessWidget {
         : text;
     final animate =
         defaultTargetPlatform == TargetPlatform.windows &&
-        (interactiveText != null || !MarqueePauseScope.isPausedOf(context)) &&
+        !MarqueePauseScope.isPausedOf(context) &&
         !MediaQuery.disableAnimationsOf(context);
     final child =
         interactiveText ??
@@ -1199,8 +1225,6 @@ class LibraryLikeCardText extends StatelessWidget {
           strutStyle: _libraryLikeFixedLineStrut(style),
         );
     if (!animate) return child;
-    // Mouse entry can coincide with pointer down. Keep the metadata's gesture
-    // recognizers mounted while the marquee goes from idle to scrolling.
     return IgnorePointer(
       ignoring: interactiveText == null,
       child: MarqueeText(
@@ -1208,7 +1232,6 @@ class LibraryLikeCardText extends StatelessWidget {
         style: style,
         pauseDuration: const Duration(seconds: 1),
         edgePadding: 0,
-        keepLayoutWhilePaused: interactiveText != null,
         child: child,
       ),
     );
@@ -1235,6 +1258,7 @@ class LibraryLikeMetadataWorkCardContent extends StatelessWidget {
     this.accentColor,
     this.trailingActions,
     this.displayMode = WorkLibraryDisplayMode.list,
+    this.gridContentWidth,
     this.elementBuilder,
   });
 
@@ -1255,6 +1279,7 @@ class LibraryLikeMetadataWorkCardContent extends StatelessWidget {
   final Widget Function(double coverWidth) coverBuilder;
   final Color? accentColor;
   final WorkLibraryDisplayMode displayMode;
+  final double? gridContentWidth;
   final LibraryLikeElementBuilder? elementBuilder;
 
   @override
@@ -1282,8 +1307,10 @@ class LibraryLikeMetadataWorkCardContent extends StatelessWidget {
             loading: loading,
             coverBuilder: coverBuilder,
             accentColor: accentColor,
+            trailingActions: trailingActions,
             translateTag: translate,
             elementBuilder: elementBuilder,
+            contentWidth: gridContentWidth,
           );
         }
         return LibraryLikeWorkCardContent(
@@ -1329,7 +1356,9 @@ class LibraryLikeSingleAudioGridCardContent extends StatelessWidget {
     this.accentColor,
     this.titleLeading,
     this.translateTag,
+    this.trailingActions,
     this.elementBuilder,
+    this.contentWidth,
   });
 
   static final RegExp _lineBreakPattern = RegExp(r'[\r\n]+');
@@ -1349,7 +1378,9 @@ class LibraryLikeSingleAudioGridCardContent extends StatelessWidget {
   final Color? accentColor;
   final Widget? titleLeading;
   final String Function(String)? translateTag;
+  final Widget? trailingActions;
   final LibraryLikeElementBuilder? elementBuilder;
+  final double? contentWidth;
 
   @override
   Widget build(BuildContext context) {
@@ -1415,23 +1446,19 @@ class LibraryLikeSingleAudioGridCardContent extends StatelessWidget {
         MediaQuery.textScalerOf(context).scale(infoStyle.fontSize!) *
         (infoStyle.height ?? 1.32);
 
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final cardWidth = constraints.maxWidth.isFinite
-            ? constraints.maxWidth
-            : 0.0;
-        final titleWidget = SearchHighlightedText(
-          text: normalizedTitle,
-          style: titleStyle,
-          maxLines: 3,
-          softWrap: true,
-        );
+    Widget buildForWidth(double cardWidth) {
+      final titleWidget = SearchHighlightedText(
+        text: normalizedTitle,
+        style: titleStyle,
+        maxLines: 3,
+        softWrap: true,
+      );
 
-        final maxWorkCodeWidth = circle.isNotEmpty
-            ? math.max(0.0, cardWidth - 23)
-            : cardWidth;
+      final maxWorkCodeWidth = circle.isNotEmpty
+          ? math.max(0.0, cardWidth - 23)
+          : cardWidth;
 
-        return Column(
+      return Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
@@ -1608,11 +1635,12 @@ class LibraryLikeSingleAudioGridCardContent extends StatelessWidget {
                 ),
               ),
             ],
-            if (hasFooter) ...[
+            if (hasFooter || trailingActions != null) ...[
               const SizedBox(height: 6),
               Row(
                 children: [
-                  if (ratingText.isNotEmpty || hasUserRating || hasReviewNote)
+                  if (hasFooter &&
+                      (ratingText.isNotEmpty || hasUserRating || hasReviewNote))
                     Expanded(
                       child: Align(
                         alignment: Alignment.centerLeft,
@@ -1685,32 +1713,53 @@ class LibraryLikeSingleAudioGridCardContent extends StatelessWidget {
                     )
                   else
                     const Spacer(),
-                  if ((ratingText.isNotEmpty ||
+                  if (hasFooter &&
+                      (ratingText.isNotEmpty ||
                           hasUserRating ||
                           hasReviewNote) &&
                       releaseDateText.isNotEmpty)
                     const SizedBox(width: 6),
-                  if (releaseDateText.isNotEmpty)
-                    Tooltip(
-                      message: releaseDateLabel,
-                      child: _libraryLikeElement(
-                        elementBuilder,
-                        releaseDateText,
-                        SearchHighlightedText(
-                          text: releaseDateText,
-                          maxLines: 1,
-                          softWrap: false,
-                          style: footerStyle,
+                  if (hasFooter && releaseDateText.isNotEmpty)
+                    Expanded(
+                      flex: 2,
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        alignment: Alignment.centerRight,
+                        child: Tooltip(
+                          message: releaseDateLabel,
+                          child: _libraryLikeElement(
+                            elementBuilder,
+                            releaseDateText,
+                            SearchHighlightedText(
+                              text: releaseDateText,
+                              maxLines: 1,
+                              softWrap: false,
+                              style: footerStyle,
+                            ),
+                          ),
                         ),
                       ),
                     ),
+                  if (trailingActions != null) ...[
+                    if (hasFooter) const SizedBox(width: 4),
+                    trailingActions!,
+                  ],
                 ],
               ),
             ],
           ],
         );
-      },
-    );
+      }
+
+      final knownWidth = contentWidth;
+      if (knownWidth != null) {
+        return buildForWidth(knownWidth);
+      }
+      return LayoutBuilder(
+        builder: (context, constraints) => buildForWidth(
+          constraints.maxWidth.isFinite ? constraints.maxWidth : 0.0,
+        ),
+      );
   }
 }
 

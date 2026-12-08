@@ -38,10 +38,12 @@ class AppBootstrapHost extends StatelessWidget {
       child: child,
       builder: (context, child) {
         final dispatcher = WidgetsBinding.instance.platformDispatcher;
+        final resolvedLocale = locale ?? dispatcher.locale;
         final theme = themeProvider.themeFor(
           MediaQuery.maybePlatformBrightnessOf(context) ??
               dispatcher.platformBrightness,
           highContrast: MediaQuery.maybeHighContrastOf(context) ?? false,
+          locale: resolvedLocale,
         );
         if (loading) return Theme(data: theme, child: child!);
         return MaterialApp(
@@ -49,7 +51,7 @@ class AppBootstrapHost extends StatelessWidget {
           scrollBehavior: const AppScrollBehavior(),
           color: theme.colorScheme.surface,
           theme: theme,
-          locale: locale ?? dispatcher.locale,
+          locale: resolvedLocale,
           supportedLocales: AppLanguageProvider.supportedLocales,
           localizationsDelegates: const [
             GlobalMaterialLocalizations.delegate,

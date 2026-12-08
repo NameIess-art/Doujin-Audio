@@ -268,9 +268,13 @@ class WorkDetailHeaderDelegate extends SliverPersistentHeaderDelegate {
               child: Stack(
                 fit: StackFit.expand,
                 children: [
-                  coverWidget,
-                  // Gradient overlay
-                  _coverGradient,
+                  RepaintBoundary(child: coverWidget),
+                  // Keep the gradient's antialiased edge outside the artwork
+                  // clip so fractional heights cannot expose a bright row.
+                  Positioned.fill(
+                    bottom: -1 / MediaQuery.devicePixelRatioOf(context),
+                    child: _coverGradient,
+                  ),
                   // Work title (max 3 lines) at the bottom of the cover.
                   // Clip below the top overlay bar so large text scales or
                   // compact collapse heights never paint over header buttons

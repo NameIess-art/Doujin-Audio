@@ -28,6 +28,7 @@ import '../../../core/widgets/library_like_cards.dart';
 import '../../../core/widgets/sliver_masonry_grid.dart';
 import '../../../core/widgets/swipe_reveal_card.dart';
 import '../../../core/widgets/unified_popup_menu.dart';
+import '../../../core/widgets/windows_smooth_scroll_controller.dart';
 import '../../../core/widgets/work_listen_status_badge.dart';
 import '../../asmr/presentation/asmr_download_page.dart';
 import '../../settings/application/settings_state.dart';
@@ -49,6 +50,7 @@ Future<void> showAddOrEditRemoteSourceDialog(
 }) {
   return showAppDialog<void>(
     context: context,
+    maxWidth: 440,
     builder: (_) =>
         _RemoteSourceEditDialog(existing: existing, discoverLan: discoverLan),
   );
@@ -57,6 +59,7 @@ Future<void> showAddOrEditRemoteSourceDialog(
 Future<void> showManageRemoteSourcesDialog(BuildContext context) {
   return showAppDialog<void>(
     context: context,
+    maxWidth: 460,
     builder: (_) => _ManageRemoteSourcesDialog(feedbackContext: context),
   );
 }
@@ -897,6 +900,7 @@ class _RemoteLibraryBrowseViewState
                           ? SliverMasonryGrid.builder(
                               crossAxisCount: columns,
                               layoutKey: works,
+                              addAutomaticKeepAlives: false,
                               itemCount: works.length,
                               itemBuilder: (context, index) => _buildCard(
                                 works[index],
@@ -939,6 +943,7 @@ class _RemoteLibraryBrowseViewState
                                   );
                                 },
                                 childCount: rowCount,
+                                addAutomaticKeepAlives: false,
                                 addRepaintBoundaries: columns <= 1,
                               ),
                             ),
@@ -1108,6 +1113,7 @@ class RemoteWorkCardTile extends ConsumerWidget {
     }
 
     final actions = LibraryLikeCardActions(
+      compact: displayMode == WorkLibraryDisplayMode.grid,
       addLabel: i18n.tr('add'),
       playLabel: i18n.tr('play'),
       onAdd: isSelectionMode || isOffline
@@ -1143,7 +1149,7 @@ class RemoteWorkCardTile extends ConsumerWidget {
       elementBuilder: isOffline ? null : ElementActionMenu.workCard,
       displayMode: displayMode,
       coverBuilder: buildCover,
-      trailingActions: isGrid ? null : actions,
+      trailingActions: actions,
     );
 
     final tileContent = Material(
@@ -1373,13 +1379,11 @@ class _RemoteSourceEditDialogState
         isEditing ? 'remote_source_edit_title' : 'remote_source_add_title',
       ),
       icon: Icons.lan_rounded,
-      content: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 440),
-        child: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
+      scrollable: true,
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
               if (!isEditing)
                 Wrap(
                   spacing: 8,
@@ -1524,9 +1528,7 @@ class _RemoteSourceEditDialogState
                   ),
                 ),
               ),
-            ],
-          ),
-        ),
+        ],
       ),
       actions: AppDialogActions(
         leading: AppConnectionTestButton(
@@ -1566,92 +1568,100 @@ class _ManageRemoteSourcesDialog extends ConsumerWidget {
       title: i18n.tr('remote_source_manage'),
       icon: Icons.lan_rounded,
       content: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 460, maxHeight: 360),
+        constraints: const BoxConstraints(maxHeight: 360),
         child: sources.isEmpty
             ? Padding(
                 padding: const EdgeInsets.symmetric(vertical: 16),
                 child: Text(i18n.tr('remote_source_empty')),
               )
-            : ListView.separated(
-                shrinkWrap: true,
-                itemCount: sources.length,
-                separatorBuilder: (_, _) => const Divider(height: 1),
-                itemBuilder: (context, index) {
-                  final source = sources[index];
+            : Theme(
+                data: AppEntryInkWell.entryTheme(context),
+                child: ListView.separated(
+                  shrinkWrap: true,
+                  itemCount: sources.length,
+                  separatorBuilder: (_, _) => const Divider(height: 1),
+                  itemBuilder: (context, index) {
+                    final source = sources[index];
 
-                  void editSource() {
-                    Navigator.of(context).pop();
-                    unawaited(
-                      showAddOrEditRemoteSourceDialog(
-                        context,
-                        existing: source,
+                    void editSource() {
+                      Navigator.of(context).pop();
+                      unawaited(
+                        showAddOrEditRemoteSourceDialog(
+                          context,
+                          existing: source,
+                        ),
+                      );
+                    }
+
+                    return ListTile(
+                      contentPadding: EdgeInsets.zero,
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(
+                          AppDesignTokens.of(context).radiusCard,
+                        ),
+                      ),
+                      onTap: editSource,
+                      leading: Icon(
+                        source.isLan
+                            ? Icons.desktop_windows_rounded
+                            : Icons.cloud_outlined,
+                        color: cs.primary,
+                      ),
+                      title: Text(source.name),
+                      subtitle: Text(
+                        source.baseUrl,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                      trailing: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          IconButton(
+                            tooltip: i18n.tr('edit'),
+                            icon: const Icon(Icons.edit_outlined, size: 19),
+                            onPressed: editSource,
+                          ),
+                          IconButton(
+                            tooltip: i18n.tr('delete'),
+                            icon: Icon(
+                              Icons.delete_outline_rounded,
+                              size: 19,
+                              color: cs.error,
+                            ),
+                            onPressed: () => showUndoableRemovalFeedback(
+                              feedbackContext.mounted
+                                  ? feedbackContext
+                                  : context,
+                              overlay: Overlay.of(context, rootOverlay: true),
+                              service: ref.read(undoableRemovalServiceProvider),
+                              action: UndoableRemovalAction(
+                                key: UndoableRemovalKey(
+                                  'remote_source',
+                                  source.id,
+                                ),
+                                prepare: () =>
+                                    controller.stageSourceRemoval(source.id),
+                                commit: () =>
+                                    controller.removeSource(source.id),
+                                undo: () =>
+                                    controller.cancelSourceRemoval(source.id),
+                              ),
+                              message: i18n.tr('removed_prefix', {
+                                'name': source.name,
+                              }),
+                              batchMessage: (count) => i18n.tr(
+                                'items_removed_count',
+                                {'count': count},
+                              ),
+                              undoLabel: i18n.tr('undo'),
+                              failureMessage: i18n.tr('removal_failed'),
+                            ),
+                          ),
+                        ],
                       ),
                     );
-                  }
-
-                  return ListTile(
-                    contentPadding: EdgeInsets.zero,
-                    shape: const RoundedRectangleBorder(
-                      borderRadius: AppRadius.borderMedium,
-                    ),
-                    onTap: editSource,
-                    leading: Icon(
-                      source.isLan
-                          ? Icons.desktop_windows_rounded
-                          : Icons.cloud_outlined,
-                      color: cs.primary,
-                    ),
-                    title: Text(source.name),
-                    subtitle: Text(
-                      source.baseUrl,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                    trailing: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        IconButton(
-                          tooltip: i18n.tr('edit'),
-                          icon: const Icon(Icons.edit_outlined, size: 19),
-                          onPressed: editSource,
-                        ),
-                        IconButton(
-                          tooltip: i18n.tr('delete'),
-                          icon: Icon(
-                            Icons.delete_outline_rounded,
-                            size: 19,
-                            color: cs.error,
-                          ),
-                          onPressed: () => showUndoableRemovalFeedback(
-                            feedbackContext.mounted ? feedbackContext : context,
-                            overlay: Overlay.of(context, rootOverlay: true),
-                            service: ref.read(undoableRemovalServiceProvider),
-                            action: UndoableRemovalAction(
-                              key: UndoableRemovalKey(
-                                'remote_source',
-                                source.id,
-                              ),
-                              prepare: () =>
-                                  controller.stageSourceRemoval(source.id),
-                              commit: () => controller.removeSource(source.id),
-                              undo: () =>
-                                  controller.cancelSourceRemoval(source.id),
-                            ),
-                            message: i18n.tr('removed_prefix', {
-                              'name': source.name,
-                            }),
-                            batchMessage: (count) => i18n.tr(
-                              'items_removed_count',
-                              {'count': count},
-                            ),
-                            undoLabel: i18n.tr('undo'),
-                            failureMessage: i18n.tr('removal_failed'),
-                          ),
-                        ),
-                      ],
-                    ),
-                  );
-                },
+                  },
+                ).withWindowsSmoothScroll(),
               ),
       ),
       actions: AppDialogActions(

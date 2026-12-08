@@ -291,6 +291,53 @@ class NativePlaybackForegroundCoordinatorTest {
         assertEquals(listOf(4_000L), environment.delays())
     }
 
+    @Test
+    fun `pausing with retained paused notification demotes foreground refreshes artwork and resumes`() {
+        val environment = FakeForegroundEnvironment()
+        val host = FakeForegroundHost(
+            hasPlaybackToKeepAlive = true,
+            hasActiveUiListeners = true,
+            hasPausedNotification = true,
+            pausedSignature = "paused:s1:false"
+        )
+        val coordinator = NativePlaybackForegroundCoordinator(
+            host = host,
+            environment = environment,
+            watchdogIntervalMs = 4_000L,
+            idleGracePeriodMs = 15_000L
+        )
+        coordinator.sync()
+        assertTrue(coordinator.isStarted)
+
+        host.hasPlaybackToKeepAlive = false
+        coordinator.sync()
+        environment.runFirst(0L)
+
+        assertFalse(coordinator.isStarted)
+        assertEquals(1, host.pausedDemotions)
+        assertEquals(0, host.foregroundStops)
+
+        // Same paused signature does not repost.
+        coordinator.refreshPausedNotification()
+        assertEquals(0, host.pausedUpdates)
+
+        // Artwork arrival updates paused notification once.
+        host.pausedSignature = "paused:s1:true"
+        coordinator.refreshPausedNotification()
+        assertEquals(1, host.pausedUpdates)
+
+        // Explicit demoteToPaused with unchanged signature is a no-op once already demoted.
+        coordinator.demoteToPaused(reason = "idle_no_playback")
+        assertEquals(1, host.pausedDemotions)
+
+        // Resuming promotes back to foreground and clears paused tracking.
+        host.hasPlaybackToKeepAlive = true
+        host.hasPausedNotification = false
+        coordinator.sync()
+        assertTrue(coordinator.isStarted)
+        assertEquals(2, host.playbackStarts)
+    }
+
     private fun coordinator(
         host: FakeForegroundHost,
         environment: FakeForegroundEnvironment
@@ -325,7 +372,9 @@ private class FakeForegroundHost(
     override var hasPlaybackToKeepAlive: Boolean = true,
     override var playbackSuspended: Boolean = false,
     override var hasActiveUiListeners: Boolean = false,
+    override var hasPausedNotification: Boolean = false,
     var signature: String? = "playback",
+    var pausedSignature: String? = null,
     var notificationPosted: Boolean? = true,
     var failPlaybackStart: Boolean = false
 ) : NativePlaybackForegroundHost {
@@ -334,9 +383,13 @@ private class FakeForegroundHost(
     var playbackStarts = 0
     var bootstrapStarts = 0
     var foregroundStops = 0
+    var pausedDemotions = 0
+    var pausedUpdates = 0
     val infoMessages = mutableListOf<String>()
 
     override fun playbackSignature(): String? = signature
+
+    override fun pausedNotificationSignature(): String? = pausedSignature
 
     override fun onActiveSync() {
         activeSyncs += 1
@@ -355,6 +408,14 @@ private class FakeForegroundHost(
 
     override fun startBootstrapForeground() {
         bootstrapStarts += 1
+    }
+
+    override fun demoteToPausedNotification(wasStarted: Boolean) {
+        pausedDemotions += 1
+    }
+
+    override fun updatePausedNotification() {
+        pausedUpdates += 1
     }
 
     override fun stopForeground(wasStarted: Boolean) {

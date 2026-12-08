@@ -240,7 +240,7 @@ class _QueueSheetLayout extends ConsumerWidget {
             children: [
               Padding(
                 key: const ValueKey<String>('queue_switcher_header'),
-                padding: AppBottomSheet.contentPadding.copyWith(bottom: 6),
+                padding: AppBottomSheet.headerPadding,
                 child: _QueueSheetHeader(count: count),
               ),
               Expanded(child: child),

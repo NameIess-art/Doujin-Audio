@@ -910,10 +910,10 @@ void main() {
     expect(titleRect.top, 0);
     expect(mainRect.top, titleRect.bottom);
     final titleIcon = find.descendant(of: titleBar, matching: find.byType(Image));
-    expect(tester.getSize(titleIcon), const Size.square(16));
+    expect(tester.getSize(titleIcon), const Size.square(32));
     expect(
       (tester.widget<Image>(titleIcon).image as ResizeImage).width,
-      (16 * tester.view.devicePixelRatio).round(),
+      (32 * tester.view.devicePixelRatio).round(),
     );
     final titleSurface = tester.widget<Material>(
       find.descendant(of: titleBar, matching: find.byType(Material)).first,

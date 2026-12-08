@@ -137,6 +137,9 @@ final class LibraryCoverUiController {
 
   bool _canPrefetch(Object owner, _BrowseCoverPrefetch request) {
     if (_disposed ||
+        _interactionPaused ||
+        request.position?.hasContentDimensions != true ||
+        request.position?.isScrollingNotifier.value != false ||
         !identical(_browsePrefetches[owner], request) ||
         !request.context.mounted ||
         !request.isActive()) {
@@ -149,9 +152,7 @@ final class LibraryCoverUiController {
     } catch (_) {
       return false;
     }
-    return !_interactionPaused &&
-        request.position?.hasContentDimensions == true &&
-        request.position?.isScrollingNotifier.value == false;
+    return true;
   }
 
   void _scheduleBrowsePrefetch(Object owner, _BrowseCoverPrefetch request) {

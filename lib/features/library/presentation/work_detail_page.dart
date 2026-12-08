@@ -34,6 +34,7 @@ import '../../../core/ui/ui_interaction_coordinator.dart';
 import '../../../core/widgets/app_feedback.dart';
 import '../../../core/widgets/app_buttons.dart';
 import '../../../core/widgets/app_edit_panel.dart';
+import '../../../core/widgets/app_entry_ink_well.dart';
 import '../../../core/widgets/drag_only_scrollbar.dart';
 import '../../../core/widgets/operation_feedback.dart';
 import '../../../core/widgets/playlist_icon.dart';
@@ -2009,87 +2010,92 @@ class _WorkDetailPageState extends ConsumerState<WorkDetailPage>
         : 8.0;
     return SliverPadding(
       padding: EdgeInsetsDirectional.fromSTEB(8, 4, directoryEndPadding, 4),
-      sliver: SliverList(
-        delegate: SliverChildBuilderDelegate(
-          (context, index) {
-            final item = entries[index];
-            String? removalLabel;
-            if (item.removalPath case final removalPath? when library != null) {
-              if (item.type == WorkEntryType.folder) {
-                if (workRoot != null && !isContentWork) {
-                  removalLabel = workIsWatchedLibrary ? 'exclude' : 'remove';
-                } else {
-                  final root = library.libraryRootForPath(removalPath);
-                  if (item.localFolder != null || root != null) {
-                    removalLabel = library.watchedLibraries.contains(root)
-                        ? 'exclude'
-                        : 'remove';
+      sliver: Theme(
+        data: AppEntryInkWell.entryTheme(context),
+        child: SliverList(
+          delegate: SliverChildBuilderDelegate(
+            (context, index) {
+              final item = entries[index];
+              String? removalLabel;
+              if (item.removalPath case final removalPath?
+                  when library != null) {
+                if (item.type == WorkEntryType.folder) {
+                  if (workRoot != null && !isContentWork) {
+                    removalLabel = workIsWatchedLibrary ? 'exclude' : 'remove';
+                  } else {
+                    final root = library.libraryRootForPath(removalPath);
+                    if (item.localFolder != null || root != null) {
+                      removalLabel = library.watchedLibraries.contains(root)
+                          ? 'exclude'
+                          : 'remove';
+                    }
                   }
+                } else if (!hasWatchedLibraries) {
+                  removalLabel = 'remove';
+                } else if (workRoot != null && !isContentWork) {
+                  removalLabel = workIsWatchedLibrary && item.track != null
+                      ? 'exclude'
+                      : 'remove';
+                } else {
+                  removalLabel = library.isLibraryTrack(removalPath)
+                      ? 'exclude'
+                      : 'remove';
                 }
-              } else if (!hasWatchedLibraries) {
-                removalLabel = 'remove';
-              } else if (workRoot != null && !isContentWork) {
-                removalLabel = workIsWatchedLibrary && item.track != null
-                    ? 'exclude'
-                    : 'remove';
-              } else {
-                removalLabel = library.isLibraryTrack(removalPath)
-                    ? 'exclude'
-                    : 'remove';
               }
-            }
-            final id = item.id;
-            final menus = interactive
-                ? entryMenus.putIfAbsent((
-                    item.type,
-                    removalLabel,
-                  ), () => _entryMenuItems(item.type, removalLabel))
-                : const <UnifiedMenuEntry<WorkEntryAction>>[];
-            final onAction = interactive
-                ? (WorkEntryAction action) => _handleEntryAction(item, action)
-                : _ignoreEntryAction;
-            Widget entryTile;
-            if (item.type == WorkEntryType.audio) {
-              final trackPath = item.track?.path ?? item.fullPathOrUrl;
-              entryTile = Consumer(
-                builder: (context, tileRef, _) {
-                  final isActiveTrack =
-                      trackPath.isNotEmpty &&
-                      tileRef.watch(isTrackActiveProvider(trackPath));
-                  return WorkDetailEntryTile(
-                    key: ValueKey(id),
-                    item: item,
-                    accentColor: cs.primary,
-                    menuEntries: menus,
-                    moreLabel: moreLabel,
-                    unknownSizeLabel: unknownSizeLabel,
-                    onAction: onAction,
-                    isActiveTrack: isActiveTrack,
-                  );
-                },
+              final id = item.id;
+              final menus = interactive
+                  ? entryMenus.putIfAbsent(
+                      (item.type, removalLabel),
+                      () => _entryMenuItems(item.type, removalLabel),
+                    )
+                  : const <UnifiedMenuEntry<WorkEntryAction>>[];
+              final onAction = interactive
+                  ? (WorkEntryAction action) => _handleEntryAction(item, action)
+                  : _ignoreEntryAction;
+              Widget entryTile;
+              if (item.type == WorkEntryType.audio) {
+                final trackPath = item.track?.path ?? item.fullPathOrUrl;
+                entryTile = Consumer(
+                  builder: (context, tileRef, _) {
+                    final isActiveTrack =
+                        trackPath.isNotEmpty &&
+                        tileRef.watch(isTrackActiveProvider(trackPath));
+                    return WorkDetailEntryTile(
+                      key: ValueKey(id),
+                      item: item,
+                      accentColor: cs.primary,
+                      menuEntries: menus,
+                      moreLabel: moreLabel,
+                      unknownSizeLabel: unknownSizeLabel,
+                      onAction: onAction,
+                      isActiveTrack: isActiveTrack,
+                    );
+                  },
+                );
+              } else {
+                entryTile = WorkDetailEntryTile(
+                  key: ValueKey(id),
+                  item: item,
+                  accentColor: cs.primary,
+                  menuEntries: menus,
+                  moreLabel: moreLabel,
+                  unknownSizeLabel: unknownSizeLabel,
+                  onAction: onAction,
+                );
+              }
+              final tile = FadeTransition(
+                key: item.rowKey,
+                opacity: interactive && _entryLoadBatches.isNotEmpty
+                    ? _entryLoadOpacity(id)
+                    : const AlwaysStoppedAnimation<double>(1),
+                child: entryTile,
               );
-            } else {
-              entryTile = WorkDetailEntryTile(
-                key: ValueKey(id),
-                item: item,
-                accentColor: cs.primary,
-                menuEntries: menus,
-                moreLabel: moreLabel,
-                unknownSizeLabel: unknownSizeLabel,
-                onAction: onAction,
-              );
-            }
-            final tile = FadeTransition(
-              key: item.rowKey,
-              opacity: interactive && _entryLoadBatches.isNotEmpty
-                  ? _entryLoadOpacity(id)
-                  : const AlwaysStoppedAnimation<double>(1),
-              child: entryTile,
-            );
-            return interactive ? tile : ExcludeFocus(child: tile);
-          },
-          childCount: entries.length,
-          findChildIndexCallback: findEntryIndex,
+              return interactive ? tile : ExcludeFocus(child: tile);
+            },
+            childCount: entries.length,
+            addAutomaticKeepAlives: false,
+            findChildIndexCallback: findEntryIndex,
+          ),
         ),
       ),
     );

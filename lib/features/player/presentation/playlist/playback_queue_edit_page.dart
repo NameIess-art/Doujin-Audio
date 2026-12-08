@@ -27,11 +27,7 @@ Future<void> showPlaybackQueueEditPanel(
   return showAppOverlayPanel<void>(
     context: context,
     barrierLabel: i18n.tr('close'),
-    mobileAlignment: Alignment.center,
-    mobileOuterPadding: const EdgeInsets.symmetric(
-      horizontal: 20,
-      vertical: 24,
-    ),
+    avoidViewInsets: false,
     builder: (_) => PlaybackQueueEditPage(sessionId: sessionId),
   );
 }
@@ -96,7 +92,7 @@ class _PlaybackQueueEditPageState extends ConsumerState<PlaybackQueueEditPage> {
               accentColor: queueColor,
               titleColor: queueColor,
             ),
-            const SizedBox(height: 18),
+            const SizedBox(height: 16),
             Expanded(
               child: SingleChildScrollView(
                 child: Column(

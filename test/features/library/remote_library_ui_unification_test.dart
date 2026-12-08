@@ -14,6 +14,7 @@ import 'package:doujin_audio/core/persistence/app_database.dart';
 import 'package:doujin_audio/core/persistence/app_preferences.dart';
 import 'package:doujin_audio/core/persistence/json_document_store.dart';
 import 'package:doujin_audio/core/ui/undoable_removal_service.dart';
+import 'package:doujin_audio/core/ui/visual_settings_providers.dart';
 import 'package:doujin_audio/core/widgets/app_buttons.dart';
 import 'package:doujin_audio/core/widgets/app_entry_ink_well.dart';
 import 'package:doujin_audio/core/widgets/app_feedback.dart';
@@ -1010,6 +1011,8 @@ void main() {
       late final RemoteLibraryWork remoteWork;
       late final ValueChanged<bool> setProbeOnline;
       final launcher = _TestPlaybackLauncher();
+      final displayMode = ValueNotifier(WorkLibraryDisplayMode.list);
+      addTearDown(displayMode.dispose);
 
       final i18n = AppLanguageProvider();
       final themeProvider = ThemeProvider();
@@ -1201,24 +1204,28 @@ void main() {
                                 LibraryLikeCardMetrics.listHorizontalPadding,
                           ),
                           children: [
-                            RemoteWorkCardTile(
-                              work: RemoteLibraryWork(
-                                sourceId: remoteWork.sourceId,
-                                workId: remoteWork.workId,
-                                title: remoteWork.title,
-                                folderName: remoteWork.folderName,
-                                rjCode: remoteWork.rjCode,
-                                circleName: remoteWork.circleName,
-                                voiceActors: remoteWork.voiceActors,
-                                tags: remoteWork.tags,
-                                durationMs: remoteWork.durationMs,
-                                trackCount: remoteWork.trackCount,
-                                rating: remoteWork.rating,
-                                userRating: 5,
-                                listenStatus: 'listening',
-                                hasReviewNote: true,
-                                hasSubtitle: true,
-                              ),
+                            ValueListenableBuilder<WorkLibraryDisplayMode>(
+                              valueListenable: displayMode,
+                              builder: (context, mode, _) => RemoteWorkCardTile(
+                                displayMode: mode,
+                                work: RemoteLibraryWork(
+                                  sourceId: remoteWork.sourceId,
+                                  workId: remoteWork.workId,
+                                  title: remoteWork.title,
+                                  folderName: remoteWork.folderName,
+                                  rjCode: remoteWork.rjCode,
+                                  circleName: remoteWork.circleName,
+                                  voiceActors: remoteWork.voiceActors,
+                                  tags: remoteWork.tags,
+                                  durationMs: remoteWork.durationMs,
+                                  trackCount: remoteWork.trackCount,
+                                  rating: remoteWork.rating,
+                                  userRating: 5,
+                                  listenStatus: 'listening',
+                                  hasReviewNote: true,
+                                  hasSubtitle: true,
+                                ),
+                            ),
                             ),
                           ],
                         ),
@@ -1380,6 +1387,21 @@ void main() {
       await tester.tap(find.text(i18n.tr('cancel')));
       await tester.pumpAndSettle();
 
+      displayMode.value = WorkLibraryDisplayMode.grid;
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      final gridActions = tester.widget<LibraryLikeCardActions>(
+        find.byType(LibraryLikeCardActions),
+      );
+      expect(gridActions.onAdd, isNotNull);
+      expect(gridActions.onPlay, isNotNull);
+      final gridRect = tester.getRect(
+        find.byType(LibraryLikeSingleAudioGridCardContent),
+      );
+      final actionsRect = tester.getRect(find.byType(LibraryLikeCardActions));
+      expect(actionsRect.right, closeTo(gridRect.right, 0.1));
+      expect(actionsRect.bottom, closeTo(gridRect.bottom, 0.1));
+
       // 2. Offline check: return to Local Library, take 'pc' offline, and open source menu.
       // It must probe first, grey out 'pc' (cloud_off + disabled InkWell), and prevent entering!
       controller.selectSource(null);
@@ -1420,6 +1442,11 @@ void main() {
         ),
       );
       expect(cardInkWell.onTap, isNull);
+      final offlineActions = tester.widget<LibraryLikeCardActions>(
+        find.byType(LibraryLikeCardActions),
+      );
+      expect(offlineActions.onAdd, isNull);
+      expect(offlineActions.onPlay, isNull);
     },
     variant: kBothPlatforms,
   );

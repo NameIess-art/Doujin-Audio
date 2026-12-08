@@ -434,7 +434,11 @@ extension PlaybackCommandPreparation on PlaybackCommandCoordinator {
         : Uri.file(resolvedPath);
     final coverPath = resolvedPlaybackCoverPathForTrack(track);
     if (coverPath == null) {
-      unawaited(_resolveNotificationCoverPathForTrack(track));
+      unawaited(
+        _resolveNotificationCoverPathForTrack(
+          track,
+        ).then((_) => syncNativePlaybackArtwork()),
+      );
     }
     final queueIndexChanged =
         targetQueueIndex != null &&
@@ -586,6 +590,10 @@ extension PlaybackCommandPreparation on PlaybackCommandCoordinator {
           );
         }
         if (reuseResult.isOk) {
+          _lastSyncedNativeArtwork[session.id] = (
+            path: target.resolvedPath,
+            artUri: target.artUri?.toString(),
+          );
           return _NativePreparationResult.success(reuseResult.valueOrNull);
         }
         session.syncedNativeQueueBaseKey = null;
@@ -646,6 +654,10 @@ extension PlaybackCommandPreparation on PlaybackCommandCoordinator {
       }
       if (result.isOk) {
         session.syncedNativeQueueBaseKey = builtBaseKey;
+        _lastSyncedNativeArtwork[session.id] = (
+          path: target.resolvedPath,
+          artUri: target.artUri?.toString(),
+        );
         _playbackFacade.updateNativeSessionRetainedContentUris(
           session.id,
           <Object?>[

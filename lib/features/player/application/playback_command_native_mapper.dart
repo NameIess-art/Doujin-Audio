@@ -94,6 +94,23 @@ extension PlaybackCommandNativeMapper on PlaybackCommandCoordinator {
         position: session.position,
         syncNotification: false,
       );
+      if (defaultTargetPlatform == TargetPlatform.android) {
+        _lastSyncedNativeArtwork.remove(session.id);
+        final nextTrack = sessionTrackForPath(session, session.currentTrackPath);
+        if (resolvedPlaybackCoverPathForTrack(
+              nextTrack,
+              trackPath: session.currentTrackPath,
+            ) ==
+            null) {
+          unawaited(
+            _resolveNotificationCoverPathForTrack(
+              nextTrack,
+            ).then((_) => syncNativePlaybackArtwork()),
+          );
+        } else {
+          syncNativePlaybackArtwork();
+        }
+      }
       _playbackFacade.markSessionStateDirty(session.id);
       _syncNotificationState();
       _playbackFacade.scheduleSessionStatePersistence(

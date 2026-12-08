@@ -63,7 +63,7 @@ class _WorkDetailEntryTileState extends State<WorkDetailEntryTile> {
   Future<void> _showMenu(BuildContext context) async {
     if (!mounted || _isMenuOpen) return;
     setState(() => _isMenuOpen = true);
-    _highlightOpacity.value = 1;
+    _highlightOpacity.value = MediaQuery.disableAnimationsOf(context) ? 1 : 0;
     try {
       final dismissal = _menuDismissal ??= ValueNotifier(false);
       final result = await _showAnchoredMenu(context, dismissal);
@@ -260,25 +260,27 @@ class _WorkDetailEntryTileState extends State<WorkDetailEntryTile> {
       ),
     );
 
+    final entryTheme = AppEntryInkWell.entryTheme(context);
+    final tileContent = Material(
+      color: Colors.transparent,
+      shadowColor: Colors.transparent,
+      surfaceTintColor: Colors.transparent,
+      shape: _shape,
+      child: AppEntryInkWell(
+        borderRadius: BorderRadius.circular(8),
+        onTap: onTap,
+        child: tile,
+      ),
+    );
     return UnifiedContextMenuRegion(
       enabled: widget.menuEntries.isNotEmpty,
       shape: _shape,
       skipTraversal: true,
       openOnAndroidLongPress: true,
       buildEntries: _buildContextMenuEntries,
-      child: Theme(
-        data: AppEntryInkWell.entryTheme(context),
-        child: Material(
-          color: Colors.transparent,
-          shape: _shape,
-          clipBehavior: Clip.antiAlias,
-          child: AppEntryInkWell(
-            borderRadius: BorderRadius.circular(8),
-            onTap: onTap,
-            child: tile,
-          ),
-        ),
-      ),
+      child: identical(Theme.of(context), entryTheme)
+          ? tileContent
+          : Theme(data: entryTheme, child: tileContent),
     );
   }
 }

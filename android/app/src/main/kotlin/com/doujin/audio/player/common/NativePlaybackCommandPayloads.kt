@@ -243,7 +243,7 @@ internal object NativePlaybackCommandPayloads {
     }
 }
 
-private fun requireSupportedUri(raw: String) {
+internal fun requireSupportedUri(raw: String) {
     val uri = runCatching { URI(raw) }.getOrNull()
     require(uri != null && uri.scheme?.lowercase() in setOf("file", "content", "http", "https")) {
         "Invalid or unsupported URI."

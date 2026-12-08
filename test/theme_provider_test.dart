@@ -9,6 +9,7 @@ import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:doujin_audio/features/player/presentation/playlist/playlist_audio_features.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:doujin_audio/core/persistence/app_preferences.dart';
+import 'package:doujin_audio/app/localization/app_language_provider.dart';
 import 'package:doujin_audio/app/theme/app_design_tokens.dart';
 import 'package:doujin_audio/app/theme/app_styles.dart';
 import 'package:doujin_audio/app/theme/theme_provider.dart';
@@ -73,18 +74,24 @@ void main() {
       addTearDown(provider.dispose);
       final isWindows = platform == TargetPlatform.windows;
       for (final mode in [ThemeMode.light, ThemeMode.dark]) {
-        for (final locale in const [Locale('zh'), Locale('ja'), Locale('en')]) {
+        for (final locale in AppLanguageProvider.supportedLocales) {
+          final lightTheme = provider.themeFor(
+            Brightness.light,
+            highContrast: false,
+            locale: locale,
+          );
+          final darkTheme = provider.themeFor(
+            Brightness.dark,
+            highContrast: false,
+            locale: locale,
+          );
           await tester.pumpWidget(
             MaterialApp(
               locale: locale,
-              supportedLocales: const [
-                Locale('zh'),
-                Locale('ja'),
-                Locale('en'),
-              ],
+              supportedLocales: AppLanguageProvider.supportedLocales,
               localizationsDelegates: GlobalMaterialLocalizations.delegates,
-              theme: provider.lightTheme,
-              darkTheme: provider.darkTheme,
+              theme: lightTheme,
+              darkTheme: darkTheme,
               themeMode: mode,
               home: const Scaffold(body: Text('音声・播放 / Playback 01:23')),
             ),
@@ -93,17 +100,37 @@ void main() {
 
           final sample = find.byType(Text);
           final context = tester.element(sample);
-          final theme = Theme.of(context).textTheme;
+          final themeData = Theme.of(context);
+          final theme = themeData.textTheme;
+          final expectedFallback = appFontFamilyFallbackFor(
+            platform: platform,
+            locale: locale,
+          );
           expect(Localizations.localeOf(context), locale);
           expect(theme.bodyMedium!.fontFamily, 'Outfit');
           expect(theme.titleLarge!.fontFamily, 'Outfit');
+          expect(theme.bodyMedium!.fontFamilyFallback, expectedFallback);
+          expect(theme.titleLarge!.fontFamilyFallback, expectedFallback);
+          expect(
+            themeData.primaryTextTheme.bodyMedium!.fontFamilyFallback,
+            expectedFallback,
+          );
+          expect(
+            themeData.snackBarTheme.contentTextStyle!.fontFamilyFallback,
+            expectedFallback,
+          );
+          expect(
+            themeData.navigationRailTheme.selectedLabelTextStyle!
+                .fontFamilyFallback,
+            expectedFallback,
+          );
           expect(theme.labelSmall!.fontSize, isWindows ? 12 : 10);
           expect(
             theme.displayLarge!.fontFeatures,
             contains(const FontFeature.tabularFigures()),
           );
           expect(
-            Theme.of(context).primaryTextTheme.bodyMedium!.fontFeatures,
+            themeData.primaryTextTheme.bodyMedium!.fontFeatures,
             contains(const FontFeature.tabularFigures()),
           );
           expect(
@@ -114,6 +141,10 @@ void main() {
             DefaultTextStyle.of(context).style.fontFamily,
             theme.bodyMedium!.fontFamily,
           );
+          expect(
+            DefaultTextStyle.of(context).style.fontFamilyFallback,
+            expectedFallback,
+          );
         }
       }
     },
@@ -121,6 +152,87 @@ void main() {
       TargetPlatform.windows,
       TargetPlatform.android,
     }),
+  );
+
+  test('Windows font fallback prioritizes language-matched CJK families', () {
+    final zhFallback = appFontFamilyFallbackFor(
+      platform: TargetPlatform.windows,
+      locale: AppLanguageProvider.zhLocale,
+    );
+    final jaFallback = appFontFamilyFallbackFor(
+      platform: TargetPlatform.windows,
+      locale: const Locale('ja'),
+    );
+    final enFallback = appFontFamilyFallbackFor(
+      platform: TargetPlatform.windows,
+      locale: const Locale('en'),
+    );
+    expect(zhFallback, isNotNull);
+    expect(zhFallback!.first, 'Microsoft YaHei UI');
+    expect(enFallback, zhFallback);
+    expect(jaFallback, isNotNull);
+    expect(jaFallback!.first, 'Yu Gothic UI');
+    expect(
+      appFontFamilyFallbackFor(
+        platform: TargetPlatform.android,
+        locale: AppLanguageProvider.zhLocale,
+      ),
+      isNull,
+    );
+  });
+
+  testWidgets(
+    'pure black toggle invalidates dark locale theme caches without rebuilding light themes',
+    (tester) async {
+      SharedPreferences.setMockInitialValues(const <String, Object>{});
+      await AppPreferences.init();
+      final provider = ThemeProvider();
+      addTearDown(provider.dispose);
+
+      final lightZh = provider.themeFor(
+        Brightness.light,
+        highContrast: false,
+        locale: AppLanguageProvider.zhLocale,
+      );
+      final lightJa = provider.themeFor(
+        Brightness.light,
+        highContrast: false,
+        locale: const Locale('ja'),
+      );
+      final darkJa = provider.darkThemeFor(locale: const Locale('ja'));
+      expect(
+        provider.themeFor(
+          Brightness.light,
+          highContrast: false,
+          locale: AppLanguageProvider.zhLocale,
+        ),
+        same(lightZh),
+      );
+      expect(lightJa.textTheme.bodyMedium!.fontFamilyFallback!.first, 'Yu Gothic UI');
+      expect(darkJa.textTheme.bodyMedium!.fontFamilyFallback!.first, 'Yu Gothic UI');
+
+      expect(await provider.setPureBlackTheme(true), isTrue);
+      expect(
+        provider.themeFor(
+          Brightness.light,
+          highContrast: false,
+          locale: AppLanguageProvider.zhLocale,
+        ),
+        same(lightZh),
+      );
+      expect(
+        provider.themeFor(
+          Brightness.light,
+          highContrast: false,
+          locale: const Locale('ja'),
+        ),
+        same(lightJa),
+      );
+      final pureBlackDarkJa = provider.darkThemeFor(locale: const Locale('ja'));
+      expect(pureBlackDarkJa, isNot(same(darkJa)));
+      expect(pureBlackDarkJa.colorScheme.surface, Colors.black);
+    },
+    variant: const TargetPlatformVariant({TargetPlatform.windows}),
   );
 
   for (final platform in [TargetPlatform.windows, TargetPlatform.android]) {
@@ -288,6 +400,82 @@ void main() {
       expect(provider.pureBlackTheme, true);
       expect(provider.barGlassEnabled, true);
     },
+  );
+
+  testWidgets(
+    'Windows hover tooltips use app floating surfaces across themes',
+    (tester) async {
+      SharedPreferences.setMockInitialValues(const <String, Object>{});
+      await AppPreferences.init();
+      final provider = ThemeProvider();
+      addTearDown(provider.dispose);
+      await provider.setCustomThemeColor(Colors.teal);
+      final themes = [
+        provider.lightTheme,
+        provider.darkTheme,
+        provider.highContrastLightTheme,
+        provider.highContrastDarkTheme,
+      ];
+      await provider.setPureBlackTheme(true);
+      themes.add(provider.darkTheme);
+      final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+      await mouse.addPointer(location: Offset.zero);
+      addTearDown(mouse.removePointer);
+
+      for (final theme in themes) {
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: theme,
+            home: Scaffold(
+              body: Center(
+                child: IconButton(
+                  tooltip: '播放 / Play 01',
+                  onPressed: () {},
+                  icon: const Icon(Icons.play_arrow),
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        await mouse.moveTo(tester.getCenter(find.byIcon(Icons.play_arrow)));
+        await tester.pump(const Duration(milliseconds: 599));
+        expect(find.text('播放 / Play 01'), findsNothing);
+        await tester.pump(const Duration(milliseconds: 1));
+        await tester.pumpAndSettle();
+
+        final label = find.text('播放 / Play 01');
+        expect(label, findsOneWidget);
+        final style = tester.widget<Text>(label).style!;
+        expect(style.fontFamily, theme.textTheme.labelMedium!.fontFamily);
+        expect(style.fontSize, theme.textTheme.labelMedium!.fontSize);
+        expect(style.color, theme.colorScheme.onSurface);
+        final surface = tester.widget<DecoratedBox>(
+          find.ancestor(of: label, matching: find.byType(DecoratedBox)).first,
+        );
+        final decoration = surface.decoration as BoxDecoration;
+        final tokens = theme.extension<AppDesignTokens>()!;
+        expect(decoration.color, appFloatingSurfaceColor(theme.colorScheme));
+        expect(
+          decoration.borderRadius,
+          BorderRadius.circular(tokens.radiusSmall),
+        );
+        expect(
+          decoration.border,
+          Border.all(
+            color: appOverlayBorderColor(
+              theme.colorScheme,
+              tokens,
+              elevated: true,
+            ),
+          ),
+        );
+        await mouse.moveTo(Offset.zero);
+        await tester.pumpAndSettle();
+        expect(label, findsNothing);
+      }
+    },
+    variant: kWindowsPlatform,
   );
 
   testWidgets('touch long press does not show icon tooltips', (tester) async {
@@ -751,20 +939,24 @@ void main() {
     },
   );
 
-  test('cards and overlays use rounded shapes without outlines', () async {
+  test('cards keep borderless shapes and modal overlays use elevated borders', () async {
     SharedPreferences.setMockInitialValues(const <String, Object>{});
     await AppPreferences.init();
     final theme = ThemeProvider().darkTheme;
     final tokens = theme.extension<AppDesignTokens>()!;
+    final elevatedBorder = BorderSide(
+      color: appOverlayBorderColor(theme.colorScheme, tokens, elevated: true),
+    );
 
     final cardShape = theme.cardTheme.shape! as RoundedRectangleBorder;
     final dialogShape = theme.dialogTheme.shape! as RoundedRectangleBorder;
     final sheetShape = theme.bottomSheetTheme.shape! as RoundedRectangleBorder;
     final menuShape = theme.popupMenuTheme.shape! as RoundedRectangleBorder;
 
-    for (final shape in [cardShape, dialogShape, sheetShape, menuShape]) {
-      expect(shape.side, BorderSide.none);
-    }
+    expect(cardShape.side, BorderSide.none);
+    expect(menuShape.side, BorderSide.none);
+    expect(dialogShape.side, elevatedBorder);
+    expect(sheetShape.side, elevatedBorder);
     expect(cardShape.borderRadius, BorderRadius.circular(tokens.radiusCard));
     expect(
       dialogShape.borderRadius,
@@ -774,7 +966,7 @@ void main() {
       sheetShape.borderRadius,
       BorderRadius.vertical(top: Radius.circular(tokens.radiusOverlay)),
     );
-    expect(menuShape.borderRadius, BorderRadius.circular(tokens.radiusCard));
+    expect(menuShape.borderRadius, BorderRadius.circular(tokens.radiusSection));
     expect(theme.scrollbarTheme.radius, const Radius.circular(AppRadius.small));
   });
 

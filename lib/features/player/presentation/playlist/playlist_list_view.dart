@@ -554,6 +554,13 @@ class PlaylistSessionCardFrame extends StatelessWidget {
     final cs = Theme.of(context).colorScheme;
     final resolvedActiveColor = activeColor ?? cs.primary;
     final isPlaying = cardState.isPlaying;
+    final playPauseLabel = i18n.tr(
+      cardState.playbackError != null
+          ? 'retry_playback'
+          : isPlaying
+          ? 'pause'
+          : 'play',
+    );
     final isQueue = onEdit != null;
     final labelsContent = PlaylistAudioLabels(
       workTitle: workTitle,
@@ -600,51 +607,48 @@ class PlaylistSessionCardFrame extends StatelessWidget {
         speed: cardState.speed,
       ),
       color: resolvedActiveColor,
-      child: IconButton(
-        tooltip: i18n.tr(
-          cardState.playbackError != null
-              ? 'retry_playback'
-              : isPlaying
-              ? 'pause'
-              : 'play',
-        ),
-        onPressed: onTogglePlayPause == null
-            ? null
-            : () {
-                AppInteractionFeedback.trigger(
-                  AppInteractionFeedbackType.selection,
-                );
-                onTogglePlayPause!();
-              },
-        style: appIconButtonStyle(
-          IconButton.styleFrom(
-            foregroundColor: isPlaying ? resolvedActiveColor : cs.onSurface,
-            minimumSize: const Size(44, 44),
-            maximumSize: const Size(44, 44),
-            padding: EdgeInsets.zero,
+      child: AppPlaybackTooltip(
+        message: playPauseLabel,
+        child: IconButton(
+          tooltip: playPauseLabel,
+          onPressed: onTogglePlayPause == null
+              ? null
+              : () {
+                  AppInteractionFeedback.trigger(
+                    AppInteractionFeedbackType.selection,
+                  );
+                  onTogglePlayPause!();
+                },
+          style: appIconButtonStyle(
+            IconButton.styleFrom(
+              foregroundColor: isPlaying ? resolvedActiveColor : cs.onSurface,
+              minimumSize: const Size(44, 44),
+              maximumSize: const Size(44, 44),
+              padding: EdgeInsets.zero,
+            ),
           ),
-        ),
-        icon: AppPlaybackIconTransition(
-          child: cardState.playbackError != null
-              ? const Icon(
-                  Icons.refresh_rounded,
-                  key: ValueKey('retry'),
-                  size: 28,
-                )
-              : cardState.isLoading
-              ? const SizedBox(
-                  key: ValueKey('loading'),
-                  width: 22,
-                  height: 22,
-                  child: RepaintBoundary(
-                    child: CircularProgressIndicator(strokeWidth: 2.3),
+          icon: AppPlaybackIconTransition(
+            child: cardState.playbackError != null
+                ? const Icon(
+                    Icons.refresh_rounded,
+                    key: ValueKey('retry'),
+                    size: 28,
+                  )
+                : cardState.isLoading
+                ? const SizedBox(
+                    key: ValueKey('loading'),
+                    width: 22,
+                    height: 22,
+                    child: RepaintBoundary(
+                      child: CircularProgressIndicator(strokeWidth: 2.3),
+                    ),
+                  )
+                : Icon(
+                    isPlaying ? Icons.pause_rounded : Icons.play_arrow_rounded,
+                    key: ValueKey(isPlaying),
+                    size: 28,
                   ),
-                )
-              : Icon(
-                  isPlaying ? Icons.pause_rounded : Icons.play_arrow_rounded,
-                  key: ValueKey(isPlaying),
-                  size: 28,
-                ),
+          ),
         ),
       ),
     );

@@ -135,20 +135,42 @@ class LibrarySelectionIndicator extends StatelessWidget {
   }
 }
 
-class LibraryPinnedIndicator extends StatelessWidget {
+class LibraryPinnedIndicator extends StatefulWidget {
   const LibraryPinnedIndicator({super.key, this.path, this.isPinned = true});
 
   final String? path;
   final bool isPinned;
 
   @override
+  State<LibraryPinnedIndicator> createState() => _LibraryPinnedIndicatorState();
+}
+
+class _LibraryPinnedIndicatorState extends State<LibraryPinnedIndicator> {
+  late bool _wasEverPinned = widget.isPinned;
+  bool _animateInitialMount = false;
+
+  @override
+  void didUpdateWidget(covariant LibraryPinnedIndicator oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.isPinned && !_wasEverPinned) {
+      _wasEverPinned = true;
+      _animateInitialMount = true;
+    }
+  }
+
+  @override
   Widget build(BuildContext context) {
+    if (!widget.isPinned && !_wasEverPinned) {
+      return const SizedBox.shrink();
+    }
     final cs = Theme.of(context).colorScheme;
-    final normalizedPath = path == null ? null : PathMatcher.normalize(path!);
+    final path = widget.path;
+    final normalizedPath = path == null ? null : PathMatcher.normalize(path);
     return IgnorePointer(
       child: ExcludeSemantics(
         child: AppDeferredFade(
-          visible: isPinned,
+          visible: widget.isPinned,
+          animateInitial: _animateInitialMount,
           fadeInDuration: kAppMotionFast,
           waitFor: AnimatedReorder.animationOf(context),
           child: Container(
@@ -186,6 +208,7 @@ class LibraryTreeItem extends StatelessWidget {
     this.onLongPress,
     this.onToggleSelect,
     this.displayMode = WorkLibraryDisplayMode.list,
+    this.gridContentWidth,
   });
 
   final LibraryNode node;
@@ -201,6 +224,7 @@ class LibraryTreeItem extends StatelessWidget {
   final VoidCallback? onLongPress;
   final VoidCallback? onToggleSelect;
   final WorkLibraryDisplayMode displayMode;
+  final double? gridContentWidth;
 
   @override
   Widget build(BuildContext context) {
@@ -218,6 +242,7 @@ class LibraryTreeItem extends StatelessWidget {
         onLongPress: onLongPress,
         onToggleSelect: onToggleSelect,
         displayMode: displayMode,
+        gridContentWidth: gridContentWidth,
       );
     } else if (node is TrackNode) {
       return _TrackNodeWidget(
@@ -230,6 +255,7 @@ class LibraryTreeItem extends StatelessWidget {
         onLongPress: onLongPress,
         onToggleSelect: onToggleSelect,
         displayMode: displayMode,
+        gridContentWidth: gridContentWidth,
       );
     }
     return const SizedBox.shrink();
@@ -251,6 +277,7 @@ class LibraryFolderNodeWidget extends ConsumerStatefulWidget {
     this.onLongPress,
     this.onToggleSelect,
     this.displayMode = WorkLibraryDisplayMode.list,
+    this.gridContentWidth,
   });
 
   final FolderNode folder;
@@ -266,6 +293,7 @@ class LibraryFolderNodeWidget extends ConsumerStatefulWidget {
   final VoidCallback? onLongPress;
   final VoidCallback? onToggleSelect;
   final WorkLibraryDisplayMode displayMode;
+  final double? gridContentWidth;
 
   @override
   ConsumerState<LibraryFolderNodeWidget> createState() =>
@@ -278,7 +306,9 @@ class _FolderNodeWidgetState extends ConsumerState<LibraryFolderNodeWidget> {
   static const double _childFolderTileHeight = kLibraryChildFolderTileHeight;
   static const double _childFolderTitleBlockHeight = 36;
 
-  final ExpansibleController _expansionController = ExpansibleController();
+  ExpansibleController? _expansionController;
+  ExpansibleController _ensureExpansionController() =>
+      _expansionController ??= ExpansibleController();
   late bool _expanded = widget.initiallyExpanded;
   FolderNode? _loadedFolder;
   bool _isLoadingChildren = false;
@@ -286,7 +316,7 @@ class _FolderNodeWidgetState extends ConsumerState<LibraryFolderNodeWidget> {
 
   @override
   void dispose() {
-    _expansionController.dispose();
+    _expansionController?.dispose();
     super.dispose();
   }
 
@@ -332,7 +362,7 @@ class _FolderNodeWidgetState extends ConsumerState<LibraryFolderNodeWidget> {
       _expanded = true;
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!mounted) return;
-        _expansionController.expand();
+        _expansionController?.expand();
         if (widget.renderChildrenInline) unawaited(_loadChildren());
       });
       return;
@@ -340,7 +370,7 @@ class _FolderNodeWidgetState extends ConsumerState<LibraryFolderNodeWidget> {
     if (!widget.initiallyExpanded && oldWidget.initiallyExpanded && _expanded) {
       _expanded = false;
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) _expansionController.collapse();
+        if (mounted) _expansionController?.collapse();
       });
     }
   }
@@ -437,6 +467,7 @@ class _FolderNodeWidgetState extends ConsumerState<LibraryFolderNodeWidget> {
       final selection = LibraryBatchSelection.fromNode(folder);
       final canPlay = !widget.isSelectionMode && selection.firstTrack != null;
       final actions = LibraryLikeCardActions(
+        compact: widget.displayMode == WorkLibraryDisplayMode.grid,
         onAdd: canPlay
             ? () => unawaited(
                 runLibraryCardAction(
@@ -519,6 +550,8 @@ class _FolderNodeWidgetState extends ConsumerState<LibraryFolderNodeWidget> {
                 isSelected: widget.isSelected,
                 isPinned: isPinned,
                 displayMode: widget.displayMode,
+                gridContentWidth: widget.gridContentWidth,
+                trailingActions: trailingActions,
               ),
             )
           : ListTile(
@@ -554,7 +587,7 @@ class _FolderNodeWidgetState extends ConsumerState<LibraryFolderNodeWidget> {
         child: ExpansionTile(
           expansionAnimationStyle: appExpansionAnimationStyle(context),
           key: PageStorageKey<String>('library-folder:${folder.path}'),
-          controller: _expansionController,
+          controller: _ensureExpansionController(),
           initiallyExpanded: widget.initiallyExpanded,
           minTileHeight: _childFolderTileHeight,
           visualDensity: const VisualDensity(vertical: -4),
@@ -803,7 +836,7 @@ class _FolderNodeWidgetState extends ConsumerState<LibraryFolderNodeWidget> {
           : null,
       secondaryLeadingActionIcon: Icons.rate_review_rounded,
       onRemove: () => _removeFolder(context),
-      onWillReveal: _expansionController.collapse,
+      onWillReveal: isRootFolder ? null : () => _expansionController?.collapse(),
       child: cardContent,
     );
 
@@ -822,6 +855,7 @@ class _TrackNodeWidget extends ConsumerWidget {
     this.onLongPress,
     this.onToggleSelect,
     this.displayMode = WorkLibraryDisplayMode.list,
+    this.gridContentWidth,
   });
 
   final TrackNode trackNode;
@@ -833,6 +867,7 @@ class _TrackNodeWidget extends ConsumerWidget {
   final VoidCallback? onLongPress;
   final VoidCallback? onToggleSelect;
   final WorkLibraryDisplayMode displayMode;
+  final double? gridContentWidth;
 
   Future<void> _removeTrack(
     BuildContext context,
@@ -914,6 +949,7 @@ class _TrackNodeWidget extends ConsumerWidget {
     );
 
     final actions = LibraryLikeCardActions(
+      compact: displayMode == WorkLibraryDisplayMode.grid,
       onAdd: isSelectionMode ? null : () => unawaited(addTrackToPlaylist()),
       onPlay: isSelectionMode ? null : () => unawaited(playSingleTrack()),
       addLabel: i18n.tr('add'),
@@ -1007,6 +1043,8 @@ class _TrackNodeWidget extends ConsumerWidget {
                             isSelected: isSelected,
                             isPinned: isPinned,
                             displayMode: displayMode,
+                            gridContentWidth: gridContentWidth,
+                            trailingActions: actions,
                           ),
                         )
                       : ListTile(
@@ -1038,11 +1076,9 @@ class _TrackNodeWidget extends ConsumerWidget {
                       detailTarget: AudioDetailTarget.singleAudioFile(
                         track.path,
                       ),
-                      trailingActions:
-                          displayMode == WorkLibraryDisplayMode.grid
-                          ? null
-                          : actions,
+                      trailingActions: actions,
                       displayMode: displayMode,
+                      gridContentWidth: gridContentWidth,
                     ),
                   ),
           ),

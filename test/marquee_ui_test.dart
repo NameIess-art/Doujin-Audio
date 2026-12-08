@@ -10,6 +10,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:doujin_audio/app/localization/app_language_provider.dart';
 import 'package:doujin_audio/app/state/app_runtime_providers.dart';
 import 'package:doujin_audio/app/localization/app_language_ja.dart';
+import 'package:doujin_audio/app/presentation/element_action_menu.dart';
 import 'package:doujin_audio/core/ui/ui_interaction_coordinator.dart';
 import 'package:doujin_audio/core/widgets/library_like_cards.dart';
 import 'package:doujin_audio/core/widgets/horizontal_edge_fade_scroll.dart';
@@ -1526,6 +1527,77 @@ void main() {
       expect(scrollView.controller!.offset, greaterThan(0));
     });
   });
+
+  testWidgets(
+    'windows interactive work card metadata stays static until hovered while supporting direct right-click',
+    (tester) async {
+      await _withPlatform(TargetPlatform.windows, () async {
+        const cardKey = ValueKey('interactive-marquee-card');
+        await tester.pumpWidget(
+          _buildApp(
+            ScrollActivityGate(
+              child: SizedBox(
+                width: 280,
+                child: LibraryLikeWorkCardContent(
+                  key: cardKey,
+                  title:
+                      'A very long work title that overflows the card viewport width',
+                  elementBuilder: ElementActionMenu.workCard,
+                  lines: const [
+                    LibraryLikeInfoLineData(
+                      'Voice',
+                      'Actor Alpha, Actor Beta, Actor Gamma',
+                      icon: Icons.record_voice_over_rounded,
+                      elements: [
+                        (text: 'Actor Alpha', value: 'Actor Alpha'),
+                        (text: 'Actor Beta', value: 'Actor Beta'),
+                        (text: 'Actor Gamma', value: 'Actor Gamma'),
+                      ],
+                      separator: ', ',
+                    ),
+                    LibraryLikeInfoLineData(
+                      'Tags',
+                      '#TagOne #TagTwo #TagThree #TagFour #TagFive',
+                      icon: Icons.local_offer_rounded,
+                      elements: [
+                        (text: '#TagOne', value: 'TagOne'),
+                        (text: '#TagTwo', value: 'TagTwo'),
+                        (text: '#TagThree', value: 'TagThree'),
+                        (text: '#TagFour', value: 'TagFour'),
+                        (text: '#TagFive', value: 'TagFive'),
+                      ],
+                      separator: ' ',
+                    ),
+                  ],
+                  coverBuilder: (width) => SizedBox(width: width, height: 90),
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pump();
+
+        expect(find.byType(MarqueeText), findsNothing);
+        expect(find.byType(SingleChildScrollView), findsNothing);
+
+        await tester.tap(
+          find.text('#TagOne'),
+          buttons: kSecondaryMouseButton,
+          kind: PointerDeviceKind.mouse,
+        );
+        await tester.pumpAndSettle();
+        expect(find.text('Copy'), findsOneWidget);
+
+        await tester.tapAt(const Offset(500, 500));
+        await tester.pumpAndSettle();
+        final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+        await mouse.moveTo(tester.getCenter(find.byKey(cardKey)));
+        await tester.pump();
+        expect(find.byType(MarqueeText), findsNWidgets(3));
+        await mouse.removePointer();
+      });
+    },
+  );
 
   testWidgets('scroll activity gate can track a nested scrollable', (
     tester,

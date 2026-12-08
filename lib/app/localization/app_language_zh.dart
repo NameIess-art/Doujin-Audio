@@ -472,7 +472,7 @@ const Map<String, String> appLanguageZh = {
   'clear': '清空',
   'audio_removed': '已移除音频。',
   'folder_removed': '已排除作品',
-  'resume_last_playback': '恢复上次播放',
+  'resume_last_playback': '恢复上次会话',
   'pause_all_sessions': '全部暂停',
   'no_active_sessions': '当前没有活跃会话',
   'go_library_hint': '请先到音乐库播放音频，再创建并发会话。',

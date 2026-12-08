@@ -134,6 +134,7 @@ class _SubtitleModelDownloadDialogState
         return AppDialog(
           title: i18n.tr(widget.titleKey),
           icon: Icons.download_rounded,
+          scrollable: true,
           content: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,

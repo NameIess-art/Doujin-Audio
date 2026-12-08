@@ -266,7 +266,8 @@ class WindowsWindowTitleBar extends StatelessWidget {
                     padding: const EdgeInsets.symmetric(horizontal: 8),
                     child: Row(
                       children: [
-                        const AppBrandIcon(size: 16),
+                        // The asset's transparent margins halve its visible size.
+                        const AppBrandIcon(size: height),
                         const SizedBox(width: 6),
                         Flexible(
                           child: Text(

@@ -9,28 +9,22 @@ class _AsmrPanelCard extends StatelessWidget {
 
   final AppEditPanelHeader header;
   final Widget child;
-  final List<_AsmrPanelAction> actions;
+  final List<Widget> actions;
 
   @override
   Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.all(20),
+    padding: const EdgeInsets.all(AppSpacing.lg),
     child: Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         header,
-        const SizedBox(height: 18),
+        const SizedBox(height: AppSpacing.md),
         Flexible(
           child: SingleChildScrollView(child: child).withWindowsSmoothScroll(),
         ),
-        const SizedBox(height: 18),
-        Wrap(
-          alignment: WrapAlignment.end,
-          crossAxisAlignment: WrapCrossAlignment.center,
-          spacing: 10,
-          runSpacing: 10,
-          children: actions,
-        ),
+        const SizedBox(height: AppSpacing.lg),
+        AppDialogActions(children: actions),
       ],
     ),
   );
@@ -76,40 +70,6 @@ class _AsmrAccountStatusLine extends StatelessWidget {
           ),
         ],
       ),
-    );
-  }
-}
-
-class _AsmrPanelAction extends StatelessWidget {
-  const _AsmrPanelAction({
-    required this.label,
-    required this.onPressed,
-    this.filled = false,
-  });
-
-  final String label;
-  final VoidCallback? onPressed;
-  final bool filled;
-
-  @override
-  Widget build(BuildContext context) {
-    final child = Text(
-      label,
-      style: const TextStyle(fontWeight: FontWeight.w600),
-    );
-    if (filled) {
-      return AppPillButton(
-        onPressed: onPressed,
-        style: FilledButton.styleFrom(minimumSize: const Size(0, 48)),
-        child: child,
-      );
-    }
-    return TextButton(
-      onPressed: onPressed,
-      style: const ButtonStyle(
-        minimumSize: WidgetStatePropertyAll(Size(48, 48)),
-      ),
-      child: child,
     );
   }
 }
@@ -331,7 +291,7 @@ class _AsmrAccountPanelState extends ConsumerState<_AsmrAccountPanel> {
       return _AsmrPanelCard(
         header: header,
         actions: [
-          _AsmrPanelAction(
+          AppSecondaryButton(
             label: i18n.tr('close'),
             onPressed: () => Navigator.of(context).pop(),
           ),
@@ -429,16 +389,15 @@ class _AsmrAccountPanelState extends ConsumerState<_AsmrAccountPanel> {
     return _AsmrPanelCard(
       header: header,
       actions: [
-        _AsmrPanelAction(
+        AppSecondaryButton(
           label: i18n.tr('asmr_logout_action'),
           onPressed: busy ? null : _logout,
         ),
-        _AsmrPanelAction(
+        AppPrimaryButton(
           label: syncing
               ? i18n.tr('asmr_account_syncing')
               : i18n.tr('asmr_account_sync_now'),
           onPressed: busy ? null : _sync,
-          filled: true,
         ),
       ],
       child: Column(

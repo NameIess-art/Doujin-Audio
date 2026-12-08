@@ -53,6 +53,26 @@ internal class NativeMediaSessionResourceLease<Session : Any, Player : Any> {
         }
     }
 
+    fun replaceBootstrap(
+        createPlayer: () -> Player,
+        attachBootstrap: (Session, Player) -> Unit,
+        releasePlayer: (Player) -> Unit
+    ) {
+        val session = currentSession ?: return
+        val previous = bootstrapPlayer
+        val next = createPlayer()
+        try {
+            attachBootstrap(session, next)
+            bootstrapPlayer = next
+        } catch (error: Throwable) {
+            runCatching { releasePlayer(next) }
+            throw error
+        }
+        if (previous != null) {
+            runCatching { releasePlayer(previous) }
+        }
+    }
+
     fun release(
         releaseSession: (Session) -> Unit,
         releasePlayer: (Player) -> Unit

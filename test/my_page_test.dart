@@ -1389,12 +1389,7 @@ void main() {
           chips.first.materialTapTargetSize,
           MaterialTapTargetSize.shrinkWrap,
         );
-        expect(
-          chips.first.side,
-          BorderSide(
-            color: Theme.of(tester.element(chip)).colorScheme.outlineVariant,
-          ),
-        );
+        expect(chips.first.side, isNull);
         final wrap = tester.widget<Wrap>(
           find.ancestor(of: chip, matching: find.byType(Wrap)).first,
         );

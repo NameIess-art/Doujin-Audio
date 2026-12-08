@@ -952,55 +952,70 @@ class _LibrarySearchPageState extends ConsumerState<LibrarySearchPage> {
           final rowCount = isGridMode || columns <= 1
               ? filtered.length
               : (filtered.length / columns).ceil();
-          return CustomScrollView(
-            key: const ValueKey<String>('remote_library_search_results_all'),
-            controller: _resultsScrollController,
-            cacheExtent: 320,
-            physics: _resultsScrollPhysics,
-            slivers: [
-              SliverPadding(
-                padding: EdgeInsets.fromLTRB(
-                  LibraryLikeCardMetrics.listHorizontalPadding,
-                  topInset,
-                  LibraryLikeCardMetrics.listHorizontalPadding,
-                  AppSearchPageScaffold.resultsBottomInset(context),
+          return NotificationListener<ScrollMetricsNotification>(
+            onNotification: (_) {
+              ref.read(libraryCoverUiControllerProvider).viewportChanged();
+              return false;
+            },
+            child: CustomScrollView(
+              key: const ValueKey<String>('remote_library_search_results_all'),
+              controller: _resultsScrollController,
+              cacheExtent: 320,
+              physics: _resultsScrollPhysics,
+              slivers: [
+                SliverPadding(
+                  padding: EdgeInsets.fromLTRB(
+                    LibraryLikeCardMetrics.listHorizontalPadding,
+                    topInset,
+                    LibraryLikeCardMetrics.listHorizontalPadding,
+                    AppSearchPageScaffold.resultsBottomInset(context),
+                  ),
+                  sliver: isGridMode
+                      ? SliverMasonryGrid.builder(
+                          crossAxisCount: columns,
+                          layoutKey: filtered,
+                          addAutomaticKeepAlives: false,
+                          itemCount: filtered.length,
+                          itemBuilder: (context, index) =>
+                              buildCard(filtered[index]),
+                        )
+                      : SliverFixedExtentList(
+                          itemExtent: LibraryLikeCardMetrics.rootTileHeight,
+                          delegate: SliverChildBuilderDelegate(
+                            (context, rowIndex) {
+                              if (columns <= 1) {
+                                return buildCard(filtered[rowIndex]);
+                              }
+                              final start = rowIndex * columns;
+                              return Row(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  for (var col = 0; col < columns; col++) ...[
+                                    if (col > 0)
+                                      const SizedBox(
+                                        width: kResponsiveLibraryCardSpacing,
+                                      ),
+                                    Expanded(
+                                      child: start + col < filtered.length
+                                          ? RepaintBoundary(
+                                              child: buildCard(
+                                                filtered[start + col],
+                                              ),
+                                            )
+                                          : const SizedBox.shrink(),
+                                    ),
+                                  ],
+                                ],
+                              );
+                            },
+                            childCount: rowCount,
+                            addAutomaticKeepAlives: false,
+                            addRepaintBoundaries: columns <= 1,
+                          ),
+                        ),
                 ),
-                sliver: isGridMode
-                    ? SliverMasonryGrid.builder(
-                        crossAxisCount: columns,
-                        layoutKey: filtered,
-                        itemCount: filtered.length,
-                        itemBuilder: (context, index) =>
-                            buildCard(filtered[index]),
-                      )
-                    : SliverFixedExtentList.builder(
-                        itemExtent: LibraryLikeCardMetrics.rootTileHeight,
-                        itemCount: rowCount,
-                        itemBuilder: (context, rowIndex) {
-                          if (columns <= 1) {
-                            return buildCard(filtered[rowIndex]);
-                          }
-                          final start = rowIndex * columns;
-                          return Row(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              for (var col = 0; col < columns; col++) ...[
-                                if (col > 0)
-                                  const SizedBox(
-                                    width: kResponsiveLibraryCardSpacing,
-                                  ),
-                                Expanded(
-                                  child: start + col < filtered.length
-                                      ? buildCard(filtered[start + col])
-                                      : const SizedBox.shrink(),
-                                ),
-                              ],
-                            ],
-                          );
-                        },
-                      ),
-              ),
-            ],
+              ],
+            ),
           );
         },
       ),

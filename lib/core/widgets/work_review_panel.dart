@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import '../../app/theme/app_design_tokens.dart';
 import '../media/audio_detail.dart';
 import 'app_buttons.dart';
+import 'app_dialog.dart';
 import 'app_edit_panel.dart';
 import 'app_entry_ink_well.dart';
 import 'app_feedback.dart';
@@ -265,6 +266,7 @@ Future<WorkReviewDraft?> showWorkReviewEditPanel({
     context: context,
     header: header,
     preferredHeight: null,
+    maxWidth: 520,
     surfaceKey: const ValueKey<String>('work_review_edit_panel'),
     builder: (panelContext, _) => _WorkReviewEditForm(
       header: header,
@@ -328,131 +330,122 @@ class _WorkReviewEditFormState extends State<_WorkReviewEditForm> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final cs = theme.colorScheme;
-    final actionStyle = appEditPanelActionStyle();
-    final destructiveStyle = appEditPanelActionStyle(foregroundColor: cs.error);
+    final showClear =
+        _hasAnyValue ||
+        widget.initialStatus != null ||
+        widget.initialUserRating != null ||
+        widget.initialReviewText.trim().isNotEmpty;
 
-    return ConstrainedBox(
-      constraints: const BoxConstraints(maxWidth: 520),
-      child: SingleChildScrollView(
-        padding: const EdgeInsets.fromLTRB(20, 20, 20, 12),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            widget.header,
-            const SizedBox(height: 6),
-            Text(
-              widget.syncHint,
-              style: theme.textTheme.bodySmall?.copyWith(
-                color: cs.onSurfaceVariant,
-                fontSize: 11.5,
-              ),
+    return SingleChildScrollView(
+      padding: const EdgeInsets.all(20),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          widget.header,
+          const SizedBox(height: 6),
+          Text(
+            widget.syncHint,
+            style: theme.textTheme.bodySmall?.copyWith(
+              color: cs.onSurfaceVariant,
+              fontSize: 11.5,
             ),
-            const SizedBox(height: 14),
-            Wrap(
-              spacing: 6,
-              runSpacing: 6,
-              children: [
-                for (final status in WorkListenStatus.values)
-                  _StatusCapsule(
-                    capsuleKey: ValueKey<String>(
-                      'work_review_panel_status_${status.wireValue}',
-                    ),
-                    status: status,
-                    label: widget.translate(
-                      workListenStatusTranslationKey(status),
-                    ),
-                    selected: _status == status,
-                    onTap: () => setState(() {
-                      _status = _status == status ? null : status;
-                    }),
+          ),
+          const SizedBox(height: 14),
+          Wrap(
+            spacing: 6,
+            runSpacing: 6,
+            children: [
+              for (final status in WorkListenStatus.values)
+                _StatusCapsule(
+                  capsuleKey: ValueKey<String>(
+                    'work_review_panel_status_${status.wireValue}',
                   ),
-              ],
-            ),
-            const SizedBox(height: 12),
-            Row(
-              children: [
-                _InteractiveStarBar(
-                  rating: _rating,
-                  starSize: 24,
-                  keyPrefix: 'work_review_panel_star',
-                  onChanged: (next) => setState(() => _rating = next),
-                ),
-                const SizedBox(width: 8),
-                Text(
-                  _rating == null
-                      ? widget.translate('work_unrated')
-                      : widget
-                            .translate('work_user_rating_stars')
-                            .replaceAll('{count}', '$_rating'),
-                  style: theme.textTheme.labelMedium?.copyWith(
-                    color: _rating == null ? cs.onSurfaceVariant : cs.primary,
-                    fontWeight: _rating == null
-                        ? FontWeight.w500
-                        : FontWeight.w700,
+                  status: status,
+                  label: widget.translate(
+                    workListenStatusTranslationKey(status),
                   ),
+                  selected: _status == status,
+                  onTap: () => setState(() {
+                    _status = _status == status ? null : status;
+                  }),
                 ),
-              ],
-            ),
-            const SizedBox(height: 12),
-            TextField(
-              key: const ValueKey<String>('work_review_panel_note_input'),
-              controller: _noteController,
-              contextMenuBuilder: buildAppEditableTextMenu,
-              minLines: 3,
-              maxLines: 6,
-              onChanged: (_) => setState(() {}),
-              decoration: InputDecoration(
-                labelText: widget.translate('work_review_note'),
-                hintText: widget.translate('work_review_note_hint'),
-                alignLabelWithHint: true,
+            ],
+          ),
+          const SizedBox(height: 12),
+          Row(
+            children: [
+              _InteractiveStarBar(
+                rating: _rating,
+                starSize: 24,
+                keyPrefix: 'work_review_panel_star',
+                onChanged: (next) => setState(() => _rating = next),
               ),
+              const SizedBox(width: 8),
+              Text(
+                _rating == null
+                    ? widget.translate('work_unrated')
+                    : widget
+                          .translate('work_user_rating_stars')
+                          .replaceAll('{count}', '$_rating'),
+                style: theme.textTheme.labelMedium?.copyWith(
+                  color: _rating == null ? cs.onSurfaceVariant : cs.primary,
+                  fontWeight: _rating == null
+                      ? FontWeight.w500
+                      : FontWeight.w700,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          TextField(
+            key: const ValueKey<String>('work_review_panel_note_input'),
+            controller: _noteController,
+            contextMenuBuilder: buildAppEditableTextMenu,
+            minLines: 3,
+            maxLines: 6,
+            onChanged: (_) => setState(() {}),
+            decoration: InputDecoration(
+              labelText: widget.translate('work_review_note'),
+              hintText: widget.translate('work_review_note_hint'),
+              alignLabelWithHint: true,
             ),
-            const SizedBox(height: 8),
-            Row(
-              children: [
-                if (_hasAnyValue ||
-                    widget.initialStatus != null ||
-                    widget.initialUserRating != null ||
-                    widget.initialReviewText.trim().isNotEmpty)
-                  TextButton(
+          ),
+          const SizedBox(height: 16),
+          AppDialogActions(
+            leading: showClear
+                ? AppSecondaryButton(
                     key: const ValueKey<String>('work_review_panel_clear'),
-                    style: destructiveStyle,
+                    isDestructive: true,
                     onPressed: () => _submit((
                       listenStatus: null,
                       userRating: null,
                       reviewText: '',
                     )),
-                    child: Text(widget.translate('work_review_clear')),
+                    label: widget.translate('work_review_clear'),
+                  )
+                : null,
+            children: [
+              AppSecondaryButton(
+                onPressed: () => Navigator.of(context).pop(),
+                label: widget.translate('cancel'),
+              ),
+              AppPrimaryButton(
+                key: const ValueKey<String>('work_review_panel_save'),
+                onPressed: () => _submit((
+                  listenStatus: _status,
+                  userRating: _rating,
+                  reviewText: AudioDetail.normalizeReviewText(
+                    _noteController.text,
                   ),
-                const Spacer(),
-                TextButton(
-                  style: actionStyle,
-                  onPressed: () => Navigator.of(context).pop(),
-                  child: Text(widget.translate('cancel')),
-                ),
-                const SizedBox(width: 8),
-                AppPillButton(
-                  key: const ValueKey<String>('work_review_panel_save'),
-                  style: FilledButton.styleFrom(
-                    minimumSize: const Size(72, 40),
-                    padding: const EdgeInsets.symmetric(horizontal: 20),
-                  ),
-                  onPressed: () => _submit((
-                    listenStatus: _status,
-                    userRating: _rating,
-                    reviewText: AudioDetail.normalizeReviewText(
-                      _noteController.text,
-                    ),
-                  )),
-                  child: Text(widget.translate('save')),
-                ),
-              ],
-            ),
-          ],
-        ),
-      ).withWindowsSmoothScroll(),
-    );
+                )),
+                label: widget.translate('save'),
+              ),
+            ],
+          ),
+        ],
+      ),
+    ).withWindowsSmoothScroll();
   }
 }
 

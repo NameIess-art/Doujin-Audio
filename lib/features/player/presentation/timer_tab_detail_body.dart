@@ -7,7 +7,7 @@ extension _TimerTabDetailBody on _TimerTabState {
   }) {
     return SizedBox.expand(
       key: const ValueKey('timer_compact_panel'),
-      child: _TimerPanelCard(border: border, child: child),
+      child: _TimerPanelCard(elevated: true, border: border, child: child),
     );
   }
 
@@ -48,7 +48,7 @@ extension _TimerTabDetailBody on _TimerTabState {
                   children: [
                     KeyedSubtree(
                       key: const ValueKey('timer_compact_title'),
-                      child: _TimerSectionTitle(
+                      child: AppEditPanelHeader(
                         icon: showAutoResumeCountdown
                             ? Icons.timer_rounded
                             : timerExpired

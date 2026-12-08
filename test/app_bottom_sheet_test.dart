@@ -384,6 +384,77 @@ void main() {
   );
 
   testWidgets(
+    'Windows sheet header keeps close button alongside trailing widgets and aligns action heights',
+    (tester) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: Builder(
+              builder: (context) => TextButton(
+                onPressed: () => AppBottomSheet.show<void>(
+                  context: context,
+                  builder: (_) => Padding(
+                    padding: AppBottomSheet.contentPadding,
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const AppBottomSheetHeader(
+                          icon: Icons.queue_music_rounded,
+                          title: 'Switch audio',
+                          trailing: Text('12'),
+                        ),
+                        const SizedBox(height: 12),
+                        AppBottomSheetActions(
+                          cancelLabel: 'Cancel',
+                          confirmLabel: 'Confirm',
+                          onCancel: () {},
+                          onConfirm: () {},
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+                child: const Text('Open'),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.text('Open'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('12'), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey<String>('app_bottom_sheet_close_button')),
+        findsOneWidget,
+      );
+      final cancelButton = find.widgetWithText(TextButton, 'Cancel');
+      final confirmButton = find.widgetWithText(FilledButton, 'Confirm');
+      expect(
+        tester
+            .widget<TextButton>(cancelButton)
+            .style
+            ?.minimumSize
+            ?.resolve(const <WidgetState>{}),
+        const Size(48, 40),
+      );
+      expect(
+        tester
+            .widget<FilledButton>(confirmButton)
+            .style
+            ?.minimumSize
+            ?.resolve(const <WidgetState>{}),
+        const Size(72, 40),
+      );
+      expect(
+        tester.getSize(cancelButton).height,
+        tester.getSize(confirmButton).height,
+      );
+    },
+    variant: kWindowsPlatform,
+  );
+
+  testWidgets(
     'sort options and their highlights stay between the fixed title and actions',
     (tester) async {
       if (defaultTargetPlatform == TargetPlatform.android) {
@@ -432,6 +503,11 @@ void main() {
       final headerRect = tester.getRect(header);
       final actionsRect = tester.getRect(actions);
       final bodyTop = tester.getTopLeft(body).dy;
+      expect(bodyTop - headerRect.bottom, AppBottomSheet.headerSpacing);
+      expect(
+        headerRect.top - tester.getTopLeft(find.byType(BottomSheet)).dy,
+        kMinInteractiveDimension,
+      );
       final sampleX = headerRect.right - 60;
 
       Future<(int, int, int)> highlightPixels() async {

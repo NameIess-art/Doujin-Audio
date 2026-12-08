@@ -1502,84 +1502,127 @@ void main() {
     expect(find.text(language.tr('subtitle_language_en')), findsOneWidget);
   });
 
-  testWidgets('subtitle controls scroll below the fixed menu header', (
-    tester,
-  ) async {
-    setTestViewport(tester, const Size(550, 600));
-    final directory = Directory.systemTemp.createTempSync('subtitle_sheet_');
-    addTearDown(() => directory.deleteSync(recursive: true));
-    final audioFile = File(
-      '${directory.path}/very_long_subtitle_filename_with_multiple_words_and_japanese_字幕ファイル名を表示してもシート内に収まります.mp3',
-    )..writeAsBytesSync([0]);
-    final audioPath = audioFile.path;
-    final service = PlaybackSubtitleService(
-      trackResolver: (_) => null,
-      subtitlesDirectoryResolver: () async => directory,
-    );
-    await tester.runAsync(
-      () => service.saveDraft(
-        audioPath,
-        const SubtitleDraft(
-          kind: SubtitleDraftKind.script,
-          sourceLanguage: 'ja',
-          cues: [
-            SubtitleCue(
-              start: Duration(seconds: 1),
-              end: Duration(seconds: 3),
-              text: '字幕の本文です。',
-            ),
-          ],
-        ),
-      ),
-    );
-    await tester.pumpWidget(
-      ProviderScope(
-        overrides: [
-          appLanguageProviderInstanceProvider.overrideWithValue(
-            AppLanguageProvider(),
+  testWidgets(
+    'subtitle controls scroll below the fixed menu header',
+    (tester) async {
+      setTestViewport(tester, const Size(550, 320));
+      final captureKey = GlobalKey();
+      final directory = Directory.systemTemp.createTempSync('subtitle_sheet_');
+      addTearDown(() => directory.deleteSync(recursive: true));
+      final audioFile = File(
+        '${directory.path}/very_long_subtitle_filename_with_multiple_words_and_japanese_字幕ファイル名を表示してもシート内に収まります.mp3',
+      )..writeAsBytesSync([0]);
+      final audioPath = audioFile.path;
+      final service = PlaybackSubtitleService(
+        trackResolver: (_) => null,
+        subtitlesDirectoryResolver: () async => directory,
+      );
+      await tester.runAsync(
+        () => service.saveDraft(
+          audioPath,
+          const SubtitleDraft(
+            kind: SubtitleDraftKind.script,
+            sourceLanguage: 'ja',
+            cues: [
+              SubtitleCue(
+                start: Duration(seconds: 1),
+                end: Duration(seconds: 3),
+                text: '字幕の本文です。',
+              ),
+            ],
           ),
-          playbackSubtitleServiceProvider.overrideWithValue(service),
-        ],
-        child: MaterialApp(
-          home: Scaffold(
-            body: Builder(
-              builder: (context) => ElevatedButton(
-                onPressed: () => showSubtitleMenuBottomSheet(
-                  context: context,
-                  session: _createSnapshot(trackPath: audioPath),
-                  onToggleGlobalSubtitle: null,
+        ),
+      );
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            appLanguageProviderInstanceProvider.overrideWithValue(
+              AppLanguageProvider(),
+            ),
+            playbackSubtitleServiceProvider.overrideWithValue(service),
+          ],
+          child: MaterialApp(
+            builder: (context, child) =>
+                RepaintBoundary(key: captureKey, child: child),
+            home: Scaffold(
+              body: Builder(
+                builder: (context) => ElevatedButton(
+                  onPressed: () => showSubtitleMenuBottomSheet(
+                    context: context,
+                    session: _createSnapshot(trackPath: audioPath),
+                    onToggleGlobalSubtitle: null,
+                  ),
+                  child: const Text('Open'),
                 ),
-                child: const Text('Open'),
               ),
             ),
           ),
         ),
-      ),
-    );
-    await tester.tap(find.text('Open'));
-    await tester.pumpAndSettle();
+      );
+      await tester.tap(find.text('Open'));
+      await tester.pumpAndSettle();
 
-    expect(find.byKey(const ValueKey('subtitle_version_tile')), findsNothing);
-    final tile = find.byKey(const ValueKey('subtitle_import_tile'));
-    final header = find.byKey(const ValueKey('subtitle_menu_header'));
-    final headerRect = tester.getRect(header);
-    final tileTop = tester.getTopLeft(tile).dy;
-    final scrollable = find.descendant(
-      of: find.byType(SubtitleMenuSheet),
-      matching: find.byType(Scrollable),
-    );
-    final position = tester.state<ScrollableState>(scrollable).position;
-    expect(position.maxScrollExtent, greaterThan(0));
-    position.jumpTo(position.maxScrollExtent);
-    await tester.pumpAndSettle();
-    expect(tester.getRect(header), headerRect);
-    expect(tester.getTopLeft(tile).dy, lessThan(tileTop));
-    expect(tester.getTopLeft(scrollable).dy, greaterThan(headerRect.bottom));
+      expect(find.byKey(const ValueKey('subtitle_version_tile')), findsNothing);
+      final tile = find.byKey(const ValueKey('subtitle_import_tile'));
+      final header = find.byKey(const ValueKey('subtitle_menu_header'));
+      final headerRect = tester.getRect(header);
+      expect(
+        headerRect.top - tester.getTopLeft(find.byType(BottomSheet)).dy,
+        kMinInteractiveDimension,
+      );
+      final tileTop = tester.getTopLeft(tile).dy;
+      final scrollable = find.descendant(
+        of: find.byType(SubtitleMenuSheet),
+        matching: find.byType(Scrollable),
+      );
+      final position = tester.state<ScrollableState>(scrollable).position;
+      expect(position.maxScrollExtent, greaterThan(0));
 
-    await tester.tapAt(headerRect.center);
-    await tester.pumpAndSettle();
-    expect(find.bySubtype<SimpleDialog>(), findsNothing);
-  });
+      Future<int> headerBackgroundPixel() async {
+        final boundary =
+            captureKey.currentContext!.findRenderObject()!
+                as RenderRepaintBoundary;
+        final image = boundary.toImageSync();
+        try {
+          final bytes = (await tester.runAsync(image.toByteData))!;
+          final point = Offset(headerRect.right - 70, headerRect.center.dy);
+          return bytes.getUint32(
+            (point.dy.floor() * image.width + point.dx.floor()) * 4,
+          );
+        } finally {
+          image.dispose();
+        }
+      }
+
+      final headerBackground = await headerBackgroundPixel();
+      final editTile = find.byKey(const ValueKey('subtitle_edit_tile'));
+      // Put the edit tile behind the title to expose ink escaping the viewport.
+      position.jumpTo(tester.getCenter(editTile).dy - headerRect.center.dy);
+      await tester.pumpAndSettle();
+      expect(
+        tester
+            .getRect(editTile)
+            .contains(Offset(headerRect.center.dx, headerRect.center.dy)),
+        isTrue,
+      );
+      expect(await headerBackgroundPixel(), headerBackground);
+
+      position.jumpTo(position.maxScrollExtent);
+      await tester.pumpAndSettle();
+      expect(tester.getRect(header), headerRect);
+      expect(tester.getTopLeft(tile).dy, lessThan(tileTop));
+      expect(tester.getTopLeft(scrollable).dy, greaterThan(headerRect.bottom));
+      expect(
+        tester.getTopLeft(scrollable).dy - headerRect.bottom,
+        AppBottomSheet.headerSpacing,
+      );
+
+      await tester.tapAt(headerRect.center);
+      await tester.pumpAndSettle();
+      expect(find.bySubtype<SimpleDialog>(), findsNothing);
+    },
+    variant: kBothPlatforms,
+  );
 
   for (final platform in [TargetPlatform.android, TargetPlatform.windows]) {
     for (final fileCount in [2, 30]) {
@@ -2009,6 +2052,10 @@ void main() {
 
       expect(service.overwriteCheckedPaths, [trackA]);
       expect(service.importedTrackPaths, [trackA]);
+
+      // Let import feedback close before tapping the compact file-selection menu.
+      await tester.pump(const Duration(seconds: 3));
+      await tester.pumpAndSettle();
 
       // 2) Reset back to trackA, open script list, pick timed script, and switch to trackB
       //    while isTimedSubtitleFile is pending.

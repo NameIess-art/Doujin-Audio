@@ -158,6 +158,7 @@ class _DataSupportSettingsControlsState
 
             final decision = await showAppDialog<_BackupImportDecision>(
               context: context,
+              maxWidth: 440,
               builder: (_) =>
                   _BackupImportConfirmDialog(inspection: inspection),
             );
@@ -521,13 +522,11 @@ class _BackupImportConfirmDialogState
     return AppDialog(
       title: i18n.tr('restore_backup'),
       icon: Icons.restore_rounded,
-      content: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 440),
-        child: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
+      scrollable: true,
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
               Text(
                 i18n.tr('backup_import_source_info', {
                   'platform': _displayPlatform(
@@ -614,9 +613,7 @@ class _BackupImportConfirmDialogState
                       : null,
                 ),
               ],
-            ],
-          ),
-        ),
+        ],
       ),
       actions: AppDialogActions(
         children: [

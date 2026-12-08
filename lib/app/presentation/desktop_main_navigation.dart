@@ -379,44 +379,45 @@ class _DesktopMainNavigationState extends State<DesktopMainNavigation>
                     );
                     Widget withIndicator(Widget rail) {
                       if (landscapeWidthListenable == null) return rail;
-                      Widget buildIndicator(double? dragPos) =>
-                          SlidingSelectionIndicator(
-                            index: activeIndex,
-                            layoutKey: Object.hashAll(
-                              destinations.map((item) => item.type),
-                            ),
-                            overridePosition: dragPos,
-                            child: rail,
-                            builder: (context, position, child) =>
-                                ValueListenableBuilder<double>(
-                                  valueListenable: landscapeWidthListenable,
-                                  child: child,
-                                  builder:
-                                      (context, landscapeWidth, railChild) =>
-                                          CustomPaint(
-                                            key: _railPaintKey,
-                                            painter: SlidingSelectionPainter(
-                                              containerKey: _railPaintKey,
-                                              position: position,
-                                              width:
-                                                  landscapeWidth -
-                                                  railMinWidth +
-                                                  48,
-                                              accentColor: cs.primary,
-                                              brightness: theme.brightness,
-                                              scrollOffset: _railScroll,
-                                              slots: [
-                                                for (final destination
-                                                    in destinations)
-                                                  menuIconKeys[destination
-                                                      .type
-                                                      .index],
-                                              ],
-                                            ),
-                                            child: railChild,
+                      Widget buildIndicator(double? dragPos) => RepaintBoundary(
+                        child: SlidingSelectionIndicator(
+                          index: activeIndex,
+                          layoutKey: Object.hashAll(
+                            destinations.map((item) => item.type),
+                          ),
+                          overridePosition: dragPos,
+                          child: RepaintBoundary(child: rail),
+                          builder: (context, position, child) =>
+                              ValueListenableBuilder<double>(
+                                valueListenable: landscapeWidthListenable,
+                                child: child,
+                                builder:
+                                    (context, landscapeWidth, railChild) =>
+                                        CustomPaint(
+                                          key: _railPaintKey,
+                                          painter: SlidingSelectionPainter(
+                                            containerKey: _railPaintKey,
+                                            position: position,
+                                            width:
+                                                landscapeWidth -
+                                                railMinWidth +
+                                                48,
+                                            accentColor: cs.primary,
+                                            brightness: theme.brightness,
+                                            scrollOffset: _railScroll,
+                                            slots: [
+                                              for (final destination
+                                                  in destinations)
+                                                menuIconKeys[destination
+                                                    .type
+                                                    .index],
+                                            ],
                                           ),
-                                ),
-                          );
+                                          child: railChild,
+                                        ),
+                              ),
+                        ),
+                      );
                       final pageDrag = widget.pageDragPosition;
                       return NotificationListener<ScrollNotification>(
                         key: const ValueKey('desktop_navigation_indicator'),

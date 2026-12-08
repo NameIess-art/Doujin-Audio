@@ -9,8 +9,10 @@ internal interface NativePlaybackForegroundHost {
     val hasPlaybackToKeepAlive: Boolean
     val playbackSuspended: Boolean
     val hasActiveUiListeners: Boolean get() = false
+    val hasPausedNotification: Boolean get() = false
 
     fun playbackSignature(): String?
+    fun pausedNotificationSignature(): String? = null
     fun onActiveSync()
     fun onSyncStateChanged() {}
 
@@ -26,6 +28,10 @@ internal interface NativePlaybackForegroundHost {
     fun isForegroundNotificationPosted(): Boolean?
     fun startPlaybackForeground()
     fun startBootstrapForeground()
+    fun demoteToPausedNotification(wasStarted: Boolean) {
+        stopForeground(wasStarted)
+    }
+    fun updatePausedNotification() {}
     fun stopForeground(wasStarted: Boolean)
     fun logInfo(message: String)
     fun logWarn(message: String, error: Throwable)
@@ -50,6 +56,7 @@ internal class NativePlaybackForegroundCoordinator(
         private set
 
     private var signature: String? = null
+    private var pausedSignature: String? = null
     private var idleStopScheduled = false
     private var idleStopDelayMs = -1L
     private var idleGraceStopScheduled = false
@@ -85,8 +92,15 @@ internal class NativePlaybackForegroundCoordinator(
         idleGraceStopScheduled = false
         if (!host.hasPlaybackToKeepAlive && isStarted) {
             stopWatchdog()
-            host.logInfo("stop_foreground reason=idle_grace wasStarted=true")
-            host.stopForeground(wasStarted = true)
+            if (host.hasPausedNotification) {
+                host.logInfo("demote_foreground_paused reason=idle_grace wasStarted=true")
+                host.demoteToPausedNotification(wasStarted = true)
+                pausedSignature = host.pausedNotificationSignature()
+            } else {
+                host.logInfo("stop_foreground reason=idle_grace wasStarted=true")
+                host.stopForeground(wasStarted = true)
+                pausedSignature = null
+            }
             isStarted = false
             signature = null
             host.onSyncStateChanged()
@@ -115,6 +129,7 @@ internal class NativePlaybackForegroundCoordinator(
     fun sync() {
         host.onSyncStateChanged()
         if (host.hasPlaybackToKeepAlive) {
+            pausedSignature = null
             cancelIdleStop()
             if (startOrUpdate().playbackAllowed) {
                 host.onActiveSync()
@@ -126,13 +141,16 @@ internal class NativePlaybackForegroundCoordinator(
             val targetDelayMs = if (host.hasActiveUiListeners) idleGracePeriodMs else 0L
             if (targetDelayMs > 0L && isStarted && !idleGraceStopScheduled) {
                 // Defer to the next looper turn so an in-progress prepareSession/track-switch
-                // finishes before demoting foreground, while still clearing a stale paused
-                // notification immediately instead of waiting for the full idle grace period.
+                // finishes before demoting foreground, while still updating a paused
+                // notification promptly instead of waiting for the full idle grace period.
                 idleGraceStopScheduled = true
                 environment.postDelayed(idleGraceStopForeground, 0L)
             } else if (targetDelayMs == 0L && idleGraceStopScheduled) {
                 environment.remove(idleGraceStopForeground)
                 idleGraceStopScheduled = false
+            }
+            if (!isStarted && host.hasPausedNotification) {
+                refreshPausedNotification()
             }
             if (!idleStopScheduled || targetDelayMs < idleStopDelayMs) {
                 if (idleStopScheduled) environment.remove(idleStop)
@@ -143,6 +161,30 @@ internal class NativePlaybackForegroundCoordinator(
                 environment.postDelayed(idleStop, targetDelayMs)
             }
         }
+    }
+
+    fun refreshPausedNotification() {
+        if (isStarted || host.hasPlaybackToKeepAlive || !host.hasPausedNotification) return
+        val nextSignature = host.pausedNotificationSignature() ?: return
+        if (nextSignature == pausedSignature) return
+        host.updatePausedNotification()
+        pausedSignature = nextSignature
+    }
+
+    fun demoteToPaused(reason: String) {
+        cancelIdleStop()
+        stopWatchdog()
+        val wasStarted = isStarted
+        val nextSignature = host.pausedNotificationSignature()
+        if (!wasStarted && nextSignature != null && nextSignature == pausedSignature) {
+            return
+        }
+        host.logInfo("demote_foreground_paused reason=$reason wasStarted=$wasStarted")
+        host.demoteToPausedNotification(wasStarted = wasStarted)
+        isStarted = false
+        signature = null
+        pausedSignature = nextSignature
+        host.onSyncStateChanged()
     }
 
     fun startOrUpdate(
@@ -157,6 +199,7 @@ internal class NativePlaybackForegroundCoordinator(
             host.startPlaybackForeground()
             isStarted = true
             signature = nextSignature
+            pausedSignature = null
             host.logInfo(
                 "start_foreground_success forceRefresh=$forceRefresh"
             )
@@ -222,6 +265,7 @@ internal class NativePlaybackForegroundCoordinator(
         host.stopForeground(wasStarted = isStarted)
         isStarted = false
         signature = null
+        pausedSignature = null
         host.onSyncStateChanged()
     }
 

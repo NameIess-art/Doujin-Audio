@@ -4,18 +4,23 @@ import 'dart:math' as math;
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
+import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
 
 import '../ui/ui_interaction_coordinator.dart';
 import '../../app/theme/app_design_tokens.dart';
+import '../../app/theme/app_styles.dart';
 import 'app_buttons.dart'
-    show AppButtonPointerRegion, appHoverTint, appPressedTint;
+    show appHoverTint, appPressedTint;
 import 'app_dialog.dart';
 import 'app_entry_ink_well.dart';
 import 'app_feedback.dart';
 import 'app_glass_surface.dart';
+import 'app_tap_highlight.dart' show kAppQuickTapFeedback;
 import 'app_transitions.dart';
+import 'marquee_text.dart' show MarqueePauseScope;
 import 'mobile_overlay_inset.dart';
+import 'scroll_activity_gate.dart';
 import 'windows_smooth_scroll_controller.dart';
 
 const _menuEnterDuration = Duration(milliseconds: 200);
@@ -726,7 +731,7 @@ class _UnifiedPopupMenuCard<T> extends StatelessWidget {
     final cs = Theme.of(context).colorScheme;
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final tokens = AppDesignTokens.of(context);
-    final background = isDark ? cs.surfaceBright : cs.surfaceContainerHighest;
+    final background = appFloatingSurfaceColor(cs);
     final borderRadius = BorderRadius.circular(tokens.radiusSection);
     final reserveIconSpace =
         fitContent &&
@@ -1042,6 +1047,8 @@ Future<T?> _showDockAwareMenu<T>({
   Listenable? dismissOn,
   bool pointerAnchored = false,
   MenuHighlightedItem? highlightedItem,
+  ValueChanged<bool>? onHighlightDismissStart,
+  Offset? initialMousePosition,
 }) async {
   final menuOverlay =
       MobileOverlayInset.menuOverlayOf(context) ?? Overlay.maybeOf(context);
@@ -1111,8 +1118,11 @@ Future<T?> _showDockAwareMenu<T>({
       },
       externallyManagedDismiss: menuDismiss != null,
       backdropClipper: backdropClipper,
+      highlightedBox: highlightedBox is RenderBox ? highlightedBox : null,
       menuInsets: menuInsets,
       onHighlightFade: highlightedItem?.onFade,
+      onHighlightDismissStart: onHighlightDismissStart,
+      initialMousePosition: initialMousePosition,
     ),
   );
 
@@ -1227,7 +1237,10 @@ class _DockMenuOverlay<T> extends StatefulWidget {
     required this.externallyManagedDismiss,
     required this.menuInsets,
     this.backdropClipper,
+    this.highlightedBox,
     this.onHighlightFade,
+    this.onHighlightDismissStart,
+    this.initialMousePosition,
   });
 
   final RelativeRect position;
@@ -1240,8 +1253,11 @@ class _DockMenuOverlay<T> extends StatefulWidget {
   final ValueChanged<T?> onResult;
   final bool externallyManagedDismiss;
   final CustomClipper<Path>? backdropClipper;
+  final RenderBox? highlightedBox;
   final EdgeInsets menuInsets;
   final ValueChanged<double>? onHighlightFade;
+  final ValueChanged<bool>? onHighlightDismissStart;
+  final Offset? initialMousePosition;
 
   @override
   State<_DockMenuOverlay<T>> createState() => _DockMenuOverlayState<T>();
@@ -1254,7 +1270,8 @@ class _DockMenuOverlayState<T> extends State<_DockMenuOverlay<T>>
   bool _started = false;
   bool _resultCompleted = false;
   T? _dismissValue;
-  double _highlightFadeStart = 0;
+  double _dismissStartValue = 0;
+  Offset? _lastMousePosition;
   bool get _reducedMotion =>
       widget.reducedMotion || MediaQuery.disableAnimationsOf(context);
   Object get _interactionSource => widget.interactionSource;
@@ -1262,22 +1279,42 @@ class _DockMenuOverlayState<T> extends State<_DockMenuOverlay<T>>
   @override
   void initState() {
     super.initState();
+    _lastMousePosition = widget.initialMousePosition;
     _controller = AnimationController(
       vsync: this,
       duration: _menuEnterDuration,
       reverseDuration: _menuExitDuration,
     )..addStatusListener(_handleAnimationStatus);
     if (widget.onHighlightFade != null) {
-      _controller.addListener(_fadeHighlightOnDismiss);
+      _controller.addListener(_syncHighlight);
     }
   }
 
-  void _fadeHighlightOnDismiss() {
-    if (_highlightFadeStart > 0 && !_reducedMotion) {
-      widget.onHighlightFade?.call(
-        (_controller.value / _highlightFadeStart).clamp(0.0, 1.0),
-      );
+  void _syncHighlight() {
+    if (_reducedMotion) return;
+    final raw = _controller.value.clamp(0.0, 1.0);
+    if (!_dismissed) {
+      widget.onHighlightFade?.call(_windowsMenuBackdropCurve.transform(raw));
+      return;
     }
+    if (_dismissStartValue > 0) {
+      final remaining = (raw / _dismissStartValue).clamp(0.0, 1.0);
+      widget.onHighlightFade?.call(
+        _windowsMenuBackdropCurve.transform(remaining),
+      );
+    } else {
+      widget.onHighlightFade?.call(0);
+    }
+  }
+
+  bool _isMouseInsideHighlightedItem() {
+    final position = _lastMousePosition;
+    final box = widget.highlightedBox;
+    if (position == null || box == null || !box.attached || !box.hasSize) {
+      return false;
+    }
+    final local = box.globalToLocal(position);
+    return (Offset.zero & box.size).contains(local);
   }
 
   void _handleAnimationStatus(AnimationStatus status) {
@@ -1295,6 +1332,13 @@ class _DockMenuOverlayState<T> extends State<_DockMenuOverlay<T>>
     super.didChangeDependencies();
     if (_reducedMotion) {
       _controller.value = _dismissed ? 0 : 1;
+      final onFade = widget.onHighlightFade;
+      if (onFade != null) {
+        final target = _dismissed ? 0.0 : 1.0;
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) onFade(target);
+        });
+      }
       UiInteractionCoordinator.instance.cancelInteraction(_interactionSource);
       if (_dismissed) _completeResult(_dismissValue);
     } else if (!_started) {
@@ -1315,10 +1359,13 @@ class _DockMenuOverlayState<T> extends State<_DockMenuOverlay<T>>
     if (_dismissed) return;
     _dismissed = true;
     _dismissValue = value;
+    widget.onHighlightDismissStart?.call(_isMouseInsideHighlightedItem());
     try {
       if (!_reducedMotion) {
-        _highlightFadeStart = _controller.value;
+        _dismissStartValue = _controller.value;
         await _controller.reverse().orCancel;
+      } else {
+        widget.onHighlightFade?.call(0);
       }
     } on TickerCanceled {
       return;
@@ -1339,22 +1386,47 @@ class _DockMenuOverlayState<T> extends State<_DockMenuOverlay<T>>
       onPopInvokedWithResult: (didPop, _) {
         if (!didPop && !widget.externallyManagedDismiss) _dismiss(null);
       },
-      child: widget.themes.wrap(
-        LayoutBuilder(
-          builder: (context, constraints) => _UnifiedPopupOverlay<T>(
-            animation: _controller,
-            anchorRect: widget.position.toRect(
-              Offset.zero & widget.menuInsets.deflateSize(constraints.biggest),
+      child: MouseRegion(
+        hitTestBehavior: HitTestBehavior.translucent,
+        onExit: (_) => _lastMousePosition = null,
+        child: Listener(
+          behavior: HitTestBehavior.translucent,
+          onPointerHover: (event) {
+            if (event.kind == PointerDeviceKind.mouse) {
+              _lastMousePosition = event.position;
+            }
+          },
+          onPointerMove: (event) {
+            if (event.kind == PointerDeviceKind.mouse) {
+              _lastMousePosition = event.position;
+            }
+          },
+          onPointerDown: (event) {
+            if (event.kind == PointerDeviceKind.mouse) {
+              _lastMousePosition = event.position;
+            } else {
+              _lastMousePosition = null;
+            }
+          },
+          child: widget.themes.wrap(
+            LayoutBuilder(
+              builder: (context, constraints) => _UnifiedPopupOverlay<T>(
+                animation: _controller,
+                anchorRect: widget.position.toRect(
+                  Offset.zero &
+                      widget.menuInsets.deflateSize(constraints.biggest),
+                ),
+                entries: widget.entries,
+                isWindows: Theme.of(context).platform == TargetPlatform.windows,
+                layoutScale: _entryMenuScale,
+                hoverEnabled: widget.hoverEnabled,
+                pointerAnchored: widget.pointerAnchored,
+                backdropClipper: widget.backdropClipper,
+                menuInsets: widget.menuInsets,
+                onDismiss: () => _dismiss(null),
+                onSelected: _dismiss,
+              ),
             ),
-            entries: widget.entries,
-            isWindows: Theme.of(context).platform == TargetPlatform.windows,
-            layoutScale: _entryMenuScale,
-            hoverEnabled: widget.hoverEnabled,
-            pointerAnchored: widget.pointerAnchored,
-            backdropClipper: widget.backdropClipper,
-            menuInsets: widget.menuInsets,
-            onDismiss: () => _dismiss(null),
-            onSelected: _dismiss,
           ),
         ),
       ),
@@ -1370,6 +1442,7 @@ class UnifiedContextMenuRegion extends StatefulWidget {
     required this.child,
     this.enabled = true,
     this.skipTraversal = false,
+    this.enableShortcuts = true,
     this.openOnAndroidLongPress = false,
     this.openOnWindowsLongPress = false,
     this.highlightPointer = false,
@@ -1380,6 +1453,7 @@ class UnifiedContextMenuRegion extends StatefulWidget {
   final Widget child;
   final bool enabled;
   final bool skipTraversal;
+  final bool enableShortcuts;
   final bool openOnAndroidLongPress;
   final bool openOnWindowsLongPress;
   final bool highlightPointer;
@@ -1391,44 +1465,210 @@ class UnifiedContextMenuRegion extends StatefulWidget {
 
 class _UnifiedContextMenuRegionState extends State<UnifiedContextMenuRegion> {
   final _highlightOpacity = ValueNotifier(0.0);
+  final _childHovered = ValueNotifier(false);
+  final _hoveredChildren = <Object>{};
+  bool _pressed = false;
+  bool _hovered = false;
+  bool _sawChildHover = false;
+  bool _holdingHoverHandoff = false;
+  int? _pointer;
+  Offset? _touchOrigin;
+  Timer? _minimumTouchFeedback;
   ValueNotifier<bool>? _menuDismissal;
 
   @override
+  void didUpdateWidget(covariant UnifiedContextMenuRegion oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!widget.enabled || !widget.highlightPointer) {
+      _clearPress(notify: false);
+      _hovered = false;
+    }
+    if (widget.highlightPointer && !oldWidget.highlightPointer) {
+      _hoveredChildren.clear();
+      _childHovered.value = false;
+    }
+  }
+
+  @override
   void dispose() {
+    _minimumTouchFeedback?.cancel();
     _menuDismissal?.value = true;
+    _childHovered.dispose();
     _highlightOpacity.dispose();
     super.dispose();
   }
 
-  Future<void> _openMenu([Offset? globalPosition]) async {
+  void _handleChildHoverChanged(Object token, bool hovered) {
+    final changed = hovered
+        ? _hoveredChildren.add(token)
+        : _hoveredChildren.remove(token);
+    if (!changed) return;
+    if (hovered) _sawChildHover = true;
+    final nextHovered = _hoveredChildren.isNotEmpty;
+    void sync() {
+      if (!mounted) return;
+      if (nextHovered && _holdingHoverHandoff) {
+        _holdingHoverHandoff = false;
+        _highlightOpacity.value = 0;
+      }
+      _childHovered.value = nextHovered;
+    }
+
+    if (SchedulerBinding.instance.schedulerPhase ==
+        SchedulerPhase.persistentCallbacks) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => sync());
+    } else {
+      sync();
+    }
+  }
+
+  void _clearPress({bool notify = true}) {
+    _pointer = null;
+    _touchOrigin = null;
+    _minimumTouchFeedback?.cancel();
+    _minimumTouchFeedback = null;
+    if (!_pressed) return;
+    if (notify && mounted) {
+      setState(() => _pressed = false);
+    } else {
+      _pressed = false;
+    }
+  }
+
+  void _handlePointerDown(PointerDownEvent event, {required bool android}) {
+    final touchOnly = android;
+    if (!widget.enabled ||
+        _pointer != null ||
+        event.buttons != kPrimaryButton ||
+        (touchOnly && event.kind != PointerDeviceKind.touch)) {
+      return;
+    }
+    _minimumTouchFeedback?.cancel();
+    _minimumTouchFeedback = null;
+    _pointer = event.pointer;
+    if (android && event.kind == PointerDeviceKind.touch) {
+      _touchOrigin = event.position;
+      _minimumTouchFeedback = Timer(kAppQuickTapFeedback, () {
+        _minimumTouchFeedback = null;
+        if (_pointer == null) _clearPress();
+      });
+    }
+    if (!_pressed) setState(() => _pressed = true);
+  }
+
+  void _handlePointerMove(PointerMoveEvent event) {
+    if (_pointer != event.pointer) return;
+    final size = context.size;
+    final origin = _touchOrigin;
+    if (size == null ||
+        !(Offset.zero & size).contains(event.localPosition) ||
+        (origin != null &&
+            (event.position - origin).distance >
+                computeHitSlop(
+                  event.kind,
+                  MediaQuery.gestureSettingsOf(context),
+                ))) {
+      _clearPress();
+    }
+  }
+
+  void _handlePointerUp(PointerUpEvent event) {
+    if (_pointer != event.pointer) return;
+    _pointer = null;
+    _touchOrigin = null;
+    if (_minimumTouchFeedback == null) _clearPress();
+  }
+
+  void _handlePointerCancel(PointerCancelEvent event) {
+    if (_pointer == event.pointer) _clearPress();
+  }
+
+  Future<void> _openMenu([
+    Offset? globalPosition,
+    bool fromLongPress = false,
+    Offset? initialMousePosition,
+  ]) async {
     if (!widget.enabled || _menuDismissal != null) return;
     final box = context.findRenderObject() as RenderBox?;
     if (box == null || !box.hasSize) return;
     final entries = widget.buildEntries();
     if (entries.isEmpty || !mounted) return;
+    final scheme = Theme.of(context).colorScheme;
+    final pressedAlpha = appPressedTint(scheme).a;
+    final hoverAlpha = appHoverTint(scheme).a;
+    final hoverRatio = pressedAlpha > 0 ? hoverAlpha / pressedAlpha : 0.0;
+    final openedFromHover = !fromLongPress && (_childHovered.value || _hovered);
+    final openStartOpacity = fromLongPress
+        ? 1.0
+        : openedFromHover
+        ? hoverRatio
+        : 0.0;
+    final reduceMotion = MediaQuery.disableAnimationsOf(context);
+    var dismissing = false;
+    var closeStartOpacity = 1.0;
+    var closeEndOpacity = 0.0;
+
     final dismissal = ValueNotifier(false);
     _menuDismissal = dismissal;
-    _highlightOpacity.value = 1;
+    final releaseHoverLock = MarqueePauseScope.holdHoverTransitions();
+    _holdingHoverHandoff = false;
+    _highlightOpacity.value = reduceMotion ? 1.0 : openStartOpacity;
     final VoidCallback? action;
     try {
-      action = await showUnifiedContextMenu<VoidCallback>(
+      action = await _showUnifiedContextMenu<VoidCallback>(
         context: context,
         globalPosition:
             globalPosition ?? box.localToGlobal(box.size.center(Offset.zero)),
         entries: entries,
         dismissOn: dismissal,
+        initialMousePosition: initialMousePosition,
+        onHighlightDismissStart: (pointerInsideItem) {
+          dismissing = true;
+          closeStartOpacity = _highlightOpacity.value;
+          closeEndOpacity =
+              pointerInsideItem &&
+                  (openedFromHover || _sawChildHover || widget.highlightPointer)
+              ? hoverRatio
+              : 0.0;
+        },
         highlightedItem: (
           context: context,
           shape: widget.shape,
-          onFade: (opacity) {
-            if (mounted) _highlightOpacity.value = opacity;
+          onFade: (progress) {
+            if (!mounted) return;
+            _highlightOpacity.value = dismissing
+                ? closeEndOpacity +
+                      (closeStartOpacity - closeEndOpacity) * progress
+                : openStartOpacity + (1.0 - openStartOpacity) * progress;
           },
         ),
       );
     } finally {
+      releaseHoverLock();
       dismissal.dispose();
       _menuDismissal = null;
-      if (mounted) _highlightOpacity.value = 0;
+      if (mounted) {
+        final currentlyHovered = _childHovered.value || _hovered;
+        if (closeEndOpacity > 0 && !currentlyHovered) {
+          _holdingHoverHandoff = true;
+          _highlightOpacity.value = closeEndOpacity;
+          // Hold resting hover tint across the single frame before MouseTracker
+          // re-enters the underlying item after the overlay barrier is removed.
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (!mounted || !_holdingHoverHandoff) return;
+            SchedulerBinding.instance.scheduleFrame();
+            WidgetsBinding.instance.addPostFrameCallback((_) {
+              if (mounted && _holdingHoverHandoff) {
+                _holdingHoverHandoff = false;
+                _highlightOpacity.value = 0;
+              }
+            });
+          });
+        } else {
+          _holdingHoverHandoff = false;
+          _highlightOpacity.value = 0;
+        }
+      }
     }
     if (mounted && widget.enabled) action?.call();
   }
@@ -1436,7 +1676,8 @@ class _UnifiedContextMenuRegionState extends State<UnifiedContextMenuRegion> {
   @override
   Widget build(BuildContext context) {
     final shape = widget.shape;
-    final platform = Theme.of(context).platform;
+    final theme = Theme.of(context);
+    final platform = theme.platform;
     final opensOnLongPress =
         widget.enabled &&
         (switch (platform) {
@@ -1447,79 +1688,138 @@ class _UnifiedContextMenuRegionState extends State<UnifiedContextMenuRegion> {
     final opensOnSecondaryTap =
         widget.enabled &&
         (platform != TargetPlatform.android || !widget.openOnAndroidLongPress);
-    Widget highlight(WidgetStatesController? pointerStates) {
-      return ListenableBuilder(
-        listenable: pointerStates == null
-            ? _highlightOpacity
-            : Listenable.merge([_highlightOpacity, pointerStates]),
-        child: widget.child,
-        builder: (context, child) {
-          final scheme = Theme.of(context).colorScheme;
-          final states = pointerStates?.value;
-          final pressed = states?.contains(WidgetState.pressed) ?? false;
-          final hovered = states?.contains(WidgetState.hovered) ?? false;
-          final menuOpacity = _highlightOpacity.value;
-          final tint = appPressedTint(scheme);
-          final color = pressed
-              ? tint
-              : menuOpacity > 0
-              ? tint.withValues(alpha: tint.a * menuOpacity)
-              : hovered
-              ? appHoverTint(scheme)
-              : null;
-          return DecoratedBox(
-            position: DecorationPosition.foreground,
-            decoration: color == null
-                ? const BoxDecoration()
-                : ShapeDecoration(
-                    color: color,
-                    shape: shape is OutlinedBorder
-                        ? shape.copyWith(side: BorderSide.none)
-                        : shape,
-                  ),
-            child: child,
+
+    final trackedChild = widget.highlightPointer
+        ? widget.child
+        : AppEntryHoverScope(
+            onHoverChanged: _handleChildHoverChanged,
+            child: widget.child,
           );
-        },
+    // Keep the foreground DecoratedBox stably mounted around child so toggling
+    // menu or pointer highlight never unmounts and remounts the item subtree.
+    Widget content = ListenableBuilder(
+      listenable: widget.highlightPointer
+          ? _highlightOpacity
+          : Listenable.merge([_highlightOpacity, _childHovered]),
+      child: trackedChild,
+      builder: (context, child) {
+        final scheme = Theme.of(context).colorScheme;
+        final pressedTint = appPressedTint(scheme);
+        final hoverTint = appHoverTint(scheme);
+        final menuOpacity = _highlightOpacity.value;
+        final childHovered = !widget.highlightPointer && _childHovered.value;
+        final targetAlpha = _pressed
+            ? pressedTint.a
+            : math.max(
+                pressedTint.a * menuOpacity,
+                _hovered ? hoverTint.a : 0.0,
+              );
+        final double foregroundAlpha;
+        if (targetAlpha <= 0) {
+          foregroundAlpha = 0.0;
+        } else if (childHovered) {
+          // A descendant AppEntryInkWell already paints hoverTint underneath;
+          // paint only the residual alpha needed for srcOver to equal targetAlpha.
+          final residual = (targetAlpha - hoverTint.a) / (1.0 - hoverTint.a);
+          foregroundAlpha = residual > 0.0001 ? residual : 0.0;
+        } else {
+          foregroundAlpha = targetAlpha;
+        }
+        final color = foregroundAlpha > 0
+            ? pressedTint.withValues(alpha: foregroundAlpha)
+            : null;
+        return DecoratedBox(
+          position: DecorationPosition.foreground,
+          decoration: color == null
+              ? const BoxDecoration()
+              : ShapeDecoration(
+                  color: color,
+                  shape: shape is OutlinedBorder
+                      ? shape.copyWith(side: BorderSide.none)
+                      : shape,
+                ),
+          child: child,
+        );
+      },
+    );
+
+    if (widget.highlightPointer) {
+      final android = platform != TargetPlatform.windows;
+      content = Listener(
+        behavior: HitTestBehavior.translucent,
+        onPointerDown: (event) => _handlePointerDown(event, android: android),
+        onPointerMove: _handlePointerMove,
+        onPointerUp: _handlePointerUp,
+        onPointerCancel: _handlePointerCancel,
+        child: content,
       );
+      if (!android) {
+        content = MouseRegion(
+          cursor: widget.enabled
+              ? SystemMouseCursors.contextMenu
+              : MouseCursor.defer,
+          hitTestBehavior: HitTestBehavior.translucent,
+          onEnter: widget.enabled
+              ? (_) {
+                  if (ScrollActivityGate.isScrollingWithoutDependencyOf(
+                    context,
+                  )) {
+                    return;
+                  }
+                  if (_holdingHoverHandoff) {
+                    _holdingHoverHandoff = false;
+                    _highlightOpacity.value = 0;
+                  }
+                  if (!_hovered) setState(() => _hovered = true);
+                }
+              : null,
+          onExit: (_) {
+            if (_hovered) setState(() => _hovered = false);
+          },
+          child: content,
+        );
+      }
+    }
+
+    content = GestureDetector(
+      behavior: HitTestBehavior.translucent,
+      // A nested element and its card can both see tap-down before the
+      // gesture is decided. Open only from the winning tap.
+      onSecondaryTapUp: opensOnSecondaryTap
+          ? (details) => _openMenu(
+              details.globalPosition,
+              false,
+              details.kind == PointerDeviceKind.mouse
+                  ? details.globalPosition
+                  : null,
+            )
+          : null,
+      onLongPressStart: opensOnLongPress
+          ? (details) {
+              unawaited(
+                AppInteractionFeedback.trigger(
+                  AppInteractionFeedbackType.selection,
+                ),
+              );
+              unawaited(_openMenu(details.globalPosition, true));
+            }
+          : null,
+      child: content,
+    );
+
+    if (!widget.enableShortcuts || !widget.enabled) {
+      return content;
     }
 
     return CallbackShortcuts(
-      bindings: widget.enabled
-          ? {
-              const SingleActivator(LogicalKeyboardKey.f10, shift: true):
-                  _openMenu,
-              const SingleActivator(LogicalKeyboardKey.contextMenu): _openMenu,
-            }
-          : const {},
+      bindings: {
+        const SingleActivator(LogicalKeyboardKey.f10, shift: true): _openMenu,
+        const SingleActivator(LogicalKeyboardKey.contextMenu): _openMenu,
+      },
       child: Focus(
-        canRequestFocus: widget.enabled,
+        canRequestFocus: true,
         skipTraversal: widget.skipTraversal,
-        child: GestureDetector(
-          behavior: HitTestBehavior.translucent,
-          // A nested element and its card can both see tap-down before the
-          // gesture is decided. Open only from the winning tap.
-          onSecondaryTapUp: opensOnSecondaryTap
-              ? (details) => _openMenu(details.globalPosition)
-              : null,
-          onLongPressStart: opensOnLongPress
-              ? (details) {
-                  unawaited(
-                    AppInteractionFeedback.trigger(
-                      AppInteractionFeedbackType.selection,
-                    ),
-                  );
-                  unawaited(_openMenu(details.globalPosition));
-                }
-              : null,
-          child: widget.highlightPointer
-              ? AppButtonPointerRegion(
-                  enabled: widget.enabled,
-                  touchOnly: platform != TargetPlatform.windows,
-                  cursor: SystemMouseCursors.contextMenu,
-                  builder: (_, states) => highlight(states),
-                )
-              : highlight(null),
-        ),
+        child: content,
       ),
     );
   }
@@ -1531,6 +1831,22 @@ Future<T?> showUnifiedContextMenu<T>({
   required List<UnifiedMenuEntry<T>> entries,
   Listenable? dismissOn,
   MenuHighlightedItem? highlightedItem,
+}) => _showUnifiedContextMenu<T>(
+  context: context,
+  globalPosition: globalPosition,
+  entries: entries,
+  dismissOn: dismissOn,
+  highlightedItem: highlightedItem,
+);
+
+Future<T?> _showUnifiedContextMenu<T>({
+  required BuildContext context,
+  required Offset globalPosition,
+  required List<UnifiedMenuEntry<T>> entries,
+  Listenable? dismissOn,
+  MenuHighlightedItem? highlightedItem,
+  ValueChanged<bool>? onHighlightDismissStart,
+  Offset? initialMousePosition,
 }) {
   final localOverlay = MobileOverlayInset.menuOverlayOf(context);
   final overlay = localOverlay ?? Overlay.of(context);
@@ -1547,6 +1863,8 @@ Future<T?> showUnifiedContextMenu<T>({
     pointerAnchored: true,
     dismissOn: dismissOn,
     highlightedItem: highlightedItem,
+    onHighlightDismissStart: onHighlightDismissStart,
+    initialMousePosition: initialMousePosition,
   );
 }
 

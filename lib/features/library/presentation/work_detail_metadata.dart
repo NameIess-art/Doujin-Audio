@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../../../app/presentation/element_action_menu.dart';
 import '../../../app/theme/app_design_tokens.dart';
+import '../../../core/widgets/app_buttons.dart';
 import '../../../core/widgets/app_entry_ink_well.dart';
 import '../../../core/widgets/horizontal_edge_fade_scroll.dart';
 import '../../../core/widgets/page_translation_scope.dart';
@@ -130,7 +131,6 @@ class WorkDetailMetadata extends StatelessWidget {
   Widget _buildTagCapsule(BuildContext context, ColorScheme cs, String tag) {
     final displayLabel = tag.startsWith('#') ? tag : '#$tag';
     final value = displayLabel.substring(1);
-    final isDark = Theme.of(context).brightness == Brightness.dark;
     final tokens = AppDesignTokens.of(context);
     final chipRadius = BorderRadius.circular(tokens.radiusSmall);
 
@@ -150,9 +150,7 @@ class WorkDetailMetadata extends StatelessWidget {
             child: Ink(
               padding: _workMetadataChipPadding,
               decoration: BoxDecoration(
-                color: isDark
-                    ? cs.surfaceContainerHighest.withValues(alpha: 0.42)
-                    : cs.surfaceContainerHigh.withValues(alpha: 0.58),
+                color: appChipUnselectedFill(cs),
                 borderRadius: chipRadius,
                 border: tokens.highContrast
                     ? Border.all(

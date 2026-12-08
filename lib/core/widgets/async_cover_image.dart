@@ -703,21 +703,26 @@ class AsyncLocalCoverImage extends StatelessWidget {
 }
 
 class CoverFallbackArtwork extends StatelessWidget {
-  const CoverFallbackArtwork({super.key});
+  const CoverFallbackArtwork({super.key, this.iconSize});
+
+  final double? iconSize;
 
   @override
   Widget build(BuildContext context) {
     final primary = Theme.of(context).colorScheme.primary;
+    final knownSize = iconSize;
     return ColoredBox(
       color: primary.withValues(alpha: 0.08),
-      child: LayoutBuilder(
-        builder: (context, constraints) => Center(
-          child: AppBrandIcon(
-            size: constraints.biggest.shortestSide,
-            color: primary,
-          ),
-        ),
-      ),
+      child: knownSize != null
+          ? Center(child: AppBrandIcon(size: knownSize, color: primary))
+          : LayoutBuilder(
+              builder: (context, constraints) => Center(
+                child: AppBrandIcon(
+                  size: constraints.biggest.shortestSide,
+                  color: primary,
+                ),
+              ),
+            ),
     );
   }
 }
@@ -866,11 +871,13 @@ class RetryingFileImage extends ConsumerWidget {
     if (path.isEmpty) {
       return fallbackBuilder(context);
     }
-    final effectiveCacheWidth = coverCacheWidth(
-      resolution: ref.watch(coverImageResolutionProvider),
-      cacheWidth: cacheWidth,
-      useDefaultCacheWidth: useDefaultCacheWidth,
-    );
+    final effectiveCacheWidth =
+        cacheWidth ??
+        (!useDefaultCacheWidth
+            ? null
+            : coverCacheWidthForResolution(
+                ref.watch(coverImageResolutionProvider),
+              ));
     return RetryingImage(
       retryKey: (path, effectiveCacheWidth, cacheHeight, resizePolicy),
       onImageError: () => onImageError?.call(path),

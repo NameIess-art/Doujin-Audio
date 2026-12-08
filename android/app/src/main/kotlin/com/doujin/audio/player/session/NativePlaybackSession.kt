@@ -8,6 +8,7 @@ import com.doujin.audio.player.common.NativePrepareSessionArguments
 import com.doujin.audio.player.common.NativeRepeatOneArguments
 import com.doujin.audio.player.common.isNativePlaybackNetworkUri
 import com.doujin.audio.player.effects.*
+import com.doujin.audio.player.notification.PausedNotificationSession
 
 import android.os.SystemClock
 import androidx.media3.common.audio.AudioProcessor
@@ -179,6 +180,7 @@ internal class NativePlaybackSession(
     private var queueStructure = NativePlaybackQueue(emptyList())
     private var currentQueueIndex = 0
     private var discardedQueuePrefix = false
+    private val artworkOverrides = mutableMapOf<String, String?>()
     var channelSwapEnabled: Boolean
         get() = audioEffects.channelSwapEnabled
         set(value) {
@@ -441,6 +443,7 @@ internal class NativePlaybackSession(
         }
         this.queue = descriptors
         this.discardedQueuePrefix = discardedQueuePrefix
+        this.artworkOverrides.clear()
         currentQueueIndex = queueStartIndex.coerceIn(0, descriptors.lastIndex)
         this.path = descriptor.path
         this.uri = descriptor.uri
@@ -559,6 +562,92 @@ internal class NativePlaybackSession(
         val player = _player
         if (player != null) return player.hasNextMediaItem()
         return queue.size > 1 && (repeatAll || currentQueueIndex < queue.lastIndex)
+    }
+
+    fun hasArtworkOverrideFor(mediaId: String?): Boolean =
+        mediaId != null && artworkOverrides.containsKey(mediaId)
+
+    fun artworkOverrideFor(mediaId: String?): String? =
+        mediaId?.let(artworkOverrides::get)
+
+    fun updateArtwork(targetPath: String, nextArtUri: String?): Boolean {
+        val normalized = nextArtUri?.trim()?.takeIf(String::isNotEmpty)
+        var changed = false
+        if (queue.any { it.path == targetPath && it.artUri != normalized }) {
+            val updatedDescriptors = queue.map { item ->
+                if (item.path == targetPath && item.artUri != normalized) {
+                    changed = true
+                    item.copy(artUri = normalized)
+                } else {
+                    item
+                }
+            }
+            queue = updatedDescriptors
+            queueStructure = NativePlaybackQueue(updatedDescriptors)
+        }
+        val hadOverride = artworkOverrides.containsKey(targetPath)
+        val previousOverride = artworkOverrides[targetPath]
+        if (!hadOverride || previousOverride != normalized) {
+            artworkOverrides[targetPath] = normalized
+        }
+        if (path == targetPath && artUri != normalized) {
+            artUri = normalized
+            changed = true
+        }
+        return changed
+    }
+
+    fun stepQueueWithoutPlayer(forward: Boolean): Boolean {
+        if (queue.size <= 1) return false
+        val index = currentQueueIndexFor(queue)
+        val nextIndex = if (forward) {
+            when {
+                index < queue.lastIndex -> index + 1
+                repeatAll -> 0
+                else -> return false
+            }
+        } else {
+            when {
+                index > 0 -> index - 1
+                repeatAll -> queue.lastIndex
+                else -> return false
+            }
+        }
+        val target = queue[nextIndex]
+        currentQueueIndex = nextIndex
+        path = target.path
+        uri = target.uri
+        title = target.title
+        subtitle = target.subtitle
+        artUri = if (artworkOverrides.containsKey(target.path)) {
+            artworkOverrides[target.path]
+        } else {
+            target.artUri
+        }
+        lastPositionMs = 0L
+        lastBufferedPositionMs = 0L
+        lastDurationMs = null
+        return true
+    }
+
+    fun pausedNotificationSnapshot(): PausedNotificationSession {
+        val p = _player
+        if (p != null) {
+            syncCurrentMediaItemFromPlayer()
+        }
+        val positionMs = p?.currentPosition?.coerceAtLeast(0L) ?: lastPositionMs
+        val durationMs = p?.let { durationOrNull(it.duration) } ?: lastDurationMs
+        return PausedNotificationSession(
+            sessionId = sessionId,
+            path = path,
+            title = title,
+            subtitle = subtitle,
+            artUri = artUri,
+            hasPrevious = hasPreviousMediaItem(),
+            hasNext = hasNextMediaItem(),
+            positionMs = positionMs,
+            durationMs = durationMs
+        )
     }
 
     private fun applyAudioEffectsToPlayer(player: ExoPlayer) {
@@ -1026,11 +1115,16 @@ internal class NativePlaybackSession(
         val mediaItem = player.currentMediaItem ?: return
         currentQueueIndex = player.currentMediaItemIndex.coerceAtLeast(0)
         val metadata = mediaItem.mediaMetadata
-        path = mediaItem.mediaId.takeIf { it.isNotBlank() }
+        val resolvedPath = mediaItem.mediaId.takeIf { it.isNotBlank() }
+        path = resolvedPath
         uri = mediaItem.localConfiguration?.uri?.toString() ?: uri
         title = metadata.title?.toString()?.takeIf { it.isNotBlank() } ?: title
         subtitle = metadata.artist?.toString()?.takeIf { it.isNotBlank() }
-        artUri = metadata.artworkUri?.toString()
+        artUri = if (resolvedPath != null && artworkOverrides.containsKey(resolvedPath)) {
+            artworkOverrides[resolvedPath]
+        } else {
+            metadata.artworkUri?.toString()
+        }
     }
 
     private fun repeatModeFor(queueSize: Int): Int {

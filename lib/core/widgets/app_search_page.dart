@@ -15,6 +15,7 @@ import 'app_glass_surface.dart';
 import 'app_transitions.dart';
 import 'mobile_overlay_inset.dart';
 import 'page_header_inset.dart';
+import 'scroll_activity_gate.dart';
 import 'top_page_header.dart';
 import 'windows_horizontal_wheel_scroll.dart';
 import 'unified_popup_menu.dart';
@@ -412,6 +413,112 @@ class _AppSearchPageScaffoldState<T> extends State<AppSearchPageScaffold<T>>
         ),
       ),
     );
+    Widget buildControlsRow() => Row(
+      children: [
+        Expanded(
+          child: SizedBox(
+            key: const ValueKey<String>('app_search_field_shell'),
+            height: 38,
+            child: _SearchFloatingCapsule(
+              radius: 19,
+              child: widget.committedElements != null && !_editingElements
+                  ? _buildElements(context, widget.committedElements!)
+                  : TextSelectionTheme(
+                      data: TextSelectionThemeData(
+                        cursorColor: accent,
+                        selectionColor: accent.withValues(alpha: 0.24),
+                        selectionHandleColor: accent,
+                      ),
+                      child: TextField(
+                        contextMenuBuilder: buildAppEditableTextMenu,
+                        key: const ValueKey<String>('app_search_field'),
+                        controller: widget.controller,
+                        focusNode: widget.focusNode,
+                        cursorColor: accent,
+                        textInputAction: TextInputAction.search,
+                        textAlignVertical: TextAlignVertical.center,
+                        onChanged: widget.onChanged,
+                        onSubmitted: (value) {
+                          widget.onSubmitted(value);
+                          if (canonicalElementQuery(value).isNotEmpty &&
+                              _editingElements) {
+                            setState(() => _editingElements = false);
+                          }
+                        },
+                        style: theme.textTheme.bodyMedium?.copyWith(
+                          fontSize: 14,
+                        ),
+                        decoration: InputDecoration(
+                          filled: false,
+                          fillColor: Colors.transparent,
+                          prefixIcon: Icon(
+                            Icons.search_rounded,
+                            color: cs.onSurfaceVariant,
+                            size: 20,
+                          ),
+                          prefixIconConstraints: const BoxConstraints.tightFor(
+                            width: 38,
+                            height: 38,
+                          ),
+                          hintText: widget.hintText,
+                          hintStyle: theme.textTheme.bodyMedium?.copyWith(
+                            color: cs.onSurfaceVariant,
+                            fontSize: 14,
+                          ),
+                          border: InputBorder.none,
+                          enabledBorder: InputBorder.none,
+                          focusedBorder: InputBorder.none,
+                          isDense: true,
+                          contentPadding: const EdgeInsets.only(right: 10),
+                        ),
+                      ),
+                    ),
+            ),
+          ),
+        ),
+        if (MediaQuery.disableAnimationsOf(context))
+          confirmButton
+        else
+          AnimatedSize(
+            duration: kAppMotionFast,
+            curve: kAppSpringCurve,
+            alignment: Alignment.centerRight,
+            child: confirmButton,
+          ),
+        const SizedBox(width: 8),
+        SizedBox.square(
+          dimension: 38,
+          child: _SearchFloatingCapsule(
+            radius: 19,
+            child: IconButton(
+              key: const ValueKey<String>('app_search_close'),
+              tooltip:
+                  widget.resultsBody == null &&
+                      widget.controller.text.isEmpty &&
+                      (widget.committedElements == null ||
+                          (widget.committedElements!.all.isEmpty &&
+                              widget.committedElements!.any.isEmpty))
+                  ? MaterialLocalizations.of(context).closeButtonTooltip
+                  : (widget.translate?.call('clear') ??
+                        MaterialLocalizations.of(context).closeButtonTooltip),
+              onPressed: widget.onCloseOrClear,
+              icon: const Icon(Icons.close_rounded, size: 20),
+              color: cs.onSurface,
+              padding: EdgeInsets.zero,
+              visualDensity: VisualDensity.compact,
+              style: appIconButtonStyle(
+                IconButton.styleFrom(
+                  minimumSize: const Size(38, 38),
+                  maximumSize: const Size(38, 38),
+                  padding: EdgeInsets.zero,
+                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                ),
+              ),
+            ),
+          ),
+        ),
+      ],
+    );
     final content = Scaffold(
       backgroundColor: Colors.transparent,
       resizeToAvoidBottomInset: false,
@@ -434,7 +541,7 @@ class _AppSearchPageScaffoldState<T> extends State<AppSearchPageScaffold<T>>
                   data: mediaQuery.copyWith(
                     viewInsets: mediaQuery.viewInsets.copyWith(bottom: 0),
                   ),
-                  child: bodyLayerChild,
+                  child: ScrollActivityGate(child: bodyLayerChild),
                 ),
               );
             },
@@ -478,153 +585,7 @@ class _AppSearchPageScaffoldState<T> extends State<AppSearchPageScaffold<T>>
                       child: Column(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          Row(
-                            children: [
-                              Expanded(
-                                child: SizedBox(
-                                  key: const ValueKey<String>(
-                                    'app_search_field_shell',
-                                  ),
-                                  height: 38,
-                                  child: _SearchFloatingCapsule(
-                                    radius: 19,
-                                    child:
-                                        widget.committedElements != null &&
-                                            !_editingElements
-                                        ? _buildElements(
-                                            context,
-                                            widget.committedElements!,
-                                          )
-                                        : TextSelectionTheme(
-                                            data: TextSelectionThemeData(
-                                              cursorColor: accent,
-                                              selectionColor: accent.withValues(
-                                                alpha: 0.24,
-                                              ),
-                                              selectionHandleColor: accent,
-                                            ),
-                                            child: TextField(
-                                              contextMenuBuilder: buildAppEditableTextMenu,
-                                              key: const ValueKey<String>(
-                                                'app_search_field',
-                                              ),
-                                              controller: widget.controller,
-                                              focusNode: widget.focusNode,
-                                              cursorColor: accent,
-                                              textInputAction:
-                                                  TextInputAction.search,
-                                              textAlignVertical:
-                                                  TextAlignVertical.center,
-                                              onChanged: widget.onChanged,
-                                              onSubmitted: (value) {
-                                                widget.onSubmitted(value);
-                                                if (canonicalElementQuery(
-                                                      value,
-                                                    ).isNotEmpty &&
-                                                    _editingElements) {
-                                                  setState(
-                                                    () => _editingElements =
-                                                        false,
-                                                  );
-                                                }
-                                              },
-                                              style: theme.textTheme.bodyMedium
-                                                  ?.copyWith(fontSize: 14),
-                                              decoration: InputDecoration(
-                                                filled: false,
-                                                fillColor: Colors.transparent,
-                                                prefixIcon: Icon(
-                                                  Icons.search_rounded,
-                                                  color: cs.onSurfaceVariant,
-                                                  size: 20,
-                                                ),
-                                                prefixIconConstraints:
-                                                    const BoxConstraints.tightFor(
-                                                      width: 38,
-                                                      height: 38,
-                                                    ),
-                                                hintText: widget.hintText,
-                                                hintStyle: theme
-                                                    .textTheme
-                                                    .bodyMedium
-                                                    ?.copyWith(
-                                                      color:
-                                                          cs.onSurfaceVariant,
-                                                      fontSize: 14,
-                                                    ),
-                                                border: InputBorder.none,
-                                                enabledBorder: InputBorder.none,
-                                                focusedBorder: InputBorder.none,
-                                                isDense: true,
-                                                contentPadding:
-                                                    const EdgeInsets.only(
-                                                      right: 10,
-                                                    ),
-                                              ),
-                                            ),
-                                          ),
-                                  ),
-                                ),
-                              ),
-                              if (MediaQuery.disableAnimationsOf(context))
-                                confirmButton
-                              else
-                                AnimatedSize(
-                                  duration: kAppMotionFast,
-                                  curve: kAppSpringCurve,
-                                  alignment: Alignment.centerRight,
-                                  child: confirmButton,
-                                ),
-                              const SizedBox(width: 8),
-                              SizedBox.square(
-                                dimension: 38,
-                                child: _SearchFloatingCapsule(
-                                  radius: 19,
-                                  child: IconButton(
-                                    key: const ValueKey<String>(
-                                      'app_search_close',
-                                    ),
-                                    tooltip:
-                                        widget.resultsBody == null &&
-                                            widget.controller.text.isEmpty &&
-                                            (widget.committedElements == null ||
-                                                (widget
-                                                        .committedElements!
-                                                        .all
-                                                        .isEmpty &&
-                                                    widget
-                                                        .committedElements!
-                                                        .any
-                                                        .isEmpty))
-                                        ? MaterialLocalizations.of(
-                                            context,
-                                          ).closeButtonTooltip
-                                        : (widget.translate?.call('clear') ??
-                                              MaterialLocalizations.of(
-                                                context,
-                                              ).closeButtonTooltip),
-                                    onPressed: widget.onCloseOrClear,
-                                    icon: const Icon(
-                                      Icons.close_rounded,
-                                      size: 20,
-                                    ),
-                                    color: cs.onSurface,
-                                    padding: EdgeInsets.zero,
-                                    visualDensity: VisualDensity.compact,
-                                    style: appIconButtonStyle(
-                                      IconButton.styleFrom(
-                                        minimumSize: const Size(38, 38),
-                                        maximumSize: const Size(38, 38),
-                                        padding: EdgeInsets.zero,
-                                        tapTargetSize:
-                                            MaterialTapTargetSize.shrinkWrap,
-                                      ),
-                                    ),
-                                  ),
-                                ),
-                              ),
-                            ],
-                          ),
+                          buildControlsRow(),
                           if (widget.categories.isNotEmpty) ...[
                             const SizedBox(height: 6),
                             SizedBox(

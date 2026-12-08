@@ -628,6 +628,16 @@ ThemeData _applyDetailColorScheme(ThemeData base, ColorScheme scheme) {
     focusColor: scheme.primary.withValues(alpha: 0.12),
     splashColor: appPressedTint(scheme),
     textTheme: applyAppTextThemeColors(base.textTheme, scheme),
+    tooltipTheme: appTooltipTheme(
+      base: base.tooltipTheme,
+      colorScheme: scheme,
+      textTheme: base.textTheme,
+      tokens: base.extension<AppDesignTokens>() ??
+          (scheme.brightness == Brightness.dark
+              ? AppDesignTokens.dark
+              : AppDesignTokens.light),
+      platform: base.platform,
+    ),
     iconTheme: base.iconTheme.copyWith(color: scheme.onSurface),
     appBarTheme: base.appBarTheme.copyWith(
       backgroundColor: scheme.surface,

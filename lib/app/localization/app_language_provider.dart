@@ -46,7 +46,7 @@ class AppLanguageState {
   final AppLanguage language;
 
   Locale get locale => switch (language) {
-    AppLanguage.zh => const Locale('zh'),
+    AppLanguage.zh => AppLanguageProvider.zhLocale,
     AppLanguage.ja => const Locale('ja'),
     AppLanguage.en => const Locale('en'),
   };
@@ -66,7 +66,13 @@ class AppLanguageProvider
     implements PersistedStateReloader, AppTextTranslator {
   static const _prefsKey = 'app_language';
 
-  static const supportedLocales = [Locale('zh'), Locale('ja'), Locale('en')];
+  static const zhLocale = Locale.fromSubtags(
+    languageCode: 'zh',
+    scriptCode: 'Hans',
+    countryCode: 'CN',
+  );
+
+  static const supportedLocales = [zhLocale, Locale('ja'), Locale('en')];
 
   AppLanguagePreference _preference = AppLanguagePreference.system;
   late AppLanguage _language;
@@ -101,7 +107,7 @@ class AppLanguageProvider
   Locale get locale {
     switch (_language) {
       case AppLanguage.zh:
-        return const Locale('zh');
+        return zhLocale;
       case AppLanguage.ja:
         return const Locale('ja');
       case AppLanguage.en:

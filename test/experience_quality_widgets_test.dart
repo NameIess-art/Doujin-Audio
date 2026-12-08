@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:ui' show Tristate;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/gestures.dart';
 import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:doujin_audio/features/library/domain/library_node.dart';
 import 'package:doujin_audio/core/widgets/search_highlight.dart';
@@ -815,6 +816,20 @@ void main() {
         expect(play.bottom, lessThanOrEqualTo(content.bottom + 0.001));
         expect(add.center.dy, closeTo(play.center.dy, 0.001));
         expect(add.center.dy, closeTo(rating.center.dy, 0.001));
+        if (defaultTargetPlatform == TargetPlatform.windows) {
+          final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+          await mouse.addPointer(location: Offset.zero);
+          await mouse.moveTo(play.center);
+          await tester.pump(const Duration(seconds: 1));
+          await tester.pumpAndSettle();
+          expect(find.text('Play'), findsOneWidget);
+          await mouse.moveTo(add.center);
+          await tester.pump(const Duration(seconds: 1));
+          await tester.pumpAndSettle();
+          expect(find.text('Add'), findsOneWidget);
+          await mouse.removePointer();
+          await tester.pumpAndSettle();
+        }
         await tester.tap(find.byTooltip('Add'));
         await tester.tap(find.byTooltip('Play'));
         await tester.pump();

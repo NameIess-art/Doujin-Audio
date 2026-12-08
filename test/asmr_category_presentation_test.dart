@@ -939,114 +939,119 @@ void main() {
       variant: TargetPlatformVariant({platform}),
     );
 
-    testWidgets(
-      'ASMR card play uses a temporary session and add creates a playlist on $platform',
-      (tester) async {
-        final controller = _PresentationController(createTestAsmrServices());
-        final fixture = AppRuntimeWidgetTestFixture();
-        final messenger =
-            TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
-        messenger.setMockMethodCallHandler(
-          notificationsChannel,
-          (_) async => {'ok': true, 'value': null},
-        );
-        addTearDown(
-          () => messenger.setMockMethodCallHandler(notificationsChannel, null),
-        );
-        addTearDown(controller.dispose);
-        addTearDown(fixture.dispose);
-        await tester.pumpWidget(
-          fixture.build(
-            const AsmrTab(),
-            overrides: [
-              asmrLibraryControllerProvider.overrideWithValue(controller),
-              asmrPlaybackCoordinatorProvider.overrideWithValue(
-                AsmrPlaybackCoordinator(
-                  source: controller,
-                  launcher: fixture.playback,
+    for (final displayMode in WorkLibraryDisplayMode.values) {
+      testWidgets(
+        'ASMR card play uses a temporary session and add creates a playlist in $displayMode on $platform',
+        (tester) async {
+          final controller = _PresentationController(createTestAsmrServices());
+          final fixture = AppRuntimeWidgetTestFixture();
+          fixture.settings
+            ..workLibraryDisplayMode = displayMode
+            ..syncSlice(isInitialized: true);
+          final messenger =
+              TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+          messenger.setMockMethodCallHandler(
+            notificationsChannel,
+            (_) async => {'ok': true, 'value': null},
+          );
+          addTearDown(
+            () => messenger.setMockMethodCallHandler(notificationsChannel, null),
+          );
+          addTearDown(controller.dispose);
+          addTearDown(fixture.dispose);
+          await tester.pumpWidget(
+            fixture.build(
+              const AsmrTab(),
+              overrides: [
+                asmrLibraryControllerProvider.overrideWithValue(controller),
+                asmrPlaybackCoordinatorProvider.overrideWithValue(
+                  AsmrPlaybackCoordinator(
+                    source: controller,
+                    launcher: fixture.playback,
+                  ),
                 ),
-              ),
-            ],
-          ),
-        );
-        await pumpUntilFound(tester, find.text('Published work'));
-        await tester.pumpAndSettle();
-        await tester.pump(interaction.idleDelay);
-        await tester.pumpAndSettle();
-        fixture.playback.detachCommandPort();
-        fixture.playback.attachPlaybackCommands(
-          prepareSession:
-              (
-                session, {
-                required nextPath,
-                autoPlay = true,
-                forceStartAtZero = false,
-                showLoading = true,
-                targetQueueIndex,
-              }) async {
-                session.currentTrackPath = nextPath;
-                return true;
-              },
-          pauseSession: (_) async {},
-          startSession: (_, {required shouldStartTriggerCountdown}) async =>
-              true,
-          resolveAdvance: (_, {required forward}) => null,
-          hasAdjacent: (_, {required forward}) => false,
-        );
-        final actions = find.byType(LibraryLikeCardActions);
-        final playButton = find.descendant(
-          of: actions,
-          matching: find.byTooltip(fixture.languageProvider.tr('play')),
-        );
-        final addButton = find.descendant(
-          of: actions,
-          matching: find.byTooltip(fixture.languageProvider.tr('add')),
-        );
-        await tester.tap(playButton);
-        await tester.pump();
-        await tester.runAsync(
-          () => Future<void>.delayed(const Duration(milliseconds: 30)),
-        );
-        await tester.pump(const Duration(milliseconds: 350));
-        final temporary = fixture.playback.activeSessions.single;
-        expect(temporary.isTemporary, isTrue);
-        expect(temporary.customQueueTracks?.map((track) => track.path), [
-          'one',
-          'two',
-        ]);
-        expect(controller.historyCount, 1);
-        expect(find.byType(WorkDetailPage), findsNothing);
-        await tester.tap(playButton);
-        await tester.pump();
-        await tester.runAsync(
-          () => Future<void>.delayed(const Duration(milliseconds: 30)),
-        );
-        await tester.pump(const Duration(milliseconds: 350));
-        expect(fixture.playback.activeSessions.single, same(temporary));
-        await tester.tap(addButton);
-        await tester.pumpAndSettle();
-        expect(
-          fixture.playback.activeSessions.where(
-            (session) => !session.isTemporary,
-          ),
-          hasLength(1),
-        );
-        expect(
-          fixture.playback.activeSessions
-              .where((session) => session.isTemporary)
-              .single,
-          same(temporary),
-        );
-        expect(find.byType(WorkDetailPage), findsNothing);
-        await tester.longPress(find.text('Published work'));
-        await tester.pump();
-        final disabled = tester.widget<LibraryLikeCardActions>(actions);
-        expect(disabled.onAdd, isNull);
-        expect(disabled.onPlay, isNull);
-        await tester.pumpWidget(const SizedBox.shrink());
-      },
-      variant: TargetPlatformVariant({platform}),
-    );
+              ],
+            ),
+          );
+          await pumpUntilFound(tester, find.text('Published work'));
+          await tester.pumpAndSettle();
+          await tester.pump(interaction.idleDelay);
+          await tester.pumpAndSettle();
+          fixture.playback.detachCommandPort();
+          fixture.playback.attachPlaybackCommands(
+            prepareSession:
+                (
+                  session, {
+                  required nextPath,
+                  autoPlay = true,
+                  forceStartAtZero = false,
+                  showLoading = true,
+                  targetQueueIndex,
+                }) async {
+                  session.currentTrackPath = nextPath;
+                  return true;
+                },
+            pauseSession: (_) async {},
+            startSession: (_, {required shouldStartTriggerCountdown}) async =>
+                true,
+            resolveAdvance: (_, {required forward}) => null,
+            hasAdjacent: (_, {required forward}) => false,
+          );
+          final actions = find.byType(LibraryLikeCardActions);
+          final playButton = find.descendant(
+            of: actions,
+            matching: find.byTooltip(fixture.languageProvider.tr('play')),
+          );
+          final addButton = find.descendant(
+            of: actions,
+            matching: find.byTooltip(fixture.languageProvider.tr('add')),
+          );
+          await tester.tap(playButton);
+          await tester.pump();
+          await tester.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 30)),
+          );
+          await tester.pump(const Duration(milliseconds: 350));
+          final temporary = fixture.playback.activeSessions.single;
+          expect(temporary.isTemporary, isTrue);
+          expect(temporary.customQueueTracks?.map((track) => track.path), [
+            'one',
+            'two',
+          ]);
+          expect(controller.historyCount, 1);
+          expect(find.byType(WorkDetailPage), findsNothing);
+          await tester.tap(playButton);
+          await tester.pump();
+          await tester.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 30)),
+          );
+          await tester.pump(const Duration(milliseconds: 350));
+          expect(fixture.playback.activeSessions.single, same(temporary));
+          await tester.tap(addButton);
+          await tester.pumpAndSettle();
+          expect(
+            fixture.playback.activeSessions.where(
+              (session) => !session.isTemporary,
+            ),
+            hasLength(1),
+          );
+          expect(
+            fixture.playback.activeSessions
+                .where((session) => session.isTemporary)
+                .single,
+            same(temporary),
+          );
+          expect(find.byType(WorkDetailPage), findsNothing);
+          await tester.longPress(find.text('Published work'));
+          await tester.pump();
+          final disabled = tester.widget<LibraryLikeCardActions>(actions);
+          expect(disabled.onAdd, isNull);
+          expect(disabled.onPlay, isNull);
+          await tester.pumpWidget(const SizedBox.shrink());
+        },
+        variant: TargetPlatformVariant({platform}),
+      );
+    }
 
     testWidgets(
       'ASMR card exposes compact add and play buttons and retains its menu on $platform',

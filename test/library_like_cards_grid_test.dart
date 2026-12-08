@@ -38,13 +38,15 @@ void main() {
         'TagSeven',
       ];
       double? receivedCoverWidth;
+      var addCount = 0;
+      var playCount = 0;
 
       await tester.pumpWidget(
         MaterialApp(
           home: Scaffold(
             body: Center(
               child: SizedBox(
-                width: 172,
+                width: 144,
                 child: LibraryLikeMetadataWorkCardContent(
                   title:
                       'A Very Long Work Title That Spans Across Multiple Lines In A Narrow Mobile Grid Column For Verification',
@@ -63,12 +65,20 @@ void main() {
                   releaseDateLabel: '发售',
                   ratingLabel: '评分',
                   displayMode: WorkLibraryDisplayMode.grid,
+                  trailingActions: LibraryLikeCardActions(
+                    compact: true,
+                    addLabel: 'Add',
+                    playLabel: 'Play',
+                    onAdd: () => addCount++,
+                    onPlay: () => playCount++,
+                  ),
                   coverBuilder: (coverWidth) {
                     receivedCoverWidth = coverWidth;
                     return SizedBox(
                       key: const ValueKey<String>('grid_cover'),
                       width: coverWidth,
-                      height: coverWidth / LibraryLikeCardMetrics.coverAspectRatio,
+                      height:
+                          coverWidth / LibraryLikeCardMetrics.coverAspectRatio,
                       child: const Stack(
                         children: [
                           Positioned(
@@ -98,14 +108,13 @@ void main() {
       );
 
       expect(tester.takeException(), isNull);
-      expect(receivedCoverWidth, closeTo(172, 0.1));
+      expect(receivedCoverWidth, closeTo(144, 0.1));
 
       // Cover overlays remain intact.
       expect(find.text('在听'), findsOneWidget);
       expect(find.text('01:23:00'), findsOneWidget);
 
-      // No quick play/add buttons in grid mode.
-      expect(find.byType(LibraryLikeCardActions), findsNothing);
+      expect(find.byType(LibraryLikeCardActions), findsOneWidget);
 
       // Title maxLines is 3.
       final titleFinder = find.textContaining('A Very Long Work Title');
@@ -117,8 +126,7 @@ void main() {
       // Circle + RJ code on same row, RJ code displayed in full without ellipsis.
       final circleFinder = find.textContaining('VeryLongCircleStudioName');
       final rjFinder = find.byWidgetPredicate(
-        (w) =>
-            w is RichText && w.text.toPlainText() == 'RJ01683351',
+        (w) => w is RichText && w.text.toPlainText() == 'RJ01683351',
       );
       expect(circleFinder, findsOneWidget);
       expect(rjFinder, findsOneWidget);
@@ -158,7 +166,36 @@ void main() {
       expect(lastTagRect.bottom, lessThan(ratingRect.top));
       expect((ratingRect.center.dy - dateRect.center.dy).abs(), lessThan(4));
       expect(ratingRect.left, lessThan(dateRect.left));
+      final actionsRect = tester.getRect(find.byType(LibraryLikeCardActions));
+      expect(actionsRect.left, greaterThan(dateRect.right));
+      expect(actionsRect.center.dy, closeTo(dateRect.center.dy, 0.1));
+      expect(actionsRect.right, closeTo(coverRect.right, 0.1));
+      final contentRect = tester.getRect(
+        find.byType(LibraryLikeSingleAudioGridCardContent),
+      );
+      expect(actionsRect.bottom, closeTo(contentRect.bottom, 0.1));
+      final addCenter = tester.getCenter(find.byTooltip('Add'));
+      final playCenter = tester.getCenter(find.byTooltip('Play'));
+      expect(
+        playCenter.dx - addCenter.dx,
+        Theme.of(tester.element(find.byType(LibraryLikeCardActions))).platform ==
+                TargetPlatform.windows
+            ? 19
+            : 22,
+      );
+      final playIconRect = tester.getRect(find.byIcon(Icons.play_arrow_rounded));
+      expect(playIconRect.right, closeTo(actionsRect.right, 0.1));
+      await tester.tap(find.byTooltip('Add'));
+      await tester.tap(find.byTooltip('Play'));
+      await tester.pumpAndSettle();
+      expect(addCount, 1);
+      expect(playCount, 1);
+      expect(tester.takeException(), isNull);
     },
+    variant: const TargetPlatformVariant({
+      TargetPlatform.android,
+      TargetPlatform.windows,
+    }),
   );
 
   testWidgets('AsmrTab switches to SliverMasonryGrid in grid display mode', (
@@ -230,7 +267,9 @@ void main() {
     await tester.pumpWidget(
       fixture.build(
         const AsmrTab(),
-        overrides: [asmrLibraryControllerProvider.overrideWithValue(controller)],
+        overrides: [
+          asmrLibraryControllerProvider.overrideWithValue(controller),
+        ],
       ),
     );
     await pumpUntilFound(tester, find.text('Third Work Packs Under Short'));
@@ -241,7 +280,7 @@ void main() {
       matching: find.byType(SliverMasonryGrid),
     );
     expect(liveGrid, findsOneWidget);
-    expect(find.byType(LibraryLikeCardActions), findsNothing);
+    expect(find.byType(LibraryLikeCardActions), findsNWidgets(3));
     expect(find.text('Short Work'), findsOneWidget);
     expect(find.text('Tall Work With Many Tags'), findsOneWidget);
     expect(find.text('Third Work Packs Under Short'), findsOneWidget);
@@ -310,7 +349,7 @@ void main() {
     await tester.pump();
 
     expect(find.byType(SliverMasonryGrid), findsOneWidget);
-    expect(find.byType(LibraryLikeCardActions), findsNothing);
+    expect(find.byType(LibraryLikeCardActions), findsNWidgets(2));
     expect(find.text('Local Work 1'), findsOneWidget);
     expect(find.text('Local Work 2'), findsOneWidget);
 

@@ -315,6 +315,9 @@ class _PrimaryPlaybackControlsState
       context,
       listen: false,
     ).read(appLanguageProviderInstanceProvider);
+    final playPauseLabel = i18n.tr(
+      hasError ? 'retry_playback' : showPauseIcon ? 'pause' : 'play',
+    );
     final enabled = session.currentTrackPath.isNotEmpty;
     final primaryColor = cs.primary;
     final onPrimaryColor = cs.onPrimary;
@@ -413,63 +416,60 @@ class _PrimaryPlaybackControlsState
                   primaryColor,
                   enabled: enabled,
                 ),
-                child: IconButton(
-                  key: const ValueKey('session_detail_play_pause_button'),
-                  tooltip: i18n.tr(
-                    hasError
-                        ? 'retry_playback'
-                        : showPauseIcon
-                        ? 'pause'
-                        : 'play',
-                  ),
-                  constraints: BoxConstraints.tightFor(
-                    width: playButtonSize,
-                    height: playButtonSize,
-                  ),
-                  padding: EdgeInsets.zero,
-                  style: appTransportIconButtonStyle(
-                    const ButtonStyle(
-                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                child: AppPlaybackTooltip(
+                  message: playPauseLabel,
+                  child: IconButton(
+                    key: const ValueKey('session_detail_play_pause_button'),
+                    tooltip: playPauseLabel,
+                    constraints: BoxConstraints.tightFor(
+                      width: playButtonSize,
+                      height: playButtonSize,
                     ),
-                  ),
-                  onPressed: enabled
-                      ? () {
-                          AppInteractionFeedback.trigger(
-                            AppInteractionFeedbackType.confirmation,
-                          );
-                          playback.toggleSessionPlayPause(session.id);
-                        }
-                      : null,
-                  iconSize: playIconSize,
-                  icon: AppPlaybackIconTransition(
-                    child: isLoading && !hasError
-                        ? SizedBox(
-                            key: const ValueKey('loading'),
-                            width: playIconSize * 0.48,
-                            height: playIconSize * 0.48,
-                            child: RepaintBoundary(
-                              child: CircularProgressIndicator(
-                                strokeWidth: 3,
-                                color: enabled
-                                    ? onPrimaryColor
-                                    : cs.onSurface.withValues(alpha: 0.35),
+                    padding: EdgeInsets.zero,
+                    style: appTransportIconButtonStyle(
+                      const ButtonStyle(
+                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      ),
+                    ),
+                    onPressed: enabled
+                        ? () {
+                            AppInteractionFeedback.trigger(
+                              AppInteractionFeedbackType.confirmation,
+                            );
+                            playback.toggleSessionPlayPause(session.id);
+                          }
+                        : null,
+                    iconSize: playIconSize,
+                    icon: AppPlaybackIconTransition(
+                      child: isLoading && !hasError
+                          ? SizedBox(
+                              key: const ValueKey('loading'),
+                              width: playIconSize * 0.48,
+                              height: playIconSize * 0.48,
+                              child: RepaintBoundary(
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 3,
+                                  color: enabled
+                                      ? onPrimaryColor
+                                      : cs.onSurface.withValues(alpha: 0.35),
+                                ),
                               ),
+                            )
+                          : Icon(
+                              hasError
+                                  ? Icons.refresh_rounded
+                                  : showPauseIcon
+                                  ? Icons.pause_rounded
+                                  : Icons.play_arrow_rounded,
+                              key: hasError
+                                  ? const ValueKey('retry')
+                                  : ValueKey(showPauseIcon),
+                              size: playIconSize * 0.75,
+                              color: enabled
+                                  ? onPrimaryColor
+                                  : cs.onSurface.withValues(alpha: 0.35),
                             ),
-                          )
-                        : Icon(
-                            hasError
-                                ? Icons.refresh_rounded
-                                : showPauseIcon
-                                ? Icons.pause_rounded
-                                : Icons.play_arrow_rounded,
-                            key: hasError
-                                ? const ValueKey('retry')
-                                : ValueKey(showPauseIcon),
-                            size: playIconSize * 0.75,
-                            color: enabled
-                                ? onPrimaryColor
-                                : cs.onSurface.withValues(alpha: 0.35),
-                          ),
+                    ),
                   ),
                 ),
               ),
@@ -647,25 +647,28 @@ class _PlaybackSecondaryControlsState
           opacity: animation,
           child: Container(
             constraints: BoxConstraints(minHeight: desktop ? 24 : 32),
-            padding: EdgeInsets.symmetric(
-              horizontal: desktop ? 8 : 16,
-              vertical: 4,
-            ),
-            decoration: BoxDecoration(
-              color: (dark ? Colors.white : Colors.grey.shade700).withValues(
-                alpha: 0.9,
-              ),
-              borderRadius: const BorderRadius.all(Radius.circular(4)),
-            ),
+            padding: tooltipTheme.padding ??
+                EdgeInsets.symmetric(
+                  horizontal: desktop ? 8 : 16,
+                  vertical: 4,
+                ),
+            decoration: tooltipTheme.decoration ??
+                BoxDecoration(
+                  color: (dark ? Colors.white : Colors.grey.shade700).withValues(
+                    alpha: 0.9,
+                  ),
+                  borderRadius: const BorderRadius.all(Radius.circular(4)),
+                ),
             child: Center(
               widthFactor: 1,
               heightFactor: 1,
               child: Text(
                 message,
-                style: theme.textTheme.bodyMedium?.copyWith(
-                  color: dark ? Colors.black : Colors.white,
-                  fontSize: desktop ? 12 : 14,
-                ),
+                style: tooltipTheme.textStyle ??
+                    theme.textTheme.bodyMedium?.copyWith(
+                      color: dark ? Colors.black : Colors.white,
+                      fontSize: desktop ? 12 : 14,
+                    ),
               ),
             ),
           ),
@@ -1354,45 +1357,48 @@ class _PrimaryTransportButtonState extends State<PrimaryTransportButton>
 
     final iconWidget = Icon(widget.icon, size: widget.iconSize);
 
-    final button = Container(
-      constraints: widget.constraints,
-      decoration: BoxDecoration(shape: BoxShape.circle, color: plateColor),
-      child: IconButton(
-        tooltip: widget.tooltip,
+    final button = AppPlaybackTooltip(
+      message: widget.tooltip,
+      child: Container(
         constraints: widget.constraints,
-        padding: EdgeInsets.zero,
-        style: appTransportIconButtonStyle(
-          IconButton.styleFrom(
-            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-            foregroundColor: iconColor,
-            disabledForegroundColor: iconColor.withValues(alpha: 0.35),
+        decoration: BoxDecoration(shape: BoxShape.circle, color: plateColor),
+        child: IconButton(
+          tooltip: widget.tooltip,
+          constraints: widget.constraints,
+          padding: EdgeInsets.zero,
+          style: appTransportIconButtonStyle(
+            IconButton.styleFrom(
+              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              foregroundColor: iconColor,
+              disabledForegroundColor: iconColor.withValues(alpha: 0.35),
+            ),
           ),
-        ),
-        onPressed: widget.enabled ? _handlePressed : null,
-        onLongPress: widget.enabled && widget.onHold != null
-            ? () {
-                // Semantics can invoke long press without a pointer release.
-                if (_pressedPointer == null) {
-                  _handlePressed();
-                } else {
-                  widget.onHold!();
+          onPressed: widget.enabled ? _handlePressed : null,
+          onLongPress: widget.enabled && widget.onHold != null
+              ? () {
+                  // Semantics can invoke long press without a pointer release.
+                  if (_pressedPointer == null) {
+                    _handlePressed();
+                  } else {
+                    widget.onHold!();
+                  }
                 }
-              }
-            : null,
-        icon: widget.nudgeX == 0
-            ? iconWidget
-            : AnimatedBuilder(
-                animation: _nudgeController,
-                child: iconWidget,
-                builder: (context, child) {
-                  final dx = _nudgeOffset.value;
-                  if (dx == 0) return child!;
-                  return Transform.translate(
-                    offset: Offset(dx, 0),
-                    child: child,
-                  );
-                },
-              ),
+              : null,
+          icon: widget.nudgeX == 0
+              ? iconWidget
+              : AnimatedBuilder(
+                  animation: _nudgeController,
+                  child: iconWidget,
+                  builder: (context, child) {
+                    final dx = _nudgeOffset.value;
+                    if (dx == 0) return child!;
+                    return Transform.translate(
+                      offset: Offset(dx, 0),
+                      child: child,
+                    );
+                  },
+                ),
+        ),
       ),
     );
     if (!widget.enabled || widget.onHold == null) return button;

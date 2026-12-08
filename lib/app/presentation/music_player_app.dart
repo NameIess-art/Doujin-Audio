@@ -458,6 +458,7 @@ class _MusicPlayerAppState extends ConsumerState<MusicPlayerApp>
     final theme = themeProvider.themeFor(
       platformBrightness,
       highContrast: MediaQuery.maybeHighContrastOf(context) ?? false,
+      locale: languageState.locale,
     );
     return WorkDetailNavigationScope(
       navigation: _workDetailNavigation,

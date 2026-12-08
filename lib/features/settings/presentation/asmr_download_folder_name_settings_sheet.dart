@@ -128,6 +128,7 @@ class _AsmrDownloadFolderNameSettingsSheetState
     return PopScope(
       canPop: !_saving,
       child: SafeArea(
+        top: false,
         child: SizedBox(
           width: double.infinity,
           child: Column(
@@ -135,12 +136,7 @@ class _AsmrDownloadFolderNameSettingsSheetState
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               Padding(
-                padding: EdgeInsets.fromLTRB(
-                  AppBottomSheet.contentPadding.left,
-                  AppBottomSheet.contentPadding.top,
-                  AppBottomSheet.contentPadding.right,
-                  8,
-                ),
+                padding: AppBottomSheet.headerPadding,
                 child: AppBottomSheetHeader(
                   icon: Icons.drive_file_rename_outline,
                   iconKey: const ValueKey(
@@ -156,7 +152,7 @@ class _AsmrDownloadFolderNameSettingsSheetState
                     AppBottomSheet.contentPadding.left,
                     0,
                     AppBottomSheet.contentPadding.right,
-                    AppBottomSheet.contentPadding.bottom,
+                    8,
                   ),
                   children: [
                     Text(
@@ -264,24 +260,24 @@ class _AsmrDownloadFolderNameSettingsSheetState
                   activeColor: cs.primary,
                   contentPadding: EdgeInsets.zero,
                 ),
-              const SizedBox(height: 8),
-                    AppBottomSheetActions(
-                      key: const ValueKey('asmr_download_folder_name_actions'),
-                      cancelKey: const ValueKey(
-                        'asmr_download_folder_name_cancel',
-                      ),
-                      confirmKey: const ValueKey(
-                        'asmr_download_folder_name_confirm',
-                      ),
-                      cancelLabel: i18n.tr('cancel'),
-                      confirmLabel: i18n.tr('confirm'),
-                      onCancel: _saving
-                          ? null
-                          : () => Navigator.of(context).pop(),
-                      onConfirm: _saving ? null : _confirm,
-                    ),
                   ],
                 ).withWindowsSmoothScroll(),
+              ),
+              Padding(
+                padding: AppBottomSheet.contentPadding,
+                child: AppBottomSheetActions(
+                  key: const ValueKey('asmr_download_folder_name_actions'),
+                  cancelKey: const ValueKey(
+                    'asmr_download_folder_name_cancel',
+                  ),
+                  confirmKey: const ValueKey(
+                    'asmr_download_folder_name_confirm',
+                  ),
+                  cancelLabel: i18n.tr('cancel'),
+                  confirmLabel: i18n.tr('confirm'),
+                  onCancel: _saving ? null : () => Navigator.of(context).pop(),
+                  onConfirm: _saving ? null : _confirm,
+                ),
               ),
             ],
           ),

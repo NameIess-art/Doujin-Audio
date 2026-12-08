@@ -5,6 +5,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:doujin_audio/app/presentation/element_action_menu.dart';
+import 'package:doujin_audio/core/widgets/app_buttons.dart'
+    show AppButtonPointerRegion;
 import 'package:doujin_audio/features/library/presentation/work_detail_metadata.dart';
 import 'package:doujin_audio/core/widgets/horizontal_edge_fade_scroll.dart';
 
@@ -28,6 +30,37 @@ Future<List<int>> _pixel(
 }))!;
 
 void main() {
+  testWidgets(
+    'ElementActionMenu.workCard omits Focus, CallbackShortcuts, and AppButtonPointerRegion',
+    (tester) async {
+      await tester.pumpWidget(
+        const MaterialApp(
+          home: Scaffold(
+            body: Center(
+              child: ElementActionMenu.workCard('Tag', Text('#Tag')),
+            ),
+          ),
+        ),
+      );
+      final region = find.byType(ElementActionMenu);
+      expect(
+        find.descendant(of: region, matching: find.byType(Focus)),
+        findsNothing,
+      );
+      expect(
+        find.descendant(of: region, matching: find.byType(CallbackShortcuts)),
+        findsNothing,
+      );
+      expect(
+        find.descendant(
+          of: region,
+          matching: find.byType(AppButtonPointerRegion),
+        ),
+        findsNothing,
+      );
+    },
+    variant: kBothPlatforms,
+  );
   for (final brightness in Brightness.values) {
     testWidgets(
       'metadata capsule hover paints and clears in $brightness',

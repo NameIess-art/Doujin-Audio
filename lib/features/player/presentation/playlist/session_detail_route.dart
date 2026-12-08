@@ -446,7 +446,7 @@ class SessionDetailRoute extends AppPreparedPageRoute<void> {
               blurReverseCurve: Curves.linear,
             ),
           ),
-          SlideTransition(
+          AppSlideTransition(
             position:
                 (_reducedMotion ||
                     flight != null ||

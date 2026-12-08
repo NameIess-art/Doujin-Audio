@@ -9,6 +9,7 @@ import android.app.PendingIntent
 import android.app.Service
 import android.content.Intent
 import android.content.pm.ServiceInfo
+import android.graphics.Bitmap
 import android.os.Build
 import androidx.annotation.OptIn
 import androidx.core.app.NotificationCompat
@@ -16,22 +17,36 @@ import androidx.core.app.ServiceCompat
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaStyleNotificationHelper
+import com.doujin.audio.player.service.NATIVE_PLAYBACK_TRANSPORT_DISMISS
 import com.doujin.audio.player.service.NATIVE_PLAYBACK_TRANSPORT_NEXT
 import com.doujin.audio.player.service.NATIVE_PLAYBACK_TRANSPORT_PLAY_PAUSE
 import com.doujin.audio.player.service.NATIVE_PLAYBACK_TRANSPORT_PREVIOUS
 import com.doujin.audio.player.session.NativePlaybackSession
+
+internal data class PausedNotificationSession(
+    val sessionId: String,
+    val path: String?,
+    val title: String,
+    val subtitle: String?,
+    val artUri: String?,
+    val hasPrevious: Boolean,
+    val hasNext: Boolean,
+    val positionMs: Long = 0L,
+    val durationMs: Long? = null
+)
 
 @OptIn(UnstableApi::class)
 internal class NativeForegroundPlaybackNotification(
     private val service: Service,
     private val transportIntent: (String) -> Intent
 ) {
-    private companion object {
+    internal companion object {
         const val CHANNEL_ID = "com.doujin.audio.channel.playback"
         const val NOTIFICATION_ID = 1107
         const val REQUEST_CODE_PREVIOUS = 11071
         const val REQUEST_CODE_PLAY_PAUSE = 11072
         const val REQUEST_CODE_NEXT = 11073
+        const val REQUEST_CODE_DISMISS = 11074
     }
 
     fun ensureChannel() {
@@ -41,10 +56,13 @@ internal class NativeForegroundPlaybackNotification(
         manager.createNotificationChannel(
             NotificationChannel(
                 CHANNEL_ID,
-                service.getString(R.string.playback_notification_channel_name),
+                resolveString(R.string.playback_notification_channel_name, "Background playback"),
                 NotificationManager.IMPORTANCE_LOW
             ).apply {
-                description = service.getString(R.string.playback_notification_channel_description)
+                description = resolveString(
+                    R.string.playback_notification_channel_description,
+                    "Required for background playback"
+                )
                 setShowBadge(false)
             }
         )
@@ -54,7 +72,8 @@ internal class NativeForegroundPlaybackNotification(
         session: NativePlaybackSession,
         mediaSession: MediaSession?,
         attachedToPlayer: Boolean,
-        playbackIntended: Boolean = false
+        playbackIntended: Boolean = false,
+        hasArtwork: Boolean = false
     ): String {
         val isPlaying = playbackIntended ||
             session.playerOrNull()?.let { it.isPlaying || it.playWhenReady } == true
@@ -62,13 +81,26 @@ internal class NativeForegroundPlaybackNotification(
         val hasNext = session.hasNextMediaItem()
         val mediaSessionIdentity = mediaSession?.let(System::identityHashCode) ?: 0
         return "playback:${session.sessionId}:$mediaSessionIdentity:$attachedToPlayer:$isPlaying:" +
-            "$hasPrevious:$hasNext:${session.title}:${session.subtitle.orEmpty()}"
+            "$hasPrevious:$hasNext:${session.title}:${session.subtitle.orEmpty()}:" +
+            "${session.artUri.orEmpty()}:$hasArtwork"
+    }
+
+    fun pausedSignature(
+        paused: PausedNotificationSession,
+        mediaSession: MediaSession?,
+        hasArtwork: Boolean
+    ): String {
+        val mediaSessionIdentity = mediaSession?.let(System::identityHashCode) ?: 0
+        return "paused:${paused.sessionId}:$mediaSessionIdentity:" +
+            "${paused.hasPrevious}:${paused.hasNext}:${paused.title}:" +
+            "${paused.subtitle.orEmpty()}:${paused.artUri.orEmpty()}:$hasArtwork"
     }
 
     fun startPlayback(
         session: NativePlaybackSession?,
         mediaSession: MediaSession?,
-        playbackIntended: Boolean = false
+        playbackIntended: Boolean = false,
+        artwork: Bitmap? = null
     ) {
         val isPlaying = playbackIntended ||
             session?.playerOrNull()?.let { it.isPlaying || it.playWhenReady } == true
@@ -77,12 +109,45 @@ internal class NativeForegroundPlaybackNotification(
             title = session?.title,
             subtitle = session?.subtitle,
             isPlaying = isPlaying,
+            ongoing = true,
             hasPrevious = session?.hasPreviousMediaItem() == true,
             hasNext = session?.hasNextMediaItem() == true,
             previousIntent = transportPendingIntent(NATIVE_PLAYBACK_TRANSPORT_PREVIOUS, REQUEST_CODE_PREVIOUS),
             playPauseIntent = transportPendingIntent(NATIVE_PLAYBACK_TRANSPORT_PLAY_PAUSE, REQUEST_CODE_PLAY_PAUSE),
-            nextIntent = transportPendingIntent(NATIVE_PLAYBACK_TRANSPORT_NEXT, REQUEST_CODE_NEXT)
+            nextIntent = transportPendingIntent(NATIVE_PLAYBACK_TRANSPORT_NEXT, REQUEST_CODE_NEXT),
+            deleteIntent = null,
+            artwork = artwork
         ))
+    }
+
+    fun showPaused(
+        paused: PausedNotificationSession,
+        mediaSession: MediaSession?,
+        wasForeground: Boolean,
+        artwork: Bitmap? = null
+    ) {
+        if (wasForeground) {
+            ServiceCompat.stopForeground(service, ServiceCompat.STOP_FOREGROUND_DETACH)
+        }
+        val manager = service.getSystemService(NotificationManager::class.java) ?: return
+        runCatching {
+            if (!manager.areNotificationsEnabled()) return
+            val notification = buildNotification(
+                mediaSession = mediaSession,
+                title = paused.title,
+                subtitle = paused.subtitle,
+                isPlaying = false,
+                ongoing = false,
+                hasPrevious = paused.hasPrevious,
+                hasNext = paused.hasNext,
+                previousIntent = transportPendingIntent(NATIVE_PLAYBACK_TRANSPORT_PREVIOUS, REQUEST_CODE_PREVIOUS),
+                playPauseIntent = transportPendingIntent(NATIVE_PLAYBACK_TRANSPORT_PLAY_PAUSE, REQUEST_CODE_PLAY_PAUSE),
+                nextIntent = transportPendingIntent(NATIVE_PLAYBACK_TRANSPORT_NEXT, REQUEST_CODE_NEXT),
+                deleteIntent = transportPendingIntent(NATIVE_PLAYBACK_TRANSPORT_DISMISS, REQUEST_CODE_DISMISS),
+                artwork = artwork
+            )
+            manager.notify(NOTIFICATION_ID, notification)
+        }
     }
 
     fun startBootstrap(mediaSession: MediaSession?) =
@@ -96,7 +161,9 @@ internal class NativeForegroundPlaybackNotification(
     )
 
     fun stop(wasStarted: Boolean) {
-        if (wasStarted) service.stopForeground(Service.STOP_FOREGROUND_REMOVE)
+        if (wasStarted) {
+            ServiceCompat.stopForeground(service, ServiceCompat.STOP_FOREGROUND_REMOVE)
+        }
         service.getSystemService(NotificationManager::class.java)?.cancel(NOTIFICATION_ID)
     }
 
@@ -122,50 +189,60 @@ internal class NativeForegroundPlaybackNotification(
     // Android requires a MediaStyle foreground notification bound to the active MediaSession
     // with transport actions so SystemUI, lockscreen controls, and OEM power managers
     // consistently recognize the service as active media playback during screen-off.
-    private fun buildNotification(
+    internal fun buildNotification(
         mediaSession: MediaSession? = null,
         title: String? = null,
         subtitle: String? = null,
         isPlaying: Boolean = false,
+        ongoing: Boolean = true,
         hasPrevious: Boolean = false,
         hasNext: Boolean = false,
         previousIntent: PendingIntent? = null,
         playPauseIntent: PendingIntent? = null,
-        nextIntent: PendingIntent? = null
+        nextIntent: PendingIntent? = null,
+        deleteIntent: PendingIntent? = null,
+        artwork: Bitmap? = null
     ): Notification {
         val resolvedTitle = title?.trim()?.takeIf { it.isNotEmpty() }
-            ?: service.getString(R.string.app_name)
+            ?: resolveString(R.string.app_name, "Doujin Audio")
         val resolvedSubtitle = subtitle?.trim()?.takeIf { it.isNotEmpty() }
-            ?: service.getString(R.string.keep_alive_playback_active)
+            ?: resolveString(R.string.keep_alive_playback_active, "Background playback active")
         val builder = NotificationCompat.Builder(service, CHANNEL_ID)
-            .setSmallIcon(R.drawable.ic_launcher_foreground)
+            .setSmallIcon(R.drawable.ic_stat_playback)
             .setContentTitle(resolvedTitle)
             .setContentText(resolvedSubtitle)
             .setCategory(NotificationCompat.CATEGORY_TRANSPORT)
             .setContentIntent(launchPendingIntent())
             .setShowWhen(false)
-            .setOngoing(true)
+            .setOngoing(ongoing)
             .setOnlyAlertOnce(true)
             .setSilent(true)
-            .setPriority(NotificationCompat.PRIORITY_DEFAULT)
+            .setPriority(NotificationCompat.PRIORITY_LOW)
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
             .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
+        if (artwork != null && !artwork.isRecycled) {
+            builder.setLargeIcon(artwork)
+        }
+        if (!ongoing && deleteIntent != null) {
+            builder.setDeleteIntent(deleteIntent)
+        }
 
         val compactActionIndices = mutableListOf<Int>()
         var actionIndex = 0
         if (hasPrevious && previousIntent != null) {
             builder.addAction(
-                android.R.drawable.ic_media_previous,
-                service.getString(R.string.playback_action_previous),
+                R.drawable.ic_notification_previous,
+                resolveString(R.string.playback_action_previous, "Previous"),
                 previousIntent
             )
             compactActionIndices += actionIndex++
         }
         if (playPauseIntent != null) {
             builder.addAction(
-                if (isPlaying) android.R.drawable.ic_media_pause else android.R.drawable.ic_media_play,
-                service.getString(
-                    if (isPlaying) R.string.playback_action_pause else R.string.playback_action_play
+                if (isPlaying) R.drawable.ic_notification_pause else R.drawable.ic_notification_play,
+                resolveString(
+                    if (isPlaying) R.string.playback_action_pause else R.string.playback_action_play,
+                    if (isPlaying) "Pause" else "Play"
                 ),
                 playPauseIntent
             )
@@ -173,8 +250,8 @@ internal class NativeForegroundPlaybackNotification(
         }
         if (hasNext && nextIntent != null) {
             builder.addAction(
-                android.R.drawable.ic_media_next,
-                service.getString(R.string.playback_action_next),
+                R.drawable.ic_notification_next,
+                resolveString(R.string.playback_action_next, "Next"),
                 nextIntent
             )
             compactActionIndices += actionIndex++
@@ -188,6 +265,9 @@ internal class NativeForegroundPlaybackNotification(
         }
         return builder.build()
     }
+
+    private fun resolveString(resId: Int, fallback: String): String =
+        runCatching { service.getString(resId) }.getOrDefault(fallback)
 
     private fun launchPendingIntent(): PendingIntent {
         val launchIntent = Intent(service, MainActivity::class.java).apply {

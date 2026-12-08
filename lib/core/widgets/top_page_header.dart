@@ -1121,22 +1121,24 @@ class _SegmentedCategoryPillStripState<T>
         physics: const ClampingScrollPhysics(),
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 3, vertical: 3),
-          child: SlidingSelectionIndicator(
-            index: activeIndex,
-            layoutKey: Object.hashAll(widget.items),
-            child: row,
-            builder: (context, position, child) => CustomPaint(
-              key: widget.indicatorKey,
-              painter: SlidingSelectionPainter(
-                containerKey: _rowKey,
-                position: position,
-                visible: activeIndex >= 0 && widget.items.isNotEmpty,
-                accentColor: activeColor,
-                brightness: theme.brightness,
-                slots: _slotKeys,
-                layoutSignature: labelSignature,
+          child: RepaintBoundary(
+            child: SlidingSelectionIndicator(
+              index: activeIndex,
+              layoutKey: Object.hashAll(widget.items),
+              child: RepaintBoundary(child: row),
+              builder: (context, position, child) => CustomPaint(
+                key: widget.indicatorKey,
+                painter: SlidingSelectionPainter(
+                  containerKey: _rowKey,
+                  position: position,
+                  visible: activeIndex >= 0 && widget.items.isNotEmpty,
+                  accentColor: activeColor,
+                  brightness: theme.brightness,
+                  slots: _slotKeys,
+                  layoutSignature: labelSignature,
+                ),
+                child: child,
               ),
-              child: child,
             ),
           ),
         ),

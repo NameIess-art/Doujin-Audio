@@ -307,10 +307,10 @@ void main() {
       );
       final slide = find.ancestor(
         of: find.byType(SessionDetailPage),
-        matching: find.byType(SlideTransition),
+        matching: find.byType(AppSlideTransition),
       );
       expect(
-        tester.widget<SlideTransition>(slide.first).position.value.dy,
+        tester.widget<AppSlideTransition>(slide.first).position.value.dy,
         greaterThan(0),
       );
       expect(imageCache.statusForKey(imageProvider).tracked, isFalse);

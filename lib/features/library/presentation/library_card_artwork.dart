@@ -1,6 +1,7 @@
 import 'library_providers.dart';
 import '../../settings/presentation/settings_providers.dart';
 import 'dart:async';
+import 'dart:math' as math;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -176,6 +177,7 @@ class _LibraryCoverThumbnailViewState
     final scope = widget.scopeFor(cache);
     final width = widget.width;
     final height = width / kStandardCoverAspectRatio;
+    final fallbackIconSize = math.min(width, height);
     final coverCacheWidth = coverThumbnailCacheWidth(
       logicalWidth: width,
       devicePixelRatio: MediaQuery.devicePixelRatioOf(context),
@@ -208,6 +210,8 @@ class _LibraryCoverThumbnailViewState
                   cacheWidth: coverCacheWidth,
                   useDefaultCacheWidth: false,
                   fit: BoxFit.cover,
+                  fallbackBuilder: (_) =>
+                      CoverFallbackArtwork(iconSize: fallbackIconSize),
                 ),
               ),
             ),
@@ -241,6 +245,7 @@ class RootFolderCardContent extends StatelessWidget {
     this.index,
     this.trailingActions,
     this.displayMode = WorkLibraryDisplayMode.list,
+    this.gridContentWidth,
   });
 
   final String folderPath;
@@ -254,6 +259,7 @@ class RootFolderCardContent extends StatelessWidget {
   final int? index;
   final Widget? trailingActions;
   final WorkLibraryDisplayMode displayMode;
+  final double? gridContentWidth;
 
   @override
   Widget build(BuildContext context) {
@@ -280,6 +286,7 @@ class RootFolderCardContent extends StatelessWidget {
       index: index,
       trailingActions: trailingActions,
       displayMode: displayMode,
+      gridContentWidth: gridContentWidth,
       coverBuilder: (coverWidth, detail) {
         final i18n = ProviderScope.containerOf(
           context,
@@ -344,6 +351,7 @@ class AudioDetailWorkCardContent extends ConsumerWidget {
     this.index,
     this.trailingActions,
     this.displayMode = WorkLibraryDisplayMode.list,
+    this.gridContentWidth,
   });
 
   final String title;
@@ -357,6 +365,7 @@ class AudioDetailWorkCardContent extends ConsumerWidget {
   final int? index;
   final Widget? trailingActions;
   final WorkLibraryDisplayMode displayMode;
+  final double? gridContentWidth;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -394,6 +403,7 @@ class AudioDetailWorkCardContent extends ConsumerWidget {
       loading: detailLoading || detail == null,
       trailingActions: trailingActions,
       displayMode: displayMode,
+      gridContentWidth: gridContentWidth,
       coverBuilder: (coverWidth) => coverBuilder(coverWidth, detail),
     );
   }
@@ -411,6 +421,7 @@ class SingleAudioFileCardContent extends ConsumerWidget {
     this.detailTarget,
     this.trailingActions,
     this.displayMode = WorkLibraryDisplayMode.list,
+    this.gridContentWidth,
   });
 
   final String title;
@@ -422,6 +433,7 @@ class SingleAudioFileCardContent extends ConsumerWidget {
   final AudioDetailTarget? detailTarget;
   final Widget? trailingActions;
   final WorkLibraryDisplayMode displayMode;
+  final double? gridContentWidth;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -508,6 +520,8 @@ class SingleAudioFileCardContent extends ConsumerWidget {
                 elementBuilder: ElementActionMenu.workCard,
                 loading: detailLoading || detail == null,
                 titleLeading: titleLeading,
+                trailingActions: trailingActions,
+                contentWidth: gridContentWidth,
               )
             else
               LibraryLikeSingleAudioCardContent(
@@ -555,6 +569,7 @@ class SingleMediaFileCardContent extends StatelessWidget {
     this.index,
     this.trailingActions,
     this.displayMode = WorkLibraryDisplayMode.list,
+    this.gridContentWidth,
   });
 
   final MusicTrack track;
@@ -567,6 +582,7 @@ class SingleMediaFileCardContent extends StatelessWidget {
   final int? index;
   final Widget? trailingActions;
   final WorkLibraryDisplayMode displayMode;
+  final double? gridContentWidth;
 
   @override
   Widget build(BuildContext context) {
@@ -593,6 +609,7 @@ class SingleMediaFileCardContent extends StatelessWidget {
       index: index,
       trailingActions: trailingActions,
       displayMode: displayMode,
+      gridContentWidth: gridContentWidth,
       coverBuilder: (coverWidth, detail) {
         final i18n = ProviderScope.containerOf(
           context,

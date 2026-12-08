@@ -167,10 +167,10 @@ extension _TimerTabBody on _TimerTabState {
       final sectionChildren = [
         KeyedSubtree(
           key: const ValueKey('timer_compact_title'),
-          child: _TimerSectionTitle(
+          child: AppEditPanelHeader(
             icon: Icons.timer_rounded,
             title: i18n.tr('set_countdown'),
-            subtitle: compactMode ? '' : _modeSubtitle(i18n, _selectedMode),
+            subtitle: compactMode ? null : _modeSubtitle(i18n, _selectedMode),
           ),
         ),
         SizedBox(height: compactMode ? 8 : 16),

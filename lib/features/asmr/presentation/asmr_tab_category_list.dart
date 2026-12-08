@@ -39,14 +39,16 @@ class _AsmrWorkRowsDelegate extends SliverChildBuilderDelegate {
     required this.searchSession,
     required this.collapsingWorks,
     required this.loadAnimationRevision,
+    this.gridContentWidth,
     super.childCount,
     super.findChildIndexCallback,
   }) : // Each card already isolates its paint, including cards sharing a row.
-       super(addRepaintBoundaries: false);
+       super(addAutomaticKeepAlives: false, addRepaintBoundaries: false);
 
   final List<AsmrWork> works;
   final int columnCount;
   final WorkLibraryDisplayMode displayMode;
+  final double? gridContentWidth;
   final String searchQuery;
   final bool searchSession;
   final Map<String, _CollapsingAsmrWork> collapsingWorks;
@@ -59,6 +61,7 @@ class _AsmrWorkRowsDelegate extends SliverChildBuilderDelegate {
     return !identical(works, oldDelegate.works) ||
         columnCount != oldDelegate.columnCount ||
         displayMode != oldDelegate.displayMode ||
+        gridContentWidth != oldDelegate.gridContentWidth ||
         searchQuery != oldDelegate.searchQuery ||
         searchSession != oldDelegate.searchSession ||
         !identical(collapsingWorks, oldDelegate.collapsingWorks) ||
@@ -576,11 +579,12 @@ class _AsmrCategoryListState extends ConsumerState<_AsmrCategoryList>
     final workIndexById = _workIndexById;
     final workKeyIndices = _workKeyIndices;
 
-    Widget buildWorkCard(AsmrWork work) {
+    Widget buildWorkCard(AsmrWork work, {double? gridContentWidth}) {
       var card = _workCardCache[work.workKey];
       if (card == null ||
           !identical(card.work, work) ||
           card.displayMode != displayMode ||
+          card.gridContentWidth != gridContentWidth ||
           card.searchQuery != widget.searchQuery ||
           !identical(card.selectionListenable, widget.selectionListenable)) {
         if (_workCardCache.length >= 128) {
@@ -593,6 +597,7 @@ class _AsmrCategoryListState extends ConsumerState<_AsmrCategoryList>
         card = _SelectableAsmrWorkCard(
           work: work,
           displayMode: displayMode,
+          gridContentWidth: gridContentWidth,
           searchQuery: widget.searchQuery,
           selectionListenable: widget.selectionListenable,
           onLongPress: () => widget.onEnterSelectionMode(work),
@@ -1004,10 +1009,16 @@ class _AsmrCategoryListState extends ConsumerState<_AsmrCategoryList>
                     );
                   }
 
+                  final gridContentWidth = isGridMode
+                      ? prefetchCoverLogicalWidth
+                      : null;
                   final rows = _AsmrWorkRowsDelegate(
                     (context, rowIndex) {
                       if (isGridMode || columnCount == 1) {
-                        return buildWorkCard(visibleWorks[rowIndex]);
+                        return buildWorkCard(
+                          visibleWorks[rowIndex],
+                          gridContentWidth: gridContentWidth,
+                        );
                       }
                       return Row(
                         crossAxisAlignment: CrossAxisAlignment.start,
@@ -1038,6 +1049,7 @@ class _AsmrCategoryListState extends ConsumerState<_AsmrCategoryList>
                     works: visibleWorks,
                     columnCount: columnCount,
                     displayMode: displayMode,
+                    gridContentWidth: gridContentWidth,
                     searchQuery: widget.searchQuery,
                     searchSession: widget.searchSession,
                     collapsingWorks: _visibleCollapsing,
@@ -1241,6 +1253,7 @@ class _SelectableAsmrWorkCard extends StatefulWidget {
   const _SelectableAsmrWorkCard({
     required this.work,
     required this.displayMode,
+    this.gridContentWidth,
     required this.searchQuery,
     required this.selectionListenable,
     required this.onLongPress,
@@ -1249,6 +1262,7 @@ class _SelectableAsmrWorkCard extends StatefulWidget {
 
   final AsmrWork work;
   final WorkLibraryDisplayMode displayMode;
+  final double? gridContentWidth;
   final String searchQuery;
   final ValueListenable<({bool active, Set<String> ids})> selectionListenable;
   final VoidCallback onLongPress;
@@ -1311,6 +1325,7 @@ class _SelectableAsmrWorkCardState extends State<_SelectableAsmrWorkCard> {
   Widget build(BuildContext context) => _AsmrWorkTreeCard(
     work: widget.work,
     displayMode: widget.displayMode,
+    gridContentWidth: widget.gridContentWidth,
     searchQuery: widget.searchQuery,
     isSelectionMode: _selectionMode,
     isSelected: _selected,

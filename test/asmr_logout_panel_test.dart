@@ -144,8 +144,26 @@ void main() {
           matching: find.byType(FilledButton),
         )
         .first;
-    expect(tester.getSize(logoutFinder).height, 48);
-    expect(tester.getSize(syncFinder).height, 48);
+    expect(
+      tester
+          .widget<TextButton>(logoutFinder)
+          .style
+          ?.minimumSize
+          ?.resolve(const <WidgetState>{}),
+      const Size(48, 40),
+    );
+    expect(
+      tester
+          .widget<FilledButton>(syncFinder)
+          .style
+          ?.minimumSize
+          ?.resolve(const <WidgetState>{}),
+      const Size(72, 40),
+    );
+    expect(
+      tester.getSize(logoutFinder).height,
+      tester.getSize(syncFinder).height,
+    );
     for (final label in [
       i18n.tr('asmr_logged_in_as', {'name': 'alice'}),
       i18n.tr('asmr_account_not_synced'),

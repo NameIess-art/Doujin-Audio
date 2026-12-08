@@ -258,67 +258,59 @@ class _WorkTextViewerPageState extends ConsumerState<WorkTextViewerPage> {
     final i18n = ref.read(appLanguageProviderInstanceProvider);
     final selectedIndex = await AppBottomSheet.show<int>(
       context: context,
-      builder: (sheetContext) => SafeArea(
-        top: false,
-        child: ConstrainedBox(
-          constraints: BoxConstraints(
-            maxHeight: MediaQuery.sizeOf(sheetContext).height * 0.65,
-          ),
-          child: Padding(
-            padding: AppBottomSheet.contentPadding,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                AppBottomSheetHeader(
-                  title: i18n.tr('text_file_list'),
-                  icon: Icons.list_rounded,
-                ),
-                const SizedBox(height: 6),
-                Flexible(
-                  child: ListView.builder(
-                    padding: EdgeInsets.zero,
-                    shrinkWrap: true,
-                    itemCount: widget.files.length,
-                    itemBuilder: (itemContext, index) {
-                      final cs = Theme.of(itemContext).colorScheme;
-                      final item = widget.files[index];
-                      final selected = index == _currentIndex;
-                      return Semantics(
-                        selected: selected,
-                        child: FileTreeRow(
-                          key: ValueKey<String>(
-                            'work_text_file_list_item_$index',
-                          ),
-                          title: item.displayName,
-                          emphasized: selected,
-                          titleColor: selected ? cs.primary : null,
-                          backgroundColor: selected
-                              ? cs.primaryContainer.withValues(alpha: 0.24)
-                              : null,
-                          leading: Icon(
-                            item.isPdf
-                                ? Icons.picture_as_pdf_outlined
-                                : AppDesignTokens.textFileIcon,
-                            color: cs.primary,
-                            size: AppDesignTokens.fileEntryIconSize,
-                          ),
-                          trailing: selected
-                              ? Icon(
-                                  Icons.check_circle_rounded,
-                                  size: 20,
-                                  color: cs.primary,
-                                )
-                              : null,
-                          onTap: () => Navigator.of(sheetContext).pop(index),
-                        ),
-                      );
-                    },
-                  ),
-                ),
-              ],
+      builder: (sheetContext) => Padding(
+        padding: AppBottomSheet.contentPadding,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            AppBottomSheetHeader(
+              title: i18n.tr('text_file_list'),
+              icon: Icons.list_rounded,
             ),
-          ),
+            const SizedBox(height: AppBottomSheet.headerSpacing),
+            Flexible(
+              child: ListView.builder(
+                padding: EdgeInsets.zero,
+                shrinkWrap: true,
+                itemCount: widget.files.length,
+                itemBuilder: (itemContext, index) {
+                  final cs = Theme.of(itemContext).colorScheme;
+                  final item = widget.files[index];
+                  final selected = index == _currentIndex;
+                  return Semantics(
+                    selected: selected,
+                    child: FileTreeRow(
+                      key: ValueKey<String>(
+                        'work_text_file_list_item_$index',
+                      ),
+                      title: item.displayName,
+                      emphasized: selected,
+                      titleColor: selected ? cs.primary : null,
+                      backgroundColor: selected
+                          ? cs.primaryContainer.withValues(alpha: 0.24)
+                          : null,
+                      leading: Icon(
+                        item.isPdf
+                            ? Icons.picture_as_pdf_outlined
+                            : AppDesignTokens.textFileIcon,
+                        color: cs.primary,
+                        size: AppDesignTokens.fileEntryIconSize,
+                      ),
+                      trailing: selected
+                          ? Icon(
+                              Icons.check_circle_rounded,
+                              size: 20,
+                              color: cs.primary,
+                            )
+                          : null,
+                      onTap: () => Navigator.of(sheetContext).pop(index),
+                    ),
+                  );
+                },
+              ),
+            ),
+          ],
         ),
       ),
     );
@@ -333,10 +325,8 @@ class _WorkTextViewerPageState extends ConsumerState<WorkTextViewerPage> {
     if (file == null || file.isPdf) return;
     await AppBottomSheet.show<void>(
       context: context,
-      builder: (sheetContext) => SafeArea(
-        top: false,
-        child: StatefulBuilder(
-          builder: (innerContext, setSheetState) {
+      builder: (sheetContext) => StatefulBuilder(
+        builder: (innerContext, setSheetState) {
             final theme = Theme.of(innerContext);
             final cs = theme.colorScheme;
             final encodings = <WorkTextEncoding?>[
@@ -479,7 +469,7 @@ class _WorkTextViewerPageState extends ConsumerState<WorkTextViewerPage> {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 Padding(
-                  padding: AppBottomSheet.contentPadding.copyWith(bottom: 8),
+                  padding: AppBottomSheet.headerPadding,
                   child: AppBottomSheetHeader(
                     title: i18n.tr('more_actions'),
                     icon: Icons.tune_rounded,
@@ -490,7 +480,6 @@ class _WorkTextViewerPageState extends ConsumerState<WorkTextViewerPage> {
             );
           },
         ),
-      ),
     );
   }
 
@@ -721,11 +710,9 @@ class _WorkTextViewerPageState extends ConsumerState<WorkTextViewerPage> {
       fontSize: baseFontSize * _fontScale,
       height: 1.65,
       letterSpacing: 0.2,
-      fontFamilyFallback: const [
-        'Noto Sans CJK SC',
-        'Noto Sans CJK JP',
-        'sans-serif',
-      ],
+      fontFamilyFallback:
+          theme.textTheme.bodyLarge?.fontFamilyFallback ??
+          const ['Noto Sans CJK SC', 'Noto Sans CJK JP', 'sans-serif'],
     );
     final markdownStyle = MarkdownStyleSheet.fromTheme(theme).copyWith(
       p: textStyle,

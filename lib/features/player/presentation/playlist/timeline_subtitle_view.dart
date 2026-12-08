@@ -14,6 +14,7 @@ import '../../../../core/media/time_text_formatters.dart';
 import '../../../../core/widgets/app_entry_ink_well.dart';
 import '../../../../core/widgets/app_feedback.dart';
 import '../../../../core/widgets/app_transitions.dart';
+import '../../../../core/widgets/scroll_activity_gate.dart';
 import '../../../../core/widgets/scroll_to_top_list.dart';
 import '../../../../core/widgets/windows_smooth_scroll_controller.dart';
 import 'playlist_shared_helpers.dart';
@@ -868,70 +869,65 @@ class _TimelineSubtitleViewState extends State<TimelineSubtitleView> {
                     shaderCallback: fadeTop
                         ? _edgeFadeShaderTopAndBottom
                         : _edgeFadeShaderBottomOnly,
-                    child: NotificationListener<ScrollNotification>(
-                      onNotification: _handleScrollNotification,
-                      child: ScrollConfiguration(
-                        behavior: ScrollConfiguration.of(
-                          context,
-                        ).copyWith(scrollbars: false),
-                        child: RepaintBoundary(
-                          child: ScrollToTopListView.builder(
-                            key: const ValueKey('subtitle_timeline_list'),
-                            controller: _scrollController,
-                            padding: EdgeInsets.only(
-                              top: _leadingPadding,
-                              bottom: _trailingPadding,
+                    child: ScrollActivityGate(
+                      child: NotificationListener<ScrollNotification>(
+                        onNotification: _handleScrollNotification,
+                        child: ScrollConfiguration(
+                          behavior: ScrollConfiguration.of(
+                            context,
+                          ).copyWith(scrollbars: false),
+                          child: RepaintBoundary(
+                            child: ScrollToTopListView.builder(
+                              key: const ValueKey('subtitle_timeline_list'),
+                              controller: _scrollController,
+                              addAutomaticKeepAlives: false,
+                              padding: EdgeInsets.only(
+                                top: _leadingPadding,
+                                bottom: _trailingPadding,
+                              ),
+                              itemExtentBuilder: (index, _) =>
+                                  _itemExtents[index],
+                              rowOffsets: _itemOffsets,
+                              itemCount: _windowLength,
+                              findChildIndexCallback: (key) {
+                                if (key is! ValueKey<int>) return null;
+                                final local = key.value - _windowStart;
+                                return local >= 0 && local < _windowLength
+                                    ? local
+                                    : null;
+                              },
+                              itemBuilder: (context, localIndex) {
+                                final index = _windowStart + localIndex;
+                                final cue = widget.cues[index];
+                                return _TimelineSubtitleRow(
+                                  key: ValueKey<int>(index),
+                                  index: index,
+                                  text: cue.text,
+                                  focusedIndexNotifier: _focusedIndexNotifier,
+                                  isBrowsing: _isBrowsing,
+                                  isLandscape: widget.isLandscape,
+                                  textLeftInset: textLeftInset,
+                                  textHorizontalPadding: _textHorizontalPadding,
+                                  textVerticalPadding: _textVerticalPadding,
+                                  focusedTextStyle: focusedTextStyle,
+                                  unfocusedTextStyle: unfocusedTextStyle,
+                                  onSeekFocused: _seekToFocusedSubtitle,
+                                  onBrowseToIndex: _browseToIndex,
+                                );
+                              },
                             ),
-                            itemExtentBuilder: (index, _) =>
-                                _itemExtents[index],
-                            rowOffsets: _itemOffsets,
-                            itemCount: _windowLength,
-                            findChildIndexCallback: (key) {
-                              if (key is! ValueKey<int>) return null;
-                              final local = key.value - _windowStart;
-                              return local >= 0 && local < _windowLength
-                                  ? local
-                                  : null;
-                            },
-                            itemBuilder: (context, localIndex) {
-                              final index = _windowStart + localIndex;
-                              final cue = widget.cues[index];
-                              return _TimelineSubtitleRow(
-                                key: ValueKey<int>(index),
-                                index: index,
-                                text: cue.text,
-                                focusedIndexNotifier: _focusedIndexNotifier,
-                                isBrowsing: _isBrowsing,
-                                isLandscape: widget.isLandscape,
-                                textLeftInset: textLeftInset,
-                                textHorizontalPadding: _textHorizontalPadding,
-                                textVerticalPadding: _textVerticalPadding,
-                                focusedTextStyle: focusedTextStyle,
-                                unfocusedTextStyle: unfocusedTextStyle,
-                                onSeekFocused: _seekToFocusedSubtitle,
-                                onBrowseToIndex: _browseToIndex,
-                              );
-                            },
                           ),
                         ),
                       ),
                     ),
                   ),
                   if (_isBrowsing && widget.cues.isNotEmpty)
-                    ValueListenableBuilder<int>(
-                      valueListenable: _focusedIndexNotifier,
-                      builder: (context, focusedIndex, _) {
-                        if (focusedIndex < 0 ||
-                            focusedIndex >= widget.cues.length) {
-                          return const SizedBox.shrink();
-                        }
+                    Builder(
+                      builder: (context) {
                         const seekBarHeight = 44.0;
                         final seekBarTop = max(
                           0.0,
                           (_viewportHeight - seekBarHeight) / 2,
-                        );
-                        final cueTimeText = formatDurationCompact(
-                          widget.cues[focusedIndex].start,
                         );
                         final timeTextStyle = Theme.of(context)
                             .textTheme
@@ -970,163 +966,174 @@ class _TimelineSubtitleViewState extends State<TimelineSubtitleView> {
                           border: Border.fromBorderSide(pillBorderSide),
                           boxShadow: pillShadows,
                         );
+                        Widget buildCueTimeText() =>
+                            ValueListenableBuilder<int>(
+                              valueListenable: _focusedIndexNotifier,
+                              builder: (context, focusedIndex, _) {
+                                final safeIndex = focusedIndex.clamp(
+                                  0,
+                                  widget.cues.length - 1,
+                                );
+                                return Text(
+                                  formatDurationCompact(
+                                    widget.cues[safeIndex].start,
+                                  ),
+                                  style: timeTextStyle,
+                                );
+                              },
+                            );
                         return Positioned(
                           left: widget.isLandscape ? 12 : 6,
                           right: widget.isLandscape ? 12 : 4,
                           top: seekBarTop,
                           height: seekBarHeight,
-                          child: TweenAnimationBuilder<double>(
-                            tween: Tween<double>(begin: 0.0, end: 1.0),
-                            duration: MediaQuery.disableAnimationsOf(context)
-                                ? Duration.zero
-                                : const Duration(milliseconds: 160),
-                            curve: Curves.easeOutCubic,
-                            builder: (context, opacity, child) =>
-                                opacity >= 0.999
-                                ? child!
-                                : Opacity(opacity: opacity, child: child),
-                            child: Row(
-                              children: [
-                                if (widget.isLandscape)
-                                  const Spacer()
-                                else ...[
-                                  IgnorePointer(
-                                    child: Container(
-                                      padding: const EdgeInsets.symmetric(
-                                        horizontal: 6,
-                                        vertical: 3,
+                          child: RepaintBoundary(
+                            child: TweenAnimationBuilder<double>(
+                              tween: Tween<double>(begin: 0.0, end: 1.0),
+                              duration: MediaQuery.disableAnimationsOf(context)
+                                  ? Duration.zero
+                                  : const Duration(milliseconds: 160),
+                              curve: Curves.easeOutCubic,
+                              builder: (context, opacity, child) =>
+                                  opacity >= 0.999
+                                  ? child!
+                                  : Opacity(opacity: opacity, child: child),
+                              child: Row(
+                                children: [
+                                  if (widget.isLandscape)
+                                    const Spacer()
+                                  else ...[
+                                    IgnorePointer(
+                                      child: Container(
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 6,
+                                          vertical: 3,
+                                        ),
+                                        decoration: pillDecoration,
+                                        child: buildCueTimeText(),
                                       ),
-                                      decoration: pillDecoration,
-                                      child: Text(
-                                        cueTimeText,
-                                        style: timeTextStyle,
+                                    ),
+                                    const SizedBox(width: 3),
+                                  ],
+                                  SizedBox(
+                                    key: const ValueKey(
+                                      'subtitle_timeline_seek_dashes',
+                                    ),
+                                    width: widget.isLandscape ? 36 : 8,
+                                    child: IgnorePointer(
+                                      child: CustomPaint(
+                                        painter: _DashedLinePainter(
+                                          color: cs.primary.withValues(
+                                            alpha: isDark ? 0.6 : 0.45,
+                                          ),
+                                          fadeOutRight: !widget.isLandscape,
+                                        ),
                                       ),
                                     ),
                                   ),
-                                  const SizedBox(width: 3),
-                                ],
-                                SizedBox(
-                                  key: const ValueKey(
-                                    'subtitle_timeline_seek_dashes',
-                                  ),
-                                  width: widget.isLandscape ? 36 : 8,
-                                  child: IgnorePointer(
-                                    child: CustomPaint(
-                                      painter: _DashedLinePainter(
-                                        color: cs.primary.withValues(
-                                          alpha: isDark ? 0.6 : 0.45,
+                                  if (!widget.isLandscape) const Spacer(),
+                                  Tooltip(
+                                    message: i18n.tr('seek_to_subtitle'),
+                                    child: Semantics(
+                                      button: true,
+                                      label: i18n.tr('seek_to_subtitle'),
+                                      child: GestureDetector(
+                                        key: const ValueKey(
+                                          'subtitle_timeline_seek_button',
                                         ),
-                                        fadeOutRight: !widget.isLandscape,
-                                      ),
-                                    ),
-                                  ),
-                                ),
-                                if (!widget.isLandscape) const Spacer(),
-                                Tooltip(
-                                  message: i18n.tr('seek_to_subtitle'),
-                                  child: Semantics(
-                                    button: true,
-                                    label: i18n.tr('seek_to_subtitle'),
-                                    child: GestureDetector(
-                                      key: const ValueKey(
-                                        'subtitle_timeline_seek_button',
-                                      ),
-                                      behavior: HitTestBehavior.opaque,
-                                      onTap: _seekToFocusedSubtitle,
-                                      child: ConstrainedBox(
-                                        constraints: const BoxConstraints(
-                                          minWidth: 44,
-                                          minHeight: 44,
-                                        ),
-                                        child: Center(
-                                          child: DecoratedBox(
-                                            decoration: BoxDecoration(
-                                              borderRadius:
-                                                  BorderRadius.circular(999),
-                                              boxShadow: pillShadows,
-                                            ),
-                                            child: Material(
-                                              color: pillBackgroundColor,
-                                              shape: StadiumBorder(
-                                                side: pillBorderSide,
+                                        behavior: HitTestBehavior.opaque,
+                                        onTap: _seekToFocusedSubtitle,
+                                        child: ConstrainedBox(
+                                          constraints: const BoxConstraints(
+                                            minWidth: 44,
+                                            minHeight: 44,
+                                          ),
+                                          child: Center(
+                                            child: DecoratedBox(
+                                              decoration: BoxDecoration(
+                                                borderRadius:
+                                                    BorderRadius.circular(999),
+                                                boxShadow: pillShadows,
                                               ),
-                                              clipBehavior: Clip.antiAlias,
-                                              child: AppEntryInkWell(
-                                                key: const ValueKey(
-                                                  'subtitle_timeline_seek_pill',
+                                              child: Material(
+                                                color: pillBackgroundColor,
+                                                shape: StadiumBorder(
+                                                  side: pillBorderSide,
                                                 ),
-                                                customBorder:
-                                                    const StadiumBorder(),
-                                                onTap: _seekToFocusedSubtitle,
-                                                child: widget.isLandscape
-                                                    ? SizedBox(
-                                                        height: 32,
-                                                        child: Padding(
-                                                          padding:
-                                                              const EdgeInsets.only(
-                                                                left: 10,
-                                                                right: 4,
-                                                              ),
-                                                          child: Row(
-                                                            mainAxisSize:
-                                                                MainAxisSize
-                                                                    .min,
-                                                            children: [
-                                                              Text(
-                                                                cueTimeText,
-                                                                style:
-                                                                    timeTextStyle,
-                                                              ),
-                                                              const SizedBox(
-                                                                width: 6,
-                                                              ),
-                                                              Container(
-                                                                width: 24,
-                                                                height: 24,
-                                                                decoration: BoxDecoration(
-                                                                  shape: BoxShape
-                                                                      .circle,
-                                                                  color: cs
-                                                                      .primary,
+                                                clipBehavior: Clip.antiAlias,
+                                                child: AppEntryInkWell(
+                                                  key: const ValueKey(
+                                                    'subtitle_timeline_seek_pill',
+                                                  ),
+                                                  customBorder:
+                                                      const StadiumBorder(),
+                                                  onTap: _seekToFocusedSubtitle,
+                                                  child: widget.isLandscape
+                                                      ? SizedBox(
+                                                          height: 32,
+                                                          child: Padding(
+                                                            padding:
+                                                                const EdgeInsets.only(
+                                                                  left: 10,
+                                                                  right: 4,
                                                                 ),
-                                                                child: Icon(
-                                                                  Icons
-                                                                      .play_arrow_rounded,
-                                                                  color: cs
-                                                                      .onPrimary,
-                                                                  size: 16,
+                                                            child: Row(
+                                                              mainAxisSize:
+                                                                  MainAxisSize
+                                                                      .min,
+                                                              children: [
+                                                                buildCueTimeText(),
+                                                                const SizedBox(
+                                                                  width: 6,
                                                                 ),
-                                                              ),
-                                                            ],
+                                                                Container(
+                                                                  width: 24,
+                                                                  height: 24,
+                                                                  decoration: BoxDecoration(
+                                                                    shape: BoxShape
+                                                                        .circle,
+                                                                    color: cs
+                                                                        .primary,
+                                                                  ),
+                                                                  child: Icon(
+                                                                    Icons
+                                                                        .play_arrow_rounded,
+                                                                    color: cs
+                                                                        .onPrimary,
+                                                                    size: 16,
+                                                                  ),
+                                                                ),
+                                                              ],
+                                                            ),
                                                           ),
-                                                        ),
-                                                      )
-                                                    : SizedBox(
-                                                        width: 32,
-                                                        height: 32,
-                                                        child: Padding(
-                                                          padding:
-                                                              const EdgeInsets.all(
-                                                                3,
-                                                              ),
-                                                          child: DecoratedBox(
-                                                            decoration:
-                                                                BoxDecoration(
-                                                                  shape: BoxShape
-                                                                      .circle,
-                                                                  color: cs
-                                                                      .primary,
+                                                        )
+                                                      : SizedBox(
+                                                          width: 32,
+                                                          height: 32,
+                                                          child: Padding(
+                                                            padding:
+                                                                const EdgeInsets.all(
+                                                                  3,
                                                                 ),
-                                                            child: Icon(
-                                                              Icons
-                                                                  .play_arrow_rounded,
-                                                              color:
-                                                                  cs.onPrimary,
-                                                              size: 17,
+                                                            child: DecoratedBox(
+                                                              decoration:
+                                                                  BoxDecoration(
+                                                                    shape: BoxShape
+                                                                        .circle,
+                                                                    color: cs
+                                                                        .primary,
+                                                                  ),
+                                                              child: Icon(
+                                                                Icons
+                                                                    .play_arrow_rounded,
+                                                                color: cs
+                                                                    .onPrimary,
+                                                                size: 17,
+                                                              ),
                                                             ),
                                                           ),
                                                         ),
-                                                      ),
+                                                ),
                                               ),
                                             ),
                                           ),
@@ -1134,8 +1141,8 @@ class _TimelineSubtitleViewState extends State<TimelineSubtitleView> {
                                       ),
                                     ),
                                   ),
-                                ),
-                              ],
+                                ],
+                              ),
                             ),
                           ),
                         );

@@ -6567,87 +6567,91 @@ void main() {
     },
   );
 
-  testWidgets(
-    'folder card adds to playlist and plays temporarily from its compact actions',
-    (tester) async {
-      final fixture = AppRuntimeWidgetTestFixture(
-        coverArtworkCacheService: _NoCoverArtworkCacheService(),
-      );
-      addTearDown(fixture.dispose);
-      fixture.playback.detachCommandPort();
-      const root = '/library/compact-actions';
-      final tracks = [
-        for (var i = 0; i < 2; i++)
-          MusicTrack(
-            path: '$root/track$i.mp3',
-            displayName: 'Compact action track $i',
-            groupKey: root,
-            groupTitle: 'Compact actions',
-            groupSubtitle: '',
-            isSingle: false,
+  for (final displayMode in WorkLibraryDisplayMode.values) {
+    testWidgets(
+      'folder card adds to playlist and plays temporarily from its compact actions in $displayMode',
+      (tester) async {
+        setTestViewport(tester, const Size(400, 800));
+        final fixture = AppRuntimeWidgetTestFixture(
+          coverArtworkCacheService: _NoCoverArtworkCacheService(),
+        );
+        addTearDown(fixture.dispose);
+        fixture.playback.detachCommandPort();
+        const root = '/library/compact-actions';
+        final tracks = [
+          for (var i = 0; i < 2; i++)
+            MusicTrack(
+              path: '$root/track$i.mp3',
+              displayName: 'Compact action track $i',
+              groupKey: root,
+              groupTitle: 'Compact actions',
+              groupSubtitle: '',
+              isSingle: false,
+            ),
+        ];
+        fixture.library.addWatchedFolder(root, notify: false);
+        fixture.library.addTracks(tracks, persist: false);
+        fixture.libraryService.syncSlice(isInitialized: true, detailRevision: 0);
+        final folder = FolderNode('Compact actions', root)
+          ..addChildren(tracks.map(TrackNode.new));
+        Widget buildCard(bool selectionMode) => LibraryFolderNodeWidget(
+          folder: folder,
+          displayMode: displayMode,
+          initiallyExpanded: false,
+          searchQuery: '',
+          isSelectionMode: selectionMode,
+        );
+        await tester.pumpWidget(fixture.build(buildCard(false)));
+        await tester.pump(const Duration(milliseconds: 350));
+        final actionsFinder = find.byType(LibraryLikeCardActions);
+        final actions = tester.widget<LibraryLikeCardActions>(actionsFinder);
+        expect(actions.onAdd, isNotNull);
+        expect(actions.onPlay, isNotNull);
+        await tester.tap(
+          find.descendant(
+            of: actionsFinder,
+            matching: find.byTooltip(fixture.languageProvider.tr('play')),
           ),
-      ];
-      fixture.library.addWatchedFolder(root, notify: false);
-      fixture.library.addTracks(tracks, persist: false);
-      fixture.libraryService.syncSlice(isInitialized: true, detailRevision: 0);
-      final folder = FolderNode('Compact actions', root)
-        ..addChildren(tracks.map(TrackNode.new));
-      Widget buildCard(bool selectionMode) => LibraryFolderNodeWidget(
-        folder: folder,
-        initiallyExpanded: false,
-        searchQuery: '',
-        isSelectionMode: selectionMode,
-      );
-      await tester.pumpWidget(fixture.build(buildCard(false)));
-      await tester.pump(const Duration(milliseconds: 350));
-      final actionsFinder = find.byType(LibraryLikeCardActions);
-      final actions = tester.widget<LibraryLikeCardActions>(actionsFinder);
-      expect(actions.onAdd, isNotNull);
-      expect(actions.onPlay, isNotNull);
-      await tester.tap(
-        find.descendant(
-          of: actionsFinder,
-          matching: find.byTooltip(fixture.languageProvider.tr('play')),
-        ),
-      );
-      for (
-        var attempt = 0;
-        attempt < 50 && fixture.playback.activeSessions.isEmpty;
-        attempt++
-      ) {
-        await tester.runAsync(
-          () => Future<void>.delayed(const Duration(milliseconds: 10)),
+        );
+        for (
+          var attempt = 0;
+          attempt < 50 && fixture.playback.activeSessions.isEmpty;
+          attempt++
+        ) {
+          await tester.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 10)),
+          );
+          await tester.pump();
+        }
+        final temporary = fixture.playback.activeSessions.single;
+        expect(temporary.isTemporary, isTrue);
+        expect(temporary.customQueueTracks, hasLength(tracks.length));
+        expect(find.byType(WorkDetailPage), findsNothing);
+        await tester.tap(
+          find.descendant(
+            of: actionsFinder,
+            matching: find.byTooltip(fixture.languageProvider.tr('add')),
+          ),
         );
         await tester.pump();
-      }
-      final temporary = fixture.playback.activeSessions.single;
-      expect(temporary.isTemporary, isTrue);
-      expect(temporary.customQueueTracks, hasLength(tracks.length));
-      expect(find.byType(WorkDetailPage), findsNothing);
-      await tester.tap(
-        find.descendant(
-          of: actionsFinder,
-          matching: find.byTooltip(fixture.languageProvider.tr('add')),
-        ),
-      );
-      await tester.pump();
-      expect(fixture.playback.activeSessions, hasLength(2));
-      expect(
-        fixture.playback.activeSessions.where(
-          (session) => !session.isTemporary,
-        ),
-        hasLength(1),
-      );
-      expect(fixture.playback.activeSessions.contains(temporary), isTrue);
-      await tester.pumpWidget(fixture.build(buildCard(true)));
-      await tester.pump(const Duration(milliseconds: 350));
-      final disabled = tester.widget<LibraryLikeCardActions>(actionsFinder);
-      expect(disabled.onAdd, isNull);
-      expect(disabled.onPlay, isNull);
-      await finishLibraryTest(tester, fixture);
-    },
-    variant: kBothPlatforms,
-  );
+        expect(fixture.playback.activeSessions, hasLength(2));
+        expect(
+          fixture.playback.activeSessions.where(
+            (session) => !session.isTemporary,
+          ),
+          hasLength(1),
+        );
+        expect(fixture.playback.activeSessions.contains(temporary), isTrue);
+        await tester.pumpWidget(fixture.build(buildCard(true)));
+        await tester.pump(const Duration(milliseconds: 350));
+        final disabled = tester.widget<LibraryLikeCardActions>(actionsFinder);
+        expect(disabled.onAdd, isNull);
+        expect(disabled.onPlay, isNull);
+        await finishLibraryTest(tester, fixture);
+      },
+      variant: kBothPlatforms,
+    );
+  }
 
   testWidgets(
     'root folder card tap opens WorkDetailPage and does not expand folder tree inline',

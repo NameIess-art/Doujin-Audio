@@ -374,6 +374,7 @@ internal fun isSupportedNativePlaybackMethod(method: String): Boolean = method i
     NativePlaybackMethods.SET_STOP_AFTER_CURRENT_TRACK,
     NativePlaybackMethods.SET_REPEAT_ONE,
     NativePlaybackMethods.UPDATE_QUEUE,
+    NativePlaybackMethods.UPDATE_ARTWORK,
     NativePlaybackMethods.SET_AUDIO_EFFECTS,
     NativePlaybackMethods.REMOVE_SESSION,
     NativePlaybackMethods.PAUSE_ALL,
@@ -589,6 +590,18 @@ internal fun parsePlaybackCommand(call: MethodCall): ParsedPlaybackCommand {
             ParsedPlaybackCommand(dispatchAsync = { service, complete ->
                 service.updateQueueAsync(queue, complete)
             }) { service -> service.updateQueue(queue) }
+        }
+        NativePlaybackMethods.UPDATE_ARTWORK -> {
+            val sessionId = arguments.requiredString("sessionId")
+            val path = arguments.requiredString("path")
+            val artUri = arguments.requiredNullableString("artUri")
+                ?.trim()
+                ?.takeIf(String::isNotEmpty)
+                ?.also(::requireSupportedUri)
+            ParsedPlaybackCommand(
+                sessionId = sessionId,
+                dispatchInactive = { channelSuccess(null) }
+            ) { service -> service.updateArtwork(sessionId, path, artUri) }
         }
         NativePlaybackMethods.SET_AUDIO_EFFECTS -> {
             val sessionId = arguments.requiredString("sessionId")

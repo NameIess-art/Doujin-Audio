@@ -191,6 +191,12 @@ class NativePlaybackRepository {
     shuffle: shuffle,
   );
 
+  Future<NativeResult<void>> updateArtwork(
+    String sessionId, {
+    required String path,
+    Uri? artUri,
+  }) => _bridge.updateArtwork(sessionId, path: path, artUri: artUri);
+
   Future<NativeResult<NativePlaybackSnapshot>> setFadeMultiplier(
     String sessionId,
     double multiplier,

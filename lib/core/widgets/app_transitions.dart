@@ -47,6 +47,7 @@ class AppDeferredFade extends StatefulWidget {
     this.waitFor,
     this.beginScale = 1,
     this.scaleCurve,
+    this.animateInitial = false,
   });
 
   final bool visible;
@@ -57,6 +58,7 @@ class AppDeferredFade extends StatefulWidget {
   final Animation<double>? waitFor;
   final double beginScale;
   final Curve? scaleCurve;
+  final bool animateInitial;
 
   @override
   State<AppDeferredFade> createState() => _AppDeferredFadeState();
@@ -107,7 +109,10 @@ class _AppDeferredFadeState extends State<AppDeferredFade>
   @override
   void initState() {
     super.initState();
-    _visible = widget.visible && widget.waitFor?.isAnimating != true;
+    _visible =
+        !widget.animateInitial &&
+        widget.visible &&
+        widget.waitFor?.isAnimating != true;
     _retained = _visible;
     widget.waitFor?.addStatusListener(_handleMotionStatus);
   }
@@ -124,6 +129,19 @@ class _AppDeferredFadeState extends State<AppDeferredFade>
       _visible = widget.visible;
       _retained = _visible;
       _controller?.value = _visible ? 1 : 0;
+    } else if (widget.animateInitial && widget.visible && !_visible) {
+      if (widget.showDelay > Duration.zero && _timer == null) {
+        _delayComplete = false;
+        _timer = Timer(widget.showDelay, () {
+          _delayComplete = true;
+          _updateWhenReady();
+        });
+      } else if (widget.waitFor?.isAnimating != true) {
+        final controller = _ensureController(initialValue: 0);
+        _visible = true;
+        _retained = true;
+        controller.forward();
+      }
     }
   }
 
@@ -331,11 +349,11 @@ class _AppNavigationInputLockState extends State<AppNavigationInputLock> {
 // Headers keep their layout and inherited state inside the page. Only their
 // painting moves above the navigator's sliding page backgrounds.
 class AppPageTransitionHost extends SingleChildRenderObjectWidget {
-  const AppPageTransitionHost({
+  AppPageTransitionHost({
     super.key,
-    required super.child,
+    required Widget child,
     this.enabled = true,
-  });
+  }) : super(child: _PageTransitionHostChildBoundary(child: child));
 
   final bool enabled;
 
@@ -349,11 +367,30 @@ class AppPageTransitionHost extends SingleChildRenderObjectWidget {
   }
 }
 
+// Isolates the navigator / tab-stack child into its own composited layer so
+// header animation ticks on _RenderPageTransitionHost reuse that layer in O(1)
+// instead of repainting the entire page subtree on every frame.
+class _PageTransitionHostChildBoundary extends SingleChildRenderObjectWidget {
+  const _PageTransitionHostChildBoundary({required super.child});
+
+  @override
+  RenderObject createRenderObject(BuildContext context) =>
+      _RenderPageTransitionHostChildBoundary();
+}
+
+class _RenderPageTransitionHostChildBoundary extends RenderProxyBox {
+  @override
+  bool get isRepaintBoundary => true;
+}
+
 class _RenderPageTransitionHost extends RenderProxyBox {
   _RenderPageTransitionHost(this._enabled);
 
   final Set<_RenderPageHeader> headers = {};
   bool _enabled;
+
+  @override
+  bool get isRepaintBoundary => true;
 
   bool get enabled => _enabled;
   set enabled(bool value) {
@@ -365,25 +402,29 @@ class _RenderPageTransitionHost extends RenderProxyBox {
     markNeedsPaint();
   }
 
+  // Paths are stored from leaf (header) to root (this) so single-header frames
+  // avoid reversing or copying the list.
   int _comparePaintOrder(
     List<RenderObject> firstPath,
     List<RenderObject> secondPath,
   ) {
-    var index = 0;
-    while (index < firstPath.length &&
-        index < secondPath.length &&
-        firstPath[index] == secondPath[index]) {
-      index++;
+    var firstIndex = firstPath.length - 1;
+    var secondIndex = secondPath.length - 1;
+    while (firstIndex >= 0 &&
+        secondIndex >= 0 &&
+        firstPath[firstIndex] == secondPath[secondIndex]) {
+      firstIndex--;
+      secondIndex--;
     }
-    if (index == firstPath.length || index == secondPath.length) {
+    if (firstIndex < 0 || secondIndex < 0) {
       return firstPath.length.compareTo(secondPath.length);
     }
     var order = 0;
-    firstPath[index - 1].visitChildren((sibling) {
+    firstPath[firstIndex + 1].visitChildren((sibling) {
       if (order != 0) return;
-      if (identical(sibling, firstPath[index])) {
+      if (identical(sibling, firstPath[firstIndex])) {
         order = -1;
-      } else if (identical(sibling, secondPath[index])) {
+      } else if (identical(sibling, secondPath[secondIndex])) {
         order = 1;
       }
     });
@@ -446,11 +487,7 @@ class _RenderPageTransitionHost extends RenderProxyBox {
       }
       header.updateAncestorAnimations(observed: animations);
       path.add(this);
-      visibleHeaders.add((
-        header: header,
-        path: path.reversed.toList(growable: false),
-        opacity: opacity,
-      ));
+      visibleHeaders.add((header: header, path: path, opacity: opacity));
     }
     // Cached tabs can reverse their Stack order without mounting new headers.
     // Sort only visible headers and reuse the ancestry collected above for
@@ -563,6 +600,10 @@ class _RenderPageHeader extends RenderProxyBox {
       ) {
         if (ancestor is RenderAnimatedOpacity) animations.add(ancestor.opacity);
       }
+    }
+    if (_ancestorAnimations.length == animations.length &&
+        _ancestorAnimations.containsAll(animations)) {
+      return;
     }
     for (final animation in _ancestorAnimations.difference(animations)) {
       animation.removeListener(host.markNeedsPaint);
@@ -1066,6 +1107,299 @@ final Expando<AppPreparedPageRoute<dynamic>> _nonSlidingCoverRoute =
 final Expando<AppPreparedPageRoute<dynamic>> _slidingCoverRoute =
     Expando<AppPreparedPageRoute<dynamic>>();
 
+/// Translates its child directly on a composited [TransformLayer] so page and
+/// tab slide ticks skip widget builds, layout, and child repaints.
+class AppSlideTransition extends SingleChildRenderObjectWidget {
+  const AppSlideTransition({
+    super.key,
+    required this.position,
+    this.transformHitTests = true,
+    this.textDirection,
+    super.child,
+  });
+
+  final Animation<Offset> position;
+  final bool transformHitTests;
+  final TextDirection? textDirection;
+
+  @override
+  RenderObject createRenderObject(BuildContext context) =>
+      _RenderAppSlideTransition(
+        position: position,
+        transformHitTests: transformHitTests,
+        textDirection: textDirection,
+      );
+
+  @override
+  void updateRenderObject(BuildContext context, RenderObject renderObject) {
+    (renderObject as _RenderAppSlideTransition)
+      ..position = position
+      ..transformHitTests = transformHitTests
+      ..textDirection = textDirection;
+  }
+}
+
+// Internal composited translation scaled by an explicit viewport width (used
+// for covered-page parallax and stationary unseparated headers).
+class _CompositedOffsetTransition extends SingleChildRenderObjectWidget {
+  const _CompositedOffsetTransition({
+    required this.position,
+    required this.referenceWidth,
+    this.transformHitTests = true,
+    super.child,
+  });
+
+  final Animation<Offset> position;
+  final double referenceWidth;
+  final bool transformHitTests;
+
+  @override
+  RenderObject createRenderObject(BuildContext context) =>
+      _RenderAppSlideTransition(
+        position: position,
+        referenceWidth: referenceWidth,
+        transformHitTests: transformHitTests,
+      );
+
+  @override
+  void updateRenderObject(
+    BuildContext context,
+    covariant _RenderAppSlideTransition renderObject,
+  ) {
+    renderObject
+      ..position = position
+      ..referenceWidth = referenceWidth
+      ..transformHitTests = transformHitTests;
+  }
+}
+
+class _RenderAppSlideTransition extends RenderProxyBox {
+  _RenderAppSlideTransition({
+    required Animation<Offset> position,
+    double? referenceWidth,
+    bool transformHitTests = true,
+    TextDirection? textDirection,
+  }) : _position = position,
+       _referenceWidth = referenceWidth,
+       _transformHitTests = transformHitTests,
+       _textDirection = textDirection;
+
+  Animation<Offset> _position;
+  double? _referenceWidth;
+  bool _transformHitTests;
+  TextDirection? _textDirection;
+  Offset _lastTranslation = Offset.zero;
+
+  set position(Animation<Offset> value) {
+    if (identical(_position, value)) return;
+    if (attached) _position.removeListener(_handlePositionChanged);
+    _position = value;
+    if (attached) _position.addListener(_handlePositionChanged);
+    _handlePositionChanged();
+  }
+
+  set referenceWidth(double? value) {
+    if (_referenceWidth == value) return;
+    _referenceWidth = value;
+    _handlePositionChanged();
+  }
+
+  set transformHitTests(bool value) {
+    _transformHitTests = value;
+  }
+
+  set textDirection(TextDirection? value) {
+    if (_textDirection == value) return;
+    _textDirection = value;
+    _handlePositionChanged();
+  }
+
+  Offset get _resolvedPixelOffset {
+    if (!hasSize) return Offset.zero;
+    final offset = _position.value;
+    final dx = _textDirection == TextDirection.rtl ? -offset.dx : offset.dx;
+    final width = _referenceWidth ?? size.width;
+    return Offset(dx * width, offset.dy * size.height);
+  }
+
+  void _handlePositionChanged() {
+    if (!hasSize) return;
+    if (_resolvedPixelOffset == _lastTranslation) return;
+    markNeedsCompositedLayerUpdate();
+  }
+
+  @override
+  bool get isRepaintBoundary => true;
+
+  @override
+  void attach(PipelineOwner owner) {
+    super.attach(owner);
+    _position.addListener(_handlePositionChanged);
+  }
+
+  @override
+  void detach() {
+    _position.removeListener(_handlePositionChanged);
+    super.detach();
+  }
+
+  @override
+  void performLayout() {
+    super.performLayout();
+    if (_resolvedPixelOffset != _lastTranslation) {
+      markNeedsCompositedLayerUpdate();
+    }
+  }
+
+  @override
+  TransformLayer updateCompositedLayer({
+    required covariant TransformLayer? oldLayer,
+  }) {
+    final translation = _resolvedPixelOffset;
+    _lastTranslation = translation;
+    final TransformLayer updatedLayer = oldLayer ?? TransformLayer();
+    updatedLayer.transform = Matrix4.translationValues(
+      translation.dx,
+      translation.dy,
+      0.0,
+    );
+    return updatedLayer;
+  }
+
+  @override
+  void applyPaintTransform(RenderObject child, Matrix4 transform) {
+    if (!hasSize) return;
+    final offset = _resolvedPixelOffset;
+    if (offset != Offset.zero) {
+      transform.translateByDouble(offset.dx, offset.dy, 0.0, 1.0);
+    }
+  }
+
+  @override
+  bool hitTestChildren(BoxHitTestResult result, {required Offset position}) {
+    if (child == null) return false;
+    if (!_transformHitTests || !hasSize) {
+      return super.hitTestChildren(result, position: position);
+    }
+    final offset = _resolvedPixelOffset;
+    if (offset == Offset.zero) {
+      return super.hitTestChildren(result, position: position);
+    }
+    return result.addWithPaintOffset(
+      offset: offset,
+      position: position,
+      hitTest: (BoxHitTestResult result, Offset transformed) =>
+          child!.hitTest(result, position: transformed),
+    );
+  }
+}
+
+class _NegatedOffsetSumAnimation extends Animation<Offset> {
+  _NegatedOffsetSumAnimation({this.primary, this.secondary});
+
+  final Animation<Offset>? primary;
+  final Animation<Offset>? secondary;
+
+  @override
+  void addListener(VoidCallback listener) {
+    primary?.addListener(listener);
+    secondary?.addListener(listener);
+  }
+
+  @override
+  void removeListener(VoidCallback listener) {
+    primary?.removeListener(listener);
+    secondary?.removeListener(listener);
+  }
+
+  @override
+  void addStatusListener(AnimationStatusListener listener) {
+    primary?.addStatusListener(listener);
+    secondary?.addStatusListener(listener);
+  }
+
+  @override
+  void removeStatusListener(AnimationStatusListener listener) {
+    primary?.removeStatusListener(listener);
+    secondary?.removeStatusListener(listener);
+  }
+
+  @override
+  AnimationStatus get status =>
+      primary?.status ?? secondary?.status ?? AnimationStatus.dismissed;
+
+  @override
+  Offset get value {
+    final dx = (primary?.value.dx ?? 0.0) + (secondary?.value.dx ?? 0.0);
+    return Offset(-dx, 0.0);
+  }
+}
+
+class _SlidingCoverChromePainter extends CustomPainter {
+  _SlidingCoverChromePainter({
+    required this.scrimOpacity,
+    required this.shadowOpacity,
+    required Listenable repaint,
+  }) : super(repaint: repaint);
+
+  static const double _shadowWidth = 18.0;
+
+  final Animation<double> scrimOpacity;
+  final Animation<double> shadowOpacity;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (size.isEmpty) return;
+    final scrimT = scrimOpacity.value.clamp(0.0, 1.0);
+    final shadowT = shadowOpacity.value.clamp(0.0, 1.0);
+    if ((scrimT <= 0.0 && shadowT <= 0.0) ||
+        (scrimT >= 1.0 && shadowT >= 1.0)) {
+      return;
+    }
+    if (scrimT > 0.0) {
+      final scrimAlpha = (0x21 * scrimT).round();
+      if (scrimAlpha > 0) {
+        canvas.drawRect(
+          Offset.zero & size,
+          Paint()..color = Color.fromARGB(scrimAlpha, 0, 0, 0),
+        );
+      }
+    }
+    if (shadowT > 0.0) {
+      final midAlpha = (0x08 * shadowT).round();
+      final edgeAlpha = (0x22 * shadowT).round();
+      if (edgeAlpha > 0) {
+        final shadowLeft = size.width - _shadowWidth;
+        final shadowRect = Rect.fromLTWH(
+          shadowLeft,
+          0.0,
+          _shadowWidth,
+          size.height,
+        );
+        canvas.drawRect(
+          shadowRect,
+          Paint()
+            ..shader = ui.Gradient.linear(
+              Offset(shadowLeft, 0.0),
+              Offset(size.width, 0.0),
+              <Color>[
+                const Color(0x00000000),
+                Color.fromARGB(midAlpha, 0, 0, 0),
+                Color.fromARGB(edgeAlpha, 0, 0, 0),
+              ],
+              const <double>[0.0, 0.55, 1.0],
+            ),
+        );
+      }
+    }
+  }
+
+  @override
+  bool shouldRepaint(_SlidingCoverChromePainter oldDelegate) =>
+      oldDelegate.scrimOpacity != scrimOpacity ||
+      oldDelegate.shadowOpacity != shadowOpacity;
+}
+
 class _CoveringPageTransitionState extends State<_CoveringPageTransition> {
   CurvedAnimation? _motion;
   CurvedAnimation? _secondaryMotion;
@@ -1075,7 +1409,10 @@ class _CoveringPageTransitionState extends State<_CoveringPageTransition> {
   final _headerViewport = GlobalKey();
   late Animation<Offset> _position;
   late Animation<Offset> _secondaryPosition;
-  late Listenable _headerPositionListenable;
+  late Animation<Offset> _negatedPrimaryPosition;
+  late Animation<Offset> _negatedSecondaryPosition;
+  late Animation<Offset> _negatedBothPositions;
+  late Listenable _chromeRepaintListenable;
   late Animation<double> _opacity;
   late Animation<double> _coveredOpacity;
   late Animation<double> _combinedHeaderOpacity;
@@ -1129,9 +1466,17 @@ class _CoveringPageTransitionState extends State<_CoveringPageTransition> {
         end: const Offset(-_kCoveredParallaxFraction, 0),
       ),
     );
-    _headerPositionListenable = Listenable.merge([
-      _position,
-      _secondaryPosition,
+    _negatedPrimaryPosition = _NegatedOffsetSumAnimation(primary: _position);
+    _negatedSecondaryPosition = _NegatedOffsetSumAnimation(
+      secondary: _secondaryPosition,
+    );
+    _negatedBothPositions = _NegatedOffsetSumAnimation(
+      primary: _position,
+      secondary: _secondaryPosition,
+    );
+    _chromeRepaintListenable = Listenable.merge([
+      _slideProgress,
+      widget.animation,
     ]);
     _updateAnimations();
     _interactive = _isInteractive;
@@ -1189,6 +1534,10 @@ class _CoveringPageTransitionState extends State<_CoveringPageTransition> {
     );
     _syncSlideProgress();
     _opacity = widget.animation.drive(CurveTween(curve: kAppFadeCurve));
+    _chromeRepaintListenable = Listenable.merge([
+      _slideProgress,
+      widget.animation,
+    ]);
     _updateHeaderAnimation();
   }
 
@@ -1325,35 +1674,17 @@ class _CoveringPageTransitionState extends State<_CoveringPageTransition> {
             bottom: 0,
             width: viewportWidth,
             child: IgnorePointer(
-              child: FadeTransition(
-                opacity: _slideProgress,
-                child: const ColoredBox(color: Color(0x21000000)),
-              ),
-            ),
-          ),
-        Positioned(
-          left: -18,
-          top: 0,
-          bottom: 0,
-          width: 18,
-          child: IgnorePointer(
-            child: FadeTransition(
-              opacity: widget.animation,
-              child: const DecoratedBox(
-                decoration: BoxDecoration(
-                  gradient: LinearGradient(
-                    colors: [
-                      Color(0x00000000),
-                      Color(0x08000000),
-                      Color(0x22000000),
-                    ],
-                    stops: [0.0, 0.55, 1.0],
+              child: RepaintBoundary(
+                child: CustomPaint(
+                  painter: _SlidingCoverChromePainter(
+                    scrimOpacity: _slideProgress,
+                    shadowOpacity: widget.animation,
+                    repaint: _chromeRepaintListenable,
                   ),
                 ),
               ),
             ),
           ),
-        ),
         child,
       ],
     );
@@ -1361,16 +1692,11 @@ class _CoveringPageTransitionState extends State<_CoveringPageTransition> {
 
   Widget _wrapSecondaryParallax(double viewportWidth, Widget child) {
     if (viewportWidth <= 0) return child;
-    return AnimatedBuilder(
-      animation: _secondaryPosition,
+    return _CompositedOffsetTransition(
+      position: _secondaryPosition,
+      referenceWidth: viewportWidth,
+      transformHitTests: false,
       child: child,
-      builder: (context, inner) {
-        return Transform.translate(
-          offset: Offset(viewportWidth * _secondaryPosition.value.dx, 0),
-          transformHitTests: false,
-          child: inner,
-        );
-      },
     );
   }
 
@@ -1407,15 +1733,15 @@ class _CoveringPageTransitionState extends State<_CoveringPageTransition> {
         if (!widget.slide) {
           return FadeTransition(opacity: _opacity, child: parallaxBody);
         }
-        return SlideTransition(
+        return AppSlideTransition(
           position: _position,
           child: _wrapSlidingCoverChrome(constraints.maxWidth, parallaxBody),
         );
       },
       headerBuilder: (context, header) {
+        final primarySlides = animatePage && widget.slide;
         final needsSlideOffset =
-            !widget.separateHeader &&
-            ((animatePage && widget.slide) || parallaxEnabled);
+            !widget.separateHeader && (primarySlides || parallaxEnabled);
         final boundaryHeader = RepaintBoundary(child: header);
         final Widget fadedHeader;
         if (!animatePage || (!widget.slide && !widget.separateHeader)) {
@@ -1435,22 +1761,15 @@ class _CoveringPageTransitionState extends State<_CoveringPageTransition> {
         }
         // Unseparated pages slide as a whole; keep their header in place
         // while its own opacity follows the route instead of the body.
-        return AnimatedBuilder(
-          animation: _headerPositionListenable,
+        final counterPosition = primarySlides && parallaxEnabled
+            ? _negatedBothPositions
+            : primarySlides
+            ? _negatedPrimaryPosition
+            : _negatedSecondaryPosition;
+        return _CompositedOffsetTransition(
+          position: counterPosition,
+          referenceWidth: constraints.maxWidth,
           child: fadedHeader,
-          builder: (context, child) {
-            final primaryDx = animatePage && widget.slide
-                ? _position.value.dx
-                : 0.0;
-            final secondaryDx = parallaxEnabled
-                ? _secondaryPosition.value.dx
-                : 0.0;
-            final totalDx = primaryDx + secondaryDx;
-            return Transform.translate(
-              offset: Offset(-constraints.maxWidth * totalDx, 0),
-              child: child,
-            );
-          },
         );
       },
       child: ValueListenableBuilder<Widget>(
@@ -1467,7 +1786,7 @@ class _CoveringPageTransitionState extends State<_CoveringPageTransition> {
         : RepaintBoundary(child: page);
     if (!animatePage) return parallaxPage;
     return widget.slide
-        ? SlideTransition(
+        ? AppSlideTransition(
             position: _position,
             child: _wrapSlidingCoverChrome(constraints.maxWidth, parallaxPage),
           )
@@ -2534,7 +2853,7 @@ class _AppFadeTransitionState extends State<_AppFadeTransition> {
         : ScaleTransition(
             scale: _scale!,
             alignment: widget.alignment,
-            child: widget.child,
+            child: RepaintBoundary(child: widget.child),
           ),
   );
 }
@@ -2613,6 +2932,8 @@ class _AppFadeThroughIndexedStackState extends State<AppFadeThroughIndexedStack>
   late List<GlobalKey> _pageKeys;
   final Object _transitionInteraction = Object();
   final _headerViewport = GlobalKey();
+  Listenable? _cachedParentHeaderAnimation;
+  Listenable? _cachedMergedHeaderAnimation;
   final Set<int> _preparedPages = {};
   BoxConstraints? _preparedConstraints;
   int? _pendingIndex;
@@ -3380,7 +3701,7 @@ class _AppFadeThroughIndexedStackState extends State<AppFadeThroughIndexedStack>
     if (!widget.separateHeader) {
       return KeyedSubtree(
         key: key,
-        child: SlideTransition(
+        child: AppSlideTransition(
           position: position,
           child: RepaintBoundary(key: _pageKeys[index], child: page),
         ),
@@ -3388,13 +3709,20 @@ class _AppFadeThroughIndexedStackState extends State<AppFadeThroughIndexedStack>
     }
     final parentMotion = context
         .dependOnInheritedWidgetOfExactType<_AppPageMotionScope>();
+    final parentHeaderAnimation = parentMotion?.headerAnimation;
+    final headerAnimation = parentHeaderAnimation == null
+        ? _controller
+        : identical(_cachedParentHeaderAnimation, parentHeaderAnimation) &&
+              _cachedMergedHeaderAnimation != null
+        ? _cachedMergedHeaderAnimation!
+        : (_cachedMergedHeaderAnimation = Listenable.merge([
+            _controller,
+            _cachedParentHeaderAnimation = parentHeaderAnimation,
+          ]));
     return KeyedSubtree(
       key: key,
       child: _AppPageMotionScope(
-        headerAnimation: Listenable.merge([
-          _controller,
-          parentMotion?.headerAnimation,
-        ]),
+        headerAnimation: headerAnimation,
         headerViewport: parentMotion?.headerViewport ?? _headerViewport,
         configuration: (
           animation,
@@ -3406,7 +3734,7 @@ class _AppFadeThroughIndexedStackState extends State<AppFadeThroughIndexedStack>
           parentMotion?.configuration,
         ),
         contentBuilder: (context, content) {
-          final animated = SlideTransition(
+          final animated = AppSlideTransition(
             position: position,
             child: ColoredBox(
               color: Theme.of(context).colorScheme.surface,

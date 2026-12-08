@@ -19,7 +19,7 @@ import 'support/app_runtime_test_fixture.dart';
 
 void main() {
   testWidgets(
-    'browse prefetch follows the idle viewport and reverses direction',
+    'prepared browse prefetch warms 24 ahead of an idle viewport and reverses direction',
     (tester) async {
       final fixture = AppRuntimeWidgetTestFixture();
       final covers = LibraryCoverUiController(library: fixture.library);
@@ -49,6 +49,7 @@ void main() {
                     topPadding: 0,
                     rowExtent: 100,
                     cacheWidth: 128,
+                    preparedThumbnails: true,
                     coverAt: (index) {
                       requests.add(index);
                       return Future<String?>.value();
@@ -69,13 +70,13 @@ void main() {
       );
       expect(requests, isEmpty);
       await tester.pump(const Duration(milliseconds: 160));
-      expect(requests, [3, 4, 5]);
+      expect(requests, List.generate(24, (index) => 3 + index));
       requests.clear();
       scroll.jumpTo(600);
       await tester.pump(const Duration(milliseconds: 159));
       expect(requests, isEmpty);
       await tester.pump(const Duration(milliseconds: 1));
-      expect(requests, [9, 10, 11]);
+      expect(requests, List.generate(24, (index) => 9 + index));
       requests.clear();
       scroll.jumpTo(300);
       await tester.pump(const Duration(milliseconds: 160));
@@ -87,7 +88,7 @@ void main() {
   );
 
   testWidgets(
-    'slow browse prefetch drops old candidates and caps the next viewport at 24',
+    'slow prepared prefetch drops old candidates and caps wide viewports at 48',
     (tester) async {
       final fixture = AppRuntimeWidgetTestFixture();
       final covers = LibraryCoverUiController(library: fixture.library);
@@ -119,6 +120,7 @@ void main() {
                     topPadding: 0,
                     rowExtent: 100,
                     cacheWidth: 128,
+                    preparedThumbnails: true,
                     coverAt: (index) {
                       requests.add(index);
                       return requests.length == 1
@@ -148,7 +150,7 @@ void main() {
       await tester.pump(const Duration(milliseconds: 160));
       expect(
         requests.skip(1).toList(),
-        List.generate(24, (index) => 90 + index),
+        List.generate(48, (index) => 90 + index),
       );
       requests.clear();
       scroll.jumpTo(900);

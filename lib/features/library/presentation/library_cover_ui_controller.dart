@@ -7,6 +7,7 @@ import 'package:flutter/widgets.dart';
 import '../../../core/media/music_track.dart';
 import '../../../core/media/path_matcher.dart';
 import '../../../core/logging/app_log_service.dart';
+import '../../../core/ui/cover_image_retention.dart';
 import '../../../core/ui/warmup_scheduler.dart';
 import '../../../core/widgets/async_cover_image.dart';
 import '../application/library_facade.dart';
@@ -51,6 +52,7 @@ final class LibraryCoverUiController {
     required double rowExtent,
     List<double>? rowOffsets,
     required int cacheWidth,
+    bool preparedThumbnails = false,
     required Future<String?>? Function(int index) coverAt,
     required bool Function() isActive,
   }) {
@@ -65,6 +67,7 @@ final class LibraryCoverUiController {
         request.columnCount != columnCount ||
         request.rowExtent != rowExtent ||
         request.cacheWidth != cacheWidth ||
+        request.preparedThumbnails != preparedThumbnails ||
         request.topPadding != topPadding ||
         !identical(request.rowOffsets, rowOffsets);
     request
@@ -77,6 +80,7 @@ final class LibraryCoverUiController {
       ..rowExtent = rowExtent
       ..rowOffsets = rowOffsets
       ..cacheWidth = cacheWidth
+      ..preparedThumbnails = preparedThumbnails
       ..coverAt = coverAt
       ..isActive = isActive;
     if (changed) _invalidateBrowsePrefetch(request);
@@ -203,7 +207,10 @@ final class LibraryCoverUiController {
     final start = request.direction > 0
         ? (last + 1) * request.columnCount
         : first * request.columnCount - 1;
-    final count = (rowsAhead * request.columnCount).clamp(0, 24);
+    final visibleCount = rowsAhead * request.columnCount;
+    final count = request.preparedThumbnails
+        ? (visibleCount * 3).clamp(24, 48)
+        : visibleCount.clamp(0, 24);
     const configuration = ImageConfiguration.empty;
     final cacheWidth = request.cacheWidth;
     final coverAt = request.coverAt;
@@ -218,12 +225,14 @@ final class LibraryCoverUiController {
           final path = await future;
           if (!isCurrent()) break;
           if (path == null || path.isEmpty) continue;
+          final provider = resizeFileImageIfNeeded(
+            path: path,
+            cacheWidth: cacheWidth,
+            useDefaultCacheWidth: false,
+          );
+          if (retainedCoverImageFor(provider)?.isAdequate == true) continue;
           await warmBrowseThumbnail(
-            resizeFileImageIfNeeded(
-              path: path,
-              cacheWidth: cacheWidth,
-              useDefaultCacheWidth: false,
-            ),
+            provider,
             configuration,
             isActive: isCurrent,
           );
@@ -590,6 +599,7 @@ final class _BrowseCoverPrefetch {
   double rowExtent = 1;
   List<double>? rowOffsets;
   int cacheWidth = 0;
+  bool preparedThumbnails = false;
   late Future<String?>? Function(int) coverAt;
   late bool Function() isActive;
   ScrollPosition? position;

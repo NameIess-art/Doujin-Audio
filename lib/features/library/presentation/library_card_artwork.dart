@@ -117,6 +117,7 @@ Widget _buildPreparedCoverThumbnail({
     borderColor: borderColor,
     child: LocalCoverImage(
       browseThumbnail: true,
+      loadDuringFastScroll: true,
       path: prepared.thumbnailPath,
       cacheWidth: coverThumbnailCacheWidth(
         logicalWidth: width,

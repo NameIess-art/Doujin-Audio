@@ -570,6 +570,7 @@ class LocalCoverImage extends StatelessWidget {
     this.cacheHeight,
     this.useDefaultCacheWidth = true,
     this.browseThumbnail = false,
+    this.loadDuringFastScroll = false,
     this.deferLoadDuringInteraction = false,
     this.fit,
     this.alignment = Alignment.center,
@@ -585,6 +586,9 @@ class LocalCoverImage extends StatelessWidget {
   final int? cacheHeight;
   final bool useDefaultCacheWidth;
   final bool browseThumbnail;
+
+  /// Admit visible thumbnails through the decode budget during a fast scroll.
+  final bool loadDuringFastScroll;
   final bool deferLoadDuringInteraction;
   final BoxFit? fit;
   final AlignmentGeometry alignment;
@@ -611,6 +615,7 @@ class LocalCoverImage extends StatelessWidget {
       cacheHeight: cacheHeight,
       useDefaultCacheWidth: useDefaultCacheWidth,
       browseThumbnail: browseThumbnail,
+      loadDuringFastScroll: loadDuringFastScroll,
       deferLoadDuringInteraction: deferLoadDuringInteraction,
       fit: fit,
       alignment: alignment,
@@ -854,6 +859,7 @@ class RetryingFileImage extends StatelessWidget {
     this.colorBlendMode,
     this.useDefaultCacheWidth = true,
     this.browseThumbnail = false,
+    this.loadDuringFastScroll = false,
     this.deferLoadDuringInteraction = false,
     this.retainInImageCache,
     this.filterQuality = FilterQuality.medium,
@@ -875,6 +881,7 @@ class RetryingFileImage extends StatelessWidget {
   final BlendMode? colorBlendMode;
   final bool useDefaultCacheWidth;
   final bool browseThumbnail;
+  final bool loadDuringFastScroll;
   final bool deferLoadDuringInteraction;
   final bool? retainInImageCache;
   final FilterQuality filterQuality;
@@ -906,6 +913,7 @@ class RetryingFileImage extends StatelessWidget {
     retryDelay: retryDelay,
     maxRetryAttempts: maxRetryAttempts,
     browseThumbnail: browseThumbnail,
+    loadDuringFastScroll: loadDuringFastScroll,
     deferLoadDuringInteraction: deferLoadDuringInteraction,
     retainInImageCache:
         retainInImageCache ??
@@ -954,6 +962,7 @@ class RetryingImage extends StatefulWidget {
     this.retryDelay = const Duration(seconds: 2),
     this.maxRetryAttempts = 12,
     this.browseThumbnail = false,
+    this.loadDuringFastScroll = false,
     this.deferLoadDuringInteraction = true,
     this.retainInImageCache = false,
   });
@@ -976,6 +985,7 @@ class RetryingImage extends StatefulWidget {
   final Duration retryDelay;
   final int maxRetryAttempts;
   final bool browseThumbnail;
+  final bool loadDuringFastScroll;
   final bool deferLoadDuringInteraction;
   final bool retainInImageCache;
 
@@ -1080,7 +1090,7 @@ class _RetryingImageState extends State<RetryingImage> {
       (!widget.deferLoadDuringInteraction ||
           !_interaction.isVisualUpdateDeferred) &&
       (!widget.browseThumbnail ||
-          (!(_fastScrolling?.value ?? false) &&
+          ((widget.loadDuringFastScroll || !(_fastScrolling?.value ?? false)) &&
               (_tickerMode?.value.enabled ?? true)));
 
   // Budget cold images even before the first gesture. Otherwise the initial
@@ -1094,7 +1104,7 @@ class _RetryingImageState extends State<RetryingImage> {
       _interactionListening = true;
       _interaction.addListener(_scheduleLoadWhenAllowed);
     }
-    final fastScrolling = widget.browseThumbnail
+    final fastScrolling = widget.browseThumbnail && !widget.loadDuringFastScroll
         ? ScrollActivityGate.fastScrollingListenableOf(context)
         : null;
     if (!identical(fastScrolling, _fastScrolling)) {

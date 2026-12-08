@@ -314,6 +314,8 @@ void main() {
                           child: RetryingImage(
                             retryKey: providers[index],
                             browseThumbnail: budgeted,
+                            loadDuringFastScroll: budgeted,
+                            deferLoadDuringInteraction: !budgeted,
                             imageProviderBuilder: () => providers[index],
                             fallbackBuilder: (_) => const SizedBox(),
                           ),
@@ -344,7 +346,7 @@ void main() {
             .where((provider) => provider.loads > 0)
             .toList();
         reports.add({
-          'policy': budgeted ? 'browse' : 'previous',
+          'policy': budgeted ? 'prepared browse' : 'previous',
           'mounts': mounts,
           'layouts': layouts,
           'peakMounted': maxMounted,
@@ -489,10 +491,11 @@ void main() {
   );
 
   testWidgets(
-    'fast scrolling defers cold covers but keeps cached pixels and resumes visible covers',
+    'fast scrolling decodes prepared covers, retains cached pixels and defers other cold covers',
     (tester) async {
       final warm = _SlowImage();
       final cold = _SlowImage();
+      final prepared = _SlowImage();
       final seed = warmBrowseThumbnail(
         warm,
         ImageConfiguration.empty,
@@ -519,12 +522,13 @@ void main() {
                     return Column(
                       children: [
                         if (showCovers)
-                          for (final provider in [warm, cold])
+                          for (final provider in [warm, cold, prepared])
                             SizedBox.square(
                               dimension: 40,
                               child: RetryingImage(
                                 retryKey: provider,
                                 browseThumbnail: true,
+                                loadDuringFastScroll: provider == prepared,
                                 retainInImageCache: true,
                                 imageProviderBuilder: () => provider,
                                 fallbackBuilder: (_) => const SizedBox(),
@@ -574,7 +578,16 @@ void main() {
       }
       expect(warm.loads, 1);
       expect(cold.loads, 0);
+      expect(prepared.loads, 1);
       expect(find.byType(Image), findsOneWidget);
+      await prepared.complete(tester);
+      await tester.pump();
+      await tester.pump();
+      expect(
+        ScrollActivityGate.isFastScrollingWithoutDependencyOf(scope),
+        isTrue,
+      );
+      expect(find.byType(Image), findsNWidgets(2));
       ScrollEndNotification(
         metrics: metrics(100),
         context: scope,
@@ -586,7 +599,7 @@ void main() {
       expect(cold.loads, 1);
       await cold.complete(tester);
       await tester.pumpAndSettle();
-      expect(find.byType(Image), findsNWidgets(2));
+      expect(find.byType(Image), findsNWidgets(3));
       expect(warm.loads, 1);
       await tester.pumpWidget(const SizedBox());
     },

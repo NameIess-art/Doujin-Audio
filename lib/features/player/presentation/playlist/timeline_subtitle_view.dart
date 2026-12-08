@@ -14,6 +14,7 @@ import '../../../../core/media/time_text_formatters.dart';
 import '../../../../core/widgets/app_entry_ink_well.dart';
 import '../../../../core/widgets/app_feedback.dart';
 import '../../../../core/widgets/app_transitions.dart';
+import '../../../../core/widgets/interaction_effects.dart';
 import '../../../../core/widgets/scroll_activity_gate.dart';
 import '../../../../core/widgets/scroll_to_top_list.dart';
 import '../../../../core/widgets/windows_smooth_scroll_controller.dart';
@@ -1268,7 +1269,10 @@ class _TimelineSubtitleRowState extends State<_TimelineSubtitleRow> {
                   alignment: widget.isLandscape
                       ? Alignment.centerLeft
                       : Alignment.center,
-                  scale: scaleFocusedCue ? 1.03 : 1,
+                  scale: scaleFocusedCue &&
+                          AppInteractionEffects.of(context).animateDecorativeScale
+                      ? 1.03
+                      : 1,
                   duration: MediaQuery.disableAnimationsOf(context)
                       ? Duration.zero
                       : const Duration(milliseconds: 180),

@@ -1,3 +1,4 @@
+import '../../../core/widgets/interaction_effects.dart';
 import 'work_detail_breadcrumbs.dart';
 import 'work_detail_actions.dart';
 import 'library_download_actions.dart';
@@ -266,7 +267,6 @@ class _WorkDetailPageState extends ConsumerState<WorkDetailPage>
     );
     _directorySlide = AnimationController(
       vsync: this,
-      duration: kAppPagePushDuration,
       value: 1,
     )..addStatusListener(_handleDirectorySlideStatus);
     _directorySlideProgress = CurvedAnimation(
@@ -935,8 +935,8 @@ class _WorkDetailPageState extends ConsumerState<WorkDetailPage>
               .clamp(0.0, 1.0)
         : 0.0;
     _directorySlide.duration = direction < 0
-        ? kAppPagePopDuration
-        : kAppPagePushDuration;
+        ? AppInteractionEffects.of(context).pagePopDuration
+        : AppInteractionEffects.of(context).pagePushDuration;
     setState(() {
       _outgoingDirectory = (
         path: currentPath,

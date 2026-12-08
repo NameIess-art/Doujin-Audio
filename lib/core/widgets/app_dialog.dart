@@ -7,6 +7,7 @@ import '../../app/theme/app_styles.dart';
 import 'app_buttons.dart';
 import 'app_glass_surface.dart';
 import 'app_transitions.dart';
+import 'interaction_effects.dart';
 import 'windows_smooth_scroll_controller.dart';
 
 class AppModalBackground extends StatefulWidget {
@@ -205,6 +206,21 @@ class _AppModalBackgroundState extends State<AppModalBackground> {
   }
 }
 
+class _AppDialogRoute<T> extends RawDialogRoute<T> {
+  _AppDialogRoute({
+    required super.pageBuilder,
+    required super.barrierLabel,
+    required super.barrierDismissible,
+    required super.barrierColor,
+    required super.transitionDuration,
+    required super.transitionBuilder,
+    required this.reverseTransitionDuration,
+  });
+
+  @override
+  final Duration reverseTransitionDuration;
+}
+
 Future<T?> showAppOverlayPanel<T>({
   required BuildContext context,
   required WidgetBuilder builder,
@@ -223,16 +239,20 @@ Future<T?> showAppOverlayPanel<T>({
     from: captureLocalThemes ? context : navigatorContext,
     to: navigatorContext,
   );
-  return showGeneralDialog<T>(
-    context: context,
+  final effects = AppInteractionEffects.of(context);
+  final reducedMotion = MediaQuery.disableAnimationsOf(context);
+  final route = _AppDialogRoute<T>(
     barrierLabel:
         barrierLabel ??
         MaterialLocalizations.of(context).modalBarrierDismissLabel,
     barrierDismissible: barrierDismissible,
     barrierColor: Colors.transparent,
-    transitionDuration: MediaQuery.disableAnimationsOf(context)
+    transitionDuration: reducedMotion
         ? Duration.zero
-        : kAppOverlayDuration,
+        : effects.overlayEnterDuration,
+    reverseTransitionDuration: reducedMotion
+        ? Duration.zero
+        : effects.overlayExitDuration,
     pageBuilder: (_, animation, secondaryAnimation) {
       return capturedThemes.wrap(
         Builder(
@@ -266,6 +286,7 @@ Future<T?> showAppOverlayPanel<T>({
     },
     transitionBuilder: (context, animation, secondaryAnimation, child) => child,
   );
+  return Navigator.of(context, rootNavigator: true).push<T>(route);
 }
 
 class _AppOverlayPanelShell extends StatelessWidget {
@@ -308,8 +329,10 @@ class _AppOverlayPanelShell extends StatelessWidget {
               animation: animation,
               beginScale: 0.88,
               alignment: isDesktop ? Alignment.center : mobileAlignment,
-              curve: kSecondaryOverlayConfig.curve,
-              reverseCurve: kSecondaryOverlayConfig.reverseCurve,
+              curve: AppInteractionEffects.of(context).overlayCurve,
+              reverseCurve: AppInteractionEffects.of(
+                context,
+              ).overlayReverseCurve,
               // Ink must paint inside the transition so tile backgrounds
               // and splashes fade and scale with the panel content.
               child: AppSolidSurfaceScope(
@@ -342,6 +365,10 @@ class _AppOverlayPanelShell extends StatelessWidget {
               child: AppModalBackground(
                 animation: animation,
                 scrimKey: const ValueKey('app_overlay_panel_scrim'),
+                curve: AppInteractionEffects.of(context).overlayCurve,
+                reverseCurve: AppInteractionEffects.of(
+                  context,
+                ).overlayReverseCurve,
               ),
             ),
           ),
@@ -382,14 +409,18 @@ Future<T?> showAppDialog<T>({
     from: captureLocalThemes ? context : navigatorContext,
     to: navigatorContext,
   );
-  return showGeneralDialog<T>(
-    context: context,
+  final effects = AppInteractionEffects.of(context);
+  final reducedMotion = MediaQuery.disableAnimationsOf(context);
+  final route = _AppDialogRoute<T>(
     barrierLabel: MaterialLocalizations.of(context).modalBarrierDismissLabel,
     barrierDismissible: barrierDismissible,
     barrierColor: Colors.transparent,
-    transitionDuration: MediaQuery.disableAnimationsOf(context)
+    transitionDuration: reducedMotion
         ? Duration.zero
-        : kSecondaryOverlayConfig.transitionDuration,
+        : effects.overlayEnterDuration,
+    reverseTransitionDuration: reducedMotion
+        ? Duration.zero
+        : effects.overlayExitDuration,
     pageBuilder: (_, animation, secondaryAnimation) {
       return capturedThemes.wrap(
         Builder(
@@ -405,6 +436,8 @@ Future<T?> showAppDialog<T>({
                   child: AppModalBackground(
                     animation: animation,
                     scrimKey: const ValueKey('app_dialog_scrim'),
+                    curve: effects.overlayCurve,
+                    reverseCurve: effects.overlayReverseCurve,
                   ),
                 ),
               ),
@@ -432,8 +465,12 @@ Future<T?> showAppDialog<T>({
                             context: dialogContext,
                             animation: animation,
                             beginScale: 0.88,
-                            curve: kSecondaryOverlayConfig.curve,
-                            reverseCurve: kSecondaryOverlayConfig.reverseCurve,
+                            curve: AppInteractionEffects.of(
+                              context,
+                            ).overlayCurve,
+                            reverseCurve: AppInteractionEffects.of(
+                              context,
+                            ).overlayReverseCurve,
                             child: AppSolidSurfaceScope(
                               child: Material(
                                 color: Colors.transparent,
@@ -459,6 +496,7 @@ Future<T?> showAppDialog<T>({
     },
     transitionBuilder: (context, animation, secondaryAnimation, child) => child,
   );
+  return Navigator.of(context, rootNavigator: true).push<T>(route);
 }
 
 class AppDialog extends StatelessWidget {

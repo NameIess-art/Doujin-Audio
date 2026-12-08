@@ -2,6 +2,7 @@ import 'support/test_helpers.dart';
 import 'dart:async';
 
 import 'package:doujin_audio/core/widgets/app_bottom_sheet.dart';
+import 'package:doujin_audio/core/widgets/interaction_effects.dart';
 import 'package:doujin_audio/core/widgets/drag_only_scrollbar.dart';
 import 'package:doujin_audio/core/widgets/sort_options_bottom_sheet.dart';
 import 'package:flutter/foundation.dart' show defaultTargetPlatform;
@@ -49,24 +50,24 @@ void main() {
       await tester.pump();
       expect(opacity(), 0);
       expect(blur, findsNothing);
-      await tester.pump(const Duration(milliseconds: 140));
+      await tester.pump(AppInteractionEffects.of(pageContext).sheetEnterDuration ~/ 2);
       expect(opacity(), inExclusiveRange(0, 1));
       final openingBlur = tester.widget<BackdropFilter>(blur).filter;
-      await tester.pump(const Duration(milliseconds: 140));
+      await tester.pump(AppInteractionEffects.of(pageContext).sheetEnterDuration ~/ 2);
       expect(opacity(), 1);
       final settledBlur = tester.widget<BackdropFilter>(blur).filter;
       expect(openingBlur, isNot(settledBlur));
       final settledTop = tester.getTopLeft(find.byType(BottomSheet)).dy;
       Navigator.of(pageContext).pop();
       await tester.pump();
-      await tester.pump(const Duration(milliseconds: 109));
+      await tester.pump(AppInteractionEffects.of(pageContext).sheetExitDuration ~/ 2 - const Duration(milliseconds: 1));
       expect(opacity(), 1);
       expect(tester.widget<BackdropFilter>(blur).filter, isNot(settledBlur));
       expect(
         tester.getTopLeft(find.byType(BottomSheet)).dy,
         greaterThan(settledTop),
       );
-      await tester.pump(const Duration(milliseconds: 109));
+      await tester.pump(AppInteractionEffects.of(pageContext).sheetExitDuration ~/ 2 - const Duration(milliseconds: 1));
       expect(opacity(), 1);
       await tester.pumpAndSettle();
       expect(find.byType(BottomSheet), findsNothing);

@@ -41,6 +41,76 @@ Finder _feedbackFade() => find.ancestor(
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
+  for (final platform in [TargetPlatform.android, TargetPlatform.windows]) {
+    for (final dpr in [1.0, 1.25, 1.5, 2.0]) {
+      testWidgets(
+        '${platform.name} feedback preserves its platform motion at $dpr DPI',
+        (tester) async {
+          tester.view.devicePixelRatio = dpr;
+          tester.view.physicalSize = Size(1280 * dpr, 800 * dpr);
+          addTearDown(tester.view.resetDevicePixelRatio);
+          addTearDown(tester.view.resetPhysicalSize);
+          late BuildContext feedbackContext;
+          var actions = 0;
+          await tester.pumpWidget(
+            MaterialApp(
+              theme: ThemeData(platform: platform),
+              home: Scaffold(
+                body: Builder(
+                  builder: (context) {
+                    feedbackContext = context;
+                    return const SizedBox();
+                  },
+                ),
+              ),
+            ),
+          );
+          showAppSnackBar(
+            feedbackContext,
+            '保存完了・保存成功',
+            actionLabel: 'Done',
+            onAction: () => actions++,
+            duration: const Duration(minutes: 1),
+          );
+          await tester.pump();
+          final surface = find.byType(AppFeedbackSurface);
+          double scale() => tester
+              .renderObject(surface)
+              .getTransformTo(null)
+              .entry(0, 0);
+          final windows = platform == TargetPlatform.windows;
+          final initialTop = tester.getTopLeft(surface).dy;
+          expect(scale(), closeTo(windows ? 1 : 0.94, 0.00001));
+          await tester.pump(const Duration(milliseconds: 50));
+          if (windows) {
+            expect(scale(), 1);
+            expect(tester.getTopLeft(surface).dy, initialTop);
+          } else {
+            final progress = const Cubic(0.18, 0.9, 0.25, 1)
+                .transform(50 / 280);
+            expect(scale(), closeTo(0.94 + 0.06 * progress, 0.00001));
+          }
+          await tester.pump(const Duration(milliseconds: 110));
+          final opacity = tester
+              .widget<FadeTransition>(_feedbackFade().first)
+              .opacity
+              .value;
+          expect(opacity, windows ? 1 : inExclusiveRange(0, 1));
+          await tester.pumpAndSettle();
+          expect(scale(), 1);
+          await tester.tap(find.text('Done'));
+          await tester.pump();
+          expect(actions, 1);
+          await tester.pump(const Duration(milliseconds: 121));
+          await tester.pump();
+          expect(surface, windows ? findsNothing : findsOneWidget);
+          await tester.pumpAndSettle();
+          expect(surface, findsNothing);
+        },
+      );
+    }
+  }
+
   for (final brightness in Brightness.values) {
     final glassOpacity = brightness == Brightness.dark
         ? AppGlassSurface.darkGlassOpacity
@@ -1025,7 +1095,7 @@ void main() {
   );
 
   testWidgets(
-    'top feedback slides and fades into its settled surface bounds',
+    'top feedback follows platform motion while its glass fades in',
     (tester) async {
       await tester.pumpWidget(
         _feedbackApp(
@@ -1084,7 +1154,12 @@ void main() {
       expect(blurProgress(), 1);
       final settledTopLeft = tester.getTopLeft(surface);
       final settledCenter = tester.getCenter(surface);
-      expect(entranceTopLeft.dy, lessThan(settledTopLeft.dy));
+      final windows = Theme.of(tester.element(surface)).platform ==
+          TargetPlatform.windows;
+      expect(
+        entranceTopLeft.dy,
+        windows ? settledTopLeft.dy : lessThan(settledTopLeft.dy),
+      );
       expect(settledCenter.dx, closeTo(entranceCenter.dx, 1.0));
     },
     variant: kBothPlatforms,

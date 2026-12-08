@@ -124,6 +124,7 @@ class ElementActionMenu extends StatelessWidget {
       skipTraversal: true,
       enableShortcuts: !_isWorkCard,
       openOnAndroidLongPress: true,
+      anchorToItemCorners: true,
       highlightPointer: _isWorkCard,
       buildEntries: () => [
         for (final action in _ElementAction.values)

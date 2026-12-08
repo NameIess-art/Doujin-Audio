@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:doujin_audio/core/ui/ui_interaction_coordinator.dart';
 import 'package:doujin_audio/core/widgets/app_buttons.dart';
+import 'package:doujin_audio/core/widgets/interaction_effects.dart';
 import 'package:doujin_audio/core/widgets/app_dialog.dart';
 import 'package:doujin_audio/core/widgets/app_entry_ink_well.dart';
 import 'package:doujin_audio/core/widgets/app_glass_surface.dart';
@@ -202,7 +203,7 @@ void main() {
       final openAlpha = highlightAlpha();
       await tester.tapAt(const Offset(40, 240));
       await tester.pump();
-      await tester.pump(const Duration(milliseconds: 100));
+      await tester.pump(AppInteractionEffects.forPlatform(defaultTargetPlatform).menuExitDuration ~/ 2);
       expect(highlightAlpha(), closeTo(openAlpha / 2, 0.001));
       await tester.pumpAndSettle();
       expect(highlight, findsNothing);
@@ -343,7 +344,7 @@ void main() {
 
   for (final interruptOpening in [false, true]) {
     testWidgets(
-      'Windows toolbar menu scales around the trigger (interrupted: $interruptOpening)',
+      'Windows toolbar menu keeps glyph size and anchor stable (interrupted: $interruptOpening)',
       (tester) async {
         await tester.pumpWidget(
           MaterialApp(
@@ -383,19 +384,19 @@ void main() {
         double scale() => menu.getTransformTo(null).entry(0, 0);
 
         var previous = scale();
-        expect(previous, lessThan(1));
+        expect(previous, 1);
         final openingFrames = interruptOpening ? 4 : 13;
         for (var frame = 0; frame < openingFrames; frame++) {
           await tester.pump(const Duration(milliseconds: 16));
           final current = scale();
-          expect(current, inInclusiveRange(previous, 1));
+          expect(current, 1);
           expect(
             (menu.localToGlobal(pivot) - anchor).distance,
             lessThan(0.001),
           );
           previous = current;
         }
-        expect(previous, interruptOpening ? lessThan(1) : equals(1));
+        expect(previous, 1);
 
         await tester.sendKeyEvent(LogicalKeyboardKey.escape);
         await tester.pump();
@@ -404,7 +405,7 @@ void main() {
           await tester.pump(const Duration(milliseconds: 16));
           if (action.evaluate().isEmpty) break;
           final current = scale();
-          expect(current, inInclusiveRange(0.88, previous));
+          expect(current, 1);
           expect(
             (menu.localToGlobal(pivot) - anchor).distance,
             lessThan(0.001),
@@ -418,7 +419,7 @@ void main() {
 
   for (final atLeft in [false, true]) {
     testWidgets(
-      'context menu grows toward its final bounds (left: $atLeft)',
+      'context menu keeps final size throughout its fade (left: $atLeft)',
       (tester) async {
         late BuildContext hostContext;
         await tester.pumpWidget(
@@ -449,11 +450,11 @@ void main() {
         final corner = Offset(atLeft ? 0 : box.size.width, box.size.height);
         final pinnedPoint = box.localToGlobal(corner);
         var scale = box.getTransformTo(null).entry(0, 0);
-        expect(scale, lessThan(0.75));
+        expect(scale, 0.75);
         for (var frame = 0; frame < 14; frame++) {
           await tester.pump(const Duration(milliseconds: 16));
           final nextScale = box.getTransformTo(null).entry(0, 0);
-          expect(nextScale, inInclusiveRange(scale, 0.75));
+          expect(nextScale, 0.75);
           final cornerInViewport = box.localToGlobal(corner);
           expect(cornerInViewport.dx, closeTo(pinnedPoint.dx, 0.001));
           expect(cornerInViewport.dy, closeTo(pinnedPoint.dy, 0.001));

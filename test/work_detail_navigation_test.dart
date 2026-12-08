@@ -939,6 +939,15 @@ void main() {
         'secondary pages stay in content and reset on tab switch (split=$split) on $platform',
         (tester) async {
           final navigation = await _pumpApp(tester, withNavigationLock: true);
+          final mainStack = tester.widget<AppFadeThroughIndexedStack>(
+            find.byKey(const ValueKey<String>('main_page_stack')),
+          );
+          expect(
+            mainStack.duration,
+            Duration(
+              milliseconds: platform == TargetPlatform.android ? 280 : 200,
+            ),
+          );
           if (split) await _open(tester, navigation, 'A');
           final mainRect = tester.getRect(_main);
           final content = navigation.contentNavigatorKey.currentState!;

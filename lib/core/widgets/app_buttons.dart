@@ -8,8 +8,7 @@ import '../../app/theme/app_design_tokens.dart';
 import '../../app/theme/app_styles.dart';
 import 'app_tap_highlight.dart';
 import 'app_transitions.dart';
-
-const _windowsButtonFeedbackCurve = Curves.easeInOut;
+import 'interaction_effects.dart';
 
 /// Removes pointer ink while letting Material paint keyboard focus.
 ButtonStyle appButtonStyle([ButtonStyle? style]) =>
@@ -111,6 +110,7 @@ resolveAppButtonIconFeedback({
   bool isTransportControl = false,
 }) {
   final theme = Theme.of(context);
+  final effects = AppInteractionEffects.of(context);
   final isWindows = theme.platform == TargetPlatform.windows;
   final visible = TickerMode.valuesOf(context).enabled;
   final reduceMotion = MediaQuery.disableAnimationsOf(context);
@@ -131,8 +131,8 @@ resolveAppButtonIconFeedback({
     color = cs.primary;
   }
   return (
-    scale: !isWindows && !reduceMotion && isPressed
-        ? (isTransportControl ? 0.92 : 0.84)
+    scale: !reduceMotion && isPressed
+        ? effects.iconPressScale(transport: isTransportControl)
         : 1.0,
     opacity: reduceMotion && isPressed
         ? 0.72
@@ -142,11 +142,11 @@ resolveAppButtonIconFeedback({
     color: color,
     duration: !visible || reduceMotion || !enabled
         ? Duration.zero
-        : isWindows
-        ? _windowsButtonFeedbackDuration(isPressed)
-        : isPressed && !isTransportControl
-        ? Duration.zero
-        : Duration(milliseconds: isPressed ? 105 : 160),
+        : effects.buttonDuration(
+            AppButtonFeedbackKind.icon,
+            pressed: isPressed,
+            transport: isTransportControl,
+          ),
   );
 }
 
@@ -162,6 +162,7 @@ resolveAppTextButtonFeedback({
   bool scaleOnPress = false,
 }) {
   final theme = Theme.of(context);
+  final effects = AppInteractionEffects.of(context);
   final isWindows = theme.platform == TargetPlatform.windows;
   final visible = TickerMode.valuesOf(context).enabled;
   final reduceMotion = MediaQuery.disableAnimationsOf(context);
@@ -176,10 +177,13 @@ resolveAppTextButtonFeedback({
       : baseColor == accent
       ? appAccentFeedbackColor(cs, accent)
       : accent;
-  final animateScale =
-      !isWindows && (theme.platform != TargetPlatform.android || scaleOnPress);
+  final pressedScale = effects.textPressScale(
+    scaleOnPress: theme.platform != TargetPlatform.android || scaleOnPress,
+  );
   return (
-    scale: animateScale ? (!reduceMotion && isPressed ? 0.94 : 1.0) : null,
+    scale: pressedScale == null
+        ? null
+        : (!reduceMotion && isPressed ? pressedScale : 1.0),
     opacity: reduceMotion && isPressed
         ? 0.72
         : reduceMotion && isHovered
@@ -188,11 +192,10 @@ resolveAppTextButtonFeedback({
     color: color,
     duration: !visible || reduceMotion || !enabled
         ? Duration.zero
-        : isWindows
-        ? _windowsButtonFeedbackDuration(isPressed)
-        : isPressed
-        ? Duration.zero
-        : const Duration(milliseconds: 160),
+        : effects.buttonDuration(
+            AppButtonFeedbackKind.text,
+            pressed: isPressed,
+          ),
   );
 }
 
@@ -212,27 +215,24 @@ resolveAppSurfaceButtonFeedback({
   required bool enabled,
 }) {
   final theme = Theme.of(context);
+  final effects = AppInteractionEffects.of(context);
   final visible = TickerMode.valuesOf(context).enabled;
   final reduceMotion = MediaQuery.disableAnimationsOf(context);
   final isWindows = theme.platform == TargetPlatform.windows;
   final isPressed = visible && enabled && pressed;
   final isHovered = visible && enabled && hovered && isWindows;
   return (
-    scale: !isWindows && !reduceMotion && isPressed ? 0.98 : 1.0,
+    scale: !reduceMotion && isPressed ? effects.surfacePressScale : 1.0,
     pressed: isPressed,
     hovered: isHovered,
     duration: !visible || reduceMotion || !enabled
         ? Duration.zero
-        : isWindows
-        ? _windowsButtonFeedbackDuration(isPressed)
-        : isPressed
-        ? Duration.zero
-        : const Duration(milliseconds: 180),
+        : effects.buttonDuration(
+            AppButtonFeedbackKind.surface,
+            pressed: isPressed,
+          ),
   );
 }
-
-Duration _windowsButtonFeedbackDuration(bool pressed) =>
-    Duration(milliseconds: pressed ? 85 : 130);
 
 Color appHoverTint(ColorScheme colors) => colors.primary.withValues(
   alpha: colors.brightness == Brightness.dark ? 0.14 : 0.08,
@@ -523,7 +523,6 @@ class _AnimatedForegroundFeedback extends StatelessWidget {
     required this.duration,
     required this.animateTint,
     required this.tintText,
-    required this.isWindows,
     required this.child,
   });
 
@@ -534,17 +533,17 @@ class _AnimatedForegroundFeedback extends StatelessWidget {
   final Duration duration;
   final bool animateTint;
   final bool tintText;
-  final bool isWindows;
   final Widget child;
 
   @override
   Widget build(BuildContext context) {
+    final effects = AppInteractionEffects.of(context);
     final tintedChild = animateTint
         ? TweenAnimationBuilder<Color?>(
             key: ValueKey(baseColor),
             tween: ColorTween(end: color),
             duration: duration,
-            curve: isWindows ? _windowsButtonFeedbackCurve : Curves.easeOutQuad,
+            curve: effects.iconTintCurve,
             child: child,
             builder: (context, resolvedColor, child) {
               if (resolvedColor == null) return child!;
@@ -564,7 +563,7 @@ class _AnimatedForegroundFeedback extends StatelessWidget {
 
     final content = Opacity(opacity: opacity, child: tintedChild);
     final targetScale = scale;
-    if (isWindows || targetScale == null) return content;
+    if (!effects.animateDecorativeScale || targetScale == null) return content;
 
     return TweenAnimationBuilder<double>(
       tween: Tween(end: targetScale),
@@ -618,7 +617,6 @@ class _ButtonIconFeedback extends StatelessWidget {
       duration: feedback.duration,
       animateTint: allowThemeHighlight && (isWindows || !isTransportControl),
       tintText: true,
-      isWindows: isWindows,
       child: child,
     );
   }
@@ -645,7 +643,6 @@ class _TextButtonFeedback extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final isWindows = Theme.of(context).platform == TargetPlatform.windows;
     final baseColor = DefaultTextStyle.of(context).style.color;
     final feedback = resolveAppTextButtonFeedback(
       context: context,
@@ -665,7 +662,6 @@ class _TextButtonFeedback extends StatelessWidget {
       duration: feedback.duration,
       animateTint: true,
       tintText: true,
-      isWindows: isWindows,
       child: child,
     );
   }
@@ -1000,7 +996,9 @@ class AppSurfaceButtonShell extends StatelessWidget {
           enabled: enabled,
         );
         final button = builder(context, feedback);
-        if (Theme.of(context).platform == TargetPlatform.windows) return button;
+        if (!AppInteractionEffects.of(context).animateDecorativeScale) {
+          return button;
+        }
 
         return TweenAnimationBuilder<double>(
           tween: Tween(end: feedback.scale),
@@ -1105,9 +1103,9 @@ class AppLabelledButton extends StatelessWidget {
         splashFactory: AppTapHighlightFactory(
           showQuickTap: true,
           dismissOnConfirm: true,
-          fixedColor: surfaceStyle.overlayColor?.resolve(
-            const {WidgetState.pressed},
-          ),
+          fixedColor: surfaceStyle.overlayColor?.resolve(const {
+            WidgetState.pressed,
+          }),
         ),
       );
     }

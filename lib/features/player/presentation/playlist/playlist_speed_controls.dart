@@ -12,6 +12,7 @@ import '../../../../core/widgets/app_entry_ink_well.dart';
 import '../../../../core/widgets/app_feedback.dart';
 import '../../../../core/widgets/app_fixed_extent_wheel.dart';
 import '../../../../core/widgets/app_transitions.dart';
+import '../../../../core/widgets/interaction_effects.dart';
 import '../../../../core/widgets/windows_smooth_scroll_controller.dart';
 import '../../application/playback_facade.dart';
 import '../../application/playback_session_snapshot.dart';
@@ -234,7 +235,7 @@ class _SpeedWheelPageState extends ConsumerState<SpeedWheelPage> {
             switchOutCurve: Curves.easeInCubic,
             transitionBuilder: (child, animation) => FadeTransition(
               opacity: animation,
-              child: ScaleTransition(
+              child: AppInteractionEffects.of(context).buildScaleTransition(
                 scale: Tween<double>(begin: 0.94, end: 1.0).animate(animation),
                 child: child,
               ),

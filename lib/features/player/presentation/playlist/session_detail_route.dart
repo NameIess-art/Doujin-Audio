@@ -14,6 +14,7 @@ import '../../../../core/ui/ui_interaction_coordinator.dart';
 import '../../../../core/ui/visual_settings_providers.dart';
 import '../../../../core/widgets/app_dialog.dart';
 import '../../../../core/widgets/app_transitions.dart';
+import '../../../../core/widgets/interaction_effects.dart';
 import '../../../library/presentation/library_providers.dart';
 import '../../../settings/presentation/settings_providers.dart';
 import '../playback_providers.dart';
@@ -65,8 +66,6 @@ PageRoute<void> buildSessionDetailRoute({
 
 class SessionDetailRoute extends AppPreparedPageRoute<void> {
   static const _portraitRestoreTimeout = Duration(milliseconds: 500);
-  static const _coverDuration = Duration(milliseconds: 380);
-  static const _reverseCoverDuration = Duration(milliseconds: 320);
   static const double _sheetEntranceLiftFraction = 0.038;
   static const double _minMidFlightUpgradeSpan = 0.12;
   static const double interactiveReadyThreshold = 0.9;
@@ -80,8 +79,12 @@ class SessionDetailRoute extends AppPreparedPageRoute<void> {
        _sourceTrackPath = sourceTrackPath,
        super(
          slide: false,
-         transitionDuration: _coverDuration,
-         reverseTransitionDuration: _reverseCoverDuration,
+         transitionDuration: AppInteractionEffects.forPlatform(
+           defaultTargetPlatform,
+         ).sessionDetailPushDuration,
+         reverseTransitionDuration: AppInteractionEffects.forPlatform(
+           defaultTargetPlatform,
+         ).sessionDetailPopDuration,
          pageBuilder: (context, animation, secondaryAnimation) =>
              SessionDetailPage(sessionId: sessionId, routeAnimation: animation),
          transitionsBuilder: (_, animation, secondaryAnimation, child) => child,
@@ -221,7 +224,10 @@ class SessionDetailRoute extends AppPreparedPageRoute<void> {
       return;
     }
     _detailHighResImage = decoded;
-    final span = (120 / _coverDuration.inMilliseconds).clamp(0.0, remaining);
+    final coverDuration = AppInteractionEffects.forPlatform(
+      defaultTargetPlatform,
+    ).sessionDetailPushDuration;
+    final span = (120 / coverDuration.inMilliseconds).clamp(0.0, remaining);
     final upgradeOpacity = _reducedMotion || span <= 0.02
         ? kAlwaysCompleteAnimation
         : animation!.drive(

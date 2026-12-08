@@ -1312,7 +1312,9 @@ class ThemeProvider with ChangeNotifier implements PersistedStateReloader {
           TargetPlatform.iOS: AppPageTransitionsBuilder(),
           TargetPlatform.linux: AppPageTransitionsBuilder(),
           TargetPlatform.macOS: AppPageTransitionsBuilder(),
-          TargetPlatform.windows: AppPageTransitionsBuilder(),
+          TargetPlatform.windows: AppPageTransitionsBuilder(
+            platform: TargetPlatform.windows,
+          ),
         },
       ),
       hoverColor: appHoverTint(scheme),

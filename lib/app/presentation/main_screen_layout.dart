@@ -161,7 +161,7 @@ extension _MainScreenLayout on _MainScreenState {
               color: pageCs.surface,
               child: AppFadeThroughIndexedStack.lazy(
                 key: const ValueKey<String>('main_page_stack'),
-                duration: kAppMotionStandard,
+                duration: AppInteractionEffects.of(context).tabSwitchDuration,
                 separateHeader: true,
                 prepareAdjacentPages: ref.watch(coreRuntimeReadyProvider),
                 indexListenable: _activePageIndex,

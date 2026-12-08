@@ -1,3 +1,4 @@
+import '../../../../core/widgets/interaction_effects.dart';
 import '../../../../core/widgets/app_transitions.dart';
 import '../../../library/presentation/library_providers.dart';
 import '../playback_providers.dart';
@@ -131,10 +132,12 @@ Future<void> showSessionVideoFullscreen(
 
   try {
     route = _SessionVideoFullscreenRoute(
-      transitionDuration: reducedMotion ? Duration.zero : kAppPagePushDuration,
+      transitionDuration: reducedMotion
+          ? Duration.zero
+          : AppInteractionEffects.of(context).pagePushDuration,
       reverseTransitionDuration: reducedMotion
           ? Duration.zero
-          : kAppPagePopDuration,
+          : AppInteractionEffects.of(context).pagePopDuration,
       onExitFinalized: handoff?.restoreSurface,
       pageBuilder: (context, animation) => SessionVideoFullscreenPage(
         sessionId: sessionId,
@@ -1504,7 +1507,7 @@ class _SessionVideoFullscreenPageState
             switchOutCurve: Curves.easeInCubic,
             transitionBuilder: (child, animation) => FadeTransition(
               opacity: animation,
-              child: ScaleTransition(
+              child: AppInteractionEffects.of(context).buildScaleTransition(
                 scale: Tween<double>(begin: 0.88, end: 1.0).animate(animation),
                 child: child,
               ),

@@ -1,3 +1,4 @@
+import '../../../core/widgets/interaction_effects.dart';
 import '../../../core/widgets/app_transitions.dart';
 import '../../library/presentation/library_providers.dart';
 import 'playback_providers.dart';
@@ -670,8 +671,10 @@ class _ActiveSessionPageTransform extends StatelessWidget {
         final selectedness = enabled
             ? (1 - pageDelta.abs()).clamp(0.0, 1.0)
             : 1.0;
-        final scale = lerpDouble(0.972, 1.0, selectedness)!;
-        final translateY = lerpDouble(2.5, 0, selectedness)!;
+        final animateScale =
+            AppInteractionEffects.of(context).animateDecorativeScale;
+        final scale = animateScale ? lerpDouble(0.972, 1.0, selectedness)! : 1.0;
+        final translateY = animateScale ? lerpDouble(2.5, 0, selectedness)! : 0.0;
 
         return Padding(
           padding: enabled

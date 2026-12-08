@@ -18,21 +18,15 @@ import 'app_feedback.dart';
 import 'app_glass_surface.dart';
 import 'app_tap_highlight.dart' show kAppQuickTapFeedback;
 import 'app_transitions.dart';
+import 'interaction_effects.dart';
 import 'marquee_text.dart' show MarqueePauseScope;
 import 'mobile_overlay_inset.dart';
 import 'scroll_activity_gate.dart';
 import 'windows_smooth_scroll_controller.dart';
 
-const _menuEnterDuration = Duration(milliseconds: 200);
-const _menuExitDuration = Duration(milliseconds: 200);
 const _entryMenuScale = 0.75;
 const _textSelectionMenuWidth = 236.0;
 const _windowsMenuBackdropCurve = Curves.easeInOut;
-const _blurredMenuCardReverseCurve = Interval(
-  0.20,
-  1.0,
-  curve: Curves.easeInCubic,
-);
 
 class _AnchoredMenuScale extends SingleChildRenderObjectWidget {
   const _AnchoredMenuScale({
@@ -222,11 +216,12 @@ class _UnifiedPopupMenuButtonState<T> extends State<UnifiedPopupMenuButton<T>>
   VoidCallback? _dismissCallback;
   VoidCallback? _stopTrackingHover;
 
-  AnimationController _ensureController() => _controller ??= AnimationController(
-    vsync: this,
-    duration: _menuEnterDuration,
-    reverseDuration: _menuExitDuration,
-  )..addStatusListener(_handleAnimationStatus);
+  AnimationController _ensureController() =>
+      _controller ??= AnimationController(
+        vsync: this,
+        duration: AppInteractionEffects.of(context).menuEnterDuration,
+        reverseDuration: AppInteractionEffects.of(context).menuExitDuration,
+      )..addStatusListener(_handleAnimationStatus);
 
   void _handleAnimationStatus(AnimationStatus status) {
     final interaction = UiInteractionCoordinator.instance;
@@ -495,26 +490,27 @@ class _UnifiedPopupOverlayState<T> extends State<_UnifiedPopupOverlay<T>> {
   }
 
   void _bindAnimation() {
-    final isWindows = widget.isWindows;
+    final effects = AppInteractionEffects.forPlatform(
+      widget.isWindows ? TargetPlatform.windows : TargetPlatform.android,
+    );
     _curved = CurvedAnimation(
       parent: widget.animation,
-      curve: kAppSpringCurve,
-      reverseCurve: isWindows
-          ? Curves.easeInCubic
-          : _blurredMenuCardReverseCurve,
+      curve: effects.overlayCurve,
+      reverseCurve: effects.menuReverseCurve,
     );
-    _scaleCurved = isWindows
-        ? null
-        : CurvedAnimation(
+    _scaleCurved = effects.animateDecorativeScale
+        ? CurvedAnimation(
             parent: widget.animation,
-            curve: widget.pointerAnchored
-                ? kAppSpringCurve
-                : const Cubic(0.2, 0.92, 0.25, 1.032),
-            reverseCurve: _blurredMenuCardReverseCurve,
-          );
-    _scale = (_scaleCurved ?? _curved).drive(Tween(begin: 0.88, end: 1.0));
-    // A slide would move the pivot away from the desktop launch point.
-    _slide = isWindows || widget.pointerAnchored
+            curve: effects.menuScaleCurve(
+              pointerAnchored: widget.pointerAnchored,
+            ),
+            reverseCurve: effects.menuReverseCurve,
+          )
+        : null;
+    _scale = effects.animateDecorativeScale
+        ? _scaleCurved!.drive(Tween(begin: effects.menuBeginScale, end: 1.0))
+        : kAlwaysCompleteAnimation;
+    _slide = !effects.animateDecorativeScale || widget.pointerAnchored
         ? const AlwaysStoppedAnimation(Offset.zero)
         : _curved.drive(
             Tween(begin: const Offset(0, -0.025), end: Offset.zero),
@@ -547,12 +543,13 @@ class _UnifiedPopupOverlayState<T> extends State<_UnifiedPopupOverlay<T>> {
 
   @override
   Widget build(BuildContext context) {
-    final backgroundReverseCurve = widget.isWindows
-        ? _windowsMenuBackdropCurve
-        : Curves.easeInQuad;
+    final effects = AppInteractionEffects.forPlatform(
+      widget.isWindows ? TargetPlatform.windows : TargetPlatform.android,
+    );
+    final backgroundReverseCurve = effects.menuBackdropReverseCurve;
     Widget background = AppModalBackground(
       animation: widget.animation,
-      curve: widget.isWindows ? _windowsMenuBackdropCurve : kAppSpringCurve,
+      curve: effects.menuBackdropCurve,
       reverseCurve: backgroundReverseCurve,
       blurReverseCurve: backgroundReverseCurve,
     );
@@ -598,6 +595,9 @@ class _UnifiedPopupOverlayState<T> extends State<_UnifiedPopupOverlay<T>> {
                             : widget.anchorRect.top,
                         preferredBottom: widget.openBelow
                             ? widget.anchorRect.top - 4
+                            : null,
+                        avoidRect: widget.pointerAnchored
+                            ? widget.anchorRect
                             : null,
                       );
                       return CustomSingleChildLayout(
@@ -655,6 +655,7 @@ class _PopupMenuPositionDelegate extends SingleChildLayoutDelegate {
     this.preferredLeft,
     this.preferredBottom,
     this.menuWidth,
+    this.avoidRect,
   });
 
   final double preferredRight;
@@ -662,6 +663,7 @@ class _PopupMenuPositionDelegate extends SingleChildLayoutDelegate {
   final double? preferredLeft;
   final double? preferredBottom;
   final double? menuWidth;
+  final Rect? avoidRect;
 
   @override
   BoxConstraints getConstraintsForChild(BoxConstraints constraints) {
@@ -681,6 +683,43 @@ class _PopupMenuPositionDelegate extends SingleChildLayoutDelegate {
   @override
   Offset getPositionForChild(Size size, Size childSize) {
     final maxLeft = math.max(10.0, size.width - childSize.width - 10.0);
+    final maxTop = math.max(8.0, size.height - childSize.height - 8.0);
+    final item = avoidRect;
+    if (item != null && !item.isEmpty) {
+      // Keep element actions outside the source. Side corners also work when
+      // a tall item leaves too little space above and below it.
+      final candidates = [
+        Offset(item.left, item.bottom + 4),
+        Offset(item.right - childSize.width, item.bottom + 4),
+        Offset(item.left, item.top - childSize.height - 4),
+        Offset(item.right - childSize.width, item.top - childSize.height - 4),
+        Offset(item.right + 4, item.top),
+        Offset(item.right + 4, item.bottom - childSize.height),
+        Offset(item.left - childSize.width - 4, item.top),
+        Offset(item.left - childSize.width - 4, item.bottom - childSize.height),
+      ];
+      var bestPosition = Offset.zero;
+      var leastOverlap = double.infinity;
+      var leastShift = double.infinity;
+      for (final candidate in candidates) {
+        final position = Offset(
+          candidate.dx.clamp(10.0, maxLeft),
+          candidate.dy.clamp(8.0, maxTop),
+        );
+        final intersection = (position & childSize).intersect(item);
+        final overlap = intersection.isEmpty
+            ? 0.0
+            : intersection.width * intersection.height;
+        final shift = (position - candidate).distanceSquared;
+        if (overlap < leastOverlap ||
+            (overlap == leastOverlap && shift < leastShift)) {
+          bestPosition = position;
+          leastOverlap = overlap;
+          leastShift = shift;
+        }
+      }
+      return bestPosition;
+    }
     final double desiredLeft;
     if (preferredLeft != null) {
       final fitsRight = preferredLeft! + childSize.width <= size.width - 10.0;
@@ -691,7 +730,6 @@ class _PopupMenuPositionDelegate extends SingleChildLayoutDelegate {
       desiredLeft = preferredRight - childSize.width;
     }
     final resolvedLeft = desiredLeft.clamp(10.0, maxLeft);
-    final maxTop = math.max(8.0, size.height - childSize.height - 8.0);
     final desiredTop = preferredTop > maxTop && preferredBottom != null
         ? preferredBottom! - childSize.height
         : preferredTop;
@@ -705,7 +743,8 @@ class _PopupMenuPositionDelegate extends SingleChildLayoutDelegate {
         preferredRight != oldDelegate.preferredRight ||
         preferredTop != oldDelegate.preferredTop ||
         preferredBottom != oldDelegate.preferredBottom ||
-        menuWidth != oldDelegate.menuWidth;
+        menuWidth != oldDelegate.menuWidth ||
+        avoidRect != oldDelegate.avoidRect;
   }
 }
 
@@ -741,10 +780,9 @@ class _UnifiedPopupMenuCard<T> extends StatelessWidget {
 
     final content = ScrollConfiguration(
       // Page overscroll effects would stretch the menu's hit bounds.
-      behavior: ScrollConfiguration.of(context).copyWith(
-        overscroll: false,
-        physics: const ClampingScrollPhysics(),
-      ),
+      behavior: ScrollConfiguration.of(
+        context,
+      ).copyWith(overscroll: false, physics: const ClampingScrollPhysics()),
       child: SingleChildScrollView(
         child: Column(
           mainAxisSize: MainAxisSize.min,
@@ -1056,7 +1094,10 @@ Future<T?> _showDockAwareMenu<T>({
   final tickerMode = TickerMode.getValuesNotifier(context);
   if (!tickerMode.value.enabled) return null;
 
-  final (overlayState, menuInsets) = _fullWindowMenuOverlay(context, menuOverlay);
+  final (overlayState, menuInsets) = _fullWindowMenuOverlay(
+    context,
+    menuOverlay,
+  );
 
   final highlightedBox = highlightedItem?.context.findRenderObject();
   final overlayBox = overlayState.context.findRenderObject();
@@ -1282,8 +1323,6 @@ class _DockMenuOverlayState<T> extends State<_DockMenuOverlay<T>>
     _lastMousePosition = widget.initialMousePosition;
     _controller = AnimationController(
       vsync: this,
-      duration: _menuEnterDuration,
-      reverseDuration: _menuExitDuration,
     )..addStatusListener(_handleAnimationStatus);
     if (widget.onHighlightFade != null) {
       _controller.addListener(_syncHighlight);
@@ -1330,6 +1369,9 @@ class _DockMenuOverlayState<T> extends State<_DockMenuOverlay<T>>
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
+    final effects = AppInteractionEffects.of(context);
+    _controller.duration = effects.menuEnterDuration;
+    _controller.reverseDuration = effects.menuExitDuration;
     if (_reducedMotion) {
       _controller.value = _dismissed ? 0 : 1;
       final onFade = widget.onHighlightFade;
@@ -1445,6 +1487,7 @@ class UnifiedContextMenuRegion extends StatefulWidget {
     this.enableShortcuts = true,
     this.openOnAndroidLongPress = false,
     this.openOnWindowsLongPress = false,
+    this.anchorToItemCorners = false,
     this.highlightPointer = false,
   });
 
@@ -1456,6 +1499,10 @@ class UnifiedContextMenuRegion extends StatefulWidget {
   final bool enableShortcuts;
   final bool openOnAndroidLongPress;
   final bool openOnWindowsLongPress;
+
+  /// Places the menu outside the item's corners, choosing the least overlap
+  /// when none of the available sides can fit it.
+  final bool anchorToItemCorners;
   final bool highlightPointer;
 
   @override
@@ -1619,6 +1666,12 @@ class _UnifiedContextMenuRegionState extends State<UnifiedContextMenuRegion> {
         context: context,
         globalPosition:
             globalPosition ?? box.localToGlobal(box.size.center(Offset.zero)),
+        globalAnchorRect: widget.anchorToItemCorners
+            ? MatrixUtils.transformRect(
+                box.getTransformTo(null),
+                Offset.zero & box.size,
+              )
+            : null,
         entries: entries,
         dismissOn: dismissal,
         initialMousePosition: initialMousePosition,
@@ -1843,6 +1896,7 @@ Future<T?> _showUnifiedContextMenu<T>({
   required BuildContext context,
   required Offset globalPosition,
   required List<UnifiedMenuEntry<T>> entries,
+  Rect? globalAnchorRect,
   Listenable? dismissOn,
   MenuHighlightedItem? highlightedItem,
   ValueChanged<bool>? onHighlightDismissStart,
@@ -1852,8 +1906,14 @@ Future<T?> _showUnifiedContextMenu<T>({
   final overlay = localOverlay ?? Overlay.of(context);
   final box = overlay.context.findRenderObject()! as RenderBox;
   final point = box.globalToLocal(globalPosition);
+  // A point keeps pointer placement; item bounds opt into corner placement.
   final position = RelativeRect.fromRect(
-    point & Size.zero,
+    globalAnchorRect == null
+        ? point & Size.zero
+        : Rect.fromPoints(
+            box.globalToLocal(globalAnchorRect.topLeft),
+            box.globalToLocal(globalAnchorRect.bottomRight),
+          ),
     Offset.zero & box.size,
   );
   return _showDockAwareMenu<T>(
@@ -1953,7 +2013,7 @@ class _TextSelectionMenuEntranceState extends State<_TextSelectionMenuEntrance>
   final _portal = OverlayPortalController();
   late final AnimationController _controller;
   late final CurvedAnimation _curved;
-  late final Animation<double> _scale;
+  late Animation<double> _scale;
   bool _started = false;
 
   @override
@@ -1964,13 +2024,18 @@ class _TextSelectionMenuEntranceState extends State<_TextSelectionMenuEntrance>
       duration: const Duration(milliseconds: 160),
     );
     _curved = CurvedAnimation(parent: _controller, curve: kAppSpringCurve);
-    _scale = _curved.drive(Tween<double>(begin: 0.92, end: 1.0));
     _portal.show();
   }
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
+    final effects = AppInteractionEffects.of(context);
+    _curved.curve = effects.overlayCurve;
+    _scale = _curved.drive(Tween<double>(
+      begin: effects.selectionMenuBeginScale,
+      end: 1,
+    ));
     if (widget.disableAnimations ||
         (MediaQuery.maybeDisableAnimationsOf(context) ?? false)) {
       _controller.value = 1;
@@ -2013,7 +2078,9 @@ class _TextSelectionMenuEntranceState extends State<_TextSelectionMenuEntrance>
                 preferredTop: widget.anchor.dy,
                 menuWidth: _textSelectionMenuWidth,
               ),
-              child: disableAnimations
+              child:
+                  disableAnimations ||
+                      !AppInteractionEffects.of(context).animateDecorativeScale
                   ? card
                   : ScaleTransition(
                       scale: _scale,

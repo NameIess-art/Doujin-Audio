@@ -6,6 +6,43 @@ import 'package:doujin_audio/core/widgets/windows_horizontal_wheel_scroll.dart';
 import 'package:doujin_audio/core/widgets/windows_smooth_scroll_controller.dart';
 
 void main() {
+  testWidgets('Windows horizontal wheel respects disabled scrolling', (
+    tester,
+  ) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.windows;
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
+    final horizontal = WindowsSmoothScrollController();
+    addTearDown(horizontal.dispose);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: SizedBox(
+          width: 150,
+          height: 48,
+          child: WindowsHorizontalWheelScroll(
+            controller: horizontal,
+            builder: (controller) => ListView(
+              controller: controller,
+              scrollDirection: Axis.horizontal,
+              physics: const NeverScrollableScrollPhysics(),
+              children: const [SizedBox(width: 1600)],
+            ),
+          ),
+        ),
+      ),
+    );
+
+    await tester.sendEventToBinding(
+      PointerScrollEvent(
+        position: tester.getCenter(find.byType(WindowsHorizontalWheelScroll)),
+        scrollDelta: const Offset(0, 120),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(horizontal.offset, 0);
+    debugDefaultTargetPlatformOverride = null;
+  });
+
   testWidgets('Windows wheel stays inside a horizontal strip at its edge', (
     tester,
   ) async {

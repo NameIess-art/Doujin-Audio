@@ -19,7 +19,26 @@ import 'package:doujin_audio/features/library/presentation/library_cover_ui_cont
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
+import 'package:doujin_audio/infrastructure/sqlite/sqlite_playback_repository.dart';
+import 'package:doujin_audio/features/player/application/playback_facade.dart';
+import 'package:doujin_audio/features/player/domain/playback_persistence_repository.dart';
 import 'support/app_runtime_test_fixture.dart';
+
+class _DeferredPlaybackQueueRepository extends SqlitePlaybackRepository {
+  _DeferredPlaybackQueueRepository(AppDatabase database)
+    : super(database: database);
+
+  Completer<void>? queueLoadGate;
+  final queueLoadStarted = Completer<void>();
+
+  @override
+  Future<PersistedPlaybackSession?> loadSessionQueue(String sessionId) async {
+    final item = await super.loadSessionQueue(sessionId);
+    if (!queueLoadStarted.isCompleted) queueLoadStarted.complete();
+    await queueLoadGate?.future;
+    return item;
+  }
+}
 
 void main() {
   AppRuntimeTestFixture.initialize();
@@ -45,6 +64,106 @@ void main() {
         groupKey: PathMatcher.normalize(group),
         groupTitle: group,
       );
+
+  for (final loadAlreadyStarted in [false, true]) {
+    test(
+      'first online play replaces a restored temporary queue (pending load: $loadAlreadyStarted)',
+      () async {
+        final repository = _DeferredPlaybackQueueRepository(
+          AppDatabase.test(db),
+        );
+        final previous = queueTrack(
+          'previous',
+          group: 'https://example.com/previous',
+        );
+        await repository.upsertSession(
+          PersistedPlaybackSession(
+            id: 'restored-temporary',
+            trackPath: previous.path,
+            isTemporary: true,
+            loopModeIndex: SessionLoopMode.folderSequential.index,
+            volume: 1,
+            positionMs: 0,
+            durationMs: 0,
+            customQueueTracks: [previous],
+            channelSwapEnabled: false,
+            sortOrder: 0,
+          ),
+        );
+        final playback = PlaybackFacade.create(databaseRepository: repository);
+        final graph = createTestRuntimeGraph(playback: playback);
+        addTearDown(graph.runtime.dispose);
+        final selected = queueTrack(
+          'selected',
+          group: 'https://example.com/new',
+        );
+        final nativeQueues = <List<String>>[];
+        var plays = 0;
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+            .setMockMethodCallHandler(nativePlaybackChannel, (call) async {
+              final args = call.arguments is Map
+                  ? call.arguments as Map<Object?, Object?>
+                  : const <Object?, Object?>{};
+              if (call.method == NativePlaybackMethod.snapshot) {
+                return {
+                  'ok': true,
+                  'value': {'sessions': <Object>[]},
+                };
+              }
+              if (call.method == NativePlaybackMethod.prepareSession ||
+                  call.method == NativePlaybackMethod.play) {
+                final playing = call.method == NativePlaybackMethod.play;
+                if (playing) {
+                  plays++;
+                } else {
+                  nativeQueues.add([
+                    for (final item in args['queue'] as List)
+                      (item as Map)['path'] as String,
+                  ]);
+                }
+                return {
+                  'ok': true,
+                  'value': {
+                    'sessionId': args['sessionId'],
+                    'path': selected.path,
+                    'playing': playing,
+                    'playWhenReady': playing,
+                    'processingState': playing ? 'ready' : 'idle',
+                    'transportCommandId': args['transportCommandId'] ?? 0,
+                  },
+                };
+              }
+              return {'ok': true, 'value': null};
+            });
+        await playback.loadPersistedState();
+        final restored = playback.sessions.values.single;
+        expect(restored.queueLoadingRequired, isTrue);
+        expect(restored.customQueueTracks, isNull);
+
+        Future<bool>? previousLoad;
+        if (loadAlreadyStarted) {
+          repository.queueLoadGate = Completer<void>();
+          previousLoad = playback.ensureSessionQueueLoaded(restored.id);
+          await repository.queueLoadStarted.future;
+        }
+
+        try {
+          expect(await playback.playDirect(Future.value([selected])), isTrue);
+          expect(nativeQueues, [
+            [selected.path],
+          ]);
+          expect(plays, 1);
+          expect(restored.queueLoadingRequired, isFalse);
+          expect(restored.persistedCurrentTrack, isNull);
+        } finally {
+          repository.queueLoadGate?.complete();
+          if (previousLoad != null) expect(await previousLoad, isTrue);
+        }
+        expect(restored.customQueueTracks, [selected]);
+        expect(restored.state.playing, isTrue);
+      },
+    );
+  }
 
   test('a cold session clears stored duration when starting another track',
       () async {

@@ -865,6 +865,9 @@ extension PlaybackQueuePathCoordinator on PlaybackFacade {
           isTemporary: true,
         );
     _directPlaybackSession = session;
+    // This complete queue supersedes the cold-start summary and its disk load.
+    session.queueLoadingRequired = false;
+    session.persistedCurrentTrack = null;
     session.customQueueTracks = queueTracks;
     session.loopMode = loopMode;
     session.nonSingleLoopMode = loopMode == SessionLoopMode.single

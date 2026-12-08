@@ -785,6 +785,58 @@ void main() {
   group('WorkUserReviewSection & showWorkReviewEditPanel UI', () {
     String tr(String key) => appLanguageZh[key] ?? key;
 
+    testWidgets('Windows review actions remain usable in a resized narrow pane', (
+      tester,
+    ) async {
+      int? rating;
+      var noteOpens = 0;
+      for (final textScale in [1.0, 1.5, 2.0]) {
+        for (final width in [274.0, 320.0, 528.0]) {
+          await tester.pumpWidget(
+            MaterialApp(
+              theme: ThemeData(platform: TargetPlatform.windows),
+              home: Scaffold(
+                body: Align(
+                  alignment: Alignment.topLeft,
+                  child: SizedBox(
+                    width: width,
+                    child: MediaQuery(
+                      data: MediaQueryData(
+                        textScaler: TextScaler.linear(textScale),
+                      ),
+                      child: WorkUserReviewSection(
+                        listenStatus: null,
+                        userRating: null,
+                        reviewText: '',
+                        translate: tr,
+                        onStatusChanged: (_) {},
+                        onRatingChanged: (next) => rating = next,
+                        onOpenNoteEditor: () => noteOpens++,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          );
+          await tester.pumpAndSettle();
+          expect(tester.takeException(), isNull);
+          final noteButton = find.byKey(const ValueKey('work_review_note_button'));
+          final star = find.byKey(const ValueKey('work_review_star_4'));
+          final section = tester.getRect(find.byType(WorkUserReviewSection));
+          expect(section.contains(tester.getCenter(star)), isTrue);
+          expect(section.contains(tester.getCenter(noteButton)), isTrue);
+          await tester.tap(star);
+          await tester.pumpAndSettle();
+          expect(rating, 4);
+          final previousOpens = noteOpens;
+          await tester.tap(noteButton);
+          await tester.pumpAndSettle();
+          expect(noteOpens, previousOpens + 1);
+        }
+      }
+    });
+
     testWidgets(
       'toggles status capsules, star ratings, and saves/clears notes via modal panel',
       (tester) async {

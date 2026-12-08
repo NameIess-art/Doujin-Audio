@@ -1445,10 +1445,11 @@ void main() {
           commands,
           replaceQueue ? isEmpty : [(harness.session.id, tracks[1].path, 1)],
         );
-        await tester.pump(const Duration(milliseconds: 140));
+        final exitSample = route.reverseTransitionDuration ~/ 2;
+        await tester.pump(exitSample);
         expect(exited, isFalse);
         expect(harness.session.currentTrackPath, tracks.first.path);
-        await tester.pump(const Duration(milliseconds: 100));
+        await tester.pump(route.reverseTransitionDuration - exitSample);
         await tester.pumpAndSettle();
         expect(exited, isTrue);
         expect(find.byType(SessionDetailPage), findsOneWidget);

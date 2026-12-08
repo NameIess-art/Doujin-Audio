@@ -35,6 +35,7 @@ import 'package:doujin_audio/core/widgets/mobile_overlay_inset.dart';
 import 'package:doujin_audio/core/widgets/drag_only_scrollbar.dart';
 import 'package:doujin_audio/core/widgets/top_page_header.dart';
 import 'package:doujin_audio/core/widgets/app_transitions.dart';
+import 'package:doujin_audio/core/widgets/interaction_effects.dart';
 import 'package:doujin_audio/core/widgets/unified_popup_menu.dart';
 import 'package:doujin_audio/features/asmr/presentation/asmr_work_detail_sheet.dart';
 import 'package:doujin_audio/features/asmr/application/asmr_metadata_service.dart';
@@ -1648,13 +1649,43 @@ void main() {
             matching: find.byType(SizedBox),
           );
           expect(tester.getSize(skeletonRows.first).height, 48);
-          final preparedPaints = skeleton.debugAsymmetricPaintCount;
-          await tester.pump(const Duration(milliseconds: 20));
-          expect(
-            skeleton.debugAsymmetricPaintCount,
-            preparedPaints,
-            reason: 'The skeleton stays still during the route slide.',
-          );
+          List<ui.Picture> recordedSkeletonPictures() {
+            final pictures = <ui.Picture>[];
+            void collect(Layer layer) {
+              if (layer is PictureLayer && layer.picture != null) {
+                pictures.add(layer.picture!);
+              }
+              if (layer is ContainerLayer) {
+                for (
+                  Layer? child = layer.firstChild;
+                  child != null;
+                  child = child.nextSibling
+                ) {
+                  collect(child);
+                }
+              }
+            }
+            collect(skeleton.debugLayer!);
+            return pictures;
+          }
+
+          // Asymmetric paint counts also include a parent repaint that reuses
+          // this boundary. Compare recorded pictures to detect actual repainting.
+          final preparedPictures = recordedSkeletonPictures();
+          expect(preparedPictures, isNotEmpty);
+          final detailRoute = readAppRoute(
+            tester.element(find.byType(WorkDetailPage)),
+          )!;
+          final frameStep = detailRoute.transitionDuration ~/ 16;
+          for (var frame = 0; frame < 8; frame++) {
+            await tester.pump(frameStep);
+            expect(detailRoute.animation!.value, inExclusiveRange(0, 1));
+            expect(
+              recordedSkeletonPictures(),
+              orderedEquals(preparedPictures),
+              reason: 'The skeleton stays still during the route slide.',
+            );
+          }
           await tester.pump(const Duration(milliseconds: 500));
           await tester.pump(interaction.idleDelay);
           await tester.pump();
@@ -5992,7 +6023,7 @@ void main() {
           expect(materialFinder, findsOneWidget);
           final material = tester.widget<Material>(materialFinder);
           expect(material.color, Colors.transparent);
-          expect(material.clipBehavior, Clip.antiAlias);
+          expect(material.clipBehavior, Clip.none);
           expect(
             material.shape,
             RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
@@ -6223,10 +6254,13 @@ void main() {
           Colors.deepPurple.withValues(alpha: 0.16),
         );
 
-        // Tap the menu action to close menu
+        // Tap the menu action to close menu.
+        final menuExitDuration = AppInteractionEffects.of(
+          tester.element(listTileFinder),
+        ).menuExitDuration;
         await tester.tap(play);
         await tester.pump();
-        await tester.pump(const Duration(milliseconds: 100));
+        await tester.pump(menuExitDuration ~/ 2);
         expect(
           tester.widget<ListTile>(listTileFinder).selectedTileColor!.a,
           closeTo(0.08, 0.001),

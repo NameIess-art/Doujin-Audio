@@ -387,17 +387,20 @@ extension PlaybackSessionPersistenceCoordinator on PlaybackFacade {
     if (session == null) return Future.value(false);
     if (!session.queueLoadingRequired) return Future.value(true);
     return _deferredQueueLoads.putIfAbsent(session, () async {
+      final previousVersion = session.queueVersion;
       try {
         final storage = databaseRepository as PlaybackQueueStorage;
         final item = await storage.loadSessionQueue(sessionId);
         if (!identical(_service.sessions[sessionId], session)) return false;
+        // A direct play can replace the whole queue while this read is pending.
+        if (!session.queueLoadingRequired) return true;
+        if (session.queueVersion != previousVersion) return false;
         if (item == null) {
           throw StateError(
             'Stored playback queue missing for session $sessionId',
           );
         }
         final before = _persistedSessions[sessionId];
-        final previousVersion = session.queueVersion;
         final definition = item.playbackQueue;
         final current = session.playbackQueue;
         session

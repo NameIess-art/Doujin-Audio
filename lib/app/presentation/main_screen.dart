@@ -33,6 +33,7 @@ import '../../core/widgets/app_feedback.dart';
 import '../../core/widgets/app_buttons.dart';
 import '../../core/widgets/app_edge_fade_mask.dart';
 import '../../core/widgets/app_transitions.dart';
+import '../../core/widgets/interaction_effects.dart';
 import '../../core/widgets/confirm_action_dialog.dart';
 import '../../core/widgets/mobile_overlay_inset.dart';
 import '../../core/widgets/sliding_selection_indicator.dart';
@@ -307,7 +308,9 @@ class _MainScreenState extends ConsumerState<MainScreen>
     _pageDragPosition = ValueNotifier<double?>(null);
     _sidebarExpandController = AnimationController(
       vsync: this,
-      duration: kThemeAnimationDuration,
+      duration: AppInteractionEffects.forPlatform(
+        defaultTargetPlatform,
+      ).navigationExpandDuration,
       value: _isMenuCollapsed ? 0.0 : 1.0,
     );
     _sidebarExpandCurve = CurvedAnimation(
@@ -468,6 +471,8 @@ class _MainScreenState extends ConsumerState<MainScreen>
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
+    _sidebarExpandController.duration =
+        AppInteractionEffects.of(context).navigationExpandDuration;
     _observedView = View.maybeOf(context);
     final detailOpenListenable = WorkDetailNavigationScope.maybeOf(
       context,

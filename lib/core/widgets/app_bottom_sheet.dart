@@ -9,6 +9,7 @@ import '../../app/theme/app_styles.dart';
 import 'app_buttons.dart';
 import 'app_dialog.dart';
 import 'app_transitions.dart';
+import 'interaction_effects.dart';
 import 'windows_smooth_scroll_controller.dart';
 
 class AppBottomSheet {
@@ -18,7 +19,9 @@ class AppBottomSheet {
 
   /// Shows a standardized bottom sheet with a drag handle and rounded top corners.
   static Duration reverseAnimationDurationOf(BuildContext context) =>
-      MediaQuery.disableAnimationsOf(context) ? Duration.zero : kAppMotionFast;
+      MediaQuery.disableAnimationsOf(context)
+      ? Duration.zero
+      : AppInteractionEffects.of(context).sheetExitDuration;
 
   static Future<T?> show<T>({
     required BuildContext context,
@@ -38,10 +41,12 @@ class AppBottomSheet {
         ? AnimationStyle.noAnimation
         : sheetAnimationStyle ??
               AnimationStyle(
-                duration: kAppMotionStandard,
+                duration: AppInteractionEffects.of(context).sheetEnterDuration,
                 reverseDuration: reverseAnimationDurationOf(context),
-                curve: kAppSpringCurve,
-                reverseCurve: Curves.easeInCubic,
+                curve: AppInteractionEffects.of(context).overlayCurve,
+                reverseCurve: AppInteractionEffects.of(
+                  context,
+                ).overlayReverseCurve,
               );
 
     final navigator = Navigator.of(context, rootNavigator: useRootNavigator);
@@ -87,14 +92,9 @@ class AppBottomSheet {
         clipBehavior: clipBehavior,
         constraints: const BoxConstraints(minWidth: double.infinity),
         builder: (ctx) => ScrollConfiguration(
-          behavior: ScrollConfiguration.of(
-            ctx,
-          ).copyWith(scrollbars: false),
+          behavior: ScrollConfiguration.of(ctx).copyWith(scrollbars: false),
           child: RepaintBoundary(
-            child: SafeArea(
-              top: false,
-              child: Builder(builder: builder),
-            ),
+            child: SafeArea(top: false, child: Builder(builder: builder)),
           ).withWindowsSmoothScroll(),
         ),
       ),

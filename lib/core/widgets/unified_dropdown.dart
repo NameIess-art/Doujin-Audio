@@ -4,6 +4,7 @@ import 'app_buttons.dart';
 import 'app_dialog.dart';
 import 'app_tap_highlight.dart';
 import 'app_transitions.dart';
+import 'interaction_effects.dart';
 
 import '../../app/theme/app_styles.dart';
 
@@ -407,27 +408,12 @@ class _DropdownBackdropHostState extends State<_DropdownBackdropHost> {
     });
   }
 
-  static const Curve _dropdownReverseCurve = Interval(
-    0.20,
-    1.0,
-    curve: Curves.easeInQuad,
-  );
-
-  // DropdownButton fades its menu during the first quarter of the pop.
-  static const _windowsDropdownReverseCurve = Interval(
-    0.75,
-    1.0,
-    curve: Curves.easeInOut,
-  );
-
   @override
   Widget build(BuildContext context) => OverlayPortal(
     controller: _portal,
     // The portal paints with the trigger's route, below the dropdown route.
     overlayChildBuilder: (context) {
-      final reverseCurve = Theme.of(context).platform == TargetPlatform.windows
-          ? _windowsDropdownReverseCurve
-          : _dropdownReverseCurve;
+      final reverseCurve = AppInteractionEffects.of(context).dropdownReverseCurve;
       return IgnorePointer(
         child: AppModalBackground(
           animation: MediaQuery.disableAnimationsOf(context)

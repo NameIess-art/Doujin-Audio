@@ -15,6 +15,25 @@ import 'package:flutter_test/flutter_test.dart';
 import 'support/app_runtime_test_fixture.dart';
 
 void main() {
+  for (final platform in [TargetPlatform.android, TargetPlatform.windows]) {
+    testWidgets(
+      'detail route keeps independent ${platform.name} timing',
+      (tester) async {
+        final route = SessionDetailRoute(sessionId: 'timing');
+        addTearDown(route.dispose);
+        expect(
+          route.transitionDuration,
+          Duration(milliseconds: platform == TargetPlatform.android ? 380 : 240),
+        );
+        expect(
+          route.reverseTransitionDuration,
+          Duration(milliseconds: platform == TargetPlatform.android ? 320 : 200),
+        );
+      },
+      variant: TargetPlatformVariant({platform}),
+    );
+  }
+
   for (final action in [
     'close',
     'close timeout',
@@ -221,7 +240,7 @@ void main() {
                   of: work,
                   matching: find.byWidgetPredicate(
                     (widget) =>
-                        widget is SlideTransition &&
+                        widget is AppSlideTransition &&
                         widget.position.value.dx > 0 &&
                         widget.position.value.dx < 1,
                   ),

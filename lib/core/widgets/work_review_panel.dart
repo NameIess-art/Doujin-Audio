@@ -57,6 +57,106 @@ class WorkUserReviewSection extends StatelessWidget {
             (theme.textTheme.bodyMedium?.height ?? 1.4) +
         14;
 
+    final ratingStars = _InteractiveStarBar(
+      rating: userRating,
+      starSize: 20,
+      flushStart: true,
+      keyPrefix: 'work_review_star',
+      onChanged: (next) {
+        unawaited(
+          AppInteractionFeedback.trigger(AppInteractionFeedbackType.selection),
+        );
+        onRatingChanged(next);
+      },
+    );
+    final ratingLabel = Text(
+      userRating == null
+          ? translate('work_unrated')
+          : translate(
+              'work_user_rating_stars',
+            ).replaceAll('{count}', '$userRating'),
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+      style: theme.textTheme.labelMedium?.copyWith(
+        fontSize: 12,
+        fontWeight: userRating == null ? FontWeight.w500 : FontWeight.w700,
+        color: userRating == null ? cs.onSurfaceVariant : cs.primary,
+      ),
+    );
+    final noteButton = ConstrainedBox(
+      constraints: const BoxConstraints(maxWidth: 156),
+      child: AppEntryInkWell(
+        key: const ValueKey<String>('work_review_note_button'),
+        onTap: onOpenNoteEditor,
+        borderRadius: BorderRadius.circular(tokens.radiusSmall),
+        child: Padding(
+          padding: const EdgeInsetsDirectional.fromSTEB(8, 6, 0, 6),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(
+                hasNote ? Icons.edit_note_rounded : Icons.note_add_outlined,
+                size: 16,
+                color: cs.primary,
+              ),
+              const SizedBox(width: 4),
+              Flexible(
+                child: Text(
+                  translate(
+                    hasNote ? 'work_review_note' : 'work_write_review_note',
+                  ),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: theme.textTheme.labelMedium?.copyWith(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w700,
+                    color: cs.primary,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    final ratingRow = Row(
+      children: [
+        ratingStars,
+        const SizedBox(width: 6),
+        Expanded(child: ratingLabel),
+        const SizedBox(width: 8),
+        noteButton,
+      ],
+    );
+    final ratingControls = theme.platform == TargetPlatform.windows
+        ? LayoutBuilder(
+            builder: (context, constraints) {
+              final starWidth =
+                  MediaQuery.textScalerOf(context).scale(20) * 5 + 3 + 4 * 6;
+              final minimumInlineWidth = starWidth + 6 + 24 + 8 + 156;
+              // A narrow resized pane must retain clickable stars and the note
+              // action instead of laying both fixed-width controls off-screen.
+              if (constraints.maxWidth >= minimumInlineWidth) return ratingRow;
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      ratingStars,
+                      const SizedBox(width: 6),
+                      Expanded(child: ratingLabel),
+                    ],
+                  ),
+                  Align(
+                    alignment: AlignmentDirectional.centerEnd,
+                    child: noteButton,
+                  ),
+                ],
+              );
+            },
+          )
+        : ratingRow;
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       mainAxisSize: MainAxisSize.min,
@@ -109,84 +209,7 @@ class WorkUserReviewSection extends StatelessWidget {
           ),
         ),
         const SizedBox(height: 4),
-        Row(
-          children: [
-            _InteractiveStarBar(
-              rating: userRating,
-              starSize: 20,
-              flushStart: true,
-              keyPrefix: 'work_review_star',
-              onChanged: (next) {
-                unawaited(
-                  AppInteractionFeedback.trigger(
-                    AppInteractionFeedbackType.selection,
-                  ),
-                );
-                onRatingChanged(next);
-              },
-            ),
-            const SizedBox(width: 6),
-            Expanded(
-              child: Text(
-                userRating == null
-                    ? translate('work_unrated')
-                    : translate(
-                        'work_user_rating_stars',
-                      ).replaceAll('{count}', '$userRating'),
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: theme.textTheme.labelMedium?.copyWith(
-                  fontSize: 12,
-                  fontWeight: userRating == null
-                      ? FontWeight.w500
-                      : FontWeight.w700,
-                  color: userRating == null ? cs.onSurfaceVariant : cs.primary,
-                ),
-              ),
-            ),
-            const SizedBox(width: 8),
-            ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 156),
-              child: AppEntryInkWell(
-                key: const ValueKey<String>('work_review_note_button'),
-                onTap: onOpenNoteEditor,
-                borderRadius: BorderRadius.circular(tokens.radiusSmall),
-                child: Padding(
-                  padding: const EdgeInsetsDirectional.fromSTEB(8, 6, 0, 6),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(
-                        hasNote
-                            ? Icons.edit_note_rounded
-                            : Icons.note_add_outlined,
-                        size: 16,
-                        color: cs.primary,
-                      ),
-                      const SizedBox(width: 4),
-                      Flexible(
-                        child: Text(
-                          translate(
-                            hasNote
-                                ? 'work_review_note'
-                                : 'work_write_review_note',
-                          ),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: theme.textTheme.labelMedium?.copyWith(
-                            fontSize: 12,
-                            fontWeight: FontWeight.w700,
-                            color: cs.primary,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-            ),
-          ],
-        ),
+        ratingControls,
         if (hasNote) ...[
           const SizedBox(height: 6),
           Builder(

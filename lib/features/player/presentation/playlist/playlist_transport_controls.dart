@@ -19,6 +19,7 @@ import '../../../../core/widgets/app_entry_ink_well.dart';
 import '../../../../core/widgets/app_feedback.dart';
 import '../../../../core/widgets/app_glass_surface.dart';
 import '../../../../core/widgets/app_transitions.dart';
+import '../../../../core/widgets/interaction_effects.dart';
 import '../../../../core/widgets/horizontal_edge_fade_scroll.dart';
 import '../../application/playback_facade.dart';
 import '../../application/playback_session_snapshot.dart';
@@ -862,13 +863,8 @@ class _PlaybackSecondaryControlsState
     final capsule = PlaybackSecondaryControlSurface(
       axis: axis,
       transitionActive: widget.transitionActive,
-      child: AnimatedSwitcher(
-        switchOutCurve: kAppFadeCurve,
-        switchInCurve: kAppFadeCurve,
-        duration: MediaQuery.disableAnimationsOf(context)
-            ? Duration.zero
-            : kAppFadeDuration,
-        child: _volumeMode
+      child: AppInteractionEffects.of(context).buildControlPanelTransition(
+        _volumeMode
             ? SizedBox(
                 key: const ValueKey('secondary_volume_mode'),
                 height: axis == Axis.vertical
@@ -883,6 +879,7 @@ class _PlaybackSecondaryControlsState
                 ),
               )
             : buildButtonsBar(),
+        disableAnimations: MediaQuery.disableAnimationsOf(context),
       ),
     );
 
@@ -1326,6 +1323,7 @@ class _PrimaryTransportButtonState extends State<PrimaryTransportButton>
 
   void _handlePressed() {
     if (widget.nudgeX != 0 &&
+        AppInteractionEffects.of(context).animateDecorativeScale &&
         !MediaQuery.disableAnimationsOf(context) &&
         TickerMode.valuesOf(context).enabled) {
       _nudgeController.forward(from: 0);
@@ -1384,7 +1382,8 @@ class _PrimaryTransportButtonState extends State<PrimaryTransportButton>
                   }
                 }
               : null,
-          icon: widget.nudgeX == 0
+          icon: widget.nudgeX == 0 ||
+                  !AppInteractionEffects.of(context).animateDecorativeScale
               ? iconWidget
               : AnimatedBuilder(
                   animation: _nudgeController,

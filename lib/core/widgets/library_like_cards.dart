@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 
 import 'app_buttons.dart';
+import 'interaction_effects.dart';
 import '../../app/theme/app_styles.dart';
 import '../media/time_text_formatters.dart';
 import '../translation/text_translation_service.dart';
@@ -1001,7 +1002,7 @@ class _LibraryLikeCardActionState extends State<_LibraryLikeCardAction>
       feedback.color ?? baseColor,
       feedback.opacity,
       feedback.duration,
-      isWindows: theme.platform == TargetPlatform.windows,
+      effects: AppInteractionEffects.of(context),
     );
   }
 
@@ -1088,7 +1089,8 @@ class _LibraryLikeCardActionState extends State<_LibraryLikeCardAction>
             width: buttonWidth,
             height: _libraryLikeInfoLineHeight,
             child: Center(
-              child: isWindows || scale == 1.0
+              child: !AppInteractionEffects.of(context).animateDecorativeScale ||
+                      scale == 1.0
                   ? glyph
                   : Transform.scale(
                       scale: scale,
@@ -1137,15 +1139,15 @@ class _ActionMotion {
     Color targetColor,
     double targetOpacity,
     Duration duration, {
-    required bool isWindows,
+    required AppInteractionEffects effects,
   }) {
     var changedImmediately = false;
     if (opacity != targetOpacity) {
       opacity = targetOpacity;
       changedImmediately = true;
     }
-    final curve = isWindows ? Curves.easeOutQuad : Curves.easeOutCubic;
-    if (!isWindows &&
+    final curve = effects.cardFeedbackCurve;
+    if (effects.animateDecorativeScale &&
         (_targetScale != targetScale || _scaleAnimation?.isAnimating == true)) {
       final from = scale;
       _targetScale = targetScale;
@@ -1173,7 +1175,8 @@ class _ActionMotion {
       return;
     }
     if (_targetColor == targetColor &&
-        (isWindows || _colorAnimation?.isAnimating != true)) {
+        (!effects.animateDecorativeScale ||
+            _colorAnimation?.isAnimating != true)) {
       if (changedImmediately) _onChanged();
       return;
     }

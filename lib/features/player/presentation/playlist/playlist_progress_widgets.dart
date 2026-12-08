@@ -9,6 +9,7 @@ import '../../../../core/media/time_segment_label.dart';
 import '../../../../core/media/time_text_formatters.dart';
 import '../../../../core/widgets/app_feedback.dart';
 import '../../../../core/widgets/app_transitions.dart';
+import '../../../../core/widgets/interaction_effects.dart';
 import '../../application/playback_facade.dart';
 import '../../application/playback_session_snapshot.dart';
 import '../playback_position_ui_gate.dart';
@@ -1053,7 +1054,7 @@ class _ProgressSliderFrameState extends State<_ProgressSliderFrame>
                 showWhenUnlinked: false,
                 followerAnchor: Alignment.bottomLeft,
                 offset: Offset(value.left, sliderHeight / 2 - 18),
-                child: ScaleTransition(
+                child: AppInteractionEffects.of(context).buildScaleTransition(
                   scale: Tween<double>(
                     begin: 0.92,
                     end: 1,

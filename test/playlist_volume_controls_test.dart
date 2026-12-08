@@ -400,7 +400,9 @@ void main() {
         final dynamic controller = Material.of(tester.element(inkFinder.first));
         final features = controller.debugInkFeatures as List<InkFeature>? ?? [];
         expect(
-          features.whereType<InteractiveInkFeature>().where((f) => f.color.a > 0),
+          features.whereType<InteractiveInkFeature>().where(
+            (f) => f.color.a > 0,
+          ),
           isEmpty,
         );
         expect(
@@ -455,4 +457,144 @@ void main() {
     },
     variant: kWindowsPlatform,
   );
+  for (final vertical in [false, true]) {
+    for (final dpr in [1.0, 1.25, 1.5, 2.0]) {
+      testWidgets(
+        'volume mode keeps one visible glyph layer (vertical: $vertical, DPR: $dpr)',
+        (tester) async {
+          tester.view.devicePixelRatio = dpr;
+          tester.view.physicalSize = const Size(1280, 800) * dpr;
+          addTearDown(tester.view.reset);
+          final fixture = AppRuntimeWidgetTestFixture();
+          addTearDown(fixture.dispose);
+          final track = testMusicTrack(
+            name: 'Volume transition',
+            path: '/music/volume-transition.mp3',
+            groupKey: '/music',
+            groupTitle: 'Music',
+          );
+          fixture.library.addTracks([track], persist: false);
+          final session = fixture.playback.createTrackSession(track)
+            ..loadedPath = track.path;
+          fixture.playbackService.syncSlice(
+            activeSessions: [session],
+            playingSessionCount: 0,
+            focusedSessionId: session.id,
+            coverGeneration: 0,
+            isInitialized: true,
+          );
+          await tester.pumpWidget(
+            fixture.build(
+              Center(
+                child: SizedBox(
+                  width: vertical ? 46 : 282,
+                  height: vertical ? 286 : 64,
+                  child: TransportPlaybackControlPanel(
+                    session: fixture.playback.sessionSnapshotById(session.id)!,
+                    playback: fixture.playback,
+                    hasSiblings: false,
+                    segmentPanelExpanded: false,
+                    hasSubtitle: false,
+                    subtitleEnabled: false,
+                    subtitleGlobalEnabled: false,
+                    isLandscape: vertical,
+                    showPrimaryControls: false,
+                    onShowTrackSwitcher: () {},
+                    onOpenFeatures: () {},
+                  ),
+                ),
+              ),
+            ),
+          );
+          await tester.pumpAndSettle();
+          final bar = find.byKey(const ValueKey('playback_buttons_row'));
+          final volume = find.byKey(const ValueKey('secondary_volume_mode'));
+          final open = find.byKey(
+            const ValueKey('session_volume_button_anchor'),
+          );
+          final back = find.byKey(const ValueKey('session_volume_exit_button'));
+          double opacity(Finder target) {
+            if (target.evaluate().isEmpty) return 0;
+            return tester
+                .widgetList<FadeTransition>(
+                  find.ancestor(
+                    of: target,
+                    matching: find.byType(FadeTransition),
+                  ),
+                )
+                .fold(1.0, (value, fade) => value * fade.opacity.value);
+          }
+
+          Future<void> checkSwitch(Finder trigger) async {
+            final outgoing = tester.renderObject<RenderBox>(trigger);
+            final outgoingCenter = tester.getCenter(trigger);
+            await tester.tap(trigger, kind: PointerDeviceKind.mouse);
+            await tester.pump();
+            var sawOverlappingControls = false;
+            final glyphBounds = <String, Rect>{};
+            for (var frame = 0; frame < 25; frame++) {
+              await tester.pump(Duration(milliseconds: frame == 0 ? 0 : 16));
+              final overlap = opacity(bar) > 0.001 && opacity(volume) > 0.001;
+              sawOverlappingControls |= overlap;
+              if (defaultTargetPlatform == TargetPlatform.windows) {
+                expect(
+                  overlap,
+                  isFalse,
+                  reason:
+                      'Different controls must not draw on top of each other.',
+                );
+                expect(
+                  tester
+                      .hitTestOnBinding(outgoingCenter)
+                      .path
+                      .any((entry) => identical(entry.target, outgoing)),
+                  isFalse,
+                  reason: 'The departing button must stop taking input.',
+                );
+                for (final key in [
+                  'session_volume_button_anchor',
+                  'session_volume_mute_button',
+                  'session_volume_exit_button',
+                ]) {
+                  final button = find.byKey(ValueKey(key));
+                  if (opacity(button) <= 0.001) continue;
+                  final glyph = find.descendant(
+                    of: button,
+                    matching: find.byType(RichText),
+                  );
+                  final bounds = tester.getRect(glyph);
+                  final previous = glyphBounds[key];
+                  if (previous != null) {
+                    expect(
+                      bounds,
+                      previous,
+                      reason:
+                          '$key must not move or change glyph size between frames.',
+                    );
+                  }
+                  glyphBounds[key] = bounds;
+                }
+              }
+            }
+            if (defaultTargetPlatform == TargetPlatform.android) {
+              expect(
+                sawOverlappingControls,
+                isTrue,
+                reason: 'Keep the existing Android crossfade unchanged.',
+              );
+            }
+            await tester.pumpAndSettle();
+          }
+
+          await checkSwitch(open);
+          expect(back, findsOneWidget);
+          await checkSwitch(back);
+          expect(open, findsOneWidget);
+          expect(back, findsNothing);
+          expect(tester.takeException(), isNull);
+        },
+        variant: kBothPlatforms,
+      );
+    }
+  }
 }

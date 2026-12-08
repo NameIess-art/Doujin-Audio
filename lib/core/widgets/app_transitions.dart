@@ -13,6 +13,7 @@ import 'package:flutter/services.dart';
 import '../ui/ui_interaction_coordinator.dart';
 import 'app_edge_fade_mask.dart';
 import 'app_feedback.dart';
+import 'interaction_effects.dart';
 
 const kAppFadeDuration = Duration(milliseconds: 360);
 const kAppFadeCurve = Curves.easeInOutCubic;
@@ -248,7 +249,10 @@ class _AppDeferredFadeState extends State<AppDeferredFade>
       opacity: opacity,
       child: widget.beginScale == 1
           ? widget.child
-          : ScaleTransition(scale: scale, child: widget.child),
+          : AppInteractionEffects.of(context).buildScaleTransition(
+              scale: scale,
+              child: widget.child,
+            ),
     );
     return IgnorePointer(
       ignoring: !widget.visible,
@@ -2553,7 +2557,9 @@ Widget buildAppScaleFadeTransition({
     animation: animation,
     curve: curve,
     reverseCurve: reverseCurve,
-    beginScale: beginScale,
+    beginScale: AppInteractionEffects.of(context).animateDecorativeScale
+        ? beginScale
+        : null,
     alignment: alignment,
     child: child,
   );
@@ -2576,47 +2582,9 @@ class AppPlaybackIconTransition extends StatelessWidget {
         !TickerMode.valuesOf(context).enabled) {
       return child;
     }
-    // Windows buttons avoid scaling or rotating glyphs to prevent Skia raster jitter.
-    final isWindows = Theme.of(context).platform == TargetPlatform.windows;
-    return AnimatedSwitcher(
-      duration: kAppPlaybackIconDuration,
-      switchInCurve: isWindows ? kAppFadeCurve : Curves.linear,
-      switchOutCurve: isWindows ? kAppFadeCurve : Curves.easeInCubic,
-      transitionBuilder: isWindows
-          ? AnimatedSwitcher.defaultTransitionBuilder
-          : _buildTransition,
-      child: child,
-    );
-  }
-
-  Widget _buildTransition(Widget child, Animation<double> animation) {
-    return FadeTransition(
-      opacity: animation,
-      child: ScaleTransition(
-        // Only scale can overshoot. The switcher progress also drives opacity.
-        scale: Tween<double>(
-          begin: beginScale,
-          end: 1,
-        ).chain(CurveTween(curve: kAppSpringBackCurve)).animate(animation),
-        child: AnimatedBuilder(
-          animation: animation,
-          child: child,
-          builder: (context, innerChild) {
-            final value = animation.value;
-            if (value >= 0.999) return innerChild!;
-            final progress = kAppSpringCurve.transform(value.clamp(0.0, 1.0));
-            final angle =
-                (animation.status == AnimationStatus.reverse ? 0.22 : -0.22) *
-                (1.0 - progress);
-            return Transform.rotate(
-              angle: angle,
-              transformHitTests: false,
-              child: innerChild,
-            );
-          },
-        ),
-      ),
-    );
+    return AppInteractionEffects.of(
+      context,
+    ).buildPlaybackIconTransition(child, beginScale);
   }
 }
 
@@ -2731,9 +2699,9 @@ class _AppPressScaleState extends State<AppPressScale>
 
   @override
   Widget build(BuildContext context) {
-    final isWindows = Theme.of(context).platform == TargetPlatform.windows;
+    final animateScale = AppInteractionEffects.of(context).animateDecorativeScale;
     final animationsDisabled =
-        isWindows ||
+        !animateScale ||
         MediaQuery.disableAnimationsOf(context) ||
         !TickerMode.valuesOf(context).enabled;
     if (!widget.enabled || animationsDisabled) {
@@ -2741,7 +2709,7 @@ class _AppPressScaleState extends State<AppPressScale>
         _snapToRest();
       }
     }
-    if (isWindows) return widget.child;
+    if (!animateScale) return widget.child;
 
     return Listener(
       onPointerDown: widget.enabled && !animationsDisabled
@@ -4114,16 +4082,20 @@ class _AppRouteReference extends InheritedWidget {
 }
 
 class AppPageTransitionsBuilder extends PageTransitionsBuilder {
-  const AppPageTransitionsBuilder();
+  const AppPageTransitionsBuilder({this.platform = TargetPlatform.android});
+
+  final TargetPlatform platform;
+  AppInteractionEffects get _effects =>
+      AppInteractionEffects.forPlatform(platform);
 
   @override
   DelegatedTransitionBuilder get delegatedTransition => _coveredPageTransition;
 
   @override
-  Duration get transitionDuration => kAppPagePushDuration;
+  Duration get transitionDuration => _effects.pagePushDuration;
 
   @override
-  Duration get reverseTransitionDuration => kAppPagePopDuration;
+  Duration get reverseTransitionDuration => _effects.pagePopDuration;
 
   @override
   Widget buildTransitions<T>(
@@ -4177,7 +4149,7 @@ PageRouteBuilder<T> buildAppPageRoute<T>({
   required BuildContext context,
   required Widget child,
   RouteSettings? settings,
-  Duration duration = kAppPagePushDuration,
+  Duration? duration,
   Duration? reverseDuration,
   bool fullscreenDialog = false,
   bool slide = true,
@@ -4185,20 +4157,25 @@ PageRouteBuilder<T> buildAppPageRoute<T>({
   bool separateHeader = false,
 }) {
   final reducedMotion = MediaQuery.disableAnimationsOf(context);
+  final effects = AppInteractionEffects.of(context);
+  final effectiveDuration = duration ?? effects.pagePushDuration;
+  final effectiveReverseDuration =
+      reverseDuration ??
+      (duration == null || duration == kAppPagePushDuration
+          ? effects.pagePopDuration
+          : duration);
   final contentKey = GlobalKey();
   return AppPreparedPageRoute<T>(
     settings: settings,
     fullscreenDialog: fullscreenDialog,
     slide: slide,
-    transitionDuration: reducedMotion || duration == Duration.zero
+    transitionDuration: reducedMotion || effectiveDuration == Duration.zero
         ? Duration.zero
-        : duration,
-    reverseTransitionDuration: reducedMotion || duration == Duration.zero
+        : effectiveDuration,
+    reverseTransitionDuration:
+        reducedMotion || effectiveDuration == Duration.zero
         ? Duration.zero
-        : reverseDuration ??
-              (duration == kAppPagePushDuration
-                  ? kAppPagePopDuration
-                  : duration),
+        : effectiveReverseDuration,
     pageBuilder: (context, animation, secondaryAnimation) => child,
     transitionsBuilder: (context, animation, secondaryAnimation, routedChild) {
       // Instant pages still track their header when another route covers them.
@@ -4206,7 +4183,7 @@ PageRouteBuilder<T> buildAppPageRoute<T>({
         contentKey: contentKey,
         animation: animation,
         secondaryAnimation: secondaryAnimation,
-        animatePage: duration != Duration.zero,
+        animatePage: effectiveDuration != Duration.zero,
         slide: slide,
         separateHeader: separateHeader,
         child: routedChild,

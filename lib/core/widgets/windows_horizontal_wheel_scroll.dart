@@ -44,7 +44,10 @@ class _WindowsHorizontalWheelScrollState
       onPointerSignal: (signal) {
         if (signal is! PointerScrollEvent) return;
         if (controller.positions.length != 1 ||
-            controller.position.maxScrollExtent <= 0) {
+            controller.position.maxScrollExtent <= 0 ||
+            !controller.position.physics.shouldAcceptUserOffset(
+              controller.position,
+            )) {
           return;
         }
         final delta = signal.scrollDelta.dx != 0
@@ -54,7 +57,10 @@ class _WindowsHorizontalWheelScrollState
         GestureBinding.instance.pointerSignalResolver.register(signal, (_) {
           if (!mounted ||
               controller.positions.length != 1 ||
-              controller.position.maxScrollExtent <= 0) {
+              controller.position.maxScrollExtent <= 0 ||
+              !controller.position.physics.shouldAcceptUserOffset(
+                controller.position,
+              )) {
             return;
           }
           controller.position.pointerScroll(delta);

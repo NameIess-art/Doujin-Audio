@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import '../../core/ui/ui_interaction_coordinator.dart';
 import '../../core/widgets/app_buttons.dart';
 import '../../core/widgets/app_transitions.dart';
+import '../../core/widgets/interaction_effects.dart';
 import '../../core/widgets/sliding_selection_indicator.dart';
 import '../localization/app_language_provider.dart';
 import '../theme/app_design_tokens.dart';
@@ -105,7 +106,9 @@ class _DesktopMainNavigationState extends State<DesktopMainNavigation>
     _attachWidthAnimation(widget.expandAnimation);
     _collapseController = AnimationController(
       vsync: this,
-      duration: kAppFadeDuration,
+      duration: AppInteractionEffects.forPlatform(
+        defaultTargetPlatform,
+      ).navigationCollapseDuration,
       value: 0.0,
     );
     _collapseCurve = CurvedAnimation(
@@ -123,7 +126,9 @@ class _DesktopMainNavigationState extends State<DesktopMainNavigation>
     } else {
       final controller = AnimationController(
         vsync: this,
-        duration: kThemeAnimationDuration,
+        duration: AppInteractionEffects.forPlatform(
+          defaultTargetPlatform,
+        ).navigationExpandDuration,
         value: widget.isMenuCollapsed ? 0.0 : 1.0,
       );
       final curve = CurvedAnimation(
@@ -251,6 +256,9 @@ class _DesktopMainNavigationState extends State<DesktopMainNavigation>
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
+    final effects = AppInteractionEffects.of(context);
+    _collapseController.duration = effects.navigationCollapseDuration;
+    _ownedWidthController?.duration = effects.navigationExpandDuration;
     _tickerModeEnabled = TickerMode.valuesOf(context).enabled;
     _disableAnimations = MediaQuery.disableAnimationsOf(context);
     final landscape =

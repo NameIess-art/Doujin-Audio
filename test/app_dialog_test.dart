@@ -25,6 +25,111 @@ double _effectiveScrimOpacity(WidgetTester tester, Finder scrim) {
 }
 
 void main() {
+  for (final platform in [TargetPlatform.android, TargetPlatform.windows]) {
+    for (final usePanel in [false, true]) {
+      for (final interrupted in [false, true]) {
+        testWidgets(
+          'platform overlay route ${platform.name} '
+          '${usePanel ? 'panel' : 'dialog'} interrupted: $interrupted',
+          (tester) async {
+            setTestViewport(tester, const Size(960, 600));
+            final windows = platform == TargetPlatform.windows;
+            final enter = Duration(milliseconds: windows ? 160 : 260);
+            final exit = Duration(milliseconds: windows ? 120 : 260);
+            late BuildContext hostContext;
+            late BuildContext overlayContext;
+            late ModalRoute<dynamic> route;
+            var underlyingTaps = 0;
+            await tester.pumpWidget(
+              MaterialApp(
+                theme: ThemeData(platform: platform),
+                home: Scaffold(
+                  body: Builder(
+                    builder: (context) {
+                      hostContext = context;
+                      return TextButton(
+                        onPressed: () => underlyingTaps++,
+                        child: const Text('Underlying action'),
+                      );
+                    },
+                  ),
+                ),
+              ),
+            );
+            Widget foreground(BuildContext context) {
+              overlayContext = context;
+              route = ModalRoute.of(context)!;
+              return const SizedBox(
+                width: 240,
+                height: 80,
+                child: Center(child: Text('Stable overlay text')),
+              );
+            }
+
+            final closed = usePanel
+                ? showAppOverlayPanel<void>(
+                    context: hostContext,
+                    builder: foreground,
+                  )
+                : showAppDialog<void>(
+                    context: hostContext,
+                    builder: foreground,
+                  );
+            await tester.pump();
+            final text = find.text('Stable overlay text');
+            expect(route.transitionDuration, enter);
+            expect(route.reverseTransitionDuration, exit);
+            final scale = find.ancestor(
+              of: text,
+              matching: find.byType(ScaleTransition),
+            );
+            expect(scale, windows ? findsNothing : findsOneWidget);
+            if (!windows) {
+              expect(tester.widget<ScaleTransition>(scale).scale.value, 0.88);
+            }
+            double opacity() => tester.widget<FadeTransition>(
+              find.ancestor(of: text, matching: find.byType(FadeTransition)).first,
+            ).opacity.value;
+            expect(opacity(), 0);
+            final restingBounds = tester.getRect(text);
+            await tester.pump(enter ~/ 2);
+            expect(opacity(), inExclusiveRange(0, 1));
+            if (windows) expect(tester.getRect(text), restingBounds);
+            if (!interrupted) {
+              await tester.pump(enter ~/ 2);
+              expect(opacity(), 1);
+              if (windows) expect(tester.getRect(text), restingBounds);
+            }
+            final beforeClose = opacity();
+            Navigator.of(overlayContext).pop();
+            await tester.pump();
+            expect(opacity(), closeTo(beforeClose, 0.0001));
+            var previousOpacity = beforeClose;
+            for (var frame = 0; frame < 4; frame++) {
+              await tester.pump(exit ~/ 4);
+              if (text.evaluate().isEmpty) break;
+              final current = opacity();
+              expect(current, inInclusiveRange(0, previousOpacity));
+              if (windows) expect(tester.getRect(text), restingBounds);
+              previousOpacity = current;
+            }
+            if (text.evaluate().isNotEmpty) {
+              expect(opacity(), closeTo(0, 0.0001));
+            }
+            await tester.pump(const Duration(milliseconds: 1));
+            expect(text, findsNothing);
+            await closed;
+            expect(find.byType(BackdropFilter), findsNothing);
+            await tester.tap(find.text('Underlying action'));
+            await tester.pump();
+            expect(underlyingTaps, 1);
+            expect(tester.takeException(), isNull);
+          },
+        );
+      }
+    }
+  }
+
   for (final usePanel in [false, true]) {
     testWidgets(
       '${usePanel ? 'Overlay panel' : 'Dialog'} scrolls without a scrollbar',

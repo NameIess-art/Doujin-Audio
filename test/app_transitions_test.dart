@@ -1832,10 +1832,17 @@ void main() {
           context: navigator.context,
           child: regions('trajectory-detail'),
         );
-        expect(route.transitionDuration, kAppPagePushDuration);
+        expect(
+          route.transitionDuration,
+          platform == TargetPlatform.windows
+              ? const Duration(milliseconds: 240)
+              : kAppPagePushDuration,
+        );
         expect(
           route.reverseTransitionDuration,
-          kAppPagePopDuration,
+          platform == TargetPlatform.windows
+              ? const Duration(milliseconds: 200)
+              : kAppPagePopDuration,
         );
         String? popResult;
         var routeCompleted = false;
@@ -1858,14 +1865,19 @@ void main() {
           isFalse,
         );
         expect(tester.getRect(body).left, closeTo(origin, 0.001));
-        await tester.pump(const Duration(milliseconds: 85));
+        final sample = route.reverseTransitionDuration ~/ 3;
+        await tester.pump(sample);
         final firstStep = tester.getRect(body).left - origin;
-        await tester.pump(const Duration(milliseconds: 85));
+        await tester.pump(sample);
         final secondPosition = tester.getRect(body).left - origin;
         expect(firstStep, greaterThan(width * 0.5));
         expect(firstStep, greaterThan((width - secondPosition) * 2));
         expect(secondPosition, inExclusiveRange(firstStep, width));
-        await tester.pump(const Duration(milliseconds: 89));
+        await tester.pump(
+          route.reverseTransitionDuration -
+              sample * 2 -
+              const Duration(milliseconds: 1),
+        );
         expect(route.animation!.status, AnimationStatus.reverse);
         var retainedFinalFrame = false;
         WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -2101,10 +2113,17 @@ void main() {
             onHeaderPaint: () => headerPaints++,
           ),
         );
-        expect(route.transitionDuration, kAppPagePushDuration);
+        expect(
+          route.transitionDuration,
+          platform == TargetPlatform.windows
+              ? const Duration(milliseconds: 240)
+              : kAppPagePushDuration,
+        );
         expect(
           route.reverseTransitionDuration,
-          kAppPagePopDuration,
+          platform == TargetPlatform.windows
+              ? const Duration(milliseconds: 200)
+              : kAppPagePopDuration,
         );
         unawaited(navigatorKey.currentState!.push(route));
         await tester.pump(const Duration(milliseconds: 500));
@@ -2165,7 +2184,9 @@ void main() {
                   .evaluate()
                   .isNotEmpty;
         });
-        await tester.pump(kAppPagePopDuration - const Duration(milliseconds: 149));
+        await tester.pump(
+          route.reverseTransitionDuration - const Duration(milliseconds: 149),
+        );
         expect(
           finalFrameRetained,
           isTrue,
@@ -2658,18 +2679,18 @@ void main() {
           expect(opacity(), 0);
           expect(_effectiveOpacity(tester, body), 1);
           final left = tester.getRect(header).left;
-          await tester.pump(kAppPagePushDuration ~/ 2);
+          await tester.pump(route.transitionDuration ~/ 2);
           expect(opacity(), closeTo(kAppFadeCurve.transform(0.5), 0.001));
           expect(_effectiveOpacity(tester, body), 1);
           expect(tester.getRect(header).left, closeTo(left, 0.01));
-          await tester.pump(kAppPagePushDuration ~/ 4);
+          await tester.pump(route.transitionDuration ~/ 4);
           expect(opacity(), inExclusiveRange(0.5, 1));
-          await tester.pump(kAppPagePushDuration ~/ 4);
+          await tester.pump(route.transitionDuration ~/ 4);
           expect(opacity(), 1);
           expect(_effectiveOpacity(tester, body), 1);
           key.currentState!.pop();
           await tester.pump();
-          await tester.pump(kAppPagePopDuration ~/ 2);
+          await tester.pump(route.reverseTransitionDuration ~/ 2);
           expect(opacity(), closeTo(kAppFadeCurve.transform(0.5), 0.001));
           expect(tester.getRect(header).left, closeTo(left, 0.01));
           await tester.pumpAndSettle();
@@ -2774,7 +2795,7 @@ void main() {
             findsNothing,
           );
           if (!reduced) {
-            await tester.pump(kAppPagePushDuration ~/ 2);
+            await tester.pump(route.transitionDuration ~/ 2);
             expect(
               _effectiveOpacity(tester, body),
               closeTo(kAppFadeCurve.transform(0.5), 0.001),
@@ -2784,13 +2805,13 @@ void main() {
               closeTo(kAppFadeCurve.transform(0.5), 0.001),
             );
             expect(tester.getRect(body), rect);
-            await tester.pump(kAppPagePushDuration ~/ 2);
+            await tester.pump(route.transitionDuration ~/ 2);
             expect(_effectiveOpacity(tester, body), 1);
           }
           navigatorKey.currentState!.pop();
           await tester.pump();
           if (!reduced) {
-            await tester.pump(kAppPagePopDuration ~/ 2);
+            await tester.pump(route.reverseTransitionDuration ~/ 2);
             expect(
               _effectiveOpacity(tester, body),
               closeTo(kAppFadeCurve.transform(0.5), 0.001),

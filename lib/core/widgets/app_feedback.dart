@@ -15,6 +15,7 @@ import '../logging/app_log_service.dart';
 import 'app_buttons.dart';
 import 'app_glass_surface.dart';
 import 'app_transitions.dart';
+import 'interaction_effects.dart';
 import 'mobile_overlay_inset.dart';
 
 enum AppFeedbackTone { info, success, warning, destructive }
@@ -810,7 +811,12 @@ void _showTopFeedback(
                   duration: currentData.duration,
                   transitionDuration: MediaQuery.disableAnimationsOf(context)
                       ? Duration.zero
-                      : kAppMotionStandard,
+                      : AppInteractionEffects.of(context).feedbackEnterDuration,
+                  reverseTransitionDuration:
+                      MediaQuery.disableAnimationsOf(context)
+                      ? Duration.zero
+                      : AppInteractionEffects.of(context).feedbackExitDuration,
+                  effects: AppInteractionEffects.of(context),
                   showCountdown: currentData.showCountdown,
                   onRemove: () =>
                       dismissEntry(AppFeedbackDismissReason.timeout),
@@ -1034,6 +1040,8 @@ class _FeedbackAnimationWrapper extends StatefulWidget {
     required this.builder,
     required this.duration,
     required this.transitionDuration,
+    required this.reverseTransitionDuration,
+    required this.effects,
     required this.onRemove,
     this.showCountdown = false,
   });
@@ -1047,6 +1055,8 @@ class _FeedbackAnimationWrapper extends StatefulWidget {
   builder;
   final Duration? duration;
   final Duration transitionDuration;
+  final Duration reverseTransitionDuration;
+  final AppInteractionEffects effects;
   final VoidCallback onRemove;
   final bool showCountdown;
 
@@ -1080,11 +1090,12 @@ class _FeedbackAnimationWrapperState extends State<_FeedbackAnimationWrapper>
     _controller = AnimationController(
       vsync: this,
       duration: widget.transitionDuration,
+      reverseDuration: widget.reverseTransitionDuration,
     )..addStatusListener(_handleAnimationStatus);
     _opacity = CurvedAnimation(
       parent: _controller,
-      curve: kAppSpringCurve,
-      reverseCurve: Curves.easeInCubic,
+      curve: widget.effects.overlayCurve,
+      reverseCurve: widget.effects.overlayReverseCurve,
     );
     _slide = Tween<Offset>(
       begin: const Offset(0, -0.26),
@@ -1239,7 +1250,7 @@ class _FeedbackAnimationWrapperState extends State<_FeedbackAnimationWrapper>
         excluding: _dismissing,
         child: ExcludeSemantics(
           excluding: _dismissing,
-          child: appearance == null
+          child: appearance == null || !widget.effects.animateDecorativeScale
               ? content
               : SlideTransition(
                   position: _slide,
@@ -1409,6 +1420,7 @@ class AppFeedbackSurface extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final effects = AppInteractionEffects.of(context);
     final cs = theme.colorScheme;
     final tokens = AppDesignTokens.of(context);
     final accent = iconColor ?? _accentColor(context, tone);
@@ -1442,10 +1454,14 @@ class AppFeedbackSurface extends StatelessWidget {
               ? child
               : FadeTransition(
                   opacity: animation,
-                  child: ScaleTransition(
-                    scale: animation.drive(Tween<double>(begin: 0.85, end: 1)),
-                    child: child,
-                  ),
+                  child: effects.animateDecorativeScale
+                      ? ScaleTransition(
+                          scale: animation.drive(
+                            Tween<double>(begin: 0.85, end: 1),
+                          ),
+                          child: child,
+                        )
+                      : child,
                 ),
           child: iconWidget != null
               ? IconTheme.merge(

@@ -79,20 +79,28 @@ class SessionFeatureBadgeStack extends StatelessWidget {
         clipBehavior: Clip.none,
         children: [
           Positioned(
-            top: 0,
-            child: SessionFeatureIconRow(
-              featureIcons: rows.top,
-              color: color,
-              maxWidth: width,
+            top: -2,
+            child: IgnorePointer(
+              child: ExcludeSemantics(
+                child: SessionFeatureIconRow(
+                  featureIcons: rows.top,
+                  color: color,
+                  maxWidth: width,
+                ),
+              ),
             ),
           ),
           Center(child: child),
           Positioned(
-            bottom: 0,
-            child: SessionFeatureIconRow(
-              featureIcons: rows.bottom,
-              color: color,
-              maxWidth: width,
+            bottom: -2,
+            child: IgnorePointer(
+              child: ExcludeSemantics(
+                child: SessionFeatureIconRow(
+                  featureIcons: rows.bottom,
+                  color: color,
+                  maxWidth: width,
+                ),
+              ),
             ),
           ),
         ],

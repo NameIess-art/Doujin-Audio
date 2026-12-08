@@ -886,12 +886,16 @@ class HeaderActionPill extends StatelessWidget {
   final EdgeInsetsGeometry padding;
   final bool shrinkSpacingToFit;
 
+  static bool _isStandardButton(Widget child) =>
+      child is IconButton ||
+      child is UnifiedPopupMenuButton<Object?> ||
+      (child is AppPlaybackTooltip &&
+          (child.child is IconButton ||
+              child.child is UnifiedPopupMenuButton<Object?>));
+
   @override
   Widget build(BuildContext context) {
-    final allStandardButtons = children.every(
-      (child) =>
-          child is IconButton || child is UnifiedPopupMenuButton<Object?>,
-    );
+    final allStandardButtons = children.every(_isStandardButton);
     return LayoutBuilder(
       builder: (context, constraints) {
         final horizontalPadding = padding
@@ -938,8 +942,7 @@ class HeaderActionPill extends StatelessWidget {
             mainAxisSize: MainAxisSize.min,
             children: [
               for (final child in children)
-                if (child is IconButton ||
-                    child is UnifiedPopupMenuButton<Object?>)
+                if (_isStandardButton(child))
                   SizedBox(
                     width: buttonWidth,
                     height: _buttonHeight,

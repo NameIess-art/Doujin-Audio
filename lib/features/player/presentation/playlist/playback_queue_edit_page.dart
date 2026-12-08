@@ -6,6 +6,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../app/state/app_runtime_providers.dart';
 import '../../../../app/theme/app_design_tokens.dart';
+import '../../../../app/theme/app_styles.dart';
+import '../../../../app/theme/theme_provider.dart';
 import '../../../../core/widgets/app_dialog.dart';
 import '../../../../core/widgets/app_edit_panel.dart';
 import '../../../../core/widgets/app_entry_ink_well.dart';
@@ -72,6 +74,9 @@ class _PlaybackQueueEditPageState extends ConsumerState<PlaybackQueueEditPage> {
     final queueColor = queue.colorValue != null
         ? Color(queue.colorValue!)
         : cs.primary;
+    final readableQueueColor = queue.colorValue != null
+        ? appReadableAccentColor(queueColor, appFloatingSurfaceColor(cs))
+        : cs.primary;
 
     void saveName(String value) {
       if (playback.renamePlaybackQueue(sessionId, value)) {
@@ -89,8 +94,8 @@ class _PlaybackQueueEditPageState extends ConsumerState<PlaybackQueueEditPage> {
               icon: Icons.playlist_play_rounded,
               iconKey: const ValueKey('playback_queue_edit_header_icon'),
               title: queue.name,
-              accentColor: queueColor,
-              titleColor: queueColor,
+              accentColor: readableQueueColor,
+              titleColor: readableQueueColor,
             ),
             const SizedBox(height: 16),
             Expanded(
@@ -210,7 +215,7 @@ class _PlaybackQueueEditPageState extends ConsumerState<PlaybackQueueEditPage> {
                   icon: Icons.drive_file_rename_outline_rounded,
                   iconKey: const ValueKey('playback_queue_name_header_icon'),
                   title: i18n.tr('edit_queue_name'),
-                  accentColor: queueColor,
+                  accentColor: readableQueueColor,
                 ),
                 inputKey: const ValueKey('playback_queue_name_input'),
                 initialValue: queue.name,

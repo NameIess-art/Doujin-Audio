@@ -46,33 +46,39 @@ class TimerCountdownCapsule extends StatelessWidget {
             borderRadius: BorderRadius.circular(19),
             onTap: onTap,
             child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Icon(
-                    showAutoResume
-                        ? Icons.alarm_rounded
-                        : active
-                        ? Icons.timer_rounded
-                        : hasRemaining
-                        ? Icons.timer_rounded
-                        : Icons.alarm_off_rounded,
-                    size: 14,
-                    color: cs.primary,
+              padding: const EdgeInsets.symmetric(horizontal: 10),
+              child: Center(
+                widthFactor: 1,
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(
+                        showAutoResume
+                            ? Icons.alarm_rounded
+                            : active
+                            ? Icons.timer_rounded
+                            : hasRemaining
+                            ? Icons.timer_rounded
+                            : Icons.alarm_off_rounded,
+                        size: 14,
+                        color: cs.primary,
+                      ),
+                      const SizedBox(width: 5),
+                      Text(
+                        hasRemaining
+                            ? formatDurationCompact(displayDuration)
+                            : '00:00',
+                        style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                          color: cs.primary,
+                          fontWeight: FontWeight.w800,
+                          fontFeatures: const [FontFeature.tabularFigures()],
+                        ),
+                      ),
+                    ],
                   ),
-                  const SizedBox(width: 5),
-                  Text(
-                    hasRemaining
-                        ? formatDurationCompact(displayDuration)
-                        : '00:00',
-                    style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                      color: cs.primary,
-                      fontWeight: FontWeight.w800,
-                      fontFeatures: const [FontFeature.tabularFigures()],
-                    ),
-                  ),
-                ],
+                ),
               ),
             ),
           ),

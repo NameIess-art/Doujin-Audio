@@ -256,13 +256,16 @@ class _PlaylistTabState extends ConsumerState<PlaylistTab>
   }
 
   Orientation? _lastOrientation;
+  double? _lastSafeTop;
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
     final orientation = MediaQuery.maybeOrientationOf(context);
-    if (_lastOrientation != orientation) {
+    final safeTop = MediaQuery.maybePaddingOf(context)?.top ?? 0.0;
+    if (_lastOrientation != orientation || _lastSafeTop != safeTop) {
       _lastOrientation = orientation;
+      _lastSafeTop = safeTop;
       headerHeight = _minimumExpandedHeaderHeight(context);
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!mounted) return;
@@ -404,9 +407,10 @@ class _PlaylistTabState extends ConsumerState<PlaylistTab>
       listen: false,
     ).read(appLanguageProviderInstanceProvider);
     final listBottomInset = MobileOverlayInset.of(context);
-    final effectiveHeaderHeight = headerHeight > defaultHeaderHeight
+    final minHeaderHeight = _minimumExpandedHeaderHeight(context);
+    final effectiveHeaderHeight = headerHeight >= minHeaderHeight
         ? headerHeight
-        : _minimumExpandedHeaderHeight(context);
+        : minHeaderHeight;
     final topPadding =
         effectiveHeaderHeight + AppPageHeaderMetrics.firstContentSpacing;
     final bottomPadding = listBottomInset + 16.0;
@@ -995,11 +999,9 @@ class _PlaylistTabState extends ConsumerState<PlaylistTab>
                 key: const PageStorageKey<String>('playlist_list'),
                 controller: _scrollController,
                 physics: const ClampingScrollPhysics(),
-                padding: EdgeInsets.fromLTRB(
-                  playlistListHorizontalPadding,
-                  topPadding,
-                  playlistListHorizontalPadding,
-                  bottomPadding,
+                padding: playlistListContentPadding(
+                  top: topPadding,
+                  bottom: bottomPadding,
                 ),
                 // Match the library's small prefetch window. A wide viewport
                 // already lays out more cards without another screen of cache.
@@ -1124,6 +1126,7 @@ class _PlaylistTabState extends ConsumerState<PlaylistTab>
     final hasSessions = headerState.sessionCount > 0;
     final pausing = headerState.hasActivePlayback;
     return HeaderActionPill(
+      shrinkSpacingToFit: true,
       children: [
         IconButton(
           key: ValueKey<String>(

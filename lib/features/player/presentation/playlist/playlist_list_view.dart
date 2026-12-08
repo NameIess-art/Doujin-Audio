@@ -38,6 +38,23 @@ import 'playlist_shared_helpers.dart';
 
 const double playlistListHorizontalPadding = AppSpacing.xs;
 
+EdgeInsets playlistListContentPadding({
+  required double top,
+  required double bottom,
+}) {
+  if (defaultTargetPlatform == TargetPlatform.windows) {
+    // Align cover left edge (10 + 6 = 16) with TopPageHeader and keep the
+    // trailing action button clear of DragOnlyScrollbar's 14px hover strip.
+    return EdgeInsets.fromLTRB(10, top, 16, bottom);
+  }
+  return EdgeInsets.fromLTRB(
+    playlistListHorizontalPadding,
+    top,
+    playlistListHorizontalPadding,
+    bottom,
+  );
+}
+
 /// Scopes playlist multi-selection state to mode-only (`''`) or row-only
 /// (`sessionId`) dependents so card contents do not rebuild on selection changes.
 class PlaylistSelectionScope extends InheritedModel<String> {
@@ -202,11 +219,9 @@ class PlaylistLoadingSkeleton extends StatelessWidget {
               addAutomaticKeepAlives: false,
               addRepaintBoundaries: false,
               addSemanticIndexes: false,
-              padding: EdgeInsets.fromLTRB(
-                playlistListHorizontalPadding,
-                topPadding,
-                playlistListHorizontalPadding,
-                bottomPadding,
+              padding: playlistListContentPadding(
+                top: topPadding,
+                bottom: bottomPadding,
               ),
               itemCount: cardCount,
               itemBuilder: (context, index) => Container(
@@ -323,68 +338,71 @@ class SessionsEmptyState extends StatelessWidget {
               minHeight: availableHeight > 0 ? availableHeight : 0,
             ),
             child: Center(
-              child: Container(
-                key: const ValueKey('playlist_empty_state_card'),
-                width: double.infinity,
-                decoration: BoxDecoration(
-                  borderRadius: AppRadius.borderDialog,
-                  gradient: LinearGradient(
-                    begin: Alignment.topLeft,
-                    end: Alignment.bottomRight,
-                    colors: [
-                      cs.surfaceContainerHigh.withValues(alpha: 0.6),
-                      cs.surfaceContainerLow.withValues(alpha: 0.4),
-                    ],
-                  ),
-                  border: Border.all(
-                    color: cs.outlineVariant.withValues(alpha: 0.1),
-                  ),
-                ),
-                child: Padding(
-                  padding: const EdgeInsets.fromLTRB(
-                    AppSpacing.xl,
-                    42,
-                    AppSpacing.xl,
-                    42,
-                  ),
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      PlaylistIcon(size: 72, color: cs.primary),
-                      const SizedBox(height: AppSpacing.xl),
-                      Text(
-                        i18n.tr('no_active_sessions'),
-                        textAlign: TextAlign.center,
-                        style: Theme.of(context).textTheme.titleLarge?.copyWith(
-                          fontWeight: FontWeight.w900,
-                          letterSpacing: -0.5,
-                        ),
-                      ),
-                      const SizedBox(height: AppSpacing.sm),
-                      Text(
-                        i18n.tr('go_library_hint'),
-                        textAlign: TextAlign.center,
-                        style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                          color: cs.onSurfaceVariant,
-                          height: 1.4,
-                        ),
-                      ),
-                      if (onOpenLibrary != null) ...[
-                        const SizedBox(height: AppSpacing.lg),
-                        AppLabelledButton(
-                          FilledButton.icon,
-                          onPressed: onOpenLibrary,
-                          icon: Icon(
-                            Icons.library_music_rounded,
-                            size: AppDesignTokens.opticalIconSize(
-                              Icons.library_music_rounded,
-                              18,
-                            ),
-                          ),
-                          label: Text(i18n.tr('open_library')),
-                        ),
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 520),
+                child: Container(
+                  key: const ValueKey('playlist_empty_state_card'),
+                  width: double.infinity,
+                  decoration: BoxDecoration(
+                    borderRadius: AppRadius.borderDialog,
+                    gradient: LinearGradient(
+                      begin: Alignment.topLeft,
+                      end: Alignment.bottomRight,
+                      colors: [
+                        cs.surfaceContainerHigh.withValues(alpha: 0.6),
+                        cs.surfaceContainerLow.withValues(alpha: 0.4),
                       ],
-                    ],
+                    ),
+                    border: Border.all(
+                      color: cs.outlineVariant.withValues(alpha: 0.1),
+                    ),
+                  ),
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(
+                      AppSpacing.xl,
+                      42,
+                      AppSpacing.xl,
+                      42,
+                    ),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        PlaylistIcon(size: 72, color: cs.primary),
+                        const SizedBox(height: AppSpacing.xl),
+                        Text(
+                          i18n.tr('no_active_sessions'),
+                          textAlign: TextAlign.center,
+                          style: Theme.of(context).textTheme.titleLarge?.copyWith(
+                            fontWeight: FontWeight.w900,
+                            letterSpacing: -0.5,
+                          ),
+                        ),
+                        const SizedBox(height: AppSpacing.sm),
+                        Text(
+                          i18n.tr('go_library_hint'),
+                          textAlign: TextAlign.center,
+                          style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                            color: cs.onSurfaceVariant,
+                            height: 1.4,
+                          ),
+                        ),
+                        if (onOpenLibrary != null) ...[
+                          const SizedBox(height: AppSpacing.lg),
+                          AppLabelledButton(
+                            FilledButton.icon,
+                            onPressed: onOpenLibrary,
+                            icon: Icon(
+                              Icons.library_music_rounded,
+                              size: AppDesignTokens.opticalIconSize(
+                                Icons.library_music_rounded,
+                                18,
+                              ),
+                            ),
+                            label: Text(i18n.tr('open_library')),
+                          ),
+                        ],
+                      ],
+                    ),
                   ),
                 ),
               ),
@@ -433,6 +451,9 @@ class PlaylistAudioLabels extends StatelessWidget {
     required this.workTitle,
     this.workTitleColor,
     this.useMarqueeWorkTitle = true,
+    this.workTitleKeyOnText = false,
+    this.workTitleLeading,
+    this.workTitleTrailing,
     this.titleKey,
     required this.title,
     required this.semanticsLabel,
@@ -443,6 +464,9 @@ class PlaylistAudioLabels extends StatelessWidget {
   final String workTitle;
   final Color? workTitleColor;
   final bool useMarqueeWorkTitle;
+  final bool workTitleKeyOnText;
+  final Widget? workTitleLeading;
+  final Widget? workTitleTrailing;
   final Key? titleKey;
   final InlineSpan title;
   final String semanticsLabel;
@@ -455,30 +479,61 @@ class PlaylistAudioLabels extends StatelessWidget {
       color: workTitleColor ?? theme.colorScheme.onSurfaceVariant,
       fontWeight: FontWeight.w600,
       fontSize: 12,
+      height: 1.2,
     );
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      mainAxisAlignment: MainAxisAlignment.center,
-      children: [
-        if (useMarqueeWorkTitle)
-          IgnorePointer(
-            child: MarqueeText(
-              key: workTitleKey,
-              text: workTitle,
-              edgePadding: 0,
-              pauseDuration: const Duration(seconds: 1),
-              style: workStyle,
-            ),
-          )
-        else
-          Text(
+    final Widget workTitleText = useMarqueeWorkTitle
+        ? (workTitleKeyOnText
+              ? MarqueeText(
+                  text: workTitle,
+                  edgePadding: 0,
+                  pauseDuration: const Duration(seconds: 1),
+                  style: workStyle,
+                  child: Text(
+                    workTitle,
+                    key: workTitleKey,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: workStyle,
+                  ),
+                )
+              : IgnorePointer(
+                  child: MarqueeText(
+                    key: workTitleKey,
+                    text: workTitle,
+                    edgePadding: 0,
+                    pauseDuration: const Duration(seconds: 1),
+                    style: workStyle,
+                  ),
+                ))
+        : Text(
             workTitle,
             key: workTitleKey,
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
             style: workStyle,
-          ),
-        const SizedBox(height: 3),
+          );
+    final Widget workTitleRow =
+        workTitleLeading != null || workTitleTrailing != null
+        ? Row(
+            children: [
+              if (workTitleLeading != null) ...[
+                workTitleLeading!,
+                const SizedBox(width: 4),
+              ],
+              Flexible(child: workTitleText),
+              if (workTitleTrailing != null) ...[
+                const SizedBox(width: 6),
+                workTitleTrailing!,
+              ],
+            ],
+          )
+        : workTitleText;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisAlignment: MainAxisAlignment.center,
+      children: [
+        workTitleRow,
+        const SizedBox(height: 2.5),
         Text.rich(
           title,
           key: titleKey,
@@ -488,7 +543,7 @@ class PlaylistAudioLabels extends StatelessWidget {
           style: theme.textTheme.titleMedium?.copyWith(
             fontWeight: FontWeight.w800,
             fontSize: 14,
-            height: 1.12,
+            height: 1.2,
             color: titleColor,
           ),
         ),
@@ -516,6 +571,8 @@ class PlaylistSessionCardFrame extends StatelessWidget {
     this.isSelectionMode = false,
     this.isSelected = false,
     this.isPinned = false,
+    this.queueTrackCount,
+    this.isEmptyQueue = false,
     this.onLongPress,
     this.onToggleSelect,
     this.onTogglePin,
@@ -539,6 +596,8 @@ class PlaylistSessionCardFrame extends StatelessWidget {
   final bool isSelectionMode;
   final bool isSelected;
   final bool isPinned;
+  final int? queueTrackCount;
+  final bool isEmptyQueue;
   final VoidCallback? onLongPress;
   final VoidCallback? onToggleSelect;
   final VoidCallback? onTogglePin;
@@ -554,8 +613,9 @@ class PlaylistSessionCardFrame extends StatelessWidget {
     final cs = Theme.of(context).colorScheme;
     final resolvedActiveColor = activeColor ?? cs.primary;
     final isPlaying = cardState.isPlaying;
+    final hasError = cardState.playbackError != null;
     final playPauseLabel = i18n.tr(
-      cardState.playbackError != null
+      hasError
           ? 'retry_playback'
           : isPlaying
           ? 'pause'
@@ -570,7 +630,27 @@ class PlaylistSessionCardFrame extends StatelessWidget {
             : 'playlist_session_work_title_$sessionId',
       ),
       workTitleColor: isQueue ? resolvedActiveColor : null,
-      useMarqueeWorkTitle: !isQueue,
+      workTitleKeyOnText: isQueue,
+      workTitleLeading: isQueue
+          ? Icon(
+              Icons.playlist_play_rounded,
+              key: ValueKey<String>('playback_queue_badge_icon_$sessionId'),
+              size: 14,
+              color: resolvedActiveColor,
+            )
+          : null,
+      workTitleTrailing: isQueue && (queueTrackCount ?? 0) > 0
+          ? Text(
+              '· $queueTrackCount',
+              style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                color: cs.onSurfaceVariant,
+                fontSize: 11,
+                fontWeight: FontWeight.w600,
+                height: 1.2,
+                fontFeatures: const [FontFeature.tabularFigures()],
+              ),
+            )
+          : null,
       titleKey: isQueue
           ? ValueKey<String>('playback_queue_track_0_$sessionId')
           : null,
@@ -621,14 +701,18 @@ class PlaylistSessionCardFrame extends StatelessWidget {
                 },
           style: appIconButtonStyle(
             IconButton.styleFrom(
-              foregroundColor: isPlaying ? resolvedActiveColor : cs.onSurface,
+              foregroundColor: hasError
+                  ? cs.error
+                  : isPlaying
+                  ? resolvedActiveColor
+                  : cs.onSurface,
               minimumSize: const Size(44, 44),
               maximumSize: const Size(44, 44),
               padding: EdgeInsets.zero,
             ),
           ),
           icon: AppPlaybackIconTransition(
-            child: cardState.playbackError != null
+            child: hasError
                 ? const Icon(
                     Icons.refresh_rounded,
                     key: ValueKey('retry'),
@@ -653,132 +737,141 @@ class PlaylistSessionCardFrame extends StatelessWidget {
       ),
     );
 
-    Widget cardBody = ConstrainedBox(
-      constraints: const BoxConstraints(minHeight: playlistRowHeight),
-      child: Material(
-        key: isQueue
-            ? ValueKey<String>('playback_queue_row_surface_$sessionId')
-            : null,
-        type: MaterialType.card,
-        shape: playlistRowShape,
-        color: Colors.transparent,
-        shadowColor: Colors.transparent,
-        child: AppEntryInkWell(
-          customBorder: playlistRowShape,
-          excludeFromSemantics: true,
-          onTap: () {
-            final selectionActive =
-                PlaylistSelectionScope.maybeReadIsSelectionMode(context) ??
-                isSelectionMode;
-            if (selectionActive) {
-              onToggleSelect?.call();
-            } else {
-              onOpen(context);
-            }
-          },
-          // Absorb long presses on non-selectable rows so release does not
-          // fall through to onTap and open the detail page.
-          onLongPress: onLongPress ?? (isQueue ? null : () {}),
-          child: PlaylistAudioRow(
-            contentKey: ValueKey<String>(
-              isQueue
-                  ? 'playback_queue_card_content_$sessionId'
-                  : 'playlist_card_content_$sessionId',
-            ),
-            cover: Stack(
-              clipBehavior: Clip.none,
-              children: [
-                SessionCoverProgressRing(
-                  session: session,
-                  sessionId: sessionId,
-                  activeColor: resolvedActiveColor,
-                  size: playlistCoverSize,
-                  child: coverChild,
-                ),
-                Positioned(
-                  right: -2,
-                  bottom: -2,
-                  child: Builder(
-                    builder: (badgeContext) => PlaylistSelectionIndicator(
-                      sessionId: sessionId,
-                      isSelected:
-                          PlaylistSelectionScope.maybeIsSelectedOf(
-                            badgeContext,
-                            sessionId,
-                          ) ??
-                          isSelected,
-                    ),
+    final cardBody = MarqueePauseScope(
+      isPaused: false,
+      hoverToRun: defaultTargetPlatform == TargetPlatform.windows,
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(minHeight: playlistRowHeight),
+        child: Material(
+          key: isQueue
+              ? ValueKey<String>('playback_queue_row_surface_$sessionId')
+              : null,
+          type: MaterialType.card,
+          shape: playlistRowShape,
+          color: Colors.transparent,
+          shadowColor: Colors.transparent,
+          child: AppEntryInkWell(
+            customBorder: playlistRowShape,
+            excludeFromSemantics: true,
+            onTap: () {
+              final selectionActive =
+                  PlaylistSelectionScope.maybeReadIsSelectionMode(context) ??
+                  isSelectionMode;
+              if (selectionActive) {
+                onToggleSelect?.call();
+              } else {
+                onOpen(context);
+              }
+            },
+            // Absorb long presses on non-selectable rows so release does not
+            // fall through to onTap and open the detail page.
+            onLongPress: onLongPress ?? (isQueue ? null : () {}),
+            child: PlaylistAudioRow(
+              contentKey: ValueKey<String>(
+                isQueue
+                    ? 'playback_queue_card_content_$sessionId'
+                    : 'playlist_card_content_$sessionId',
+              ),
+              cover: Stack(
+                clipBehavior: Clip.none,
+                children: [
+                  SessionCoverProgressRing(
+                    session: session,
+                    sessionId: sessionId,
+                    activeColor: resolvedActiveColor,
+                    size: playlistCoverSize,
+                    child: coverChild,
                   ),
-                ),
-                if (showPinnedBadge)
                   Positioned(
-                    top: -2,
                     right: -2,
+                    bottom: -2,
                     child: Builder(
-                      builder: (badgeContext) => PlaylistPinnedIndicator(
-                        isPinned:
-                            PlaylistPinnedScope.maybeIsPinnedOf(
+                      builder: (badgeContext) => PlaylistSelectionIndicator(
+                        sessionId: sessionId,
+                        isSelected:
+                            PlaylistSelectionScope.maybeIsSelectedOf(
                               badgeContext,
                               sessionId,
                             ) ??
-                            isPinned,
-                        sessionId: sessionId,
+                            isSelected,
                       ),
                     ),
                   ),
-              ],
-            ),
-            labels: Builder(
-              builder: (semanticsContext) {
-                final selectionMode =
-                    PlaylistSelectionScope.maybeIsSelectionModeOf(
-                      semanticsContext,
-                    ) ??
-                    isSelectionMode;
-                final selected = selectionMode
-                    ? (PlaylistSelectionScope.maybeIsSelectedOf(
-                            semanticsContext,
-                            sessionId,
-                          ) ??
-                          isSelected)
-                    : null;
-                return Semantics(
-                  button: true,
-                  selected: selected,
-                  label: i18n.tr('open_playback_details'),
-                  onTap: selectionMode ? onToggleSelect : () => onOpen(context),
-                  onLongPress: onLongPress,
-                  child: labelsContent,
-                );
-              },
-            ),
-            actions: isQueue && cardState.playbackError != null
-                ? Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      badgeStack,
-                      Padding(
-                        padding: const EdgeInsets.only(top: 2),
-                        child: Icon(
-                          Icons.error_outline_rounded,
-                          size: 14,
-                          color: cs.error,
+                  if (showPinnedBadge)
+                    Positioned(
+                      top: -2,
+                      right: -2,
+                      child: Builder(
+                        builder: (badgeContext) => PlaylistPinnedIndicator(
+                          isPinned:
+                              PlaylistPinnedScope.maybeIsPinnedOf(
+                                badgeContext,
+                                sessionId,
+                              ) ??
+                              isPinned,
+                          sessionId: sessionId,
                         ),
                       ),
-                    ],
-                  )
-                : badgeStack,
+                    ),
+                ],
+              ),
+              labels: Builder(
+                builder: (semanticsContext) {
+                  final selectionMode =
+                      PlaylistSelectionScope.maybeIsSelectionModeOf(
+                        semanticsContext,
+                      ) ??
+                      isSelectionMode;
+                  final selected = selectionMode
+                      ? (PlaylistSelectionScope.maybeIsSelectedOf(
+                              semanticsContext,
+                              sessionId,
+                            ) ??
+                            isSelected)
+                      : null;
+                  return Semantics(
+                    button: true,
+                    selected: selected,
+                    label: i18n.tr(
+                      selectionMode
+                          ? 'multi_select'
+                          : isEmptyQueue
+                          ? 'edit_playback_queue'
+                          : 'open_playback_details',
+                    ),
+                    onTap: selectionMode
+                        ? onToggleSelect
+                        : () => onOpen(context),
+                    onLongPress: onLongPress,
+                    child: labelsContent,
+                  );
+                },
+              ),
+              actions: Builder(
+                builder: (actionContext) {
+                  final selectionMode =
+                      PlaylistSelectionScope.maybeIsSelectionModeOf(
+                        actionContext,
+                      ) ??
+                      isSelectionMode;
+                  if (!selectionMode) return badgeStack;
+                  return IgnorePointer(
+                    child: ExcludeSemantics(
+                      child: Opacity(opacity: 0.45, child: badgeStack),
+                    ),
+                  );
+                },
+              ),
+            ),
           ),
         ),
       ),
     );
-    if (!isQueue) {
-      cardBody = MarqueePauseScope(
-        isPaused: false,
-        hoverToRun: defaultTargetPlatform == TargetPlatform.windows,
-        child: cardBody,
-      );
-    }
+
+    final useWindowsQueueContextActions =
+        isQueue &&
+        defaultTargetPlatform == TargetPlatform.windows &&
+        onRemove != null;
 
     return UndoableRemovalTransition(
       hidden: isHidden,
@@ -796,19 +889,33 @@ class PlaylistSessionCardFrame extends StatelessWidget {
             key: ValueKey(sessionId),
             shape: playlistRowShape,
             swipeEnabled: isQueue && !selectionMode,
-            leadingSwipeEnabled: !isQueue,
+            leadingSwipeEnabled: false,
             color: isQueue ? resolvedActiveColor : null,
             closedColor: closedColor ?? cs.surface,
             enabled: !selectionMode,
-            destructive: !isQueue,
-            primaryActionIcon: isQueue
+            destructive: !isQueue || useWindowsQueueContextActions,
+            primaryActionIcon: isQueue && !useWindowsQueueContextActions
                 ? Icons.edit_rounded
                 : Icons.delete_outline_rounded,
-            actionLabel: i18n.tr(isQueue ? 'edit' : 'remove'),
-            removeTooltip: i18n.tr(
-              isQueue ? 'edit_playback_queue' : 'remove_audio',
+            actionLabel: i18n.tr(
+              isQueue && !useWindowsQueueContextActions ? 'edit' : 'remove',
             ),
-            onRemove: onEdit ?? onRemove!,
+            removeTooltip: i18n.tr(
+              isQueue
+                  ? (useWindowsQueueContextActions
+                        ? 'remove_queue'
+                        : 'edit_playback_queue')
+                  : 'remove_audio',
+            ),
+            onRemove: useWindowsQueueContextActions
+                ? onRemove!
+                : (onEdit ?? onRemove!),
+            onSecondaryAction: useWindowsQueueContextActions
+                ? () => unawaited(Future<void>.sync(onEdit!))
+                : null,
+            secondaryActionIcon: Icons.edit_rounded,
+            secondaryActionLabel: i18n.tr('edit'),
+            secondaryActionTooltip: i18n.tr('edit_playback_queue'),
             onLeadingAction: showPinnedBadge ? onTogglePin : null,
             onSelectMultiple: onLongPress,
             selectMultipleLabel: i18n.tr('select_multiple'),

@@ -7503,7 +7503,7 @@ void main() {
     );
     expect(firstTrackName.style?.fontSize, 14);
     expect(firstTrackName.style?.fontWeight, FontWeight.w800);
-    expect(firstTrackName.style?.height, 1.12);
+    expect(firstTrackName.style?.height, 1.2);
     expect(firstTrackName.maxLines, 2);
     expect(
       find.byKey(ValueKey('playback_queue_track_1_${queueSession.id}')),

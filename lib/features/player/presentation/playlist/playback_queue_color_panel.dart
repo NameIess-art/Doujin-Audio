@@ -7,6 +7,7 @@ import '../../../../app/theme/theme_provider.dart';
 import '../../../../core/ui/ui_interaction_coordinator.dart';
 import '../../../../core/widgets/app_edit_panel.dart';
 import '../../../../core/widgets/app_entry_ink_well.dart';
+import '../../../../core/widgets/windows_smooth_scroll_controller.dart';
 
 const List<Color> _queuePresetColors = [
   Color(0xFF0F9D8A), // Teal
@@ -129,60 +130,70 @@ class _PlaybackQueueColorPanelState extends State<PlaybackQueueColorPanel> {
                 ),
               ],
             ),
-            const SizedBox(height: 28),
-            // Preset color palette: one row of five
-            Row(
-              children: [
-                for (int i = 0; i < _queuePresetColors.length; i++)
-                  Expanded(
-                    child: Center(
-                      child: _buildPresetColorButton(
-                        context: context,
-                        cs: cs,
-                        presetColor: _queuePresetColors[i],
-                        currentColor: color,
-                      ),
+            Expanded(
+              child: SingleChildScrollView(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    const SizedBox(height: 28),
+                    // Preset color palette: one row of five
+                    Row(
+                      children: [
+                        for (int i = 0; i < _queuePresetColors.length; i++)
+                          Expanded(
+                            child: Center(
+                              child: _buildPresetColorButton(
+                                context: context,
+                                cs: cs,
+                                presetColor: _queuePresetColors[i],
+                                currentColor: color,
+                              ),
+                            ),
+                          ),
+                      ],
                     ),
-                  ),
-              ],
+                    const SizedBox(height: 12),
+                    for (final channel in <(String, int)>[
+                      ('R', (color.r * 255).round()),
+                      ('G', (color.g * 255).round()),
+                      ('B', (color.b * 255).round()),
+                    ]) ...[
+                      _QueueColorSlider(
+                        label: channel.$1,
+                        value: channel.$2,
+                        color: readableColor,
+                        onChangeStart: (_) => _isDragging = true,
+                        onChanged: (next) {
+                          final nextColorValue = _colorWithChannel(
+                            color,
+                            channel.$1,
+                            next,
+                          );
+                          setState(() {
+                            _draggingColorValue = nextColorValue;
+                          });
+                          UiInteractionCoordinator.instance
+                              .scheduleThrottledCommit(
+                                key: _throttleKey,
+                                commit: () =>
+                                    widget.onColorChanged(nextColorValue),
+                              );
+                        },
+                        onChangeEnd: (next) {
+                          final nextColorValue = _colorWithChannel(
+                            color,
+                            channel.$1,
+                            next,
+                          );
+                          _commitImmediateColor(nextColorValue);
+                        },
+                      ),
+                      if (channel.$1 != 'B') const SizedBox(height: 16),
+                    ],
+                  ],
+                ),
+              ).withWindowsSmoothScroll(),
             ),
-            const SizedBox(height: 12),
-            for (final channel in <(String, int)>[
-              ('R', (color.r * 255).round()),
-              ('G', (color.g * 255).round()),
-              ('B', (color.b * 255).round()),
-            ]) ...[
-              _QueueColorSlider(
-                label: channel.$1,
-                value: channel.$2,
-                color: readableColor,
-                onChangeStart: (_) => _isDragging = true,
-                onChanged: (next) {
-                  final nextColorValue = _colorWithChannel(
-                    color,
-                    channel.$1,
-                    next,
-                  );
-                  setState(() {
-                    _draggingColorValue = nextColorValue;
-                  });
-                  UiInteractionCoordinator.instance.scheduleThrottledCommit(
-                    key: _throttleKey,
-                    commit: () => widget.onColorChanged(nextColorValue),
-                  );
-                },
-                onChangeEnd: (next) {
-                  final nextColorValue = _colorWithChannel(
-                    color,
-                    channel.$1,
-                    next,
-                  );
-                  _commitImmediateColor(nextColorValue);
-                },
-              ),
-              if (channel.$1 != 'B') const SizedBox(height: 16),
-            ],
-            const Spacer(),
             Align(
               alignment: Alignment.centerRight,
               child: TextButton(

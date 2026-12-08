@@ -505,6 +505,8 @@ class _PlaybackQueueCardState extends ConsumerState<PlaybackQueueCard> {
       isSelectionMode: isSelectionMode,
       isSelected: isSelected,
       isPinned: isPinned,
+      queueTrackCount: queue.trackCount,
+      isEmptyQueue: !hasTracks,
       onOpen: onOpen,
       onLongPress: onLongPress,
       onToggleSelect: onToggleSelect,
@@ -513,6 +515,7 @@ class _PlaybackQueueCardState extends ConsumerState<PlaybackQueueCard> {
           ? null
           : () => playback.toggleSessionPlayPause(sessionId),
       onEdit: onEdit,
+      onRemove: () => stagePlaybackSessionRemovals(context, ref, [sessionId]),
       coverChild: _QueueCoverGrid(
         items: coverItems,
         sessionId: sessionId,

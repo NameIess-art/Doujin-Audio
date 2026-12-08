@@ -861,9 +861,10 @@ class _PlaybackQueueAudioEditPageState
                               ? Padding(
                                   padding: EdgeInsets.only(
                                     top: addedQueueTop + 4,
-                                    bottom:
-                                        MediaQuery.paddingOf(context).bottom +
-                                        MobileOverlayInset.of(context),
+                                    bottom: isLandscape
+                                        ? MediaQuery.paddingOf(context).bottom +
+                                              MobileOverlayInset.of(context)
+                                        : AppSpacing.xs,
                                   ),
                                   child: Center(
                                     child: AppEmptyState(
@@ -876,10 +877,11 @@ class _PlaybackQueueAudioEditPageState
                                   scrollController: _addedQueueScrollController,
                                   padding: horizontalPadding.copyWith(
                                     top: addedQueueTop,
-                                    bottom:
-                                        MediaQuery.paddingOf(context).bottom +
-                                        MobileOverlayInset.of(context) +
-                                        AppSpacing.xs,
+                                    bottom: isLandscape
+                                        ? MediaQuery.paddingOf(context).bottom +
+                                              MobileOverlayInset.of(context) +
+                                              AppSpacing.xs
+                                        : AppSpacing.xs,
                                   ),
                                   buildDefaultDragHandles: false,
                                   proxyDecorator: (child, index, animation) {
@@ -1157,7 +1159,10 @@ class _PlaybackQueueAudioEditPageState
                         children: [
                           Expanded(child: addedToQueuePane),
                           Padding(
-                            padding: const EdgeInsets.symmetric(vertical: 16),
+                            padding: EdgeInsets.only(
+                              top: headerHeight,
+                              bottom: 16,
+                            ),
                             child: VerticalDivider(
                               width: 1,
                               thickness: 1,

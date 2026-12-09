@@ -1,15 +1,20 @@
-import '../../support/test_helpers.dart';
+import '../../support/app_runtime_test_fixture.dart';
 import 'dart:async';
 
 import 'package:doujin_audio/app/localization/app_language_provider.dart';
 import 'package:doujin_audio/app/state/app_runtime_providers.dart';
 import 'package:doujin_audio/app/theme/app_design_tokens.dart';
+import 'package:doujin_audio/app/theme/app_styles.dart';
 import 'package:doujin_audio/core/media/audio_detail.dart';
 import 'package:doujin_audio/core/media/dlsite_metadata.dart';
 import 'package:doujin_audio/core/media/music_track.dart';
+import 'package:doujin_audio/core/media/path_matcher.dart';
 import 'package:doujin_audio/core/ui/ui_operation_service.dart';
 import 'package:doujin_audio/core/ui/undoable_removal_service.dart';
+import 'package:doujin_audio/core/ui/visual_settings_providers.dart';
 import 'package:doujin_audio/core/widgets/app_feedback.dart';
+import 'package:doujin_audio/core/widgets/library_like_cards.dart';
+import 'package:doujin_audio/core/widgets/page_header_inset.dart';
 import 'package:doujin_audio/features/library/application/cover_artwork_cache_service.dart';
 import 'package:doujin_audio/features/library/application/library_facade.dart';
 import 'package:doujin_audio/features/library/application/library_scan_models.dart';
@@ -19,11 +24,13 @@ import 'package:doujin_audio/features/library/domain/library_node.dart';
 import 'package:doujin_audio/features/library/domain/library_persistence_repository.dart';
 import 'package:doujin_audio/features/library/presentation/dlsite_metadata_review_page.dart';
 import 'package:doujin_audio/features/library/presentation/folder_cover_selector.dart';
+import 'package:doujin_audio/features/library/presentation/library_card_artwork.dart';
 import 'package:doujin_audio/features/library/presentation/library_edit_tree_projection.dart';
 import 'package:doujin_audio/features/library/presentation/library_edit_tree_tiles.dart';
 import 'package:doujin_audio/features/library/presentation/library_providers.dart';
 import 'package:doujin_audio/features/library/presentation/library_removal_feedback.dart';
 import 'package:doujin_audio/features/library/presentation/library_scan_feedback.dart';
+import 'package:doujin_audio/features/library/presentation/library_tab.dart';
 import 'package:doujin_audio/features/library/presentation/library_tab_empty_scan.dart';
 import 'package:doujin_audio/features/library/presentation/library_tab_tree_widgets.dart';
 import 'package:doujin_audio/features/library/presentation/library_tab_ui_helpers.dart';
@@ -433,7 +440,198 @@ void main() {
 
       expect(toggleSelectAllCalls, 1);
       expect(editInfoCalls, 1);
+
+      // Keeping the edit-info slot disabled on multi-item selection prevents
+      // pin and remove buttons from shifting horizontally.
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: ThemeData(extensions: const [AppDesignTokens.light]),
+          home: Scaffold(
+            body: LibraryBatchSelectionHeader(
+              keyPrefix: 'library',
+              i18n: i18n,
+              selectedCount: 2,
+              onSelectAll: () {},
+              onAddToPlaylist: () {},
+              onCompleteMetadata: () {},
+              onTogglePin: () {},
+              onRemove: () {},
+              onExit: () {},
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+      final disabledEditButton = tester.widget<IconButton>(
+        find.byKey(const ValueKey('library_batch_edit_info_button')),
+      );
+      expect(disabledEditButton.onPressed, isNull);
     },
+  );
+
+  testWidgets(
+    'LibraryTab header top inset tracks safe-area padding on first frame and orientation changes',
+    (tester) async {
+      final fixture = AppRuntimeWidgetTestFixture();
+      addTearDown(fixture.dispose);
+      fixture.library.syncPresentationState(isInitialized: true);
+      final safeTop = ValueNotifier<double>(48.0);
+      addTearDown(safeTop.dispose);
+
+      await tester.pumpWidget(
+        ValueListenableBuilder<double>(
+          valueListenable: safeTop,
+          builder: (context, top, _) => fixture.build(
+            MediaQuery(
+              data: MediaQueryData(
+                size: const Size(412, 892),
+                padding: EdgeInsets.only(top: top),
+              ),
+              child: const LibraryTab(),
+            ),
+          ),
+        ),
+      );
+      // First frame already includes safe-area padding without waiting for post-frame measurement.
+      final firstInset = tester
+          .widget<PageHeaderInset>(find.byType(PageHeaderInset).first)
+          .topInset;
+      expect(
+        firstInset,
+        closeTo(
+          48.0 +
+              AppPageHeaderMetrics.padding.vertical +
+              AppPageHeaderMetrics.expandedContentHeight +
+              AppPageHeaderMetrics.firstContentSpacing,
+          0.5,
+        ),
+      );
+
+      // Safe-area change (e.g. rotating to landscape) updates the inset immediately.
+      safeTop.value = 16.0;
+      await tester.pump();
+      final updatedInset = tester
+          .widget<PageHeaderInset>(find.byType(PageHeaderInset).first)
+          .topInset;
+      expect(
+        updatedInset,
+        closeTo(
+          16.0 +
+              AppPageHeaderMetrics.padding.vertical +
+              AppPageHeaderMetrics.expandedContentHeight +
+              AppPageHeaderMetrics.firstContentSpacing,
+          0.5,
+        ),
+      );
+
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump(const Duration(milliseconds: 50));
+    },
+  );
+
+  testWidgets(
+    'SingleAudioFileCardContent places selection badge at top-right and shows duration in grid mode',
+    (tester) async {
+      const path = 'C:/Single/plain.mp3';
+      final detail = AudioDetail.empty(AudioDetailTarget.singleAudioFile(path))
+          .copyWith(
+            circleName: 'Circle',
+            rating: 4.9,
+            userRating: 5,
+            reviewText: 'Nice',
+            releaseDate: DateTime(2026, 5),
+          );
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            appLanguageProviderInstanceProvider.overrideWithValue(i18n),
+          ],
+          child: MaterialApp(
+            theme: ThemeData(extensions: const [AppDesignTokens.light]),
+            home: Scaffold(
+              body: Center(
+                child: SizedBox(
+                  width: 172,
+                  child: SingleAudioFileCardContent(
+                    title: 'plain.mp3',
+                    path: path,
+                    duration: const Duration(minutes: 12, seconds: 34),
+                    detail: detail,
+                    isSelected: true,
+                    displayMode: WorkLibraryDisplayMode.grid,
+                    gridContentWidth: 172,
+                    trailingActions: const LibraryLikeCardActions(
+                      compact: true,
+                      addLabel: 'Add',
+                      playLabel: 'Play',
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+
+      final badgeRect = tester.getRect(
+        find.byKey(
+          ValueKey<String>(
+            'library_selection_indicator_${PathMatcher.normalize(path)}',
+          ),
+        ),
+      );
+      final ratingRect = tester.getRect(find.text('4.9'));
+      final durationRect = tester.getRect(find.text('12:34'));
+      expect(badgeRect.bottom, lessThan(ratingRect.top));
+      expect(durationRect.center.dy, closeTo(ratingRect.center.dy, 4));
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'LibraryEmptyState fits within minimum desktop 960x600 viewport and binds provided controller',
+    (tester) async {
+      setTestViewport(tester, const Size(960, 600));
+      final scrollController = ScrollController();
+      addTearDown(scrollController.dispose);
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            appLanguageProviderInstanceProvider.overrideWithValue(i18n),
+          ],
+          child: MaterialApp(
+            theme: ThemeData(extensions: const [AppDesignTokens.light]),
+            home: Scaffold(
+              body: LibraryEmptyState(
+                onImportLibrary: () {},
+                onImportFolder: () {},
+                onImportFile: () {},
+                isBusy: false,
+                topInset: 96,
+                bottomInset: 16,
+                scrollController: scrollController,
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+
+      expect(scrollController.hasClients, isTrue);
+      final cardRect = tester.getRect(
+        find.byKey(const ValueKey('library_empty_state_card')),
+      );
+      expect(cardRect.bottom, lessThanOrEqualTo(600));
+      for (final key in ['import_folder', 'import_file', 'import_library']) {
+        final rect = tester.getRect(find.text(i18n.tr(key)));
+        expect(rect.bottom, lessThanOrEqualTo(600));
+      }
+      expect(tester.takeException(), isNull);
+    },
+    variant: kWindowsPlatform,
   );
 
   testWidgets(

@@ -636,6 +636,7 @@ class SingleAudioFileCardContent extends StatelessWidget {
     super.key,
     required this.title,
     required this.path,
+    this.duration,
     this.isPinned = false,
     this.isSelected = false,
     this.detail,
@@ -648,6 +649,7 @@ class SingleAudioFileCardContent extends StatelessWidget {
 
   final String title;
   final String path;
+  final Duration? duration;
   final bool isPinned;
   final bool isSelected;
   final AudioDetail? detail;
@@ -663,7 +665,16 @@ class SingleAudioFileCardContent extends StatelessWidget {
     required AudioDetail? detail,
     required bool detailLoading,
   }) {
-    final metadata = _audioDetailMetadata(detail, title: title, path: path);
+    final resolvedDuration =
+        (detail?.duration ?? Duration.zero) > Duration.zero
+        ? detail!.duration
+        : (duration != null && duration! > Duration.zero ? duration : null);
+    final metadata = _audioDetailMetadata(
+      detail,
+      title: title,
+      path: path,
+      duration: resolvedDuration,
+    );
     final parts = textTranslationText(title, fileName: true);
     return WorkPageTranslationBuilder(
       texts: [
@@ -732,6 +743,7 @@ class SingleAudioFileCardContent extends StatelessWidget {
                 ratingLabel: i18n.tr('card_info_rating'),
                 userRatingLabel: i18n.tr('work_user_rating'),
                 reviewNoteLabel: i18n.tr('work_review_note'),
+                durationLabel: i18n.tr('card_info_duration'),
                 translateTag: translate,
                 elementBuilder: ElementActionMenu.workCard,
                 loading: detailLoading || detail == null,
@@ -751,6 +763,7 @@ class SingleAudioFileCardContent extends StatelessWidget {
                   ratingLabel: i18n.tr('card_info_rating'),
                   userRatingLabel: i18n.tr('work_user_rating'),
                   reviewNoteLabel: i18n.tr('work_review_note'),
+                  durationLabel: i18n.tr('card_info_duration'),
                   translateTag: translate,
                 ),
                 trailingActions: trailingActions,
@@ -758,8 +771,10 @@ class SingleAudioFileCardContent extends StatelessWidget {
                 elementBuilder: ElementActionMenu.workCard,
               ),
             Positioned(
-              left: -2,
-              bottom: -2,
+              left: displayMode == WorkLibraryDisplayMode.grid ? null : -2,
+              right: displayMode == WorkLibraryDisplayMode.grid ? -2 : null,
+              top: displayMode == WorkLibraryDisplayMode.grid ? -2 : null,
+              bottom: displayMode == WorkLibraryDisplayMode.grid ? null : -2,
               child: LibrarySelectionIndicator(
                 path: path,
                 isSelected: isSelected,
@@ -942,6 +957,7 @@ LibraryLikeInfoMetadata _audioDetailMetadata(
   AudioDetail? detail, {
   required String title,
   required String path,
+  Duration? duration,
 }) {
   final savedCode = detail?.rjCode.trim() ?? '';
   return LibraryLikeInfoMetadata(
@@ -957,5 +973,6 @@ LibraryLikeInfoMetadata _audioDetailMetadata(
     rating: detail?.rating,
     userRating: detail?.userRating,
     hasReviewNote: detail?.reviewText.trim().isNotEmpty ?? false,
+    duration: duration,
   );
 }

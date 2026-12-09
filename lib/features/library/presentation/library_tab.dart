@@ -39,6 +39,7 @@ import '../../../core/widgets/glass_refresh_indicator.dart';
 import '../../../core/widgets/library_edit_icon.dart';
 import 'audio_detail_sheet.dart' show showAudioDetailEditor;
 import 'dlsite_metadata_batch_page.dart';
+import 'library_removal_feedback.dart';
 import 'library_scan_feedback.dart';
 import '../../../app/theme/app_styles.dart';
 
@@ -80,6 +81,50 @@ class _LibraryTabState extends ConsumerState<LibraryTab>
 
   @override
   double get defaultHeaderHeight => AppPageHeaderMetrics.expandedToolbarHeight;
+
+  double _minimumExpandedHeaderHeight(BuildContext context) {
+    return AppPageHeaderMetrics.headerHeight(
+      context,
+      contentHeight: AppPageHeaderMetrics.expandedContentHeight,
+    );
+  }
+
+  Orientation? _lastOrientation;
+  double? _lastSafeTop;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final orientation = MediaQuery.maybeOrientationOf(context);
+    final safeTop = MediaQuery.maybePaddingOf(context)?.top ?? 0.0;
+    if (_lastOrientation != orientation || _lastSafeTop != safeTop) {
+      _lastOrientation = orientation;
+      _lastSafeTop = safeTop;
+      headerHeight = _minimumExpandedHeaderHeight(context);
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        measureHeader();
+      });
+    } else {
+      final minHeight = _minimumExpandedHeaderHeight(context);
+      if (headerHeight < minHeight) {
+        headerHeight = minHeight;
+      }
+    }
+  }
+
+  @override
+  void measureHeader() {
+    final box = headerKey.currentContext?.findRenderObject() as RenderBox?;
+    if (box != null && mounted) {
+      final h = box.size.height;
+      final minHeight = _minimumExpandedHeaderHeight(context);
+      final targetHeight = h < minHeight ? minHeight : h;
+      if (targetHeight > 0 && (targetHeight - headerHeight).abs() > 0.5) {
+        setState(() => headerHeight = targetHeight);
+      }
+    }
+  }
 
   late bool _wasSelected;
   ModalRoute<dynamic>? _route;
@@ -158,6 +203,7 @@ class _LibraryTabState extends ConsumerState<LibraryTab>
   }
 
   final _localScrollController = WindowsSmoothScrollController();
+  final _localEmptyScrollController = WindowsSmoothScrollController();
   final Map<String, WindowsSmoothScrollController> _remoteScrollControllers =
       <String, WindowsSmoothScrollController>{};
   final GlobalKey<GlassRefreshIndicatorState> _refreshIndicatorKey =
@@ -172,10 +218,12 @@ class _LibraryTabState extends ConsumerState<LibraryTab>
         WindowsSmoothScrollController.new,
       );
 
-  ScrollController _scrollControllerForSourceId(String? sourceId) =>
-      sourceId == null
-      ? _localScrollController
-      : _scrollControllerForRemote(sourceId);
+  ScrollController _scrollControllerForSourceId(
+    String? sourceId, {
+    bool localEmpty = false,
+  }) => sourceId != null
+      ? _scrollControllerForRemote(sourceId)
+      : (localEmpty ? _localEmptyScrollController : _localScrollController);
 
   int _resolveLibraryIndex(
     String? selectedSourceId,
@@ -259,9 +307,14 @@ class _LibraryTabState extends ConsumerState<LibraryTab>
   int get tabIndex => widget.tabIndex;
 
   @override
-  ScrollController get mainScrollController => _scrollControllerForSourceId(
-    ref.read(remoteLibraryControllerProvider).selectedSourceId,
-  );
+  ScrollController get mainScrollController {
+    final sourceId = ref.read(remoteLibraryControllerProvider).selectedSourceId;
+    if (sourceId != null) return _scrollControllerForRemote(sourceId);
+    return !_localScrollController.hasClients &&
+            _localEmptyScrollController.hasClients
+        ? _localEmptyScrollController
+        : _localScrollController;
+  }
 
   void _openSearchPage() {
     Navigator.of(context).push(
@@ -790,6 +843,7 @@ class _LibraryTabState extends ConsumerState<LibraryTab>
     _localProjectionAvailable.dispose();
     _selectionVersion.dispose();
     _localScrollController.dispose();
+    _localEmptyScrollController.dispose();
     for (final scrollController in _remoteScrollControllers.values) {
       scrollController.dispose();
     }
@@ -859,8 +913,12 @@ class _LibraryTabState extends ConsumerState<LibraryTab>
       remoteLibraryControllerProvider.select((c) => c.selectedSource),
     );
     _renderedLibraryItemCount = remoteSources.length + 1;
+    final minHeaderHeight = _minimumExpandedHeaderHeight(context);
+    final effectiveHeaderHeight = headerHeight < minHeaderHeight
+        ? minHeaderHeight
+        : headerHeight;
     final topTotalHeight =
-        headerHeight + AppPageHeaderMetrics.firstContentSpacing;
+        effectiveHeaderHeight + AppPageHeaderMetrics.firstContentSpacing;
     // Remove the extra 96px to make content flush with the bottom dock.
     final listBottomInset = bottomInset;
     final isLandscape =
@@ -1133,6 +1191,13 @@ class _LibraryTabState extends ConsumerState<LibraryTab>
                           final libraryHeaderAudioCount = ref.watch(
                             libraryHeaderUiProvider.select((s) => s.audioCount),
                           );
+                          final localRawTree = selectedRemoteSource == null
+                              ? ref.watch(
+                                  libraryListUiProvider.select(
+                                    (s) => s.rawTree,
+                                  ),
+                                )
+                              : const <LibraryNode>[];
                           final remoteSourceBusy =
                               selectedRemoteSource != null &&
                               ref.watch(
@@ -1150,6 +1215,16 @@ class _LibraryTabState extends ConsumerState<LibraryTab>
                           final removals = ref.watch(
                             undoableRemovalStateProvider,
                           );
+                          final visibleLocalWorkCount =
+                              selectedRemoteSource == null
+                              ? localRawTree
+                                    .where(
+                                      (node) => !removals.isHidden(
+                                        libraryRemovalKey(node.path),
+                                      ),
+                                    )
+                                    .length
+                              : 0;
                           final visibleRemoteWorks =
                               selectedRemoteSource == null
                               ? const <RemoteLibraryWork>[]
@@ -1171,8 +1246,7 @@ class _LibraryTabState extends ConsumerState<LibraryTab>
                               : selectedRemoteSource.name;
                           final headerStatsText = selectedRemoteSource == null
                               ? i18n.tr('library_header_stats', {
-                                  'works': libraryFacade.libraryCards.length
-                                      .toString(),
+                                  'works': visibleLocalWorkCount.toString(),
                                   'sessions': libraryHeaderAudioCount
                                       .toString(),
                                 })
@@ -1194,6 +1268,7 @@ class _LibraryTabState extends ConsumerState<LibraryTab>
                                       : Icons.cloud_outlined),
                             collapseController: _scrollControllerForSourceId(
                               selectedRemoteSource?.id,
+                              localEmpty: localRawTree.isEmpty,
                             ),
                             topCapsuleTitle: headerTitle,
                             topCapsuleData: headerStatsText,
@@ -1257,65 +1332,46 @@ class _LibraryTabState extends ConsumerState<LibraryTab>
                                                     ),
                                               )
                                             : const Icon(Icons.refresh_rounded),
-                                        tooltip: i18n.tr(
-                                          'refresh_watched_folder',
+                                          tooltip: i18n.tr(
+                                            selectedRemoteSource != null
+                                                ? 'refresh'
+                                                : 'refresh_watched_folder',
+                                          ),
                                         ),
-                                        iconSize: 20,
-                                        padding: EdgeInsets.zero,
-                                        constraints:
-                                            const BoxConstraints.tightFor(
-                                              width: 38,
-                                              height: 38,
-                                            ),
+                                      ),
+                                      const SizedBox(width: 8),
+                                    ],
+                                    HeaderFloatingButton(
+                                      child: IconButton(
+                                        key: const ValueKey<String>(
+                                          'library_search_button',
+                                        ),
+                                        onPressed: _openSearchPage,
+                                        icon: const Icon(Icons.search_rounded),
+                                        tooltip: i18n.tr('search'),
                                       ),
                                     ),
                                     const SizedBox(width: 8),
-                                  ],
-                                  HeaderFloatingButton(
-                                    child: IconButton(
-                                      key: const ValueKey<String>(
-                                        'library_search_button',
-                                      ),
-                                      onPressed: _openSearchPage,
-                                      icon: const Icon(Icons.search_rounded),
-                                      tooltip: i18n.tr('search'),
-                                      iconSize: 20,
-                                      padding: EdgeInsets.zero,
-                                      constraints:
-                                          const BoxConstraints.tightFor(
-                                            width: 38,
-                                            height: 38,
-                                          ),
+                                    const WorkPageTranslationButton(
+                                      buttonKey: 'library_translation',
+                                      compact: true,
                                     ),
-                                  ),
-                                  const SizedBox(width: 8),
-                                  const WorkPageTranslationButton(
-                                    buttonKey: 'library_translation',
-                                    compact: true,
-                                  ),
-                                  const SizedBox(width: 8),
-                                  HeaderFloatingButton(
-                                    child: IconButton(
-                                      key: const ValueKey<String>(
-                                        'library_sort_button',
+                                    const SizedBox(width: 8),
+                                    HeaderFloatingButton(
+                                      child: IconButton(
+                                        key: const ValueKey<String>(
+                                          'library_sort_button',
+                                        ),
+                                        onPressed:
+                                            (selectedRemoteSource != null
+                                                ? remoteSourceBusy
+                                                : libraryRefreshBusy)
+                                            ? null
+                                            : _openSortOptions,
+                                        icon: const Icon(Icons.sort_rounded),
+                                        tooltip: i18n.tr('sort_by'),
                                       ),
-                                      onPressed:
-                                          (selectedRemoteSource != null
-                                              ? remoteSourceBusy
-                                              : libraryRefreshBusy)
-                                          ? null
-                                          : _openSortOptions,
-                                      icon: const Icon(Icons.sort_rounded),
-                                      tooltip: i18n.tr('sort_by'),
-                                      iconSize: 20,
-                                      padding: EdgeInsets.zero,
-                                      constraints:
-                                          const BoxConstraints.tightFor(
-                                            width: 38,
-                                            height: 38,
-                                          ),
                                     ),
-                                  ),
                                 ],
                               ),
                             ),
@@ -1483,6 +1539,7 @@ class _LibraryTabState extends ConsumerState<LibraryTab>
                     activeImportScope: activeImportScope,
                     bottomInset: bottomPadding,
                     topInset: topPadding,
+                    scrollController: _localEmptyScrollController,
                     physics: scrollPhysics ?? const ClampingScrollPhysics(),
                   )
                 : const SizedBox.expand();
@@ -1577,6 +1634,7 @@ class _LibraryTabState extends ConsumerState<LibraryTab>
     required bool batchMetadataDisabled,
   }) {
     return HeaderActionPill(
+      shrinkSpacingToFit: true,
       children: [
         UnifiedPopupMenuButton<_LibraryAddAction>(
           enabled: !localImportDisabled,

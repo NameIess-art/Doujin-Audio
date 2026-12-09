@@ -21,6 +21,7 @@ import 'package:doujin_audio/core/widgets/app_feedback.dart';
 import 'package:doujin_audio/core/widgets/async_cover_image.dart';
 import 'package:doujin_audio/core/widgets/duration_overlay.dart';
 import 'package:doujin_audio/core/widgets/library_like_cards.dart';
+import 'package:doujin_audio/core/widgets/swipe_reveal_card.dart';
 import 'package:doujin_audio/core/widgets/top_page_header.dart';
 import 'package:doujin_audio/core/widgets/work_listen_status_badge.dart';
 import 'package:doujin_audio/core/widgets/work_review_panel.dart';
@@ -1588,10 +1589,19 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.byType(LibraryBatchSelectionHeader), findsNothing);
 
+      final card = find.byKey(ValueKey('remote_work_${sampleWork.uniqueKey}'));
+      final originalColor = tester.widget<SwipeRevealCard>(card).closedColor;
       await tester.longPress(find.text('Remote Detail Edit Test'));
       await tester.pumpAndSettle();
       expect(isSelectionMode, isTrue);
       expect(find.byType(LibraryBatchSelectionHeader), findsOneWidget);
+      expect(tester.widget<SwipeRevealCard>(card).closedColor, originalColor);
+      expect(
+        find.byKey(
+          ValueKey('library_selection_indicator_${sampleWork.uniqueKey}'),
+        ),
+        findsOneWidget,
+      );
 
       // 2. WorkDetailPage.forRemote(work: RemoteLibraryWorkDetail(...)) shows
       // top-right Edit Info button ('work_detail_edit') instead of 'DL' ('work_detail_dlsite'),

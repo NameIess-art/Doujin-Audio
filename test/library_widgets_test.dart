@@ -6379,8 +6379,10 @@ void main() {
         await pumpUntilLibraryTreeReady(tester, fixture.runtimeGraph.library);
         await pumpUntilNotFound(tester, find.byType(LibraryLikeSkeletonCard));
         await tester.pump(const Duration(milliseconds: 350));
+        final card = find.byType(SwipeRevealCard).first;
+        final originalColor = tester.widget<SwipeRevealCard>(card).closedColor;
         await tester.tap(
-          find.byType(SwipeRevealCard).first,
+          card,
           buttons: kSecondaryMouseButton,
           kind: PointerDeviceKind.mouse,
         );
@@ -6409,6 +6411,7 @@ void main() {
           ),
           findsOneWidget,
         );
+        expect(tester.widget<SwipeRevealCard>(card).closedColor, originalColor);
         expect(fixture.playback.activeSessions, isEmpty);
         expect(find.byType(WorkDetailPage), findsNothing);
         final deselectAll = find.byKey(
@@ -6499,6 +6502,13 @@ void main() {
 
           // Long press on single track to enter multi-select
           final trackFinder = find.text('single.mp3', findRichText: true);
+          final card = find.ancestor(
+            of: trackFinder,
+            matching: find.byType(SwipeRevealCard),
+          );
+          final originalColor = tester
+              .widget<SwipeRevealCard>(card)
+              .closedColor;
           await tester.longPress(trackFinder);
           await tester.pump();
           final selectionBadge = find.byKey(
@@ -6507,6 +6517,10 @@ void main() {
             ),
           );
           expect(selectionBadge, findsOneWidget);
+          expect(
+            tester.widget<SwipeRevealCard>(card).closedColor,
+            originalColor,
+          );
           final selectionSurface = find
               .ancestor(of: trackFinder, matching: find.byType(Material))
               .first;

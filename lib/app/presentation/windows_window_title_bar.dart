@@ -196,9 +196,8 @@ class WindowsWindowTitleBar extends StatelessWidget {
         alpha: isDark ? 0.16 : 0.12,
       );
       return IconButton(
-        tooltip: translate(label),
         onPressed: () => unawaited(_runWindowCommand(runCommand, command)),
-        icon: Icon(icon, size: 16),
+        icon: Icon(icon, size: 16, semanticLabel: translate(label)),
         style: appIconButtonStyle(
           IconButton.styleFrom(
             padding: EdgeInsets.zero,

@@ -261,9 +261,12 @@ class LibrarySkeletonListView extends StatelessWidget {
     }
     return LayoutBuilder(
       builder: (context, constraints) {
-        final columnCount = responsiveLibraryCardColumnCount(
-          constraints.maxWidth,
+        final innerWidth = math.max(
+          0.0,
+          constraints.maxWidth -
+              LibraryLikeCardMetrics.listHorizontalPadding * 2,
         );
+        final columnCount = responsiveLibraryCardColumnCount(innerWidth);
         final contentHeight = math.max(
           0.0,
           // Loading rows also cover the reserved space behind the bottom dock.
@@ -449,6 +452,7 @@ class LibraryLikeInfoMetadata {
     this.rating,
     this.userRating,
     this.hasReviewNote = false,
+    this.duration,
   });
 
   final List<String> voiceActors;
@@ -459,6 +463,7 @@ class LibraryLikeInfoMetadata {
   final double? rating;
   final int? userRating;
   final bool hasReviewNote;
+  final Duration? duration;
 }
 
 List<LibraryLikeInfoLineData> buildLibraryLikeInfoLines({
@@ -470,6 +475,7 @@ List<LibraryLikeInfoLineData> buildLibraryLikeInfoLines({
   required String ratingLabel,
   String? userRatingLabel,
   String? reviewNoteLabel,
+  String? durationLabel,
   String listSeparator = '\uFF0C',
   String tagSeparator = kLibraryLikeTagSeparator,
   String Function(String)? translateTag,
@@ -513,6 +519,17 @@ List<LibraryLikeInfoLineData> buildLibraryLikeInfoLines({
   }
   final releaseDate = formatLibraryLikeDate(metadata.releaseDate);
   final rating = formatLibraryLikeRating(metadata.rating);
+  final duration = metadata.duration;
+  if (duration != null && duration > Duration.zero) {
+    result.add(
+      LibraryLikeInfoLineData(
+        durationLabel ?? '',
+        formatDurationCompact(duration),
+        icon: Icons.schedule_rounded,
+        isSecondary: true,
+      ),
+    );
+  }
   if (releaseDate.isNotEmpty) {
     result.add(
       LibraryLikeInfoLineData(
@@ -3063,6 +3080,7 @@ class LibraryLikeSingleAudioGridCardContent extends StatelessWidget {
     required this.ratingLabel,
     this.userRatingLabel,
     this.reviewNoteLabel,
+    this.durationLabel,
     this.listSeparator = '\uFF0C',
     this.loading = false,
     this.coverBuilder,
@@ -3085,6 +3103,7 @@ class LibraryLikeSingleAudioGridCardContent extends StatelessWidget {
   final String ratingLabel;
   final String? userRatingLabel;
   final String? reviewNoteLabel;
+  final String? durationLabel;
   final String listSeparator;
   final bool loading;
   final Widget Function(double coverWidth)? coverBuilder;
@@ -3131,12 +3150,22 @@ class LibraryLikeSingleAudioGridCardContent extends StatelessWidget {
         metadata.userRating! >= 1 &&
         metadata.userRating! <= 5;
     final hasReviewNote = metadata.hasReviewNote;
+    final durationText =
+        metadata.duration != null && metadata.duration! > Duration.zero
+        ? formatDurationCompact(metadata.duration!)
+        : '';
+    final hasLeftFooter =
+        ratingText.isNotEmpty ||
+        hasUserRating ||
+        hasReviewNote ||
+        durationText.isNotEmpty;
+    final leftFooterItemCount =
+        (ratingText.isNotEmpty ? 1 : 0) +
+        (hasUserRating ? 1 : 0) +
+        (hasReviewNote ? 1 : 0) +
+        (durationText.isNotEmpty ? 1 : 0);
     final hasFooter =
-        !loading &&
-        (ratingText.isNotEmpty ||
-            releaseDateText.isNotEmpty ||
-            hasUserRating ||
-            hasReviewNote);
+        !loading && (hasLeftFooter || releaseDateText.isNotEmpty);
 
     final infoLineHeight = textContext.gridInfoLineHeight;
     final hasSearchTerms = SearchHighlightScope.lowerTermsOf(context).isNotEmpty;
@@ -3152,7 +3181,10 @@ class LibraryLikeSingleAudioGridCardContent extends StatelessWidget {
       );
 
       final maxWorkCodeWidth = circle.isNotEmpty
-          ? math.max(0.0, cardWidth - 23)
+          ? math.min(
+              math.max(0.0, cardWidth - 23),
+              math.max(84.0, cardWidth * 0.55),
+            )
           : cardWidth;
 
       return Column(
@@ -3348,9 +3380,11 @@ class LibraryLikeSingleAudioGridCardContent extends StatelessWidget {
             const SizedBox(height: 6),
             Row(
               children: [
-                if (hasFooter &&
-                    (ratingText.isNotEmpty || hasUserRating || hasReviewNote))
+                if (hasFooter && hasLeftFooter)
                   Expanded(
+                    flex: releaseDateText.isNotEmpty
+                        ? (leftFooterItemCount > 1 ? 5 : 2)
+                        : 1,
                     child: Align(
                       alignment: Alignment.centerLeft,
                       child: FittedBox(
@@ -3425,6 +3459,31 @@ class LibraryLikeSingleAudioGridCardContent extends StatelessWidget {
                                 ),
                               ),
                             ],
+                            if (durationText.isNotEmpty) ...[
+                              if (ratingText.isNotEmpty ||
+                                  hasUserRating ||
+                                  hasReviewNote)
+                                const SizedBox(width: 6),
+                              _LazyCardTooltip(
+                                message: durationLabel ?? '',
+                                textDirection: textDirection,
+                                child: _CompactCardIcon(
+                                  Icons.schedule_rounded,
+                                  size: 12,
+                                  color: footerColor,
+                                  textDirection: textDirection,
+                                ),
+                              ),
+                              const SizedBox(width: 2),
+                              _libraryLikeText(
+                                durationText,
+                                hasSearchTerms: false,
+                                textContext: textContext,
+                                maxLines: 1,
+                                softWrap: false,
+                                style: footerStyle,
+                              ),
+                            ],
                           ],
                         ),
                       ),
@@ -3432,15 +3491,13 @@ class LibraryLikeSingleAudioGridCardContent extends StatelessWidget {
                   )
                 else
                   const Spacer(),
-                if (hasFooter &&
-                    (ratingText.isNotEmpty ||
-                        hasUserRating ||
-                        hasReviewNote) &&
-                    releaseDateText.isNotEmpty)
+                if (hasFooter && hasLeftFooter && releaseDateText.isNotEmpty)
                   const SizedBox(width: 6),
                 if (hasFooter && releaseDateText.isNotEmpty)
                   Expanded(
-                    flex: 2,
+                    flex: hasLeftFooter
+                        ? (leftFooterItemCount > 1 ? 4 : 3)
+                        : 2,
                     child: FittedBox(
                       fit: BoxFit.scaleDown,
                       alignment: Alignment.centerRight,
@@ -3838,8 +3895,8 @@ bool _isLibraryLikeSplitChar(String char) {
 /// Lightweight [Tooltip] subclass for scrolling library cards.
 /// Avoids eagerly mounting [RawTooltip], [OverlayPortal], [MouseRegion],
 /// [Listener], and a [TickerProviderStateMixin] on every card icon while
-/// preserving hover tooltips, touch long-press tooltips, semantics tooltips,
-/// and `find.byTooltip` lookup.
+/// preserving hover tooltips, semantics tooltips, and `find.byTooltip` lookup.
+/// Touch long-press never shows the tooltip.
 class _LazyCardTooltip extends Tooltip {
   const _LazyCardTooltip({
     required String super.message,
@@ -3858,7 +3915,6 @@ class _LazyCardTooltip extends Tooltip {
 
 class _LazyCardTooltipState extends State<_LazyCardTooltip> {
   Timer? _showTimer;
-  Timer? _hideTimer;
   OverlayEntry? _entry;
   bool _hovered = false;
 
@@ -3867,8 +3923,6 @@ class _LazyCardTooltipState extends State<_LazyCardTooltip> {
   void _cancelTimers() {
     _showTimer?.cancel();
     _showTimer = null;
-    _hideTimer?.cancel();
-    _hideTimer = null;
   }
 
   void _removeEntry() {
@@ -3901,18 +3955,12 @@ class _LazyCardTooltipState extends State<_LazyCardTooltip> {
     _showTimer = Timer(wait, () {
       _showTimer = null;
       if (mounted && _hovered) {
-        _showOverlay(autoHide: false);
+        _showOverlay();
       }
     });
   }
 
-  void _handleLongPress() {
-    if (!mounted || _message.isEmpty) return;
-    _cancelTimers();
-    _showOverlay(autoHide: true);
-  }
-
-  void _showOverlay({required bool autoHide}) {
+  void _showOverlay() {
     if (!mounted || _message.isEmpty) return;
     final box = context.findRenderObject() as RenderBox?;
     final overlay = Overlay.maybeOf(context, rootOverlay: true);
@@ -3990,14 +4038,6 @@ class _LazyCardTooltipState extends State<_LazyCardTooltip> {
     );
     _entry = entry;
     overlay.insert(entry);
-    if (autoHide) {
-      final showDuration =
-          tooltipTheme.showDuration ?? const Duration(milliseconds: 1500);
-      _hideTimer = Timer(showDuration, () {
-        _hideTimer = null;
-        _removeEntry();
-      });
-    }
   }
 
   @override
@@ -4039,7 +4079,6 @@ class _LazyCardTooltipState extends State<_LazyCardTooltip> {
           Directionality.maybeOf(context) ??
           TextDirection.ltr,
       onHoverChanged: _handleHoverChanged,
-      onLongPress: _handleLongPress,
       child: widget.child,
     );
   }
@@ -4051,7 +4090,6 @@ class _LazyTooltipTrigger extends SingleChildRenderObjectWidget {
     required this.includeSemantics,
     required this.textDirection,
     required this.onHoverChanged,
-    required this.onLongPress,
     super.child,
   });
 
@@ -4059,7 +4097,6 @@ class _LazyTooltipTrigger extends SingleChildRenderObjectWidget {
   final bool includeSemantics;
   final TextDirection textDirection;
   final ValueChanged<bool> onHoverChanged;
-  final VoidCallback onLongPress;
 
   @override
   _RenderLazyTooltipTrigger createRenderObject(BuildContext context) =>
@@ -4068,7 +4105,6 @@ class _LazyTooltipTrigger extends SingleChildRenderObjectWidget {
         includeSemantics: includeSemantics,
         textDirection: textDirection,
         onHoverChanged: onHoverChanged,
-        onLongPress: onLongPress,
       );
 
   @override
@@ -4081,7 +4117,6 @@ class _LazyTooltipTrigger extends SingleChildRenderObjectWidget {
       includeSemantics: includeSemantics,
       textDirection: textDirection,
       onHoverChanged: onHoverChanged,
-      onLongPress: onLongPress,
     );
   }
 }
@@ -4093,28 +4128,21 @@ class _RenderLazyTooltipTrigger extends RenderProxyBox
     required bool includeSemantics,
     required TextDirection textDirection,
     required ValueChanged<bool> onHoverChanged,
-    required VoidCallback onLongPress,
   }) : _message = message,
        _includeSemantics = includeSemantics,
        _textDirection = textDirection,
-       _onHoverChanged = onHoverChanged,
-       _onLongPress = onLongPress;
+       _onHoverChanged = onHoverChanged;
 
   String _message;
   bool _includeSemantics;
   TextDirection _textDirection;
   ValueChanged<bool> _onHoverChanged;
-  VoidCallback _onLongPress;
-  int? _touchPointer;
-  Offset? _touchOrigin;
-  Timer? _longPressTimer;
 
   void update({
     required String message,
     required bool includeSemantics,
     required TextDirection textDirection,
     required ValueChanged<bool> onHoverChanged,
-    required VoidCallback onLongPress,
   }) {
     final semanticsChanged =
         _message != message ||
@@ -4124,29 +4152,9 @@ class _RenderLazyTooltipTrigger extends RenderProxyBox
     _includeSemantics = includeSemantics;
     _textDirection = textDirection;
     _onHoverChanged = onHoverChanged;
-    _onLongPress = onLongPress;
     if (semanticsChanged) {
       markNeedsSemanticsUpdate();
     }
-  }
-
-  void _cancelTouchLongPress() {
-    _longPressTimer?.cancel();
-    _longPressTimer = null;
-    _touchPointer = null;
-    _touchOrigin = null;
-  }
-
-  @override
-  void detach() {
-    _cancelTouchLongPress();
-    super.detach();
-  }
-
-  @override
-  void dispose() {
-    _cancelTouchLongPress();
-    super.dispose();
   }
 
   @override
@@ -4169,32 +4177,6 @@ class _RenderLazyTooltipTrigger extends RenderProxyBox
 
   @override
   bool hitTestSelf(Offset position) => _message.isNotEmpty;
-
-  @override
-  void handleEvent(PointerEvent event, BoxHitTestEntry entry) {
-    if (_message.isEmpty) return;
-    // Observe touch presses passively instead of competing in the gesture arena
-    // so an enclosing card's long-press (e.g. multi-select) is never blocked.
-    if (event is PointerDownEvent && event.kind != PointerDeviceKind.mouse) {
-      if (_touchPointer != null) return;
-      _touchPointer = event.pointer;
-      _touchOrigin = event.position;
-      _longPressTimer = Timer(kLongPressTimeout, () {
-        _longPressTimer = null;
-        _touchPointer = null;
-        _touchOrigin = null;
-        if (attached) _onLongPress();
-      });
-    } else if (event is PointerMoveEvent && _touchPointer == event.pointer) {
-      final origin = _touchOrigin;
-      if (origin != null && (event.position - origin).distance > kTouchSlop) {
-        _cancelTouchLongPress();
-      }
-    } else if ((event is PointerUpEvent || event is PointerCancelEvent) &&
-        _touchPointer == event.pointer) {
-      _cancelTouchLongPress();
-    }
-  }
 
   @override
   void describeSemanticsConfiguration(SemanticsConfiguration config) {

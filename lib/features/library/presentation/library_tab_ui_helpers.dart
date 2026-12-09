@@ -306,16 +306,15 @@ class LibraryBatchSelectionHeader extends StatelessWidget {
             padding: EdgeInsets.zero,
             constraints: HeaderActionPill.buttonConstraints,
           ),
-          if (onEditInfo != null)
-            IconButton(
-              key: ValueKey<String>('${keyPrefix}_batch_edit_info_button'),
-              onPressed: onEditInfo,
-              icon: const Icon(Icons.edit_rounded),
-              tooltip: i18n.tr('audio_detail_edit_info'),
-              iconSize: 20,
-              padding: EdgeInsets.zero,
-              constraints: HeaderActionPill.buttonConstraints,
-            ),
+          IconButton(
+            key: ValueKey<String>('${keyPrefix}_batch_edit_info_button'),
+            onPressed: onEditInfo,
+            icon: const Icon(Icons.edit_rounded),
+            tooltip: i18n.tr('audio_detail_edit_info'),
+            iconSize: 20,
+            padding: EdgeInsets.zero,
+            constraints: HeaderActionPill.buttonConstraints,
+          ),
           IconButton(
             key: ValueKey<String>('${keyPrefix}_batch_pin_button'),
             onPressed: onTogglePin,

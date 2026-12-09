@@ -31,11 +31,12 @@ class _DragOnlyScrollbarState extends RawScrollbarState<DragOnlyScrollbar> {
   final _states = <WidgetState>{};
   AnimationController? _expandController;
 
+  // Created on the first state change, when the painter still shows the resting
+  // style; starting at 0 lets the first hover or press animate and repaint.
   AnimationController _ensureExpandController() {
     return _expandController ??= AnimationController(
       vsync: this,
       duration: _expandDuration,
-      value: _states.isNotEmpty ? 1.0 : 0.0,
     )..addListener(() {
       if (mounted) updateScrollbarPainter();
     });

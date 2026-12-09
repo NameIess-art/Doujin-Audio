@@ -1000,7 +1000,7 @@ class _TrackNodeWidget extends ConsumerWidget {
         shape: cardShape,
         swipeEnabled: false,
         enabled: !isSelectionMode,
-        closedColor: isAlreadyPlaying && !track.isVideo && useFeaturedCard
+        closedColor: isAlreadyPlaying
             ? Color.alphaBlend(
                 cs.primaryContainer.withValues(alpha: 0.40),
                 cs.surface,
@@ -1084,6 +1084,7 @@ class _TrackNodeWidget extends ConsumerWidget {
                     ),
                     child: SingleAudioFileCardContent(
                       path: track.path,
+                      duration: track.duration,
                       isSelected: isSelected,
                       isPinned: isPinned,
                       title: track.displayName,

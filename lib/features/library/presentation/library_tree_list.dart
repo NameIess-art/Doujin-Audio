@@ -1057,9 +1057,18 @@ class _LibraryTreeListState extends ConsumerState<LibraryTreeList>
             ),
           );
         }
-        final columnCount = responsiveLibraryCardColumnCount(
-          constraints.maxWidth,
+        final canUseMultiColumnList =
+            _uniformRoots &&
+            _expandedCardPaths.isEmpty &&
+            _cardExpansionMotions.isEmpty;
+        final innerListWidth = math.max(
+          0.0,
+          constraints.maxWidth -
+              LibraryLikeCardMetrics.listHorizontalPadding * 2,
         );
+        final columnCount = canUseMultiColumnList
+            ? responsiveLibraryCardColumnCount(innerListWidth)
+            : 1;
         _layoutColumns = columnCount;
         BrowsePageScroll.setAnchorIds(
           context,

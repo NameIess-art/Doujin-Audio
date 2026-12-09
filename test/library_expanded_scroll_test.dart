@@ -120,9 +120,13 @@ void main() {
           extentReads++;
           return extentBuilder(index, dimensions);
         };
-        final expectedMax = width == 450
-            ? LibraryLikeCardMetrics.rootTileHeight + 44 + 38000 + 32 - 650
-            : LibraryLikeCardMetrics.rootTileHeight + 333 * 38 + 32 - 650;
+        const expectedMax =
+            LibraryLikeCardMetrics.rootTileHeight + 44 + 38000 + 32 - 650;
+        // Expanded trees stay single-column even on desktop widths so nested
+        // folders and tracks remain visually grouped beneath their parent.
+        final rootRect = tester.getRect(find.byType(LibraryTreeItem).at(0));
+        final childRect = tester.getRect(find.byType(LibraryTreeItem).at(1));
+        expect(childRect.top, closeTo(rootRect.bottom, 0.5));
         final previous = debugOnRebuildDirtyWidget;
         debugOnRebuildDirtyWidget = (element, builtOnce) {
           previous?.call(element, builtOnce);
@@ -131,7 +135,7 @@ void main() {
           }
         };
         try {
-          scroll.jumpTo(width == 450 ? 35000 : expectedMax * 0.9);
+          scroll.jumpTo(35000);
           await tester.pump();
           debugPrint(
             'EXPANDED_LIBRARY_JUMP width=$width '
@@ -141,7 +145,7 @@ void main() {
           expect(extentReads, lessThan(80));
           expect(
             built.length,
-            lessThan(width == 450 ? 30 : 70),
+            lessThan(30),
             reason: 'Built ${built.length} rows',
           );
           expect(built, isNot(contains('/expanded/child/500.mp3')));
@@ -171,10 +175,7 @@ void main() {
           1,
         );
         expect(renderer.indexToLayoutOffset(0, 1), firstExtent);
-        expect(
-          renderer.indexToLayoutOffset(0, 2),
-          firstExtent + (width == 450 ? 44 : 38),
-        );
+        expect(renderer.indexToLayoutOffset(0, 2), firstExtent + 44);
         final readsBeforeLookups = extentReads;
         for (var index = 0; index < 100; index++) {
           final offset = firstExtent + 500 + index * 38;
@@ -187,8 +188,8 @@ void main() {
         await tester.pumpAndSettle();
         expect(find.text('Track 999'), findsOneWidget);
         expect(scroll.position.maxScrollExtent, closeTo(expectedMax, 0.01));
-        final rowCount = width == 450 ? 1002 : 334;
-        final contentExtent = expectedMax + 650 - 32;
+        const rowCount = 1002;
+        const contentExtent = expectedMax + 650 - 32;
         expect(
           renderer.getMinChildIndexForScrollOffset(contentExtent, 0),
           rowCount - 1,
@@ -199,13 +200,10 @@ void main() {
         );
         tester.view.physicalSize = Size(width == 450 ? 1280 : 450, 650);
         await tester.pumpAndSettle();
-        final resizedMax = width == 450
-            ? firstExtent + 333 * 38 + 32 - 650
-            : firstExtent + 44 + 38000 + 32 - 650;
         scroll.jumpTo(scroll.position.maxScrollExtent);
         await tester.pumpAndSettle();
         expect(find.text('Track 999'), findsOneWidget);
-        expect(scroll.position.maxScrollExtent, closeTo(resizedMax, 0.01));
+        expect(scroll.position.maxScrollExtent, closeTo(expectedMax, 0.01));
         tester.view.physicalSize = Size(width, 650);
         await tester.pumpAndSettle();
         scroll.jumpTo(0);
@@ -291,11 +289,11 @@ void main() {
             home: ListView.builder(
               controller: referenceScroll,
               cacheExtent: 0,
-              itemCount: width == 450 ? 1002 : 334,
+              itemCount: 1002,
               itemExtentBuilder: (index, _) {
                 referenceExtentReads++;
                 if (index == 0) return firstExtent;
-                if (index == 1 && width == 450) return 44;
+                if (index == 1) return 44;
                 return 38;
               },
               itemBuilder: (_, _) => const SizedBox.shrink(),
@@ -303,7 +301,7 @@ void main() {
           ),
         );
         referenceExtentReads = 0;
-        referenceScroll.jumpTo(width == 450 ? 35000 : expectedMax * 0.9);
+        referenceScroll.jumpTo(35000);
         await tester.pump();
         debugPrint(
           'EXPANDED_LIBRARY_REFERENCE width=$width '

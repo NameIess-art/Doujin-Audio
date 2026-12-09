@@ -518,8 +518,13 @@ class _LibrarySearchAllResultsState
                 ],
               );
             }
+            final innerListWidth = math.max(
+              0.0,
+              constraints.maxWidth -
+                  LibraryLikeCardMetrics.listHorizontalPadding * 2,
+            );
             final columnCount = canUseGrid
-                ? responsiveLibraryCardColumnCount(constraints.maxWidth)
+                ? responsiveLibraryCardColumnCount(innerListWidth)
                 : 1;
             _layoutColumns = columnCount;
             final offsets = fixedExtents

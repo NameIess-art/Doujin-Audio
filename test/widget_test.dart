@@ -3276,13 +3276,6 @@ void main() {
     try {
       for (final (target, label) in [
         (sourceButton, harness.language.tr('remote_source_manage')),
-        (
-          find.descendant(
-            of: find.byType(WindowsWindowTitleBar),
-            matching: find.byTooltip(harness.language.tr('window_minimize')),
-          ),
-          harness.language.tr('window_minimize'),
-        ),
       ]) {
         final tooltip = find.text(label, findRichText: true);
         await gesture.moveTo(tester.getCenter(target));
@@ -3297,6 +3290,20 @@ void main() {
         await tester.pumpAndSettle();
         expect(tooltip, findsNothing);
       }
+
+      final captionButton = find
+          .descendant(
+            of: find.byType(WindowsWindowTitleBar),
+            matching: find.byType(IconButton),
+          )
+          .first;
+      await gesture.moveTo(tester.getCenter(captionButton));
+      await tester.pump(const Duration(seconds: 2));
+      await tester.pumpAndSettle();
+      expect(
+        find.text(harness.language.tr('window_minimize'), findRichText: true),
+        findsNothing,
+      );
     } finally {
       await gesture.removePointer();
     }

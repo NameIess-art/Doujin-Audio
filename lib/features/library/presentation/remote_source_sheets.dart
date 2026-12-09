@@ -9,6 +9,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../app/localization/app_language_provider.dart';
 import '../../../app/presentation/app_presentation_providers.dart';
+import '../../../app/presentation/browse_page_scroll.dart';
 import '../../../app/presentation/element_action_menu.dart';
 import '../../../app/state/app_runtime_providers.dart';
 import '../../../app/theme/app_design_tokens.dart';
@@ -683,22 +684,27 @@ class _RemoteLibraryBrowseViewState
   Widget _buildCard(
     RemoteLibraryWork work, {
     WorkLibraryDisplayMode displayMode = WorkLibraryDisplayMode.list,
+    double? gridContentWidth,
     bool? isHidden,
     bool? isOffline,
   }) {
-    return RemoteWorkCardTile(
-      work: work,
-      displayMode: displayMode,
-      isHidden: isHidden,
-      isOffline: isOffline,
-      isSelectionMode: widget.isSelectionMode,
-      isSelected: widget.selectedWorkIds.contains(work.workId),
-      onLongPress: widget.onEnterSelectionMode == null
-          ? null
-          : () => widget.onEnterSelectionMode!(work),
-      onToggleSelect: widget.onToggleSelection == null
-          ? null
-          : () => widget.onToggleSelection!(work),
+    return BrowseAnchor(
+      id: work.uniqueKey,
+      child: RemoteWorkCardTile(
+        work: work,
+        displayMode: displayMode,
+        gridContentWidth: gridContentWidth,
+        isHidden: isHidden,
+        isOffline: isOffline,
+        isSelectionMode: widget.isSelectionMode,
+        isSelected: widget.selectedWorkIds.contains(work.workId),
+        onLongPress: widget.onEnterSelectionMode == null
+            ? null
+            : () => widget.onEnterSelectionMode!(work),
+        onToggleSelect: widget.onToggleSelection == null
+            ? null
+            : () => widget.onToggleSelection!(work),
+      ),
     );
   }
 
@@ -747,269 +753,301 @@ class _RemoteLibraryBrowseViewState
         ? 'remote_source_auth_failed'
         : 'remote_source_load_failed';
 
-    return AppPageContentTransition.deferred(
-      prepared: !initialLoading,
-      isReady: !initialLoading,
-      holdPlaceholder: initialLoading,
-      animatePlaceholder: true,
-      placeholder: LibraryLoadingSkeleton(
-        bottomInset: widget.bottomPadding,
-        topInset: widget.topPadding,
-      ),
-      builder: (_) => GlassRefreshIndicator(
-        key: _refreshKey,
-        lockChildWhileRefreshing: true,
-        color: cs.primary,
-        backgroundColor: cs.surfaceContainerHighest,
-        edgeOffset: widget.topPadding,
-        displacement: 32,
-        triggerMode: GlassRefreshIndicatorTriggerMode.anywhere,
-        onRefresh: _refresh,
-        child: LayoutBuilder(
-              builder: (context, constraints) {
-                final innerWidth = math.max(
-                  0.0,
-                  constraints.maxWidth -
-                      LibraryLikeCardMetrics.listHorizontalPadding * 2,
-                );
-                final columns = isGridMode
-                    ? responsiveLibraryGridColumnCount(innerWidth)
-                    : responsiveLibraryCardColumnCount(innerWidth);
-                final rowCount = isGridMode || columns <= 1
-                    ? works.length
-                    : (works.length + columns - 1) ~/ columns;
-                final physics = AlwaysScrollableScrollPhysics(
-                  parent: GlassRefreshIndicatorScrollPhysics(
-                    isIndicatorVisible: () =>
-                        _refreshKey.currentState?.isIndicatorVisible ?? false,
-                  ),
-                );
-
-            if (works.isEmpty) {
-              final availableHeight =
-                  constraints.maxHeight -
-                  widget.topPadding -
-                  widget.bottomPadding;
-              return ListView(
-                controller: widget.scrollController,
-                padding: EdgeInsets.fromLTRB(
-                  AppSpacing.xl,
-                  widget.topPadding,
-                  AppSpacing.xl,
-                  widget.bottomPadding,
-                ),
-                physics: physics,
-                children: [
-                  ConstrainedBox(
-                    constraints: BoxConstraints(
-                      minHeight: availableHeight > 0 ? availableHeight : 0,
-                    ),
-                    child: Center(
-                      child: ConstrainedBox(
-                        constraints: const BoxConstraints(maxWidth: 520),
-                        child: Container(
-                          width: double.infinity,
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: AppSpacing.xl,
-                            vertical: 40,
-                          ),
-                          decoration: BoxDecoration(
-                            borderRadius: AppRadius.borderDialog,
-                            gradient: LinearGradient(
-                              begin: Alignment.topLeft,
-                              end: Alignment.bottomRight,
-                              colors: [
-                                cs.surfaceContainerHigh.withValues(alpha: 0.6),
-                                cs.surfaceContainerLow.withValues(alpha: 0.4),
-                              ],
-                            ),
-                            border: Border.all(
-                              color: cs.outlineVariant.withValues(alpha: 0.1),
-                            ),
-                          ),
-                          child: Column(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Icon(
-                                error != null
-                                    ? Icons.cloud_off_rounded
-                                    : (activeSource.isLan
-                                          ? Icons.desktop_windows_rounded
-                                          : Icons.cloud_outlined),
-                                size: 40,
-                                color: error != null ? cs.error : cs.primary,
-                              ),
-                              const SizedBox(height: AppSpacing.md),
-                              Text(
-                                i18n.tr(
-                                  error != null
-                                      ? errorLabelKey
-                                      : 'remote_source_empty',
-                                ),
-                                textAlign: TextAlign.center,
-                                style: Theme.of(context).textTheme.titleMedium
-                                    ?.copyWith(fontWeight: FontWeight.w700),
-                              ),
-                              const SizedBox(height: AppSpacing.md),
-                              Wrap(
-                                spacing: 8,
-                                runSpacing: 8,
-                                alignment: WrapAlignment.center,
-                                children: [
-                                  AppPillButton(
-                                    style: FilledButton.styleFrom(
-                                      minimumSize: const Size(96, 42),
-                                      padding: const EdgeInsets.symmetric(
-                                        horizontal: 20,
-                                      ),
-                                    ),
-                                    onPressed: () {
-                                      if (projection.hasError) {
-                                        ref.invalidate(projectionProvider);
-                                      }
-                                      if (!projection.hasError ||
-                                          catalogError != null) {
-                                        unawaited(_refresh());
-                                      }
-                                    },
-                                    child: Text(i18n.tr('retry')),
-                                  ),
-                                  AppPillButton(
-                                    style: FilledButton.styleFrom(
-                                      minimumSize: const Size(96, 42),
-                                      padding: const EdgeInsets.symmetric(
-                                        horizontal: 20,
-                                      ),
-                                    ),
-                                    onPressed: () =>
-                                        showAddOrEditRemoteSourceDialog(
-                                          context,
-                                          existing: activeSource,
-                                        ),
-                                    child: Text(i18n.tr('edit')),
-                                  ),
-                                ],
-                              ),
-                            ],
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
-                ],
-              );
-            }
-
-                return WorkCardThemeScope.provide(
-                  context,
-                  listTagLineMaxWidth: isGridMode
-                      ? null
-                      : LibraryLikeCardMetrics.listTagLineMaxWidth(
+    return BrowsePageScroll(
+      pageKey: 'remote_library_$sourceId',
+      controller: widget.scrollController,
+      restoreReady: !initialLoading,
+      child: AppPageContentTransition.deferred(
+        prepared: !initialLoading,
+        isReady: !initialLoading,
+        holdPlaceholder: initialLoading,
+        animatePlaceholder: true,
+        placeholder: LibraryLoadingSkeleton(
+          bottomInset: widget.bottomPadding,
+          topInset: widget.topPadding,
+        ),
+        builder: (_) => GlassRefreshIndicator(
+          key: _refreshKey,
+          lockChildWhileRefreshing: true,
+          color: cs.primary,
+          backgroundColor: cs.surfaceContainerHighest,
+          edgeOffset: widget.topPadding,
+          displacement: 32,
+          triggerMode: GlassRefreshIndicatorTriggerMode.anywhere,
+          onRefresh: _refresh,
+          child: LayoutBuilder(
+                builder: (context, constraints) {
+                  final innerWidth = math.max(
+                    0.0,
+                    constraints.maxWidth -
+                        LibraryLikeCardMetrics.listHorizontalPadding * 2,
+                  );
+                  final columns = isGridMode
+                      ? responsiveLibraryGridColumnCount(innerWidth)
+                      : responsiveLibraryCardColumnCount(innerWidth);
+                  final gridCardWidth = isGridMode
+                      ? responsiveLibraryGridCardWidth(
                           constraints.maxWidth,
                           columnCount: columns,
-                        ),
-                  child: LibraryCardRenderScope(
-                    i18n: i18n,
-                    language: language,
-                    workNameDisplay: workNameDisplay,
-                    coverResolution: coverResolution,
-                    devicePixelRatio: devicePixelRatio,
-                    child: CustomScrollView(
+                        )
+                      : null;
+                  final gridContentWidth = gridCardWidth == null
+                      ? null
+                      : math.max(
+                          1.0,
+                          gridCardWidth -
+                              LibraryLikeCardMetrics.coverDistance * 2,
+                        );
+                  final rowCount = isGridMode || columns <= 1
+                      ? works.length
+                      : (works.length + columns - 1) ~/ columns;
+                  final physics = AlwaysScrollableScrollPhysics(
+                    parent: GlassRefreshIndicatorScrollPhysics(
+                      isIndicatorVisible: () =>
+                          _refreshKey.currentState?.isIndicatorVisible ?? false,
+                    ),
+                  );
+
+              if (works.isEmpty) {
+                final availableHeight =
+                    constraints.maxHeight -
+                    widget.topPadding -
+                    widget.bottomPadding;
+                return ListView(
                   controller: widget.scrollController,
-                  cacheExtent: 320,
+                  padding: EdgeInsets.fromLTRB(
+                    AppSpacing.xl,
+                    widget.topPadding,
+                    AppSpacing.xl,
+                    widget.bottomPadding,
+                  ),
                   physics: physics,
-                  slivers: [
-                    SliverPadding(
-                      padding: EdgeInsets.fromLTRB(
-                        LibraryLikeCardMetrics.listHorizontalPadding,
-                        widget.topPadding,
-                        LibraryLikeCardMetrics.listHorizontalPadding,
-                        widget.bottomPadding,
+                  children: [
+                    ConstrainedBox(
+                      constraints: BoxConstraints(
+                        minHeight: availableHeight > 0 ? availableHeight : 0,
                       ),
-                      sliver: isGridMode
-                          ? SliverMasonryGrid.builder(
-                              crossAxisCount: columns,
-                              layoutKey: works,
-                              addAutomaticKeepAlives: false,
-                              itemCount: works.length,
-                              itemBuilder: (context, index) {
-                                final work = works[index];
-                                return _buildCard(
-                                  work,
-                                  displayMode: displayMode,
-                                  isOffline: isOffline,
-                                  isHidden:
-                                      hiddenKeys.isNotEmpty &&
-                                      hiddenKeys.contains(
-                                        remoteWorkRemovalKey(work),
-                                      ),
-                                );
-                              },
-                            )
-                          : SliverFixedExtentList(
-                              itemExtent: LibraryLikeCardMetrics.rootTileHeight,
-                              delegate: SliverChildBuilderDelegate(
-                                (context, rowIndex) {
-                                  if (columns <= 1) {
-                                    final work = works[rowIndex];
-                                    return _buildCard(
-                                      work,
-                                      isOffline: isOffline,
-                                      isHidden:
-                                          hiddenKeys.isNotEmpty &&
-                                          hiddenKeys.contains(
-                                            remoteWorkRemovalKey(work),
-                                          ),
-                                    );
-                                  }
-                                  final start = rowIndex * columns;
-                                  return Row(
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.start,
-                                    children: [
-                                      for (
-                                        var col = 0;
-                                        col < columns;
-                                        col++
-                                      ) ...[
-                                        if (col > 0)
-                                          const SizedBox(
-                                            width:
-                                                kResponsiveLibraryCardSpacing,
-                                          ),
-                                        Expanded(
-                                          child: start + col < works.length
-                                              ? RepaintBoundary(
-                                                  child: _buildCard(
-                                                    works[start + col],
-                                                    isOffline: isOffline,
-                                                    isHidden:
-                                                        hiddenKeys.isNotEmpty &&
-                                                        hiddenKeys.contains(
-                                                          remoteWorkRemovalKey(
-                                                            works[start + col],
-                                                          ),
-                                                        ),
-                                                  ),
-                                                )
-                                              : const SizedBox.shrink(),
-                                        ),
-                                      ],
-                                    ],
-                                  );
-                                },
-                                childCount: rowCount,
-                                addAutomaticKeepAlives: false,
-                                addRepaintBoundaries: columns <= 1,
+                      child: Center(
+                        child: ConstrainedBox(
+                          constraints: const BoxConstraints(maxWidth: 520),
+                          child: Container(
+                            width: double.infinity,
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: AppSpacing.xl,
+                              vertical: 40,
+                            ),
+                            decoration: BoxDecoration(
+                              borderRadius: AppRadius.borderDialog,
+                              gradient: LinearGradient(
+                                begin: Alignment.topLeft,
+                                end: Alignment.bottomRight,
+                                colors: [
+                                  cs.surfaceContainerHigh.withValues(alpha: 0.6),
+                                  cs.surfaceContainerLow.withValues(alpha: 0.4),
+                                ],
+                              ),
+                              border: Border.all(
+                                color: appOverlayBorderColor(
+                                  cs,
+                                  AppDesignTokens.of(context),
+                                ),
                               ),
                             ),
+                            child: Column(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Icon(
+                                  error != null
+                                      ? Icons.cloud_off_rounded
+                                      : (activeSource.isLan
+                                            ? Icons.desktop_windows_rounded
+                                            : Icons.cloud_outlined),
+                                  size: 40,
+                                  color: error != null ? cs.error : cs.primary,
+                                ),
+                                const SizedBox(height: AppSpacing.md),
+                                Text(
+                                  i18n.tr(
+                                    error != null
+                                        ? errorLabelKey
+                                        : 'remote_source_empty',
+                                  ),
+                                  textAlign: TextAlign.center,
+                                  style: Theme.of(context).textTheme.titleMedium
+                                      ?.copyWith(fontWeight: FontWeight.w700),
+                                ),
+                                const SizedBox(height: AppSpacing.md),
+                                Wrap(
+                                  spacing: 8,
+                                  runSpacing: 8,
+                                  alignment: WrapAlignment.center,
+                                  children: [
+                                    AppPillButton(
+                                      style: FilledButton.styleFrom(
+                                        minimumSize: const Size(96, 42),
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 20,
+                                        ),
+                                      ),
+                                      onPressed: () {
+                                        if (projection.hasError) {
+                                          ref.invalidate(projectionProvider);
+                                        }
+                                        if (!projection.hasError ||
+                                            catalogError != null) {
+                                          unawaited(_refresh());
+                                        }
+                                      },
+                                      child: Text(i18n.tr('retry')),
+                                    ),
+                                    AppSecondaryButton(
+                                      onPressed: () =>
+                                          showAddOrEditRemoteSourceDialog(
+                                            context,
+                                            existing: activeSource,
+                                          ),
+                                      label: i18n.tr('edit'),
+                                    ),
+                                  ],
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ),
                     ),
                   ],
-                  ),
-                  ),
                 );
-              },
-            ),
+              }
+
+                  BrowsePageScroll.setAnchorIds(
+                    context,
+                    [for (final work in works) work.uniqueKey],
+                    columnCount: isGridMode ? null : columns,
+                    rowExtent: isGridMode
+                        ? null
+                        : LibraryLikeCardMetrics.rootTileHeight,
+                    topPadding: widget.topPadding,
+                  );
+
+                  return WorkCardThemeScope.provide(
+                    context,
+                    listTagLineMaxWidth: isGridMode
+                        ? null
+                        : LibraryLikeCardMetrics.listTagLineMaxWidth(
+                            constraints.maxWidth,
+                            columnCount: columns,
+                          ),
+                    child: LibraryCardRenderScope(
+                      i18n: i18n,
+                      language: language,
+                      workNameDisplay: workNameDisplay,
+                      coverResolution: coverResolution,
+                      devicePixelRatio: devicePixelRatio,
+                      child: CustomScrollView(
+                    controller: widget.scrollController,
+                    clipBehavior: Clip.none,
+                    cacheExtent: 320,
+                    physics: physics,
+                    keyboardDismissBehavior:
+                        ScrollViewKeyboardDismissBehavior.onDrag,
+                    slivers: [
+                      SliverPadding(
+                        padding: EdgeInsets.fromLTRB(
+                          LibraryLikeCardMetrics.listHorizontalPadding,
+                          widget.topPadding,
+                          LibraryLikeCardMetrics.listHorizontalPadding,
+                          widget.bottomPadding,
+                        ),
+                        sliver: isGridMode
+                            ? SliverMasonryGrid.builder(
+                                crossAxisCount: columns,
+                                layoutKey: works,
+                                addAutomaticKeepAlives: false,
+                                itemCount: works.length,
+                                itemBuilder: (context, index) {
+                                  final work = works[index];
+                                  return _buildCard(
+                                    work,
+                                    displayMode: displayMode,
+                                    gridContentWidth: gridContentWidth,
+                                    isOffline: isOffline,
+                                    isHidden:
+                                        hiddenKeys.isNotEmpty &&
+                                        hiddenKeys.contains(
+                                          remoteWorkRemovalKey(work),
+                                        ),
+                                  );
+                                },
+                              )
+                            : SliverFixedExtentList(
+                                itemExtent:
+                                    LibraryLikeCardMetrics.rootTileHeight,
+                                delegate: SliverChildBuilderDelegate(
+                                  (context, rowIndex) {
+                                    if (columns <= 1) {
+                                      final work = works[rowIndex];
+                                      return _buildCard(
+                                        work,
+                                        isOffline: isOffline,
+                                        isHidden:
+                                            hiddenKeys.isNotEmpty &&
+                                            hiddenKeys.contains(
+                                              remoteWorkRemovalKey(work),
+                                            ),
+                                      );
+                                    }
+                                    final start = rowIndex * columns;
+                                    return Row(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        for (
+                                          var col = 0;
+                                          col < columns;
+                                          col++
+                                        ) ...[
+                                          if (col > 0)
+                                            const SizedBox(
+                                              width:
+                                                  kResponsiveLibraryCardSpacing,
+                                            ),
+                                          Expanded(
+                                            child: start + col < works.length
+                                                ? RepaintBoundary(
+                                                    child: _buildCard(
+                                                      works[start + col],
+                                                      isOffline: isOffline,
+                                                      isHidden:
+                                                          hiddenKeys
+                                                              .isNotEmpty &&
+                                                          hiddenKeys.contains(
+                                                            remoteWorkRemovalKey(
+                                                              works[start +
+                                                                  col],
+                                                            ),
+                                                          ),
+                                                    ),
+                                                  )
+                                                : const SizedBox.shrink(),
+                                          ),
+                                        ],
+                                      ],
+                                    );
+                                  },
+                                  childCount: rowCount,
+                                  addAutomaticKeepAlives: false,
+                                  addRepaintBoundaries: columns <= 1,
+                                ),
+                              ),
+                      ),
+                    ],
+                    ),
+                    ),
+                  );
+                },
+              ),
+        ),
       ),
     );
   }
@@ -1023,6 +1061,7 @@ class RemoteWorkCardTile extends ConsumerWidget {
     super.key,
     required this.work,
     this.displayMode = WorkLibraryDisplayMode.list,
+    this.gridContentWidth,
     this.isHidden,
     this.isOffline,
     this.isSelectionMode = false,
@@ -1033,6 +1072,7 @@ class RemoteWorkCardTile extends ConsumerWidget {
 
   final RemoteLibraryWork work;
   final WorkLibraryDisplayMode displayMode;
+  final double? gridContentWidth;
   final bool? isHidden;
   final bool? isOffline;
   final bool isSelectionMode;
@@ -1219,6 +1259,7 @@ class RemoteWorkCardTile extends ConsumerWidget {
       reviewNoteLabel: i18n.tr('work_review_note'),
       elementBuilder: isOffline ? null : ElementActionMenu.workCard,
       displayMode: displayMode,
+      gridContentWidth: gridContentWidth,
       coverBuilder: buildCover,
       trailingActions: actions,
     );
@@ -1229,6 +1270,7 @@ class RemoteWorkCardTile extends ConsumerWidget {
         customBorder: LibraryLikeCardMetrics.cardShape,
         excludeMarkedRegions: true,
         lightweight: true,
+        hoverWhileScrolling: true,
         canRequestFocus: isSelectionMode && !isOffline,
         onLongPress: isOffline ? null : onLongPress,
         onTap: isOffline

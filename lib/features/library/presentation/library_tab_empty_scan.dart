@@ -11,6 +11,7 @@ import '../../../core/ui/visual_settings_providers.dart';
 import '../application/library_scanner_service.dart';
 import '../../../core/widgets/library_like_cards.dart';
 import '../../../app/presentation/screen_view_models.dart';
+import '../../../app/theme/app_design_tokens.dart';
 import '../../../app/theme/app_styles.dart';
 
 import '../../../core/widgets/app_buttons.dart';
@@ -27,6 +28,7 @@ class LibraryEmptyState extends StatelessWidget {
     this.activeImportScope,
     required this.bottomInset,
     this.topInset = AppSpacing.md,
+    this.scrollController,
     this.physics,
   });
 
@@ -37,6 +39,7 @@ class LibraryEmptyState extends StatelessWidget {
   final UiOperationScope? activeImportScope;
   final double bottomInset;
   final double topInset;
+  final ScrollController? scrollController;
   final ScrollPhysics? physics;
 
   @override
@@ -46,12 +49,79 @@ class LibraryEmptyState extends StatelessWidget {
       listen: false,
     ).read(appLanguageProviderInstanceProvider);
     final cs = Theme.of(context).colorScheme;
+    final tokens = AppDesignTokens.of(context);
 
     return LayoutBuilder(
       builder: (context, constraints) {
         final availableHeight = constraints.maxHeight - topInset - bottomInset;
-        return ListView(
-          primary: defaultTargetPlatform == TargetPlatform.windows,
+        final isCompactHeight = availableHeight > 0 && availableHeight < 520;
+        final isWideCompact = isCompactHeight && constraints.maxWidth >= 560;
+        final lottieSize = isCompactHeight ? 96.0 : 140.0;
+        final fallbackSize = isCompactHeight ? 56.0 : 72.0;
+        final verticalPadding = isCompactHeight ? 24.0 : 42.0;
+        final importFolderButton = AppPrimaryButton(
+          onPressed: isBusy ? null : onImportFolder,
+          isLoading:
+              isBusy &&
+              activeImportScope == UiOperationScope.libraryImportFolder,
+          icon: Icons.create_new_folder_rounded,
+          label: i18n.tr('import_folder'),
+        );
+        final importFileButton = AppSecondaryButton(
+          onPressed: isBusy ? null : onImportFile,
+          isLoading:
+              isBusy &&
+              activeImportScope == UiOperationScope.libraryImportFiles,
+          icon: Icons.upload_file_rounded,
+          label: i18n.tr('import_file'),
+        );
+        final importLibraryButton = AppSecondaryButton(
+          onPressed: isBusy ? null : onImportLibrary,
+          isLoading:
+              isBusy &&
+              activeImportScope == UiOperationScope.libraryImportLibrary,
+          icon: Icons.library_add_rounded,
+          label: i18n.tr('import_library'),
+        );
+        final actionsWidget = isWideCompact
+            ? Wrap(
+                spacing: AppSpacing.sm,
+                runSpacing: AppSpacing.sm,
+                alignment: WrapAlignment.center,
+                children: [
+                  ConstrainedBox(
+                    constraints: const BoxConstraints(minWidth: 164),
+                    child: importFolderButton,
+                  ),
+                  ConstrainedBox(
+                    constraints: const BoxConstraints(minWidth: 164),
+                    child: importFileButton,
+                  ),
+                  ConstrainedBox(
+                    constraints: const BoxConstraints(minWidth: 164),
+                    child: importLibraryButton,
+                  ),
+                ],
+              )
+            : Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  SizedBox(width: 220, child: importFolderButton),
+                  SizedBox(
+                    height: isCompactHeight ? AppSpacing.sm : AppSpacing.md,
+                  ),
+                  SizedBox(width: 220, child: importFileButton),
+                  SizedBox(
+                    height: isCompactHeight ? AppSpacing.sm : AppSpacing.md,
+                  ),
+                  SizedBox(width: 220, child: importLibraryButton),
+                ],
+              );
+        final listView = ListView(
+          controller: scrollController,
+          primary:
+              scrollController == null &&
+              defaultTargetPlatform == TargetPlatform.windows,
           padding: EdgeInsets.fromLTRB(
             AppSpacing.xl,
             topInset,
@@ -66,140 +136,109 @@ class LibraryEmptyState extends StatelessWidget {
               ),
               child: Center(
                 child: ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 520),
+                  constraints: BoxConstraints(
+                    maxWidth: isWideCompact ? 620 : 520,
+                  ),
                   child: Container(
                     key: const ValueKey('library_empty_state_card'),
                     width: double.infinity,
-                  decoration: BoxDecoration(
-                    borderRadius: AppRadius.borderDialog,
-                    gradient: LinearGradient(
-                      begin: Alignment.topLeft,
-                      end: Alignment.bottomRight,
-                      colors: [
-                        cs.surfaceContainerHigh.withValues(alpha: 0.6),
-                        cs.surfaceContainerLow.withValues(alpha: 0.4),
-                      ],
+                    decoration: BoxDecoration(
+                      borderRadius: AppRadius.borderDialog,
+                      gradient: LinearGradient(
+                        begin: Alignment.topLeft,
+                        end: Alignment.bottomRight,
+                        colors: [
+                          cs.surfaceContainerHigh.withValues(alpha: 0.6),
+                          cs.surfaceContainerLow.withValues(alpha: 0.4),
+                        ],
+                      ),
+                      border: Border.all(
+                        color: appOverlayBorderColor(cs, tokens),
+                      ),
                     ),
-                    border: Border.all(
-                      color: cs.outlineVariant.withValues(alpha: 0.1),
-                    ),
-                  ),
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: AppSpacing.xl,
-                      vertical: 42,
-                    ),
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Lottie.asset(
-                          'assets/lottie/empty_library.json',
-                          width: 140,
-                          height: 140,
-                          fit: BoxFit.contain,
-                          errorBuilder: (context, error, stackTrace) {
-                            return Container(
-                              width: 72,
-                              height: 72,
-                              decoration: BoxDecoration(
-                                gradient: LinearGradient(
-                                  begin: Alignment.topLeft,
-                                  end: Alignment.bottomRight,
-                                  colors: [
-                                    cs.primaryContainer,
-                                    cs.primaryContainer.withValues(alpha: 0.8),
+                    child: Padding(
+                      padding: EdgeInsets.symmetric(
+                        horizontal: AppSpacing.xl,
+                        vertical: verticalPadding,
+                      ),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Lottie.asset(
+                            'assets/lottie/empty_library.json',
+                            width: lottieSize,
+                            height: lottieSize,
+                            fit: BoxFit.contain,
+                            errorBuilder: (context, error, stackTrace) {
+                              return Container(
+                                width: fallbackSize,
+                                height: fallbackSize,
+                                decoration: BoxDecoration(
+                                  gradient: LinearGradient(
+                                    begin: Alignment.topLeft,
+                                    end: Alignment.bottomRight,
+                                    colors: [
+                                      cs.primaryContainer,
+                                      cs.primaryContainer.withValues(
+                                        alpha: 0.8,
+                                      ),
+                                    ],
+                                  ),
+                                  borderRadius: AppRadius.borderMedium,
+                                  boxShadow: [
+                                    BoxShadow(
+                                      color: cs.primary.withValues(alpha: 0.12),
+                                      blurRadius: 20,
+                                      offset: const Offset(0, 8),
+                                    ),
                                   ],
                                 ),
-                                borderRadius: AppRadius.borderMedium,
-                                boxShadow: [
-                                  BoxShadow(
-                                    color: cs.primary.withValues(alpha: 0.12),
-                                    blurRadius: 20,
-                                    offset: const Offset(0, 8),
-                                  ),
-                                ],
-                              ),
-                              child: Icon(
-                                Icons.audio_file_rounded,
-                                size: 36,
-                                color: cs.onPrimaryContainer,
-                              ),
-                            );
-                          },
-                        ),
-                        const SizedBox(height: AppSpacing.xl),
-                        Text(
-                          i18n.tr('no_audio_files'),
-                          textAlign: TextAlign.center,
-                          style: Theme.of(context).textTheme.titleLarge
-                              ?.copyWith(
-                                fontWeight: FontWeight.w900,
-                                letterSpacing: -0.5,
-                              ),
-                        ),
-                        const SizedBox(height: AppSpacing.sm),
-                        Text(
-                          i18n.tr('import_audio_hint'),
-                          textAlign: TextAlign.center,
-                          style: Theme.of(context).textTheme.bodyMedium
-                              ?.copyWith(
-                                color: cs.onSurfaceVariant,
-                                height: 1.4,
-                              ),
-                        ),
-                        const SizedBox(height: 28),
-                        Column(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            SizedBox(
-                              width: 220,
-                              child: AppPrimaryButton(
-                                onPressed: isBusy ? null : onImportFolder,
-                                isLoading:
-                                    isBusy &&
-                                    activeImportScope ==
-                                        UiOperationScope.libraryImportFolder,
-                                icon: Icons.create_new_folder_rounded,
-                                label: i18n.tr('import_folder'),
-                              ),
-                            ),
-                            const SizedBox(height: AppSpacing.md),
-                            SizedBox(
-                              width: 220,
-                              child: AppSecondaryButton(
-                                onPressed: isBusy ? null : onImportFile,
-                                isLoading:
-                                    isBusy &&
-                                    activeImportScope ==
-                                        UiOperationScope.libraryImportFiles,
-                                icon: Icons.upload_file_rounded,
-                                label: i18n.tr('import_file'),
-                              ),
-                            ),
-                            const SizedBox(height: AppSpacing.md),
-                            SizedBox(
-                              width: 220,
-                              child: AppSecondaryButton(
-                                onPressed: isBusy ? null : onImportLibrary,
-                                isLoading:
-                                    isBusy &&
-                                    activeImportScope ==
-                                        UiOperationScope.libraryImportLibrary,
-                                icon: Icons.library_add_rounded,
-                                label: i18n.tr('import_library'),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ],
+                                child: Icon(
+                                  Icons.audio_file_rounded,
+                                  size: isCompactHeight ? 28 : 36,
+                                  color: cs.onPrimaryContainer,
+                                ),
+                              );
+                            },
+                          ),
+                          SizedBox(
+                            height: isCompactHeight
+                                ? AppSpacing.md
+                                : AppSpacing.xl,
+                          ),
+                          Text(
+                            i18n.tr('no_audio_files'),
+                            textAlign: TextAlign.center,
+                            style: Theme.of(context).textTheme.titleLarge
+                                ?.copyWith(
+                                  fontWeight: FontWeight.w900,
+                                  letterSpacing: -0.5,
+                                ),
+                          ),
+                          const SizedBox(height: AppSpacing.sm),
+                          Text(
+                            i18n.tr('import_audio_hint'),
+                            textAlign: TextAlign.center,
+                            style: Theme.of(context).textTheme.bodyMedium
+                                ?.copyWith(
+                                  color: cs.onSurfaceVariant,
+                                  height: 1.4,
+                                ),
+                          ),
+                          SizedBox(height: isCompactHeight ? 18 : 28),
+                          actionsWidget,
+                        ],
+                      ),
                     ),
                   ),
-                ),
                 ),
               ),
             ),
           ],
-        ).withWindowsSmoothScroll();
+        );
+        return scrollController == null
+            ? listView.withWindowsSmoothScroll()
+            : listView;
       },
     );
   }

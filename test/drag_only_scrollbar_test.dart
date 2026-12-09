@@ -144,6 +144,82 @@ void main() {
   );
 
   testWidgets(
+    'first hover and first press highlight the thumb',
+    (tester) async {
+      final controller = ScrollController();
+      addTearDown(controller.dispose);
+      Widget buildList() => MaterialApp(
+        theme: ThemeData(
+          scrollbarTheme: ScrollbarThemeData(
+            thickness: WidgetStateProperty.resolveWith(
+              (states) => states.isEmpty ? 4.0 : 10.0,
+            ),
+          ),
+        ),
+        home: Scaffold(
+          body: SizedBox(
+            width: 200,
+            height: 400,
+            child: ScrollConfiguration(
+              behavior: const MaterialScrollBehavior().copyWith(
+                scrollbars: false,
+              ),
+              child: DragOnlyScrollbar(
+                controller: controller,
+                child: ListView.builder(
+                  controller: controller,
+                  itemExtent: 40,
+                  itemCount: 100,
+                  itemBuilder: (_, index) => Text('Item $index'),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      double thickness() {
+        final paint = tester.widget<CustomPaint>(
+          find
+              .descendant(
+                of: find.byType(DragOnlyScrollbar),
+                matching: find.byType(CustomPaint),
+              )
+              .first,
+        );
+        return (paint.foregroundPainter! as ScrollbarPainter).thickness;
+      }
+
+      await tester.pumpWidget(buildList());
+      await tester.pumpAndSettle();
+      final origin = tester.getTopLeft(find.byType(DragOnlyScrollbar));
+      expect(thickness(), 4.0);
+
+      final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+      await mouse.addPointer(location: origin + const Offset(100, 200));
+      await tester.pump();
+      await mouse.moveTo(origin + const Offset(196, 20));
+      await tester.pumpAndSettle();
+      expect(thickness(), 10.0);
+
+      // Fresh state: the first interaction is a press without prior hover.
+      await mouse.removePointer();
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pumpWidget(buildList());
+      await tester.pumpAndSettle();
+      expect(thickness(), 4.0);
+      final press = await tester.startGesture(
+        origin + const Offset(196, 20),
+        kind: PointerDeviceKind.mouse,
+      );
+      await tester.pumpAndSettle();
+      expect(thickness(), 10.0);
+      await press.up();
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+    variant: kWindowsPlatform,
+  );
+
+  testWidgets(
     'Android vertical list builds DragOnlyScrollbar and supports touch drag',
     (tester) async {
       final controller = ScrollController();

@@ -2,6 +2,8 @@ import 'dart:async';
 import 'dart:io';
 import 'dart:isolate';
 
+import 'package:flutter/foundation.dart' show listEquals;
+
 import '../../../core/logging/app_log_service.dart';
 import '../../../core/media/audio_detail.dart';
 import '../../../core/media/music_track.dart';
@@ -32,6 +34,7 @@ final class LibraryWorkIndexCoordinator {
     required this.catalogRevision,
     required this.progress,
     required this.inputFingerprint,
+    required this.onRecordsChanged,
     this.currentWork,
   });
 
@@ -43,11 +46,13 @@ final class LibraryWorkIndexCoordinator {
   final int Function() catalogRevision;
   final void Function(String title, int processed, int total) progress;
   final String Function(LibraryNode work, AudioDetail detail) inputFingerprint;
+  final void Function(Iterable<String>? keys) onRecordsChanged;
   final LibraryNode Function(LibraryNode)? currentWork;
   final _changes = StreamController<int>.broadcast();
   final _contentChanges = StreamController<int>.broadcast();
   Map<String, LibraryWorkRecord> _headers = {};
-  List<LibraryWorkRecord> _headerList = const [];
+  Map<String, LibraryNode> _sourceCards = const {};
+  List<LibraryWorkRecord>? _headerList;
   Future<void>? _tail;
   Future<void>? _artifactValidation;
   Timer? _scheduled;
@@ -55,6 +60,8 @@ final class LibraryWorkIndexCoordinator {
   int _epoch = 0;
   int revision = 0;
   int contentRevision = 0;
+  int nodeRevision = 0;
+  final _orderingRevisions = <LibrarySortCriterion, int>{};
   bool initialized = false;
   bool usable = true;
   bool _disposed = false;
@@ -64,9 +71,51 @@ final class LibraryWorkIndexCoordinator {
 
   Stream<int> get changes => _changes.stream;
   Stream<int> get contentChanges => _contentChanges.stream;
-  List<LibraryWorkRecord> get headers => _headerList;
+  List<LibraryWorkRecord> get headers =>
+      _headerList ??= List.unmodifiable(_headers.values);
+  int get count => _headers.length;
   LibraryWorkRecord? resolved(AudioDetailTarget target) =>
       _headers[_key(target)];
+  LibraryWorkRecord? resolvedByKey(String key) => _headers[key];
+
+  int orderingRevision(LibrarySortCriterion criterion) =>
+      _orderingRevisions[criterion] ?? 0;
+
+  void _bumpOrdering(LibrarySortCriterion criterion) {
+    _orderingRevisions.update(
+      criterion,
+      (revision) => revision + 1,
+      ifAbsent: () => 1,
+    );
+  }
+
+  void _updateDetailOrdering(AudioDetail? previous, AudioDetail? next) {
+    if (identical(previous, next)) return;
+    if (previous?.workTitle != next?.workTitle) {
+      _bumpOrdering(LibrarySortCriterion.name);
+    }
+    if (!listEquals(previous?.voiceActors, next?.voiceActors)) {
+      _bumpOrdering(LibrarySortCriterion.voiceActor);
+    }
+    if (previous?.releaseDate != next?.releaseDate) {
+      _bumpOrdering(LibrarySortCriterion.releaseDate);
+    }
+    if (previous?.userRating != next?.userRating) {
+      _bumpOrdering(LibrarySortCriterion.userRating);
+    }
+  }
+
+  static bool sameBrowseNode(
+    LibraryWorkRecord previous,
+    LibraryWorkRecord next,
+  ) =>
+      previous.target == next.target &&
+      previous.title == next.title &&
+      previous.trackCount == next.trackCount &&
+      previous.durationMs == next.durationMs &&
+      previous.addedAtMs == next.addedAtMs &&
+      previous.sourceRoot == next.sourceRoot &&
+      identical(previous.firstTrack, next.firstTrack);
 
   static String _key(AudioDetailTarget target) =>
       AudioLibraryDetailKey.forTarget(target);
@@ -162,7 +211,8 @@ final class LibraryWorkIndexCoordinator {
       lastPlayedAtMs: playedAt,
       firstTrack: target.isLibraryRootFolder ? null : track,
     );
-    _publish(contentChanged: false);
+    _bumpOrdering(LibrarySortCriterion.playbackTime);
+    _publish(contentChanged: false, nodesChanged: false, keys: [key]);
   }
 
   Future<void> refresh({
@@ -188,7 +238,7 @@ final class LibraryWorkIndexCoordinator {
         _changedDetails.addAll(dirty);
         if (failure is! AudioDetailOperationCancelled) {
           error = failure;
-          _publish();
+          _publish(nodesChanged: false, keys: const []);
         }
         rethrow;
       }
@@ -220,11 +270,13 @@ final class LibraryWorkIndexCoordinator {
       );
       if (!current() || !updated) return;
       final header = _headers[key]!;
-      _headers[key] = header.copyWith(
+      final next = header.copyWith(
         artwork: (coverPath: coverPath, thumbnailPath: thumbnailPath),
         detail: details.resolvedDetail(target),
       );
-      _publish();
+      _headers[key] = next;
+      _updateDetailOrdering(header.detail, next.detail);
+      _publish(contentChanged: false, nodesChanged: false, keys: [key]);
     });
   }
 
@@ -267,13 +319,16 @@ final class LibraryWorkIndexCoordinator {
     await waitForWrites();
     if (!current()) throw const AudioDetailOperationCancelled();
     final sourceRevision = catalogRevision();
-    final cards = await loadCards();
+    final reuseSources =
+        !refreshFiles && usable && _catalogRevision == sourceRevision;
+    final sources = reuseSources
+        ? _sourceCards
+        : {for (final card in await loadCards()) _key(targetFor(card)): card};
     if (!current()) throw const AudioDetailOperationCancelled();
-    final targets = [for (final card in cards) targetFor(card)];
-    final liveKeys = {for (final target in targets) _key(target)};
     final removed = [
-      for (final header in _headers.values)
-        if (!liveKeys.contains(_key(header.target))) header.target,
+      if (!reuseSources)
+        for (final entry in _headers.entries)
+          if (!sources.containsKey(entry.key)) entry.value.target,
     ];
     // Reads stay batched even after the small detail LRU has been trimmed.
     final refreshKey = refreshTarget == null ? null : _key(refreshTarget);
@@ -284,44 +339,40 @@ final class LibraryWorkIndexCoordinator {
             _catalogRevision == sourceRevision);
     final changedDetails = targeted
         ? _changedDetails
-              .where((key) => key == refreshKey || !liveKeys.contains(key))
+              .where((key) => key == refreshKey || !sources.containsKey(key))
               .toSet()
         : Set<String>.of(_changedDetails);
     _changedDetails.removeAll(changedDetails);
     final catalogChanged = !targeted && _catalogRevision != sourceRevision;
+    final keys = refreshFiles || catalogChanged
+        ? sources.keys
+        : {...changedDetails, ?refreshKey, if (!targeted) ..._missingArtifacts};
     final candidates = [
-      for (var i = 0; i < cards.length; i++)
-        if (refreshFiles ||
-            catalogChanged ||
-            refreshKey == _key(targets[i]) ||
-            changedDetails.contains(_key(targets[i])) ||
-            (!targeted && _missingArtifacts.contains(_key(targets[i]))))
-          i,
+      for (final key in keys)
+        if (sources[key] case final card?)
+          (key: key, target: targetFor(card), card: card),
     ];
     final loaded = await details.loadMany(
-      candidates.map((index) => targets[index]),
+      candidates.map((candidate) => candidate.target),
       isActive: current,
     );
-    final detailsByIndex = {
-      for (var i = 0; i < candidates.length; i++)
-        candidates[i]: loaded[i].detail,
-    };
-    final next = Map<String, LibraryWorkRecord>.of(_headers);
+    final next = <String, LibraryWorkRecord>{};
     final dirtyCandidates = <({int index, LibraryNode work})>[];
     var completed = 0;
-    for (final i in candidates) {
-      final target = targets[i];
-      final key = _key(target);
+    for (var i = 0; i < candidates.length; i++) {
+      final (:key, :card, target: _) = candidates[i];
       final previousHeader = _headers[key];
-      final detail = detailsByIndex[i]!;
-      final work = currentWork?.call(cards[i]) ?? cards[i];
+      final detail = loaded[i].detail;
+      final work = currentWork?.call(card) ?? card;
       final refreshThisWork = refreshFiles || key == refreshKey;
       if (!refreshThisWork &&
           previousHeader?.preparationVersion == 1 &&
           !_missingArtifacts.contains(key) &&
           previousHeader!.sourceFingerprint == inputFingerprint(work, detail)) {
-        next[key] = previousHeader.copyWith(detail: detail);
-        progress(cards[i].name, ++completed, candidates.length);
+        if (!identical(previousHeader.detail, detail)) {
+          next[key] = previousHeader.copyWith(detail: detail);
+        }
+        progress(card.name, ++completed, candidates.length);
         continue;
       }
       dirtyCandidates.add((index: i, work: work));
@@ -349,10 +400,9 @@ final class LibraryWorkIndexCoordinator {
           () async {
             final item = dirtyCandidates[j];
             final i = item.index;
-            final target = targets[i];
-            final key = _key(target);
+            final (:key, :target, :card) = candidates[i];
             final previousHeader = _headers[key];
-            final detail = detailsByIndex[i]!;
+            final detail = loaded[i].detail;
             final work = item.work;
             final refreshThisWork = refreshFiles || key == refreshKey;
             try {
@@ -380,7 +430,7 @@ final class LibraryWorkIndexCoordinator {
                 stackTrace: stack,
               );
             } finally {
-              progress(cards[i].name, ++completed, candidates.length);
+              progress(card.name, ++completed, candidates.length);
             }
           }(),
       ]);
@@ -404,26 +454,50 @@ final class LibraryWorkIndexCoordinator {
     if (_disposed || epoch != _epoch) {
       throw const AudioDetailOperationCancelled();
     }
+    final wasUsable = initialized && usable;
+    var nodesChanged = removed.isNotEmpty;
+    final changedKeys = <String>{};
     for (final target in removed) {
       final key = _key(target);
-      next.remove(key);
+      _headers.remove(key);
+      changedKeys.add(key);
       _missingArtifacts.remove(key);
     }
-    for (final entry in next.entries.toList(growable: false)) {
-      final played = _headers[entry.key]?.lastPlayedAtMs;
-      if (played != null && played > (entry.value.lastPlayedAtMs ?? 0)) {
-        next[entry.key] = entry.value.copyWith(lastPlayedAtMs: played);
+    for (final MapEntry(key: key, value: record) in next.entries) {
+      final previous = _headers[key];
+      final played = previous?.lastPlayedAtMs;
+      final updated = played != null && played > (record.lastPlayedAtMs ?? 0)
+          ? record.copyWith(
+              lastPlayedAtMs: played,
+              firstTrack: record.target.isLibraryRootFolder
+                  ? null
+                  : record.firstTrack?.copyWith(
+                      lastPlayedAt: DateTime.fromMillisecondsSinceEpoch(played),
+                    ),
+            )
+          : record;
+      if (previous == null || !sameBrowseNode(previous, updated)) {
+        nodesChanged = true;
       }
+      if (previous?.lastPlayedAtMs != updated.lastPlayedAtMs) {
+        _bumpOrdering(LibrarySortCriterion.playbackTime);
+      }
+      _updateDetailOrdering(previous?.detail, updated.detail);
+      _headers[key] = updated;
+      changedKeys.add(key);
     }
-    _headers = next;
     _catalogRevision = sourceRevision;
+    _sourceCards = sources;
     for (final record in writes) {
       _missingArtifacts.remove(_key(record.target));
     }
     initialized = true;
     if (failures.isEmpty) usable = true;
     error = failures.isEmpty ? null : failures.first.error;
-    _publish();
+    _publish(
+      nodesChanged: nodesChanged || wasUsable != usable,
+      keys: wasUsable == usable ? changedKeys : null,
+    );
     if (failures.isNotEmpty) {
       _changedDetails.addAll(changedDetails);
       Error.throwWithStackTrace(failures.first.error, failures.first.stack);
@@ -451,6 +525,7 @@ final class LibraryWorkIndexCoordinator {
     _scheduled = null;
     await _tail;
     _headers = {};
+    _sourceCards = const {};
     _changedDetails.clear();
     _catalogRevision = -1;
     error = null;
@@ -460,8 +535,14 @@ final class LibraryWorkIndexCoordinator {
     _publish();
   }
 
-  void _publish({bool contentChanged = true}) {
-    _headerList = List.unmodifiable(_headers.values);
+  void _publish({
+    bool contentChanged = true,
+    bool nodesChanged = true,
+    Iterable<String>? keys,
+  }) {
+    _headerList = null;
+    if (nodesChanged) nodeRevision++;
+    onRecordsChanged(keys);
     _changes.add(++revision);
     if (contentChanged) {
       _contentChanges.add(++contentRevision);

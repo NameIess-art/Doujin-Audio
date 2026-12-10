@@ -113,6 +113,21 @@ void main() {
       );
       expect((await library.loadLibraryTree()).single.name, record.title);
 
+      final browseNodes = library.preparedWorkNodes;
+      final updates = <LibraryWorkRecord?>[];
+      final unrelatedUpdates = <LibraryWorkRecord?>[];
+      final targetSubscription = library
+          .watchPreparedWork(record.target)
+          .listen(updates.add);
+      final unrelatedSubscription = library
+          .watchPreparedWork(
+            AudioDetailTarget.libraryRootFolder(
+              path.join(root.path, 'Unrelated'),
+            ),
+          )
+          .listen(unrelatedUpdates.add);
+      addTearDown(targetSubscription.cancel);
+      addTearDown(unrelatedSubscription.cancel);
       final cover = await File(
         path.join(work.path, 'selected.jpg'),
       ).writeAsString('first cover');
@@ -130,6 +145,13 @@ void main() {
         await File(updated.thumbnailPath!).readAsString(),
         'replacement cover with a different size',
       );
+      expect(library.preparedWorkNodes, same(browseNodes));
+      expect(updates.map((value) => value?.thumbnailPath), [
+        record.thumbnailPath,
+        first.thumbnailPath,
+        updated.thumbnailPath,
+      ]);
+      expect(unrelatedUpdates, [null]);
       final persisted = (await library.loadPreparedWork(record.target))!;
       expect(persisted.thumbnailPath, updated.thumbnailPath);
       expect(

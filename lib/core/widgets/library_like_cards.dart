@@ -69,6 +69,9 @@ class LibraryLikeCardMetrics {
     horizontal: AppSpacing.xs,
   );
 
+  static double estimatedGridTileExtent(double coverWidth) =>
+      coverWidth / coverAspectRatio + 148;
+
   static const RoundedRectangleBorder cardShape = RoundedRectangleBorder(
     borderRadius: BorderRadius.all(Radius.circular(cardRadius)),
   );

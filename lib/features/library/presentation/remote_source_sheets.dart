@@ -650,6 +650,7 @@ class RemoteLibraryBrowseView extends ConsumerStatefulWidget {
 class _RemoteLibraryBrowseViewState
     extends ConsumerState<RemoteLibraryBrowseView> {
   final GlobalKey<GlassRefreshIndicatorState> _refreshKey = GlobalKey();
+  final _masonryGridKey = GlobalKey();
   List<RemoteLibraryWork>? _cachedAnchorWorks;
   List<String> _cachedAnchorIds = const <String>[];
 
@@ -947,6 +948,7 @@ class _RemoteLibraryBrowseViewState
                         ? null
                         : LibraryLikeCardMetrics.rootTileHeight,
                     topPadding: widget.topPadding,
+                    masonryGridKey: isGridMode ? _masonryGridKey : null,
                   );
 
                   return WorkCardThemeScope.provide(
@@ -980,8 +982,11 @@ class _RemoteLibraryBrowseViewState
                         ),
                         sliver: isGridMode
                             ? SliverMasonryGrid.builder(
+                                key: _masonryGridKey,
                                 crossAxisCount: columns,
                                 layoutKey: works,
+                                estimatedItemExtent: LibraryLikeCardMetrics
+                                    .estimatedGridTileExtent(gridContentWidth!),
                                 addAutomaticKeepAlives: false,
                                 itemCount: works.length,
                                 itemBuilder: (context, index) {

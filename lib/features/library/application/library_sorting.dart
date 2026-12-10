@@ -91,6 +91,7 @@ class LibrarySortRequest {
     this.pinnedPaths = const <String>{},
     this.roots = const <String>[],
     this.details = const <AudioDetail>[],
+    this.playbackTimeFor,
   });
 
   final List<LibraryNode> nodes;
@@ -100,7 +101,8 @@ class LibrarySortRequest {
   final WorkNameDisplay workNameDisplay;
   final Set<String> pinnedPaths;
   final List<String> roots;
-  final List<AudioDetail> details;
+  final Iterable<AudioDetail> details;
+  final DateTime? Function(LibraryNode node)? playbackTimeFor;
 
   Future<LibrarySortPayload> toPayload() async {
     final needsDetails =
@@ -135,7 +137,9 @@ class LibrarySortRequest {
         index: index,
         path: node.path,
         value: _librarySortValue(node, this, byTarget),
-        pinned: normalizedPinned.contains(PathMatcher.equivalenceKey(node.path)),
+        pinned: normalizedPinned.contains(
+          PathMatcher.equivalenceKey(node.path),
+        ),
       ));
       // Summaries preserve node identity, but preparing a large catalog must
       // still give input and playback callbacks a turn before sorting starts.
@@ -282,11 +286,19 @@ LibrarySortValue _librarySortValue(
             ? node.earliestScannedAt
             : firstTrack?.scannedAt
       : null;
-  final lastPlayedAt = criterion == LibrarySortCriterion.playbackTime
-      ? node is FolderNode
-            ? node.latestPlayedAt
-            : firstTrack?.lastPlayedAt
-      : null;
+  final lastPlayedAt = switch ((criterion, request.playbackTimeFor, node)) {
+    (LibrarySortCriterion.playbackTime, final playbackTime?, _) => playbackTime(
+      node,
+    ),
+    (
+      LibrarySortCriterion.playbackTime,
+      null,
+      FolderNode(:final latestPlayedAt),
+    ) =>
+      latestPlayedAt,
+    (LibrarySortCriterion.playbackTime, null, _) => firstTrack?.lastPlayedAt,
+    _ => null,
+  };
   final workTitle = needsWorkTitle ? detail?.workTitle.trim() ?? '' : '';
   return LibrarySortValue(
     name: workTitle.isNotEmpty ? workTitle : node.name,

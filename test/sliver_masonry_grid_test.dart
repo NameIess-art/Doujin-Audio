@@ -319,4 +319,65 @@ void main() {
     expect(tester.getTopLeft(find.byKey(const ValueKey<int>(47))), Offset.zero);
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets('cold grid jumps and invalidation only build local cards', (
+    tester,
+  ) async {
+    final controller = ScrollController();
+    final gridKey = GlobalKey();
+    final revision = ValueNotifier<int>(0);
+    addTearDown(controller.dispose);
+    addTearDown(revision.dispose);
+    final built = <int>[];
+    const destination = 42000.0;
+    await tester.pumpWidget(
+      Directionality(
+        textDirection: TextDirection.ltr,
+        child: ValueListenableBuilder<int>(
+          valueListenable: revision,
+          builder: (_, value, _) => CustomScrollView(
+            controller: controller,
+            slivers: [
+              SliverMasonryGrid.builder(
+                key: gridKey,
+                crossAxisCount: 3,
+                layoutKey: value,
+                estimatedItemExtent: 200,
+                itemCount: 10000,
+                itemBuilder: (_, index) {
+                  built.add(index);
+                  return SizedBox(
+                    key: ValueKey(index),
+                    height: 140.0 + (index % 5) * 30,
+                  );
+                },
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    final render =
+        gridKey.currentContext!.findRenderObject()! as RenderSliverMasonryGrid;
+    for (final offset in [destination, 3000.0, destination]) {
+      built.clear();
+      controller.jumpTo(offset);
+      await tester.pump();
+      expect(controller.offset, offset);
+      expect(built.length, inInclusiveRange(1, 35));
+      final visible = render.visibleItemRange!;
+      expect(visible.last, greaterThan(visible.first));
+      final firstCard = find.byKey(ValueKey(visible.first));
+      final top = render.scrollOffsetForIndex(visible.first)! - offset;
+      expect(tester.getTopLeft(firstCard).dy, closeTo(top, 0.01));
+      expect(tester.getBottomLeft(firstCard).dy, greaterThan(0));
+    }
+    built.clear();
+    revision.value++;
+    await tester.pump();
+    expect(controller.offset, destination);
+    expect(built.length, inInclusiveRange(1, 45));
+    expect(render.visibleItemRange!.first, greaterThan(500));
+    expect(tester.takeException(), isNull);
+  });
 }

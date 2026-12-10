@@ -242,6 +242,50 @@ final class AsmrCategoryCatalog {
     return visible.works;
   }
 
+  void _extendVisiblePage(
+    _CategoryState state,
+    List<AsmrWork> previous,
+    AsmrWorkSnapshot next,
+    List<AsmrWork> additions,
+    Map<int, AsmrWork> replacements,
+  ) {
+    final visible = _visibleCache[previous];
+    if (visible == null || !_hasExclusions()) return;
+
+    final visibleReplacements = <int, AsmrWork>{};
+    for (final MapEntry(:key, :value) in replacements.entries) {
+      final wasAllowed = _isWorkAllowed(previous[key]);
+      if (_isWorkAllowed(value) != wasAllowed) return;
+      if (!wasAllowed) continue;
+
+      // This projection preserves catalog order. Find the replaced entry by
+      // its catalog position without building a second full index.
+      var low = 0;
+      var high = visible.works.length;
+      while (low < high) {
+        final middle = (low + high) >> 1;
+        final sourceIndex = state.workIndices[visible.works[middle].workKey]!;
+        if (sourceIndex < key) {
+          low = middle + 1;
+        } else {
+          high = middle;
+        }
+      }
+      if (low >= visible.works.length ||
+          visible.works[low].workKey != previous[key].workKey) {
+        return;
+      }
+      visibleReplacements[low] = value;
+    }
+    _visibleCache[next] = (
+      works: visible.works.updated(
+        additions: additions.where(_isWorkAllowed),
+        replacements: visibleReplacements,
+      ),
+      appendedTo: (token: state.paginationToken, length: visible.works.length),
+    );
+  }
+
   List<AsmrWork> worksFor(AsmrCategoryType category) => _visible(
     isRemote(category)
         ? _state(category).works ?? const []
@@ -905,7 +949,7 @@ final class AsmrCategoryCatalog {
         final index = state.workIndices[work.workKey];
         if (index == null) continue;
         final existing = previous[index];
-        final merged = existing.mergedWith(work);
+        final merged = (replacements[index] ?? existing).mergedWith(work);
         final replacement = merged.isFavorite == existing.isFavorite
             ? merged
             : merged.copyWith(isFavorite: existing.isFavorite);
@@ -917,18 +961,7 @@ final class AsmrCategoryCatalog {
         final next = AsmrWorkSnapshot(
           previous,
         ).updated(additions: additions, replacements: replacements);
-        final visible = _visibleCache[previous];
-        if (visible != null && replacements.isEmpty && _hasExclusions()) {
-          _visibleCache[next] = (
-            works: visible.works.updated(
-              additions: additions.where(_isWorkAllowed),
-            ),
-            appendedTo: (
-              token: state.paginationToken,
-              length: visible.works.length,
-            ),
-          );
-        }
+        _extendVisiblePage(state, previous, next, additions, replacements);
         state.works = next;
       }
       for (var index = 0; index < additions.length; index++) {
@@ -937,11 +970,9 @@ final class AsmrCategoryCatalog {
       state.cursor = cursor..publishPage();
       state.revision++;
       _applyPageResult(state, query, result);
-      // Filtered views can reuse the prefix only when all its records survive
-      // unchanged. Duplicate works may replace their earlier catalog entries.
-      state.publishPagination(
-        previousLength: replacements.isEmpty ? previous.length : null,
-      );
+      // Duplicate records may update data in place, while the work keys in
+      // the existing prefix retain their order.
+      state.publishPagination(previousLength: previous.length);
       state.needsLoadMoreRetry = additions.isEmpty && state.hasMore;
     } on AsmrRequestCancelled {
       // Retain completed pages so returning to this category can resume.

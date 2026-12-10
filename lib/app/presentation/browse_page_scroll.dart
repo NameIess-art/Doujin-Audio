@@ -8,6 +8,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../application/browse_page_state_store.dart';
 import '../state/app_runtime_providers.dart';
 import '../../core/immutable_collections.dart';
+import '../../core/widgets/sliver_masonry_grid.dart';
 
 /// Restores display position without retaining routes or a second data source.
 class BrowsePageScroll extends ConsumerStatefulWidget {
@@ -37,12 +38,14 @@ class BrowsePageScroll extends ConsumerStatefulWidget {
     int? columnCount,
     double? rowExtent,
     double topPadding = 0,
+    GlobalKey? masonryGridKey,
   }) {
     final owner = context
         .dependOnInheritedWidgetOfExactType<_BrowseAnchors>()
         ?.owner;
     if (owner == null) return;
     if (ids != null) owner._updateAnchorIds(ids);
+    owner._masonryGridKey = masonryGridKey;
     owner._prepareColumns(columnCount, rowExtent, topPadding);
     owner._scheduleRestore();
   }
@@ -67,6 +70,15 @@ class _BrowsePageScrollState extends ConsumerState<BrowsePageScroll>
   Timer? _metricsRestoreTimer;
   Key? _contentKey;
   int? _columnCount;
+  GlobalKey? _masonryGridKey;
+
+  double? _masonryAnchorDestination(String anchor, double? anchorOffset) {
+    final index = _anchorIndices[anchor];
+    final masonry = _masonryGridKey?.currentContext?.findRenderObject();
+    if (index == null || masonry is! RenderSliverMasonryGrid) return null;
+    final offset = masonry.scrollOffsetForIndex(index);
+    return offset == null ? null : offset - (anchorOffset ?? 0);
+  }
 
   void _updateAnchorIds(Iterable<String> ids) {
     // Library and online projections already own immutable ordered snapshots.
@@ -213,43 +225,46 @@ class _BrowsePageScrollState extends ConsumerState<BrowsePageScroll>
         )?.getOffsetToReveal(box, 0).offset;
         if (destination != null) destination -= anchorOffset;
       } else if (anchor is String && _anchorIndices.containsKey(anchor)) {
+        destination = _masonryAnchorDestination(anchor, anchorOffset);
         // Lazy lists may put the stable item outside the old pixel window after
         // insertion or a layout change. Estimate from currently mounted rows,
         // then use the item's actual geometry on the next frame.
-        final targetIndex = _anchorIndices[anchor]!;
-        (int, RenderBox)? firstEntry;
-        (int, RenderBox)? lastEntry;
-        for (final entry in _anchors.entries) {
-          final index = _anchorIndices[entry.key];
-          final render = entry.value.findRenderObject();
-          if (index == null || render is! RenderBox || !render.attached) {
-            continue;
+        if (destination == null) {
+          final targetIndex = _anchorIndices[anchor]!;
+          (int, RenderBox)? firstEntry;
+          (int, RenderBox)? lastEntry;
+          for (final entry in _anchors.entries) {
+            final index = _anchorIndices[entry.key];
+            final render = entry.value.findRenderObject();
+            if (index == null || render is! RenderBox || !render.attached) {
+              continue;
+            }
+            if (firstEntry == null || index < firstEntry.$1) {
+              firstEntry = (index, render);
+            }
+            if (lastEntry == null || index >= lastEntry.$1) {
+              lastEntry = (index, render);
+            }
           }
-          if (firstEntry == null || index < firstEntry.$1) {
-            firstEntry = (index, render);
-          }
-          if (lastEntry == null || index >= lastEntry.$1) {
-            lastEntry = (index, render);
-          }
-        }
-        if (firstEntry != null &&
-            lastEntry != null &&
-            lastEntry.$1 > firstEntry.$1) {
-          final firstOffset = RenderAbstractViewport.maybeOf(
-            firstEntry.$2,
-          )?.getOffsetToReveal(firstEntry.$2, 0).offset;
-          final lastOffset = RenderAbstractViewport.maybeOf(
-            lastEntry.$2,
-          )?.getOffsetToReveal(lastEntry.$2, 0).offset;
-          if (firstOffset != null &&
-              lastOffset != null &&
-              lastOffset > firstOffset) {
-            final stride =
-                (lastOffset - firstOffset) / (lastEntry.$1 - firstEntry.$1);
-            destination =
-                firstOffset +
-                (targetIndex - firstEntry.$1) * stride -
-                (anchorOffset ?? 0);
+          if (firstEntry != null &&
+              lastEntry != null &&
+              lastEntry.$1 > firstEntry.$1) {
+            final firstOffset = RenderAbstractViewport.maybeOf(
+              firstEntry.$2,
+            )?.getOffsetToReveal(firstEntry.$2, 0).offset;
+            final lastOffset = RenderAbstractViewport.maybeOf(
+              lastEntry.$2,
+            )?.getOffsetToReveal(lastEntry.$2, 0).offset;
+            if (firstOffset != null &&
+                lastOffset != null &&
+                lastOffset > firstOffset) {
+              final stride =
+                  (lastOffset - firstOffset) / (lastEntry.$1 - firstEntry.$1);
+              destination =
+                  firstOffset +
+                  (targetIndex - firstEntry.$1) * stride -
+                  (anchorOffset ?? 0);
+            }
           }
         }
       }

@@ -22,38 +22,57 @@ import 'scroll_activity_gate.dart';
 const Duration kCoverImageTransitionDuration = Duration.zero;
 const double kStandardCoverAspectRatio = 4 / 3;
 
-final _browseDecodes = WarmupScheduler(maxQueueSize: 64);
+const _browsePrefetchPriority = 1 << 29;
+const _inactiveBrowsePriority = 1 << 30;
+final _browseDecodes = WarmupScheduler(maxConcurrent: 2, maxQueueSize: 64);
 final _browseLoads = <ImageProvider<Object>, _BrowseThumbnailLoad>{};
 int _browseLoadId = 0;
+bool _visibleBrowseDecodeActive = false;
 Duration? _lastBrowseDecodeFrame;
+Future<void>? _nextBrowseDecodeFrame;
 
 @visibleForTesting
 Future<void> get browseThumbnailDecodesIdle => _browseDecodes.idle;
 
-/// Visible thumbnails and idle prefetch share one first-frame decode budget.
+/// Visible thumbnails reserve a decode slot while an idle prefetch completes.
+/// Both share one decode start per frame.
 Future<void> warmBrowseThumbnail(
   ImageProvider<Object> provider,
   ImageConfiguration configuration, {
   required bool Function() isActive,
   bool Function()? isQueuedEligible,
   int priority = 1000,
+  bool prefetch = false,
 }) {
+  final request = (
+    priority: prefetch
+        ? _browsePrefetchPriority
+        : math.min(priority, _browsePrefetchPriority - 1),
+    isQueuedEligible: isQueuedEligible,
+  );
   final existing = _browseLoads[provider];
   if (existing != null) {
-    existing.requesters[isActive] = (
-      priority: priority,
-      isQueuedEligible: isQueuedEligible,
-    );
+    existing.requesters[isActive] = request;
+    if (!prefetch) _browseDecodes.reconsiderPending();
     return existing.result.future;
   }
   final load = _BrowseThumbnailLoad(provider, configuration, ++_browseLoadId);
-  load.requesters[isActive] = (
-    priority: priority,
-    isQueuedEligible: isQueuedEligible,
-  );
+  load.requesters[isActive] = request;
   _browseLoads[provider] = load;
   unawaited(load.enqueue());
   return load.result.future;
+}
+
+Future<void> _waitForNextBrowseDecodeFrame(SchedulerBinding scheduler) {
+  if (_nextBrowseDecodeFrame case final pending?) return pending;
+  final next = Completer<void>();
+  _nextBrowseDecodeFrame = next.future;
+  scheduler.scheduleFrameCallback((_) {
+    _nextBrowseDecodeFrame = null;
+    _lastBrowseDecodeFrame = null;
+    next.complete();
+  });
+  return next.future;
 }
 
 class _BrowseThumbnailLoad {
@@ -71,7 +90,7 @@ class _BrowseThumbnailLoad {
   // Avoid O(N^2) viewport matrix traversals during queue priority scans;
   // full viewport visibility is re-checked right before decoding starts.
   int get queuedPriority {
-    var best = 1 << 30;
+    var best = _inactiveBrowsePriority;
     for (final entry in requesters.entries) {
       final eligible = entry.value.isQueuedEligible;
       if (eligible != null ? eligible() : entry.key()) {
@@ -81,12 +100,23 @@ class _BrowseThumbnailLoad {
     return best;
   }
 
+  bool get _hasActiveVisibleRequester => requesters.entries.any(
+    (entry) => entry.value.priority < _browsePrefetchPriority && entry.key(),
+  );
+
+  bool get _canStart =>
+      _browseDecodes.activeCount == 0 ||
+      (!_visibleBrowseDecodeActive &&
+          queuedPriority < _browsePrefetchPriority &&
+          _hasActiveVisibleRequester);
+
   Future<void> enqueue() async {
     while (active) {
       final admitted = _browseDecodes.schedule(
         key: 'browse_decode_$id',
         priority: queuedPriority,
         priorityResolver: () => queuedPriority,
+        canStart: () => _canStart,
         generation: _browseDecodes.currentGeneration,
         onDiscard: finish,
         task: decode,
@@ -103,43 +133,36 @@ class _BrowseThumbnailLoad {
   }
 
   Future<void> decode() async {
-    if (!active) {
-      finish();
-      return;
-    }
     final scheduler = SchedulerBinding.instance;
-    final frameTime = scheduler.currentSystemFrameTimeStamp;
-    // Start at most one cold decode per frame; once the previous decode finishes
-    // in a later frame, start the next one immediately without wasting a vsync.
-    final sameFrame = _lastBrowseDecodeFrame == frameTime;
-    final waitingForInitialFrame =
-        _lastBrowseDecodeFrame == null &&
-        scheduler.schedulerPhase != SchedulerPhase.postFrameCallbacks;
-    if (sameFrame || waitingForInitialFrame) {
-      final started = Completer<void>();
-      scheduler.scheduleFrameCallback((_) => started.complete());
-      scheduler.scheduleFrame();
-      await started.future;
-    }
-    if (!active) {
-      finish();
-      return;
-    }
-    _lastBrowseDecodeFrame = scheduler.currentSystemFrameTimeStamp;
-    final ready = Completer<void>();
+    final usesVisibleSlot = _hasActiveVisibleRequester;
+    if (usesVisibleSlot) _visibleBrowseDecodeActive = true;
     ImageStream? stream;
     ImageStreamListener? listener;
     try {
+      if (!usesVisibleSlot && !active) return;
+      if (_lastBrowseDecodeFrame == null &&
+          scheduler.schedulerPhase != SchedulerPhase.postFrameCallbacks) {
+        await _waitForNextBrowseDecodeFrame(scheduler);
+      }
+      // Both slots may wake in the same frame. Recheck the shared start budget
+      // after waking so only the first active request starts decoding.
+      while (_nextBrowseDecodeFrame != null ||
+          _lastBrowseDecodeFrame == scheduler.currentSystemFrameTimeStamp) {
+        if (!active) return;
+        await _waitForNextBrowseDecodeFrame(scheduler);
+      }
+      if (usesVisibleSlot && _browseDecodes.activeCount > 1
+          ? !_hasActiveVisibleRequester
+          : !active) {
+        return;
+      }
+      _lastBrowseDecodeFrame = scheduler.currentSystemFrameTimeStamp;
+      final ready = Completer<void>();
       restoreRetainedCoverImage(provider);
       stream = provider.resolve(configuration);
       listener = ImageStreamListener(
         (info, _) {
-          retainCoverImage(
-            provider,
-            configuration,
-            stream: stream,
-            info: info,
-          );
+          retainCoverImage(provider, configuration, stream: stream, info: info);
           info.dispose();
           if (!ready.isCompleted) ready.complete();
         },
@@ -153,6 +176,7 @@ class _BrowseThumbnailLoad {
       if (!result.isCompleted) result.completeError(error, stack);
     } finally {
       if (stream != null && listener != null) stream.removeListener(listener);
+      if (usesVisibleSlot) _visibleBrowseDecodeActive = false;
       finish();
     }
   }

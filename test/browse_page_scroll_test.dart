@@ -8,6 +8,7 @@ import 'package:doujin_audio/app/presentation/browse_page_scroll.dart';
 import 'package:doujin_audio/app/state/app_runtime_providers.dart';
 import 'package:doujin_audio/core/ui/ui_interaction_coordinator.dart';
 import 'package:doujin_audio/core/widgets/glass_refresh_indicator.dart';
+import 'package:doujin_audio/core/widgets/sliver_masonry_grid.dart';
 
 void main() {
   Widget page(
@@ -309,6 +310,61 @@ void main() {
       controller.dispose();
     },
   );
+
+  testWidgets('masonry restores a cold saved anchor after a leading sliver', (
+    tester,
+  ) async {
+    final store = BrowsePageStateStore();
+    final controller = ScrollController();
+    final gridKey = GlobalKey();
+    final ids = List.generate(1000, (index) => 'work-$index');
+    addTearDown(controller.dispose);
+    store.update('page', {
+      'offset': 500.0,
+      'anchor': ids[300],
+      'anchorOffset': 8.0,
+    });
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [browsePageStateStoreProvider.overrideWithValue(store)],
+        child: MaterialApp(
+          home: BrowsePageScroll(
+            pageKey: 'page',
+            controller: controller,
+            anchorIds: ids,
+            child: Builder(
+              builder: (context) {
+                BrowsePageScroll.setAnchorIds(
+                  context,
+                  null,
+                  masonryGridKey: gridKey,
+                );
+                return CustomScrollView(
+                  controller: controller,
+                  slivers: [
+                    const SliverToBoxAdapter(child: SizedBox(height: 22)),
+                    SliverMasonryGrid.builder(
+                      key: gridKey,
+                      crossAxisCount: 3,
+                      estimatedItemExtent: 100,
+                      itemCount: ids.length,
+                      itemBuilder: (_, index) => BrowseAnchor(
+                        id: ids[index],
+                        child: SizedBox(height: 100, child: Text(ids[index])),
+                      ),
+                    ),
+                  ],
+                );
+              },
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(controller.offset, 10014);
+    expect(tester.getTopLeft(find.text(ids[300])).dy, closeTo(8, 0.01));
+  });
 
   testWidgets(
     'page key switch retains registered anchors for reused children',

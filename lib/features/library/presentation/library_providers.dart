@@ -9,6 +9,7 @@ import '../application/lan_media_server_service.dart';
 import '../application/library_facade.dart';
 import '../application/library_scan_coordinator.dart';
 import '../application/remote_library_controller.dart';
+import '../domain/library_work_index.dart';
 import '../../../core/media/audio_detail.dart';
 import '../application/library_state_models.dart';
 import '../application/work_text_service.dart';
@@ -77,6 +78,11 @@ final libraryDetailTargetRevisionProvider = StreamProvider.autoDispose
         events.addSync(cache.revision);
       }, isBroadcast: true);
       return interactionDeferredValueStream(revisions, structural: true);
+    });
+
+final preparedLibraryWorkProvider = StreamProvider.autoDispose
+    .family<LibraryWorkRecord?, AudioDetailTarget>((ref, target) {
+      return ref.watch(libraryFacadeProvider).watchPreparedWork(target);
     });
 
 final workTextServiceProvider = Provider<WorkTextService>((ref) {

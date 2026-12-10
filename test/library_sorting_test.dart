@@ -135,10 +135,19 @@ void main() {
         ascending: true,
         groupByLibrary: false,
       ).toPayload();
+      final currentDates = await LibrarySortRequest(
+        nodes: [first, second],
+        criterion: LibrarySortCriterion.playbackTime,
+        ascending: true,
+        groupByLibrary: false,
+        playbackTimeFor: (node) => identical(node, first) ? late : early,
+      ).toPayload();
       // Subsequent owner mutations must not affect a worker already in flight.
       first.addChild(_track('Added', '/first/added.mp3'));
       expect(await compute(buildLibrarySortedIndices, payload), [1, 0]);
       expect(payload.items.first.value.lastPlayedAt, early);
+      expect(await compute(buildLibrarySortedIndices, currentDates), [0, 1]);
+      expect(currentDates.items.first.value.lastPlayedAt, late);
     },
   );
 

@@ -43,6 +43,9 @@ class WarmupScheduler {
     if (!value) _pump();
   }
 
+  /// Reconsider work whose priority or admission changed while it was queued.
+  void reconsiderPending() => _pump();
+
   void beginGeneration(int generation, {Duration cooldown = Duration.zero}) {
     if (_isShutDown) return;
     _currentGeneration = generation;
@@ -65,6 +68,7 @@ class WarmupScheduler {
     required String key,
     required int priority,
     int Function()? priorityResolver,
+    bool Function()? canStart,
     required int generation,
     void Function()? onDiscard,
     required Future<void> Function() task,
@@ -77,6 +81,7 @@ class WarmupScheduler {
       key: key,
       priority: priority,
       priorityResolver: priorityResolver,
+      canStart: canStart,
       generation: generation,
       onDiscard: onDiscard,
       task: task,
@@ -145,15 +150,18 @@ class WarmupScheduler {
   void _pump() {
     if (_isShutDown || _isCoolingDown || _isPaused) return;
     while (_activeKeys.length < maxConcurrent && _pending.isNotEmpty) {
-      var nextIndex = 0;
-      var nextPriority = _pending.first.effectivePriority;
-      for (var index = 1; index < _pending.length; index++) {
-        final priority = _pending[index].effectivePriority;
-        if (priority < nextPriority) {
+      var nextIndex = -1;
+      var nextPriority = 0;
+      for (var index = 0; index < _pending.length; index++) {
+        final candidate = _pending[index];
+        if (candidate.canStart?.call() == false) continue;
+        final priority = candidate.effectivePriority;
+        if (nextIndex == -1 || priority < nextPriority) {
           nextIndex = index;
           nextPriority = priority;
         }
       }
+      if (nextIndex == -1) break;
       final nextTask = _pending.removeAt(nextIndex);
       _queuedKeys.remove(nextTask.key);
       _completeCapacityIfAvailable();
@@ -206,6 +214,7 @@ class _QueuedWarmupTask {
     required this.key,
     required this.priority,
     this.priorityResolver,
+    this.canStart,
     required this.generation,
     this.onDiscard,
     required this.task,
@@ -214,6 +223,7 @@ class _QueuedWarmupTask {
   final String key;
   final int priority;
   final int Function()? priorityResolver;
+  final bool Function()? canStart;
   final int generation;
   final void Function()? onDiscard;
   final Future<void> Function() task;

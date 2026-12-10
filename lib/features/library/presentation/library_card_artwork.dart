@@ -68,6 +68,24 @@ class PreparedLibraryCardScope extends InheritedWidget {
   });
   final LibraryWorkRecord work;
 
+  static Widget forTarget({
+    required AudioDetailTarget target,
+    required Widget child,
+  }) => Consumer(
+    child: child,
+    builder: (context, ref, child) {
+      final facade = ref.watch(libraryFacadeProvider);
+      if (!facade.supportsPreparedWorkIndex) return child!;
+      final current = ref.watch(preparedLibraryWorkProvider(target));
+      final work = current.hasValue
+          ? current.value
+          : facade.resolvedPreparedWork(target);
+      return work == null
+          ? child!
+          : PreparedLibraryCardScope(work: work, child: child!);
+    },
+  );
+
   static LibraryWorkRecord? forPath(BuildContext context, String path) {
     final scope = context
         .dependOnInheritedWidgetOfExactType<PreparedLibraryCardScope>();
@@ -665,8 +683,7 @@ class SingleAudioFileCardContent extends StatelessWidget {
     required AudioDetail? detail,
     required bool detailLoading,
   }) {
-    final resolvedDuration =
-        (detail?.duration ?? Duration.zero) > Duration.zero
+    final resolvedDuration = (detail?.duration ?? Duration.zero) > Duration.zero
         ? detail!.duration
         : (duration != null && duration! > Duration.zero ? duration : null);
     final metadata = _audioDetailMetadata(

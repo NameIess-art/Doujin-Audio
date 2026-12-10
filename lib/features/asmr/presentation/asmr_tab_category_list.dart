@@ -113,6 +113,7 @@ class _AsmrCategoryListState extends ConsumerState<_AsmrCategoryList>
     with TickerProviderStateMixin {
   final GlobalKey<GlassRefreshIndicatorState> _refreshIndicatorKey =
       GlobalKey();
+  final _masonryGridKey = GlobalKey();
   bool _loadMoreTriggeredInCurrentScroll = false;
   bool _automaticLoadMoreScheduled = false;
   ValueListenable<TickerModeData>? _tickerModeNotifier;
@@ -174,13 +175,30 @@ class _AsmrCategoryListState extends ConsumerState<_AsmrCategoryList>
       return _visibleWorksCache;
     }
     final append = state.appendedTo;
-    final extendsVisibleOrder =
+    var extendsVisibleOrder =
         _visibleCollapsing.isEmpty &&
         _collapsingWorks.isEmpty &&
         append != null &&
         identical(append.token, _visiblePaginationToken) &&
         append.length == _visibleWorksCache.length &&
         works.length >= append.length;
+    var preservesGridLayout = extendsVisibleOrder;
+    if (extendsVisibleOrder) {
+      for (final index in AsmrWorkSnapshot.changedPrefixIndices(
+        _visibleWorksCache,
+        works,
+      )) {
+        final before = _visibleWorksCache[index];
+        final after = works[index];
+        if (before.workKey != after.workKey) {
+          extendsVisibleOrder = false;
+          preservesGridLayout = false;
+          break;
+        }
+        preservesGridLayout =
+            preservesGridLayout && _hasSameGridMetadata(before, after);
+      }
+    }
     final visible = _collapsingWorks.isEmpty ? works : <AsmrWork>[...works];
     if (_collapsingWorks.isNotEmpty) {
       final collapsing = _collapsingWorks.values.toList()
@@ -197,8 +215,8 @@ class _AsmrCategoryListState extends ConsumerState<_AsmrCategoryList>
     _visiblePaginationToken = state.paginationToken;
     _visibleCollapsing = Map.of(_collapsingWorks);
     _visibleWorksCache = visible;
+    if (!preservesGridLayout) _gridLayoutGeneration++;
     if (!extendsVisibleOrder) {
-      _gridLayoutGeneration++;
       _workIndexById = {};
       _workKeyIndices = {};
     }
@@ -214,6 +232,16 @@ class _AsmrCategoryListState extends ConsumerState<_AsmrCategoryList>
     }
     return visible;
   }
+
+  static bool _hasSameGridMetadata(AsmrWork before, AsmrWork after) =>
+      before.title == after.title &&
+      before.circleName == after.circleName &&
+      listEquals(before.voiceActors, after.voiceActors) &&
+      listEquals(before.tags, after.tags) &&
+      before.releaseDate == after.releaseDate &&
+      before.rating == after.rating &&
+      before.userRating == after.userRating &&
+      before.reviewText.isEmpty == after.reviewText.isEmpty;
 
   bool get _isActive =>
       widget.isActive() &&
@@ -284,7 +312,7 @@ class _AsmrCategoryListState extends ConsumerState<_AsmrCategoryList>
     }
 
     final append = state.appendedTo;
-    final List<AsmrWork> matches;
+    List<AsmrWork>? matches;
     ({Object token, int length})? filteredAppend;
     if (previous != null && identical(previous.source.works, state.works)) {
       matches = previous.result.works;
@@ -295,24 +323,57 @@ class _AsmrCategoryListState extends ConsumerState<_AsmrCategoryList>
         append != null &&
         identical(append.token, previous.source.paginationToken) &&
         append.length == previous.source.works.length &&
-        state.works.length >= append.length &&
-        // The prefix may have changed in a deferred update, such as a favorite
-        // change that increments the revision without advancing pagination.
-        state.revision == previous.source.revision + 1) {
-      final additions = state.works
-          .skip(append.length)
-          .where((work) => work.matchesFilters(filters));
+        state.works.length >= append.length) {
       final previousMatches = previous.result.works;
-      matches = AsmrWorkSnapshot(previousMatches).updated(additions: additions);
-      filteredAppend = (token: append.token, length: previousMatches.length);
-    } else {
-      matches = AsmrWorkSnapshot(
-        state.works.where((work) => work.matchesFilters(filters)),
+      final replacements = _filteredPrefixUpdates(
+        previous.source.works,
+        state.works,
+        previousMatches,
+        filters,
       );
+      if (replacements != null) {
+        matches = AsmrWorkSnapshot(previousMatches).updated(
+          additions: state.works
+              .skip(append.length)
+              .where((work) => work.matchesFilters(filters)),
+          replacements: replacements,
+        );
+        filteredAppend = (token: append.token, length: previousMatches.length);
+      }
     }
+    matches ??= AsmrWorkSnapshot(
+      state.works.where((work) => work.matchesFilters(filters)),
+    );
     final result = state.withFilteredWorks(matches, appendedTo: filteredAppend);
     _filteredProjection = (filters: filters, source: state, result: result);
     return result;
+  }
+
+  Map<int, AsmrWork>? _filteredPrefixUpdates(
+    List<AsmrWork> previous,
+    List<AsmrWork> current,
+    List<AsmrWork> previousMatches,
+    SearchFilters filters,
+  ) {
+    final replacements = <int, AsmrWork>{};
+    for (final index in AsmrWorkSnapshot.changedPrefixIndices(
+      previous,
+      current,
+    )) {
+      final before = previous[index];
+      final after = current[index];
+      // The mounted projection already indexes selected work keys. If a
+      // different projection is on screen, its indices cannot be reused.
+      if (!identical(previousMatches, _visibleWorksSource) ||
+          !identical(previousMatches, _visibleWorksCache) ||
+          before.workKey != after.workKey) {
+        return null;
+      }
+      final target = _workIndexById[before.workKey];
+      if (after.matchesFilters(filters) != (target != null)) return null;
+      if (target != null) replacements[target] = after;
+    }
+    return replacements;
   }
 
   @override
@@ -791,11 +852,6 @@ class _AsmrCategoryListState extends ConsumerState<_AsmrCategoryList>
                       ? math.max(1.0, gridCardWidth - AppSpacing.xs * 2)
                       : LibraryLikeCardMetrics.coverHeight *
                             LibraryLikeCardMetrics.coverAspectRatio;
-                  final prefetchRowExtent = isGridMode
-                      ? prefetchCoverLogicalWidth /
-                                LibraryLikeCardMetrics.coverAspectRatio +
-                            148
-                      : LibraryLikeCardMetrics.rootTileHeight;
                   if (!showPlaceholder &&
                       visibleWorks.isNotEmpty &&
                       _collapsingWorks.isEmpty) {
@@ -808,7 +864,8 @@ class _AsmrCategoryListState extends ConsumerState<_AsmrCategoryList>
                       itemCount: visibleWorks.length,
                       columnCount: columnCount,
                       topPadding: widget.topInset,
-                      rowExtent: prefetchRowExtent,
+                      rowExtent: LibraryLikeCardMetrics.rootTileHeight,
+                      masonryGridKey: isGridMode ? _masonryGridKey : null,
                       cacheWidth: coverThumbnailCacheWidth(
                         logicalWidth: prefetchCoverLogicalWidth,
                         devicePixelRatio: MediaQuery.devicePixelRatioOf(
@@ -839,6 +896,7 @@ class _AsmrCategoryListState extends ConsumerState<_AsmrCategoryList>
                           ? null
                           : LibraryLikeCardMetrics.rootTileHeight,
                       topPadding: widget.topInset,
+                      masonryGridKey: isGridMode ? _masonryGridKey : null,
                     );
                   }
                   final rowCount = isGridMode
@@ -1090,8 +1148,13 @@ class _AsmrCategoryListState extends ConsumerState<_AsmrCategoryList>
                         // Retiring favorites shrink below the normal row height.
                         sliver: isGridMode
                             ? SliverMasonryGrid(
+                                key: _masonryGridKey,
                                 crossAxisCount: columnCount,
                                 layoutKey: _gridLayoutGeneration,
+                                estimatedItemExtent:
+                                    LibraryLikeCardMetrics.estimatedGridTileExtent(
+                                      prefetchCoverLogicalWidth,
+                                    ),
                                 delegate: rows,
                               )
                             : _collapsingWorks.isEmpty

@@ -336,7 +336,7 @@ class _LibrarySearchAllResultsState
       return const SizedBox.shrink();
     }
     ref.watch(appLanguageStateProvider);
-    ref.watch(preparedLibraryRevisionProvider);
+    ref.watch(preparedLibraryContentRevisionProvider);
     final i18n = ref.read(appLanguageProviderInstanceProvider);
     final libraryFacade = ref.read(libraryFacadeProvider);
     final structureRevision = widget.structureRevision;
@@ -473,17 +473,14 @@ class _LibrarySearchAllResultsState
           onLongPress: isRoot ? () => widget.onEnterSelectionMode(node) : null,
           onToggleSelect: isRoot ? () => widget.onToggleSelection(node) : null,
         );
-        if (isRoot && libraryFacade.hasPreparedWorkIndex) {
+        if (isRoot && libraryFacade.supportsPreparedWorkIndex) {
           final target = node is FolderNode
               ? AudioDetailTarget.libraryRootFolder(node.path)
               : AudioDetailTarget.singleAudioFile(node.path);
-          final prepared = libraryFacade.resolvedPreparedWork(target);
-          if (prepared != null) {
-            treeItem = PreparedLibraryCardScope(
-              work: prepared,
-              child: treeItem,
-            );
-          }
+          treeItem = PreparedLibraryCardScope.forTarget(
+            target: target,
+            child: treeItem,
+          );
         }
         return Padding(
           key: ValueKey<String>('search_${node.path}'),
@@ -543,6 +540,10 @@ class _LibrarySearchAllResultsState
                         sliver: SliverMasonryGrid.builder(
                           crossAxisCount: columnCount,
                           layoutKey: visibleItems,
+                          estimatedItemExtent:
+                              LibraryLikeCardMetrics.estimatedGridTileExtent(
+                                gridContentWidth,
+                              ),
                           addAutomaticKeepAlives: false,
                           itemCount: visibleItems.length,
                           itemBuilder: (context, index) => buildSearchItem(

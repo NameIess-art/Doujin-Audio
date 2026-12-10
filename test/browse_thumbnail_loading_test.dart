@@ -433,6 +433,56 @@ void main() {
     },
   );
 
+  testWidgets('visible cover takes a slot while an idle prefetch is decoding', (
+    tester,
+  ) async {
+    final runningPrefetch = _SlowImage();
+    final promoted = _SlowImage();
+    final nextVisible = _SlowImage();
+    final oldViewport = warmBrowseThumbnail(
+      runningPrefetch,
+      ImageConfiguration.empty,
+      isActive: () => true,
+      prefetch: true,
+    );
+    final queuedPrefetch = warmBrowseThumbnail(
+      promoted,
+      ImageConfiguration.empty,
+      isActive: () => true,
+      prefetch: true,
+    );
+    await tester.pump();
+    expect(runningPrefetch.loads, 1);
+    expect(promoted.loads, 0);
+
+    final currentViewport = warmBrowseThumbnail(
+      promoted,
+      ImageConfiguration.empty,
+      isActive: () => true,
+    );
+    final following = warmBrowseThumbnail(
+      nextVisible,
+      ImageConfiguration.empty,
+      isActive: () => true,
+    );
+    expect(identical(queuedPrefetch, currentViewport), isTrue);
+    expect(promoted.loads, 0);
+    await tester.pump(const Duration(milliseconds: 16));
+    expect(promoted.loads, 1);
+    expect(nextVisible.loads, 0);
+    expect(runningPrefetch.ready.isCompleted, isFalse);
+
+    await promoted.complete(tester);
+    await tester.pump(const Duration(milliseconds: 16));
+    expect(nextVisible.loads, 1);
+    expect(runningPrefetch.ready.isCompleted, isFalse);
+    await nextVisible.complete(tester);
+    await runningPrefetch.complete(tester);
+    await tester.pumpAndSettle();
+    await Future.wait([oldViewport, currentViewport, following]);
+    expect(promoted.loads, 1);
+  });
+
   testWidgets('decode failure releases the next thumbnail slot', (
     tester,
   ) async {

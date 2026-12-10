@@ -137,7 +137,11 @@ final libraryHeaderUiProvider = Provider<LibraryHeaderState>((ref) {
 
 final libraryListUiProvider = Provider<LibraryListState>((ref) {
   final facade = ref.watch(libraryFacadeProvider);
-  ref.watch(preparedLibraryContentRevisionProvider);
+  ref.watch(
+    preparedLibraryRevisionProvider.select(
+      (_) => (facade.hasPreparedWorkIndex, facade.preparedWorkNodeRevision),
+    ),
+  );
   final state = ref.watch(libraryStateProvider).value ?? facade.state;
   final refreshOperation = ref.watch(
     uiOperationForScopeProvider(UiOperationScope.libraryRefresh),
@@ -198,22 +202,6 @@ class LibrarySortedSnapshotNotifier
             state.value?.librarySortCriterion ?? LibrarySortCriterion.name,
       ),
     );
-    if (criterion == LibrarySortCriterion.playbackTime) {
-      ref.watch(preparedLibraryRevisionProvider);
-    } else {
-      ref.watch(preparedLibraryContentRevisionProvider);
-    }
-    ref.watch(
-      libraryStateProvider.select(
-        (state) =>
-            state.value?.treeSnapshotRevision ??
-            libraryFacade.state.treeSnapshotRevision,
-      ),
-    );
-    final prepared = libraryFacade.hasPreparedWorkIndex;
-    final nodes = prepared
-        ? libraryFacade.preparedWorkNodes
-        : libraryFacade.libraryCards;
     final workNameDisplay = criterion == LibrarySortCriterion.name
         ? ref.watch(
             settingsStateProvider.select(
@@ -222,6 +210,21 @@ class LibrarySortedSnapshotNotifier
             ),
           )
         : WorkNameDisplay.folderName;
+    final (prepared, _, _) = ref.watch(
+      preparedLibraryRevisionProvider.select(
+        (_) => (
+          libraryFacade.hasPreparedWorkIndex,
+          libraryFacade.preparedWorkNodeRevision,
+          criterion == LibrarySortCriterion.name &&
+                  workNameDisplay == WorkNameDisplay.folderName
+              ? 0
+              : libraryFacade.preparedWorkOrderingRevision(criterion),
+        ),
+      ),
+    );
+    final nodes = prepared
+        ? libraryFacade.preparedWorkNodes
+        : libraryFacade.libraryCards;
     final ascending = ref.watch(
       settingsStateProvider.select(
         (state) => state.value?.librarySortAscending ?? true,
@@ -232,6 +235,15 @@ class LibrarySortedSnapshotNotifier
         (state) => state.value?.libraryGroupByLibrary ?? false,
       ),
     );
+    if (!prepared || groupByLibrary) {
+      ref.watch(
+        libraryStateProvider.select(
+          (state) =>
+              state.value?.treeSnapshotRevision ??
+              libraryFacade.state.treeSnapshotRevision,
+        ),
+      );
+    }
     final pinnedPaths = ref
         .watch(
           settingsStateProvider.select(
@@ -246,7 +258,7 @@ class LibrarySortedSnapshotNotifier
             criterion == LibrarySortCriterion.userRating ||
             (workNameDisplay == WorkNameDisplay.workTitle &&
                 nodes.any((node) => node is FolderNode && node.isModuleNode)));
-    if (needsDetails) {
+    if (!prepared && needsDetails) {
       ref.watch(
         libraryStateProvider.select(
           (state) => switch (criterion) {
@@ -261,7 +273,7 @@ class LibrarySortedSnapshotNotifier
         ),
       );
     }
-    if (criterion != LibrarySortCriterion.name) {
+    if (!prepared && criterion != LibrarySortCriterion.name) {
       ref.watch(
         libraryStateProvider.select((state) => state.value?.contentRevision),
       );
@@ -284,13 +296,13 @@ class LibrarySortedSnapshotNotifier
       commit: () async {
         if (!ref.mounted || request != _request) return;
         try {
-          final details = <AudioDetail>[];
+          Iterable<AudioDetail> details = const [];
           if (needsDetails && prepared) {
-            details.addAll(
-              libraryFacade.preparedWorkHeaders.map(
-                (work) => work.detail ?? AudioDetail.empty(work.target),
-              ),
-            );
+            details = nodes.map((node) {
+              final target = _preparedLibraryTarget(node);
+              return libraryFacade.resolvedPreparedWork(target)?.detail ??
+                  AudioDetail.empty(target);
+            });
           } else if (needsDetails) {
             final targets = <String, AudioDetailTarget>{};
             final preparation = Stopwatch()..start();
@@ -320,6 +332,7 @@ class LibrarySortedSnapshotNotifier
             }
             final gate = _LibraryDetailReadGate(ref, requiresListener: true);
             final orderedTargets = targets.values.toList(growable: false);
+            final retainedDetails = <AudioDetail>[];
             // Leave the shared read queue available to visible cards between
             // batches and stop enqueuing reads when the sort is superseded.
             for (var start = 0; start < orderedTargets.length; start += 64) {
@@ -330,8 +343,9 @@ class LibrarySortedSnapshotNotifier
                 orderedTargets.getRange(start, end),
                 isActive: () => ref.mounted && request == _request,
               );
-              details.addAll(loaded.map((result) => result.detail));
+              retainedDetails.addAll(loaded.map((result) => result.detail));
             }
+            details = retainedDetails;
           }
           if (!ref.mounted || request != _request) return;
           final input = LibrarySortRequest(
@@ -344,6 +358,18 @@ class LibrarySortedSnapshotNotifier
               ...libraryFacade.watchedFolders,
             ],
             details: details,
+            playbackTimeFor:
+                prepared && criterion == LibrarySortCriterion.playbackTime
+                ? (node) {
+                    final work = libraryFacade.resolvedPreparedWork(
+                      _preparedLibraryTarget(node),
+                    );
+                    final played = work?.lastPlayedAtMs;
+                    return played == null
+                        ? null
+                        : DateTime.fromMillisecondsSinceEpoch(played);
+                  }
+                : null,
             workNameDisplay: workNameDisplay,
             pinnedPaths: pinnedPaths,
           );
@@ -387,6 +413,10 @@ class LibrarySortedSnapshotNotifier
   }
 }
 
+AudioDetailTarget _preparedLibraryTarget(LibraryNode node) => node is FolderNode
+    ? AudioDetailTarget.libraryRootFolder(node.path)
+    : AudioDetailTarget.singleAudioFile(node.path);
+
 final libraryScanUiProvider = Provider<LibraryScanUiState>((ref) {
   final serviceState = ref.watch(libraryFacadeProvider).state;
   final state = ref.watch(libraryStateProvider).value ?? serviceState;
@@ -411,10 +441,17 @@ final libraryDetailRevisionProvider = Provider<int>((ref) {
 
 final libraryDetailForTargetProvider = FutureProvider.autoDispose
     .family<AudioDetail, AudioDetailTarget>((ref, target) {
-      final facade = ref.read(libraryFacadeProvider);
+      final facade = ref.watch(libraryFacadeProvider);
       final canonicalTarget = facade.canonicalAudioDetailTarget(target);
-      ref.watch(preparedLibraryContentRevisionProvider);
-      final prepared = facade.resolvedPreparedWork(canonicalTarget);
+      final prepared = facade.supportsPreparedWorkIndex
+          ? ref.watch(
+              preparedLibraryWorkProvider(canonicalTarget).select(
+                (work) => work.hasValue
+                    ? work.value
+                    : facade.resolvedPreparedWork(canonicalTarget),
+              ),
+            )
+          : null;
       if (prepared != null) {
         return prepared.detail ?? AudioDetail.empty(canonicalTarget);
       }

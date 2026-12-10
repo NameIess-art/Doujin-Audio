@@ -10,6 +10,7 @@ import 'package:doujin_audio/core/widgets/app_search_page.dart';
 import 'package:doujin_audio/core/widgets/library_like_cards.dart';
 import 'package:doujin_audio/core/widgets/async_cover_image.dart';
 import 'package:doujin_audio/core/widgets/scroll_activity_gate.dart';
+import 'package:doujin_audio/core/widgets/sliver_masonry_grid.dart';
 import 'package:doujin_audio/core/widgets/swipe_reveal_card.dart';
 import 'package:doujin_audio/core/widgets/top_page_header.dart';
 import 'package:doujin_audio/features/asmr/application/asmr_api_service.dart';
@@ -436,6 +437,93 @@ void main() {
         expect(cardBuilds, greaterThan(0));
         expect(tester.takeException(), isNull);
         await tester.pumpWidget(const SizedBox.shrink());
+      },
+      variant: TargetPlatformVariant({platform}),
+    );
+
+    testWidgets(
+      'online pagination preserves grid layout for source updates on $platform',
+      (tester) async {
+        final firstPage = AsmrWorkSnapshot([
+          for (var id = 1; id <= 1000; id++)
+            AsmrWork.fromJson({'id': id, 'title': 'Work $id'}),
+        ]);
+        final controller = _PresentationController(createTestAsmrServices())
+          ..publishedWorks = firstPage
+          ..paginationToken = Object();
+        final fixture = AppRuntimeWidgetTestFixture();
+        addTearDown(controller.dispose);
+        addTearDown(fixture.dispose);
+        await tester.pumpWidget(
+          fixture.build(
+            const AsmrTab(),
+            overrides: [
+              asmrLibraryControllerProvider.overrideWithValue(controller),
+              workLibraryDisplayModeProvider.overrideWithValue(
+                WorkLibraryDisplayMode.grid,
+              ),
+            ],
+          ),
+        );
+        final cards = find.byType(LibraryLikeMetadataWorkCardContent);
+        await pumpUntilFound(tester, cards);
+        await tester.pumpAndSettle();
+        final mountedCards = cards.evaluate().toSet();
+        final grid = find.byType(SliverMasonryGrid).first;
+        final layoutKey = tester.widget<SliverMasonryGrid>(grid).layoutKey;
+        final rebuilt = <Element>{};
+        final previous = debugOnRebuildDirtyWidget;
+        debugOnRebuildDirtyWidget = (element, builtOnce) {
+          previous?.call(element, builtOnce);
+          if (mountedCards.contains(element)) rebuilt.add(element);
+        };
+        addTearDown(() => debugOnRebuildDirtyWidget = previous);
+
+        final changed = firstPage.first.mergeResources(const [
+          AsmrWorkResource(
+            source: AsmrCatalogSource.japaneseAsmr,
+            id: 1,
+            code: '',
+            pageUrl: '',
+          ),
+        ]);
+        controller
+          ..appendedTo = (
+            token: controller.paginationToken!,
+            length: firstPage.length,
+          )
+          ..paginationToken = Object()
+          ..publishedWorks = firstPage.updated(
+            additions: [
+              AsmrWork.fromJson(const {'id': 1001, 'title': 'Second page'}),
+            ],
+            replacements: {0: changed},
+          )
+          ..publish('Second page');
+        await tester.pump(interaction.idleDelay);
+        await tester.pumpAndSettle();
+        expect(rebuilt.single.widget, isA<LibraryLikeMetadataWorkCardContent>());
+        expect(cards.evaluate().toSet(), mountedCards);
+        expect(tester.widget<SliverMasonryGrid>(grid).layoutKey, layoutKey);
+
+        final updated = AsmrWorkSnapshot(controller.publishedWorks!);
+        controller
+          ..appendedTo = (
+            token: controller.paginationToken!,
+            length: updated.length,
+          )
+          ..paginationToken = Object()
+          ..publishedWorks = updated.updated(
+            replacements: {
+              0: AsmrWork.fromJson({
+                ...changed.toJson(),
+                'title': 'Updated work title',
+              }),
+            },
+          )
+          ..publish('Changed metadata');
+        await pumpUntilFound(tester, find.text('Updated work title'));
+        expect(tester.widget<SliverMasonryGrid>(grid).layoutKey, isNot(layoutKey));
       },
       variant: TargetPlatformVariant({platform}),
     );
@@ -1349,6 +1437,48 @@ void main() {
         expect(controller.loadMoreCount, 2);
         expect(oldFilterReads, 1);
         expect(fixture.settings.slice.state.asmrSearchHistory, isEmpty);
+
+        final page = AsmrWorkSnapshot(controller.publishedWorks!);
+        final updated = page.updated(
+          replacements: {
+            page.length - 1: AsmrWork.fromJson({
+              ...next.toJson(),
+              'title': 'Updated subtitled result',
+            }),
+          },
+        );
+        controller
+          ..appendedTo = (token: controller.paginationToken!, length: page.length)
+          ..paginationToken = Object()
+          ..publishedWorks = updated
+          ..publish('Result metadata updated');
+        await pumpUntilFound(tester, find.text('Updated subtitled result'));
+        expect(oldFilterReads, 1);
+
+        controller
+          ..appendedTo = (
+            token: controller.paginationToken!,
+            length: updated.length,
+          )
+          ..paginationToken = Object()
+          ..publishedWorks = updated.updated(
+            additions: [
+              AsmrWork.fromJson(const {
+                'id': 44,
+                'title': 'New subtitled result',
+                'hasSubtitle': true,
+              }),
+            ],
+            replacements: {
+              updated.length - 1: AsmrWork.fromJson({
+                ...updated.last.toJson(),
+                'hasSubtitle': false,
+              }),
+            },
+          )
+          ..publish('Result filter membership updated');
+        await pumpUntilFound(tester, find.text('New subtitled result'));
+        expect(find.text('Updated subtitled result'), findsNothing);
 
         controller
           ..appendedTo = null

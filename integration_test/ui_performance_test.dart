@@ -8,6 +8,7 @@ import 'dart:ui';
 import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/gestures.dart' show PointerScrollEvent;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_riverpod/flutter_riverpod.dart' show ProviderScope;
@@ -17,6 +18,7 @@ import 'package:doujin_audio/app/presentation/main_screen.dart';
 import 'package:doujin_audio/app/presentation/main_destination.dart';
 import 'package:doujin_audio/app/presentation/work_detail_navigation.dart';
 import 'package:doujin_audio/app/presentation/app_presentation_providers.dart';
+import 'package:doujin_audio/app/theme/theme_provider.dart';
 import 'package:doujin_audio/core/app_language.dart';
 import 'package:doujin_audio/core/media/music_track.dart';
 import 'package:doujin_audio/core/media/audio_detail.dart';
@@ -24,6 +26,7 @@ import 'package:doujin_audio/core/persistence/app_database.dart';
 import 'package:doujin_audio/core/ui/ui_interaction_coordinator.dart';
 import 'package:doujin_audio/core/widgets/app_entry_ink_well.dart';
 import 'package:doujin_audio/core/widgets/app_transitions.dart';
+import 'package:doujin_audio/core/widgets/drag_only_scrollbar.dart';
 import 'package:doujin_audio/core/widgets/top_page_header.dart';
 import 'package:doujin_audio/features/asmr/application/asmr_library_controller.dart';
 import 'package:doujin_audio/features/asmr/application/asmr_api_service.dart';
@@ -36,6 +39,7 @@ import 'package:doujin_audio/features/library/application/cover_artwork_store.da
 import 'package:doujin_audio/features/library/application/library_organizer.dart';
 import 'package:doujin_audio/features/library/application/library_snapshot_cache_service.dart';
 import 'package:doujin_audio/features/library/domain/library_node.dart';
+import 'package:doujin_audio/features/library/domain/library_work_index.dart';
 import 'package:doujin_audio/features/settings/presentation/about_page.dart';
 import 'package:doujin_audio/features/settings/application/app_update_service.dart';
 import 'package:doujin_audio/features/player/application/native_playback_bridge.dart';
@@ -95,6 +99,17 @@ const _semanticsEnabled = bool.fromEnvironment(
 );
 const _coverManifest = String.fromEnvironment('PERF_COVER_MANIFEST');
 const _generatedCovers = bool.fromEnvironment('PERF_GENERATED_COVERS');
+const _generatedCoverCount = int.fromEnvironment(
+  'PERF_GENERATED_COVER_COUNT',
+  defaultValue: 80,
+);
+const _libraryGrid = bool.fromEnvironment('PERF_LIBRARY_GRID');
+bool get _libraryPrepared => const bool.fromEnvironment('PERF_LIBRARY_PREPARED');
+const _libraryGlass = bool.fromEnvironment('PERF_LIBRARY_GLASS');
+String get _libraryInput => const String.fromEnvironment(
+  'PERF_LIBRARY_INPUT',
+  defaultValue: 'drag',
+);
 const _traceReadyFile = String.fromEnvironment('PERF_TRACE_READY_FILE');
 List<({String url, String path})> _profileCovers = const [];
 ScrollPosition? _profileScrollPosition;
@@ -156,6 +171,12 @@ void main() {
     );
     expect(_idleSeconds, greaterThanOrEqualTo(0));
     expect(_openings, greaterThan(0));
+    expect(_generatedCoverCount, greaterThan(0));
+    expect(_libraryInput, isIn(['drag', 'wheel', 'thumb', 'wheel-thumb']));
+    if (_libraryInput != 'drag') {
+      expect(Platform.isWindows, isTrue);
+      expect(_scenario, 'library-large');
+    }
     if (_scenario == 'page-transitions-startup') {
       expect(_transitionCondition, 'baseline');
       expect(
@@ -218,13 +239,21 @@ void main() {
         : null;
     final fixture = AppRuntimeWidgetTestFixture(
       coverArtworkStore: generatedCoverStore,
+      usePreparedWorkIndex: _libraryPrepared,
+      persistenceEnabled: _libraryPrepared,
       providedPersistenceRepository: overlap?.repository,
       libraryTreeSnapshotBuilder: overlap?.buildTree,
+      configureSettingsRepository: (settings) {
+        if (_libraryGrid) {
+          settings.workLibraryDisplayMode = WorkLibraryDisplayMode.grid;
+        }
+      },
     );
     if (_profileCovers.isNotEmpty) {
       await fixture.library.coverArtworkCacheService.initialize();
     }
     final sessions = _seedRuntime(fixture, trackCount: _libraryItemCount);
+    if (_libraryPrepared) await _restoreProfileLibraryIndex(fixture);
     debugPrint('PERF_STAGE seed_ready libraryItems=$_libraryItemCount');
     final asmrController =
         overlap?.controller ??
@@ -257,12 +286,20 @@ void main() {
     await fixture.library.loadLibraryTree();
     debugPrint('PERF_STAGE tree_ready');
     final routeObserver = _PerformanceRouteObserver();
+    final profileTheme = _libraryGlass
+        ? ThemeProvider(preferenceWriter: (_, _) async => true)
+        : null;
+    if (profileTheme != null) {
+      await profileTheme.setBarGlassEnabled(true);
+      addTearDown(profileTheme.dispose);
+    }
     await tester.pumpWidget(
       fixture.build(
         const ExcludeSemantics(
           excluding: !_semanticsEnabled,
           child: MainScreen(),
         ),
+        themeProvider: profileTheme,
         navigatorObservers: <NavigatorObserver>[
           UiInteractionNavigatorObserver.instance,
           routeObserver,
@@ -418,9 +455,15 @@ void main() {
       'refreshRateHz': _refreshRate,
       'framePolicy': binding.framePolicy.name,
       'coverFixture': _generatedCovers
-          ? '80 generated 1200x900 PNGs'
+          ? '$_generatedCoverCount generated 1200x900 PNGs'
           : 'manifest or none',
       'coverFixtureCount': _profileCovers.length,
+      if (_scenario == 'library-large') ...{
+        'layout': _libraryGrid ? 'grid' : 'list',
+        'preparedIndex': _libraryPrepared,
+        'headerGlass': _libraryGlass,
+        'input': _libraryInput,
+      },
       'samplingLimits':
           'Synthetic metadata and generated geometric covers; no real-photo or network-throughput measurement.',
       'mode': kProfileMode ? 'profile' : (kReleaseMode ? 'release' : 'debug'),
@@ -444,7 +487,7 @@ Future<List<({String url, String path})>> _generateProfileCovers(
   // Generated once, before frame sampling; never download or read user photos.
   await store.initialize();
   final covers = <({String url, String path})>[];
-  for (var index = 0; index < 80; index++) {
+  for (var index = 0; index < _generatedCoverCount; index++) {
     final url = 'https://profile.invalid/generated/cover_$index.png';
     final key = 'remote-cover:$url';
     var path = await store.validatedPath(key);
@@ -1372,7 +1415,9 @@ List<PlaybackSession> _seedRuntime(
     ]);
   }
   fixture.library.addTracks(tracks, persist: false);
-  fixture.libraryService.syncSlice(isInitialized: true, detailRevision: 0);
+  if (!_libraryPrepared) {
+    fixture.libraryService.syncSlice(isInitialized: true, detailRevision: 0);
+  }
 
   final sessions = List.generate(12, (index) {
     final session =
@@ -1433,6 +1478,37 @@ List<PlaybackSession> _seedRuntime(
     isInitialized: true,
   );
   return sessions;
+}
+
+Future<void> _restoreProfileLibraryIndex(
+  AppRuntimeWidgetTestFixture fixture,
+) async {
+  final tracks = fixture.library.library.toList(growable: false);
+  await fixture.persistenceRepository.upsertTracks(tracks);
+  await fixture.persistenceRepository.replaceWorkIndex(
+    tracks.map(
+      (track) => LibraryWorkRecord(
+        target: AudioDetailTarget.singleAudioFile(track.path),
+        sourceRoot: '/profile',
+        title: track.displayName,
+        trackCount: 1,
+        durationMs: track.duration.inMilliseconds,
+        hasSubtitle: false,
+        sourceFingerprint: 'profile-fixture',
+        coverPath: track.coverCachePath,
+        thumbnailPath: track.coverCachePath,
+      ),
+    ),
+  );
+  await fixture.library.loadPersistedState();
+  // Synthetic tracks have no source files for the startup maintenance pass.
+  fixture.libraryService.libraryDerivedGeneration++;
+  expect(
+    fixture.library.hasPreparedWorkIndex,
+    isTrue,
+    reason: 'The Profile fixture must browse the restored SQLite work index.',
+  );
+  expect(fixture.library.preparedWorkCount, tracks.length);
 }
 
 typedef _TransitionSamples = ({
@@ -2169,7 +2245,7 @@ Future<void> _runScenario(
   if (scenario == 'library-large') {
     await _switchMainPage(tester, MainDestinationType.library);
     await _ensureLocalLibrary(tester);
-    await _flingPageList<LibraryTab>(tester);
+    await _flingPageList<LibraryTab>(tester, input: _libraryInput);
     return;
   }
   if (scenario == 'asmr-large') {
@@ -2709,6 +2785,7 @@ Future<void> _ensureLocalLibrary(WidgetTester tester) async {
 Future<void> _flingPageList<T extends Widget>(
   WidgetTester tester, {
   VoidCallback? duringDrag,
+  String input = 'drag',
 }) async {
   ScrollPosition? currentPosition() {
     final scrollables = find.descendant(
@@ -2762,6 +2839,21 @@ Future<void> _flingPageList<T extends Widget>(
         identical((element.state as ScrollableState).position, position),
   );
   final viewport = tester.getRect(scrollable);
+  if (input != 'drag') {
+    try {
+      for (final method in input.split('-')) {
+        await _scrollProfileLibraryOnWindows(
+          tester,
+          position,
+          scrollable,
+          method,
+        );
+      }
+    } finally {
+      _profileScrollPosition = null;
+    }
+    return;
+  }
   final distance = (viewport.height * 0.55).clamp(100.0, 500.0);
   final start = Offset(
     viewport.center.dx,
@@ -2792,6 +2884,89 @@ Future<void> _flingPageList<T extends Widget>(
     await tester.pump(const Duration(milliseconds: 16));
   }
   _profileScrollPosition = null;
+}
+
+Future<void> _scrollProfileLibraryOnWindows(
+  WidgetTester tester,
+  ScrollPosition position,
+  Finder scrollable,
+  String input,
+) async {
+  position.jumpTo(position.minScrollExtent);
+  await tester.pump();
+  final viewport = tester.getRect(scrollable);
+  final startOffset = position.pixels;
+  if (input == 'wheel') {
+    final pointer = await tester.createGesture(kind: PointerDeviceKind.mouse);
+    final center = viewport.center;
+    await pointer.addPointer(location: center);
+    for (final delta in [120.0, -120.0, 120.0]) {
+      for (var tick = 0; tick < 12; tick++) {
+        await tester.sendEventToBinding(
+          PointerScrollEvent(
+            position: center,
+            scrollDelta: Offset(0, delta),
+          ),
+        );
+        await tester.pump(const Duration(milliseconds: 16));
+      }
+      await tester.pump(const Duration(milliseconds: 350));
+    }
+    await pointer.removePointer();
+  } else {
+    final scrollbar = find.descendant(
+      of: scrollable,
+      matching: find.byType(DragOnlyScrollbar),
+    );
+    expect(scrollbar, findsOneWidget);
+    final paint = find
+        .descendant(
+          of: scrollbar,
+          matching: find.byWidgetPredicate(
+            (widget) =>
+                widget is CustomPaint &&
+                widget.foregroundPainter is ScrollbarPainter,
+          ),
+        )
+        .first;
+    final painter =
+        tester.widget<CustomPaint>(paint).foregroundPainter! as ScrollbarPainter;
+    final bounds = tester.getRect(paint);
+    final padding = painter.padding.resolve(
+      Directionality.of(tester.element(paint)),
+    );
+    final localThumb = Offset(
+      bounds.width -
+          padding.right -
+          painter.crossAxisMargin -
+          painter.thickness / 2,
+      padding.top + painter.mainAxisMargin + 20,
+    );
+    expect(
+      painter.hitTestOnlyThumbInteractive(localThumb, PointerDeviceKind.mouse),
+      isTrue,
+    );
+    final thumb = bounds.topLeft + localThumb;
+    final pointer = await tester.startGesture(
+      thumb,
+      kind: PointerDeviceKind.mouse,
+    );
+    await tester.pump();
+    await pointer.moveBy(const Offset(0, 8));
+    await tester.pump(const Duration(milliseconds: 16));
+    await pointer.moveTo(thumb + Offset(0, viewport.height * 0.55));
+    await tester.pump(const Duration(milliseconds: 16));
+    expect(position.pixels, greaterThan(position.viewportDimension * 4));
+    await pointer.moveTo(thumb + Offset(0, viewport.height * 0.22));
+    await tester.pump(const Duration(milliseconds: 16));
+    await pointer.up();
+  }
+  expect(
+    position.pixels,
+    greaterThan(startOffset),
+    reason: '$input moved the list',
+  );
+  await tester.pump(const Duration(milliseconds: 350));
 }
 
 Future<void> _openAndCloseSessionDetail(WidgetTester tester) async {

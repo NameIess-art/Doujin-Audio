@@ -60,9 +60,11 @@ final class LibraryPreparedWorks {
   int _observedWorkStructure = -1;
   final _preparedChanges = StreamController<int>.broadcast();
   final _preparedContentChanges = StreamController<int>.broadcast();
+  final _recordListeners =
+      <String, Set<MultiStreamController<LibraryWorkRecord?>>>{};
   StreamSubscription<int>? _workIndexSubscription;
   StreamSubscription<int>? _workIndexContentSubscription;
-  List<LibraryWorkRecord>? _preparedNodeHeaders;
+  int _preparedNodeRevision = -1;
   final Map<AudioDetailTarget, (LibraryWorkRecord, LibraryNode)>
   _preparedNodesByTarget = {};
   List<LibraryNode> _preparedNodes = const [];
@@ -79,7 +81,10 @@ final class LibraryPreparedWorks {
   bool get hasPreparedWorkIndex =>
       _workIndex?.initialized == true && _workIndex!.usable;
   int get preparedWorkContentRevision => _workIndex?.contentRevision ?? 0;
-  int get preparedWorkCount => _workIndex?.headers.length ?? 0;
+  int get preparedWorkNodeRevision => _workIndex?.nodeRevision ?? 0;
+  int get preparedWorkCount => _workIndex?.count ?? 0;
+  int preparedWorkOrderingRevision(LibrarySortCriterion criterion) =>
+      _workIndex?.orderingRevision(criterion) ?? 0;
   Object? get preparedWorkError => _workIndex?.error;
   Stream<int> get preparedWorkChanges => _preparedChanges.stream;
   Stream<int> get preparedWorkContentChanges => _preparedContentChanges.stream;
@@ -89,15 +94,46 @@ final class LibraryPreparedWorks {
   LibraryWorkRecord? resolvedPreparedWork(AudioDetailTarget target) =>
       hasPreparedWorkIndex ? _workIndex?.resolved(target) : null;
 
+  Stream<LibraryWorkRecord?> watchPreparedWork(AudioDetailTarget target) =>
+      Stream.multi((events) {
+        if (_disposed) {
+          events.closeSync();
+          return;
+        }
+        final key = AudioLibraryDetailKey.forTarget(target);
+        final listeners = _recordListeners.putIfAbsent(key, () => {});
+        listeners.add(events);
+        events.onCancel = () {
+          listeners.remove(events);
+          if (listeners.isEmpty) _recordListeners.remove(key);
+        };
+        events.addSync(resolvedPreparedWork(target));
+      });
+
+  void _publishPreparedRecords(Iterable<String>? keys) {
+    if (_disposed) return;
+    final available = hasPreparedWorkIndex;
+    for (final key in keys ?? _recordListeners.keys) {
+      final listeners = _recordListeners[key];
+      if (listeners == null) continue;
+      final record = available ? _workIndex?.resolvedByKey(key) : null;
+      for (final listener in listeners) {
+        listener.add(record);
+      }
+    }
+  }
+
   List<LibraryNode> get preparedWorkNodes {
-    final headers = preparedWorkHeaders;
-    if (!identical(headers, _preparedNodeHeaders)) {
-      _preparedNodeHeaders = headers;
+    final revision = preparedWorkNodeRevision;
+    if (revision != _preparedNodeRevision) {
+      _preparedNodeRevision = revision;
       final nextCache = <AudioDetailTarget, (LibraryWorkRecord, LibraryNode)>{};
       final nodes = <LibraryNode>[];
-      for (final record in headers) {
+      for (final record in preparedWorkHeaders) {
         final existing = _preparedNodesByTarget[record.target];
-        final node = existing != null && identical(existing.$1, record)
+        final node =
+            existing != null &&
+                LibraryWorkIndexCoordinator.sameBrowseNode(existing.$1, record)
             ? existing.$2
             : _preparedNode(record);
         nextCache[record.target] = (record, node);
@@ -296,6 +332,7 @@ final class LibraryPreparedWorks {
       waitForWrites: waitForWrites,
       catalogRevision: () => _service.structureRevision,
       inputFingerprint: LibraryWorkPreparationService.inputFingerprint,
+      onRecordsChanged: _publishPreparedRecords,
       progress: progress,
     );
     _workDetailSubscription ??= detailCacheService.changes.listen((change) {
@@ -471,6 +508,11 @@ final class LibraryPreparedWorks {
     // Offstage consumers can pause UI streams through shutdown.
     unawaited(_preparedChanges.close());
     unawaited(_preparedContentChanges.close());
+    final listeners = _recordListeners.values.expand((group) => group).toList();
+    _recordListeners.clear();
+    for (final listener in listeners) {
+      unawaited(listener.close());
+    }
     await _preparationTexts?.dispose();
   }
 }

@@ -1421,7 +1421,15 @@ class _LibraryTabState extends ConsumerState<LibraryTab>
           final listStateIsInitialized = ref.watch(
             libraryListUiProvider.select((s) => s.isInitialized),
           );
-          ref.watch(preparedLibraryRevisionProvider);
+          ref.watch(
+            preparedLibraryRevisionProvider.select(
+              (_) => (
+                libraryFacade.hasPreparedWorkIndex,
+                libraryFacade.preparedWorkCount,
+                libraryFacade.preparedWorkError,
+              ),
+            ),
+          );
           final preparationError = libraryFacade.preparedWorkError;
           final rawSnapshotReady = libraryFacade.hasPreparedWorkIndex
               ? libraryFacade.preparedWorkCount > 0 ||
@@ -1433,7 +1441,7 @@ class _LibraryTabState extends ConsumerState<LibraryTab>
                     listStateStructureRevision ==
                         libraryFacade.structureRevision;
           final libraryEmpty = libraryFacade.hasPreparedWorkIndex
-              ? libraryFacade.preparedWorkNodes.isEmpty
+              ? libraryFacade.preparedWorkCount == 0
               : libraryFacade.libraryCards.isEmpty;
           var hasSortedRows = false;
           var sortFailed = false;

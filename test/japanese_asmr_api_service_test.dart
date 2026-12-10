@@ -293,6 +293,74 @@ void main() {
     },
   );
 
+  for (final changesMembership in [false, true]) {
+    test('source updates preserve excluded paging only when membership stays '
+        'the same (changed: $changesMembership)', () async {
+      final service = _catalog(
+        _OneApi({
+          1: [for (var id = 1; id <= 40; id++) _work(id)],
+        }),
+        _JapaneseApi({
+          1: [
+            _work(2, japanese: true),
+            for (var id = 41; id < 80; id++) _work(id, japanese: true),
+          ],
+          2: [_work(4, japanese: true), _work(80, japanese: true)],
+        }),
+      );
+      const category = AsmrCategoryType.collected;
+      const context = (
+        authEpoch: 0,
+        token: null,
+        contentEpoch: 0,
+        language: AsmrContentLanguage.zh,
+        scope: 'resource-update-paging',
+      );
+      final checked = <int>[];
+      final catalog = AsmrCategoryCatalog(
+        remoteCatalogService: service,
+        onChanged: () {},
+        isContextCurrent: (_) => true,
+        currentContext: () => context,
+        localWorks: (_) => const [],
+        favoriteIds: () => const {},
+        hasExclusions: () => true,
+        isWorkAllowed: (work) {
+          checked.add(work.id);
+          return work.id.isEven &&
+              (!changesMembership ||
+                  work.id > 40 ||
+                  work.resourceFor(AsmrCatalogSource.japaneseAsmr) == null);
+        },
+      );
+      await catalog.refresh(category, searchQuery: '', context: context);
+      final first = catalog.viewState(category);
+      final original = first.works.singleWhere((work) => work.id == 4);
+      expect(original.resourceFor(AsmrCatalogSource.japaneseAsmr), isNull);
+      checked.clear();
+
+      await catalog.loadMore(category, searchQuery: '', context: context);
+      final next = catalog.viewState(category);
+      final resourceUpdate = next.works.where((work) => work.id == 4);
+      expect(next.works.last.id, 80);
+      if (changesMembership) {
+        expect(next.appendedTo, isNull);
+        expect(resourceUpdate, isEmpty);
+      } else {
+        expect(next.appendedTo, (
+          token: first.paginationToken,
+          length: first.works.length,
+        ));
+        expect(next.works.first, same(first.works.first));
+        expect(
+          resourceUpdate.single.resourceFor(AsmrCatalogSource.japaneseAsmr)?.id,
+          4,
+        );
+        expect(checked.where((id) => id <= 40), [4, 4]);
+      }
+    });
+  }
+
   test(
     'release pagination refills uneven source buffers before choosing the next page',
     () async {

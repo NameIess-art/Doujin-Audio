@@ -464,6 +464,9 @@ final class LibraryFacade
   bool get hasPreparedWorkIndex => _preparedWorks.hasPreparedWorkIndex;
   int get preparedWorkContentRevision =>
       _preparedWorks.preparedWorkContentRevision;
+  int get preparedWorkNodeRevision => _preparedWorks.preparedWorkNodeRevision;
+  int preparedWorkOrderingRevision(LibrarySortCriterion criterion) =>
+      _preparedWorks.preparedWorkOrderingRevision(criterion);
   int get preparedWorkCount => _preparedWorks.preparedWorkCount;
   Object? get preparedWorkError => _preparedWorks.preparedWorkError;
   Stream<int> get preparedWorkChanges => _preparedWorks.preparedWorkChanges;
@@ -474,6 +477,8 @@ final class LibraryFacade
   List<LibraryNode> get preparedWorkNodes => _preparedWorks.preparedWorkNodes;
   LibraryWorkRecord? resolvedPreparedWork(AudioDetailTarget target) =>
       _preparedWorks.resolvedPreparedWork(target);
+  Stream<LibraryWorkRecord?> watchPreparedWork(AudioDetailTarget target) =>
+      _preparedWorks.watchPreparedWork(target);
   Future<List<LibraryWorkRecord>> loadPreparedWorkCards({
     int offset = 0,
     int? limit,

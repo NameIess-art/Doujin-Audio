@@ -75,6 +75,31 @@ final class AsmrWorkSnapshot extends ListBase<AsmrWork> {
   void operator []=(int _, AsmrWork _) =>
       throw UnsupportedError('Immutable works snapshot');
 
+  /// Returns changed objects in a prefix whose length is already known. A
+  /// page shares its unchanged chunks with the preceding snapshot.
+  static Iterable<int> changedPrefixIndices(
+    List<AsmrWork> previous,
+    List<AsmrWork> current,
+  ) sync* {
+    assert(current.length >= previous.length);
+    if (previous is AsmrWorkSnapshot && current is AsmrWorkSnapshot) {
+      for (var chunk = 0; chunk < previous._chunks.length; chunk++) {
+        final before = previous._chunks[chunk];
+        final after = current._chunks[chunk];
+        if (identical(before, after)) continue;
+        for (var offset = 0; offset < before.length; offset++) {
+          if (!identical(before[offset], after[offset])) {
+            yield chunk * _chunkSize + offset;
+          }
+        }
+      }
+      return;
+    }
+    for (var index = 0; index < previous.length; index++) {
+      if (!identical(previous[index], current[index])) yield index;
+    }
+  }
+
   AsmrWorkSnapshot updated({
     Iterable<AsmrWork> additions = const [],
     Map<int, AsmrWork> replacements = const {},

@@ -6,6 +6,7 @@ import 'package:doujin_audio/core/ui/warmup_scheduler.dart';
 import 'package:doujin_audio/core/ui/ui_interaction_coordinator.dart';
 import 'package:doujin_audio/core/widgets/async_cover_image.dart';
 import 'package:doujin_audio/core/widgets/scroll_activity_gate.dart';
+import 'package:doujin_audio/core/widgets/sliver_masonry_grid.dart';
 import 'package:doujin_audio/features/library/application/cover_artwork_cache_service.dart';
 import 'package:doujin_audio/features/library/application/library_service.dart';
 import 'package:doujin_audio/features/library/presentation/library_card_artwork.dart';
@@ -18,6 +19,74 @@ import 'package:flutter_test/flutter_test.dart';
 import 'support/app_runtime_test_fixture.dart';
 
 void main() {
+  testWidgets('masonry prefetch follows painted cards in both directions', (
+    tester,
+  ) async {
+    final fixture = AppRuntimeWidgetTestFixture();
+    final covers = LibraryCoverUiController(library: fixture.library);
+    final scroll = ScrollController();
+    final gridKey = GlobalKey();
+    final requests = <int>[];
+    addTearDown(fixture.dispose);
+    addTearDown(covers.dispose);
+    addTearDown(scroll.dispose);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Align(
+          alignment: Alignment.topLeft,
+          child: SizedBox(
+            width: 300,
+            height: 300,
+            child: Builder(
+              builder: (context) {
+                covers.updateBrowsePrefetch(
+                  owner: gridKey,
+                  context: context,
+                  scrollController: scroll,
+                  source: gridKey,
+                  itemCount: 100,
+                  columnCount: 2,
+                  topPadding: 0,
+                  masonryGridKey: gridKey,
+                  cacheWidth: 128,
+                  coverAt: (index) {
+                    requests.add(index);
+                    return Future<String?>.value();
+                  },
+                  isActive: () => true,
+                );
+                return CustomScrollView(
+                  controller: scroll,
+                  slivers: [
+                    SliverMasonryGrid.builder(
+                      key: gridKey,
+                      crossAxisCount: 2,
+                      itemCount: 100,
+                      itemBuilder: (_, index) =>
+                          SizedBox(height: index % 3 == 0 ? 180 : 100),
+                    ),
+                  ],
+                );
+              },
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pump(const Duration(milliseconds: 160));
+    expect(requests, [5, 6, 7, 8, 9]);
+    requests.clear();
+    scroll.jumpTo(1000);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 160));
+    expect(requests, isNotEmpty);
+    requests.clear();
+    scroll.jumpTo(300);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 160));
+    expect(requests, [2, 1, 0]);
+  });
+
   testWidgets(
     'prepared browse prefetch warms 24 ahead of an idle viewport and reverses direction',
     (tester) async {
@@ -1193,6 +1262,7 @@ class _CountingScheduler extends WarmupScheduler {
     required String key,
     required int priority,
     int Function()? priorityResolver,
+    bool Function()? canStart,
     required int generation,
     void Function()? onDiscard,
     required Future<void> Function() task,
@@ -1202,6 +1272,7 @@ class _CountingScheduler extends WarmupScheduler {
       key: key,
       priority: priority,
       priorityResolver: priorityResolver,
+      canStart: canStart,
       generation: generation,
       onDiscard: onDiscard,
       task: task,

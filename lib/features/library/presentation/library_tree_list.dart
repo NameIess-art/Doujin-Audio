@@ -170,6 +170,7 @@ class _LibraryTreeListState extends ConsumerState<LibraryTreeList>
   bool _uniformRoots = true;
   final _rowOffsets = LibraryRowOffsets();
   Object _rowLayout = Object();
+  final _masonryGridKey = GlobalKey();
   int _layoutColumns = 1;
   bool _tickerModeEnabled = true;
   ValueListenable<TickerModeData>? _tickerModeNotifier;
@@ -770,8 +771,8 @@ class _LibraryTreeListState extends ConsumerState<LibraryTreeList>
 
   @override
   Widget build(BuildContext context) {
-    ref.watch(preparedLibraryRevisionProvider);
-    final preparedLibrary = ref.read(libraryFacadeProvider);
+    final librarySupportsPrepared =
+        ref.read(libraryFacadeProvider).supportsPreparedWorkIndex;
     final language =
         ref.watch(appLanguageStateProvider).value?.language ??
         widget.i18n.language;
@@ -906,14 +907,14 @@ class _LibraryTreeListState extends ConsumerState<LibraryTreeList>
           child: treeItem,
         );
       }
-      if (item.depth == 0 && preparedLibrary.hasPreparedWorkIndex) {
+      if (item.depth == 0 && librarySupportsPrepared) {
         final target = node is FolderNode
             ? AudioDetailTarget.libraryRootFolder(node.path)
             : AudioDetailTarget.singleAudioFile(node.path);
-        final prepared = preparedLibrary.resolvedPreparedWork(target);
-        if (prepared != null) {
-          treeItem = PreparedLibraryCardScope(work: prepared, child: treeItem);
-        }
+        treeItem = PreparedLibraryCardScope.forTarget(
+          target: target,
+          child: treeItem,
+        );
       }
       if (item.depth > 0) {
         Animation<double> opacity = const AlwaysStoppedAnimation(1);
@@ -976,6 +977,7 @@ class _LibraryTreeListState extends ConsumerState<LibraryTreeList>
             context,
             _visibleItemIds,
             topPadding: widget.topPadding,
+            masonryGridKey: _masonryGridKey,
           );
           final library = ref.read(libraryFacadeProvider);
           _coverUi!.updateBrowsePrefetch(
@@ -987,9 +989,7 @@ class _LibraryTreeListState extends ConsumerState<LibraryTreeList>
             itemCount: visibleItems.length,
             columnCount: columnCount,
             topPadding: widget.topPadding,
-            rowExtent:
-                coverLogicalWidth / LibraryLikeCardMetrics.coverAspectRatio +
-                148,
+            masonryGridKey: _masonryGridKey,
             cacheWidth: coverThumbnailCacheWidth(
               logicalWidth: coverLogicalWidth,
               devicePixelRatio: MediaQuery.devicePixelRatioOf(context),
@@ -1038,8 +1038,11 @@ class _LibraryTreeListState extends ConsumerState<LibraryTreeList>
                     widget.bottomPadding,
                   ),
                   sliver: SliverMasonryGrid.builder(
+                    key: _masonryGridKey,
                     crossAxisCount: columnCount,
                     layoutKey: _rowLayout,
+                    estimatedItemExtent: LibraryLikeCardMetrics
+                        .estimatedGridTileExtent(coverLogicalWidth),
                     addAutomaticKeepAlives: false,
                     addRepaintBoundaries: false,
                     itemCount: visibleItems.length,

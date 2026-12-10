@@ -964,6 +964,14 @@ class _LibrarySearchPageState extends ConsumerState<LibrarySearchPage> {
                       ? SliverMasonryGrid.builder(
                           crossAxisCount: columns,
                           layoutKey: filtered,
+                          estimatedItemExtent: LibraryLikeCardMetrics
+                              .estimatedGridTileExtent(
+                                math.max(
+                                  1.0,
+                                  innerWidth / columns -
+                                      LibraryLikeCardMetrics.coverDistance * 2,
+                                ),
+                              ),
                           addAutomaticKeepAlives: false,
                           itemCount: filtered.length,
                           itemBuilder: (context, index) =>

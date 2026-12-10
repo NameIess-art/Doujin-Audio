@@ -10,6 +10,7 @@ import '../../../core/logging/app_log_service.dart';
 import '../../../core/ui/cover_image_retention.dart';
 import '../../../core/ui/warmup_scheduler.dart';
 import '../../../core/widgets/async_cover_image.dart';
+import '../../../core/widgets/sliver_masonry_grid.dart';
 import '../application/library_facade.dart';
 
 final class LibraryCoverUiController {
@@ -49,8 +50,9 @@ final class LibraryCoverUiController {
     required int itemCount,
     required int columnCount,
     required double topPadding,
-    required double rowExtent,
+    double rowExtent = 1,
     List<double>? rowOffsets,
+    GlobalKey? masonryGridKey,
     required int cacheWidth,
     bool preparedThumbnails = false,
     required Future<String?>? Function(int index) coverAt,
@@ -66,6 +68,7 @@ final class LibraryCoverUiController {
         request.itemCount != itemCount ||
         request.columnCount != columnCount ||
         request.rowExtent != rowExtent ||
+        request.masonryGridKey != masonryGridKey ||
         request.cacheWidth != cacheWidth ||
         request.preparedThumbnails != preparedThumbnails ||
         request.topPadding != topPadding ||
@@ -80,6 +83,7 @@ final class LibraryCoverUiController {
       ..topPadding = topPadding
       ..rowExtent = rowExtent
       ..rowOffsets = rowOffsets
+      ..masonryGridKey = masonryGridKey
       ..cacheWidth = cacheWidth
       ..preparedThumbnails = preparedThumbnails
       ..coverAt = coverAt
@@ -196,13 +200,28 @@ final class LibraryCoverUiController {
       return low.clamp(0, rowCount - 1);
     }
 
-    final first = rowAt(position.pixels - request.topPadding);
-    final last = rowAt(position.pixels + viewport - request.topPadding - 0.01);
-    final rowsAhead = last - first + 1;
-    final start = request.direction > 0
-        ? (last + 1) * request.columnCount
-        : first * request.columnCount - 1;
-    final visibleCount = rowsAhead * request.columnCount;
+    int first;
+    int last;
+    if (request.masonryGridKey case final key?) {
+      final render = key.currentContext?.findRenderObject();
+      if (render is! RenderSliverMasonryGrid) return;
+      final visible = render.visibleItemRange;
+      if (visible == null) return;
+      first = visible.first;
+      last = visible.last;
+    } else {
+      final firstRow = rowAt(position.pixels - request.topPadding);
+      final lastRow = rowAt(
+        position.pixels + viewport - request.topPadding - 0.01,
+      );
+      first = firstRow * request.columnCount;
+      last = ((lastRow + 1) * request.columnCount - 1).clamp(
+        first,
+        request.itemCount - 1,
+      );
+    }
+    final start = request.direction > 0 ? last + 1 : first - 1;
+    final visibleCount = last - first + 1;
     final count = request.preparedThumbnails
         ? (visibleCount * 3).clamp(24, 48)
         : visibleCount.clamp(0, 24);
@@ -230,6 +249,7 @@ final class LibraryCoverUiController {
             provider,
             configuration,
             isActive: isCurrent,
+            prefetch: true,
           );
         } catch (error, stackTrace) {
           // Optional lookahead must never turn a missing/corrupt cover into a
@@ -593,6 +613,7 @@ final class _BrowseCoverPrefetch {
   double topPadding = 0;
   double rowExtent = 1;
   List<double>? rowOffsets;
+  GlobalKey? masonryGridKey;
   int cacheWidth = 0;
   bool preparedThumbnails = false;
   late Future<String?>? Function(int) coverAt;

@@ -113,17 +113,12 @@ class NativePlaybackScreenOffSoakTest {
             // Simulate ExoPlayer dropping into STATE_IDLE on a transient network error while screen is off.
             player.simulatedState = Player.STATE_IDLE
             timeline.playWhenReady = false
-            ReflectionHelpers.callInstanceMethod<Unit>(
-                service,
-                "handlePlayerError",
-                ReflectionHelpers.ClassParameter.from(String::class.java, sessionId),
-                ReflectionHelpers.ClassParameter.from(
-                    PlaybackException::class.java,
-                    PlaybackException(
-                        "network timeout",
-                        null,
-                        PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT
-                    )
+            service.sessionEvents.onPlayerError(
+                sessionId,
+                PlaybackException(
+                    "network timeout",
+                    null,
+                    PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT
                 )
             )
             // Service-level bridge locks must stay held while ExoPlayer is IDLE
@@ -179,11 +174,7 @@ class NativePlaybackScreenOffSoakTest {
 
         timeline.addListener(object : Player.Listener {
             override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
-                ReflectionHelpers.callInstanceMethod<Unit>(
-                    service, "handleMediaItemTransition",
-                    ReflectionHelpers.ClassParameter.from(String::class.java, sessionId),
-                    ReflectionHelpers.ClassParameter.from(Int::class.javaPrimitiveType, reason)
-                )
+                service.sessionEvents.onMediaItemTransition(sessionId, reason)
             }
         })
         val queue = List(2) { index ->

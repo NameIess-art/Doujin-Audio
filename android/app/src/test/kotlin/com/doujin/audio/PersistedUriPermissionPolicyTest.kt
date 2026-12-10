@@ -226,6 +226,41 @@ class PersistedUriPermissionPolicyTest {
     }
 
     @Test
+    fun `picker persists a standalone document even when its parent tree was granted`() {
+        val resolver = RuntimeEnvironment.getApplication().contentResolver
+        val tree = Uri.parse("content://test.documents/tree/volume%3AMusic")
+        val document = Uri.parse("content://test.documents/document/volume%3AMusic%2Ftrack.mp3")
+        val flags = Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION or Intent.FLAG_GRANT_READ_URI_PERMISSION
+        PersistedUriPermissionOperations.clearPendingTransitionGrantsForTest()
+        try {
+            PersistedUriPermissionOperations.takeForPicker(resolver, tree, flags)
+            PersistedUriPermissionOperations.takeForPicker(resolver, document, flags)
+
+            assertTrue(resolver.persistedUriPermissions.any { it.uri == document && it.isReadPermission })
+        } finally {
+            PersistedUriPermissionOperations.clearPendingTransitionGrantsForTest()
+        }
+    }
+
+    @Test
+    fun `picker retains distinct case-sensitive document URIs`() {
+        val resolver = RuntimeEnvironment.getApplication().contentResolver
+        val first = Uri.parse("content://test.documents/document/Track.mp3")
+        val second = Uri.parse("content://test.documents/document/track.mp3")
+        val flags = Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION or Intent.FLAG_GRANT_READ_URI_PERMISSION
+        PersistedUriPermissionOperations.clearPendingTransitionGrantsForTest()
+        try {
+            PersistedUriPermissionOperations.takeForPicker(resolver, first, flags)
+            PersistedUriPermissionOperations.takeForPicker(resolver, second, flags)
+
+            assertTrue(resolver.persistedUriPermissions.any { it.uri == first && it.isReadPermission })
+            assertTrue(resolver.persistedUriPermissions.any { it.uri == second && it.isReadPermission })
+        } finally {
+            PersistedUriPermissionOperations.clearPendingTransitionGrantsForTest()
+        }
+    }
+
+    @Test
     fun `pending transition grants expire based on monotonic elapsedRealtime clock`() {
         val resolver: ContentResolver = RuntimeEnvironment.getApplication().contentResolver
         val uri = Uri.parse("content://com.android.externalstorage.documents/tree/primary%3ATestMonotonic")

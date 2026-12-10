@@ -170,8 +170,17 @@ void main() {
     SharedPreferences.setMockInitialValues(const <String, Object>{
       AppPreferences.onboardingCompletedKey: true,
     });
+    CoverArtworkStore? generatedCoverStore;
     if (_generatedCovers) {
-      _profileCovers = await _generateProfileCovers();
+      final directory = await Directory.systemTemp.createTemp(
+        'profile_covers_',
+      );
+      addTearDown(() => directory.delete(recursive: true));
+      generatedCoverStore = CoverArtworkStore(
+        persistentDirectory: () async => directory,
+        temporaryDirectory: () async => directory,
+      );
+      _profileCovers = await _generateProfileCovers(generatedCoverStore);
     } else if (_coverManifest.isNotEmpty) {
       final entries =
           jsonDecode(await File(_coverManifest).readAsString()) as List;
@@ -189,7 +198,7 @@ void main() {
     if (_scenario == 'playback' ||
         _scenario == 'page-transitions-playing' ||
         _scenario == 'page-transitions-settings-cycle') {
-      await _measureRealPlayback(tester, binding);
+      await _measureRealPlayback(tester, binding, generatedCoverStore);
       return;
     }
     if (_scenario == 'playlist-sessions' || _scenario == 'playlist-queue') {
@@ -208,6 +217,7 @@ void main() {
         ? await _InteractionOverlap.create()
         : null;
     final fixture = AppRuntimeWidgetTestFixture(
+      coverArtworkStore: generatedCoverStore,
       providedPersistenceRepository: overlap?.repository,
       libraryTreeSnapshotBuilder: overlap?.buildTree,
     );
@@ -428,10 +438,10 @@ void main() {
   }, semanticsEnabled: _semanticsEnabled);
 }
 
-Future<List<({String url, String path})>> _generateProfileCovers() async {
+Future<List<({String url, String path})>> _generateProfileCovers(
+  CoverArtworkStore store,
+) async {
   // Generated once, before frame sampling; never download or read user photos.
-  // The independent .perf package owns this store and all generated artifacts.
-  final store = CoverArtworkStore();
   await store.initialize();
   final covers = <({String url, String path})>[];
   for (var index = 0; index < 80; index++) {
@@ -682,6 +692,7 @@ Future<void> _measureProductionStartup(
 Future<void> _measureRealPlayback(
   WidgetTester tester,
   IntegrationTestWidgetsFlutterBinding binding,
+  CoverArtworkStore? generatedCoverStore,
 ) async {
   expect(
     Platform.isWindows || Platform.isAndroid,
@@ -704,6 +715,7 @@ Future<void> _measureRealPlayback(
   AppDatabase.setInstanceForTest(appDatabase);
   final native = NativePlaybackRepository();
   final fixture = AppRuntimeWidgetTestFixture(
+    coverArtworkStore: generatedCoverStore,
     providedNativePlaybackRepository: native,
     providedPersistenceRepository: TestPersistenceRepository(
       database: appDatabase,
@@ -1641,14 +1653,14 @@ bool Function() _observeTransitionSlide(WidgetTester tester, String stackKey) {
   final slides = find
       .descendant(
         of: find.byKey(ValueKey<String>(stackKey)),
-        matching: find.byType(SlideTransition),
+        matching: find.byType(AppSlideTransition),
       )
       .evaluate()
       .toList(growable: false);
   expect(slides, isNotEmpty);
   return () => slides.any((element) {
     if (!element.mounted) return false;
-    final dx = (element.widget as SlideTransition).position.value.dx;
+    final dx = (element.widget as AppSlideTransition).position.value.dx;
     return dx.abs() > 0.001 && dx.abs() < 0.999;
   });
 }

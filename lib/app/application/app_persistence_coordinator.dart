@@ -6,8 +6,8 @@ import '../../features/player/application/notification_facade.dart';
 import '../../features/player/application/playback_facade.dart';
 import '../../features/player/application/playback_subtitle_service.dart';
 import '../../features/player/application/timer_facade.dart';
+import '../../features/settings/application/settings_command_controller.dart';
 import '../../features/settings/application/settings_repository.dart';
-import '../../features/settings/application/settings_state.dart';
 import 'audio_ui_warmup_coordinator.dart';
 import '../../core/persistence/persisted_state_reloader.dart';
 import 'playback_keep_alive_coordinator.dart';
@@ -103,19 +103,18 @@ final class AppPersistenceCoordinator implements PersistedStateReloader {
       if (!isCurrent()) return;
       // A rebuilt Flutter engine reconnects to playback that may still be live.
       // Session restore below reconciles its native snapshot without pausing it.
-      final behaviorReady = _playback.nativeRepository.setPlaybackBehavior(
-        pauseOnAudioDeviceDisconnect:
-            _settings.audioDeviceDisconnectBehavior ==
-            AudioDeviceDisconnectBehavior.pause,
-        requestAudioFocus:
-            _settings.audioFocusStrategy == AudioFocusStrategy.standard,
-        pauseOnTransientAudioFocusLoss:
-            _settings.transientAudioFocusLossBehavior ==
-            TransientAudioFocusLossBehavior.pause,
-        resumeAfterTransientAudioFocusGain:
-            _settings.interruptionResumeBehavior ==
-            InterruptionResumeBehavior.resume,
-      );
+      final behaviorReady = SettingsCommandController(
+        settings: _settings,
+        playback: _playback,
+      ).syncNativePlaybackBehavior().catchError((Object error, StackTrace stack) {
+        // The playback service may still own live sessions. Restore their
+        // state even if the saved policy could not be applied on this launch.
+        AppLogService.warning(
+          'startup_playback_behavior_sync_failed',
+          error: error,
+          stackTrace: stack,
+        );
+      });
       final catalogReady = _library.loadPersistedState();
       await Future.wait<void>([
         _library.coverArtworkCacheService.initialize(),

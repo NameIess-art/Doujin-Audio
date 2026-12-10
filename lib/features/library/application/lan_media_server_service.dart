@@ -518,10 +518,11 @@ class LanMediaServerService extends ChangeNotifier {
     (int, int, int, int) revision,
     Set<String> pinned,
   ) {
+    final pinnedSnapshot = Set<String>.unmodifiable(pinned);
     var incomplete = false;
     late final Future<Uint8List> bytes;
     bytes = _serializeWorkCatalog(
-      pinned: pinned,
+      pinned: pinnedSnapshot,
       onDetailUnavailable: () => incomplete = true,
     ).then(
       (value) {
@@ -532,10 +533,10 @@ class LanMediaServerService extends ChangeNotifier {
       },
       onError: (Object error, StackTrace stack) {
         if (identical(_workCatalog?.bytes, bytes)) _workCatalog = null;
-    _workCatalog = (revision: revision, pinned: Set.unmodifiable(pinned), bytes: bytes);
         Error.throwWithStackTrace(error, stack);
       },
     );
+    _workCatalog = (revision: revision, pinned: pinnedSnapshot, bytes: bytes);
     return bytes;
   }
 

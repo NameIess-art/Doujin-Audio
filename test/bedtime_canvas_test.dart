@@ -735,9 +735,13 @@ void main() {
           tester.widget<FadeTransition>(breathingFade).opacity.value,
           greaterThan(0.18),
         );
-        final clockText = tester.widget<Text>(textFinder);
+        final breathingContent = tester.widget<FadeTransition>(breathingFade);
         await tester.pump(const Duration(milliseconds: 100));
-        expect(tester.widget<Text>(textFinder), same(clockText));
+        // The clock owns its minute tick, independent of the breathing frames.
+        expect(
+          tester.widget<FadeTransition>(breathingFade).child,
+          same(breathingContent.child),
+        );
       },
     );
 

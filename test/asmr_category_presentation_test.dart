@@ -2088,13 +2088,19 @@ void main() {
           final list = find.byKey(
             const PageStorageKey(AsmrCategoryType.collected),
           );
-          await tester.sendEventToBinding(
-            PointerScrollEvent(
-              position: tester.getCenter(list),
-              scrollDelta: const Offset(0, 10000),
-            ),
-          );
-          await tester.pumpAndSettle();
+          final position = tester.state<ScrollableState>(
+            find.descendant(of: list, matching: find.byType(Scrollable)).first,
+          ).position;
+          for (var step = 0; step < 24 && position.pixels < position.maxScrollExtent; step++) {
+            await tester.sendEventToBinding(
+              PointerScrollEvent(
+                position: tester.getCenter(list),
+                scrollDelta: const Offset(0, 400),
+              ),
+            );
+            await tester.pumpAndSettle();
+          }
+          expect(position.pixels, position.maxScrollExtent);
           expect(controller.loadMoreCount, 0);
 
           final retry = find.byKey(const ValueKey('asmr_load_more_retry'));

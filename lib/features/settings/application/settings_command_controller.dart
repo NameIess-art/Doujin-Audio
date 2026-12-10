@@ -104,7 +104,7 @@ final class SettingsCommandController {
   );
 
   Future<void> syncNativePlaybackBehavior() async {
-    await _playback.nativeRepository.setPlaybackBehavior(
+    final result = await _playback.nativeRepository.setPlaybackBehavior(
       pauseOnAudioDeviceDisconnect:
           _settings.audioDeviceDisconnectBehavior ==
           AudioDeviceDisconnectBehavior.pause,
@@ -117,6 +117,11 @@ final class SettingsCommandController {
           _settings.interruptionResumeBehavior ==
           InterruptionResumeBehavior.resume,
     );
+    if (result.isFailure) {
+      throw StateError(
+        'Unable to apply playback behavior: ${result.errorOrNull}',
+      );
+    }
   }
 
   Future<void> saveCustomEqPreset(

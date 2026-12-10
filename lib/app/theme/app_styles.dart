@@ -87,7 +87,9 @@ TooltipThemeData appTooltipTheme({
         ),
       ],
     ),
-    textStyle: textTheme.labelMedium?.copyWith(color: colorScheme.onSurface),
+    textStyle: (base.textStyle ?? textTheme.labelMedium)?.copyWith(
+      color: colorScheme.onSurface,
+    ),
     padding: EdgeInsets.symmetric(
       horizontal: tokens.spaceSm,
       vertical: tokens.spaceXs,

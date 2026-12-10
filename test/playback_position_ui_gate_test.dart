@@ -86,6 +86,53 @@ void main() {
     expect(gate.displayPosition, Duration.zero);
   });
 
+  testWidgets('ordinary progress keeps the long-track prediction timer', (
+    tester,
+  ) async {
+    const duration = Duration(minutes: 12);
+    final session = _session('long')..duration = duration;
+    final intervals = <Duration>[];
+    final gate = runZoned(
+      () => PlaybackPositionUiGate(
+        session: PlaybackSessionSnapshot.fromRuntime(session),
+        animatePosition: true,
+        animationStepResolution: 1000,
+      ),
+      zoneSpecification: ZoneSpecification(
+        createPeriodicTimer: (self, parent, zone, interval, callback) {
+          intervals.add(interval);
+          return parent.createPeriodicTimer(zone, interval, callback);
+        },
+      ),
+    );
+    try {
+      await tester.pump(const Duration(milliseconds: 500));
+      session.applyNativeProgress(
+        const NativePlaybackProgressUpdate(
+          sessionId: 'long',
+          position: Duration(milliseconds: 500),
+          bufferedPosition: Duration(milliseconds: 500),
+          nativeElapsedRealtimeMs: 500,
+          duration: duration,
+        ),
+      );
+      await tester.pump();
+      expect(intervals, [const Duration(milliseconds: 720)]);
+
+      session.setOptimisticPosition(const Duration(seconds: 30));
+      await tester.pump();
+      expect(gate.displayPosition, const Duration(seconds: 30));
+      expect(intervals, List.filled(2, const Duration(milliseconds: 720)));
+
+      session.setOptimisticState(playing: false);
+      gate.updateSession(PlaybackSessionSnapshot.fromRuntime(session));
+      expect(gate.displayPosition, const Duration(seconds: 30));
+    } finally {
+      gate.dispose();
+      await session.shutdown();
+    }
+  });
+
   for (final interval in [Duration.zero, const Duration(milliseconds: 32)]) {
     testWidgets(
       'one native sample publishes one complete snapshot ($interval)',

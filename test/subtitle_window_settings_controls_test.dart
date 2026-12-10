@@ -2,6 +2,7 @@ import 'support/test_helpers.dart';
 import 'package:doujin_audio/app/localization/app_language_provider.dart';
 import 'package:doujin_audio/app/state/app_runtime_providers.dart';
 import 'package:doujin_audio/app/state/subtitle_settings_provider.dart';
+import 'package:doujin_audio/core/persistence/app_preferences.dart';
 import 'package:doujin_audio/core/widgets/unified_dropdown.dart';
 import 'package:doujin_audio/features/settings/presentation/subtitle_rgb_controls.dart';
 import 'package:doujin_audio/features/settings/presentation/subtitle_window_settings_sheet.dart';
@@ -186,6 +187,7 @@ void main() {
         'subtitle_font_size': '24',
         'subtitle_border_depth': '0.8',
       });
+      await tester.runAsync(AppPreferences.init);
       final language = AppLanguageProvider();
       addTearDown(language.dispose);
 

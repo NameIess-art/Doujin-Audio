@@ -56,7 +56,6 @@ import 'package:doujin_audio/features/player/presentation/session_video_viewport
 import 'package:doujin_audio/features/player/presentation/session_video_surface.dart';
 import 'package:doujin_audio/core/platform/platform_channels.dart';
 import 'package:doujin_audio/features/library/application/cover_artwork_cache_service.dart';
-import 'package:doujin_audio/features/library/application/library_facade.dart';
 import 'package:doujin_audio/features/library/application/library_service.dart';
 import 'package:doujin_audio/features/library/domain/library_work_index.dart';
 import 'package:doujin_audio/features/library/presentation/work_detail_page.dart';
@@ -748,7 +747,7 @@ void main() {
   );
 
   testWidgets(
-    'playlist card and playback detail follow work name display on both platforms',
+    'playlist work name setting leaves the playback detail filename intact',
     (tester) async {
       const folder = 'Work folder';
       const title = 'Stored work title';
@@ -806,14 +805,14 @@ void main() {
         const ValueKey('title_marquee_subtitle-session'),
       );
       expect(
-        find.descendant(of: detailTitle, matching: find.text(folder)),
+        find.descendant(of: detailTitle, matching: find.text(trackName)),
         findsOneWidget,
       );
 
       await settings.setWorkNameDisplay(WorkNameDisplay.workTitle);
       await tester.pumpAndSettle();
       expect(
-        find.descendant(of: detailTitle, matching: find.text(title)),
+        find.descendant(of: detailTitle, matching: find.text(trackName)),
         findsOneWidget,
       );
       Navigator.of(tester.element(detailTitle)).pop();
@@ -888,7 +887,7 @@ void main() {
           expect(
             find.descendant(
               of: title,
-              matching: find.text(remote ? 'Work' : 'Local work title'),
+              matching: find.text('Filename'),
             ),
             findsOneWidget,
           );
@@ -950,7 +949,7 @@ void main() {
               final ink = tester.widget<InkWell>(
                 find.ancestor(of: label, matching: find.byType(InkWell)).first,
               );
-              expect(ink.hoverColor, Colors.transparent);
+              expect(ink.hoverColor, appHoverTint(Theme.of(tester.element(label)).colorScheme));
               final scale = tester
                   .widgetList<Transform>(
                     find.ancestor(of: label, matching: find.byType(Transform)),
@@ -1524,7 +1523,11 @@ void main() {
         await tester.pump(const Duration(milliseconds: 80));
         expect(
           tester.getCenter(seekButton).dx - initialPosition.dx,
-          forward ? greaterThan(0) : lessThan(0),
+          defaultTargetPlatform == TargetPlatform.windows
+              ? closeTo(0, 0.01)
+              : forward
+              ? greaterThan(0)
+              : lessThan(0),
         );
         await tester.pump(const Duration(milliseconds: 319));
         expect(spinner, findsNothing);
@@ -2316,7 +2319,7 @@ void main() {
         sliderRect.height,
         defaultTargetPlatform == TargetPlatform.android
             ? kMinInteractiveDimension
-            : 20,
+            : 24,
       );
 
       final timecodeFinder = find.byType(TimecodeLabel).first;
@@ -4718,7 +4721,7 @@ void main() {
     await tester.pumpAndSettle();
     final artworkOpacity = find.ancestor(
       of: artwork,
-      matching: find.byType(AnimatedOpacity),
+      matching: find.bySubtype<AnimatedOpacity>(),
     );
     expect(tester.widget<AnimatedOpacity>(artworkOpacity.first).opacity, 0);
     expect(artwork.hitTestable(), findsNothing);
@@ -6335,7 +6338,7 @@ void main() {
         double opacity() => tester
             .widget<FadeTransition>(
               find
-                  .ancestor(of: name, matching: find.byType(FadeTransition))
+                  .ancestor(of: name, matching: find.bySubtype<FadeTransition>())
                   .first,
             )
             .opacity
@@ -7059,7 +7062,14 @@ void main() {
       await tester.pump();
       publishTrack(2, completed: true);
       await pumpFiniteTransitions(tester);
-      await tester.tap(find.byTooltip(fixture.languageProvider.tr('play')));
+      final play = find.descendant(
+        of: find.byType(PlaybackQueueCard),
+        matching: find.byWidgetPredicate(
+          (widget) => widget is IconButton &&
+              widget.tooltip == fixture.languageProvider.tr('play'),
+        ),
+      );
+      await tester.tap(play);
       await pumpFiniteTransitions(tester);
       expect(session.effectivePlaying, isTrue);
       expect(session.position, Duration.zero);
@@ -7899,7 +7909,7 @@ void main() {
           )
           .first,
     );
-    expect(audioTileRect.top - headerIconRect.bottom, closeTo(18, 0.5));
+    expect(audioTileRect.top - headerIconRect.bottom, closeTo(16, 0.5));
     final editAudioIconRect = tester.getRect(editAudioIcon);
     expect(editAudioIconRect.size, const Size(36, 36));
     expect(editAudioIconRect.left - audioTileRect.left, closeTo(12, 0.5));
@@ -7923,7 +7933,7 @@ void main() {
     final colorFade = find
         .ancestor(
           of: find.byKey(const ValueKey('playback_queue_color_panel')),
-          matching: find.byType(FadeTransition),
+          matching: find.bySubtype<FadeTransition>(),
         )
         .first;
     expect(
@@ -11692,7 +11702,7 @@ void main() {
       final videoSurface = find.byType(NativeSessionVideoSurface);
       expect(tester.getRect(videoSurface), posterRect);
       final surfaceBeforePause = tester.element(videoSurface);
-      final pauseButton = find.byTooltip(fixture.languageProvider.tr('pause'));
+      final pauseButton = find.byKey(const ValueKey('session_detail_play_pause_button'));
       final pausePress = await tester.startGesture(
         tester.getCenter(pauseButton),
       );
@@ -11708,7 +11718,7 @@ void main() {
         tester.element(find.byType(NativeSessionVideoSurface)),
         same(surfaceBeforePause),
       );
-      await tester.tap(find.byTooltip(fixture.languageProvider.tr('play')));
+      await tester.tap(pauseButton);
       await tester.pumpAndSettle();
       expect(session.playbackRequested, true);
       expect(videoReady(), isTrue);
@@ -14377,11 +14387,7 @@ void main() {
       expect(
         find.descendant(
           of: batchHeader,
-          matching: find.byWidgetPredicate(
-            (widget) =>
-                widget is TweenAnimationBuilder<double> &&
-                widget.child is! Opacity,
-          ),
+          matching: find.byType(ScaleTransition),
         ),
         findsNothing,
       );
@@ -17011,7 +17017,7 @@ void main() {
   );
 
   testWidgets(
-    'session detail work name scrolls marquee after route entry on Android and Windows',
+    'session detail filename scrolls marquee after route entry on Android and Windows',
     (tester) async {
       const longTitle =
           '播放详细页超长作品名称跑马灯测试 / Very long playback detail title '
@@ -17020,7 +17026,7 @@ void main() {
         tester: tester,
         openDetail: false,
         initialTrack: testMusicTrack(
-          name: 'Short track filename',
+          name: longTitle,
           path: 'https://audio.test/marquee-work/track.mp3',
           groupKey: 'marquee-work',
           groupTitle: longTitle,

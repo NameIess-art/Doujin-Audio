@@ -1190,6 +1190,7 @@ void main() {
     () async {
       final temp = await Directory.systemTemp.createTemp('asmr_entity_sidecar_');
       const largeSize = 1024 * 1024;
+      const firstResponseBytes = 256 * 1024;
       final largePayload = Uint8List(largeSize)..fillRange(0, largeSize, 7);
       final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
       final largeFirstChunkSent = Completer<void>();
@@ -1227,14 +1228,14 @@ void main() {
           request.response.contentLength = largeSize - start;
           try {
             if (largeRequests == 1) {
-              request.response.add(largePayload.sublist(0, 16384));
+              request.response.add(largePayload.sublist(0, firstResponseBytes));
               await request.response.flush();
               if (!largeFirstChunkSent.isCompleted) {
                 largeFirstChunkSent.complete();
               }
               await releaseLarge.future;
             }
-            final offset = largeRequests == 1 ? 16384 : start;
+            final offset = largeRequests == 1 ? firstResponseBytes : start;
             request.response.add(largePayload.sublist(offset));
           } catch (_) {
             // Pause closes the first streaming response.
@@ -1286,6 +1287,7 @@ void main() {
         expect(await largeSidecar.exists(), isTrue);
         expect(await largeSidecar.readAsString(), '"large-tag"');
         expect(entityTagFlushes, 0);
+        await _waitForPartialFile(largeStaging, largeSize);
 
         await manager.pauseTask(_key(1));
         await _waitForTaskStatus(manager, 1, AsmrDownloadTaskStatus.paused);
@@ -2240,11 +2242,14 @@ void main() {
 
   test('pauses and resumes a partial cover download', () async {
     const coverBytes = 512 * 1024;
+    const responseChunkSize = 16 * 1024;
+    const firstResponseBytes = 256 * 1024;
     final tempDir = await Directory.systemTemp.createTemp(
       'asmr_download_cover_resume_',
     );
     final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
     final firstCoverStarted = Completer<void>();
+    final releaseCover = Completer<void>();
     var coverRequests = 0;
     final coverRangeStarts = <int>[];
     unawaited(
@@ -2276,10 +2281,13 @@ void main() {
         request.response.headers.contentType = ContentType('image', 'jpeg');
         request.response.contentLength = coverBytes - start;
         try {
-          for (var offset = start; offset < coverBytes; offset += 4096) {
-            final length = (coverBytes - offset).clamp(0, 4096);
+          for (var offset = start; offset < coverBytes; offset += responseChunkSize) {
+            final length = (coverBytes - offset).clamp(0, responseChunkSize);
             request.response.add(List<int>.filled(length, 6));
             await request.response.flush();
+            if (coverRequests == 1 && offset + length == firstResponseBytes) {
+              await releaseCover.future;
+            }
             await Future<void>.delayed(const Duration(milliseconds: 5));
           }
         } catch (_) {
@@ -2294,7 +2302,12 @@ void main() {
       automaticFileRetryDelay: Duration.zero,
       persistTasks: false,
     );
-    addTearDown(() async { manager.dispose(); await server.close(force: true); if (await tempDir.exists()) await tempDir.delete(recursive: true); });
+    addTearDown(() async {
+      if (!releaseCover.isCompleted) releaseCover.complete();
+      await manager.shutdown();
+      await server.close(force: true);
+      if (await tempDir.exists()) await tempDir.delete(recursive: true);
+    });
     final baseUrl = 'http://${server.address.host}:${server.port}';
     await manager.startDownload(
       work: _work(mainCoverUrl: '$baseUrl/cover.jpg'),
@@ -2306,9 +2319,6 @@ void main() {
       saveMetadata: false,
     );
     await firstCoverStarted.future.timeout(const Duration(seconds: 5));
-    await Future<void>.delayed(const Duration(milliseconds: 30));
-    await manager.pauseTask(_key(1));
-    await _waitForTaskStatus(manager, 1, AsmrDownloadTaskStatus.paused);
     final staging = File(
       path.join(
         manager.getTask(_key(1))!.workRootPath,
@@ -2316,6 +2326,10 @@ void main() {
         'cover.cover.doujin.part',
       ),
     );
+    await _waitForPartialFile(staging, coverBytes);
+    await manager.pauseTask(_key(1));
+    releaseCover.complete();
+    await _waitForTaskStatus(manager, 1, AsmrDownloadTaskStatus.paused);
     final pausedBytes = await staging.length();
     expect(pausedBytes, greaterThan(0));
     expect(pausedBytes, lessThan(coverBytes));
@@ -6812,6 +6826,18 @@ Future<void> _waitForFiles(Iterable<File> files) async {
     await Future<void>.delayed(const Duration(milliseconds: 20));
   }
   fail('Timed out waiting for downloaded files.');
+}
+
+Future<void> _waitForPartialFile(File file, int fullLength) async {
+  final deadline = DateTime.now().add(const Duration(seconds: 5));
+  while (DateTime.now().isBefore(deadline)) {
+    if (await file.exists()) {
+      final length = await file.length();
+      if (length > 0 && length < fullLength) return;
+    }
+    await Future<void>.delayed(const Duration(milliseconds: 20));
+  }
+  fail('Timed out waiting for staged download bytes at ${file.path}.');
 }
 
 Future<void> _waitForFileRetryAttempt(

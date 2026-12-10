@@ -65,6 +65,8 @@ final class ListeningActivityService {
   bool _needsReload = true;
   DateTime? _loadedDay;
   bool _needsHistoryReload = false;
+  // Retry reading totals for committed batches without emitting them twice.
+  final _pendingWorkUsageUpdates = <String>{};
 
   Stream<ListeningActivityView> get states => Stream.multi((events) {
     final subscription = _changes.stream.listen(
@@ -218,20 +220,13 @@ final class ListeningActivityService {
         );
       }
       final imported = await _repository.importBatch(batch.id, days);
-      if (imported) _needsReload = true;
-      // Retry the complete batch if either the preference write or native ack
-      // failed. Both database and interest imports are independently idempotent.
-      await _recordInterests(batchId: batch.id, contributions: interests);
-      await _recordVoiceActorInterests?.call(
-        batchId: batch.id,
-        contributions: voiceInterests,
-      );
-      await _recordCircleInterests?.call(
-        batchId: batch.id,
-        contributions: circleInterests,
-      );
-      await _acknowledgeUsage([batch.id]);
-      if (imported && !_disposed && _workUsageUpdates.hasListener) {
+      if (imported) {
+        _needsReload = true;
+        if (_workUsageUpdates.hasListener) {
+          _pendingWorkUsageUpdates.add(batch.id);
+        }
+      }
+      if (_pendingWorkUsageUpdates.contains(batch.id)) {
         final aggregated =
             <String, ({MusicTrack track, int addedMs, int lastPlayedAtMs})>{};
         for (final day in days) {
@@ -269,14 +264,26 @@ final class ListeningActivityService {
                   workKey: entry.key,
                   track: entry.value.track,
                   addedMilliseconds: entry.value.addedMs,
-                  totalMilliseconds:
-                      totals[entry.key] ?? entry.value.addedMs,
+                  totalMilliseconds: totals[entry.key] ?? entry.value.addedMs,
                   lastPlayedAtMs: entry.value.lastPlayedAtMs,
                 ),
             ]);
           }
         }
+        _pendingWorkUsageUpdates.remove(batch.id);
       }
+      // Retry the complete batch if either the preference write or native ack
+      // failed. Both database and interest imports are independently idempotent.
+      await _recordInterests(batchId: batch.id, contributions: interests);
+      await _recordVoiceActorInterests?.call(
+        batchId: batch.id,
+        contributions: voiceInterests,
+      );
+      await _recordCircleInterests?.call(
+        batchId: batch.id,
+        contributions: circleInterests,
+      );
+      await _acknowledgeUsage([batch.id]);
     }
     if (_needsReload) {
       await _reload();

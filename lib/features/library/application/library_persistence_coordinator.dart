@@ -96,6 +96,23 @@ final class LibraryPersistenceCoordinator {
     );
   }
 
+  void installCatalogSettings(LibraryPersistedState persisted) {
+    _service
+      ..groupOrder.clear()
+      ..groupOrder.addAll(persisted.groupOrder)
+      ..groupOrderSet.clear()
+      ..groupOrderSet.addAll(persisted.groupOrder)
+      ..replaceWatchedFolders(persisted.watchedFolders)
+      ..watchedLibraries.clear()
+      ..watchedLibraries.addAll(persisted.watchedLibraries)
+      ..libraryEntriesByLibrary = persisted.entriesByLibrary
+      ..excludedLibraryFolders.clear()
+      ..excludedLibraryFolders.addAll(persisted.folderExclusions)
+      ..excludedLibraryTracks.clear()
+      ..excludedLibraryTracks.addAll(persisted.trackExclusions)
+      ..invalidateExclusionMatchers();
+  }
+
   Future<LibraryPersistedState> load() async {
     final generation = ++_loadGeneration;
     final tracksFuture = _repository.loadStartupTracks();

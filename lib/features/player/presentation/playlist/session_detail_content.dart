@@ -892,6 +892,7 @@ class SessionDetailContentState extends ConsumerState<SessionDetailContent> {
     );
 
     return SessionDetailLayout(
+      isVideo: track?.isVideo == true,
       showCoverOverlays: widget.showCoverOverlays,
       isLandscape: widget.isLandscape,
       padding: resolvedDetailPadding,

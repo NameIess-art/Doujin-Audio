@@ -21,6 +21,32 @@ void main() {
     manuallySelectedFiles: 'selected',
   );
 
+  test(
+    'manual refresh discovers attachment changes without new audio',
+    () async {
+      final catalog = _AttachmentRefreshCatalog();
+      final coordinator = LibraryScanCoordinator(
+        scanner: _FakeScanner(
+          (_, _) async => LibraryScanOutcome(
+            code: LibraryScanOutcomeCode.refreshNoChanges,
+            source: 'refresh',
+          ),
+        ),
+      );
+      addTearDown(coordinator.dispose);
+      catalog.onDiskAttachments.add('new-booklet.pdf');
+
+      final result = await coordinator.refresh(
+        catalog: catalog,
+        labels: labels,
+      );
+
+      expect(result?.code, LibraryScanOutcomeCode.refreshNoChanges);
+      expect(catalog.prepareCalls, 1);
+      expect(catalog.indexedAttachments, contains('new-booklet.pdf'));
+    },
+  );
+
   test('refresh stores and returns the typed scan outcome', () async {
     LibraryScanLabels? receivedLabels;
     final scanner = _FakeScanner((_, actualLabels) async {
@@ -438,4 +464,23 @@ class _FakeCatalog implements LibraryCatalog {
 
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+class _AttachmentRefreshCatalog extends _PreparingCatalog {
+  _AttachmentRefreshCatalog() : super(Future<void>.value());
+
+  final onDiskAttachments = <String>{};
+  final indexedAttachments = <String>{};
+
+  @override
+  Future<void> prepareLibraryWorks({
+    bool refreshFiles = false,
+    bool Function()? isActive,
+  }) async {
+    await super.prepareLibraryWorks(
+      refreshFiles: refreshFiles,
+      isActive: isActive,
+    );
+    if (refreshFiles) indexedAttachments.addAll(onDiskAttachments);
+  }
 }

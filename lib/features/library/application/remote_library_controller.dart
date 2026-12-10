@@ -94,6 +94,7 @@ class RemoteLibraryController extends ChangeNotifier {
 
   final List<RemoteMediaSource> _sources = <RemoteMediaSource>[];
   Future<void> _sourceSaveTail = Future<void>.value();
+  final _sourcePinTails = <String, Future<void>>{};
   final Set<String> _pendingSourceRemovals = <String>{};
   List<RemoteMediaSource> _sourcesView = const <RemoteMediaSource>[];
   final Map<String, String> _secretsBySourceId = <String, String>{};
@@ -1406,16 +1407,54 @@ class RemoteLibraryController extends ChangeNotifier {
   }
 
   Future<void> toggleWorksPinned(String sourceId, List<String> workIds) async {
-    if (workIds.isEmpty) return;
+    final selectedIds = workIds.toSet();
+    if (selectedIds.isEmpty) return;
     await initialize();
-    final srcIdx = _sources.indexWhere((s) => s.id == sourceId);
-    if (srcIdx < 0) return;
-    final source = _sources[srcIdx];
+    final source = sourceById(sourceId);
+    if (_disposed || source == null) return;
+    final secret = _secretsBySourceId[sourceId];
+
+    RemoteMediaSource? currentSource() {
+      final latest = sourceById(sourceId);
+      if (_disposed ||
+          latest == null ||
+          latest.createdAtMs != source.createdAtMs ||
+          latest.type != source.type ||
+          latest.baseUrl != source.baseUrl ||
+          latest.username != source.username ||
+          latest.allowEdit != source.allowEdit ||
+          _secretsBySourceId[sourceId] != secret) {
+        return null;
+      }
+      return latest;
+    }
+
+    // LAN replies replace the full pin set, so requests for a source must
+    // finish in the same order they were issued.
+    final previous = _sourcePinTails[sourceId];
+    final finished = Completer<void>();
+    _sourcePinTails[sourceId] = finished.future;
+    try {
+      if (previous != null) await previous;
+      final current = currentSource();
+      if (current == null) return;
+      await _toggleWorksPinned(current, selectedIds, currentSource);
+    } finally {
+      if (identical(_sourcePinTails[sourceId], finished.future)) {
+        unawaited(_sourcePinTails.remove(sourceId));
+      }
+      finished.complete();
+    }
+  }
+
+  Future<void> _toggleWorksPinned(
+    RemoteMediaSource source,
+    Set<String> selectedIds,
+    RemoteMediaSource? Function() currentSource,
+  ) async {
+    final sourceId = source.id;
     final currentList = _worksBySourceId[sourceId] ?? const <RemoteLibraryWork>[];
-    final selectedWorks = currentList
-        .where((w) => workIds.contains(w.workId))
-        .toList(growable: false);
-    if (selectedWorks.isEmpty) return;
+    if (!currentList.any((work) => selectedIds.contains(work.workId))) return;
 
     Set<String> nextPinnedIds;
     if (source.isLan && source.allowEdit) {
@@ -1424,35 +1463,38 @@ class RemoteLibraryController extends ChangeNotifier {
         source,
         'POST',
         _resolveLanPath(baseUri, '/api/v1/works/pin'),
-        <String, Object?>{'workIds': workIds},
+        <String, Object?>{'workIds': selectedIds.toList(growable: false)},
       );
       nextPinnedIds = (json['pinnedWorkIds'] as List? ?? const [])
           .map((e) => e.toString())
           .toSet();
     } else {
       nextPinnedIds = source.pinnedWorkIds.toSet();
-      final allPinned = workIds.every(nextPinnedIds.contains);
+      final allPinned = selectedIds.every(nextPinnedIds.contains);
       if (allPinned) {
-        nextPinnedIds.removeAll(workIds);
+        nextPinnedIds.removeAll(selectedIds);
       } else {
-        nextPinnedIds.addAll(workIds);
+        nextPinnedIds.addAll(selectedIds);
       }
     }
 
-    _sources[srcIdx] = source.copyWith(
+    final latest = currentSource();
+    if (latest == null) return;
+    final sourceIndex = _sources.indexWhere((item) => item.id == sourceId);
+    _sources[sourceIndex] = latest.copyWith(
       pinnedWorkIds: nextPinnedIds.toList(growable: false),
     );
     _refreshSourcesView();
-    await _persistSources();
+    final persistence = _persistSources();
 
-    final latest = sourceById(sourceId);
-    if (_disposed || latest == null) return;
-    final pinned = latest.pinnedWorkIds.toSet();
     final updatedWorks = worksFor(sourceId)
-        .map((w) => w.copyWith(isPinned: pinned.contains(w.workId)))
+        .map((w) => w.copyWith(isPinned: nextPinnedIds.contains(w.workId)))
         .toList(growable: false);
     _worksBySourceId[sourceId] = updatedWorks;
-    await _saveCachedWorksToDisk(sourceId, updatedWorks);
+    await Future.wait([
+      persistence,
+      _saveCachedWorksToDisk(sourceId, updatedWorks),
+    ]);
     notifyListeners();
   }
 

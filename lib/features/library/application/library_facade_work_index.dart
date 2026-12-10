@@ -1,13 +1,83 @@
-part of 'library_facade.dart';
+import 'dart:async';
 
-extension LibraryPreparedWorks on LibraryFacade {
+import '../../../core/logging/app_log_service.dart';
+import '../../../core/media/audio_detail.dart';
+import '../../../core/media/music_track.dart';
+import '../../../core/platform/file_cache_platform_gateway.dart';
+import '../domain/audio_library_category.dart';
+import '../domain/library_node.dart';
+import '../domain/library_persistence_repository.dart';
+import '../domain/library_work_index.dart';
+import '../domain/library_work_index_store.dart';
+import 'audio_detail_cache_service.dart';
+import 'audio_detail_repository.dart';
+import 'cover_artwork_cache_service.dart';
+import 'library_prepared_projection.dart';
+import 'library_service.dart';
+import 'library_work_index_coordinator.dart';
+import 'library_work_preparation_service.dart';
+import 'work_text_service.dart';
+
+final class LibraryPreparedWorks {
+  LibraryPreparedWorks({
+    required LibraryWorkIndexStore? store,
+    required LibraryService service,
+    required bool Function() persistenceEnabled,
+    required this.detailCacheService,
+    required this.resolveDetail,
+    required this.databaseRepository,
+    required this.loadCards,
+    required this.waitForWrites,
+    required CoverArtworkCacheService? Function() coverArtwork,
+    required FileCachePlatformGateway fileCacheGateway,
+    required bool Function() pathMutationPending,
+    required this.progress,
+  }) : _workIndexStore = store,
+       _service = service,
+       _persistenceEnabled = persistenceEnabled,
+       _coverArtwork = coverArtwork,
+       _fileCacheGateway = fileCacheGateway,
+       _pathMutationPending = pathMutationPending;
+
+  final LibraryWorkIndexStore? _workIndexStore;
+  final LibraryService _service;
+  final bool Function() _persistenceEnabled;
+  final AudioDetailCacheService detailCacheService;
+  final AudioDetail? Function(AudioDetailTarget) resolveDetail;
+  final LibraryPersistenceRepository databaseRepository;
+  final Future<List<LibraryNode>> Function() loadCards;
+  final Future<void> Function() waitForWrites;
+  final CoverArtworkCacheService? Function() _coverArtwork;
+  final FileCachePlatformGateway _fileCacheGateway;
+  final bool Function() _pathMutationPending;
+  final void Function(String, int, int) progress;
+  bool _disposed = false;
+  int _preparations = 0;
+  bool get _preparingWorks => _preparations > 0;
+  LibraryWorkIndexCoordinator? _workIndex;
+  StreamSubscription<AudioDetailCacheChange>? _workDetailSubscription;
+  WorkTextService? _preparationTexts;
+  int _observedWorkStructure = -1;
+  final _preparedChanges = StreamController<int>.broadcast();
+  final _preparedContentChanges = StreamController<int>.broadcast();
+  StreamSubscription<int>? _workIndexSubscription;
+  StreamSubscription<int>? _workIndexContentSubscription;
+  List<LibraryWorkRecord>? _preparedNodeHeaders;
+  final Map<AudioDetailTarget, (LibraryWorkRecord, LibraryNode)>
+  _preparedNodesByTarget = {};
+  List<LibraryNode> _preparedNodes = const [];
+  Future<List<LibraryNode>>? _preparedTree;
+  int _preparedTreeRevision = -1;
+  AudioLibraryCategorySnapshot? _preparedCategory;
+  (int, int, int)? _preparedCategoryRevision;
+  Set<String>? _preparedCategoryPendingDetails;
+
   bool get supportsPreparedWorkIndex =>
       _workIndexStore != null &&
-      _persistenceCoordinator.enabled &&
-      _coverArtworkCacheService != null;
+      _persistenceEnabled() &&
+      _coverArtwork() != null;
   bool get hasPreparedWorkIndex =>
       _workIndex?.initialized == true && _workIndex!.usable;
-  int get preparedWorkRevision => _workIndex?.revision ?? 0;
   int get preparedWorkContentRevision => _workIndex?.contentRevision ?? 0;
   int get preparedWorkCount => _workIndex?.headers.length ?? 0;
   Object? get preparedWorkError => _workIndex?.error;
@@ -41,10 +111,10 @@ extension LibraryPreparedWorks on LibraryFacade {
     return _preparedNodes;
   }
 
-  AudioLibraryCategorySnapshot _preparedCategorySnapshot() {
+  AudioLibraryCategorySnapshot categorySnapshot() {
     final contentRev = preparedWorkContentRevision;
     final detailRev = detailCacheService.revision;
-    final revision = (contentRev, structureRevision, detailRev);
+    final revision = (contentRev, _service.structureRevision, detailRev);
     if (_preparedCategoryRevision != revision) {
       final previous = _preparedCategory;
       final prevRev = _preparedCategoryRevision;
@@ -52,7 +122,7 @@ extension LibraryPreparedWorks on LibraryFacade {
       if (previous != null &&
           prevRev != null &&
           prevRev.$1 == contentRev &&
-          prevRev.$2 == structureRevision &&
+          prevRev.$2 == _service.structureRevision &&
           pendingKeys != null) {
         if (pendingKeys.isEmpty) {
           _preparedCategoryRevision = revision;
@@ -86,20 +156,20 @@ extension LibraryPreparedWorks on LibraryFacade {
               path: work.target.targetPath,
               isFolder: work.target.isLibraryRootFolder,
               detail:
-                  resolvedAudioDetail(work.target) ??
+                  resolveDetail(work.target) ??
                   work.detail ??
                   AudioDetail.empty(work.target),
               tracks: [if (work.firstTrack != null) work.firstTrack!],
             ),
         ],
-        structureRevision: structureRevision,
+        structureRevision: _service.structureRevision,
         detailRevision: detailRev,
       );
     }
     return _preparedCategory!;
   }
 
-  Future<List<LibraryNode>> _loadPreparedTree() {
+  Future<List<LibraryNode>> loadTree() {
     final revision = preparedWorkContentRevision;
     if (_preparedTreeRevision == revision && _preparedTree != null) {
       return _preparedTree!;
@@ -120,7 +190,7 @@ extension LibraryPreparedWorks on LibraryFacade {
             trackTagsByPath: tagsByPath,
           );
           if (revision != preparedWorkContentRevision) {
-            return _loadPreparedTree();
+            return loadTree();
           }
           return tree;
         }().then(
@@ -193,15 +263,15 @@ extension LibraryPreparedWorks on LibraryFacade {
     return [for (final source in paths) ?tracks[source]];
   }
 
-  Future<void> _restoreWorkIndex() async {
+  Future<void> restore() async {
     if (!supportsPreparedWorkIndex) return;
     _workIndex ??= LibraryWorkIndexCoordinator(
       store: _workIndexStore!,
       details: detailCacheService,
-      loadCards: () async => (await ensureCardSnapshot()).tree,
+      loadCards: loadCards,
       currentWork: _currentWorkForPreparation,
       prepare: (work, detail, previous, refreshFiles, isCurrent) async {
-        final cover = _coverArtworkCacheService;
+        final cover = _coverArtwork();
         if (cover == null) {
           throw StateError(
             'Cover runtime must be configured before preparing the library.',
@@ -217,25 +287,16 @@ extension LibraryPreparedWorks on LibraryFacade {
         ).prepare(
           work: work,
           detail: detail,
-          sourceRoot: libraryRootForPath(work.path) ?? work.path,
+          sourceRoot: _service.libraryRootForPath(work.path) ?? work.path,
           previous: previous,
           refreshFiles: refreshFiles,
           isCurrent: isCurrent,
         );
       },
-      waitForWrites: () async {
-        await _catalogWrites.flushPendingBatches();
-        await _persistenceCoordinator.flush();
-        await detailCacheService.waitForPendingOperations();
-      },
+      waitForWrites: waitForWrites,
       catalogRevision: () => _service.structureRevision,
       inputFingerprint: LibraryWorkPreparationService.inputFingerprint,
-      progress: (title, processed, total) => setScanProgress(
-        currentFolder: title,
-        stage: FolderScanStage.preparingWorks,
-        processed: processed,
-        total: total,
-      ),
+      progress: progress,
     );
     _workDetailSubscription ??= detailCacheService.changes.listen((change) {
       if (change.targetKeys == null) {
@@ -243,13 +304,13 @@ extension LibraryPreparedWorks on LibraryFacade {
       } else {
         _preparedCategoryPendingDetails?.addAll(change.targetKeys!);
       }
-      if (state.isInitialized) {
+      if (_service.slice.state.isInitialized) {
         _workIndex?.detailChanged(
           change,
           scheduleRefresh:
               !_preparingWorks &&
               !_service.isScanning &&
-              _pathMutationCompletion == null,
+              !_pathMutationPending(),
         );
       }
     });
@@ -260,19 +321,19 @@ extension LibraryPreparedWorks on LibraryFacade {
     await _workIndex!.restore();
   }
 
-  void _markPreparedTrackChanged(MusicTrack track) {
+  void trackChanged(AudioDetailTarget target) {
     _workIndex?.trackChanged(
-      audioDetailTargetForTrack(track),
+      target,
       scheduleRefresh: !_preparingWorks && !_service.isScanning,
     );
   }
 
-  Future<void> _refreshPreparedCover(
-    String folderPath,
-    String coverPath,
-  ) async {
+  void updatePlaybackTime(AudioDetailTarget target, MusicTrack track) =>
+      _workIndex?.updatePlaybackTime(target, track);
+
+  Future<void> refreshCover(String folderPath, String coverPath) async {
     final index = _workIndex;
-    final artwork = _coverArtworkCacheService;
+    final artwork = _coverArtwork();
     if (index == null || artwork == null) return;
     await index.refreshSavedCover(
       AudioDetailTarget.libraryRootFolder(folderPath),
@@ -284,15 +345,17 @@ extension LibraryPreparedWorks on LibraryFacade {
 
   LibraryNode _currentWorkForPreparation(LibraryNode card) {
     if (card is TrackNode) {
-      return TrackNode(trackByPath(card.path) ?? card.track);
+      return TrackNode(_service.trackByPath(card.path) ?? card.track);
     }
     if (card is! FolderNode) return card;
     final originals = card.allTracks;
-    if (originals.every((track) => identical(trackByPath(track.path), track))) {
+    if (originals.every(
+      (track) => identical(_service.trackByPath(track.path), track),
+    )) {
       return card;
     }
     final tracks = [
-      for (final track in originals) trackByPath(track.path) ?? track,
+      for (final track in originals) _service.trackByPath(track.path) ?? track,
     ];
     return FolderNode(card.name, card.path)..cacheTreeMetrics(
       totalTrackCount: tracks.length,
@@ -302,7 +365,7 @@ extension LibraryPreparedWorks on LibraryFacade {
     );
   }
 
-  Future<void> _refreshPreparedWorks({
+  Future<void> refresh({
     bool refreshFiles = false,
     AudioDetailTarget? refreshTarget,
     int? previousCatalogRevision,
@@ -310,7 +373,7 @@ extension LibraryPreparedWorks on LibraryFacade {
   }) async {
     final index = _workIndex;
     if (index == null || _disposed) return;
-    _preparingWorks = true;
+    _preparations++;
     try {
       await index.refresh(
         refreshFiles: refreshFiles,
@@ -320,19 +383,16 @@ extension LibraryPreparedWorks on LibraryFacade {
       );
       _observedWorkStructure = _service.structureRevision;
     } finally {
-      _preparingWorks = false;
+      _preparations--;
     }
   }
 
-  Future<void> _refreshAfterRename(
+  Future<void> refreshAfterRename(
     AudioDetailTarget target,
     int revision,
   ) async {
     try {
-      await _refreshPreparedWorks(
-        refreshTarget: target,
-        previousCatalogRevision: revision,
-      );
+      await refresh(refreshTarget: target, previousCatalogRevision: revision);
     } catch (error, stackTrace) {
       // The source and authoritative catalog already moved. Use the catalog
       // until the derived index can be rebuilt, without failing the rename.
@@ -349,7 +409,7 @@ extension LibraryPreparedWorks on LibraryFacade {
     }
   }
 
-  void _scheduleInitialWorkPreparation() {
+  void scheduleInitial(Future<void> Function() prepare) {
     if (_workIndex == null) return;
     final generation = _service.libraryDerivedGeneration;
     unawaited(
@@ -358,7 +418,7 @@ extension LibraryPreparedWorks on LibraryFacade {
           return;
         }
         try {
-          await prepareLibraryWorks();
+          await prepare();
         } on AudioDetailOperationCancelled {
           // A new catalog operation took over the scan.
         } catch (error, stackTrace) {
@@ -370,5 +430,47 @@ extension LibraryPreparedWorks on LibraryFacade {
         }
       }),
     );
+  }
+
+  bool get isRestored => _workIndex != null;
+
+  Future<void> whilePreparing(Future<void> Function() prepare) async {
+    _preparations++;
+    try {
+      await prepare();
+    } finally {
+      _preparations--;
+    }
+  }
+
+  void catalogChanged({
+    required bool wasInitialized,
+    required bool wasScanning,
+  }) {
+    if (!_disposed &&
+        wasInitialized &&
+        !wasScanning &&
+        !_preparingWorks &&
+        !_pathMutationPending() &&
+        !_service.isScanning &&
+        _observedWorkStructure != _service.structureRevision) {
+      _observedWorkStructure = _service.structureRevision;
+      _workIndex?.schedule();
+    }
+  }
+
+  Future<void> reset() async => _workIndex?.reset();
+  Future<void> flush() async => _workIndex?.flush();
+
+  Future<void> dispose() async {
+    _disposed = true;
+    await _workDetailSubscription?.cancel();
+    await _workIndex?.dispose();
+    await _workIndexSubscription?.cancel();
+    await _workIndexContentSubscription?.cancel();
+    // Offstage consumers can pause UI streams through shutdown.
+    unawaited(_preparedChanges.close());
+    unawaited(_preparedContentChanges.close());
+    await _preparationTexts?.dispose();
   }
 }

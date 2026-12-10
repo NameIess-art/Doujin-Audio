@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:crypto/crypto.dart';
 import 'package:doujin_audio/features/player/application/playback_subtitle_service.dart';
 import 'package:doujin_audio/features/player/application/subtitle_generation.dart';
 import 'package:doujin_audio/core/media/music_track.dart';
@@ -283,41 +284,63 @@ void main() {
   }
 
   for (final failWrite in [false, true]) {
-    test('SAF edits target the original URI (failure: $failWrite)', () async {
+    test('SAF edits follow the committed URI (failure: $failWrite)', () async {
       const audioPath = 'content://provider/audio.mp3';
+      const otherAudioPath = 'content://provider/other.mp3';
       final gateway = _EditableSubtitleGateway()..failWrite = failWrite;
       final service = PlaybackSubtitleService(
         trackResolver: (_) => null,
         fileCacheGateway: gateway,
       );
-      final loaded = await service.load(audioPath);
+      addTearDown(service.dispose);
+      final selected = await service.selectSubtitleFile(
+        audioPath,
+        gateway.currentUri,
+      );
+      await service.selectSubtitleFile(otherAudioPath, gateway.currentUri);
+      final originalRevision = sha256
+          .convert(utf8.encode(gateway.content))
+          .toString();
       if (failWrite) {
         await expectLater(
           service.saveEditedSubtitle(audioPath, editedCues),
-          throwsStateError,
+          throwsA(isA<PlatformException>()),
         );
-        expect(service.trackSync(audioPath), same(loaded));
+        expect(service.trackSync(audioPath), same(selected));
         expect(gateway.content, contains('Original'));
       } else {
+        gateway.blockCommittedReads = true;
         final edited = await service.saveEditedSubtitle(audioPath, editedCues);
-        expect(edited.sourcePath, _EditableSubtitleGateway.subtitleUri);
+        expect(edited.sourcePath, _EditableSubtitleGateway.committedUri);
+        expect(service.customPathFor(audioPath), edited.sourcePath);
+        expect(service.customPathFor(otherAudioPath), edited.sourcePath);
         expect(edited.cues.single.text, editedCues.single.text);
+        gateway.blockCommittedReads = false;
         final restarted = PlaybackSubtitleService(
           trackResolver: (_) => null,
           fileCacheGateway: gateway,
         );
+        addTearDown(restarted.dispose);
         expect(
           (await restarted.load(audioPath))?.cues.single.text,
           editedCues.single.text,
         );
+        expect(
+          (await restarted.load(otherAudioPath))?.cues.single.text,
+          editedCues.single.text,
+        );
+        expect(restarted.customPathFor(otherAudioPath), edited.sourcePath);
+        expect(gateway.writtenPath, _EditableSubtitleGateway.subtitleUri);
+        expect(gateway.expectedRevision, originalRevision);
         await service.saveEditedSubtitle(audioPath, const []);
+        expect(gateway.writtenPath, _EditableSubtitleGateway.committedUri);
         final afterClear = PlaybackSubtitleService(
           trackResolver: (_) => null,
           fileCacheGateway: gateway,
         );
+        addTearDown(afterClear.dispose);
         expect((await afterClear.load(audioPath))?.cues, isEmpty);
       }
-      expect(gateway.writtenPath, _EditableSubtitleGateway.subtitleUri);
     });
   }
 
@@ -536,29 +559,48 @@ void main() {
 
 class _EditableSubtitleGateway extends FileCachePlatformGateway {
   static const subtitleUri = 'content://provider/document/1234';
+  static const committedUri = 'content://provider/document/5678';
+  String currentUri = subtitleUri;
   String content = '1\n00:00:01,000 --> 00:00:03,000\nOriginal\n';
   bool failWrite = false;
+  bool blockCommittedReads = false;
   String? writtenPath;
+  String? expectedRevision;
 
   @override
   Future<Map<String, Object?>?> resolveTrackSubtitle({
     required String path,
     String? groupKey,
-  }) async => {'sourcePath': subtitleUri, 'extension': '.srt', 'text': content};
+  }) async => {'sourcePath': currentUri, 'extension': '.srt', 'text': content};
 
   @override
-  Future<Uint8List?> readDocumentBytes(String filePath) async =>
-      filePath == subtitleUri ? Uint8List.fromList(utf8.encode(content)) : null;
+  Future<List<({String sourcePath, String name})>> listTrackSubtitles({
+    required String trackPath,
+    String? groupKey,
+  }) async => [(sourcePath: currentUri, name: 'subtitle.srt')];
 
   @override
-  Future<bool> writeTrackSubtitle({
+  Future<Uint8List?> readDocumentBytes(String filePath) async {
+    if (filePath != currentUri ||
+        (filePath == committedUri && blockCommittedReads)) {
+      return null;
+    }
+    return Uint8List.fromList(utf8.encode(content));
+  }
+
+  @override
+  Future<String> writeTrackSubtitle({
+    required String trackPath,
+    String? groupKey,
     required String path,
     required Uint8List bytes,
+    required String expectedRevision,
   }) async {
     writtenPath = path;
-    if (failWrite) return false;
+    this.expectedRevision = expectedRevision;
+    if (failWrite) throw PlatformException(code: 'subtitle_write_failed');
     content = utf8.decode(bytes);
-    return true;
+    return currentUri = committedUri;
   }
 }
 
@@ -593,12 +635,15 @@ class _RecordingSubtitleGateway extends FileCachePlatformGateway {
   Future<Uint8List?> readDocumentBytes(String path) async => bytes;
 
   @override
-  Future<bool> writeTrackSubtitle({
+  Future<String> writeTrackSubtitle({
+    required String trackPath,
+    String? groupKey,
     required String path,
     required Uint8List bytes,
+    required String expectedRevision,
   }) async {
     writtenPath = path;
     this.bytes = bytes;
-    return true;
+    return path;
   }
 }

@@ -116,6 +116,7 @@ class PlaybackSubtitleService extends ChangeNotifier {
         job.status == SubtitleGenerationStatus.running &&
         job.kind == kind;
   }
+
   bool get canRetryGeneration {
     final job = _generationJob;
     return _retryLastGeneration != null &&
@@ -128,6 +129,7 @@ class PlaybackSubtitleService extends ChangeNotifier {
     if (!canRetryGeneration) return false;
     return _retryLastGeneration!.call();
   }
+
   bool canEditSubtitle(String trackPath) =>
       _trackResolver(trackPath)?.isRemoteMedia != true;
 
@@ -371,6 +373,7 @@ class PlaybackSubtitleService extends ChangeNotifier {
   final Map<String, Duration> _offsets = <String, Duration>{};
   final Map<String, String> _offsetRawPaths = <String, String>{};
   final Map<String, String> _customPaths = <String, String>{};
+  final Set<String> _editingDocumentPaths = <String>{};
   final Map<String, String> _customRawPaths = <String, String>{};
   final Map<String, int> _trackRevisions = <String, int>{};
   int _generation = 0;
@@ -919,6 +922,8 @@ class PlaybackSubtitleService extends ChangeNotifier {
     }
     if (current == null) throw StateError('No subtitle file to edit');
     final originalTrack = source ?? current;
+    final key = _trackKey(trackPath);
+    final selectedPath = _customPaths[key];
     _validateCues(
       trackPath,
       cues,
@@ -974,28 +979,66 @@ class PlaybackSubtitleService extends ChangeNotifier {
       originalTrack.cues,
       editedCues,
     );
-    if (cues.isNotEmpty) {
-      final parsed = await parseSubtitleTrackFromRaw(
-        sourcePath: sourcePath,
-        raw: content,
-        extension: path.extension(sourcePath),
-      );
-      if (parsed == null || parsed.cues.length != cues.length) {
-        throw StateError('Edited cues cannot be stored in the subtitle format');
+    final editedBytes = Uint8List.fromList(utf8.encode(content));
+    final parsed = await _parseSubtitleBytes(
+      sourcePath: sourcePath,
+      bytes: editedBytes,
+      extension: path.extension(sourcePath),
+      allowEmpty: true,
+    );
+    if (parsed == null || parsed.cues.length != cues.length) {
+      throw StateError('Edited cues cannot be stored in the subtitle format');
+    }
+    if (isContent) {
+      if (_customPaths[key] != selectedPath ||
+          !_editingDocumentPaths.add(sourcePath)) {
+        throw const SubtitleSourceChanged();
+      }
+      try {
+        final savedPath = await _fileCacheGateway.writeTrackSubtitle(
+          trackPath: trackPath,
+          groupKey: _trackResolver(trackPath)?.groupKey,
+          path: sourcePath,
+          bytes: editedBytes,
+          expectedRevision: sha256.convert(bytes).toString(),
+        );
+        final selectionChanged = _customPaths[key] != selectedPath;
+        var bindingsChanged = false;
+        if (savedPath != sourcePath) {
+          _customPaths.updateAll((_, value) {
+            if (value != sourcePath) return value;
+            bindingsChanged = true;
+            return savedPath;
+          });
+        }
+        if (bindingsChanged) await _persistCustomPaths();
+        // The native transaction already validated the committed bytes. A
+        // separate provider read may fail even though the edit was committed.
+        final saved = SubtitleTrack(
+          sourcePath: savedPath,
+          cues: parsed.cues,
+          sourceRevision: parsed.sourceRevision,
+        );
+        final expectedPath = selectedPath == sourcePath
+            ? savedPath
+            : selectedPath;
+        if (selectionChanged || _customPaths[key] != expectedPath) {
+          if (bindingsChanged) _notifyIfActive();
+          return saved.withOffset(getOffset(trackPath));
+        }
+        return _applySubtitle(trackPath, saved, availabilityChanged: false);
+      } on PlatformException catch (error) {
+        if (error.code == 'subtitle_source_changed') {
+          throw const SubtitleSourceChanged();
+        }
+        rethrow;
+      } finally {
+        _editingDocumentPaths.remove(sourcePath);
       }
     }
     final latestBytes = await _fileCacheGateway.readDocumentBytes(sourcePath);
     if (!listEquals(bytes, latestBytes)) throw const SubtitleSourceChanged();
-    if (isContent) {
-      final saved = await _fileCacheGateway.writeTrackSubtitle(
-        path: sourcePath,
-        bytes: Uint8List.fromList(utf8.encode(content)),
-      );
-      if (!saved) throw StateError('Failed to write subtitle file');
-    } else {
-      final file = File(sourcePath);
-      await _writeSubtitleContent(file, content);
-    }
+    await _writeSubtitleContent(File(sourcePath), content);
     final savedFromFile = await _loadFromFile(sourcePath);
     if (savedFromFile == null) {
       throw StateError('Edited subtitle file could not be read');
@@ -1365,7 +1408,9 @@ class PlaybackSubtitleService extends ChangeNotifier {
 
   Future<void> _persistOffsets() async {
     final list = _offsets.entries
-        .map((e) => '${_offsetRawPaths[e.key] ?? e.key}|${e.value.inMilliseconds}')
+        .map(
+          (e) => '${_offsetRawPaths[e.key] ?? e.key}|${e.value.inMilliseconds}',
+        )
         .toList(growable: false);
     await AppPreferences.setStringList('subtitle_track_offsets', list);
   }
@@ -1722,7 +1767,9 @@ class PlaybackSubtitleService extends ChangeNotifier {
     final customPath = _customPaths[key];
     if (customPath != null) {
       loaded = await _loadFromFile(customPath);
-      if (loaded == null && _customPaths[key] == customPath) {
+      if (loaded == null &&
+          !_editingDocumentPaths.contains(customPath) &&
+          _customPaths[key] == customPath) {
         _customPaths.remove(key);
         _customRawPaths.remove(key);
         onMissingCustomPath();

@@ -78,9 +78,7 @@ class PlaybackTimerAlarmSchedulerTest {
         val execution = ReflectionHelpers.callInstanceMethod<NativePlaybackTimerExecution>(service, "getTimerExecution")
         execution.arm(listOf("A"), state.generation)
         try {
-            ReflectionHelpers.callInstanceMethod<Unit>(service, "handleIsPlayingChanged",
-                ClassParameter.from(String::class.java, "A"),
-                ClassParameter.from(Boolean::class.javaPrimitiveType!!, true))
+            service.sessionEvents.onIsPlayingChanged("A", true)
             assertEquals(listOf("A"), NativePlaybackStateStore.loadPausedSessionIds(context))
             assertEquals(listOf("A"), NativePlaybackStateStore.loadTimerRuntimeState(context)!!.pausedSessionIds)
 
@@ -118,11 +116,10 @@ class PlaybackTimerAlarmSchedulerTest {
             execution.arm(state.pausedSessionIds, state.generation)
             try {
                 if (failureIsLast) execution.onTrackEnded("B", state.generation)
-                ReflectionHelpers.callInstanceMethod<Unit>(service, "handlePlayerError",
-                    ClassParameter.from(String::class.java, "A"),
-                    ClassParameter.from(PlaybackException::class.java, PlaybackException(
-                        "Failed audio processor", null, PlaybackException.ERROR_CODE_FAILED_RUNTIME_CHECK
-                    )))
+                service.sessionEvents.onPlayerError(
+                    "A",
+                    PlaybackException("Failed audio processor", null, PlaybackException.ERROR_CODE_FAILED_RUNTIME_CHECK)
+                )
                 assertTrue(PlaybackTimerAlarmScheduler.awaitPendingForTest())
                 assertNull(execution.generationFor("A"))
                 assertEquals(listOf("B"), NativePlaybackStateStore.loadPausedSessionIds(context))

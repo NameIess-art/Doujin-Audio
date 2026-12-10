@@ -9,7 +9,7 @@ import 'work_detail_header.dart';
 import 'dart:async';
 import 'dart:math' as math;
 import '../application/library_facade.dart'
-    show AudioDetailRenameException, LibraryFacade, LibraryPreparedWorks;
+    show AudioDetailRenameException, LibraryFacade;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';

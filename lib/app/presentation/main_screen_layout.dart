@@ -662,6 +662,11 @@ class _MobileBottomBarGeometry {
     _indicatorRects[index] = rect;
     return rect;
   }
+
+  /// Indicator bounds relative to the destination cell, so tap ink matches
+  /// the selected highlight instead of filling the full-height hit target.
+  Rect inkRect(int index) =>
+      indicatorRect(index).shift(-destinationRect(index).topLeft);
 }
 
 class _MobileBottomBarContent extends StatefulWidget {
@@ -824,6 +829,7 @@ class _MobileBottomBarContentState extends State<_MobileBottomBarContent> {
                   onTap: widget.isPlaybackExpanded && selected
                       ? widget.onCurrentTap
                       : () => widget.onSwitchPage(index),
+                  inkRect: () => _geometry().inkRect(index),
                   child: CustomSingleChildLayout(
                     delegate: _DestinationIconOffsetDelegate(
                       index: index,

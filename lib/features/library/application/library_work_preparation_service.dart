@@ -199,27 +199,27 @@ final class LibraryWorkPreparationService {
     String? thumbnail,
     int generation,
   ) {
-    final added =
-        tracks
-            .map((track) => track.scannedAt?.millisecondsSinceEpoch)
-            .whereType<int>()
-            .toList()
-          ..sort();
-    final played =
-        tracks
-            .map((track) => track.lastPlayedAt?.millisecondsSinceEpoch)
-            .whereType<int>()
-            .toList()
-          ..sort();
+    int? addedAtMs;
+    int? lastPlayedAtMs;
+    var durationMs = 0;
+    for (final track in tracks) {
+      final scanned = track.scannedAt?.millisecondsSinceEpoch;
+      final played = track.lastPlayedAt?.millisecondsSinceEpoch;
+      if (scanned != null && (addedAtMs == null || scanned < addedAtMs)) {
+        addedAtMs = scanned;
+      }
+      if (played != null &&
+          (lastPlayedAtMs == null || played > lastPlayedAtMs)) {
+        lastPlayedAtMs = played;
+      }
+      durationMs += track.duration.inMilliseconds;
+    }
     return LibraryWorkRecord(
       target: detail.target,
       sourceRoot: sourceRoot,
       title: work.name,
       trackCount: tracks.length,
-      durationMs: tracks.fold(
-        0,
-        (value, track) => value + track.duration.inMilliseconds,
-      ),
+      durationMs: durationMs,
       hasSubtitle: hasSubtitle,
       sourceFingerprint: fingerprint,
       coverPath: cover,
@@ -228,8 +228,8 @@ final class LibraryWorkPreparationService {
       generation: generation,
       detail: detail,
       firstTrack: tracks.firstOrNull,
-      addedAtMs: added.firstOrNull,
-      lastPlayedAtMs: played.lastOrNull,
+      addedAtMs: addedAtMs,
+      lastPlayedAtMs: lastPlayedAtMs,
     );
   }
 

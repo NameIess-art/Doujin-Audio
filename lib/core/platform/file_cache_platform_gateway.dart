@@ -836,17 +836,33 @@ class FileCachePlatformGateway {
     return result.valueOrNull;
   }
 
-  Future<bool> writeTrackSubtitle({
+  Future<String> writeTrackSubtitle({
+    required String trackPath,
+    String? groupKey,
     required String path,
     required Uint8List bytes,
+    required String expectedRevision,
   }) async {
-    if (!_isAndroid()) return false;
-    final result = await _client.invoke<bool>(
+    if (!_isAndroid()) throw UnsupportedError('SAF requires Android');
+    final result = await _client.invoke<String>(
       FileCacheMethod.writeTrackSubtitle,
-      arguments: <String, Object?>{'path': path, 'bytes': bytes},
-      decode: (value) => value as bool,
+      arguments: <String, Object?>{
+        'trackPath': trackPath,
+        'groupKey': ?groupKey,
+        'path': path,
+        'bytes': bytes,
+        'expectedRevision': expectedRevision,
+      },
+      decode: (value) => value as String,
     );
-    return result.valueOrNull ?? false;
+    if (result is NativeFailure<String>) {
+      throw PlatformException(
+        code: result.code,
+        message: result.message,
+        details: result.details,
+      );
+    }
+    return result.valueOrNull!;
   }
 
   Future<Set<String>> checkTrackSubtitles(

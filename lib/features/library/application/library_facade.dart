@@ -2,7 +2,6 @@ import 'dart:async';
 import 'dart:collection';
 
 import '../../../core/app_language.dart';
-import '../../../core/logging/app_log_service.dart';
 import '../../../core/media/audio_detail.dart';
 import '../../../core/media/dlsite_metadata.dart';
 import '../../../core/media/music_track.dart';
@@ -27,16 +26,13 @@ import 'library_metadata_source.dart';
 import 'library_mutation_coordinator.dart';
 import 'library_persistence_coordinator.dart';
 import 'library_service.dart';
+import 'library_facade_work_index.dart';
 import '../domain/audio_library_category.dart';
 import '../domain/audio_detail_store.dart';
 import '../domain/library_node.dart';
 import '../domain/library_entry.dart';
 import '../domain/library_persistence_repository.dart';
 import 'library_state_models.dart';
-import 'library_work_index_coordinator.dart';
-import 'library_work_preparation_service.dart';
-import 'work_text_service.dart';
-import 'library_prepared_projection.dart';
 import '../domain/library_work_index.dart';
 import '../domain/library_work_index_store.dart';
 
@@ -45,8 +41,6 @@ export 'library_mutation_coordinator.dart'
         AudioDetailRenameException,
         AudioDetailRenameResult,
         LibraryRemovalKind;
-
-part 'library_facade_work_index.dart';
 
 /// Coordinates library services while mutable state stays in [LibraryService].
 final class LibraryFacade
@@ -165,7 +159,7 @@ final class LibraryFacade
         coverArtwork: () => coverArtworkCacheService,
         syncState: _syncStateSlice,
         notifyCoverChanged: () => _coverChangeHandler?.call(),
-        onCoverSaved: _refreshPreparedCover,
+        onCoverSaved: _preparedWorks.refreshCover,
       );
   late final LibraryMutationCoordinator _mutationCoordinator =
       LibraryMutationCoordinator(
@@ -183,24 +177,25 @@ final class LibraryFacade
   CoverArtworkCacheService? _coverArtworkCacheService;
   bool _disposed = false;
   Future<void>? _loadFuture;
-  LibraryWorkIndexCoordinator? _workIndex;
-  StreamSubscription<AudioDetailCacheChange>? _workDetailSubscription;
-  WorkTextService? _preparationTexts;
-  int _observedWorkStructure = -1;
-  bool _preparingWorks = false;
-  final _preparedChanges = StreamController<int>.broadcast();
-  final _preparedContentChanges = StreamController<int>.broadcast();
-  StreamSubscription<int>? _workIndexSubscription;
-  StreamSubscription<int>? _workIndexContentSubscription;
-  List<LibraryWorkRecord>? _preparedNodeHeaders;
-  final Map<AudioDetailTarget, (LibraryWorkRecord, LibraryNode)>
-  _preparedNodesByTarget = {};
-  List<LibraryNode> _preparedNodes = const [];
-  Future<List<LibraryNode>>? _preparedTree;
-  int _preparedTreeRevision = -1;
-  AudioLibraryCategorySnapshot? _preparedCategory;
-  (int, int, int)? _preparedCategoryRevision;
-  Set<String>? _preparedCategoryPendingDetails;
+  late final _preparedWorks = LibraryPreparedWorks(
+    store: _workIndexStore,
+    service: _service,
+    persistenceEnabled: () => _persistenceCoordinator.enabled,
+    detailCacheService: detailCacheService,
+    resolveDetail: resolvedAudioDetail,
+    databaseRepository: databaseRepository,
+    loadCards: () async => (await ensureCardSnapshot()).tree,
+    waitForWrites: _flushCatalogWrites,
+    coverArtwork: () => _coverArtworkCacheService,
+    fileCacheGateway: _fileCacheGateway,
+    pathMutationPending: () => _pathMutationCompletion != null,
+    progress: (title, processed, total) => setScanProgress(
+      currentFolder: title,
+      stage: FolderScanStage.preparingWorks,
+      processed: processed,
+      total: total,
+    ),
+  );
   int _scanOperationGeneration = 0;
   Completer<void>? _scanCompletion;
   Completer<void>? _pathMutationCompletion;
@@ -245,8 +240,7 @@ final class LibraryFacade
   @override
   int get contentRevision => _service.contentRevision;
 
-  int _playbackTimeRevision = 0;
-  int get playbackTimeRevision => _playbackTimeRevision;
+  int get playbackTimeRevision => _catalogWrites.playbackTimeRevision;
   @override
   int get coverGeneration => coverArtworkCacheService.generation;
   int get scanRevision => _service.scanGenerationSeed;
@@ -274,7 +268,7 @@ final class LibraryFacade
   @override
   int get scanFailureCount => _service.scanFailureCount;
   AudioLibraryCategorySnapshot? get categorySnapshot => hasPreparedWorkIndex
-      ? _preparedCategorySnapshot()
+      ? _preparedWorks.categorySnapshot()
       : snapshotCacheService.categorySnapshotSync;
 
   Future<List<AudioDetail>?> loadAudioDetailsByListenStatus(
@@ -305,36 +299,22 @@ final class LibraryFacade
     final generation = ++_service.libraryDerivedGeneration;
     final (persisted, _) = await (
       _persistenceCoordinator.load(),
-      _restoreWorkIndex(),
+      _preparedWorks.restore(),
     ).wait;
     if (_disposed || generation != _service.libraryDerivedGeneration) return;
 
-    _service
-      ..groupOrder.clear()
-      ..groupOrder.addAll(persisted.groupOrder)
-      ..groupOrderSet.clear()
-      ..groupOrderSet.addAll(persisted.groupOrder)
-      ..replaceWatchedFolders(persisted.watchedFolders)
-      ..watchedLibraries.clear()
-      ..watchedLibraries.addAll(persisted.watchedLibraries)
-      ..libraryEntriesByLibrary = persisted.entriesByLibrary
-      ..excludedLibraryFolders.clear()
-      ..excludedLibraryFolders.addAll(persisted.folderExclusions)
-      ..excludedLibraryTracks.clear()
-      ..excludedLibraryTracks.addAll(persisted.trackExclusions)
-      ..invalidateExclusionMatchers();
-
+    _persistenceCoordinator.installCatalogSettings(persisted);
     _catalogWrites.applyDerivedSnapshot(persisted.derived);
     // Startup caches shallow cards; nested trees stay lazy until requested.
     _syncStateSlice(isInitialized: true);
-    _scheduleInitialWorkPreparation();
+    _preparedWorks.scheduleInitial(prepareLibraryWorks);
   }
 
   Future<void> prepareForPersistedStateReset() async {
     _metadataCoordinator.prepareForReset();
     cancelScan();
     await waitForScanAvailability();
-    await _workIndex?.reset();
+    await _preparedWorks.reset();
     await _startupMaintenanceCoordinator.cancelAndWait();
     await _catalogWrites.flushPendingBatches();
     await _persistenceCoordinator.prepareForReset();
@@ -343,10 +323,14 @@ final class LibraryFacade
 
   Future<void> flushPendingPersistence() async {
     await _pathMutationCompletion?.future;
+    await _flushCatalogWrites();
+    await _preparedWorks.flush();
+  }
+
+  Future<void> _flushCatalogWrites() async {
     await _catalogWrites.flushPendingBatches();
     await _persistenceCoordinator.flush();
     await detailCacheService.waitForPendingOperations();
-    await _workIndex?.flush();
   }
 
   Future<void> resetPersistedState() async {
@@ -354,26 +338,6 @@ final class LibraryFacade
     await prepareForPersistedStateReset();
     cancelPendingScanProgressNotification();
     _catalogWrites.resetPersistedState();
-    _service
-      ..library.clear()
-      ..libraryByPath.clear()
-      ..libraryIndexByPath.clear()
-      ..tracksByGroup.clear()
-      ..groupOrder.clear()
-      ..groupOrderSet.clear()
-      ..replaceWatchedFolders(const [])
-      ..watchedLibraries.clear()
-      ..excludedLibraryFolders.clear()
-      ..excludedLibraryTracks.clear()
-      ..invalidateExclusionMatchers()
-      ..libraryEntriesByLibrary.clear()
-      ..isScanning = false
-      ..isBackgroundScanning = false
-      ..scanCurrentFolder = ''
-      ..scanFoundCount = 0
-      ..scanDuplicateCount = 0
-      ..scanFailureCount = 0
-      ..markStructureChanged();
     snapshotCacheService.clear();
     _coverArtworkCacheService?.invalidateAll();
     detailCacheService.resume();
@@ -390,7 +354,7 @@ final class LibraryFacade
   }
 
   Future<List<LibraryNode>> loadLibraryTree() async {
-    if (hasPreparedWorkIndex) return _loadPreparedTree();
+    if (hasPreparedWorkIndex) return _preparedWorks.loadTree();
     final snapshot = await snapshotCacheService.treeSnapshot(
       onCommitted: _syncStateSlice,
     );
@@ -411,7 +375,7 @@ final class LibraryFacade
     bool Function()? isActive,
   }) async {
     if (hasPreparedWorkIndex) {
-      final snapshot = _preparedCategorySnapshot();
+      final snapshot = _preparedWorks.categorySnapshot();
       onCommitted?.call();
       return snapshot;
     }
@@ -495,6 +459,37 @@ final class LibraryFacade
     waitForIdle: () => _waitForContinuousUiIdle(Duration.zero, () => _disposed),
   );
 
+  bool get supportsPreparedWorkIndex =>
+      _preparedWorks.supportsPreparedWorkIndex;
+  bool get hasPreparedWorkIndex => _preparedWorks.hasPreparedWorkIndex;
+  int get preparedWorkContentRevision =>
+      _preparedWorks.preparedWorkContentRevision;
+  int get preparedWorkCount => _preparedWorks.preparedWorkCount;
+  Object? get preparedWorkError => _preparedWorks.preparedWorkError;
+  Stream<int> get preparedWorkChanges => _preparedWorks.preparedWorkChanges;
+  Stream<int> get preparedWorkContentChanges =>
+      _preparedWorks.preparedWorkContentChanges;
+  List<LibraryWorkRecord> get preparedWorkHeaders =>
+      _preparedWorks.preparedWorkHeaders;
+  List<LibraryNode> get preparedWorkNodes => _preparedWorks.preparedWorkNodes;
+  LibraryWorkRecord? resolvedPreparedWork(AudioDetailTarget target) =>
+      _preparedWorks.resolvedPreparedWork(target);
+  Future<List<LibraryWorkRecord>> loadPreparedWorkCards({
+    int offset = 0,
+    int? limit,
+  }) => _preparedWorks.loadPreparedWorkCards(offset: offset, limit: limit);
+  Future<LibraryWorkRecord?> loadPreparedWork(
+    AudioDetailTarget target, {
+    bool includeEntries = true,
+  }) => _preparedWorks.loadPreparedWork(target, includeEntries: includeEntries);
+  Future<List<LibraryWorkEntry>> loadPreparedWorkDirectory(
+    AudioDetailTarget target, {
+    String parentPath = '',
+  }) =>
+      _preparedWorks.loadPreparedWorkDirectory(target, parentPath: parentPath);
+  Future<List<MusicTrack>> loadPreparedWorkTracks(AudioDetailTarget target) =>
+      _preparedWorks.loadPreparedWorkTracks(target);
+
   @override
   bool get preparesLibraryWorks => supportsPreparedWorkIndex;
 
@@ -503,7 +498,7 @@ final class LibraryFacade
     bool refreshFiles = false,
     bool Function()? isActive,
   }) async {
-    if (_workIndex == null || _coverArtworkCacheService == null) return;
+    if (!_preparedWorks.isRestored || _coverArtworkCacheService == null) return;
     await _startupMaintenanceCoordinator.cancelAndWait();
     await scanIdle;
     if (_disposed || !(isActive?.call() ?? true)) return;
@@ -513,19 +508,19 @@ final class LibraryFacade
     }
     bool current() =>
         isScanGenerationActive(generation) && (isActive?.call() ?? true);
-    _preparingWorks = true;
     try {
-      setScanProgress(stage: FolderScanStage.preparingWorks);
-      await _metadataCoordinator.backfillMissingDurations(
-        waitForIdle: () async => current(),
-      );
-      if (!current()) throw const AudioDetailOperationCancelled();
-      await _refreshPreparedWorks(
-        refreshFiles: refreshFiles,
-        isActive: current,
-      );
+      await _preparedWorks.whilePreparing(() async {
+        setScanProgress(stage: FolderScanStage.preparingWorks);
+        await _metadataCoordinator.backfillMissingDurations(
+          waitForIdle: () async => current(),
+        );
+        if (!current()) throw const AudioDetailOperationCancelled();
+        await _preparedWorks.refresh(
+          refreshFiles: refreshFiles,
+          isActive: current,
+        );
+      });
     } finally {
-      _preparingWorks = false;
       finishScan(generation);
     }
   }
@@ -584,9 +579,9 @@ final class LibraryFacade
       lastPlayedPosition: position,
       lastPlayedAt: updatePlayedAt ? now : track.lastPlayedAt,
     );
-    _replaceTrackInIndexes(updated);
+    _catalogWrites.replaceTrackInIndexes(updated);
     if (updatePlayedAt) {
-      _workIndex?.updatePlaybackTime(
+      _preparedWorks.updatePlaybackTime(
         audioDetailTargetForTrack(updated),
         updated,
       );
@@ -600,9 +595,12 @@ final class LibraryFacade
     if (_disposed || loaded.isEmpty) return;
     for (final track in loaded.values) {
       if (_service.libraryByPath.containsKey(track.path)) {
-        _replaceTrackInIndexes(track);
-        _workIndex?.updatePlaybackTime(audioDetailTargetForTrack(track), track);
-        _markPreparedTrackChanged(track);
+        _catalogWrites.replaceTrackInIndexes(track);
+        _preparedWorks.updatePlaybackTime(
+          audioDetailTargetForTrack(track),
+          track,
+        );
+        _preparedWorks.trackChanged(audioDetailTargetForTrack(track));
       }
     }
     snapshotCacheService.clear();
@@ -762,91 +760,22 @@ final class LibraryFacade
   ) {
     if (!snapshot.authoritative) return const <String>{};
     final root = PathMatcher.normalize(libraryPath);
-    const organizer = LibraryService.organizer;
-    final liveFolders = LibraryService.createPathSet();
-    final visitedParents = LibraryService.createPathSet();
-    void addFolderAndAncestors(String folderPath) {
-      var current = organizer.canonicalLibraryFolderPath(root, folderPath);
-      while (!PathMatcher.equalsNormalized(current, root) &&
-          PathMatcher.isWithinOrEqual(current, root)) {
-        if (!liveFolders.add(current)) break;
-        final parent = organizer.parentLibraryFolderPath(current, root);
-        if (parent == null || PathMatcher.equalsNormalized(parent, current)) {
-          break;
-        }
-        current = parent;
-      }
-    }
-
-    for (final folder in snapshot.scannedFolderPaths) {
-      addFolderAndAncestors(folder);
-    }
-    final populatedWorks = <String>{};
-    void retainWork(String folder) {
-      final work = organizer.workScopeFolderPath(root, folder);
-      if (work != null) populatedWorks.add(PathMatcher.equivalenceKey(work));
-    }
-
-    final hasTrackParents = snapshot.trackParentPaths.isNotEmpty;
-    for (final track in snapshot.audioFilePaths) {
-      final parent = hasTrackParents
-          ? snapshot.trackParentPaths[PathMatcher.normalize(track)] ??
-                PathMatcher.parentPath(track)
-          : PathMatcher.parentPath(track);
-      if (parent == null || !visitedParents.add(parent)) continue;
-      addFolderAndAncestors(parent);
-      retainWork(parent);
-    }
-    for (final folder in _service.excludedFoldersForLibrary(root)) {
-      retainWork(organizer.canonicalLibraryFolderPath(root, folder));
-    }
-    // Android file deletion can leave empty directory shells. Keep excluded
-    // works restorable, but do not keep active work records with no disk media.
-    final retainedFolders = liveFolders.where((folder) {
-      final work = organizer.workScopeFolderPath(root, folder);
-      return work != null &&
-          populatedWorks.contains(PathMatcher.equivalenceKey(work));
-    }).toSet();
-    // The editor may open while a scan still owns a staged catalog batch.
-    // Its completion requests another disk snapshot after releasing that lease.
+    final retainedFolders = _catalogWrites.retainedDiskFolders(root, snapshot);
+    // The editor requests another snapshot when the active scan finishes.
     if (_scanOperationGeneration != 0 || _pathMutationCompletion != null) {
       return retainedFolders;
     }
-    final retainedIndex = PathMembershipIndex(retainedFolders);
     final completion = _pathMutationCompletion = Completer<void>();
-    unawaited(() async {
-      try {
-        await _catalogWrites.beginLibraryBatch(snapshotAllEntries: false);
-        _catalogWrites.rememberBatchEntriesForLibrary(root);
-        for (final folder in _service.childFoldersForLibrary(root)) {
-          if (PathMatcher.equalsNormalized(folder, root)) continue;
-          final canonical = organizer.canonicalLibraryFolderPath(root, folder);
-          if (!retainedIndex.containsEquivalent(canonical)) {
-            _catalogWrites.removeWatchedFolder(folder, notify: false);
-          }
-        }
-        _catalogWrites.removeTracksDeletedFromFolder(
-          root,
-          snapshot.audioFilePathSet,
-        );
-        _catalogWrites.removeLibraryEntriesDeletedFromFolder(root, root, {
-          ...snapshot.audioFilePaths,
-          ...retainedFolders,
-        });
-        await _catalogWrites.endLibraryBatch();
-      } catch (error, stackTrace) {
-        AppLogService.error(
-          'library_disk_snapshot_reconcile_failed',
-          error: error,
-          stackTrace: stackTrace,
-        );
-      } finally {
-        if (identical(_pathMutationCompletion, completion)) {
-          _pathMutationCompletion = null;
-        }
-        completion.complete();
-      }
-    }());
+    unawaited(
+      _catalogWrites
+          .reconcileDiskSnapshot(root, snapshot, retainedFolders)
+          .whenComplete(() {
+            if (identical(_pathMutationCompletion, completion)) {
+              _pathMutationCompletion = null;
+            }
+            completion.complete();
+          }),
+    );
     _syncStateSlice();
     return retainedFolders;
   }
@@ -1081,9 +1010,9 @@ final class LibraryFacade
       final revision = structureRevision;
       final result = await mutation();
       if (renamedWork == null) {
-        await _refreshPreparedWorks();
+        await _preparedWorks.refresh();
       } else if (renamedWork(result) case final target?) {
-        await _refreshAfterRename(target, revision);
+        await _preparedWorks.refreshAfterRename(target, revision);
       }
       return result;
     } finally {
@@ -1285,7 +1214,8 @@ final class LibraryFacade
       libraryService: _service,
       databaseRepository: databaseRepository,
       audioDetailCacheService: detailCacheService,
-      persistRetargetedManualCovers: _persistRetargetedManualCovers,
+      persistRetargetedManualCovers:
+          _catalogWrites.persistRetargetedManualCovers,
       isActiveCoverKey: isActiveCoverKey,
       onActiveCoverChanged: onActiveCoverChanged,
       preferEmbeddedCover: preferEmbeddedCover,
@@ -1308,88 +1238,19 @@ final class LibraryFacade
   }
 
   @override
-  void updateTrackDuration(String trackPath, Duration duration) {
-    final currentTrack = _service.libraryByPath[trackPath];
-    if (currentTrack == null ||
-        currentTrack.duration > Duration.zero ||
-        duration <= Duration.zero) {
-      return;
-    }
-    final updatedTrack = currentTrack.copyWith(duration: duration);
-    _replaceTrackInIndexes(updatedTrack);
-    if (_persistenceCoordinator.enabled) {
-      unawaited(
-        databaseRepository
-            .updateTrackDurations({currentTrack.path: duration})
-            .then((_) {
-              _markPreparedTrackChanged(updatedTrack);
-            }),
+  void updateTrackDuration(String trackPath, Duration duration) =>
+      _catalogWrites.updateMissingDuration(
+        trackPath,
+        duration,
+        onPersisted: (track) =>
+            _preparedWorks.trackChanged(audioDetailTargetForTrack(track)),
       );
-    }
-  }
 
-  void _replaceTrackInIndexes(MusicTrack updated) {
-    final previous = _service.libraryByPath[updated.path];
-    if (previous?.lastPlayedAt != updated.lastPlayedAt) {
-      _playbackTimeRevision++;
-    }
-    _service.rememberStagedTrack(updated.path, previous);
-    _service.libraryByPath[updated.path] = updated;
-    final index = _service.libraryIndexByPath[updated.path];
-    if (index != null &&
-        index < _service.library.length &&
-        _service.library[index].path == updated.path) {
-      _service.library[index] = updated;
-    } else {
-      final fallbackIndex = _service.library.indexWhere(
-        (item) => item.path == updated.path,
-      );
-      if (fallbackIndex >= 0) {
-        _service.library[fallbackIndex] = updated;
-      }
-    }
-    final groupTracks = _service.tracksByGroup[updated.groupKey];
-    if (groupTracks == null) return;
-    final groupIndex = groupTracks.indexWhere(
-      (item) => item.path == updated.path,
-    );
-    if (groupIndex < 0) return;
-    final nextGroupTracks = List<MusicTrack>.of(groupTracks);
-    nextGroupTracks[groupIndex] = updated;
-    _service.tracksByGroup[updated.groupKey] = List<MusicTrack>.unmodifiable(
-      nextGroupTracks,
-    );
-  }
+  Future<LibraryTreeSnapshot> ensureCardSnapshot() =>
+      snapshotCacheService.cardSnapshot(onCommitted: _syncStateSlice);
 
-  Future<void> _persistRetargetedManualCovers(
-    List<({MusicTrack original, String savedPath})> tracks,
-  ) async {
-    final updated = <MusicTrack>[
-      for (final selection in tracks)
-        if (_service.libraryByPath[selection.original.path] case final current?)
-          if (current.manualCoverPath == selection.original.manualCoverPath)
-            current.copyWith(manualCoverPath: selection.savedPath),
-    ];
-    _catalogWrites.addOrReplaceTracks(
-      updated,
-      mergeExistingState: false,
-      persist: false,
-      recordEntries: false,
-    );
-    if (_persistenceCoordinator.enabled) {
-      await databaseRepository.updateTrackManualCoverPaths({
-        for (final track in updated) track.path: track.manualCoverPath!,
-      });
-    }
-  }
-
-  Future<LibraryTreeSnapshot> ensureCardSnapshot() {
-    return snapshotCacheService.cardSnapshot(onCommitted: _syncStateSlice);
-  }
-
-  void schedulePostStartupMaintenance() {
-    _startupMaintenanceCoordinator.schedule();
-  }
+  void schedulePostStartupMaintenance() =>
+      _startupMaintenanceCoordinator.schedule();
 
   Future<bool> _waitForContinuousUiIdle(
     Duration quietWindow,
@@ -1416,30 +1277,16 @@ final class LibraryFacade
       treeSnapshotRevision: snapshotCacheService.cardSnapshotRevision,
       categorySnapshotRevision: snapshotCacheService.categorySnapshotRevision,
     );
-    if (!_disposed &&
-        current.isInitialized &&
-        !current.isScanning &&
-        !_preparingWorks &&
-        _pathMutationCompletion == null &&
-        !_service.isScanning &&
-        _observedWorkStructure != _service.structureRevision) {
-      _observedWorkStructure = _service.structureRevision;
-      _workIndex?.schedule();
-    }
+    _preparedWorks.catalogChanged(
+      wasInitialized: current.isInitialized,
+      wasScanning: current.isScanning,
+    );
   }
 
   Future<void> dispose() async {
     _disposed = true;
     _service.libraryDerivedGeneration++;
-    await _workDetailSubscription?.cancel();
-    await _workIndex?.dispose();
-    await _workIndexSubscription?.cancel();
-    await _workIndexContentSubscription?.cancel();
-    // Offstage Riverpod consumers can pause this UI-only stream. Their done
-    // delivery must not hold up persistence and the remaining shutdown work.
-    unawaited(_preparedChanges.close());
-    unawaited(_preparedContentChanges.close());
-    await _preparationTexts?.dispose();
+    await _preparedWorks.dispose();
     final pendingPersistence = _persistenceCoordinator.prepareForReset();
     snapshotCacheService.dispose();
     _metadataCoordinator.dispose();

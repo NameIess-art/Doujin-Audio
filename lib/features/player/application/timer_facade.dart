@@ -732,8 +732,8 @@ final class TimerFacade {
       return;
     }
     final sessions = _sessions().toList(growable: false);
-    final playingSessions = sessions
-        .where((session) => session.effectivePlaying)
+    final requestedSessions = sessions
+        .where((session) => session.playbackRequested)
         .toList(growable: false);
     final pausedSessions = <String, PlaybackSession>{};
     if (_isWindows) {
@@ -744,7 +744,7 @@ final class TimerFacade {
       }
       _restoredCountdownSessions.clear();
     }
-    for (final session in playingSessions) {
+    for (final session in requestedSessions) {
       if (!_isCurrentGeneration(generation)) return;
       if (await _pauseSession(session)) {
         if (!_isCurrentGeneration(generation)) return;

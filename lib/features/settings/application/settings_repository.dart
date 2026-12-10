@@ -747,14 +747,19 @@ class SettingsRepository {
           .toList();
     },
     afterSave: (previous) async {
-      if (!await resetSessions()) {
-        final savedPresets = customEqPresets;
-        customEqPresets = previous.customEqPresets;
-        try {
-          await persist();
-        } catch (_) {
-          customEqPresets = savedPresets;
-          rethrow;
+      var reset = false;
+      try {
+        reset = await resetSessions();
+      } finally {
+        if (!reset) {
+          final savedPresets = customEqPresets;
+          customEqPresets = previous.customEqPresets;
+          try {
+            await persist();
+          } catch (_) {
+            customEqPresets = savedPresets;
+            rethrow;
+          }
         }
       }
     },
@@ -913,6 +918,7 @@ class SettingsRepository {
     unchanged: () => audioDeviceDisconnectBehavior == behavior,
     update: () => audioDeviceDisconnectBehavior = behavior,
     afterSave: afterSave,
+    applyWhenUnchanged: true,
   );
 
   Future<void> setAudioFocusStrategy(
@@ -922,6 +928,7 @@ class SettingsRepository {
     unchanged: () => audioFocusStrategy == strategy,
     update: () => audioFocusStrategy = strategy,
     afterSave: afterSave,
+    applyWhenUnchanged: true,
   );
 
   Future<void> setTransientAudioFocusLossBehavior(
@@ -931,6 +938,7 @@ class SettingsRepository {
     unchanged: () => transientAudioFocusLossBehavior == behavior,
     update: () => transientAudioFocusLossBehavior = behavior,
     afterSave: afterSave,
+    applyWhenUnchanged: true,
   );
 
   Future<void> setInterruptionResumeBehavior(
@@ -940,6 +948,7 @@ class SettingsRepository {
     unchanged: () => interruptionResumeBehavior == behavior,
     update: () => interruptionResumeBehavior = behavior,
     afterSave: afterSave,
+    applyWhenUnchanged: true,
   );
 
   Future<void> setReduceAnimations(bool enabled) => _setValue(
@@ -957,9 +966,14 @@ class SettingsRepository {
     required bool Function() unchanged,
     required void Function() update,
     Future<void> Function()? afterSave,
-  }) => _change(() async {
-    if (!unchanged()) update();
-  }, afterSave: afterSave == null ? null : (_) => afterSave());
+    bool applyWhenUnchanged = false,
+  }) => _change(
+    () async {
+      if (!unchanged()) update();
+    },
+    afterSave: afterSave == null ? null : (_) => afterSave(),
+    applyWhenUnchanged: applyWhenUnchanged,
+  );
 
   Future<void> _writeTail = Future<void>.value();
   final _pendingWrites = <Future<void>>{};
@@ -993,16 +1007,17 @@ class SettingsRepository {
     Future<void> Function(SettingsState)? afterSave,
     Future<void> Function()? onFailure,
     bool forceSave = false,
+    bool applyWhenUnchanged = false,
   }) => _enqueue(() async {
     final snapshot = _snapshot(isInitialized: slice.state.isInitialized);
     try {
+      final bool needsSave;
       try {
         await update();
-        if (!forceSave &&
-            _snapshot(isInitialized: snapshot.isInitialized) == snapshot) {
-          return;
-        }
-        await persist();
+        needsSave =
+            forceSave ||
+            _snapshot(isInitialized: snapshot.isInitialized) != snapshot;
+        if (needsSave) await persist();
       } catch (_) {
         _restore(snapshot);
         await onFailure?.call();
@@ -1010,7 +1025,7 @@ class SettingsRepository {
       }
       // Side effects run after the commit while the queue is still held.
       // Their failure must not undo only the in-memory copy of saved settings.
-      await afterSave?.call(snapshot);
+      if (needsSave || applyWhenUnchanged) await afterSave?.call(snapshot);
     } finally {
       syncSlice(isInitialized: snapshot.isInitialized);
     }

@@ -11,6 +11,7 @@ import 'package:doujin_audio/core/widgets/app_edge_fade_mask.dart';
 import 'package:doujin_audio/core/widgets/app_glass_surface.dart';
 import 'package:doujin_audio/core/widgets/app_search_page.dart';
 import 'package:doujin_audio/core/widgets/app_transitions.dart';
+import 'package:doujin_audio/core/widgets/interaction_effects.dart';
 import 'package:doujin_audio/core/widgets/top_page_header.dart';
 
 void main() {
@@ -372,10 +373,13 @@ void main() {
             body: const SizedBox.expand(key: ValueKey('sliding_search_body')),
           ),
         );
-        expect(route.transitionDuration, kAppPagePushDuration);
+        final effects = AppInteractionEffects.of(
+          navigator.currentContext!,
+        );
+        expect(route.transitionDuration, effects.pagePushDuration);
         expect(
           route.reverseTransitionDuration,
-          kAppPagePopDuration,
+          effects.pagePopDuration,
         );
         unawaited(navigator.currentState!.push(route));
         await tester.pump();
@@ -401,7 +405,7 @@ void main() {
         for (final point in points) {
           expect(await headerPixel(point), lowerPageColor);
         }
-        await tester.pump(kAppPagePushDuration ~/ 2);
+        await tester.pump(effects.pagePushDuration ~/ 2);
         expect(route.animation!.value, closeTo(0.5, 0.001));
         expect(tester.getTopLeft(body).dx, inExclusiveRange(0, width));
         expect(tester.getRect(header), headerRect);
@@ -411,7 +415,7 @@ void main() {
         expect(pushExposedLower.b, inExclusiveRange(0.75, lowerPageColor.b));
         expect(await headerPixel(rightBodyPoint), Colors.black);
         final entering = [for (final point in points) await headerPixel(point)];
-        await tester.pump(kAppPagePushDuration ~/ 2);
+        await tester.pump(effects.pagePushDuration ~/ 2);
         expect(tester.getTopLeft(body).dx, 0);
         expect(await headerPixel(leftBodyPoint), Colors.black);
         expect(await headerPixel(rightBodyPoint), Colors.black);
@@ -425,7 +429,7 @@ void main() {
         }
         navigator.currentState!.pop();
         await tester.pump();
-        await tester.pump(kAppPagePopDuration ~/ 2);
+        await tester.pump(effects.pagePopDuration ~/ 2);
         expect(tester.getTopLeft(body).dx, inExclusiveRange(0, width));
         expect(tester.getRect(header), headerRect);
         final popExposedLower = await headerPixel(leftBodyPoint);

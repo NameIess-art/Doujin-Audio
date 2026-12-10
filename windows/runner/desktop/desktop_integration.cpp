@@ -35,6 +35,7 @@ constexpr UINT kTray = WM_APP + 42;
 constexpr UINT kAsyncIoReply = WM_APP + 46;
 constexpr UINT kDeferredInit = WM_APP + 48;
 constexpr UINT kDeferredMediaInit = WM_APP + 49;
+constexpr UINT kTrayRegistrationFailed = WM_APP + 50;
 const UINT kTaskbarCreated = RegisterWindowMessageW(L"TaskbarCreated");
 #ifdef _DEBUG
 constexpr auto kSettingsKey = L"Software\\DoujinAudio\\Debug";
@@ -351,6 +352,11 @@ struct DesktopIntegration::TrayState {
   bool pending = false;
   bool worker_running = false;
 
+  bool IsAdded() {
+    std::lock_guard<std::mutex> lock(mutex);
+    return added;
+  }
+
   static void CALLBACK AddWorker(PTP_CALLBACK_INSTANCE instance, void* context) {
     CallbackMayRunLong(instance);
     const std::unique_ptr<std::shared_ptr<TrayState>> owner(
@@ -381,22 +387,22 @@ struct DesktopIntegration::TrayState {
       data.uCallbackMessage = kTray;
       data.hIcon = icon_handle;
       wcscpy_s(data.szTip, L"Doujin Audio");
-      const BOOL ok = Shell_NotifyIconW(NIM_ADD, &data);
+      const bool ok = Shell_NotifyIconW(NIM_ADD, &data) ||
+          Shell_NotifyIconW(NIM_MODIFY, &data);
 
       bool should_delete = false;
       {
         std::lock_guard<std::mutex> lock(mutex);
-        if (ok) {
-          if (removed) {
-            should_delete = true;
-            added = false;
-          } else {
-            added = true;
-          }
-        }
+        should_delete = removed && ok;
+        added = !removed && ok;
         if (removed || !pending) {
           worker_running = false;
-          if (!should_delete) return;
+          if (!should_delete) {
+            if (!removed && !ok) {
+              PostMessage(target, kTrayRegistrationFailed, 0, 0);
+            }
+            return;
+          }
         }
       }
       if (should_delete) {
@@ -1155,7 +1161,22 @@ std::optional<LRESULT> DesktopIntegration::HandleMessage(UINT message, WPARAM wp
     else if (!action->empty()) Action(*action);
     return 0;
   }
-  if (message == kTaskbarCreated) { AddTray(); return 0; }
+  if (message == kTaskbarCreated) {
+    {
+      std::lock_guard<std::mutex> lock(tray_state_->mutex);
+      tray_state_->added = false;
+    }
+    AddTray();
+    return 0;
+  }
+  if (message == kTrayRegistrationFailed) {
+    if (first_frame_ready_ && !quitting_ && !ending_session_ &&
+        !tray_state_->IsAdded() && !IsWindowVisible(window_)) {
+      // Keep a taskbar entry when Explorer could not create a tray entry.
+      ShowWindow(window_, SW_SHOWMINNOACTIVE);
+    }
+    return 0;
+  }
   if (message == kActivate) {
     if (quitting_ || ending_session_) return 0;
     Activate(wp == 0);
@@ -1173,6 +1194,10 @@ std::optional<LRESULT> DesktopIntegration::HandleMessage(UINT message, WPARAM wp
     if (!ready_) {
       quitting_ = true;
       return std::nullopt;
+    }
+    if (!tray_state_->IsAdded()) {
+      Action("exit");
+      return 0;
     }
     ShowWindow(window_, SW_HIDE);
     Action("background");

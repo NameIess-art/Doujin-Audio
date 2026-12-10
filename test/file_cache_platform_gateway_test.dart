@@ -864,23 +864,32 @@ void main() {
     );
   });
 
-  test('writeTrackSubtitle targets the original subtitle URI', () async {
+  test('writeTrackSubtitle returns the committed subtitle URI', () async {
+    const source = 'content://folder/subtitle.srt';
+    const saved = 'content://folder/document/committed';
+    final revision = List.filled(64, 'a').join();
     messenger.setMockMethodCallHandler(channel, (call) async {
       calls.add(call);
-      return success(true);
+      return success(saved);
     });
     final bytes = Uint8List.fromList([65]);
     expect(
       await gateway.writeTrackSubtitle(
-        path: 'content://folder/subtitle.srt',
+        trackPath: 'content://folder/track.mp3',
+        groupKey: 'content://folder',
+        path: source,
         bytes: bytes,
+        expectedRevision: revision,
       ),
-      isTrue,
+      saved,
     );
     expect(calls.single.method, FileCacheMethod.writeTrackSubtitle);
     expect(calls.single.arguments, {
-      'path': 'content://folder/subtitle.srt',
+      'trackPath': 'content://folder/track.mp3',
+      'groupKey': 'content://folder',
+      'path': source,
       'bytes': bytes,
+      'expectedRevision': revision,
     });
   });
 

@@ -3811,11 +3811,11 @@ void main() {
       tester,
       find.textContaining(fixture.languageProvider.tr('undo')),
     );
+    expect(runtimeGraph.library.excludedTracksForLibrary(libraryPath), isEmpty);
     await pumpUntilNotFound(
       tester,
       find.text('Tagged library audio', findRichText: true),
     );
-    expect(runtimeGraph.library.excludedTracksForLibrary(libraryPath), isEmpty);
     for (var i = 0; i < 55; i++) {
       await tester.pump(const Duration(milliseconds: 100));
       await tester.runAsync(

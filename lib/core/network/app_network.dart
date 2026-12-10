@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:isolate';
 
+import '../logging/app_log_service.dart';
 import '../platform/network_platform_service.dart';
 import 'dns_server_resolver.dart';
 import 'network_route_settings.dart';
@@ -309,11 +310,15 @@ class AppNetwork extends HttpOverrides {
     }
     if (_workerSendPort != null) {
       try {
-        await _sendWorkerCommand(<Object?>['close']).timeout(
-          const Duration(seconds: 2),
+        await _sendWorkerCommand(<Object?>[
+          'close',
+        ]).timeout(const Duration(seconds: 2));
+      } catch (error, stackTrace) {
+        AppLogService.warning(
+          'app_network_worker_close_failed',
+          error: error,
+          stackTrace: stackTrace,
         );
-      } catch (_) {
-        // Worker will be killed below if it did not acknowledge in time.
       }
     }
     for (final pending in _workerPendingRpcs.values.toList()) {
@@ -955,9 +960,12 @@ void _appNetworkWorkerMain((SendPort, int) init) {
       pendingProxyLookups.clear();
       try {
         await worker.close();
-      } catch (_) {}
-      mainSendPort.send(<Object?>['ack', id, null]);
-      workerReceivePort.close();
+        mainSendPort.send(<Object?>['ack', id, null]);
+      } catch (error) {
+        mainSendPort.send(<Object?>['ack', id, error.toString()]);
+      } finally {
+        workerReceivePort.close();
+      }
     }
   });
 

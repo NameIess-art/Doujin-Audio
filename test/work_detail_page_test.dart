@@ -6,6 +6,7 @@ import 'package:doujin_audio/app/state/app_runtime_providers.dart';
 import 'package:doujin_audio/app/theme/app_design_tokens.dart';
 import 'package:doujin_audio/app/theme/theme_provider.dart';
 import 'dart:async';
+import 'package:doujin_audio/app/theme/app_styles.dart';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math' as math;
@@ -3775,18 +3776,16 @@ void main() {
       final titleInk = tester.widget<InkWell>(
         find.descendant(of: titleButton, matching: find.byType(InkWell)),
       );
-      for (final state in [
-        WidgetState.hovered,
-        WidgetState.pressed,
-        WidgetState.focused,
-      ]) {
-        expect(titleInk.overlayColor!.resolve({state}), Colors.transparent);
-      }
+      expect(titleInk.overlayColor!.resolve({WidgetState.hovered}), Colors.white12);
+      expect(titleInk.overlayColor!.resolve({WidgetState.pressed}), Colors.white24);
       final titleSurface = tester.widget<Material>(
         find.descendant(of: titleButton, matching: find.byType(Material)),
       );
       expect(titleSurface.color, Colors.transparent);
-      expect(titleSurface.shape, const RoundedRectangleBorder());
+      expect(
+        titleSurface.shape,
+        const RoundedRectangleBorder(borderRadius: AppRadius.borderSmall),
+      );
       expect(find.text('RJ009999'), findsOneWidget);
       expect(find.text('Remote Circle'), findsOneWidget);
       expect(

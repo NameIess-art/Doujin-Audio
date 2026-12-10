@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
@@ -17,6 +18,7 @@ import 'package:doujin_audio/features/data_support/application/cross_platform_sy
 import 'package:doujin_audio/features/data_support/application/data_backup_service.dart';
 import 'package:doujin_audio/features/data_support/domain/cross_platform_sync_models.dart';
 import 'package:doujin_audio/features/settings/application/app_update_service.dart';
+import 'package:doujin_audio/infrastructure/sqlite/sqlite_asmr_repository.dart';
 import 'package:doujin_audio/infrastructure/sqlite/sqlite_cross_platform_sync_repository.dart';
 import 'package:doujin_audio/infrastructure/sqlite/sqlite_library_repository.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -73,6 +75,51 @@ void main() {
     groupSubtitle: '',
     isSingle: false,
   );
+
+  test('WebDAV preserves an interest edit saved while a peer file is downloading', () async {
+    final peerDatabase = await makeDatabase('peer-interests');
+    final localDatabase = await makeDatabase('local-interests');
+    final peerStore = AsmrPreferencesStore(
+      repository: SqliteAsmrRepository(database: peerDatabase),
+    );
+    final localStore = AsmrPreferencesStore(
+      repository: SqliteAsmrRepository(database: localDatabase),
+    );
+    final peerPrefs = AsmrTagPreferences();
+    final peerKey = peerPrefs.resolve('Peer selection');
+    peerPrefs.setInterested(peerKey, true);
+    await peerStore.saveTagPreferences(peerPrefs);
+
+    final baseUri = Uri.parse('https://dav.example.test/audio/');
+    final client = _PausedPeerWebDav(
+      baseUri,
+      await syncService(peerDatabase).exportSyncBytes(),
+    );
+    final service = CrossPlatformSyncService(
+      repository: SqliteCrossPlatformSyncRepository(database: localDatabase),
+      webDavClientFactory: ({required baseUri, username, password}) => client,
+    );
+    addTearDown(service.dispose);
+    await service.setWebDavSyncEnabled(true);
+    final syncing = service.syncWithWebDav(
+      resolveSources: () => [
+        (id: 'dav', baseUri: baseUri, username: 'reader', password: null),
+      ],
+    );
+
+    await client.getStarted.future.timeout(const Duration(seconds: 5));
+    final localPrefs = (await localStore.loadAllInterestPreferences()).tags;
+    final localKey = localPrefs.resolve('Local exclusion');
+    localPrefs.setExcluded(localKey, true);
+    await localStore.saveTagPreferences(localPrefs);
+    expect((await localStore.loadAllInterestPreferences()).tags.excluded, contains(localKey));
+    client.finishGet.complete();
+
+    await syncing;
+    final merged = (await localStore.loadAllInterestPreferences()).tags;
+    expect(merged.manualInterests, contains(peerKey));
+    expect(merged.excluded, contains(localKey));
+  });
 
   test('large sync writes roll back together if a later batch fails', () async {
     final raw = await databaseFactoryFfi.openDatabase(
@@ -1567,4 +1614,21 @@ class _TestAppUpdateService extends AppUpdateService {
   @override
   Future<AppVersionInfo> currentAppVersion() async =>
       const AppVersionInfo(versionName: '1.0.0', buildNumber: 100);
+}
+
+class _PausedPeerWebDav extends _RecordingWebDavUploads {
+  _PausedPeerWebDav(super.baseUri, Uint8List bytes) : super(peerBytes: bytes);
+
+  final getStarted = Completer<void>();
+  final finishGet = Completer<void>();
+
+  @override
+  Future<Uint8List> getBytes(
+    Uri fileUri, {
+    int maxBytes = 64 * 1024 * 1024,
+  }) async {
+    getStarted.complete();
+    await finishGet.future;
+    return super.getBytes(fileUri, maxBytes: maxBytes);
+  }
 }

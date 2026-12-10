@@ -684,6 +684,7 @@ void main() {
         );
         final blurredBackground = find.byType(SessionDetailBlurredCoverSurface);
         expect(blurredBackground, findsOneWidget);
+        final route = ModalRoute.of(tester.element(blurredBackground))!;
         final enter =
             tester.widget<CustomPaint>(flightFinder).painter!
                 as SessionCoverFlight;
@@ -736,13 +737,13 @@ void main() {
           await tester.pump();
           expect(flightFinder, findsNothing);
         }
-        await tester.pump(const Duration(milliseconds: 240));
+        final remaining = route.transitionDuration - const Duration(milliseconds: 100);
+        await tester.pump(remaining ~/ 2);
         await tester.pump();
         if (entry != 'routed dock') {
-          // Extended 450ms transition is still in flight at 340ms.
           expect(flightFinder, findsOneWidget);
         }
-        await tester.pump(const Duration(milliseconds: 120));
+        await tester.pump(remaining - remaining ~/ 2);
         await tester.pump();
         expect(flightFinder, findsNothing);
         final verifyPrewarmedDock = entry == 'dock' && exitToDock;

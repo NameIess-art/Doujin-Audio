@@ -30,6 +30,16 @@ import 'package:path/path.dart' as p;
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
+class _CountingLibraryService extends LibraryService {
+  int groupKeyReads = 0;
+
+  @override
+  List<String> get activeGroupKeys {
+    groupKeyReads++;
+    return super.activeGroupKeys;
+  }
+}
+
 class _RecordingPlaybackLauncher implements PlaybackSessionLauncher {
   List<MusicTrack> lastTracks = const <MusicTrack>[];
   MusicTrack? addedTrack;
@@ -170,6 +180,100 @@ void main() {
     if (await tempDir.exists()) {
       await tempDir.delete(recursive: true);
     }
+  });
+
+  test('LAN pinning keeps request order and preserves unrelated sources', () async {
+    final pinStarted = Completer<void>();
+    final finishPin = Completer<void>();
+    final unpinStarted = Completer<void>();
+    final finishUnpin = Completer<void>();
+    var pinRequests = 0;
+    var lanClients = 0;
+    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    addTearDown(() => server.close(force: true));
+    server.listen((request) async {
+      final response = request.response;
+      switch (request.uri.path) {
+        case '/api/v1/info':
+          response.write('{"serverId":"other-pc","allowEdit":true}');
+        case '/api/v1/works':
+          response.write('{"works":[{"workId":"work","title":"Work"}]}');
+        case '/api/v1/works/pin':
+          await request.drain<void>();
+          if (++pinRequests == 1) {
+            pinStarted.complete();
+            await finishPin.future;
+            response.write('{"pinnedWorkIds":["work"]}');
+          } else {
+            unpinStarted.complete();
+            await finishUnpin.future;
+            response.write('{"pinnedWorkIds":[]}');
+          }
+        default:
+          response.statusCode = HttpStatus.noContent;
+      }
+      await response.close();
+    });
+    final raw = await databaseFactoryFfi.openDatabase(p.join(tempDir.path, 'local.db'));
+    addTearDown(raw.close);
+    await AppDatabase.createSchemaForTest(raw);
+    final sync = CrossPlatformSyncService(
+      repository: SqliteCrossPlatformSyncRepository(database: AppDatabase.test(raw)),
+    );
+    addTearDown(sync.dispose);
+    final controller = RemoteLibraryController(
+      syncService: sync,
+      supportDirectoryProvider: () async => tempDir,
+      readSecret: (_) async => null,
+      writeSecret: (_, _) async {},
+      webDavClientFactory: ({required baseUri, username, password}) =>
+          _CatalogWebDav(baseUri: baseUri)..count = 0,
+      httpClientFactory: () {
+        lanClients++;
+        return HttpClient();
+      },
+    );
+    addTearDown(controller.dispose);
+    Future<RemoteMediaSource> addDav(String id) => controller.addOrUpdateSource(
+      type: RemoteMediaSourceType.webDav,
+      name: id,
+      baseUrl: 'https://dav.example.test/$id/',
+    );
+    final first = await addDav('first');
+    final lan = await controller.addOrUpdateSource(
+      type: RemoteMediaSourceType.windowsLan,
+      name: 'Pinned LAN source',
+      baseUrl: 'http://127.0.0.1:${server.port}',
+    );
+    final remaining = await addDav('keep');
+    await controller.refreshSource(first.id);
+    final work = (await controller.refreshSource(lan.id)).single;
+    await controller.refreshSource(remaining.id);
+
+    final pinning = controller.toggleWorksPinned(lan.id, [work.workId]);
+    try {
+      await pinStarted.future.timeout(const Duration(seconds: 5));
+      final clientsBeforeUnpin = lanClients;
+      final unpinning = controller.toggleWorksPinned(lan.id, [work.workId]);
+      await Future<void>.delayed(Duration.zero);
+      expect(lanClients, clientsBeforeUnpin);
+      await controller.removeSource(first.id);
+      finishPin.complete();
+      await pinning;
+      expect(controller.worksFor(lan.id).single.isPinned, isTrue);
+      await unpinStarted.future.timeout(const Duration(seconds: 5));
+      finishUnpin.complete();
+      await unpinning;
+    } finally {
+      if (!finishPin.isCompleted) finishPin.complete();
+      if (!finishUnpin.isCompleted) finishUnpin.complete();
+    }
+
+    expect(
+      controller.sources.map((source) => source.id),
+      unorderedEquals([lan.id, remaining.id]),
+    );
+    expect(controller.worksFor(lan.id).single.isPinned, isFalse);
   });
 
   test('one WebDAV account cannot be added twice or edited onto another source', () async {
@@ -823,7 +927,7 @@ void main() {
       lastPlayedAt: DateTime.fromMillisecondsSinceEpoch(200000),
       lyricsPath: p.join(workDir.path, '01_ear_cleaning.lrc'),
     );
-    final libraryService = LibraryService();
+    final libraryService = _CountingLibraryService();
     libraryService.watchedLibraries.add(libraryRoot.path);
     libraryService.excludedLibraryFolders[libraryRoot.path] =
         LibraryService.createPathSet(<String>[excludedSubDir.path]);
@@ -964,6 +1068,25 @@ void main() {
     final acceptedProbe = await probe.close();
     expect(acceptedProbe.statusCode, HttpStatus.noContent);
     expect(await acceptedProbe.transform(utf8.decoder).join(), isEmpty);
+
+    Future<String> readWorks() async {
+      final request = await rawClient.getUrl(worksUri);
+      request.headers.set(HttpHeaders.authorizationHeader, 'Bearer $pin');
+      final response = await request.close();
+      expect(response.statusCode, HttpStatus.ok);
+      return response.transform(utf8.decoder).join();
+    }
+
+    final groupKeyReads = libraryService.groupKeyReads;
+    final catalogs = await Future.wait([readWorks(), readWorks()]);
+    expect(catalogs.last, catalogs.first);
+    expect(await readWorks(), catalogs.first);
+    expect(libraryService.groupKeyReads, groupKeyReads + 1);
+
+    pinnedPaths.add(workDir.path);
+    expect(await readWorks(), contains('"isPinned":true'));
+    expect(libraryService.groupKeyReads, groupKeyReads + 2);
+    pinnedPaths.clear();
 
     // Verify sandbox blocks paths outside watched library roots and excluded folders.
     expect(libraryFacade.isActiveAllowedFileSystemPath(trackFile.path), isTrue);

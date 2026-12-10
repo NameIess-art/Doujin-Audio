@@ -1,9 +1,11 @@
 import 'package:doujin_audio/app/presentation/app_presentation_providers.dart';
+import 'package:doujin_audio/core/media/path_matcher.dart';
 import 'package:doujin_audio/core/persistence/app_preferences.dart';
 import 'package:doujin_audio/core/ui/ui_interaction_coordinator.dart';
 import 'package:doujin_audio/core/widgets/app_transitions.dart';
 import 'package:doujin_audio/features/asmr/presentation/asmr_tab.dart';
 import 'package:doujin_audio/features/library/presentation/library_tab.dart';
+import 'package:doujin_audio/features/library/presentation/library_tab_tree_widgets.dart';
 import 'package:doujin_audio/features/library/application/library_organizer.dart';
 import 'package:doujin_audio/features/player/presentation/playlist_tab.dart';
 import 'package:doujin_audio/features/settings/presentation/settings_providers.dart';
@@ -449,16 +451,30 @@ void main() {
         debugDefaultTargetPlatformOverride = platform;
         addTearDown(() => debugDefaultTargetPlatformOverride = null);
         final fixture = AppRuntimeWidgetTestFixture();
+        final pinnedPath = PathMatcher.normalize('/latest');
         final active = ValueNotifier<int>(0);
         addTearDown(fixture.dispose);
         addTearDown(active.dispose);
         fixture.settingsRepository.syncSlice(isInitialized: true);
-        fixture.libraryService.syncSlice(
-          isInitialized: true,
-          detailRevision: 0,
-          treeSnapshotRevision:
-              fixture.library.snapshotCacheService.cardSnapshotRevision,
-        );
+        if (name == 'LibraryTab') {
+          fixture.library.addTracks([
+            for (final name in ['Track one', 'Track two'])
+              MusicTrack(
+                path: '/latest/$name.mp3',
+                displayName: name,
+                groupKey: '/latest',
+                groupTitle: 'Latest work',
+                groupSubtitle: '',
+                isSingle: false,
+              ),
+          ], persist: false);
+          await tester.runAsync(() async {
+            await fixture.library.ensureCardSnapshot();
+            await fixture.library.prepareLibraryWorks();
+          });
+          expect(fixture.library.libraryCards.single.path, '/latest');
+        }
+        fixture.library.syncPresentationState(isInitialized: true);
         fixture.playbackService.syncSlice(
           activeSessions: const [],
           playingSessionCount: 0,
@@ -469,7 +485,14 @@ void main() {
         await tester.pumpWidget(
           fixture.build(_pageHost(_page(name, active), active)),
         );
-        await tester.pumpAndSettle();
+        await pumpAndSettleWithAsync(tester);
+        final libraryRow = find.byType(
+          LibraryFolderNodeWidget,
+          skipOffstage: false,
+        );
+        if (name == 'LibraryTab') {
+          await pumpUntilFound(tester, libraryRow);
+        }
         active.value = 1;
         await tester.pump();
         final page = tester.element(
@@ -490,7 +513,7 @@ void main() {
                     )
                     .first,
               )
-            : page;
+            : tester.element(libraryRow);
         var builds = 0;
         final previous = debugOnRebuildDirtyWidget;
         debugOnRebuildDirtyWidget = (element, builtOnce) {
@@ -500,20 +523,36 @@ void main() {
         addTearDown(() => debugOnRebuildDirtyWidget = previous);
 
         fixture.settingsRepository
-          ..pinnedLibraryPaths = ['/latest']
+          ..pinnedLibraryPaths = [pinnedPath]
           ..pinnedPlaylistSessionIds = ['latest']
           ..syncSlice(isInitialized: true);
         await tester.pump();
         await tester.pump();
         expect(builds, 0);
         active.value = 0;
-        await tester.pump();
-        await tester.pump();
+        if (name == 'LibraryTab') {
+          await pumpUntilFound(
+            tester,
+            find.byWidgetPredicate(
+              (widget) =>
+                  widget is LibraryFolderNodeWidget && widget.isPinned == true,
+            ),
+          );
+        } else {
+          await tester.pump();
+          await tester.pump();
+        }
         expect(builds, greaterThan(0));
+        if (name == 'LibraryTab') {
+          final folder = tester.widget<LibraryFolderNodeWidget>(
+            find.byType(LibraryFolderNodeWidget),
+          );
+          expect(folder.isPinned, isTrue);
+        }
         final settings = ProviderScope.containerOf(
           page,
         ).read(settingsStateProvider).value!;
-        expect(settings.pinnedLibraryPaths, ['/latest']);
+        expect(settings.pinnedLibraryPaths, [pinnedPath]);
         expect(settings.pinnedPlaylistSessionIds, ['latest']);
         debugOnRebuildDirtyWidget = previous;
         await tester.pumpWidget(const SizedBox.shrink());

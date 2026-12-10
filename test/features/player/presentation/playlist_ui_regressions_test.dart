@@ -1222,8 +1222,7 @@ Dialogue: 0,0:00:10.00,0:00:14.00,Default,,0,0,0,,Middle line
         final scale = tester.widget<AnimatedScale>(
           find.ancestor(of: focusedCue, matching: find.byType(AnimatedScale)),
         );
-        final platform = Theme.of(tester.element(focusedCue)).platform;
-        expect(scale.scale, platform == TargetPlatform.android ? 1 : 1.03);
+        expect(scale.scale, 1);
         final focusedCueRect = tester.getRect(focusedCue);
         final dashesRect = tester.getRect(dashes);
         expect(buttonRect.center.dy, closeTo(focusedCueRect.center.dy, 0.5));

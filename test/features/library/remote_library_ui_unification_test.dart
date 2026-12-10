@@ -16,6 +16,7 @@ import 'package:doujin_audio/core/persistence/json_document_store.dart';
 import 'package:doujin_audio/core/ui/undoable_removal_service.dart';
 import 'package:doujin_audio/core/ui/visual_settings_providers.dart';
 import 'package:doujin_audio/core/widgets/app_buttons.dart';
+import 'package:doujin_audio/core/widgets/app_dialog.dart';
 import 'package:doujin_audio/core/widgets/app_entry_ink_well.dart';
 import 'package:doujin_audio/core/widgets/app_feedback.dart';
 import 'package:doujin_audio/core/widgets/async_cover_image.dart';
@@ -858,6 +859,14 @@ void main() {
   testWidgets(
     'remote source removal uses title-bar undo before deleting credentials',
     (tester) async {
+      const statusBarHeight = 38.0;
+      final statusBar = FakeViewPadding(
+        top: statusBarHeight * tester.view.devicePixelRatio,
+      );
+      tester.view.padding = statusBar;
+      tester.view.viewPadding = statusBar;
+      addTearDown(tester.view.resetPadding);
+      addTearDown(tester.view.resetViewPadding);
       final i18n = AppLanguageProvider();
       final sync = CrossPlatformSyncService();
       final removalService = UndoableRemovalService();
@@ -930,6 +939,11 @@ void main() {
       await tester.tap(find.text(openLabel));
       await tester.pumpAndSettle();
       final sourceRow = find.widgetWithText(ListTile, source.name);
+      final header = find.widgetWithText(AppEditPanelHeader, openLabel);
+      expect(
+        tester.getTopLeft(sourceRow).dy - tester.getBottomLeft(header).dy,
+        closeTo(AppSpacing.md, 0.1),
+      );
       final delete = find.descendant(
         of: sourceRow,
         matching: find.byTooltip(i18n.tr('delete')),
@@ -952,7 +966,8 @@ void main() {
       expect(
         tester.getTopLeft(banner).dy,
         closeTo(
-          24 +
+          statusBarHeight +
+              24 +
               AppPageHeaderMetrics.mainTabPadding.top +
               AppPageHeaderMetrics.secondRowOffset,
           0.5,
@@ -1378,9 +1393,32 @@ void main() {
       await tester.tap(find.text(i18n.tr('remote_source_manage')));
       await tester.pumpAndSettle();
       final sourceRow = find.widgetWithText(ListTile, source.name);
-      await tester.tap(
-        find.descendant(of: sourceRow, matching: find.text(source.name)),
+      final sourceName = find.descendant(
+        of: sourceRow,
+        matching: find.text(source.name),
       );
+      final rowInk = Material.of(tester.element(sourceRow));
+      final noPointerHighlight = isNot(
+        paints..something((method, arguments) {
+          if (method != #drawRect && method != #drawCircle) return false;
+          final paint = arguments.last as Paint;
+          return paint.color.a > 0 || paint.shader != null;
+        }),
+      );
+      final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+      await mouse.addPointer(location: tester.getCenter(sourceName));
+      await tester.pumpAndSettle();
+      expect(rowInk, noPointerHighlight);
+      await mouse.removePointer();
+      await tester.pumpAndSettle();
+
+      final press = await tester.startGesture(tester.getCenter(sourceName));
+      await tester.pump(const Duration(milliseconds: 150));
+      await tester.pump(const Duration(milliseconds: 50));
+      expect(rowInk, noPointerHighlight);
+      await press.up();
+      await tester.pump();
+      expect(rowInk, noPointerHighlight);
       await tester.pumpAndSettle();
       expect(find.text(i18n.tr('remote_source_edit_title')), findsOneWidget);
       expect(find.text(i18n.tr('remote_source_manage')), findsNothing);

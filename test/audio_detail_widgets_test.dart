@@ -296,6 +296,7 @@ class _DetailCoverCacheService extends CoverArtworkCacheService {
   final String? currentCoverPath;
   final Future<List<String>>? candidatesFuture;
   int candidateQueries = 0;
+  bool Function()? isCandidateDiscoveryCancelled;
 
   @override
   Future<String?> futureForFolder(String folderPath) async => currentCoverPath;
@@ -316,6 +317,7 @@ class _DetailCoverCacheService extends CoverArtworkCacheService {
     bool Function()? isCancelled,
   }) async {
     candidateQueries++;
+    isCandidateDiscoveryCancelled = isCancelled;
     return candidatesFuture ?? candidates;
   }
 }
@@ -1886,6 +1888,68 @@ void main() {
     expect(find.byType(RetryingFileImage), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets(
+    'closing the work info editor cancels pending cover discovery',
+    (tester) async {
+      final candidates = Completer<List<String>>();
+      final covers = _DetailCoverCacheService(
+        currentCoverPath: '/covers/current.jpg',
+        candidatesFuture: candidates.future,
+      );
+      final fixture = AppRuntimeWidgetTestFixture(
+        coverArtworkCacheService: covers,
+      );
+      addTearDown(fixture.dispose);
+      const target = AudioDetailTarget(
+        targetType: AudioDetailTargetType.libraryRootFolder,
+        targetPath: '/library/Work',
+      );
+      await tester.runAsync(
+        () => fixture.library.saveAudioDetail(
+          AudioDetail.empty(
+            target,
+          ).copyWith(duration: const Duration(minutes: 30)),
+        ),
+      );
+      await tester.pumpWidget(
+        fixture.build(
+          Consumer(
+            builder: (context, ref, _) => TextButton(
+              onPressed: () =>
+                  unawaited(showAudioDetailEditor(context, ref, target)),
+              child: const Text('Open work info editor'),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.text('Open work info editor'));
+      await tester.pumpAndSettle();
+
+      final editor = find.byType(DlsiteMetadataReviewPage);
+      final preview = find.descendant(
+        of: editor,
+        matching: find.byType(PageView),
+      );
+      final controller = tester.widget<PageView>(preview).controller;
+      expect(covers.isCandidateDiscoveryCancelled?.call(), isFalse);
+      final route = readAppRoute(tester.element(editor))!;
+
+      await tester.tap(find.byType(AppHeaderBackButton));
+      await tester.pump();
+      expect(route.animation!.status, AnimationStatus.reverse);
+      expect(editor, findsOneWidget);
+      expect(covers.isCandidateDiscoveryCancelled?.call(), isTrue);
+      candidates.complete(['/covers/current.jpg', '/covers/another.jpg']);
+      await tester.pump(const Duration(milliseconds: 60));
+      expect(tester.widget<PageView>(preview).controller, same(controller));
+
+      await tester.pumpAndSettle();
+      expect(editor, findsNothing);
+      expect(tester.takeException(), isNull);
+    },
+    variant: kBothPlatforms,
+  );
 
   testWidgets('folder cover path resolves without a second loading fade', (
     WidgetTester tester,

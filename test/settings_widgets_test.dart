@@ -2593,6 +2593,38 @@ void main() {
     await tester.pumpWidget(const SizedBox());
   });
 
+  testWidgets('playback policy retries a native failure from feedback', (
+    tester,
+  ) async {
+    final harness = AppRuntimeWidgetTestFixture();
+    addTearDown(harness.dispose);
+    var attempts = 0;
+    mockMethodChannel(nativePlaybackChannel, (call) async {
+      if (call.method != 'setPlaybackBehavior') return {'ok': true};
+      attempts++;
+      return attempts == 1
+          ? {'ok': false, 'error': 'Policy unavailable'}
+          : {'ok': true};
+    });
+    final i18n = harness.languageProvider;
+    await tester.pumpWidget(harness.build(const SettingsTab()));
+    await tester.tap(find.text(i18n.tr('section_playback')));
+    await tester.pumpAndSettle();
+    final dropdown = find.byType(UnifiedDropdownButton<AudioDeviceDisconnectBehavior>);
+    await tester.scrollUntilVisible(dropdown, 200);
+    await tester.pumpAndSettle();
+    tester.widget<UnifiedDropdownButton<AudioDeviceDisconnectBehavior>>(dropdown)
+        .onChanged!(AudioDeviceDisconnectBehavior.continuePlayback);
+    final retry = find.text(i18n.tr('retry'));
+    await pumpUntilFound(tester, retry);
+    expect(attempts, 1);
+    await tester.tap(retry);
+    await tester.pumpAndSettle();
+    expect(attempts, 2);
+    expect(harness.settingsRepository.audioDeviceDisconnectBehavior,
+        AudioDeviceDisconnectBehavior.continuePlayback);
+  }, variant: kAndroidPlatform);
+
   testWidgets(
     'folder naming saves once and finishes safely after swipe dismissal',
     (tester) async {

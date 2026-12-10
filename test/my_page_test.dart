@@ -2,7 +2,6 @@ import 'package:doujin_audio/core/widgets/app_feedback.dart';
 import 'package:doujin_audio/core/widgets/app_buttons.dart';
 import 'dart:async';
 import 'dart:collection';
-import 'dart:convert';
 import 'dart:io';
 
 import 'package:doujin_audio/app/presentation/listening_time_chart.dart';
@@ -98,6 +97,15 @@ void main() {
   testWidgets(
     'confirmed playback updates history on the open My page',
     (tester) async {
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(
+        notificationsChannel,
+        (_) async => {'ok': true},
+      );
+      addTearDown(
+        () => messenger.setMockMethodCallHandler(notificationsChannel, null),
+      );
       final repository = _ListeningRepository();
       final track = testMusicTrack(
         name: 'Recently played',
@@ -565,16 +573,9 @@ void main() {
         final directory = (await tester.runAsync(
           () => Directory.systemTemp.createTemp('my_history_download_cover_'),
         ))!;
-        final work = Directory('${directory.path}/RJ123456');
-        final cover = File('${work.path}/cover/cover.png');
-        await tester.runAsync(() async {
-          await cover.parent.create(recursive: true);
-          await cover.writeAsBytes(
-            base64Decode(
-              'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=',
-            ),
-          );
-        });
+        // Decoded files may remain mapped while the Windows test engine lives.
+        final cover = File('assets/icons/app_mark_light.png').absolute;
+        final work = cover.parent;
         final track = MusicTrack(
           path: '${work.path}/chapter.m4a',
           displayName: 'Downloaded chapter',
@@ -604,9 +605,9 @@ void main() {
         final fixture = AppRuntimeWidgetTestFixture(
           coverArtworkCacheService: cache,
         );
-        addTearDown(fixture.dispose);
-        addTearDown(catalog.dispose);
         addTearDown(() => directory.delete(recursive: true));
+        addTearDown(catalog.dispose);
+        addTearDown(fixture.dispose);
         fixture.libraryService.addWatchedFolder(work.path);
         fixture.libraryService.library.add(track);
         setTestViewport(tester, const Size(960, 1400));
@@ -646,6 +647,7 @@ void main() {
         expect(tester.takeException(), isNull);
         await tester.pumpWidget(const SizedBox.shrink());
         await tester.runAsync(cache.dispose);
+        await tester.pump();
       },
     );
 
@@ -858,7 +860,9 @@ void main() {
           recordInterests:
               ({required batchId, required contributions}) async {},
         );
-        final fixture = AppRuntimeWidgetTestFixture(listeningActivity: activity);
+        final fixture = AppRuntimeWidgetTestFixture(
+          listeningActivity: activity,
+        );
         final controller = _InterestController(createTestAsmrServices());
         for (var i = 0; i < 30; i++) {
           controller.state.learned[controller.state.resolve('Interest $i')] =

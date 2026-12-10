@@ -46,7 +46,9 @@ void main() {
       );
       expect(
         find.ancestor(of: form, matching: find.byType(ScaleTransition)),
-        findsOneWidget,
+        Theme.of(tester.element(form)).platform == TargetPlatform.windows
+            ? findsNothing
+            : findsOneWidget,
       );
       expect(
         find.byKey(const ValueKey('app_overlay_panel_scrim')),

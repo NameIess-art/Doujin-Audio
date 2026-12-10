@@ -665,8 +665,9 @@ final class CoverArtworkSourceResolver {
               candidate,
         ];
         if (localPaths.length > 1) {
-          final hashed = await Isolate.run(
-            () => _computeLocalCoverContentKeysBatch(localPaths),
+          final hashed = await compute(
+            _computeLocalCoverContentKeysBatch,
+            localPaths,
           );
           if (isCancelled?.call() == true) return const [];
           for (final entry in hashed.entries) {

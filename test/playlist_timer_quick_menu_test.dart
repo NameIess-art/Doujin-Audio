@@ -1,6 +1,7 @@
 import 'package:doujin_audio/core/errors/native_result.dart';
 import 'package:doujin_audio/core/media/music_track.dart';
 import 'package:doujin_audio/core/widgets/app_dialog.dart';
+import 'package:doujin_audio/core/widgets/interaction_effects.dart';
 import 'package:doujin_audio/core/widgets/top_page_header.dart';
 import 'package:doujin_audio/features/player/application/native_playback_bridge.dart';
 import 'package:doujin_audio/features/player/application/native_playback_repository.dart';
@@ -147,7 +148,9 @@ void main() {
       await tester.pump();
 
       expect(openedTimerSettings, 0);
-      await tester.pump(const Duration(milliseconds: 199));
+      final exitDuration =
+          AppInteractionEffects.forPlatform(defaultTargetPlatform).menuExitDuration;
+      await tester.pump(exitDuration - const Duration(milliseconds: 1));
       expect(openedTimerSettings, 0);
 
       await tester.pumpAndSettle();

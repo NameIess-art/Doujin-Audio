@@ -4,11 +4,13 @@ import '../../../core/media/music_track.dart';
 import '../../../core/media/path_matcher.dart';
 import '../../../core/logging/app_log_service.dart';
 import 'cover_artwork_cache_service.dart';
+import 'library_entry_editor_service.dart';
 import 'library_snapshot_cache_service.dart';
 import 'library_persistence_coordinator.dart';
 import 'library_service.dart';
 import '../domain/library_entry.dart';
 import '../domain/library_persistence_repository.dart';
+import 'library_scan_models.dart';
 import 'library_state_models.dart';
 
 /// Applies catalog writes to the single LibraryService state and its batches.
@@ -38,6 +40,8 @@ final class LibraryCatalogWriteCoordinator {
   bool _batchExclusionsChanged = false;
   Future<void>? _batchCommitTail;
   int _batchResetGeneration = 0;
+  int _playbackTimeRevision = 0;
+  int get playbackTimeRevision => _playbackTimeRevision;
 
   Future<void> flushPendingBatches() =>
       _batchCommitTail ?? Future<void>.value();
@@ -53,6 +57,90 @@ final class LibraryCatalogWriteCoordinator {
       }),
     );
     return task;
+  }
+
+  Set<String> retainedDiskFolders(
+    String root,
+    LibraryEntryDiskSnapshot snapshot,
+  ) {
+    const organizer = LibraryService.organizer;
+    final liveFolders = LibraryService.createPathSet();
+    final visitedParents = LibraryService.createPathSet();
+    void addFolderAndAncestors(String folderPath) {
+      var current = organizer.canonicalLibraryFolderPath(root, folderPath);
+      while (!PathMatcher.equalsNormalized(current, root) &&
+          PathMatcher.isWithinOrEqual(current, root)) {
+        if (!liveFolders.add(current)) break;
+        final parent = organizer.parentLibraryFolderPath(current, root);
+        if (parent == null || PathMatcher.equalsNormalized(parent, current)) {
+          break;
+        }
+        current = parent;
+      }
+    }
+
+    for (final folder in snapshot.scannedFolderPaths) {
+      addFolderAndAncestors(folder);
+    }
+    final populatedWorks = <String>{};
+    void retainWork(String folder) {
+      final work = organizer.workScopeFolderPath(root, folder);
+      if (work != null) populatedWorks.add(PathMatcher.equivalenceKey(work));
+    }
+
+    final hasTrackParents = snapshot.trackParentPaths.isNotEmpty;
+    for (final track in snapshot.audioFilePaths) {
+      final parent = hasTrackParents
+          ? snapshot.trackParentPaths[PathMatcher.normalize(track)] ??
+                PathMatcher.parentPath(track)
+          : PathMatcher.parentPath(track);
+      if (parent == null || !visitedParents.add(parent)) continue;
+      addFolderAndAncestors(parent);
+      retainWork(parent);
+    }
+    for (final folder in _service.excludedFoldersForLibrary(root)) {
+      retainWork(organizer.canonicalLibraryFolderPath(root, folder));
+    }
+    // Android file deletion can leave empty directory shells. Keep excluded
+    // works restorable, but do not keep active work records with no disk media.
+    final retainedFolders = liveFolders.where((folder) {
+      final work = organizer.workScopeFolderPath(root, folder);
+      return work != null &&
+          populatedWorks.contains(PathMatcher.equivalenceKey(work));
+    }).toSet();
+    return retainedFolders;
+  }
+
+  Future<void> reconcileDiskSnapshot(
+    String root,
+    LibraryEntryDiskSnapshot snapshot,
+    Set<String> retainedFolders,
+  ) async {
+    const organizer = LibraryService.organizer;
+    final retainedIndex = PathMembershipIndex(retainedFolders);
+    try {
+      await beginLibraryBatch(snapshotAllEntries: false);
+      rememberBatchEntriesForLibrary(root);
+      for (final folder in _service.childFoldersForLibrary(root)) {
+        if (PathMatcher.equalsNormalized(folder, root)) continue;
+        final canonical = organizer.canonicalLibraryFolderPath(root, folder);
+        if (!retainedIndex.containsEquivalent(canonical)) {
+          removeWatchedFolder(folder, notify: false);
+        }
+      }
+      removeTracksDeletedFromFolder(root, snapshot.audioFilePathSet);
+      removeLibraryEntriesDeletedFromFolder(root, root, {
+        ...snapshot.audioFilePaths,
+        ...retainedFolders,
+      });
+      await endLibraryBatch();
+    } catch (error, stackTrace) {
+      AppLogService.error(
+        'library_disk_snapshot_reconcile_failed',
+        error: error,
+        stackTrace: stackTrace,
+      );
+    }
   }
 
   void attachTrackRemovalHandler(void Function(List<String>) handler) {
@@ -149,6 +237,83 @@ final class LibraryCatalogWriteCoordinator {
     if (entries.isEmpty) return;
     _service.replaceLibraryEntries(entries);
     _persistenceCoordinator.queueOrPersistEntries(entries, persist: persist);
+  }
+
+  void replaceTrackInIndexes(MusicTrack updated) {
+    final previous = _service.libraryByPath[updated.path];
+    if (previous?.lastPlayedAt != updated.lastPlayedAt) {
+      _playbackTimeRevision++;
+    }
+    _service.rememberStagedTrack(updated.path, previous);
+    _service.libraryByPath[updated.path] = updated;
+    final index = _service.libraryIndexByPath[updated.path];
+    if (index != null &&
+        index < _service.library.length &&
+        _service.library[index].path == updated.path) {
+      _service.library[index] = updated;
+    } else {
+      final fallbackIndex = _service.library.indexWhere(
+        (item) => item.path == updated.path,
+      );
+      if (fallbackIndex >= 0) {
+        _service.library[fallbackIndex] = updated;
+      }
+    }
+    final groupTracks = _service.tracksByGroup[updated.groupKey];
+    if (groupTracks == null) return;
+    final groupIndex = groupTracks.indexWhere(
+      (item) => item.path == updated.path,
+    );
+    if (groupIndex < 0) return;
+    final nextGroupTracks = List<MusicTrack>.of(groupTracks);
+    nextGroupTracks[groupIndex] = updated;
+    _service.tracksByGroup[updated.groupKey] = List<MusicTrack>.unmodifiable(
+      nextGroupTracks,
+    );
+  }
+
+  Future<void> persistRetargetedManualCovers(
+    List<({MusicTrack original, String savedPath})> tracks,
+  ) async {
+    final updated = <MusicTrack>[
+      for (final selection in tracks)
+        if (_service.libraryByPath[selection.original.path] case final current?)
+          if (current.manualCoverPath == selection.original.manualCoverPath)
+            current.copyWith(manualCoverPath: selection.savedPath),
+    ];
+    addOrReplaceTracks(
+      updated,
+      mergeExistingState: false,
+      persist: false,
+      recordEntries: false,
+    );
+    if (_persistenceCoordinator.enabled) {
+      await databaseRepository.updateTrackManualCoverPaths({
+        for (final track in updated) track.path: track.manualCoverPath!,
+      });
+    }
+  }
+
+  void updateMissingDuration(
+    String trackPath,
+    Duration duration, {
+    required void Function(MusicTrack) onPersisted,
+  }) {
+    final current = _service.libraryByPath[trackPath];
+    if (current == null ||
+        current.duration > Duration.zero ||
+        duration <= Duration.zero) {
+      return;
+    }
+    final updated = current.copyWith(duration: duration);
+    replaceTrackInIndexes(updated);
+    if (_persistenceCoordinator.enabled) {
+      unawaited(
+        databaseRepository
+            .updateTrackDurations({current.path: duration})
+            .then((_) => onPersisted(updated)),
+      );
+    }
   }
 
   void addTracks(List<MusicTrack> tracks, {bool persist = true}) {
@@ -822,6 +987,27 @@ final class LibraryCatalogWriteCoordinator {
     _batchBefore = null;
     _service.libraryBatchDepth = 0;
     _clearBatch();
+    _service
+      ..library.clear()
+      ..libraryByPath.clear()
+      ..libraryIndexByPath.clear()
+      ..tracksByGroup.clear()
+      ..groupOrder.clear()
+      ..groupOrderSet.clear()
+      ..replaceWatchedFolders(const [])
+      ..watchedLibraries.clear()
+      ..excludedLibraryFolders.clear()
+      ..excludedLibraryTracks.clear()
+      ..invalidateExclusionMatchers()
+      ..libraryEntriesByLibrary.clear()
+      ..isScanning = false
+      ..isBackgroundScanning = false
+      ..scanCurrentFolder = ''
+      ..scanStage = FolderScanStage.idle
+      ..scanFoundCount = 0
+      ..scanDuplicateCount = 0
+      ..scanFailureCount = 0
+      ..markStructureChanged();
   }
 
   void _clearBatch() {

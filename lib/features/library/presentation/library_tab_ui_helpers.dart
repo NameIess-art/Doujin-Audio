@@ -20,7 +20,6 @@ import '../../../core/widgets/playlist_icon.dart';
 import '../../../core/widgets/swipe_reveal_card.dart';
 import '../../../core/widgets/top_page_header.dart';
 import 'dlsite_metadata_batch_page.dart';
-import '../application/library_facade.dart';
 
 bool isSelectableLibraryNode(LibraryNode node) =>
     node is FolderNode && node.depth == 0 ||

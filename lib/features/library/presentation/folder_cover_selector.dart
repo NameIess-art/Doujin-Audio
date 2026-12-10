@@ -168,18 +168,20 @@ class _FolderCoverSelectorState extends ConsumerState<FolderCoverSelector>
 
   Future<void> _load() async {
     final requestedFolderPath = widget.folderPath;
+    final route = readAppRoute(context);
+    // The selector remains mounted while the editor slides out.
+    bool isCancelled() =>
+        !mounted ||
+        route?.isActive == false ||
+        !PathMatcher.equalsNormalized(widget.folderPath, requestedFolderPath);
+
+    if (isCancelled()) return;
     try {
       final library = ref.read(libraryFacadeProvider);
       final currentCover = await library.coverPathFutureForFolder(
         requestedFolderPath,
       );
-      if (!mounted ||
-          !PathMatcher.equalsNormalized(
-            widget.folderPath,
-            requestedFolderPath,
-          )) {
-        return;
-      }
+      if (isCancelled()) return;
       if (_images.isEmpty && currentCover != null && currentCover.isNotEmpty) {
         setState(() {
           _images = <String>[currentCover];
@@ -191,20 +193,9 @@ class _FolderCoverSelectorState extends ConsumerState<FolderCoverSelector>
       final images = await library.discoverCoverCandidatesInFolder(
         requestedFolderPath,
         selectedCoverPath: currentCover ?? widget.initialCoverPath,
-        isCancelled: () =>
-            !mounted ||
-            !PathMatcher.equalsNormalized(
-              widget.folderPath,
-              requestedFolderPath,
-            ),
+        isCancelled: isCancelled,
       );
-      if (!mounted ||
-          !PathMatcher.equalsNormalized(
-            widget.folderPath,
-            requestedFolderPath,
-          )) {
-        return;
-      }
+      if (isCancelled()) return;
       if (images.isEmpty) {
         setState(() {
           _images = const <String>[];
@@ -231,7 +222,7 @@ class _FolderCoverSelectorState extends ConsumerState<FolderCoverSelector>
         _loading = false;
       });
     } catch (_) {
-      if (!mounted) return;
+      if (isCancelled()) return;
       setState(() {
         _loading = false;
       });

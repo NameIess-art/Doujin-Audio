@@ -72,6 +72,7 @@ final class LibraryCoverUiController {
         !identical(request.rowOffsets, rowOffsets);
     request
       ..context = context
+      ..tickerMode = TickerMode.getValuesNotifier(context)
       ..scrollController = scrollController
       ..source = source
       ..itemCount = itemCount
@@ -146,14 +147,8 @@ final class LibraryCoverUiController {
         request.position?.isScrollingNotifier.value != false ||
         !identical(_browsePrefetches[owner], request) ||
         !request.context.mounted ||
+        !request.tickerMode.value.enabled ||
         !request.isActive()) {
-      return false;
-    }
-    try {
-      if (!TickerMode.getValuesNotifier(request.context).value.enabled) {
-        return false;
-      }
-    } catch (_) {
       return false;
     }
     return true;
@@ -354,11 +349,12 @@ final class LibraryCoverUiController {
       key,
       () => _DeferredCoverLookup(lookup),
     );
-    if (context != null) {
-      final position = request.contextPositions.containsKey(context)
-          ? request.contextPositions[context]
-          : (request.contextPositions[context] =
-                Scrollable.maybeOf(context)?.position);
+    if (context is Element) {
+      final position = Scrollable.maybeOf(context)?.position;
+      request.contextPositions[context] = (
+        position: position,
+        tickerMode: TickerMode.getValuesNotifier(context),
+      );
       if (position != null && _scrollPositions.add(position)) {
         position.addListener(viewportChanged);
       }
@@ -399,7 +395,7 @@ final class LibraryCoverUiController {
     final active = <ScrollPosition>{
       for (final request in _deferredLookups.values)
         for (final entry in request.contextPositions.entries)
-          if (entry.key.mounted) ?entry.value,
+          if (entry.key.mounted) ?entry.value.position,
     };
     _scrollPositions.removeWhere((position) {
       if (active.contains(position)) return false;
@@ -527,12 +523,10 @@ final class LibraryCoverUiController {
         (request.hasUnscopedRequest || request.activeTokens.isNotEmpty)
         ? -2000
         : 1 << 30;
-    for (final context in request.contextPositions.keys) {
-      if (!context.mounted ||
-          !TickerMode.getValuesNotifier(context).value.enabled) {
-        continue;
-      }
-      final box = context.findRenderObject();
+    for (final entry in request.contextPositions.entries) {
+      if (!entry.key.mounted || !entry.value.tickerMode.value.enabled) continue;
+      // Queued work can be reprioritized during a route's deactivation.
+      final box = entry.key.renderObject;
       if (box is! RenderBox || !box.attached || !box.hasSize) continue;
       final ancestor = RenderAbstractViewport.maybeOf(box);
       final viewport = ancestor is RenderBox ? ancestor as RenderBox : null;
@@ -591,6 +585,7 @@ final class LibraryCoverUiController {
 
 final class _BrowseCoverPrefetch {
   late BuildContext context;
+  late ValueListenable<TickerModeData> tickerMode;
   late ScrollController scrollController;
   Object? source;
   int itemCount = 0;
@@ -630,7 +625,11 @@ final class _DeferredCoverLookup {
 
   final Future<String?> Function() lookup;
   final result = Completer<String?>();
-  final contextPositions = <BuildContext, ScrollPosition?>{};
+  final contextPositions =
+      <
+        Element,
+        ({ScrollPosition? position, ValueListenable<TickerModeData> tickerMode})
+      >{};
   final activeTokens = <Object>{};
   bool hasUnscopedRequest = false;
   bool submitted = false;

@@ -10,7 +10,7 @@ import 'package:doujin_audio/core/ui/ui_interaction_coordinator.dart';
 import 'package:doujin_audio/core/ui/cover_image_retention.dart';
 import 'package:doujin_audio/core/platform/notifications_platform_service.dart';
 import 'package:doujin_audio/core/platform/platform_channels.dart';
-import 'package:doujin_audio/core/widgets/app_transitions.dart';
+import 'package:doujin_audio/core/widgets/interaction_effects.dart';
 import 'package:flutter/services.dart';
 import 'package:doujin_audio/core/widgets/top_page_header.dart';
 import 'package:doujin_audio/features/player/application/playback_session_snapshot.dart';
@@ -234,7 +234,10 @@ void main() {
         (element) => identical(element, route.subtreeContext),
       );
       final origin = tester.getTopLeft(page).dx;
-      expect(route.reverseTransitionDuration, kAppPagePopDuration);
+      expect(
+        route.reverseTransitionDuration,
+        AppInteractionEffects.of(tester.element(header)).pagePopDuration,
+      );
 
       await tester.tap(
         category == 'about'

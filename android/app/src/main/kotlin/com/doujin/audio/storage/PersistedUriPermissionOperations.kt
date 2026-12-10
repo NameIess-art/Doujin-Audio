@@ -52,21 +52,19 @@ internal object PersistedUriPermissionOperations {
             "The selected provider did not offer a readable URI permission."
         }
         val rawUri = uri.toString()
-        val existingPermissions = resolver.persistedUriPermissions
-        val coveringPermissions = existingPermissions.filter {
-            persistedGrantCoversReference(it.uri.toString(), rawUri)
-        }
+        // Keep the picker URI itself. A tree URI does not grant access through a
+        // standalone document URI for the same provider and document ID.
+        val existingExact = resolver.persistedUriPermissions.firstOrNull { it.uri == uri }
         if (permissionModesCover(
                 requestedRead = modeFlags and Intent.FLAG_GRANT_READ_URI_PERMISSION != 0,
                 requestedWrite = modeFlags and Intent.FLAG_GRANT_WRITE_URI_PERMISSION != 0,
-                hasRead = coveringPermissions.any { it.isReadPermission },
-                hasWrite = coveringPermissions.any { it.isWritePermission }
+                hasRead = existingExact?.isReadPermission == true,
+                hasWrite = existingExact?.isWritePermission == true
             )
         ) {
             pendingTransitionGrants[rawUri] = elapsedRealtimeClock()
             return@withPermissionLock NewlyPersistedUriPermission(uri, 0)
         }
-        val existingExact = existingPermissions.firstOrNull { it.uri == uri }
         val existingExactFlags = permissionModeFlags(
             existingExact?.isReadPermission == true,
             existingExact?.isWritePermission == true
@@ -227,17 +225,18 @@ internal fun pendingPickerGrantIsActive(
     ttlMs: Long
 ): Boolean = nowMs >= acquiredAtMs && nowMs - acquiredAtMs < ttlMs
 
+// Used for grant retention only, including legacy references without their tree prefix.
 internal fun persistedGrantCoversReference(
     persistedGrantUri: String,
     retainedReferenceUri: String
 ): Boolean {
     val trimmedGrant = persistedGrantUri.trim()
     val trimmedRef = retainedReferenceUri.trim()
-    if (trimmedGrant.equals(trimmedRef, ignoreCase = true)) return true
+    if (trimmedGrant == trimmedRef) return true
     val grant = parsedContentReference(trimmedGrant) ?: return false
     val reference = parsedContentReference(trimmedRef) ?: return false
     if (!grant.authority.equals(reference.authority, ignoreCase = true)) return false
-    if (grant.canonicalBase.equals(reference.canonicalBase, ignoreCase = true)) return true
+    if (grant.canonicalBase == reference.canonicalBase) return true
     if (grant.documentId != null) return false
     val treeId = grant.treeDocumentId ?: return false
     if (reference.treeDocumentId == treeId) return true

@@ -16,7 +16,6 @@ import '../../../core/media/music_track.dart';
 import '../../../core/media/audio_detail.dart';
 import '../../../core/media/search_query_utils.dart';
 import '../domain/library_node.dart';
-import '../application/library_facade.dart';
 import '../../../core/media/path_matcher.dart';
 import '../../../app/theme/app_design_tokens.dart';
 import '../../../core/widgets/app_feedback.dart';

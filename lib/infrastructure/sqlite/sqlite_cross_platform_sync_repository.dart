@@ -139,7 +139,7 @@ class SqliteCrossPlatformSyncRepository implements CrossPlatformSyncRepository {
   );
 
   @override
-  Future<CrossPlatformSyncApplyOutcome> applyMergedSnapshot({
+  Future<CrossPlatformSyncApplyOutcome?> applyMergedSnapshot({
     required String Function() generateDeviceId,
     required List<SyncTrackStateEntry> incomingTracks,
     required Map<String, Map<String, int>> incomingDeviceDayLedger,
@@ -150,6 +150,7 @@ class SqliteCrossPlatformSyncRepository implements CrossPlatformSyncRepository {
     required List<SyncTimeSegmentEntry> incomingTimeSegments,
     required Map<String, int> incomingDeletedTimeSegments,
     required Map<String, String?> mergedInterestSettings,
+    Map<String, String?>? expectedInterestSettings,
     List<SyncWorkStateEntry> incomingWorkStates = const <SyncWorkStateEntry>[],
   }) async {
     final request = (
@@ -179,8 +180,10 @@ class SqliteCrossPlatformSyncRepository implements CrossPlatformSyncRepository {
       incomingTimeSegments: rows.segments,
       incomingDeletedTimeSegments: incomingDeletedTimeSegments,
       mergedInterestSettings: mergedInterestSettings,
+      expectedInterestSettings: expectedInterestSettings,
       incomingWorkStates: rows.works,
     );
+    if (res == null) return null;
     return CrossPlatformSyncApplyOutcome(
       updatedTrackPaths: res.updatedTrackPaths,
       trackStatesMerged: res.trackStatesMerged,

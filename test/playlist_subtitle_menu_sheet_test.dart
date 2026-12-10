@@ -1710,7 +1710,7 @@ void main() {
             final selectionFade = find
                 .ancestor(
                   of: find.byKey(const ValueKey('subtitle_script_selection')),
-                  matching: find.byType(FadeTransition),
+                  matching: find.bySubtype<FadeTransition>(),
                 )
                 .first;
             expect(

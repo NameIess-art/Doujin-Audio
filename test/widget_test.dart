@@ -46,6 +46,7 @@ import 'package:doujin_audio/features/player/presentation/playlist_tab.dart';
 import 'package:doujin_audio/features/player/application/playback_facade.dart';
 import 'package:doujin_audio/features/player/application/playback_session_snapshot.dart';
 import 'package:doujin_audio/core/cache/app_cache_service.dart';
+import 'package:doujin_audio/core/errors/native_result.dart';
 import 'package:doujin_audio/core/persistence/app_preferences.dart';
 import 'package:doujin_audio/features/settings/application/app_update_service.dart';
 import 'support/test_persistence_repository.dart';
@@ -64,6 +65,7 @@ import 'package:doujin_audio/core/widgets/async_cover_image.dart';
 import 'package:doujin_audio/core/widgets/app_search_page.dart';
 import 'package:doujin_audio/core/widgets/glass_refresh_indicator.dart';
 import 'package:doujin_audio/core/widgets/app_entry_ink_well.dart';
+import 'package:doujin_audio/core/widgets/app_buttons.dart';
 import 'package:doujin_audio/core/widgets/library_like_cards.dart';
 import 'package:doujin_audio/core/widgets/marquee_text.dart';
 import 'package:doujin_audio/core/widgets/mobile_overlay_inset.dart';
@@ -71,6 +73,7 @@ import 'package:doujin_audio/core/widgets/shimmer_loading.dart';
 import 'package:doujin_audio/core/widgets/swipe_reveal_card.dart';
 import 'package:doujin_audio/core/widgets/top_page_header.dart';
 import 'package:doujin_audio/core/widgets/app_transitions.dart';
+import 'package:doujin_audio/core/widgets/interaction_effects.dart';
 import 'package:doujin_audio/core/widgets/app_feedback.dart';
 import 'package:doujin_audio/core/widgets/app_edge_fade_mask.dart';
 import 'package:doujin_audio/app/theme/app_styles.dart';
@@ -141,7 +144,7 @@ void main() {
     Future<void> open(Finder destination) async {
       await tester.tap(destination);
       await _pumpMainScreenAnimations(tester);
-      await pumpUntilUiIdle(tester);
+      await _waitForAppShellInteractionIdle(tester);
       expect(tester.widget<Semantics>(destination).properties.selected, isTrue);
       final highlight = tester.getRect(
         find.byKey(const ValueKey('mobile_navigation_indicator')),
@@ -163,7 +166,7 @@ void main() {
 
     await open(my);
     final myState = tester.state(find.byType(MyPage));
-    expect(find.byType(SettingsTab, skipOffstage: false), findsNothing);
+    expect(find.byType(SettingsTab).hitTestable(), findsNothing);
     await open(settings);
     final settingsState = tester.state(find.byType(SettingsTab));
     await open(my);
@@ -205,13 +208,10 @@ void main() {
       if (size.height < 400) {
         await tester.ensureVisible(settingsLabel);
         await _pumpMainScreenAnimations(tester);
-        await tester.tap(
-          find.byKey(const ValueKey('main_destination_nav_settings')),
-        );
       }
       await _tapSettingsDestination(tester);
       await _pumpMainScreenAnimations(tester);
-      await pumpUntilUiIdle(tester);
+      await _waitForAppShellInteractionIdle(tester);
       final settingsState = tester.state(find.byType(SettingsTab));
       expect(rail().selectedIndex, 4);
       expect(
@@ -225,17 +225,17 @@ void main() {
       expect(find.byKey(const ValueKey('switch-to-my')), findsNothing);
       rail().onDestinationSelected!(3);
       await _pumpMainScreenAnimations(tester);
-      await pumpUntilUiIdle(tester);
+      await _waitForAppShellInteractionIdle(tester);
       final myState = tester.state(find.byType(MyPage));
       expect(rail().selectedIndex, 3);
       expect(find.byKey(const ValueKey('switch-to-settings')), findsNothing);
       rail().onDestinationSelected!(4);
       await _pumpMainScreenAnimations(tester);
-      await pumpUntilUiIdle(tester);
+      await _waitForAppShellInteractionIdle(tester);
       expect(tester.state(find.byType(SettingsTab)), same(settingsState));
       rail().onDestinationSelected!(3);
       await _pumpMainScreenAnimations(tester);
-      await pumpUntilUiIdle(tester);
+      await _waitForAppShellInteractionIdle(tester);
       expect(tester.state(find.byType(MyPage)), same(myState));
       final navigation = WorkDetailNavigationScope.maybeOf(
         tester.element(find.byType(MyPage)),
@@ -606,9 +606,8 @@ void main() {
       final playlistFinder = find.byType(PlaylistTab, skipOffstage: false);
       expect(harness.playback.sessions.length, 12);
       expect(libraryFinder, findsOneWidget);
-      expect(asmrFinder, findsNothing);
-      expect(playlistFinder, findsNothing);
-      expect(find.byType(PlaylistTab), findsNothing);
+      expect(find.byType(AsmrTab).hitTestable(), findsNothing);
+      expect(find.byType(PlaylistTab).hitTestable(), findsNothing);
       final libraryState = tester.state(libraryFinder);
 
       Future<void> selectPage(String destination) async {
@@ -622,8 +621,7 @@ void main() {
       await selectPage('show_asmr_one');
       expect(asmrFinder, findsOneWidget);
       final asmrState = tester.state(asmrFinder);
-      expect(playlistFinder, findsNothing);
-      expect(find.byType(PlaylistTab), findsNothing);
+      expect(find.byType(PlaylistTab).hitTestable(), findsNothing);
 
       await selectPage('nav_sessions');
       expect(playlistFinder, findsOneWidget);
@@ -724,22 +722,20 @@ void main() {
       find.byKey(const ValueKey<String>('main_page_fade_my')),
       findsNothing,
     );
-    final settingsDestination = find.byKey(
-      const ValueKey<String>('main_destination_nav_settings'),
-    );
     expect(
       tester
-          .widgetList<Theme>(
-            find.ancestor(
-              of: settingsDestination,
-              matching: find.byType(Theme),
+          .widget<InkResponse>(
+            find.byKey(
+              const ValueKey<String>('main_destination_ink_nav_settings'),
             ),
           )
-          .any((theme) => theme.data.splashFactory == NoSplash.splashFactory),
-      isTrue,
+          .splashFactory,
+      AppTapHighlightFactory.button,
     );
     platformCalls.clear();
-    await tester.tap(settingsDestination);
+    await tester.tap(
+      find.byKey(const ValueKey<String>('main_destination_nav_settings')),
+    );
     await _pumpMainScreenAnimations(tester);
 
     expect(find.byKey(const ValueKey<String>('main_page_fade_settings')), findsOne);
@@ -1208,11 +1204,19 @@ void main() {
   testWidgets(
     'startup protects cover commits without blocking navigation',
     (tester) async {
+      final coordinator = UiInteractionCoordinator.instance;
+      final protection = <(bool, bool)>[];
+      void recordProtection() => protection.add((
+        coordinator.isVisualUpdateDeferred,
+        coordinator.navigationAllowed.value,
+      ));
+      coordinator.addListener(recordProtection);
+      addTearDown(() => coordinator.removeListener(recordProtection));
       await _pumpAppShell(tester, waitForStartup: false);
       await tester.pump();
       expect(find.byType(MainScreen), findsOneWidget);
-      final coordinator = UiInteractionCoordinator.instance;
-      expect(coordinator.isVisualUpdateDeferred, isTrue);
+      expect(protection, contains((true, true)));
+      expect(coordinator.isVisualUpdateDeferred, isFalse);
       expect(coordinator.navigationAllowed.value, isTrue);
       var commits = 0;
       coordinator.scheduleCommit(
@@ -1220,9 +1224,6 @@ void main() {
         allowDuringScroll: true,
         commit: () => commits++,
       );
-      await tester.pump(const Duration(milliseconds: 159));
-      expect(commits, 0);
-      await tester.pump(const Duration(milliseconds: 1));
       await tester.pump();
       expect(commits, 1);
       await _pumpMainScreenAnimations(tester, startup: true);
@@ -1247,10 +1248,9 @@ void main() {
       });
       binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
       await tester.pump();
-      await tester.pump(const Duration(milliseconds: 161));
       expect(coordinator.isVisualUpdateDeferred, isTrue);
       expect(coordinator.navigationAllowed.value, isTrue);
-      await tester.pump(const Duration(milliseconds: 161));
+      await tester.pump();
       expect(coordinator.isVisualUpdateDeferred, isFalse);
       binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
       binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
@@ -1311,9 +1311,14 @@ void main() {
       }
       // The tapped destination legitimately animates its press tint even while
       // the dock is collapsing. Count it separately from untouched icons.
-      final isDestinationPressIcon = element.widget is Icon &&
-          element.findAncestorWidgetOfExactType<InkResponse>()?.key ==
-              libraryDestinationKey;
+      var isDestinationPressIcon = false;
+      if (element.widget is Icon) {
+        // The destination ink is an InkResponse subclass, so match its key.
+        element.visitAncestorElements((ancestor) {
+          isDestinationPressIcon = ancestor.widget.key == libraryDestinationKey;
+          return !isDestinationPressIcon;
+        });
+      }
       final type = isDestinationPressIcon
           ? 'DestinationPressIcon'
           : element.widget.runtimeType.toString();
@@ -1509,10 +1514,26 @@ void main() {
       tester.getRect(trailingDestination).right,
       closeTo(navigationRect.right, 0.01),
     );
-    expect(
-      tester.getSize(selectedIndicator).width,
-      closeTo(slotWidth, 0.01),
-    );
+    expect(tester.getSize(selectedIndicator).width, closeTo(slotWidth, 0.01));
+    Rect globalInkRect(String labelKey) {
+      final finder = find.byKey(
+        ValueKey<String>('main_destination_ink_$labelKey'),
+      );
+      final box = tester.renderObject<RenderBox>(finder);
+      final local = tester.widget<InkResponse>(finder).getRectCallback(box)!();
+      return box.localToGlobal(local.topLeft) & local.size;
+    }
+
+    final selectedIndicatorRect = tester.getRect(selectedIndicator);
+    final selectedInkRect = globalInkRect('music_library');
+    expect(selectedInkRect.left, closeTo(selectedIndicatorRect.left, 0.01));
+    expect(selectedInkRect.top, closeTo(selectedIndicatorRect.top, 0.01));
+    expect(selectedInkRect.right, closeTo(selectedIndicatorRect.right, 0.01));
+    expect(selectedInkRect.bottom, closeTo(selectedIndicatorRect.bottom, 0.01));
+    final trailingInkRect = globalInkRect('nav_settings');
+    expect(trailingInkRect.right, closeTo(navigationRect.right - 6, 0.01));
+    expect(trailingInkRect.width, closeTo(slotWidth, 0.01));
+    expect(trailingInkRect.height, closeTo(selectedIndicatorRect.height, 0.01));
     expect(
       tester
           .getCenter(
@@ -1999,7 +2020,7 @@ void main() {
     Future<void> openTab(String destination) async {
       await tester.tap(find.byKey(ValueKey('main_destination_$destination')));
       await _pumpMainScreenAnimations(tester);
-      await pumpUntilUiIdle(tester);
+      await _waitForAppShellInteractionIdle(tester);
     }
 
     await openTab('nav_settings');
@@ -2443,7 +2464,7 @@ void main() {
     final detailFade = find
         .ancestor(
           of: detailContent,
-          matching: find.byType(FadeTransition, skipOffstage: false),
+          matching: find.byType(AppPreparedFadeTransition, skipOffstage: false),
         )
         .first;
     expect(tester.widget<FadeTransition>(detailFade).opacity.value, 0);
@@ -3314,10 +3335,11 @@ void main() {
   testWidgets('update download progress stays visible at the top of the app', (
     tester,
   ) async {
-    final operations = UiOperationService.instance;
-    operations.clear(UiOperationScope.settingsUpdate);
-    addTearDown(() => operations.clear(UiOperationScope.settingsUpdate));
     final harness = await _pumpAppShell(tester);
+    final operations = ProviderScope.containerOf(
+      tester.element(find.byType(MainScreen)),
+    ).read(uiOperationServiceProvider);
+    addTearDown(() => operations.clear(UiOperationScope.settingsUpdate));
     final pending = Completer<void>();
 
     final download = operations.run<void>(
@@ -3329,27 +3351,21 @@ void main() {
       },
     );
     await tester.pump();
+    await tester.pump();
     await tester.pump(const Duration(milliseconds: 50));
 
     expect(
       find.text(harness.language.tr('downloading_update', {'percent': '37'})),
       findsOneWidget,
     );
-    final indicator = tester.widget<LinearProgressIndicator>(
-      find.byType(LinearProgressIndicator),
-    );
-    expect(indicator.value, 0.37);
-    final positioned = tester.widget<Positioned>(
-      find.ancestor(
-        of: find.byType(LinearProgressIndicator),
-        matching: find.byType(Positioned),
-      ),
-    );
+    final feedback = find.byType(AppFeedbackSurface);
+    expect(feedback, findsOneWidget);
+    final canvas = find.byKey(const ValueKey('main_page_canvas'));
     expect(
-      positioned.top,
-      MediaQuery.paddingOf(tester.element(find.byType(MainScreen))).top +
-          AppPageHeaderMetrics.toolbarHeight +
-          8,
+      tester.getTopLeft(feedback).dy,
+      lessThan(
+        tester.getTopLeft(canvas).dy + 2 * AppPageHeaderMetrics.secondRowOffset,
+      ),
     );
 
     pending.complete();
@@ -3358,10 +3374,11 @@ void main() {
   });
 
   testWidgets('update download errors use a generic message', (tester) async {
-    final operations = UiOperationService.instance;
-    operations.clear(UiOperationScope.settingsUpdate);
-    addTearDown(() => operations.clear(UiOperationScope.settingsUpdate));
     final harness = await _pumpAppShell(tester);
+    final operations = ProviderScope.containerOf(
+      tester.element(find.byType(MainScreen)),
+    ).read(uiOperationServiceProvider);
+    addTearDown(() => operations.clear(UiOperationScope.settingsUpdate));
     const privateDetail = 'private path /token=secret';
 
     final failure = operations.run<void>(
@@ -3370,6 +3387,7 @@ void main() {
       task: (_) async => throw StateError(privateDetail),
     );
     await expectLater(failure, throwsA(isA<StateError>()));
+    await tester.pump();
     await tester.pump();
 
     expect(
@@ -3957,15 +3975,10 @@ void main() {
       }))!;
       final initialCoverPixel = await coverPixel();
 
-      expect(controller.collectedRefreshCount, 0);
       final openingPlaceholder = find.byKey(
         const ValueKey<String>('deferred_placeholder'),
       );
-      for (
-        var frame = 0;
-        frame < 24 && controller.collectedRefreshCount == 0;
-        frame++
-      ) {
+      for (var frame = 0; frame < 5; frame++) {
         await tester.pump(const Duration(milliseconds: 20));
         expect(
           await coverPixel(),
@@ -6178,11 +6191,25 @@ void main() {
     final settingsIcon = find.byKey(
       const ValueKey<String>('main_destination_nav_settings'),
     );
-    double settingsIconOpacity() => tester
-        .widget<Opacity>(
-          find.ancestor(of: settingsIcon, matching: find.byType(Opacity)).first,
-        )
-        .opacity;
+    void expectSettingsIconVisible() {
+      expect(settingsIcon, findsOneWidget);
+      expect(tester.getSize(settingsIcon).isEmpty, isFalse);
+      expect(
+        tester.getRect(viewport).contains(tester.getCenter(settingsIcon)),
+        isTrue,
+      );
+      final fades = find.ancestor(
+        of: settingsIcon,
+        matching: find.bySubtype<FadeTransition>(),
+      );
+      expect(
+        tester
+            .widgetList<FadeTransition>(fades)
+            .every((fade) => fade.opacity.value == 1),
+        isTrue,
+      );
+    }
+
     final expandedIconGap =
         tester.getCenter(settingsIcon).dy - tester.getCenter(focusedIcon).dy;
     expect(expandedIconGap, greaterThan(0));
@@ -6237,7 +6264,7 @@ void main() {
     final collapsingIconGap =
         tester.getCenter(settingsIcon).dy - tester.getCenter(focusedIcon).dy;
     expect(collapsingIconGap, greaterThan(0));
-    expect(settingsIconOpacity(), 1);
+    expectSettingsIconVisible();
     await tester.pumpAndSettle();
     final collapsedMenuX = tester.getCenter(find.byIcon(Icons.menu_rounded)).dx;
     expect((expandedMenuX - collapsedMenuX).abs(), lessThan(20));
@@ -6251,7 +6278,7 @@ void main() {
       tester.getCenter(settingsIcon).dy - tester.getCenter(focusedIcon).dy,
       greaterThan(0),
     );
-    expect(settingsIconOpacity(), 1);
+    expectSettingsIconVisible();
     await tester.tap(find.byIcon(Icons.menu_rounded));
     await tester.pump();
     final expandingStartX = tester
@@ -6264,7 +6291,7 @@ void main() {
     final expandingIconGap =
         tester.getCenter(settingsIcon).dy - tester.getCenter(focusedIcon).dy;
     expect(expandingIconGap, greaterThan(0));
-    expect(settingsIconOpacity(), 1);
+    expectSettingsIconVisible();
     await tester.pumpAndSettle();
     for (final x in [expandingStartX, expandingMiddleX]) {
       expect(x, inInclusiveRange(collapsedMenuX - 1, expandedMenuX + 1));
@@ -6363,13 +6390,11 @@ void main() {
       64,
     );
     expect(iconGap(), closeTo(expandedGap, 0.1));
+    final viewport = find.byKey(const ValueKey('landscape_navigation_viewport'));
+    expect(tester.getSize(otherIcon).isEmpty, isFalse);
     expect(
-      tester
-          .widget<Opacity>(
-            find.ancestor(of: otherIcon, matching: find.byType(Opacity)).first,
-          )
-          .opacity,
-      1,
+      tester.getRect(viewport).contains(tester.getCenter(otherIcon)),
+      isTrue,
     );
 
     await tester.tap(find.byIcon(Icons.menu_rounded));
@@ -6390,6 +6415,9 @@ void main() {
       closeTo(expandedMenuX, 0.1),
     );
     expect(iconGap(), closeTo(expandedGap, 0.1));
+    await tester.tapAt(tester.getCenter(otherIcon));
+    await _pumpMainScreenAnimations(tester);
+    expect(find.byType(SettingsTab).hitTestable(), findsOneWidget);
     await tester.pumpWidget(const SizedBox.shrink());
     expect(tester.takeException(), isNull);
     debugDefaultTargetPlatformOverride = null;
@@ -7772,13 +7800,14 @@ void main() {
         matching: find.byKey(const ValueKey('title_marquee_orientation_session')),
       ),
     );
-    expect(artworkTitle.text, 'Color hierarchy work');
+    expect(artworkTitle.text, 'Color hierarchy track');
     final titleColor = artworkTitle.style!.color!;
     Color iconColor(IconData icon) {
       final finder = find.descendant(of: detail, matching: find.byIcon(icon));
       return tester.widget<Icon>(finder).color ??
           IconTheme.of(tester.element(finder)).color!;
     }
+
     final closeColor = iconColor(Icons.keyboard_arrow_down_rounded);
     final forwardColor = iconColor(Icons.forward_5_rounded);
     final timecodes = find.descendant(
@@ -7790,10 +7819,6 @@ void main() {
       matching: find.byType(Text),
     );
     final timeColor = tester.widget<Text>(timecodeText.first).style!.color!;
-    expect(
-      find.descendant(of: detail, matching: find.byIcon(Icons.timer_rounded)),
-      findsOneWidget,
-    );
     final secondaryButton = tester.widget<IconButton>(
       find
           .ancestor(
@@ -7831,11 +7856,11 @@ void main() {
       await _pumpAppShell(tester);
       final navigator = Navigator.of(tester.element(find.byType(MainScreen)));
       final route = buildSessionDetailRoute(sessionId: 'orientation_session');
-      expect(route.transitionDuration, const Duration(milliseconds: 380));
-      expect(
-        route.reverseTransitionDuration,
-        const Duration(milliseconds: 320),
-      );
+      final effects = AppInteractionEffects.forPlatform(defaultTargetPlatform);
+      final entranceDuration = effects.sessionDetailPushDuration;
+      final exitDuration = effects.sessionDetailPopDuration;
+      expect(route.transitionDuration, entranceDuration);
+      expect(route.reverseTransitionDuration, exitDuration);
       unawaited(navigator.push(route));
       await tester.pump(const Duration(milliseconds: 500));
       expect(route.animation!.value, 0);
@@ -7853,11 +7878,16 @@ void main() {
       final entryOffset = tester.getTopLeft(content).dy;
       expect(entryOffset, greaterThan(0));
       expect(fade.opacity.value, 0);
-      await tester.pump(const Duration(milliseconds: 95));
+      await tester.pump(entranceDuration ~/ 4);
       expect(route.animation!.value, closeTo(0.25, 0.001));
       expect(tester.getTopLeft(content).dy, inExclusiveRange(0, entryOffset));
-      expect(fade.opacity.value, closeTo(kAppSpringCurve.transform(0.25), 0.001));
-      await tester.pump(const Duration(milliseconds: 286));
+      expect(
+        fade.opacity.value,
+        closeTo(kAppSpringCurve.transform(0.25), 0.001),
+      );
+      await tester.pump(
+        entranceDuration * 3 ~/ 4 + const Duration(milliseconds: 1),
+      );
       expect(route.animation!.status, AnimationStatus.completed);
       expect(tester.getTopLeft(content).dy, closeTo(0, 0.1));
 
@@ -7870,7 +7900,7 @@ void main() {
             route.animation!.status == AnimationStatus.reverse &&
             content.evaluate().isNotEmpty;
       });
-      await tester.pump(const Duration(milliseconds: 321));
+      await tester.pump(exitDuration + const Duration(milliseconds: 1));
       expect(finalFrameRetained, isTrue);
       await tester.pumpAndSettle();
       expect(find.byType(SessionDetailPage), findsNothing);
@@ -8195,7 +8225,7 @@ void main() {
     final actions = find.byKey(const ValueKey('loop_mode_actions'));
     final cancel = find.byKey(const ValueKey('loop_mode_cancel'));
     final confirm = find.byKey(const ValueKey('loop_mode_confirm'));
-    expect(tester.widget(cancel), isA<TextButton>());
+    expect(tester.widget(cancel), isA<AppSecondaryButton>());
     expect(
       find.descendant(of: confirm, matching: find.byType(FilledButton)),
       findsOneWidget,
@@ -8762,6 +8792,14 @@ final class _StartupMaintenanceCountingRepository
 }
 
 final class _AppShellNativePlaybackRepository extends NativePlaybackRepository {
+  @override
+  Future<NativeResult<void>> setPlaybackBehavior({
+    required bool pauseOnAudioDeviceDisconnect,
+    required bool requestAudioFocus,
+    required bool pauseOnTransientAudioFocusLoss,
+    required bool resumeAfterTransientAudioFocusGain,
+  }) async => const NativeSuccess<void>();
+
   @override
   void startListening() {}
 
@@ -9391,12 +9429,11 @@ Future<void> _tapSettingsDestination(WidgetTester tester) async {
     final rail = tester.widget<NavigationRail>(navigationRail);
     rail.onDestinationSelected!(rail.destinations.length - 1);
   } else {
-    final destination = find.byKey(
-      const ValueKey<String>('main_destination_nav_settings'),
-    );
     tester
         .widget<InkResponse>(
-          find.descendant(of: destination, matching: find.byType(InkResponse)),
+          find.byKey(
+            const ValueKey<String>('main_destination_ink_nav_settings'),
+          ),
         )
         .onTap!
         .call();

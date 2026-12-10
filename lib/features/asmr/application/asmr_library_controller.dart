@@ -411,20 +411,16 @@ class AsmrLibraryController extends ChangeNotifier
     if (changes.isEmpty) return;
     final selections = Map<String, bool>.of(changes);
     await ensureTagInterests();
-    await _mutateInterestPreferences(
-      kind,
-      (state) {
-        for (final entry in selections.entries) {
-          if (excluded) {
-            state.setExcluded(entry.key, entry.value);
-          } else {
-            state.setInterested(entry.key, entry.value);
-          }
+    await _mutateInterestPreferences(kind, (state) {
+      for (final entry in selections.entries) {
+        if (excluded) {
+          state.setExcluded(entry.key, entry.value);
+        } else {
+          state.setInterested(entry.key, entry.value);
         }
-        return true;
-      },
-      interruptRecommendations: true,
-    );
+      }
+      return true;
+    }, interruptRecommendations: true);
     await _refreshRecommendationsAfterPreferenceChange();
   }
 
@@ -439,7 +435,8 @@ class AsmrLibraryController extends ChangeNotifier
   Future<void> recordTagListeningBatch({
     required String batchId,
     required List<({List<String> tags, Duration duration})> contributions,
-  }) => _recordInterestListeningBatch(_InterestKind.tag, batchId, contributions);
+  }) =>
+      _recordInterestListeningBatch(_InterestKind.tag, batchId, contributions);
 
   Future<void> recordVoiceActorListeningBatch({
     required String batchId,
@@ -783,11 +780,13 @@ class AsmrLibraryController extends ChangeNotifier
     return _reviewedByRjCode[normalized] ??
         _reviewedByWorkKey['code:$normalized'];
   }
+
   DateTime? clearedReviewUpdatedAtForRjCode(String rjCode) {
     final normalized = normalizeAsmrWorkCode(rjCode);
     if (normalized.isEmpty) return null;
     return _clearedReviewAtByRjCode[normalized];
   }
+
   void setFavoritesStatusFilter(AsmrFavoritesStatusFilter filter) {
     if (_favoritesStatusFilter == filter) return;
     _favoritesStatusFilter = filter;
@@ -797,6 +796,7 @@ class AsmrLibraryController extends ChangeNotifier
     _bumpGlobalRevision();
     notifyListeners();
   }
+
   bool isFavorite(String workKey) => _favoriteIds.contains(workKey);
   bool get isAsmrAccountLoggedIn {
     final session = _authSession;
@@ -976,7 +976,18 @@ class AsmrLibraryController extends ChangeNotifier
       _preferencesStore.loadContentLanguagePreference(),
       _accountSyncService.initialize(),
       _preferencesStore.loadAllInterestPreferences(),
-    ).wait;
+    ).wait.onError<
+      ParallelWaitError<
+        Object?,
+        (AsyncError?, AsyncError?, AsyncError?, AsyncError?)
+      >
+    >((failure, _) {
+      final (categories, language, account, interests) = failure.errors;
+      // Initialization has no partial result to recover. Preserve the cause
+      // and stack from the failed dependency for callers and logging.
+      final cause = (categories ?? language ?? account ?? interests)!;
+      Error.throwWithStackTrace(cause.error, cause.stackTrace);
+    });
     if (_disposed || initEpoch != _runtimeCacheEpoch) return;
     _visibleCategories = visibleCategories;
     if (defaultLanguage != null) {
@@ -1755,10 +1766,7 @@ class AsmrLibraryController extends ChangeNotifier
         _clearedReviewAtByRjCode[rjCode] = updatedAt ?? DateTime.now();
       }
     }
-    _catalog.updateWorkReview(
-      work.workKey,
-      _reviewedByWorkKey[work.workKey],
-    );
+    _catalog.updateWorkReview(work.workKey, _reviewedByWorkKey[work.workKey]);
     _bumpGlobalRevision();
     if (enqueueSync &&
         isAsmrAccountLoggedIn &&

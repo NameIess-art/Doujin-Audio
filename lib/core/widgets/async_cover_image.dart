@@ -1112,12 +1112,7 @@ class _RetryingImageState extends State<RetryingImage> {
       _fastScrolling = fastScrolling;
       _fastScrolling?.addListener(_scheduleLoadWhenAllowed);
     }
-    final tickerMode = TickerMode.getValuesNotifier(context);
-    if (!identical(tickerMode, _tickerMode)) {
-      _tickerMode?.removeListener(_handleTickerModeChanged);
-      _tickerMode = tickerMode;
-      _tickerMode?.addListener(_handleTickerModeChanged);
-    }
+    _bindTickerMode();
     final position = widget.browseThumbnail
         ? context.findAncestorStateOfType<ScrollableState>()?.position
         : null;
@@ -1127,6 +1122,14 @@ class _RetryingImageState extends State<RetryingImage> {
     }
   }
 
+  void _bindTickerMode() {
+    final tickerMode = TickerMode.getValuesNotifier(context);
+    if (identical(tickerMode, _tickerMode)) return;
+    _tickerMode?.removeListener(_handleTickerModeChanged);
+    _tickerMode = tickerMode;
+    tickerMode.addListener(_handleTickerModeChanged);
+  }
+
   void _detachDeferredListeners() {
     if (_interactionListening) {
       _interactionListening = false;
@@ -1134,8 +1137,10 @@ class _RetryingImageState extends State<RetryingImage> {
     }
     _fastScrolling?.removeListener(_scheduleLoadWhenAllowed);
     _fastScrolling = null;
-    _tickerMode?.removeListener(_handleTickerModeChanged);
-    _tickerMode = null;
+    if (_retryTimer == null) {
+      _tickerMode?.removeListener(_handleTickerModeChanged);
+      _tickerMode = null;
+    }
     _stopWatchingDecodeViewport();
     _scrollPosition = null;
   }
@@ -1160,6 +1165,7 @@ class _RetryingImageState extends State<RetryingImage> {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.retryKey != widget.retryKey) {
       _retryTimer?.cancel();
+      _retryTimer = null;
       _interaction.cancelCommit(_retryCommitKey);
       _interaction.cancelCommit(_loadCommitKey);
       _retryAttempt = 0;
@@ -1203,6 +1209,7 @@ class _RetryingImageState extends State<RetryingImage> {
   @override
   void dispose() {
     _retryTimer?.cancel();
+    _retryTimer = null;
     _interaction.cancelCommit(_retryCommitKey);
     _interaction.cancelCommit(_loadCommitKey);
     _detachDeferredListeners();
@@ -1393,17 +1400,17 @@ class _RetryingImageState extends State<RetryingImage> {
   }
 
   void _scheduleRetry(ImageProvider<Object> provider) {
-    if (_retryAttempt >= widget.maxRetryAttempts ||
-        _retryTimer?.isActive == true) {
+    if (_retryAttempt >= widget.maxRetryAttempts || _retryTimer != null) {
       return;
     }
+    _bindTickerMode();
     final nextAttempt = _retryAttempt + 1;
     _retryTimer = Timer(widget.retryDelay, () {
       if (!mounted) return;
       void retry() {
         if (!mounted) return;
+        _retryTimer = null;
         if (widget.browseThumbnail && !_canStartLoad) {
-          _retryTimer = null;
           _scheduleRetry(provider);
           return;
         }

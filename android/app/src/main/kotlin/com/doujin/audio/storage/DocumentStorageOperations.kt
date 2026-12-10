@@ -44,6 +44,7 @@ internal class DocumentStorageOperations(
     internal fun resolveDocumentFileForFolderPath(folderPath: String) = paths.resolveDocumentFileForFolderPath(folderPath)
     internal fun documentUriForTreeRoot(rootUri: Uri) = paths.documentUriForTreeRoot(rootUri)
     internal fun resolveDocumentUri(source: String) = paths.resolveDocumentUri(source)
+    internal fun resolveParentFolderForFile(source: String) = paths.resolveParentFolderForFile(source)?.uri
     internal fun treeUriBaseForDocumentUri(uri: Uri) = paths.treeUriBaseForDocumentUri(uri)
     internal fun resolveRelativeDocumentUri(rootUri: Uri, relativePath: String) = paths.resolveRelativeDocumentUri(rootUri, relativePath)
 
@@ -252,22 +253,6 @@ internal class DocumentStorageOperations(
         return newTreeUri.toString()
     }
 
-    fun writeFileBytes(path: String, bytes: ByteArray): Boolean {
-        val output = if (path.startsWith("content://")) {
-            // Keep the original document URI and truncate any old trailing text.
-            contentResolver.openOutputStream(Uri.parse(path), "wt") ?: return false
-        } else {
-            val file = File(path)
-            if (!file.isFile) throw IOException("Subtitle file does not exist: $path")
-            FileOutputStream(file, false)
-        }
-        output.use {
-            it.write(bytes)
-            it.flush()
-        }
-        return true
-    }
-
     fun writeFileBytesToFolder(
         folderPath: String,
         name: String,
@@ -400,7 +385,7 @@ internal class DocumentStorageOperations(
             } ?: return null
             return DocumentFile.fromSingleUri(context, document.uri)
         }
-        val existing = findFile(targetName, ignoreCase = true)
+        val existing = findFile(targetName) ?: findFile(targetName, ignoreCase = true)
         val staleBackup = findFile("$targetName.doujin.bak")
         val tempName = "$targetName.doujin.part"
         val staleTemp = findFile(tempName)
@@ -427,7 +412,8 @@ internal class DocumentStorageOperations(
             authorizeCommit = authorizeExisting?.let { authorize ->
                 {
                     val entries = listReadableDirectoryDocuments(context, folder)
-                    val current = findFile(targetName, ignoreCase = true, entries = entries)
+                    val current = findFile(targetName, entries = entries)
+                        ?: findFile(targetName, ignoreCase = true, entries = entries)
                     authorize(current?.uri?.toString()) && current?.uri == existing?.uri
                 }
             },

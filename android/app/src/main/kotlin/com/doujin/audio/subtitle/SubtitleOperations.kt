@@ -19,6 +19,7 @@ private val mediaExtensions = setOf(
 )
 
 internal class SubtitleExistsException : IOException("A subtitle already exists for this track.")
+internal class SubtitleSourceChangedException : IOException("The subtitle source has changed.")
 
 private fun subtitleStem(name: String): String {
     var current = MediaNameMetadata.normalizeDisplayName(name).lowercase(Locale.US)
@@ -355,6 +356,46 @@ internal class SubtitleOperations(private val context: Context, private val stor
     }
 
     @Synchronized
+    fun writeEdited(
+        trackPath: String, groupKey: String?, sourcePath: String, bytes: ByteArray,
+        expectedRevision: String
+    ): String {
+        fun findSource(entries: Iterable<DirectoryDocument>) = entries.firstOrNull {
+            it.mime != DocumentsContract.Document.MIME_TYPE_DIR && sameDocument(it.uri.toString(), sourcePath)
+        }
+        val trackFolder = if (trackPath.startsWith("content://")) {
+            runCatching { documentTrackFolder(trackPath, groupKey) }.getOrNull()
+        } else null
+        val sibling = trackFolder?.let { findSource(it.entries) }
+        val folder = if (sibling != null) checkNotNull(trackFolder).folder else
+            storage.resolveParentFolderForFile(sourcePath)
+                ?: throw IOException("Cannot locate a directory for safe subtitle replacement")
+        val source = sibling ?: findSource(listReadableDirectoryDocuments(context, folder))
+            ?: throw SubtitleSourceChangedException()
+        val original = storage.readDocumentBytes(sourcePath) ?: throw SubtitleSourceChangedException()
+        if (subtitleDocumentRevision(original) != expectedRevision) throw SubtitleSourceChangedException()
+
+        var conflict = false
+        fun stillOriginal(path: String?): Boolean =
+            (path != null && storage.readDocumentBytes(path)?.contentEquals(original) == true)
+                .also { if (!it) conflict = true }
+
+        val saved = storage.writeFileBytesToDocumentFolder(
+            folder, source.name, bytes,
+            authorizeExisting = { current ->
+                if (current == null || !sameDocument(current, sourcePath)) {
+                    conflict = true
+                    false
+                } else stillOriginal(current)
+            },
+            isValidBackup = ::stillOriginal,
+            isValidCommitted = { storage.readDocumentBytes(it)?.contentEquals(bytes) == true }
+        )
+        if (conflict) throw SubtitleSourceChangedException()
+        return saved ?: throw IOException("Cannot replace subtitle safely")
+    }
+
+    @Synchronized
     fun writeTranscription(
         trackPath: String, groupKey: String?, bytes: ByteArray,
         primaryPath: String?, primaryRevision: String?
@@ -365,10 +406,7 @@ internal class SubtitleOperations(private val context: Context, private val stor
             else -> sameDocument(candidate, primaryPath)
         }
         fun hasExpectedContents(candidate: String): Boolean =
-            storage.readDocumentBytes(candidate)?.let { contents ->
-                MessageDigest.getInstance("SHA-256").digest(contents)
-                    .joinToString("") { "%02x".format(it) } == primaryRevision
-            } == true
+            storage.readDocumentBytes(candidate)?.let(::subtitleDocumentRevision) == primaryRevision
         fun primaryMatches(files: Iterable<DirectoryDocument>): Boolean {
             val current = matches(files, audioName).firstOrNull()?.uri?.toString()
             return isSamePrimary(current) && (current == null || hasExpectedContents(current))
@@ -508,3 +546,6 @@ internal class SubtitleOperations(private val context: Context, private val stor
     private fun result(source: String, name: String, text: String): HashMap<String, String> =
         hashMapOf("sourcePath" to source, "extension" to name.substringAfterLast('.').lowercase(Locale.US), "text" to text)
 }
+
+private fun subtitleDocumentRevision(bytes: ByteArray): String =
+    MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }

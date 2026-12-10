@@ -139,7 +139,7 @@ void main() {
               .widget<FadeTransition>(
                 find.descendant(
                   of: find.byKey(hostKey),
-                  matching: find.byType(FadeTransition),
+                  matching: find.bySubtype<FadeTransition>(),
                 ),
               )
               .opacity

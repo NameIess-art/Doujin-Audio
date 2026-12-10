@@ -9,6 +9,7 @@ import com.doujin.audio.storage.*
 import com.doujin.audio.subtitle.subtitleDestinationName
 import com.doujin.audio.subtitle.translatedSubtitleName
 import com.doujin.audio.subtitle.SubtitleExistsException
+import com.doujin.audio.subtitle.SubtitleSourceChangedException
 
 import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
@@ -34,17 +35,21 @@ internal fun fileCacheTaskFailure(throwable: Throwable): FileCacheTaskResult.Fai
 
 internal fun trackSubtitleWriteAction(
     arguments: ChannelArgumentReader,
-    writePath: (String, ByteArray) -> Boolean,
+    writeEdited: (String, String?, String, ByteArray, String) -> String,
     writeTrack: (String, String?, String, ByteArray, String?, Boolean, Boolean, String?) -> String,
     writeTranscription: ((String, String?, ByteArray, String?, String?) -> String)? = null
 ): () -> Any {
     val bytes = arguments.requiredByteArray("bytes")
-    if (arguments.optionalString("path") != null) {
-        val path = arguments.requiredString("path")
-        return { writePath(path, bytes) }
-    }
     val trackPath = arguments.requiredString("trackPath")
     val groupKey = arguments.optionalString("groupKey")
+    if (arguments.optionalString("path") != null) {
+        val path = arguments.requiredString("path")
+        val revision = arguments.requiredString("expectedRevision")
+        require(path.startsWith("content://") && revision.matches(Regex("[0-9a-f]{64}"))) {
+            "Editing an SAF subtitle requires the original document and its revision"
+        }
+        return { writeEdited(trackPath, groupKey, path, bytes, revision) }
+    }
     val extension = arguments.requiredString("extension")
     subtitleDestinationName("track.mp3", extension)
     val sourcePath = arguments.optionalString("sourcePath")?.let {
@@ -491,11 +496,15 @@ internal class FileCacheMethodHandler(
             }
             FileCacheMethods.WRITE_TRACK_SUBTITLE -> {
                 val write = trackSubtitleWriteAction(
-                    arguments, operations.documentStorage::writeFileBytes, operations.subtitles::write,
+                    arguments, operations.subtitles::writeEdited, operations.subtitles::write,
                     operations.subtitles::writeTranscription
                 )
                 runAsync(result, errorCode = {
-                    if (it is SubtitleExistsException) "subtitle_exists" else "subtitle_write_failed"
+                    when (it) {
+                        is SubtitleExistsException -> "subtitle_exists"
+                        is SubtitleSourceChangedException -> "subtitle_source_changed"
+                        else -> "subtitle_write_failed"
+                    }
                 }, block = write)
             }
             FileCacheMethods.PICK_AUDIO_FILES -> runOnMainThread(result, call.method) {

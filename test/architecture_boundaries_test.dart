@@ -71,12 +71,14 @@ void main() {
   });
 
   test('cross-session path lookup is owned by AudioPathCoordinator', () {
-    final commandSources = Directory('lib/app/application')
+    final commandSources = Directory('lib/features/player/application')
         .listSync()
         .whereType<File>()
         .where(
           (file) => path.basename(file.path).startsWith('playback_command'),
-        );
+        )
+        .toList();
+    expect(commandSources, isNotEmpty);
     final declaration = RegExp(r'MusicTrack\?\s+trackByPath\s*\(');
     for (final file in commandSources) {
       expect(
@@ -116,9 +118,9 @@ void main() {
 
   test('shared work detail views do not depend on ASMR', () {
     final directory = Directory('lib/features/library/presentation');
-    final views = _dartFiles(directory).where(
-      (file) => path.basename(file.path).startsWith('work_detail_'),
-    );
+    final views = _dartFiles(
+      directory,
+    ).where((file) => path.basename(file.path).startsWith('work_detail_'));
     for (final file in views) {
       for (final import in _imports(file.readAsStringSync())) {
         expect(

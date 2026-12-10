@@ -43,16 +43,23 @@ class FileCacheSubtitleWriteTest {
     }
 
     @Test
-    fun `path mode writes exact original URI and bytes without requiring track`() {
+    fun `edit mode forwards the subtitle identity and revision and returns its committed URI`() {
         val path = "content://documents/tree/root/document/root%2Ftrack.en.srt"
         val bytes = "edited".toByteArray()
-        var writtenPath: String? = null
-        val action = trackSubtitleWriteAction(arguments(mapOf("path" to path, "bytes" to bytes)),
-            { destination, content -> writtenPath = destination; assertArrayEquals(bytes, content); true },
+        val revision = "a".repeat(64)
+        val action = trackSubtitleWriteAction(arguments(mapOf(
+            "trackPath" to "audio", "groupKey" to "content://tree", "path" to path,
+            "bytes" to bytes, "expectedRevision" to revision)),
+            { track, group, source, content, expected ->
+                assertEquals("audio", track)
+                assertEquals("content://tree", group)
+                assertEquals(path, source)
+                assertArrayEquals(bytes, content)
+                assertEquals(revision, expected)
+                "content://saved"
+            },
             { _, _, _, _, _, _, _, _ -> error("Unexpected track write") })
-        assertNull(writtenPath)
-        assertEquals(true, action())
-        assertEquals(path, writtenPath)
+        assertEquals("content://saved", action())
     }
 
     @Test
@@ -61,7 +68,7 @@ class FileCacheSubtitleWriteTest {
         val action = trackSubtitleWriteAction(arguments(mapOf(
             "trackPath" to "content://audio", "groupKey" to "content://tree", "extension" to ".srt",
             "bytes" to bytes, "sourcePath" to "content://source", "overwrite" to true)),
-            { _, _ -> error("Unexpected path write") },
+            { _, _, _, _, _ -> error("Unexpected path write") },
             { track, group, extension, content, source, overwrite, createNew, suffix ->
                 assertEquals("content://audio", track); assertEquals("content://tree", group)
                 assertEquals(".srt", extension); assertArrayEquals(bytes, content)
@@ -76,7 +83,7 @@ class FileCacheSubtitleWriteTest {
     fun `track mode defaults overwrite to false`() {
         val action = trackSubtitleWriteAction(arguments(mapOf(
             "trackPath" to "audio", "extension" to ".lrc", "bytes" to byteArrayOf())),
-            { _, _ -> error("Unexpected write") },
+            { _, _, _, _, _ -> error("Unexpected write") },
             { _, group, _, _, source, overwrite, createNew, suffix ->
                 assertNull(group); assertNull(source); assertFalse(overwrite); assertFalse(createNew); assertNull(suffix); "saved" })
         assertEquals("saved", action())
@@ -86,7 +93,7 @@ class FileCacheSubtitleWriteTest {
     fun `translation mode forwards independent creation and validates its arguments`() {
         val base = mapOf("trackPath" to "audio", "extension" to ".srt", "bytes" to byteArrayOf(1), "createNew" to true)
         val action = trackSubtitleWriteAction(arguments(base + ("fileNameSuffix" to ".translated.zh-CN")),
-            { _, _ -> error("Unexpected path write") },
+            { _, _, _, _, _ -> error("Unexpected path write") },
             { _, _, _, _, source, overwrite, createNew, suffix ->
                 assertNull(source); assertFalse(overwrite); assertTrue(createNew)
                 assertEquals(".translated.zh-CN", suffix); "saved"
@@ -97,7 +104,7 @@ class FileCacheSubtitleWriteTest {
             base + mapOf("fileNameSuffix" to ".translated.en", "overwrite" to true)
         ).forEach { input ->
             assertThrows(IllegalArgumentException::class.java) {
-                trackSubtitleWriteAction(arguments(input), { _, _ -> true }, { _, _, _, _, _, _, _, _ -> "saved" })
+                trackSubtitleWriteAction(arguments(input), { _, _, _, _, _ -> "edited" }, { _, _, _, _, _, _, _, _ -> "saved" })
             }
         }
     }
@@ -215,13 +222,14 @@ class FileCacheSubtitleWriteTest {
         val bytes = byteArrayOf(1)
         listOf(emptyMap(), mapOf("path" to "content://subtitle"), mapOf("path" to "", "bytes" to bytes),
             mapOf("trackPath" to "audio", "bytes" to bytes),
+            mapOf("trackPath" to "audio", "path" to "content://subtitle", "bytes" to bytes, "expectedRevision" to "invalid"),
             mapOf("trackPath" to "audio", "extension" to ".bad", "bytes" to bytes),
             mapOf("trackPath" to "audio", "extension" to ".lrc", "bytes" to bytes, "overwrite" to "yes"),
             mapOf("trackPath" to "audio", "extension" to ".lrc", "bytes" to bytes, "sourcePath" to ""),
             mapOf("folder" to "content://folder", "name" to "track.lrc", "bytes" to bytes)
         ).forEach { input ->
             assertThrows(IllegalArgumentException::class.java) {
-                trackSubtitleWriteAction(arguments(input), { _, _ -> true }, { _, _, _, _, _, _, _, _ -> "saved" })
+                trackSubtitleWriteAction(arguments(input), { _, _, _, _, _ -> "edited" }, { _, _, _, _, _, _, _, _ -> "saved" })
             }
         }
     }

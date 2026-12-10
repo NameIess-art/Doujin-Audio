@@ -16,7 +16,11 @@ import com.doujin.audio.storage.DocumentStorageOperations
 import com.doujin.audio.storage.resolveContainedFilePath
 import com.doujin.audio.subtitle.SubtitleOperations
 import com.doujin.audio.subtitle.SubtitleExistsException
+import com.doujin.audio.subtitle.SubtitleSourceChangedException
+import java.io.IOException
+import java.security.MessageDigest
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
@@ -175,6 +179,66 @@ class DocumentPathResolverTest {
     }
 
     @Test
+    fun `SAF edit commits the verified replacement and returns its current document URI`() {
+        val context = RuntimeEnvironment.getApplication()
+        val storage = DocumentStorageOperations(context)
+        val subtitles = SubtitleOperations(context, storage)
+        val track = documentUri("child-audio").toString()
+        val folder = documentUri("child-cd").toString()
+        val source = documentUri("original").toString()
+        provider.allowDelete = true
+        provider.addSubtitle("original", "voice.srt", "original")
+
+        val committed = subtitles.writeEdited(track, folder, source, "edited".toByteArray(), revisionOf("original"))
+
+        assertFalse(committed == source)
+        assertEquals("edited", storage.readDocumentBytes(committed)?.decodeToString())
+        assertEquals(committed, subtitles.list(track, folder).single()["sourcePath"])
+        assertEquals(listOf(documentUri("original")), provider.attemptedDeletes)
+        assertFalse(provider.openedModes.contains("wt"))
+    }
+
+    @Test
+    fun `SAF edit restores the original when committing the replacement fails`() {
+        val context = RuntimeEnvironment.getApplication()
+        val storage = DocumentStorageOperations(context)
+        val subtitles = SubtitleOperations(context, storage)
+        val track = documentUri("child-audio").toString()
+        val folder = documentUri("child-cd").toString()
+        val source = documentUri("original").toString()
+        provider.allowDelete = true
+        provider.rejectReplacementRename = true
+        provider.addSubtitle("original", "voice.srt", "original")
+
+        assertThrows(IOException::class.java) {
+            subtitles.writeEdited(track, folder, source, "edited".toByteArray(), revisionOf("original"))
+        }
+
+        assertEquals("original", storage.readDocumentBytes(source)?.decodeToString())
+        assertEquals(source, subtitles.list(track, folder).single()["sourcePath"])
+        assertFalse(provider.attemptedDeletes.contains(documentUri("original")))
+    }
+
+    @Test
+    fun `SAF edit refuses a changed subtitle before staging a replacement`() {
+        val context = RuntimeEnvironment.getApplication()
+        val storage = DocumentStorageOperations(context)
+        val subtitles = SubtitleOperations(context, storage)
+        val track = documentUri("child-audio").toString()
+        val folder = documentUri("child-cd").toString()
+        val source = documentUri("original").toString()
+        provider.addSubtitle("original", "voice.srt", "changed in another app")
+
+        assertThrows(SubtitleSourceChangedException::class.java) {
+            subtitles.writeEdited(track, folder, source, "edited".toByteArray(), revisionOf("original"))
+        }
+
+        assertEquals("changed in another app", storage.readDocumentBytes(source)?.decodeToString())
+        assertTrue(provider.createdMimeTypes.isEmpty())
+        assertTrue(provider.attemptedDeletes.isEmpty())
+    }
+
+    @Test
     fun `copyFileToUri opens destination with wt mode and falls back to w when wt is unsupported`() {
         val context = RuntimeEnvironment.getApplication()
         val storage = DocumentStorageOperations(context)
@@ -196,6 +260,9 @@ class DocumentPathResolverTest {
 
     private fun documentUri(id: String) = DocumentsContract.buildDocumentUriUsingTree(grant, id)
 
+    private fun revisionOf(text: String) = MessageDigest.getInstance("SHA-256").digest(text.toByteArray())
+        .joinToString("") { "%02x".format(it) }
+
     private class FolderProvider : ContentProvider() {
         val queriedParents = mutableListOf<String>()
         val attemptedDeletes = mutableListOf<Uri?>()
@@ -203,6 +270,7 @@ class DocumentPathResolverTest {
         val openedModes = mutableListOf<String>()
         var rejectWtMode = false
         var allowDelete = false
+        var rejectReplacementRename = false
         private var nextCreatedId = 1
         private val documentFiles = mutableMapOf<String, java.io.File>()
         private val folders = linkedMapOf(
@@ -293,6 +361,9 @@ class DocumentPathResolverTest {
                     val targetUri = extras?.getParcelable("uri", Uri::class.java)!!
                     val targetId = DocumentsContract.getDocumentId(targetUri)
                     val newName = extras.getString(DocumentsContract.Document.COLUMN_DISPLAY_NAME)!!
+                    if (rejectReplacementRename && targetId.startsWith("created-") && newName == "voice.srt") {
+                        throw IllegalStateException("Provider rejected replacement rename")
+                    }
                     folders.values.forEach { rows ->
                         val idx = rows.indexOfFirst { it[0] == targetId }
                         if (idx >= 0) {

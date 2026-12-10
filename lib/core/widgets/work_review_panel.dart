@@ -128,34 +128,29 @@ class WorkUserReviewSection extends StatelessWidget {
         noteButton,
       ],
     );
-    final ratingControls = theme.platform == TargetPlatform.windows
-        ? LayoutBuilder(
-            builder: (context, constraints) {
-              final starWidth =
-                  MediaQuery.textScalerOf(context).scale(20) * 5 + 3 + 4 * 6;
-              final minimumInlineWidth = starWidth + 6 + 24 + 8 + 156;
-              // A narrow resized pane must retain clickable stars and the note
-              // action instead of laying both fixed-width controls off-screen.
-              if (constraints.maxWidth >= minimumInlineWidth) return ratingRow;
-              return Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    children: [
-                      ratingStars,
-                      const SizedBox(width: 6),
-                      Expanded(child: ratingLabel),
-                    ],
-                  ),
-                  Align(
-                    alignment: AlignmentDirectional.centerEnd,
-                    child: noteButton,
-                  ),
-                ],
-              );
-            },
-          )
-        : ratingRow;
+    final ratingControls = LayoutBuilder(
+      builder: (context, constraints) {
+        final starWidth =
+            MediaQuery.textScalerOf(context).scale(20) * 5 + 3 + 4 * 6;
+        final minimumInlineWidth = starWidth + 6 + 24 + 8 + 156;
+        // A narrow resized pane must retain clickable stars and the note
+        // action instead of laying both fixed-width controls off-screen.
+        if (constraints.maxWidth >= minimumInlineWidth) return ratingRow;
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                ratingStars,
+                const SizedBox(width: 6),
+                Expanded(child: ratingLabel),
+              ],
+            ),
+            Align(alignment: AlignmentDirectional.centerEnd, child: noteButton),
+          ],
+        );
+      },
+    );
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,

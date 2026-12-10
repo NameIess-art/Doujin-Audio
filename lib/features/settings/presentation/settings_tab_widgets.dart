@@ -104,6 +104,7 @@ Widget _settingsDropdownTile<T>({
   required List<T> values,
   required String Function(T value) labelFor,
   required Future<void> Function(T value) onSave,
+  bool retryOnFailure = false,
 }) {
   return Consumer(
     builder: (context, ref, _) => ListTile(
@@ -115,7 +116,11 @@ Widget _settingsDropdownTile<T>({
           value: ref.watch(settingsStateProvider.select((s) => select(s.value))),
           onChanged: (value) {
             if (value != null) {
-              unawaited(saveSettingsWithFeedback(context, () => onSave(value)));
+              unawaited(saveSettingsWithFeedback(
+                context,
+                () => onSave(value),
+                retryOnFailure: retryOnFailure,
+              ));
             }
           },
           items: [

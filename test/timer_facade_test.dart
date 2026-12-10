@@ -479,7 +479,9 @@ void main() {
           service: service,
           powerPlatformService: PowerPlatformService(channel: channel),
         );
-        final session = _TestSession('active')..effectivePlaying = true;
+        final session = _TestSession('active')
+          ..effectivePlaying = true
+          ..requested = true;
         final paused = <String>[];
         timer.attachRuntime(
           hasPlayingSession: () => session.effectivePlaying,
@@ -510,6 +512,60 @@ void main() {
         await tester.pump(const Duration(seconds: 2));
         expect(disposed, isTrue);
         await dispose;
+      },
+      variant: kWindowsPlatform,
+    );
+
+    testWidgets(
+      'Windows expiry cancels a session still preparing for playback',
+      (tester) async {
+        final service = TimerService();
+        final timer = TimerFacade.create(
+          service: service,
+          powerPlatformService: _RecordingPowerPlatformService(),
+        );
+        addTearDown(timer.dispose);
+        final session = PlaybackSession(
+          id: 'preparing',
+          currentTrackPath: 'https://example.com/audio.mp3',
+          loopMode: SessionLoopMode.crossSequential,
+          nonSingleLoopMode: SessionLoopMode.crossSequential,
+          volume: 1,
+          createdAt: DateTime.now(),
+          state: const PlayerState(false, ProcessingState.idle),
+        );
+        addTearDown(session.shutdown);
+        final paused = <String>[];
+        timer.attachRuntime(
+          hasPlayingSession: () => session.effectivePlaying,
+          sessions: () => [session],
+          pauseSession: (target) async {
+            paused.add(target.id);
+            target.invalidatePreparation();
+            return true;
+          },
+          activateAudioSession: () async => false,
+          resumeSession: (_) async => false,
+          onStateChanged: () {},
+          onRuntimeRestored: () {},
+          applyFadeMultiplier: (_) {},
+        );
+
+        timer.configureTimer(TimerMode.manual, const Duration(minutes: 5));
+        timer.startCountdown();
+        await tester.pump();
+        final preparation = session.beginPreparation(
+          showLoading: true,
+          autoPlay: true,
+        );
+        expect(session.playbackRequested, isTrue);
+        expect(session.effectivePlaying, isFalse);
+        service.timerEndsAt = DateTime.now();
+        await tester.pump(const Duration(seconds: 1));
+
+        expect(service.timerActive, isFalse);
+        expect(paused, [session.id]);
+        expect(session.isPreparationCurrent(preparation.generation), isFalse);
       },
       variant: kWindowsPlatform,
     );

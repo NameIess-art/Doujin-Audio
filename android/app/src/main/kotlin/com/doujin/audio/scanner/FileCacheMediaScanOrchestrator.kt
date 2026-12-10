@@ -85,9 +85,7 @@ internal class FileCacheMediaScanOrchestrator(
                     if (observer.isCancelled()) {
                         return result(tracks, mediaStoreFailures, observer)
                     }
-                    if (mediaStoreFailures == 0 && tracks.isNotEmpty) {
-                        return result(tracks, 0, observer)
-                    }
+                    // MediaStore can recover visible rows but cannot enumerate the folder.
                     return result(tracks, docFailures + fsFailures + mediaStoreFailures, observer)
                 }
             }
@@ -104,9 +102,6 @@ internal class FileCacheMediaScanOrchestrator(
             val mediaStoreFailures = scanMediaStore(folderTrimmed, tracks, observer)
             if (observer.isCancelled()) {
                 return result(tracks, mediaStoreFailures, observer)
-            }
-            if (mediaStoreFailures == 0 && tracks.isNotEmpty) {
-                return result(tracks, 0, observer)
             }
             return result(tracks, fsFailures + mediaStoreFailures, observer)
         }

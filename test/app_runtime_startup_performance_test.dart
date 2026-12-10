@@ -6,6 +6,7 @@ import 'package:doujin_audio/features/player/application/listening_activity_serv
 import 'package:doujin_audio/features/player/domain/listening_activity.dart';
 import 'package:doujin_audio/features/player/domain/playback_persistence_repository.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'support/app_runtime_test_fixture.dart';
@@ -13,6 +14,12 @@ import 'support/test_persistence_repository.dart';
 
 void main() {
   AppRuntimeTestFixture.initialize();
+  setUp(() {
+    mockMethodChannel(nativePlaybackChannel, (call) async {
+      if (call.method == 'setPlaybackBehavior') return {'ok': true};
+      throw MissingPluginException();
+    });
+  });
   test(
     'restores a catalog session before the full library is available',
     () async {

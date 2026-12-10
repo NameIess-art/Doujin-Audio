@@ -70,6 +70,7 @@ void main() {
           PathMatcher.equivalenceKey(original.trackKey),
         );
       }
+      await AppDatabase.upgradeSchemaForTest(db, 12, AppDatabase.schemaVersion);
       expect(
         (await database.loadTimeSegmentLabels(
           r'c:/音声 作品/ALBUM/1200.mp3',

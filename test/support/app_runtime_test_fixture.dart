@@ -29,6 +29,7 @@ import 'package:doujin_audio/features/library/application/audio_detail_cache_ser
 import 'package:doujin_audio/features/library/application/audio_detail_document_repository.dart';
 import 'package:doujin_audio/features/library/application/audio_detail_repository.dart';
 import 'package:doujin_audio/features/library/application/cover_artwork_cache_service.dart';
+import 'package:doujin_audio/features/library/application/cover_artwork_store.dart';
 import 'package:doujin_audio/features/library/application/dlsite_metadata_service.dart';
 import 'package:doujin_audio/features/library/application/library_facade.dart';
 import 'package:doujin_audio/features/library/application/library_service.dart';
@@ -359,6 +360,7 @@ final class AppRuntimeWidgetTestFixture {
   AppRuntimeWidgetTestFixture({
     PlaybackNotificationService? providedNotificationService,
     CoverArtworkCacheService? coverArtworkCacheService,
+    CoverArtworkStore? coverArtworkStore,
     DlsiteMetadataService? dlsiteMetadataService,
     AsmrMetadataService? asmrMetadataService,
     NativePlaybackRepository? providedNativePlaybackRepository,
@@ -412,7 +414,16 @@ final class AppRuntimeWidgetTestFixture {
       detailCacheService: detailCache,
       service: libraryService,
       snapshotCacheService: snapshotCache,
-      coverArtworkCacheService: coverArtworkCacheService,
+      coverArtworkCacheService:
+          coverArtworkCacheService ??
+          (coverArtworkStore == null
+              ? null
+              : CoverArtworkCacheService(
+                  libraryService: libraryService,
+                  databaseRepository: persistenceRepository,
+                  audioDetailCacheService: detailCache,
+                  artworkStore: coverArtworkStore,
+                )),
       metadataService: dlsiteMetadataService,
       asmrMetadataService: asmrMetadataService,
     );

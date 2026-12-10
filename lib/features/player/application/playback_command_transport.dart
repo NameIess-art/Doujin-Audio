@@ -309,6 +309,7 @@ extension PlaybackCommandTransport on PlaybackCommandCoordinator {
       scope: _playbackQueueScopeFor(
         session,
         currentPath: session.currentTrackPath,
+        repositionCurrentIndex: false,
       ),
       loopMode: session.loopMode,
     );

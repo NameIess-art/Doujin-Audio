@@ -28,11 +28,17 @@ class _BottomDestinationInkResponse extends StatefulWidget {
   const _BottomDestinationInkResponse({
     required this.inkKey,
     required this.onTap,
+    required this.inkRect,
     required this.child,
   });
 
   final Key inkKey;
   final VoidCallback onTap;
+
+  /// Ink bounds in this response's local coordinates. Read at paint time so
+  /// press, hover and focus feedback track the selection indicator while the
+  /// dock morphs.
+  final RectCallback inkRect;
   final Widget child;
 
   @override
@@ -53,20 +59,12 @@ class _BottomDestinationInkResponseState
   @override
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
-    return InkResponse(
-      mouseCursor: WidgetStateMouseCursor.clickable,
-      enableFeedback: false,
+    return _BottomDestinationInk(
+      inkRect: widget.inkRect,
       key: widget.inkKey,
       onTap: widget.onTap,
-      // Consume long presses so they do not turn into navigation taps.
-      onLongPress: () {},
-      containedInkWell: true,
-      highlightShape: BoxShape.rectangle,
-      customBorder: const StadiumBorder(),
-      highlightColor: Colors.transparent,
       hoverColor: appHoverTint(colors),
       splashColor: appPressedTint(colors),
-      splashFactory: AppTapHighlightFactory.button,
       statesController: _states,
       child: AppTouchFeedback(
         enabled: true,
@@ -74,6 +72,35 @@ class _BottomDestinationInkResponseState
       ),
     );
   }
+}
+
+/// Keeps the full destination cell as the hit target while confining ink to
+/// the selection indicator's inset capsule.
+class _BottomDestinationInk extends InkResponse {
+  _BottomDestinationInk({
+    super.key,
+    required this.inkRect,
+    required super.onTap,
+    required super.hoverColor,
+    required super.splashColor,
+    required super.statesController,
+    required super.child,
+  }) : super(
+         mouseCursor: WidgetStateMouseCursor.clickable,
+         enableFeedback: false,
+         // Consume long presses so they do not turn into navigation taps.
+         onLongPress: () {},
+         containedInkWell: true,
+         highlightShape: BoxShape.rectangle,
+         customBorder: const StadiumBorder(),
+         highlightColor: Colors.transparent,
+         splashFactory: AppTapHighlightFactory.button,
+       );
+
+  final RectCallback inkRect;
+
+  @override
+  RectCallback getRectCallback(RenderBox referenceBox) => inkRect;
 }
 
 class _GlobalUpdateOperationBanner extends ConsumerWidget {

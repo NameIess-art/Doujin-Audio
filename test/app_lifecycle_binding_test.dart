@@ -7,6 +7,7 @@ import 'package:doujin_audio/features/player/application/native_playback_bridge.
 import 'package:doujin_audio/features/player/application/playback_facade.dart';
 import 'package:doujin_audio/features/player/domain/playback_mode.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 
 import 'package:doujin_audio/features/player/application/listening_activity_service.dart';
 import 'package:doujin_audio/features/player/domain/listening_activity.dart';
@@ -19,6 +20,12 @@ import 'support/test_playback_commands.dart';
 
 void main() {
   AppRuntimeTestFixture.initialize();
+  setUp(() {
+    mockMethodChannel(nativePlaybackChannel, (call) async {
+      if (call.method == 'setPlaybackBehavior') return {'ok': true};
+      throw MissingPluginException();
+    });
+  });
 
   for (final (platform, isTemporary) in [
     (TargetPlatform.android, false),

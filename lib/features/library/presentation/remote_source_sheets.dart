@@ -1696,9 +1696,10 @@ class _ManageRemoteSourcesDialog extends ConsumerWidget {
                 padding: const EdgeInsets.symmetric(vertical: 16),
                 child: Text(i18n.tr('remote_source_empty')),
               )
-            : Theme(
-                data: AppEntryInkWell.entryTheme(context),
+            : appNoPointerInkTheme(
+                context: context,
                 child: ListView.separated(
+                  padding: EdgeInsets.zero,
                   shrinkWrap: true,
                   itemCount: sources.length,
                   separatorBuilder: (_, _) => const Divider(height: 1),

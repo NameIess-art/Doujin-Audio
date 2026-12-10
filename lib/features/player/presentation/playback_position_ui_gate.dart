@@ -51,6 +51,7 @@ class PlaybackPositionUiGate extends ChangeNotifier {
   StreamSubscription<PlaybackPositionSample>? _progressSub;
   Timer? _throttleTimer;
   Timer? _positionTimer;
+  Duration? _positionTimerInterval;
   int? _frameFlushCallbackId;
   bool _disposed = false;
   bool _dirty = false;
@@ -252,6 +253,7 @@ class PlaybackPositionUiGate extends ChangeNotifier {
     _positionTicker?.stop();
     _positionTimer?.cancel();
     _positionTimer = null;
+    _positionTimerInterval = null;
   }
 
   Duration? _timerStepInterval(Duration duration) {
@@ -294,7 +296,9 @@ class PlaybackPositionUiGate extends ChangeNotifier {
     if (timerStep != null) {
       ticker.stop();
       _sampleWallMs = _clock.elapsedMilliseconds;
+      if (!reanchor && _positionTimerInterval == timerStep) return;
       _positionTimer?.cancel();
+      _positionTimerInterval = timerStep;
       _positionTimer = Timer.periodic(timerStep, (_) {
         _tickTimerPosition();
       });
@@ -302,6 +306,7 @@ class PlaybackPositionUiGate extends ChangeNotifier {
     }
     _positionTimer?.cancel();
     _positionTimer = null;
+    _positionTimerInterval = null;
     if (!ticker.isActive) {
       _tickerElapsed = Duration.zero;
       ticker.start();

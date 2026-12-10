@@ -3,7 +3,6 @@ import 'dart:collection';
 
 import 'package:doujin_audio/app/localization/app_language_provider.dart';
 import 'package:doujin_audio/app/presentation/listening_time_chart.dart';
-import 'package:doujin_audio/app/theme/app_design_tokens.dart';
 import 'package:doujin_audio/app/theme/theme_provider.dart';
 import 'package:doujin_audio/core/persistence/app_preferences.dart';
 import 'package:doujin_audio/core/widgets/app_dialog.dart';
@@ -998,15 +997,8 @@ void main() {
         findsOneWidget,
       );
       final dialog = tester.widget<Dialog>(find.byType(Dialog));
-      expect(dialog.backgroundColor, theme.colorScheme.surfaceContainerLow);
-      expect(
-        dialog.shape,
-        RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(
-            theme.extension<AppDesignTokens>()!.radiusOverlay,
-          ),
-        ),
-      );
+      expect(dialog.backgroundColor, theme.datePickerTheme.backgroundColor);
+      expect(dialog.shape, theme.datePickerTheme.shape);
       final localizations = MaterialLocalizations.of(
         tester.element(find.byType(DatePickerDialog)),
       );

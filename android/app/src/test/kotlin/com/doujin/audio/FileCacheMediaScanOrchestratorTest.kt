@@ -230,7 +230,7 @@ class FileCacheMediaScanOrchestratorTest {
     }
 
     @Test
-    fun `media store fallback finding tracks clears prior filesystem listing failure`() {
+    fun `media store fallback finds tracks without claiming a failed listing is complete`() {
         val root = Files.createTempDirectory("doujin-fs-mediastore-ok").toFile()
         try {
             val orchestrator = FileCacheMediaScanOrchestrator(
@@ -250,8 +250,8 @@ class FileCacheMediaScanOrchestratorTest {
             val result = orchestrator.scanFolder(root.path, observer())
 
             assertEquals(1, result.tracks.size)
-            assertEquals(0, result.failureCount)
-            assertTrue(result.complete)
+            assertEquals(1, result.failureCount)
+            assertFalse(result.complete)
         } finally {
             root.deleteRecursively()
         }

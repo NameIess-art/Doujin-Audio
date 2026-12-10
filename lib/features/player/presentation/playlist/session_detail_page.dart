@@ -97,13 +97,9 @@ class _SessionDetailPageState extends ConsumerState<SessionDetailPage>
 
   SessionDetailRoute? _boundDetailRoute;
 
-  SessionDetailRoute? get _detailRoute {
-    final route = readAppRoute(context);
-    return route is SessionDetailRoute ? route : null;
-  }
-
   void _bindDetailRoute() {
-    final route = _detailRoute;
+    final appRoute = readAppRoute(context);
+    final route = appRoute is SessionDetailRoute ? appRoute : null;
     if (identical(_boundDetailRoute, route)) return;
     if (_boundDetailRoute?.segmentPanelExpandedNotifier ==
         _segmentPanelExpandedNotifier) {
@@ -213,10 +209,10 @@ class _SessionDetailPageState extends ConsumerState<SessionDetailPage>
   }
 
   @override
-  void didChangeMetrics() => _detailRoute?.didChangeMetrics();
+  void didChangeMetrics() => _boundDetailRoute?.didChangeMetrics();
 
   void _close() {
-    final route = _detailRoute;
+    final route = _boundDetailRoute;
     if (route == null) {
       Navigator.of(context).pop();
     } else {
@@ -365,8 +361,8 @@ class _SessionDetailPageState extends ConsumerState<SessionDetailPage>
             initialCoverPath: _initialCoverPath,
             coverPathFuture: coverPathFuture,
             transitionActive: _transitionActive,
-            detailCoverKey: _detailRoute?.detailCoverKey,
-            coverPreview: _detailRoute?.coverPreviewFor(trackPath),
+            detailCoverKey: _boundDetailRoute?.detailCoverKey,
+            coverPreview: _boundDetailRoute?.coverPreviewFor(trackPath),
             deferCoverOverlays: _routeAnimation != null,
             segmentPanelExpandedNotifier: _segmentPanelExpandedNotifier,
             onClose: _close,
@@ -374,7 +370,7 @@ class _SessionDetailPageState extends ConsumerState<SessionDetailPage>
         ),
       ),
     );
-    if (_detailRoute != null) {
+    if (_boundDetailRoute != null) {
       return detailContent;
     }
     return ValueListenableBuilder<bool>(

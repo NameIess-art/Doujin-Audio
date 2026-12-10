@@ -1031,12 +1031,15 @@ class _ContentSubtitleGateway extends FileCachePlatformGateway {
       utf8.encode(text);
 
   @override
-  Future<bool> writeTrackSubtitle({
+  Future<String> writeTrackSubtitle({
+    required String trackPath,
+    String? groupKey,
     required String path,
     required Uint8List bytes,
+    required String expectedRevision,
   }) async {
     text = utf8.decode(bytes);
-    return true;
+    return path;
   }
 }
 

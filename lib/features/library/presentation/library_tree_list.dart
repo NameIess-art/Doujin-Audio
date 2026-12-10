@@ -10,7 +10,6 @@ import '../../../app/presentation/app_presentation_providers.dart';
 
 import '../../../app/localization/app_language_provider.dart';
 import '../domain/library_node.dart';
-import '../application/library_facade.dart';
 import '../../../core/media/audio_detail.dart';
 import '../../../core/media/path_matcher.dart';
 import '../../../core/immutable_collections.dart';

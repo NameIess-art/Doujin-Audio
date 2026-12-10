@@ -9,7 +9,6 @@ import androidx.media3.common.Player
 import androidx.media3.common.Timeline
 import androidx.media3.exoplayer.ExoPlaybackException
 import androidx.media3.exoplayer.ExoPlayer
-import androidx.media3.session.MediaSession
 import com.doujin.audio.player.common.NativePrepareSessionArguments
 import com.doujin.audio.player.effects.NativeSessionAudioEffectsRuntime
 import com.doujin.audio.player.effects.NativePlaybackResumeFade
@@ -22,6 +21,7 @@ import com.doujin.audio.player.service.NativePlaybackRestoreCoordinator
 import com.doujin.audio.player.service.NativePlaybackService
 import com.doujin.audio.player.service.nativePlaybackTransportAction
 import com.doujin.audio.player.session.NativeAudioEffects
+import com.doujin.audio.player.notification.NativePlaybackNotificationHost
 import com.doujin.audio.player.session.NativeMediaSessionHost
 import com.doujin.audio.player.session.NativePlaybackStateStore
 import com.doujin.audio.player.session.NativePlaybackSession
@@ -243,7 +243,9 @@ class NativePlaybackCommandSnapshotTest {
         ReflectionHelpers.setField(foreground, "isStarted", true)
         ReflectionHelpers.setField(foreground, "signature", "playback")
         try {
-            val mediaSession = ReflectionHelpers.callInstanceMethod<MediaSession>(service, "ensureMediaSession")
+            val mediaSession = checkNotNull(
+                ReflectionHelpers.callInstanceMethod<NativeMediaSessionHost>(service, "getMediaSessionHost").ensure()
+            )
             mediaSession.player.play()
 
             assertFalse(player.playWhenReady)
@@ -381,12 +383,9 @@ class NativePlaybackCommandSnapshotTest {
         val events = mutableListOf<Map<String, Any?>>()
         service.addStateListener("ui", events::add)
         try {
-            ReflectionHelpers.callInstanceMethod<Unit>(
-                service,
-                "handleNotificationTransportCommand",
-                ReflectionHelpers.ClassParameter.from(String::class.java, "pause"),
-                ReflectionHelpers.ClassParameter.from(String::class.java, "audio-notif")
-            )
+            ReflectionHelpers.callInstanceMethod<NativePlaybackNotificationHost>(
+                service, "getNotificationHost"
+            ).handleTransport("pause", "audio-notif")
             assertFalse(session.playerOrNull()?.playWhenReady == true)
             val batch = events.lastOrNull { it["eventType"] == "resumePauseBatch" }
             assertTrue(batch != null)
@@ -758,7 +757,9 @@ class NativePlaybackCommandSnapshotTest {
         val existing = sessions.getOrCreate("prep")
         ReflectionHelpers.setField(existing, "_player", existingPlayer)
         try {
-            val mediaSession = ReflectionHelpers.callInstanceMethod<MediaSession>(service, "ensureMediaSession")
+            val mediaSession = ReflectionHelpers.callInstanceMethod<NativeMediaSessionHost>(
+                service, "getMediaSessionHost"
+            ).ensure()
             assertTrue(service.sessions.contains(mediaSession))
 
             val track = NativeMediaItemDescriptor("/next.mp3", "file:///next.mp3", "Next", "Artist", null)

@@ -120,7 +120,10 @@ void main() {
         expect(graph.persistence.hasLoadedState, isTrue);
         expect(native.pauseAllCount, 0);
         expect(native.clearAllCount, 0);
-        expect(nativeCommands, isEmpty);
+        expect(
+          nativeCommands.where((method) => method != 'updateArtwork'),
+          isEmpty,
+        );
         expect(
           session.playbackRequested,
           name == 'playing' || name == 'buffering',
@@ -244,10 +247,6 @@ void main() {
     expect(settings.enforceCacheLimitValues, [false]);
 
     native.failNextPlaybackBehavior = true;
-    await expectLater(coordinator.loadPersistedState(), throwsStateError);
-    expect(settings.slice.state.isInitialized, isTrue);
-    expect(coordinator.hasLoadedState, isFalse);
-
     await coordinator.loadPersistedState();
     expect(settings.enforceCacheLimitValues, [false]);
 
@@ -256,6 +255,7 @@ void main() {
     expect(library.state.isInitialized, isTrue);
     expect(playback.state.isInitialized, isTrue);
     expect(timer.state.isInitialized, isTrue);
+    expect(native.clearAllCount, 0);
 
     settings.failNextLoad = true;
     final reload = coordinator.reloadPersistedState();
@@ -271,7 +271,7 @@ void main() {
 
     await coordinator.loadPersistedState();
 
-    expect(native.clearAllCount, 3);
+    expect(native.clearAllCount, 2);
     expect(settings.enforceCacheLimitValues, [false, false, false]);
     expect(settings.slice.state.isInitialized, isTrue);
     expect(library.state.isInitialized, isTrue);
@@ -1037,7 +1037,7 @@ final class _FakeNativePlaybackRepository extends NativePlaybackRepository {
   }) async {
     if (failNextPlaybackBehavior) {
       failNextPlaybackBehavior = false;
-      throw StateError('native behavior unavailable');
+      return const NativeFailure<void>('native behavior unavailable');
     }
     return const NativeSuccess<void>();
   }

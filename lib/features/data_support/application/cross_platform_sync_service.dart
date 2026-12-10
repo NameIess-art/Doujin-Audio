@@ -321,18 +321,15 @@ class CrossPlatformSyncService extends ChangeNotifier {
               continue;
             }
 
-            final currentInterests = await _repository.loadInterestSettings(
-              _syncInterestSettingKeys,
-            );
+            final Uint8List bytes;
             final _PreparedSyncBundle prepared;
             try {
-              final bytes = await client.getBytes(
+              bytes = await client.getBytes(
                 entry.uri,
                 maxBytes: _maxCompressedSyncBytes,
               );
               prepared = await _prepareIncoming(
                 localDeviceId: localDeviceId,
-                currentInterests: currentInterests,
                 bytes: bytes,
               );
             } catch (error, stack) {
@@ -345,7 +342,14 @@ class CrossPlatformSyncService extends ChangeNotifier {
               );
               continue;
             }
-            await _commitIncoming(prepared, changes);
+            await _commitIncoming(
+              prepared,
+              changes,
+              reprepare: () => _prepareIncoming(
+                localDeviceId: localDeviceId,
+                bytes: bytes,
+              ),
+            );
             if (marker != null) updatedMarkers[markerKey] = marker;
           }
         }
@@ -749,29 +753,28 @@ class CrossPlatformSyncService extends ChangeNotifier {
     Uint8List? bytes,
   }) async {
     final changes = _SyncChanges();
-    final prepared = await _prepareIncoming(
-      localDeviceId: await _repository.ensureDeviceId(_generateUuidV4),
-      currentInterests: await _repository.loadInterestSettings(
-        _syncInterestSettingKeys,
-      ),
+    final localDeviceId = await _repository.ensureDeviceId(_generateUuidV4);
+    Future<_PreparedSyncBundle> prepare() => _prepareIncoming(
+      localDeviceId: localDeviceId,
       bundle: bundle,
       bytes: bytes,
     );
-    await _commitIncoming(prepared, changes);
+    await _commitIncoming(await prepare(), changes, reprepare: prepare);
     await _notifySyncApplied(changes);
     return changes.summary;
   }
 
-  static Future<_PreparedSyncBundle> _prepareIncoming({
+  Future<_PreparedSyncBundle> _prepareIncoming({
     required String localDeviceId,
-    required Map<String, String?> currentInterests,
     CrossPlatformSyncBundle? bundle,
     Uint8List? bytes,
-  }) => compute(_prepareIncomingInWorker, (
+  }) async => compute(_prepareIncomingInWorker, (
     bundle: bundle,
     bytes: bytes,
     localDeviceId: localDeviceId,
-    currentInterests: currentInterests,
+    currentInterests: await _repository.loadInterestSettings(
+      _syncInterestSettingKeys,
+    ),
   ), debugLabel: 'prepare_sync_bundle');
 
   static _PreparedSyncBundle _prepareIncomingInWorker(
@@ -787,12 +790,17 @@ class CrossPlatformSyncService extends ChangeNotifier {
     final localDeviceId = request.localDeviceId;
     final currentInterests = request.currentInterests;
     final mergedSettingsToWrite = <String, String?>{};
+    final expectedInterests = <String, String?>{};
 
     for (final catEntry in AsmrPreferencesStore.interestCatalogKeys.entries) {
       final prefKey = catEntry.key;
       final catalogKey = catEntry.value;
+      final peerInterestJson = bundle.interests[prefKey];
+      if (peerInterestJson == null) continue;
       final localRaw = currentInterests[prefKey];
       final localCatRaw = currentInterests[catalogKey];
+      expectedInterests[prefKey] = localRaw;
+      expectedInterests[catalogKey] = localCatRaw;
       final localPrefs = localRaw == null || localRaw.isEmpty
           ? AsmrTagPreferences()
           : AsmrTagPreferences.fromJson(
@@ -803,8 +811,6 @@ class CrossPlatformSyncService extends ChangeNotifier {
               storedCatalogKey: catalogKey,
             );
 
-      final peerInterestJson = bundle.interests[prefKey];
-      if (peerInterestJson == null) continue;
       final peerPrefs = AsmrTagPreferences.fromJson(
         Map<String, dynamic>.from(peerInterestJson),
       );
@@ -932,30 +938,43 @@ class CrossPlatformSyncService extends ChangeNotifier {
       timeSegments: segmentsById.values.toList(growable: false),
       deletedTimeSegments: deletedSegments,
       interestSettings: mergedSettingsToWrite,
+      expectedInterests: expectedInterests,
       workStates: workStatesByKey.values.toList(growable: false),
     );
   }
 
   Future<void> _commitIncoming(
     _PreparedSyncBundle prepared,
-    _SyncChanges changes,
-  ) async {
-    final dbResult = await _repository.applyMergedSnapshot(
-      generateDeviceId: _generateUuidV4,
-      incomingTracks: prepared.tracks,
-      incomingDeviceDayLedger: prepared.dayLedgers,
-      incomingDeviceWorkDayLedger: prepared.workDayLedgers,
-      incomingHistory: prepared.history,
-      incomingDeletedHistory: prepared.deletedHistory,
-      incomingTimeSegments: prepared.timeSegments,
-      incomingDeletedTimeSegments: prepared.deletedTimeSegments,
-      mergedInterestSettings: prepared.interestSettings,
-      incomingWorkStates: prepared.workStates,
-    );
-    changes.add(
-      dbResult,
-      interestsChanged: prepared.interestSettings.isNotEmpty,
-    );
+    _SyncChanges changes, {
+    required Future<_PreparedSyncBundle> Function() reprepare,
+  }) async {
+    for (var attempt = 0; attempt < 3; attempt++) {
+      final dbResult = await _repository.applyMergedSnapshot(
+        generateDeviceId: _generateUuidV4,
+        incomingTracks: prepared.tracks,
+        incomingDeviceDayLedger: prepared.dayLedgers,
+        incomingDeviceWorkDayLedger: prepared.workDayLedgers,
+        incomingHistory: prepared.history,
+        incomingDeletedHistory: prepared.deletedHistory,
+        incomingTimeSegments: prepared.timeSegments,
+        incomingDeletedTimeSegments: prepared.deletedTimeSegments,
+        mergedInterestSettings: prepared.interestSettings,
+        expectedInterestSettings: prepared.expectedInterests.isEmpty
+            ? null
+            : prepared.expectedInterests,
+        incomingWorkStates: prepared.workStates,
+      );
+      if (dbResult != null) {
+        changes.add(
+          dbResult,
+          interestsChanged: prepared.interestSettings.isNotEmpty,
+        );
+        return;
+      }
+      // A local edit committed while the peer snapshot was being prepared.
+      if (attempt < 2) prepared = await reprepare();
+    }
+    throw StateError('Interest settings changed during sync');
   }
 
   void _notifyPlaybackTimesChanged() {
@@ -1058,6 +1077,7 @@ typedef _PreparedSyncBundle = ({
   List<SyncTimeSegmentEntry> timeSegments,
   Map<String, int> deletedTimeSegments,
   Map<String, String?> interestSettings,
+  Map<String, String?> expectedInterests,
   List<SyncWorkStateEntry> workStates,
 });
 

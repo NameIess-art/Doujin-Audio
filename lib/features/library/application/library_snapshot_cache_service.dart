@@ -180,6 +180,7 @@ class LibrarySnapshotCacheService {
   List<LibraryNode> get cards => _cachedCards;
 
   Future<List<LibraryNode>> sortedCards(LibrarySortRequest request) async {
+    if (request.nodes.length < 2) return List.unmodifiable(request.nodes);
     final indices = await AppLogService.measureAsync(
       'library_sorted_snapshot_build',
       () async => compute(buildLibrarySortedIndices, await request.toPayload()),

@@ -3511,12 +3511,15 @@ void main() {
         await Future<void>.delayed(Duration.zero);
         final afterForegroundStart = stateCount;
 
+        final foregroundProgress = facade.states.firstWhere(
+          (state) => state.scanFoundCount == 3,
+        );
         facade.setScanProgress(
           generation: foregroundGeneration,
           currentFolder: 'foreground-folder',
           foundCount: 3,
         );
-        await Future<void>.delayed(const Duration(milliseconds: 180));
+        await foregroundProgress.timeout(const Duration(seconds: 3));
 
         expect(stateCount, greaterThan(afterForegroundStart));
 

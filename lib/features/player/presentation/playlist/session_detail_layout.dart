@@ -20,6 +20,7 @@ class SessionDetailLayout extends StatelessWidget {
     required this.segmentPanelExpanded,
     required this.artwork,
     this.statusIndicators,
+    this.isVideo = false,
     required this.title,
     this.circleName = '',
     this.voiceActors = const [],
@@ -38,6 +39,7 @@ class SessionDetailLayout extends StatelessWidget {
   final bool segmentPanelExpanded;
   final Widget artwork;
   final Widget? statusIndicators;
+  final bool isVideo;
   final String title;
   final String circleName;
   final List<String> voiceActors;
@@ -55,8 +57,9 @@ class SessionDetailLayout extends StatelessWidget {
     final cs = Theme.of(context).colorScheme;
     final compactLandscape =
         isLandscape && MediaQuery.sizeOf(context).height < 520;
-    final titleOverArtwork = !isLandscape && !segmentPanelExpanded;
-    final roomyLandscapeHeading = isLandscape && !compactLandscape;
+    final titleOverArtwork = !segmentPanelExpanded &&
+        (!isLandscape || (isVideo && Theme.of(context).platform == TargetPlatform.windows));
+    final roomyLandscapeHeading = isLandscape && !titleOverArtwork && !compactLandscape;
     final heading = IgnorePointer(
       ignoring: !showCoverOverlays,
       child: AppAnimatedOpacity(
@@ -67,7 +70,7 @@ class SessionDetailLayout extends StatelessWidget {
             : kAppFadeDuration,
         curve: kAppFadeCurve,
         child: Container(
-          padding: isLandscape
+          padding: isLandscape && !titleOverArtwork
               ? EdgeInsets.fromLTRB(
                   landscapeDetailTextInset,
                   0,
@@ -245,7 +248,8 @@ class SessionDetailLayout extends StatelessWidget {
                 child: subtitle,
               ),
             ),
-            LayoutId(id: _LandscapeDetailSlot.heading, child: heading),
+            if (!titleOverArtwork)
+              LayoutId(id: _LandscapeDetailSlot.heading, child: heading),
           ],
         ),
       );
@@ -584,17 +588,17 @@ class _LandscapeDetailLayoutDelegate extends MultiChildLayoutDelegate {
     final primaryCenterY = primaryTop + primarySize.height / 2;
 
     // The heading spans the subtitles and the rail. Both start below it.
-    final headingSize = layoutChild(
-      _LandscapeDetailSlot.heading,
-      BoxConstraints.tightFor(
-        width: max(0.0, contentLeft + contentWidth - detailsLeft),
-      ),
-    );
-    positionChild(
-      _LandscapeDetailSlot.heading,
-      Offset(detailsLeft, topPadding),
-    );
-    final headingBottom = topPadding + headingSize.height;
+    var headingBottom = topPadding;
+    if (hasChild(_LandscapeDetailSlot.heading)) {
+      final headingSize = layoutChild(
+        _LandscapeDetailSlot.heading,
+        BoxConstraints.tightFor(
+          width: max(0.0, contentLeft + contentWidth - detailsLeft),
+        ),
+      );
+      positionChild(_LandscapeDetailSlot.heading, Offset(detailsLeft, topPadding));
+      headingBottom += headingSize.height;
+    }
 
     // 2. Anchor the vertical secondary capsule so its collapsed orb (and the
     //    bottom toggle button when expanded) stays vertically centered on the

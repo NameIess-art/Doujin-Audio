@@ -1158,11 +1158,15 @@ void main() {
         recordInterests: ({required batchId, required contributions}) async {},
       );
       addTearDown(service.dispose);
+      final updates = <ListeningWorkUsageUpdate>[];
+      final subscription = service.workUsageUpdates.listen(updates.addAll);
+      addTearDown(subscription.cancel);
       await service.refresh(forceReload: false);
       hasUsage = true;
       await expectLater(service.refresh(forceReload: false), throwsStateError);
       failAck = false;
       await service.refresh(forceReload: false);
+      expect(updates.map((update) => update.workKey), ['work']);
       expect(
         (await repository.loadDays()).single.duration.inMilliseconds,
         5000,

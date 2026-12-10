@@ -536,7 +536,8 @@ abstract interface class CrossPlatformSyncRepository {
     Object? skipIfRevision,
   });
 
-  Future<CrossPlatformSyncApplyOutcome> applyMergedSnapshot({
+  /// Returns null when the expected settings changed before the transaction.
+  Future<CrossPlatformSyncApplyOutcome?> applyMergedSnapshot({
     required String Function() generateDeviceId,
     required List<SyncTrackStateEntry> incomingTracks,
     required Map<String, Map<String, int>> incomingDeviceDayLedger,
@@ -547,6 +548,7 @@ abstract interface class CrossPlatformSyncRepository {
     required List<SyncTimeSegmentEntry> incomingTimeSegments,
     required Map<String, int> incomingDeletedTimeSegments,
     required Map<String, String?> mergedInterestSettings,
+    Map<String, String?>? expectedInterestSettings,
     List<SyncWorkStateEntry> incomingWorkStates = const <SyncWorkStateEntry>[],
   });
 }
@@ -642,6 +644,7 @@ class NoopCrossPlatformSyncRepository implements CrossPlatformSyncRepository {
     required List<SyncTimeSegmentEntry> incomingTimeSegments,
     required Map<String, int> incomingDeletedTimeSegments,
     required Map<String, String?> mergedInterestSettings,
+    Map<String, String?>? expectedInterestSettings,
     List<SyncWorkStateEntry> incomingWorkStates = const <SyncWorkStateEntry>[],
   }) async => const CrossPlatformSyncApplyOutcome(
     updatedTrackPaths: <String>{},

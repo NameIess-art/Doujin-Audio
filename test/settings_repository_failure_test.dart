@@ -402,6 +402,32 @@ void main() {
   );
 
   test(
+    'EQ preset is restored when a session reset throws after deletion',
+    () async {
+      final preset = EqPreset(
+        id: 'custom',
+        labelKey: 'Custom',
+        bandLevels: {60: 1},
+      );
+      await settings.saveCustomEqPreset(preset);
+
+      await expectLater(
+        settings.deleteCustomEqPreset(
+          preset.id,
+          resetSessions: () async => throw StateError('session write failed'),
+        ),
+        throwsStateError,
+      );
+      expect(settings.slice.state.customEqPresets, [preset]);
+
+      final restored = SettingsRepository();
+      addTearDown(restored.dispose);
+      await restored.loadPersistedState(enforceCacheLimit: false);
+      expect(restored.customEqPresets, [preset]);
+    },
+  );
+
+  test(
     'loadPersistedPresentationStateSync hydrates slice synchronously without reading secure storage',
     () async {
       await AppPreferences.writeJson('playback_settings_v1', {

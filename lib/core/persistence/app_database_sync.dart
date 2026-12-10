@@ -410,7 +410,7 @@ extension AppDatabaseSync on AppDatabase {
     return (await revision(), snapshot);
   });
 
-  Future<PersistedCrossPlatformSyncApplyResult> applyCrossPlatformSyncData({
+  Future<PersistedCrossPlatformSyncApplyResult?> applyCrossPlatformSyncData({
     required String Function() generateDeviceId,
     required List<PersistedSyncTrackRow> incomingTracks,
     required Map<String, Map<String, int>> incomingDeviceDayLedger,
@@ -421,6 +421,7 @@ extension AppDatabaseSync on AppDatabase {
     required List<PersistedSyncTimeSegmentRow> incomingTimeSegments,
     required Map<String, int> incomingDeletedTimeSegments,
     required Map<String, String?> mergedInterestSettings,
+    Map<String, String?>? expectedInterestSettings,
     List<PersistedSyncWorkRow> incomingWorkStates =
         const <PersistedSyncWorkRow>[],
   }) => _runDatabaseRead((db) async {
@@ -459,6 +460,13 @@ extension AppDatabaseSync on AppDatabase {
           );
 
     final result = await db.transaction((txn) async {
+      if (expectedInterestSettings != null) {
+        final current = await _loadSyncInterestSettings(
+          txn,
+          expectedInterestSettings.keys,
+        );
+        if (!mapEquals(expectedInterestSettings, current)) return null;
+      }
       final writer = _SyncWriteBatch(txn);
       final localDeviceId = await _ensureSyncDeviceIdInTxn(
         txn,
@@ -863,7 +871,7 @@ extension AppDatabaseSync on AppDatabase {
         historyChanged: historyChanged,
       );
     });
-    if (result.timeSegmentsMerged > 0) {
+    if ((result?.timeSegmentsMerged ?? 0) > 0) {
       _hasPortableTimeSegmentLabels = null;
     }
     return result;

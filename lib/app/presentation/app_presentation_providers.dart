@@ -23,7 +23,6 @@ import '../../features/library/application/audio_detail_repository.dart';
 import '../../features/library/presentation/library_cover_ui_controller.dart';
 import '../../features/library/domain/library_node.dart';
 import '../../features/library/application/library_sorting.dart';
-import '../../features/library/application/library_facade.dart';
 import '../../core/ui/ui_interaction_coordinator.dart';
 import '../../core/logging/app_log_service.dart';
 import '../../features/player/presentation/playlist_sorting.dart';
@@ -241,11 +240,12 @@ class LibrarySortedSnapshotNotifier
         )
         .toSet();
     final needsDetails =
-        criterion == LibrarySortCriterion.voiceActor ||
-        criterion == LibrarySortCriterion.releaseDate ||
-        criterion == LibrarySortCriterion.userRating ||
-        (workNameDisplay == WorkNameDisplay.workTitle &&
-            nodes.any((node) => node is FolderNode && node.isModuleNode));
+        nodes.length > 1 &&
+        (criterion == LibrarySortCriterion.voiceActor ||
+            criterion == LibrarySortCriterion.releaseDate ||
+            criterion == LibrarySortCriterion.userRating ||
+            (workNameDisplay == WorkNameDisplay.workTitle &&
+                nodes.any((node) => node is FolderNode && node.isModuleNode)));
     if (needsDetails) {
       ref.watch(
         libraryStateProvider.select(
@@ -928,8 +928,9 @@ int _settingsSaveSequence = 0;
 
 Future<bool> saveSettingsWithFeedback(
   BuildContext context,
-  Future<void> Function() save,
-) async {
+  Future<void> Function() save, {
+  bool retryOnFailure = false,
+}) async {
   final container = ProviderScope.containerOf(context, listen: false);
   final i18n = container.read(appLanguageProviderInstanceProvider);
   final saved = await container
@@ -944,6 +945,20 @@ Future<bool> saveSettingsWithFeedback(
         },
         failureMessage: i18n.tr('operation_failed_retry'),
         operationFailedTitle: i18n.tr('operation_failed'),
+        retryLabel: retryOnFailure ? i18n.tr('retry') : null,
+        onRetry: retryOnFailure
+            ? () {
+                if (context.mounted) {
+                  unawaited(
+                    saveSettingsWithFeedback(
+                      context,
+                      save,
+                      retryOnFailure: true,
+                    ),
+                  );
+                }
+              }
+            : null,
       );
   return saved ?? false;
 }

@@ -259,6 +259,41 @@ void main() {
   });
 
   test(
+    'native playback behavior failure is reported and same-value retry applies it',
+    () async {
+      SharedPreferences.setMockInitialValues({});
+      final settings = _SequencedSettingsRepository(failSave: 2)
+        ..syncSlice(isInitialized: true);
+      final native = _CapturingPlaybackBehaviorRepository()
+        ..failFirstCall = true;
+      final playback = PlaybackFacade.create(
+        databaseRepository: TestPersistenceRepository(),
+        nativeRepository: native,
+      );
+      addTearDown(settings.dispose);
+      addTearDown(playback.dispose);
+      final controller = SettingsCommandController(
+        settings: settings,
+        playback: playback,
+      );
+
+      await expectLater(
+        controller.setAudioFocusStrategy(AudioFocusStrategy.mixWithOthers),
+        throwsStateError,
+      );
+      expect(
+        settings.slice.state.audioFocusStrategy,
+        AudioFocusStrategy.mixWithOthers,
+      );
+      await controller.setAudioFocusStrategy(AudioFocusStrategy.mixWithOthers);
+
+      expect(native.focusHistory, [false, false]);
+      expect(native.requestAudioFocus, isFalse);
+      expect(settings.saves, 1);
+    },
+  );
+
+  test(
     'queued focus change back to the original value is saved and applied',
     () async {
       SharedPreferences.setMockInitialValues({});
@@ -520,6 +555,7 @@ final class _CapturingPlaybackBehaviorRepository
   final List<bool> focusHistory = [];
   final firstCallStarted = Completer<void>();
   Completer<void>? firstCallGate;
+  bool failFirstCall = false;
 
   @override
   Future<NativeResult<void>> setPlaybackBehavior({
@@ -528,12 +564,13 @@ final class _CapturingPlaybackBehaviorRepository
     required bool pauseOnTransientAudioFocusLoss,
     required bool resumeAfterTransientAudioFocusGain,
   }) async {
-    this.requestAudioFocus = requestAudioFocus;
     focusHistory.add(requestAudioFocus);
     if (focusHistory.length == 1) {
       firstCallStarted.complete();
       await firstCallGate?.future;
+      if (failFirstCall) return const NativeFailure<void>('focus sync failed');
     }
+    this.requestAudioFocus = requestAudioFocus;
     return const NativeSuccess<void>();
   }
 

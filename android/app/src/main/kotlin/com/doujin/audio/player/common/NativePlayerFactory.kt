@@ -2,6 +2,8 @@
 
 package com.doujin.audio.player.common
 
+import com.doujin.audio.player.effects.StereoSpatialRenderer
+import com.doujin.audio.player.effects.StereoSpatialResponses
 import com.doujin.audio.player.session.*
 
 import android.content.Context
@@ -160,6 +162,18 @@ internal class NativePlayerFactory(
     private val isCurrentPlayer: (String, Player) -> Boolean,
     private val callbacks: NativePlayerEventCallbacks
 ) {
+    val spatialResponses: StereoSpatialResponses by lazy {
+        StereoSpatialResponses.load(context.assets).also { responses ->
+            Thread({
+                try {
+                    StereoSpatialRenderer.prewarmSampleRates(responses)
+                } catch (_: Throwable) {
+                    // Best-effort off-audio-thread kernel prewarm.
+                }
+            }, "doujin-spatial-prewarm").apply { isDaemon = true }.start()
+        }
+    }
+
     fun create(
         sessionId: String,
         audioProcessors: Array<AudioProcessor>

@@ -62,6 +62,7 @@ List<Widget> _buildSettingsPlaybackSection({
           values: AudioDeviceDisconnectBehavior.values,
           labelFor: (v) => i18n.tr('audio_device_disconnect_${v.name}'),
           onSave: settingsController.setAudioDeviceDisconnectBehavior,
+          retryOnFailure: true,
         ),
         if (isNotWindows) ...[
           _settingsDropdownTile<AudioFocusStrategy>(
@@ -73,6 +74,7 @@ List<Widget> _buildSettingsPlaybackSection({
             values: AudioFocusStrategy.values,
             labelFor: (v) => i18n.tr('audio_focus_strategy_${v.name}'),
             onSave: settingsController.setAudioFocusStrategy,
+            retryOnFailure: true,
           ),
           _settingsDropdownTile<TransientAudioFocusLossBehavior>(
             title: i18n.tr('transient_audio_focus_loss_behavior'),
@@ -84,6 +86,7 @@ List<Widget> _buildSettingsPlaybackSection({
             values: TransientAudioFocusLossBehavior.values,
             labelFor: (v) => i18n.tr('transient_audio_focus_loss_${v.name}'),
             onSave: settingsController.setTransientAudioFocusLossBehavior,
+            retryOnFailure: true,
           ),
           _settingsDropdownTile<InterruptionResumeBehavior>(
             title: i18n.tr('interruption_resume_behavior'),
@@ -95,6 +98,7 @@ List<Widget> _buildSettingsPlaybackSection({
             values: InterruptionResumeBehavior.values,
             labelFor: (v) => i18n.tr('interruption_resume_${v.name}'),
             onSave: settingsController.setInterruptionResumeBehavior,
+            retryOnFailure: true,
           ),
         ],
       ],

@@ -222,11 +222,13 @@ void main() {
     final writeStarted = Completer<void>();
     final releaseWrite = Completer<void>();
     final originalIo = _OriginalIo();
+    const chunkSize = 64 * 1024;
+    const chunkCount = 20;
     var producedChunks = 0;
     Stream<List<int>> body() async* {
-      for (var index = 0; index < 20; index++) {
+      for (var index = 0; index < chunkCount; index++) {
         producedChunks++;
-        yield [index];
+        yield List<int>.filled(chunkSize, index);
       }
     }
 
@@ -246,11 +248,16 @@ void main() {
         );
         await writeStarted.future.timeout(const Duration(seconds: 1));
         await Future<void>.delayed(const Duration(milliseconds: 30));
-        expect(producedChunks, 1);
+        // Two input chunks fill the playback cache's bounded write buffer.
+        expect(producedChunks, 2);
         releaseWrite.complete();
         final cached = await result;
         expect(cached, isNotNull);
-        expect(await File(cached!).readAsBytes(), List.generate(20, (i) => i));
+        final bytes = await File(cached!).readAsBytes();
+        expect(bytes.length, chunkSize * chunkCount);
+        for (var index = 0; index < chunkCount; index++) {
+          expect(bytes[index * chunkSize], index);
+        }
       },
       createFile: (filePath) {
         final file = originalIo.createFile(filePath);

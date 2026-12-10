@@ -33,33 +33,34 @@ List<Widget> _buildSettingsAppearanceSection({
               ThemeMode.dark: i18n.tr('theme_dark'),
             };
             return ListTile(
-              title: _settingsTitle(i18n.tr('dark_mode')),
               leading: _settingsIcon(Icons.dark_mode_rounded, cs.primary),
-              trailing: _settingsDropdown<ThemeMode>(
-                tileContext,
-                value: themeMode,
-                onChanged: (value) {
-                  if (value != null && value != themeMode) {
-                    unawaited(
-                      _applyThemeChange(
-                        context: tileContext,
-                        i18n: i18n,
-                        globalOrigin: _trailingSwitchOrigin(tileContext),
-                        change: () => ref
-                            .read(themeProviderInstanceProvider)
-                            .setThemeMode(value),
-                      ),
-                    );
-                  }
-                },
-                items: ThemeMode.values
-                    .map(
-                      (mode) => DropdownMenuItem<ThemeMode>(
-                        value: mode,
-                        child: _settingsDropdownText(modeLabels[mode]!),
-                      ),
-                    )
-                    .toList(),
+              title: _settingsDropdownRow(
+                label: _settingsTitle(i18n.tr('dark_mode')),
+                dropdown: _settingsDropdown<ThemeMode>(
+                  value: themeMode,
+                  onChanged: (value) {
+                    if (value != null && value != themeMode) {
+                      unawaited(
+                        _applyThemeChange(
+                          context: tileContext,
+                          i18n: i18n,
+                          globalOrigin: _trailingSwitchOrigin(tileContext),
+                          change: () => ref
+                              .read(themeProviderInstanceProvider)
+                              .setThemeMode(value),
+                        ),
+                      );
+                    }
+                  },
+                  items: ThemeMode.values
+                      .map(
+                        (mode) => DropdownMenuItem<ThemeMode>(
+                          value: mode,
+                          child: _settingsDropdownText(modeLabels[mode]!),
+                        ),
+                      )
+                      .toList(),
+                ),
               ),
               contentPadding: const EdgeInsets.symmetric(horizontal: 8),
             );
@@ -183,36 +184,37 @@ List<Widget> _buildSettingsAppearanceSection({
             final displayMode = ref.watch(workLibraryDisplayModeProvider);
             return ListTile(
               key: const ValueKey<String>('work_library_display_mode_tile'),
-              title: _settingsTitle(i18n.tr('work_library_display_mode')),
               leading: _settingsIcon(
                 displayMode == WorkLibraryDisplayMode.grid
                     ? Icons.grid_view_rounded
                     : Icons.view_agenda_rounded,
                 cs.primary,
               ),
-              trailing: _settingsDropdown<WorkLibraryDisplayMode>(
-                tileContext,
-                value: displayMode,
-                onChanged: (value) {
-                  if (value != null && value != displayMode) {
-                    unawaited(
-                      saveSettingsWithFeedback(
-                        tileContext,
-                        () => settings.setWorkLibraryDisplayMode(value),
-                      ),
-                    );
-                  }
-                },
-                items: WorkLibraryDisplayMode.values
-                    .map(
-                      (mode) => DropdownMenuItem<WorkLibraryDisplayMode>(
-                        value: mode,
-                        child: _settingsDropdownText(
-                          i18n.tr('work_library_display_mode_${mode.name}'),
+              title: _settingsDropdownRow(
+                label: _settingsTitle(i18n.tr('work_library_display_mode')),
+                dropdown: _settingsDropdown<WorkLibraryDisplayMode>(
+                  value: displayMode,
+                  onChanged: (value) {
+                    if (value != null && value != displayMode) {
+                      unawaited(
+                        saveSettingsWithFeedback(
+                          tileContext,
+                          () => settings.setWorkLibraryDisplayMode(value),
                         ),
-                      ),
-                    )
-                    .toList(),
+                      );
+                    }
+                  },
+                  items: WorkLibraryDisplayMode.values
+                      .map(
+                        (mode) => DropdownMenuItem<WorkLibraryDisplayMode>(
+                          value: mode,
+                          child: _settingsDropdownText(
+                            i18n.tr('work_library_display_mode_${mode.name}'),
+                          ),
+                        ),
+                      )
+                      .toList(),
+                ),
               ),
               contentPadding: const EdgeInsets.symmetric(horizontal: 8),
             );
@@ -224,38 +226,39 @@ List<Widget> _buildSettingsAppearanceSection({
       title: i18n.tr('settings_group_cover_background'),
       children: [
         ListTile(
-          title: _settingsTitle(i18n.tr('cover_image_resolution')),
           leading: _settingsIcon(
             Icons.photo_size_select_large_rounded,
             cs.primary,
           ),
-          trailing: Consumer(
-            builder: (context, ref, _) =>
-                _settingsDropdown<CoverImageResolution>(
-                  context,
-                  value: ref.watch(coverImageResolutionProvider),
-                  onChanged: (value) {
-                    if (value != null) {
-                      unawaited(
-                        saveSettingsWithFeedback(
-                          context,
-                          () =>
-                              settingsController.setCoverImageResolution(value),
-                        ),
-                      );
-                    }
-                  },
-                  items: CoverImageResolution.values
-                      .map(
-                        (value) => DropdownMenuItem<CoverImageResolution>(
-                          value: value,
-                          child: _settingsDropdownText(
-                            coverResolutionLabels[value]!,
+          title: _settingsDropdownRow(
+            label: _settingsTitle(i18n.tr('cover_image_resolution')),
+            dropdown: Consumer(
+              builder: (context, ref, _) =>
+                  _settingsDropdown<CoverImageResolution>(
+                    value: ref.watch(coverImageResolutionProvider),
+                    onChanged: (value) {
+                      if (value != null) {
+                        unawaited(
+                          saveSettingsWithFeedback(
+                            context,
+                            () =>
+                                settingsController.setCoverImageResolution(value),
                           ),
-                        ),
-                      )
-                      .toList(),
-                ),
+                        );
+                      }
+                    },
+                    items: CoverImageResolution.values
+                        .map(
+                          (value) => DropdownMenuItem<CoverImageResolution>(
+                            value: value,
+                            child: _settingsDropdownText(
+                              coverResolutionLabels[value]!,
+                            ),
+                          ),
+                        )
+                        .toList(),
+                  ),
+            ),
           ),
           contentPadding: const EdgeInsets.symmetric(horizontal: 8),
         ),

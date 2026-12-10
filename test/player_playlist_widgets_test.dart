@@ -1752,6 +1752,27 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
+      final row = find.byKey(const ValueKey('subtitle_timeline_text_3'));
+      Color? textColor(Finder cue) => tester.widget<Text>(cue).style?.color;
+      final restingColor = textColor(row);
+      final activeColor = textColor(
+        find.byKey(const ValueKey('subtitle_timeline_text_2')),
+      );
+      expect(restingColor, isNot(activeColor));
+      final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+      await mouse.addPointer(location: tester.getCenter(row));
+      await tester.pumpAndSettle();
+      expect(textColor(row), activeColor);
+      final dynamic material = Material.of(tester.element(row));
+      final ink = material.debugInkFeatures as List<InkFeature>? ?? [];
+      expect(
+        ink.whereType<InteractiveInkFeature>().where((item) => item.color.a > 0),
+        isEmpty,
+      );
+      await mouse.removePointer();
+      await tester.pumpAndSettle();
+      expect(textColor(row), restingColor);
+
       final list = find.byKey(const ValueKey('subtitle_timeline_list'));
       final controller = tester.widget<ListView>(list).controller!;
       final start = controller.offset;
@@ -6190,6 +6211,69 @@ void main() {
       expect(harness.session.volume, 0.75);
       expect(find.text('75%'), findsOneWidget);
       expect(tester.takeException(), isNull);
+    },
+    variant: kBothPlatforms,
+  );
+
+  testWidgets(
+    'removing a playback queue aligns undo with the playlist second row',
+    (tester) async {
+      final fixture = AppRuntimeWidgetTestFixture();
+      addTearDown(fixture.dispose);
+      final session = fixture.playback.createPlaybackQueue('Queue to remove');
+      fixture.playbackService.syncSlice(
+        activeSessions: [session],
+        playingSessionCount: 0,
+        focusedSessionId: session.id,
+        coverGeneration: 0,
+        isInitialized: true,
+      );
+
+      final isWindows = defaultTargetPlatform == TargetPlatform.windows;
+      await tester.pumpWidget(
+        fixture.build(
+          Padding(
+            padding: EdgeInsets.only(
+              top: isWindows ? WindowsWindowTitleBar.height : 24,
+              left: isWindows ? 80 : 0,
+            ),
+            child: const ColoredBox(
+              key: ValueKey('main_page_canvas'),
+              color: Colors.transparent,
+              child: PlaylistTab(),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final sortCapsule = find.ancestor(
+        of: find.byKey(const ValueKey('playlist_sort_button')),
+        matching: find.byType(HeaderFloatingSurface),
+      );
+      final queue = find.byKey(
+        ValueKey('playback_queue_card_content_${session.id}'),
+      );
+      await tester.tapAt(tester.getCenter(queue));
+      await tester.pumpAndSettle();
+      expect(find.byType(PlaybackQueueEditPage), findsOneWidget);
+
+      final i18n = fixture.languageProvider;
+      await tester.tap(find.widgetWithText(TextButton, i18n.tr('remove_queue')));
+      await tester.pumpAndSettle();
+      expect(find.byType(PlaybackQueueEditPage), findsNothing);
+      expect(queue, findsNothing);
+
+      final feedback = tester.getRect(find.byType(AppFeedbackSurface));
+      final canvas = tester.getRect(
+        find.byKey(const ValueKey('main_page_canvas')),
+      );
+      expect(feedback.top, closeTo(tester.getTopLeft(sortCapsule).dy, 0.5));
+      expect(feedback.center.dx, closeTo(canvas.center.dx, 0.5));
+      final undo = find.text('${i18n.tr('undo')} (5s)').hitTestable();
+      expect(undo, findsOneWidget);
+      await tester.tap(undo);
+      await tester.pumpAndSettle();
+      expect(queue, findsOneWidget);
     },
     variant: kBothPlatforms,
   );

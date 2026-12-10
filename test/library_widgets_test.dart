@@ -83,6 +83,7 @@ class _LocalDownloadOneApi extends AsmrApiService {
     String? token,
     AsmrContentLanguage language = AsmrContentLanguage.zh,
     AsmrRequestCancellationToken? cancellationToken,
+    Duration? attemptTimeout,
   }) async => AsmrWorkPage(
     works: const [],
     currentPage: page,

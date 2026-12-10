@@ -7,12 +7,18 @@ import '../domain/library_work_index.dart';
 Future<List<LibraryNode>> prepareIndexedLibraryTree(
   List<LibraryWorkRecord> works, {
   Map<String, MusicTrack> tracks = const {},
-}) => compute(_buildIndexedLibraryTree, (works, tracks));
+  Map<String, List<String>> trackTagsByPath = const {},
+}) => compute(_buildIndexedLibraryTree, (works, tracks, trackTagsByPath));
 
 List<LibraryNode> _buildIndexedLibraryTree(
-  (List<LibraryWorkRecord>, Map<String, MusicTrack>) payload,
+  (
+    List<LibraryWorkRecord>,
+    Map<String, MusicTrack>,
+    Map<String, List<String>>,
+  )
+  payload,
 ) {
-  final (works, tracks) = payload;
+  final (works, tracks, trackTagsByPath) = payload;
   final result = <LibraryNode>[];
   for (final work in works) {
     if (!work.target.isLibraryRootFolder) {
@@ -21,7 +27,12 @@ List<LibraryNode> _buildIndexedLibraryTree(
           work.firstTrack ??
           (work.entries.isEmpty
               ? null
-              : _preparedTrack(work, work.entries.first, work.sourceRoot));
+              : _preparedTrack(
+                  work,
+                  work.entries.first,
+                  work.sourceRoot,
+                  tags: trackTagsByPath[work.entries.first.sourcePath],
+                ));
       if (first != null) result.add(TrackNode(first));
       continue;
     }
@@ -46,7 +57,12 @@ List<LibraryNode> _buildIndexedLibraryTree(
         parent.addChild(
           TrackNode(
             tracks[entry.sourcePath] ??
-                _preparedTrack(work, entry, parent.path),
+                _preparedTrack(
+                  work,
+                  entry,
+                  parent.path,
+                  tags: trackTagsByPath[entry.sourcePath],
+                ),
           ),
         );
       }
@@ -71,8 +87,9 @@ List<LibraryNode> _buildIndexedLibraryTree(
 MusicTrack _preparedTrack(
   LibraryWorkRecord work,
   LibraryWorkEntry entry,
-  String groupKey,
-) => MusicTrack(
+  String groupKey, {
+  List<String>? tags,
+}) => MusicTrack(
   path: entry.sourcePath,
   displayName: entry.name,
   groupKey: groupKey,
@@ -82,4 +99,5 @@ MusicTrack _preparedTrack(
   isVideo: entry.kind == LibraryWorkEntryKind.video,
   duration: Duration(milliseconds: entry.durationMs),
   fileSizeBytes: entry.sizeBytes,
+  tags: tags ?? const <String>[],
 );

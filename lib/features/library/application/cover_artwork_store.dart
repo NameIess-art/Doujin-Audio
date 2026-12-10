@@ -96,6 +96,7 @@ final class CoverArtworkStore {
   int _pendingBatchSize = 0;
   int _queuedOperations = 0;
   int _activeCoalescedPrepares = 0;
+  final Set<String> _activeStagedPrepares = <String>{};
   int _partSequence = 0;
   bool _indexDirty = false;
   late Directory _root;
@@ -308,11 +309,16 @@ final class CoverArtworkStore {
     final epoch = _clearEpoch;
     final done = Completer<void>();
     _activeFileWrites.add(done.future);
+    String? stagedPath;
     var released = false;
     void release() {
       if (released) return;
       released = true;
       _activeFileWrites.remove(done.future);
+      if (stagedPath != null && _activeStagedPrepares.remove(stagedPath)) {
+        _activeCoalescedPrepares--;
+        _flushPendingCommitIfIdle();
+      }
       done.complete();
     }
 
@@ -332,6 +338,9 @@ final class CoverArtworkStore {
         path.join(outputDir.path, 'staging_${++_partSequence}.part'),
       );
       final sink = stagingFile.openWrite();
+      stagedPath = stagingFile.path;
+      _activeStagedPrepares.add(stagedPath);
+      _activeCoalescedPrepares++;
       return (file: stagingFile, sink: sink, release: release);
     } catch (_) {
       release();
@@ -347,6 +356,9 @@ final class CoverArtworkStore {
   }) {
     if (logicalKey.isEmpty || fileStem.isEmpty) {
       return Future<String?>.value();
+    }
+    if (_activeStagedPrepares.remove(stagedFile.path)) {
+      _activeCoalescedPrepares--;
     }
     final epoch = _clearEpoch;
     return _enqueue<String?>(() async {
@@ -458,11 +470,53 @@ final class CoverArtworkStore {
     if (sources.isEmpty || epoch != _clearEpoch) {
       return results;
     }
-    final hashes = <(String, int, int, int), String>{};
     final outputDir = _namespaceDirectoryPath(namespace);
     final prepared =
         <({String logicalKey, String outputPath, bool created})>[];
     await _trackFileWrite(() async {
+      final useBatchIsolate =
+          IOOverrides.current == null &&
+          (shouldCancel == null ? sources.length > 1 : sources.length > 8);
+      if (useBatchIsolate) {
+        final chunkSize = shouldCancel == null ? sources.length : 16;
+        final knownHashes = <(String, int, int, int), String>{};
+        for (var start = 0; start < sources.length; start += chunkSize) {
+          if (epoch != _clearEpoch || (shouldCancel?.call() ?? false)) break;
+          final end = start + chunkSize < sources.length
+              ? start + chunkSize
+              : sources.length;
+          final chunk = sources.sublist(start, end);
+          final partIdBase = _partSequence;
+          _partSequence += chunk.length;
+          final batch = await _runStoreCoverFilesBatchOnDisk(
+            sources: chunk,
+            outputDirectoryPath: outputDir,
+            namespace: namespace,
+            knownHashes: knownHashes,
+            partIdBase: partIdBase,
+          );
+          if (epoch != _clearEpoch || (shouldCancel?.call() ?? false)) break;
+          for (final failure in batch.failures) {
+            AppLogService.warning(
+              'cover_artwork_batch_source_failed path=${failure.sourcePath}',
+              error: failure.error,
+            );
+          }
+          knownHashes.addAll(batch.newHashes);
+          for (final item in batch.items) {
+            final index = start + item.index;
+            results[index] = item.outputPath;
+            prepared.add((
+              logicalKey: item.logicalKey,
+              outputPath: item.outputPath,
+              created: item.created,
+            ));
+          }
+        }
+        return;
+      }
+
+      final hashes = <(String, int, int, int), String>{};
       for (var index = 0; index < sources.length; index++) {
         if (epoch != _clearEpoch || (shouldCancel?.call() ?? false)) break;
         final source = sources[index];
@@ -473,16 +527,13 @@ final class CoverArtworkStore {
             output = source.sourcePath;
           } else {
             final partId = ++_partSequence;
-            final knownHashes = hashes.isEmpty
-                ? null
-                : Map<(String, int, int, int), String>.of(hashes);
             final stored = await _runStoreCoverFileOnDisk(
               logicalKey: source.logicalKey,
               sourcePath: source.sourcePath,
               outputDirectoryPath: outputDir,
               namespace: namespace,
               fileStem: null,
-              knownHashes: knownHashes,
+              knownHashes: hashes.isEmpty ? null : hashes,
               partId: partId,
             );
             if (stored != null) {
@@ -548,6 +599,30 @@ final class CoverArtworkStore {
       done.complete();
     });
   }
+
+  static Future<
+    ({
+      List<({int index, String logicalKey, String outputPath, bool created})>
+      items,
+      Map<(String, int, int, int), String> newHashes,
+      List<({String sourcePath, String error})> failures,
+    })
+  >
+  _runStoreCoverFilesBatchOnDisk({
+    required List<({String logicalKey, String sourcePath})> sources,
+    required String outputDirectoryPath,
+    required CoverArtworkNamespace namespace,
+    required Map<(String, int, int, int), String> knownHashes,
+    required int partIdBase,
+  }) => Isolate.run(
+    () => _storeCoverFilesBatchOnDisk(
+      sources: sources,
+      outputDirectoryPath: outputDirectoryPath,
+      namespace: namespace,
+      knownHashes: knownHashes,
+      partIdBase: partIdBase,
+    ),
+  );
 
   static Future<
     ({
@@ -1152,6 +1227,65 @@ _storeCoverFileOnDisk({
     fingerprint: fingerprint,
     computedStem: computedStem,
   );
+}
+
+Future<
+  ({
+    List<({int index, String logicalKey, String outputPath, bool created})>
+    items,
+    Map<(String, int, int, int), String> newHashes,
+    List<({String sourcePath, String error})> failures,
+  })
+>
+_storeCoverFilesBatchOnDisk({
+  required List<({String logicalKey, String sourcePath})> sources,
+  required String outputDirectoryPath,
+  required CoverArtworkNamespace namespace,
+  required Map<(String, int, int, int), String> knownHashes,
+  required int partIdBase,
+}) async {
+  final hashes = Map<(String, int, int, int), String>.of(knownHashes);
+  final newHashes = <(String, int, int, int), String>{};
+  final items =
+      <({int index, String logicalKey, String outputPath, bool created})>[];
+  final failures = <({String sourcePath, String error})>[];
+  for (var index = 0; index < sources.length; index++) {
+    final source = sources[index];
+    try {
+      if (source.sourcePath.contains('://')) {
+        items.add((
+          index: index,
+          logicalKey: source.logicalKey,
+          outputPath: source.sourcePath,
+          created: false,
+        ));
+        continue;
+      }
+      final stored = await _storeCoverFileOnDisk(
+        logicalKey: source.logicalKey,
+        sourcePath: source.sourcePath,
+        outputDirectoryPath: outputDirectoryPath,
+        namespace: namespace,
+        fileStem: null,
+        knownHashes: hashes,
+        partId: partIdBase + index + 1,
+      );
+      if (stored == null) continue;
+      if (stored.fingerprint != null && stored.computedStem != null) {
+        hashes[stored.fingerprint!] = stored.computedStem!;
+        newHashes[stored.fingerprint!] = stored.computedStem!;
+      }
+      items.add((
+        index: index,
+        logicalKey: source.logicalKey,
+        outputPath: stored.outputPath,
+        created: stored.created,
+      ));
+    } on FileSystemException catch (error) {
+      failures.add((sourcePath: source.sourcePath, error: error.toString()));
+    }
+  }
+  return (items: items, newHashes: newHashes, failures: failures);
 }
 
 Future<bool> _isUsableCoverFile(String value) async {

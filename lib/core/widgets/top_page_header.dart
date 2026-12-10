@@ -6,6 +6,7 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter/scheduler.dart';
 
 import 'app_buttons.dart';
+import 'app_tap_highlight.dart';
 
 import '../../app/theme/app_design_tokens.dart';
 import '../../app/theme/app_styles.dart';
@@ -821,13 +822,10 @@ class HeaderFloatingButton extends StatelessWidget {
             ),
           ),
         ),
-        child: appNoPointerInkTheme(
-          context: context,
-          child: Center(
-            child: IconTheme.merge(
-              data: const IconThemeData(size: 20),
-              child: child,
-            ),
+        child: Center(
+          child: IconTheme.merge(
+            data: const IconThemeData(size: 20),
+            child: child,
           ),
         ),
       ),
@@ -1211,9 +1209,10 @@ class _HeaderCategorySegmentItemState
           mouseCursor: WidgetStateMouseCursor.clickable,
           key: widget.itemKey,
           borderRadius: BorderRadius.circular(15),
-          hoverColor: Colors.transparent,
+          hoverColor: appHoverTint(Theme.of(context).colorScheme),
           highlightColor: Colors.transparent,
-          splashFactory: NoSplash.splashFactory,
+          splashColor: appPressedTint(Theme.of(context).colorScheme),
+          splashFactory: AppTapHighlightFactory.button,
           statesController: _states,
           onTap: widget.onTap,
           child: AppTouchFeedback(

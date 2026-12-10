@@ -156,20 +156,21 @@ extension AppDatabaseWorkIndex on AppDatabase {
     if (ordered.isEmpty) return Future.value(const []);
     return _runDatabaseRead((db) async {
       final rows = <String, Map<String, Object?>>{};
-      for (var start = 0; start < ordered.length; start += 400) {
-        final chunk = ordered.skip(start).take(400).toList();
-        final values = await db.query(
-          'library_work_index',
-          where: List.filled(
-            chunk.length,
-            '(target_type = ? AND target_match_key = ?)',
-          ).join(' OR '),
-          whereArgs: [
-            for (final (type, path) in chunk) ...[type, path],
-          ],
-        );
-        for (final row in values) {
-          rows['${row['target_type']}\x1f${row['target_match_key']}'] = row;
+      final byType = <String, List<String>>{};
+      for (final (type, path) in ordered) {
+        byType.putIfAbsent(type, () => []).add(path);
+      }
+      for (final entry in byType.entries) {
+        for (final chunk in _stringChunks(entry.value.toSet())) {
+          final values = await db.query(
+            'library_work_index',
+            where:
+                'target_type = ? AND target_match_key IN (${List.filled(chunk.length, '?').join(',')})',
+            whereArgs: [entry.key, ...chunk],
+          );
+          for (final row in values) {
+            rows['${row['target_type']}\x1f${row['target_match_key']}'] = row;
+          }
         }
       }
       return _hydrateWorkIndexRows(db, [
@@ -190,11 +191,13 @@ extension AppDatabaseWorkIndex on AppDatabase {
       where: forSearch ? "kind IN ('folder','audio','video')" : null,
       orderBy: 'target_type, target_match_key, sort_order, relative_path',
     );
-    final byTarget = <String, List<LibraryWorkEntryRecord>>{};
-    for (final row in entries) {
-      final key = '${row['target_type']}\x1f${row['target_match_key']}';
-      byTarget.putIfAbsent(key, () => []).add(_workEntryFromRow(row));
-    }
+    final byTarget = entries.length >= 256
+        ? await compute(
+            _groupWorkEntryRows,
+            entries,
+            debugLabel: 'group_work_entries',
+          )
+        : _groupWorkEntryRows(entries);
     if (!forSearch) {
       return _hydrateWorkIndexRows(db, rows, entriesByTarget: byTarget);
     }
@@ -316,6 +319,17 @@ LibraryWorkEntryRecord _workEntryFromRow(Map<String, Object?> row) =>
       durationMs: row['duration_ms']! as int,
     );
 
+Map<String, List<LibraryWorkEntryRecord>> _groupWorkEntryRows(
+  List<Map<String, Object?>> entries,
+) {
+  final byTarget = <String, List<LibraryWorkEntryRecord>>{};
+  for (final row in entries) {
+    final key = '${row['target_type']}\x1f${row['target_match_key']}';
+    byTarget.putIfAbsent(key, () => []).add(_workEntryFromRow(row));
+  }
+  return byTarget;
+}
+
 Future<List<LibraryWorkIndexRecord>> _hydrateWorkIndexRows(
   DatabaseExecutor db,
   List<Map<String, Object?>> rows, {
@@ -332,38 +346,57 @@ Future<List<LibraryWorkIndexRecord>> _hydrateWorkIndexRows(
       '${detail.targetType}\x1f${PathMatcher.equivalenceKey(detail.targetPath)}':
           detail,
   };
-  final summaries = <String, Map<String, Object?>>{};
-  for (var start = 0; start < rows.length; start += 400) {
-    final chunk = rows.skip(start).take(400).toList();
-    final summaryRows = await db.rawQuery(
-      '''
-      SELECT w.target_type, w.target_match_key,
-        (SELECT e.source_path FROM library_work_entries e
-          WHERE e.target_type=w.target_type AND e.target_match_key=w.target_match_key
-            AND e.kind IN ('audio','video') ORDER BY e.sort_order,e.relative_path LIMIT 1) AS first_path,
-        (SELECT MIN(s.scanned_at_ms) FROM library_work_entries e
-          JOIN track_scan_info s ON s.path=e.source_path
-          WHERE e.target_type=w.target_type AND e.target_match_key=w.target_match_key) AS added_at_ms,
-        (SELECT MAX(p.last_played_at_ms) FROM library_work_entries e
-          JOIN track_playback_state p ON p.path=e.source_path
-          WHERE e.target_type=w.target_type AND e.target_match_key=w.target_match_key) AS last_played_at_ms
-      FROM library_work_index w WHERE ${List.filled(chunk.length, '(w.target_type=? AND w.target_match_key=?)').join(' OR ')}
-    ''',
-      [
-        for (final row in chunk) ...[
-          row['target_type'],
-          row['target_match_key'],
-        ],
-      ],
-    );
-    for (final row in summaryRows) {
-      summaries['${row['target_type']}\x1f${row['target_match_key']}'] = row;
+  final firstPathByTarget = <String, String>{};
+  final addedAtByTarget = <String, int?>{};
+  final lastPlayedByTarget = <String, int?>{};
+  final matchKeysByType = <String, List<String>>{};
+  for (final row in rows) {
+    matchKeysByType
+        .putIfAbsent(row['target_type']! as String, () => [])
+        .add(row['target_match_key']! as String);
+  }
+  for (final entry in matchKeysByType.entries) {
+    for (final chunk in _stringChunks(entry.value.toSet())) {
+      final placeholders = List.filled(chunk.length, '?').join(',');
+      final args = <Object?>[entry.key, ...chunk];
+      final aggRows = await db.rawQuery('''
+        SELECT e.target_match_key,
+          MIN(s.scanned_at_ms) AS added_at_ms,
+          MAX(p.last_played_at_ms) AS last_played_at_ms
+        FROM library_work_entries e
+        LEFT JOIN track_scan_info s ON s.path = e.source_path
+        LEFT JOIN track_playback_state p ON p.path = e.source_path
+        WHERE e.target_type = ? AND e.target_match_key IN ($placeholders)
+          AND e.kind IN ('audio','video')
+        GROUP BY e.target_match_key
+      ''', args);
+      for (final row in aggRows) {
+        final key = '${entry.key}\x1f${row['target_match_key']}';
+        addedAtByTarget[key] = row['added_at_ms'] as int?;
+        lastPlayedByTarget[key] = row['last_played_at_ms'] as int?;
+      }
+      final firstRows = await db.rawQuery('''
+        SELECT target_match_key, source_path FROM (
+          SELECT target_match_key, source_path,
+            ROW_NUMBER() OVER (
+              PARTITION BY target_match_key
+              ORDER BY sort_order, relative_path
+            ) AS rn
+          FROM library_work_entries
+          WHERE target_type = ? AND target_match_key IN ($placeholders)
+            AND kind IN ('audio','video')
+        ) WHERE rn = 1
+      ''', args);
+      for (final row in firstRows) {
+        final sourcePath = row['source_path'] as String?;
+        if (sourcePath != null) {
+          firstPathByTarget['${entry.key}\x1f${row['target_match_key']}'] =
+              sourcePath;
+        }
+      }
     }
   }
-  final firstPaths = summaries.values
-      .map((row) => row['first_path'])
-      .whereType<String>()
-      .toSet();
+  final firstPaths = firstPathByTarget.values.toSet();
   final tracks = <String, MusicTrack>{};
   for (final chunk in _stringChunks(firstPaths)) {
     for (final row in await _queryTrackRows(
@@ -377,15 +410,14 @@ Future<List<LibraryWorkIndexRecord>> _hydrateWorkIndexRows(
   final result = <LibraryWorkIndexRecord>[];
   for (final row in rows) {
     final key = '${row['target_type']}\x1f${row['target_match_key']}';
-    final summary = summaries[key];
     result.add(
       _workIndexFromRow(
         row,
         entries: entriesByTarget[key] ?? entries,
         detail: byTarget[key],
-        firstTrack: tracks[summary?['first_path']],
-        addedAtMs: summary?['added_at_ms'] as int?,
-        lastPlayedAtMs: summary?['last_played_at_ms'] as int?,
+        firstTrack: tracks[firstPathByTarget[key]],
+        addedAtMs: addedAtByTarget[key],
+        lastPlayedAtMs: lastPlayedByTarget[key],
       ),
     );
   }

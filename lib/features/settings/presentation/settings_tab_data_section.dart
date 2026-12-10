@@ -37,39 +37,40 @@ List<Widget> _buildSettingsDataSection({
                 ),
               );
               return ListTile(
-                title: _SettingsTitleBlock(
-                  title: i18n.tr('max_cache_size'),
-                  subtitle: Text(
-                    AppCacheService.formatBytes(maxCacheBytes),
-                    softWrap: true,
-                  ),
-                ),
                 leading: _settingsIcon(Icons.storage_rounded, cs.primary),
-                trailing: _settingsDropdown<int>(
-                  context,
-                  value: _settingsCacheLimitOptions.contains(maxCacheBytes)
-                      ? maxCacheBytes
-                      : AppCacheService.defaultMaxCacheBytes,
-                  onChanged: (value) {
-                    if (value != null) {
-                      unawaited(
-                        saveSettingsWithFeedback(
-                          context,
-                          () => settingsController.setMaxCacheBytes(value),
-                        ),
-                      );
-                    }
-                  },
-                  items: _settingsCacheLimitOptions
-                      .map(
-                        (value) => DropdownMenuItem<int>(
-                          value: value,
-                          child: _settingsDropdownText(
-                            AppCacheService.formatBytes(value),
+                title: _settingsDropdownRow(
+                  label: _SettingsTitleBlock(
+                    title: i18n.tr('max_cache_size'),
+                    subtitle: Text(
+                      AppCacheService.formatBytes(maxCacheBytes),
+                      softWrap: true,
+                    ),
+                  ),
+                  dropdown: _settingsDropdown<int>(
+                    value: _settingsCacheLimitOptions.contains(maxCacheBytes)
+                        ? maxCacheBytes
+                        : AppCacheService.defaultMaxCacheBytes,
+                    onChanged: (value) {
+                      if (value != null) {
+                        unawaited(
+                          saveSettingsWithFeedback(
+                            context,
+                            () => settingsController.setMaxCacheBytes(value),
                           ),
-                        ),
-                      )
-                      .toList(),
+                        );
+                      }
+                    },
+                    items: _settingsCacheLimitOptions
+                        .map(
+                          (value) => DropdownMenuItem<int>(
+                            value: value,
+                            child: _settingsDropdownText(
+                              AppCacheService.formatBytes(value),
+                            ),
+                          ),
+                        )
+                        .toList(),
+                  ),
                 ),
                 contentPadding: const EdgeInsets.symmetric(horizontal: 8),
               );

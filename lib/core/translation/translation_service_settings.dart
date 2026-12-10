@@ -92,9 +92,11 @@ class TranslationServiceSettings {
     return 'llm:$digest';
   }
 
+  static final RegExp _whitespacePattern = RegExp(r'\s');
+
   static Uri? _parseValidHttpBase(String rawUrl) {
     final trimmed = rawUrl.trim();
-    if (trimmed.isEmpty || trimmed.contains(RegExp(r'\s'))) return null;
+    if (trimmed.isEmpty || trimmed.contains(_whitespacePattern)) return null;
     final uri = Uri.tryParse(trimmed);
     if (uri == null ||
         (uri.scheme != 'http' && uri.scheme != 'https') ||

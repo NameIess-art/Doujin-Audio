@@ -1,12 +1,13 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
 import 'package:path/path.dart' as path;
 
-import '../domain/playback_mode.dart';
-
+import '../../../core/media/media_file_support.dart';
 import '../../../core/media/music_track.dart';
 import '../../../core/media/subtitle_parser.dart';
 import '../../library/application/cover_artwork_cache_service.dart';
+import '../domain/playback_mode.dart';
 
 import 'audio_state_services.dart';
 import 'playback_facade.dart';
@@ -268,7 +269,8 @@ final class NotificationFacade {
 
   Future<void> _guardSessionAction(
     PlaybackSession? Function(PlaybackFacade playback) pickSession,
-    Future<void> Function(PlaybackFacade playback, PlaybackSession session) run, {
+    Future<void> Function(PlaybackFacade playback, PlaybackSession session)
+    run, {
     bool focusSession = true,
   }) {
     return _guardAction(() async {

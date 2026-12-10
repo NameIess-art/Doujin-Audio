@@ -1,6 +1,8 @@
 package com.doujin.audio.channel
 
 import android.os.CancellationSignal
+import android.os.Handler
+import android.os.Looper
 import android.os.OperationCanceledException
 import com.doujin.audio.scanner.*
 import com.doujin.audio.storage.*
@@ -161,6 +163,35 @@ internal class FileCacheMethodHandler(
 ) : MethodChannel.MethodCallHandler {
     private val closed = AtomicBoolean(false)
     private val workPdfCopies = ConcurrentHashMap<String, CancellationSignal>()
+    private val mainHandler by lazy { Handler(Looper.getMainLooper()) }
+
+    private fun runOnMainThread(
+        result: MethodChannel.Result,
+        method: String,
+        action: () -> Unit
+    ) {
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            action()
+            return
+        }
+        mainHandler.post {
+            try {
+                action()
+            } catch (exception: IllegalArgumentException) {
+                result.error(
+                    ChannelErrorCodes.INVALID_ARGUMENT,
+                    exception.message ?: "Invalid channel arguments",
+                    mapOf("method" to method)
+                )
+            } catch (exception: Exception) {
+                result.error(
+                    ChannelErrorCodes.PLATFORM_ERROR,
+                    exception.message ?: "File operation failed",
+                    mapOf("method" to method)
+                )
+            }
+        }
+    }
 
     override fun onMethodCall(call: MethodCall, result: MethodChannel.Result) {
         val envelopeResult = ChannelEnvelopeResult(result)
@@ -353,7 +384,9 @@ internal class FileCacheMethodHandler(
                 val sourcePath = arguments.requiredString("sourcePath")
                 val fileName = arguments.requiredString("fileName")
                 val mimeType = arguments.requiredString("mimeType")
-                launchExportFile(sourcePath, fileName, mimeType, result)
+                runOnMainThread(result, call.method) {
+                    launchExportFile(sourcePath, fileName, mimeType, result)
+                }
             }
             FileCacheMethods.COPY_FILE_TO_FOLDER -> {
                 val sourcePath = arguments.requiredString("sourcePath")
@@ -409,6 +442,21 @@ internal class FileCacheMethodHandler(
                     operations.mediaMetadata.resolveDurationMs(trackPath)
                 }
             }
+            FileCacheMethods.RESOLVE_MEDIA_DURATIONS -> {
+                val paths = arguments.requiredStringList("paths")
+                val background = arguments.optionalBoolean("background", false)
+                runAsync(result, errorCode = { "media_duration_resolve_failed" },
+                    metadata = true, durationBackfill = background) {
+                    val resolved = HashMap<String, Long>(paths.size)
+                    for (trackPath in paths) {
+                        val durationMs = operations.mediaMetadata.resolveDurationMs(trackPath)
+                        if (durationMs != null && durationMs > 0L) {
+                            resolved[trackPath] = durationMs
+                        }
+                    }
+                    resolved
+                }
+            }
             FileCacheMethods.DISCOVER_ROOT_IMAGES -> {
                 val trackPath = arguments.requiredString("path")
                 val groupKey = arguments.optionalString("groupKey")
@@ -450,8 +498,12 @@ internal class FileCacheMethodHandler(
                     if (it is SubtitleExistsException) "subtitle_exists" else "subtitle_write_failed"
                 }, block = write)
             }
-            FileCacheMethods.PICK_AUDIO_FILES -> launchPickAudioFiles(result)
-            FileCacheMethods.PICK_AUDIO_FOLDER -> launchPickAudioFolder(result)
+            FileCacheMethods.PICK_AUDIO_FILES -> runOnMainThread(result, call.method) {
+                launchPickAudioFiles(result)
+            }
+            FileCacheMethods.PICK_AUDIO_FOLDER -> runOnMainThread(result, call.method) {
+                launchPickAudioFolder(result)
+            }
             FileCacheMethods.DISCOVER_WORK_TEXTS -> {
                 val folder = arguments.requiredString("folder")
                 runAsync(result, errorCode = { "discover_texts_failed" }, metadata = true) {

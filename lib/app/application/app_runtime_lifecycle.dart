@@ -3,7 +3,7 @@ abstract interface class AppRuntimeLifecycle {
 
   Future<void> initializeSecondaryData();
 
-  Future<void> enterBackground();
+  Future<void> enterBackground({bool keepListening = true});
 
   Future<void> resumeForeground();
 

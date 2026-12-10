@@ -415,6 +415,7 @@ class _SessionCoverProgressRingState
         includeBufferedPosition: false,
         minUpdateInterval: const Duration(milliseconds: 50),
         animatePosition: _animatePosition,
+        animationStepResolution: _stepResolution,
       )..addListener(_handlePositionTick);
       _positionGate!
         ..positionAnimationEnabled = _positionAnimationEnabled

@@ -13,6 +13,7 @@ import '../../../core/media/audio_detail.dart';
 import '../../../core/media/music_track.dart';
 import '../../../core/media/search_query_utils.dart';
 import '../../player/presentation/playback_providers.dart';
+import '../../settings/presentation/settings_providers.dart';
 import '../../../core/ui/ui_interaction_coordinator.dart';
 import '../../../core/ui/visual_settings_providers.dart';
 import '../../../core/widgets/app_buttons.dart';
@@ -26,6 +27,8 @@ import '../../../core/widgets/search_highlight.dart';
 import '../application/library_facade.dart';
 import '../domain/audio_library_category.dart';
 import '../domain/library_node.dart';
+import 'library_card_artwork.dart'
+    show LibraryCardRenderScope, PreparedLibraryCardScope;
 import 'library_providers.dart';
 import 'library_tab_empty_scan.dart';
 import 'library_tab_tree_widgets.dart';
@@ -102,7 +105,7 @@ class _LibrarySearchAllResultsState
     widget.filters,
     _effectiveSubtitleRevision,
     widget.queryRevision,
-    ref.read(libraryFacadeProvider).preparedWorkRevision,
+    ref.read(libraryFacadeProvider).preparedWorkContentRevision,
   );
   final _rowOffsets = LibraryRowOffsets();
   int _layoutColumns = 1;
@@ -416,6 +419,21 @@ class _LibrarySearchAllResultsState
     } else {
       final visibleItems = result.initialRows;
       final displayMode = ref.watch(workLibraryDisplayModeProvider);
+      final language =
+          ref.watch(appLanguageStateProvider).value?.language ?? i18n.language;
+      final workNameDisplay = ref.watch(workNameDisplayProvider);
+      final coverResolution = ref.watch(coverImageResolutionProvider);
+      final devicePixelRatio = MediaQuery.devicePixelRatioOf(context);
+      final pinnedPaths = ref.watch(
+        settingsStateProvider.select(
+          (state) => state.value?.pinnedLibraryPaths ?? const <String>[],
+        ),
+      );
+      final pinnedSet = pinnedPaths.isEmpty
+          ? const <String>{}
+          : <String>{
+              for (final path in pinnedPaths) PathMatcher.normalize(path),
+            };
       final canUseGrid = result.expandedFolderPaths.isEmpty;
       final useMasonryGrid =
           canUseGrid && displayMode == WorkLibraryDisplayMode.grid;
@@ -431,6 +449,42 @@ class _LibrarySearchAllResultsState
         final isRoot = item.depth == 0;
         final canInteract =
             hasCurrentResult && (isRoot || !widget.isSelectionMode);
+        final normalizedPath = isRoot ? PathMatcher.normalize(node.path) : null;
+        Widget treeItem = LibraryTreeItem(
+          node: node,
+          isPinned:
+              normalizedPath != null && pinnedSet.contains(normalizedPath),
+          isHidden: false,
+          displayMode: useMasonryGrid
+              ? WorkLibraryDisplayMode.grid
+              : WorkLibraryDisplayMode.list,
+          gridContentWidth: gridContentWidth,
+          initiallyExpanded:
+              node is FolderNode &&
+              result.expandedFolderPaths.contains(
+                PathMatcher.normalize(node.path),
+              ),
+          renderChildrenInline: false,
+          searchQuery: highlightQuery,
+          isSelectionMode: isRoot && widget.isSelectionMode,
+          isSelected: widget.selectedPaths.contains(
+            selectionKeyForLibraryNode(node),
+          ),
+          onLongPress: isRoot ? () => widget.onEnterSelectionMode(node) : null,
+          onToggleSelect: isRoot ? () => widget.onToggleSelection(node) : null,
+        );
+        if (isRoot && libraryFacade.hasPreparedWorkIndex) {
+          final target = node is FolderNode
+              ? AudioDetailTarget.libraryRootFolder(node.path)
+              : AudioDetailTarget.singleAudioFile(node.path);
+          final prepared = libraryFacade.resolvedPreparedWork(target);
+          if (prepared != null) {
+            treeItem = PreparedLibraryCardScope(
+              work: prepared,
+              child: treeItem,
+            );
+          }
+        }
         return Padding(
           key: ValueKey<String>('search_${node.path}'),
           padding: EdgeInsets.only(left: item.depth * 8.0),
@@ -438,33 +492,7 @@ class _LibrarySearchAllResultsState
             excluding: !canInteract,
             child: ExcludeSemantics(
               excluding: !hasCurrentResult,
-              child: IgnorePointer(
-                ignoring: !canInteract,
-                child: LibraryTreeItem(
-                  node: node,
-                  displayMode: useMasonryGrid
-                      ? WorkLibraryDisplayMode.grid
-                      : WorkLibraryDisplayMode.list,
-                  gridContentWidth: gridContentWidth,
-                  initiallyExpanded:
-                      node is FolderNode &&
-                      result.expandedFolderPaths.contains(
-                        PathMatcher.normalize(node.path),
-                      ),
-                  renderChildrenInline: false,
-                  searchQuery: highlightQuery,
-                  isSelectionMode: isRoot && widget.isSelectionMode,
-                  isSelected: widget.selectedPaths.contains(
-                    selectionKeyForLibraryNode(node),
-                  ),
-                  onLongPress: isRoot
-                      ? () => widget.onEnterSelectionMode(node)
-                      : null,
-                  onToggleSelect: isRoot
-                      ? () => widget.onToggleSelection(node)
-                      : null,
-                ),
-              ),
+              child: IgnorePointer(ignoring: !canInteract, child: treeItem),
             ),
           ),
         );
@@ -472,132 +500,149 @@ class _LibrarySearchAllResultsState
 
       content = SearchHighlightScope(
         query: highlightQuery,
-        child: LayoutBuilder(
-          builder: (context, constraints) {
-            if (useMasonryGrid) {
-              final columnCount = responsiveLibraryGridColumnCount(
-                math.max(
-                  0.0,
-                  constraints.maxWidth -
-                      LibraryLikeCardMetrics.listHorizontalPadding * 2,
-                ),
-              );
-              final gridCardWidth = responsiveLibraryGridCardWidth(
-                constraints.maxWidth,
-                columnCount: columnCount,
-              );
-              final gridContentWidth = math.max(
-                1.0,
-                gridCardWidth - LibraryLikeCardMetrics.coverDistance * 2,
-              );
-              _layoutColumns = columnCount;
-              return CustomScrollView(
-                key: const ValueKey<String>('library_search_results_all'),
-                controller: widget.scrollController,
-                cacheExtent: 320,
-                physics: widget.physics,
-                slivers: [
-                  SliverPadding(
-                    padding: EdgeInsets.fromLTRB(
-                      LibraryLikeCardMetrics.listHorizontalPadding,
-                      topPadding,
-                      LibraryLikeCardMetrics.listHorizontalPadding,
-                      AppSearchPageScaffold.resultsBottomInset(context),
-                    ),
-                    sliver: SliverMasonryGrid.builder(
-                      crossAxisCount: columnCount,
-                      layoutKey: visibleItems,
-                      addAutomaticKeepAlives: false,
-                      itemCount: visibleItems.length,
-                      itemBuilder: (context, index) => buildSearchItem(
-                        index,
-                        gridContentWidth: gridContentWidth,
-                      ),
-                    ),
+        child: LibraryCardRenderScope(
+          i18n: i18n,
+          language: language,
+          workNameDisplay: workNameDisplay,
+          coverResolution: coverResolution,
+          devicePixelRatio: devicePixelRatio,
+          child: LayoutBuilder(
+            builder: (context, constraints) {
+              if (useMasonryGrid) {
+                final columnCount = responsiveLibraryGridColumnCount(
+                  math.max(
+                    0.0,
+                    constraints.maxWidth -
+                        LibraryLikeCardMetrics.listHorizontalPadding * 2,
                   ),
-                ],
+                );
+                final gridCardWidth = responsiveLibraryGridCardWidth(
+                  constraints.maxWidth,
+                  columnCount: columnCount,
+                );
+                final gridContentWidth = math.max(
+                  1.0,
+                  gridCardWidth - LibraryLikeCardMetrics.coverDistance * 2,
+                );
+                _layoutColumns = columnCount;
+                return WorkCardThemeScope.provide(
+                  context,
+                  child: CustomScrollView(
+                    key: const ValueKey<String>('library_search_results_all'),
+                    controller: widget.scrollController,
+                    cacheExtent: 320,
+                    physics: widget.physics,
+                    slivers: [
+                      SliverPadding(
+                        padding: EdgeInsets.fromLTRB(
+                          LibraryLikeCardMetrics.listHorizontalPadding,
+                          topPadding,
+                          LibraryLikeCardMetrics.listHorizontalPadding,
+                          AppSearchPageScaffold.resultsBottomInset(context),
+                        ),
+                        sliver: SliverMasonryGrid.builder(
+                          crossAxisCount: columnCount,
+                          layoutKey: visibleItems,
+                          addAutomaticKeepAlives: false,
+                          itemCount: visibleItems.length,
+                          itemBuilder: (context, index) => buildSearchItem(
+                            index,
+                            gridContentWidth: gridContentWidth,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                );
+              }
+              final innerListWidth = math.max(
+                0.0,
+                constraints.maxWidth -
+                    LibraryLikeCardMetrics.listHorizontalPadding * 2,
               );
-            }
-            final innerListWidth = math.max(
-              0.0,
-              constraints.maxWidth -
-                  LibraryLikeCardMetrics.listHorizontalPadding * 2,
-            );
-            final columnCount = canUseGrid
-                ? responsiveLibraryCardColumnCount(innerListWidth)
-                : 1;
-            _layoutColumns = columnCount;
-            final offsets = fixedExtents
-                ? _rowOffsets.read(visibleItems, columnCount)
-                : null;
-            if (fixedExtents && offsets == null) {
-              unawaited(
-                _rowOffsets.prepare(
-                  rows: visibleItems,
-                  length: visibleItems.length,
-                  columns: columnCount,
-                  itemExtent: (index) =>
-                      libraryTileExtent(visibleItems[index].node),
-                  onReady: () {
-                    if (mounted &&
-                        identical(
-                          _visibleSearchResult?.initialRows,
-                          visibleItems,
-                        ) &&
-                        _layoutColumns == columnCount) {
-                      setState(() {});
+              final columnCount = canUseGrid
+                  ? responsiveLibraryCardColumnCount(innerListWidth)
+                  : 1;
+              _layoutColumns = columnCount;
+              final offsets = fixedExtents
+                  ? _rowOffsets.read(visibleItems, columnCount)
+                  : null;
+              if (fixedExtents && offsets == null) {
+                unawaited(
+                  _rowOffsets.prepare(
+                    rows: visibleItems,
+                    length: visibleItems.length,
+                    columns: columnCount,
+                    itemExtent: (index) =>
+                        libraryTileExtent(visibleItems[index].node),
+                    onReady: () {
+                      if (mounted &&
+                          identical(
+                            _visibleSearchResult?.initialRows,
+                            visibleItems,
+                          ) &&
+                          _layoutColumns == columnCount) {
+                        setState(() {});
+                      }
+                    },
+                  ),
+                );
+              }
+              final itemCount = columnCount == 1
+                  ? visibleItems.length
+                  : (visibleItems.length / columnCount).ceil();
+              return WorkCardThemeScope.provide(
+                context,
+                listTagLineMaxWidth: LibraryLikeCardMetrics.listTagLineMaxWidth(
+                  constraints.maxWidth,
+                  columnCount: columnCount,
+                ),
+                child: ScrollToTopListView.builder(
+                  key: const ValueKey<String>('library_search_results_all'),
+                  controller: widget.scrollController,
+                  padding: EdgeInsets.fromLTRB(
+                    LibraryLikeCardMetrics.listHorizontalPadding,
+                    topPadding,
+                    LibraryLikeCardMetrics.listHorizontalPadding,
+                    AppSearchPageScaffold.resultsBottomInset(context),
+                  ),
+                  cacheExtent: 320,
+                  physics: widget.physics,
+                  addAutomaticKeepAlives: false,
+                  addRepaintBoundaries: columnCount == 1,
+                  itemCount: itemCount,
+                  rowOffsets: offsets,
+                  itemExtentBuilder: offsets == null
+                      ? null
+                      : (index, _) => offsets[index + 1] - offsets[index],
+                  itemBuilder: (context, index) {
+                    if (columnCount == 1) {
+                      return buildSearchItem(index);
                     }
+                    return Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        for (var column = 0; column < columnCount; column++) ...[
+                          if (column > 0)
+                            const SizedBox(width: kResponsiveLibraryCardSpacing),
+                          Expanded(
+                            child:
+                                index * columnCount + column < visibleItems.length
+                                ? RepaintBoundary(
+                                    child: buildSearchItem(
+                                      index * columnCount + column,
+                                    ),
+                                  )
+                                : const SizedBox.shrink(),
+                          ),
+                        ],
+                      ],
+                    );
                   },
                 ),
               );
-            }
-            final itemCount = columnCount == 1
-                ? visibleItems.length
-                : (visibleItems.length / columnCount).ceil();
-            return ScrollToTopListView.builder(
-              key: const ValueKey<String>('library_search_results_all'),
-              controller: widget.scrollController,
-              padding: EdgeInsets.fromLTRB(
-                LibraryLikeCardMetrics.listHorizontalPadding,
-                topPadding,
-                LibraryLikeCardMetrics.listHorizontalPadding,
-                AppSearchPageScaffold.resultsBottomInset(context),
-              ),
-              cacheExtent: 320,
-              physics: widget.physics,
-              addAutomaticKeepAlives: false,
-              addRepaintBoundaries: columnCount == 1,
-              itemCount: itemCount,
-              rowOffsets: offsets,
-              itemExtentBuilder: offsets == null
-                  ? null
-                  : (index, _) => offsets[index + 1] - offsets[index],
-              itemBuilder: (context, index) {
-                if (columnCount == 1) {
-                  return buildSearchItem(index);
-                }
-                return Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    for (var column = 0; column < columnCount; column++) ...[
-                      if (column > 0)
-                        const SizedBox(width: kResponsiveLibraryCardSpacing),
-                      Expanded(
-                        child:
-                            index * columnCount + column < visibleItems.length
-                            ? RepaintBoundary(
-                                child: buildSearchItem(
-                                  index * columnCount + column,
-                                ),
-                              )
-                            : const SizedBox.shrink(),
-                      ),
-                    ],
-                  ],
-                );
-              },
-            );
-          },
+            },
+          ),
         ),
       );
     }

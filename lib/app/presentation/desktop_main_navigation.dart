@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/foundation.dart';
 import '../../core/ui/ui_interaction_coordinator.dart';
 import '../../core/widgets/app_buttons.dart';
+import '../../core/widgets/app_tap_highlight.dart';
 import '../../core/widgets/app_transitions.dart';
 import '../../core/widgets/interaction_effects.dart';
 import '../../core/widgets/sliding_selection_indicator.dart';
@@ -506,11 +507,14 @@ class _DesktopMainNavigationState extends State<DesktopMainNavigation>
 
                     return Theme(
                       data: Theme.of(context).copyWith(
-                        splashFactory: NoSplash.splashFactory,
+                        splashFactory: isLandscapeLayout
+                            ? NoSplash.splashFactory
+                            : AppTapHighlightFactory.button,
                         highlightColor: Colors.transparent,
-                        // The rail uses primary for its pointer ink. The
-                        // theme's focus color still applies to keyboard focus.
-                        colorScheme: cs.copyWith(primary: Colors.transparent),
+                        // Overlay controls paint their own feedback in the extended rail.
+                        colorScheme: isLandscapeLayout
+                            ? cs.copyWith(primary: Colors.transparent)
+                            : cs,
                         navigationRailTheme: Theme.of(context)
                             .navigationRailTheme
                             .copyWith(
@@ -986,6 +990,7 @@ class _DesktopMainNavigationState extends State<DesktopMainNavigation>
         landscapeWidthListenable: landscapeWidthListenable,
         railMinWidth: railMinWidth,
         pointerStates: pointerStates,
+        onPressed: onPressed,
         iconButton: IconButton(
           style: appIconButtonStyle(
             IconButton.styleFrom(
@@ -1003,126 +1008,78 @@ class _DesktopMainNavigationState extends State<DesktopMainNavigation>
   }
 }
 
-/// Splits pointer tracking between the 48px icon button and extended label so
-/// blocked rail padding stays non-interactive without triggering hover tint.
-class _DestinationPointerRow extends StatefulWidget {
+class _DestinationPointerRow extends StatelessWidget {
   const _DestinationPointerRow({
     required this.landscapeWidthListenable,
     required this.railMinWidth,
     required this.pointerStates,
+    required this.onPressed,
     required this.iconButton,
   });
 
   final ValueListenable<double> landscapeWidthListenable;
   final double railMinWidth;
   final WidgetStatesController pointerStates;
+  final VoidCallback onPressed;
   final Widget iconButton;
 
   @override
-  State<_DestinationPointerRow> createState() => _DestinationPointerRowState();
-}
-
-class _DestinationPointerRowState extends State<_DestinationPointerRow> {
-  final WidgetStatesController _iconStates = WidgetStatesController();
-  final WidgetStatesController _labelStates = WidgetStatesController();
-
-  @override
-  void initState() {
-    super.initState();
-    _iconStates.addListener(_syncStates);
-    _labelStates.addListener(_syncStates);
-    widget.landscapeWidthListenable.addListener(_syncLabelAvailability);
-  }
-
-  @override
-  void didUpdateWidget(covariant _DestinationPointerRow oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (oldWidget.landscapeWidthListenable != widget.landscapeWidthListenable) {
-      oldWidget.landscapeWidthListenable.removeListener(_syncLabelAvailability);
-      widget.landscapeWidthListenable.addListener(_syncLabelAvailability);
-    }
-    if (oldWidget.pointerStates != widget.pointerStates) {
-      oldWidget.pointerStates
-        ..update(WidgetState.hovered, false)
-        ..update(WidgetState.pressed, false);
-      _syncStates();
-    }
-  }
-
-  @override
-  void dispose() {
-    widget.landscapeWidthListenable.removeListener(_syncLabelAvailability);
-    _iconStates
-      ..removeListener(_syncStates)
-      ..dispose();
-    _labelStates
-      ..removeListener(_syncStates)
-      ..dispose();
-    super.dispose();
-  }
-
-  void _syncLabelAvailability() {
-    if (widget.landscapeWidthListenable.value <= widget.railMinWidth) {
-      _labelStates
-        ..update(WidgetState.hovered, false)
-        ..update(WidgetState.pressed, false);
-    }
-  }
-
-  void _syncStates() {
-    final hovered =
-        _iconStates.value.contains(WidgetState.hovered) ||
-        _labelStates.value.contains(WidgetState.hovered);
-    final pressed =
-        _iconStates.value.contains(WidgetState.pressed) ||
-        _labelStates.value.contains(WidgetState.pressed);
-    widget.pointerStates
-      ..update(WidgetState.hovered, hovered)
-      ..update(WidgetState.pressed, pressed);
-  }
-
-  @override
   Widget build(BuildContext context) {
-    final iconArea = MouseRegion(
-      cursor: SystemMouseCursors.basic,
-      hitTestBehavior: HitTestBehavior.opaque,
-      child: SizedBox(
-        width: widget.railMinWidth,
-        height: 64,
-        child: Center(
-          child: SizedBox.square(
-            dimension: 48,
-            child: AppButtonPointerRegion(
-              statesController: _iconStates,
-              cursor: SystemMouseCursors.click,
-              builder: (_, _) => widget.iconButton,
-            ),
-          ),
-        ),
-      ),
-    );
+    const capsule = StadiumBorder();
+    final colors = Theme.of(context).colorScheme;
     return ValueListenableBuilder<double>(
-      valueListenable: widget.landscapeWidthListenable,
-      child: iconArea,
-      builder: (context, landscapeWidth, iconChild) {
-        final hasLabelArea = landscapeWidth > widget.railMinWidth;
+      valueListenable: landscapeWidthListenable,
+      child: Align(alignment: Alignment.centerLeft, child: iconButton),
+      builder: (context, landscapeWidth, icon) {
+        final inset = (railMinWidth - 48) / 2;
         return SizedBox(
           width: landscapeWidth,
           height: 64,
-          child: Row(
-            children: [
-              // Consume padding around the 48px icon so only the circular button
-              // and extended label receive hover tint and click cursors.
-              iconChild!,
-              if (hasLabelArea)
-                Expanded(
+          child: MouseRegion(
+            cursor: SystemMouseCursors.basic,
+            opaque: false,
+            hitTestBehavior: HitTestBehavior.translucent,
+            child: GestureDetector(
+              // Consume taps in the margins before the rectangular rail
+              // destination can activate. Let its scroll view receive drags.
+              behavior: HitTestBehavior.translucent,
+              onTap: () {},
+              child: Padding(
+                padding: EdgeInsets.symmetric(horizontal: inset, vertical: 8),
+                child: ClipPath(
+                  clipper: landscapeWidth > railMinWidth
+                      ? const ShapeBorderClipper(shape: capsule)
+                      : null,
+                  clipBehavior: Clip.none,
                   child: AppButtonPointerRegion(
-                    statesController: _labelStates,
+                    statesController: pointerStates,
                     cursor: SystemMouseCursors.click,
-                    builder: (_, _) => const SizedBox.expand(),
+                    builder: (context, states) => GestureDetector(
+                      behavior: HitTestBehavior.translucent,
+                      onTap: onPressed,
+                      child: IgnorePointer(
+                        child: ValueListenableBuilder<Set<WidgetState>>(
+                          valueListenable: states,
+                          child: icon,
+                          builder: (context, value, child) => DecoratedBox(
+                            decoration: ShapeDecoration(
+                              shape: capsule,
+                              color: appSurfaceHighlight(
+                                colors,
+                                Colors.transparent,
+                                pressed: value.contains(WidgetState.pressed),
+                                hovered: value.contains(WidgetState.hovered),
+                              ),
+                            ),
+                            child: child,
+                          ),
+                        ),
+                      ),
+                    ),
                   ),
                 ),
-            ],
+              ),
+            ),
           ),
         );
       },

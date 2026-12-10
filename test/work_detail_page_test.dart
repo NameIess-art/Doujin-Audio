@@ -1,3 +1,4 @@
+import 'package:doujin_audio/core/widgets/app_tap_highlight.dart';
 import 'package:doujin_audio/core/widgets/file_tree_row.dart';
 import 'package:doujin_audio/core/widgets/shimmer_loading.dart';
 import 'package:doujin_audio/app/application/browse_page_state_store.dart';
@@ -3453,8 +3454,22 @@ void main() {
           findsNothing,
         );
 
-        await tester.tap(editButton);
+        final editInk = find.descendant(
+          of: editButton,
+          matching: find.byType(InkWell),
+        );
+        final dynamic editMaterial = Material.of(tester.element(editInk));
+        Iterable<InteractiveInkFeature> editHighlights() =>
+            (editMaterial.debugInkFeatures as Iterable<InkFeature>? ?? [])
+                .whereType<InteractiveInkFeature>()
+                .where((feature) => feature.color.a > 0);
+        final editPress = await tester.startGesture(tester.getCenter(editButton));
+        await tester.pump(const Duration(milliseconds: 120));
+        expect(editHighlights(), isNotEmpty);
+        await editPress.up();
+        expect(editHighlights(), isEmpty);
         await _settleDetail(tester);
+        expect(editHighlights(), isEmpty);
 
         expect(find.byType(DlsiteMetadataReviewPage), findsOneWidget);
         expect(
@@ -3548,6 +3563,7 @@ void main() {
         final savedDetail = await tester.runAsync(
           () => fixture.runtimeGraph.library.loadAudioDetail(target),
         );
+        expect(editHighlights(), isEmpty);
         expect(savedDetail?.detail.workTitle, 'Edited local work title');
 
         await tester.tap(editButton);
@@ -6250,17 +6266,18 @@ void main() {
         expect(
           tester.widget<InkWell>(ink).overlayColor!.resolve({
             WidgetState.hovered,
-          }),
-          Colors.transparent,
+          })!.a,
+          greaterThan(0),
         );
         expect(IconTheme.of(tester.element(icon)).color, isNot(idleColor));
         await mouse.down(buttonBounds.center);
         await tester.pumpAndSettle();
         final pressedInk = tester.widget<InkWell>(ink);
-        expect(pressedInk.splashFactory, NoSplash.splashFactory);
+        expect(pressedInk.splashFactory, AppTapHighlightFactory.button);
+        expect(pressedInk.customBorder, isA<StadiumBorder>());
         expect(
-          pressedInk.overlayColor!.resolve({WidgetState.pressed}),
-          Colors.transparent,
+          pressedInk.overlayColor!.resolve({WidgetState.pressed})!.a,
+          greaterThan(0),
         );
         expect(tester.getRect(moreButton), buttonBounds);
         await mouse.cancel();

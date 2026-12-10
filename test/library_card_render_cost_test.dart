@@ -2,6 +2,7 @@ import 'dart:ui' show Tristate;
 
 import 'support/test_helpers.dart';
 import 'package:doujin_audio/app/presentation/element_action_menu.dart';
+import 'package:doujin_audio/core/widgets/app_buttons.dart';
 import 'package:doujin_audio/core/widgets/library_like_cards.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
@@ -49,7 +50,7 @@ void main() {
   }
 
   testWidgets(
-    'Windows card actions keep their size and highlight without pointer ink',
+    'Windows card actions paint a bounded highlight without Material ink',
     (tester) async {
       final hoverColor = ValueNotifier(Colors.black26);
       addTearDown(hoverColor.dispose);
@@ -100,6 +101,15 @@ void main() {
           matching: find.bySubtype<InkResponse>(),
         );
         final retainedOtherAction = tester.widget<InkResponse>(otherAction);
+        final hitRegion = find.ancestor(
+          of: find.byIcon(activeIcon),
+          matching: find.bySubtype<InkResponse>(),
+        );
+        final size = tester.getSize(hitRegion);
+        final fillShape = RRect.fromRectAndRadius(
+          Offset.zero & size,
+          Radius.circular(size.shortestSide / 2),
+        );
         await mouse.moveTo(center);
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 15));
@@ -122,10 +132,18 @@ void main() {
         expect(scaleOf(tester, otherIcon), 1.0);
         expect(iconColor(activeIcon), cs.primary);
         expect(iconColor(otherIcon), cs.onSurfaceVariant);
+        expect(
+          hitRegion,
+          paints..rrect(rrect: fillShape, color: appHoverTint(cs)),
+        );
         expect(visibleInk(), isEmpty);
         await mouse.down(center);
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 90));
+        expect(
+          hitRegion,
+          paints..rrect(rrect: fillShape, color: appPressedTint(cs)),
+        );
         expect(scaleOf(tester, activeIcon), 1.0);
         expect(scaleOf(tester, otherIcon), 1.0);
         expect(visibleInk(), isEmpty);

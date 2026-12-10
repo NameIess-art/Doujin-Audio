@@ -794,11 +794,14 @@ object PlaybackTimerAlarmScheduler {
         if (sessionId.isBlank()) return
         val appContext = context.applicationContext
         executeOnTimerExecutor {
-            NativePlaybackStateStore.withTimerState {
+            val shouldCancelAutoResume = NativePlaybackStateStore.withTimerState {
                 if (expectedGeneration != null &&
                     NativePlaybackStateStore.loadTimerRuntimeState(appContext)?.generation != expectedGeneration
                 ) return@executeOnTimerExecutor
-                onManualPlaybackStopped(appContext, sessionId)
+                onManualPlaybackStoppedLocked(appContext, sessionId)
+            }
+            if (shouldCancelAutoResume) {
+                cancelAlarm(appContext, actionAutoResume, autoResumeRequestCode)
             }
             if (completeTrackStopGeneration != null) {
                 completeTimerStopAfterCurrentTracks(appContext, completeTrackStopGeneration)
@@ -807,11 +810,18 @@ object PlaybackTimerAlarmScheduler {
     }
 
     fun onManualPlaybackStopped(context: Context, sessionId: String) {
+        if (onManualPlaybackStoppedLocked(context, sessionId)) {
+            cancelAlarm(context, actionAutoResume, autoResumeRequestCode)
+        }
+    }
+
+    private fun onManualPlaybackStoppedLocked(context: Context, sessionId: String): Boolean {
         // Explicit transport stops and terminal errors remove targets. Buffering and focus recovery do not.
-        if (sessionId.isBlank()) return
+        if (sessionId.isBlank()) return false
         NativePlaybackStateStore.removeTimerCandidateSessionId(context, sessionId)
         val pausedSessionIds = NativePlaybackStateStore.loadPausedSessionIds(context)
         var clearedTimerPause = false
+        var shouldCancelAutoResume = false
         if (sessionId in pausedSessionIds) {
             clearedTimerPause = true
             val remainingPausedIds = pausedSessionIds.filterNot { it == sessionId }
@@ -831,12 +841,13 @@ object PlaybackTimerAlarmScheduler {
                 NativePlaybackStateStore.clearTimerRuntimeState(context)
             }
             if (updated.pausedSessionIds.isEmpty()) {
-                cancelAlarm(context, actionAutoResume, autoResumeRequestCode)
+                shouldCancelAutoResume = true
             }
         }
         if (clearedTimerPause) {
             logInfo(context, "manual_playback_cleared_timer_pause sessionId=$sessionId")
         }
+        return shouldCancelAutoResume
     }
 
     fun logInfo(context: Context, message: String) {

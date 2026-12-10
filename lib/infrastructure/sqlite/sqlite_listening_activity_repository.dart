@@ -1,5 +1,7 @@
 import 'dart:convert';
 
+import 'package:flutter/foundation.dart' show compute;
+
 import '../../core/media/music_track.dart';
 import '../../core/persistence/app_database.dart';
 import '../../core/persistence/persistence_records.dart';
@@ -53,13 +55,20 @@ final class SqliteListeningActivityRepository
   Future<List<ListeningHistoryEntry>> loadHistory({
     int offset = 0,
     int limit = 40,
-  }) async => [
-    for (final row in await _database.loadListeningHistory(
+  }) async {
+    final rows = await _database.loadListeningHistory(
       offset: offset,
       limit: limit,
-    ))
-      _historyEntry(row),
-  ];
+    );
+    if (rows.length >= 16) {
+      return compute(
+        _decodeHistoryEntries,
+        rows,
+        debugLabel: 'decode_listening_history',
+      );
+    }
+    return _decodeHistoryEntries(rows);
+  }
 
   @override
   Future<ListeningHistoryEntry?> removeHistoryEntry(String workKey) async {
@@ -84,6 +93,10 @@ final class SqliteListeningActivityRepository
   Future<void> seedHistory(List<ListeningHistoryEntry> entries) =>
       _database.seedListeningHistory(entries.map(_historyRecord).toList());
 }
+
+List<ListeningHistoryEntry> _decodeHistoryEntries(
+  List<Map<String, Object?>> rows,
+) => [for (final row in rows) _historyEntry(row)];
 
 ListeningHistoryEntry _historyEntry(Map<String, Object?> row) {
   final playedAtMs = row['last_played_at_ms'] as int;

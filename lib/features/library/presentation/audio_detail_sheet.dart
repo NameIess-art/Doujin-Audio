@@ -102,12 +102,13 @@ Future<DlsiteMetadataReviewResult?> showAudioDetailEditor(
     if (!context.mounted || !navigator.mounted || origin?.isCurrent == false) {
       return null;
     }
-    return await navigator.push<DlsiteMetadataReviewResult>(
-      buildAppPageRoute(
-        context: context,
-        child: DlsiteMetadataReviewPage.edit(detail: result.detail),
-      ),
+    final route = buildAppPageRoute<DlsiteMetadataReviewResult>(
+      context: context,
+      child: DlsiteMetadataReviewPage.edit(detail: result.detail),
     );
+    // The caller refreshes the work and its directory when it gets the result.
+    await navigator.push(route);
+    return await route.completed;
   } catch (error, stackTrace) {
     AppLogService.warning(
       'audio_detail_editor_load_failed',

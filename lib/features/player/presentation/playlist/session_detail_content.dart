@@ -5,11 +5,11 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:path/path.dart' as path;
 
 import '../../../../app/application/audio_path_coordinator.dart';
 import '../../../../app/presentation/app_presentation_providers.dart';
 import '../../../../app/state/app_runtime_providers.dart';
+import '../../../../core/media/path_display.dart';
 import '../../../../core/media/path_matcher.dart';
 import '../../../../core/media/time_segment_label.dart';
 import '../../../../core/ui/ui_interaction_coordinator.dart';
@@ -26,7 +26,6 @@ import '../../../asmr/presentation/asmr_work_detail_sheet.dart';
 import '../../../library/presentation/audio_detail_sheet.dart';
 import '../../../library/presentation/library_providers.dart';
 import '../../../library/presentation/remote_library_work_detail.dart';
-import '../../../settings/presentation/settings_providers.dart';
 import 'playlist_progress_widgets.dart';
 import 'playlist_subtitle_panel.dart';
 import 'playlist_subtitle_menu_sheet.dart';
@@ -797,8 +796,6 @@ class SessionDetailContentState extends ConsumerState<SessionDetailContent> {
     final paths = _paths;
 
     final track = paths.trackByPath(session.currentTrackPath);
-    final display = ref.watch(workNameDisplayProvider);
-    String? detailTitle;
     var circleName = '';
     var voiceActors = const <String>[];
     if (track?.isRemoteMedia == true) {
@@ -819,17 +816,13 @@ class SessionDetailContentState extends ConsumerState<SessionDetailContent> {
               : null) ??
           paths.library.resolvedAudioDetail(target) ??
           paths.library.categorySnapshot?.detailFor(target);
-      detailTitle = detail?.workTitle.trim();
       circleName = detail?.circleName ?? '';
       voiceActors = detail?.voiceActors ?? const <String>[];
     }
-    final workTitle = track == null
-        ? path.basenameWithoutExtension(session.currentTrackPath)
-        : paths.workTitleForTrack(
-            track,
-            display: display,
-            workTitle: detailTitle,
-          );
+    final audioTitle = track?.displayName.trim();
+    final title = audioTitle == null || audioTitle.isEmpty
+        ? PathDisplay.fileName(session.currentTrackPath, withoutExtension: true)
+        : audioTitle;
 
     final hasSiblings = session.isPlaybackQueue
         ? session.playbackQueue!.trackCount > 0
@@ -905,7 +898,7 @@ class SessionDetailContentState extends ConsumerState<SessionDetailContent> {
       segmentPanelExpanded: _segmentPanelExpanded,
       artwork: KeyedSubtree(key: _artworkKey, child: widget.artworkWidget),
       statusIndicators: widget.statusIndicators,
-      title: workTitle.replaceAll('\n', ' '),
+      title: title.replaceAll('\n', ' '),
       circleName: circleName,
       voiceActors: voiceActors,
       onCopyCredit: (value) {

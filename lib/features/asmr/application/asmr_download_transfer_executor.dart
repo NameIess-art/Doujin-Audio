@@ -164,15 +164,42 @@ class AsmrDownloadTransferExecutor {
     _activeHttpClients[workId] = client;
     try {
       final pendingFiles = ListQueue<PlannedDownloadFile>();
+      final completedCandidates = <PlannedDownloadFile>[
+        for (final item in plannedFiles)
+          if (progress.completedFilePaths.contains(item.relativePath)) item,
+      ];
+      final existingCompleted = <String>{};
+      if (completedCandidates.isNotEmpty) {
+        const probeConcurrency = 6;
+        for (var start = 0; start < completedCandidates.length; start += probeConcurrency) {
+          throwIfCancelled(workId);
+          final batch = completedCandidates.sublist(
+            start,
+            start + probeConcurrency > completedCandidates.length
+                ? completedCandidates.length
+                : start + probeConcurrency,
+          );
+          final results = await Future.wait(
+            batch.map(
+              (item) => _outputs.targetFileExists(
+                workRootPath,
+                item,
+                coverOutputPath: taskSnapshot.coverOutputPath,
+                actualOutputPath:
+                    taskSnapshot.actualOutputPaths[item.relativePath],
+              ),
+            ),
+          );
+          for (var i = 0; i < batch.length; i++) {
+            if (results[i]) {
+              existingCompleted.add(batch[i].relativePath);
+            }
+          }
+        }
+      }
       for (final item in plannedFiles) {
         if (progress.completedFilePaths.contains(item.relativePath)) {
-          final exists = await _outputs.targetFileExists(
-            workRootPath,
-            item,
-            coverOutputPath: taskSnapshot.coverOutputPath,
-            actualOutputPath: taskSnapshot.actualOutputPaths[item.relativePath],
-          );
-          if (exists) {
+          if (existingCompleted.contains(item.relativePath)) {
             continue;
           }
           _store.reconcileLiveFileProgress(workId, item.relativePath, 0);

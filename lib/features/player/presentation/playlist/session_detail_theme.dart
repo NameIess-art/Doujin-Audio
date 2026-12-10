@@ -627,6 +627,7 @@ ThemeData _applyDetailColorScheme(ThemeData base, ColorScheme scheme) {
     hoverColor: appHoverTint(scheme),
     focusColor: scheme.primary.withValues(alpha: 0.12),
     splashColor: appPressedTint(scheme),
+    switchTheme: appSwitchTheme(scheme),
     textTheme: applyAppTextThemeColors(base.textTheme, scheme),
     tooltipTheme: appTooltipTheme(
       base: base.tooltipTheme,

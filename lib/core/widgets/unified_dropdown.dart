@@ -275,7 +275,7 @@ ThemeData _unifiedDropdownTheme(BuildContext context) {
     hoverColor: appHoverTint(cs),
     splashColor: appPressedTint(cs),
     highlightColor: Colors.transparent,
-    splashFactory: AppTapHighlightFactory.forPlatform(theme.platform),
+    splashFactory: AppTapHighlightFactory.button,
   );
 }
 
@@ -341,8 +341,7 @@ class _UnifiedDropdownPointerShell extends StatelessWidget {
           builder: (context, value, staticChild) {
             final disableAnimations = MediaQuery.disableAnimationsOf(context);
             final isWindows = theme.platform == TargetPlatform.windows;
-            final hovered =
-                enabled && isWindows && value.contains(WidgetState.hovered);
+            final hovered = enabled && value.contains(WidgetState.hovered);
             final pressed = enabled && value.contains(WidgetState.pressed);
             final innerTrigger =
                 staticChild ??

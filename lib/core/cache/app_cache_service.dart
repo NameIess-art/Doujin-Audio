@@ -399,6 +399,37 @@ class AppCacheService {
     bool Function(String path)? canDelete,
   }) async {
     var deletedBytes = 0;
+    const chunkSize = 64;
+    if (_beforeDelete == null && IOOverrides.current == null && canDelete == null) {
+      for (var i = 0; i < files.length; i += chunkSize) {
+        final end = i + chunkSize < files.length ? i + chunkSize : files.length;
+        final chunk = <({String path, int size})>[];
+        for (var j = i; j < end; j++) {
+          final file = files[j];
+          if (!_isProtected(file.path)) {
+            chunk.add(file);
+          }
+        }
+        if (chunk.isEmpty) continue;
+        deletedBytes += await Isolate.run(() => _deleteFilesChunkSync(chunk));
+      }
+      for (var i = 0; i < directories.length; i += chunkSize) {
+        final end = i + chunkSize < directories.length
+            ? i + chunkSize
+            : directories.length;
+        final chunk = <String>[];
+        for (var j = i; j < end; j++) {
+          final dirPath = directories[j];
+          if (!_isProtected(dirPath) && !_containsProtectedPath(dirPath)) {
+            chunk.add(dirPath);
+          }
+        }
+        if (chunk.isEmpty) continue;
+        await Isolate.run(() => _deleteEmptyDirectoriesChunkSync(chunk));
+      }
+      return deletedBytes;
+    }
+
     for (final file in files) {
       try {
         if (await FileSystemEntity.type(file.path, followLinks: false) !=
@@ -459,9 +490,28 @@ class AppCacheService {
     // A lease can end while another candidate is being deleted. Arrange its
     // retry before awaiting deletion so that the skipped files are revisited.
     _enforceAfterLeaseRelease = _protectedPaths.isNotEmpty;
-    for (final entry in entries) {
-      if (totalBytes <= target) break;
-      totalBytes -= await _deleteEntity(File(entry.path));
+    if (_beforeDelete == null && IOOverrides.current == null) {
+      const chunkSize = 64;
+      var index = 0;
+      while (totalBytes > target && index < entries.length) {
+        final chunk = <({String path, int size})>[];
+        var plannedBytes = 0;
+        while (index < entries.length &&
+            chunk.length < chunkSize &&
+            totalBytes - plannedBytes > target) {
+          final entry = entries[index++];
+          if (_isProtected(entry.path)) continue;
+          chunk.add((path: entry.path, size: entry.size));
+          plannedBytes += entry.size;
+        }
+        if (chunk.isEmpty) break;
+        totalBytes -= await Isolate.run(() => _deleteFilesChunkSync(chunk));
+      }
+    } else {
+      for (final entry in entries) {
+        if (totalBytes <= target) break;
+        totalBytes -= await _deleteEntity(File(entry.path));
+      }
     }
     if (totalBytes > target) {
       if (_protectedPaths.isNotEmpty) {
@@ -573,11 +623,10 @@ _listDirectoryTreeSync(String rootPath, {bool rethrowRootErrors = false}) {
     }
     for (final entity in entries) {
       try {
-        final type = FileSystemEntity.typeSync(entity.path, followLinks: false);
-        if (type == FileSystemEntityType.file) {
-          files.add((path: entity.path, size: File(entity.path).lengthSync()));
-        } else if (type == FileSystemEntityType.directory) {
-          visit(Directory(entity.path), isRoot: false);
+        if (entity is File) {
+          files.add((path: entity.path, size: entity.lengthSync()));
+        } else if (entity is Directory) {
+          visit(entity, isRoot: false);
         }
       } on FileSystemException {
         // Locked or vanished cache entries can be retried in later maintenance.
@@ -632,4 +681,38 @@ _scanCacheRootsSync(List<String> rootPaths, {int? trimAboveBytes}) {
     return order == 0 ? a.path.compareTo(b.path) : order;
   });
   return (totalBytes: totalBytes, entries: entries, errors: errors);
+}
+
+int _deleteFilesChunkSync(List<({String path, int size})> files) {
+  var deletedBytes = 0;
+  for (final file in files) {
+    try {
+      if (FileSystemEntity.typeSync(file.path, followLinks: false) !=
+          FileSystemEntityType.file) {
+        continue;
+      }
+      File(file.path).deleteSync();
+      deletedBytes += file.size;
+    } on FileSystemException {
+      // Locked or vanished cache entries can be retried in later maintenance.
+    }
+  }
+  return deletedBytes;
+}
+
+void _deleteEmptyDirectoriesChunkSync(List<String> directories) {
+  for (final dirPath in directories) {
+    try {
+      if (FileSystemEntity.typeSync(dirPath, followLinks: false) !=
+          FileSystemEntityType.directory) {
+        continue;
+      }
+      final directory = Directory(dirPath);
+      if (directory.listSync(followLinks: false).isEmpty) {
+        directory.deleteSync();
+      }
+    } on FileSystemException {
+      // Locked, vanished, or non-empty directories can remain until later.
+    }
+  }
 }

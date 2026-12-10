@@ -27,6 +27,7 @@ internal interface NativePlaybackForegroundHost {
      */
     fun isForegroundNotificationPosted(): Boolean?
     fun startPlaybackForeground()
+    fun updatePlaybackForeground() = startPlaybackForeground()
     fun startBootstrapForeground()
     fun demoteToPausedNotification(wasStarted: Boolean) {
         stopForeground(wasStarted)
@@ -195,21 +196,31 @@ internal class NativePlaybackForegroundCoordinator(
         if (!forceRefresh && isStarted && signature == nextSignature) {
             return NativePlaybackForegroundStartResult.ALREADY_STARTED
         }
+        val needsPromotion = !isStarted || forceRefresh || signature == BOOTSTRAP_SIGNATURE
         return try {
-            host.startPlaybackForeground()
-            isStarted = true
-            signature = nextSignature
-            pausedSignature = null
-            host.logInfo(
-                "start_foreground_success forceRefresh=$forceRefresh"
-            )
-            NativePlaybackForegroundStartResult.STARTED
+            if (needsPromotion) {
+                host.startPlaybackForeground()
+                isStarted = true
+                signature = nextSignature
+                pausedSignature = null
+                host.logInfo("start_foreground_success forceRefresh=$forceRefresh")
+                NativePlaybackForegroundStartResult.STARTED
+            } else {
+                host.updatePlaybackForeground()
+                signature = nextSignature
+                pausedSignature = null
+                host.logInfo("update_foreground_notification_success")
+                NativePlaybackForegroundStartResult.ALREADY_STARTED
+            }
         } catch (error: Exception) {
             host.logWarn(
-                "start_foreground_failed forceRefresh=$forceRefresh",
+                "start_foreground_failed forceRefresh=$forceRefresh needsPromotion=$needsPromotion",
                 error
             )
             if (isStarted) {
+                if (needsPromotion) {
+                    runCatching { host.updatePlaybackForeground() }
+                }
                 NativePlaybackForegroundStartResult.ALREADY_STARTED
             } else {
                 NativePlaybackForegroundStartResult.FAILED

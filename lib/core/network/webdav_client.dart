@@ -67,6 +67,7 @@ class WebDavClient {
   HttpClient? _client;
   bool _closed = false;
 
+  static const int _multistatusIsolateThresholdBytes = 32 * 1024;
   static const String _propfindBody =
       '<?xml version="1.0" encoding="utf-8"?>'
       '<d:propfind xmlns:d="DAV:">'
@@ -145,13 +146,22 @@ class WebDavClient {
       );
     }
     final bytes = await _readLimitedBytes(response, maxBytes: maxResponseBytes);
-    List<WebDavEntry> parse() => parseWebDavMultistatus(
-      utf8.decode(bytes, allowMalformed: true),
-      requestUri: target,
-      includeSelf: includeSelf,
-    );
-    return bytes.length >= 128 * 1024 ? Isolate.run(parse) : parse();
+    return bytes.length >= _multistatusIsolateThresholdBytes
+        ? Isolate.run(
+            () => _decodeAndParseMultistatus(bytes, target, includeSelf),
+          )
+        : _decodeAndParseMultistatus(bytes, target, includeSelf);
   }
+
+  static List<WebDavEntry> _decodeAndParseMultistatus(
+    Uint8List bytes,
+    Uri requestUri,
+    bool includeSelf,
+  ) => parseWebDavMultistatus(
+    utf8.decode(bytes, allowMalformed: true),
+    requestUri: requestUri,
+    includeSelf: includeSelf,
+  );
 
   Future<void> ensureDirectory(Uri directoryUri) async {
     final target = normalizeDirectoryUri(directoryUri);
@@ -161,31 +171,52 @@ class WebDavClient {
     final targetSegments = target.pathSegments
         .where((s) => s.isNotEmpty)
         .toList(growable: false);
-    if (targetSegments.length < baseSegments.length) return;
+    if (targetSegments.length <= baseSegments.length) return;
 
-    for (var len = baseSegments.length; len <= targetSegments.length; len++) {
-      final currentPath = len == 0
-          ? '/'
-          : '/${targetSegments.take(len).map(Uri.encodeComponent).join('/')}/';
-      final currentUri = baseUri.replace(path: currentPath);
-      if (len == baseSegments.length) continue;
-      final exists = await _exists(currentUri);
-      if (exists) continue;
-      final request = await _openRequest('MKCOL', currentUri);
-      request.contentLength = 0;
-      final response = await request.close().timeout(_requestTimeout);
-      await response.listen(null).cancel();
-      // 201 Created or 405 Method Not Allowed (already created concurrently).
-      if (response.statusCode != HttpStatus.created &&
-          response.statusCode != HttpStatus.methodNotAllowed &&
-          (response.statusCode < 200 || response.statusCode >= 300)) {
-        throw WebDavException(
-          'MKCOL failed',
-          statusCode: response.statusCode,
-          uri: currentUri,
-        );
-      }
+    // Optimistic leaf-first path: avoid walking ancestor segments on every
+    // ensureDirectory call when the target or its parent already exists.
+    if (await _exists(target)) return;
+    final hasIntermediateAncestors =
+        targetSegments.length > baseSegments.length + 1;
+    if (await _tryMkcol(target, allowMissingParent: hasIntermediateAncestors)) {
+      return;
     }
+
+    for (
+      var len = baseSegments.length + 1;
+      len < targetSegments.length;
+      len++
+    ) {
+      final currentPath =
+          '/${targetSegments.take(len).map(Uri.encodeComponent).join('/')}/';
+      final currentUri = baseUri.replace(path: currentPath);
+      if (await _exists(currentUri)) continue;
+      await _tryMkcol(currentUri);
+    }
+    await _tryMkcol(target);
+  }
+
+  Future<bool> _tryMkcol(Uri uri, {bool allowMissingParent = false}) async {
+    final request = await _openRequest('MKCOL', uri);
+    request.contentLength = 0;
+    final response = await request.close().timeout(_requestTimeout);
+    await response.listen(null).cancel();
+    // 201 Created or 405 Method Not Allowed (already created concurrently).
+    if (response.statusCode == HttpStatus.created ||
+        response.statusCode == HttpStatus.methodNotAllowed ||
+        (response.statusCode >= 200 && response.statusCode < 300)) {
+      return true;
+    }
+    if (allowMissingParent &&
+        (response.statusCode == HttpStatus.conflict ||
+            response.statusCode == HttpStatus.notFound)) {
+      return false;
+    }
+    throw WebDavException(
+      'MKCOL failed',
+      statusCode: response.statusCode,
+      uri: uri,
+    );
   }
 
   Future<Uint8List> getBytes(
@@ -394,6 +425,26 @@ final RegExp _collectionTagPattern = RegExp(
 
 final RegExp _httpStatusPattern = RegExp(r'HTTP/\d+(?:\.\d+)?\s+(\d{3})');
 
+final RegExp _cdataPattern = RegExp(r'<!\[CDATA\[(.*?)\]\]>', dotAll: true);
+final RegExp _hexEntityPattern = RegExp(r'&#x([0-9A-Fa-f]+);');
+final RegExp _decimalEntityPattern = RegExp(r'&#([0-9]+);');
+
+RegExp _buildDavTagPattern(String localName) => RegExp(
+  '<(?:[A-Za-z0-9_.-]+:)?$localName(?:\\s[^>]*)?>(.*?)</(?:[A-Za-z0-9_.-]+:)?$localName>',
+  caseSensitive: false,
+  dotAll: true,
+);
+
+final RegExp _hrefTagPattern = _buildDavTagPattern('href');
+final RegExp _statusTagPattern = _buildDavTagPattern('status');
+final RegExp _propTagPattern = _buildDavTagPattern('prop');
+final RegExp _resourceTypeTagPattern = _buildDavTagPattern('resourcetype');
+final RegExp _displayNameTagPattern = _buildDavTagPattern('displayname');
+final RegExp _contentLengthTagPattern = _buildDavTagPattern('getcontentlength');
+final RegExp _lastModifiedTagPattern = _buildDavTagPattern('getlastmodified');
+final RegExp _etagTagPattern = _buildDavTagPattern('getetag');
+final RegExp _contentTypeTagPattern = _buildDavTagPattern('getcontenttype');
+
 /// Parses RFC 4918 `<multistatus>` XML across diverse server namespace styles.
 List<WebDavEntry> parseWebDavMultistatus(
   String xml, {
@@ -404,7 +455,7 @@ List<WebDavEntry> parseWebDavMultistatus(
   final entries = <WebDavEntry>[];
   for (final match in _responseElementPattern.allMatches(xml)) {
     final responseBody = match.group(1)!;
-    final rawHref = _extractFirstTagText(responseBody, 'href')?.trim();
+    final rawHref = _extractFirstTagText(responseBody, _hrefTagPattern)?.trim();
     if (rawHref == null || rawHref.isEmpty) continue;
 
     String? propXml;
@@ -412,19 +463,20 @@ List<WebDavEntry> parseWebDavMultistatus(
       responseBody,
     )) {
       final block = propstatMatch.group(1)!;
-      final statusText = _extractFirstTagText(block, 'status') ?? '';
+      final statusText = _extractFirstTagText(block, _statusTagPattern) ?? '';
       final statusCode = int.tryParse(
         _httpStatusPattern.firstMatch(statusText)?.group(1) ?? '',
       );
       if (statusCode == null || (statusCode >= 200 && statusCode < 300)) {
-        propXml = _extractFirstTagInnerXml(block, 'prop') ?? block;
+        propXml = _extractFirstTagInnerXml(block, _propTagPattern) ?? block;
         break;
       }
     }
-    propXml ??= _extractFirstTagInnerXml(responseBody, 'prop') ?? responseBody;
+    propXml ??=
+        _extractFirstTagInnerXml(responseBody, _propTagPattern) ?? responseBody;
 
     final resourceTypeXml =
-        _extractFirstTagInnerXml(propXml, 'resourcetype') ?? '';
+        _extractFirstTagInnerXml(propXml, _resourceTypeTagPattern) ?? '';
     final isCollection =
         _collectionTagPattern.hasMatch(resourceTypeXml) ||
         rawHref.endsWith('/');
@@ -440,18 +492,20 @@ List<WebDavEntry> parseWebDavMultistatus(
         .map(_safeDecodeUriSegment)
         .toList(growable: false);
     final fallbackName = decodedSegments.isEmpty ? '' : decodedSegments.last;
-    final displayName = _extractFirstTagText(propXml, 'displayname')?.trim();
+    final displayName =
+        _extractFirstTagText(propXml, _displayNameTagPattern)?.trim();
     final name = fallbackName.isNotEmpty
         ? fallbackName
         : (displayName ?? '');
     if (name.isEmpty && !includeSelf) continue;
 
-    final rawLength = _extractFirstTagText(propXml, 'getcontentlength')?.trim();
+    final rawLength =
+        _extractFirstTagText(propXml, _contentLengthTagPattern)?.trim();
     final rawModified =
-        _extractFirstTagText(propXml, 'getlastmodified')?.trim();
-    final rawEtag = _extractFirstTagText(propXml, 'getetag')?.trim();
+        _extractFirstTagText(propXml, _lastModifiedTagPattern)?.trim();
+    final rawEtag = _extractFirstTagText(propXml, _etagTagPattern)?.trim();
     final rawContentType =
-        _extractFirstTagText(propXml, 'getcontenttype')?.trim();
+        _extractFirstTagText(propXml, _contentTypeTagPattern)?.trim();
 
     entries.add(
       WebDavEntry(
@@ -539,22 +593,15 @@ DateTime? _parseWebDavDate(String value) {
   }
 }
 
-String? _extractFirstTagInnerXml(String xml, String localName) {
-  final pattern = RegExp(
-    '<(?:[A-Za-z0-9_.-]+:)?$localName(?:\\s[^>]*)?>(.*?)</(?:[A-Za-z0-9_.-]+:)?$localName>',
-    caseSensitive: false,
-    dotAll: true,
-  );
-  return pattern.firstMatch(xml)?.group(1);
-}
+String? _extractFirstTagInnerXml(String xml, RegExp pattern) =>
+    pattern.firstMatch(xml)?.group(1);
 
-String? _extractFirstTagText(String xml, String localName) {
-  final inner = _extractFirstTagInnerXml(xml, localName);
+String? _extractFirstTagText(String xml, RegExp pattern) {
+  final inner = _extractFirstTagInnerXml(xml, pattern);
   if (inner == null) return null;
-  final strippedCdata = inner.replaceAllMapped(
-    RegExp(r'<!\[CDATA\[(.*?)\]\]>', dotAll: true),
-    (match) => match.group(1) ?? '',
-  );
+  final strippedCdata = inner.contains('<![CDATA[')
+      ? inner.replaceAllMapped(_cdataPattern, (match) => match.group(1) ?? '')
+      : inner;
   return _unescapeXmlText(strippedCdata);
 }
 
@@ -565,11 +612,11 @@ String _unescapeXmlText(String input) {
       .replaceAll('&gt;', '>')
       .replaceAll('&quot;', '"')
       .replaceAll('&apos;', "'")
-      .replaceAllMapped(RegExp(r'&#x([0-9A-Fa-f]+);'), (m) {
+      .replaceAllMapped(_hexEntityPattern, (m) {
         final code = int.tryParse(m.group(1)!, radix: 16);
         return code == null ? m.group(0)! : String.fromCharCode(code);
       })
-      .replaceAllMapped(RegExp(r'&#([0-9]+);'), (m) {
+      .replaceAllMapped(_decimalEntityPattern, (m) {
         final code = int.tryParse(m.group(1)!);
         return code == null ? m.group(0)! : String.fromCharCode(code);
       })

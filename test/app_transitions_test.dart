@@ -145,7 +145,7 @@ void main() {
             child: ColoredBox(
               color: Colors.black,
               child: Transform.translate(
-                offset: Offset(10.25 / dpr, 10.25 / dpr),
+                offset: Offset(10.25 / dpr, 10.6 / dpr),
                 child: Align(
                   alignment: Alignment.topLeft,
                   child: ValueListenableBuilder(
@@ -188,14 +188,20 @@ void main() {
               scene.dispose();
             }
           }))!;
-      expect(await light(10, 10), greaterThan(240));
-      expect(await light(9, 9), 0);
+      expect(await light(10, 11), greaterThan(240));
+      expect(await light(10, 10), 0);
+      routeOpacity.value = 0.6;
+      await tester.pump();
+      expect(await light(10, 11), greaterThan(100));
+      expect(await light(10, 10), 0);
+      routeOpacity.value = 1;
+      await tester.pump();
       // A retained fully opaque child must update when its ancestor crosses a
       // physical-pixel boundary, even though that child's opacity is unchanged.
       top.value = 10.75 / dpr;
       await tester.pump();
-      expect(await light(10, 10), 0);
-      expect(await light(10, 11), greaterThan(240));
+      expect(await light(10, 11), 0);
+      expect(await light(10, 12), greaterThan(240));
     });
   }
 

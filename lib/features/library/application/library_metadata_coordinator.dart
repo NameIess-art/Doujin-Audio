@@ -809,8 +809,10 @@ final class LibraryMetadataCoordinator {
   Future<Duration?> calculateMissingDuration(
     String targetPath, {
     Future<Duration?> Function(String path)? durationReader,
+    Future<bool> Function()? waitForIdle,
   }) async {
     final epoch = _epoch;
+    if (!(await waitForIdle?.call() ?? true) || !_isCurrent(epoch)) return null;
     final singleTracks = _service.library
         .where(
           (track) =>
@@ -837,10 +839,17 @@ final class LibraryMetadataCoordinator {
                         )),
               )
               .toList(growable: false);
-    final probe = await _probeDurations(tracks, durationReader, epoch: epoch);
-    if (!await _commitDurations(probe.updatedTracks, epoch) ||
-        !_isCurrent(epoch) ||
-        probe.totalDuration == null) {
+    final probe = await _probeDurations(
+      tracks,
+      durationReader,
+      epoch: epoch,
+      waitForIdle: waitForIdle,
+    );
+    if (!(await waitForIdle?.call() ?? true) ||
+        !await _commitDurations(probe.updatedTracks, epoch) ||
+        probe.totalDuration == null ||
+        !(await waitForIdle?.call() ?? true) ||
+        !_isCurrent(epoch)) {
       return null;
     }
     return (await saveMissingDuration(
@@ -884,6 +893,7 @@ final class LibraryMetadataCoordinator {
       );
     }
     final useWindowsBatchHeaders = Platform.isWindows && durationReader == null;
+    final useAndroidBatchDurations = Platform.isAndroid && durationReader == null;
     Future<Duration?> resolve(MusicTrack track) async {
       try {
         if (durationReader != null) return await durationReader(track.path);
@@ -947,6 +957,47 @@ final class LibraryMetadataCoordinator {
           }
         }
         fallbackTracks = remaining;
+      } else if (useAndroidBatchDurations) {
+        const androidBatchSize = 32;
+        for (
+          var start = 0;
+          start < batchTracks.length && !aborted;
+          start += androidBatchSize
+        ) {
+          if (!(await waitForIdle?.call() ?? true) || !_isCurrent(epoch)) {
+            aborted = true;
+            break;
+          }
+          final end = start + androidBatchSize < batchTracks.length
+              ? start + androidBatchSize
+              : batchTracks.length;
+          final subBatch = batchTracks.sublist(start, end);
+          final resolvedMap = await FileCachePlatformGateway.instance
+              .resolveMediaDurations(
+                [for (final track in subBatch) track.path],
+                background: waitForIdle != null,
+              );
+          if (!_isCurrent(epoch)) {
+            aborted = true;
+            break;
+          }
+          for (final track in subBatch) {
+            final parsed = resolvedMap[track.path];
+            if (parsed != null && parsed > Duration.zero) {
+              total += parsed;
+              updated.add(track.copyWith(duration: parsed));
+              onResolved?.call(track);
+            } else {
+              hasUnknown = true;
+              onUnresolved?.call(track);
+              AppLogService.warning(
+                'library_duration_unresolved path=${track.path} '
+                'video=${track.isVideo}',
+              );
+            }
+          }
+        }
+        fallbackTracks = const <MusicTrack>[];
       }
 
       if (fallbackTracks.isNotEmpty) {

@@ -89,6 +89,7 @@ final class LibraryWorkPreparationService {
     final tracks = _tracks(work);
     final fingerprint = inputFingerprint(work, detail);
     final reusable =
+        !refreshFiles &&
         previous != null &&
         previous.preparationVersion == preparationVersion &&
         await validateArtifacts(previous);
@@ -352,33 +353,43 @@ final class LibraryWorkPreparationService {
         ),
       );
     }
-    for (final image in images) {
-      check();
-      final name = PathDisplay.fileName(image.sourcePath);
-      final rel = relative(image.sourcePath, name);
-      final thumb = await _covers.prepareLibraryThumbnail(
-        image.displayPath,
-        maxEdge: 160,
-      );
-      check();
-      add(
-        LibraryWorkEntry(
-          sourcePath: image.sourcePath,
-          displayPath: image.displayPath,
-          relativePath: rel,
-          parentPath: parentOf(rel),
-          name: name,
-          kind: LibraryWorkEntryKind.image,
-          sizeBytes: image.fileSizeBytes,
-          modifiedAtMs:
-              (sourceInfo[PathMatcher.equivalenceKey(
-                        image.sourcePath,
-                      )]?['modifiedAtMs']
-                      as num?)
-                  ?.toInt(),
-          thumbnailPath: thumb,
-        ),
-      );
+    if (images.isNotEmpty) {
+      final thumbConcurrency = Platform.isWindows ? 4 : 2;
+      for (var start = 0; start < images.length; start += thumbConcurrency) {
+        check();
+        final end = start + thumbConcurrency < images.length
+            ? start + thumbConcurrency
+            : images.length;
+        final batch = images.sublist(start, end);
+        final thumbs = await Future.wait([
+          for (final image in batch)
+            _covers.prepareLibraryThumbnail(image.displayPath, maxEdge: 160),
+        ]);
+        check();
+        for (var i = 0; i < batch.length; i++) {
+          final image = batch[i];
+          final name = PathDisplay.fileName(image.sourcePath);
+          final rel = relative(image.sourcePath, name);
+          add(
+            LibraryWorkEntry(
+              sourcePath: image.sourcePath,
+              displayPath: image.displayPath,
+              relativePath: rel,
+              parentPath: parentOf(rel),
+              name: name,
+              kind: LibraryWorkEntryKind.image,
+              sizeBytes: image.fileSizeBytes,
+              modifiedAtMs:
+                  (sourceInfo[PathMatcher.equivalenceKey(
+                            image.sourcePath,
+                          )]?['modifiedAtMs']
+                          as num?)
+                      ?.toInt(),
+              thumbnailPath: thumbs[i],
+            ),
+          );
+        }
+      }
     }
     final sorted = entries.values.toList()
       ..sort((a, b) {

@@ -206,6 +206,13 @@ class _AsmrDownloadFolderNameSettingsSheetState
                 shrinkWrap: true,
                 physics: const NeverScrollableScrollPhysics(),
                 buildDefaultDragHandles: false,
+                proxyDecorator: (child, _, _) => Material(
+                  color: cs.surfaceContainerHighest,
+                  shape: optionShape,
+                  clipBehavior: Clip.antiAlias,
+                  elevation: 4,
+                  child: child,
+                ),
                 itemCount: _selected.length,
                 onReorderStart: (_) => unawaited(
                   AppInteractionFeedback.trigger(
@@ -230,9 +237,14 @@ class _AsmrDownloadFolderNameSettingsSheetState
                     secondary: ReorderableDragStartListener(
                       index: index,
                       enabled: !_saving,
-                      child: Icon(
-                        Icons.drag_handle_rounded,
-                        color: cs.onSurfaceVariant,
+                      child: SizedBox.square(
+                        dimension: kMinInteractiveDimension,
+                        child: Center(
+                          child: Icon(
+                            Icons.drag_handle_rounded,
+                            color: cs.onSurfaceVariant,
+                          ),
+                        ),
                       ),
                     ),
                     controlAffinity: ListTileControlAffinity.leading,

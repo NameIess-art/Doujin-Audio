@@ -181,8 +181,8 @@ extension NotificationFacadeSync on NotificationFacade {
         .map(
           (session) => _notificationPayloadForSession(
             session,
-            resolveArtwork: includeExtras && identical(session, mainSession),
-            refreshSubtitle: includeExtras,
+            isMainSession: identical(session, mainSession),
+            includeExtras: includeExtras,
           ),
         )
         .toList(growable: false);
@@ -217,9 +217,8 @@ extension NotificationFacadeSync on NotificationFacade {
             .map(
               (session) => _notificationPayloadForSession(
                 session,
-                resolveArtwork:
-                    includeExtras && identical(session, latestMainSession),
-                refreshSubtitle: includeExtras,
+                isMainSession: identical(session, latestMainSession),
+                includeExtras: includeExtras,
               ),
             )
             .toList(growable: false);
@@ -258,8 +257,8 @@ extension NotificationFacadeSync on NotificationFacade {
 
   Map<String, dynamic> _notificationPayloadForSession(
     PlaybackSession session, {
-    required bool resolveArtwork,
-    required bool refreshSubtitle,
+    required bool isMainSession,
+    required bool includeExtras,
   }) {
     final previous = _notificationPresentations[session.id];
     final trackPath = session.currentTrackPath;
@@ -276,13 +275,18 @@ extension NotificationFacadeSync on NotificationFacade {
     );
     final navigationChanged =
         metadataChanged || previous.navigation != navigation;
-    // Windows reads artwork only from the selected item. Revisit the cover
-    // when focus moves to a session whose metadata has already been cached.
-    final lookupArtwork =
-        resolveArtwork && (metadataChanged || !previous.artworkRequested);
     final track = metadataChanged
         ? _notificationTrackForSession(session)
         : previous.track;
+    final isVideo = track?.isVideo == true || isVideoMediaFile(trackPath);
+    final isWindows = defaultTargetPlatform == TargetPlatform.windows;
+    bool isTaskbarCandidate() =>
+        isWindows &&
+        (session.isTemporary || (session.state.playing && !isVideo));
+    final lookupArtwork =
+        includeExtras &&
+        (isMainSession || isTaskbarCandidate()) &&
+        (metadataChanged || !previous.artworkRequested);
     final artPath = lookupArtwork
         ? _coverArtworkCacheService.resolvedForPlaybackTrack(
             track,
@@ -293,7 +297,7 @@ extension NotificationFacadeSync on NotificationFacade {
         : previous.payload['artPath'] as String?;
     // While scrolling, keep the last subtitle for this track until the
     // deferred refresh. A new track must not inherit the old text.
-    final subtitle = refreshSubtitle
+    final subtitle = includeExtras
         ? _notificationSubtitleForSession(session)
         : previous?.trackPath == trackPath &&
               identical(previous?.session, session)
@@ -307,6 +311,8 @@ extension NotificationFacadeSync on NotificationFacade {
       if (subtitle != null && subtitle.isNotEmpty) 'subtitle': subtitle,
       if (artPath != null && artPath.isNotEmpty) 'artPath': artPath,
       'playing': session.state.playing,
+      if (isWindows && isVideo) 'isVideo': true,
+      if (isWindows && session.isTemporary) 'isTemporary': true,
       'hasPrevious': navigationChanged
           ? _playbackCommands.hasAdjacent(session, forward: false)
           : previous.payload['hasPrevious'],
@@ -344,28 +350,26 @@ extension NotificationFacadeSync on NotificationFacade {
       unawaited(
         _coverArtworkCacheService
             .futureForPlaybackTrack(track, trackPath: trackPath)
-            .then(
-          (resolved) {
-            final current = _notificationPresentations[session.id];
-            if (resolved == null ||
-                resolved.isEmpty ||
-                current == null ||
-                !identical(current.session, session) ||
-                current.trackPath != trackPath ||
-                !identical(_sessions[session.id], session) ||
-                session.currentTrackPath != trackPath ||
-                coverGeneration != _coverArtworkCacheService.generation) {
-              return;
-            }
-            current.payload = <String, dynamic>{
-              ...current.payload,
-              'artPath': resolved,
-            };
-            if (isFocusedSessionId(session.id)) {
-              syncPlaybackState();
-            }
-          },
-        ),
+            .then((resolved) {
+              final current = _notificationPresentations[session.id];
+              if (resolved == null ||
+                  resolved.isEmpty ||
+                  current == null ||
+                  !identical(current.session, session) ||
+                  current.trackPath != trackPath ||
+                  !identical(_sessions[session.id], session) ||
+                  session.currentTrackPath != trackPath ||
+                  coverGeneration != _coverArtworkCacheService.generation) {
+                return;
+              }
+              current.payload = <String, dynamic>{
+                ...current.payload,
+                'artPath': resolved,
+              };
+              if (isFocusedSessionId(session.id) || isTaskbarCandidate()) {
+                syncPlaybackState();
+              }
+            }),
       );
     }
     return payload;

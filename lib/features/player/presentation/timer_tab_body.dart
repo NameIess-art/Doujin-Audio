@@ -103,6 +103,8 @@ extension _TimerTabBody on _TimerTabState {
             status.backgroundRunAllowed
                 ? i18n.tr('allow_background_run_ready')
                 : i18n.tr('allow_background_run_subtitle'),
+            if (status.sleepStandbyOptimizationEnabled)
+              i18n.tr('permission_sleep_standby_warning'),
           ].join('\n');
 
           return _TimerPanelCard(
@@ -144,7 +146,8 @@ extension _TimerTabBody on _TimerTabState {
                             },
                             child: Text(i18n.tr('open_exact_alarm_settings')),
                           ),
-                        if (!status.backgroundRunAllowed)
+                        if (!status.backgroundRunAllowed ||
+                            status.sleepStandbyOptimizationEnabled)
                           AppPillButton.outlined(
                             onPressed: () {
                               unawaited(_openBackgroundRunSettings());

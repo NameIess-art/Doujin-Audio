@@ -628,6 +628,8 @@ const Map<String, String> appLanguageZh = {
   'permission_state_recommended': '建议开启',
   'system_settings_open_failed': '无法打开系统设置，请从系统应用设置中手动调整。',
   'permission_background_description': '减少部分设备在息屏后限制后台播放的概率。',
+  'permission_sleep_standby_warning':
+      '检测到系统已开启「睡眠待机优化」，息屏约 10–30 分钟后系统可能强行暂停音频。请在系统设置中允许本应用后台高耗电，并在「电池 → 睡眠待机优化」中关闭该选项。',
   'permission_manage_files_description': '仅用于需要直接遍历文件系统的高级曲库扫描；推荐优先使用系统文件夹选择器。',
   'permission_overlay_description': '仅用于在其他应用上方显示全局字幕。',
   'permission_update_install_description': '仅用于安装用户主动下载的 GitHub Release 更新。',

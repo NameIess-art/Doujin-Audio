@@ -169,6 +169,8 @@ void SubtitleWindow::Show(bool visible) {
     hovered_ = false;
     ReleaseSurface();
     std::vector<DWORD>().swap(background_pixels_);
+    std::vector<uint16_t>().swap(shadow_blur_temp_);
+    ClearStripCache();
     background_dirty_ = true;
     content_dirty_ = true;
     painted_text_bounds_ = {};
@@ -425,6 +427,13 @@ bool SubtitleWindow::EnsureMaskSurface(HDC screen, int width, int rows) {
   mask_capacity_rows_ = capacity_rows;
   return true;
 }
+void SubtitleWindow::ClearStripCache() {
+  std::vector<DWORD>().swap(cached_top_strip_);
+  std::vector<DWORD>().swap(cached_middle_row_);
+  strip_width_ = 0;
+  strip_top_rows_ = 0;
+}
+
 void SubtitleWindow::PaintBackground(DWORD* target, size_t stride, int width, int rows, double scale) {
   const bool fully_transparent_hover =
       hovered_ && opacity_ == 0 && border_depth_ <= 0.0;
@@ -443,7 +452,8 @@ void SubtitleWindow::PaintBackground(DWORD* target, size_t stride, int width, in
           | ((64 + Div255(green * 191)) << 8)
           | (64 + Div255(blue * 191)));
   const double half_width = width / 2.0, half_height = rows / 2.0;
-  const double radius = std::min({font_size_ * 1.2 * scale, half_width, half_height});
+  const double unclamped_radius = font_size_ * 1.2 * scale;
+  const double radius = std::min({unclamped_radius, half_width, half_height});
   const double border = fully_transparent_hover
       ? std::max(1.5 * scale, 1.0)
       : border_depth_ * 4 * scale;
@@ -453,6 +463,35 @@ void SubtitleWindow::PaintBackground(DWORD* target, size_t stride, int width, in
   const auto row_at = [&](int y) {
     return target + static_cast<size_t>(y) * stride;
   };
+
+  // When only height changed (e.g. 1-line <-> 2-line cue) and radius is not
+  // height-clamped, reuse cached rounded corner strips and middle row directly.
+  const bool height_unclamped =
+      radius < half_height && rows >= 2 * edge_span && edge_span > 0;
+  const UINT dpi = surface_dpi_ > 0 ? surface_dpi_ : SafeWindowDpi(window_);
+  if (height_unclamped &&
+      strip_top_rows_ == top_rows &&
+      strip_width_ == width &&
+      strip_dpi_ == dpi &&
+      strip_font_size_ == font_size_ &&
+      strip_border_depth_ == border_depth_ &&
+      strip_background_ == background_ &&
+      strip_opacity_ == opacity_ &&
+      strip_hovered_ == hovered_ &&
+      cached_top_strip_.size() == static_cast<size_t>(top_rows) * width &&
+      cached_middle_row_.size() == static_cast<size_t>(width)) {
+    for (int y = 0; y < top_rows; ++y) {
+      const DWORD* src = cached_top_strip_.data() + static_cast<size_t>(y) * width;
+      std::copy_n(src, width, row_at(y));
+      std::copy_n(src, width, row_at(rows - y - 1));
+    }
+    for (int y = top_rows; y < rows - top_rows; ++y) {
+      std::copy_n(cached_middle_row_.data(), width, row_at(y));
+    }
+    background_dirty_ = false;
+    return;
+  }
+
   const auto paint_row = [&](int y) {
     auto* row = row_at(y);
     const double qy = std::abs(y + 0.5 - half_height) - (half_height - radius);
@@ -485,6 +524,22 @@ void SubtitleWindow::PaintBackground(DWORD* target, size_t stride, int width, in
     for (int y = top_rows + 1; y < rows - top_rows; ++y) {
       std::copy_n(row_at(top_rows), width, row_at(y));
     }
+  }
+  if (height_unclamped && !resizing_) {
+    cached_top_strip_.resize(static_cast<size_t>(top_rows) * width);
+    for (int y = 0; y < top_rows; ++y) {
+      std::copy_n(row_at(y), width,
+                  cached_top_strip_.data() + static_cast<size_t>(y) * width);
+    }
+    cached_middle_row_.assign(row_at(top_rows), row_at(top_rows) + width);
+    strip_width_ = width;
+    strip_top_rows_ = top_rows;
+    strip_dpi_ = dpi;
+    strip_font_size_ = font_size_;
+    strip_border_depth_ = border_depth_;
+    strip_background_ = background_;
+    strip_opacity_ = opacity_;
+    strip_hovered_ = hovered_;
   }
   background_dirty_ = false;
 }
@@ -591,48 +646,81 @@ void SubtitleWindow::Paint(HDC screen) {
           painted_text_bounds_.bottom = std::min<LONG>(
               rows, text_rect.top + glyph_bounds.bottom + shadow_dy + blur_r);
         }
-        const auto sample_mask = [&](LONG mx, LONG my) -> DWORD {
-          if (mx < 0 || mx >= text_w || my < 0 || my >= text_h) return 0;
-          return coverage_[static_cast<size_t>(my) * mask_stride + mx] & 255;
-        };
-        for (LONG y = painted_text_bounds_.top; y < painted_text_bounds_.bottom; ++y) {
-          auto* output_row = pixels_ + y * stride;
-          const LONG local_y = y - text_rect.top;
-          const LONG sy = local_y - shadow_dy;
-          for (LONG x = painted_text_bounds_.left; x < painted_text_bounds_.right; ++x) {
-            const LONG local_x = x - text_rect.left;
-            const DWORD a = sample_mask(local_x, local_y);
-            // Soft 3x3 separable [1, 2, 1] kernel around (local_x, sy) for blurred shadow.
-            const DWORD blurred_shadow =
-                (sample_mask(local_x - blur_r, sy - blur_r)
-                + 2 * sample_mask(local_x, sy - blur_r)
-                + sample_mask(local_x + blur_r, sy - blur_r)
-                + 2 * sample_mask(local_x - blur_r, sy)
-                + 4 * sample_mask(local_x, sy)
-                + 2 * sample_mask(local_x + blur_r, sy)
-                + sample_mask(local_x - blur_r, sy + blur_r)
-                + 2 * sample_mask(local_x, sy + blur_r)
-                + sample_mask(local_x + blur_r, sy + blur_r) + 8) >> 4;
-            const DWORD alpha_s = Div255(blurred_shadow * 128);
-            if (a == 0 && alpha_s == 0) continue;
-            DWORD destination = output_row[x];
-            if (alpha_s > 0) {
-              const DWORD inv_s = 255 - alpha_s;
-              destination =
-                  ((alpha_s + Div255((destination >> 24) * inv_s)) << 24)
-                  | (Div255(((destination >> 16) & 255) * inv_s) << 16)
-                  | (Div255(((destination >> 8) & 255) * inv_s) << 8)
-                  | Div255((destination & 255) * inv_s);
+        if (!IsRectEmpty(&painted_text_bounds_)) {
+          const LONG bx0 = painted_text_bounds_.left;
+          const LONG bx1 = painted_text_bounds_.right;
+          const LONG by0 = painted_text_bounds_.top;
+          const LONG by1 = painted_text_bounds_.bottom;
+          const LONG bw = bx1 - bx0;
+          const LONG sy_min = std::max<LONG>(0, (by0 - text_rect.top) - shadow_dy - blur_r);
+          const LONG sy_max = std::min<LONG>(text_h - 1, (by1 - 1 - text_rect.top) - shadow_dy + blur_r);
+          const LONG h_rows = sy_max >= sy_min ? (sy_max - sy_min + 1) : 0;
+          // 2-pass separable [1, 2, 1] blur: horizontal pass first into temp buffer.
+          if (h_rows > 0) {
+            shadow_blur_temp_.resize(static_cast<size_t>(h_rows) * bw);
+            for (LONG r = 0; r < h_rows; ++r) {
+              const auto* mask_row =
+                  coverage_ + static_cast<size_t>(sy_min + r) * mask_stride;
+              uint16_t* dst = shadow_blur_temp_.data() + static_cast<size_t>(r) * bw;
+              for (LONG col = 0; col < bw; ++col) {
+                const LONG lx = (bx0 + col) - text_rect.left;
+                const DWORD c0 = (lx - blur_r >= 0 && lx - blur_r < text_w)
+                    ? (mask_row[lx - blur_r] & 255) : 0;
+                const DWORD c1 = (lx >= 0 && lx < text_w)
+                    ? (mask_row[lx] & 255) : 0;
+                const DWORD c2 = (lx + blur_r >= 0 && lx + blur_r < text_w)
+                    ? (mask_row[lx + blur_r] & 255) : 0;
+                dst[col] = static_cast<uint16_t>(c0 + (c1 << 1) + c2);
+              }
             }
-            if (a == 0) {
-              output_row[x] = destination;
-              continue;
+          }
+          for (LONG y = by0; y < by1; ++y) {
+            auto* output_row = pixels_ + y * stride;
+            const LONG local_y = y - text_rect.top;
+            const auto* glyph_row = (local_y >= 0 && local_y < text_h)
+                ? (coverage_ + static_cast<size_t>(local_y) * mask_stride)
+                : nullptr;
+            const LONG sy = local_y - shadow_dy;
+            const uint16_t* h_top = (h_rows > 0 && sy - blur_r >= sy_min && sy - blur_r <= sy_max)
+                ? (shadow_blur_temp_.data() + static_cast<size_t>((sy - blur_r) - sy_min) * bw)
+                : nullptr;
+            const uint16_t* h_mid = (h_rows > 0 && sy >= sy_min && sy <= sy_max)
+                ? (shadow_blur_temp_.data() + static_cast<size_t>(sy - sy_min) * bw)
+                : nullptr;
+            const uint16_t* h_bot = (h_rows > 0 && sy + blur_r >= sy_min && sy + blur_r <= sy_max)
+                ? (shadow_blur_temp_.data() + static_cast<size_t>((sy + blur_r) - sy_min) * bw)
+                : nullptr;
+            for (LONG col = 0; col < bw; ++col) {
+              const LONG x = bx0 + col;
+              const LONG local_x = x - text_rect.left;
+              const DWORD a = (glyph_row && local_x >= 0 && local_x < text_w)
+                  ? (glyph_row[local_x] & 255)
+                  : 0;
+              const DWORD v_sum = (h_top ? h_top[col] : 0u)
+                  + ((h_mid ? h_mid[col] : 0u) << 1)
+                  + (h_bot ? h_bot[col] : 0u);
+              const DWORD blurred_shadow = (v_sum + 8) >> 4;
+              const DWORD alpha_s = Div255(blurred_shadow * 128);
+              if (a == 0 && alpha_s == 0) continue;
+              DWORD destination = output_row[x];
+              if (alpha_s > 0) {
+                const DWORD inv_s = 255 - alpha_s;
+                destination =
+                    ((alpha_s + Div255((destination >> 24) * inv_s)) << 24)
+                    | (Div255(((destination >> 16) & 255) * inv_s) << 16)
+                    | (Div255(((destination >> 8) & 255) * inv_s) << 8)
+                    | Div255((destination & 255) * inv_s);
+              }
+              if (a == 0) {
+                output_row[x] = destination;
+                continue;
+              }
+              const DWORD inverse = 255 - a;
+              output_row[x] = ((a + Div255((destination >> 24) * inverse)) << 24)
+                | (Div255(red * a + ((destination >> 16) & 255) * inverse) << 16)
+                | (Div255(green * a + ((destination >> 8) & 255) * inverse) << 8)
+                | (Div255(blue * a + (destination & 255) * inverse));
             }
-            const DWORD inverse = 255 - a;
-            output_row[x] = ((a + Div255((destination >> 24) * inverse)) << 24)
-              | (Div255(red * a + ((destination >> 16) & 255) * inverse) << 16)
-              | (Div255(green * a + ((destination >> 8) & 255) * inverse) << 8)
-              | Div255(blue * a + (destination & 255) * inverse);
           }
         }
         SelectObject(mask_dc_, previous);
@@ -697,17 +785,22 @@ LRESULT CALLBACK SubtitleWindow::WndProc(HWND hwnd, UINT message, WPARAM wp, LPA
     return 0;
   }
   if (message == WM_ENTERSIZEMOVE) {
-    self->resizing_ = true;
+    self->in_size_move_ = true;
+    self->resizing_ = false;
   }
   if (message == WM_EXITSIZEMOVE) {
+    const bool was_resizing = self->resizing_;
+    self->in_size_move_ = false;
     self->resizing_ = false;
     self->CancelResizePaintTimer();
-    self->background_dirty_ = true;
-    self->content_dirty_ = true;
     self->SavePlacement();
-    if (IsWindowVisible(hwnd)) {
-      self->FitText();
-      InvalidateRect(hwnd, nullptr, FALSE);
+    if (was_resizing) {
+      self->background_dirty_ = true;
+      self->content_dirty_ = true;
+      if (IsWindowVisible(hwnd)) {
+        self->FitText();
+        InvalidateRect(hwnd, nullptr, FALSE);
+      }
     }
   }
   if (message == WM_DPICHANGED) {
@@ -733,6 +826,7 @@ LRESULT CALLBACK SubtitleWindow::WndProc(HWND hwnd, UINT message, WPARAM wp, LPA
     }
   }
   if (message == WM_SIZE) {
+    if (self->in_size_move_) self->resizing_ = true;
     if (self->dpi_changing_) self->sized_during_dpi_change_ = true;
     if (IsWindowVisible(hwnd) && !self->fitting_text_) {
       self->placement_dirty_ = true;

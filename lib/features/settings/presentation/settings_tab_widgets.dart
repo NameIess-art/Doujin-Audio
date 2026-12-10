@@ -50,33 +50,27 @@ Widget _settingsDropdownText(
   );
 }
 
-Widget _settingsDropdown<T>(
-  BuildContext context, {
+Widget _settingsDropdownRow({required Widget label, required Widget dropdown}) {
+  return OverflowBar(
+    spacing: 12,
+    alignment: MainAxisAlignment.spaceBetween,
+    overflowAlignment: OverflowBarAlignment.end,
+    children: [label, dropdown],
+  );
+}
+
+Widget _settingsDropdown<T>({
   required T value,
   required List<DropdownMenuItem<T>> items,
   required ValueChanged<T?>? onChanged,
-  double? maxWidth,
 }) {
-  final viewportWidth = MediaQuery.sizeOf(context).width;
-  return ConstraintsTransformBox(
+  return UnifiedDropdownButton<T>(
+    value: value,
+    items: items,
+    onChanged: onChanged,
     alignment: Alignment.centerRight,
-    constraintsTransform: (constraints) {
-      final rowWidth = constraints.hasBoundedWidth
-          ? constraints.maxWidth
-          : viewportWidth;
-      return constraints.copyWith(
-        minWidth: 0,
-        maxWidth: math.min(rowWidth * 0.52, maxWidth ?? double.infinity),
-      );
-    },
-    child: UnifiedDropdownButton<T>(
-      value: value,
-      items: items,
-      onChanged: onChanged,
-      alignment: Alignment.centerRight,
-      multilineItems: true,
-      blurBackground: false,
-    ),
+    multilineItems: true,
+    blurBackground: false,
   );
 }
 
@@ -114,23 +108,24 @@ Widget _settingsDropdownTile<T>({
   return Consumer(
     builder: (context, ref, _) => ListTile(
       key: key,
-      title: _settingsTitle(title),
       leading: _settingsIcon(icon, iconColor),
-      trailing: _settingsDropdown<T>(
-        context,
-        value: ref.watch(settingsStateProvider.select((s) => select(s.value))),
-        onChanged: (value) {
-          if (value != null) {
-            unawaited(saveSettingsWithFeedback(context, () => onSave(value)));
-          }
-        },
-        items: [
-          for (final value in values)
-            DropdownMenuItem<T>(
-              value: value,
-              child: _settingsDropdownText(labelFor(value)),
-            ),
-        ],
+      title: _settingsDropdownRow(
+        label: _settingsTitle(title),
+        dropdown: _settingsDropdown<T>(
+          value: ref.watch(settingsStateProvider.select((s) => select(s.value))),
+          onChanged: (value) {
+            if (value != null) {
+              unawaited(saveSettingsWithFeedback(context, () => onSave(value)));
+            }
+          },
+          items: [
+            for (final value in values)
+              DropdownMenuItem<T>(
+                value: value,
+                child: _settingsDropdownText(labelFor(value)),
+              ),
+          ],
+        ),
       ),
       contentPadding: const EdgeInsets.symmetric(horizontal: 8),
     ),

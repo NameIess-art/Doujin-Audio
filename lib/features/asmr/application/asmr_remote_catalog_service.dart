@@ -77,6 +77,7 @@ class AsmrRemoteCatalogService {
   DateTime? _oneCooldownUntil;
   Object? _oneCooldownError;
   Future<List<MusicTrack>>? _localTracksRead;
+  List<MusicTrack>? _cachedLocalTracks;
 
   bool Function(AsmrWork) isWorkAllowed = (_) => true;
   Map<String, double>? Function() tagWeights = () => null;
@@ -102,19 +103,31 @@ class AsmrRemoteCatalogService {
   }
 
   Future<List<MusicTrack>> loadLocalTracksForInterests() {
+    final cached = _cachedLocalTracks;
+    if (cached != null) return Future<List<MusicTrack>>.value(cached);
     final pending = _localTracksRead;
     if (pending != null) return pending;
     late final Future<List<MusicTrack>> read;
     read =
         Future<List<MusicTrack>>.sync(
-          _persistenceRepository.loadTracksForRecommendations,
-        ).whenComplete(() {
-          if (identical(_localTracksRead, read)) _localTracksRead = null;
-        });
+              _persistenceRepository.loadTracksForRecommendations,
+            )
+            .then((tracks) {
+              if (identical(_localTracksRead, read)) {
+                _cachedLocalTracks = tracks;
+              }
+              return tracks;
+            })
+            .whenComplete(() {
+              if (identical(_localTracksRead, read)) _localTracksRead = null;
+            });
     return _localTracksRead = read;
   }
 
-  void invalidateLocalTracksRead() => _localTracksRead = null;
+  void invalidateLocalTracksRead() {
+    _localTracksRead = null;
+    _cachedLocalTracks = null;
+  }
   void clearMediaHostHealthCache() {
     _mediaHostHealth.clear();
     _recordJapaneseCatalogSuccess();
@@ -256,6 +269,14 @@ class AsmrRemoteCatalogService {
       final spec = _sortSpecFor(category);
       final pageSize = _pageSizes[category] ?? 40;
       final keyword = searchElementKeyword(searchQuery);
+      // Cap each mirror attempt below the outer timeout so a stalled first
+      // mirror fails over to at least one backup mirror before cancellation.
+      final perMirrorTimeout = Duration(
+        milliseconds: (_secondaryOneTimeout.inMilliseconds ~/ 2).clamp(
+          1500,
+          4000,
+        ),
+      );
       final result = await childToken.waitFor(
         keyword.isNotEmpty
             ? _apiService.searchWorks(
@@ -267,6 +288,7 @@ class AsmrRemoteCatalogService {
                 token: token,
                 language: language,
                 cancellationToken: childToken,
+                attemptTimeout: perMirrorTimeout,
               )
             : _apiService.fetchWorks(
                 order: spec.order,
@@ -276,6 +298,7 @@ class AsmrRemoteCatalogService {
                 token: token,
                 language: language,
                 cancellationToken: childToken,
+                attemptTimeout: perMirrorTimeout,
               ),
       );
       clearOneCatalogCooldown();
@@ -373,6 +396,7 @@ class AsmrRemoteCatalogService {
         category: category,
         page: page,
         cancellationToken: cancellationToken,
+        retryTimeouts: false,
         load: () => searchQuery.isNotEmpty
             ? _apiService.searchWorks(
                 keyword: searchElementKeyword(searchQuery),
@@ -953,6 +977,7 @@ class AsmrRemoteCatalogService {
     required int page,
     required Future<AsmrWorkPage> Function() load,
     AsmrRequestCancellationToken? cancellationToken,
+    bool retryTimeouts = true,
   }) async {
     for (var attempt = 0; ; attempt++) {
       cancellationToken?.throwIfCancelled();
@@ -964,7 +989,10 @@ class AsmrRemoteCatalogService {
       } catch (error, stackTrace) {
         cancellationToken?.throwIfCancelled();
         if (error is AsmrRequestCancelled) rethrow;
-        if (attempt >= _retryDelays.length || !_isTransient(error)) rethrow;
+        if (attempt >= _retryDelays.length ||
+            !_isTransient(error, retryTimeouts: retryTimeouts)) {
+          rethrow;
+        }
         AppLogService.warning(
           'asmr_catalog_transient_retry category=${category.name} '
           'page=$page attempt=${attempt + 1}',
@@ -980,10 +1008,9 @@ class AsmrRemoteCatalogService {
     }
   }
 
-  bool _isTransient(Object error) {
-    if (error is HandshakeException ||
-        error is SocketException ||
-        error is TimeoutException) {
+  bool _isTransient(Object error, {bool retryTimeouts = true}) {
+    if (error is TimeoutException) return retryTimeouts;
+    if (error is HandshakeException || error is SocketException) {
       return true;
     }
     if (error is AsmrApiException) {

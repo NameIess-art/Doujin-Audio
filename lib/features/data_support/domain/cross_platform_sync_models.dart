@@ -511,6 +511,13 @@ abstract interface class CrossPlatformSyncRepository {
     required int playedAtMs,
   });
 
+  Future<void> saveRemoteTrackProgressBatch(
+    Iterable<
+      ({String workKey, String relativePath, int positionMs, int playedAtMs})
+    >
+    entries,
+  );
+
   Future<Map<String, String?>> loadInterestSettings(Iterable<String> keys);
 
   Future<SyncTrackStateEntry?> findSyncedTrackState({
@@ -574,6 +581,14 @@ class NoopCrossPlatformSyncRepository implements CrossPlatformSyncRepository {
     required int positionMs,
     required int playedAtMs,
   }) async {}
+
+  @override
+  Future<void> saveRemoteTrackProgressBatch(
+    Iterable<
+      ({String workKey, String relativePath, int positionMs, int playedAtMs})
+    >
+    entries,
+  ) async {}
 
   @override
   Future<Map<String, String?>> loadInterestSettings(

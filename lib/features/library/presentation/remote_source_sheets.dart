@@ -489,25 +489,13 @@ List<RemoteLibraryWork> filterRemoteLibraryWorks(
 }) {
   final allLower = <String>[for (final t in elements.all) t.toLowerCase()];
   final anyLower = <String>[for (final t in elements.any) t.toLowerCase()];
-
-  bool matchesTerm(RemoteLibraryWork w, String term) {
-    return w.title.toLowerCase().contains(term) ||
-        w.folderName.toLowerCase().contains(term) ||
-        w.rjCode.toLowerCase().contains(term) ||
-        w.circleName.toLowerCase().contains(term) ||
-        w.voiceActors.any((v) => v.toLowerCase().contains(term)) ||
-        w.tags.any((t) => t.toLowerCase().contains(term));
-  }
+  final hasTerms = allLower.isNotEmpty || anyLower.isNotEmpty;
 
   return works.where((w) {
-    if (allLower.any((t) => !matchesTerm(w, t))) return false;
-    if (anyLower.isNotEmpty && !anyLower.any((t) => matchesTerm(w, t))) {
-      return false;
-    }
     if (filters.hasSubtitle != null && w.hasSubtitle != filters.hasSubtitle) {
       return false;
     }
-    return matchesSearchMetadata(
+    if (!matchesSearchMetadata(
       filters,
       rating: w.rating,
       userRating: w.userRating,
@@ -516,7 +504,28 @@ List<RemoteLibraryWork> filterRemoteLibraryWorks(
       releaseDate: w.releaseDateMs == null
           ? null
           : DateTime.fromMillisecondsSinceEpoch(w.releaseDateMs!),
-    );
+    )) {
+      return false;
+    }
+    if (!hasTerms) return true;
+    final haystack =
+        '${w.title}\n${w.folderName}\n${w.rjCode}\n${w.circleName}\n'
+                '${w.voiceActors.join('\n')}\n${w.tags.join('\n')}'
+            .toLowerCase();
+    for (final term in allLower) {
+      if (!haystack.contains(term)) return false;
+    }
+    if (anyLower.isNotEmpty) {
+      var matchedAny = false;
+      for (final term in anyLower) {
+        if (haystack.contains(term)) {
+          matchedAny = true;
+          break;
+        }
+      }
+      if (!matchedAny) return false;
+    }
+    return true;
   }).toList(growable: false);
 }
 
@@ -641,6 +650,16 @@ class RemoteLibraryBrowseView extends ConsumerStatefulWidget {
 class _RemoteLibraryBrowseViewState
     extends ConsumerState<RemoteLibraryBrowseView> {
   final GlobalKey<GlassRefreshIndicatorState> _refreshKey = GlobalKey();
+  List<RemoteLibraryWork>? _cachedAnchorWorks;
+  List<String> _cachedAnchorIds = const <String>[];
+
+  List<String> _anchorIdsFor(List<RemoteLibraryWork> works) {
+    if (!identical(_cachedAnchorWorks, works)) {
+      _cachedAnchorWorks = works;
+      _cachedAnchorIds = [for (final work in works) work.uniqueKey];
+    }
+    return _cachedAnchorIds;
+  }
 
   @override
   void initState() {
@@ -922,7 +941,7 @@ class _RemoteLibraryBrowseViewState
 
                   BrowsePageScroll.setAnchorIds(
                     context,
-                    [for (final work in works) work.uniqueKey],
+                    _anchorIdsFor(works),
                     columnCount: isGridMode ? null : columns,
                     rowExtent: isGridMode
                         ? null

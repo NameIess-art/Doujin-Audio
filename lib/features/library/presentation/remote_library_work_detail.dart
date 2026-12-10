@@ -89,50 +89,48 @@ Future<RemoteLibraryWork?> openRemoteWorkDetailEditor(
       remoteController.workByUniqueKey(initialWork.uniqueKey) ?? initialWork;
   RemoteLibraryWork? latestSaved;
 
-  await Navigator.of(context).push<DlsiteMetadataReviewResult>(
-    buildAppPageRoute<DlsiteMetadataReviewResult>(
-      context: context,
-      child: DlsiteMetadataReviewPage.edit(
-        detail: buildEditableAudioDetailForRemoteWork(activeWork),
-        remoteInitialCoverUrl: activeWork.coverUrl,
-        remoteSaveEdits:
-            (
-              current,
-              edited, {
-              required folderName,
-              required preserveDuration,
-            }) async {
-              final currentFolder = activeWork.folderName.trim();
-              final requestedFolder = folderName.trim();
-              final updated = await remoteController.saveWorkDetail(
-                activeWork,
-                metadata: edited,
-                newFolderName:
-                    requestedFolder.isNotEmpty &&
-                        requestedFolder != currentFolder
-                    ? requestedFolder
-                    : null,
-                preserveDuration: preserveDuration,
-              );
-              activeWork = updated;
-              latestSaved = updated;
-              return buildEditableAudioDetailForRemoteWork(updated);
-            },
-        remoteApplyMetadata: (current, metadata, {required saveCover}) async {
-          final updated = await remoteController.saveWorkDetail(
-            activeWork,
-            metadata: metadata,
-            saveCover: saveCover,
-            preserveDuration: metadata.duration == null,
-          );
-          activeWork = updated;
-          latestSaved = updated;
-          return buildEditableAudioDetailForRemoteWork(updated);
-        },
-      ),
+  final route = buildAppPageRoute<DlsiteMetadataReviewResult>(
+    context: context,
+    child: DlsiteMetadataReviewPage.edit(
+      detail: buildEditableAudioDetailForRemoteWork(activeWork),
+      remoteInitialCoverUrl: activeWork.coverUrl,
+      remoteSaveEdits:
+          (
+            current,
+            edited, {
+            required folderName,
+            required preserveDuration,
+          }) async {
+            final currentFolder = activeWork.folderName.trim();
+            final requestedFolder = folderName.trim();
+            final updated = await remoteController.saveWorkDetail(
+              activeWork,
+              metadata: edited,
+              newFolderName:
+                  requestedFolder.isNotEmpty && requestedFolder != currentFolder
+                  ? requestedFolder
+                  : null,
+              preserveDuration: preserveDuration,
+            );
+            activeWork = updated;
+            latestSaved = updated;
+            return buildEditableAudioDetailForRemoteWork(updated);
+          },
+      remoteApplyMetadata: (current, metadata, {required saveCover}) async {
+        final updated = await remoteController.saveWorkDetail(
+          activeWork,
+          metadata: metadata,
+          saveCover: saveCover,
+          preserveDuration: metadata.duration == null,
+        );
+        activeWork = updated;
+        latestSaved = updated;
+        return buildEditableAudioDetailForRemoteWork(updated);
+      },
     ),
   );
-
+  await Navigator.of(context).push(route);
+  await route.completed;
   return latestSaved;
 }
 

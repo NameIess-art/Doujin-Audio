@@ -1,3 +1,4 @@
+import 'package:doujin_audio/core/widgets/app_tap_highlight.dart';
 import 'package:doujin_audio/app/application/browse_page_state_store.dart';
 import 'package:doujin_audio/app/presentation/my_page.dart';
 import 'package:doujin_audio/features/settings/presentation/settings_tab.dart';
@@ -1388,7 +1389,8 @@ void main() {
       find.byKey(const ValueKey<String>('main_destination_ink_nav_settings')),
     );
     expect(destinationInkResponse.highlightColor, Colors.transparent);
-    expect(destinationInkResponse.splashFactory, NoSplash.splashFactory);
+    expect(destinationInkResponse.customBorder, isA<StadiumBorder>());
+    expect(destinationInkResponse.splashFactory, AppTapHighlightFactory.button);
     final bottomCapsule = tester.widget<FractionallySizedBox>(
       find.byKey(const ValueKey<String>('mobile_bottom_capsule_panel')),
     );

@@ -128,25 +128,14 @@ internal class VolumeBalanceAudioProcessor : BaseAudioProcessor() {
         inputBuffer.asShortBuffer().get(samples, 0, sampleCount)
         var i = 0
         if (renderer != null) {
-            if (swap) {
-                while (i < sampleCount) {
-                    val rightIn = samples[i].toFloat()
-                    val leftIn = samples[i + 1].toFloat()
-                    renderer.process(leftIn, rightIn, targetFrontBack, 32768f)
-                    samples[i] = toPcm16(renderer.left * leftMultiplier)
-                    samples[i + 1] = toPcm16(renderer.right * rightMultiplier)
-                    i += 2
-                }
-            } else {
-                while (i < sampleCount) {
-                    val leftIn = samples[i].toFloat()
-                    val rightIn = samples[i + 1].toFloat()
-                    renderer.process(leftIn, rightIn, targetFrontBack, 32768f)
-                    samples[i] = toPcm16(renderer.left * leftMultiplier)
-                    samples[i + 1] = toPcm16(renderer.right * rightMultiplier)
-                    i += 2
-                }
-            }
+            renderer.processPcm16Block(
+                samples = samples,
+                sampleCount = sampleCount,
+                swap = swap,
+                leftMultiplier = leftMultiplier,
+                rightMultiplier = rightMultiplier,
+                target = targetFrontBack
+            )
         } else if (swap) {
             while (i < sampleCount) {
                 val rightIn = samples[i].toFloat()
@@ -185,25 +174,14 @@ internal class VolumeBalanceAudioProcessor : BaseAudioProcessor() {
         inputBuffer.asFloatBuffer().get(samples, 0, sampleCount)
         var i = 0
         if (renderer != null) {
-            if (swap) {
-                while (i < sampleCount) {
-                    val rightIn = samples[i]
-                    val leftIn = samples[i + 1]
-                    renderer.process(leftIn, rightIn, targetFrontBack, 1f)
-                    samples[i] = renderer.left * leftMultiplier
-                    samples[i + 1] = renderer.right * rightMultiplier
-                    i += 2
-                }
-            } else {
-                while (i < sampleCount) {
-                    val leftIn = samples[i]
-                    val rightIn = samples[i + 1]
-                    renderer.process(leftIn, rightIn, targetFrontBack, 1f)
-                    samples[i] = renderer.left * leftMultiplier
-                    samples[i + 1] = renderer.right * rightMultiplier
-                    i += 2
-                }
-            }
+            renderer.processPcmFloatBlock(
+                samples = samples,
+                sampleCount = sampleCount,
+                swap = swap,
+                leftMultiplier = leftMultiplier,
+                rightMultiplier = rightMultiplier,
+                target = targetFrontBack
+            )
         } else if (swap) {
             while (i < sampleCount) {
                 val rightIn = samples[i]

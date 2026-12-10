@@ -89,6 +89,9 @@ String buildAsmrDownloadWorkFolderName(
   );
 }
 
+final RegExp _preservedExtensionPattern = RegExp(r'^\.[A-Za-z0-9]+$');
+final RegExp _trailingSegmentTrimPattern = RegExp(r'[. _-]+$');
+
 String truncateAsmrDownloadPathSegment(
   String segment, {
   required int maxCodeUnits,
@@ -106,7 +109,7 @@ String truncateAsmrDownloadPathSegment(
       rawExtension.isNotEmpty &&
           rawExtension != segment &&
           rawExtension.length <= _kMaxPreservedExtensionLength &&
-          RegExp(r'^\.[A-Za-z0-9]+$').hasMatch(rawExtension)
+          _preservedExtensionPattern.hasMatch(rawExtension)
       ? rawExtension
       : '';
   final stem = extension.isEmpty
@@ -178,7 +181,7 @@ String _trimSegmentPrefix(
     }
     prefix = buffer.toString();
   }
-  return prefix.replaceAll(RegExp(r'[. _-]+$'), '');
+  return prefix.replaceAll(_trailingSegmentTrimPattern, '');
 }
 
 bool _isHighSurrogate(int codeUnit) => codeUnit >= 0xD800 && codeUnit <= 0xDBFF;

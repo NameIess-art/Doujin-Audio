@@ -62,6 +62,19 @@ internal fun readSystemScreenBrightnessFraction(
 internal class VideoDisplayMethodHandler(
     private val activity: Activity
 ) : MethodChannel.MethodCallHandler {
+    private val cachedMaxBrightness: Int? by lazy {
+        val maxId = activity.resources.getIdentifier(
+            "config_screenBrightnessSettingMaximum",
+            "integer",
+            "android"
+        )
+        if (maxId != 0) {
+            runCatching { activity.resources.getInteger(maxId) }.getOrNull()
+        } else {
+            null
+        }
+    }
+
     private val brightnessController = WindowBrightnessLeaseController(
         readWindowBrightness = { activity.window.attributes.screenBrightness },
         readSystemBrightness = {
@@ -70,17 +83,7 @@ internal class VideoDisplayMethodHandler(
                     activity.contentResolver,
                     Settings.System.SCREEN_BRIGHTNESS
                 )
-                val maxId = activity.resources.getIdentifier(
-                    "config_screenBrightnessSettingMaximum",
-                    "integer",
-                    "android"
-                )
-                val maxBrightness = if (maxId != 0) {
-                    runCatching { activity.resources.getInteger(maxId) }.getOrNull()
-                } else {
-                    null
-                }
-                readSystemScreenBrightnessFraction(raw, maxBrightness)
+                readSystemScreenBrightnessFraction(raw, cachedMaxBrightness)
             }.getOrDefault(0.5f)
         },
         writeWindowBrightness = { brightness ->

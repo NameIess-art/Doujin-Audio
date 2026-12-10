@@ -9,7 +9,6 @@ import 'asmr_download_folder_name_settings_sheet.dart';
 import '../../asmr/presentation/asmr_providers.dart';
 import 'settings_providers.dart';
 import 'dart:async';
-import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
@@ -292,7 +291,9 @@ class _SettingsTabState extends ConsumerState<SettingsTab>
         child: _SettingsCategoryPage(
           category: category,
           updateInfoListenable: _updateInfoNotifier,
-          currentVersion: _ensureAppVersionFuture(),
+          currentVersion: category == _SettingsCategory.updatesPermissions
+              ? _ensureAppVersionFuture()
+              : null,
           onShowSubtitleWindowSettings: () =>
               _showSubtitleWindowSettings(context),
           onChooseAsmrDownloadDestination: _chooseAsmrDownloadDestination,
@@ -431,7 +432,7 @@ class _SettingsCategoryPage extends ConsumerStatefulWidget {
 
   final _SettingsCategory category;
   final ValueListenable<AppUpdateInfo?> updateInfoListenable;
-  final Future<AppVersionInfo> currentVersion;
+  final Future<AppVersionInfo>? currentVersion;
   final VoidCallback onShowSubtitleWindowSettings;
   final VoidCallback onChooseAsmrDownloadDestination;
   final VoidCallback onClearApplicationCache;
@@ -608,7 +609,7 @@ class _SettingsCategoryPageState extends ConsumerState<_SettingsCategoryPage> {
             settings: settings,
             cs: cs,
             updateInfo: updateInfo,
-            currentVersion: widget.currentVersion,
+            currentVersion: widget.currentVersion!,
             onCheckForUpdates: widget.onCheckForUpdates,
           ),
         ),

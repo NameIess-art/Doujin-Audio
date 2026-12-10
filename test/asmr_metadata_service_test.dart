@@ -413,6 +413,7 @@ class _FakeAsmrApiService extends AsmrApiService {
     String? token,
     AsmrContentLanguage language = AsmrContentLanguage.zh,
     AsmrRequestCancellationToken? cancellationToken,
+    Duration? attemptTimeout,
   }) async {
     calls?.add('asmr:$keyword:${language.name}');
     final failure = error;

@@ -356,20 +356,30 @@ final class WorkSmartStatusCoordinator implements RuntimeBinding {
     if (keys == null || keys.isEmpty) return;
     _enqueue(() async {
       await _ensureStateLoaded();
-      var dirty = false;
+      final pending = <({String statusKey, String workKey, WorkListenStatus? nextStatus})>[];
       for (final key in keys) {
         final detail = _library.detailCacheService.resolvedDetailByKey(key);
         if (detail == null) continue;
         final statusKey = _statusKeyForLocal(detail.target, detail);
         if (_applyingAutoStatusKeys.contains(statusKey)) continue;
-        final workKey = _listeningKeyForLocal(detail.target, detail);
-        final totals = await _listeningActivity.loadWorkTotalMilliseconds([
-          workKey,
-        ]);
-        if (_recordExternalStatusChange(
+        final existingRecord = _records[statusKey];
+        if (existingRecord?.lastKnownStatus == detail.listenStatus) continue;
+        pending.add((
           statusKey: statusKey,
+          workKey: _listeningKeyForLocal(detail.target, detail),
           nextStatus: detail.listenStatus,
-          currentTotalMs: totals[workKey] ?? 0,
+        ));
+      }
+      if (pending.isEmpty) return;
+      final totals = await _listeningActivity.loadWorkTotalMilliseconds([
+        for (final item in pending) item.workKey,
+      ]);
+      var dirty = false;
+      for (final item in pending) {
+        if (_recordExternalStatusChange(
+          statusKey: item.statusKey,
+          nextStatus: item.nextStatus,
+          currentTotalMs: totals[item.workKey] ?? 0,
         )) {
           dirty = true;
         }
@@ -389,31 +399,47 @@ final class WorkSmartStatusCoordinator implements RuntimeBinding {
       final byKey = <String, AsmrWork>{
         for (final work in current) work.workKey: work,
       };
-      final candidateWorks = <String, AsmrWork?>{
-        for (final work in current) work.workKey: work,
-        for (final old in previous)
-          if (!byKey.containsKey(old.workKey)) old.workKey: null,
+      final previousByKey = <String, AsmrWork>{
+        for (final old in previous) old.workKey: old,
       };
-      var dirty = false;
-      for (final entry in candidateWorks.entries) {
-        final work =
-            entry.value ??
-            previous.firstWhere((item) => item.workKey == entry.key);
+      final pending = <({String statusKey, String workKey, WorkListenStatus? nextStatus})>[];
+      for (final work in current) {
         final statusKey = _statusKeyForAsmr(work);
         if (_applyingAutoStatusKeys.contains(statusKey)) continue;
-        final nextStatus = entry.value?.listenStatus;
-        final existingRecord = _records[statusKey];
-        if (existingRecord?.lastKnownStatus == nextStatus) continue;
+        if (_records[statusKey]?.lastKnownStatus == work.listenStatus) continue;
         final workKey = work.rjCode.isNotEmpty
             ? 'rj:${work.rjCode.toUpperCase()}'
             : 'asmr:${work.id}';
-        final totals = await _listeningActivity.loadWorkTotalMilliseconds([
-          workKey,
-        ]);
-        if (_recordExternalStatusChange(
+        pending.add((
           statusKey: statusKey,
-          nextStatus: nextStatus,
-          currentTotalMs: totals[workKey] ?? 0,
+          workKey: workKey,
+          nextStatus: work.listenStatus,
+        ));
+      }
+      for (final old in previousByKey.values) {
+        if (byKey.containsKey(old.workKey)) continue;
+        final statusKey = _statusKeyForAsmr(old);
+        if (_applyingAutoStatusKeys.contains(statusKey)) continue;
+        if (_records[statusKey]?.lastKnownStatus == null) continue;
+        final workKey = old.rjCode.isNotEmpty
+            ? 'rj:${old.rjCode.toUpperCase()}'
+            : 'asmr:${old.id}';
+        pending.add((
+          statusKey: statusKey,
+          workKey: workKey,
+          nextStatus: null,
+        ));
+      }
+      if (pending.isEmpty) return;
+      final totals = await _listeningActivity.loadWorkTotalMilliseconds([
+        for (final item in pending) item.workKey,
+      ]);
+      var dirty = false;
+      for (final item in pending) {
+        if (_recordExternalStatusChange(
+          statusKey: item.statusKey,
+          nextStatus: item.nextStatus,
+          currentTotalMs: totals[item.workKey] ?? 0,
         )) {
           dirty = true;
         }
@@ -739,39 +765,80 @@ final class WorkSmartStatusCoordinator implements RuntimeBinding {
     var dirty = false;
 
     if (_library.library.isNotEmpty) {
-      final snapshot = await _library.audioLibraryCategorySnapshot(
-        isActive: () => !_disposed,
+      final staleLocal =
+          <({AudioDetailTarget target, AudioDetail detail, String statusKey, String workKey})>[];
+      final targetedDetails = await _library.loadAudioDetailsByListenStatus(
+        WorkListenStatus.listening,
       );
       if (_disposed) return;
-      for (final entry in snapshot.entries) {
-        if (_disposed) return;
-        final detail = entry.detail;
-        if (detail.listenStatus != WorkListenStatus.listening) continue;
-        final coverage = computeWorkMainlineCoverage(entry.tracks);
-        final lastActive = _latestDate(
-          coverage.latestPlayedAt,
-          detail.reviewUpdatedAt,
-        );
-        if (lastActive == null ||
-            now.difference(lastActive) < stalePostponeAfter) {
-          continue;
+      if (targetedDetails != null) {
+        for (final detail in targetedDetails) {
+          if (_disposed) return;
+          final tracks = _tracksForTarget(detail.target);
+          if (tracks.isEmpty) continue;
+          final coverage = computeWorkMainlineCoverage(tracks);
+          final lastActive = _latestDate(
+            coverage.latestPlayedAt,
+            detail.reviewUpdatedAt,
+          );
+          if (lastActive == null ||
+              now.difference(lastActive) < stalePostponeAfter) {
+            continue;
+          }
+          staleLocal.add((
+            target: detail.target,
+            detail: detail,
+            statusKey: _statusKeyForLocal(detail.target, detail),
+            workKey: _listeningKeyForLocal(detail.target, detail),
+          ));
         }
-        final statusKey = _statusKeyForLocal(entry.target, detail);
-        final workKey = _listeningKeyForLocal(entry.target, detail);
-        final totals = await _listeningActivity.loadWorkTotalMilliseconds([
-          workKey,
-        ]);
-        final record = _records.putIfAbsent(statusKey, _WorkSmartRecord.new);
-        record.lastKnownStatus = WorkListenStatus.postponed;
-        record.baselineMs = totals[workKey] ?? 0;
-        await _applyLocalAutoStatus(
-          statusKey: statusKey,
-          target: entry.target,
-          listenStatus: WorkListenStatus.postponed,
-          userRating: detail.userRating,
-          reviewText: detail.reviewText,
+      } else {
+        final snapshot = await _library.audioLibraryCategorySnapshot(
+          isActive: () => !_disposed,
         );
-        dirty = true;
+        if (_disposed) return;
+        for (final entry in snapshot.entries) {
+          if (_disposed) return;
+          final detail = entry.detail;
+          if (detail.listenStatus != WorkListenStatus.listening) continue;
+          final coverage = computeWorkMainlineCoverage(entry.tracks);
+          final lastActive = _latestDate(
+            coverage.latestPlayedAt,
+            detail.reviewUpdatedAt,
+          );
+          if (lastActive == null ||
+              now.difference(lastActive) < stalePostponeAfter) {
+            continue;
+          }
+          staleLocal.add((
+            target: entry.target,
+            detail: detail,
+            statusKey: _statusKeyForLocal(entry.target, detail),
+            workKey: _listeningKeyForLocal(entry.target, detail),
+          ));
+        }
+      }
+      if (staleLocal.isNotEmpty) {
+        final totals = await _listeningActivity.loadWorkTotalMilliseconds([
+          for (final item in staleLocal) item.workKey,
+        ]);
+        for (final item in staleLocal) {
+          if (_disposed) return;
+          final record = _records.putIfAbsent(
+            item.statusKey,
+            _WorkSmartRecord.new,
+          );
+          record.lastKnownStatus = WorkListenStatus.postponed;
+          record.baselineMs = totals[item.workKey] ?? 0;
+          await _applyLocalAutoStatus(
+            statusKey: item.statusKey,
+            target: item.target,
+            listenStatus: WorkListenStatus.postponed,
+            userRating: item.detail.userRating,
+            reviewText: item.detail.reviewText,
+          );
+          dirty = true;
+        }
       }
     }
 

@@ -632,6 +632,8 @@ const Map<String, String> appLanguageJa = {
   'permission_not_enabled': '無効',
   'system_settings_open_failed': '設定を開けません。システムのアプリ設定から変更してください。',
   'permission_background_description': '画面オフ時の再生制限を軽減します。',
+  'permission_sleep_standby_warning':
+      '端末の「スリープ待機最適化」が有効なため、画面オフ後 10〜30 分で音声が停止する場合があります。システム設定でバックグラウンド高消費電力を許可し、バッテリー設定からスリープ待機最適化をオフにしてください。',
   'permission_manage_files_description':
       'ファイルを直接走査する高度なスキャン専用。通常はシステムのフォルダ選択を推奨します。',
   'permission_overlay_description': '他のアプリ上に字幕を表示する場合のみ必要です。',

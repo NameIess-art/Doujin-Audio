@@ -1318,23 +1318,13 @@ class ThemeProvider with ChangeNotifier implements PersistedStateReloader {
         },
       ),
       hoverColor: appHoverTint(scheme),
-      // Switches belong to interactive option rows, which paint their own
-      // hover shape. Avoid a second circular highlight around the thumb.
       checkboxTheme: const CheckboxThemeData(
         mouseCursor: WidgetStateMouseCursor.clickable,
       ),
       radioTheme: const RadioThemeData(
         mouseCursor: WidgetStateMouseCursor.clickable,
       ),
-      switchTheme: SwitchThemeData(
-        mouseCursor: WidgetStateMouseCursor.clickable,
-        overlayColor: WidgetStateProperty.resolveWith(
-          (states) =>
-              states.contains(WidgetState.hovered) || states.contains(WidgetState.pressed)
-                ? Colors.transparent
-                : null,
-        ),
-      ),
+      switchTheme: appSwitchTheme(scheme),
       focusColor: scheme.primary.withValues(alpha: 0.12),
       highlightColor: Colors.transparent,
       splashColor: appPressedTint(scheme),
@@ -1372,6 +1362,7 @@ class ThemeProvider with ChangeNotifier implements PersistedStateReloader {
         ),
         indicatorColor: scheme.primaryContainer,
       ),
+      elevatedButtonTheme: ElevatedButtonThemeData(style: appButtonStyle()),
       filledButtonTheme: FilledButtonThemeData(
         style: appSurfaceButtonStyle(
           style: FilledButton.styleFrom(
@@ -1457,8 +1448,8 @@ class ThemeProvider with ChangeNotifier implements PersistedStateReloader {
         mouseCursor: WidgetStateMouseCursor.clickable,
         backgroundColor: scheme.primaryContainer,
         foregroundColor: scheme.onPrimaryContainer,
-        hoverColor: Colors.transparent,
-        splashColor: Colors.transparent,
+        hoverColor: appHoverTint(scheme),
+        splashColor: appPressedTint(scheme),
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(tokens.radiusCard),
         ),

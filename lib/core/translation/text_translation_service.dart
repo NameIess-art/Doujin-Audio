@@ -127,7 +127,7 @@ class TextTranslationService {
     Duration requestInterval = const Duration(milliseconds: 250),
     Duration requestTimeout = const Duration(seconds: 20),
     Duration llmRequestTimeout = const Duration(seconds: 90),
-    Duration diskWriteDebounce = const Duration(milliseconds: 500),
+    Duration diskWriteDebounce = const Duration(seconds: 3),
     int memoryCapacity = 1000,
     int diskCapacity = 3000,
     TranslationServiceSettings initialSettings =
@@ -171,6 +171,7 @@ class TextTranslationService {
   final _recentlyAccessed = <_TranslationKey, String>{};
   final _pendingDiskAdditions = <_TranslationKey, String>{};
   final _requests = <TextTranslationRequest>{};
+  final _backendSignatures = <TextTranslationScene, String>{};
   // Pages and subtitle jobs share the same file even when they own different
   // service instances. Serialize read/modify/write and clearing as one operation.
   static Future<void> _diskTail = Future<void>.value();
@@ -179,9 +180,13 @@ class TextTranslationService {
   Timer? _diskSaveTimer;
   ({String path, JsonDocumentStore? store})? _cacheKey;
   Future<Map<_TranslationKey, String>>? _diskEntries;
-  Future<void> _operations = Future<void>.value();
+  Map<_TranslationKey, String>? _loadedDiskEntries;
+  String? _diskRevision;
+  Future<void> _googleOperations = Future<void>.value();
+  Future<void> _llmOperations = Future<void>.value();
   Future<JsonDocumentLocation?>? _location;
-  DateTime? _lastRequestAt;
+  DateTime? _lastGoogleRequestAt;
+  DateTime? _lastLlmRequestAt;
   DateTime? _cooldownUntil;
   TextTranslationFailure? _cooldownFailure;
   DateTime? _llmCooldownUntil;
@@ -210,12 +215,16 @@ class TextTranslationService {
       _settings.usesCustomFor(scene);
 
   String backendSignatureFor(TextTranslationScene scene) =>
-      _settings.backendSignatureFor(scene, prompt: _configuration.prompt);
+      _backendSignatures[scene] ??= _settings.backendSignatureFor(
+        scene,
+        prompt: _configuration.prompt,
+      );
 
   void setPromptLanguage(AppLanguage language) {
     if (_disposed || _promptLanguage == language) return;
     final previousPrompt = _configuration.prompt;
     _promptLanguage = language;
+    _backendSignatures.clear();
     if (_settings.provider == TranslationProviderKind.openAiCompatible &&
         previousPrompt != _configuration.prompt) {
       _notifyConfigurationChanged();
@@ -227,10 +236,12 @@ class TextTranslationService {
     if (_settings == settings && _apiKey == normalizedKey) return;
     _settings = settings;
     _apiKey = normalizedKey;
+    _backendSignatures.clear();
     _notifyConfigurationChanged();
   }
 
   void _notifyConfigurationChanged() {
+    _backendSignatures.clear();
     _llmCooldownUntil = null;
     _llmCooldownFailure = null;
     if (!_disposed) {
@@ -331,7 +342,40 @@ class TextTranslationService {
     required TextTranslationRequest request,
   }) async {
     if (_disposed || request.cancelled) return TextTranslationResult();
-    final task = _operations.then(
+    final configuration = request._configuration ?? _configuration;
+    final activeSettings = configuration.settings;
+    final useCustom = activeSettings.usesCustomFor(scene);
+    final backend = request._configuration == null
+        ? backendSignatureFor(scene)
+        : activeSettings.backendSignatureFor(
+            scene,
+            prompt: configuration.prompt,
+          );
+    if (!useCustom || activeSettings.isCustomReady) {
+      final unique = texts.where(canTranslateText).toSet();
+      if (unique.isEmpty) return TextTranslationResult();
+      final cached = <String, String>{};
+      var allHit = true;
+      for (final text in unique) {
+        final value = _cachedInternal(
+          text,
+          target,
+          source: source,
+          scene: scene,
+          backend: backend,
+        );
+        if (value == null) {
+          allHit = false;
+          break;
+        }
+        cached[text] = value;
+      }
+      if (allHit) {
+        return TextTranslationResult(translations: cached);
+      }
+    }
+    final queue = useCustom ? _llmOperations : _googleOperations;
+    final task = queue.then(
       (_) => _translate(
         texts,
         target: target,
@@ -342,7 +386,12 @@ class TextTranslationService {
       ),
     );
     // A failed caller must not poison the queue for later page requests.
-    _operations = task.then<void>((_) {}, onError: (Object _, StackTrace _) {});
+    final tail = task.then<void>((_) {}, onError: (Object _, StackTrace _) {});
+    if (useCustom) {
+      _llmOperations = tail;
+    } else {
+      _googleOperations = tail;
+    }
     try {
       return await request._active(task);
     } on _TranslationCancelled {
@@ -364,10 +413,12 @@ class TextTranslationService {
     final configuration = request._configuration ?? _configuration;
     final activeSettings = configuration.settings;
     final useCustom = activeSettings.usesCustomFor(scene);
-    final backend = activeSettings.backendSignatureFor(
-      scene,
-      prompt: configuration.prompt,
-    );
+    final backend = request._configuration == null
+        ? backendSignatureFor(scene)
+        : activeSettings.backendSignatureFor(
+            scene,
+            prompt: configuration.prompt,
+          );
     try {
       if (request.cancelled || _disposed) return TextTranslationResult();
       if (useCustom && !activeSettings.isCustomReady) {
@@ -428,7 +479,7 @@ class TextTranslationService {
             failure: cooldownFailure,
           );
         }
-        final last = _lastRequestAt;
+        final last = useCustom ? _lastLlmRequestAt : _lastGoogleRequestAt;
         if (last != null) {
           final delay = _requestInterval - _now().difference(last);
           if (delay > Duration.zero) {
@@ -638,6 +689,7 @@ class TextTranslationService {
     required Duration responseTimeout,
     required void Function(HttpClientRequest req) prepare,
     bool recordLastRequestAt = true,
+    bool isLlm = false,
   }) async {
     if (request.cancelled || _disposed) throw const _TranslationCancelled();
     final client = _ensureClient();
@@ -678,7 +730,13 @@ class TextTranslationService {
       return (response: response, body: body);
     } finally {
       aborted = true;
-      if (recordLastRequestAt) _lastRequestAt = _now();
+      if (recordLastRequestAt) {
+        if (isLlm) {
+          _lastLlmRequestAt = _now();
+        } else {
+          _lastGoogleRequestAt = _now();
+        }
+      }
       request._abort = null;
       await responseSubscription?.cancel();
       if (!responseCompleted) {
@@ -779,6 +837,7 @@ class TextTranslationService {
       request: request,
       responseTimeout: _llmRequestTimeout,
       recordLastRequestAt: recordCooldown,
+      isLlm: true,
       prepare: (pending) {
         pending.headers.contentType = ContentType(
           'application',
@@ -927,7 +986,10 @@ class TextTranslationService {
       final snapshot = await _serializeDisk(() => _store.read(location));
       final bytes = snapshot.snapshot?.bytes;
       final capacity = _diskCapacity;
-      return await compute(_decodeTranslationCache, (bytes, capacity));
+      final decoded = await compute(_decodeTranslationCache, (bytes, capacity));
+      _loadedDiskEntries = decoded;
+      _diskRevision = snapshot.snapshot?.revision;
+      return decoded;
     } on Object {
       AppLogService.warning('page_translation_cache_read_failed');
       return {};
@@ -970,11 +1032,44 @@ class TextTranslationService {
           if (epoch != _cacheEpoch) return;
           final location = await _cacheLocation();
           if (location == null || epoch != _cacheEpoch) return;
+          final capacity = _diskCapacity;
+          final loaded = _loadedDiskEntries;
+          final expectedRevision = _diskRevision;
+          final canEncodeDirectly =
+              loaded != null &&
+              expectedRevision != null &&
+              _cacheUsers.where((peer) => peer._cacheKey == _cacheKey).length <=
+                  1;
+          if (canEncodeDirectly) {
+            for (final entry in changes.entries) {
+              loaded.remove(entry.key);
+              loaded[entry.key] = entry.value;
+            }
+            while (loaded.length > capacity) {
+              loaded.remove(loaded.keys.first);
+            }
+            final bytes = await compute(
+              _encodeTranslationCache,
+              Map<_TranslationKey, String>.of(loaded),
+            );
+            if (epoch != _cacheEpoch) return;
+            final written = await _store.write(
+              location: location,
+              bytes: bytes,
+              mode: JsonDocumentWriteMode.replaceIfRevision,
+              expectedRevision: expectedRevision,
+            );
+            if (written.committed) {
+              _diskRevision = written.revision;
+              _syncPeerCaches(changes);
+              return;
+            }
+            _diskRevision = null;
+          }
           final previous = await _store.read(location);
           if (previous.status == JsonDocumentReadStatus.unreadable) return;
           final snapshot = previous.snapshot;
           final previousBytes = snapshot?.bytes;
-          final capacity = _diskCapacity;
           final bytes = await compute(_mergeTranslationCache, (
             previousBytes,
             changes,
@@ -990,8 +1085,10 @@ class TextTranslationService {
             expectedRevision: snapshot?.revision,
           );
           if (!written.committed) {
+            _diskRevision = null;
             AppLogService.warning('page_translation_cache_write_failed');
           } else {
+            _diskRevision = written.revision;
             _syncPeerCaches(changes);
           }
         } on Object {
@@ -1047,6 +1144,8 @@ class TextTranslationService {
     _pendingDiskAdditions.clear();
     _recentlyAccessed.clear();
     _diskEntries = null;
+    _loadedDiskEntries = null;
+    _diskRevision = null;
     _memory.clear();
     for (final request in _requests.toList()) {
       request.cancel();
@@ -1069,10 +1168,13 @@ class TextTranslationService {
         }
       });
     })();
-    _operations = Future.wait([
-      _operations,
+    final tail = Future.wait([
+      _googleOperations,
+      _llmOperations,
       clearing,
     ]).then<void>((_) {}, onError: (Object _, StackTrace _) {});
+    _googleOperations = tail;
+    _llmOperations = tail;
     return clearing;
   }
 
@@ -1088,6 +1190,8 @@ class TextTranslationService {
     _memory.clear();
     _recentlyAccessed.clear();
     _diskEntries = null;
+    _loadedDiskEntries = null;
+    _diskRevision = null;
     _cacheUsers.remove(this);
     _configurationRevision.dispose();
   }
@@ -1235,6 +1339,10 @@ Uint8List _mergeTranslationCache(
   while (entries.length > capacity) {
     entries.remove(entries.keys.first);
   }
+  return _encodeTranslationCache(entries);
+}
+
+Uint8List _encodeTranslationCache(Map<_TranslationKey, String> entries) {
   return Uint8List.fromList(
     utf8.encode(
       jsonEncode({

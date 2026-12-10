@@ -41,8 +41,8 @@ void main() {
 
   tearDown(() => db.close());
 
-  test('schema starts from version 26', () {
-    expect(AppDatabase.schemaVersion, 26);
+  test('schema starts from version 27', () {
+    expect(AppDatabase.schemaVersion, 27);
   });
 
   test('v24 ASMR outbox restores without claiming legacy operations', () async {
@@ -4230,6 +4230,21 @@ Future<void> _expectV18Indexes(Database db) async {
 }
 
 Future<void> _setRestoreSchemaVersion(Database db, int version) async {
+  if (version < 27) {
+    for (final index in [
+      'idx_library_work_entries_order',
+      'idx_library_entries_excluded',
+      'idx_asmr_work_lists_work_id',
+      'idx_asmr_work_voice_actors_order',
+      'idx_asmr_work_tags_order',
+      'idx_track_tags_path_order',
+      'idx_audio_details_rj_code',
+      'idx_audio_details_listen_status',
+      'idx_track_playback_sync_active',
+    ]) {
+      await db.execute('DROP INDEX IF EXISTS $index');
+    }
+  }
   if (version < 22) {
     for (final table in [
       'sync_track_states',

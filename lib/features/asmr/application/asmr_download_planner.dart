@@ -226,13 +226,21 @@ class AsmrDownloadPlanner {
     return resolveLocalPathWithin(basePath, normalizedRelative);
   }
 
+  static final RegExp _windowsDrivePrefixPattern = RegExp(
+    r'^[A-Za-z]:(?:$|/)',
+  );
+  static final RegExp _windowsReservedNamePattern = RegExp(
+    r'^(CON|PRN|AUX|NUL|COM[1-9¹²³]|LPT[1-9¹²³])(?:\.|$)',
+    caseSensitive: false,
+  );
+
   String validatedDownloadRelativePath(String relativePath) {
     final normalized = relativePath.trim().replaceAll('\\', '/');
     if (normalized.isEmpty ||
         path.posix.isAbsolute(normalized) ||
         path.windows.isAbsolute(normalized) ||
         normalized.startsWith('//') ||
-        RegExp(r'^[A-Za-z]:(?:$|/)').hasMatch(normalized)) {
+        _windowsDrivePrefixPattern.hasMatch(normalized)) {
       throw FormatException('Invalid download path: $relativePath');
     }
     final segments = normalized.split('/');
@@ -296,10 +304,7 @@ class AsmrDownloadPlanner {
     var usedLength = 0;
     for (final segment in normalized.split('/')) {
       var safe = _sanitizeLocalSegment(segment);
-      if (RegExp(
-        r'^(CON|PRN|AUX|NUL|COM[1-9¹²³]|LPT[1-9¹²³])(?:\.|$)',
-        caseSensitive: false,
-      ).hasMatch(safe)) {
+      if (_windowsReservedNamePattern.hasMatch(safe)) {
         safe = '_$safe';
       }
       final remaining = kSoftWindowsRelativePathBudget - usedLength;
@@ -365,6 +370,7 @@ class AsmrDownloadPlanner {
   }) {
     final owners = <String, String>{};
     final kinds = <String, bool>{};
+    final registeredDirs = <String>{};
     void register(
       String original, {
       bool directory = false,
@@ -394,8 +400,12 @@ class AsmrDownloadPlanner {
         continue;
       }
       final segments = original.split('/');
-      for (var count = 1; count < segments.length; count++) {
-        register(segments.take(count).join('/'), directory: true);
+      var prefix = '';
+      for (var index = 0; index < segments.length - 1; index++) {
+        prefix = index == 0 ? segments[0] : '$prefix/${segments[index]}';
+        if (registeredDirs.add(prefix)) {
+          register(prefix, directory: true);
+        }
       }
       register(original);
       if (file.mediaReference?.isHls == true &&

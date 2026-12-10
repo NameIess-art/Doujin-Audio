@@ -189,13 +189,18 @@ final class LibraryFacade
   int _observedWorkStructure = -1;
   bool _preparingWorks = false;
   final _preparedChanges = StreamController<int>.broadcast();
+  final _preparedContentChanges = StreamController<int>.broadcast();
   StreamSubscription<int>? _workIndexSubscription;
+  StreamSubscription<int>? _workIndexContentSubscription;
   List<LibraryWorkRecord>? _preparedNodeHeaders;
+  final Map<AudioDetailTarget, (LibraryWorkRecord, LibraryNode)>
+  _preparedNodesByTarget = {};
   List<LibraryNode> _preparedNodes = const [];
   Future<List<LibraryNode>>? _preparedTree;
   int _preparedTreeRevision = -1;
   AudioLibraryCategorySnapshot? _preparedCategory;
   (int, int, int)? _preparedCategoryRevision;
+  Set<String>? _preparedCategoryPendingDetails;
   int _scanOperationGeneration = 0;
   Completer<void>? _scanCompletion;
   Completer<void>? _pathMutationCompletion;
@@ -271,6 +276,16 @@ final class LibraryFacade
   AudioLibraryCategorySnapshot? get categorySnapshot => hasPreparedWorkIndex
       ? _preparedCategorySnapshot()
       : snapshotCacheService.categorySnapshotSync;
+
+  Future<List<AudioDetail>?> loadAudioDetailsByListenStatus(
+    WorkListenStatus status,
+  ) async {
+    final Object store = databaseRepository;
+    if (store is AudioDetailFastQueryStore) {
+      return store.loadByListenStatus(status);
+    }
+    return null;
+  }
 
   Future<List<MusicTrack>> loadPlaybackStartupTracks(Set<String> paths) =>
       _persistenceCoordinator.loadPlaybackStartupTracks(paths);
@@ -518,9 +533,13 @@ final class LibraryFacade
   Future<Duration?> calculateMissingLibraryDuration(
     String targetPath, {
     Future<Duration?> Function(String path)? durationReader,
+    bool Function()? shouldCancel,
   }) => _metadataCoordinator.calculateMissingDuration(
     targetPath,
     durationReader: durationReader,
+    waitForIdle: shouldCancel == null
+        ? null
+        : () => _waitForContinuousUiIdle(Duration.zero, shouldCancel),
   );
 
   DlsiteMetadataQuery buildDlsiteMetadataQuery(AudioDetail detail) =>
@@ -1415,9 +1434,11 @@ final class LibraryFacade
     await _workDetailSubscription?.cancel();
     await _workIndex?.dispose();
     await _workIndexSubscription?.cancel();
+    await _workIndexContentSubscription?.cancel();
     // Offstage Riverpod consumers can pause this UI-only stream. Their done
     // delivery must not hold up persistence and the remaining shutdown work.
     unawaited(_preparedChanges.close());
+    unawaited(_preparedContentChanges.close());
     await _preparationTexts?.dispose();
     final pendingPersistence = _persistenceCoordinator.prepareForReset();
     snapshotCacheService.dispose();

@@ -138,7 +138,7 @@ final libraryHeaderUiProvider = Provider<LibraryHeaderState>((ref) {
 
 final libraryListUiProvider = Provider<LibraryListState>((ref) {
   final facade = ref.watch(libraryFacadeProvider);
-  ref.watch(preparedLibraryRevisionProvider);
+  ref.watch(preparedLibraryContentRevisionProvider);
   final state = ref.watch(libraryStateProvider).value ?? facade.state;
   final refreshOperation = ref.watch(
     uiOperationForScopeProvider(UiOperationScope.libraryRefresh),
@@ -175,6 +175,10 @@ final preparedLibraryRevisionProvider = StreamProvider<int>((ref) {
   return ref.watch(libraryFacadeProvider).preparedWorkChanges;
 });
 
+final preparedLibraryContentRevisionProvider = StreamProvider<int>((ref) {
+  return ref.watch(libraryFacadeProvider).preparedWorkContentChanges;
+});
+
 typedef LibrarySortedSnapshotState = ({List<LibraryNode> nodes, Object? error});
 
 class LibrarySortedSnapshotNotifier
@@ -189,7 +193,17 @@ class LibrarySortedSnapshotNotifier
   @override
   LibrarySortedSnapshotState build() {
     final libraryFacade = ref.watch(libraryFacadeProvider);
-    ref.watch(preparedLibraryRevisionProvider);
+    final criterion = ref.watch(
+      settingsStateProvider.select(
+        (state) =>
+            state.value?.librarySortCriterion ?? LibrarySortCriterion.name,
+      ),
+    );
+    if (criterion == LibrarySortCriterion.playbackTime) {
+      ref.watch(preparedLibraryRevisionProvider);
+    } else {
+      ref.watch(preparedLibraryContentRevisionProvider);
+    }
     ref.watch(
       libraryStateProvider.select(
         (state) =>
@@ -201,12 +215,6 @@ class LibrarySortedSnapshotNotifier
     final nodes = prepared
         ? libraryFacade.preparedWorkNodes
         : libraryFacade.libraryCards;
-    final criterion = ref.watch(
-      settingsStateProvider.select(
-        (state) =>
-            state.value?.librarySortCriterion ?? LibrarySortCriterion.name,
-      ),
-    );
     final workNameDisplay = criterion == LibrarySortCriterion.name
         ? ref.watch(
             settingsStateProvider.select(
@@ -405,7 +413,7 @@ final libraryDetailForTargetProvider = FutureProvider.autoDispose
     .family<AudioDetail, AudioDetailTarget>((ref, target) {
       final facade = ref.read(libraryFacadeProvider);
       final canonicalTarget = facade.canonicalAudioDetailTarget(target);
-      ref.watch(preparedLibraryRevisionProvider);
+      ref.watch(preparedLibraryContentRevisionProvider);
       final prepared = facade.resolvedPreparedWork(canonicalTarget);
       if (prepared != null) {
         return prepared.detail ?? AudioDetail.empty(canonicalTarget);

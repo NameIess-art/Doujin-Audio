@@ -5,6 +5,7 @@ import 'package:doujin_audio/core/persistence/app_preferences.dart';
 import 'package:doujin_audio/core/widgets/drag_only_scrollbar.dart';
 import 'package:doujin_audio/core/widgets/page_header_inset.dart';
 import 'package:doujin_audio/core/widgets/top_page_header.dart';
+import 'package:doujin_audio/core/widgets/app_entry_ink_well.dart';
 import 'package:doujin_audio/core/widgets/app_search_suggestions.dart';
 import 'package:doujin_audio/core/widgets/app_transitions.dart';
 import 'package:doujin_audio/features/asmr/application/asmr_library_controller.dart';
@@ -391,7 +392,7 @@ void main() {
         final chip = find.byKey(chosen);
         final inkWell = find.descendant(
           of: chip,
-          matching: find.byType(InkWell),
+          matching: find.byType(AppEntryInkWell),
         );
         final inkController = Material.of(tester.element(inkWell));
         Iterable<InteractiveInkFeature> pressHighlight() =>
@@ -723,6 +724,51 @@ void main() {
       await tester.pump(const Duration(seconds: 6));
     },
   );
+
+  testWidgets(
+    'cursor selection and unrelated controller notifications do not rebuild chip list',
+    (tester) async {
+      final fixture = AppRuntimeWidgetTestFixture();
+      final controller = _TagController(createTestAsmrServices(), count: 500);
+      addTearDown(fixture.dispose);
+      addTearDown(controller.dispose);
+      await tester.pumpWidget(
+        fixture.build(
+          const MyTagManagementPage(excluded: false),
+          overrides: [
+            asmrLibraryControllerProvider.overrideWithValue(controller),
+          ],
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final sliverBefore = tester.widget<AppElementChipSliver>(
+        find.byType(AppElementChipSliver),
+      );
+      final field = tester.widget<TextField>(find.byType(TextField));
+      // Cursor/selection changes without changing the trimmed query.
+      field.controller!.value = const TextEditingValue(
+        text: '   ',
+        selection: TextSelection.collapsed(offset: 2),
+      );
+      await tester.pump();
+      expect(
+        tester.widget<AppElementChipSliver>(find.byType(AppElementChipSliver)),
+        same(sliverBefore),
+      );
+
+      // Unrelated controller notification with unchanged catalog snapshot.
+      controller.cacheCurrentTags = true;
+      controller.notifyListeners();
+      await tester.pump();
+      expect(
+        tester.widget<AppElementChipSliver>(find.byType(AppElementChipSliver)),
+        same(sliverBefore),
+      );
+
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
 }
 
 class _TagController extends AsmrLibraryController {
@@ -743,15 +789,24 @@ class _TagController extends AsmrLibraryController {
   int saveCalls = 0;
   int catalogReads = 0;
   int catalogLoads = 0;
+  bool cacheCurrentTags = false;
+  List<AsmrTag>? _cachedTags;
+  List<AsmrTagInterest>? _cachedInterests;
   @override
-  List<AsmrTagInterest> get interestTags =>
-      _state.fillInterestSlots(_state.rankedListeningInterests);
+  List<AsmrTagInterest> get interestTags {
+    if (cacheCurrentTags && _cachedInterests != null) return _cachedInterests!;
+    return _cachedInterests = _state.fillInterestSlots(
+      _state.rankedListeningInterests,
+    );
+  }
+
   @override
   Set<String> get manualInterestTagKeys => _state.manualInterests;
   @override
   List<AsmrTag> get allTags {
     catalogReads++;
-    return _state.tags.values.toList();
+    if (cacheCurrentTags && _cachedTags != null) return _cachedTags!;
+    return _cachedTags = _state.tags.values.toList();
   }
 
   @override

@@ -52,6 +52,7 @@ class _BottomDestinationInkResponseState
 
   @override
   Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
     return InkResponse(
       mouseCursor: WidgetStateMouseCursor.clickable,
       enableFeedback: false,
@@ -60,10 +61,12 @@ class _BottomDestinationInkResponseState
       // Consume long presses so they do not turn into navigation taps.
       onLongPress: () {},
       containedInkWell: true,
-      radius: 32,
+      highlightShape: BoxShape.rectangle,
+      customBorder: const StadiumBorder(),
       highlightColor: Colors.transparent,
-      hoverColor: Colors.transparent,
-      splashFactory: NoSplash.splashFactory,
+      hoverColor: appHoverTint(colors),
+      splashColor: appPressedTint(colors),
+      splashFactory: AppTapHighlightFactory.button,
       statesController: _states,
       child: AppTouchFeedback(
         enabled: true,

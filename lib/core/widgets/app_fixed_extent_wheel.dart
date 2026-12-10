@@ -26,10 +26,12 @@ class AppWheelEdgeFadeMask extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return ShaderMask(
-      blendMode: BlendMode.dstIn,
-      shaderCallback: _gradient.createShader,
-      child: child,
+    return RepaintBoundary(
+      child: ShaderMask(
+        blendMode: BlendMode.dstIn,
+        shaderCallback: _gradient.createShader,
+        child: child,
+      ),
     );
   }
 }
@@ -220,9 +222,13 @@ class _AppFixedExtentWheelState extends State<AppFixedExtentWheel> {
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
     final color = cs.onSurface;
-    final labels = List<Widget>.generate(
-      widget.itemCount,
-      (index) => GestureDetector(
+    Widget buildLabel(BuildContext context, int rawIndex) {
+      if (widget.itemCount <= 0) return const SizedBox.shrink();
+      final index = widget.looping
+          ? ((rawIndex % widget.itemCount) + widget.itemCount) %
+                widget.itemCount
+          : rawIndex;
+      return GestureDetector(
         behavior: HitTestBehavior.opaque,
         onTap: () {
           _focusNode.requestFocus();
@@ -241,8 +247,8 @@ class _AppFixedExtentWheelState extends State<AppFixedExtentWheel> {
             ),
           ),
         ),
-      ),
-    );
+      );
+    }
     return Focus(
       focusNode: _focusNode,
       onFocusChange: (focused) {
@@ -311,9 +317,10 @@ class _AppFixedExtentWheelState extends State<AppFixedExtentWheel> {
                       widget.onChanged(actualIndex);
                     }
                   },
-                  childDelegate: widget.looping
-                      ? ListWheelChildLoopingListDelegate(children: labels)
-                      : ListWheelChildListDelegate(children: labels),
+                  childDelegate: ListWheelChildBuilderDelegate(
+                    childCount: widget.looping ? null : widget.itemCount,
+                    builder: buildLabel,
+                  ),
                 ),
               ),
             ),

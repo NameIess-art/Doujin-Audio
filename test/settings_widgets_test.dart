@@ -4,6 +4,7 @@ import 'dart:typed_data';
 import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:doujin_audio/app/localization/app_language_provider.dart';
@@ -962,10 +963,16 @@ void main() {
         i18n.tr('asmr_download_thread_count'),
       );
       expect(retryTile, findsOneWidget);
-      expect(tester.widget<ListTile>(retryTile).title, isA<Text>());
+      expect(
+        find.descendant(of: retryTile, matching: find.text(i18n.tr('asmr_download_retry_count'))),
+        findsOneWidget,
+      );
       expect(tester.widget<ListTile>(retryTile).subtitle, isNull);
       expect(threadTile, findsOneWidget);
-      expect(tester.widget<ListTile>(threadTile).title, isA<Text>());
+      expect(
+        find.descendant(of: threadTile, matching: find.text(i18n.tr('asmr_download_thread_count'))),
+        findsOneWidget,
+      );
       expect(tester.widget<ListTile>(threadTile).subtitle, isNull);
       expect(find.text(i18n.tr('asmr_download_thread_count')), findsOneWidget);
 
@@ -1177,77 +1184,107 @@ void main() {
     variant: kBothPlatforms,
   );
 
-  testWidgets('ASMR folder name reorder keeps tap identity', (tester) async {
-    final settingsRepository = _DeferredFolderNameSettingsRepository();
-    final harness = AppRuntimeWidgetTestFixture(
-      providedSettingsRepository: settingsRepository,
-    );
-    addTearDown(harness.dispose);
-    await tester.pumpWidget(harness.build(const SettingsTab()));
-    await tester.pump();
+  testWidgets(
+    'ASMR folder name reorder keeps its shape and tap identity',
+    (tester) async {
+      final settingsRepository = _DeferredFolderNameSettingsRepository();
+      final harness = AppRuntimeWidgetTestFixture(
+        providedSettingsRepository: settingsRepository,
+      );
+      addTearDown(harness.dispose);
+      await tester.pumpWidget(harness.build(const SettingsTab()));
+      await tester.pump();
 
-    final i18n = harness.languageProvider;
-    final asmrCategory = find.text(i18n.tr('section_asmr_download'));
-    await tester.ensureVisible(asmrCategory);
-    await tester.tap(asmrCategory);
-    await tester.pumpAndSettle();
-    final folderNameSetting = find.text(
-      i18n.tr('asmr_download_folder_name_setting'),
-    );
-    await tester.ensureVisible(folderNameSetting);
-    await tester.pumpAndSettle();
-    await tester.tap(folderNameSetting);
-    await tester.pumpAndSettle();
+      final i18n = harness.languageProvider;
+      final asmrCategory = find.text(i18n.tr('section_asmr_download'));
+      await tester.ensureVisible(asmrCategory);
+      await tester.tap(asmrCategory);
+      await tester.pumpAndSettle();
+      final folderNameSetting = find.text(
+        i18n.tr('asmr_download_folder_name_setting'),
+      );
+      await tester.ensureVisible(folderNameSetting);
+      await tester.pumpAndSettle();
+      await tester.tap(folderNameSetting);
+      await tester.pumpAndSettle();
 
-    final workTitle = i18n.tr('asmr_download_folder_field_work_title');
-    final rjCode = i18n.tr('asmr_download_folder_field_rj_code');
+      final workTitle = i18n.tr('asmr_download_folder_field_work_title');
+      final rjCode = i18n.tr('asmr_download_folder_field_rj_code');
 
-    final workTile = find.widgetWithText(CheckboxListTile, workTitle);
-    final workHandle = find.descendant(
-      of: workTile,
-      matching: find.byType(ReorderableDragStartListener),
-    );
-    await tester.drag(workHandle, const Offset(0, 120));
-    await tester.pumpAndSettle();
-    expect(
-      tester.getTopLeft(find.widgetWithText(CheckboxListTile, rjCode)).dy,
-      lessThan(
-        tester.getTopLeft(find.widgetWithText(CheckboxListTile, workTitle)).dy,
-      ),
-      reason: 'The rendered order must update before persistence completes.',
-    );
+      final workTile = find.widgetWithText(CheckboxListTile, workTitle);
+      final workHandle = find.descendant(
+        of: workTile,
+        matching: find.byType(ReorderableDragStartListener),
+      );
+      final handleIcon = find.descendant(
+        of: workHandle,
+        matching: find.byIcon(Icons.drag_handle_rounded),
+      );
+      expect(
+        tester.getRect(workTile).right - tester.getRect(handleIcon).right,
+        greaterThanOrEqualTo(12),
+      );
+      final optionShape = tester.widget<CheckboxListTile>(workTile).shape;
+      final drag = await tester.startGesture(
+        tester.getCenter(workHandle),
+        kind: defaultTargetPlatform == TargetPlatform.windows
+            ? PointerDeviceKind.mouse
+            : PointerDeviceKind.touch,
+      );
+      await drag.moveBy(const Offset(0, 120));
+      await tester.pumpAndSettle();
 
-    await tester.tap(find.widgetWithText(CheckboxListTile, workTitle));
-    await tester.pumpAndSettle();
-    expect(
-      tester
-          .widget<CheckboxListTile>(
-            find.widgetWithText(CheckboxListTile, workTitle),
-          )
-          .value,
-      isFalse,
-    );
-    expect(
-      tester
-          .widget<CheckboxListTile>(
-            find.widgetWithText(CheckboxListTile, rjCode),
-          )
-          .value,
-      isTrue,
-    );
-    expect(settingsRepository.folderNameFieldUpdates, isEmpty);
+      final dragSurface = tester.widget<Material>(
+        find.ancestor(of: workTile, matching: find.byType(Material)).first,
+      );
+      expect(dragSurface.shape, optionShape);
+      expect(dragSurface.clipBehavior, Clip.antiAlias);
 
-    await tester.tap(
-      find.byKey(const ValueKey('asmr_download_folder_name_confirm')),
-    );
-    await tester.pump();
-    expect(settingsRepository.folderNameFieldUpdates.single, const [
-      AsmrDownloadFolderNameField.rjCode,
-    ]);
-    settingsRepository._pendingPersistence.complete();
-    await tester.pumpAndSettle();
-    await tester.pumpWidget(const SizedBox());
-  });
+      await drag.up();
+      await tester.pumpAndSettle();
+      expect(
+        tester.getTopLeft(find.widgetWithText(CheckboxListTile, rjCode)).dy,
+        lessThan(
+          tester
+              .getTopLeft(find.widgetWithText(CheckboxListTile, workTitle))
+              .dy,
+        ),
+        reason: 'The rendered order must update before persistence completes.',
+      );
+
+      await tester.tap(find.widgetWithText(CheckboxListTile, workTitle));
+      await tester.pumpAndSettle();
+      expect(
+        tester
+            .widget<CheckboxListTile>(
+              find.widgetWithText(CheckboxListTile, workTitle),
+            )
+            .value,
+        isFalse,
+      );
+      expect(
+        tester
+            .widget<CheckboxListTile>(
+              find.widgetWithText(CheckboxListTile, rjCode),
+            )
+            .value,
+        isTrue,
+      );
+      expect(settingsRepository.folderNameFieldUpdates, isEmpty);
+
+      await tester.tap(
+        find.byKey(const ValueKey('asmr_download_folder_name_confirm')),
+      );
+      await tester.pump();
+      expect(settingsRepository.folderNameFieldUpdates.single, const [
+        AsmrDownloadFolderNameField.rjCode,
+      ]);
+      settingsRepository._pendingPersistence.complete();
+      await tester.pumpAndSettle();
+      await tester.pumpWidget(const SizedBox());
+    },
+    variant: kBothPlatforms,
+  );
 
   testWidgets(
     'ASMR folder name cancellation leaves repository state unchanged',
@@ -1459,10 +1496,15 @@ void main() {
               .isNotEmpty) {
             continue;
           }
+          final title = tile.title;
+          final allowsWrap = title is OverflowBar;
+          final contentHeight = allowsWrap
+              ? tester.getSize(find.byWidget(title)).height
+              : 0.0;
           expect(
             tester.getSize(finder).height,
-            64,
-            reason: 'Settings row: ${tile.title}',
+            contentHeight > 44 ? greaterThanOrEqualTo(64) : 64,
+            reason: 'Settings row: $title',
           );
           if (tile.leading == null) continue;
           for (final icon in tester.widgetList<Icon>(
@@ -1908,8 +1950,12 @@ void main() {
       ListTile,
       i18n.tr('startup_page'),
     );
-    final startupTile = tester.widget<ListTile>(startupTileFinder);
-    final title = startupTile.title! as Text;
+    final title = tester.widget<Text>(
+      find.descendant(
+        of: startupTileFinder,
+        matching: find.text(i18n.tr('startup_page')),
+      ),
+    );
     expect(title.softWrap, isTrue);
     expect(title.overflow, TextOverflow.visible);
     expect(tester.getSize(startupTileFinder).height, greaterThan(58));
@@ -1928,32 +1974,52 @@ void main() {
     expect(optionText.textAlign, TextAlign.right);
   });
 
-  testWidgets('interface language dropdown stays compact', (tester) async {
-    await tester.binding.setSurfaceSize(const Size(320, 720));
-    addTearDown(() => tester.binding.setSurfaceSize(null));
+  for (final (width, scale, wraps) in [
+    (1280.0, 1.0, false),
+    (320.0, 1.0, false),
+    (320.0, 3.0, true),
+  ]) {
+    testWidgets(
+      'Japanese interface language option fits the available width ($width, $scale)',
+      (tester) async {
+        final size = Size(width, 800);
+        await tester.binding.setSurfaceSize(size);
+        addTearDown(() => tester.binding.setSurfaceSize(null));
+        tester.platformDispatcher.textScaleFactorTestValue = scale;
+        addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
 
-    final harness = AppRuntimeWidgetTestFixture();
-    addTearDown(harness.dispose);
-    await harness.languageProvider.setLanguage(AppLanguage.zh);
-    await tester.pumpWidget(harness.build(const SettingsTab()));
-    await tester.pumpAndSettle();
+        final harness = AppRuntimeWidgetTestFixture();
+        addTearDown(harness.dispose);
+        final i18n = harness.languageProvider;
+        await i18n.setLanguage(AppLanguage.ja);
+        await tester.pumpWidget(harness.build(const SettingsTab()));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text(i18n.tr('section_common')));
+        await tester.pumpAndSettle();
 
-    final i18n = harness.languageProvider;
-    await tester.tap(find.text(i18n.tr('section_common')));
-    await tester.pumpAndSettle();
+        final dropdown = find.byType(
+          UnifiedDropdownButton<AppLanguagePreference>,
+        );
+        final triggerBounds = tester.getRect(dropdown);
+        await tester.tap(dropdown);
+        await tester.pumpAndSettle();
 
-    final interfaceLanguageTile = find.widgetWithText(
-      ListTile,
-      i18n.tr('interface_language'),
+        final followSystem = i18n.tr('follow_system');
+        final option = find.text(followSystem);
+        final paragraph = tester.renderObject<RenderParagraph>(option);
+        final lines = paragraph
+            .getBoxesForSelection(
+              TextSelection(baseOffset: 0, extentOffset: followSystem.length),
+            )
+            .map((box) => box.top)
+            .toSet();
+        expect(lines.length, wraps ? greaterThan(1) : 1);
+        expect(tester.getRect(option).right, lessThan(triggerBounds.right));
+        expect(tester.takeException(), isNull);
+      },
+      variant: width > 320 ? kWindowsPlatform : kAndroidPlatform,
     );
-    final dropdown = find.descendant(
-      of: interfaceLanguageTile,
-      matching: find.byType(UnifiedDropdownButton<AppLanguagePreference>),
-    );
-
-    expect(dropdown, findsOneWidget);
-    expect(tester.getSize(dropdown).width, lessThanOrEqualTo(128));
-  });
+  }
 
   testWidgets(
     'settings dropdowns remain usable across locales and large text',
@@ -2678,7 +2744,7 @@ void main() {
   });
 
   testWidgets(
-    'Windows settings subpage back button avoids hover disc and dropdowns highlight on hover',
+    'Windows settings back button and dropdowns highlight on hover',
     (tester) async {
       final harness = AppRuntimeWidgetTestFixture();
       addTearDown(harness.dispose);
@@ -2698,8 +2764,14 @@ void main() {
 
       final backIconFinder = find.byIcon(Icons.arrow_back_rounded);
       final backTheme = Theme.of(tester.element(backIconFinder));
-      expect(backTheme.hoverColor, Colors.transparent);
-      expect(backTheme.highlightColor, Colors.transparent);
+      final backInk = tester.widget<InkWell>(
+        find.descendant(of: backButtonFinder, matching: find.byType(InkWell)),
+      );
+      expect(backInk.customBorder, isA<CircleBorder>());
+      expect(
+        backInk.overlayColor!.resolve({WidgetState.hovered})!.a,
+        greaterThan(0),
+      );
 
       final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
       await mouse.addPointer(location: tester.getCenter(backButtonFinder));

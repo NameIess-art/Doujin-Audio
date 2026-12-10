@@ -7,6 +7,10 @@ class _WindowsInteractionEffects extends AppInteractionEffects {
 
   @override
   bool get animateDecorativeScale => false;
+  // The offscreen snapshot can rasterize glyphs at different pixel positions
+  // from the live Skia window. Keep the live frame during appearance changes.
+  @override
+  bool get animateThemeReveal => false;
   @override
   Duration get menuEnterDuration => const Duration(milliseconds: 160);
   @override

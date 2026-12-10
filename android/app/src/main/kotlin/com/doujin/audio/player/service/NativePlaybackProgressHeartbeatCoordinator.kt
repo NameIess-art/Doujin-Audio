@@ -164,6 +164,8 @@ internal class NativePlaybackProgressHeartbeatCoordinator(
 
     fun isScreenInteractive(): Boolean = environment.isScreenInteractive()
 
+    fun isDeviceIdleMode(): Boolean = environment.isDeviceIdleMode()
+
     fun shutdown() {
         stop()
         if (!started) return

@@ -273,7 +273,7 @@ void main() {
         final restored = SqliteLibraryRepository(
           database: AppDatabase.test(migrated),
         );
-        expect(await migrated.getVersion(), 26);
+        expect(await migrated.getVersion(), AppDatabase.schemaVersion);
         expect(await restored.countWorkCards(), 0);
         expect((await restored.load(target))!.userRating, 5);
       } finally {

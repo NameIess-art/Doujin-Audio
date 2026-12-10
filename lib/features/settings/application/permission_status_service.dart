@@ -17,6 +17,7 @@ class PermissionStatusSnapshot {
   const PermissionStatusSnapshot({
     required this.backgroundRunAllowed,
     this.notificationsAllowed = true,
+    this.sleepStandbyOptimizationEnabled = false,
     required this.manageFilesAllowed,
     required this.overlayAllowed,
     required this.updateInstallsAllowed,
@@ -24,6 +25,7 @@ class PermissionStatusSnapshot {
 
   final bool backgroundRunAllowed;
   final bool notificationsAllowed;
+  final bool sleepStandbyOptimizationEnabled;
   final bool manageFilesAllowed;
   final bool overlayAllowed;
   final bool updateInstallsAllowed;
@@ -213,12 +215,14 @@ class PermissionStatusService {
     final (
       backgroundRun,
       notifications,
+      diagnostics,
       manageFiles,
       overlay,
       updateInstalls,
     ) = await (
       isGranted(PermissionCapability.backgroundRun),
       isGranted(PermissionCapability.notifications),
+      loadBackgroundRunDiagnostics().catchError((Object _, StackTrace _) => null),
       isGranted(PermissionCapability.manageFiles),
       isGranted(PermissionCapability.overlay),
       isGranted(PermissionCapability.updateInstalls),
@@ -226,6 +230,8 @@ class PermissionStatusService {
     return PermissionStatusSnapshot(
       backgroundRunAllowed: backgroundRun,
       notificationsAllowed: notifications,
+      sleepStandbyOptimizationEnabled:
+          diagnostics?.sleepStandbyOptimizationEnabled == true,
       manageFilesAllowed: manageFiles,
       overlayAllowed: overlay,
       updateInstallsAllowed: updateInstalls,

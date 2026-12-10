@@ -95,6 +95,38 @@ TooltipThemeData appTooltipTheme({
   );
 }
 
+/// Shared Material 3 switch theme that keeps selected hover/focus/pressed
+/// thumbs clearly distinct from the [ColorScheme.primary] track across
+/// [DynamicSchemeVariant.fidelity] palettes, where [ColorScheme.primaryContainer]
+/// tracks the seed color closely and can otherwise blend into the track.
+SwitchThemeData appSwitchTheme(ColorScheme scheme) => SwitchThemeData(
+  mouseCursor: WidgetStateMouseCursor.clickable,
+  thumbColor: WidgetStateProperty.resolveWith((states) {
+    if (states.contains(WidgetState.disabled) ||
+        !states.contains(WidgetState.selected)) {
+      return null;
+    }
+    if (states.contains(WidgetState.pressed) ||
+        states.contains(WidgetState.hovered) ||
+        states.contains(WidgetState.focused)) {
+      return Color.alphaBlend(
+        scheme.primary.withValues(alpha: 0.12),
+        scheme.onPrimary,
+      );
+    }
+    return scheme.onPrimary;
+  }),
+  // Switches belong to interactive option rows, which paint their own
+  // hover shape. Avoid a second circular highlight around the thumb.
+  overlayColor: WidgetStateProperty.resolveWith(
+    (states) =>
+        states.contains(WidgetState.hovered) ||
+            states.contains(WidgetState.pressed)
+        ? Colors.transparent
+        : null,
+  ),
+);
+
 class AppSpacing {
   AppSpacing._();
 

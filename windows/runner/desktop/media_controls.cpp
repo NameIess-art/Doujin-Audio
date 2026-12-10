@@ -12,6 +12,7 @@
 #include <algorithm>
 #include <cstdint>
 #include <cwchar>
+#include <functional>
 #include <iostream>
 #include <mutex>
 #include <utility>
@@ -117,10 +118,23 @@ class EndpointNotifications : public Microsoft::WRL::RuntimeClass<
     window_ = nullptr;
   }
   void PostIfPending() {
-    std::lock_guard<std::mutex> lock(mutex_);
-    if (window_ && (disconnected_ || !previous_defaults_.empty())) {
-      PostMessage(window_, kAudioEndpointChanged, 0, 0);
+    bool notify_disconnected = false;
+    bool needs_probe = false;
+    {
+      std::lock_guard<std::mutex> lock(mutex_);
+      if (!window_) return;
+      notify_disconnected = disconnected_;
+      needs_probe = !previous_defaults_.empty();
     }
+    if (notify_disconnected) {
+      PostMessage(window_, kAudioEndpointChanged, 0, 0);
+    } else if (needs_probe && on_default_changed_) {
+      on_default_changed_();
+    }
+  }
+  void SetDefaultChangedCallback(std::function<void()> callback) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    on_default_changed_ = std::move(callback);
   }
   HRESULT STDMETHODCALLTYPE OnDeviceStateChanged(LPCWSTR id,DWORD state) override {
     std::lock_guard<std::mutex> lock(mutex_);
@@ -144,31 +158,36 @@ class EndpointNotifications : public Microsoft::WRL::RuntimeClass<
   HRESULT STDMETHODCALLTYPE OnPropertyValueChanged(LPCWSTR,const PROPERTYKEY) override { return S_OK; }
   HRESULT STDMETHODCALLTYPE OnDefaultDeviceChanged(EDataFlow flow,ERole role,LPCWSTR id) override {
     if (flow == eRender && role == eMultimedia) {
-      std::lock_guard<std::mutex> lock(mutex_);
-      const ULONGLONG now = GetTickCount64();
-      PruneRecentDefaultsLocked(now);
-      const std::wstring next = id ? id : L"";
-      if (!next.empty()) EraseRecentDefaultLocked(next);
-      if (!current_.empty() && current_ != next) {
-        // A default change can arrive ahead of the loss notification. Check the
-        // old device on the window thread and remember it briefly in case its
-        // state transition arrives after that check.
-        RecordRecentDefaultLocked(current_, now);
-        previous_defaults_.push_back(std::move(current_));
-        if (window_) PostMessage(window_, kAudioEndpointChanged, 0, 0);
+      std::function<void()> probe_callback;
+      {
+        std::lock_guard<std::mutex> lock(mutex_);
+        const ULONGLONG now = GetTickCount64();
+        PruneRecentDefaultsLocked(now);
+        const std::wstring next = id ? id : L"";
+        if (!next.empty()) EraseRecentDefaultLocked(next);
+        if (!current_.empty() && current_ != next) {
+          // Probe the old device off the UI thread and remember it briefly in
+          // case its state transition arrives after the probe.
+          RecordRecentDefaultLocked(current_, now);
+          previous_defaults_.push_back(std::move(current_));
+          probe_callback = on_default_changed_;
+        }
+        current_ = next;
       }
-      current_ = next;
+      if (probe_callback) probe_callback();
     }
     return S_OK;
   }
 
-  bool TakeDisconnect(IMMDeviceEnumerator* enumerator) {
+  // Runs CoreAudio GetDevice/GetState RPCs on a background threadpool worker
+  // and posts kAudioEndpointChanged to the UI thread only if disconnected.
+  void ProbePreviousDefaults(IMMDeviceEnumerator* enumerator) {
     std::vector<std::wstring> previous_defaults;
     {
       std::lock_guard<std::mutex> lock(mutex_);
       previous_defaults.swap(previous_defaults_);
-      if (std::exchange(disconnected_, false)) return true;
     }
+    if (previous_defaults.empty() || !enumerator) return;
     std::vector<std::wstring> confirmed_disconnected;
     for (const auto& id : previous_defaults) {
       Microsoft::WRL::ComPtr<IMMDevice> device;
@@ -183,14 +202,22 @@ class EndpointNotifications : public Microsoft::WRL::RuntimeClass<
         confirmed_disconnected.push_back(id);
       }
     }
-    if (confirmed_disconnected.empty()) return false;
+    if (confirmed_disconnected.empty()) return;
+    HWND target = nullptr;
     {
       std::lock_guard<std::mutex> lock(mutex_);
       for (const auto& id : confirmed_disconnected) {
         EraseRecentDefaultLocked(id);
       }
+      disconnected_ = true;
+      target = window_;
     }
-    return true;
+    if (target) PostMessage(target, kAudioEndpointChanged, 0, 0);
+  }
+
+  bool ConsumeDisconnect() {
+    std::lock_guard<std::mutex> lock(mutex_);
+    return std::exchange(disconnected_, false);
   }
 
  private:
@@ -239,10 +266,12 @@ class EndpointNotifications : public Microsoft::WRL::RuntimeClass<
   std::mutex mutex_;
   std::vector<std::wstring> previous_defaults_;
   std::vector<RecentDefault> recent_defaults_;
+  std::function<void()> on_default_changed_;
   bool disconnected_ = false;
 };
 
-struct MediaControls::EndpointState {
+struct MediaControls::EndpointState
+    : public std::enable_shared_from_this<MediaControls::EndpointState> {
   std::mutex mutex;
   HWND window = nullptr;
   bool shutting_down = false;
@@ -257,6 +286,40 @@ struct MediaControls::EndpointState {
     if (mta_cookie) {
       CoDecrementMTAUsage(mta_cookie);
       mta_cookie = nullptr;
+    }
+  }
+
+  static void CALLBACK ProbeWorker(PTP_CALLBACK_INSTANCE instance, void* context) {
+    CallbackMayRunLong(instance);
+    const std::unique_ptr<std::shared_ptr<EndpointState>> owner(
+        static_cast<std::shared_ptr<EndpointState>*>(context));
+    const auto& state = *owner;
+    Microsoft::WRL::ComPtr<IAgileReference> agile;
+    Microsoft::WRL::ComPtr<EndpointNotifications> local_listener;
+    {
+      std::lock_guard<std::mutex> lock(state->mutex);
+      if (state->shutting_down) return;
+      agile = state->agile_endpoints;
+      local_listener = state->listener;
+    }
+    if (!agile || !local_listener) return;
+    const HRESULT com_hr = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
+    const bool should_uninit = SUCCEEDED(com_hr);
+    Microsoft::WRL::ComPtr<IMMDeviceEnumerator> endpoints;
+    if (SUCCEEDED(agile->Resolve(IID_PPV_ARGS(&endpoints))) && endpoints) {
+      local_listener->ProbePreviousDefaults(endpoints.Get());
+    }
+    endpoints.Reset();
+    agile.Reset();
+    local_listener.Reset();
+    if (should_uninit) CoUninitialize();
+  }
+
+  void ScheduleDefaultProbe() {
+    auto self = shared_from_this();
+    auto owner = std::make_unique<std::shared_ptr<EndpointState>>(std::move(self));
+    if (TrySubmitThreadpoolCallback(ProbeWorker, owner.get(), nullptr)) {
+      owner.release();
     }
   }
 
@@ -307,6 +370,12 @@ struct MediaControls::EndpointState {
       }
       listener_local = Microsoft::WRL::Make<EndpointNotifications>(target, id);
       if (!listener_local) winrt::throw_hresult(E_OUTOFMEMORY);
+      std::weak_ptr<EndpointState> weak_self = shared_from_this();
+      listener_local->SetDefaultChangedCallback([weak_self]() {
+        if (auto locked = weak_self.lock()) {
+          locked->ScheduleDefaultProbe();
+        }
+      });
       winrt::check_hresult(
           endpoints->RegisterEndpointNotificationCallback(listener_local.Get()));
     } catch (const winrt::hresult_error& e) {
@@ -410,6 +479,12 @@ MediaControls::~MediaControls() {
   for (int i = 0; i < 4; ++i) {
     if (hotkeys_[i]) UnregisterHotKey(window_, kControlId + i);
   }
+  for (auto& icon : button_icons_) {
+    if (icon) {
+      DestroyIcon(icon);
+      icon = nullptr;
+    }
+  }
   if (endpoint_state_) {
     Microsoft::WRL::ComPtr<IAgileReference> agile;
     Microsoft::WRL::ComPtr<EndpointNotifications> listener;
@@ -419,7 +494,10 @@ MediaControls::~MediaControls() {
       agile = std::move(endpoint_state_->agile_endpoints);
       listener = std::move(endpoint_state_->listener);
     }
-    if (listener) listener->InvalidateWindow();
+    if (listener) {
+      listener->SetDefaultChangedCallback(nullptr);
+      listener->InvalidateWindow();
+    }
     if (agile && listener) {
       Microsoft::WRL::ComPtr<IMMDeviceEnumerator> endpoints;
       if (SUCCEEDED(agile->Resolve(IID_PPV_ARGS(&endpoints))) && endpoints) {
@@ -442,7 +520,7 @@ void MediaControls::Clear() {
     pending_update_.reset();
     return;
   }
-  SetThumbnailCover(nullptr);
+  SetThumbnailCover(nullptr, nullptr);
   if (!active_ && !metadata_ready_ && (!controls_ || !smtc_enabled_)) return;
   active_ = false;
   has_next_ = false;
@@ -475,21 +553,15 @@ flutter::EncodableMap MediaControls::HotkeyStatus() {
   return status;
 }
 std::optional<std::string> MediaControls::HandleMessage(UINT message, WPARAM wp,
-                                                        LPARAM lp) {
+                                                        LPARAM lp, HWND content) {
   if (message == kAudioEndpointChanged) {
-    Microsoft::WRL::ComPtr<IAgileReference> agile;
     Microsoft::WRL::ComPtr<EndpointNotifications> listener;
     if (endpoint_state_) {
       std::lock_guard<std::mutex> lock(endpoint_state_->mutex);
-      agile = endpoint_state_->agile_endpoints;
       listener = endpoint_state_->listener;
     }
-    if (agile && listener) {
-      Microsoft::WRL::ComPtr<IMMDeviceEnumerator> endpoints;
-      if (SUCCEEDED(agile->Resolve(IID_PPV_ARGS(&endpoints))) && endpoints &&
-          listener->TakeDisconnect(endpoints.Get())) {
-        return "deviceDisconnected";
-      }
+    if (listener && listener->ConsumeDisconnect()) {
+      return "deviceDisconnected";
     }
     return std::string();
   }
@@ -516,7 +588,16 @@ std::optional<std::string> MediaControls::HandleMessage(UINT message, WPARAM wp,
     }
   }
   if (message == WM_DWMSENDICONICTHUMBNAIL && !thumbnail_cover_.empty()) {
-    SupplyThumbnail(HIWORD(lp), LOWORD(lp));
+    const int scale = std::min({HIWORD(lp) / 4, LOWORD(lp) / 3, kCoverWidth / 4});
+    SupplyPreviewBitmap(scale * 4, scale * 3, false);
+    return std::string();
+  }
+  if (message == WM_DWMSENDICONICLIVEPREVIEWBITMAP && !thumbnail_cover_.empty()) {
+    RECT client{};
+    // The Flutter child retains its client size when the parent is minimized.
+    if (GetClientRect(IsIconic(window_) ? content : window_, &client)) {
+      SupplyPreviewBitmap(client.right, client.bottom, true);
+    }
     return std::string();
   }
   int action = -1;
@@ -536,6 +617,15 @@ std::optional<std::string> MediaControls::HandleMessage(UINT message, WPARAM wp,
       (action == 2 && !has_next_)) return std::string();
   return kHotkeyActions[action];
 }
+HICON MediaControls::CachedButtonIcon(int button, bool playing, bool dark) {
+  const int glyph = button == 0 ? 0 : (button == 2 ? 1 : (playing ? 2 : 3));
+  const size_t slot = static_cast<size_t>((dark ? 4 : 0) + glyph);
+  if (!button_icons_[slot]) {
+    button_icons_[slot] = ButtonIcon(button, playing, dark);
+  }
+  return button_icons_[slot];
+}
+
 void MediaControls::UpdateThumbnailButtons() {
   if (!taskbar_) return;
   const bool enabled = active_;
@@ -551,7 +641,7 @@ void MediaControls::UpdateThumbnailButtons() {
   for (int i = 0; i < 3; ++i) {
     buttons[i].dwMask = THB_ICON | THB_TOOLTIP | THB_FLAGS;
     buttons[i].iId = ids[i];
-    buttons[i].hIcon = ButtonIcon(i, playing, taskbar_dark_);
+    buttons[i].hIcon = CachedButtonIcon(i, playing, taskbar_dark_);
     wcscpy_s(buttons[i].szTip, tips[i]);
     // Keep the requested glyph color even when there is no adjacent track.
     buttons[i].dwFlags = available[i] ? THBF_ENABLED : THBF_NONINTERACTIVE;
@@ -560,24 +650,34 @@ void MediaControls::UpdateThumbnailButtons() {
       ? taskbar_->ThumbBarUpdateButtons(window_, 3, buttons)
       : taskbar_->ThumbBarAddButtons(window_, 3, buttons);
   if (SUCCEEDED(result)) { thumbnail_added_ = true; thumbnail_state_ = next_state; }
-  for (const auto& button : buttons) if (button.hIcon) DestroyIcon(button.hIcon);
 }
 
-void MediaControls::SetThumbnailCover(const flutter::EncodableValue* cover) {
+void MediaControls::SetThumbnailCover(const flutter::EncodableValue* cover,
+                                      const std::string* cover_key) {
   const bool had_cover = !thumbnail_cover_.empty();
+  if (cover_key && !cover_key->empty() && had_cover &&
+      thumbnail_cover_key_ == *cover_key) {
+    return;
+  }
   const auto bytes = cover ? std::get_if<std::vector<uint8_t>>(cover) : nullptr;
   if (bytes && bytes->size() == kCoverWidth * kCoverHeight * 4) {
-    const uint64_t hash = HashBytes(bytes->data(), bytes->size());
-    if (had_cover && thumbnail_cover_hash_ == hash) return;
+    if (!cover_key || cover_key->empty()) {
+      const uint64_t hash = HashBytes(bytes->data(), bytes->size());
+      if (had_cover && thumbnail_cover_hash_ == hash) return;
+      thumbnail_cover_hash_ = hash;
+    } else {
+      thumbnail_cover_hash_.reset();
+    }
     thumbnail_cover_.resize(kCoverWidth * kCoverHeight);
     for (size_t i = 0; i < thumbnail_cover_.size(); ++i) {
       const auto pixel = bytes->data() + 4 * i;
       thumbnail_cover_[i] = 0xff000000 | (DWORD{pixel[0]} << 16) |
                             (DWORD{pixel[1]} << 8) | DWORD{pixel[2]};
     }
-    thumbnail_cover_hash_ = hash;
+    thumbnail_cover_key_ = cover_key ? *cover_key : "";
   } else {
     thumbnail_cover_hash_.reset();
+    thumbnail_cover_key_.clear();
     if (!had_cover) return;
     thumbnail_cover_.clear();
   }
@@ -591,13 +691,9 @@ void MediaControls::SetThumbnailCover(const flutter::EncodableValue* cover) {
   if (had_cover || has_cover) DwmInvalidateIconicBitmaps(window_);
 }
 
-void MediaControls::SupplyThumbnail(int max_width, int max_height) {
-  const int scale = std::min({max_width / 4, max_height / 3, kCoverWidth / 4});
-  if (scale < 1) return;
-  const int width = scale * 4;
-  const int height = scale * 3;
+void MediaControls::SupplyPreviewBitmap(int width, int height, bool live_preview) {
+  if (width <= 0 || height <= 0) return;
   const auto info = ThumbnailBitmapInfo(width, height);
-  const auto source = ThumbnailBitmapInfo(kCoverWidth, kCoverHeight);
   const auto dc = CreateCompatibleDC(nullptr);
   if (!dc) return;
   void* pixels = nullptr;
@@ -606,18 +702,40 @@ void MediaControls::SupplyThumbnail(int max_width, int max_height) {
   if (bitmap) {
     const auto previous = SelectObject(dc, bitmap);
     if (previous && previous != HGDI_ERROR) {
-      SetStretchBltMode(dc, HALFTONE);
-      SetBrushOrgEx(dc, 0, 0, nullptr);
-      const int lines = StretchDIBits(
-          dc, 0, 0, width, height, 0, 0, kCoverWidth, kCoverHeight,
-          thumbnail_cover_.data(), &source, DIB_RGB_COLORS, SRCCOPY);
-      SelectObject(dc, previous);
-      if (lines > 0) {
+      const size_t pixel_count = static_cast<size_t>(width) * height;
+      auto colors = static_cast<DWORD*>(pixels);
+      // Full-content capture includes Flutter's composited child. A minimized
+      // window can report success even though its rendered surface is gone.
+      bool painted = live_preview && !IsIconic(window_) &&
+          PrintWindow(window_, dc, PW_CLIENTONLY | PW_RENDERFULLCONTENT);
+      if (painted) {
         GdiFlush();
-        auto colors = static_cast<DWORD*>(pixels);
-        // GDI scaling can clear the high byte. DWM expects opaque pixels.
-        for (int i = 0; i < width * height; ++i) colors[i] |= 0xff000000;
-        DwmSetIconicThumbnail(window_, bitmap, 0);
+        painted = std::any_of(colors, colors + pixel_count,
+                              [](DWORD pixel) { return (pixel & 0x00ffffff) != 0; });
+      }
+      if (!painted && !thumbnail_cover_.empty()) {
+        const int scale = std::min(width / 4, height / 3);
+        const int cover_width = scale * 4;
+        const int cover_height = scale * 3;
+        if (live_preview) PatBlt(dc, 0, 0, width, height, BLACKNESS);
+        const auto source = ThumbnailBitmapInfo(kCoverWidth, kCoverHeight);
+        SetStretchBltMode(dc, HALFTONE);
+        SetBrushOrgEx(dc, 0, 0, nullptr);
+        painted = StretchDIBits(
+            dc, (width - cover_width) / 2, (height - cover_height) / 2,
+            cover_width, cover_height, 0, 0, kCoverWidth, kCoverHeight,
+            thumbnail_cover_.data(), &source, DIB_RGB_COLORS, SRCCOPY) > 0;
+      }
+      SelectObject(dc, previous);
+      if (painted) {
+        GdiFlush();
+        // DWM uses the alpha channel, which GDI capture and scaling may clear.
+        for (size_t i = 0; i < pixel_count; ++i) colors[i] |= 0xff000000;
+        if (live_preview) {
+          DwmSetIconicLivePreviewBitmap(window_, bitmap, nullptr, 0);
+        } else {
+          DwmSetIconicThumbnail(window_, bitmap, 0);
+        }
       }
     }
     DeleteObject(bitmap);
@@ -656,7 +774,11 @@ void MediaControls::Update(const flutter::EncodableMap& payload) {
     if (Text(*map,"id") == main_id) break;
   }
   if (!selected) { Clear(); return; }
-  if (const auto cover = Find(payload, "taskbarCover")) SetThumbnailCover(cover);
+  if (const auto cover = Find(payload, "taskbarCover")) {
+    const auto key_val = Find(payload, "taskbarCoverKey");
+    const auto key = key_val ? std::get_if<std::string>(key_val) : nullptr;
+    SetThumbnailCover(cover, key);
+  }
   thumbnail_playing_ = false;
   for (const auto& item : *items) {
     const auto map = std::get_if<flutter::EncodableMap>(&item);

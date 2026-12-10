@@ -213,11 +213,11 @@ final class AppLifecycleBinding implements RuntimeBinding, AppRuntimeLifecycle {
   }
 
   @override
-  Future<void> enterBackground() {
+  Future<void> enterBackground({bool keepListening = true}) {
     if (_closing) return Future<void>.value();
     _cancelResumeBackgroundSync();
     _library.setBackgroundMode(true);
-    return _runtime.enterBackground();
+    return _runtime.enterBackground(keepListening: keepListening);
   }
 
   @override
@@ -267,6 +267,7 @@ final class AppLifecycleBinding implements RuntimeBinding, AppRuntimeLifecycle {
   Future<void> _enterBackground() async {
     _cancelResumeBackgroundSync();
     _playback.setBackgroundMode(true);
+    _timer.setBackgroundMode(true);
     _keepAlive.enterBackground();
     try {
       // Android can remove a background task without draining Dart disposal.
@@ -284,6 +285,7 @@ final class AppLifecycleBinding implements RuntimeBinding, AppRuntimeLifecycle {
 
   Future<void> _resumeForeground() async {
     _playback.setBackgroundMode(false);
+    _timer.setBackgroundMode(false);
     _keepAlive.resumeForeground();
     await _playbackCommands.reconcileNativeRuntime(
       canApply: () => !_fastShutdown,

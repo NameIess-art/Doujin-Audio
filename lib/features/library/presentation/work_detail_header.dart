@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../../app/theme/app_styles.dart';
 import '../../../core/widgets/app_buttons.dart';
 import '../../../app/presentation/element_action_menu.dart';
 import '../../../core/widgets/async_cover_image.dart';
@@ -78,8 +79,14 @@ class WorkDetailHeaderDelegate extends SliverPersistentHeaderDelegate {
                   : Colors.white,
             ),
             backgroundColor: const WidgetStatePropertyAll(Colors.transparent),
-            overlayColor: const WidgetStatePropertyAll(Colors.transparent),
-            shape: const WidgetStatePropertyAll(RoundedRectangleBorder()),
+            overlayColor: WidgetStateProperty.resolveWith((states) {
+              if (states.contains(WidgetState.pressed)) return Colors.white24;
+              if (states.contains(WidgetState.hovered)) return Colors.white12;
+              return null;
+            }),
+            shape: const WidgetStatePropertyAll(
+              RoundedRectangleBorder(borderRadius: AppRadius.borderSmall),
+            ),
             textStyle: WidgetStatePropertyAll(
               DefaultTextStyle.of(context).style,
             ),

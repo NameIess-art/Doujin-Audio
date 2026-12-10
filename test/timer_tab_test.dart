@@ -567,6 +567,13 @@ void main() {
       addTearDown(() => tester.binding.setSurfaceSize(null));
       final fixture = AppRuntimeWidgetTestFixture();
       addTearDown(fixture.dispose);
+      final isWindows = defaultTargetPlatform == TargetPlatform.windows;
+      if (isWindows) {
+        fixture.timer.setTimerDraft(
+          TimerMode.manual,
+          const Duration(minutes: 15),
+        );
+      }
       await tester.pumpWidget(
         fixture.build(
           Builder(
@@ -583,7 +590,31 @@ void main() {
         ),
       );
       await tester.tap(find.text('Open timer'));
+      Offset? firstPanelOrigin;
+      if (isWindows) {
+        await tester.pump();
+        final wheel = find.byType(ListWheelScrollView).at(1);
+        final controller =
+            tester.widget<ListWheelScrollView>(wheel).controller!
+                as FixedExtentScrollController;
+        expect(controller.selectedItem, 15);
+        firstPanelOrigin = tester.getTopLeft(
+          find.byKey(const ValueKey('timer_compact_panel')),
+        );
+        await tester.pump(const Duration(milliseconds: 80));
+        expect(controller.position.pixels, 15 * 42);
+        expect(
+          tester.getTopLeft(find.byKey(const ValueKey('timer_compact_panel'))),
+          firstPanelOrigin,
+        );
+      }
       await tester.pumpAndSettle();
+      if (firstPanelOrigin != null) {
+        expect(
+          tester.getTopLeft(find.byKey(const ValueKey('timer_compact_panel'))),
+          firstPanelOrigin,
+        );
+      }
       expect(find.byType(TimerTab), findsOneWidget);
 
       final panelSurface = find

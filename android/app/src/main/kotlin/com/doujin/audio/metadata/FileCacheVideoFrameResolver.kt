@@ -181,6 +181,7 @@ internal class FileCacheVideoFrameResolver(
             val frame = decodeFrame(timestampUs, option) ?: return null
             if (!isBlankBitmap(frame)) {
                 fallbackFrame?.recycle()
+                fallbackFrame = null
                 return frame
             }
             if (fallbackFrame == null) {
@@ -191,27 +192,32 @@ internal class FileCacheVideoFrameResolver(
             return null
         }
 
-        if (durationMs > 3000L) {
-            val timestampsUs = longArrayOf(
-                durationMs * 300L,
-                durationMs * 500L,
-                durationMs * 700L,
-                durationMs * 150L
-            )
-            // Use keyframe seeks first to avoid decoding full GOPs on long videos.
-            for (timestampUs in timestampsUs) {
+        try {
+            if (durationMs > 3000L) {
+                val timestampsUs = longArrayOf(
+                    durationMs * 300L,
+                    durationMs * 500L,
+                    durationMs * 700L,
+                    durationMs * 150L
+                )
+                // Use keyframe seeks first to avoid decoding full GOPs on long videos.
+                for (timestampUs in timestampsUs) {
+                    tryCandidate(timestampUs, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)?.let { return it }
+                }
+            }
+
+            val fallbackTimestampsUs = longArrayOf(1_000_000L, 0L)
+            for (timestampUs in fallbackTimestampsUs) {
                 tryCandidate(timestampUs, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)?.let { return it }
             }
+            for (timestampUs in fallbackTimestampsUs) {
+                tryCandidate(timestampUs, MediaMetadataRetriever.OPTION_CLOSEST)?.let { return it }
+            }
+            return fallbackFrame
+        } catch (error: Throwable) {
+            fallbackFrame?.recycle()
+            throw error
         }
-
-        val fallbackTimestampsUs = longArrayOf(1_000_000L, 0L)
-        for (timestampUs in fallbackTimestampsUs) {
-            tryCandidate(timestampUs, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)?.let { return it }
-        }
-        for (timestampUs in fallbackTimestampsUs) {
-            tryCandidate(timestampUs, MediaMetadataRetriever.OPTION_CLOSEST)?.let { return it }
-        }
-        return fallbackFrame
     }
 
     private fun frameAtTime(
@@ -239,17 +245,19 @@ internal class FileCacheVideoFrameResolver(
 
         val stepX = (width / 10).coerceAtLeast(1)
         val stepY = (height / 10).coerceAtLeast(1)
+        val rowPixels = IntArray(width)
         var darkPixels = 0
         var lightPixels = 0
         var totalSamples = 0
 
         for (y in 0 until height step stepY) {
+            bitmap.getPixels(rowPixels, 0, width, 0, y, width, 1)
             for (x in 0 until width step stepX) {
-                val pixel = bitmap.getPixel(x, y)
+                val pixel = rowPixels[x]
                 val red = (pixel shr 16) and 0xFF
                 val green = (pixel shr 8) and 0xFF
                 val blue = pixel and 0xFF
-                val luminance = (0.299 * red + 0.587 * green + 0.114 * blue).toInt()
+                val luminance = (77 * red + 150 * green + 29 * blue) shr 8
                 if (luminance < 20) darkPixels++
                 if (luminance > 235) lightPixels++
                 totalSamples++

@@ -61,6 +61,14 @@ class SqliteCrossPlatformSyncRepository implements CrossPlatformSyncRepository {
   );
 
   @override
+  Future<void> saveRemoteTrackProgressBatch(
+    Iterable<
+      ({String workKey, String relativePath, int positionMs, int playedAtMs})
+    >
+    entries,
+  ) => _database.saveRemoteTrackProgressBatch(entries);
+
+  @override
   Future<Map<String, String?>> loadInterestSettings(Iterable<String> keys) =>
       _database.loadSyncInterestSettings(keys);
 

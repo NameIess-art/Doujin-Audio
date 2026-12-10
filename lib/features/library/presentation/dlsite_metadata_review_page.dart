@@ -399,9 +399,16 @@ class _DlsiteMetadataReviewPageState
   ) async {
     try {
       final library = ref.read(libraryFacadeProvider);
-      await library.calculateMissingLibraryDuration(target.targetPath);
-      if (!mounted ||
-          generation != _durationCalculationGeneration ||
+      final route = readAppRoute(context);
+      bool shouldCancel() =>
+          !mounted ||
+          route?.isActive == false ||
+          generation != _durationCalculationGeneration;
+      await library.calculateMissingLibraryDuration(
+        target.targetPath,
+        shouldCancel: shouldCancel,
+      );
+      if (shouldCancel() ||
           (_editingDetail ?? widget.detail).target != target ||
           _saving ||
           _durationEdited ||

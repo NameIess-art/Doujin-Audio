@@ -695,108 +695,98 @@ class _LibrarySearchPageState extends ConsumerState<LibrarySearchPage> {
   }) => CustomScrollView(
     key: key,
     controller: _suggestionsScrollController,
-    physics: const ClampingScrollPhysics(),
     slivers: [
-      SliverPadding(
-        padding: EdgeInsets.only(
-          top: topInset,
-          bottom: AppSearchPageScaffold.contentBottomInset(context),
+      SliverToBoxAdapter(child: SizedBox(height: topInset)),
+      SliverToBoxAdapter(
+        child: ValueListenableBuilder<String>(
+          valueListenable: _draftQuery,
+          builder: (context, draft, _) => AppSearchElementTabs(
+            draft: draft,
+            matchAll: _matchAll,
+            onSelected: (value) {
+              setState(() => _matchAll = value);
+              _syncSuggestionSelection(allowDuringComposing: true);
+            },
+            translate: i18n.tr,
+            filters: _filters,
+            onFiltersChanged: (value) => setState(() => _filters = value),
+          ),
         ),
-        sliver: SliverMainAxisGroup(
-          slivers: [
-            SliverToBoxAdapter(
-              child: ValueListenableBuilder<String>(
-                valueListenable: _draftQuery,
-                builder: (context, draft, _) => AppSearchElementTabs(
-                  draft: draft,
-                  matchAll: _matchAll,
-                  onSelected: (value) {
-                    setState(() => _matchAll = value);
-                    _syncSuggestionSelection(allowDuringComposing: true);
-                  },
-                  translate: i18n.tr,
-                  filters: _filters,
-                  onFiltersChanged: (value) => setState(() => _filters = value),
+      ),
+      ValueListenableBuilder<_LibrarySuggestionSelection>(
+        valueListenable: _suggestionSelection,
+        builder: (context, selection, _) {
+          final selectedLowerSet = selection.selectedLowerTerms;
+          final canonicalDraft = selection.canonicalDraft;
+          bool isSelected(String element) =>
+              selectedLowerSet.isNotEmpty &&
+              selectedLowerSet.contains(element.toLowerCase());
+
+          AppSearchSuggestionSection section(
+            String key,
+            String title,
+            List<String> items,
+            String emptyText, {
+            bool metadata = false,
+            bool isHistory = false,
+            VoidCallback? onClear,
+          }) => AppSearchSuggestionSection(
+            key: ValueKey(key),
+            title: title,
+            items: items,
+            isSelected: isHistory
+                ? (item) => item == canonicalDraft
+                : isSelected,
+            onToggle: isHistory ? _onSubmitted : _toggleTerm,
+            buildItemMenu: isHistory
+                ? (item) =>
+                      buildSearchHistoryMenu(context, item, online: false)
+                : null,
+            emptyText: emptyText,
+            expandLabel: i18n.tr('expand'),
+            collapseLabel: i18n.tr('collapse'),
+            onClear: onClear,
+            clearLabel: i18n.tr('clear'),
+            isLoading: metadata && isLoading,
+            errorText: metadata && failed
+                ? i18n.tr('operation_failed_retry')
+                : null,
+            retryLabel: i18n.tr('retry'),
+            onRetry: metadata && failed ? onRetry : null,
+          );
+
+          return SliverMainAxisGroup(
+            slivers: [
+              section(
+                'library_search_history',
+                i18n.tr('search_history'),
+                history,
+                i18n.tr('search_history_empty'),
+                isHistory: true,
+                onClear: () => unawaited(
+                  clearSearchHistoryWithFeedback(context, online: false),
                 ),
               ),
-            ),
-            ValueListenableBuilder<_LibrarySuggestionSelection>(
-              valueListenable: _suggestionSelection,
-              builder: (context, selection, _) {
-                final selectedLowerSet = selection.selectedLowerTerms;
-                final canonicalDraft = selection.canonicalDraft;
-                bool isSelected(String element) =>
-                    selectedLowerSet.isNotEmpty &&
-                    selectedLowerSet.contains(element.toLowerCase());
-
-                AppSearchSuggestionSection section(
-                  String key,
-                  String title,
-                  List<String> items,
-                  String emptyText, {
-                  bool metadata = false,
-                  bool isHistory = false,
-                  VoidCallback? onClear,
-                }) => AppSearchSuggestionSection(
-                  key: ValueKey(key),
-                  title: title,
-                  items: items,
-                  isSelected: isHistory
-                      ? (item) => item == canonicalDraft
-                      : isSelected,
-                  onToggle: isHistory ? _onSubmitted : _toggleTerm,
-                  buildItemMenu: isHistory
-                      ? (item) => buildSearchHistoryMenu(
-                          context,
-                          item,
-                          online: false,
-                        )
-                      : null,
-                  emptyText: emptyText,
-                  expandLabel: i18n.tr('expand'),
-                  collapseLabel: i18n.tr('collapse'),
-                  onClear: onClear,
-                  clearLabel: i18n.tr('clear'),
-                  isLoading: metadata && isLoading,
-                  errorText: metadata && failed
-                      ? i18n.tr('operation_failed_retry')
-                      : null,
-                  retryLabel: i18n.tr('retry'),
-                  onRetry: metadata && failed ? onRetry : null,
-                );
-
-                return SliverMainAxisGroup(
-                  slivers: [
-                    section(
-                      'library_search_history',
-                      i18n.tr('search_history'),
-                      history,
-                      i18n.tr('search_history_empty'),
-                      isHistory: true,
-                      onClear: () => unawaited(
-                        clearSearchHistoryWithFeedback(context, online: false),
-                      ),
-                    ),
-                    section(
-                      'library_search_voices',
-                      i18n.tr('library_category_voice_actors'),
-                      voiceTerms,
-                      i18n.tr('library_category_no_voice_actors'),
-                      metadata: true,
-                    ),
-                    section(
-                      'library_search_tags',
-                      i18n.tr('library_category_tags'),
-                      tagTerms,
-                      i18n.tr('library_category_no_tags'),
-                      metadata: true,
-                    ),
-                  ],
-                );
-              },
-            ),
-          ],
-        ),
+              section(
+                'library_search_voices',
+                i18n.tr('library_category_voice_actors'),
+                voiceTerms,
+                i18n.tr('library_category_no_voice_actors'),
+                metadata: true,
+              ),
+              section(
+                'library_search_tags',
+                i18n.tr('library_category_tags'),
+                tagTerms,
+                i18n.tr('library_category_no_tags'),
+                metadata: true,
+              ),
+            ],
+          );
+        },
+      ),
+      SliverToBoxAdapter(
+        child: SizedBox(height: AppSearchPageScaffold.contentBottomInset(context)),
       ),
     ],
   );

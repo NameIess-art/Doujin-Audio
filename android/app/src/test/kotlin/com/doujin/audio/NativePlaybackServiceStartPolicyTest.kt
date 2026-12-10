@@ -230,7 +230,8 @@ class NativePlaybackServiceStartPolicyTest {
     fun `authenticated notification transport commands are accepted and forged ones rejected`() {
         for (command in listOf(
             NATIVE_PLAYBACK_TRANSPORT_PREVIOUS,
-            NATIVE_PLAYBACK_TRANSPORT_PLAY_PAUSE,
+            NATIVE_PLAYBACK_TRANSPORT_PLAY,
+            NATIVE_PLAYBACK_TRANSPORT_PAUSE,
             NATIVE_PLAYBACK_TRANSPORT_NEXT,
             NATIVE_PLAYBACK_TRANSPORT_DISMISS
         )) {
@@ -256,7 +257,7 @@ class NativePlaybackServiceStartPolicyTest {
             expectedToken = expectedToken,
             bootstrapExtraPresent = false,
             bootstrapExtra = null,
-            transportCommand = NATIVE_PLAYBACK_TRANSPORT_PLAY_PAUSE
+            transportCommand = NATIVE_PLAYBACK_TRANSPORT_PLAY
         )
         val invalidCommand = evaluateNativePlaybackStart(
             intentPresent = true,

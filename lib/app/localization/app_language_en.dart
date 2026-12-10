@@ -670,6 +670,8 @@ const Map<String, String> appLanguageEn = {
       'Could not open settings. Adjust this app in system app settings.',
   'permission_background_description':
       'Helps prevent screen-off playback restrictions on some devices.',
+  'permission_sleep_standby_warning':
+      'Sleep standby optimization is enabled on this device and may pause screen-off audio after 10–30 minutes. Allow high background power usage for this app and turn off Sleep standby optimization in system Battery settings.',
   'permission_manage_files_description':
       'Only for advanced filesystem scans. Prefer the system folder picker.',
   'permission_overlay_description': 'Only for subtitles over other apps.',

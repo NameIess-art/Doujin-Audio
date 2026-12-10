@@ -56,6 +56,11 @@ typedef RemotePlaybackProgressWriter =
       required Duration position,
       required DateTime playedAt,
     });
+typedef RemotePlaybackProgressBatchWriter =
+    Future<void> Function(
+      Iterable<({MusicTrack track, Duration position, DateTime playedAt})>
+      entries,
+    );
 
 /// Owns playback sessions and the platform playback runtime.
 final class PlaybackFacade implements PlaybackSessionLauncher {
@@ -105,6 +110,7 @@ final class PlaybackFacade implements PlaybackSessionLauncher {
       _waitForStartupLibraryTracks?.call();
   PlaybackHistoryUpdater? _updatePlaybackHistory;
   RemotePlaybackProgressWriter? _saveRemoteTrackProgress;
+  RemotePlaybackProgressBatchWriter? _saveRemoteTrackProgressBatch;
   void Function(String? sessionId)? _onPersistenceFocusChanged;
   Future<void> Function(PlaybackSession session)? _synchronizePausedRecovery;
   void Function(PlaybackSession session)? _onSessionRegistered;
@@ -397,6 +403,7 @@ final class PlaybackFacade implements PlaybackSessionLauncher {
     _restoreRuntime = null;
     _updatePlaybackHistory = null;
     _saveRemoteTrackProgress = null;
+    _saveRemoteTrackProgressBatch = null;
     _onPersistenceFocusChanged = null;
     _synchronizePausedRecovery = null;
     _onSessionRegistered = null;

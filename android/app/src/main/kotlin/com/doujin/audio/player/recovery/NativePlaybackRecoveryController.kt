@@ -48,6 +48,7 @@ internal interface NativePlaybackRecoveryHost {
 
 internal interface NativePlaybackRecoveryEnvironment {
     fun elapsedRealtimeMs(): Long
+    fun uptimeMs(): Long = elapsedRealtimeMs()
     fun postDelayed(runnable: Runnable, delayMs: Long)
     fun remove(runnable: Runnable)
     fun startListening(onTrigger: (String) -> Unit)
@@ -165,6 +166,8 @@ internal class AndroidNativePlaybackRecoveryEnvironment(
     private var networkCallback: ConnectivityManager.NetworkCallback? = null
 
     override fun elapsedRealtimeMs(): Long = SystemClock.elapsedRealtime()
+
+    override fun uptimeMs(): Long = SystemClock.uptimeMillis()
 
     override fun postDelayed(runnable: Runnable, delayMs: Long) {
         handler.postDelayed(runnable, delayMs)
@@ -401,6 +404,9 @@ internal class NativePlaybackRecoveryController(
         triggering = true
         try {
             val networkChanged = reason == "network_available"
+            val immediateWakeRetry = networkChanged ||
+                reason == "screen_on" ||
+                reason == "device_idle_exited"
             val sessionIds = if (networkChanged) {
                 intended.filter { isNativePlaybackNetworkUri(host.session(it)?.uri) }
             } else {
@@ -408,7 +414,7 @@ internal class NativePlaybackRecoveryController(
             }
             if (networkChanged && sessionIds.isNotEmpty()) host.onNetworkRecoveryTriggered()
             sessionIds.forEach { sessionId ->
-                if (sessionId in intended) checkPlaybackHealth(sessionId, reason, networkChanged)
+                if (sessionId in intended) checkPlaybackHealth(sessionId, reason, immediateWakeRetry)
             }
         } finally {
             triggering = false
@@ -439,6 +445,28 @@ internal class NativePlaybackRecoveryController(
         )
     }
 
+    /**
+     * True only when an intended session needs a service-level WakeLock bridge
+     * because ExoPlayer does not currently hold its own WakeLock/WifiLock
+     * (STATE_IDLE, pending error recovery, unexpected pause, or detached player).
+     */
+    fun needsBridgeWakeLock(): Boolean = intended.any { sessionId ->
+        val session = host.session(sessionId) ?: return@any false
+        val player = session.playerOrNull() ?: return@any true
+        val hasRecoverableError = sessionId in recoveries
+        val playerHoldsOwnLock = !hasRecoverableError &&
+            player.playerError == null &&
+            player.playWhenReady &&
+            (player.playbackState == Player.STATE_READY ||
+                player.playbackState == Player.STATE_BUFFERING)
+        !playerHoldsOwnLock &&
+            shouldKeepAliveForIntendedPlayback(
+                playbackState = player.playbackState,
+                hasPlayerError = player.playerError != null,
+                hasRecoverablePlaybackError = hasRecoverableError
+            )
+    }
+
     private fun scheduleRetry(
         sessionId: String,
         recovery: Recovery,
@@ -451,7 +479,9 @@ internal class NativePlaybackRecoveryController(
             recovery.startedAtMs = null
             healthCheckIntervalMs
         } else {
-            val nowMs = environment.elapsedRealtimeMs()
+            // Track the active recovery budget in uptime so CPU deep sleep
+            // (where Handler timers also freeze) does not expire retries on wake.
+            val nowMs = environment.uptimeMs()
             val startedAt = recovery.startedAtMs ?: nowMs.also { recovery.startedAtMs = it }
             val remainingMs = maxRecoveryDurationMs - (nowMs - startedAt)
             if (remainingMs <= 0L) {
@@ -509,7 +539,7 @@ internal class NativePlaybackRecoveryController(
             confirmRecovery(sessionId, reason)
             return
         }
-        val nowMs = environment.elapsedRealtimeMs()
+        val nowMs = environment.uptimeMs()
         val startedAt = recovery.startedAtMs ?: nowMs.also { recovery.startedAtMs = it }
         val remainingMs = maxRecoveryDurationMs - (nowMs - startedAt)
         if (remainingMs <= 0L) {
@@ -571,11 +601,14 @@ internal class NativePlaybackRecoveryController(
                 scheduleRetry(sessionId, recovery)
                 return
             }
-            if (environment.elapsedRealtimeMs() - startedAt >= maxRecoveryDurationMs) {
+            if (environment.uptimeMs() - startedAt >= maxRecoveryDurationMs) {
                 timeOut(sessionId)
                 return
             }
             try {
+                if (isNativePlaybackNetworkUri(session.uri)) {
+                    host.onNetworkRecoveryTriggered()
+                }
                 val preparedQueue = prepared?.getOrThrow()
                 val rebuildPlayer = recovery.rebuildPlayer || recovery.attempt >= 2
                 recovery.rebuildPlayer = false
@@ -629,7 +662,7 @@ internal class NativePlaybackRecoveryController(
         }
     }
 
-    private fun checkPlaybackHealth(sessionId: String, trigger: String, networkChanged: Boolean) {
+    private fun checkPlaybackHealth(sessionId: String, trigger: String, immediateWakeRetry: Boolean) {
         val sample = captureHealth(sessionId)
         if (sample?.playbackState == Player.STATE_ENDED) {
             clear(sessionId)
@@ -646,18 +679,16 @@ internal class NativePlaybackRecoveryController(
                 clearRecovery(sessionId)
                 return
             }
-            // Handler timers use uptime. A power callback can run before an
-            // overdue timer after suspend, so enforce the elapsed-time limit.
             val startedAt = recovery.startedAtMs
             if (startedAt != null &&
-                environment.elapsedRealtimeMs() - startedAt >= maxRecoveryDurationMs
+                environment.uptimeMs() - startedAt >= maxRecoveryDurationMs
             ) {
                 timeOut(sessionId)
                 return
             }
-            // Failed loads can retry early on the new route. Media3 can
-            // continue a healthy or still-buffering stream on its own.
-            if (networkChanged && (sample == null || sample.hasPlayerError ||
+            // Failed loads can retry early on network, screen-on, or Doze-exit wakes.
+            // Media3 can continue a healthy or still-buffering stream on its own.
+            if (immediateWakeRetry && (sample == null || sample.hasPlayerError ||
                     sample.playbackState == Player.STATE_IDLE)
             ) {
                 retry(sessionId, recovery, trigger)
@@ -729,6 +760,7 @@ internal class NativePlaybackRecoveryController(
     private fun confirmRecovery(sessionId: String, trigger: String) {
         host.logInfo("playback_recovered sessionId=$sessionId trigger=$trigger")
         clearRecovery(sessionId)
+        host.syncForeground()
     }
 
     private fun clearRecovery(sessionId: String) {

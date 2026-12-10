@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:isolate';
 
 import '../../../core/logging/app_log_service.dart';
 import '../../../core/media/audio_detail.dart';
@@ -44,13 +45,16 @@ final class LibraryWorkIndexCoordinator {
   final String Function(LibraryNode work, AudioDetail detail) inputFingerprint;
   final LibraryNode Function(LibraryNode)? currentWork;
   final _changes = StreamController<int>.broadcast();
+  final _contentChanges = StreamController<int>.broadcast();
   Map<String, LibraryWorkRecord> _headers = {};
   List<LibraryWorkRecord> _headerList = const [];
   Future<void>? _tail;
+  Future<void>? _artifactValidation;
   Timer? _scheduled;
   final Set<String> _changedDetails = {};
   int _epoch = 0;
   int revision = 0;
+  int contentRevision = 0;
   bool initialized = false;
   bool usable = true;
   bool _disposed = false;
@@ -59,6 +63,7 @@ final class LibraryWorkIndexCoordinator {
   final _missingArtifacts = <String>{};
 
   Stream<int> get changes => _changes.stream;
+  Stream<int> get contentChanges => _contentChanges.stream;
   List<LibraryWorkRecord> get headers => _headerList;
   LibraryWorkRecord? resolved(AudioDetailTarget target) =>
       _headers[_key(target)];
@@ -73,21 +78,36 @@ final class LibraryWorkIndexCoordinator {
     _headers = {for (final row in rows) _key(row.target): row};
     initialized = true;
     _publish();
-    // Validate generated files once during startup, never from card builds.
-    final artifacts = await store.loadWorkArtifactPaths();
-    final owners = artifacts.entries.toList(growable: false);
-    for (var start = 0; start < owners.length; start += 32) {
-      await Future.wait(
-        owners.skip(start).take(32).map((owner) async {
-          for (final artifact in owner.value) {
-            if (!await File(artifact).exists()) {
-              _missingArtifacts.add(_key(owner.key));
-              break;
-            }
-          }
-        }),
-      );
+    // Validate generated files in the background after startup cards are live,
+    // so restore() never stalls first render or parallel catalog loading.
+    late final Future<void> validation;
+    validation = _validateRestoredArtifacts(epoch).whenComplete(() {
+      if (identical(_artifactValidation, validation)) {
+        _artifactValidation = null;
+      }
+    });
+    _artifactValidation = validation;
+    unawaited(validation);
+  }
+
+  Future<void> _validateRestoredArtifacts(int epoch) async {
+    try {
+      final artifacts = await store.loadWorkArtifactPaths();
+      if (_disposed || epoch != _epoch || artifacts.isEmpty) return;
+      final byKey = <String, List<String>>{
+        for (final entry in artifacts.entries) _key(entry.key): entry.value,
+      };
+      final missing = IOOverrides.current == null
+          ? await Isolate.run(() => _findMissingArtifactOwnersSync(byKey))
+          : await _findMissingArtifactOwnersAsync(byKey);
       if (_disposed || epoch != _epoch) return;
+      _missingArtifacts.addAll(missing);
+    } catch (error, stackTrace) {
+      AppLogService.warning(
+        'library_work_artifact_validation_failed',
+        error: error,
+        stackTrace: stackTrace,
+      );
     }
   }
 
@@ -142,7 +162,7 @@ final class LibraryWorkIndexCoordinator {
       lastPlayedAtMs: playedAt,
       firstTrack: target.isLibraryRootFolder ? null : track,
     );
-    _publish();
+    _publish(contentChanged: false);
   }
 
   Future<void> refresh({
@@ -232,6 +252,10 @@ final class LibraryWorkIndexCoordinator {
     bool current() =>
         !_disposed && epoch == _epoch && (isActive?.call() ?? true);
     if (!current()) throw const AudioDetailOperationCancelled();
+    if (_artifactValidation case final pendingValidation?) {
+      await pendingValidation;
+      if (!current()) throw const AudioDetailOperationCancelled();
+    }
     if (!refreshFiles &&
         refreshTarget == null &&
         usable &&
@@ -282,41 +306,56 @@ final class LibraryWorkIndexCoordinator {
       for (var i = 0; i < candidates.length; i++)
         candidates[i]: loaded[i].detail,
     };
+    final next = Map<String, LibraryWorkRecord>.of(_headers);
+    final dirtyCandidates = <({int index, LibraryNode work})>[];
+    var completed = 0;
+    for (final i in candidates) {
+      final target = targets[i];
+      final key = _key(target);
+      final previousHeader = _headers[key];
+      final detail = detailsByIndex[i]!;
+      final work = currentWork?.call(cards[i]) ?? cards[i];
+      final refreshThisWork = refreshFiles || key == refreshKey;
+      if (!refreshThisWork &&
+          previousHeader?.preparationVersion == 1 &&
+          !_missingArtifacts.contains(key) &&
+          previousHeader!.sourceFingerprint == inputFingerprint(work, detail)) {
+        next[key] = previousHeader.copyWith(detail: detail);
+        progress(cards[i].name, ++completed, candidates.length);
+        continue;
+      }
+      dirtyCandidates.add((index: i, work: work));
+    }
     final previousByKey = <String, LibraryWorkRecord>{};
-    if (refreshFiles || candidates.length > 16) {
+    if ((refreshFiles && dirtyCandidates.isNotEmpty) ||
+        dirtyCandidates.length > 16) {
       for (final record in await store.loadWorkIndexes()) {
         previousByKey[_key(record.target)] = record;
       }
-    }
-    final next = Map<String, LibraryWorkRecord>.of(_headers);
-    final writes = <LibraryWorkRecord>[];
-    final failures = <({Object error, StackTrace stack})>[];
-    var completed = 0;
-    final concurrency = Platform.isWindows ? 4 : 2;
-    for (var start = 0; start < candidates.length; start += concurrency) {
       if (!current() || sourceRevision != catalogRevision()) {
         throw const AudioDetailOperationCancelled();
       }
-      final end = (start + concurrency).clamp(0, candidates.length);
+    }
+    final writes = <LibraryWorkRecord>[];
+    final failures = <({Object error, StackTrace stack})>[];
+    final concurrency = Platform.isWindows ? 4 : 2;
+    for (var start = 0; start < dirtyCandidates.length; start += concurrency) {
+      if (!current() || sourceRevision != catalogRevision()) {
+        throw const AudioDetailOperationCancelled();
+      }
+      final end = (start + concurrency).clamp(0, dirtyCandidates.length);
       await Future.wait([
         for (var j = start; j < end; j++)
           () async {
-            final i = candidates[j];
+            final item = dirtyCandidates[j];
+            final i = item.index;
             final target = targets[i];
             final key = _key(target);
             final previousHeader = _headers[key];
             final detail = detailsByIndex[i]!;
-            final work = currentWork?.call(cards[i]) ?? cards[i];
+            final work = item.work;
             final refreshThisWork = refreshFiles || key == refreshKey;
             try {
-              if (!refreshThisWork &&
-                  previousHeader?.preparationVersion == 1 &&
-                  !_missingArtifacts.contains(key) &&
-                  previousHeader!.sourceFingerprint ==
-                      inputFingerprint(work, detail)) {
-                next[key] = previousHeader.copyWith(detail: detail);
-                return;
-              }
               final previous = previousHeader == null
                   ? null
                   : previousByKey[key] ?? await store.loadWorkIndex(target);
@@ -421,15 +460,19 @@ final class LibraryWorkIndexCoordinator {
     _publish();
   }
 
-  void _publish() {
+  void _publish({bool contentChanged = true}) {
     _headerList = List.unmodifiable(_headers.values);
     _changes.add(++revision);
+    if (contentChanged) {
+      _contentChanges.add(++contentRevision);
+    }
   }
 
   Future<void> dispose() async {
     _disposed = true;
     await reset();
     await _changes.close();
+    await _contentChanges.close();
   }
 
   static AudioDetailTarget targetFor(LibraryNode node) => node is TrackNode
@@ -438,4 +481,41 @@ final class LibraryWorkIndexCoordinator {
 
   static LibraryWorkRecord _withoutEntries(LibraryWorkRecord value) =>
       value.copyWith(entries: const []);
+}
+
+List<String> _findMissingArtifactOwnersSync(
+  Map<String, List<String>> artifactsByOwnerKey,
+) {
+  final missing = <String>[];
+  for (final entry in artifactsByOwnerKey.entries) {
+    for (final artifact in entry.value) {
+      if (!File(artifact).existsSync()) {
+        missing.add(entry.key);
+        break;
+      }
+    }
+  }
+  return missing;
+}
+
+Future<List<String>> _findMissingArtifactOwnersAsync(
+  Map<String, List<String>> artifactsByOwnerKey,
+) async {
+  final missing = <String>[];
+  final owners = artifactsByOwnerKey.entries.toList(growable: false);
+  for (var start = 0; start < owners.length; start += 32) {
+    final end = start + 32 < owners.length ? start + 32 : owners.length;
+    await Future.wait([
+      for (var i = start; i < end; i++)
+        () async {
+          for (final artifact in owners[i].value) {
+            if (!await File(artifact).exists()) {
+              missing.add(owners[i].key);
+              break;
+            }
+          }
+        }(),
+    ]);
+  }
+  return missing;
 }

@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:ui';
+import 'package:flutter/foundation.dart' show mapEquals;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/immutable_collections.dart';
 import '../../core/persistence/persisted_state_reloader.dart';
@@ -78,6 +79,38 @@ class SubtitleSettingsState implements SubtitleWindowVisualStyle {
       appearanceSaveFailed: appearanceSaveFailed ?? this.appearanceSaveFailed,
     );
   }
+
+  @override
+  bool operator ==(Object other) {
+    return identical(this, other) ||
+        (other is SubtitleSettingsState &&
+            mapEquals(other.showSubtitlesMap, showSubtitlesMap) &&
+            mapEquals(other.globalSubtitlesMap, globalSubtitlesMap) &&
+            other.fontFamily == fontFamily &&
+            other.fontColor == fontColor &&
+            other.backgroundOpacity == backgroundOpacity &&
+            other.backgroundColor == backgroundColor &&
+            other.borderDepth == borderDepth &&
+            other.fontSize == fontSize &&
+            other.appearanceSaveFailed == appearanceSaveFailed);
+  }
+
+  @override
+  int get hashCode => Object.hash(
+    Object.hashAllUnordered(
+      showSubtitlesMap.entries.map((e) => Object.hash(e.key, e.value)),
+    ),
+    Object.hashAllUnordered(
+      globalSubtitlesMap.entries.map((e) => Object.hash(e.key, e.value)),
+    ),
+    fontFamily,
+    fontColor,
+    backgroundOpacity,
+    backgroundColor,
+    borderDepth,
+    fontSize,
+    appearanceSaveFailed,
+  );
 }
 
 class SubtitleSettingsNotifier extends Notifier<SubtitleSettingsState>
@@ -145,67 +178,101 @@ class SubtitleSettingsNotifier extends Notifier<SubtitleSettingsState>
     final targetRevision = revision ?? _loadRevision;
     final loaded = await _loadState();
     if (_disposed || targetRevision != _loadRevision) return;
+    if (state == loaded) return;
     state = loaded;
   }
 
-  Future<SubtitleSettingsState> _loadPersistedState() async {
-    final showList =
-        await AppPreferences.getStringList('subtitle_show_map') ?? [];
+  static SubtitleSettingsState _decodePersistedState({
+    required List<String> showList,
+    required List<String> globalList,
+    required String? opacityStr,
+    required String? fontFamily,
+    required String? fontColorStr,
+    required String? bgColorStr,
+    required String? borderDepthStr,
+    required String? fontSizeStr,
+  }) {
     final Map<String, bool> showMap = {};
     for (var s in showList) {
       final parts = s.split('|');
       if (parts.length == 2) showMap[parts[0]] = parts[1] == 'true';
     }
-
-    final globalList =
-        await AppPreferences.getStringList('subtitle_global_map') ?? [];
     final Map<String, bool> globalMap = {};
     for (var s in globalList) {
       final parts = s.split('|');
       if (parts.length == 2) globalMap[parts[0]] = parts[1] == 'true';
     }
-
-    final opacityStr = await AppPreferences.getString(
-      'subtitle_background_opacity',
-    );
     final backgroundOpacity = double.tryParse(opacityStr ?? '') ?? 0.2;
-
-    final fontFamily =
-        await AppPreferences.getString('subtitle_font_family') ?? '';
-
     Color? fontColor;
-    final fontColorStr = await AppPreferences.getString('subtitle_font_color');
     if (fontColorStr != null && fontColorStr.isNotEmpty) {
       final c = int.tryParse(fontColorStr, radix: 16);
       if (c != null) fontColor = Color(c);
     }
-
     Color? backgroundColor;
-    final bgColorStr = await AppPreferences.getString(
-      'subtitle_background_color',
-    );
     if (bgColorStr != null && bgColorStr.isNotEmpty) {
       final c = int.tryParse(bgColorStr, radix: 16);
       if (c != null) backgroundColor = Color(c);
     }
-
-    final borderDepthStr = await AppPreferences.getString(
-      'subtitle_border_depth',
-    );
     final borderDepth = double.tryParse(borderDepthStr ?? '') ?? 0.5;
-
-    final fontSizeStr = await AppPreferences.getString('subtitle_font_size');
     final fontSize = double.tryParse(fontSizeStr ?? '') ?? 16;
-
     return SubtitleSettingsState(
       showSubtitlesMap: showMap,
       globalSubtitlesMap: globalMap,
-      fontFamily: fontFamily,
+      fontFamily: fontFamily ?? '',
       fontColor: fontColor,
       backgroundOpacity: backgroundOpacity,
       backgroundColor: backgroundColor,
       borderDepth: borderDepth,
       fontSize: fontSize,
+    );
+  }
+
+  SubtitleSettingsState _readPersistedStateSync() {
+    return _decodePersistedState(
+      showList: AppPreferences.getStringListSync('subtitle_show_map') ?? const [],
+      globalList:
+          AppPreferences.getStringListSync('subtitle_global_map') ?? const [],
+      opacityStr: AppPreferences.getStringSync('subtitle_background_opacity'),
+      fontFamily: AppPreferences.getStringSync('subtitle_font_family'),
+      fontColorStr: AppPreferences.getStringSync('subtitle_font_color'),
+      bgColorStr: AppPreferences.getStringSync('subtitle_background_color'),
+      borderDepthStr: AppPreferences.getStringSync('subtitle_border_depth'),
+      fontSizeStr: AppPreferences.getStringSync('subtitle_font_size'),
+    );
+  }
+
+  Future<SubtitleSettingsState> _loadPersistedState() async {
+    if (AppPreferences.isInitialized) {
+      return _readPersistedStateSync();
+    }
+    final (
+      showList,
+      globalList,
+      opacityStr,
+      fontFamily,
+      fontColorStr,
+      bgColorStr,
+      borderDepthStr,
+      fontSizeStr,
+    ) = await (
+      AppPreferences.getStringList('subtitle_show_map'),
+      AppPreferences.getStringList('subtitle_global_map'),
+      AppPreferences.getString('subtitle_background_opacity'),
+      AppPreferences.getString('subtitle_font_family'),
+      AppPreferences.getString('subtitle_font_color'),
+      AppPreferences.getString('subtitle_background_color'),
+      AppPreferences.getString('subtitle_border_depth'),
+      AppPreferences.getString('subtitle_font_size'),
+    ).wait;
+    return _decodePersistedState(
+      showList: showList ?? const [],
+      globalList: globalList ?? const [],
+      opacityStr: opacityStr,
+      fontFamily: fontFamily,
+      fontColorStr: fontColorStr,
+      bgColorStr: bgColorStr,
+      borderDepthStr: borderDepthStr,
+      fontSizeStr: fontSizeStr,
     );
   }
 

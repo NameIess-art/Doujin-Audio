@@ -138,6 +138,280 @@ internal class StereoSpatialRenderer(
         cursor = if (cursor == 0) frames - 1 else cursor - 1
     }
 
+    fun processPcm16Block(
+        samples: ShortArray,
+        sampleCount: Int,
+        swap: Boolean,
+        leftMultiplier: Float,
+        rightMultiplier: Float,
+        target: Float
+    ) {
+        val midHist = midHistory
+        val sideHist = sideHistory
+        val stride = tapStride
+        val ringFrames = frames
+        val step = spatialStep
+        var cur = cursor
+        var curAmount = amount
+        var i = 0
+
+        // Fast steady-state path: when the wet ramp has settled at non-zero target,
+        // hoist kernel references and unroll the FIR convolution 4x.
+        if (curAmount == target && curAmount != 0f) {
+            val kernels = if (curAmount > 0f) front else back
+            val midKernel = kernels.mid
+            val sideKernel = kernels.side
+            val tapCount = midKernel.size
+            val unrolledLimit = tapCount - (tapCount and 3)
+            val wet = abs(curAmount)
+            val stride2 = stride * 2
+            val stride3 = stride * 3
+            val stride4 = stride * 4
+            while (i < sampleCount) {
+                val inputLeft: Float
+                val inputRight: Float
+                if (swap) {
+                    inputRight = samples[i].toFloat()
+                    inputLeft = samples[i + 1].toFloat()
+                } else {
+                    inputLeft = samples[i].toFloat()
+                    inputRight = samples[i + 1].toFloat()
+                }
+                val mid = (inputLeft + inputRight) * 0.5f
+                val side = (inputLeft - inputRight) * 0.5f
+                midHist[cur] = mid
+                midHist[cur + ringFrames] = mid
+                sideHist[cur] = side
+                sideHist[cur + ringFrames] = side
+
+                var wetMid = 0f
+                var wetSide = 0f
+                var frame = cur
+                var tap = 0
+                while (tap < unrolledLimit) {
+                    wetMid += midHist[frame] * midKernel[tap] +
+                        midHist[frame + stride] * midKernel[tap + 1] +
+                        midHist[frame + stride2] * midKernel[tap + 2] +
+                        midHist[frame + stride3] * midKernel[tap + 3]
+                    wetSide += sideHist[frame] * sideKernel[tap] +
+                        sideHist[frame + stride] * sideKernel[tap + 1] +
+                        sideHist[frame + stride2] * sideKernel[tap + 2] +
+                        sideHist[frame + stride3] * sideKernel[tap + 3]
+                    frame += stride4
+                    tap += 4
+                }
+                while (tap < tapCount) {
+                    wetMid += midHist[frame] * midKernel[tap]
+                    wetSide += sideHist[frame] * sideKernel[tap]
+                    frame += stride
+                    tap++
+                }
+                var outLeft = inputLeft + wet * (wetMid + wetSide - inputLeft)
+                var outRight = inputRight + wet * (wetMid - wetSide - inputRight)
+                val peak = maxOf(abs(outLeft), abs(outRight))
+                if (peak > 32768f) {
+                    val gain = 32768f / peak
+                    outLeft *= gain
+                    outRight *= gain
+                }
+                samples[i] = (outLeft * leftMultiplier).roundToInt().coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt()).toShort()
+                samples[i + 1] = (outRight * rightMultiplier).roundToInt().coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt()).toShort()
+                cur = if (cur == 0) ringFrames - 1 else cur - 1
+                i += 2
+            }
+            cursor = cur
+            return
+        }
+
+        while (i < sampleCount) {
+            val inputLeft: Float
+            val inputRight: Float
+            if (swap) {
+                inputRight = samples[i].toFloat()
+                inputLeft = samples[i + 1].toFloat()
+            } else {
+                inputLeft = samples[i].toFloat()
+                inputRight = samples[i + 1].toFloat()
+            }
+            val mid = (inputLeft + inputRight) * 0.5f
+            val side = (inputLeft - inputRight) * 0.5f
+            midHist[cur] = mid
+            midHist[cur + ringFrames] = mid
+            sideHist[cur] = side
+            sideHist[cur + ringFrames] = side
+
+            val delta = target - curAmount
+            curAmount = if (abs(delta) <= step) target else curAmount + delta.coerceIn(-step, step)
+            var outLeft = inputLeft
+            var outRight = inputRight
+            if (curAmount != 0f) {
+                val kernels = if (curAmount > 0f) front else back
+                val midKernel = kernels.mid
+                val sideKernel = kernels.side
+                val tapCount = midKernel.size
+                var wetMid = 0f
+                var wetSide = 0f
+                var frame = cur
+                for (tap in 0 until tapCount) {
+                    wetMid += midHist[frame] * midKernel[tap]
+                    wetSide += sideHist[frame] * sideKernel[tap]
+                    frame += stride
+                }
+                val wet = abs(curAmount)
+                outLeft += wet * (wetMid + wetSide - outLeft)
+                outRight += wet * (wetMid - wetSide - outRight)
+                val peak = maxOf(abs(outLeft), abs(outRight))
+                if (peak > 32768f) {
+                    val gain = 32768f / peak
+                    outLeft *= gain
+                    outRight *= gain
+                }
+            }
+            samples[i] = (outLeft * leftMultiplier).roundToInt().coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt()).toShort()
+            samples[i + 1] = (outRight * rightMultiplier).roundToInt().coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt()).toShort()
+            cur = if (cur == 0) ringFrames - 1 else cur - 1
+            i += 2
+        }
+        cursor = cur
+        amount = curAmount
+    }
+
+    fun processPcmFloatBlock(
+        samples: FloatArray,
+        sampleCount: Int,
+        swap: Boolean,
+        leftMultiplier: Float,
+        rightMultiplier: Float,
+        target: Float
+    ) {
+        val midHist = midHistory
+        val sideHist = sideHistory
+        val stride = tapStride
+        val ringFrames = frames
+        val step = spatialStep
+        var cur = cursor
+        var curAmount = amount
+        var i = 0
+
+        if (curAmount == target && curAmount != 0f) {
+            val kernels = if (curAmount > 0f) front else back
+            val midKernel = kernels.mid
+            val sideKernel = kernels.side
+            val tapCount = midKernel.size
+            val unrolledLimit = tapCount - (tapCount and 3)
+            val wet = abs(curAmount)
+            val stride2 = stride * 2
+            val stride3 = stride * 3
+            val stride4 = stride * 4
+            while (i < sampleCount) {
+                val inputLeft: Float
+                val inputRight: Float
+                if (swap) {
+                    inputRight = samples[i]
+                    inputLeft = samples[i + 1]
+                } else {
+                    inputLeft = samples[i]
+                    inputRight = samples[i + 1]
+                }
+                val mid = (inputLeft + inputRight) * 0.5f
+                val side = (inputLeft - inputRight) * 0.5f
+                midHist[cur] = mid
+                midHist[cur + ringFrames] = mid
+                sideHist[cur] = side
+                sideHist[cur + ringFrames] = side
+
+                var wetMid = 0f
+                var wetSide = 0f
+                var frame = cur
+                var tap = 0
+                while (tap < unrolledLimit) {
+                    wetMid += midHist[frame] * midKernel[tap] +
+                        midHist[frame + stride] * midKernel[tap + 1] +
+                        midHist[frame + stride2] * midKernel[tap + 2] +
+                        midHist[frame + stride3] * midKernel[tap + 3]
+                    wetSide += sideHist[frame] * sideKernel[tap] +
+                        sideHist[frame + stride] * sideKernel[tap + 1] +
+                        sideHist[frame + stride2] * sideKernel[tap + 2] +
+                        sideHist[frame + stride3] * sideKernel[tap + 3]
+                    frame += stride4
+                    tap += 4
+                }
+                while (tap < tapCount) {
+                    wetMid += midHist[frame] * midKernel[tap]
+                    wetSide += sideHist[frame] * sideKernel[tap]
+                    frame += stride
+                    tap++
+                }
+                var outLeft = inputLeft + wet * (wetMid + wetSide - inputLeft)
+                var outRight = inputRight + wet * (wetMid - wetSide - inputRight)
+                val peak = maxOf(abs(outLeft), abs(outRight))
+                if (peak > 1f) {
+                    val gain = 1f / peak
+                    outLeft *= gain
+                    outRight *= gain
+                }
+                samples[i] = outLeft * leftMultiplier
+                samples[i + 1] = outRight * rightMultiplier
+                cur = if (cur == 0) ringFrames - 1 else cur - 1
+                i += 2
+            }
+            cursor = cur
+            return
+        }
+
+        while (i < sampleCount) {
+            val inputLeft: Float
+            val inputRight: Float
+            if (swap) {
+                inputRight = samples[i]
+                inputLeft = samples[i + 1]
+            } else {
+                inputLeft = samples[i]
+                inputRight = samples[i + 1]
+            }
+            val mid = (inputLeft + inputRight) * 0.5f
+            val side = (inputLeft - inputRight) * 0.5f
+            midHist[cur] = mid
+            midHist[cur + ringFrames] = mid
+            sideHist[cur] = side
+            sideHist[cur + ringFrames] = side
+
+            val delta = target - curAmount
+            curAmount = if (abs(delta) <= step) target else curAmount + delta.coerceIn(-step, step)
+            var outLeft = inputLeft
+            var outRight = inputRight
+            if (curAmount != 0f) {
+                val kernels = if (curAmount > 0f) front else back
+                val midKernel = kernels.mid
+                val sideKernel = kernels.side
+                val tapCount = midKernel.size
+                var wetMid = 0f
+                var wetSide = 0f
+                var frame = cur
+                for (tap in 0 until tapCount) {
+                    wetMid += midHist[frame] * midKernel[tap]
+                    wetSide += sideHist[frame] * sideKernel[tap]
+                    frame += stride
+                }
+                val wet = abs(curAmount)
+                outLeft += wet * (wetMid + wetSide - outLeft)
+                outRight += wet * (wetMid - wetSide - outRight)
+                val peak = maxOf(abs(outLeft), abs(outRight))
+                if (peak > 1f) {
+                    val gain = 1f / peak
+                    outLeft *= gain
+                    outRight *= gain
+                }
+            }
+            samples[i] = outLeft * leftMultiplier
+            samples[i + 1] = outRight * rightMultiplier
+            cur = if (cur == 0) ringFrames - 1 else cur - 1
+            i += 2
+        }
+        cursor = cur
+        amount = curAmount
+    }
+
     internal class Kernels(val mid: FloatArray, val side: FloatArray)
 
     internal class PreparedResponses(
@@ -150,6 +424,15 @@ internal class StereoSpatialRenderer(
     companion object {
         private const val MAX_CACHED_RATES_PER_RESPONSE = 8
         private val preparedCache = WeakHashMap<StereoSpatialResponses, LinkedHashMap<Int, PreparedResponses>>()
+
+        internal fun prewarmSampleRates(
+            responses: StereoSpatialResponses,
+            rates: IntArray = intArrayOf(44100, 48000)
+        ) {
+            for (rate in rates) {
+                getOrPrepare(responses, rate)
+            }
+        }
 
         internal fun getOrPrepare(
             responses: StereoSpatialResponses,

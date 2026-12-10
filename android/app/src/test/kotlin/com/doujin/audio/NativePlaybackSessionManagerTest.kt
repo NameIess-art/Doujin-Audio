@@ -114,7 +114,7 @@ class NativePlaybackSessionManagerTest {
     }
 
     @Test
-    fun `mediaSessionCandidate and foregroundSessionCandidate prioritize actively playing sessions`() {
+    fun `foreground session prioritizes active playback and focused playback intent`() {
         val manager = NativePlaybackSessionManager(::createTestSession)
         val focusedPaused = manager.getOrCreate("paused")
         val playing = manager.getOrCreate("playing")
@@ -137,12 +137,11 @@ class NativePlaybackSessionManagerTest {
         }
 
         manager.focus("paused")
-        assertSame(playing, manager.mediaSessionCandidate())
         assertSame(playing, manager.foregroundSessionCandidate())
+        assertSame(focusedPaused, manager.foregroundSessionCandidate { it == focusedPaused.sessionId })
 
         focusedPlayingState = true
         focusedPlayWhenReady = true
-        assertSame(focusedPaused, manager.mediaSessionCandidate())
         assertSame(focusedPaused, manager.foregroundSessionCandidate())
     }
 

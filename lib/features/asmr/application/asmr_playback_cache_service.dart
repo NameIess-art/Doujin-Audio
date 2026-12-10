@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:collection';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart';
 import 'package:path/path.dart' as path;
@@ -378,6 +379,14 @@ class AsmrPlaybackCacheService implements PlaybackTrackCache {
         }
       }
 
+      const writeBufferBytes = 128 * 1024;
+      final chunkBuffer = BytesBuilder(copy: false);
+      void flushChunkBuffer() {
+        if (chunkBuffer.isNotEmpty && !controller.isClosed) {
+          controller.add(chunkBuffer.takeBytes());
+        }
+      }
+
       controller
         ..onListen = () {
           if (transfer.cancelled) {
@@ -389,6 +398,7 @@ class AsmrPlaybackCacheService implements PlaybackTrackCache {
               .listen(
                 (chunk) {
                   if (transfer.cancelled) {
+                    chunkBuffer.clear();
                     cancelStreamWithError(
                       StateError('ASMR playback cache cancelled.'),
                     );
@@ -398,6 +408,7 @@ class AsmrPlaybackCacheService implements PlaybackTrackCache {
                   if ((responseBytes >= 0 && receivedBytes > responseBytes) ||
                       (expectedBytes != null &&
                           receivedBytes > expectedBytes)) {
+                    chunkBuffer.clear();
                     cancelStreamWithError(
                       const HttpException(
                         'ASMR playback cache exceeded expected length.',
@@ -405,15 +416,24 @@ class AsmrPlaybackCacheService implements PlaybackTrackCache {
                     );
                     return;
                   }
-                  controller.add(chunk);
+                  if (chunkBuffer.isEmpty && chunk.length >= writeBufferBytes) {
+                    controller.add(chunk);
+                  } else {
+                    chunkBuffer.add(chunk);
+                    if (chunkBuffer.length >= writeBufferBytes) {
+                      flushChunkBuffer();
+                    }
+                  }
                 },
                 onError: (Object error, StackTrace stackTrace) {
+                  chunkBuffer.clear();
                   if (!controller.isClosed) {
                     controller.addError(error, stackTrace);
                     unawaited(controller.close());
                   }
                 },
                 onDone: () {
+                  flushChunkBuffer();
                   if (!controller.isClosed) {
                     unawaited(controller.close());
                   }

@@ -30,6 +30,10 @@ class WindowsMediaTools {
 
   final String _directory;
   final Map<String, String> _verifiedToolPaths = <String, String>{};
+  Future<Directory>? _tempDirectoryFuture;
+
+  Future<Directory> _getTemporaryDirectory() =>
+      _tempDirectoryFuture ??= getTemporaryDirectory();
 
   Future<Process> start(String tool, List<String> arguments) async {
     if (tool != 'ffmpeg' && tool != 'ffprobe') {
@@ -81,10 +85,7 @@ class WindowsMediaTools {
   }) async {
     final extension = path.extension(mediaPath).toLowerCase();
     if (!skipHeaderParse && _fastHeaderDurationExtensions.contains(extension)) {
-      final parsed = await _readHeaderDurationInBackground(
-        mediaPath,
-        extension,
-      );
+      final parsed = await _readHeaderDuration(mediaPath, extension);
       if (parsed != null && parsed > Duration.zero) return parsed;
     }
     final result = await _run('ffprobe', [
@@ -131,16 +132,6 @@ class WindowsMediaTools {
     return Isolate.run(() => _readHeaderDurationsBatch(eligible));
   }
 
-  static Future<Duration?> _readHeaderDurationInBackground(
-    String mediaPath,
-    String extension,
-  ) {
-    if (IOOverrides.current != null) {
-      return _readHeaderDuration(mediaPath, extension);
-    }
-    return Isolate.run(() => _readHeaderDuration(mediaPath, extension));
-  }
-
   Future<String?> extractImage(
     String mediaPath, {
     required bool videoFrame,
@@ -155,7 +146,7 @@ class WindowsMediaTools {
     );
     final directory = Directory(
       path.join(
-        (await getTemporaryDirectory()).path,
+        (await _getTemporaryDirectory()).path,
         videoFrame ? 'video_frames' : 'embedded_covers',
       ),
     );

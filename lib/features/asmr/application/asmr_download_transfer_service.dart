@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:typed_data';
 import 'package:path/path.dart' as path;
 
 import '../domain/asmr_download.dart';
@@ -896,25 +897,28 @@ class AsmrDownloadTransferService {
       try {
         unconsumedResponse = null;
         await sink.addStream(
-          response.timeout(downloadIdleTimeout).map((chunk) {
-            throwIfCancelled(workId);
-            received += chunk.length;
-            if (maxBytes != null && received > maxBytes) {
-              throw FileSystemException(
-                'Download exceeds the maximum allowed size.',
-                item.relativePath,
-              );
-            }
-            if (item.countsTowardByteProgress) {
-              _store.recordDownloadChunk(
-                workId,
-                item.relativePath,
-                chunk.length,
-                received,
-              );
-            }
-            return chunk;
-          }),
+          response
+              .timeout(downloadIdleTimeout)
+              .map((chunk) {
+                throwIfCancelled(workId);
+                received += chunk.length;
+                if (maxBytes != null && received > maxBytes) {
+                  throw FileSystemException(
+                    'Download exceeds the maximum allowed size.',
+                    item.relativePath,
+                  );
+                }
+                if (item.countsTowardByteProgress) {
+                  _store.recordDownloadChunk(
+                    workId,
+                    item.relativePath,
+                    chunk.length,
+                    received,
+                  );
+                }
+                return chunk;
+              })
+              .transform(_coalesceDownloadChunks),
         );
         await sink.flush();
       } finally {
@@ -1192,3 +1196,23 @@ class _TemporaryDownloadAttempt {
   final Object? error;
   final StackTrace? stackTrace;
 }
+
+const int _kDownloadWriteBufferBytes = 128 * 1024;
+
+final StreamTransformer<List<int>, List<int>> _coalesceDownloadChunks =
+    StreamTransformer<List<int>, List<int>>.fromBind((stream) async* {
+      final buffer = BytesBuilder(copy: false);
+      await for (final chunk in stream) {
+        if (buffer.isEmpty && chunk.length >= _kDownloadWriteBufferBytes) {
+          yield chunk;
+          continue;
+        }
+        buffer.add(chunk);
+        if (buffer.length >= _kDownloadWriteBufferBytes) {
+          yield buffer.takeBytes();
+        }
+      }
+      if (buffer.isNotEmpty) {
+        yield buffer.takeBytes();
+      }
+    });

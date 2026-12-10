@@ -235,6 +235,40 @@ void main() {
     expect(foregroundResumes, 1);
   });
 
+  test(
+    'enterBackground with keepListening=false stops listener and resumeForeground restarts it',
+    () async {
+      final events = <String>[];
+      final coordinator = AudioRuntimeCoordinator(
+        snapshots: const Stream<NativePlaybackSnapshot>.empty(),
+        progressUpdates: const Stream<NativePlaybackProgressUpdate>.empty(),
+        startListening: () => events.add('startListening'),
+        stopListening: () async => events.add('stopListening'),
+        onSnapshot: (_) {},
+        onProgress: (_) {},
+        onStart: () => events.add('start'),
+        onEnterBackground: () => events.add('enterBackground'),
+        onResumeForeground: () => events.add('resumeForeground'),
+        onDispose: () => events.add('dispose'),
+      );
+
+      await coordinator.start();
+      await coordinator.enterBackground(keepListening: false);
+      await coordinator.resumeForeground();
+
+      expect(events, [
+        'startListening',
+        'start',
+        'enterBackground',
+        'stopListening',
+        'startListening',
+        'resumeForeground',
+      ]);
+
+      await coordinator.dispose();
+    },
+  );
+
   test('failed startup can retry without duplicate subscriptions', () async {
     final snapshots = StreamController<NativePlaybackSnapshot>.broadcast(
       sync: true,

@@ -18,13 +18,15 @@ class MediaControls {
   void Update(const flutter::EncodableMap& payload);
   void Clear();
   std::optional<std::string> HandleMessage(UINT message, WPARAM wparam,
-                                           LPARAM lparam);
+                                           LPARAM lparam, HWND content);
   flutter::EncodableMap HotkeyStatus();
  private:
   void EnsureHotkeysRegistered();
   void UpdateThumbnailButtons();
-  void SetThumbnailCover(const flutter::EncodableValue* cover);
-  void SupplyThumbnail(int max_width, int max_height);
+  HICON CachedButtonIcon(int button, bool playing, bool dark);
+  void SetThumbnailCover(const flutter::EncodableValue* cover,
+                         const std::string* cover_key);
+  void SupplyPreviewBitmap(int width, int height, bool live_preview);
   HWND window_;
   bool initialized_ = false;
   bool hotkeys_registered_ = false;
@@ -36,6 +38,8 @@ class MediaControls {
   bool taskbar_dark_ = false;
   std::vector<DWORD> thumbnail_cover_;
   std::optional<uint64_t> thumbnail_cover_hash_;
+  std::string thumbnail_cover_key_;
+  std::array<HICON, 8> button_icons_{};
   bool active_ = false;
   bool has_next_ = false;
   bool has_previous_ = false;

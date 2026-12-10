@@ -827,6 +827,7 @@ class _OneApi extends AsmrApiService {
     String? token,
     AsmrContentLanguage language = AsmrContentLanguage.zh,
     AsmrRequestCancellationToken? cancellationToken,
+    Duration? attemptTimeout,
   }) async {
     if (searchError case final error?) throw error;
     return fetchWorks(
@@ -846,6 +847,7 @@ class _OneApi extends AsmrApiService {
     String? token,
     AsmrContentLanguage language = AsmrContentLanguage.zh,
     AsmrRequestCancellationToken? cancellationToken,
+    Duration? attemptTimeout,
   }) async {
     fetchCalls++;
     await beforeFetch?.call();

@@ -7,6 +7,8 @@ class _AndroidInteractionEffects extends AppInteractionEffects {
   @override
   bool get animateDecorativeScale => true;
   @override
+  bool get animateThemeReveal => true;
+  @override
   Duration get menuEnterDuration => const Duration(milliseconds: 200);
   @override
   Duration get menuExitDuration => const Duration(milliseconds: 200);

@@ -413,12 +413,16 @@ open class MainActivity : FlutterFragmentActivity() {
             fileCacheTaskExecutor
         )
         this.fileExportCoordinator = fileExportCoordinator
+        val fileCacheTaskQueue = messenger.makeBackgroundTaskQueue()
         val fileCacheScanStreamHandler = FileCacheScanStreamHandler(this, fileCacheOperations)
         this.fileCacheScanStreamHandler = fileCacheScanStreamHandler
+        // Share the serial task queue with fileCacheMethodChannel so EventChannel
+        // onCancel/onListen always run before startFolderScan for the same generation.
         fileCacheScanEventChannel = EventChannel(
             messenger,
             PlatformChannelNames.FILE_CACHE_SCAN_EVENTS,
-            FileCacheScanEventCodec
+            FileCacheScanEventCodec,
+            fileCacheTaskQueue
         ).also { it.setStreamHandler(fileCacheScanStreamHandler) }
         val fileCacheMethodHandler = FileCacheMethodHandler(
             operations = fileCacheOperations,
@@ -429,7 +433,12 @@ open class MainActivity : FlutterFragmentActivity() {
             launchPickAudioFolder = audioPickerCoordinator::launchPickAudioFolder
         )
         this.fileCacheMethodHandler = fileCacheMethodHandler
-        fileCacheMethodChannel = MethodChannel(messenger, PlatformChannelNames.FILE_CACHE).also {
+        fileCacheMethodChannel = MethodChannel(
+            messenger,
+            PlatformChannelNames.FILE_CACHE,
+            StandardMethodCodec.INSTANCE,
+            fileCacheTaskQueue
+        ).also {
             it.setMethodCallHandler(fileCacheMethodHandler)
         }
     }

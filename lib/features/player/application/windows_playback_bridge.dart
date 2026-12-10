@@ -101,7 +101,7 @@ class WindowsPlaybackBridge
       AppLogService.warning('windows_playback_usage_invalid');
     }
     if (_disposed) return;
-    _usageTimer = Timer.periodic(const Duration(seconds: 15), (_) {
+    _usageTimer = Timer.periodic(const Duration(seconds: 60), (_) {
       unawaited(
         _usageOperation(() {
           _refreshUsage();

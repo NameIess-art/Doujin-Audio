@@ -30,6 +30,11 @@ class _DragOnlyScrollbarState extends RawScrollbarState<DragOnlyScrollbar> {
   static const double _hoverStripWidth = 14.0;
   final _states = <WidgetState>{};
   AnimationController? _expandController;
+  Color? _cachedRestingColor;
+  Color? _cachedActiveColor;
+  double _cachedRestingThickness = 8.0;
+  double _cachedActiveThickness = 8.0;
+  bool _hasCachedExpandVisuals = false;
 
   // Created on the first state change, when the painter still shows the resting
   // style; starting at 0 lets the first hover or press animate and repaint.
@@ -37,16 +42,33 @@ class _DragOnlyScrollbarState extends RawScrollbarState<DragOnlyScrollbar> {
     return _expandController ??= AnimationController(
       vsync: this,
       duration: _expandDuration,
-    )..addListener(() {
-      if (mounted) updateScrollbarPainter();
-    });
+    )..addListener(_applyExpandVisuals);
+  }
+
+  void _applyExpandVisuals() {
+    if (!mounted) return;
+    if (!_hasCachedExpandVisuals) {
+      updateScrollbarPainter();
+      return;
+    }
+    final restingColor = _cachedRestingColor!;
+    final activeColor = _cachedActiveColor!;
+    final rawT = _expandController?.value ?? (_states.isNotEmpty ? 1.0 : 0.0);
+    final easedT = Curves.easeOutCubic.transform(rawT.clamp(0.0, 1.0));
+    scrollbarPainter
+      ..color = Color.lerp(restingColor, activeColor, easedT) ?? activeColor
+      ..thickness =
+          lerpDouble(_cachedRestingThickness, _cachedActiveThickness, easedT) ??
+          _cachedActiveThickness;
   }
 
   void _syncExpandAnimation() {
     final active = _states.isNotEmpty;
+    // Re-resolve active color/thickness for current WidgetState set (hovered vs dragged).
+    if (mounted) updateScrollbarPainter();
     if (MediaQuery.maybeDisableAnimationsOf(context) ?? false) {
       _expandController?.value = active ? 1.0 : 0.0;
-      if (mounted) updateScrollbarPainter();
+      _applyExpandVisuals();
       return;
     }
     final controller = _ensureExpandController();
@@ -147,6 +169,11 @@ class _DragOnlyScrollbarState extends RawScrollbarState<DragOnlyScrollbar> {
     final restingThickness =
         theme.thickness?.resolve(const <WidgetState>{}) ?? 8.0;
     final activeThickness = theme.thickness?.resolve(activeStates) ?? 8.0;
+    _cachedRestingColor = restingColor;
+    _cachedActiveColor = activeColor;
+    _cachedRestingThickness = restingThickness;
+    _cachedActiveThickness = activeThickness;
+    _hasCachedExpandVisuals = true;
     final rawT = _expandController?.value ?? (_states.isNotEmpty ? 1.0 : 0.0);
     final easedT = Curves.easeOutCubic.transform(rawT.clamp(0.0, 1.0));
 

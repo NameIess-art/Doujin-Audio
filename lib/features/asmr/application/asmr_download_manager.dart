@@ -607,14 +607,17 @@ class AsmrDownloadManager {
 
     try {
       _claimAvailableOutputRoot(workId, taskSnapshot.workRootPath);
+      final alreadyValidated = _plannedFilesMap.containsKey(workId);
       final plannedFiles = _plannedFilesMap.putIfAbsent(
         workId,
         () => _planner.collectTaskFiles(taskSnapshot),
       );
-      _planner.validateLocalOutputs(
-        _planner.collectTaskFiles(taskSnapshot),
-        saveMetadata: taskSnapshot.saveMetadata,
-      );
+      if (!alreadyValidated) {
+        _planner.validateLocalOutputs(
+          plannedFiles,
+          saveMetadata: taskSnapshot.saveMetadata,
+        );
+      }
       final actualFolderName = await _outputs.prepareTask(taskSnapshot);
       if (actualFolderName != taskSnapshot.workFolderName) {
         // SAF providers may shorten long names or otherwise rename on creation.

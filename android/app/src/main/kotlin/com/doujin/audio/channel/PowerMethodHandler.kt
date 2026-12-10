@@ -421,12 +421,24 @@ internal class PowerMethodHandler(
         } else {
             null
         }
+        val sleepStandbyOptimizationEnabled = readVivoSystemIntSetting(
+            context = appContext,
+            manufacturer = Build.MANUFACTURER,
+            key = VIVO_SLEEP_STANDBY_SETTING_KEY
+        )?.let { it == 1 }
+        val screenOffFreezeEnabled = readVivoGlobalIntSetting(
+            context = appContext,
+            manufacturer = Build.MANUFACTURER,
+            key = VIVO_SCREEN_OFF_FREEZE_SETTING_KEY
+        )?.let { it == 1 }
         return mapOf(
             "manufacturer" to Build.MANUFACTURER,
             "batteryOptimizationExempt" to isIgnoringBatteryOptimizations(),
             "notificationsEnabled" to canPostNotifications(),
             "vendorBackgroundSettingsAvailable" to
                 vivoBackgroundSettingsIntents().any(::canOpenSettings),
+            "sleepStandbyOptimizationEnabled" to sleepStandbyOptimizationEnabled,
+            "screenOffFreezeEnabled" to screenOffFreezeEnabled,
             "lastExitReason" to lastExit?.reason,
             "lastExitSubReason" to lastExit?.subReason,
             "lastExitDescription" to lastExit?.description,
@@ -513,6 +525,34 @@ internal class PowerMethodHandler(
         const val POWER_PREFS_NAME = "doujin_audio_power_prefs"
         const val KEY_NOTIFICATION_PERMISSION_REQUESTED = "notification_permission_requested"
         const val NOTIFICATION_PERMISSION_REQUEST_CODE = 32011
+        const val VIVO_SLEEP_STANDBY_SETTING_KEY = "power_sleep_mode_enabled"
+        const val VIVO_SCREEN_OFF_FREEZE_SETTING_KEY = "screen_off_frozen_enable"
+    }
+}
+
+internal fun readVivoSystemIntSetting(
+    context: Context,
+    manufacturer: String,
+    key: String
+): Int? {
+    if (!manufacturer.equals("vivo", ignoreCase = true)) return null
+    return try {
+        Settings.System.getInt(context.contentResolver, key)
+    } catch (_: Exception) {
+        null
+    }
+}
+
+internal fun readVivoGlobalIntSetting(
+    context: Context,
+    manufacturer: String,
+    key: String
+): Int? {
+    if (!manufacturer.equals("vivo", ignoreCase = true)) return null
+    return try {
+        Settings.Global.getInt(context.contentResolver, key)
+    } catch (_: Exception) {
+        null
     }
 }
 

@@ -127,7 +127,7 @@ class LibraryScanCoordinator extends ChangeNotifier {
       await _prepareCatalog(
         catalog,
         generation,
-        refreshFiles: refreshWorkFiles,
+        refreshFiles: false,
       );
       return outcome;
     }

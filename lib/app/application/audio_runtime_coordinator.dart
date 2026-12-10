@@ -49,7 +49,9 @@ final class AudioRuntimeCoordinator implements AppRuntimeLifecycle {
   Future<void>? _startFuture;
   Future<void>? _lifecycleFuture;
   bool? _lifecycleBackground;
+  bool _lifecycleKeepListening = true;
   bool? _pendingLifecycleBackground;
+  bool _pendingLifecycleKeepListening = true;
   bool _listenersStarted = false;
   bool _started = false;
   bool _disposed = false;
@@ -79,10 +81,15 @@ final class AudioRuntimeCoordinator implements AppRuntimeLifecycle {
     if (_disposed) return;
     _started = true;
     final pendingBackground = _pendingLifecycleBackground;
+    final pendingKeepListening = _pendingLifecycleKeepListening;
     _pendingLifecycleBackground = null;
+    _pendingLifecycleKeepListening = true;
     if (pendingBackground != null) {
       try {
-        await _queueLifecycle(background: pendingBackground);
+        await _queueLifecycle(
+          background: pendingBackground,
+          keepListening: pendingKeepListening,
+        );
       } catch (error, stackTrace) {
         AppLogService.warning(
           'audio_runtime_deferred_lifecycle_failed',
@@ -97,24 +104,37 @@ final class AudioRuntimeCoordinator implements AppRuntimeLifecycle {
   Future<void> initializeSecondaryData() => start();
 
   @override
-  Future<void> enterBackground() => _queueLifecycle(background: true);
+  Future<void> enterBackground({bool keepListening = true}) =>
+      _queueLifecycle(background: true, keepListening: keepListening);
 
   @override
-  Future<void> resumeForeground() => _queueLifecycle(background: false);
+  Future<void> resumeForeground() =>
+      _queueLifecycle(background: false, keepListening: true);
 
-  Future<void> _queueLifecycle({required bool background}) {
+  Future<void> _queueLifecycle({
+    required bool background,
+    required bool keepListening,
+  }) {
     if (_disposed) return Future<void>.value();
     if (!_started) {
       _pendingLifecycleBackground = background;
+      _pendingLifecycleKeepListening = keepListening;
       return Future<void>.value();
     }
     final active = _lifecycleFuture;
-    if (active != null && _lifecycleBackground == background) return active;
+    if (active != null &&
+        _lifecycleBackground == background &&
+        (!background || _lifecycleKeepListening == keepListening)) {
+      return active;
+    }
 
     Future<void> run() async {
       if (_disposed) return;
       if (background) {
         await _onEnterBackground();
+        if (!_disposed && _listenersStarted && !keepListening) {
+          await _stopListening();
+        }
       } else {
         _startListening();
         await _onResumeForeground();
@@ -132,8 +152,10 @@ final class AudioRuntimeCoordinator implements AppRuntimeLifecycle {
           if (!identical(_lifecycleFuture, queued)) return;
           _lifecycleFuture = null;
           _lifecycleBackground = null;
+          _lifecycleKeepListening = true;
         });
     _lifecycleBackground = background;
+    _lifecycleKeepListening = keepListening;
     return _lifecycleFuture = queued;
   }
 

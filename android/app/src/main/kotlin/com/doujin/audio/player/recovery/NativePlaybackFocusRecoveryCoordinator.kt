@@ -71,10 +71,14 @@ internal class NativePlaybackFocusRecoveryCoordinator(
 
     fun requestForExplicitPlayback(): Boolean {
         if (!host.behavior.requestAudioFocus) return true
-        if (duckActive) return true
+        if (duckActive && audioFocus.isHeld) return true
         val granted = audioFocus.requestIfNeeded()
-        if (granted && transientLossActive) {
+        if (granted && (transientLossActive || duckActive)) {
             transientLossActive = false
+            if (duckActive) {
+                duckActive = false
+                host.applyFocusDuckMultiplier(1f)
+            }
             val stalePending = pendingResumeSessionIds.toList()
             pendingResumeSessionIds.clear()
             stalePending.forEach(host::clearPlaybackIntent)

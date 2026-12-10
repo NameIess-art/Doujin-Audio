@@ -19,6 +19,7 @@ abstract class AppInteractionEffects {
       : const _AndroidInteractionEffects();
 
   bool get animateDecorativeScale;
+  bool get animateThemeReveal;
   Duration get menuEnterDuration;
   Duration get menuExitDuration;
   Duration get overlayEnterDuration;

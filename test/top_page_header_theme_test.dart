@@ -3,6 +3,7 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:doujin_audio/core/widgets/app_tap_highlight.dart';
 import 'package:doujin_audio/app/theme/app_styles.dart';
 import 'package:doujin_audio/core/widgets/playlist_icon.dart';
 import 'package:doujin_audio/core/widgets/top_page_header.dart';
@@ -405,7 +406,7 @@ void main() {
     );
 
     testWidgets(
-      'HeaderSegmentedCategoryBar highlights hovered Windows tab and suppresses pointer ink',
+      'HeaderSegmentedCategoryBar highlights the rounded hovered Windows tab',
       (tester) async {
         const customAccent = Color(0xFF1D4ED8);
         await tester.pumpWidget(
@@ -439,8 +440,9 @@ void main() {
         final ink = tester.widget<InkWell>(
           find.ancestor(of: find.text('Tab 1'), matching: find.byType(InkWell)),
         );
-        expect(ink.splashFactory, NoSplash.splashFactory);
-        expect(ink.hoverColor, Colors.transparent);
+        expect(ink.splashFactory, AppTapHighlightFactory.button);
+        expect(ink.hoverColor!.a, greaterThan(0));
+        expect(ink.borderRadius, BorderRadius.circular(15));
         expect(ink.highlightColor, Colors.transparent);
 
         await mouse.moveTo(const Offset(500, 500));

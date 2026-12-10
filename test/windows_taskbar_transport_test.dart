@@ -199,7 +199,7 @@ final class _NoopRuntime implements AppRuntimeLifecycle {
   @override
   Future<void> initializeSecondaryData() async {}
   @override
-  Future<void> enterBackground() async {}
+  Future<void> enterBackground({bool keepListening = true}) async {}
   @override
   Future<void> resumeForeground() async {}
   @override

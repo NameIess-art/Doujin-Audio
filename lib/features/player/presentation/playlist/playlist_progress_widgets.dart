@@ -208,6 +208,8 @@ class _ProgressSliderAndTimecodesState
       minUpdateInterval: const Duration(milliseconds: 16),
       alignToFrame: true,
       animatePosition: _animatePosition,
+      animationStepResolution: 1000,
+      maxAnimationInterval: const Duration(seconds: 1),
     )..addListener(_handlePositionTick);
     _sliderValue = ValueNotifier<_ProgressSliderValue>(
       _buildSliderValue(_positionGate.value),

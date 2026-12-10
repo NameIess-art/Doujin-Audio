@@ -30,6 +30,7 @@ Future<void> _onCreate(Database db, int version) async {
   await _createListeningWorkKeyIndex(db);
   await _createSyncTables(db);
   await _createListeningHistoryEditsTable(db);
+  await _createPerformanceIndexesV27(db);
 }
 
 Future<void> _onUpgrade(Database db, int oldVersion, int newVersion) async {
@@ -256,6 +257,50 @@ Future<void> _onUpgrade(Database db, int oldVersion, int newVersion) async {
   if (oldVersion < 26 && newVersion >= 26) {
     await _createLibraryWorkIndexTables(db);
   }
+  if (oldVersion < 27 && newVersion >= 27) {
+    await _createPerformanceIndexesV27(db);
+  }
+}
+
+Future<void> _createPerformanceIndexesV27(Database db) async {
+  await db.execute(
+    'CREATE INDEX IF NOT EXISTS idx_library_work_entries_order '
+    'ON library_work_entries(target_type, target_match_key, sort_order, relative_path)',
+  );
+  await db.execute(
+    'CREATE INDEX IF NOT EXISTS idx_library_entries_excluded '
+    "ON library_entries(state) WHERE state = 'excluded'",
+  );
+  await db.execute(
+    'CREATE INDEX IF NOT EXISTS idx_asmr_work_lists_work_id '
+    'ON asmr_work_lists(work_id)',
+  );
+  await db.execute(
+    'CREATE INDEX IF NOT EXISTS idx_asmr_work_voice_actors_order '
+    'ON asmr_work_voice_actors(work_id, sort_order)',
+  );
+  await db.execute(
+    'CREATE INDEX IF NOT EXISTS idx_asmr_work_tags_order '
+    'ON asmr_work_tags(work_id, sort_order)',
+  );
+  await db.execute(
+    'CREATE INDEX IF NOT EXISTS idx_track_tags_path_order '
+    'ON track_tags(path, sort_order)',
+  );
+  await db.execute(
+    'CREATE INDEX IF NOT EXISTS idx_audio_details_rj_code '
+    "ON audio_details(rj_code COLLATE NOCASE) WHERE rj_code != ''",
+  );
+  await db.execute(
+    'CREATE INDEX IF NOT EXISTS idx_audio_details_listen_status '
+    'ON audio_details(listen_status) WHERE listen_status IS NOT NULL',
+  );
+  await db.execute(
+    'CREATE INDEX IF NOT EXISTS idx_track_playback_sync_active '
+    'ON track_playback_state(path) '
+    'WHERE last_played_position_ms > 0 OR last_played_at_ms > 0 '
+    'OR favorite_updated_at_ms > 0 OR is_favorite != 0',
+  );
 }
 
 Future<void> _createLibraryWorkIndexTables(Database db) async {

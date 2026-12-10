@@ -30,14 +30,22 @@ Future<void> showPlaybackQueueEditPanel(
     context: context,
     barrierLabel: i18n.tr('close'),
     avoidViewInsets: false,
-    builder: (_) => PlaybackQueueEditPage(sessionId: sessionId),
+    builder: (_) => PlaybackQueueEditPage(
+      sessionId: sessionId,
+      returnContext: context,
+    ),
   );
 }
 
 class PlaybackQueueEditPage extends ConsumerStatefulWidget {
-  const PlaybackQueueEditPage({super.key, required this.sessionId});
+  const PlaybackQueueEditPage({
+    super.key,
+    required this.sessionId,
+    this.returnContext,
+  });
 
   final String sessionId;
+  final BuildContext? returnContext;
 
   @override
   ConsumerState<PlaybackQueueEditPage> createState() =>
@@ -336,8 +344,12 @@ class _PlaybackQueueEditPageState extends ConsumerState<PlaybackQueueEditPage> {
   }
 
   Future<void> _removeQueue(BuildContext context, WidgetRef ref) async {
-    if (await stagePlaybackSessionRemovals(context, ref, [sessionId]) &&
-        context.mounted) {
+    final staged = await stagePlaybackSessionRemovals(
+      widget.returnContext ?? context,
+      ref,
+      [sessionId],
+    );
+    if (staged && context.mounted) {
       Navigator.of(context).pop();
     }
   }

@@ -25,6 +25,69 @@ void main() {
     expect(responsiveLibraryGridColumnCount(1280), greaterThanOrEqualTo(6));
   });
 
+  testWidgets('grid card metadata paints after the text cache evicts entries', (
+    tester,
+  ) async {
+    Widget card(LibraryLikeInfoMetadata metadata) =>
+        LibraryLikeMetadataWorkCardContent(
+          title: 'Work title',
+          metadata: metadata,
+          voiceActorLabel: 'Voice actors',
+          circleLabel: 'Circle',
+          tagsLabel: 'Tags',
+          releaseDateLabel: 'Release date',
+          ratingLabel: 'Rating',
+          displayMode: WorkLibraryDisplayMode.grid,
+          coverBuilder: (_) => const SizedBox(height: 80),
+        );
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: Builder(
+            builder: (context) => WorkCardThemeScope.provide(
+              context,
+              child: Stack(
+                children: [
+                  SizedBox(
+                    width: 200,
+                    child: card(
+                      const LibraryLikeInfoMetadata(
+                        circleName: 'Visible studio',
+                        voiceActors: ['Visible actor'],
+                        tags: ['Visible tag'],
+                      ),
+                    ),
+                  ),
+                  // Lay out enough distinct labels to evict the visible card's
+                  // text before the first paint without painting these labels.
+                  Offstage(
+                    child: UnconstrainedBox(
+                      constrainedAxis: Axis.horizontal,
+                      child: card(
+                        LibraryLikeInfoMetadata(
+                          tags: List.generate(520, (index) => 'Other tag $index'),
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+
+    expect(tester.takeException(), isNull);
+    for (final label in ['Visible studio', 'Visible actor', '#Visible tag']) {
+      final text = find.byWidgetPredicate(
+        (widget) => widget is RichText && widget.text.toPlainText() == label,
+      );
+      expect(text, paints..paragraph());
+    }
+  });
+
   testWidgets(
     'grid card orders metadata vertically, prioritizes full RJ code, shows all tags, and keeps cover overlays',
     (tester) async {

@@ -8,6 +8,7 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 
 import 'app_buttons.dart';
+import 'app_tap_highlight.dart';
 import 'interaction_effects.dart';
 import '../../app/theme/app_design_tokens.dart';
 import '../../app/theme/app_styles.dart';
@@ -1026,7 +1027,9 @@ class _RenderFastTextLeaf extends RenderParagraph {
 
   String _rawText;
   TextStyle _resolvedStyle;
-  TextPainter? _cachedPainter;
+  // The shared cache may evict a painter while this paragraph is on screen.
+  // Keep the layout choice and borrow the painter only for each synchronous use.
+  bool _usesSingleLineLayout = false;
   bool _zeroWidth = false;
 
   void updateFast({
@@ -1054,7 +1057,7 @@ class _RenderFastTextLeaf extends RenderParagraph {
     }
     _rawText = rawText;
     _resolvedStyle = resolvedStyle;
-    _cachedPainter = null;
+    _usesSingleLineLayout = false;
     _zeroWidth = false;
     this.text = text;
     this.textDirection = textDirection;
@@ -1069,17 +1072,19 @@ class _RenderFastTextLeaf extends RenderParagraph {
   bool get _canTrySingleLineCache =>
       _rawText.length <= _maxCachedTextLength && !_rawText.contains('\n');
 
+  TextPainter _singleLinePainter() => _cachedSingleLinePainter(
+    _rawText,
+    _resolvedStyle,
+    strutStyle,
+    textDirection,
+    textScaler,
+    locale,
+  );
+
   @override
   double computeMinIntrinsicWidth(double height) {
     if (_canTrySingleLineCache && !softWrap) {
-      return _cachedSingleLinePainter(
-        _rawText,
-        _resolvedStyle,
-        strutStyle,
-        textDirection,
-        textScaler,
-        locale,
-      ).width;
+      return _singleLinePainter().width;
     }
     return super.computeMinIntrinsicWidth(height);
   }
@@ -1087,23 +1092,15 @@ class _RenderFastTextLeaf extends RenderParagraph {
   @override
   double computeMaxIntrinsicWidth(double height) {
     if (_canTrySingleLineCache) {
-      return _cachedSingleLinePainter(
-        _rawText,
-        _resolvedStyle,
-        strutStyle,
-        textDirection,
-        textScaler,
-        locale,
-      ).width;
+      return _singleLinePainter().width;
     }
     return super.computeMaxIntrinsicWidth(height);
   }
 
   @override
   double computeDistanceToActualBaseline(TextBaseline baseline) {
-    final cached = _cachedPainter;
-    if (cached != null) {
-      return cached.computeDistanceToActualBaseline(baseline);
+    if (_usesSingleLineLayout) {
+      return _singleLinePainter().computeDistanceToActualBaseline(baseline);
     }
     if (_zeroWidth) return 0.0;
     return super.computeDistanceToActualBaseline(baseline);
@@ -1113,14 +1110,7 @@ class _RenderFastTextLeaf extends RenderParagraph {
   Size computeDryLayout(BoxConstraints constraints) {
     if (constraints.maxWidth <= 0) return constraints.smallest;
     if (_canTrySingleLineCache) {
-      final cached = _cachedSingleLinePainter(
-        _rawText,
-        _resolvedStyle,
-        strutStyle,
-        textDirection,
-        textScaler,
-        locale,
-      );
+      final cached = _singleLinePainter();
       if (cached.width <= constraints.maxWidth ||
           (!softWrap && overflow != TextOverflow.ellipsis)) {
         return constraints.constrain(cached.size);
@@ -1133,29 +1123,22 @@ class _RenderFastTextLeaf extends RenderParagraph {
   void performLayout() {
     // Overflowed inline-row items receive 0x0 constraints; skip shaping entirely.
     if (constraints.maxWidth <= 0) {
-      _cachedPainter = null;
+      _usesSingleLineLayout = false;
       _zeroWidth = true;
       size = constraints.smallest;
       return;
     }
     _zeroWidth = false;
     if (_canTrySingleLineCache) {
-      final cached = _cachedSingleLinePainter(
-        _rawText,
-        _resolvedStyle,
-        strutStyle,
-        textDirection,
-        textScaler,
-        locale,
-      );
+      final cached = _singleLinePainter();
       if (cached.width <= constraints.maxWidth ||
           (!softWrap && overflow != TextOverflow.ellipsis)) {
-        _cachedPainter = cached;
+        _usesSingleLineLayout = true;
         size = constraints.constrain(cached.size);
         return;
       }
     }
-    _cachedPainter = null;
+    _usesSingleLineLayout = false;
     super.performLayout();
   }
 
@@ -1169,12 +1152,12 @@ class _RenderFastTextLeaf extends RenderParagraph {
   @override
   void paint(PaintingContext context, Offset offset) {
     if (_zeroWidth) return;
-    final painter = _cachedPainter;
-    if (painter == null) {
+    if (!_usesSingleLineLayout) {
       super.paint(context, offset);
       return;
     }
     if (size.isEmpty) return;
+    final painter = _singleLinePainter();
     final needsClip =
         overflow != TextOverflow.visible &&
         (painter.width > size.width + 0.01 ||
@@ -1191,7 +1174,7 @@ class _RenderFastTextLeaf extends RenderParagraph {
 
   @override
   void describeSemanticsConfiguration(SemanticsConfiguration config) {
-    if (_cachedPainter != null || _zeroWidth) {
+    if (_usesSingleLineLayout || _zeroWidth) {
       config
         ..label = _rawText
         ..textDirection = textDirection;
@@ -1206,7 +1189,7 @@ class _RenderFastTextLeaf extends RenderParagraph {
     SemanticsConfiguration config,
     Iterable<SemanticsNode> children,
   ) {
-    if (_cachedPainter != null || _zeroWidth) {
+    if (_usesSingleLineLayout || _zeroWidth) {
       node.updateWith(
         config: config,
         childrenInInversePaintOrder: children.toList(growable: false),
@@ -2540,6 +2523,11 @@ class _LibraryLikeCardActionState extends State<_LibraryLikeCardAction>
         canRequestFocus: _enabled,
         onHover: _enabled ? _setHover : null,
         onHighlightChanged: _enabled ? _setPressed : null,
+        highlight: _enabled && (motion?.pressed ?? false)
+            ? appPressedTint(colorScheme)
+            : _enabled && (motion?.hovered ?? false)
+            ? appHoverTint(colorScheme)
+            : null,
         child: scaledGlyph,
       ),
     );
@@ -2561,6 +2549,7 @@ class _CompactActionInkResponse extends InkResponse {
     required super.canRequestFocus,
     required super.onHover,
     required super.onHighlightChanged,
+    required this.highlight,
     required super.child,
   }) : super(
          mouseCursor: WidgetStateMouseCursor.clickable,
@@ -2575,6 +2564,7 @@ class _CompactActionInkResponse extends InkResponse {
   final double width;
   final double height;
   final TextDirection textDirection;
+  final Color? highlight;
 
   KeyEventResult _handleKeyEvent(FocusNode _, KeyEvent event) {
     if (onTap == null || event is! KeyDownEvent) {
@@ -2601,6 +2591,7 @@ class _CompactActionInkResponse extends InkResponse {
       onTap: onTap,
       onHover: onHover,
       onHighlightChanged: onHighlightChanged,
+      highlight: highlight,
       child: child,
     );
     if (!canRequestFocus) return hitRegion;
@@ -2623,6 +2614,7 @@ class _CompactActionHitRegion extends SingleChildRenderObjectWidget {
     required this.onTap,
     required this.onHover,
     required this.onHighlightChanged,
+    required this.highlight,
     super.child,
   });
 
@@ -2634,6 +2626,7 @@ class _CompactActionHitRegion extends SingleChildRenderObjectWidget {
   final VoidCallback? onTap;
   final ValueChanged<bool>? onHover;
   final ValueChanged<bool>? onHighlightChanged;
+  final Color? highlight;
 
   @override
   _RenderCompactActionHitRegion createRenderObject(BuildContext context) =>
@@ -2646,6 +2639,7 @@ class _CompactActionHitRegion extends SingleChildRenderObjectWidget {
         onTap: onTap,
         onHover: onHover,
         onHighlightChanged: onHighlightChanged,
+        highlight: highlight,
       );
 
   @override
@@ -2662,6 +2656,7 @@ class _CompactActionHitRegion extends SingleChildRenderObjectWidget {
       onTap: onTap,
       onHover: onHover,
       onHighlightChanged: onHighlightChanged,
+      highlight: highlight,
     );
   }
 }
@@ -2677,6 +2672,7 @@ class _RenderCompactActionHitRegion extends RenderShiftedBox
     required VoidCallback? onTap,
     required ValueChanged<bool>? onHover,
     required ValueChanged<bool>? onHighlightChanged,
+    required Color? highlight,
   }) : _label = label,
        _width = width,
        _height = height,
@@ -2685,6 +2681,7 @@ class _RenderCompactActionHitRegion extends RenderShiftedBox
        _onTap = onTap,
        _onHover = onHover,
        _onHighlightChanged = onHighlightChanged,
+       _highlight = highlight,
        super(null);
 
   String _label;
@@ -2695,7 +2692,9 @@ class _RenderCompactActionHitRegion extends RenderShiftedBox
   VoidCallback? _onTap;
   ValueChanged<bool>? _onHover;
   ValueChanged<bool>? _onHighlightChanged;
+  Color? _highlight;
   TapGestureRecognizer? _tapRecognizer;
+  Timer? _releaseHighlight;
 
   void update({
     required String label,
@@ -2706,7 +2705,12 @@ class _RenderCompactActionHitRegion extends RenderShiftedBox
     required VoidCallback? onTap,
     required ValueChanged<bool>? onHover,
     required ValueChanged<bool>? onHighlightChanged,
+    required Color? highlight,
   }) {
+    if (_highlight != highlight) {
+      _highlight = highlight;
+      markNeedsPaint();
+    }
     final sizeChanged = _width != width || _height != height;
     final semanticsChanged =
         _label != label ||
@@ -2733,6 +2737,8 @@ class _RenderCompactActionHitRegion extends RenderShiftedBox
   }
 
   void _disposeRecognizer() {
+    _releaseHighlight?.cancel();
+    _releaseHighlight = null;
     _tapRecognizer?.dispose();
     _tapRecognizer = null;
   }
@@ -2770,6 +2776,21 @@ class _RenderCompactActionHitRegion extends RenderShiftedBox
   bool hitTestSelf(Offset position) => true;
 
   @override
+  void paint(PaintingContext context, Offset offset) {
+    final highlight = _highlight;
+    if (highlight != null) {
+      context.canvas.drawRRect(
+        RRect.fromRectAndRadius(
+          offset & size,
+          Radius.circular(size.shortestSide / 2),
+        ),
+        Paint()..color = highlight,
+      );
+    }
+    super.paint(context, offset);
+  }
+
+  @override
   bool get validForMouseTracker => attached;
 
   @override
@@ -2795,10 +2816,17 @@ class _RenderCompactActionHitRegion extends RenderShiftedBox
             event.buttons == kPrimaryMouseButton)) {
       final recognizer = _tapRecognizer ??= TapGestureRecognizer()
         ..onTapDown = (_) {
+          _releaseHighlight?.cancel();
           _onHighlightChanged?.call(true);
         }
-        ..onTapUp = (_) {
-          _onHighlightChanged?.call(false);
+        ..onTapUp = (details) {
+          if (details.kind == PointerDeviceKind.touch) {
+            _releaseHighlight = Timer(kAppQuickTapFeedback, () {
+              _onHighlightChanged?.call(false);
+            });
+          } else {
+            _onHighlightChanged?.call(false);
+          }
         }
         ..onTapCancel = () {
           _onHighlightChanged?.call(false);

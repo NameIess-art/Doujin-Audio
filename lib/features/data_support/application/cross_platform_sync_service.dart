@@ -504,16 +504,29 @@ class CrossPlatformSyncService extends ChangeNotifier {
     MusicTrack track, {
     required Duration position,
     required DateTime playedAt,
-  }) async {
-    if (!track.isRemoteMedia) return;
-    final identity = CrossPlatformMediaIdentity.fromTrack(track);
-    if (identity == null) return;
-    await _repository.saveRemoteTrackProgress(
-      workKey: identity.workKey,
-      relativePath: identity.relativePath,
-      positionMs: max(0, position.inMilliseconds),
-      playedAtMs: playedAt.millisecondsSinceEpoch,
-    );
+  }) => saveRemoteTrackProgressBatch([
+    (track: track, position: position, playedAt: playedAt),
+  ]);
+
+  Future<void> saveRemoteTrackProgressBatch(
+    Iterable<({MusicTrack track, Duration position, DateTime playedAt})>
+    entries,
+  ) async {
+    final batch =
+        <({String workKey, String relativePath, int positionMs, int playedAtMs})>[];
+    for (final entry in entries) {
+      if (!entry.track.isRemoteMedia) continue;
+      final identity = CrossPlatformMediaIdentity.fromTrack(entry.track);
+      if (identity == null) continue;
+      batch.add((
+        workKey: identity.workKey,
+        relativePath: identity.relativePath,
+        positionMs: max(0, entry.position.inMilliseconds),
+        playedAtMs: entry.playedAt.millisecondsSinceEpoch,
+      ));
+    }
+    if (batch.isEmpty) return;
+    await _repository.saveRemoteTrackProgressBatch(batch);
     _notifyPlaybackTimesChanged();
   }
 

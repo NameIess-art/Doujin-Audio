@@ -1,4 +1,5 @@
 import 'support/test_helpers.dart';
+import 'package:doujin_audio/core/widgets/app_tap_highlight.dart';
 import 'package:doujin_audio/app/theme/app_design_tokens.dart';
 import 'package:doujin_audio/app/theme/app_styles.dart';
 import 'package:doujin_audio/core/widgets/app_glass_surface.dart';
@@ -872,7 +873,7 @@ void main() {
   );
 
   testWidgets(
-    'TopPageHeader leading back buttons suppress hover overlay disc on Windows',
+    'TopPageHeader leading back buttons show a circular highlight on Windows',
     (tester) async {
       await tester.pumpWidget(
         MaterialApp(
@@ -893,20 +894,18 @@ void main() {
       final backButtonFinder = find.byType(IconButton);
       final backIconFinder = find.byIcon(Icons.arrow_back_rounded);
       final theme = Theme.of(tester.element(backIconFinder));
-      expect(theme.hoverColor, Colors.transparent);
-      expect(theme.highlightColor, Colors.transparent);
-      expect(theme.splashFactory, NoSplash.splashFactory);
-
-      final resolvedStyle = IconButtonTheme.of(
-        tester.element(backButtonFinder),
-      ).style!;
+      final ink = tester.widget<InkWell>(
+        find.descendant(of: backButtonFinder, matching: find.byType(InkWell)),
+      );
+      expect(ink.splashFactory, AppTapHighlightFactory.button);
+      expect(ink.customBorder, isA<CircleBorder>());
       expect(
-        resolvedStyle.overlayColor?.resolve({WidgetState.hovered}),
-        Colors.transparent,
+        ink.overlayColor!.resolve({WidgetState.hovered})!.a,
+        greaterThan(0),
       );
       expect(
-        resolvedStyle.overlayColor?.resolve({WidgetState.pressed}),
-        Colors.transparent,
+        ink.overlayColor!.resolve({WidgetState.pressed})!.a,
+        greaterThan(0),
       );
 
       final iconBounds = tester.getRect(backIconFinder);

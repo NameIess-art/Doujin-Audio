@@ -33,16 +33,17 @@ class AppTapHighlightFactory extends InteractiveInkFeatureFactory {
     this.excludeMarkedRegions = false,
   });
 
+  static const button = AppTapHighlightFactory(
+    showQuickTap: true,
+    animateRipple: false,
+  );
+
   static const _standard = AppTapHighlightFactory();
   static const _android = AppTapHighlightFactory(showQuickTap: true);
   static const _reduced = AppTapHighlightFactory(animate: false);
   static const _reducedAndroid = AppTapHighlightFactory(
     showQuickTap: true,
     animate: false,
-  );
-  static const _flatAndroid = AppTapHighlightFactory(
-    showQuickTap: true,
-    animateRipple: false,
   );
 
   static AppTapHighlightFactory forPlatform(
@@ -51,7 +52,7 @@ class AppTapHighlightFactory extends InteractiveInkFeatureFactory {
     bool animateRipple = true,
   }) {
     if (!animateRipple) {
-      return platform == TargetPlatform.android ? _flatAndroid : _standard;
+      return button;
     }
     if (!animate) {
       return platform == TargetPlatform.android ? _reducedAndroid : _reduced;

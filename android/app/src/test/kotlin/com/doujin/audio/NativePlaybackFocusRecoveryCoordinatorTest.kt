@@ -87,6 +87,38 @@ class NativePlaybackFocusRecoveryCoordinatorTest {
     }
 
     @Test
+    fun `explicit playback reclaims focus and restores volume if duck gain never arrived`() {
+        val host = FakeFocusRecoveryHost(activeIds = linkedSetOf("a"))
+        val focus = FakeAudioFocusAccess(isHeld = false)
+        val coordinator = NativePlaybackFocusRecoveryCoordinator(host, focus)
+        coordinator.onFocusChange(AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK)
+        assertTrue(coordinator.isDucking)
+
+        focus.isHeld = true
+        // Simulate focus lost during duck without receiving GAIN: requestIfNeeded succeeds
+        // passively, while explicit playback re-requests focus and restores volume.
+        focus.isHeld = false
+        val grantedFocus = object : NativePlaybackAudioFocusAccess {
+            override var isHeld = false
+            var requestCount = 0
+            override fun requestIfNeeded(): Boolean {
+                requestCount++
+                isHeld = true
+                return true
+            }
+            override fun abandon(reason: String) { isHeld = false }
+        }
+        val coordinator2 = NativePlaybackFocusRecoveryCoordinator(host, grantedFocus)
+        coordinator2.onFocusChange(AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK)
+        assertTrue(coordinator2.isDucking)
+
+        assertTrue(coordinator2.requestForExplicitPlayback())
+        assertEquals(1, grantedFocus.requestCount)
+        assertFalse(coordinator2.isDucking)
+        assertEquals(1f, host.duckMultipliers.last())
+    }
+
+    @Test
     fun `player callback preserves only native transient focus pause`() {
         val host = FakeFocusRecoveryHost(activeIds = linkedSetOf("a"))
         val coordinator = NativePlaybackFocusRecoveryCoordinator(host, FakeAudioFocusAccess())

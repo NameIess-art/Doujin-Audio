@@ -356,38 +356,29 @@ class _AiSettingsControlsState extends ConsumerState<_AiSettingsControls> {
           ListTile(
             key: const ValueKey('translation_provider_tile'),
             leading: _settingsIcon(Icons.translate_rounded, cs.primary),
-            title: LayoutBuilder(
-              builder: (context, constraints) => Row(
-                children: [
-                  Expanded(
-                    child: _settingsTitle(
-                      i18n.tr('settings_group_translation_service'),
+            title: _settingsDropdownRow(
+              label: _settingsTitle(
+                i18n.tr('settings_group_translation_service'),
+              ),
+              dropdown: _settingsDropdown<TranslationProviderKind>(
+                value: _provider,
+                onChanged: _saving
+                    ? null
+                    : (value) {
+                        if (value != null) {
+                          unawaited(
+                            _selectProvider(value, savedTranslation),
+                          );
+                        }
+                      },
+                items: [
+                  for (final provider in TranslationProviderKind.values)
+                    DropdownMenuItem<TranslationProviderKind>(
+                      value: provider,
+                      child: _settingsDropdownText(
+                        providerLabels[provider]!,
+                      ),
                     ),
-                  ),
-                  const SizedBox(width: 12),
-                  _settingsDropdown<TranslationProviderKind>(
-                    context,
-                    value: _provider,
-                    maxWidth: constraints.maxWidth * 0.58,
-                    onChanged: _saving
-                        ? null
-                        : (value) {
-                            if (value != null) {
-                              unawaited(
-                                _selectProvider(value, savedTranslation),
-                              );
-                            }
-                          },
-                    items: [
-                      for (final provider in TranslationProviderKind.values)
-                        DropdownMenuItem<TranslationProviderKind>(
-                          value: provider,
-                          child: _settingsDropdownText(
-                            providerLabels[provider]!,
-                          ),
-                        ),
-                    ],
-                  ),
                 ],
               ),
             ),
@@ -397,35 +388,26 @@ class _AiSettingsControlsState extends ConsumerState<_AiSettingsControls> {
             ListTile(
               key: const ValueKey('translation_scope_tile'),
               leading: _settingsIcon(Icons.layers_outlined, cs.primary),
-              title: LayoutBuilder(
-                builder: (context, constraints) => Row(
-                  children: [
-                    Expanded(
-                      child: _settingsTitle(i18n.tr('translation_scope_label')),
-                    ),
-                    const SizedBox(width: 12),
-                    _settingsDropdown<CustomTranslationScope>(
-                      context,
-                      value: _scope,
-                      maxWidth: constraints.maxWidth * 0.58,
-                      onChanged: _saving
-                          ? null
-                          : (value) {
-                              if (value != null) {
-                                setState(() {
-                                  _scope = value;
-                                  _testOutcome = null;
-                                });
-                              }
-                            },
-                      items: [
-                        for (final scope in CustomTranslationScope.values)
-                          DropdownMenuItem<CustomTranslationScope>(
-                            value: scope,
-                            child: _settingsDropdownText(scopeLabels[scope]!),
-                          ),
-                      ],
-                    ),
+              title: _settingsDropdownRow(
+                label: _settingsTitle(i18n.tr('translation_scope_label')),
+                dropdown: _settingsDropdown<CustomTranslationScope>(
+                  value: _scope,
+                  onChanged: _saving
+                      ? null
+                      : (value) {
+                          if (value != null) {
+                            setState(() {
+                              _scope = value;
+                              _testOutcome = null;
+                            });
+                          }
+                        },
+                  items: [
+                    for (final scope in CustomTranslationScope.values)
+                      DropdownMenuItem<CustomTranslationScope>(
+                        value: scope,
+                        child: _settingsDropdownText(scopeLabels[scope]!),
+                      ),
                   ],
                 ),
               ),
@@ -797,37 +779,28 @@ class _AiSettingsControlsState extends ConsumerState<_AiSettingsControls> {
             ),
           ListTile(
             leading: _settingsIcon(Icons.graphic_eq_rounded, cs.primary),
-            title: LayoutBuilder(
-              builder: (context, constraints) => Row(
-                children: [
-                  Expanded(
-                    child: _settingsTitle(i18n.tr('asr_active_model_label')),
-                  ),
-                  const SizedBox(width: 12),
-                  _settingsDropdown<String>(
-                    context,
-                    value: activeAsr.id,
-                    maxWidth: constraints.maxWidth * 0.58,
-                    onChanged: unavailableReason != null
-                        ? null
-                        : (value) {
-                            if (value != null) {
-                              unawaited(
-                                saveSettingsWithFeedback(
-                                  context,
-                                  () => _settings.setSelectedAsrModelId(value),
-                                ),
-                              );
-                            }
-                          },
-                    items: [
-                      for (final item in SubtitleModelStore.builtInAsrModels)
-                        DropdownMenuItem<String>(
-                          value: item.id,
-                          child: _settingsDropdownText(i18n.tr(item.titleKey)),
-                        ),
-                    ],
-                  ),
+            title: _settingsDropdownRow(
+              label: _settingsTitle(i18n.tr('asr_active_model_label')),
+              dropdown: _settingsDropdown<String>(
+                value: activeAsr.id,
+                onChanged: unavailableReason != null
+                    ? null
+                    : (value) {
+                        if (value != null) {
+                          unawaited(
+                            saveSettingsWithFeedback(
+                              context,
+                              () => _settings.setSelectedAsrModelId(value),
+                            ),
+                          );
+                        }
+                      },
+                items: [
+                  for (final item in SubtitleModelStore.builtInAsrModels)
+                    DropdownMenuItem<String>(
+                      value: item.id,
+                      child: _settingsDropdownText(i18n.tr(item.titleKey)),
+                    ),
                 ],
               ),
             ),

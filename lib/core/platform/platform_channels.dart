@@ -134,6 +134,7 @@ abstract final class FileCacheMethod {
   static const String writeTrackSubtitle = 'writeTrackSubtitle';
   static const String resolveVideoFrame = 'resolveVideoFrame';
   static const String resolveMediaDuration = 'resolveMediaDuration';
+  static const String resolveMediaDurations = 'resolveMediaDurations';
   static const String cacheFromUri = 'cacheFromUri';
   static const String scanFolder = 'scanFolder';
   static const String startFolderScan = 'startFolderScan';

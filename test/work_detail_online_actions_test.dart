@@ -524,7 +524,36 @@ void main() {
         nextLeft = rect.right;
       }
       expect(nextLeft, closeTo(bar.right, 0.01));
-      await tester.tap(play);
+      Iterable<InteractiveInkFeature> Function() visibleInk(Finder action) {
+        final ink = find.descendant(of: action, matching: find.byType(InkWell));
+        final dynamic material = Material.of(tester.element(ink));
+        return () => (material.debugInkFeatures as Iterable<InkFeature>? ?? [])
+            .whereType<InteractiveInkFeature>()
+            .where((feature) => feature.color.a > 0);
+      }
+
+      Future<void> pressAction(Finder action, {TestGesture? mouse}) async {
+        final ink = visibleInk(action);
+        final bounds = tester.getRect(action);
+        final press = mouse ?? await tester.startGesture(bounds.center);
+        if (mouse != null) await mouse.down(bounds.center);
+        await tester.pump(const Duration(milliseconds: 120));
+        await tester.pump(const Duration(milliseconds: 120));
+        expect(ink(), isNotEmpty);
+        expect(
+          ink().map((feature) => feature.referenceBox.size),
+          everyElement(bounds.size),
+        );
+        await press.up();
+        expect(
+          mouse == null
+              ? ink()
+              : ink().where((feature) => feature is! InkHighlight),
+          isEmpty,
+        );
+      }
+
+      await pressAction(play);
       await settleIo(tester);
       expect(launcher.played, [
         ['original'],
@@ -579,8 +608,9 @@ void main() {
         ['english'],
       ]);
 
-      await tester.tap(websites);
+      await pressAction(websites);
       await tester.pumpAndSettle();
+      expect(visibleInk(websites)(), isEmpty);
       expect(find.text('DLsite'), findsOneWidget);
       await tester.tap(find.text('ASMR.ONE'));
       await tester.pumpAndSettle();
@@ -589,15 +619,44 @@ void main() {
         'https://www.asmr.one/work/RJ008002',
       );
       expect(launches.single.arguments['useWebView'], isFalse);
-      await tester.tap(download);
+      final downloadInk = visibleInk(download);
+      final downloadSurface = find
+          .descendant(
+            of: download,
+            matching: find.byType(Material, skipOffstage: false),
+            skipOffstage: false,
+          )
+          .first;
+      Color? downloadColor() => tester.widget<Material>(downloadSurface).color;
+      final restingDownloadColor = downloadColor();
+      final mouse = defaultTargetPlatform == TargetPlatform.windows
+          ? await tester.createGesture(kind: PointerDeviceKind.mouse)
+          : null;
+      if (mouse != null) {
+        await mouse.addPointer(location: tester.getCenter(download));
+        await tester.pumpAndSettle();
+        expect(downloadColor(), isNot(restingDownloadColor));
+      }
+      await pressAction(download, mouse: mouse);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 32));
+      expect(downloadInk(), isEmpty);
+      expect(downloadColor(), restingDownloadColor);
       await settleIo(tester);
       final downloadPage = find.byType(AsmrDownloadPage);
       expect(
         tester.widget<AsmrDownloadPage>(downloadPage).work?.id,
         _englishEdition.id,
       );
+      await mouse?.moveTo(Offset.zero);
       Navigator.of(tester.element(downloadPage)).pop();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 32));
+      expect(downloadInk(), isEmpty);
+      expect(downloadColor(), restingDownloadColor);
       await settleIo(tester);
+      expect(visibleInk(download)(), isEmpty);
+      await mouse?.removePointer();
 
       await tester.pumpWidget(const SizedBox());
       await tester.pumpWidget(page());

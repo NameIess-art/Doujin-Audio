@@ -8,6 +8,7 @@ import '../../../core/widgets/app_feedback.dart';
 import '../../../core/widgets/work_review_panel.dart';
 import '../../settings/presentation/settings_providers.dart';
 import '../application/audio_detail_repository.dart';
+import '../application/library_facade.dart';
 import 'library_providers.dart';
 
 Future<AudioDetailSaveResult?> saveLocalWorkUserReviewWithFeedback(
@@ -58,6 +59,7 @@ Future<AudioDetail?> openLocalWorkReviewEditor(
   var detail =
       initialDetail ??
       library.resolvedAudioDetail(target) ??
+      library.resolvedPreparedWork(target)?.detail ??
       library.categorySnapshot?.detailFor(target);
   if (detail == null) {
     try {

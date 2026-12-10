@@ -38,4 +38,7 @@ abstract interface class AudioDetailFastQueryStore implements AudioDetailStore {
   Future<List<AudioDetail>> loadSearchDetails(
     Iterable<AudioDetailTarget> targets,
   );
+
+  /// Loads audio details matching [status] using the `listen_status` index.
+  Future<List<AudioDetail>> loadByListenStatus(WorkListenStatus status);
 }

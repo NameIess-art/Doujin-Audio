@@ -1,6 +1,7 @@
 #pragma once
 #include <windows.h>
 #include <flutter/encodable_value.h>
+#include <cstdint>
 #include <string>
 #include <vector>
 
@@ -22,6 +23,7 @@ class SubtitleWindow {
   bool EnsureMaskSurface(HDC screen, int width, int rows);
   void ReleaseMaskSurface();
   void ReleaseSurface();
+  void ClearStripCache();
   void PaintBackground(DWORD* target, size_t stride, int width, int rows, double scale);
   void Paint(HDC screen);
   void CancelResizePaintTimer();
@@ -49,8 +51,18 @@ class SubtitleWindow {
   int measured_text_width_ = 0, measured_text_height_ = 0;
   RECT painted_text_bounds_{};
   std::vector<DWORD> background_pixels_;
+  std::vector<DWORD> cached_top_strip_;
+  std::vector<DWORD> cached_middle_row_;
+  std::vector<uint16_t> shadow_blur_temp_;
+  int strip_width_ = 0, strip_top_rows_ = 0;
+  UINT strip_dpi_ = 0;
+  double strip_font_size_ = 0.0, strip_border_depth_ = 0.0;
+  COLORREF strip_background_ = 0;
+  BYTE strip_opacity_ = 0;
+  bool strip_hovered_ = false;
   bool background_dirty_ = true, content_dirty_ = true, fitting_text_ = false;
   bool dpi_changing_ = false, sized_during_dpi_change_ = false, resizing_ = false;
+  bool in_size_move_ = false;
   bool hovered_ = false, surface_uploaded_ = false, placement_dirty_ = false;
   bool resize_paint_timer_ = false, resize_paint_pending_ = false;
 };

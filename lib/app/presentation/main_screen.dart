@@ -31,6 +31,7 @@ import '../../features/player/presentation/timer_tab.dart';
 import '../../features/player/presentation/active_session_carousel.dart';
 import '../../core/widgets/app_feedback.dart';
 import '../../core/widgets/app_buttons.dart';
+import '../../core/widgets/app_tap_highlight.dart';
 import '../../core/widgets/app_edge_fade_mask.dart';
 import '../../core/widgets/app_transitions.dart';
 import '../../core/widgets/interaction_effects.dart';
@@ -281,7 +282,11 @@ class _MainScreenState extends ConsumerState<MainScreen>
     if (_appInForeground) {
       _protectForegroundFrame();
     } else {
-      unawaited(ref.read(audioRuntimeCoordinatorProvider).enterBackground());
+      unawaited(
+        ref
+            .read(audioRuntimeCoordinatorProvider)
+            .enterBackground(keepListening: _shouldKeepBackgroundEventStream()),
+      );
     }
     _subtitleOverlay = ref.read(subtitleOverlayControllerProvider);
     _subtitleOverlay.attachRuntime(
@@ -387,26 +392,44 @@ class _MainScreenState extends ConsumerState<MainScreen>
       (_, _) => _queueAutoUpdateCheckIfReady(),
       fireImmediately: true,
     );
-    AppPreferences.getBool('desktop_menu_collapsed').then((collapsed) {
-      final next = collapsed ?? false;
-      if (mounted && next != _isMenuCollapsed) {
-        setState(() {
-          _isMenuCollapsed = next;
-        });
+    if (AppPreferences.isInitialized) {
+      final collapsed = AppPreferences.getBoolSync('desktop_menu_collapsed') ?? false;
+      if (collapsed != _isMenuCollapsed) {
+        _isMenuCollapsed = collapsed;
         _syncSidebarExpand(animate: false);
       }
-    });
-    Future.wait([
-      AppPreferences.getBool(_mobilePlaybackExpandedKey),
-      AppPreferences.getBool(_mobilePlaybackRaisedKey),
-    ]).then((values) {
-      if (!mounted) return;
-      final expanded = _mobilePlaybackExpanded ?? values[0] ?? false;
+      final expanded =
+          _mobilePlaybackExpanded ??
+          AppPreferences.getBoolSync(_mobilePlaybackExpandedKey) ??
+          false;
       if (expanded != _isMobilePlaybackExpanded) {
-        setState(() => _mobilePlaybackExpanded = expanded);
+        _mobilePlaybackExpanded = expanded;
       }
-      _mobilePlaybackRaised.value ??= values[1];
-    });
+      _mobilePlaybackRaised.value ??= AppPreferences.getBoolSync(
+        _mobilePlaybackRaisedKey,
+      );
+    } else {
+      AppPreferences.getBool('desktop_menu_collapsed').then((collapsed) {
+        final next = collapsed ?? false;
+        if (mounted && next != _isMenuCollapsed) {
+          setState(() {
+            _isMenuCollapsed = next;
+          });
+          _syncSidebarExpand(animate: false);
+        }
+      });
+      Future.wait([
+        AppPreferences.getBool(_mobilePlaybackExpandedKey),
+        AppPreferences.getBool(_mobilePlaybackRaisedKey),
+      ]).then((values) {
+        if (!mounted) return;
+        final expanded = _mobilePlaybackExpanded ?? values[0] ?? false;
+        if (expanded != _isMobilePlaybackExpanded) {
+          setState(() => _mobilePlaybackExpanded = expanded);
+        }
+        _mobilePlaybackRaised.value ??= values[1];
+      });
+    }
     WidgetsBinding.instance.addObserver(this);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
@@ -884,7 +907,11 @@ class _MainScreenState extends ConsumerState<MainScreen>
       _appInForeground = false;
       _evaluateSleepModeAutoTrigger();
       _cancelForegroundProtection();
-      unawaited(ref.read(audioRuntimeCoordinatorProvider).enterBackground());
+      unawaited(
+        ref
+            .read(audioRuntimeCoordinatorProvider)
+            .enterBackground(keepListening: _shouldKeepBackgroundEventStream()),
+      );
       _subtitleOverlay.requestRuntimeSync();
       return;
     }
@@ -900,6 +927,14 @@ class _MainScreenState extends ConsumerState<MainScreen>
       unawaited(_subtitleOverlay.stopRuntime(immediate: true));
     }
     unawaited(_permissionActionController.handleAppResumed());
+  }
+
+  bool _shouldKeepBackgroundEventStream() {
+    // On Android, NativePlaybackService owns playback, notifications, and
+    // recovery natively. Detach the Flutter EventChannel in background unless
+    // the global floating subtitle overlay actively needs live progress events.
+    if (defaultTargetPlatform != TargetPlatform.android) return true;
+    return ref.read(globalSubtitleOverlaySessionProvider) != null;
   }
 
   void _protectForegroundFrame({bool reconcileRuntime = false}) {

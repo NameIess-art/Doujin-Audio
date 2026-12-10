@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:isolate';
 
 import '../platform/network_platform_service.dart';
 import 'dns_server_resolver.dart';
@@ -18,6 +19,7 @@ class AppNetwork extends HttpOverrides {
     startSocketConnect,
     Duration Function()? monotonicElapsed,
     Duration addressConnectTimeout = const Duration(seconds: 8),
+    bool runInBackgroundIsolate = false,
   }) : _resolveSystemProxy =
            resolveSystemProxy ?? NetworkPlatformService().resolveSystemProxy,
        _applyNativeRoute =
@@ -25,9 +27,10 @@ class AppNetwork extends HttpOverrides {
        _createDnsResolver = createDnsResolver ?? DnsServerResolver.new,
        _startSocketConnect = startSocketConnect ?? Socket.startConnect,
        _elapsed = monotonicElapsed ?? (() => _clock.elapsed),
-       _addressConnectTimeout = addressConnectTimeout;
+       _addressConnectTimeout = addressConnectTimeout,
+       _runInBackgroundIsolate = runInBackgroundIsolate;
 
-  static final instance = AppNetwork();
+  static final instance = AppNetwork(runInBackgroundIsolate: true);
   static final _clock = Stopwatch()..start();
   static const _systemProxyCacheTtl = Duration(seconds: 20);
   static const _systemProxyCacheLimit = 128;
@@ -38,6 +41,7 @@ class AppNetwork extends HttpOverrides {
   _startSocketConnect;
   final Duration Function() _elapsed;
   final Duration _addressConnectTimeout;
+  final bool _runInBackgroundIsolate;
   final _pendingSystemProxyRoutes = <Uri, Future<List<_ProxyRoute>>>{};
   final _cachedSystemProxyRoutes =
       <Uri, ({List<_ProxyRoute> routes, Duration expiresAt})>{};
@@ -46,6 +50,12 @@ class AppNetwork extends HttpOverrides {
   final _retiredDnsResolvers = <_ManagedDnsResolver>{};
   _ManagedDnsResolver? _dnsResolver;
   ServerSocket? _server;
+  Isolate? _workerIsolate;
+  ReceivePort? _workerReceivePort;
+  SendPort? _workerSendPort;
+  int? _workerProxyPort;
+  int _workerRpcId = 0;
+  final _workerPendingRpcs = <int, Completer<Object?>>{};
   Future<void>? _starting;
   Future<void> _configureTail = Future<void>.value();
   int _lifecycleGeneration = 0;
@@ -56,14 +66,18 @@ class AppNetwork extends HttpOverrides {
   final _sockets = <Socket>{};
 
   String get proxyUrl {
-    final server = _server;
-    if (server == null) throw StateError('Application network has not started');
-    return 'http://127.0.0.1:${server.port}';
+    final port = _workerProxyPort ?? _server?.port;
+    if (port == null) throw StateError('Application network has not started');
+    return 'http://127.0.0.1:$port';
   }
 
   Future<void> ensureStarted() => _starting ??= _start();
 
   Future<void> _start() async {
+    if (_runInBackgroundIsolate) {
+      await _startWorkerIsolate();
+      return;
+    }
     try {
       final server = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
       _server = server;
@@ -76,6 +90,126 @@ class AppNetwork extends HttpOverrides {
       _starting = null;
       rethrow;
     }
+  }
+
+  Future<void> _startWorkerIsolate() async {
+    final receivePort = ReceivePort();
+    final ready = Completer<(SendPort, int)>();
+    _workerReceivePort = receivePort;
+    receivePort.listen((message) {
+      if (message is! List<Object?> || message.isEmpty) return;
+      final kind = message[0];
+      if (kind == 'ready') {
+        if (!ready.isCompleted) {
+          ready.complete((message[1]! as SendPort, message[2]! as int));
+        }
+      } else if (kind == 'startError') {
+        if (!ready.isCompleted) {
+          ready.completeError(
+            SocketException(message[1]?.toString() ?? 'Worker start failed'),
+          );
+        }
+      } else if (kind == 'ack') {
+        final id = message[1]! as int;
+        final error = message[2] as String?;
+        final completer = _workerPendingRpcs.remove(id);
+        if (completer != null && !completer.isCompleted) {
+          if (error != null) {
+            completer.completeError(SocketException(error));
+          } else {
+            completer.complete(null);
+          }
+        }
+      } else if (kind == 'resolveSystemProxy') {
+        final id = message[1]! as int;
+        final rawUri = message[2]! as String;
+        unawaited(_handleWorkerSystemProxyLookup(id, rawUri));
+      } else if (kind == 'invalidateSystemProxy') {
+        final rawUri = message[1]! as String;
+        final uri = Uri.tryParse(rawUri);
+        if (uri != null) {
+          _cachedSystemProxyRoutes.remove(uri);
+        }
+      }
+    });
+    try {
+      _workerIsolate = await Isolate.spawn(
+        _appNetworkWorkerMain,
+        (receivePort.sendPort, _addressConnectTimeout.inMilliseconds),
+        debugName: 'app_network_proxy',
+      );
+      final (sendPort, port) = await ready.future;
+      _workerSendPort = sendPort;
+      _workerProxyPort = port;
+    } catch (_) {
+      _workerIsolate?.kill(priority: Isolate.immediate);
+      _workerIsolate = null;
+      receivePort.close();
+      if (identical(_workerReceivePort, receivePort)) {
+        _workerReceivePort = null;
+      }
+      _workerSendPort = null;
+      _workerProxyPort = null;
+      _starting = null;
+      rethrow;
+    }
+  }
+
+  Future<void> _handleWorkerSystemProxyLookup(int id, String rawUri) async {
+    final sendPort = _workerSendPort;
+    if (sendPort == null) return;
+    final uri = Uri.parse(rawUri);
+    try {
+      final policy = await _resolveSystemProxy(uri);
+      final routes = _parsePolicy(policy);
+      if (routes.isNotEmpty) {
+        _cacheSystemProxyRoute(uri, routes);
+      }
+      _workerSendPort?.send(<Object?>['proxyReply', id, policy, null]);
+    } catch (error) {
+      _workerSendPort?.send(<Object?>['proxyReply', id, null, error.toString()]);
+    }
+  }
+
+  Future<void> _sendWorkerCommand(List<Object?> payload) {
+    final sendPort = _workerSendPort;
+    if (sendPort == null) return Future<void>.value();
+    final id = ++_workerRpcId;
+    final completer = Completer<Object?>();
+    _workerPendingRpcs[id] = completer;
+    sendPort.send(<Object?>[payload[0], id, ...payload.skip(1)]);
+    return completer.future;
+  }
+
+  void _cacheSystemProxyRoute(Uri uri, List<_ProxyRoute> routes) {
+    _cachedSystemProxyRoutes[uri] = (
+      routes: routes,
+      expiresAt: _elapsed() + _systemProxyCacheTtl,
+    );
+    if (_cachedSystemProxyRoutes.length > _systemProxyCacheLimit) {
+      _cachedSystemProxyRoutes.remove(_cachedSystemProxyRoutes.keys.first);
+    }
+  }
+
+  bool _canBypassDirectFor(Uri uri) {
+    if (_settings.proxyMode != AppProxyMode.system ||
+        _settings.customDnsServer.isNotEmpty) {
+      return false;
+    }
+    final key = uri.scheme == 'https'
+        ? Uri(
+            scheme: 'https',
+            host: uri.host,
+            port: uri.hasPort ? uri.port : 443,
+          )
+        : uri;
+    final cached = _cachedSystemProxyRoutes[key];
+    if (cached == null) return false;
+    if (_elapsed() >= cached.expiresAt) {
+      _cachedSystemProxyRoutes.remove(key);
+      return false;
+    }
+    return cached.routes.length == 1 && cached.routes.first.type == 'DIRECT';
   }
 
   Future<void> install() async {
@@ -108,7 +242,20 @@ class AppNetwork extends HttpOverrides {
       // A native failure must not publish a route used only by Flutter.
       await _applyNativeRoute(normalizedSettings, password);
       if (generation != _lifecycleGeneration) return;
-      if (_settings != normalizedSettings ||
+      if (_runInBackgroundIsolate && _workerSendPort != null) {
+        await _sendWorkerCommand(<Object?>[
+          'configure',
+          normalizedSettings.proxyMode.index,
+          normalizedSettings.proxyHost,
+          normalizedSettings.proxyPort,
+          normalizedSettings.proxyAuthenticationEnabled,
+          normalizedSettings.proxyUsername,
+          normalizedSettings.proxyPasswordConfigured,
+          normalizedSettings.customDnsServer,
+          password,
+        ]);
+        if (generation != _lifecycleGeneration) return;
+      } else if (_settings != normalizedSettings ||
           _password != password ||
           (_dnsResolver == null &&
               normalizedSettings.customDnsServer.isNotEmpty)) {
@@ -147,6 +294,7 @@ class AppNetwork extends HttpOverrides {
     final proxy = Uri.parse(proxyUrl);
     client.findProxy = (uri) {
       if (isLocalOrPrivateNetworkHost(uri.host)) return 'DIRECT';
+      if (_canBypassDirectFor(uri)) return 'DIRECT';
       return 'PROXY ${proxy.host}:${proxy.port}';
     };
     return client;
@@ -159,6 +307,29 @@ class AppNetwork extends HttpOverrides {
       HttpOverrides.global = _previousOverrides;
       _installed = false;
     }
+    if (_workerSendPort != null) {
+      try {
+        await _sendWorkerCommand(<Object?>['close']).timeout(
+          const Duration(seconds: 2),
+        );
+      } catch (_) {
+        // Worker will be killed below if it did not acknowledge in time.
+      }
+    }
+    for (final pending in _workerPendingRpcs.values.toList()) {
+      if (!pending.isCompleted) {
+        pending.completeError(
+          const SocketException('Application network is closed'),
+        );
+      }
+    }
+    _workerPendingRpcs.clear();
+    _workerIsolate?.kill(priority: Isolate.immediate);
+    _workerIsolate = null;
+    _workerReceivePort?.close();
+    _workerReceivePort = null;
+    _workerSendPort = null;
+    _workerProxyPort = null;
     await _server?.close();
     _server = null;
     _starting = null;
@@ -344,15 +515,7 @@ class AppNetwork extends HttpOverrides {
           if (routes.isEmpty) throw const HttpException('Empty proxy policy');
           // Reconfiguration or close may have started a new lookup meanwhile.
           if (identical(_pendingSystemProxyRoutes[uri], lookup)) {
-            _cachedSystemProxyRoutes[uri] = (
-              routes: routes,
-              expiresAt: _elapsed() + _systemProxyCacheTtl,
-            );
-            if (_cachedSystemProxyRoutes.length > _systemProxyCacheLimit) {
-              _cachedSystemProxyRoutes.remove(
-                _cachedSystemProxyRoutes.keys.first,
-              );
-            }
+            _cacheSystemProxyRoute(uri, routes);
           }
           return routes;
         })
@@ -582,13 +745,14 @@ class AppNetwork extends HttpOverrides {
   }
 
   static final _explicitProxyPort = RegExp(r':([0-9]+)$');
+  static final _policyWhitespace = RegExp(r'\s+');
 
   static List<_ProxyRoute> _parsePolicy(String policy) {
     final routes = <_ProxyRoute>[];
     for (final rawEntry in policy.split(';')) {
       final entry = rawEntry.trim();
       if (entry.isEmpty) continue;
-      final parts = entry.split(RegExp(r'\s+'));
+      final parts = entry.split(_policyWhitespace);
       final type = parts.first.toUpperCase();
       if (type == 'DIRECT' && parts.length == 1) {
         routes.add(const _ProxyRoute('DIRECT', '', 0));
@@ -721,3 +885,92 @@ bool _isPrivateIpv4Bytes(int b0, int b1) =>
     (b0 == 172 && b1 >= 16 && b1 <= 31) ||
     (b0 == 192 && b1 == 168) ||
     (b0 == 100 && b1 >= 64 && b1 <= 127);
+
+void _appNetworkWorkerMain((SendPort, int) init) {
+  final (mainSendPort, addressTimeoutMs) = init;
+  final workerReceivePort = ReceivePort();
+  final pendingProxyLookups = <int, Completer<String>>{};
+  var nextLookupId = 0;
+
+  final worker = AppNetwork(
+    addressConnectTimeout: Duration(milliseconds: addressTimeoutMs),
+    applyNativeRoute: (_, _) async {},
+    resolveSystemProxy: (uri) {
+      final id = ++nextLookupId;
+      final completer = Completer<String>();
+      pendingProxyLookups[id] = completer;
+      mainSendPort.send(<Object?>['resolveSystemProxy', id, uri.toString()]);
+      return completer.future;
+    },
+  );
+
+  workerReceivePort.listen((message) async {
+    if (message is! List<Object?> || message.isEmpty) return;
+    final kind = message[0];
+    if (kind == 'proxyReply') {
+      final id = message[1]! as int;
+      final policy = message[2] as String?;
+      final error = message[3] as String?;
+      final completer = pendingProxyLookups.remove(id);
+      if (completer != null && !completer.isCompleted) {
+        if (error != null || policy == null) {
+          completer.completeError(
+            SocketException(error ?? 'Proxy lookup failed'),
+          );
+        } else {
+          completer.complete(policy);
+        }
+      }
+      return;
+    }
+    if (kind == 'configure') {
+      final id = message[1]! as int;
+      try {
+        final settings = NetworkRouteSettings(
+          proxyMode: AppProxyMode.values[message[2]! as int],
+          proxyHost: message[3]! as String,
+          proxyPort: message[4]! as int,
+          proxyAuthenticationEnabled: message[5]! as bool,
+          proxyUsername: message[6]! as String,
+          proxyPasswordConfigured: message[7]! as bool,
+          customDnsServer: message[8]! as String,
+        );
+        final password = message[9] as String?;
+        await worker.configure(settings, password);
+        mainSendPort.send(<Object?>['ack', id, null]);
+      } catch (error) {
+        mainSendPort.send(<Object?>['ack', id, error.toString()]);
+      }
+      return;
+    }
+    if (kind == 'close') {
+      final id = message[1]! as int;
+      for (final pending in pendingProxyLookups.values.toList()) {
+        if (!pending.isCompleted) {
+          pending.completeError(
+            const SocketException('Application network is closed'),
+          );
+        }
+      }
+      pendingProxyLookups.clear();
+      try {
+        await worker.close();
+      } catch (_) {}
+      mainSendPort.send(<Object?>['ack', id, null]);
+      workerReceivePort.close();
+    }
+  });
+
+  unawaited(
+    worker.ensureStarted().then(
+      (_) {
+        final port = Uri.parse(worker.proxyUrl).port;
+        mainSendPort.send(<Object?>['ready', workerReceivePort.sendPort, port]);
+      },
+      onError: (Object error) {
+        mainSendPort.send(<Object?>['startError', error.toString()]);
+        workerReceivePort.close();
+      },
+    ),
+  );
+}

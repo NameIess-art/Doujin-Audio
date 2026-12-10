@@ -15,6 +15,7 @@ import 'package:doujin_audio/core/platform/notifications_platform_service.dart';
 import 'package:doujin_audio/core/ui/cover_image_retention.dart';
 import 'package:doujin_audio/core/ui/ui_interaction_coordinator.dart';
 import 'package:doujin_audio/core/widgets/async_cover_image.dart';
+import 'package:doujin_audio/core/widgets/marquee_text.dart';
 import 'package:doujin_audio/core/widgets/app_transitions.dart';
 import 'package:doujin_audio/features/library/application/cover_artwork_cache_service.dart';
 import 'package:doujin_audio/features/library/application/library_service.dart';
@@ -127,16 +128,32 @@ void main() {
         groupKey: '/music/cold',
         groupTitle: 'Cold',
       );
+      final remoteTrack = testMusicTrack(
+        name: 'Remote audio name',
+        path: 'https://example.com/media/second.mp3',
+        groupKey: 'remote-work',
+        groupTitle: 'Remote work title',
+      ).copyWith(
+        remoteMetadataKind: MusicTrack.remoteMetadataKindAsmrOne,
+        remoteMetadata: const {
+          'title': 'Remote work title',
+          'circle': 'Remote credits',
+        },
+      );
       fixture.library.addTracks([track], persist: false);
-      final session = fixture.playback.createTrackSession(track);
+      final session = fixture.playback.createTrackSession(
+        track,
+        customQueueTracks: [track, remoteTrack],
+      );
       addTearDown(session.shutdown);
-      fixture.playbackService.syncSlice(
+      void publishSession() => fixture.playbackService.syncSlice(
         activeSessions: [session],
         playingSessionCount: 0,
         focusedSessionId: session.id,
         coverGeneration: 0,
         isInitialized: true,
       );
+      publishSession();
       final target = fixture.library.audioDetailTargetForTrack(track);
       var creditReads = 0;
       final route = SessionDetailRoute(sessionId: session.id);
@@ -158,7 +175,10 @@ void main() {
           overrides: [
             libraryDetailForTargetProvider(target).overrideWith((_) {
               creditReads++;
-              return AudioDetail.empty(target).copyWith(circleName: 'Credits');
+              return AudioDetail.empty(target).copyWith(
+                workTitle: 'Album work title',
+                circleName: 'Credits',
+              );
             }),
           ],
         ),
@@ -175,6 +195,16 @@ void main() {
       await tester.pumpAndSettle();
       expect(creditReads, 1);
       expect(find.text('Credits'), findsOneWidget);
+      final heading = find.byKey(ValueKey('title_marquee_${session.id}'));
+      expect(tester.widget<MarqueeText>(heading).text, 'Cold credits');
+
+      session
+        ..currentQueueIndex = 1
+        ..currentTrackPath = remoteTrack.path;
+      publishSession();
+      await tester.pumpAndSettle();
+      expect(tester.widget<MarqueeText>(heading).text, 'Remote audio name');
+      expect(find.text('Remote credits'), findsOneWidget);
       expect(find.byType(SessionDetailBlurredCoverSurface), findsNothing);
       returnPaints.clear();
       tester
@@ -1459,10 +1489,10 @@ void main() {
       final track = MusicTrack(
         path: '/library/detail.mp3',
         displayName: 'Detail',
-        groupKey: '__single_files__',
-        groupTitle: 'Imported files',
+        groupKey: '/library',
+        groupTitle: 'Work title',
         groupSubtitle: '',
-        isSingle: true,
+        isSingle: false,
       );
       fixture.library.addTracks([track], persist: false);
       final session = fixture.playback.createTrackSession(track);
@@ -1487,6 +1517,8 @@ void main() {
       );
       final initialContent = content();
       expect(initialContent.hasSubtitle, isFalse);
+      final heading = find.byKey(ValueKey('title_marquee_${session.id}'));
+      expect(tester.widget<MarqueeText>(heading).text, 'Detail');
 
       for (var update = 0; update < 5; update++) {
         subtitles.publish('/library/other.mp3');

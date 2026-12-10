@@ -793,4 +793,28 @@ void main() {
       greaterThanOrEqualTo(4.5),
     );
   });
+
+  test('derived detail theme keeps hovered selected switch thumb readable', () {
+    for (final brightness in Brightness.values) {
+      final base = _base(brightness);
+      final derived = createPlaybackQueueSessionDetailTheme(
+        base,
+        const Color(0xFFD9B39B),
+      );
+      final thumb = derived.switchTheme.thumbColor!;
+      final hovered = thumb.resolve({
+        WidgetState.selected,
+        WidgetState.hovered,
+      });
+      expect(hovered, isNotNull);
+      expect(
+        _contrast(hovered!, derived.colorScheme.primary),
+        greaterThanOrEqualTo(3.5),
+      );
+      expect(
+        thumb.resolve({WidgetState.selected}),
+        derived.colorScheme.onPrimary,
+      );
+    }
+  });
 }

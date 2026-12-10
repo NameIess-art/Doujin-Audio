@@ -10,7 +10,6 @@ import 'app_tap_highlight.dart';
 import 'app_transitions.dart';
 import 'interaction_effects.dart';
 
-/// Removes pointer ink while letting Material paint keyboard focus.
 ButtonStyle appButtonStyle([ButtonStyle? style]) =>
     (style ?? const ButtonStyle()).copyWith(
       mouseCursor: WidgetStateProperty.resolveWith(
@@ -18,6 +17,12 @@ ButtonStyle appButtonStyle([ButtonStyle? style]) =>
             style?.mouseCursor?.resolve(states) ??
             WidgetStateMouseCursor.clickable.resolve(states),
       ),
+      splashFactory: style?.splashFactory ?? AppTapHighlightFactory.button,
+    );
+
+// Used when the control already paints its own state-dependent fill.
+ButtonStyle _buttonStyleWithoutPointerInk([ButtonStyle? style]) =>
+    appButtonStyle(style).copyWith(
       splashFactory: NoSplash.splashFactory,
       overlayColor: WidgetStateProperty.resolveWith(
         (states) =>
@@ -46,31 +51,35 @@ ButtonStyle _iconButtonStyle(
   WidgetStatesController? pointerStates, {
   bool isTransportControl = false,
   bool allowThemeHighlight = true,
-}) => appButtonStyle(style).copyWith(
-  backgroundBuilder: pointerStates == null && !isTransportControl
-      ? _touchButtonLayer(style)
-      : style?.backgroundBuilder,
-  foregroundBuilder: (context, states, icon) {
-    final backgroundColor = style?.backgroundColor?.resolve(states);
-    if (pointerStates != null) {
-      return AppButtonIcon(
-        states: pointerStates,
-        backgroundColor: backgroundColor,
-        allowThemeHighlight: allowThemeHighlight,
-        child: icon!,
-      );
-    }
-    return _ButtonIconFeedback(
-      pressed: states.contains(WidgetState.pressed),
-      hovered: states.contains(WidgetState.hovered),
-      enabled: !states.contains(WidgetState.disabled),
-      allowThemeHighlight: allowThemeHighlight,
-      isTransportControl: isTransportControl,
-      backgroundColor: backgroundColor,
-      child: icon!,
-    );
-  },
-);
+}) =>
+    (allowThemeHighlight
+            ? appButtonStyle(style)
+            : _buttonStyleWithoutPointerInk(style))
+        .copyWith(
+          backgroundBuilder: pointerStates == null && !isTransportControl
+              ? _touchButtonLayer(style)
+              : style?.backgroundBuilder,
+          foregroundBuilder: (context, states, icon) {
+            final backgroundColor = style?.backgroundColor?.resolve(states);
+            if (pointerStates != null) {
+              return AppButtonIcon(
+                states: pointerStates,
+                backgroundColor: backgroundColor,
+                allowThemeHighlight: allowThemeHighlight,
+                child: icon!,
+              );
+            }
+            return _ButtonIconFeedback(
+              pressed: states.contains(WidgetState.pressed),
+              hovered: states.contains(WidgetState.hovered),
+              enabled: !states.contains(WidgetState.disabled),
+              allowThemeHighlight: allowThemeHighlight,
+              isTransportControl: isTransportControl,
+              backgroundColor: backgroundColor,
+              child: icon!,
+            );
+          },
+        );
 
 bool _hasReadableContrast(Color foreground, Color? background) {
   if (foreground.a == 0) return false;
@@ -214,13 +223,11 @@ resolveAppSurfaceButtonFeedback({
   required bool hovered,
   required bool enabled,
 }) {
-  final theme = Theme.of(context);
   final effects = AppInteractionEffects.of(context);
   final visible = TickerMode.valuesOf(context).enabled;
   final reduceMotion = MediaQuery.disableAnimationsOf(context);
-  final isWindows = theme.platform == TargetPlatform.windows;
   final isPressed = visible && enabled && pressed;
-  final isHovered = visible && enabled && hovered && isWindows;
+  final isHovered = visible && enabled && hovered;
   return (
     scale: !reduceMotion && isPressed ? effects.surfacePressScale : 1.0,
     pressed: isPressed,
@@ -272,14 +279,16 @@ Color appLabelledButtonHighlight(
 
 Color _surfaceTint(ColorScheme colors, Color background, bool pressed) {
   final tint = pressed ? appPressedTint(colors) : appHoverTint(colors);
-  // An accent-colored surface needs a contrasting tint to show interaction.
-  return background.a >= 0.85 && _colorChroma(background) >= 0.14
-      ? colors.onPrimary.withValues(alpha: tint.a)
-      : tint;
+  // On filled controls, pick a tint that remains visible in monochrome themes.
+  if (background.a < 0.85 || _hasReadableContrast(colors.primary, background)) {
+    return tint;
+  }
+  final foreground =
+      ThemeData.estimateBrightnessForColor(background) == Brightness.dark
+      ? Colors.white
+      : Colors.black;
+  return foreground.withValues(alpha: tint.a);
 }
-
-double _colorChroma(Color c) =>
-    math.max(c.r, math.max(c.g, c.b)) - math.min(c.r, math.min(c.g, c.b));
 
 ButtonStyle appSurfaceButtonStyle({
   ButtonStyle? style,
@@ -288,7 +297,7 @@ ButtonStyle appSurfaceButtonStyle({
   Color defaultBackgroundColor = Colors.transparent,
   Duration animationDuration = const Duration(milliseconds: 130),
 }) {
-  final base = appButtonStyle(style);
+  final base = _buttonStyleWithoutPointerInk(style);
   final android = platform == TargetPlatform.android;
   Color? restingBackground(Set<WidgetState> states) =>
       style?.backgroundColor?.resolve(_restingStates(states));
@@ -296,9 +305,7 @@ ButtonStyle appSurfaceButtonStyle({
   return base.copyWith(
     animationDuration: android ? Duration.zero : animationDuration,
     foregroundBuilder: _identityForegroundBuilder,
-    splashFactory: android
-        ? AppTapHighlightFactory.forPlatform(platform)
-        : null,
+    splashFactory: android ? AppTapHighlightFactory.button : null,
     overlayColor: android
         ? WidgetStateProperty.resolveWith(
             (states) =>
@@ -314,11 +321,10 @@ ButtonStyle appSurfaceButtonStyle({
         : null,
     backgroundColor: WidgetStateProperty.resolveWith((states) {
       final background = restingBackground(states);
-      if (android || states.contains(WidgetState.disabled)) return background;
+      if (states.contains(WidgetState.disabled)) return background;
       final pressed = states.contains(WidgetState.pressed);
-      final hovered =
-          platform == TargetPlatform.windows &&
-          states.contains(WidgetState.hovered);
+      if (android && pressed) return background;
+      final hovered = states.contains(WidgetState.hovered);
       if (!pressed && !hovered) return background;
       return appSurfaceHighlight(
         colorScheme,
@@ -337,29 +343,33 @@ ButtonStyle appTextButtonStyle({
   ButtonStyle? style,
   bool showPointerFeedback = true,
   bool scaleOnPress = false,
-}) => appButtonStyle(style).copyWith(
-  backgroundBuilder: showPointerFeedback
-      ? _touchButtonLayer(style)
-      : _identityForegroundBuilder,
-  backgroundColor: WidgetStateProperty.resolveWith(
-    (states) => style?.backgroundColor?.resolve(_restingStates(states)),
-  ),
-  side: WidgetStateProperty.resolveWith(
-    (states) => style?.side?.resolve(_restingStates(states)),
-  ),
-  foregroundBuilder: !showPointerFeedback
-      ? _identityForegroundBuilder
-      : (context, states, child) => _TextButtonFeedback(
-          pressed: states.contains(WidgetState.pressed),
-          hovered: states.contains(WidgetState.hovered),
-          enabled: !states.contains(WidgetState.disabled),
-          scaleOnPress: scaleOnPress,
-          backgroundColor: style?.backgroundColor?.resolve(
-            _restingStates(states),
+}) =>
+    (showPointerFeedback
+            ? appButtonStyle(style)
+            : _buttonStyleWithoutPointerInk(style))
+        .copyWith(
+          backgroundBuilder: showPointerFeedback
+              ? _touchButtonLayer(style)
+              : _identityForegroundBuilder,
+          backgroundColor: WidgetStateProperty.resolveWith(
+            (states) => style?.backgroundColor?.resolve(_restingStates(states)),
           ),
-          child: child ?? const SizedBox.shrink(),
-        ),
-);
+          side: WidgetStateProperty.resolveWith(
+            (states) => style?.side?.resolve(_restingStates(states)),
+          ),
+          foregroundBuilder: !showPointerFeedback
+              ? _identityForegroundBuilder
+              : (context, states, child) => _TextButtonFeedback(
+                  pressed: states.contains(WidgetState.pressed),
+                  hovered: states.contains(WidgetState.hovered),
+                  enabled: !states.contains(WidgetState.disabled),
+                  scaleOnPress: scaleOnPress,
+                  backgroundColor: style?.backgroundColor?.resolve(
+                    _restingStates(states),
+                  ),
+                  child: child ?? const SizedBox.shrink(),
+                ),
+        );
 
 ButtonLayerBuilder _touchButtonLayer(ButtonStyle? style) =>
     (context, states, child) => AppTouchFeedback(
@@ -502,9 +512,7 @@ WidgetStateProperty<Color?> appChipColor({
   final pressed =
       platform != TargetPlatform.android &&
       states.contains(WidgetState.pressed);
-  final hovered =
-      platform == TargetPlatform.windows &&
-      states.contains(WidgetState.hovered);
+  final hovered = states.contains(WidgetState.hovered);
   if (!pressed && !hovered) return base;
   return appSurfaceHighlight(
     colorScheme,
@@ -538,10 +546,14 @@ class _AnimatedForegroundFeedback extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final effects = AppInteractionEffects.of(context);
+    final targetColor = color;
+    final effectiveColor = targetColor == null || opacity >= 1.0
+        ? targetColor
+        : targetColor.withValues(alpha: targetColor.a * opacity);
     final tintedChild = animateTint
         ? TweenAnimationBuilder<Color?>(
             key: ValueKey(baseColor),
-            tween: ColorTween(end: color),
+            tween: ColorTween(end: effectiveColor),
             duration: duration,
             curve: effects.iconTintCurve,
             child: child,
@@ -561,7 +573,9 @@ class _AnimatedForegroundFeedback extends StatelessWidget {
           )
         : child;
 
-    final content = Opacity(opacity: opacity, child: tintedChild);
+    final content = (animateTint || opacity >= 1.0)
+        ? tintedChild
+        : Opacity(opacity: opacity, child: tintedChild);
     final targetScale = scale;
     if (!effects.animateDecorativeScale || targetScale == null) return content;
 
@@ -739,9 +753,11 @@ class _AppTextLinkState extends State<AppTextLink> {
     mouseCursor: WidgetStateMouseCursor.clickable,
     onTap: widget.onTap,
     statesController: _states,
-    hoverColor: Colors.transparent,
+    borderRadius: AppRadius.borderSmall,
+    hoverColor: appHoverTint(Theme.of(context).colorScheme),
+    splashColor: appPressedTint(Theme.of(context).colorScheme),
     highlightColor: Colors.transparent,
-    splashFactory: NoSplash.splashFactory,
+    splashFactory: AppTapHighlightFactory.button,
     child: AppTouchFeedback(
       enabled: widget.onTap != null,
       child: Padding(
@@ -857,10 +873,7 @@ Widget appNoPointerInkTheme({
     splashFactory:
         androidPressHighlight &&
             Theme.of(context).platform == TargetPlatform.android
-        ? AppTapHighlightFactory.forPlatform(
-            TargetPlatform.android,
-            animateRipple: false,
-          )
+        ? AppTapHighlightFactory.button
         : NoSplash.splashFactory,
   ),
   child: child,
@@ -1059,7 +1072,14 @@ class AppLabelledButton extends StatelessWidget {
         onPressed: onPressed,
         autofocus: autofocus,
         style: appTextButtonStyle(
-          style: style,
+          style: opensPage
+              ? (style ?? const ButtonStyle()).copyWith(
+                  splashFactory: const AppTapHighlightFactory(
+                    animateRipple: false,
+                    dismissOnConfirm: true,
+                  ),
+                )
+              : style,
           showPointerFeedback: showFeedback,
           scaleOnPress: true,
         ),
@@ -1091,7 +1111,7 @@ class AppLabelledButton extends StatelessWidget {
           : const Duration(milliseconds: 130),
     );
     if (!showFeedback) {
-      surfaceStyle = appButtonStyle(style).copyWith(
+      surfaceStyle = _buttonStyleWithoutPointerInk(style).copyWith(
         animationDuration: Duration.zero,
         foregroundBuilder: _identityForegroundBuilder,
       );
@@ -1099,9 +1119,10 @@ class AppLabelledButton extends StatelessWidget {
       // Material's separate pressed fill can resume when the route reappears.
       // Keep the tint in the splash so confirmation clears the entire effect.
       surfaceStyle = surfaceStyle.copyWith(
-        overlayColor: appButtonStyle(style).overlayColor,
+        overlayColor: _buttonStyleWithoutPointerInk(style).overlayColor,
         splashFactory: AppTapHighlightFactory(
           showQuickTap: true,
+          animateRipple: false,
           dismissOnConfirm: true,
           fixedColor: surfaceStyle.overlayColor?.resolve(const {
             WidgetState.pressed,

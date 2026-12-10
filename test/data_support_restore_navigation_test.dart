@@ -310,7 +310,7 @@ class _RestoreTestRuntime implements AppRuntimeLifecycle {
   Future<void> initializeSecondaryData() async {}
 
   @override
-  Future<void> enterBackground() async {}
+  Future<void> enterBackground({bool keepListening = true}) async {}
 
   @override
   Future<void> resumeForeground() async {}

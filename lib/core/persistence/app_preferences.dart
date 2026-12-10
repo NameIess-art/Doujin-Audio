@@ -27,6 +27,8 @@ class AppPreferences {
   static String? getStringSync(String key) => _instance?.getString(key);
   static bool? getBoolSync(String key) => _instance?.getBool(key);
   static int? getIntSync(String key) => _instance?.getInt(key);
+  static List<String>? getStringListSync(String key) =>
+      _instance?.getStringList(key);
 
   static T? readJsonSync<T>(String key, JsonValueReader<T> reader) {
     final raw = getStringSync(key);

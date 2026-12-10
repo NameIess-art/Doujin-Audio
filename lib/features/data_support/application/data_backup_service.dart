@@ -386,77 +386,24 @@ class DataBackupService {
         interestSettingKeys: interestSettingKeys,
       );
       final rawSync = extracted.syncSnapshot;
-      final bundle = CrossPlatformSyncBundle(
-        formatVersion: CrossPlatformSyncBundle.currentFormatVersion,
-        deviceId: rawSync.deviceId,
-        deviceName: decoded.manifest.platform,
-        platform: decoded.manifest.platform,
-        exportedAt: decoded.manifest.createdAt,
-        tracks: [
-          for (final row in rawSync.tracks)
-            SyncTrackStateEntry(
-              workKey: row.workKey,
-              relativePath: row.relativePath,
-              positionMs: row.positionMs,
-              lastPlayedAtMs: row.lastPlayedAtMs,
-              isFavorite: row.isFavorite,
-              favoriteUpdatedAtMs: row.favoriteUpdatedAtMs,
-              updatedAtMs: row.updatedAtMs,
-            ),
-        ],
-        deviceDayLedger: rawSync.deviceDayLedger,
-        deviceWorkDayLedger: rawSync.deviceWorkDayLedger,
-        history: [
-          for (final row in rawSync.history)
-            SyncHistoryWorkEntry(
-              workKey: row.workKey,
-              title: row.title,
-              subtitle: row.subtitle,
-              remoteCoverUrl: row.remoteCoverUrl,
-              lastPlayedAtMs: row.lastPlayedAtMs,
-              updatedAtMs: row.updatedAtMs,
-            ),
-        ],
-        deletedHistory: rawSync.deletedHistory,
-        timeSegments: [
-          for (final row in rawSync.timeSegments)
-            SyncTimeSegmentEntry(
-              id: row.id,
-              workKey: row.workKey,
-              relativePath: row.relativePath,
-              name: row.name,
-              startMs: row.startMs,
-              endMs: row.endMs,
-              colorValue: row.colorValue,
-              createdAtMs: row.createdAtMs,
-              updatedAtMs: row.updatedAtMs,
-            ),
-        ],
-        deletedTimeSegments: rawSync.deletedTimeSegments,
-        interests: CrossPlatformSyncService.buildPortableInterestsJson(
-          deviceId: rawSync.deviceId,
-          interestSettings: rawSync.interestSettings,
-        ),
-        workStates: [
-          for (final row in rawSync.workStates)
-            SyncWorkStateEntry(
-              workKey: row.workKey,
-              rjCode: row.rjCode,
-              workTitle: row.workTitle,
-              circleName: row.circleName,
-              voiceActors: row.voiceActors,
-              tags: row.tags,
-              releaseDateMs: row.releaseDateMs,
-              salesCount: row.salesCount,
-              rating: row.rating,
-              detailUpdatedAtMs: row.detailUpdatedAtMs,
-              listenStatus: row.listenStatus,
-              userRating: row.userRating,
-              reviewText: row.reviewText,
-              reviewUpdatedAtMs: row.reviewUpdatedAtMs,
-            ),
-        ],
-      );
+      final syncWorkSize =
+          rawSync.tracks.length +
+          rawSync.history.length +
+          rawSync.timeSegments.length +
+          rawSync.workStates.length;
+      final bundle = syncWorkSize >= 256
+          ? await Isolate.run(
+              () => _buildBackupSyncBundle(
+                rawSync: rawSync,
+                platform: decoded.manifest.platform,
+                createdAt: decoded.manifest.createdAt,
+              ),
+            )
+          : _buildBackupSyncBundle(
+              rawSync: rawSync,
+              platform: decoded.manifest.platform,
+              createdAt: decoded.manifest.createdAt,
+            );
       final summary = await syncService.applySyncBundle(bundle);
 
       var portableSettingsSynced = false;
@@ -515,20 +462,21 @@ class DataBackupService {
         path.join(restoreDirectory.path, 'pending.dabackup'),
       );
       final temporary = File('${pending.path}.$candidateId.part');
-      final entries = <String, Object>{};
-      for (final name in _allowedArchiveEntries) {
-        final file = File(path.join(source.path, name));
-        // Flush the decoded files before publishing the pointer to them.
-        final handle = await file.open(mode: FileMode.append);
-        try {
-          await handle.flush();
-        } finally {
-          await handle.close();
-        }
-        entries[name] = name == _databaseName || name == _manifestName
-            ? (await _recordBackupFile(file)).toJson()
-            : decoded.manifest.files[name]!.toJson();
-      }
+      final existingManifestEntries = <String, Map<String, Object>>{
+        for (final entry in decoded.manifest.files.entries)
+          entry.key: entry.value.toJson(),
+      };
+      final entries = IOOverrides.current == null
+          ? await Isolate.run(
+              () => _flushAndRecordRestoreEntries(
+                source.path,
+                existingManifestEntries,
+              ),
+            )
+          : await _flushAndRecordRestoreEntries(
+              source.path,
+              existingManifestEntries,
+            );
 
       var published = false;
       try {
@@ -1519,4 +1467,101 @@ class _LimitedOutputFileStream extends OutputFileStream {
     _reserve(count);
     super.writeBytes(bytes, length: count);
   }
+}
+
+CrossPlatformSyncBundle _buildBackupSyncBundle({
+  required PersistedCrossPlatformSyncSnapshot rawSync,
+  required String platform,
+  required DateTime createdAt,
+}) => CrossPlatformSyncBundle(
+  formatVersion: CrossPlatformSyncBundle.currentFormatVersion,
+  deviceId: rawSync.deviceId,
+  deviceName: platform,
+  platform: platform,
+  exportedAt: createdAt,
+  tracks: [
+    for (final row in rawSync.tracks)
+      SyncTrackStateEntry(
+        workKey: row.workKey,
+        relativePath: row.relativePath,
+        positionMs: row.positionMs,
+        lastPlayedAtMs: row.lastPlayedAtMs,
+        isFavorite: row.isFavorite,
+        favoriteUpdatedAtMs: row.favoriteUpdatedAtMs,
+        updatedAtMs: row.updatedAtMs,
+      ),
+  ],
+  deviceDayLedger: rawSync.deviceDayLedger,
+  deviceWorkDayLedger: rawSync.deviceWorkDayLedger,
+  history: [
+    for (final row in rawSync.history)
+      SyncHistoryWorkEntry(
+        workKey: row.workKey,
+        title: row.title,
+        subtitle: row.subtitle,
+        remoteCoverUrl: row.remoteCoverUrl,
+        lastPlayedAtMs: row.lastPlayedAtMs,
+        updatedAtMs: row.updatedAtMs,
+      ),
+  ],
+  deletedHistory: rawSync.deletedHistory,
+  timeSegments: [
+    for (final row in rawSync.timeSegments)
+      SyncTimeSegmentEntry(
+        id: row.id,
+        workKey: row.workKey,
+        relativePath: row.relativePath,
+        name: row.name,
+        startMs: row.startMs,
+        endMs: row.endMs,
+        colorValue: row.colorValue,
+        createdAtMs: row.createdAtMs,
+        updatedAtMs: row.updatedAtMs,
+      ),
+  ],
+  deletedTimeSegments: rawSync.deletedTimeSegments,
+  interests: CrossPlatformSyncService.buildPortableInterestsJson(
+    deviceId: rawSync.deviceId,
+    interestSettings: rawSync.interestSettings,
+  ),
+  workStates: [
+    for (final row in rawSync.workStates)
+      SyncWorkStateEntry(
+        workKey: row.workKey,
+        rjCode: row.rjCode,
+        workTitle: row.workTitle,
+        circleName: row.circleName,
+        voiceActors: row.voiceActors,
+        tags: row.tags,
+        releaseDateMs: row.releaseDateMs,
+        salesCount: row.salesCount,
+        rating: row.rating,
+        detailUpdatedAtMs: row.detailUpdatedAtMs,
+        listenStatus: row.listenStatus,
+        userRating: row.userRating,
+        reviewText: row.reviewText,
+        reviewUpdatedAtMs: row.reviewUpdatedAtMs,
+      ),
+  ],
+);
+
+Future<Map<String, Object>> _flushAndRecordRestoreEntries(
+  String sourceDirPath,
+  Map<String, Map<String, Object>> existingManifestEntries,
+) async {
+  final entries = <String, Object>{};
+  for (final name in _allowedArchiveEntries) {
+    final file = File(path.join(sourceDirPath, name));
+    // Flush the decoded files before publishing the pointer to them.
+    final handle = await file.open(mode: FileMode.append);
+    try {
+      await handle.flush();
+    } finally {
+      await handle.close();
+    }
+    entries[name] = name == _databaseName || name == _manifestName
+        ? (await _recordBackupFile(file)).toJson()
+        : existingManifestEntries[name]!;
+  }
+  return entries;
 }

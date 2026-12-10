@@ -382,18 +382,23 @@ class _DataSupportSettingsControlsState
           ),
         )
         .isBusy;
-    final syncService = ref.watch(crossPlatformSyncServiceProvider);
-    final remoteLibrary = ref.watch(remoteLibraryControllerProvider);
-    final webDavSyncEnabled = remoteLibrary.webDavSyncEnabled;
+    final isSyncing = ref.watch(
+      crossPlatformSyncServiceProvider.select((s) => s.isSyncing),
+    );
+    final (webDavSyncEnabled, canEnableWebDavSync) = ref.watch(
+      remoteLibraryControllerProvider.select(
+        (c) => (c.webDavSyncEnabled, c.canEnableWebDavSync),
+      ),
+    );
     final dataOperationBusy =
         diagnosticsBusy ||
         backupExportBusy ||
         backupRestoreBusy ||
-        syncService.isSyncing;
+        isSyncing;
     final canChangeWebDavSync =
         !dataOperationBusy &&
         !_changingWebDavSync &&
-        (webDavSyncEnabled || remoteLibrary.canEnableWebDavSync);
+        (webDavSyncEnabled || canEnableWebDavSync);
     return PopScope(
       canPop: !backupRestoreBusy,
       child: Column(

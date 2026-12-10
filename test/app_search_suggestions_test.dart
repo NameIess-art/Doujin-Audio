@@ -979,13 +979,20 @@ void main() {
       await tester.pumpAndSettle();
       expect(tester.widget<AppElementChip>(manual).onPressed, isNull);
       final cs = Theme.of(tester.element(manual)).colorScheme;
-      Color? background(Finder chip) => tester
-          .widget<Material>(
-            find.descendant(of: chip, matching: find.byType(Material)),
-          )
-          .color;
-      expect(background(manual), cs.primary.withValues(alpha: .16));
-      expect(background(automatic), cs.surfaceContainerHighest);
+      final rowSurface = find
+          .ancestor(of: manual, matching: find.byType(RepaintBoundary))
+          .first;
+      expect(
+        rowSurface,
+        paints..rrect(color: cs.primary.withValues(alpha: .16)),
+      );
+      final automaticSurface = find
+          .ancestor(of: automatic, matching: find.byType(RepaintBoundary))
+          .first;
+      expect(
+        automaticSurface,
+        paints..rrect(color: cs.surfaceContainerHighest),
+      );
       expect(find.byType(IconButton), findsNothing);
       expect(tester.takeException(), isNull);
     },
@@ -1033,6 +1040,74 @@ void main() {
     await tester.tap(button);
     expect(confirmed, 1);
   });
+
+  testWidgets(
+    'chip sliver uses fixed extent rows and lightweight chips during rapid scroll',
+    (tester) async {
+      await tester.binding.setSurfaceSize(const Size(960, 600));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      final scroll = ScrollController();
+      addTearDown(scroll.dispose);
+      final items = _TrackedSuggestions(2000);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: CustomScrollView(
+              controller: scroll,
+              slivers: [
+                AppElementChipSliver(
+                  items: items,
+                  isSelected: (_) => false,
+                  onToggle: (_) {},
+                  resolveRowCount: true,
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.byType(SliverFixedExtentList), findsOneWidget);
+      expect(find.byType(SliverList), findsNothing);
+      final firstChipFinder = find.byType(AppElementChip).first;
+      expect(
+        find.descendant(of: firstChipFinder, matching: find.byType(Material)),
+        findsNothing,
+      );
+      expect(
+        find.descendant(of: firstChipFinder, matching: find.byType(Focus)),
+        findsNothing,
+      );
+      var elements = 0;
+      var renderObjects = 0;
+      var states = 0;
+      void visit(Element element) {
+        elements++;
+        if (element is RenderObjectElement) renderObjects++;
+        if (element is StatefulElement) states++;
+        element.visitChildren(visit);
+      }
+
+      visit(firstChipFinder.evaluate().single);
+      expect(elements, lessThanOrEqualTo(10));
+      expect(renderObjects, lessThanOrEqualTo(5));
+      expect(states, lessThanOrEqualTo(1));
+
+      // Jump rapidly down, through the middle, and back to the top.
+      final maxExtent = scroll.position.maxScrollExtent;
+      expect(maxExtent.isFinite, isTrue);
+      expect(maxExtent, greaterThan(2000));
+      for (final fraction in [0.5, 1.0, 0.25, 0.75, 0.0]) {
+        scroll.jumpTo(maxExtent * fraction);
+        await tester.pump();
+        expect(find.byType(AppElementChip), findsWidgets);
+      }
+      expect(find.text('suggestion 0000'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+    variant: kBothPlatforms,
+  );
 }
 
 class _TrackedSuggestions extends ListBase<String> {

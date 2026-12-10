@@ -54,50 +54,28 @@ internal fun planNativePlaybackQueueEdit(
 internal class NativePlaybackQueue private constructor(
     val descriptors: List<NativeMediaItemDescriptor>,
     private val precomputedMediaItems: List<MediaItem>?,
-    private val precomputedStoredItems: List<StoredNativePlaybackQueueItem>?
+    private val precomputedStoredItems: List<StoredNativePlaybackQueueItem>?,
+    private val precomputedWakeMode: Int? = null
 ) {
-    constructor(descriptors: List<NativeMediaItemDescriptor>) : this(descriptors, null, null)
+    constructor(descriptors: List<NativeMediaItemDescriptor>) : this(descriptors, null, null, null)
 
     private val mediaItemsLazy = lazy {
-        precomputedMediaItems ?: descriptors.map { descriptor ->
-            val metadata = MediaMetadata.Builder()
-                .setTitle(descriptor.title)
-                .setArtist(descriptor.subtitle)
-            descriptor.artUri?.takeIf(String::isNotBlank)?.let {
-                metadata.setArtworkUri(android.net.Uri.parse(it))
-            }
-            MediaItem.Builder().setMediaId(descriptor.path).setUri(descriptor.uri)
-                .setTag(descriptor)
-                .setClippingConfiguration(MediaItem.ClippingConfiguration.Builder()
-                    .setStartPositionMs(descriptor.clipStartMs)
-                    .apply { descriptor.clipEndMs?.let(::setEndPositionMs) }.build())
-                .apply {
-                    if (android.net.Uri.parse(descriptor.uri).path?.endsWith(".m3u8", true) == true) {
-                        setMimeType(androidx.media3.common.MimeTypes.APPLICATION_M3U8)
-                    }
-                }
-                .setMediaMetadata(metadata.build()).build()
-        }
+        precomputedMediaItems ?: descriptors.map(::buildQueueMediaItem)
     }
     val mediaItems: List<MediaItem> by mediaItemsLazy
 
     private val storedItemsLazy = lazy {
-        precomputedStoredItems ?: descriptors.map { descriptor ->
-            StoredNativePlaybackQueueItem(
-                descriptor.path, descriptor.uri, descriptor.title, descriptor.subtitle,
-                descriptor.artUri, descriptor.candidateUris, descriptor.usageDescriptor,
-                descriptor.clipStartMs, descriptor.clipEndMs, descriptor.httpHeaders,
-                descriptor.playOnceBeforeQueue
-            )
-        }
+        precomputedStoredItems ?: descriptors.map(::buildStoredQueueItem)
     }
     val storedItems: List<StoredNativePlaybackQueueItem> by storedItemsLazy
 
-    val wakeMode: Int by lazy {
-        nativePlaybackWakeModeForUris(descriptors.asSequence().flatMap {
+    private val wakeModeLazy = lazy {
+        precomputedWakeMode ?: nativePlaybackWakeModeForUris(descriptors.asSequence().flatMap {
             sequenceOf(it.uri) + it.candidateUris.asSequence()
         }.asIterable())
     }
+    val wakeMode: Int by wakeModeLazy
+
     val retainedUris: List<String> by lazy {
         descriptors.asSequence().flatMap { sequenceOf(it.path, it.uri, it.artUri) }
             .filterNotNull().filter { it.startsWith("content://", ignoreCase = true) }
@@ -124,6 +102,56 @@ internal class NativePlaybackQueue private constructor(
         )
     }
 
+    fun withUpdatedArtwork(targetPath: String, artUri: String?): NativePlaybackQueue {
+        var changed = false
+        val updatedDescriptors = ArrayList<NativeMediaItemDescriptor>(descriptors.size)
+        for (item in descriptors) {
+            if (item.path == targetPath && item.artUri != artUri) {
+                changed = true
+                updatedDescriptors.add(item.copy(artUri = artUri))
+            } else {
+                updatedDescriptors.add(item)
+            }
+        }
+        if (!changed) return this
+        val updatedMediaItems = if (mediaItemsLazy.isInitialized()) {
+            val current = mediaItems
+            ArrayList<MediaItem>(current.size).apply {
+                for (index in descriptors.indices) {
+                    val descriptor = updatedDescriptors[index]
+                    if (descriptor !== descriptors[index]) {
+                        add(buildQueueMediaItem(descriptor))
+                    } else {
+                        add(current[index])
+                    }
+                }
+            }
+        } else {
+            null
+        }
+        val updatedStoredItems = if (storedItemsLazy.isInitialized()) {
+            val current = storedItems
+            ArrayList<StoredNativePlaybackQueueItem>(current.size).apply {
+                for (index in descriptors.indices) {
+                    val descriptor = updatedDescriptors[index]
+                    if (descriptor !== descriptors[index]) {
+                        add(current[index].copy(artUri = artUri))
+                    } else {
+                        add(current[index])
+                    }
+                }
+            }
+        } else {
+            null
+        }
+        return NativePlaybackQueue(
+            descriptors = updatedDescriptors,
+            precomputedMediaItems = updatedMediaItems,
+            precomputedStoredItems = updatedStoredItems,
+            precomputedWakeMode = if (wakeModeLazy.isInitialized()) wakeMode else precomputedWakeMode
+        )
+    }
+
     fun prepare() {
         mediaItems
         storedItems
@@ -131,6 +159,37 @@ internal class NativePlaybackQueue private constructor(
         retainedUris
     }
 }
+
+private fun buildQueueMediaItem(descriptor: NativeMediaItemDescriptor): MediaItem {
+    val metadata = MediaMetadata.Builder()
+        .setTitle(descriptor.title)
+        .setArtist(descriptor.subtitle)
+    descriptor.artUri?.takeIf(String::isNotBlank)?.let {
+        metadata.setArtworkUri(android.net.Uri.parse(it))
+    }
+    return MediaItem.Builder().setMediaId(descriptor.path).setUri(descriptor.uri)
+        .setTag(descriptor)
+        .setClippingConfiguration(
+            MediaItem.ClippingConfiguration.Builder()
+                .setStartPositionMs(descriptor.clipStartMs)
+                .apply { descriptor.clipEndMs?.let(::setEndPositionMs) }.build()
+        )
+        .apply {
+            if (android.net.Uri.parse(descriptor.uri).path?.endsWith(".m3u8", true) == true) {
+                setMimeType(androidx.media3.common.MimeTypes.APPLICATION_M3U8)
+            }
+        }
+        .setMediaMetadata(metadata.build()).build()
+}
+
+private fun buildStoredQueueItem(
+    descriptor: NativeMediaItemDescriptor
+): StoredNativePlaybackQueueItem = StoredNativePlaybackQueueItem(
+    descriptor.path, descriptor.uri, descriptor.title, descriptor.subtitle,
+    descriptor.artUri, descriptor.candidateUris, descriptor.usageDescriptor,
+    descriptor.clipStartMs, descriptor.clipEndMs, descriptor.httpHeaders,
+    descriptor.playOnceBeforeQueue
+)
 
 internal interface NativePlaybackQueuePreparationEnvironment {
     fun execute(task: () -> Unit)

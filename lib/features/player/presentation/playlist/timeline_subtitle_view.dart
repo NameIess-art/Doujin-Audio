@@ -9,10 +9,12 @@ import 'package:flutter/scheduler.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../app/state/app_runtime_providers.dart';
+import '../../../../app/theme/app_styles.dart';
 import '../../../../core/media/subtitle_parser.dart';
 import '../../../../core/media/time_text_formatters.dart';
 import '../../../../core/widgets/app_entry_ink_well.dart';
 import '../../../../core/widgets/app_feedback.dart';
+import '../../../../core/widgets/app_tap_highlight.dart';
 import '../../../../core/widgets/app_transitions.dart';
 import '../../../../core/widgets/interaction_effects.dart';
 import '../../../../core/widgets/scroll_activity_gate.dart';
@@ -1202,6 +1204,7 @@ class _TimelineSubtitleRow extends StatefulWidget {
 
 class _TimelineSubtitleRowState extends State<_TimelineSubtitleRow> {
   late bool _isFocused;
+  bool _isHovered = false;
 
   @override
   void initState() {
@@ -1242,12 +1245,14 @@ class _TimelineSubtitleRowState extends State<_TimelineSubtitleRow> {
     return Semantics(
       selected: isFocused,
       button: !isFocused || canTapToSeek,
-      child: MouseRegion(
-        cursor: (!isFocused || canTapToSeek)
-            ? SystemMouseCursors.click
-            : MouseCursor.defer,
-        child: GestureDetector(
-          behavior: HitTestBehavior.opaque,
+      child: Material(
+        type: MaterialType.transparency,
+        child: InkWell(
+          mouseCursor: WidgetStateMouseCursor.clickable,
+          borderRadius: AppRadius.borderSmall,
+          hoverColor: Colors.transparent,
+          onHover: (hovered) => setState(() => _isHovered = hovered),
+          splashFactory: AppTapHighlightFactory.button,
           onTap: isFocused
               ? (canTapToSeek ? widget.onSeekFocused : null)
               : () => widget.onBrowseToIndex(widget.index),
@@ -1282,6 +1287,10 @@ class _TimelineSubtitleRowState extends State<_TimelineSubtitleRow> {
                     key: ValueKey('subtitle_timeline_text_${widget.index}'),
                     style: isFocused
                         ? widget.focusedTextStyle
+                        : _isHovered
+                        ? widget.unfocusedTextStyle.copyWith(
+                            color: widget.focusedTextStyle.color,
+                          )
                         : widget.unfocusedTextStyle,
                     textAlign: widget.isLandscape
                         ? TextAlign.left

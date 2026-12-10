@@ -3,6 +3,8 @@ import 'dart:async';
 
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
+
+import '../../../../core/widgets/app_tap_highlight.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -914,12 +916,12 @@ class _EqBandSliderState extends State<EqBandSlider> {
         ),
         Tooltip(
           message: widget.onChanged == null ? '' : (widget.resetTooltip ?? ''),
-          child: MouseRegion(
-            cursor: widget.onChanged == null
-                ? MouseCursor.defer
-                : SystemMouseCursors.click,
-            child: GestureDetector(
-              behavior: HitTestBehavior.opaque,
+          child: Material(
+            type: MaterialType.transparency,
+            child: InkWell(
+              mouseCursor: WidgetStateMouseCursor.clickable,
+              customBorder: const StadiumBorder(),
+              splashFactory: AppTapHighlightFactory.button,
               onTap: widget.onChanged == null ? null : _resetToZero,
               child: SizedBox(
                 width: 54,

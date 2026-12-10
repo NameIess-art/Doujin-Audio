@@ -993,6 +993,7 @@ class _ElementBranchApi extends _FakeAsmrApiService {
     String? token,
     AsmrContentLanguage language = AsmrContentLanguage.zh,
     AsmrRequestCancellationToken? cancellationToken,
+    Duration? attemptTimeout,
   }) async {
     searchKeywords.add('$keyword:$page');
     final ocean = keyword == 'Rain Ocean';
@@ -1054,6 +1055,7 @@ class _InterestRecallApi extends _FakeAsmrApiService {
     String? token,
     AsmrContentLanguage language = AsmrContentLanguage.zh,
     AsmrRequestCancellationToken? cancellationToken,
+    Duration? attemptTimeout,
   }) async {
     searchKeywords.add(keyword);
     searchWorkRequests.add('$order:$sort:$page');

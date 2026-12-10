@@ -310,7 +310,7 @@ void main() {
   }
 
   testWidgets(
-    'volume exit and mute buttons match first two bar button slots and icon-only feedback',
+    'volume exit and mute buttons match first two bar button slots and show bounded highlights',
     (tester) async {
       final fixture = AppRuntimeWidgetTestFixture();
       addTearDown(fixture.dispose);
@@ -403,7 +403,11 @@ void main() {
           features.whereType<InteractiveInkFeature>().where(
             (f) => f.color.a > 0,
           ),
-          isEmpty,
+          isNotEmpty,
+        );
+        expect(
+          tester.widget<InkResponse>(inkFinder.first).customBorder,
+          isA<StadiumBorder>(),
         );
         expect(
           tester
@@ -442,10 +446,11 @@ void main() {
       final exitFeatures =
           exitController.debugInkFeatures as List<InkFeature>? ?? [];
       expect(
-        exitFeatures.whereType<InteractiveInkFeature>().where(
-          (f) => f.color.a > 0,
-        ),
-        isEmpty,
+        exitFeatures
+            .whereType<InteractiveInkFeature>()
+            .singleWhere((f) => f is! InkHighlight && f.color.a > 0)
+            .customBorder,
+        isA<StadiumBorder>(),
       );
       await mouse.up();
       await tester.pumpAndSettle();

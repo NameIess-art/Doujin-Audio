@@ -65,12 +65,69 @@ class _AsmrDownloadDetailsPageState
     });
   }
 
+  static const double _minMotionRowHeight = 28;
+
+  int _rowDepth(_DownloadDetailsRow row) =>
+      row.depth + (row.emptyFolder ? 1 : 0);
+
+  List<_DownloadDetailsRow> _expandedChildren(AsmrTrackFile node, int depth) {
+    if (!node.isFolder || _collapsedPaths.contains(node.relativePath)) {
+      return const <_DownloadDetailsRow>[];
+    }
+    if (node.children.isEmpty) {
+      return <_DownloadDetailsRow>[
+        (node: node, depth: depth, emptyFolder: true),
+      ];
+    }
+    final result = <_DownloadDetailsRow>[];
+    void visit(AsmrTrackFile child, int childDepth) {
+      result.add((node: child, depth: childDepth, emptyFolder: false));
+      if (!child.isFolder || _collapsedPaths.contains(child.relativePath)) {
+        return;
+      }
+      if (child.children.isEmpty) {
+        result.add((node: child, depth: childDepth, emptyFolder: true));
+      } else {
+        for (final grandChild in child.children) {
+          visit(grandChild, childDepth + 1);
+        }
+      }
+    }
+
+    for (final child in node.children) {
+      visit(child, depth + 1);
+    }
+    return result;
+  }
+
   void _toggleFolder(String path) {
     setState(() {
+      final index = _rowIndices[ValueKey<String>('asmr_download_node_row_$path')];
       final opening = _collapsedPaths.remove(path);
       if (!opening) _collapsedPaths.add(path);
-      final outgoing = opening ? null : _rows;
-      _rowsSource = null;
+      List<_DownloadDetailsRow>? outgoing;
+      if (index != null && index < _rows.length) {
+        final row = _rows[index];
+        outgoing = replaceFileTreeDescendants<_DownloadDetailsRow, Key>(
+          _rows,
+          _rowIndices,
+          parent: index,
+          keyOf: _rowKey,
+          depthOf: _rowDepth,
+          children: opening
+              ? _expandedChildren(row.node, row.depth)
+              : const <_DownloadDetailsRow>[],
+          outgoingRowLimit: opening
+              ? 0
+              : FileTreeExpansionMotion.outgoingRowLimit(
+                  context,
+                  _minMotionRowHeight,
+                ),
+        );
+      } else {
+        outgoing = opening ? null : _rows;
+        _rowsSource = null;
+      }
       if (!MediaQuery.disableAnimationsOf(context)) {
         _motion.start(path, outgoing: outgoing);
       } else {

@@ -7,6 +7,7 @@ import 'package:url_launcher/url_launcher.dart';
 import '../../../app/state/app_runtime_providers.dart';
 import '../../../app/theme/app_design_tokens.dart';
 import '../../../core/widgets/app_feedback.dart';
+import '../../../core/widgets/app_tap_highlight.dart';
 import '../../../core/widgets/unified_popup_menu.dart';
 import 'library_providers.dart';
 
@@ -149,17 +150,45 @@ class WorkDetailActionButton extends StatelessWidget {
     final background = emphasized && onPressed != null
         ? colors.primary.withValues(alpha: isDark ? 0.18 : 0.12)
         : Colors.transparent;
+    final showFeedback = ModalRoute.isCurrentOf(context) != false;
+    final style = TextButton.styleFrom(
+      backgroundColor: background,
+      foregroundColor: foreground,
+      disabledForegroundColor: disabledColor,
+      overlayColor: colors.primary,
+      minimumSize: const Size(0, 42),
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 6),
+      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+      shape: const RoundedRectangleBorder(),
+    );
+    final overlay = style.overlayColor;
     return TextButton(
       onPressed: onPressed,
-      style: TextButton.styleFrom(
-        backgroundColor: background,
-        foregroundColor: foreground,
-        disabledForegroundColor: disabledColor,
-        overlayColor: colors.primary,
-        minimumSize: const Size(0, 42),
-        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 6),
-        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-        shape: const RoundedRectangleBorder(),
+      style: style.copyWith(
+        // Derive hover from the current pointer state so a covered route cannot
+        // resume an old hover fade. The press fill clears on tap confirmation.
+        animationDuration: Duration.zero,
+        backgroundColor: WidgetStateProperty.resolveWith((states) {
+          if (showFeedback && states.contains(WidgetState.hovered)) {
+            final tint = overlay?.resolve(const {WidgetState.hovered});
+            if (tint != null) return Color.alphaBlend(tint, background);
+          }
+          return background;
+        }),
+        splashFactory: showFeedback
+            ? AppTapHighlightFactory(
+                animateRipple: false,
+                dismissOnConfirm: true,
+                fixedColor: overlay?.resolve(const {WidgetState.pressed}),
+              )
+            : NoSplash.splashFactory,
+        overlayColor: WidgetStateProperty.resolveWith(
+          (states) => showFeedback &&
+                  states.contains(WidgetState.focused) &&
+                  !states.contains(WidgetState.pressed)
+              ? overlay?.resolve(const {WidgetState.focused})
+              : Colors.transparent,
+        ),
       ),
       child: Row(
         mainAxisAlignment: MainAxisAlignment.center,

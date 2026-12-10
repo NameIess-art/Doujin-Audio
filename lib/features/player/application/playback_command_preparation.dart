@@ -88,7 +88,7 @@ List<Map<String, Object?>> _buildNativePlaybackQueue(
       'title':
           track?.displayName ?? path.basenameWithoutExtension(descriptor.path),
       if (track != null) 'subtitle': track.groupTitle,
-      if (track != null) 'usageDescriptor': track.toJson(),
+      if (track != null) 'usageDescriptor': _compactUsageDescriptor(track),
       if (artUri != null && artUri.isNotEmpty) 'artUri': artUri,
       if (candidates != null)
         'candidateUris': candidates
@@ -122,6 +122,47 @@ List<Uri>? _candidatePlaybackUris(MusicTrack? track) {
       .toSet()
       .toList(growable: false);
   return candidates.isEmpty ? null : candidates;
+}
+
+const Set<String> _heavyRemoteMetadataKeys = <String>{
+  'playbackUrls',
+  'tracks',
+  'dirs',
+  'children',
+  'files',
+  'workFiles',
+  'textFiles',
+  'images',
+  'subtitles',
+  'lyrics',
+  'description',
+  'intro',
+  'summary',
+  'reviews',
+  'comments',
+  'other_language_editions_in_db',
+};
+
+Map<String, Object?> _compactUsageDescriptor(MusicTrack track) {
+  final json = track.toJson();
+  final meta = json['remoteMetadata'];
+  if (meta is Map) {
+    var trimmed = false;
+    for (final key in _heavyRemoteMetadataKeys) {
+      if (meta.containsKey(key)) {
+        trimmed = true;
+        break;
+      }
+    }
+    if (trimmed) {
+      json['remoteMetadata'] = <String, dynamic>{
+        for (final entry in meta.entries)
+          if (!_heavyRemoteMetadataKeys.contains(entry.key))
+            entry.key.toString(): entry.value,
+      };
+    }
+  }
+  return json;
 }
 
 extension PlaybackCommandPreparation on PlaybackCommandCoordinator {
@@ -998,7 +1039,9 @@ extension PlaybackCommandPreparation on PlaybackCommandCoordinator {
               slice.reset();
             }
           }
-          return compute(_buildNativePlaybackQueue, descriptors);
+          return descriptors.length < 128
+              ? _buildNativePlaybackQueue(descriptors)
+              : compute(_buildNativePlaybackQueue, descriptors);
         }
 
         final pending = buildQueue();

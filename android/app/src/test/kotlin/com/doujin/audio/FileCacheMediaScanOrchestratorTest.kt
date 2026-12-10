@@ -1,5 +1,6 @@
 package com.doujin.audio
 
+import android.net.Uri
 import com.doujin.audio.scanner.*
 
 import java.nio.file.Files
@@ -7,7 +8,12 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
 
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [33], manifest = Config.NONE)
 class FileCacheMediaScanOrchestratorTest {
     @Test
     fun `filesystem scan forwards discovered tracks to observer`() {
@@ -119,6 +125,158 @@ class FileCacheMediaScanOrchestratorTest {
         } finally {
             root.deleteRecursively()
         }
+    }
+
+    @Test
+    fun `empty SAF directory completes without falling back to filesystem or media store`() {
+        val root = Files.createTempDirectory("doujin-saf-empty").toFile()
+        val safUri = "content://com.android.externalstorage.documents/tree/primary%3AMusic"
+        try {
+            val orchestrator = FileCacheMediaScanOrchestrator(
+                resolveContentUri = { Uri.parse(it) },
+                contentUriToFilePath = { root.path },
+                scanDocumentTree = { _, _, _ -> 0 },
+                scanFileSystemAsDocumentTree = { _, _, _, _ ->
+                    error("unexpected filesystem fallback for complete empty SAF folder")
+                },
+                scanFileSystem = { _, _, _ -> error("unexpected direct filesystem scan") },
+                scanMediaStore = { _, _, _ -> error("unexpected media store fallback") }
+            )
+
+            val result = orchestrator.scanFolder(safUri, observer())
+
+            assertTrue(result.tracks.isEmpty())
+            assertEquals(0, result.failureCount)
+            assertTrue(result.complete)
+        } finally {
+            root.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun `successful filesystem fallback after SAF failure reports zero failures`() {
+        val root = Files.createTempDirectory("doujin-saf-fallback-ok").toFile()
+        val safUri = "content://com.android.externalstorage.documents/tree/primary%3AMusic"
+        try {
+            val orchestrator = FileCacheMediaScanOrchestrator(
+                resolveContentUri = { Uri.parse(it) },
+                contentUriToFilePath = { root.path },
+                scanDocumentTree = { _, _, _ -> 1 },
+                scanFileSystemAsDocumentTree = { _, _, output, observer ->
+                    output.remember(track("${root.path}/01.mp3"), observer)
+                    0
+                },
+                scanFileSystem = { _, _, _ -> error("unexpected direct filesystem scan") },
+                scanMediaStore = { _, _, _ -> error("unexpected media store fallback") }
+            )
+
+            val result = orchestrator.scanFolder(safUri, observer())
+
+            assertEquals(1, result.tracks.size)
+            assertEquals(0, result.failureCount)
+            assertTrue(result.complete)
+        } finally {
+            root.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun `empty media store result after SAF and filesystem failures stays incomplete`() {
+        val root = Files.createTempDirectory("doujin-saf-fallback-fail").toFile()
+        val safUri = "content://com.android.externalstorage.documents/tree/primary%3AMusic"
+        try {
+            val orchestrator = FileCacheMediaScanOrchestrator(
+                resolveContentUri = { Uri.parse(it) },
+                contentUriToFilePath = { root.path },
+                scanDocumentTree = { _, _, _ -> 1 },
+                scanFileSystemAsDocumentTree = { _, _, _, _ -> 1 },
+                scanFileSystem = { _, _, _ -> error("unexpected direct filesystem scan") },
+                scanMediaStore = { _, _, _ -> 0 }
+            )
+
+            val result = orchestrator.scanFolder(safUri, observer())
+
+            assertTrue(result.tracks.isEmpty())
+            assertEquals(2, result.failureCount)
+            assertFalse(result.complete)
+        } finally {
+            root.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun `empty direct filesystem folder completes without falling back to media store`() {
+        val root = Files.createTempDirectory("doujin-fs-empty").toFile()
+        try {
+            val orchestrator = FileCacheMediaScanOrchestrator(
+                resolveContentUri = { null },
+                contentUriToFilePath = { null },
+                scanDocumentTree = { _, _, _ -> error("unexpected document scan") },
+                scanFileSystemAsDocumentTree = { _, _, _, _ ->
+                    error("unexpected document filesystem scan")
+                },
+                scanFileSystem = { _, _, _ -> 0 },
+                scanMediaStore = { _, _, _ -> error("unexpected media store fallback") }
+            )
+
+            val result = orchestrator.scanFolder(root.path, observer())
+
+            assertTrue(result.tracks.isEmpty())
+            assertEquals(0, result.failureCount)
+            assertTrue(result.complete)
+        } finally {
+            root.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun `media store fallback finding tracks clears prior filesystem listing failure`() {
+        val root = Files.createTempDirectory("doujin-fs-mediastore-ok").toFile()
+        try {
+            val orchestrator = FileCacheMediaScanOrchestrator(
+                resolveContentUri = { null },
+                contentUriToFilePath = { null },
+                scanDocumentTree = { _, _, _ -> error("unexpected document scan") },
+                scanFileSystemAsDocumentTree = { _, _, _, _ ->
+                    error("unexpected document filesystem scan")
+                },
+                scanFileSystem = { _, _, _ -> 1 },
+                scanMediaStore = { _, output, observer ->
+                    output.remember(track("content://media/external/file/42"), observer)
+                    0
+                }
+            )
+
+            val result = orchestrator.scanFolder(root.path, observer())
+
+            assertEquals(1, result.tracks.size)
+            assertEquals(0, result.failureCount)
+            assertTrue(result.complete)
+        } finally {
+            root.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun `missing direct filesystem folder stays incomplete when media store finds nothing`() {
+        val missing = Files.createTempDirectory("doujin-fs-missing").toFile()
+        missing.deleteRecursively()
+        val orchestrator = FileCacheMediaScanOrchestrator(
+            resolveContentUri = { null },
+            contentUriToFilePath = { null },
+            scanDocumentTree = { _, _, _ -> error("unexpected document scan") },
+            scanFileSystemAsDocumentTree = { _, _, _, _ ->
+                error("unexpected document filesystem scan")
+            },
+            scanFileSystem = { _, _, _ -> error("unexpected filesystem scan") },
+            scanMediaStore = { _, _, _ -> 0 }
+        )
+
+        val result = orchestrator.scanFolder(missing.path, observer())
+
+        assertTrue(result.tracks.isEmpty())
+        assertEquals(1, result.failureCount)
+        assertFalse(result.complete)
     }
 
     private fun observer(

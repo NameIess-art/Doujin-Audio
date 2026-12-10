@@ -62,43 +62,56 @@ internal class FileCacheMediaScanOrchestrator(
         val tracks = ScanTrackAccumulator(collectTracks)
         val folderTrimmed = folder.trim()
         val uri = resolveContentUri(folderTrimmed)
-        var failureCount = 0
         observer.onStage("preparing")
 
         if (uri != null) {
             observer.onStage("enumerating")
-            failureCount += scanDocumentTree(uri, tracks, observer)
-            if (observer.isCancelled() || tracks.isNotEmpty) {
-                return result(tracks, failureCount, observer)
+            val docFailures = scanDocumentTree(uri, tracks, observer)
+            if (observer.isCancelled() || docFailures == 0 || tracks.isNotEmpty) {
+                return result(tracks, docFailures, observer)
             }
 
-            // Some ROMs keep the renamed directory readable before its SAF URI
+            // Some ROMs keep a renamed directory readable before its SAF URI
             // becomes queryable, so direct scanning remains the compatibility fallback.
             val filePath = contentUriToFilePath(folderTrimmed)
             if (filePath != null) {
                 val root = File(filePath)
                 if (root.exists() && root.isDirectory) {
-                    failureCount += scanFileSystemAsDocumentTree(uri, root, tracks, observer)
-                    if (observer.isCancelled() || tracks.isNotEmpty) {
-                        return result(tracks, failureCount, observer)
+                    val fsFailures = scanFileSystemAsDocumentTree(uri, root, tracks, observer)
+                    if (observer.isCancelled() || fsFailures == 0 || tracks.isNotEmpty) {
+                        return result(tracks, fsFailures, observer)
                     }
-                    failureCount += scanMediaStore(filePath, tracks, observer)
-                    return result(tracks, failureCount, observer)
+                    val mediaStoreFailures = scanMediaStore(filePath, tracks, observer)
+                    if (observer.isCancelled()) {
+                        return result(tracks, mediaStoreFailures, observer)
+                    }
+                    if (mediaStoreFailures == 0 && tracks.isNotEmpty) {
+                        return result(tracks, 0, observer)
+                    }
+                    return result(tracks, docFailures + fsFailures + mediaStoreFailures, observer)
                 }
             }
-            return result(tracks, failureCount, observer)
+            return result(tracks, docFailures, observer)
         }
 
         val root = File(folderTrimmed)
         if (root.exists() && root.isDirectory) {
             observer.onStage("enumerating")
-            failureCount += scanFileSystem(root, tracks, observer)
-            if (observer.isCancelled() || tracks.isNotEmpty) {
-                return result(tracks, failureCount, observer)
+            val fsFailures = scanFileSystem(root, tracks, observer)
+            if (observer.isCancelled() || fsFailures == 0 || tracks.isNotEmpty) {
+                return result(tracks, fsFailures, observer)
             }
-        } else {
-            failureCount++
+            val mediaStoreFailures = scanMediaStore(folderTrimmed, tracks, observer)
+            if (observer.isCancelled()) {
+                return result(tracks, mediaStoreFailures, observer)
+            }
+            if (mediaStoreFailures == 0 && tracks.isNotEmpty) {
+                return result(tracks, 0, observer)
+            }
+            return result(tracks, fsFailures + mediaStoreFailures, observer)
         }
+
+        var failureCount = 1
         if (!observer.isCancelled()) {
             failureCount += scanMediaStore(folderTrimmed, tracks, observer)
         }

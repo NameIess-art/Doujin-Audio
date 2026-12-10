@@ -2101,6 +2101,47 @@ void main() {
     },
   );
 
+  test(
+    'cancelled editor duration probe leaves track and detail unchanged',
+    () async {
+      final folder = await createTempTestDir('cancelled_editor_duration_');
+      final trackPath = path.join(folder.path, 'track.mp3');
+      final library = runtimeGraph.library;
+      library.addTracks([
+        MusicTrack(
+          path: trackPath,
+          displayName: 'track',
+          groupKey: trackPath,
+          groupTitle: 'track',
+          groupSubtitle: folder.path,
+          isSingle: true,
+        ),
+      ], persist: false);
+      final probeStarted = Completer<void>();
+      final probeDuration = Completer<Duration>();
+      var editorClosed = false;
+      final result = library.calculateMissingLibraryDuration(
+        trackPath,
+        shouldCancel: () => editorClosed,
+        durationReader: (requestedPath) {
+          expect(requestedPath, trackPath);
+          probeStarted.complete();
+          return probeDuration.future;
+        },
+      );
+      await probeStarted.future;
+      editorClosed = true;
+      probeDuration.complete(const Duration(minutes: 1));
+
+      expect(await result, isNull);
+      expect(library.trackByPath(trackPath)?.duration, Duration.zero);
+      final detail = await library.loadAudioDetail(
+        AudioDetailTarget.singleAudioFile(trackPath),
+      );
+      expect(detail.detail.duration, isNull);
+    },
+  );
+
   test('missing folder durations include every audio track', () async {
     final folder = await createTempTestDir('folder_duration_sum_');
     final firstPath = path.join(folder.path, '01.mp3');

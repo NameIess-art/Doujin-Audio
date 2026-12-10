@@ -6,6 +6,8 @@ import 'package:flutter/services.dart';
 
 import '../../../core/widgets/app_transitions.dart';
 import '../../../core/widgets/app_buttons.dart';
+import 'playlist/session_detail_scaffold.dart'
+    show SessionDetailBlurredCoverSurface;
 
 typedef SessionVideoSurfaceBuilder = Widget Function(BuildContext context);
 typedef SessionVideoFullscreenCallback =
@@ -155,9 +157,13 @@ class SessionVideoBlurredBackdrop extends StatelessWidget {
       child: Stack(
         fit: StackFit.expand,
         children: [
-          Transform.scale(
+          SessionDetailBlurredCoverSurface(
+            sigma: 20,
             scale: 1.08,
-            child: ImageFiltered(imageFilter: _blur, child: child),
+            child: Transform.scale(
+              scale: 1.08,
+              child: ImageFiltered(imageFilter: _blur, child: child),
+            ),
           ),
           ColoredBox(color: Colors.black.withValues(alpha: 0.26)),
         ],

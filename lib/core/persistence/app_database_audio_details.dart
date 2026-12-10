@@ -88,6 +88,22 @@ extension AppDatabaseAudioDetails on AppDatabase {
     );
   }
 
+  Future<List<AudioDetailRecord>> loadAudioDetailsByListenStatus(
+    String listenStatus,
+  ) {
+    final normalized = listenStatus.trim();
+    if (normalized.isEmpty) return Future.value(const <AudioDetailRecord>[]);
+    return _runDatabaseRead((db) async {
+      final parentRows = await db.query(
+        'audio_details',
+        where: 'listen_status = ?',
+        whereArgs: [normalized],
+      );
+      if (parentRows.isEmpty) return const <AudioDetailRecord>[];
+      return _hydrateAudioDetailParentRows(db, parentRows);
+    });
+  }
+
   Future<void> upsertAudioDetailRecord(AudioDetailRecord detail) async {
     await _runDatabaseWrite((db) async {
       await db.transaction((transaction) async {
@@ -247,6 +263,7 @@ extension AppDatabaseAudioDetails on AppDatabase {
       }
       if (hasLabelWrites) {
         await labelBatch.commit(noResult: true);
+        _hasPortableTimeSegmentLabels = null;
       }
     }),
   );
@@ -255,60 +272,92 @@ extension AppDatabaseAudioDetails on AppDatabase {
 
   Future<List<TimeSegmentLabelRecord>> loadTimeSegmentLabels(
     String trackKey,
-  ) async {
-    final direct = await loadTimeSegmentLabelsForTarget(
+  ) => _runDatabaseRead((db) async {
+    final directRows = await _queryTimeSegmentLabelRowsForTarget(
+      db,
       trackKey,
       isFolder: false,
+      orderBy: 'start_ms ASC, created_at_ms ASC',
     );
-    final byId = <String, TimeSegmentLabelRecord>{
-      for (final record in direct)
-        record.id: TimeSegmentLabelRecord.fromRow({
-          ...record.toRow(),
-          'track_key': trackKey,
-        }),
-    };
-    await _runDatabaseRead((db) async {
+    final byId = <String, TimeSegmentLabelRecord>{};
+    for (final row in directRows) {
+      final record = TimeSegmentLabelRecord.fromRow({
+        ...row,
+        'track_key': trackKey,
+      });
+      byId[record.id] = record;
+    }
+
+    var hasPortable = _hasPortableTimeSegmentLabels;
+    if (hasPortable == null) {
+      final probe = await db.rawQuery(
+        'SELECT 1 FROM time_segment_labels '
+        'WHERE portable_track_key IS NOT NULL LIMIT 1',
+      );
+      hasPortable = probe.isNotEmpty;
+      _hasPortableTimeSegmentLabels = hasPortable;
+    }
+
+    if (hasPortable) {
       final identity = (await _loadTimeSegmentPortableKeys(db, [
         trackKey,
       ]))[trackKey];
-      if (identity == null) return;
-      var rows = await db.query(
-        'time_segment_labels',
-        where: 'portable_track_key = ?',
-        whereArgs: [identity.syncKey],
-      );
-      if (rows.isEmpty && direct.isEmpty) {
-        final alternatives = await db.query(
-          'time_segment_labels',
-          where: 'portable_stem_key = ?',
-          whereArgs: [identity.stemSyncKey],
-        );
-        if (alternatives
-                .map((row) => row['portable_track_key'])
-                .toSet()
-                .length ==
-            1) {
-          rows = alternatives;
+      if (identity != null) {
+        final List<Map<String, Object?>> rows;
+        if (byId.isEmpty) {
+          final combined = await db.query(
+            'time_segment_labels',
+            where: 'portable_track_key = ? OR portable_stem_key = ?',
+            whereArgs: [identity.syncKey, identity.stemSyncKey],
+          );
+          final exact = <Map<String, Object?>>[];
+          final alternatives = <Map<String, Object?>>[];
+          for (final row in combined) {
+            if (row['portable_track_key'] == identity.syncKey) {
+              exact.add(row);
+            } else {
+              alternatives.add(row);
+            }
+          }
+          if (exact.isNotEmpty) {
+            rows = exact;
+          } else if (alternatives.isNotEmpty &&
+              alternatives
+                      .map((row) => row['portable_track_key'])
+                      .toSet()
+                      .length ==
+                  1) {
+            rows = alternatives;
+          } else {
+            rows = const <Map<String, Object?>>[];
+          }
+        } else {
+          rows = await db.query(
+            'time_segment_labels',
+            where: 'portable_track_key = ?',
+            whereArgs: [identity.syncKey],
+          );
+        }
+        for (final row in rows) {
+          final record = TimeSegmentLabelRecord.fromRow({
+            ...row,
+            'track_key': trackKey,
+          });
+          final current = byId[record.id];
+          if (current == null || record.updatedAtMs > current.updatedAtMs) {
+            byId[record.id] = record;
+          }
         }
       }
-      for (final row in rows) {
-        final record = TimeSegmentLabelRecord.fromRow({
-          ...row,
-          'track_key': trackKey,
-        });
-        final current = byId[record.id];
-        if (current == null || record.updatedAtMs > current.updatedAtMs) {
-          byId[record.id] = record;
-        }
-      }
-    });
+    }
+
     final merged = byId.values.toList(growable: false)
       ..sort((a, b) {
         final c = a.startMs.compareTo(b.startMs);
         return c != 0 ? c : a.createdAtMs.compareTo(b.createdAtMs);
       });
     return merged;
-  }
+  });
 
   Future<void> upsertTimeSegmentLabel(TimeSegmentLabelRecord label) async {
     await _runDatabaseWrite(
@@ -326,6 +375,9 @@ extension AppDatabaseAudioDetails on AppDatabase {
           where: 'id = ?',
           whereArgs: [label.id],
         );
+        if (identity != null) {
+          _hasPortableTimeSegmentLabels = true;
+        }
       }),
     );
   }
@@ -346,6 +398,7 @@ extension AppDatabaseAudioDetails on AppDatabase {
           },
           conflictAlgorithm: ConflictAlgorithm.replace,
         );
+        _hasPortableTimeSegmentLabels = null;
       }),
     );
   }
@@ -388,6 +441,7 @@ extension AppDatabaseAudioDetails on AppDatabase {
         }
         if (hasUpdates) {
           await batch.commit(noResult: true);
+          _hasPortableTimeSegmentLabels = null;
         }
       }),
     );
@@ -427,6 +481,9 @@ extension AppDatabaseAudioDetails on AppDatabase {
         );
       }
       await batch.commit(noResult: true);
+      if (paths.isNotEmpty) {
+        _hasPortableTimeSegmentLabels = null;
+      }
     }),
   );
 }
@@ -544,7 +601,13 @@ Future<List<AudioDetailRecord>> _loadAudioDetailRecords(
     );
   }
   if (parentRows.isEmpty) return const <AudioDetailRecord>[];
+  return _hydrateAudioDetailParentRows(db, parentRows);
+}
 
+Future<List<AudioDetailRecord>> _hydrateAudioDetailParentRows(
+  DatabaseExecutor db,
+  List<Map<String, Object?>> parentRows,
+) async {
   final matchedPathsByType = <String, List<String>>{};
   for (final row in parentRows) {
     matchedPathsByType
@@ -612,9 +675,7 @@ Future<List<AudioDetailRecord>> _loadAudioDetailRecords(
 
 void _writeAudioDetailRecordToBatch(Batch batch, AudioDetailRecord detail) {
   final targetPath = PathMatcher.normalize(detail.targetPath);
-  batch.insert('audio_details', <String, Object?>{
-    'target_type': detail.targetType,
-    'target_path': targetPath,
+  final values = <String, Object?>{
     'rj_code': detail.rjCode,
     'work_title': detail.workTitle,
     'circle_name': detail.circleName,
@@ -630,7 +691,20 @@ void _writeAudioDetailRecordToBatch(Batch batch, AudioDetailRecord detail) {
     'review_updated_at_ms': detail.reviewUpdatedAt?.millisecondsSinceEpoch ?? 0,
     'created_at_ms': detail.createdAt?.millisecondsSinceEpoch ?? 0,
     'updated_at_ms': detail.updatedAt?.millisecondsSinceEpoch ?? 0,
-  }, conflictAlgorithm: ConflictAlgorithm.replace);
+  };
+  // INSERT OR IGNORE + UPDATE avoids deleting and re-inserting the row on
+  // conflict, preserving AUTOINCREMENT IDs and avoiding secondary index churn.
+  batch.insert('audio_details', <String, Object?>{
+    'target_type': detail.targetType,
+    'target_path': targetPath,
+    ...values,
+  }, conflictAlgorithm: ConflictAlgorithm.ignore);
+  batch.update(
+    'audio_details',
+    values,
+    where: 'target_type = ? AND target_path = ?',
+    whereArgs: <Object?>[detail.targetType, targetPath],
+  );
   for (final table in <String>[
     'audio_detail_voice_actors',
     'audio_detail_tags',

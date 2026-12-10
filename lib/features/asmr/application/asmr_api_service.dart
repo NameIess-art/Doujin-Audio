@@ -300,6 +300,8 @@ class AsmrApiService {
     );
   }
 
+  static const int _inlineDecodeThresholdBytes = 16 * 1024;
+
   Future<AsmrWorkPage> fetchWorks({
     required String order,
     required String sort,
@@ -308,6 +310,7 @@ class AsmrApiService {
     String? token,
     AsmrContentLanguage language = AsmrContentLanguage.zh,
     AsmrRequestCancellationToken? cancellationToken,
+    Duration? attemptTimeout,
   }) async {
     final query = <String, String>{
       'order': order,
@@ -323,6 +326,7 @@ class AsmrApiService {
       token: token,
       decodeResponse: _workPageDecoder(language),
       cancellationToken: cancellationToken,
+      attemptTimeout: attemptTimeout,
     );
     if (response is AsmrWorkPage) return response;
     throw const HttpException('Unexpected API response.');
@@ -337,12 +341,14 @@ class AsmrApiService {
     String? token,
     AsmrContentLanguage language = AsmrContentLanguage.zh,
     AsmrRequestCancellationToken? cancellationToken,
+    Duration? attemptTimeout,
   }) async {
     final response = await _send(
       method: 'POST',
       path: '/api/search/',
       token: token,
       decodeResponse: _workPageDecoder(language),
+      attemptTimeout: attemptTimeout,
       cancellationToken: cancellationToken,
       body: <String, Object?>{
         'keyword': keyword,
@@ -484,7 +490,9 @@ class AsmrApiService {
     ComputeCallback<TransferableTypedData, Object?> decodeResponse =
         _decodeJsonPayload,
     AsmrRequestCancellationToken? cancellationToken,
+    Duration? attemptTimeout,
   }) async {
+    final effectiveTimeout = attemptTimeout ?? _requestTimeout;
     final domains = List<String>.of(_candidateDomains, growable: false);
     final startDomainIndex = domains.isEmpty
         ? 0
@@ -520,7 +528,7 @@ class AsmrApiService {
           return request;
         });
         final request = await (cancellationToken?.waitFor(opening) ?? opening)
-            .timeout(_requestTimeout);
+            .timeout(effectiveTimeout);
         removeAbortListener = cancellationToken?.addListener(
           () => request.abort(const AsmrRequestCancelled()),
         );
@@ -542,7 +550,7 @@ class AsmrApiService {
           return response;
         });
         final response = await (cancellationToken?.waitFor(closing) ?? closing)
-            .timeout(_requestTimeout);
+            .timeout(effectiveTimeout);
         final responseBytes = await _readResponseBytes(
           response,
           cancellationToken,
@@ -581,13 +589,16 @@ class AsmrApiService {
         if (!decodeBody || responseBytes.isEmpty) {
           return null;
         }
+        final transferable = TransferableTypedData.fromList(<Uint8List>[
+          responseBytes,
+        ]);
+        if (responseBytes.length < _inlineDecodeThresholdBytes) {
+          return decodeResponse(transferable);
+        }
         // Responses can arrive during a later navigation or dock animation.
         // Transfer raw bytes off the UI isolate so UTF-8 decoding and JSON
         // parsing both happen off-thread without copying large strings.
-        final decoding = compute(
-          decodeResponse,
-          TransferableTypedData.fromList(<Uint8List>[responseBytes]),
-        );
+        final decoding = compute(decodeResponse, transferable);
         return await (cancellationToken?.waitFor(decoding) ?? decoding);
       } catch (error, stackTrace) {
         cancellationToken?.throwIfCancelled();

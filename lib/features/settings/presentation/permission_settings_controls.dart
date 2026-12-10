@@ -140,28 +140,23 @@ class _PermissionSettingsControlsState
     ref.watch(appLanguageStateProvider);
     final i18n = ref.read(appLanguageProviderInstanceProvider);
     final status = _status;
+    final backgroundDescription =
+        status?.sleepStandbyOptimizationEnabled == true
+        ? '${i18n.tr('permission_background_description')}\n\n${i18n.tr('permission_sleep_standby_warning')}'
+        : i18n.tr('permission_background_description');
     final content = AppSettingsGroupCard(
       children: [
         _PermissionActionTile(
           title: i18n.tr('allow_background_run'),
-          description: i18n.tr('permission_background_description'),
+          description: backgroundDescription,
           icon: Icons.battery_saver_rounded,
-          enabled: status == null
-              ? null
-              : status.backgroundRunAllowed && status.notificationsAllowed,
+          enabled: status?.backgroundRunAllowed,
           enabledLabel: i18n.tr('permission_enabled'),
           disabledLabel: i18n.tr('permission_not_enabled'),
           onTap: () => _open(
             title: i18n.tr('allow_background_run'),
-            description: i18n.tr('permission_background_description'),
-            capability: switch (_status) {
-              PermissionStatusSnapshot(
-                backgroundRunAllowed: true,
-                notificationsAllowed: false,
-              ) =>
-                PermissionCapability.notifications,
-              _ => PermissionCapability.backgroundRun,
-            },
+            description: backgroundDescription,
+            capability: PermissionCapability.backgroundRun,
           ),
         ),
         _PermissionActionTile(

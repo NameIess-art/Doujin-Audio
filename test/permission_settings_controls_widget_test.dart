@@ -198,7 +198,7 @@ void main() {
   });
 
   testWidgets(
-    'background settings are enabled and open independently of exact alarms',
+    'background permission reflects the battery exemption after resuming',
     (tester) async {
       final language = AppLanguageProvider();
       final powerService = _PowerWithoutExactAlarms();
@@ -228,17 +228,34 @@ void main() {
         ListTile,
         language.tr('allow_background_run'),
       );
-      expect(backgroundRunTile, findsOneWidget);
-      expect(
-        find.descendant(
-          of: find.ancestor(of: backgroundRunTile, matching: find.byType(Card)),
-          matching: find.text(language.tr('permission_enabled')),
-        ),
-        findsOneWidget,
+      Finder statusLabel(String key) => find.descendant(
+        of: backgroundRunTile,
+        matching: find.text(language.tr(key)),
       );
+
+      expect(statusLabel('permission_enabled'), findsOneWidget);
+
+      Future<void> resumeApp() async {
+        tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+        tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+        await tester.pumpAndSettle();
+      }
+
+      powerService.backgroundRunAllowed = false;
+      await resumeApp();
+      expect(statusLabel('permission_not_enabled'), findsOneWidget);
+
+      powerService.backgroundRunAllowed = true;
+      powerService.notificationsAllowed = false;
+      await resumeApp();
+      expect(statusLabel('permission_enabled'), findsOneWidget);
 
       await tester.tap(backgroundRunTile);
       await tester.pumpAndSettle();
+      expect(
+        find.textContaining(language.tr('permission_sleep_standby_warning')),
+        findsOneWidget,
+      );
       await tester.tap(find.text(language.tr('go_settings')));
       await tester.pumpAndSettle();
       await tester.pump(const Duration(milliseconds: 800));
@@ -407,6 +424,8 @@ class _TestPermissionStatusService extends PermissionStatusService {
 }
 
 class _PowerWithoutExactAlarms extends PowerPlatformService {
+  bool backgroundRunAllowed = true;
+  bool notificationsAllowed = true;
   int backgroundSettingsOpens = 0;
   int exactAlarmChecks = 0;
   int exactAlarmSettingsOpens = 0;
@@ -414,10 +433,20 @@ class _PowerWithoutExactAlarms extends PowerPlatformService {
   @override
   Future<bool> isIgnoringBatteryOptimizations({
     bool errorDefault = false,
-  }) async => true;
+  }) async => backgroundRunAllowed;
 
   @override
-  Future<bool> canPostNotifications() async => true;
+  Future<bool> canPostNotifications() async => notificationsAllowed;
+
+  @override
+  Future<BackgroundRunDiagnostics?> getBackgroundRunDiagnostics() async =>
+      BackgroundRunDiagnostics(
+        manufacturer: 'vivo',
+        batteryOptimizationExempt: backgroundRunAllowed,
+        vendorBackgroundSettingsAvailable: true,
+        cleanerForceStopDetected: false,
+        sleepStandbyOptimizationEnabled: true,
+      );
 
   @override
   Future<bool> openBackgroundRunSettings() async {

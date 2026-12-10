@@ -117,6 +117,7 @@ extension PlaybackSessionPersistenceCoordinator on PlaybackFacade {
     required RestoredPlaybackRuntime restoreRuntime,
     required PlaybackHistoryUpdater updatePlaybackHistory,
     RemotePlaybackProgressWriter? saveRemoteTrackProgress,
+    RemotePlaybackProgressBatchWriter? saveRemoteTrackProgressBatch,
     required void Function(String? sessionId) onFocusChanged,
     Future<void> Function(PlaybackSession session)? synchronizePausedRecovery,
   }) {
@@ -126,6 +127,7 @@ extension PlaybackSessionPersistenceCoordinator on PlaybackFacade {
     _restoreRuntime ??= restoreRuntime;
     _updatePlaybackHistory ??= updatePlaybackHistory;
     _saveRemoteTrackProgress ??= saveRemoteTrackProgress;
+    _saveRemoteTrackProgressBatch ??= saveRemoteTrackProgressBatch;
     _onPersistenceFocusChanged ??= onFocusChanged;
     _synchronizePausedRecovery ??= synchronizePausedRecovery;
   }
@@ -937,8 +939,22 @@ extension PlaybackSessionPersistenceCoordinator on PlaybackFacade {
     if (tracks.isNotEmpty) {
       await databaseRepository.updateTrackPlaybackHistory(tracks);
     }
+    final saveRemoteBatch = _saveRemoteTrackProgressBatch;
     final saveRemote = _saveRemoteTrackProgress;
-    if (saveRemote != null) {
+    if (saveRemoteBatch != null) {
+      final remoteEntries = [
+        for (final track in pending.values)
+          if (track.lastPlayedAt case final playedAt? when track.isRemoteSource)
+            (
+              track: track,
+              position: track.lastPlayedPosition,
+              playedAt: playedAt,
+            ),
+      ];
+      if (remoteEntries.isNotEmpty) {
+        await saveRemoteBatch(remoteEntries);
+      }
+    } else if (saveRemote != null) {
       for (final track in pending.values) {
         if (track.lastPlayedAt case final playedAt? when track.isRemoteSource) {
           await saveRemote(

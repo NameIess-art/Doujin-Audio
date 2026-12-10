@@ -643,23 +643,47 @@ final class CoverArtworkSourceResolver {
           : _candidatesWithSelectedCover(selected, candidates, contentKeyFor);
     }
 
-    for (final imagePath in await discoverFolderImages(
+    final discoveredImages = await discoverFolderImages(
       folderPath,
       propagateFailure: propagateFailure,
-    )) {
-      if (isCancelled?.call() == true) return const [];
+    );
+    if (isCancelled?.call() == true) return const [];
+    final uniqueImages = <String>[];
+    for (final imagePath in discoveredImages) {
       final candidate = imagePath.trim();
       if (candidate.isEmpty) continue;
       final pathKey = PathMatcher.equivalenceKey(candidate);
       if (!seenPaths.add(pathKey)) continue;
-      if (includeEmbeddedCovers) {
+      uniqueImages.add(candidate);
+    }
+    if (includeEmbeddedCovers && uniqueImages.isNotEmpty) {
+      if (uniqueImages.length > 1 && IOOverrides.current == null) {
+        final localPaths = <String>[
+          for (final candidate in uniqueImages)
+            if (!PathMatcher.isContentUri(candidate) &&
+                !PathMatcher.isRemoteUri(candidate))
+              candidate,
+        ];
+        if (localPaths.length > 1) {
+          final hashed = await Isolate.run(
+            () => _computeLocalCoverContentKeysBatch(localPaths),
+          );
+          if (isCancelled?.call() == true) return const [];
+          for (final entry in hashed.entries) {
+            contentKeys[PathMatcher.equivalenceKey(entry.key)] =
+                Future<String?>.value(entry.value);
+          }
+        }
+      }
+      for (final candidate in uniqueImages) {
+        if (isCancelled?.call() == true) return const [];
         final contentKey = await contentKeyFor(candidate);
         if (contentKey != null) {
           seenContentKeys.add(contentKey);
         }
       }
-      candidates.add(candidate);
     }
+    candidates.addAll(uniqueImages);
 
     Future<void> addEmbeddedCandidate(String? value) async {
       final candidate = value?.trim();
@@ -1360,6 +1384,16 @@ Future<String?> _computeLocalCoverContentKey(String coverPath) async {
   } catch (_) {
     return null;
   }
+}
+
+Future<Map<String, String?>> _computeLocalCoverContentKeysBatch(
+  List<String> paths,
+) async {
+  final results = <String, String?>{};
+  for (final coverPath in paths) {
+    results[coverPath] = await _computeLocalCoverContentKey(coverPath);
+  }
+  return results;
 }
 
 bool isStandaloneCoverAudioTrack(MusicTrack? track, {String? trackPath}) {

@@ -793,6 +793,8 @@ void main() {
       final undo = find.text('Undo (5s)');
       final button = find.ancestor(of: undo, matching: find.byType(TextButton));
       final buttonRect = tester.getRect(button);
+      final surfaceRect = tester.getRect(find.byType(AppFeedbackSurface));
+      expect(buttonRect.right, surfaceRect.right);
       final restingRect = tester.getRect(undo);
       Color? undoColor() =>
           tester.renderObject<RenderParagraph>(undo).text.style?.color;

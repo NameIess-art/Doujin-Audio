@@ -1,7 +1,5 @@
 part of 'settings_tab.dart';
 
-const double _interfaceLanguageDropdownMaxWidth = 128;
-
 List<Widget> _buildSettingsLanguageSection({
   required BuildContext context,
   required AppLanguageProvider i18n,
@@ -14,43 +12,31 @@ List<Widget> _buildSettingsLanguageSection({
       children: [
         ListTile(
           leading: _settingsIcon(Icons.language_rounded, cs.primary),
-          // ListTile caps trailing controls at 56px, even when the language
-          // labels wrap. Including the dropdown in the title lets the tile grow.
-          title: LayoutBuilder(
-            builder: (context, constraints) => Row(
-              children: [
-                Expanded(child: _settingsTitle(i18n.tr('interface_language'))),
-                const SizedBox(width: 12),
-                _settingsDropdown<AppLanguagePreference>(
-                  context,
-                  value: i18n.preference,
-                  maxWidth: math.min(
-                    _interfaceLanguageDropdownMaxWidth,
-                    constraints.maxWidth * 0.52,
+          title: _settingsDropdownRow(
+            label: _settingsTitle(i18n.tr('interface_language')),
+            dropdown: _settingsDropdown<AppLanguagePreference>(
+              value: i18n.preference,
+              onChanged: (value) {
+                if (value != null) {
+                  unawaited(
+                    saveSettingsWithFeedback(
+                      context,
+                      () => i18n.setLanguagePreference(value),
+                    ),
+                  );
+                }
+              },
+              items: AppLanguagePreference.values.map((preference) {
+                final language = preference.explicitLanguage;
+                return DropdownMenuItem<AppLanguagePreference>(
+                  value: preference,
+                  child: _settingsDropdownText(
+                    language == null
+                        ? i18n.tr('follow_system')
+                        : i18n.languageName(language),
                   ),
-                  onChanged: (value) {
-                    if (value != null) {
-                      unawaited(
-                        saveSettingsWithFeedback(
-                          context,
-                          () => i18n.setLanguagePreference(value),
-                        ),
-                      );
-                    }
-                  },
-                  items: AppLanguagePreference.values.map((preference) {
-                    final language = preference.explicitLanguage;
-                    return DropdownMenuItem<AppLanguagePreference>(
-                      value: preference,
-                      child: _settingsDropdownText(
-                        language == null
-                            ? i18n.tr('follow_system')
-                            : i18n.languageName(language),
-                      ),
-                    );
-                  }).toList(),
-                ),
-              ],
+                );
+              }).toList(),
             ),
           ),
           contentPadding: const EdgeInsets.symmetric(horizontal: 8),
@@ -81,35 +67,36 @@ List<Widget> _buildSettingsLanguageSection({
             );
             final controller = ref.read(asmrLibraryControllerProvider);
             return ListTile(
-              title: _settingsTitle(i18n.tr('asmr_page_language')),
               leading: _settingsIcon(Icons.translate_rounded, cs.primary),
-              trailing: _settingsDropdown<ContentLanguagePreference>(
-                context,
-                value: preference,
-                onChanged: controller == null
-                    ? null
-                    : (value) {
-                        if (value != null) {
-                          unawaited(
-                            saveSettingsWithFeedback(
-                              context,
-                              () => controller.setContentLanguagePreference(
-                                value,
+              title: _settingsDropdownRow(
+                label: _settingsTitle(i18n.tr('asmr_page_language')),
+                dropdown: _settingsDropdown<ContentLanguagePreference>(
+                  value: preference,
+                  onChanged: controller == null
+                      ? null
+                      : (value) {
+                          if (value != null) {
+                            unawaited(
+                              saveSettingsWithFeedback(
+                                context,
+                                () => controller.setContentLanguagePreference(
+                                  value,
+                                ),
                               ),
-                            ),
-                          );
-                        }
-                      },
-                items: ContentLanguagePreference.values
-                    .map(
-                      (value) => DropdownMenuItem<ContentLanguagePreference>(
-                        value: value,
-                        child: _settingsDropdownText(
-                          i18n.tr(asmrLanguageLabelKey(value)),
+                            );
+                          }
+                        },
+                  items: ContentLanguagePreference.values
+                      .map(
+                        (value) => DropdownMenuItem<ContentLanguagePreference>(
+                          value: value,
+                          child: _settingsDropdownText(
+                            i18n.tr(asmrLanguageLabelKey(value)),
+                          ),
                         ),
-                      ),
-                    )
-                    .toList(),
+                      )
+                      .toList(),
+                ),
               ),
               contentPadding: const EdgeInsets.symmetric(horizontal: 8),
             );
@@ -162,31 +149,32 @@ List<Widget> _buildSettingsGeneralSection({
                 ? startupPage
                 : availablePages.first;
             return ListTile(
-              title: _settingsTitle(i18n.tr('startup_page')),
               leading: _settingsIcon(Icons.home_rounded, cs.primary),
-              trailing: _settingsDropdown<StartupPage>(
-                context,
-                value: effectiveStartupPage,
-                onChanged: (value) {
-                  if (value != null) {
-                    unawaited(
-                      saveSettingsWithFeedback(
-                        context,
-                        () => settings.setStartupPage(value),
-                      ),
-                    );
-                  }
-                },
-                items: availablePages
-                    .map(
-                      (page) => DropdownMenuItem<StartupPage>(
-                        value: page,
-                        child: _settingsDropdownText(
-                          i18n.tr('startup_page_${page.name}'),
+              title: _settingsDropdownRow(
+                label: _settingsTitle(i18n.tr('startup_page')),
+                dropdown: _settingsDropdown<StartupPage>(
+                  value: effectiveStartupPage,
+                  onChanged: (value) {
+                    if (value != null) {
+                      unawaited(
+                        saveSettingsWithFeedback(
+                          context,
+                          () => settings.setStartupPage(value),
                         ),
-                      ),
-                    )
-                    .toList(),
+                      );
+                    }
+                  },
+                  items: availablePages
+                      .map(
+                        (page) => DropdownMenuItem<StartupPage>(
+                          value: page,
+                          child: _settingsDropdownText(
+                            i18n.tr('startup_page_${page.name}'),
+                          ),
+                        ),
+                      )
+                      .toList(),
+                ),
               ),
               contentPadding: const EdgeInsets.symmetric(horizontal: 8),
             );
@@ -308,31 +296,32 @@ List<Widget> _buildSettingsPageDisplaySection({
                   contentPadding: const EdgeInsets.symmetric(horizontal: 8),
                 ),
                 ListTile(
-                  title: _settingsTitle(i18n.tr('work_name_display')),
                   leading: _settingsIcon(Icons.title_rounded, cs.primary),
-                  trailing: _settingsDropdown<WorkNameDisplay>(
-                    context,
-                    value: displayMode,
-                    onChanged: (value) {
-                      if (value != null) {
-                        unawaited(
-                          saveSettingsWithFeedback(
-                            context,
-                            () => settings.setWorkNameDisplay(value),
-                          ),
-                        );
-                      }
-                    },
-                    items: WorkNameDisplay.values
-                        .map(
-                          (mode) => DropdownMenuItem<WorkNameDisplay>(
-                            value: mode,
-                            child: _settingsDropdownText(
-                              i18n.tr('work_name_display_${mode.name}'),
+                  title: _settingsDropdownRow(
+                    label: _settingsTitle(i18n.tr('work_name_display')),
+                    dropdown: _settingsDropdown<WorkNameDisplay>(
+                      value: displayMode,
+                      onChanged: (value) {
+                        if (value != null) {
+                          unawaited(
+                            saveSettingsWithFeedback(
+                              context,
+                              () => settings.setWorkNameDisplay(value),
                             ),
-                          ),
-                        )
-                        .toList(),
+                          );
+                        }
+                      },
+                      items: WorkNameDisplay.values
+                          .map(
+                            (mode) => DropdownMenuItem<WorkNameDisplay>(
+                              value: mode,
+                              child: _settingsDropdownText(
+                                i18n.tr('work_name_display_${mode.name}'),
+                              ),
+                            ),
+                          )
+                          .toList(),
+                    ),
                   ),
                   contentPadding: const EdgeInsets.symmetric(horizontal: 8),
                 ),

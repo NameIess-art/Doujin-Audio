@@ -573,17 +573,11 @@ internal class NativePlaybackSession(
     fun updateArtwork(targetPath: String, nextArtUri: String?): Boolean {
         val normalized = nextArtUri?.trim()?.takeIf(String::isNotEmpty)
         var changed = false
-        if (queue.any { it.path == targetPath && it.artUri != normalized }) {
-            val updatedDescriptors = queue.map { item ->
-                if (item.path == targetPath && item.artUri != normalized) {
-                    changed = true
-                    item.copy(artUri = normalized)
-                } else {
-                    item
-                }
-            }
-            queue = updatedDescriptors
-            queueStructure = NativePlaybackQueue(updatedDescriptors)
+        val updatedQueue = queueStructure.withUpdatedArtwork(targetPath, normalized)
+        if (updatedQueue !== queueStructure) {
+            queueStructure = updatedQueue
+            queue = updatedQueue.descriptors
+            changed = true
         }
         val hadOverride = artworkOverrides.containsKey(targetPath)
         val previousOverride = artworkOverrides[targetPath]

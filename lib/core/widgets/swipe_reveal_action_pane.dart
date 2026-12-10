@@ -256,15 +256,15 @@ class SwipeRevealActionPane extends StatelessWidget {
                 right: fromStart ? 0 : (showVertical ? 10 : 14),
               ),
               child: liveAnimation != null
-                  ? AnimatedBuilder(
-                      animation: liveAnimation,
-                      child: buttonsContent,
-                      builder: (context, child) => Opacity(
-                        opacity: _opacityForProgress(liveAnimation.value),
-                        child: Transform.scale(
-                          scale: _scaleForProgress(liveAnimation.value),
-                          child: child,
+                  ? FadeTransition(
+                      opacity: liveAnimation.drive(
+                        const _FuncTween(_opacityForProgress),
+                      ),
+                      child: ScaleTransition(
+                        scale: liveAnimation.drive(
+                          const _FuncTween(_scaleForProgress),
                         ),
+                        child: buttonsContent,
                       ),
                     )
                   : Opacity(
@@ -358,4 +358,13 @@ class SwipeRevealActionButton extends StatelessWidget {
             icon: effectiveIcon,
           );
   }
+}
+
+class _FuncTween extends Animatable<double> {
+  const _FuncTween(this._transform);
+
+  final double Function(double) _transform;
+
+  @override
+  double transform(double t) => _transform(t);
 }

@@ -221,7 +221,12 @@ extension AppDatabaseAsmr on AppDatabase {
           ...reviewedById,
           ...favoriteById,
         };
-        final rows = await txn.query('asmr_works');
+        final rows = await _queryWhereIn(
+          txn,
+          'asmr_works',
+          'work_key',
+          workById.keys,
+        );
         final rowsById = {
           for (final row in rows) row['work_key'] as String: row,
         };

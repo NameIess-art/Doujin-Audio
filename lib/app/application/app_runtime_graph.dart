@@ -127,6 +127,7 @@ AppRuntimeGraph createAppRuntimeGraph({
   AsmrPlaybackSource? asmrPlaybackSource,
   MusicTrack? Function(String)? remoteTrackResolver,
   RemotePlaybackProgressWriter? saveRemoteTrackProgress,
+  RemotePlaybackProgressBatchWriter? saveRemoteTrackProgressBatch,
   LibraryScanCoordinator? libraryScans,
   LibraryScanLabels Function()? libraryScanLabels,
   PlaybackTrackCache? asmrPlaybackCacheService,
@@ -265,6 +266,7 @@ AppRuntimeGraph createAppRuntimeGraph({
       restoreRuntime: playbackCommands.restorePersistedRuntime,
       updatePlaybackHistory: library.updatePlaybackHistory,
       saveRemoteTrackProgress: saveRemoteTrackProgress,
+      saveRemoteTrackProgressBatch: saveRemoteTrackProgressBatch,
       onFocusChanged: notifications.setFocusedSession,
       synchronizePausedRecovery: defaultTargetPlatform == TargetPlatform.android
           ? playbackCommands.synchronizePausedRecovery
@@ -723,6 +725,8 @@ ProductionAppRuntime createProductionAppRuntime({
     asmrPlaybackSource: asmrLibraryController,
     remoteTrackResolver: remoteLibraryController.resolveTrackByPath,
     saveRemoteTrackProgress: crossPlatformSyncService.saveRemoteTrackProgress,
+    saveRemoteTrackProgressBatch:
+        crossPlatformSyncService.saveRemoteTrackProgressBatch,
     listeningActivity: listeningActivity,
     initializeSecondaryData: () async {
       await Future.wait<void>([

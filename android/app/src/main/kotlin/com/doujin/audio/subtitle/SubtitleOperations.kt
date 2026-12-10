@@ -192,33 +192,70 @@ internal class SubtitleOperations(private val context: Context, private val stor
     fun check(tracks: List<Pair<String, String>>): List<String> {
         val directories = mutableMapOf<Uri, Map<String, DirectoryDocument>>()
         val subtitlesByDirectory = mutableMapOf<Uri, Map<String, DirectoryDocument>>()
-        val readable = mutableMapOf<Uri, Boolean>()
+        val localSubtitlesByDirectory = mutableMapOf<String, Map<String, File>>()
         return tracks.mapNotNull { (trackPath, groupKey) ->
-            val hasDocument = try {
-                val (folder, entries, audioName) = documentTrackFolder(trackPath, groupKey, directories)
-                val best = subtitlesByDirectory.getOrPut(folder) {
-                    indexSubtitleDocuments(entries)
-                }[subtitleStem(audioName)]
-                best != null && readable.getOrPut(best.uri) {
-                    try {
-                        context.contentResolver.openInputStream(best.uri)?.use { it.read(); true } ?: false
-                    } catch (_: Exception) {
-                        false
-                    }
-                }
-            } catch (_: Exception) {
-                false
-            }
-            val hasSubtitle = hasDocument || storage.contentUriToFilePath(trackPath)?.let { filePath ->
-                val subtitle = findFile(filePath) ?: return@let false
+            var safResolved = false
+            val hasDocument = if (trackPath.startsWith("content://")) {
                 try {
-                    subtitle.inputStream().use { it.read(); true }
-                } catch (_: IOException) {
+                    val (folder, entries, audioName) = documentTrackFolder(trackPath, groupKey, directories)
+                    safResolved = true
+                    subtitlesByDirectory.getOrPut(folder) {
+                        indexSubtitleDocuments(entries)
+                    }[subtitleStem(audioName)] != null
+                } catch (_: Exception) {
                     false
                 }
-            } == true
-            trackPath.takeIf { hasSubtitle }
+            } else {
+                false
+            }
+            if (hasDocument) return@mapNotNull trackPath
+            if (safResolved) return@mapNotNull null
+            val filePath = if (trackPath.startsWith("content://")) {
+                storage.contentUriToFilePath(trackPath)
+            } else {
+                trackPath
+            } ?: return@mapNotNull null
+            val trackFile = File(filePath)
+            val parent = trackFile.parentFile ?: return@mapNotNull null
+            val subtitleMap = localSubtitlesByDirectory.getOrPut(parent.absolutePath) {
+                indexLocalSubtitleFiles(parent)
+            }
+            val matched = subtitleMap[subtitleStem(trackFile.name)]
+            trackPath.takeIf { matched != null && matched.isFile && matched.canRead() }
         }
+    }
+
+    private fun indexLocalSubtitleFiles(parent: File): Map<String, File> {
+        val files = parent.listFiles() ?: return emptyMap()
+        val best = mutableMapOf<String, Pair<Int, File>>()
+        fun include(stem: String, rank: Int, file: File) {
+            val previous = best[stem]
+            if (previous == null || rank < previous.first ||
+                (rank == previous.first &&
+                    file.name.lowercase(Locale.US) < previous.second.name.lowercase(Locale.US))
+            ) {
+                best[stem] = rank to file
+            }
+        }
+        for (file in files) {
+            if (!file.isFile) continue
+            val name = file.name
+            if (name.substringAfterLast('.', "").lowercase(Locale.US) !in subtitleExtensions ||
+                isTranslatedSubtitle(name)
+            ) continue
+            val stem = subtitleStem(name)
+            include(stem, 0, file)
+            stem.forEachIndexed { index, character ->
+                val rank = when (character) {
+                    '.' -> 1
+                    '_' -> 2
+                    ' ' -> 3
+                    else -> return@forEachIndexed
+                }
+                include(stem.substring(0, index), rank, file)
+            }
+        }
+        return best.mapValues { it.value.second }
     }
 
     private fun indexSubtitleDocuments(entries: Iterable<DirectoryDocument>): Map<String, DirectoryDocument> {

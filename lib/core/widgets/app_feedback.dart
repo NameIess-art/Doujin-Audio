@@ -45,6 +45,7 @@ class _FeedbackData {
     required this.showCountdown,
     required this.showActionCountdown,
     required this.context,
+    required this.route,
     required this.dismissKey,
   });
 
@@ -64,6 +65,7 @@ class _FeedbackData {
   final bool showCountdown;
   final bool showActionCountdown;
   final BuildContext context;
+  final ModalRoute<dynamic>? route;
   final Object dismissKey;
 
   _FeedbackData copyWith({
@@ -82,7 +84,6 @@ class _FeedbackData {
     bool? showProgress,
     bool? showCountdown,
     bool? showActionCountdown,
-    BuildContext? context,
     Object? dismissKey,
   }) {
     return _FeedbackData(
@@ -101,7 +102,8 @@ class _FeedbackData {
       showProgress: showProgress ?? this.showProgress,
       showCountdown: showCountdown ?? this.showCountdown,
       showActionCountdown: showActionCountdown ?? this.showActionCountdown,
-      context: context ?? this.context,
+      context: context,
+      route: route,
       dismissKey: dismissKey ?? this.dismissKey,
     );
   }
@@ -663,6 +665,7 @@ void _showTopFeedback(
     previousQueued?.onDismissed?.call(AppFeedbackDismissReason.replaced);
     return;
   }
+  final route = readAppRoute(context);
   final resolvedIcon = icon ?? _defaultIconForTone(tone);
   if (provideHapticFeedback) {
     unawaited(
@@ -705,6 +708,7 @@ void _showTopFeedback(
       showCountdown: showCountdown,
       showActionCountdown: showActionCountdown,
       context: context,
+      route: route,
       dismissKey: _activeFeedbackDismissKey ?? Object(),
     );
 
@@ -739,6 +743,7 @@ void _showTopFeedback(
     showCountdown: showCountdown,
     showActionCountdown: showActionCountdown,
     context: context,
+    route: route,
     dismissKey: dismissKey,
   );
   final dataNotifier = ValueNotifier<_FeedbackData>(initialData);
@@ -845,7 +850,7 @@ void _showTopFeedback(
           var headerTop = mediaQuery.padding.top;
           var leftInset = headerPadding.left;
           var rightInset = headerPadding.right;
-          if (currentData.context.mounted) {
+          if (currentData.context.mounted || currentData.route != null) {
             RenderBox? targetBox;
             var canvasTopPadding = mediaQuery.padding.top;
             bool findCanvas(Element element) {
@@ -867,10 +872,12 @@ void _showTopFeedback(
               return true;
             }
 
-            currentData.context.visitAncestorElements(findCanvas);
+            if (currentData.context.mounted) {
+              currentData.context.visitAncestorElements(findCanvas);
+            }
             if (targetBox == null) {
-              // Main-screen and navigation callbacks sit outside the page canvas.
-              // Search only their own route so standalone pages keep their bounds.
+              // An action can remove its source row before the overlay lays out.
+              // The captured route still provides the page canvas in that case.
               void visit(Element element) {
                 if (targetBox != null) return;
                 final widget = element.widget;
@@ -878,10 +885,10 @@ void _showTopFeedback(
                 if (findCanvas(element)) element.visitChildren(visit);
               }
 
-              final routeContext = readAppRoute(
-                currentData.context,
-              )?.subtreeContext;
-              if (routeContext is Element) visit(routeContext);
+              final routeContext = currentData.route?.subtreeContext;
+              if (routeContext is Element && routeContext.mounted) {
+                visit(routeContext);
+              }
             }
             final box = targetBox;
             final overlayBox = overlay.context.findRenderObject();
@@ -991,7 +998,9 @@ void _showTopFeedback(
                                     ? EdgeInsets.fromLTRB(
                                         10,
                                         1,
-                                        hasIconAction ? 2 : 10,
+                                        isRemovalAction
+                                            ? 0
+                                            : (hasIconAction ? 2 : 10),
                                         1,
                                       )
                                     : const EdgeInsets.fromLTRB(

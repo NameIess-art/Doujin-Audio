@@ -1162,7 +1162,7 @@ class _PixelAlignedOpacityLayer extends OpacityLayer {
   void updateSubtreeNeedsAddToScene() {
     // A moving or fading ancestor can change the correction without repainting
     // this layer. Invalidate only when the composed offset actually changes.
-    if (alpha == 255 && _lastAlignedOffset != _alignedOffset()) {
+    if (_lastAlignedOffset != _alignedOffset()) {
       markNeedsAddToScene();
     }
     super.updateSubtreeNeedsAddToScene();
@@ -1170,20 +1170,28 @@ class _PixelAlignedOpacityLayer extends OpacityLayer {
 
   @override
   void addToScene(ui.SceneBuilder builder) {
-    if (alpha != 255 || firstChild == null) {
+    if (firstChild == null) {
       _lastAlignedOffset = null;
       super.addToScene(builder);
       return;
     }
-    // Use an offset layer at full opacity so backdrop filters can still sample
-    // the page, while matching Skia's integral transform during the fade.
+    // Skia rounds the opacity offset only when a raster cache is available.
+    // Explicitly align both paths so cached and uncached frames agree. Keep
+    // the opaque path as an offset layer so backdrop filters can see behind it.
     final aligned = _alignedOffset();
     _lastAlignedOffset = aligned;
-    engineLayer = builder.pushOffset(
-      aligned.dx,
-      aligned.dy,
-      oldLayer: engineLayer as ui.OffsetEngineLayer?,
-    );
+    final realizedAlpha = alpha!;
+    engineLayer = realizedAlpha < 255
+        ? builder.pushOpacity(
+            realizedAlpha,
+            offset: aligned,
+            oldLayer: engineLayer as ui.OpacityEngineLayer?,
+          )
+        : builder.pushOffset(
+            aligned.dx,
+            aligned.dy,
+            oldLayer: engineLayer as ui.OffsetEngineLayer?,
+          );
     addChildrenToScene(builder);
     builder.pop();
   }
@@ -3778,17 +3786,20 @@ class _AppFadeThroughIndexedStackState extends State<AppFadeThroughIndexedStack>
         !_isDragging &&
         !_isAnimating &&
         _pendingIndex == null;
-    return _AppPageOffstage(
+    return _OffstageMediaQueryFreeze(
       offstage: !visible,
-      prepareLayout: warming,
-      onVisibleLayout: _handleVisiblePageLayout,
-      child: TickerMode(
-        enabled: interactive,
-        child: ExcludeFocus(
-          excluding: !interactive,
-          child: ExcludeSemantics(
+      child: _AppPageOffstage(
+        offstage: !visible,
+        prepareLayout: warming,
+        onVisibleLayout: _handleVisiblePageLayout,
+        child: TickerMode(
+          enabled: interactive,
+          child: ExcludeFocus(
             excluding: !interactive,
-            child: IgnorePointer(ignoring: !interactive, child: child),
+            child: ExcludeSemantics(
+              excluding: !interactive,
+              child: IgnorePointer(ignoring: !interactive, child: child),
+            ),
           ),
         ),
       ),
@@ -4206,6 +4217,40 @@ class _AppHorizontalPageSwipeRecognizer extends OneSequenceGestureRecognizer {
 
   @override
   String get debugDescription => 'app horizontal page swipe';
+}
+
+class _OffstageMediaQueryFreeze extends StatefulWidget {
+  const _OffstageMediaQueryFreeze({
+    required this.offstage,
+    required this.child,
+  });
+
+  final bool offstage;
+  final Widget child;
+
+  @override
+  State<_OffstageMediaQueryFreeze> createState() =>
+      _OffstageMediaQueryFreezeState();
+}
+
+class _OffstageMediaQueryFreezeState extends State<_OffstageMediaQueryFreeze> {
+  MediaQueryData? _frozenData;
+
+  @override
+  Widget build(BuildContext context) {
+    final MediaQueryData? effectiveData;
+    if (!widget.offstage || _frozenData == null) {
+      final live = MediaQuery.maybeOf(context);
+      if (live != null) {
+        _frozenData = live;
+      }
+      effectiveData = live;
+    } else {
+      effectiveData = _frozenData;
+    }
+    if (effectiveData == null) return widget.child;
+    return MediaQuery(data: effectiveData, child: widget.child);
+  }
 }
 
 class _AppPageOffstage extends Offstage {
@@ -5514,6 +5559,7 @@ class _AppThemeRevealHostState extends State<AppThemeRevealHost>
     Offset? globalOrigin,
   }) async {
     if (!mounted ||
+        !AppInteractionEffects.of(context).animateThemeReveal ||
         (MediaQuery.maybeDisableAnimationsOf(context) ?? false) ||
         !TickerMode.valuesOf(context).enabled) {
       return applyChange();
@@ -5559,6 +5605,9 @@ class _AppThemeRevealHostState extends State<AppThemeRevealHost>
 
   @override
   Widget build(BuildContext context) {
+    if (!AppInteractionEffects.of(context).animateThemeReveal) {
+      return widget.child;
+    }
     final snapshot = _snapshot;
     return Stack(
       fit: StackFit.expand,

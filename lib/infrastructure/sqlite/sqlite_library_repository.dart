@@ -223,6 +223,12 @@ class SqliteLibraryRepository
   ) async => (await _database.loadAudioDetailSearchRecords(
     targets.map((target) => (target.targetType.dbValue, target.targetPath)),
   )).map(_audioDetailFromRecord).toList(growable: false);
+
+  @override
+  Future<List<AudioDetail>> loadByListenStatus(WorkListenStatus status) async =>
+      (await _database.loadAudioDetailsByListenStatus(
+        status.wireValue,
+      )).map(_audioDetailFromRecord).toList(growable: false);
   @override
   Future<void> upsert(AudioDetail detail) =>
       _database.upsertAudioDetailRecord(_audioDetailToRecord(detail));

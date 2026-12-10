@@ -3667,6 +3667,7 @@ class _BrowseChangingApi extends AsmrApiService {
     String? token,
     AsmrContentLanguage language = AsmrContentLanguage.zh,
     AsmrRequestCancellationToken? cancellationToken,
+    Duration? attemptTimeout,
   }) async {
     pages.add(page);
     return AsmrWorkPage(

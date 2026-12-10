@@ -311,6 +311,7 @@ class _WorkDetailPageState extends ConsumerState<WorkDetailPage>
       _localDetail =
           widget.initialDetail ??
           library.resolvedAudioDetail(_localTarget!) ??
+          prepared?.detail ??
           library.categorySnapshot?.detailFor(_localTarget!);
       _localManualCover =
           widget.initialCoverPath ??
@@ -323,7 +324,11 @@ class _WorkDetailPageState extends ConsumerState<WorkDetailPage>
         if (!mounted || target == null || !change.affects(target)) return;
         final updated = library.resolvedAudioDetail(target);
         if (updated != null && !identical(updated, _localDetail)) {
-          setState(() => _localDetail = updated);
+          _publishDataUpdate(() {
+            if (_localTarget != target) return;
+            final latest = library.resolvedAudioDetail(target);
+            if (latest != null) _localDetail = latest;
+          });
         }
       });
       if (prepared != null) {
@@ -1350,10 +1355,9 @@ class _WorkDetailPageState extends ConsumerState<WorkDetailPage>
                           ? item.track!
                           : (await ref
                                     .read(libraryFacadeProvider)
-                                    .loadPreparedWorkTracks(_localTarget!))
-                                .firstWhere(
-                                  (track) => track.path == item.track!.path,
-                                ),
+                                    .databaseRepository
+                                    .loadTrackDetail(item.track!.path)) ??
+                                item.track!,
                     )
               : await _activeRemoteWork!.addToPlaylist(ref, item);
           if (mounted) {

@@ -117,6 +117,7 @@ internal object FileCacheMethods {
     const val WRITE_TRACK_SUBTITLE = "writeTrackSubtitle"
     const val RESOLVE_VIDEO_FRAME = "resolveVideoFrame"
     const val RESOLVE_MEDIA_DURATION = "resolveMediaDuration"
+    const val RESOLVE_MEDIA_DURATIONS = "resolveMediaDurations"
     const val SCAN_FOLDER = "scanFolder"
     const val START_FOLDER_SCAN = "startFolderScan"
     const val CANCEL_FOLDER_SCAN = "cancelFolderScan"

@@ -24,9 +24,6 @@ import com.doujin.audio.player.notification.computeNotificationArtworkSampleSize
 import com.doujin.audio.player.notification.readBoundedBytes
 import com.doujin.audio.player.notification.scaleDownBitmapIfNeeded
 import com.doujin.audio.player.recovery.NativePlaybackWakeLockController
-import com.doujin.audio.player.service.NATIVE_PLAYBACK_TRANSPORT_DISMISS
-import com.doujin.audio.player.service.NATIVE_PLAYBACK_TRANSPORT_NEXT
-import com.doujin.audio.player.service.NATIVE_PLAYBACK_TRANSPORT_PLAY_PAUSE
 import com.doujin.audio.player.service.NativePlaybackForegroundCoordinator
 import com.doujin.audio.player.service.NativePlaybackService
 import com.doujin.audio.player.service.nativePlaybackTransportAction
@@ -166,7 +163,7 @@ class NativePlaybackNotificationTest {
     @Test
     fun `notification uses monochrome status icon vector actions artwork and swipe dismiss when paused`() {
         val service = Robolectric.buildService(NativePlaybackService::class.java).get()
-        val notificationHelper = NativeForegroundPlaybackNotification(service) { command ->
+        val notificationHelper = NativeForegroundPlaybackNotification(service) { command, _ ->
             Intent(service, NativePlaybackService::class.java).apply {
                 action = nativePlaybackTransportAction
                 putExtra("transport_command", command)
@@ -319,7 +316,7 @@ class NativePlaybackNotificationTest {
         var hasOverride = false
         val wrapped = MediaSessionPlayer(
             delegate = delegate,
-            onSetPlayWhenReady = { true },
+            onSetPlayWhenReady = {},
             hasArtworkOverride = { it == "/audio/a.mp3" && hasOverride },
             artworkOverrideFor = { overrideUri }
         )
@@ -399,7 +396,9 @@ class NativePlaybackNotificationTest {
 
             // Pausing demotes foreground, releases wake locks, retires ExoPlayer, and keeps a
             // dismissible paused notification backed by PausedMediaSessionPlayer.
-            assertEquals(true, service.pause(sessionId)["ok"])
+            val activeNotification = notificationManager.getNotification(NativeForegroundPlaybackNotification.NOTIFICATION_ID)
+            val pauseAction = activeNotification.actions.single { it.getIcon().resId == R.drawable.ic_notification_pause }
+            service.onStartCommand(shadowOf(pauseAction.actionIntent).savedIntent, 0, 1)
             shadowOf(Looper.getMainLooper()).idle()
 
             assertFalse(foreground.isStarted)
@@ -419,63 +418,34 @@ class NativePlaybackNotificationTest {
                 mediaHost.current()?.player?.mediaMetadata?.artworkUri?.toString()
             )
 
-            // Wait for persistence so next/play can restore from stored state.
-            assertTrue(NativePlaybackStateStore.awaitPendingPersistence())
+            assertNotNull(sessions.get(sessionId))
+            assertNull(sessions.get(sessionId)?.playerOrNull())
+            val playAction = posted.actions.single { it.getIcon().resId == R.drawable.ic_notification_play }
+            assertFalse(pauseAction.actionIntent == playAction.actionIntent)
 
             // Transport NEXT while paused steps queue to Track 2 and updates paused notification.
-            val token = ReflectionHelpers.getStaticField<String>(NativePlaybackService::class.java, "internalStartToken")
-            service.onStartCommand(
-                Intent(nativePlaybackTransportAction)
-                    .putExtra("internal_start_token", token)
-                    .putExtra("transport_command", NATIVE_PLAYBACK_TRANSPORT_NEXT),
-                0,
-                1
-            )
-            shadowOf(Looper.getMainLooper()).idle()
-            // Restore runs asynchronously on background executor; wait briefly and drain main looper.
-            var waited = 0
-            while (mediaHost.current()?.player?.mediaMetadata?.title?.toString() != "Track 2" && waited < 40) {
-                Thread.sleep(25)
-                shadowOf(Looper.getMainLooper()).idle()
-                waited++
-            }
+            val next = posted.actions.single { it.getIcon().resId == R.drawable.ic_notification_next }
+            service.onStartCommand(shadowOf(next.actionIntent).savedIntent, 0, 2)
             assertEquals("Track 2", mediaHost.current()?.player?.mediaMetadata?.title?.toString())
             assertFalse(foreground.isStarted)
             assertTrue(NativePlaybackStateStore.awaitPendingPersistence())
 
-            // Transport PLAY_PAUSE while paused restores the retired session and promotes foreground again.
+            // SystemUI uses MediaSession. Foreground promotion must complete in the play callback.
             shadowOf(audioManager).setNextFocusRequestResponse(AudioManager.AUDIOFOCUS_REQUEST_GRANTED)
-            service.onStartCommand(
-                Intent(nativePlaybackTransportAction)
-                    .putExtra("internal_start_token", token)
-                    .putExtra("transport_command", NATIVE_PLAYBACK_TRANSPORT_PLAY_PAUSE),
-                0,
-                2
-            )
-            waited = 0
-            while (!foreground.isStarted && waited < 40) {
-                Thread.sleep(25)
-                shadowOf(Looper.getMainLooper()).idle()
-                waited++
-            }
+            checkNotNull(mediaHost.current()).player.play()
             assertTrue(foreground.isStarted)
             assertEquals("Track 2", sessions.get(sessionId)?.title)
             assertFalse(mediaHost.isAttachedToPausedSession(sessionId))
 
             // Pause again, then swipe away the paused notification (DISMISS) to release MediaSession and stop service.
-            assertEquals(true, service.pause(sessionId)["ok"])
+            checkNotNull(mediaHost.current()).player.pause()
             assertTrue(NativePlaybackStateStore.awaitPendingPersistence())
             shadowOf(Looper.getMainLooper()).idle()
             assertFalse(foreground.isStarted)
             assertTrue(mediaHost.isAttachedToPausedSession(sessionId))
 
-            service.onStartCommand(
-                Intent(nativePlaybackTransportAction)
-                    .putExtra("internal_start_token", token)
-                    .putExtra("transport_command", NATIVE_PLAYBACK_TRANSPORT_DISMISS),
-                0,
-                3
-            )
+            val pausedAgain = notificationManager.getNotification(NativeForegroundPlaybackNotification.NOTIFICATION_ID)
+            service.onStartCommand(shadowOf(pausedAgain.deleteIntent).savedIntent, 0, 3)
             assertTrue(NativePlaybackStateStore.awaitPendingPersistence())
             shadowOf(Looper.getMainLooper()).idle()
 

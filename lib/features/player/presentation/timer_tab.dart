@@ -101,6 +101,15 @@ class _TimerTabState extends ConsumerState<TimerTab>
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     _showCompactDetail = widget.initialCompactDetail;
+    if (defaultTargetPlatform == TargetPlatform.windows) {
+      // Seed the wheels before their first layout. Applying the draft after
+      // paint makes them scroll away from their defaults as the panel opens.
+      _syncDraftFromState(
+        ref.read(timerConfigurationUiProvider),
+        ref.read(timerFacadeProvider),
+        beforeLayout: true,
+      );
+    }
   }
 
   ModalRoute<dynamic>? _route;
@@ -185,7 +194,11 @@ class _TimerTabState extends ConsumerState<TimerTab>
     }
   }
 
-  void _syncDraftFromState(TimerConfigurationUiState state, TimerFacade timer) {
+  void _syncDraftFromState(
+    TimerConfigurationUiState state,
+    TimerFacade timer, {
+    bool beforeLayout = false,
+  }) {
     if (timer.hasPendingDraftUpdate) return;
     final duration = state.selectedDuration;
     final mode = state.expired
@@ -206,6 +219,11 @@ class _TimerTabState extends ConsumerState<TimerTab>
       seconds: duration.inSeconds.remainder(60),
     );
     if (_pickedDuration == nextDuration && _selectedMode == mode) {
+      return;
+    }
+    if (beforeLayout) {
+      _durationDraft.value = nextDuration;
+      _selectedMode = mode;
       return;
     }
     final generation = _localDraftGeneration;
@@ -279,13 +297,18 @@ class _TimerTabState extends ConsumerState<TimerTab>
           scope: UiOperationScope.timerReliability,
           labelKey: 'timer_reliability_checking',
           task: (_) async {
-            final results = await Future.wait<bool>([
+            final (exactAlarms, backgroundRun, diagnostics) = await (
               _canScheduleExactAlarms(),
               _isIgnoringBatteryOptimizations(),
-            ]);
+              _permissionStatusService.loadBackgroundRunDiagnostics().catchError(
+                (Object _, StackTrace _) => null,
+              ),
+            ).wait;
             return _TimerReliabilityStatus(
-              exactAlarmsEnabled: results[0],
-              backgroundRunAllowed: results[1],
+              exactAlarmsEnabled: exactAlarms,
+              backgroundRunAllowed: backgroundRun,
+              sleepStandbyOptimizationEnabled:
+                  diagnostics?.sleepStandbyOptimizationEnabled == true,
             );
           },
         );
@@ -339,10 +362,15 @@ class _TimerReliabilityStatus {
   const _TimerReliabilityStatus({
     required this.exactAlarmsEnabled,
     required this.backgroundRunAllowed,
+    this.sleepStandbyOptimizationEnabled = false,
   });
 
   final bool exactAlarmsEnabled;
   final bool backgroundRunAllowed;
+  final bool sleepStandbyOptimizationEnabled;
 
-  bool get isStronglyReliable => exactAlarmsEnabled && backgroundRunAllowed;
+  bool get isStronglyReliable =>
+      exactAlarmsEnabled &&
+      backgroundRunAllowed &&
+      !sleepStandbyOptimizationEnabled;
 }

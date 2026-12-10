@@ -59,15 +59,15 @@ class StorageUsageService {
     final totalBytes = platformUsage.totalBytes;
     final availableBytes = platformUsage.availableBytes.clamp(0, totalBytes);
     final usedBytes = totalBytes - availableBytes;
-    final audioLibraryBytes = (await _sumLocalAudioBytes(
-      platformUsage.storageRoots,
-    )).clamp(0, usedBytes);
+    final (rawAudioBytes, cacheBytes) = await (
+      _sumLocalAudioBytes(platformUsage.storageRoots),
+      _cacheBytes?.call() ??
+          AppCacheService.estimateCacheBytes(
+            storageRoots: platformUsage.storageRoots,
+          ),
+    ).wait;
+    final audioLibraryBytes = rawAudioBytes.clamp(0, usedBytes);
     final remainingAfterAudio = usedBytes - audioLibraryBytes;
-    final cacheBytes =
-        await (_cacheBytes?.call() ??
-            AppCacheService.estimateCacheBytes(
-              storageRoots: platformUsage.storageRoots,
-            ));
     final applicationCacheBytes = cacheBytes.clamp(0, remainingAfterAudio);
     final otherUsedBytes =
         usedBytes - audioLibraryBytes - applicationCacheBytes;

@@ -774,6 +774,51 @@ class FileCachePlatformGateway {
     }
   }
 
+  /// Resolves durations for multiple media paths in a single platform call on
+  /// Android, returning only paths whose duration could be determined (> 0ms).
+  Future<Map<String, Duration>> resolveMediaDurations(
+    List<String> mediaPaths, {
+    bool background = false,
+  }) async {
+    if (mediaPaths.isEmpty) return const <String, Duration>{};
+    if (_isWindows() && !_isAndroid()) {
+      return WindowsMediaTools.instance.readHeaderDurationsBatch(mediaPaths);
+    }
+    if (!_isAndroid()) return const <String, Duration>{};
+    try {
+      final pending = _client.invoke<Map<Object?, Object?>>(
+        FileCacheMethod.resolveMediaDurations,
+        arguments: <String, Object?>{
+          'paths': mediaPaths,
+          if (background) 'background': true,
+        },
+        decode: (value) => value is Map
+            ? Map<Object?, Object?>.from(value)
+            : const <Object?, Object?>{},
+      );
+      final result = await (background
+          ? pending
+          : pending.timeout(const Duration(seconds: 30)));
+      if (result is NativeFailure<Map<Object?, Object?>>) {
+        _logOptionalFailure(FileCacheMethod.resolveMediaDurations, result);
+        return const <String, Duration>{};
+      }
+      final raw = result.valueOrNull;
+      if (raw == null || raw.isEmpty) return const <String, Duration>{};
+      final durations = <String, Duration>{};
+      for (final entry in raw.entries) {
+        final key = entry.key;
+        final value = entry.value;
+        if (key is String && value is num && value > 0) {
+          durations[key] = Duration(milliseconds: value.toInt());
+        }
+      }
+      return durations;
+    } catch (_) {
+      return const <String, Duration>{};
+    }
+  }
+
   Future<Map<String, Object?>?> resolveTrackSubtitle({
     required String path,
     String? groupKey,

@@ -83,13 +83,44 @@ void main() {
       expect(overlayOpenCount, 1);
     },
   );
+
+  test(
+    'Android snapshot surfaces vivo sleep standby optimization from diagnostics',
+    () async {
+      final service = PermissionStatusService(
+        isAndroidOverride: true,
+        powerService: _FakePowerService(
+          diagnostics: const BackgroundRunDiagnostics(
+            manufacturer: 'vivo',
+            batteryOptimizationExempt: true,
+            vendorBackgroundSettingsAvailable: true,
+            cleanerForceStopDetected: false,
+            sleepStandbyOptimizationEnabled: true,
+            screenOffFreezeEnabled: true,
+          ),
+        ),
+        overlayCheck: () async => true,
+        updateInstallCheck: () async => true,
+      );
+
+      final snapshot = await service.load();
+
+      expect(snapshot.backgroundRunAllowed, isTrue);
+      expect(snapshot.sleepStandbyOptimizationEnabled, isTrue);
+    },
+  );
 }
 
 class _FakePowerService extends PowerPlatformService {
-  _FakePowerService({this.notificationsAllowed = true});
+  _FakePowerService({this.notificationsAllowed = true, this.diagnostics});
 
   final bool notificationsAllowed;
+  final BackgroundRunDiagnostics? diagnostics;
   int openNotificationsCount = 0;
+
+  @override
+  Future<BackgroundRunDiagnostics?> getBackgroundRunDiagnostics() async =>
+      diagnostics;
 
   @override
   Future<bool> isIgnoringBatteryOptimizations({

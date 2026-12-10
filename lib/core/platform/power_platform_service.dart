@@ -15,6 +15,8 @@ class BackgroundRunDiagnostics {
     required this.vendorBackgroundSettingsAvailable,
     required this.cleanerForceStopDetected,
     this.notificationsEnabled,
+    this.sleepStandbyOptimizationEnabled,
+    this.screenOffFreezeEnabled,
     this.lastExitReason,
     this.lastExitSubReason,
     this.lastExitDescription,
@@ -26,6 +28,8 @@ class BackgroundRunDiagnostics {
   final bool vendorBackgroundSettingsAvailable;
   final bool cleanerForceStopDetected;
   final bool? notificationsEnabled;
+  final bool? sleepStandbyOptimizationEnabled;
+  final bool? screenOffFreezeEnabled;
   final int? lastExitReason;
   final int? lastExitSubReason;
   final String? lastExitDescription;
@@ -39,6 +43,10 @@ class BackgroundRunDiagnostics {
     if (notificationsEnabled != null)
       'notificationsEnabled': notificationsEnabled,
     'vendorBackgroundSettingsAvailable': vendorBackgroundSettingsAvailable,
+    if (sleepStandbyOptimizationEnabled != null)
+      'sleepStandbyOptimizationEnabled': sleepStandbyOptimizationEnabled,
+    if (screenOffFreezeEnabled != null)
+      'screenOffFreezeEnabled': screenOffFreezeEnabled,
     'cleanerForceStopDetected': cleanerForceStopDetected,
     'lastExitReason': lastExitReason,
     'lastExitSubReason': lastExitSubReason,
@@ -54,6 +62,9 @@ class BackgroundRunDiagnostics {
       notificationsEnabled: map['notificationsEnabled'] as bool?,
       vendorBackgroundSettingsAvailable:
           map['vendorBackgroundSettingsAvailable'] as bool? ?? false,
+      sleepStandbyOptimizationEnabled:
+          map['sleepStandbyOptimizationEnabled'] as bool?,
+      screenOffFreezeEnabled: map['screenOffFreezeEnabled'] as bool?,
       cleanerForceStopDetected:
           map['cleanerForceStopDetected'] as bool? ?? false,
       lastExitReason: (map['lastExitReason'] as num?)?.toInt(),

@@ -18,6 +18,7 @@ import 'package:doujin_audio/features/player/domain/playback_mode.dart';
 import 'package:doujin_audio/features/player/presentation/playlist/playlist_progress_widgets.dart';
 import 'package:doujin_audio/features/player/presentation/playlist/session_detail_page.dart';
 import 'package:doujin_audio/features/player/presentation/playlist/timeline_subtitle_view.dart';
+import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -839,7 +840,10 @@ void main() {
           findsNothing,
         );
         expect(
-          find.ancestor(of: searchBody, matching: find.byType(FadeTransition)),
+          find.ancestor(
+            of: searchBody,
+            matching: find.bySubtype<FadeTransition>(),
+          ),
           findsOneWidget,
         );
 
@@ -848,8 +852,11 @@ void main() {
     );
 
     testWidgets(
-      'AppThemeRevealHost captures single-frame snapshot, expands circular cutout, and disposes cleanly',
+      'theme changes keep the Windows frame live and retain the Android reveal',
       (tester) async {
+        final revealMatcher = defaultTargetPlatform == TargetPlatform.windows
+            ? findsNothing
+            : findsOneWidget;
         var dark = false;
         late StateSetter setDark;
 
@@ -895,13 +902,13 @@ void main() {
         expect(dark, isTrue);
         expect(
           find.byKey(const ValueKey<String>('app_theme_circular_reveal')),
-          findsOneWidget,
+          revealMatcher,
         );
 
         await tester.pump(const Duration(milliseconds: 120));
         expect(
           find.byKey(const ValueKey<String>('app_theme_circular_reveal')),
-          findsOneWidget,
+          revealMatcher,
         );
 
         await tester.pumpAndSettle();
@@ -915,10 +922,11 @@ void main() {
         expect(dark, isFalse);
         expect(
           find.byKey(const ValueKey<String>('app_theme_circular_reveal')),
-          findsOneWidget,
+          revealMatcher,
         );
         await tester.pumpAndSettle();
       },
+      variant: kBothPlatforms,
     );
   });
 }

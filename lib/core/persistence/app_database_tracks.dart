@@ -96,19 +96,25 @@ extension AppDatabaseTracks on AppDatabase {
   ) async {
     final uniquePaths = paths.toSet().toList(growable: false);
     if (uniquePaths.isEmpty) return const <String, MusicTrack>{};
-    return _runDatabaseRead((db) async {
-      final tracks = <String, MusicTrack>{};
+    final collected = <(List<Map<String, Object?>>, Map<String, List<String>>)>[];
+    await _runDatabaseRead((db) async {
       for (final chunk in _stringChunks(uniquePaths)) {
         final rows = await _queryTrackRows(db, paths: chunk);
         if (rows.isEmpty) continue;
         final tags = await _loadTrackTags(db, paths: chunk);
-        for (final row in rows) {
-          final path = row['path'] as String;
-          tracks[path] = _trackFromRow(row, tags[path]);
-        }
+        collected.add((rows, tags));
       }
-      return tracks;
     });
+    if (collected.isEmpty) return const <String, MusicTrack>{};
+    final totalRows = collected.fold<int>(0, (sum, pair) => sum + pair.$1.length);
+    if (totalRows >= 32) {
+      return compute(
+        _decodeTrackDetailChunks,
+        collected,
+        debugLabel: 'decode_track_details',
+      );
+    }
+    return _decodeTrackDetailChunks(collected);
   }
 
   Future<void> saveAllTracks(List<MusicTrack> tracks) async {
@@ -413,22 +419,44 @@ Future<void> _upsertCatalogTrackChunks(
       start,
       (start + chunkSize).clamp(0, tracks.length),
     );
-    final existing = (await database.query(
+    final existingRows = await database.query(
       'tracks',
-      columns: ['path'],
+      columns: [
+        'path',
+        'display_name',
+        'group_key',
+        'group_title',
+        'group_subtitle',
+        'is_single',
+        'is_video',
+      ],
       where: 'path IN (${List.filled(chunk.length, '?').join(',')})',
       whereArgs: chunk.map((track) => track.path).toList(),
-    )).map((row) => row['path'] as String).toSet();
+    );
+    final existingByPath = <String, Map<String, Object?>>{
+      for (final row in existingRows) row['path'] as String: row,
+    };
     final batch = database.batch();
     for (final track in chunk) {
-      if (existing.add(track.path)) {
+      final previous = existingByPath[track.path];
+      if (previous == null) {
+        existingByPath[track.path] = const {};
         _writeTrackToBatch(batch, track, scanGeneration: scanGeneration);
         continue;
       }
       // Catalog scans own names and file metadata, not playback, artwork, or
       // deferred details. In particular, omitted tags/JSON are not deletions.
       final core = _trackCoreRow(track)..remove('duration_ms');
-      batch.update('tracks', core, where: 'path = ?', whereArgs: [track.path]);
+      final coreChanged =
+          previous['display_name'] != core['display_name'] ||
+          previous['group_key'] != core['group_key'] ||
+          previous['group_title'] != core['group_title'] ||
+          previous['group_subtitle'] != core['group_subtitle'] ||
+          previous['is_single'] != core['is_single'] ||
+          previous['is_video'] != core['is_video'];
+      if (coreChanged) {
+        batch.update('tracks', core, where: 'path = ?', whereArgs: [track.path]);
+      }
       final scan = _trackScanRow(track, scanGeneration: scanGeneration);
       if (scanGeneration != null) {
         batch.insert(
@@ -453,6 +481,19 @@ Future<void> _upsertCatalogTrackChunks(
     }
     await batch.commit(noResult: true);
   }
+}
+
+Map<String, MusicTrack> _decodeTrackDetailChunks(
+  List<(List<Map<String, Object?>>, Map<String, List<String>>)> chunks,
+) {
+  final tracks = <String, MusicTrack>{};
+  for (final (rows, tags) in chunks) {
+    for (final row in rows) {
+      final path = row['path'] as String;
+      tracks[path] = _trackFromRow(row, tags[path]);
+    }
+  }
+  return tracks;
 }
 
 Future<void> _upsertTrackChunks(

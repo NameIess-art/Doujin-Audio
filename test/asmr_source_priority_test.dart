@@ -38,6 +38,7 @@ class _One extends AsmrApiService {
     String? token,
     AsmrContentLanguage language = AsmrContentLanguage.zh,
     AsmrRequestCancellationToken? cancellationToken,
+    Duration? attemptTimeout,
   }) async {
     searchCalls++;
     if (error case final failure?) throw failure;

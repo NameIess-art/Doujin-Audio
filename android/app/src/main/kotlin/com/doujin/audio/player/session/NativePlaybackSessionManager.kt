@@ -102,25 +102,19 @@ internal class NativePlaybackSessionManager(
         return "sessionId=${target?.sessionId ?: "<none>"} " +
             "playWhenReady=${player?.playWhenReady ?: target?.lastPlayWhenReady} " +
             "isPlaying=${player?.isPlaying ?: target?.lastIsPlaying} " +
-            "playbackState=${player?.playbackStateName() ?: target?.lastPlaybackState} "
+            "playbackState=${player?.playbackStateName() ?: target?.lastPlaybackState} " +
+            "suppression=${player?.playbackSuppressionReason} " +
+            "positionMs=${player?.currentPosition ?: target?.lastPositionMs} " +
+            "bufferedMs=${player?.bufferedPosition} "
     }
 
-    fun mediaSessionCandidate(): NativePlaybackSession? {
-        val focused = focusedSessionId?.let { sessions[it] }?.takeIf { it.playerOrNull() != null }
-        if (focused != null && focused.isPlaybackActive()) {
-            return focused
-        }
-        return sessions.values.firstOrNull { it.playerOrNull() != null && it.isPlaybackActive() }
-            ?: focused
-            ?: sessions.values.firstOrNull { it.playerOrNull() != null }
-    }
-
-    fun foregroundSessionCandidate(): NativePlaybackSession? {
+    fun foregroundSessionCandidate(isIntended: (String) -> Boolean = { false }): NativePlaybackSession? {
         val focused = focusedSessionId?.let { sessions[it] }
-        if (focused != null && focused.isPlaybackActive()) {
+        if (focused != null && (focused.isPlaybackActive() || isIntended(focused.sessionId))) {
             return focused
         }
         return sessions.values.firstOrNull { it.isPlaybackActive() }
+            ?: sessions.values.firstOrNull { isIntended(it.sessionId) }
             ?: focused
             ?: sessions.values.firstOrNull()
     }
@@ -178,6 +172,7 @@ internal class NativePlaybackSessionManager(
         session: NativePlaybackSession,
         persistence: NativePlaybackStatePersistenceCoordinator,
         processingState: String = "idle",
+        keepSession: Boolean = false,
         publish: (NativePlaybackSession) -> Unit
     ): Map<String, Any?> {
         session.playerOrNull()?.pause()
@@ -188,7 +183,7 @@ internal class NativePlaybackSessionManager(
         val snapshot = session.snapshot()
         persistence.persistSession(session.storedSnapshot(), session.definitionRevision)
         publish(session)
-        remove(session.sessionId)
+        if (!keepSession) remove(session.sessionId)
         return snapshot
     }
 

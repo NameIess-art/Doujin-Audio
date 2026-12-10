@@ -38,6 +38,29 @@ class NativePlaybackForegroundCoordinatorTest {
         assertTrue(environment.tasks.isEmpty())
     }
     @Test
+    fun `signature updates after foreground promotion use notification update instead of re-promoting`() {
+        val environment = FakeForegroundEnvironment()
+        val host = FakeForegroundHost(signature = "track-1")
+        val coordinator = coordinator(host, environment)
+
+        assertEquals(NativePlaybackForegroundStartResult.STARTED, coordinator.startOrUpdate())
+        assertEquals(1, host.playbackStarts)
+        assertEquals(0, host.playbackUpdates)
+
+        host.signature = "track-2"
+        assertEquals(NativePlaybackForegroundStartResult.ALREADY_STARTED, coordinator.startOrUpdate())
+        assertEquals(1, host.playbackStarts)
+        assertEquals(1, host.playbackUpdates)
+
+        assertEquals(
+            NativePlaybackForegroundStartResult.STARTED,
+            coordinator.startOrUpdate(forceRefresh = true)
+        )
+        assertEquals(2, host.playbackStarts)
+        assertEquals(1, host.playbackUpdates)
+    }
+
+    @Test
     fun `start skips unchanged signature and force refresh starts again`() {
         val environment = FakeForegroundEnvironment()
         val host = FakeForegroundHost()
@@ -381,6 +404,7 @@ private class FakeForegroundHost(
     var activeSyncs = 0
     var idleStopRequests = 0
     var playbackStarts = 0
+    var playbackUpdates = 0
     var bootstrapStarts = 0
     var foregroundStops = 0
     var pausedDemotions = 0
@@ -404,6 +428,10 @@ private class FakeForegroundHost(
     override fun startPlaybackForeground() {
         playbackStarts += 1
         if (failPlaybackStart) error("foreground start failed")
+    }
+
+    override fun updatePlaybackForeground() {
+        playbackUpdates += 1
     }
 
     override fun startBootstrapForeground() {

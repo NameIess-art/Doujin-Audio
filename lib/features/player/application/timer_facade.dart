@@ -63,6 +63,7 @@ final class TimerFacade {
   Future<bool> Function(String sessionId, bool enabled) _setNativeTrackStop =
       _noopTrackStop;
   bool get _isWindows => defaultTargetPlatform == TargetPlatform.windows;
+  bool _backgroundMode = false;
   static const TimerRuntimeCalculator _runtimeCalculator =
       TimerRuntimeCalculator();
 
@@ -626,6 +627,21 @@ final class TimerFacade {
     });
   }
 
+  void setBackgroundMode(bool background) {
+    if (_backgroundMode == background) return;
+    _backgroundMode = background;
+    if (defaultTargetPlatform != TargetPlatform.android) return;
+    if (background) {
+      // Android AlarmManager owns timer expiry in background; avoid waking the
+      // Dart isolate every second while screen-off or cached.
+      _service.countdownTimer?.cancel();
+      _service.countdownTimer = null;
+    } else if (_service.timerActive && _service.timerEndsAt != null) {
+      _scheduleCountdownTicks();
+      _tickCountdown();
+    }
+  }
+
   void restoreCountdownTimer() {
     if (_service.timerEndsAt == null) return;
     _setFadeMultiplier(1.0);
@@ -635,6 +651,10 @@ final class TimerFacade {
   void _scheduleCountdownTicks() {
     final generation = _service.timerGeneration;
     _service.countdownTimer?.cancel();
+    if (_backgroundMode && defaultTargetPlatform == TargetPlatform.android) {
+      _service.countdownTimer = null;
+      return;
+    }
     _service.countdownTimer = Timer.periodic(const Duration(seconds: 1), (_) {
       if (generation != _service.timerGeneration) return;
       _tickCountdown();

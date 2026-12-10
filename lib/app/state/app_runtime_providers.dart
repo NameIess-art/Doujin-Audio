@@ -33,6 +33,7 @@ import '../../features/player/application/playback_facade.dart';
 import '../../features/player/application/playback_subtitle_service.dart';
 import '../../features/player/application/playback_time_segment_service.dart';
 import '../../features/player/application/timer_facade.dart';
+import '../../core/ui/cover_image_retention.dart';
 import '../../core/ui/ui_operation_service.dart';
 import '../../core/ui/undoable_removal_service.dart';
 import '../theme/theme_provider.dart';
@@ -224,7 +225,11 @@ final settingsCommandControllerProvider = Provider<SettingsCommandController>((
     playback: ref.watch(playbackFacadeProvider),
     library: ref.watch(libraryFacadeProvider),
     waitForRuntime: ref.watch(audioRuntimeCoordinatorProvider).start,
-    clearImageCache: () => PaintingBinding.instance.imageCache.clearLiveImages(),
+    clearImageCache: () {
+      releaseRetainedCoverImages();
+      PaintingBinding.instance.imageCache.clear();
+      PaintingBinding.instance.imageCache.clearLiveImages();
+    },
     clearBrowseCaches: () async {
       ref.read(browsePageStateStoreProvider).clear();
       ref.read(asmrLibraryControllerProvider)?.clearRuntimeCaches();

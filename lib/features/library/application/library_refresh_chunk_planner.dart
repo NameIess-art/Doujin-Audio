@@ -328,6 +328,15 @@ class LibraryRefreshChunkPlanner {
             removedEntryPaths: const <String>[],
           );
     if (!provider.isScanGenerationActive(generation)) return;
+    final totalFailures = scanResult.failureCount + additionalFailureCount;
+    if (totalFailures > 0) {
+      AppLogService.warning(
+        'library_refresh_scan_incomplete source=$sourceFolderPath '
+        'scanFailures=${scanResult.failureCount} '
+        'childListingFailures=$additionalFailureCount '
+        'completenessKnown=${scanResult.completenessKnown}',
+      );
+    }
     await onChunk(
       LibraryRefreshChunk(
         sourceFolderPath: sourceFolderPath,
@@ -341,7 +350,7 @@ class LibraryRefreshChunkPlanner {
         removeTrackPaths: finalized.removedTrackPaths,
         removeEntryPaths: finalized.removedEntryPaths,
         progressLabel: label,
-        failureCount: scanResult.failureCount + additionalFailureCount,
+        failureCount: totalFailures,
       ),
     );
   }

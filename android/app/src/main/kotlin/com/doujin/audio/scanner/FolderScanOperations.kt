@@ -283,11 +283,11 @@ internal class FolderScanOperations(
             val children = try {
                 directory.listFiles()
             } catch (_: Exception) {
-                failures++
                 null
-            } ?: run {
+            }
+            if (children == null) {
                 failures++
-                emptyArray()
+                continue
             }
             val relative = directory.relativeToOrNull(root)?.path
                 ?.replace(File.separatorChar, '/')

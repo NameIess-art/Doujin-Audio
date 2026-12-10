@@ -399,13 +399,19 @@ void main() {
         expect(labelScale(), 1.0);
         expect(tester.getRect(labelFinder), labelRect);
         expect(activePage.value, 0);
-        expect(await capsulePixels(), idlePixels);
+        final labelHover = await capsulePixels();
+        expect(labelHover[0], isNot(idlePixels[0]));
+        expect(labelHover[1], isNot(idlePixels[1]));
+        expect(labelHover.skip(2), idlePixels.skip(2));
         expect(iconScale(), 1.0);
         await mouse.down(
           tester.getCenter(find.byWidget(rail.destinations[1].label)),
         );
         await tester.pumpAndSettle();
-        expect(await capsulePixels(), idlePixels);
+        final labelPress = await capsulePixels();
+        expect(labelPress[0], isNot(labelHover[0]));
+        expect(labelPress[1], isNot(labelHover[1]));
+        expect(labelPress.skip(2), idlePixels.skip(2));
         expect(iconScale(), windows ? 1.0 : 0.84);
         expect(labelColor(), primary);
         expect(labelScale(), 1.0);
@@ -416,15 +422,24 @@ void main() {
         await tester.pumpAndSettle();
         expect(labelColor(), windows ? primary : idleLabelColor);
         expect(labelScale(), 1.0);
-        expect(await capsulePixels(), idlePixels);
+        final iconHover = await capsulePixels();
+        expect(iconHover, labelHover);
         expect(iconScale(), 1.0);
         await mouse.down(center);
         await tester.pumpAndSettle();
-        expect(await capsulePixels(), idlePixels);
+        final iconPress = await capsulePixels();
+        expect(iconPress, labelPress);
         expect(iconScale(), windows ? 1.0 : 0.84);
         await mouse.cancel();
         await tester.pumpAndSettle();
         await mouse.moveTo(center + const Offset(25, 0));
+        await tester.pumpAndSettle();
+        expect(await capsulePixels(), labelHover);
+        expect(
+          RendererBinding.instance.mouseTracker.debugDeviceActiveCursor(1),
+          SystemMouseCursors.click,
+        );
+        await mouse.moveTo(samples[2]);
         await tester.pumpAndSettle();
         expect(
           RendererBinding.instance.mouseTracker.debugDeviceActiveCursor(1),
@@ -436,19 +451,30 @@ void main() {
         expect(await capsulePixels(), idlePixels);
         expect(labelColor(), idleLabelColor);
         expect(labelScale(), 1.0);
-        for (final offset in [
-          const Offset(25, 0),
-          const Offset(-25, 0),
-          const Offset(0, 25),
-          const Offset(0, -25),
+        for (final point in [
+          center + const Offset(-25, 0),
+          center + const Offset(0, 25),
+          center + const Offset(0, -25),
+          ...samples.skip(2),
         ]) {
-          await tester.tapAt(center + offset);
+          await tester.tapAt(point);
           await tester.pumpAndSettle();
-          expect(activePage.value, 0, reason: 'outside the icon at $offset');
+          expect(activePage.value, 0, reason: 'outside the capsule at $point');
         }
-        await tester.tapAt(center + const Offset(23, 23));
+        for (final point in [
+          center,
+          center + const Offset(25, 0),
+          tester.getCenter(labelFinder),
+          Offset(capsule.right - 4, center.dy),
+        ]) {
+          await tester.tapAt(point);
+          await tester.pumpAndSettle();
+          expect(activePage.value, 1, reason: 'inside the capsule at $point');
+          activePage.value = 0;
+          await tester.pumpAndSettle();
+        }
+        await tester.tapAt(center);
         await tester.pumpAndSettle();
-        expect(activePage.value, 1);
         final selectedPixels = await capsulePixels();
         expect(selectedPixels.take(2), isNot(idlePixels.take(2)));
         expect(selectedPixels.skip(2), idlePixels.skip(2));
@@ -566,7 +592,7 @@ void main() {
           );
           final otherCenter = tester.getCenter(otherTarget);
           for (final offset in [
-            const Offset(25, 0),
+            if (collapsed) const Offset(25, 0),
             const Offset(-25, 0),
             const Offset(0, 25),
             const Offset(0, -25),
@@ -594,6 +620,23 @@ void main() {
           expect(tester.getSize(target), tester.getSize(nextToggle));
           expect(tester.takeException(), isNull);
         }
+        tester.view.physicalSize = const Size(1280, 320);
+        await tester.pumpAndSettle();
+        final railScroll = tester.state<ScrollableState>(
+          find.descendant(
+            of: find.byType(NavigationRail),
+            matching: find.byType(Scrollable),
+          ),
+        );
+        expect(railScroll.position.maxScrollExtent, greaterThan(0));
+        await tester.sendEventToBinding(
+          PointerScrollEvent(
+            position: tester.getCenter(target) + const Offset(25, 0),
+            scrollDelta: const Offset(0, 60),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(railScroll.position.pixels, greaterThan(0));
         await tester.pumpWidget(const SizedBox.shrink());
         await tester.pump(const Duration(milliseconds: 200));
         expect(UiInteractionCoordinator.instance.isInteracting, isFalse);

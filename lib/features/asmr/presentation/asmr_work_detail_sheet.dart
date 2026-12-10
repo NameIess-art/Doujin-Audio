@@ -132,12 +132,28 @@ class _AsmrWorkDetail implements OnlineCatalogWorkDetail {
         .read(libraryFacadeProvider)
         .metadataService
         .fetchByRjCode(work.rjCode);
+    final editions = metadata.languageEditions;
+    final resolved = List<AsmrWork?>.filled(editions.length, null);
+    const maxConcurrency = 4;
+    for (var start = 0; start < editions.length; start += maxConcurrency) {
+      final end = start + maxConcurrency > editions.length
+          ? editions.length
+          : start + maxConcurrency;
+      await Future.wait([
+        for (var index = start; index < end; index++)
+          () async {
+            final edition = editions[index];
+            resolved[index] = edition.rjCode == work.rjCode
+                ? work
+                : await controller.findWorkByRjCode(edition.rjCode);
+          }(),
+      ]);
+    }
     final matches = <WorkDetailEdition>[];
-    for (final edition in metadata.languageEditions) {
-      final available = edition.rjCode == work.rjCode
-          ? work
-          : await controller.findWorkByRjCode(edition.rjCode);
+    for (var index = 0; index < editions.length; index++) {
+      final available = resolved[index];
       if (available == null) continue;
+      final edition = editions[index];
       matches.add((
         code: edition.rjCode,
         label: edition.label,

@@ -563,7 +563,7 @@ final class _Runtime implements AppRuntimeLifecycle {
   @override
   Future<void> initializeSecondaryData() async {}
   @override
-  Future<void> enterBackground() async {
+  Future<void> enterBackground({bool keepListening = true}) async {
     calls.add('enterBackground');
     backgroundEntered?.complete();
     await backgroundGate?.future;

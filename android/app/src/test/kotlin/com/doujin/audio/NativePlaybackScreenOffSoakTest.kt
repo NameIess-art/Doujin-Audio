@@ -126,7 +126,8 @@ class NativePlaybackScreenOffSoakTest {
                     )
                 )
             )
-            // Service-level locks must stay held while ExoPlayer is IDLE soHandler backoff does not freeze.
+            // Service-level bridge locks must stay held while ExoPlayer is IDLE
+            // so Handler backoff does not freeze.
             assertTrue(wakeLocks.isCpuWakeHeld)
             assertTrue(wakeLocks.isWifiWakeHeld)
 
@@ -135,8 +136,16 @@ class NativePlaybackScreenOffSoakTest {
             assertFalse(progress.isScreenInteractive())
             assertTrue(player.isPlaying)
             assertSame(initialMediaSession, mediaSessionHost.current())
+            // Bridge locks stay held until playback progress confirms recovery.
             assertTrue(wakeLocks.isCpuWakeHeld)
             assertTrue(wakeLocks.isWifiWakeHeld)
+
+            // Once playback advances and recovery confirms, duplicate bridge locks
+            // release while ExoPlayer continues holding its own WAKE_MODE_NETWORK lock.
+            clock.idleFor(Duration.ofSeconds(15))
+            assertTrue(player.isPlaying)
+            assertFalse(wakeLocks.isCpuWakeHeld)
+            assertFalse(wakeLocks.isWifiWakeHeld)
         } finally {
             service.onDestroy()
             assertFalse(wakeLocks.isCpuWakeHeld)
@@ -226,8 +235,11 @@ class NativePlaybackScreenOffSoakTest {
                 assertTrue(player.isPlaying)
                 assertSame(player, session.playerOrNull())
                 assertTrue(foreground.isStarted)
-                assertTrue(wakeLocks.isCpuWakeHeld)
-                assertEquals(expectedWakeMode == C.WAKE_MODE_NETWORK, wakeLocks.isWifiWakeHeld)
+                // Steady STATE_READY playback relies on ExoPlayer's configuredWakeMode
+                // instead of holding a duplicate service-level partial wakelock.
+                assertEquals(expectedWakeMode, player.configuredWakeMode)
+                assertFalse(wakeLocks.isCpuWakeHeld)
+                assertFalse(wakeLocks.isWifiWakeHeld)
                 assertFalse(progress.isScheduled)
                 assertTrue(alarms.scheduledAlarms.isEmpty())
             }

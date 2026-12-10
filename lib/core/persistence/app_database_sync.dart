@@ -228,43 +228,101 @@ extension AppDatabaseSync on AppDatabase {
     required String relativePath,
     required int positionMs,
     required int playedAtMs,
-  }) async {
-    final identity = CrossPlatformMediaIdentity.fromWorkAndRelativePath(
+  }) => saveRemoteTrackProgressBatch([
+    (
       workKey: workKey,
       relativePath: relativePath,
-    );
-    if (identity == null) return;
+      positionMs: positionMs,
+      playedAtMs: playedAtMs,
+    ),
+  ]);
+
+  Future<void> saveRemoteTrackProgressBatch(
+    Iterable<
+      ({String workKey, String relativePath, int positionMs, int playedAtMs})
+    >
+    entries,
+  ) async {
+    final latestBySyncKey =
+        <
+          String,
+          ({CrossPlatformTrackIdentity identity, int positionMs, int playedAtMs})
+        >{};
+    for (final entry in entries) {
+      final identity = CrossPlatformMediaIdentity.fromWorkAndRelativePath(
+        workKey: entry.workKey,
+        relativePath: entry.relativePath,
+      );
+      if (identity == null) continue;
+      final existing = latestBySyncKey[identity.syncKey];
+      if (existing == null || entry.playedAtMs >= existing.playedAtMs) {
+        latestBySyncKey[identity.syncKey] = (
+          identity: identity,
+          positionMs: entry.positionMs,
+          playedAtMs: entry.playedAtMs,
+        );
+      }
+    }
+    if (latestBySyncKey.isEmpty) return;
+
     await _runDatabaseWrite(
       (db) => db.transaction((txn) async {
-        final rows = await txn.query(
+        final workKeys = <String>{
+          for (final item in latestBySyncKey.values) item.identity.workKey,
+        };
+        final existingRows = await _queryWhereIn(
+          txn,
           'sync_track_states',
-          where: 'work_key = ? AND stem_key = ?',
-          whereArgs: [identity.workKey, identity.stemSyncKey],
+          'work_key',
+          workKeys,
         );
-        final row =
-            rows
-                .where((row) => row['sync_key'] == identity.syncKey)
-                .firstOrNull ??
-            rows.singleOrNull;
-        final existing = row == null ? null : _syncTrackRowFromDb(row);
-        if (playedAtMs < (existing?.lastPlayedAtMs ?? 0)) return;
-        await txn.insert(
-          'sync_track_states',
-          _syncTrackRowToDb(
-            PersistedSyncTrackRow(
-              syncKey: identity.syncKey,
-              workKey: identity.workKey,
-              relativePath: identity.relativePath,
-              stemKey: identity.stemSyncKey,
-              positionMs: positionMs,
-              lastPlayedAtMs: playedAtMs,
-              isFavorite: existing?.isFavorite ?? false,
-              favoriteUpdatedAtMs: existing?.favoriteUpdatedAtMs ?? 0,
-              updatedAtMs: max(playedAtMs, existing?.updatedAtMs ?? 0),
+        final bySyncKey = <String, PersistedSyncTrackRow>{};
+        final byWorkAndStem = <String, List<PersistedSyncTrackRow>>{};
+        for (final row in existingRows) {
+          final parsed = _syncTrackRowFromDb(row);
+          bySyncKey[parsed.syncKey] = parsed;
+          byWorkAndStem
+              .putIfAbsent(
+                '${parsed.workKey}\x1F${parsed.stemKey}',
+                () => <PersistedSyncTrackRow>[],
+              )
+              .add(parsed);
+        }
+
+        final batch = txn.batch();
+        var hasWrites = false;
+        for (final item in latestBySyncKey.values) {
+          final identity = item.identity;
+          final stemMatches =
+              byWorkAndStem['${identity.workKey}\x1F${identity.stemSyncKey}'];
+          final existing =
+              bySyncKey[identity.syncKey] ??
+              (stemMatches != null && stemMatches.length == 1
+                  ? stemMatches.first
+                  : null);
+          if (item.playedAtMs < (existing?.lastPlayedAtMs ?? 0)) continue;
+          batch.insert(
+            'sync_track_states',
+            _syncTrackRowToDb(
+              PersistedSyncTrackRow(
+                syncKey: identity.syncKey,
+                workKey: identity.workKey,
+                relativePath: identity.relativePath,
+                stemKey: identity.stemSyncKey,
+                positionMs: item.positionMs,
+                lastPlayedAtMs: item.playedAtMs,
+                isFavorite: existing?.isFavorite ?? false,
+                favoriteUpdatedAtMs: existing?.favoriteUpdatedAtMs ?? 0,
+                updatedAtMs: max(item.playedAtMs, existing?.updatedAtMs ?? 0),
+              ),
             ),
-          ),
-          conflictAlgorithm: ConflictAlgorithm.replace,
-        );
+            conflictAlgorithm: ConflictAlgorithm.replace,
+          );
+          hasWrites = true;
+        }
+        if (hasWrites) {
+          await batch.commit(noResult: true);
+        }
       }),
     );
   }
@@ -316,29 +374,41 @@ extension AppDatabaseSync on AppDatabase {
     required String Function() generateDeviceId,
     required Iterable<String> interestSettingKeys,
     Object? skipIfRevision,
-  }) => _runDatabaseRead(
-    (db) => db.transaction((txn) async {
-      // Run both counters on the transaction's connection. total_changes covers
-      // local writes and data_version covers writes by other connections.
-      Future<Object> revision() async => (
-        db,
-        Sqflite.firstIntValue(await txn.rawQuery('SELECT total_changes()')),
-        Sqflite.firstIntValue(await txn.rawQuery('PRAGMA data_version')),
-      );
+  }) => _runDatabaseRead((db) async {
+    // total_changes covers local writes on this connection and data_version
+    // covers writes by other connections. Checking outside a write transaction
+    // avoids blocking unrelated reads/writes while preparing the snapshot.
+    Future<Object> revision() async => (
+      db,
+      Sqflite.firstIntValue(await db.rawQuery('SELECT total_changes()')),
+      Sqflite.firstIntValue(await db.rawQuery('PRAGMA data_version')),
+    );
 
-      if (skipIfRevision != null) {
-        final current = await revision();
-        if (current == skipIfRevision) return (current, null);
-      }
-      final snapshot = await _exportSyncSnapshotInTxn(
-        txn,
-        generateDeviceId: generateDeviceId,
-        interestSettingKeys: interestSettingKeys,
-      );
-      // Export can also checkpoint the local listening ledgers.
-      return (await revision(), snapshot);
-    }),
-  );
+    if (skipIfRevision != null) {
+      final current = await revision();
+      if (current == skipIfRevision) return (current, null);
+    }
+
+    // Keep the write transaction minimal: only ensure the local device ID and
+    // checkpoint the local listening ledgers before reading snapshot tables.
+    final (deviceId, dayLedgers, workDayLedgers) = await db.transaction(
+      (txn) async {
+        final id = await _ensureSyncDeviceIdInTxn(txn, generateDeviceId);
+        final days = await _snapshotDayLedgerInTxn(txn, id);
+        final workDays = await _snapshotWorkDayLedgerInTxn(txn, id);
+        return (id, days, workDays);
+      },
+    );
+
+    final snapshot = await _exportSyncSnapshotFromExecutor(
+      db,
+      deviceId: deviceId,
+      dayLedgers: dayLedgers,
+      workDayLedgers: workDayLedgers,
+      interestSettingKeys: interestSettingKeys,
+    );
+    return (await revision(), snapshot);
+  });
 
   Future<PersistedCrossPlatformSyncApplyResult> applyCrossPlatformSyncData({
     required String Function() generateDeviceId,
@@ -361,7 +431,34 @@ extension AppDatabaseSync on AppDatabase {
             incomingTracks,
             debugLabel: 'prepare_incoming_sync_identities',
           );
-    return db.transaction((txn) async {
+    final matchingWorks = <String>{};
+    final syncKeys = <String>{};
+    for (final (_, identity) in incomingTrackIdentities) {
+      matchingWorks.add(identity.workKey);
+      syncKeys.add(identity.syncKey);
+    }
+    for (final row in incomingTimeSegments) {
+      matchingWorks.add(row.workKey.trim());
+    }
+    for (final row in incomingHistory) {
+      if (row.lastPlayedAtMs > 0 && _isPortableListeningWork(row.workKey)) {
+        matchingWorks.add(row.workKey);
+      }
+    }
+    matchingWorks.remove('');
+
+    // Run full-library identity indexing (including background compute())
+    // before entering the SQLite write transaction so unrelated DB reads and
+    // playback writes are not blocked by the sqflite transaction lock.
+    final localIndex = matchingWorks.isEmpty
+        ? _LocalTrackIdentityIndex(const [])
+        : await _loadLocalTrackIdentityIndex(
+            db,
+            await _loadTargetRjMap(db),
+            matchingWorks: matchingWorks,
+          );
+
+    final result = await db.transaction((txn) async {
       final writer = _SyncWriteBatch(txn);
       final localDeviceId = await _ensureSyncDeviceIdInTxn(
         txn,
@@ -370,31 +467,28 @@ extension AppDatabaseSync on AppDatabase {
       await _snapshotDayLedgerInTxn(txn, localDeviceId);
       await _snapshotWorkDayLedgerInTxn(txn, localDeviceId);
 
-      final matchingWorks = <String>{};
-      final syncKeys = <String>{};
-      for (final (_, identity) in incomingTrackIdentities) {
-        if (writer.checkpoint() case final pause?) await pause;
-        matchingWorks.add(identity.workKey);
-        syncKeys.add(identity.syncKey);
-      }
-      for (final row in incomingTimeSegments) {
-        if (writer.checkpoint() case final pause?) await pause;
-        matchingWorks.add(row.workKey.trim());
-      }
-      for (final row in incomingHistory) {
-        if (writer.checkpoint() case final pause?) await pause;
-        if (row.lastPlayedAtMs > 0 && _isPortableListeningWork(row.workKey)) {
-          matchingWorks.add(row.workKey);
+      // Refresh playback state for the small set of matched local paths inside
+      // the transaction so concurrent playback writes are never overwritten.
+      if (localIndex.tracks.isNotEmpty) {
+        final byPath = <String, _LocalTrackSyncCandidate>{
+          for (final item in localIndex.tracks) item.path: item,
+        };
+        for (final row in await _queryWhereIn(
+          txn,
+          'track_playback_state',
+          'path',
+          byPath.keys,
+        )) {
+          final candidate = byPath[row['path'] as String];
+          if (candidate == null) continue;
+          candidate
+            ..positionMs = (row['last_played_position_ms'] as num?)?.toInt() ?? 0
+            ..lastPlayedAtMs = (row['last_played_at_ms'] as num?)?.toInt()
+            ..isFavorite = ((row['is_favorite'] as num?)?.toInt() ?? 0) != 0
+            ..favoriteUpdatedAtMs =
+                (row['favorite_updated_at_ms'] as num?)?.toInt() ?? 0;
         }
       }
-      matchingWorks.remove('');
-      final localIndex = matchingWorks.isEmpty
-          ? _LocalTrackIdentityIndex(const [])
-          : await _loadLocalTrackIdentityIndex(
-              txn,
-              await _loadTargetRjMap(txn),
-              matchingWorks: matchingWorks,
-            );
 
       final existingSyncByKey = <String, PersistedSyncTrackRow>{
         for (final row in await _queryWhereIn(
@@ -634,23 +728,35 @@ extension AppDatabaseSync on AppDatabase {
         incomingDeletedHistory,
       );
 
-      // Merge time segment tombstones & labels.
-      final existingDeletedRows = await txn.query('sync_deleted_time_segments');
+      // Merge time segment tombstones & labels scoped to incoming IDs.
+      final incomingSegmentIds = <String>{
+        ...incomingDeletedTimeSegments.keys,
+        for (final seg in incomingTimeSegments) seg.id,
+      };
       final deletedById = <String, int>{};
-      for (final row in existingDeletedRows) {
-        if (writer.checkpoint() case final pause?) await pause;
-        deletedById[row['id'] as String] = (row['deleted_at_ms'] as num)
-            .toInt();
-      }
-      final existingLabelRows = await txn.query(
-        'time_segment_labels',
-        columns: const ['id', 'updated_at_ms'],
-      );
       final labelUpdatedById = <String, int>{};
-      for (final row in existingLabelRows) {
-        if (writer.checkpoint() case final pause?) await pause;
-        labelUpdatedById[row['id'] as String] = (row['updated_at_ms'] as num)
-            .toInt();
+      if (incomingSegmentIds.isNotEmpty) {
+        for (final row in await _queryWhereIn(
+          txn,
+          'sync_deleted_time_segments',
+          'id',
+          incomingSegmentIds,
+        )) {
+          if (writer.checkpoint() case final pause?) await pause;
+          deletedById[row['id'] as String] = (row['deleted_at_ms'] as num)
+              .toInt();
+        }
+        for (final row in await _queryWhereIn(
+          txn,
+          'time_segment_labels',
+          'id',
+          incomingSegmentIds,
+          columns: const ['id', 'updated_at_ms'],
+        )) {
+          if (writer.checkpoint() case final pause?) await pause;
+          labelUpdatedById[row['id'] as String] = (row['updated_at_ms'] as num)
+              .toInt();
+        }
       }
 
       var timeSegmentsMerged = 0;
@@ -757,6 +863,10 @@ extension AppDatabaseSync on AppDatabase {
         historyChanged: historyChanged,
       );
     });
+    if (result.timeSegmentsMerged > 0) {
+      _hasPortableTimeSegmentLabels = null;
+    }
+    return result;
   });
 }
 
@@ -913,16 +1023,36 @@ Future<PersistedCrossPlatformSyncSnapshot> _exportSyncSnapshotInTxn(
   required Iterable<String> interestSettingKeys,
 }) async {
   final deviceId = await _ensureSyncDeviceIdInTxn(txn, generateDeviceId);
-  final rawLabels = await txn.query('time_segment_labels');
-  final rjByTargetKey = await _loadTargetRjMap(txn);
-  final localTrackIndex = await _loadLocalTrackIdentityIndex(
+  final dayLedgers = await _snapshotDayLedgerInTxn(txn, deviceId);
+  final workDayLedgers = await _snapshotWorkDayLedgerInTxn(txn, deviceId);
+  return _exportSyncSnapshotFromExecutor(
     txn,
+    deviceId: deviceId,
+    dayLedgers: dayLedgers,
+    workDayLedgers: workDayLedgers,
+    interestSettingKeys: interestSettingKeys,
+  );
+}
+
+Future<PersistedCrossPlatformSyncSnapshot> _exportSyncSnapshotFromExecutor(
+  DatabaseExecutor db, {
+  required String deviceId,
+  required Map<String, Map<String, int>> dayLedgers,
+  required Map<String, Map<String, Map<String, int>>> workDayLedgers,
+  required Iterable<String> interestSettingKeys,
+}) async {
+  final rawLabels = await db.query('time_segment_labels');
+  final (:rjByTargetKey, :rjDetailTargets) = await _loadTargetRjMapAndTargets(
+    db,
+  );
+  final localTrackIndex = await _loadLocalTrackIdentityIndex(
+    db,
     rjByTargetKey,
     onlyWithSyncState: true,
   );
 
   final trackStatesBySyncKey = <String, PersistedSyncTrackRow>{};
-  final storedSyncRows = await txn.query('sync_track_states');
+  final storedSyncRows = await db.query('sync_track_states');
   for (final row in storedSyncRows) {
     final parsed = _syncTrackRowFromDb(row);
     trackStatesBySyncKey[parsed.syncKey] = parsed;
@@ -969,10 +1099,7 @@ Future<PersistedCrossPlatformSyncSnapshot> _exportSyncSnapshotInTxn(
     );
   }
 
-  final dayLedgers = await _snapshotDayLedgerInTxn(txn, deviceId);
-  final workDayLedgers = await _snapshotWorkDayLedgerInTxn(txn, deviceId);
-
-  final rawHistory = await txn.rawQuery('''
+  final rawHistory = await db.rawQuery('''
     SELECT h.*, e.updated_at_ms AS edit_updated_at_ms
     FROM listening_history h
     LEFT JOIN sync_listening_history_edits e ON e.work_key = h.work_key
@@ -1006,7 +1133,7 @@ Future<PersistedCrossPlatformSyncSnapshot> _exportSyncSnapshotInTxn(
     );
   }
   final deletedHistory = <String, int>{
-    for (final row in await txn.rawQuery('''
+    for (final row in await db.rawQuery('''
       SELECT e.work_key, e.updated_at_ms
       FROM sync_listening_history_edits e
       LEFT JOIN listening_history h ON h.work_key = e.work_key
@@ -1016,23 +1143,30 @@ Future<PersistedCrossPlatformSyncSnapshot> _exportSyncSnapshotInTxn(
         row['work_key']! as String: row['updated_at_ms']! as int,
   };
 
-  final labelPaths = {
-    for (final row in rawLabels)
-      if (row['track_key'] case final String key)
-        PathMatcher.equivalenceKey(key),
-  };
-  final labelIdentities = await _loadSyncLabelTrackIdentities(
-    txn,
-    rjByTargetKey,
-    labelPaths,
-  );
+  // Reuse stored portable_track_key directly; only fall back to scanning
+  // `tracks` for legacy labels that have no portable key stored yet.
+  final unresolvedLabelPaths = <String>{};
+  for (final row in rawLabels) {
+    final storedPortable = row['portable_track_key'] as String?;
+    if (_resolveIdentityFromPortableKey(storedPortable) != null) continue;
+    final trackKey = row['track_key'] as String? ?? '';
+    if (trackKey.isEmpty) continue;
+    if (_resolveIdentityForLabelTrackKey(trackKey) != null) continue;
+    unresolvedLabelPaths.add(PathMatcher.equivalenceKey(trackKey));
+  }
+  final labelIdentities = unresolvedLabelPaths.isEmpty
+      ? const <String, CrossPlatformTrackIdentity>{}
+      : await _loadSyncLabelTrackIdentities(
+          db,
+          rjByTargetKey,
+          unresolvedLabelPaths,
+        );
   final segments = <PersistedSyncTimeSegmentRow>[];
   for (final row in rawLabels) {
     final trackKey = row['track_key'] as String? ?? '';
-    final resolvedIdentity = _resolveIdentityForLabelTrackKey(
-      trackKey,
-      labelIdentities,
-    );
+    final resolvedIdentity =
+        _resolveIdentityFromPortableKey(row['portable_track_key'] as String?) ??
+        _resolveIdentityForLabelTrackKey(trackKey, labelIdentities);
     if (resolvedIdentity == null) continue;
     segments.add(
       PersistedSyncTimeSegmentRow(
@@ -1049,17 +1183,20 @@ Future<PersistedCrossPlatformSyncSnapshot> _exportSyncSnapshotInTxn(
     );
   }
 
-  final deletedRows = await txn.query('sync_deleted_time_segments');
+  final deletedRows = await db.query('sync_deleted_time_segments');
   final deletedSegments = <String, int>{
     for (final row in deletedRows)
       row['id'] as String: (row['deleted_at_ms'] as num).toInt(),
   };
 
   final interestSettings = await _loadSyncInterestSettings(
-    txn,
+    db,
     interestSettingKeys,
   );
-  final workStatesByKey = await _collectSyncWorkStatesInTxn(txn);
+  final workStatesByKey = await _collectSyncWorkStatesInTxn(
+    db,
+    rjDetailTargets: rjDetailTargets,
+  );
 
   return PersistedCrossPlatformSyncSnapshot(
     deviceId: deviceId,
@@ -1110,6 +1247,43 @@ Future<String> _ensureSyncDeviceIdInTxn(
     'value': created,
   }, conflictAlgorithm: ConflictAlgorithm.replace);
   return created;
+}
+
+Future<
+  ({Map<String, String> rjByTargetKey, List<(String, String)> rjDetailTargets})
+>
+_loadTargetRjMapAndTargets(DatabaseExecutor db) async {
+  final rows = await db.query(
+    'audio_details',
+    columns: const ['target_type', 'target_path', 'rj_code'],
+    where: "rj_code != ''",
+  );
+  final map = <String, String>{};
+  final targets = <(String, String)>[];
+  for (final row in rows) {
+    final targetType = row['target_type'] as String? ?? '';
+    final targetPath = row['target_path'] as String? ?? '';
+    if (targetType.isNotEmpty && targetPath.isNotEmpty) {
+      targets.add((targetType, targetPath));
+    }
+    final rj = CrossPlatformMediaIdentity.normalizeRjCode(
+      row['rj_code'] as String?,
+    );
+    if (targetPath.isNotEmpty && rj != null) {
+      map[PathMatcher.equivalenceKey(targetPath)] = rj;
+    }
+  }
+  return (rjByTargetKey: map, rjDetailTargets: targets);
+}
+
+CrossPlatformTrackIdentity? _resolveIdentityFromPortableKey(String? key) {
+  if (key == null || key.isEmpty) return null;
+  final sep = key.indexOf('::');
+  if (sep <= 0 || sep + 2 >= key.length) return null;
+  return CrossPlatformMediaIdentity.fromWorkAndRelativePath(
+    workKey: key.substring(0, sep),
+    relativePath: key.substring(sep + 2),
+  );
 }
 
 Future<Map<String, String>> _loadTargetRjMap(
@@ -1338,7 +1512,7 @@ _LocalTrackIdentityIndex _indexLocalSyncTracks(
 }
 
 Future<Map<String, CrossPlatformTrackIdentity>> _loadSyncLabelTrackIdentities(
-  Transaction txn,
+  DatabaseExecutor txn,
   Map<String, String> rjByTargetKey,
   Set<String> labelPaths,
 ) async {
@@ -1630,8 +1804,9 @@ PersistedSyncWorkRow _mergeSyncWorkRows(
 }
 
 Future<Map<String, PersistedSyncWorkRow>> _collectSyncWorkStatesInTxn(
-  DatabaseExecutor txn,
-) async {
+  DatabaseExecutor txn, {
+  List<(String, String)>? rjDetailTargets,
+}) async {
   final map = <String, PersistedSyncWorkRow>{};
   final storedRows = await txn.query('sync_work_states');
   for (final row in storedRows) {
@@ -1639,17 +1814,22 @@ Future<Map<String, PersistedSyncWorkRow>> _collectSyncWorkStatesInTxn(
     map[parsed.workKey] = parsed;
   }
 
-  final detailTargetRows = await txn.query(
-    'audio_details',
-    columns: const ['target_type', 'target_path', 'rj_code'],
-    where: "rj_code != ''",
-  );
-  if (detailTargetRows.isEmpty) return map;
+  final List<(String, String)> targets;
+  if (rjDetailTargets != null) {
+    targets = rjDetailTargets;
+  } else {
+    final detailTargetRows = await txn.query(
+      'audio_details',
+      columns: const ['target_type', 'target_path', 'rj_code'],
+      where: "rj_code != ''",
+    );
+    targets = <(String, String)>[
+      for (final r in detailTargetRows)
+        (r['target_type'] as String, r['target_path'] as String),
+    ];
+  }
+  if (targets.isEmpty) return map;
 
-  final targets = <(String, String)>[
-    for (final r in detailTargetRows)
-      (r['target_type'] as String, r['target_path'] as String),
-  ];
   final records = await _loadAudioDetailRecords(txn, targets);
   for (final rec in records) {
     final rj = CrossPlatformMediaIdentity.normalizeRjCode(rec.rjCode);
@@ -1701,39 +1881,54 @@ _mergeIncomingWorkStatesInTxn(
   _SyncWriteBatch writer,
   List<PersistedSyncWorkRow> incomingList,
 ) async {
-  final existingRows = await txn.query('sync_work_states');
+  final incomingWorkKeys = <String>{};
+  final incomingRjCodes = <String>{};
+  for (final item in incomingList) {
+    if (writer.checkpoint() case final pause?) await pause;
+    final rj =
+        CrossPlatformMediaIdentity.normalizeRjCode(item.rjCode) ??
+        CrossPlatformMediaIdentity.normalizeRjCode(item.workKey);
+    final workKey = rj != null ? 'rj:$rj' : item.workKey.trim();
+    if (workKey.isNotEmpty) incomingWorkKeys.add(workKey);
+    if (rj != null) incomingRjCodes.add(rj);
+  }
+  if (incomingWorkKeys.isEmpty) {
+    return (updatedDetailTargets: const <(String, String)>{}, mergedCount: 0);
+  }
+
+  final existingRows = await _queryWhereIn(
+    txn,
+    'sync_work_states',
+    'work_key',
+    incomingWorkKeys,
+  );
   final existingByKey = <String, PersistedSyncWorkRow>{};
   for (final row in existingRows) {
     if (writer.checkpoint() case final pause?) await pause;
     existingByKey[row['work_key'] as String] = _syncWorkRowFromDb(row);
   }
 
-  final detailTargetRows = await txn.query(
-    'audio_details',
-    columns: const ['target_type', 'target_path', 'rj_code'],
-    where: "rj_code != ''",
-  );
   final targetsByRj = <String, List<(String, String)>>{};
-  for (final r in detailTargetRows) {
-    if (writer.checkpoint() case final pause?) await pause;
-    final rj = CrossPlatformMediaIdentity.normalizeRjCode(
-      r['rj_code'] as String?,
-    );
-    if (rj == null) continue;
-    targetsByRj.putIfAbsent(rj, () => <(String, String)>[]).add((
-      r['target_type'] as String,
-      r['target_path'] as String,
-    ));
-  }
-
   final matchedTargets = <(String, String)>{};
-  for (final item in incomingList) {
-    if (writer.checkpoint() case final pause?) await pause;
-    final rj =
-        CrossPlatformMediaIdentity.normalizeRjCode(item.rjCode) ??
-        CrossPlatformMediaIdentity.normalizeRjCode(item.workKey);
-    if (rj != null && targetsByRj[rj] != null) {
-      matchedTargets.addAll(targetsByRj[rj]!);
+  if (incomingRjCodes.isNotEmpty) {
+    for (final chunk in _stringChunks(incomingRjCodes)) {
+      final detailTargetRows = await txn.query(
+        'audio_details',
+        columns: const ['target_type', 'target_path', 'rj_code'],
+        where:
+            'rj_code COLLATE NOCASE IN (${_sqlPlaceholders(chunk.length)})',
+        whereArgs: chunk,
+      );
+      for (final r in detailTargetRows) {
+        if (writer.checkpoint() case final pause?) await pause;
+        final rj = CrossPlatformMediaIdentity.normalizeRjCode(
+          r['rj_code'] as String?,
+        );
+        if (rj == null || !incomingRjCodes.contains(rj)) continue;
+        final target = (r['target_type'] as String, r['target_path'] as String);
+        targetsByRj.putIfAbsent(rj, () => <(String, String)>[]).add(target);
+        matchedTargets.add(target);
+      }
     }
   }
   final localRecords = matchedTargets.isEmpty

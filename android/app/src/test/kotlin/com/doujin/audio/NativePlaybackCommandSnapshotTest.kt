@@ -305,6 +305,9 @@ class NativePlaybackCommandSnapshotTest {
             service.removeStateListener("ui")
             expireIdle()
             assertNull(session.playerOrNull())
+            assertSame(session, sessions.get("video"))
+            val mediaHost = ReflectionHelpers.callInstanceMethod<NativeMediaSessionHost>(service, "getMediaSessionHost")
+            checkNotNull(mediaHost.current()).player.stop()
             assertNull(sessions.get("video"))
         } finally {
             ReflectionHelpers.callInstanceMethod<NativeMediaSessionHost>(
@@ -365,7 +368,7 @@ class NativePlaybackCommandSnapshotTest {
     }
 
     @Test
-    fun `notification play pause command emits resumePauseBatch after retiring paused audio session`() {
+    fun `notification pause command publishes the paused session snapshot`() {
         val service = Robolectric.buildService(NativePlaybackService::class.java).get()
         val sessions = ReflectionHelpers.callInstanceMethod<NativePlaybackSessionManager>(service, "getSessionManager")
         val session = sessions.getOrCreate("audio-notif")
@@ -381,9 +384,10 @@ class NativePlaybackCommandSnapshotTest {
             ReflectionHelpers.callInstanceMethod<Unit>(
                 service,
                 "handleNotificationTransportCommand",
-                ReflectionHelpers.ClassParameter.from(String::class.java, "play_pause")
+                ReflectionHelpers.ClassParameter.from(String::class.java, "pause"),
+                ReflectionHelpers.ClassParameter.from(String::class.java, "audio-notif")
             )
-            assertNull(sessions.get("audio-notif"))
+            assertFalse(session.playerOrNull()?.playWhenReady == true)
             val batch = events.lastOrNull { it["eventType"] == "resumePauseBatch" }
             assertTrue(batch != null)
             @Suppress("UNCHECKED_CAST")

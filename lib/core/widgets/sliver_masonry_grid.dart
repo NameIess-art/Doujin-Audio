@@ -334,12 +334,29 @@ class RenderSliverMasonryGrid extends RenderSliverMultiBoxAdaptor {
     final bool widthChanged =
         _lastChildCrossAxisExtent == null ||
         (_lastChildCrossAxisExtent! - childCrossAxisExtent).abs() > 0.01;
-    if (_cacheInvalidated || widthChanged || _laneEndOffsets.length != cols) {
-      _lastChildCrossAxisExtent = childCrossAxisExtent;
-      _clearCache(cols);
-      if (childCount > 0) {
-        collectGarbage(childCount, 0);
+    final bool colsChanged = _laneEndOffsets.length != cols;
+    if (_cacheInvalidated ||
+        colsChanged ||
+        _lastChildCrossAxisExtent == null ||
+        _lastChildCrossAxisExtent! <= 0 ||
+        _extents.isEmpty) {
+      if (_cacheInvalidated || widthChanged || colsChanged) {
+        _lastChildCrossAxisExtent = childCrossAxisExtent;
+        _clearCache(cols);
+        if (childCount > 0) {
+          collectGarbage(childCount, 0);
+        }
       }
+    } else if (widthChanged) {
+      // Preserve mounted children and proportional height estimates across
+      // same-column width changes (e.g., sidebar/split-pane animation or window
+      // resize) so the sliver does not unmount and rebuild from index 0 per frame.
+      final ratio = childCrossAxisExtent / _lastChildCrossAxisExtent!;
+      _lastChildCrossAxisExtent = childCrossAxisExtent;
+      for (var i = 0; i < _extents.length; i++) {
+        _extents[i] = _extents[i] * ratio;
+      }
+      _rebuildPlacements(cols);
     }
 
     final int totalChildCount = childManager.childCount;
@@ -463,6 +480,7 @@ class RenderSliverMasonryGrid extends RenderSliverMultiBoxAdaptor {
 
     // Advance trailing children until every column reaches targetEndScrollOffset.
     bool reachedEnd = false;
+    bool trailingNeedsRebuild = false;
     while (_needsMoreTrailing(indexOf(lastChild!), targetEndScrollOffset)) {
       final RenderBox? next = insertAndLayoutChild(
         childConstraints,
@@ -476,16 +494,26 @@ class RenderSliverMasonryGrid extends RenderSliverMultiBoxAdaptor {
       final idx = indexOf(next);
       final extent = paintExtentOf(next);
       if (idx == _extents.length) {
+        if (trailingNeedsRebuild) {
+          _rebuildPlacements(cols);
+          trailingNeedsRebuild = false;
+        }
         _appendPlacement(extent);
       } else if (idx < _extents.length) {
-        if ((_extents[idx] - extent).abs() > 0.01) {
+        final delta = extent - _extents[idx];
+        if (delta.abs() > 0.01) {
           _extents[idx] = extent;
-          _rebuildPlacements(cols);
+          _laneEndOffsets[_columns[idx]] += delta;
+          trailingNeedsRebuild = true;
         }
       }
 
       // Bound live children during large downward jumps (e.g. scrollbar drag).
       if (childCount > cols * 4) {
+        if (trailingNeedsRebuild) {
+          _rebuildPlacements(cols);
+          trailingNeedsRebuild = false;
+        }
         var leadingToDrop = 0;
         var scan = firstChild;
         while (scan != null && scan != lastChild) {
@@ -501,6 +529,9 @@ class RenderSliverMasonryGrid extends RenderSliverMultiBoxAdaptor {
           collectGarbage(leadingToDrop, 0);
         }
       }
+    }
+    if (trailingNeedsRebuild) {
+      _rebuildPlacements(cols);
     }
 
     // Apply exact positions to every mounted child.

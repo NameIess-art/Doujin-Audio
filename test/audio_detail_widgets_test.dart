@@ -486,6 +486,95 @@ void main() {
     },
   );
 
+  for (final exit in ['back', 'discard', 'save']) {
+    testWidgets(
+      'work info editor delivers $exit after the exit animation',
+      (tester) async {
+        setTestViewport(tester, const Size(800, 1400));
+        final fixture = AppRuntimeWidgetTestFixture();
+        addTearDown(fixture.dispose);
+        final target = AudioDetailTarget.singleAudioFile(
+          '/library/route-edit.mp3',
+        );
+        final repository = _SubmittedDetails(fixture)
+          ..pendingLoad = Completer<AudioDetailLoadResult>()
+          ..pendingLoad!.complete(
+            AudioDetailLoadResult(
+              detail: AudioDetail.empty(
+                target,
+              ).copyWith(duration: Duration.zero),
+            ),
+          );
+        final library = LibraryFacade.create(
+          databaseRepository: fixture.persistenceRepository,
+          detailRepository: repository,
+          service: fixture.libraryService,
+        );
+        addTearDown(library.dispose);
+        var delivered = false;
+        DlsiteMetadataReviewResult? result;
+        await tester.pumpWidget(
+          fixture.build(
+            Consumer(
+              builder: (context, ref, _) => Scaffold(
+                body: TextButton(
+                  onPressed: () async {
+                    result = await showAudioDetailEditor(context, ref, target);
+                    delivered = true;
+                  },
+                  child: const Text('Open editor'),
+                ),
+              ),
+            ),
+            overrides: [libraryFacadeProvider.overrideWithValue(library)],
+          ),
+        );
+        await tester.tap(find.text('Open editor'));
+        await tester.pumpAndSettle();
+        final route = readAppRoute(
+          tester.element(find.byType(DlsiteMetadataReviewPage)),
+        )!;
+        expect(route.reverseTransitionDuration, greaterThan(Duration.zero));
+        if (exit != 'back') {
+          await tester.enterText(
+            find.descendant(
+              of: find.byKey(
+                const ValueKey('metadata_edit_audio_detail_work_title'),
+              ),
+              matching: find.byType(TextField),
+            ),
+            'Edited title',
+          );
+          await tester.pump();
+        }
+        if (exit == 'save') {
+          await tester.tap(find.byKey(const ValueKey('dlsite_review_confirm')));
+        } else {
+          await tester.tap(find.byType(AppHeaderBackButton));
+          if (exit == 'discard') {
+            await tester.pumpAndSettle();
+            await tester.tap(
+              find.text(fixture.languageProvider.tr('discard_changes')),
+            );
+          }
+        }
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 16));
+        expect(route.animation!.status, AnimationStatus.reverse);
+        expect(route.isActive, isFalse);
+        expect(delivered, isFalse);
+        await tester.pumpAndSettle();
+        expect(delivered, isTrue);
+        expect(
+          result?.detail?.workTitle,
+          exit == 'save' ? 'Edited title' : null,
+        );
+        expect(find.byType(DlsiteMetadataReviewPage), findsNothing);
+      },
+      variant: kBothPlatforms,
+    );
+  }
+
   testWidgets('audio detail cleanup releases delayed SQLite work', (tester) async {
     final fixture = AppRuntimeWidgetTestFixture();
     addTearDown(fixture.dispose);

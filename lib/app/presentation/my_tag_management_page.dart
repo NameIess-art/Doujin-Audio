@@ -76,10 +76,12 @@ typedef _InterestCatalogInputs = ({
   Set<String> excluded,
 });
 
+typedef _InterestCatalogStatus = (bool loading, bool complete, Object? error);
+
 typedef _InterestCatalogView = ({
   List<String> items,
   Map<String, String> labels,
-  Map<String, AsmrTag> tags,
+  List<List<String>> lowerAliases,
   Map<String, double> automatic,
   Set<String> selected,
 });
@@ -103,14 +105,31 @@ class _MyTagManagementPageState extends ConsumerState<MyTagManagementPage> {
   final _search = TextEditingController();
   final _changes = <String, bool>{};
   final _draftRevision = ValueNotifier(0);
+  final _catalogRevision = ValueNotifier(0);
   bool _saving = false;
   bool _confirmingDiscard = false;
   bool _discardConfirmed = false;
   AsmrLibraryController? _catalogController;
   _InterestCatalogInputs? _catalogInputs;
+  _InterestCatalogStatus? _catalogStatus;
   _InterestCatalogView? _catalogView;
+  String _activeQuery = '';
   String? _matchedQuery;
   List<String>? _matchingItems;
+
+  @override
+  void initState() {
+    super.initState();
+    _search.addListener(_handleSearchChanged);
+  }
+
+  void _handleSearchChanged() {
+    final nextQuery = _search.text.trim().toLowerCase();
+    if (nextQuery == _activeQuery) return;
+    _activeQuery = nextQuery;
+    _matchingItems = null;
+    _catalogRevision.value++;
+  }
 
   void _invalidateCatalogView() {
     _catalogView = null;
@@ -118,19 +137,48 @@ class _MyTagManagementPageState extends ConsumerState<MyTagManagementPage> {
     _matchingItems = null;
   }
 
-  void _refreshCatalog() {
+  _InterestCatalogStatus _readCatalogStatus(AsmrLibraryController controller) =>
+      switch (widget.type) {
+        MyInterestType.tags => (
+          controller.isLoadingTagCatalog,
+          controller.tagCatalogComplete,
+          controller.tagCatalogError,
+        ),
+        MyInterestType.voiceActors => (
+          controller.isLoadingVoiceActorCatalog,
+          controller.voiceActorCatalogComplete,
+          controller.voiceActorCatalogError,
+        ),
+        MyInterestType.circles => (
+          controller.isLoadingCircleCatalog,
+          controller.circleCatalogComplete,
+          controller.circleCatalogError,
+        ),
+      };
+
+  void _refreshCatalog({bool notify = true}) {
     // Saving can publish preferences before its recommendation refresh
     // completes. Keep the outgoing editor in its current order.
     if (_saving) return;
-    final next = _readCatalogInputs(_catalogController!);
+    final controller = _catalogController;
+    if (controller == null) return;
+    final next = _readCatalogInputs(controller);
     final previous = _catalogInputs;
-    _catalogInputs = next;
-    if (previous == null ||
+    final inputsChanged =
+        previous == null ||
         !identical(previous.tags, next.tags) ||
         !identical(previous.automatic, next.automatic) ||
         !setEquals(previous.selected, next.selected) ||
-        !setEquals(previous.excluded, next.excluded)) {
+        !setEquals(previous.excluded, next.excluded);
+    _catalogInputs = next;
+    final nextStatus = _readCatalogStatus(controller);
+    final statusChanged = _catalogStatus != nextStatus;
+    _catalogStatus = nextStatus;
+    if (inputsChanged) {
       _invalidateCatalogView();
+    }
+    if (notify && (inputsChanged || statusChanged)) {
+      _catalogRevision.value++;
     }
   }
 
@@ -140,6 +188,7 @@ class _MyTagManagementPageState extends ConsumerState<MyTagManagementPage> {
     _catalogController = controller;
     controller?.addListener(_refreshCatalog);
     _catalogInputs = null;
+    _catalogStatus = null;
     _invalidateCatalogView();
     if (controller != null) {
       // Catalog loading may notify listeners immediately. Start it after the
@@ -157,6 +206,7 @@ class _MyTagManagementPageState extends ConsumerState<MyTagManagementPage> {
     if (oldWidget.type != widget.type ||
         oldWidget.excluded != widget.excluded) {
       _catalogInputs = null;
+      _catalogStatus = null;
       _invalidateCatalogView();
     }
   }
@@ -171,6 +221,8 @@ class _MyTagManagementPageState extends ConsumerState<MyTagManagementPage> {
   @override
   void dispose() {
     _catalogController?.removeListener(_refreshCatalog);
+    _search.removeListener(_handleSearchChanged);
+    _catalogRevision.dispose();
     _draftRevision.dispose();
     _search.dispose();
     super.dispose();
@@ -232,7 +284,7 @@ class _MyTagManagementPageState extends ConsumerState<MyTagManagementPage> {
       final i18n = ref.read(appLanguageProviderInstanceProvider);
       setState(() {
         _saving = false;
-        _refreshCatalog();
+        _refreshCatalog(notify: false);
       });
       showAppSnackBar(
         context,
@@ -278,25 +330,35 @@ class _MyTagManagementPageState extends ConsumerState<MyTagManagementPage> {
     return (
       items: [for (final tag in tags) tag.key],
       labels: {for (final tag in tags) tag.key: tag.name},
-      tags: {for (final tag in tags) tag.key: tag},
+      lowerAliases: [
+        for (final tag in tags)
+          [for (final alias in tag.aliases) alias.toLowerCase()],
+      ],
       automatic: weights,
       selected: inputs.selected,
     );
   }
 
   List<String> _visibleItems(_InterestCatalogView view) {
-    final query = _search.text.trim().toLowerCase();
+    final query = _activeQuery;
     if (_matchingItems == null || _matchedQuery != query) {
       _matchedQuery = query;
-      _matchingItems = query.isEmpty
-          ? view.items
-          : view.items
-                .where(
-                  (key) => view.tags[key]!.aliases.any(
-                    (name) => name.toLowerCase().contains(query),
-                  ),
-                )
-                .toList(growable: false);
+      if (query.isEmpty) {
+        _matchingItems = view.items;
+      } else {
+        final matched = <String>[];
+        final items = view.items;
+        final lowerAliases = view.lowerAliases;
+        for (var i = 0; i < items.length; i++) {
+          for (final alias in lowerAliases[i]) {
+            if (alias.contains(query)) {
+              matched.add(items[i]);
+              break;
+            }
+          }
+        }
+        _matchingItems = matched;
+      }
     }
     return _matchingItems!;
   }
@@ -356,27 +418,12 @@ class _MyTagManagementPageState extends ConsumerState<MyTagManagementPage> {
             ),
           )
         : ListenableBuilder(
-            listenable: Listenable.merge([controller, _search]),
+            listenable: _catalogRevision,
             builder: (context, _) {
               final view = _catalogView ??= _buildCatalogView(controller);
               final items = _visibleItems(view);
-              final (loading, complete, error) = switch (widget.type) {
-                MyInterestType.tags => (
-                  controller.isLoadingTagCatalog,
-                  controller.tagCatalogComplete,
-                  controller.tagCatalogError,
-                ),
-                MyInterestType.voiceActors => (
-                  controller.isLoadingVoiceActorCatalog,
-                  controller.voiceActorCatalogComplete,
-                  controller.voiceActorCatalogError,
-                ),
-                MyInterestType.circles => (
-                  controller.isLoadingCircleCatalog,
-                  controller.circleCatalogComplete,
-                  controller.circleCatalogError,
-                ),
-              };
+              final (loading, complete, error) =
+                  _catalogStatus ??= _readCatalogStatus(controller);
               return CustomScrollView(
                 slivers: [
                   SliverToBoxAdapter(child: SizedBox(height: headerTopInset)),
@@ -426,11 +473,12 @@ class _MyTagManagementPageState extends ConsumerState<MyTagManagementPage> {
                     )
                   else
                     SliverPadding(
+                      // Fixed-extent chip rows include 8px bottom gap.
                       padding: EdgeInsets.fromLTRB(
                         16,
                         0,
                         16,
-                        MobileOverlayInset.of(context) + 88,
+                        MobileOverlayInset.of(context) + 80,
                       ),
                       sliver: ListenableBuilder(
                         listenable: _draftRevision,

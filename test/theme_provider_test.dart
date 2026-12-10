@@ -311,6 +311,51 @@ void main() {
   }
 
   test(
+    'selected switch thumb keeps clear contrast on hover, press, and focus across presets',
+    () async {
+      final provider = ThemeProvider(loadPersistedState: false);
+      addTearDown(provider.dispose);
+      for (final preset in ThemeAccentPreset.values) {
+        await provider.setAppThemeColor(preset);
+        for (final brightness in Brightness.values) {
+          for (final highContrast in [false, true]) {
+            final theme = provider.themeFor(
+              brightness,
+              highContrast: highContrast,
+            );
+            final cs = theme.colorScheme;
+            final thumb = theme.switchTheme.thumbColor!;
+            expect(thumb.resolve({WidgetState.selected}), cs.onPrimary);
+            expect(thumb.resolve(const <WidgetState>{}), isNull);
+            expect(
+              thumb.resolve({WidgetState.selected, WidgetState.disabled}),
+              isNull,
+            );
+            for (final interaction in [
+              WidgetState.hovered,
+              WidgetState.pressed,
+              WidgetState.focused,
+            ]) {
+              final resolved = thumb.resolve({
+                WidgetState.selected,
+                interaction,
+              });
+              expect(resolved, isNotNull);
+              expect(resolved, isNot(cs.primary));
+              expect(
+                appColorContrastRatio(resolved!, cs.primary),
+                greaterThanOrEqualTo(4.5),
+                reason:
+                    '${preset.name} ${brightness.name} hc=$highContrast ${interaction.name}',
+              );
+            }
+          }
+        }
+      }
+    },
+  );
+
+  test(
     'theme flush captures submitted writes without waiting for later ones',
     () async {
       final firstGate = Completer<bool>();

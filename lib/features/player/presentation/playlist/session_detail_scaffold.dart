@@ -903,14 +903,12 @@ class RenderSessionDetailBlurredCover extends RenderProxyBox {
   set scale(double value) {
     if (_scale == value) return;
     _scale = value;
-    _invalidateCache();
     markNeedsPaint();
   }
 
   ui.Image? _cachedSource;
   ui.Image? _blurredTexture;
   double? _cachedSigma;
-  double? _cachedScale;
   int _cachedWidth = 0;
   int _cachedHeight = 0;
 
@@ -925,7 +923,6 @@ class RenderSessionDetailBlurredCover extends RenderProxyBox {
     _blurredTexture?.dispose();
     _blurredTexture = null;
     _cachedSigma = null;
-    _cachedScale = null;
     _cachedWidth = 0;
     _cachedHeight = 0;
   }
@@ -946,21 +943,22 @@ class RenderSessionDetailBlurredCover extends RenderProxyBox {
     return found;
   }
 
-  ui.Image _ensureBlurredTexture(ui.Image source, Size logicalSize) {
-    final longest = math.max(logicalSize.width, logicalSize.height);
+  ui.Image _ensureBlurredTexture(ui.Image source) {
+    final sourceW = source.width.toDouble();
+    final sourceH = source.height.toDouble();
+    final longest = math.max(sourceW, sourceH);
     final downscale =
         longest > SessionDetailBlurredCoverSurface.maxTextureExtent
         ? SessionDetailBlurredCoverSurface.maxTextureExtent / longest
         : 1.0;
-    final targetW = math.max(1, (logicalSize.width * downscale).round());
-    final targetH = math.max(1, (logicalSize.height * downscale).round());
+    final targetW = math.max(1, (sourceW * downscale).round());
+    final targetH = math.max(1, (sourceH * downscale).round());
 
     final existing = _blurredTexture;
     if (existing != null &&
         _cachedSource != null &&
         source.isCloneOf(_cachedSource!) &&
         _cachedSigma == _sigma &&
-        _cachedScale == _scale &&
         _cachedWidth == targetW &&
         _cachedHeight == targetH) {
       return existing;
@@ -969,7 +967,10 @@ class RenderSessionDetailBlurredCover extends RenderProxyBox {
     _invalidateCache();
     final targetSize = Size(targetW.toDouble(), targetH.toDouble());
     final bounds = Offset.zero & targetSize;
-    final scaledSigma = _sigma * downscale;
+    // Scale sigma relative to a canonical 600px reference viewport so blur
+    // intensity stays consistent regardless of source cover resolution and
+    // never invalidates on window resize.
+    final scaledSigma = _sigma * (math.max(targetW, targetH) / 600.0);
     final recorder = ui.PictureRecorder();
     final canvas = Canvas(recorder, bounds);
     final filterPaint = Paint()
@@ -979,20 +980,11 @@ class RenderSessionDetailBlurredCover extends RenderProxyBox {
         tileMode: TileMode.clamp,
       );
     canvas.saveLayer(bounds, filterPaint);
-    final scaledWidth = targetSize.width * _scale;
-    final scaledHeight = targetSize.height * _scale;
-    final imageRect = Rect.fromLTWH(
-      (targetSize.width - scaledWidth) / 2,
-      (targetSize.height - scaledHeight) / 2,
-      scaledWidth,
-      scaledHeight,
-    );
-    paintImage(
-      canvas: canvas,
-      rect: imageRect,
-      image: source,
-      fit: BoxFit.cover,
-      filterQuality: FilterQuality.low,
+    canvas.drawImageRect(
+      source,
+      Rect.fromLTWH(0, 0, sourceW, sourceH),
+      bounds,
+      Paint()..filterQuality = FilterQuality.low,
     );
     canvas.restore();
     final picture = recorder.endRecording();
@@ -1002,7 +994,6 @@ class RenderSessionDetailBlurredCover extends RenderProxyBox {
     _cachedSource = source.clone();
     _blurredTexture = blurred;
     _cachedSigma = _sigma;
-    _cachedScale = _scale;
     _cachedWidth = targetW;
     _cachedHeight = targetH;
     return blurred;
@@ -1016,13 +1007,26 @@ class RenderSessionDetailBlurredCover extends RenderProxyBox {
       super.paint(context, offset);
       return;
     }
-    final blurred = _ensureBlurredTexture(source, size);
-    context.canvas.drawImageRect(
-      blurred,
-      Rect.fromLTWH(0, 0, blurred.width.toDouble(), blurred.height.toDouble()),
-      offset & size,
-      Paint()..filterQuality = FilterQuality.medium,
+    final blurred = _ensureBlurredTexture(source);
+    final destBounds = offset & size;
+    final scaledWidth = size.width * _scale;
+    final scaledHeight = size.height * _scale;
+    final scaledDest = Rect.fromLTWH(
+      offset.dx + (size.width - scaledWidth) / 2,
+      offset.dy + (size.height - scaledHeight) / 2,
+      scaledWidth,
+      scaledHeight,
     );
+    final canvas = context.canvas;
+    canvas.save();
+    canvas.clipRect(destBounds);
+    paintImage(
+      canvas: canvas,
+      rect: scaledDest,
+      image: blurred,
+      fit: BoxFit.cover,
+    );
+    canvas.restore();
   }
 }
 

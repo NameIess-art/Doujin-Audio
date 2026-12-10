@@ -25,6 +25,7 @@ class NotificationsPlatformService {
   final bool? _isWindowsOverride;
   final Duration _timeout;
   String? _sentTaskbarCoverPath;
+  List<String> _sentTaskbarCoverCandidates = const [];
   int _syncRevision = 0;
   // The Windows runner consumes a fixed-size, opaque RGBA thumbnail.
   static const _taskbarWidth = 320;
@@ -38,32 +39,39 @@ class NotificationsPlatformService {
   ) async {
     if (!_isWindows) return const NativeSuccess<void>();
     final revision = ++_syncRevision;
-    Map<Object?, Object?>? selected;
-    if (payload['items'] case final List<Object?> items) {
-      for (final item in items.whereType<Map<Object?, Object?>>()) {
-        selected ??= item;
-        if (item['id'] == payload['mainSessionId']) {
-          selected = item;
+    final candidates = _taskbarCoverCandidates(payload);
+    var coverPath = _sentTaskbarCoverPath;
+    Uint8List? cover;
+    if (!listEquals(candidates, _sentTaskbarCoverCandidates)) {
+      coverPath = null;
+      for (final path in candidates) {
+        if (path == _sentTaskbarCoverPath) {
+          coverPath = path;
+          break;
+        }
+        cover = await _readTaskbarCover(
+          path,
+        ).timeout(_timeout, onTimeout: () => null);
+        if (revision != _syncRevision) return const NativeSuccess<void>();
+        if (cover != null) {
+          coverPath = path;
           break;
         }
       }
     }
-    final artPath = selected?['artPath'];
-    final coverPath = artPath is String && artPath.isNotEmpty ? artPath : null;
     final coverChanged = coverPath != _sentTaskbarCoverPath;
-    final cover = coverChanged && coverPath != null
-        ? await _readTaskbarCover(
-            coverPath,
-          ).timeout(_timeout, onTimeout: () => null)
-        : null;
-    if (revision != _syncRevision) return const NativeSuccess<void>();
     final result = await _invoke(
       NotificationsMethod.syncUnifiedPlaybackNotifications,
-      arguments: {...payload, if (coverChanged) 'taskbarCover': cover},
+      arguments: {
+        ...payload,
+        if (coverChanged) 'taskbarCover': cover,
+        if (coverChanged && coverPath != null) 'taskbarCoverKey': coverPath,
+      },
       timeoutMessage: 'Notification sync timed out.',
     );
     if (result.isOk && revision == _syncRevision) {
       _sentTaskbarCoverPath = coverPath;
+      _sentTaskbarCoverCandidates = candidates;
     }
     return result;
   }
@@ -71,10 +79,36 @@ class NotificationsPlatformService {
   Future<NativeResult<void>> clearUnifiedPlaybackNotifications() {
     _syncRevision++;
     _sentTaskbarCoverPath = null;
+    _sentTaskbarCoverCandidates = const [];
     return _invoke(
       NotificationsMethod.clearUnifiedPlaybackNotifications,
       timeoutMessage: 'Notification clear timed out.',
     );
+  }
+
+  static List<String> _taskbarCoverCandidates(Map<String, dynamic> payload) {
+    final items = payload['items'];
+    if (items is! List<Object?>) return const [];
+    String? focusedPlayingCover;
+    final playingCovers = <String>[];
+    final temporaryCovers = <String>[];
+    for (final item in items.whereType<Map<Object?, Object?>>()) {
+      final path = item['artPath'];
+      if (path is! String || path.isEmpty) continue;
+      if (item['playing'] == true && item['isVideo'] != true) {
+        if (item['id'] == payload['mainSessionId']) {
+          focusedPlayingCover = path;
+        } else {
+          playingCovers.add(path);
+        }
+      }
+      if (item['isTemporary'] == true) temporaryCovers.add(path);
+    }
+    return <String>{
+      ?focusedPlayingCover,
+      ...playingCovers,
+      ...temporaryCovers,
+    }.toList(growable: false);
   }
 
   static Future<Uint8List?> _readTaskbarCover(String path) async {

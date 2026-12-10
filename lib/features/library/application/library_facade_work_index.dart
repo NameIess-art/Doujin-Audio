@@ -8,9 +8,11 @@ extension LibraryPreparedWorks on LibraryFacade {
   bool get hasPreparedWorkIndex =>
       _workIndex?.initialized == true && _workIndex!.usable;
   int get preparedWorkRevision => _workIndex?.revision ?? 0;
+  int get preparedWorkContentRevision => _workIndex?.contentRevision ?? 0;
   int get preparedWorkCount => _workIndex?.headers.length ?? 0;
   Object? get preparedWorkError => _workIndex?.error;
   Stream<int> get preparedWorkChanges => _preparedChanges.stream;
+  Stream<int> get preparedWorkContentChanges => _preparedContentChanges.stream;
   List<LibraryWorkRecord> get preparedWorkHeaders =>
       _workIndex?.headers ?? const [];
 
@@ -21,21 +23,60 @@ extension LibraryPreparedWorks on LibraryFacade {
     final headers = preparedWorkHeaders;
     if (!identical(headers, _preparedNodeHeaders)) {
       _preparedNodeHeaders = headers;
-      _preparedNodes = List.unmodifiable([
-        for (final record in headers) _preparedNode(record),
-      ]);
+      final nextCache = <AudioDetailTarget, (LibraryWorkRecord, LibraryNode)>{};
+      final nodes = <LibraryNode>[];
+      for (final record in headers) {
+        final existing = _preparedNodesByTarget[record.target];
+        final node = existing != null && identical(existing.$1, record)
+            ? existing.$2
+            : _preparedNode(record);
+        nextCache[record.target] = (record, node);
+        nodes.add(node);
+      }
+      _preparedNodesByTarget
+        ..clear()
+        ..addAll(nextCache);
+      _preparedNodes = List.unmodifiable(nodes);
     }
     return _preparedNodes;
   }
 
   AudioLibraryCategorySnapshot _preparedCategorySnapshot() {
-    final revision = (
-      preparedWorkRevision,
-      structureRevision,
-      detailCacheService.revision,
-    );
+    final contentRev = preparedWorkContentRevision;
+    final detailRev = detailCacheService.revision;
+    final revision = (contentRev, structureRevision, detailRev);
     if (_preparedCategoryRevision != revision) {
+      final previous = _preparedCategory;
+      final prevRev = _preparedCategoryRevision;
+      final pendingKeys = _preparedCategoryPendingDetails;
+      if (previous != null &&
+          prevRev != null &&
+          prevRev.$1 == contentRev &&
+          prevRev.$2 == structureRevision &&
+          pendingKeys != null) {
+        if (pendingKeys.isEmpty) {
+          _preparedCategoryRevision = revision;
+          return previous;
+        }
+        final changes = <AudioDetailTarget, AudioDetail>{};
+        for (final key in pendingKeys) {
+          final detail = detailCacheService.resolvedDetailByKey(key);
+          if (detail != null) {
+            changes[detail.target] = detail;
+          }
+        }
+        pendingKeys.clear();
+        _preparedCategoryRevision = revision;
+        if (changes.isNotEmpty) {
+          _preparedCategory = previous.withDetailChanges(
+            changes,
+            detailRevision: detailRev,
+          );
+        }
+        return _preparedCategory!;
+      }
       _preparedCategoryRevision = revision;
+      _preparedCategoryPendingDetails = <String>{};
       _preparedCategory = AudioLibraryCategorySnapshot(
         entries: [
           for (final work in preparedWorkHeaders)
@@ -46,19 +87,20 @@ extension LibraryPreparedWorks on LibraryFacade {
               isFolder: work.target.isLibraryRootFolder,
               detail:
                   resolvedAudioDetail(work.target) ??
+                  work.detail ??
                   AudioDetail.empty(work.target),
               tracks: [if (work.firstTrack != null) work.firstTrack!],
             ),
         ],
         structureRevision: structureRevision,
-        detailRevision: detailCacheService.revision,
+        detailRevision: detailRev,
       );
     }
     return _preparedCategory!;
   }
 
   Future<List<LibraryNode>> _loadPreparedTree() {
-    final revision = preparedWorkRevision;
+    final revision = preparedWorkContentRevision;
     if (_preparedTreeRevision == revision && _preparedTree != null) {
       return _preparedTree!;
     }
@@ -67,11 +109,19 @@ extension LibraryPreparedWorks on LibraryFacade {
     pending =
         () async {
           final works = await _workIndexStore!.loadWorkIndexes(forSearch: true);
+          final tagsByPath = <String, List<String>>{};
+          for (final track in _service.library) {
+            if (track.tags.isNotEmpty) {
+              tagsByPath[track.path] = track.tags;
+            }
+          }
           final tree = await prepareIndexedLibraryTree(
             works,
-            tracks: _service.libraryByPath,
+            trackTagsByPath: tagsByPath,
           );
-          if (revision != preparedWorkRevision) return _loadPreparedTree();
+          if (revision != preparedWorkContentRevision) {
+            return _loadPreparedTree();
+          }
           return tree;
         }().then(
           (tree) => tree,
@@ -188,6 +238,11 @@ extension LibraryPreparedWorks on LibraryFacade {
       ),
     );
     _workDetailSubscription ??= detailCacheService.changes.listen((change) {
+      if (change.targetKeys == null) {
+        _preparedCategoryPendingDetails = null;
+      } else {
+        _preparedCategoryPendingDetails?.addAll(change.targetKeys!);
+      }
       if (state.isInitialized) {
         _workIndex?.detailChanged(
           change,
@@ -199,6 +254,9 @@ extension LibraryPreparedWorks on LibraryFacade {
       }
     });
     _workIndexSubscription ??= _workIndex!.changes.listen(_preparedChanges.add);
+    _workIndexContentSubscription ??= _workIndex!.contentChanges.listen(
+      _preparedContentChanges.add,
+    );
     await _workIndex!.restore();
   }
 

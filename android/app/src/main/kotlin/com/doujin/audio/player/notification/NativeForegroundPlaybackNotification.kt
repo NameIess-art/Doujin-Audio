@@ -19,7 +19,8 @@ import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaStyleNotificationHelper
 import com.doujin.audio.player.service.NATIVE_PLAYBACK_TRANSPORT_DISMISS
 import com.doujin.audio.player.service.NATIVE_PLAYBACK_TRANSPORT_NEXT
-import com.doujin.audio.player.service.NATIVE_PLAYBACK_TRANSPORT_PLAY_PAUSE
+import com.doujin.audio.player.service.NATIVE_PLAYBACK_TRANSPORT_PAUSE
+import com.doujin.audio.player.service.NATIVE_PLAYBACK_TRANSPORT_PLAY
 import com.doujin.audio.player.service.NATIVE_PLAYBACK_TRANSPORT_PREVIOUS
 import com.doujin.audio.player.session.NativePlaybackSession
 
@@ -38,7 +39,7 @@ internal data class PausedNotificationSession(
 @OptIn(UnstableApi::class)
 internal class NativeForegroundPlaybackNotification(
     private val service: Service,
-    private val transportIntent: (String) -> Intent
+    private val transportIntent: (String, String) -> Intent
 ) {
     internal companion object {
         const val CHANNEL_ID = "com.doujin.audio.channel.playback"
@@ -102,9 +103,44 @@ internal class NativeForegroundPlaybackNotification(
         playbackIntended: Boolean = false,
         artwork: Bitmap? = null
     ) {
+        startForeground(
+            buildPlaybackNotification(
+                session = session,
+                mediaSession = mediaSession,
+                playbackIntended = playbackIntended,
+                artwork = artwork
+            )
+        )
+    }
+
+    fun updatePlayback(
+        session: NativePlaybackSession?,
+        mediaSession: MediaSession?,
+        playbackIntended: Boolean = false,
+        artwork: Bitmap? = null
+    ) {
+        val manager = service.getSystemService(NotificationManager::class.java) ?: return
+        manager.notify(
+            NOTIFICATION_ID,
+            buildPlaybackNotification(
+                session = session,
+                mediaSession = mediaSession,
+                playbackIntended = playbackIntended,
+                artwork = artwork
+            )
+        )
+    }
+
+    private fun buildPlaybackNotification(
+        session: NativePlaybackSession?,
+        mediaSession: MediaSession?,
+        playbackIntended: Boolean,
+        artwork: Bitmap?
+    ): Notification {
         val isPlaying = playbackIntended ||
             session?.playerOrNull()?.let { it.isPlaying || it.playWhenReady } == true
-        startForeground(buildNotification(
+        val sessionId = session?.sessionId
+        return buildNotification(
             mediaSession = mediaSession,
             title = session?.title,
             subtitle = session?.subtitle,
@@ -112,12 +148,15 @@ internal class NativeForegroundPlaybackNotification(
             ongoing = true,
             hasPrevious = session?.hasPreviousMediaItem() == true,
             hasNext = session?.hasNextMediaItem() == true,
-            previousIntent = transportPendingIntent(NATIVE_PLAYBACK_TRANSPORT_PREVIOUS, REQUEST_CODE_PREVIOUS),
-            playPauseIntent = transportPendingIntent(NATIVE_PLAYBACK_TRANSPORT_PLAY_PAUSE, REQUEST_CODE_PLAY_PAUSE),
-            nextIntent = transportPendingIntent(NATIVE_PLAYBACK_TRANSPORT_NEXT, REQUEST_CODE_NEXT),
+            previousIntent = sessionId?.let { transportPendingIntent(NATIVE_PLAYBACK_TRANSPORT_PREVIOUS, it, REQUEST_CODE_PREVIOUS) },
+            playPauseIntent = sessionId?.let {
+                val command = if (isPlaying) NATIVE_PLAYBACK_TRANSPORT_PAUSE else NATIVE_PLAYBACK_TRANSPORT_PLAY
+                transportPendingIntent(command, it, REQUEST_CODE_PLAY_PAUSE)
+            },
+            nextIntent = sessionId?.let { transportPendingIntent(NATIVE_PLAYBACK_TRANSPORT_NEXT, it, REQUEST_CODE_NEXT) },
             deleteIntent = null,
             artwork = artwork
-        ))
+        )
     }
 
     fun showPaused(
@@ -131,7 +170,6 @@ internal class NativeForegroundPlaybackNotification(
         }
         val manager = service.getSystemService(NotificationManager::class.java) ?: return
         runCatching {
-            if (!manager.areNotificationsEnabled()) return
             val notification = buildNotification(
                 mediaSession = mediaSession,
                 title = paused.title,
@@ -140,10 +178,10 @@ internal class NativeForegroundPlaybackNotification(
                 ongoing = false,
                 hasPrevious = paused.hasPrevious,
                 hasNext = paused.hasNext,
-                previousIntent = transportPendingIntent(NATIVE_PLAYBACK_TRANSPORT_PREVIOUS, REQUEST_CODE_PREVIOUS),
-                playPauseIntent = transportPendingIntent(NATIVE_PLAYBACK_TRANSPORT_PLAY_PAUSE, REQUEST_CODE_PLAY_PAUSE),
-                nextIntent = transportPendingIntent(NATIVE_PLAYBACK_TRANSPORT_NEXT, REQUEST_CODE_NEXT),
-                deleteIntent = transportPendingIntent(NATIVE_PLAYBACK_TRANSPORT_DISMISS, REQUEST_CODE_DISMISS),
+                previousIntent = transportPendingIntent(NATIVE_PLAYBACK_TRANSPORT_PREVIOUS, paused.sessionId, REQUEST_CODE_PREVIOUS),
+                playPauseIntent = transportPendingIntent(NATIVE_PLAYBACK_TRANSPORT_PLAY, paused.sessionId, REQUEST_CODE_PLAY_PAUSE),
+                nextIntent = transportPendingIntent(NATIVE_PLAYBACK_TRANSPORT_NEXT, paused.sessionId, REQUEST_CODE_NEXT),
+                deleteIntent = transportPendingIntent(NATIVE_PLAYBACK_TRANSPORT_DISMISS, paused.sessionId, REQUEST_CODE_DISMISS),
                 artwork = artwork
             )
             manager.notify(NOTIFICATION_ID, notification)
@@ -177,11 +215,11 @@ internal class NativeForegroundPlaybackNotification(
         }
     }
 
-    private fun transportPendingIntent(command: String, requestCode: Int): PendingIntent {
+    private fun transportPendingIntent(command: String, sessionId: String, requestCode: Int): PendingIntent {
         return PendingIntent.getService(
             service.applicationContext,
             requestCode,
-            transportIntent(command),
+            transportIntent(command, sessionId),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
     }

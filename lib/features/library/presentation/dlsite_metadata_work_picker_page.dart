@@ -40,6 +40,8 @@ class _DlsiteMetadataWorkPickerPageState
   late final Set<String> _selectedIds;
   String _searchQuery = '';
   late final TextEditingController _searchController;
+  late List<({AudioLibraryCategoryEntry entry, String targetKey, String folderName, String searchText})>
+  _indexedEntries;
   late List<AudioLibraryCategoryEntry> _filteredEntries;
   late Map<String, int> _filteredIndexByKey;
 
@@ -50,6 +52,7 @@ class _DlsiteMetadataWorkPickerPageState
         .map((e) => AudioLibraryCategorySnapshot.targetKey(e.target))
         .toSet();
     _searchController = TextEditingController();
+    _rebuildEntryIndex();
     _updateFilteredEntries();
   }
 
@@ -57,8 +60,29 @@ class _DlsiteMetadataWorkPickerPageState
   void didUpdateWidget(covariant DlsiteMetadataWorkPickerPage oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (!listEquals(oldWidget.entries, widget.entries)) {
+      _rebuildEntryIndex();
       _updateFilteredEntries();
     }
+  }
+
+  void _rebuildEntryIndex() {
+    _indexedEntries = [
+      for (final entry in widget.entries)
+        () {
+          final folderName = PathDisplay.fileName(
+            entry.target.targetPath,
+            withoutExtension: !entry.target.isLibraryRootFolder,
+          );
+          return (
+            entry: entry,
+            targetKey: AudioLibraryCategorySnapshot.targetKey(entry.target),
+            folderName: folderName,
+            searchText:
+                '${entry.detail.workTitle}\n${entry.title}\n$folderName\n${entry.detail.rjCode}'
+                    .toLowerCase(),
+          );
+        }(),
+    ];
   }
 
   @override
@@ -103,17 +127,10 @@ class _DlsiteMetadataWorkPickerPageState
     final query = _searchQuery.trim().toLowerCase();
     final filtered = query.isEmpty
         ? widget.entries
-        : widget.entries
-              .where((e) {
-                return e.detail.workTitle.toLowerCase().contains(query) ||
-                    e.title.toLowerCase().contains(query) ||
-                    PathDisplay.fileName(
-                      e.target.targetPath,
-                      withoutExtension: !e.target.isLibraryRootFolder,
-                    ).toLowerCase().contains(query) ||
-                    e.detail.rjCode.toLowerCase().contains(query);
-              })
-              .toList(growable: false);
+        : [
+            for (final indexed in _indexedEntries)
+              if (indexed.searchText.contains(query)) indexed.entry,
+          ];
     _filteredEntries = filtered;
     _filteredIndexByKey = <String, int>{
       for (var i = 0; i < filtered.length; i++) ...{
@@ -134,6 +151,7 @@ class _DlsiteMetadataWorkPickerPageState
       listen: false,
     ).read(appLanguageProviderInstanceProvider);
     final filtered = _filteredEntries;
+    final allFilteredSelected = _allFilteredSelected;
     final cs = Theme.of(context).colorScheme;
 
     final topInset = AppPageHeaderMetrics.contentTopInset(
@@ -260,10 +278,10 @@ class _DlsiteMetadataWorkPickerPageState
                       'batch_metadata_picker_select_all',
                     ),
                     tooltip: i18n.tr(
-                      _allFilteredSelected ? 'deselect_all' : 'select_all',
+                      allFilteredSelected ? 'deselect_all' : 'select_all',
                     ),
                     icon: Icon(
-                      _allFilteredSelected
+                      allFilteredSelected
                           ? Icons.deselect_rounded
                           : Icons.select_all_rounded,
                     ),

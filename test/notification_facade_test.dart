@@ -3,6 +3,7 @@ import 'dart:async';
 import 'dart:io';
 import 'dart:ui' as ui;
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:doujin_audio/app/application/app_runtime_graph.dart';
@@ -36,7 +37,7 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
   test(
-    'taskbar thumbnail crops the focused cover and clears without a card',
+    'taskbar thumbnail prioritizes playing audio and falls back in playlist order',
     () async {
       const channel = MethodChannel('test/taskbar_cover');
       final calls = <MethodCall>[];
@@ -64,15 +65,29 @@ void main() {
       final cover = await File(
         '${temp.path}/封面.png',
       ).writeAsBytes(png.buffer.asUint8List());
+      final playingCover = await cover.copy('${temp.path}/playing.png');
+      final laterCover = await cover.copy('${temp.path}/later.png');
+      final invalidCover = await File(
+        '${temp.path}/invalid.png',
+      ).writeAsString('invalid image');
       final service = NotificationsPlatformService(
         channel: channel,
         isWindowsOverride: true,
       );
       final items = [
-        {'id': 'first'},
-        {'id': 'focused', 'artPath': cover.path},
+        {'id': 'paused', 'artPath': laterCover.path, 'playing': false},
+        {
+          'id': 'video',
+          'artPath': laterCover.path,
+          'playing': true,
+          'isVideo': true,
+        },
+        {'id': 'playing', 'artPath': playingCover.path, 'playing': true},
+        {'id': 'broken', 'artPath': invalidCover.path, 'playing': true},
+        {'id': 'first-temp', 'artPath': cover.path, 'isTemporary': true},
+        {'id': 'later-temp', 'artPath': laterCover.path, 'isTemporary': true},
       ];
-      final payload = {'mainSessionId': 'focused', 'items': items};
+      final payload = {'mainSessionId': 'paused', 'items': items};
       expect(
         (await service.syncUnifiedPlaybackNotifications(payload)).isOk,
         true,
@@ -82,6 +97,10 @@ void main() {
       expect(pixels.length, 320 * 240 * 4);
       expect(pixels.sublist(0, 4), [0, 0, 255, 255]);
       expect(pixels.sublist(pixels.length - 4), [0, 0, 255, 255]);
+      expect(
+        calls.last.arguments,
+        containsPair('taskbarCoverKey', playingCover.path),
+      );
 
       await service.syncUnifiedPlaybackNotifications(payload);
       expect(
@@ -89,8 +108,13 @@ void main() {
         isFalse,
       );
       await service.syncUnifiedPlaybackNotifications({
-        'mainSessionId': 'first',
-        'items': items,
+        'mainSessionId': 'video',
+        'items': items.where((item) => item['id'] != 'playing').toList(),
+      });
+      expect(calls.last.arguments, containsPair('taskbarCoverKey', cover.path));
+      await service.syncUnifiedPlaybackNotifications({
+        'mainSessionId': 'paused',
+        'items': items.take(2).toList(),
       });
       expect(calls.last.arguments, containsPair('taskbarCover', null));
       await service.syncUnifiedPlaybackNotifications(payload);
@@ -98,6 +122,39 @@ void main() {
       expect(calls.last.method, 'clearUnifiedPlaybackNotifications');
       await service.syncUnifiedPlaybackNotifications(payload);
       expect((calls.last.arguments as Map)['taskbarCover'], isA<Uint8List>());
+    },
+  );
+
+  test(
+    'Windows sync refreshes artwork from non-focused temporary sessions',
+    () async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.windows;
+      addTearDown(() => debugDefaultTargetPlatformOverride = null);
+      final covers = _RecordingNotificationCoverCache();
+      final service = _RecordingPlaybackNotificationService();
+      final fixture = _createNotificationFixture(service, coverCache: covers);
+      addTearDown(fixture.dispose);
+      fixture.session.state = const PlayerState(false, ProcessingState.ready);
+      final temporary = _additionalSession()
+        ..isTemporary = true
+        ..state = const PlayerState(false, ProcessingState.ready);
+      fixture.playback.registerSession(temporary);
+      fixture.facade.setFocusedSession(fixture.session.id);
+      fixture.facade.syncPlaybackState(immediateUnifiedSync: true);
+      await Future<void>.delayed(Duration.zero);
+
+      covers.requests[temporary.currentTrackPath]!.complete('/covers/temp.jpg');
+      await Future<void>.delayed(const Duration(milliseconds: 120));
+      expect(service.payloads.last['mainSessionId'], fixture.session.id);
+      final items =
+          service.payloads.last['items'] as List<Map<String, dynamic>>;
+      expect(
+        items.singleWhere((item) => item['id'] == temporary.id),
+        allOf(
+          containsPair('isTemporary', true),
+          containsPair('artPath', '/covers/temp.jpg'),
+        ),
+      );
     },
   );
 

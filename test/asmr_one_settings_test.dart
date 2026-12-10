@@ -404,6 +404,7 @@ class _FakeAsmrApiService extends AsmrApiService {
     String? token,
     AsmrContentLanguage language = AsmrContentLanguage.zh,
     AsmrRequestCancellationToken? cancellationToken,
+    Duration? attemptTimeout,
   }) {
     final request = '$order:$sort:$page';
     calls.add('works:$order:$sort:$page');
@@ -526,6 +527,7 @@ class _FakeAsmrApiService extends AsmrApiService {
     String? token,
     AsmrContentLanguage language = AsmrContentLanguage.zh,
     AsmrRequestCancellationToken? cancellationToken,
+    Duration? attemptTimeout,
   }) {
     searchKeywords.add(keyword);
     searchWorkRequests.add('$order:$sort:$page');

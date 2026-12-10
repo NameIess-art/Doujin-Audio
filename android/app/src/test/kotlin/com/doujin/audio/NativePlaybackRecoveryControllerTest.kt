@@ -811,6 +811,73 @@ class NativePlaybackRecoveryControllerTest {
         assertTrue(isRecoverablePlaybackErrorCode(PlaybackException.ERROR_CODE_AUDIO_TRACK_WRITE_FAILED))
         assertTrue(isPlayerRebuildRequiredForErrorCode(PlaybackException.ERROR_CODE_AUDIO_TRACK_INIT_FAILED))
         assertTrue(isPlayerRebuildRequiredForErrorCode(PlaybackException.ERROR_CODE_AUDIO_TRACK_WRITE_FAILED))
+        assertTrue(isRecoverablePlaybackErrorCode(PlaybackException.ERROR_CODE_DECODING_RESOURCES_RECLAIMED))
+        assertTrue(isPlayerRebuildRequiredForErrorCode(PlaybackException.ERROR_CODE_DECODING_RESOURCES_RECLAIMED))
+        assertTrue(isRecoverablePlaybackErrorCode(PlaybackException.ERROR_CODE_AUDIO_TRACK_OFFLOAD_INIT_FAILED))
+        assertTrue(isRecoverablePlaybackErrorCode(PlaybackException.ERROR_CODE_AUDIO_TRACK_OFFLOAD_WRITE_FAILED))
+        assertTrue(isPlayerRebuildRequiredForErrorCode(PlaybackException.ERROR_CODE_AUDIO_TRACK_OFFLOAD_INIT_FAILED))
+        assertTrue(isPlayerRebuildRequiredForErrorCode(PlaybackException.ERROR_CODE_AUDIO_TRACK_OFFLOAD_WRITE_FAILED))
+        assertTrue(isRecoverablePlaybackErrorCode(PlaybackException.ERROR_CODE_IO_INVALID_HTTP_CONTENT_TYPE))
+    }
+
+    @Test
+    fun `cpu deep sleep during recovery does not falsely time out on screen on and retries immediately`() {
+        val environment = FakeRecoveryEnvironment()
+        val remote = HealthCheckPlayer("remote", environment).apply {
+            session.uri = "https://remote/audio.mp3"
+            playbackState = Player.STATE_IDLE
+            hasPlayerError = true
+        }
+        val host = healthCheckHost(remote).apply {
+            onEnsurePlayer = { remote.player }
+        }
+        val controller = NativePlaybackRecoveryController(
+            host = host,
+            environment = environment,
+            maxRecoveryDurationMs = 10 * 60 * 1000L
+        )
+        controller.markIntended("remote")
+        controller.onPlayerError(
+            sessionId = "remote",
+            recoverable = true,
+            errorCodeName = "ERROR_CODE_IO_NETWORK_CONNECTION_FAILED"
+        )
+
+        // Simulate 45 minutes of CPU deep sleep: elapsedRealtime jumps 45m,
+        // while uptime only advances 5s before/after sleep.
+        environment.now += 45 * 60 * 1000L
+        environment.uptimeOffsetMs -= 45 * 60 * 1000L - 5_000L
+
+        controller.trigger("screen_on")
+
+        assertTrue(host.recoveryTimeouts.isEmpty())
+        assertTrue(controller.isIntended("remote"))
+        assertEquals(1, host.requestAudioFocusCalls)
+        assertEquals(1, host.networkRecoveryTriggers)
+    }
+
+    @Test
+    fun `bridge wakelock is only requested when player lacks its own lock`() {
+        val environment = FakeRecoveryEnvironment()
+        val playing = HealthCheckPlayer("playing", environment).apply {
+            playWhenReady = true
+            playbackState = Player.STATE_READY
+        }
+        val host = healthCheckHost(playing)
+        val controller = NativePlaybackRecoveryController(host, environment)
+        controller.markIntended("playing")
+
+        assertFalse(controller.needsBridgeWakeLock())
+
+        playing.playbackState = Player.STATE_BUFFERING
+        assertFalse(controller.needsBridgeWakeLock())
+
+        playing.playbackState = Player.STATE_IDLE
+        assertTrue(controller.needsBridgeWakeLock())
+
+        playing.playbackState = Player.STATE_READY
+        controller.onPlayerError("playing", recoverable = true, errorCodeName = "ERROR_CODE_TIMEOUT")
+        assertTrue(controller.needsBridgeWakeLock())
     }
 
     @Test
@@ -896,11 +963,14 @@ class NativePlaybackRetryIntegrationTest {
 
 private class FakeRecoveryEnvironment : NativePlaybackRecoveryEnvironment {
     var now = 0L
+    var uptimeOffsetMs = 0L
     var listening = false
     val tasks = linkedMapOf<Runnable, Long>()
     val delays: List<Long> get() = tasks.values.toList()
 
     override fun elapsedRealtimeMs(): Long = now
+
+    override fun uptimeMs(): Long = (now + uptimeOffsetMs).coerceAtLeast(0L)
 
     override fun postDelayed(runnable: Runnable, delayMs: Long) {
         tasks[runnable] = delayMs

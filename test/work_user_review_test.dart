@@ -308,6 +308,9 @@ void main() {
     test(
       'migrates pre-v21 database and persists audio_details & asmr review states',
       () async {
+        await db.execute(
+          'DROP INDEX IF EXISTS idx_audio_details_listen_status',
+        );
         for (final column in [
           'listen_status',
           'user_rating',

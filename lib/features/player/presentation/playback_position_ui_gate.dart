@@ -20,6 +20,8 @@ class PlaybackPositionUiGate extends ChangeNotifier {
     this.includeBufferedPosition = true,
     this.alignToFrame = false,
     bool animatePosition = false,
+    this.animationStepResolution,
+    this.maxAnimationInterval,
   }) : _session = session,
        _interactionCoordinator =
            interactionCoordinator ?? UiInteractionCoordinator.instance,
@@ -39,6 +41,8 @@ class PlaybackPositionUiGate extends ChangeNotifier {
   final bool deferDuringInteraction;
   final bool includeBufferedPosition;
   final bool alignToFrame;
+  final int? animationStepResolution;
+  final Duration? maxAnimationInterval;
   final Stopwatch _clock = Stopwatch();
   PlaybackSessionSnapshot _session;
   PlaybackPositionUiSnapshot _value;
@@ -46,6 +50,7 @@ class PlaybackPositionUiGate extends ChangeNotifier {
   Object? _pendingPublish;
   StreamSubscription<PlaybackPositionSample>? _progressSub;
   Timer? _throttleTimer;
+  Timer? _positionTimer;
   int? _frameFlushCallbackId;
   bool _disposed = false;
   bool _dirty = false;
@@ -55,12 +60,14 @@ class PlaybackPositionUiGate extends ChangeNotifier {
   int? _lastNotifyMs;
   int _sessionGeneration = 0;
   static const _maximumPredictionAge = Duration(milliseconds: 750);
+  static const _timerStepThresholdMs = 50;
   Ticker? _positionTicker;
   bool _positionAnimationEnabled = true;
   Duration? _animatedPosition;
   Duration? _publishedAnimatedPosition;
   Duration _tickerElapsed = Duration.zero;
   Duration _sampleAt = Duration.zero;
+  int _sampleWallMs = 0;
 
   PlaybackPositionUiSnapshot get value => _value;
   Duration get displayPosition => _animatedPosition ?? _value.position;
@@ -241,6 +248,30 @@ class PlaybackPositionUiGate extends ChangeNotifier {
       _tickerModeEnabled &&
       !(deferDuringInteraction && _interactionCoordinator.isInteracting);
 
+  void _stopPositionAnimation() {
+    _positionTicker?.stop();
+    _positionTimer?.cancel();
+    _positionTimer = null;
+  }
+
+  Duration? _timerStepInterval(Duration duration) {
+    final resolution = animationStepResolution;
+    if (resolution == null || resolution <= 0) return null;
+    final speed = _session.effectiveSpeed;
+    if (speed <= 0) return null;
+    var stepMs = (duration.inMilliseconds / resolution / speed).round();
+    final maxMs = maxAnimationInterval?.inMilliseconds;
+    if (maxMs != null && maxMs > 0 && stepMs > maxMs) {
+      stepMs = maxMs;
+    }
+    if (stepMs < _timerStepThresholdMs) return null;
+    final capped = stepMs.clamp(
+      _timerStepThresholdMs,
+      _maximumPredictionAge.inMilliseconds,
+    );
+    return Duration(milliseconds: capped);
+  }
+
   void _restartPositionAnimation({required bool reanchor}) {
     final ticker = _positionTicker;
     if (ticker == null) return;
@@ -256,14 +287,54 @@ class PlaybackPositionUiGate extends ChangeNotifier {
       _animatedPosition = shouldAnimate ? _value.position : null;
     }
     if (!shouldAnimate) {
-      ticker.stop();
+      _stopPositionAnimation();
       return;
     }
+    final timerStep = _timerStepInterval(duration);
+    if (timerStep != null) {
+      ticker.stop();
+      _sampleWallMs = _clock.elapsedMilliseconds;
+      _positionTimer?.cancel();
+      _positionTimer = Timer.periodic(timerStep, (_) {
+        _tickTimerPosition();
+      });
+      return;
+    }
+    _positionTimer?.cancel();
+    _positionTimer = null;
     if (!ticker.isActive) {
       _tickerElapsed = Duration.zero;
       ticker.start();
     }
     _sampleAt = _tickerElapsed;
+  }
+
+  void _tickTimerPosition() {
+    if (_disposed) {
+      _stopPositionAnimation();
+      return;
+    }
+    final ageMs = _clock.elapsedMilliseconds - _sampleWallMs;
+    if (ageMs > _maximumPredictionAge.inMilliseconds) {
+      _stopPositionAnimation();
+      return;
+    }
+    final duration = _value.duration;
+    if (duration == null) {
+      _stopPositionAnimation();
+      return;
+    }
+    final estimatedMicros =
+        _value.position.inMicroseconds +
+        (ageMs * 1000 * _session.effectiveSpeed).round();
+    final next = Duration(
+      microseconds: estimatedMicros.clamp(0, duration.inMicroseconds),
+    );
+    if (next > displayPosition) {
+      _animatedPosition = next;
+      _publish(force: true);
+    }
+    if (next >= duration) _stopPositionAnimation();
   }
 
   void _tickDisplayPosition(Duration elapsed) {
@@ -328,7 +399,7 @@ class PlaybackPositionUiGate extends ChangeNotifier {
       if (_isUiActive) {
         _restartPositionAnimation(reanchor: false);
       } else {
-        _positionTicker!.stop();
+        _stopPositionAnimation();
       }
     }
     if (!_interactionCoordinator.isInteracting && _dirty) {
@@ -342,6 +413,7 @@ class PlaybackPositionUiGate extends ChangeNotifier {
     _pendingPublish = null;
     _sessionGeneration++;
     _cancelScheduledFlush();
+    _stopPositionAnimation();
     _clock.stop();
     _positionTicker?.dispose();
     _interactionCoordinator.removeListener(_handleInteractionChanged);

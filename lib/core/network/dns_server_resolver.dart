@@ -19,6 +19,10 @@ class DnsServerResolver {
        _now = now ?? DateTime.now,
        _startSocketConnect = startSocketConnect ?? Socket.startConnect;
 
+  static const _negativeCacheTtlSeconds = 45;
+  static final _trailingDotPattern = RegExp(r'\.$');
+  static final _dnsLabelPattern = RegExp(r'^[a-z0-9_-]+$');
+
   final InternetAddress server;
   final int port;
   final Duration timeout;
@@ -56,7 +60,10 @@ class DnsServerResolver {
           unawaited(output.close());
           return;
         }
-        final name = hostname.toLowerCase().replaceFirst(RegExp(r'\.$'), '');
+        final name = hostname.toLowerCase().replaceFirst(
+          _trailingDotPattern,
+          '',
+        );
         final seen = <String>{};
         subscription =
             Stream.fromFutures([
@@ -99,11 +106,14 @@ class DnsServerResolver {
     return _pending.putIfAbsent(key, () async {
       try {
         final answer = await _query(name, type, 0);
-        if (!_closed && answer.addresses.isNotEmpty && answer.ttl > 0) {
+        if (!_closed && answer.ttl > 0) {
+          final maxTtl = answer.addresses.isEmpty
+              ? _negativeCacheTtlSeconds
+              : 300;
           if (_cache.length >= cacheCapacity) _cache.remove(_cache.keys.first);
           _cache[key] = (
             addresses: answer.addresses,
-            expires: _now().add(Duration(seconds: min(answer.ttl, 300))),
+            expires: _now().add(Duration(seconds: min(answer.ttl, maxTtl))),
           );
         }
         return answer.addresses;
@@ -129,14 +139,14 @@ class DnsServerResolver {
   ) async {
     if (_closed) throw const SocketException('DNS resolver is closed');
     if (depth >= 8) throw const FormatException('DNS CNAME chain is too long');
-    final name = host.toLowerCase().replaceFirst(RegExp(r'\.$'), '');
+    final name = host.toLowerCase().replaceFirst(_trailingDotPattern, '');
     final labels = name.split('.');
     if (name.length > 253 ||
         labels.any(
           (label) =>
               label.isEmpty ||
               label.length > 63 ||
-              !RegExp(r'^[a-z0-9_-]+$').hasMatch(label),
+              !_dnsLabelPattern.hasMatch(label),
         )) {
       throw const FormatException('Invalid DNS hostname');
     }
@@ -168,7 +178,12 @@ class DnsServerResolver {
       _validateHeader(response, id);
     }
     final rcode = _short(response, 2) & 15;
-    if (rcode == 3) return (addresses: <InternetAddress>[], ttl: 0);
+    if (rcode == 3) {
+      return (
+        addresses: const <InternetAddress>[],
+        ttl: _negativeCacheTtlSeconds,
+      );
+    }
     if (rcode != 0) throw const SocketException('DNS server returned an error');
     if (_short(response, 4) != 1) {
       throw const FormatException('Unexpected DNS question count');

@@ -897,7 +897,9 @@ class _ListeningTimeChartState extends State<ListeningTimeChart> {
                     alignment: Alignment.centerRight,
                     widthFactor: factor,
                     heightFactor: factor,
-                    child: Opacity(opacity: factor, child: child),
+                    child: factor >= 1.0
+                        ? child
+                        : Opacity(opacity: factor, child: child),
                   ),
                 );
               },

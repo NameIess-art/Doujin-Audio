@@ -329,7 +329,7 @@ class _PlaylistTabState extends ConsumerState<PlaylistTab>
     ).push(buildSessionDetailRoute(sessionId: sessionId, coverOrigin: context));
   }
 
-  Future<void> _openQueueEditor(BuildContext context, String sessionId) {
+  Future<void> _openQueueEditor(String sessionId) {
     return showPlaybackQueueEditPanel(context, sessionId);
   }
 
@@ -909,9 +909,9 @@ class _PlaylistTabState extends ConsumerState<PlaylistTab>
                               ?.currentTrackPath
                               .isNotEmpty !=
                           true
-                      ? _openQueueEditor(cardContext, session.id)
+                      ? _openQueueEditor(session.id)
                       : _openSessionDetail(coverOrigin, session.id),
-                  onEdit: () => _openQueueEditor(cardContext, session.id),
+                  onEdit: () => _openQueueEditor(session.id),
                 )
               : SessionListCard(
                   sessionId: session.id,

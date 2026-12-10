@@ -27,8 +27,7 @@ internal class NativeMediaSessionHost(
     private val context: Context,
     private val candidate: () -> NativePlaybackSession?,
     onPlayerCommand: (Int) -> Unit,
-    private val onSetPlayWhenReady: (NativePlaybackSession, Boolean) -> Boolean,
-    private val onPaused: (NativePlaybackSession) -> Unit,
+    private val onSetPlayWhenReady: (NativePlaybackSession, Boolean) -> Unit,
     private val onSessionCreated: (MediaSession) -> Unit = {},
     private val onSessionReleased: (MediaSession) -> Unit = {},
     private val bitmapLoader: BitmapLoader? = null,
@@ -247,7 +246,6 @@ internal class NativeMediaSessionHost(
         MediaSessionPlayer(
             delegate = player,
             onSetPlayWhenReady = { onSetPlayWhenReady(session, it) },
-            onPaused = { onPaused(session) },
             hasArtworkOverride = session::hasArtworkOverrideFor,
             artworkOverrideFor = session::artworkOverrideFor
         )
@@ -257,8 +255,7 @@ internal class NativeMediaSessionHost(
 // on the session player so native playback commands still use ExoPlayer directly.
 internal class MediaSessionPlayer(
     val delegate: Player,
-    private val onSetPlayWhenReady: (Boolean) -> Boolean,
-    private val onPaused: () -> Unit = {},
+    private val onSetPlayWhenReady: (Boolean) -> Unit,
     private val hasArtworkOverride: (String?) -> Boolean = { false },
     private val artworkOverrideFor: (String?) -> String? = { null }
 ) : ForwardingPlayer(delegate) {
@@ -308,10 +305,7 @@ internal class MediaSessionPlayer(
     override fun pause() = setPlayWhenReady(false)
 
     override fun setPlayWhenReady(playWhenReady: Boolean) {
-        val wasPlaying = delegate.playWhenReady
-        if (!onSetPlayWhenReady(playWhenReady)) return
-        super.setPlayWhenReady(playWhenReady)
-        if (wasPlaying && !playWhenReady && !delegate.playWhenReady) onPaused()
+        onSetPlayWhenReady(playWhenReady)
     }
 }
 
@@ -423,11 +417,8 @@ internal class PausedMediaSessionPlayer(
             seekCommand == Player.COMMAND_SEEK_TO_NEXT ||
                 seekCommand == Player.COMMAND_SEEK_TO_NEXT_MEDIA_ITEM ||
                 (mediaItemIndex != C.INDEX_UNSET && mediaItemIndex > currentIndex) -> onNext()
-            positionMs != C.TIME_UNSET -> {
-                val targetMs = positionMs.coerceAtLeast(0L)
-                snapshot = snapshot.copy(positionMs = targetMs)
-                onSeek(targetMs)
-            }
+            seekCommand == Player.COMMAND_SEEK_TO_DEFAULT_POSITION -> onSeek(0L)
+            positionMs != C.TIME_UNSET -> onSeek(positionMs.coerceAtLeast(0L))
         }
         return Futures.immediateVoidFuture()
     }

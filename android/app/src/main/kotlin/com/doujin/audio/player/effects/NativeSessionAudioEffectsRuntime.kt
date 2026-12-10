@@ -21,6 +21,8 @@ internal class NativeSessionAudioEffectsRuntime(
     private val controller = NativeAudioEffectsController(loadSpatialResponses)
     private var loudnessEnhancer: LoudnessEnhancer? = null
     private var loudnessEnhancerSessionId: Int = C.AUDIO_SESSION_ID_UNSET
+    private var appliedLoudnessGainMb: Int? = null
+    private var appliedLoudnessEnabled: Boolean = false
     private var equalizer: Equalizer? = null
     private var equalizerSessionId: Int = C.AUDIO_SESSION_ID_UNSET
     private var equalizerBands: EqualizerBands? = null
@@ -117,9 +119,15 @@ internal class NativeSessionAudioEffectsRuntime(
             }
         } ?: return
 
+        if (appliedLoudnessEnabled && appliedLoudnessGainMb == targetGain) {
+            return
+        }
+
         try {
             enhancer.setTargetGain(targetGain)
             enhancer.setEnabled(true)
+            appliedLoudnessGainMb = targetGain
+            appliedLoudnessEnabled = true
         } catch (e: RuntimeException) {
             logWarn("loudness_enhancer_apply_failed gain=$targetGain", e)
             releaseLoudnessEnhancer()
@@ -130,6 +138,8 @@ internal class NativeSessionAudioEffectsRuntime(
         val enhancer = loudnessEnhancer ?: return
         loudnessEnhancer = null
         loudnessEnhancerSessionId = C.AUDIO_SESSION_ID_UNSET
+        appliedLoudnessGainMb = null
+        appliedLoudnessEnabled = false
         try {
             enhancer.setEnabled(false)
         } catch (_: RuntimeException) {

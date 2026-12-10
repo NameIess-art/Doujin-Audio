@@ -360,7 +360,7 @@ void main() {
   for (final platform in [TargetPlatform.android, TargetPlatform.windows]) {
     for (final brightness in Brightness.values) {
       testWidgets(
-        'text and icon buttons use foreground feedback on $platform $brightness',
+        'text and icon buttons highlight their shape and retain foreground feedback on $platform $brightness',
         (tester) async {
           final theme = ThemeProvider(loadPersistedState: false);
           addTearDown(theme.dispose);
@@ -464,7 +464,7 @@ void main() {
                 expect(_glyphColor(tester, text), isNot(equals(restTextColor)));
               }
             }
-            expect(_visibleInk(tester, button), isEmpty);
+            expect(_visibleInk(tester, button), enabled ? isNotEmpty : isEmpty);
             final press = platform == TargetPlatform.windows
                 ? mouse
                 : await tester.startGesture(tapPoint);
@@ -490,7 +490,19 @@ void main() {
               expect(_glyphColor(tester, text), isNot(restTextColor));
             }
             expect(tester.getRect(button), bounds);
-            expect(_visibleInk(tester, button), isEmpty);
+            final fill = _visibleInk(
+              tester,
+              button,
+            ).where((feature) => feature is! InkHighlight);
+            if (enabled) {
+              expect(fill.single.referenceBox.size, bounds.size);
+              expect(
+                fill.single.customBorder,
+                text == null ? isA<CircleBorder>() : isA<StadiumBorder>(),
+              );
+            } else {
+              expect(fill, isEmpty);
+            }
             await press.up();
             expect(taps - before, enabled ? 1 : 0);
             await mouse.moveTo(Offset.zero);
@@ -678,7 +690,7 @@ void main() {
               // Whole pill moves together; inner icon must not add a second scale.
               expect(_scale(tester, iconFinder), 1.0);
             }
-            if (enabled && isWindows) {
+            if (enabled) {
               expect(_surfaceColor(tester, target), isNot(beforeBg));
               expectHighlightedContent();
             } else {
@@ -747,17 +759,12 @@ void main() {
       final button = find.byKey(action);
       final icon = find.byIcon(Icons.play_arrow);
       final restColor = _glyphColor(tester, icon);
-      final opacity = find.descendant(
-        of: button,
-        matching: find.byType(Opacity),
-      );
       final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
       await mouse.addPointer(location: Offset.zero);
       await mouse.moveTo(tester.getCenter(button));
       await tester.pump();
       expect(_scale(tester, icon), 1);
-      expect(tester.widget<Opacity>(opacity).opacity, 0.85);
-      expect(_glyphColor(tester, icon), cs.primary);
+      expect(_glyphColor(tester, icon), cs.primary.withValues(alpha: 0.85));
       await mouse.moveTo(Offset.zero);
       await tester.pump();
       expect(_glyphColor(tester, icon), restColor);
@@ -766,10 +773,10 @@ void main() {
       final held = await tester.startGesture(tester.getCenter(button));
       await tester.pump();
       expect(_scale(tester, icon), 1);
-      expect(tester.widget<Opacity>(opacity).opacity, 0.72);
+      expect(_glyphColor(tester, icon), cs.primary.withValues(alpha: 0.72));
       await held.cancel();
       await tester.pump();
-      expect(tester.widget<Opacity>(opacity).opacity, 1);
+      expect(_glyphColor(tester, icon), restColor);
       expect(taps, 0);
       await tester.tap(button);
       expect(taps, 1);
@@ -823,116 +830,129 @@ void main() {
     await mouse.removePointer();
   });
 
-  testWidgets('custom styled buttons, FAB, and chips suppress pointer ink', (
-    tester,
-  ) async {
-    final theme = ThemeProvider(loadPersistedState: false);
-    addTearDown(theme.dispose);
-    var filterSelected = false;
-    var choiceSelected = false;
-    var taps = 0;
-    const customIcon = ValueKey('custom_icon');
-    const customFilled = ValueKey('custom_filled');
-    const fabKey = ValueKey('fab');
-    const filterKey = ValueKey('filter_chip');
-    const choiceKey = ValueKey('choice_chip');
-    await tester.pumpWidget(
-      MaterialApp(
-        theme: theme.lightTheme.copyWith(platform: TargetPlatform.windows),
-        home: StatefulBuilder(
-          builder: (context, setState) => Scaffold(
-            floatingActionButton: appNoPointerInkTheme(
-              context: context,
-              child: FloatingActionButton(
-                key: fabKey,
-                onPressed: () => taps++,
-                child: const Icon(Icons.add),
+  testWidgets(
+    'custom styled buttons, FAB, and chips highlight their surfaces',
+    (tester) async {
+      final theme = ThemeProvider(loadPersistedState: false);
+      addTearDown(theme.dispose);
+      var filterSelected = false;
+      var choiceSelected = false;
+      var taps = 0;
+      const customIcon = ValueKey('custom_icon');
+      const customFilled = ValueKey('custom_filled');
+      const fabKey = ValueKey('fab');
+      const filterKey = ValueKey('filter_chip');
+      const choiceKey = ValueKey('choice_chip');
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: theme.lightTheme.copyWith(platform: TargetPlatform.windows),
+          home: StatefulBuilder(
+            builder: (context, setState) => Scaffold(
+              floatingActionButton: appNoPointerInkTheme(
+                context: context,
+                child: FloatingActionButton(
+                  key: fabKey,
+                  onPressed: () => taps++,
+                  child: const Icon(Icons.add),
+                ),
               ),
-            ),
-            body: Center(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  IconButton(
-                    key: customIcon,
-                    style: appIconButtonStyle(
-                      IconButton.styleFrom(minimumSize: const Size(38, 38)),
+              body: Center(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    IconButton(
+                      key: customIcon,
+                      style: appIconButtonStyle(
+                        IconButton.styleFrom(minimumSize: const Size(38, 38)),
+                      ),
+                      onPressed: () => taps++,
+                      icon: const Icon(Icons.check),
                     ),
-                    onPressed: () => taps++,
-                    icon: const Icon(Icons.check),
-                  ),
-                  FilledButton(
-                    key: customFilled,
-                    style: appButtonStyle(
-                      FilledButton.styleFrom(minimumSize: const Size(80, 40)),
+                    FilledButton(
+                      key: customFilled,
+                      style: appButtonStyle(
+                        FilledButton.styleFrom(minimumSize: const Size(80, 40)),
+                      ),
+                      onPressed: () => taps++,
+                      child: const Text('Apply'),
                     ),
-                    onPressed: () => taps++,
-                    child: const Text('Apply'),
-                  ),
-                  appNoPointerInkTheme(
-                    context: context,
-                    child: FilterChip(
-                      key: filterKey,
-                      label: const Text('Tag'),
-                      selected: filterSelected,
-                      onSelected: (v) => setState(() => filterSelected = v),
+                    appNoPointerInkTheme(
+                      context: context,
+                      child: FilterChip(
+                        key: filterKey,
+                        label: const Text('Tag'),
+                        selected: filterSelected,
+                        onSelected: (v) => setState(() => filterSelected = v),
+                      ),
                     ),
-                  ),
-                  appNoPointerInkTheme(
-                    context: context,
-                    child: ChoiceChip(
-                      key: choiceKey,
-                      label: const Text('Mode'),
-                      selected: choiceSelected,
-                      onSelected: (v) => setState(() => choiceSelected = v),
+                    appNoPointerInkTheme(
+                      context: context,
+                      child: ChoiceChip(
+                        key: choiceKey,
+                        label: const Text('Mode'),
+                        selected: choiceSelected,
+                        onSelected: (v) => setState(() => choiceSelected = v),
+                      ),
                     ),
-                  ),
-                ],
+                  ],
+                ),
               ),
             ),
           ),
         ),
-      ),
-    );
+      );
 
-    final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
-    await mouse.addPointer(location: Offset.zero);
-    for (final key in [
-      customIcon,
-      customFilled,
-      fabKey,
-      filterKey,
-      choiceKey,
-    ]) {
-      final target = find.byKey(key);
-      final center = tester.getCenter(target);
-      await mouse.moveTo(center);
-      await tester.pumpAndSettle();
-      if (key == customIcon) {
-        expect(_scale(tester, find.byIcon(Icons.check)), 1.0);
-        expect(
-          _glyphColor(tester, find.byIcon(Icons.check)),
-          theme.lightTheme.colorScheme.primary,
-        );
+      final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+      await mouse.addPointer(location: Offset.zero);
+      for (final key in [
+        customIcon,
+        customFilled,
+        fabKey,
+        filterKey,
+        choiceKey,
+      ]) {
+        final target = find.byKey(key);
+        final center = tester.getCenter(target);
+        final usesBackgroundFill =
+            key == customFilled || key == filterKey || key == choiceKey;
+        final restingFill = _surfaceColor(tester, target);
+        await mouse.moveTo(center);
+        await tester.pumpAndSettle();
+        if (key == customIcon) {
+          expect(_scale(tester, find.byIcon(Icons.check)), 1.0);
+          expect(
+            _glyphColor(tester, find.byIcon(Icons.check)),
+            theme.lightTheme.colorScheme.primary,
+          );
+        }
+        if (usesBackgroundFill) {
+          expect(_surfaceColor(tester, target), isNot(restingFill));
+        } else {
+          expect(_visibleInk(tester, target), isNotEmpty, reason: '$key hover');
+        }
+        await mouse.down(center);
+        await tester.pumpAndSettle();
+        if (key == customIcon) {
+          expect(_scale(tester, find.byIcon(Icons.check)), 1.0);
+        }
+        if (usesBackgroundFill) {
+          expect(_surfaceColor(tester, target), isNot(restingFill));
+        } else {
+          expect(_visibleInk(tester, target), isNotEmpty, reason: '$key press');
+        }
+        await mouse.up();
+        await tester.pumpAndSettle();
       }
-      expect(_visibleInk(tester, target), isEmpty, reason: '$key hover');
-      await mouse.down(center);
+      await mouse.moveTo(Offset.zero);
       await tester.pumpAndSettle();
-      if (key == customIcon) {
-        expect(_scale(tester, find.byIcon(Icons.check)), 1.0);
-      }
-      expect(_visibleInk(tester, target), isEmpty, reason: '$key press');
-      await mouse.up();
-      await tester.pumpAndSettle();
-    }
-    await mouse.moveTo(Offset.zero);
-    await tester.pumpAndSettle();
-    expect(_scale(tester, find.byIcon(Icons.check)), 1.0);
-    expect(taps, 3);
-    expect(filterSelected, isTrue);
-    expect(choiceSelected, isTrue);
-    await mouse.removePointer();
-  });
+      expect(_scale(tester, find.byIcon(Icons.check)), 1.0);
+      expect(taps, 3);
+      expect(filterSelected, isTrue);
+      expect(choiceSelected, isTrue);
+      await mouse.removePointer();
+    },
+    variant: kWindowsPlatform,
+  );
 
   testWidgets(
     'SegmentedButton highlights hovered segment on Windows and reacts on press',

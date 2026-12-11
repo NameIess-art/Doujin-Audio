@@ -140,8 +140,8 @@ void main() {
     final navigation = find.byKey(const ValueKey('mobile_dock_navigation'));
     expect(tester.getRect(playlist).right, closeTo(tester.getRect(my).left, 0.01));
     expect(tester.getRect(my).right, closeTo(tester.getRect(settings).left, 0.01));
-    expect(find.byType(MyPage, skipOffstage: false), findsNothing);
-    expect(find.byType(SettingsTab, skipOffstage: false), findsNothing);
+    expect(find.byType(MyPage), findsNothing);
+    expect(find.byType(SettingsTab), findsNothing);
 
     Future<void> open(Finder destination) async {
       await tester.tap(destination);
@@ -3765,7 +3765,7 @@ void main() {
     await tester.pump(kAppMotionFast ~/ 2);
     expect(opacity(field), closeTo(kAppFadeCurve.transform(0.5), 0.001));
     await pumpUntilNotFound(tester, field);
-    await pumpUntilUiIdle(tester);
+    await _waitForAppShellInteractionIdle(tester);
     await tester.pumpWidget(const SizedBox.shrink());
   });
 
@@ -3831,7 +3831,7 @@ void main() {
       tester,
       find.byKey(const ValueKey<String>('app_search_field')),
     );
-    await pumpUntilUiIdle(tester);
+    await _waitForAppShellInteractionIdle(tester);
     expect(
       find.byKey(const ValueKey<String>('app_search_field')),
       findsNothing,

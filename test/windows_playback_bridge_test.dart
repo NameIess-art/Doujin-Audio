@@ -1765,6 +1765,54 @@ void main() {
     }
   }
 
+  test('device disconnect settles a playback start in flight', () async {
+    final database = await AppRuntimeTestFixture.installSharedDatabase();
+    final graph = createTestRuntimeGraph(
+      nativePlaybackRepository: NativePlaybackRepository(bridge: bridge),
+    );
+    addTearDown(() async {
+      await graph.runtime.dispose();
+      await AppRuntimeTestFixture.disposeSharedDatabase(database);
+    });
+    await graph.runtime.start();
+    final track = testMusicTrack(
+      name: 'Video',
+      path: 'https://example.com/video.mp4',
+      groupKey: 'video',
+      groupTitle: 'Video',
+    ).copyWith(isVideo: true);
+    graph.library.addTracks([track], persist: false);
+    final session = graph.playback.createTrackSession(track);
+    await graph.playback.toggleSessionPlayPause(session.id);
+    final player = players.single;
+    player.loaded();
+    await Future<void>.delayed(Duration.zero);
+    await graph.playback.toggleSessionPlayPause(session.id);
+    expect(session.effectivePlaying, false);
+
+    final gate = player.playGate = Completer<void>();
+    final started = player.playStarted = Completer<void>();
+    addTearDown(() {
+      if (!gate.isCompleted) gate.complete();
+    });
+    final playing = graph.playback.toggleSessionPlayPause(session.id);
+    await started.future.timeout(const Duration(seconds: 5));
+    expect(session.effectivePlaying, true);
+    final disconnecting = graph.playback.handleAudioDeviceDisconnected();
+    gate.complete();
+    await playing;
+    await disconnecting;
+
+    expect(player.state.playing, false);
+    expect(
+      graph.playback.sessionSnapshotById(session.id)?.effectivePlaying,
+      false,
+    );
+    expect(graph.playback.canResumeLastPlayback, true);
+    expect(await graph.playback.resumeLastPlayback(), true);
+    expect(player.state.playing, true);
+  });
+
   test('never-loaded paused video preparation stays lazy', () async {
     await prepare('one', deferred: true);
     expect(bridge.videoControllerForSession('one'), isNull);

@@ -15,6 +15,8 @@ class FakePlatformPlayer extends PlatformPlayer {
       pauseStarted,
       openGate,
       openStarted,
+      playGate,
+      playStarted,
       addGate,
       addStarted,
       moveGate,
@@ -143,6 +145,9 @@ class FakePlatformPlayer extends PlatformPlayer {
 
   @override
   Future<void> play() async {
+    if (playStarted?.isCompleted == false) playStarted!.complete();
+    final gate = playGate;
+    if (gate != null) await gate.future;
     plays++;
     actions.add('play');
     state = state.copyWith(playing: true);

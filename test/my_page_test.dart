@@ -196,7 +196,11 @@ void main() {
   testWidgets(
     'history paginates past the initial batch and stops at the last page',
     (tester) async {
-      final repository = _ListeningRepository.withHistory(43);
+      final playbackDate = DateTime(2026, 12, 11, 13);
+      final repository = _ListeningRepository.withHistory(
+        43,
+        newestPlayback: playbackDate,
+      );
       final activity = ListeningActivityService(
         repository: repository,
         readUsage: () async => [],
@@ -232,6 +236,23 @@ void main() {
         await pumpAndSettleWithAsync(tester);
         expect(find.text('Work ${i * 10}'), findsOneWidget);
         expect(find.text('Work ${i * 10 - 1}'), findsNothing);
+        final firstMarker = find.byKey(
+          ValueKey('my-history-time-history-${i * 10}'),
+        );
+        final localizations = MaterialLocalizations.of(
+          tester.element(firstMarker),
+        );
+        expect(
+          find.text(localizations.formatShortDate(playbackDate)),
+          findsOneWidget,
+        );
+        final lastMarker = find.byKey(
+          ValueKey('my-history-time-history-${i == 4 ? 42 : i * 10 + 9}'),
+        );
+        expect(
+          find.descendant(of: lastMarker, matching: find.byType(ColoredBox)),
+          findsNothing,
+        );
       }
       expect(rows, findsNWidgets(3));
       expect(find.text('Work 42'), findsOneWidget);
@@ -314,7 +335,10 @@ void main() {
   testWidgets(
     'history swipe or context menu deletes immediately and supports undo',
     (tester) async {
-      final repository = _ListeningRepository.withHistory(11);
+      final repository = _ListeningRepository.withHistory(
+        11,
+        newestPlayback: DateTime(2026, 12, 11, 13),
+      );
       final activity = ListeningActivityService(
         repository: repository,
         readUsage: () async => [],
@@ -340,6 +364,7 @@ void main() {
       await tester.tap(next);
       await pumpAndSettleWithAsync(tester);
       final entry = find.byKey(const ValueKey('my-history-card-history-10'));
+      final marker = find.byKey(const ValueKey('my-history-time-history-10'));
       await tester.ensureVisible(entry);
       await tester.pump();
       expect(find.byType(FileTreeRow), findsOneWidget);
@@ -372,6 +397,7 @@ void main() {
       expect(find.byKey(const ValueKey('app_dialog_surface')), findsNothing);
       expect(find.text(i18n.tr('my_history_deleted')), findsOneWidget);
       expect(entry, findsNothing);
+      expect(marker, findsNothing);
       expect(
         repository.history.map((entry) => entry.workKey),
         isNot(contains('history-10')),
@@ -388,6 +414,7 @@ void main() {
       await tester.tap(next);
       await pumpAndSettleWithAsync(tester);
       expect(entry, findsOneWidget);
+      expect(marker, findsOneWidget);
     },
     variant: kBothPlatforms,
   );
@@ -2045,7 +2072,7 @@ void main() {
     );
 
     testWidgets(
-      'history uses two-line editor rows with artwork on the left on $platform',
+      'history shows a dated timeline beside two-line artwork rows on $platform',
       (tester) async {
         final fixture = AppRuntimeWidgetTestFixture();
         addTearDown(fixture.dispose);
@@ -2082,6 +2109,8 @@ void main() {
           remoteMetadataKind: MusicTrack.remoteMetadataKindAsmrOne,
           remoteMetadata: const {'title': 'Remote metadata work title'},
         );
+        final recent = DateTime(2026, 1, 1, 9, 2);
+        final previousDay = DateTime(2025, 12, 31, 23, 58);
         await tester.pumpWidget(
           fixture.build(
             Theme(
@@ -2093,11 +2122,20 @@ void main() {
                 (ref) => Stream.value(
                   ListeningActivityView(
                     history: [
-                      ListeningHistoryEntry(workKey: 'work', track: track),
+                      ListeningHistoryEntry(
+                        workKey: 'work',
+                        track: track,
+                        lastPlayedAt: recent.toUtc(),
+                      ),
                       for (var i = 0; i < 8; i++)
                         ListeningHistoryEntry(
                           workKey: 'remote-$i',
                           track: remote,
+                          lastPlayedAt: switch (i) {
+                            0 => recent.subtract(const Duration(minutes: 1)),
+                            1 => previousDay,
+                            _ => null,
+                          },
                         ),
                     ],
                   ),
@@ -2142,6 +2180,59 @@ void main() {
         final nextCard = find.byKey(const ValueKey('my-history-card-remote-0'));
         expect(tester.getSize(nextCard), tester.getSize(card));
         expect(tester.getTopLeft(nextCard), tester.getBottomLeft(card));
+        final localizations = MaterialLocalizations.of(tester.element(card));
+        final recentHeading = find.text(localizations.formatShortDate(recent));
+        final earlierHeading = find.text(
+          localizations.formatShortDate(previousDay),
+        );
+        final firstMarker = find.byKey(const ValueKey('my-history-time-work'));
+        final nextMarker = find.byKey(
+          const ValueKey('my-history-time-remote-0'),
+        );
+        final earlierMarker = find.byKey(
+          const ValueKey('my-history-time-remote-1'),
+        );
+        final timeLabel = find.descendant(
+          of: firstMarker,
+          matching: find.text('09:02'),
+        );
+        final dot = find.descendant(
+          of: firstMarker,
+          matching: find.byType(DecoratedBox),
+        );
+        Finder line(Finder marker) =>
+            find.descendant(of: marker, matching: find.byType(ColoredBox));
+
+        expect(recentHeading, findsOneWidget);
+        expect(earlierHeading, findsOneWidget);
+        expect(tester.getBottomLeft(recentHeading).dy, lessThan(rowBounds.top));
+        expect(
+          tester.getTopLeft(earlierHeading).dy,
+          greaterThan(tester.getBottomLeft(nextCard).dy),
+        );
+        expect(tester.getBottomRight(timeLabel).dx, lessThan(rowBounds.left));
+        expect(
+          tester.getBottomLeft(timeLabel).dy,
+          lessThan(tester.getTopLeft(dot).dy),
+        );
+        expect(
+          tester.getCenter(dot).dx,
+          closeTo(tester.getCenter(line(firstMarker)).dx, .1),
+        );
+        expect(
+          tester.getBottomLeft(dot).dy,
+          closeTo(tester.getTopLeft(line(firstMarker)).dy, .1),
+        );
+        expect(
+          find.descendant(of: earlierMarker, matching: find.text('23:58')),
+          findsOneWidget,
+        );
+        expect(line(nextMarker), findsNothing);
+        expect(line(earlierMarker), findsNothing);
+        expect(
+          find.byKey(const ValueKey('my-history-time-remote-2')),
+          findsNothing,
+        );
         final interests = find.byKey(
           ValueKey(
             'my-section-header-${fixture.languageProvider.tr('my_interests')}',
@@ -2523,11 +2614,12 @@ class _PendingInterestController extends _InterestController {
 class _ListeningRepository implements ListeningActivityRepository {
   _ListeningRepository();
 
-  _ListeningRepository.withHistory(int count)
+  _ListeningRepository.withHistory(int count, {DateTime? newestPlayback})
     : history = [
         for (var i = 0; i < count; i++)
           ListeningHistoryEntry(
             workKey: 'history-$i',
+            lastPlayedAt: newestPlayback?.subtract(Duration(minutes: i)),
             legacyOrder: i,
             track: MusicTrack(
               path: 'https://example.com/history-$i.mp3',

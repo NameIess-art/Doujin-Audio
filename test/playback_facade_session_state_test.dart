@@ -30,6 +30,7 @@ void main() {
     'equivalent Windows paths',
     'equivalent Android document URIs',
     'device disconnect',
+    'device disconnect during playback start',
   ]) {
     test('resume targets only the final pause event ($event)', () async {
       final library = _createLibraryFacade();
@@ -171,16 +172,26 @@ void main() {
           native.failPauseAll = true;
           expect(await playback.pauseAllSessions(), isFalse);
         case 'device disconnect':
-          playback.applyNativeSnapshot(
-            paused(b),
-            hasLibraryTrack: (_) => false,
-          );
-          final pausedC = paused(c);
+        case 'device disconnect during playback start':
+          if (event == 'device disconnect during playback start') {
+            b.setOptimisticState(playing: false);
+            b.beginTransportCommand(commandId: 1, playing: true);
+            expect(b.effectivePlaying, isTrue);
+          }
+          final pausedB = paused(
+            b,
+          ).copyWith(transportCommandId: b.transportCommandId);
+          final pausedC = paused(
+            c,
+          ).copyWith(transportCommandId: c.transportCommandId);
+          playback.applyNativeSnapshot(pausedB, hasLibraryTrack: (_) => false);
           playback.applyNativeSnapshot(pausedC, hasLibraryTrack: (_) => false);
           playback.applyNativeSnapshot(
-            pausedC.copyWith(resumePauseBatch: [paused(b), pausedC]),
+            pausedC.copyWith(resumePauseBatch: [pausedB, pausedC]),
             hasLibraryTrack: (_) => false,
           );
+          expect(b.effectivePlaying, isFalse);
+          expect(b.playbackRequested, isFalse);
       }
 
       expect(playback.canResumeLastPlayback, isTrue);

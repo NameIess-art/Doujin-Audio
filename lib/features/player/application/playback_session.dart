@@ -447,16 +447,22 @@ class PlaybackSession {
         (nativeProcessingState != ProcessingState.idle &&
             nativeProcessingState != ProcessingState.completed);
     final pendingIntent = _pendingPlayingIntent;
-    final confirmsPendingIntent = pendingIntent == null
-        ? false
-        : pendingIntent
-        ? snapshot.playWhenReady
-        : !snapshot.playWhenReady;
-    if (snapshot.error != null || confirmsPendingIntent) {
+    final confirmsPendingIntent =
+        pendingIntent != null && pendingIntent == snapshot.playWhenReady;
+    // An external pause can cancel a start without issuing a new command ID.
+    final playbackStartCancelled =
+        pendingIntent == true &&
+        snapshotCommandId == _transportCommandId &&
+        !snapshot.playWhenReady &&
+        !snapshot.playing;
+    if (snapshot.error != null ||
+        confirmsPendingIntent ||
+        playbackStartCancelled) {
       _pendingPlayingIntent = null;
       _isPlaybackStarting = false;
     }
     if (snapshot.error != null ||
+        playbackStartCancelled ||
         (confirmsPendingIntent && pendingIntent == false)) {
       _loadingIndicatorTimer?.cancel();
       _loadingIndicatorTimer = null;

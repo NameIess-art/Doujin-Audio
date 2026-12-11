@@ -973,8 +973,33 @@ class _HistoryListState extends ConsumerState<_HistoryList> {
   Widget build(BuildContext context) {
     final i18n = ref.watch(appLanguageProviderInstanceProvider);
     final localizations = MaterialLocalizations.of(context);
+    final theme = Theme.of(context);
     final canChangePage = !_loadingPage && !_choosingPage;
     final hasNext = widget.hasMoreHistory;
+    final playedAt = [
+      for (final entry in widget.history) entry.lastPlayedAt?.toLocal(),
+    ];
+    final timeStyle = theme.textTheme.labelSmall?.copyWith(
+      color: theme.colorScheme.onSurfaceVariant,
+      fontFeatures: const [FontFeature.tabularFigures()],
+    );
+    var timelineWidth = 0.0;
+    if (playedAt.any((date) => date != null)) {
+      final timePainter = TextPainter(
+        text: TextSpan(
+          text: localizations.formatTimeOfDay(
+            const TimeOfDay(hour: 0, minute: 0),
+            alwaysUse24HourFormat: true,
+          ),
+          style: timeStyle,
+        ),
+        textDirection: Directionality.of(context),
+        textScaler: MediaQuery.textScalerOf(context),
+        locale: Localizations.localeOf(context),
+      )..layout();
+      timelineWidth = timePainter.width.ceilToDouble() + 16;
+      timePainter.dispose();
+    }
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -982,15 +1007,64 @@ class _HistoryListState extends ConsumerState<_HistoryList> {
           key: _rowsKey,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            for (final entry in widget.history)
+            for (final (index, entry) in widget.history.indexed) ...[
+              if (playedAt[index] case final date?
+                  when index == 0 ||
+                      !DateUtils.isSameDay(playedAt[index - 1], date))
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(8, 8, 8, 6),
+                  child: Row(
+                    children: [
+                      Icon(
+                        Icons.calendar_today_rounded,
+                        size: 16,
+                        color: theme.colorScheme.primary,
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          localizations.formatShortDate(date),
+                          semanticsLabel: localizations.formatFullDate(date),
+                          style: theme.textTheme.titleSmall,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
               RepaintBoundary(
                 key: ValueKey(entry.workKey),
-                child: _HistoryWorkRow(
-                  entry: entry,
-                  onOpen: widget.onOpen,
-                  onRemove: widget.onRemove,
+                child: Stack(
+                  children: [
+                    if (playedAt[index] case final date?)
+                      PositionedDirectional(
+                        start: 0,
+                        top: 0,
+                        bottom: 0,
+                        width: timelineWidth,
+                        child: _HistoryTimelineMarker(
+                          key: ValueKey('my-history-time-${entry.workKey}'),
+                          time: localizations.formatTimeOfDay(
+                            TimeOfDay.fromDateTime(date),
+                            alwaysUse24HourFormat: true,
+                          ),
+                          timeStyle: timeStyle,
+                          connectToNext:
+                              index + 1 < playedAt.length &&
+                              DateUtils.isSameDay(date, playedAt[index + 1]),
+                        ),
+                      ),
+                    Padding(
+                      padding: EdgeInsetsDirectional.only(start: timelineWidth),
+                      child: _HistoryWorkRow(
+                        entry: entry,
+                        onOpen: widget.onOpen,
+                        onRemove: widget.onRemove,
+                      ),
+                    ),
+                  ],
                 ),
               ),
+            ],
           ],
         ),
         if (widget.page > 0 || hasNext)
@@ -1037,6 +1111,49 @@ class _HistoryListState extends ConsumerState<_HistoryList> {
             ],
           ),
       ],
+    );
+  }
+}
+
+class _HistoryTimelineMarker extends StatelessWidget {
+  const _HistoryTimelineMarker({
+    super.key,
+    required this.time,
+    required this.timeStyle,
+    required this.connectToNext,
+  });
+
+  final String time;
+  final TextStyle? timeStyle;
+  final bool connectToNext;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 3),
+      child: Column(
+        children: [
+          Text(time, style: timeStyle, maxLines: 1, softWrap: false),
+          const SizedBox(height: 2),
+          SizedBox.square(
+            dimension: 8,
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                color: colors.primary,
+                shape: BoxShape.circle,
+              ),
+            ),
+          ),
+          if (connectToNext)
+            Expanded(
+              child: SizedBox(
+                width: 2,
+                child: ColoredBox(color: colors.outlineVariant),
+              ),
+            ),
+        ],
+      ),
     );
   }
 }
@@ -1125,7 +1242,6 @@ class _HistoryWorkRowState extends ConsumerState<_HistoryWorkRow> {
       entry.track,
     );
     final coverFuture = _resolveCoverFuture(context, initialCoverPath);
-    final lastPlayedAt = entry.lastPlayedAt;
     final theme = Theme.of(context);
     final row = FileTreeRow(
       key: ValueKey('my-history-card-${entry.workKey}'),
@@ -1136,14 +1252,6 @@ class _HistoryWorkRowState extends ConsumerState<_HistoryWorkRow> {
         _HistoryWorkRow.layoutHeight(context),
       ),
       onTap: () => widget.onOpen(entry.track),
-      trailing: lastPlayedAt == null
-          ? null
-          : Text(
-              _formatHistoryTimestamp(lastPlayedAt),
-              style: theme.textTheme.labelSmall?.copyWith(
-                color: theme.colorScheme.onSurfaceVariant,
-              ),
-            ),
       leading: SizedBox(
         width: _HistoryWorkRow._coverWidth,
         height: _HistoryWorkRow.coverHeight,
@@ -1200,20 +1308,4 @@ class _HistoryWorkRowState extends ConsumerState<_HistoryWorkRow> {
       child: row,
     );
   }
-}
-
-String _formatHistoryTimestamp(DateTime timestamp) {
-  final local = timestamp.toLocal();
-  final now = DateTime.now();
-  String two(int value) => value.toString().padLeft(2, '0');
-  final time = '${two(local.hour)}:${two(local.minute)}';
-  if (local.year == now.year &&
-      local.month == now.month &&
-      local.day == now.day) {
-    return time;
-  }
-  if (local.year == now.year) {
-    return '${local.month}/${local.day} $time';
-  }
-  return '${local.year}/${local.month}/${local.day}';
 }

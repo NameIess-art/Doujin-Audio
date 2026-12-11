@@ -1035,6 +1035,7 @@ class _BrowseDecodeViewport {
   void add(_RetryingImageState state) {
     if (_pending.add(state) && _pending.length == 1) {
       position.addListener(_handleScroll);
+      position.isScrollingNotifier.addListener(_handleScrollActivity);
     }
     _hasNewPending = true;
     schedule();
@@ -1043,6 +1044,7 @@ class _BrowseDecodeViewport {
   void remove(_RetryingImageState state) {
     if (_pending.remove(state) && _pending.isEmpty) {
       position.removeListener(_handleScroll);
+      position.isScrollingNotifier.removeListener(_handleScrollActivity);
       _lastEvaluatedPixels = null;
       _hasNewPending = false;
     }
@@ -1059,6 +1061,16 @@ class _BrowseDecodeViewport {
       return;
     }
     schedule();
+  }
+
+  void _handleScrollActivity() {
+    // A row can enter the viewport on the last few pixels of a fling, below
+    // the normal distance threshold.
+    if (!position.isScrollingNotifier.value &&
+        position.hasPixels &&
+        position.pixels != _lastEvaluatedPixels) {
+      schedule();
+    }
   }
 
   void schedule() {
@@ -1285,16 +1297,15 @@ class _RetryingImageState extends State<RetryingImage> {
       box.getTransformTo(viewport),
       Offset.zero & box.size,
     );
-    if (!bounds.overlaps(viewport.paintBounds)) return (null, viewport);
-    final distance = (bounds.center - viewport.paintBounds.center).distance;
-    return (
-      -2000 +
-          (distance * 1000 / viewport.paintBounds.longestSide).round().clamp(
-            0,
-            999,
-          ),
-      viewport,
-    );
+    final viewportBounds = viewport.paintBounds;
+    final priority = bounds.overlaps(viewportBounds)
+        ? -2000 +
+              ((bounds.center - viewportBounds.center).distance * 1000 /
+                      viewportBounds.longestSide)
+                  .round()
+                  .clamp(0, 999)
+        : null;
+    return (priority, viewport);
   }
 
   int? _visiblePriority() => _visiblePriorityWithViewport().$1;
@@ -1348,19 +1359,24 @@ class _RetryingImageState extends State<RetryingImage> {
     final token = _decodeToken;
     final provider = _resolveRequestedProvider();
     _decodeQueued = true;
+    // Enqueue can synchronously check eligibility and start the decode. Reuse
+    // the geometry we just read, then require a fresh check after this call.
+    var admitting = true;
+    final decode = warmBrowseThumbnail(
+      provider,
+      _configurationFor(context, provider),
+      priority: priority,
+      isQueuedEligible: () =>
+          mounted && identical(token, _decodeToken) && _canStartLoad,
+      isActive: () =>
+          mounted &&
+          identical(token, _decodeToken) &&
+          _canStartLoad &&
+          (admitting || _visiblePriority() != null),
+    );
+    admitting = false;
     unawaited(
-      warmBrowseThumbnail(
-        provider,
-        _configurationFor(context, provider),
-        priority: priority,
-        isQueuedEligible: () =>
-            mounted && identical(token, _decodeToken) && _canStartLoad,
-        isActive: () =>
-            mounted &&
-            identical(token, _decodeToken) &&
-            _canStartLoad &&
-            _visiblePriority() != null,
-      ).then(
+      decode.then(
         (_) {
           if (!mounted || !identical(token, _decodeToken)) return;
           _decodeQueued = false;

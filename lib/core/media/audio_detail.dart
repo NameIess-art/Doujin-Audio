@@ -282,7 +282,17 @@ class AudioDetail {
     return List<String>.unmodifiable(result);
   }
 
-  static final RegExp _rjCodePattern = RegExp(r'RJ\d{6,}', caseSensitive: false);
+  static final RegExp _rjCodePattern = RegExp(
+    r'RJ\d{6,}',
+    caseSensitive: false,
+  );
+  static final RegExp _rjCodeDigitsPattern = RegExp(
+    r'^(?:RJ)?(\d+)$',
+    caseSensitive: false,
+  );
+
+  static String? rjCodeDigits(String value) =>
+      _rjCodeDigitsPattern.firstMatch(value.trim())?.group(1);
 
   static String? findRjCodeInText(String text) {
     final match = _rjCodePattern.firstMatch(text);

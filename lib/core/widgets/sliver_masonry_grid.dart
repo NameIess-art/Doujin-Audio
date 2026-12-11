@@ -91,8 +91,6 @@ class SliverMasonryGrid extends SliverMultiBoxAdaptorWidget {
 }
 
 class RenderSliverMasonryGrid extends RenderSliverMultiBoxAdaptor {
-  static const _checkpointStride = 64;
-
   RenderSliverMasonryGrid({
     required super.childManager,
     required int crossAxisCount,
@@ -142,7 +140,6 @@ class RenderSliverMasonryGrid extends RenderSliverMultiBoxAdaptor {
     markNeedsLayout();
   }
 
-  double? _lastChildCrossAxisExtent;
   double? _estimatedItemExtent;
   set estimatedItemExtent(double? value) {
     if (_estimatedItemExtent == value) return;
@@ -150,21 +147,16 @@ class RenderSliverMasonryGrid extends RenderSliverMultiBoxAdaptor {
     markNeedsLayout();
   }
 
-  final List<double> _extents = <double>[];
-  final List<bool> _estimated = <bool>[];
-  final List<int> _columns = <int>[];
-  final List<double> _offsets = <double>[];
-  final List<double> _prefixMaxTrailing = <double>[];
-  final _checkpoints = <({List<double> ends, List<bool> visible})>[];
+  final _placements = <_MasonryPlacement>[];
+  int _placedCount = 0;
+  double _maxTrailing = 0;
   List<double> _laneEndOffsets = const <double>[];
   List<bool> _laneHasVisible = const <bool>[];
-  double _measuredTotal = 0;
-  int _measuredCount = 0;
+  double? _lastLayoutWidth;
+  double? _visibleExtentEstimate;
   bool _cacheInvalidated = true;
 
-  double? get _typicalExtent => _measuredCount == 0
-      ? _estimatedItemExtent
-      : _measuredTotal / _measuredCount;
+  double? get _typicalExtent => _visibleExtentEstimate ?? _estimatedItemExtent;
 
   /// The current paint window, excluding mounted children in the cache area.
   ({int first, int last})? get visibleItemRange {
@@ -190,12 +182,12 @@ class RenderSliverMasonryGrid extends RenderSliverMultiBoxAdaptor {
   double? scrollOffsetForIndex(int index) {
     if (!attached || geometry == null || index < 0) return null;
     final preceding = constraints.precedingScrollExtent;
-    if (index < _offsets.length) return preceding + _offsets[index];
+    if (index < _placedCount) return preceding + _placementAt(index).offset;
     final extent = _typicalExtent;
     if (extent == null || _laneEndOffsets.isEmpty) return null;
     return preceding +
         _nextPlacementOffset() +
-        ((index - _offsets.length) ~/ _crossAxisCount) *
+        ((index - _placedCount) ~/ _crossAxisCount) *
             (extent + _mainAxisSpacing);
   }
 
@@ -204,14 +196,10 @@ class RenderSliverMasonryGrid extends RenderSliverMultiBoxAdaptor {
   }
 
   void _clearCache(int cols) {
-    _extents.clear();
-    _estimated.clear();
-    _measuredTotal = 0;
-    _measuredCount = 0;
-    _columns.clear();
-    _offsets.clear();
-    _prefixMaxTrailing.clear();
-    _checkpoints.clear();
+    _placements.clear();
+    _placedCount = 0;
+    _maxTrailing = 0;
+    _visibleExtentEstimate = null;
     _laneEndOffsets = List<double>.filled(cols, 0.0);
     _laneHasVisible = List<bool>.filled(cols, false);
     _cacheInvalidated = false;
@@ -271,127 +259,174 @@ class RenderSliverMasonryGrid extends RenderSliverMultiBoxAdaptor {
     return minNext;
   }
 
-  bool _needsMoreTrailing(int lastIndex, double targetEndScrollOffset) {
+  bool _needsMoreTrailing(
+    int lastIndex,
+    int runIndex,
+    double targetEndScrollOffset,
+  ) {
     final nextIndex = lastIndex + 1;
-    if (nextIndex < _offsets.length) {
-      return _offsets[nextIndex] <= targetEndScrollOffset;
+    if (nextIndex < _placedCount) {
+      final run = _placements[runIndex];
+      final next = nextIndex < run.end ? run : _placements[runIndex + 1];
+      return next.at(nextIndex).offset <= targetEndScrollOffset;
     }
     return _nextPlacementOffset() <= targetEndScrollOffset;
   }
 
-  double _maxLaneEndOffset() {
-    var maxEnd = _laneEndOffsets[0];
-    for (var col = 1; col < _laneEndOffsets.length; col++) {
-      if (_laneEndOffsets[col] > maxEnd) maxEnd = _laneEndOffsets[col];
-    }
-    return maxEnd;
-  }
-
-  void _appendPlacement(double extent, {bool estimated = false}) {
-    _extents.add(extent);
-    _estimated.add(estimated);
-    if (!estimated && extent > 0) {
-      _measuredTotal += extent;
-      _measuredCount++;
-    }
-    _appendOffsets(extent);
-  }
-
-  bool _measureExtent(int index, double extent) {
-    final previous = _extents[index];
-    final changed = (previous - extent).abs() > 0.01;
-    if (!_estimated[index] && !changed) return false;
-    if (!_estimated[index] && previous > 0) {
-      _measuredTotal -= previous;
-      _measuredCount--;
-    }
-    _estimated[index] = false;
-    if (extent > 0) {
-      _measuredTotal += extent;
-      _measuredCount++;
-    }
-    _extents[index] = extent;
-    return changed;
-  }
-
-  void _appendOffsets(double extent) {
+  _MasonryPlacement _appendPlacement(double extent) {
     final col = _shortestColumn();
-    final double offset;
-    if (extent <= 0.0) {
-      offset = _laneEndOffsets[col];
-    } else {
-      offset = _laneHasVisible[col]
-          ? _laneEndOffsets[col] + _mainAxisSpacing
-          : 0.0;
+    final offset = extent > 0.0 && _laneHasVisible[col]
+        ? _laneEndOffsets[col] + _mainAxisSpacing
+        : _laneEndOffsets[col];
+    if (extent > 0.0) {
       _laneEndOffsets[col] = offset + extent;
       _laneHasVisible[col] = true;
     }
-    _columns.add(col);
-    _offsets.add(offset);
-    final trailing = offset + extent;
-    _prefixMaxTrailing.add(
-      _prefixMaxTrailing.isEmpty
-          ? trailing
-          : math.max(_prefixMaxTrailing.last, trailing),
+    final placement = _MasonryPlacement(
+      start: _placedCount++,
+      column: col,
+      offset: offset,
+      extent: extent,
+      precedingTrailing: _maxTrailing,
     );
-    if (_offsets.length % _checkpointStride == 0) {
-      _checkpoints.add((
-        ends: List.of(_laneEndOffsets),
-        visible: List.of(_laneHasVisible),
-      ));
+    _placements.add(placement);
+    if (_placements.length % 64 == 0) {
+      placement.lanes = (List.of(_laneEndOffsets), List.of(_laneHasVisible));
     }
+    _maxTrailing = math.max(_maxTrailing, offset + extent);
+    return placement;
   }
 
-  void _rebuildPlacements(int cols, [int dirtyIndex = 0]) {
-    final checkpointCount = dirtyIndex ~/ _checkpointStride;
-    final start = checkpointCount * _checkpointStride;
-    _columns.length = start;
-    _offsets.length = start;
-    _prefixMaxTrailing.length = start;
-    _checkpoints.length = checkpointCount;
-    if (checkpointCount == 0) {
-      _laneEndOffsets = List<double>.filled(cols, 0.0);
-      _laneHasVisible = List<bool>.filled(cols, false);
-    } else {
-      final checkpoint = _checkpoints.last;
-      _laneEndOffsets = List.of(checkpoint.ends);
-      _laneHasVisible = List.of(checkpoint.visible);
+  void _extendEstimates(double extent, double offset, int childLimit) {
+    while (_placedCount < childLimit &&
+        _laneHasVisible.contains(false) &&
+        _nextPlacementOffset() <= offset) {
+      _appendPlacement(extent);
     }
-    for (var i = start; i < _extents.length; i++) {
-      _appendOffsets(_extents[i]);
-    }
+    if (_placedCount == childLimit || _nextPlacementOffset() > offset) return;
+    final run = _EstimatedMasonryRun(
+      start: _placedCount,
+      extent: extent,
+      spacing: _mainAxisSpacing,
+      laneEnds: _laneEndOffsets,
+      precedingTrailing: _maxTrailing,
+      offsetLimit: offset,
+      childLimit: childLimit,
+    );
+    _placements.add(run);
+    _placedCount = run.end;
+    run.restoreLaneEnds(_laneEndOffsets);
+    _maxTrailing = run.trailingAt(run.end - 1);
   }
 
-  int _firstIndexReaching(double scrollOffset) {
+  int _runIndexFor(int index) {
     var low = 0;
-    var high = _prefixMaxTrailing.length;
+    var high = _placements.length - 1;
     while (low < high) {
-      final mid = (low + high) ~/ 2;
-      if (_prefixMaxTrailing[mid] < scrollOffset) {
-        low = mid + 1;
+      final middle = (low + high) ~/ 2;
+      if (_placements[middle].end <= index) {
+        low = middle + 1;
       } else {
-        high = mid;
+        high = middle;
       }
     }
     return low;
   }
 
-  void _applyParentData(
+  ({int column, double offset}) _placementAt(int index) =>
+      _placements[_runIndexFor(index)].at(index);
+
+  double _trailingAt(int index) =>
+      _placements[_runIndexFor(index)].trailingAt(index);
+
+  void _discardPlacementsFrom(int index) {
+    if (index == 0) {
+      _clearCache(_crossAxisCount);
+      return;
+    }
+    final lastRunIndex = _runIndexFor(index - 1);
+    final last = _placements[lastRunIndex];
+    if (last is _EstimatedMasonryRun) last.end = index;
+    _placements.length = lastRunIndex + 1;
+    _placedCount = index;
+    _maxTrailing = last.trailingAt(index - 1);
+    _laneEndOffsets.fillRange(0, _crossAxisCount, 0);
+    _laneHasVisible.fillRange(0, _crossAxisCount, false);
+    for (var i = lastRunIndex; i >= 0; i--) {
+      final placement = _placements[i];
+      if (placement is _EstimatedMasonryRun) {
+        placement.restoreLaneEnds(_laneEndOffsets, _laneHasVisible);
+        break;
+      }
+      if (placement.lanes case (final offsets, final visible)) {
+        for (var col = 0; col < _crossAxisCount; col++) {
+          if (_laneHasVisible[col]) continue;
+          _laneEndOffsets[col] = offsets[col];
+          _laneHasVisible[col] = visible[col];
+        }
+        break;
+      }
+      if (placement.extent > 0 && !_laneHasVisible[placement.column]) {
+        _laneEndOffsets[placement.column] = placement.offset + placement.extent;
+        _laneHasVisible[placement.column] = true;
+        if (!_laneHasVisible.contains(false)) break;
+      }
+    }
+  }
+
+  int _firstIndexReaching(double scrollOffset) {
+    if (_placements.isEmpty || _maxTrailing < scrollOffset) return _placedCount;
+    var low = 0;
+    var high = _placements.length - 1;
+    while (low < high) {
+      final middle = (low + high) ~/ 2;
+      final placement = _placements[middle];
+      if (placement.trailingAt(placement.end - 1) < scrollOffset) {
+        low = middle + 1;
+      } else {
+        high = middle;
+      }
+    }
+    return _placements[low].firstReaching(scrollOffset);
+  }
+
+  int _layoutChildPlacement(
     RenderBox child,
-    int index,
+    int runIndex,
     double childCrossAxisExtent,
     SliverConstraints constraints,
   ) {
+    final index = indexOf(child);
+    final extent = paintExtentOf(child);
+    final _MasonryPlacement placement;
+    if (index < _placedCount) {
+      while (_placements[runIndex].end <= index) {
+        runIndex++;
+      }
+      final cached = _placements[runIndex];
+      if ((cached.extent - extent).abs() <= 0.01) {
+        placement = cached;
+      } else {
+        // Changing a height can move subsequent cards between columns.
+        _discardPlacementsFrom(index);
+        placement = _appendPlacement(extent);
+        runIndex = _placements.length - 1;
+      }
+    } else {
+      placement = _appendPlacement(extent);
+      runIndex = _placements.length - 1;
+    }
+    final (column: col, :offset) = placement.at(index);
     final parentData = child.parentData! as SliverMasonryGridParentData;
-    final col = _columns[index];
     parentData
       ..column = col
-      ..layoutOffset = _offsets[index]
+      ..layoutOffset = offset
       ..crossAxisOffset = _crossAxisOffsetForColumn(
         col,
         childCrossAxisExtent,
         constraints,
       );
+    return runIndex;
   }
 
   @override
@@ -416,34 +451,19 @@ class RenderSliverMasonryGrid extends RenderSliverMultiBoxAdaptor {
     final BoxConstraints childConstraints = constraints.asBoxConstraints(
       crossAxisExtent: childCrossAxisExtent,
     );
+    if (childCrossAxisExtent != _lastLayoutWidth) {
+      _lastLayoutWidth = childCrossAxisExtent;
+      // Keep the cached prefix as an anchor across width changes. Estimates
+      // beyond it must use the new width, and live cards are measured below.
+      _visibleExtentEstimate = null;
+    }
 
-    final bool widthChanged =
-        _lastChildCrossAxisExtent == null ||
-        (_lastChildCrossAxisExtent! - childCrossAxisExtent).abs() > 0.01;
     final bool colsChanged = _laneEndOffsets.length != cols;
-    if (_cacheInvalidated ||
-        colsChanged ||
-        _lastChildCrossAxisExtent == null ||
-        _lastChildCrossAxisExtent! <= 0 ||
-        _extents.isEmpty) {
-      if (_cacheInvalidated || widthChanged || colsChanged) {
-        _lastChildCrossAxisExtent = childCrossAxisExtent;
-        _clearCache(cols);
-        if (childCount > 0 && _estimatedItemExtent == null) {
-          collectGarbage(childCount, 0);
-        }
+    if (_cacheInvalidated || colsChanged) {
+      _clearCache(cols);
+      if (childCount > 0 && _estimatedItemExtent == null) {
+        collectGarbage(childCount, 0);
       }
-    } else if (widthChanged) {
-      // Preserve mounted children and proportional height estimates across
-      // same-column width changes (e.g., sidebar/split-pane animation or window
-      // resize) so the sliver does not unmount and rebuild from index 0 per frame.
-      final ratio = childCrossAxisExtent / _lastChildCrossAxisExtent!;
-      _lastChildCrossAxisExtent = childCrossAxisExtent;
-      for (var i = 0; i < _extents.length; i++) {
-        _extents[i] = _extents[i] * ratio;
-      }
-      _measuredTotal *= ratio;
-      _rebuildPlacements(cols);
     }
 
     final int totalChildCount = childManager.childCount;
@@ -454,17 +474,7 @@ class RenderSliverMasonryGrid extends RenderSliverMultiBoxAdaptor {
       childManager.didFinishLayout();
       return;
     }
-    if (_extents.length > totalChildCount) {
-      for (var i = totalChildCount; i < _extents.length; i++) {
-        if (!_estimated[i] && _extents[i] > 0) {
-          _measuredTotal -= _extents[i];
-          _measuredCount--;
-        }
-      }
-      _extents.length = totalChildCount;
-      _estimated.length = totalChildCount;
-      _rebuildPlacements(cols, totalChildCount);
-    }
+    if (_placedCount > totalChildCount) _discardPlacementsFrom(totalChildCount);
 
     // Nearby scrolls keep the exact sequential geometry. A distant jump only
     // extends the position index, so intervening cards incur no widget work.
@@ -475,79 +485,68 @@ class RenderSliverMasonryGrid extends RenderSliverMultiBoxAdaptor {
         estimate > 0 &&
         scrollOffset - _nextPlacementOffset() >
             constraints.viewportMainAxisExtent) {
-      while (_extents.length < totalChildCount &&
-          _nextPlacementOffset() <= scrollOffset) {
-        _appendPlacement(estimate, estimated: true);
-      }
+      _extendEstimates(estimate, scrollOffset, totalChildCount);
     }
 
     // Reuse children if they still cover the indexed destination, including
     // after recalculating positions for a new layout key.
     if (firstChild != null) {
       final firstIndex = indexOf(firstChild!);
-      if (firstIndex >= totalChildCount || firstIndex > _extents.length) {
+      final lastIndex = indexOf(lastChild!);
+      // Keyed children can move to nonconsecutive indices after a delegate
+      // rebuild. Placements must be measured in index order without gaps.
+      if (lastIndex >= totalChildCount ||
+          lastIndex - firstIndex + 1 != childCount ||
+          firstIndex > _placedCount) {
         collectGarbage(childCount, 0);
-      } else if (firstIndex < _extents.length) {
-        final lastIndex = indexOf(lastChild!);
-        final beforeLiveRange = _offsets[firstIndex] > targetEndScrollOffset;
+      } else if (firstIndex < _placedCount) {
+        final beforeLiveRange =
+            _placementAt(firstIndex).offset > targetEndScrollOffset;
         final afterLiveRange =
-            lastIndex < _prefixMaxTrailing.length &&
-            _prefixMaxTrailing[lastIndex] < scrollOffset &&
-            _firstIndexReaching(scrollOffset) < _extents.length;
+            lastIndex < _placedCount &&
+            _trailingAt(lastIndex) < scrollOffset &&
+            _firstIndexReaching(scrollOffset) < _placedCount;
         if (beforeLiveRange || afterLiveRange) {
           collectGarbage(childCount, 0);
         }
       }
     }
 
-    bool firstAlreadyLaidOut = false;
-    int? dirtyIndex;
-
     if (firstChild == null) {
       var initialIndex = 0;
-      if (_prefixMaxTrailing.isNotEmpty && scrollOffset > 0.0) {
+      if (_placedCount > 0 && scrollOffset > 0.0) {
         initialIndex = _firstIndexReaching(scrollOffset);
         if (initialIndex >= totalChildCount) {
           initialIndex = totalChildCount - 1;
         }
       }
-      final double initialOffset = initialIndex < _offsets.length
-          ? _offsets[initialIndex]
-          : 0.0;
+      final initialOffset = initialIndex < _placedCount
+          ? _placementAt(initialIndex).offset
+          : _nextPlacementOffset();
       if (!addInitialChild(index: initialIndex, layoutOffset: initialOffset)) {
-        if (initialIndex > 0 && _extents.isNotEmpty) {
-          final fallbackIndex = _extents.length - 1;
+        if (initialIndex > 0 && _placedCount > 0) {
+          final fallbackIndex = _placedCount - 1;
           if (!addInitialChild(
             index: fallbackIndex,
-            layoutOffset: _offsets[fallbackIndex],
+            layoutOffset: _placementAt(fallbackIndex).offset,
           )) {
             geometry = SliverGeometry.zero;
             childManager.didFinishLayout();
             return;
           }
-          initialIndex = fallbackIndex;
         } else {
           geometry = SliverGeometry.zero;
           childManager.didFinishLayout();
           return;
         }
       }
-      firstChild!.layout(childConstraints, parentUsesSize: true);
-      firstAlreadyLaidOut = true;
-      final extent = paintExtentOf(firstChild!);
-      if (initialIndex == _extents.length) {
-        _appendPlacement(extent);
-      } else if (initialIndex < _extents.length &&
-          _measureExtent(initialIndex, extent)) {
-        dirtyIndex = initialIndex;
-      }
     }
 
-    // Prepend leading children when scrolling upward into cached items.
+    // The adaptor already lays out children inserted above the live window.
+    final firstExistingChild = firstChild;
     while (indexOf(firstChild!) > 0) {
       final prevIndex = indexOf(firstChild!) - 1;
-      if (prevIndex >= _prefixMaxTrailing.length ||
-          _prefixMaxTrailing[prevIndex] < scrollOffset) {
+      if (prevIndex >= _placedCount || _trailingAt(prevIndex) < scrollOffset) {
         break;
       }
       final RenderBox? leading = insertAndLayoutLeadingChild(
@@ -555,43 +554,31 @@ class RenderSliverMasonryGrid extends RenderSliverMultiBoxAdaptor {
         parentUsesSize: true,
       );
       if (leading == null) break;
-      if (_measureExtent(prevIndex, paintExtentOf(leading))) {
-        dirtyIndex = prevIndex;
-      }
     }
 
-    // Lay out all currently mounted children and detect dynamic height changes.
-    RenderBox? child = firstAlreadyLaidOut
-        ? childAfter(firstChild!)
-        : firstChild;
+    // The mounted children are contiguous. Start with one lookup, then walk
+    // their placement runs in index order while updating the render offsets.
+    final firstIndex = indexOf(firstChild!);
+    var runIndex = firstIndex < _placedCount ? _runIndexFor(firstIndex) : 0;
+    var needsLayout = false;
+    RenderBox? child = firstChild;
     while (child != null) {
-      child.layout(childConstraints, parentUsesSize: true);
-      final idx = indexOf(child);
-      final extent = paintExtentOf(child);
-      if (idx == _extents.length) {
-        _appendPlacement(extent);
-      } else if (idx < _extents.length && _measureExtent(idx, extent)) {
-        dirtyIndex ??= idx;
-      }
+      needsLayout |= identical(child, firstExistingChild);
+      if (needsLayout) child.layout(childConstraints, parentUsesSize: true);
+      runIndex = _layoutChildPlacement(
+        child,
+        runIndex,
+        childCrossAxisExtent,
+        constraints,
+      );
       child = childAfter(child);
-    }
-
-    if (dirtyIndex != null) {
-      _rebuildPlacements(cols, dirtyIndex);
-      dirtyIndex = null;
     }
 
     // Advance trailing children until every column reaches targetEndScrollOffset.
     bool reachedEnd = false;
-    while (true) {
-      if (!_needsMoreTrailing(indexOf(lastChild!), targetEndScrollOffset)) {
-        if (dirtyIndex == null) break;
-        _rebuildPlacements(cols, dirtyIndex);
-        dirtyIndex = null;
-        if (!_needsMoreTrailing(indexOf(lastChild!), targetEndScrollOffset)) {
-          break;
-        }
-      }
+    while (
+      _needsMoreTrailing(indexOf(lastChild!), runIndex, targetEndScrollOffset)
+    ) {
       final RenderBox? next = insertAndLayoutChild(
         childConstraints,
         after: lastChild,
@@ -601,30 +588,21 @@ class RenderSliverMasonryGrid extends RenderSliverMultiBoxAdaptor {
         reachedEnd = true;
         break;
       }
-      final idx = indexOf(next);
-      final extent = paintExtentOf(next);
-      if (idx == _extents.length) {
-        if (dirtyIndex != null) {
-          _rebuildPlacements(cols, dirtyIndex);
-          dirtyIndex = null;
-        }
-        _appendPlacement(extent);
-      } else if (idx < _extents.length && _measureExtent(idx, extent)) {
-        dirtyIndex ??= idx;
-      }
+      runIndex = _layoutChildPlacement(
+        next,
+        runIndex,
+        childCrossAxisExtent,
+        constraints,
+      );
 
       // Bound live children during large downward jumps (e.g. scrollbar drag).
       if (childCount > cols * 4 &&
-          _prefixMaxTrailing[indexOf(firstChild!)] < scrollOffset) {
-        if (dirtyIndex != null) {
-          _rebuildPlacements(cols, dirtyIndex);
-          dirtyIndex = null;
-        }
+          _trailingAt(indexOf(firstChild!)) < scrollOffset) {
         var leadingToDrop = 0;
         var scan = firstChild;
         while (scan != null && scan != lastChild) {
           final scanIndex = indexOf(scan);
-          if (_prefixMaxTrailing[scanIndex] < scrollOffset) {
+          if (_trailingAt(scanIndex) < scrollOffset) {
             leadingToDrop++;
             scan = childAfter(scan);
           } else {
@@ -636,23 +614,22 @@ class RenderSliverMasonryGrid extends RenderSliverMultiBoxAdaptor {
         }
       }
     }
-    if (dirtyIndex != null) {
-      _rebuildPlacements(cols, dirtyIndex);
-    }
 
-    // Apply exact positions to every mounted child.
+    // Sample the current width's live heights for the next cold jump.
+    var extentTotal = 0.0;
+    var extentCount = 0;
     for (
       var current = firstChild;
       current != null;
       current = childAfter(current)
     ) {
-      _applyParentData(
-        current,
-        indexOf(current),
-        childCrossAxisExtent,
-        constraints,
-      );
+      final extent = paintExtentOf(current);
+      if (extent > 0) {
+        extentTotal += extent;
+        extentCount++;
+      }
     }
+    if (extentCount > 0) _visibleExtentEstimate = extentTotal / extentCount;
 
     // Collect leading and trailing garbage while preserving contiguous indices.
     var leadingGarbage = 0;
@@ -661,7 +638,7 @@ class RenderSliverMasonryGrid extends RenderSliverMultiBoxAdaptor {
       current != null && current != lastChild;
       current = childAfter(current)
     ) {
-      if (_prefixMaxTrailing[indexOf(current)] < scrollOffset) {
+      if (_trailingAt(indexOf(current)) < scrollOffset) {
         leadingGarbage++;
       } else {
         break;
@@ -674,7 +651,7 @@ class RenderSliverMasonryGrid extends RenderSliverMultiBoxAdaptor {
       current != null && childCount - leadingGarbage - trailingGarbage > 1;
       current = childBefore(current)
     ) {
-      if (_offsets[indexOf(current)] > targetEndScrollOffset) {
+      if (childScrollOffset(current)! > targetEndScrollOffset) {
         trailingGarbage++;
       } else {
         break;
@@ -683,16 +660,15 @@ class RenderSliverMasonryGrid extends RenderSliverMultiBoxAdaptor {
 
     collectGarbage(leadingGarbage, trailingGarbage);
 
-    // Re-apply parent data if any leading items remain after GC (no-op when clean).
-    final double maxMeasuredScrollOffset = _maxLaneEndOffset();
-    final bool atEnd = reachedEnd || _extents.length >= totalChildCount;
+    final maxMeasuredScrollOffset = _maxTrailing;
+    final bool atEnd = reachedEnd || _placedCount >= totalChildCount;
     final double endScrollOffset;
     if (atEnd) {
       endScrollOffset = maxMeasuredScrollOffset;
-    } else if (_extents.isNotEmpty) {
+    } else if (_placedCount > 0) {
       endScrollOffset = math.max(
         maxMeasuredScrollOffset,
-        maxMeasuredScrollOffset * (totalChildCount / _extents.length),
+        maxMeasuredScrollOffset * (totalChildCount / _placedCount),
       );
     } else {
       endScrollOffset = maxMeasuredScrollOffset;
@@ -723,5 +699,138 @@ class RenderSliverMasonryGrid extends RenderSliverMultiBoxAdaptor {
           constraints.scrollOffset > 0.0,
     );
     childManager.didFinishLayout();
+  }
+}
+
+class _MasonryPlacement {
+  _MasonryPlacement({
+    required this.start,
+    required this.column,
+    required this.offset,
+    required this.extent,
+    required this.precedingTrailing,
+  }) : end = start + 1;
+
+  final int start;
+  int end;
+  final int column;
+  final double offset;
+  final double extent;
+  final double precedingTrailing;
+  (List<double>, List<bool>)? lanes;
+
+  ({int column, double offset}) at(int index) =>
+      (column: column, offset: offset);
+
+  double trailingAt(int index) =>
+      math.max(precedingTrailing, at(index).offset + extent);
+
+  int firstReaching(double scrollOffset) => start;
+}
+
+/// A cold gap is a merge of the columns' equally spaced placement sequences.
+/// Order by cycle and then phase to seek any item without visiting the gap.
+class _EstimatedMasonryRun extends _MasonryPlacement {
+  _EstimatedMasonryRun({
+    required super.start,
+    required super.extent,
+    required this.spacing,
+    required List<double> laneEnds,
+    required super.precedingTrailing,
+    required double offsetLimit,
+    required int childLimit,
+  }) : stride = extent + spacing,
+       super(column: 0, offset: 0) {
+    final origin = laneEnds.reduce(math.min);
+    var count = 0;
+    for (var col = 0; col < laneEnds.length; col++) {
+      final firstEnd = laneEnds[col];
+      final delta = firstEnd - origin;
+      final cycle = (delta / stride).floor();
+      _lanes.add((
+        column: col,
+        firstEnd: firstEnd,
+        cycle: cycle,
+        phase: delta - cycle * stride,
+      ));
+      final available = offsetLimit - (firstEnd + spacing);
+      if (available >= 0) count += (available / stride).floor() + 1;
+    }
+    _lanes.sort((a, b) {
+      final byPhase = a.phase.compareTo(b.phase);
+      return byPhase == 0 ? a.column.compareTo(b.column) : byPhase;
+    });
+    end = math.min(childLimit, start + count);
+  }
+
+  final double spacing;
+  final double stride;
+  final _lanes = <({int column, double firstEnd, int cycle, double phase})>[];
+
+  (int cycle, int laneIndex) _locate(int index) {
+    final rank = index - start;
+    var low = 0;
+    var high = rank + 1;
+    while (low + 1 < high) {
+      final cycle = (low + high) ~/ 2;
+      final before = _placementsBefore(cycle);
+      if (before <= rank) {
+        low = cycle;
+      } else {
+        high = cycle;
+      }
+    }
+    var inCycle = rank - _placementsBefore(low);
+    for (var lane = 0; lane < _lanes.length; lane++) {
+      if (_lanes[lane].cycle <= low && inCycle-- == 0) return (low, lane);
+    }
+    throw StateError('Estimated masonry index out of bounds: $index');
+  }
+
+  int _placementsBefore(int cycle) {
+    var count = 0;
+    for (final lane in _lanes) {
+      count += math.max(0, cycle - lane.cycle);
+    }
+    return count;
+  }
+
+  @override
+  ({int column, double offset}) at(int index) {
+    final (cycle, laneIndex) = _locate(index);
+    final lane = _lanes[laneIndex];
+    return (
+      column: lane.column,
+      offset: lane.firstEnd + (cycle - lane.cycle) * stride + spacing,
+    );
+  }
+
+  @override
+  int firstReaching(double scrollOffset) {
+    if (scrollOffset <= precedingTrailing) return start;
+    var count = 0;
+    for (final lane in _lanes) {
+      final before = (scrollOffset - (lane.firstEnd + stride)) / stride;
+      if (before > 0) count += before.ceil();
+    }
+    final index = math.min(start + count, end - 1);
+    // The arithmetic and offsets may round differently at a row boundary.
+    if (index > start && trailingAt(index - 1) >= scrollOffset) return index - 1;
+    if (index < end - 1 && trailingAt(index) < scrollOffset) return index + 1;
+    return index;
+  }
+
+  void restoreLaneEnds(List<double> offsets, [List<bool>? filled]) {
+    final (cycle, lastLaneIndex) = _locate(end - 1);
+    for (var index = 0; index < _lanes.length; index++) {
+      final lane = _lanes[index];
+      if (filled?[lane.column] == true) continue;
+      final count = math.max(
+        0,
+        cycle - lane.cycle + (index <= lastLaneIndex ? 1 : 0),
+      );
+      offsets[lane.column] = lane.firstEnd + count * stride;
+      filled?[lane.column] = true;
+    }
   }
 }

@@ -13,6 +13,8 @@ import '../../../app/presentation/app_settings_group_card.dart';
 import '../../../app/state/app_runtime_providers.dart';
 import '../../../app/state/listening_activity_provider.dart';
 import '../../../app/state/subtitle_settings_provider.dart';
+import '../../../app/theme/app_styles.dart' show appFloatingSurfaceColor;
+import '../../../app/theme/theme_provider.dart' show appReadableOnColor;
 import '../../../core/logging/app_log_service.dart';
 import '../application/data_backup_service.dart';
 import '../application/data_support_file_service.dart';
@@ -523,6 +525,10 @@ class _BackupImportConfirmDialogState
     final isSamePlatform = widget.inspection.isSamePlatform;
     final isMerge = _mode == _BackupImportMode.mergeSync;
     final accountName = widget.inspection.accountName;
+    final hintBackground = Color.alphaBlend(
+      cs.secondaryContainer.withValues(alpha: 0.55),
+      appFloatingSurfaceColor(cs),
+    );
 
     return AppDialog(
       title: i18n.tr('restore_backup'),
@@ -577,13 +583,13 @@ class _BackupImportConfirmDialogState
                 Container(
                   padding: const EdgeInsets.all(10),
                   decoration: BoxDecoration(
-                    color: cs.secondaryContainer.withValues(alpha: 0.55),
+                    color: hintBackground,
                     borderRadius: BorderRadius.circular(10),
                   ),
                   child: Text(
                     i18n.tr('backup_import_cross_platform_hint'),
                     style: theme.textTheme.bodySmall?.copyWith(
-                      color: cs.onSecondaryContainer,
+                      color: appReadableOnColor(hintBackground),
                     ),
                   ),
                 ),

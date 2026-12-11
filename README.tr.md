@@ -37,15 +37,30 @@ Resmi sürümler yalnızca GitHub Releases üzerinden dağıtılır. Uygulama ma
 
 ## Ekran görüntüleri
 
+### Mobil (Android)
+
 <table>
   <tr>
-    <td colspan="2" align="center" valign="top"><strong>Yerel ses kitaplığı</strong><br><img src="docs/screenshots/local-library.jpg" alt="Yerel ses kitaplığı" width="260"></td>
-    <td colspan="2" align="center" valign="top"><strong>Eser ayrıntıları</strong><br><img src="docs/screenshots/work-details.jpg" alt="Eser ayrıntıları" width="260"></td>
-    <td colspan="2" align="center" valign="top"><strong>Çalma listeleri</strong><br><img src="docs/screenshots/playlists.jpg" alt="Çalma listeleri" width="260"></td>
+    <td align="center" valign="top"><strong>Yerel ses kitaplığı (liste görünümü)</strong><br><img src="docs/screenshots/android-local-library-list.png" alt="Yerel ses kitaplığı (liste görünümü)" width="195"></td>
+    <td align="center" valign="top"><strong>Yerel ses kitaplığı (ızgara görünümü)</strong><br><img src="docs/screenshots/android-local-library-grid.png" alt="Yerel ses kitaplığı (ızgara görünümü)" width="195"></td>
+    <td align="center" valign="top"><strong>Eser ayrıntıları</strong><br><img src="docs/screenshots/android-work-details.png" alt="Eser ayrıntıları" width="195"></td>
+    <td align="center" valign="top"><strong>Çalma listesi</strong><br><img src="docs/screenshots/android-playlist.png" alt="Çalma listesi" width="195"></td>
   </tr>
   <tr>
-    <td colspan="2" align="center" valign="top"><strong>Oynatma ayrıntıları (dikey)</strong><br><img src="docs/screenshots/playback-details.jpg" alt="Dikey yönde oynatma ayrıntıları" width="260"></td>
-    <td colspan="4" align="center" valign="top"><strong>Oynatma ayrıntıları (yatay)</strong><br><img src="docs/screenshots/playback-landscape.jpg" alt="Yatay yönde oynatma ayrıntıları" width="540"></td>
+    <td colspan="4" align="center" valign="top"><strong>Oynatma ayrıntıları (yatay)</strong><br><img src="docs/screenshots/android-playback-landscape.png" alt="Oynatma ayrıntıları (yatay)" width="780"></td>
+  </tr>
+</table>
+
+### Masaüstü (Windows)
+
+<table>
+  <tr>
+    <td align="center" valign="top"><strong>Yerel ses kitaplığı (liste görünümü) ve eser ayrıntıları</strong><br><img src="docs/screenshots/windows-local-library-list.png" alt="Yerel ses kitaplığı (liste görünümü) ve eser ayrıntıları" width="390"></td>
+    <td align="center" valign="top"><strong>Yerel ses kitaplığı (ızgara görünümü) ve eser ayrıntıları</strong><br><img src="docs/screenshots/windows-local-library-grid.png" alt="Yerel ses kitaplığı (ızgara görünümü) ve eser ayrıntıları" width="390"></td>
+  </tr>
+  <tr>
+    <td align="center" valign="top"><strong>Çalma listesi ve eser ayrıntıları</strong><br><img src="docs/screenshots/windows-playlist.png" alt="Çalma listesi ve eser ayrıntıları" width="390"></td>
+    <td align="center" valign="top"><strong>Oynatma ayrıntıları</strong><br><img src="docs/screenshots/windows-playback-details.png" alt="Oynatma ayrıntıları" width="390"></td>
   </tr>
 </table>
 

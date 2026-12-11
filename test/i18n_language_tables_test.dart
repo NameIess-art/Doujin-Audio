@@ -9,8 +9,8 @@ void main() {
     () {
       final tables = {
         '在线作品库': appLanguageZh,
-        'Online Audio Library': appLanguageEn,
-        'オンライン音声ライブラリ': appLanguageJa,
+        'Online Library': appLanguageEn,
+        'オンラインライブラリ': appLanguageJa,
       };
       for (final entry in tables.entries) {
         for (final key in [

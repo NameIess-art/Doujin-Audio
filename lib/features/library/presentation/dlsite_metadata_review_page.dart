@@ -163,7 +163,7 @@ class _DlsiteMetadataReviewPageState
   Object? _lastHeaderLayoutKey;
   final _titleController = TextEditingController();
   final _folderNameController = TextEditingController();
-  final _rjCodeController = TextEditingController();
+  final _rjDigitsController = TextEditingController();
   final _circleController = TextEditingController();
   final _voiceActorsController = TextEditingController();
   final _tagsController = TextEditingController();
@@ -191,7 +191,7 @@ class _DlsiteMetadataReviewPageState
 
   List<TextEditingController> get _fields => [
     _folderNameController,
-    _rjCodeController,
+    _rjDigitsController,
     _titleController,
     _circleController,
     _voiceActorsController,
@@ -313,7 +313,7 @@ class _DlsiteMetadataReviewPageState
     _scrollController.dispose();
     _titleController.dispose();
     _folderNameController.dispose();
-    _rjCodeController.dispose();
+    _rjDigitsController.dispose();
     _circleController.dispose();
     _voiceActorsController.dispose();
     _tagsController.dispose();
@@ -515,7 +515,7 @@ class _DlsiteMetadataReviewPageState
 
   void _populateFields(DlsiteMetadata metadata) {
     _updatingFields = true;
-    _rjCodeController.text = metadata.rjCode;
+    _rjDigitsController.text = AudioDetail.rjCodeDigits(metadata.rjCode) ?? '';
     _titleController.text = metadata.workTitle;
     _circleController.text = metadata.circleName;
     _voiceActorsController.text = metadata.voiceActors.join('\uFF0C');
@@ -528,6 +528,17 @@ class _DlsiteMetadataReviewPageState
         : formatDurationHms(metadata.duration!);
     _ratingController.text = formatLibraryLikeRating(metadata.rating);
     _updatingFields = false;
+  }
+
+  String get _draftRjCode {
+    final digits = _rjDigitsController.text;
+    if (digits.isNotEmpty) return 'RJ$digits';
+    final savedCode = _metadata?.rjCode.trim().toUpperCase() ?? '';
+    // Preserve older values the numeric field cannot represent on unrelated edits.
+    if (savedCode != 'RJ' && AudioDetail.rjCodeDigits(savedCode) == null) {
+      return savedCode;
+    }
+    return '';
   }
 
   Future<void> _apply() async {
@@ -571,9 +582,7 @@ class _DlsiteMetadataReviewPageState
       return;
     }
     final edited = metadata.copyWith(
-      rjCode: widget.editing
-          ? _rjCodeController.text.trim().toUpperCase()
-          : metadata.rjCode,
+      rjCode: widget.editing ? _draftRjCode : metadata.rjCode,
       workTitle: _titleController.text.trim(),
       circleName: _circleController.text.trim(),
       voiceActors: AudioDetail.normalizeList(
@@ -784,7 +793,7 @@ class _DlsiteMetadataReviewPageState
   Future<void> _fetchInfoFromEditor() async {
     if (!widget.editing || _saving || _loading) return;
     final detail = _editingDetail ?? widget.detail;
-    final draftRj = _rjCodeController.text.trim();
+    final draftRj = _draftRjCode;
     final draftTitle = _titleController.text.trim();
     final draftFolder = _folderNameController.text.trim();
     var query = ref
@@ -1243,7 +1252,7 @@ class _DlsiteMetadataReviewPageState
                                   editingDetail.target.isLibraryRootFolder,
                               metadata: metadata,
                               folderNameController: _folderNameController,
-                              rjCodeController: _rjCodeController,
+                              rjDigitsController: _rjDigitsController,
                               titleController: _titleController,
                               circleController: _circleController,
                               voiceActorsController: _voiceActorsController,

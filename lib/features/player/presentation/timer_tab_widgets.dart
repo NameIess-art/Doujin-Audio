@@ -28,10 +28,15 @@ class _ModeSelector extends ConsumerWidget {
       final selected = value == mode;
       final tokens = AppDesignTokens.of(context);
       final restColor = selected
-          ? cs.primaryContainer.withValues(alpha: 0.6)
+          ? Color.alphaBlend(
+              cs.primaryContainer.withValues(alpha: 0.6),
+              compact ? appFloatingSurfaceColor(cs) : cs.surfaceContainerLow,
+            )
           : cs.surfaceContainerLow;
       final radius = BorderRadius.circular(tokens.radiusCard);
-      final titleColor = selected ? cs.onPrimaryContainer : cs.onSurface;
+      final titleColor = selected
+          ? appReadableOnColor(restColor)
+          : cs.onSurface;
       final iconBoxColor = selected
           ? cs.primary
           : cs.primary.withValues(alpha: 0.12);
@@ -89,7 +94,7 @@ class _ModeSelector extends ConsumerWidget {
                             style: TextStyle(
                               fontSize: compact ? 10 : 11,
                               color: selected
-                                  ? cs.onPrimaryContainer
+                                  ? titleColor
                                   : cs.onSurfaceVariant,
                             ),
                           ),

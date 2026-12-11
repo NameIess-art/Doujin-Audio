@@ -440,7 +440,7 @@ void main() {
       find.byKey(const ValueKey<String>('error_export_diagnostics_status')),
       findsOneWidget,
     );
-    expect(find.text('Failed to export diagnostics report'), findsOneWidget);
+    expect(find.text('Diagnostics export failed'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 
@@ -478,7 +478,7 @@ void main() {
       await tester.pump();
 
       expect(exportAttempts, 1);
-      expect(find.text('Diagnostics report exported'), findsOneWidget);
+      expect(find.text('Diagnostics exported'), findsOneWidget);
       expect(tester.takeException(), isNull);
     },
     variant: kWindowsPlatform,

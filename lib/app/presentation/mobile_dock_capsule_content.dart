@@ -214,6 +214,10 @@ class MobileDockCapsuleContentState extends State<MobileDockCapsuleContent>
     super.didUpdateWidget(oldWidget);
     final hasPlayback = widget.overlaySessions.isNotEmpty;
     final hadPlayback = oldWidget.overlaySessions.isNotEmpty;
+    // The routed card can start returning before the next frame. Lay out its
+    // hidden landing card in place so the route never measures an entrance pose.
+    final addedWhileHidden =
+        hasPlayback && !hadPlayback && widget.isPlaybackHidden;
 
     final wasRaised =
         _cachedSessions.isNotEmpty && oldWidget.isPlaybackRaised;
@@ -226,7 +230,7 @@ class MobileDockCapsuleContentState extends State<MobileDockCapsuleContent>
 
     if (hasPlayback != hadPlayback) {
       _appearancePreparation = null;
-      if (disableAnimations) {
+      if (disableAnimations || addedWhileHidden) {
         _appearanceController.value = hasPlayback ? 1.0 : 0.0;
         if (!hasPlayback) {
           _cachedSessions = const [];
@@ -262,7 +266,7 @@ class MobileDockCapsuleContentState extends State<MobileDockCapsuleContent>
     final isExpanded = hasPlayback && widget.isPlaybackExpanded;
     final wasExpanded = hadPlayback && oldWidget.isPlaybackExpanded;
     if (isExpanded != wasExpanded) {
-      if (disableAnimations) {
+      if (disableAnimations || addedWhileHidden) {
         _expandController.value = isExpanded ? 1.0 : 0.0;
       } else {
         if (isExpanded) {

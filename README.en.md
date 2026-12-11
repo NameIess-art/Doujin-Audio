@@ -37,15 +37,30 @@ Official releases are distributed only through GitHub Releases. App-store AAB pa
 
 ## Screenshots
 
+### Mobile (Android)
+
 <table>
   <tr>
-    <td colspan="2" align="center" valign="top"><strong>Local audio library</strong><br><img src="docs/screenshots/local-library.jpg" alt="Local audio library" width="260"></td>
-    <td colspan="2" align="center" valign="top"><strong>Work details</strong><br><img src="docs/screenshots/work-details.jpg" alt="Work details" width="260"></td>
-    <td colspan="2" align="center" valign="top"><strong>Playlists</strong><br><img src="docs/screenshots/playlists.jpg" alt="Playlists" width="260"></td>
+    <td align="center" valign="top"><strong>Local audio library (list view)</strong><br><img src="docs/screenshots/android-local-library-list.png" alt="Local audio library (list view)" width="195"></td>
+    <td align="center" valign="top"><strong>Local audio library (grid view)</strong><br><img src="docs/screenshots/android-local-library-grid.png" alt="Local audio library (grid view)" width="195"></td>
+    <td align="center" valign="top"><strong>Work details</strong><br><img src="docs/screenshots/android-work-details.png" alt="Work details" width="195"></td>
+    <td align="center" valign="top"><strong>Playlist</strong><br><img src="docs/screenshots/android-playlist.png" alt="Playlist" width="195"></td>
   </tr>
   <tr>
-    <td colspan="2" align="center" valign="top"><strong>Playback details (portrait)</strong><br><img src="docs/screenshots/playback-details.jpg" alt="Playback details in portrait orientation" width="260"></td>
-    <td colspan="4" align="center" valign="top"><strong>Playback details (landscape)</strong><br><img src="docs/screenshots/playback-landscape.jpg" alt="Playback details in landscape orientation" width="540"></td>
+    <td colspan="4" align="center" valign="top"><strong>Playback details (landscape)</strong><br><img src="docs/screenshots/android-playback-landscape.png" alt="Playback details (landscape)" width="780"></td>
+  </tr>
+</table>
+
+### Desktop (Windows)
+
+<table>
+  <tr>
+    <td align="center" valign="top"><strong>Local audio library (list view) and work details</strong><br><img src="docs/screenshots/windows-local-library-list.png" alt="Local audio library (list view) and work details" width="390"></td>
+    <td align="center" valign="top"><strong>Local audio library (grid view) and work details</strong><br><img src="docs/screenshots/windows-local-library-grid.png" alt="Local audio library (grid view) and work details" width="390"></td>
+  </tr>
+  <tr>
+    <td align="center" valign="top"><strong>Playlist and work details</strong><br><img src="docs/screenshots/windows-playlist.png" alt="Playlist and work details" width="390"></td>
+    <td align="center" valign="top"><strong>Playback details</strong><br><img src="docs/screenshots/windows-playback-details.png" alt="Playback details" width="390"></td>
   </tr>
 </table>
 

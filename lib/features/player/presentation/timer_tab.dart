@@ -14,6 +14,7 @@ import '../../../app/localization/app_language_provider.dart';
 import '../../../app/state/app_runtime_providers.dart';
 import '../../../app/theme/app_design_tokens.dart';
 import '../../../app/theme/app_styles.dart';
+import '../../../app/theme/theme_provider.dart' show appReadableOnColor;
 import '../application/audio_state_services.dart' show TimerStateSliceData;
 import '../application/timer_facade.dart';
 import '../domain/playback_mode.dart';

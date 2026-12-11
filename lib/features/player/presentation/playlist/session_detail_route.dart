@@ -140,11 +140,13 @@ class SessionDetailRoute extends AppPreparedPageRoute<void> {
   final _closePreparation = Object();
   Completer<void>? _portraitReady;
   Future<void>? _exitPreparation;
+  Future<void>? _returnFrame;
   bool _portraitRestoreTimedOut = false;
   bool _popPending = false;
 
-  ui.Image? coverPreviewFor(String trackPath) =>
-      _sourceTrackPath == trackPath ? (_detailHighResImage ?? _sourceImage) : null;
+  ui.Image? coverPreviewFor(String trackPath) => _sourceTrackPath == trackPath
+      ? (_detailHighResImage ?? _sourceImage)
+      : null;
 
   bool hasHighResCoverPreview(String trackPath) =>
       _sourceTrackPath == trackPath && _detailHighResImage != null;
@@ -286,7 +288,11 @@ class SessionDetailRoute extends AppPreparedPageRoute<void> {
         _portraitRestoreTimedOut = requiresPortraitRestore;
       }
       if (isActive && !requiresPortraitRestore) {
-        await WidgetsBinding.instance.endOfFrame;
+        // Lay out the returning page in the same portrait frame that confirms
+        // the resize. The detail is still fully opaque within its own content.
+        await (_closing && isCurrent
+            ? (_returnFrame ??= _paintReturnPage())
+            : WidgetsBinding.instance.endOfFrame);
       }
     } finally {
       if (!ready.isCompleted) ready.complete();
@@ -303,6 +309,13 @@ class SessionDetailRoute extends AppPreparedPageRoute<void> {
         anim.value >= interactiveReadyThreshold;
   }
 
+  Future<void> _paintReturnPage() {
+    _playlist.requestCarouselSnap(sessionId, immediately: true);
+    if (_reducedMotion) return Future<void>.value();
+    _setRevealBehind(true);
+    return WidgetsBinding.instance.endOfFrame;
+  }
+
   Future<void> requestClose() async {
     if (_closing || !isCurrent || !_canRequestClose) {
       return;
@@ -315,21 +328,16 @@ class SessionDetailRoute extends AppPreparedPageRoute<void> {
       _clearFlight();
       await prepareForExit();
       if (!isCurrent) return;
-      _playlist.requestCarouselSnap(sessionId, immediately: true);
-      if (!_reducedMotion) {
-        // Paint the destination under the opaque detail before the first
-        // fade tick. Even a coverless exit can expose a cold list or dock.
-        _setRevealBehind(true);
-        await WidgetsBinding.instance.endOfFrame;
-        if (!isCurrent) return;
-        if (!requiresPortraitRestore) _prepareCoverExit();
-      }
+      await (_returnFrame ??= _paintReturnPage());
+      if (!isCurrent) return;
+      if (!_reducedMotion && !requiresPortraitRestore) _prepareCoverExit();
       final nav = navigator;
       if (nav != null) {
         popped = true;
         nav.pop();
       }
     } finally {
+      _returnFrame = null;
       if (!_disposed && (!popped || isCurrent)) {
         _clearFlight();
         _closing = false;

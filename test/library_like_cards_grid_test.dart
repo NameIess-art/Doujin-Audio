@@ -1,4 +1,3 @@
-import 'package:doujin_audio/app/localization/app_language_provider.dart';
 import 'package:doujin_audio/core/ui/visual_settings_providers.dart';
 import 'package:doujin_audio/core/widgets/duration_overlay.dart';
 import 'package:doujin_audio/core/widgets/library_like_cards.dart';
@@ -10,6 +9,7 @@ import 'package:doujin_audio/features/asmr/presentation/asmr_providers.dart';
 import 'package:doujin_audio/features/asmr/presentation/asmr_tab.dart';
 import 'package:doujin_audio/features/library/domain/library_node.dart';
 import 'package:doujin_audio/features/library/presentation/library_tree_list.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -368,61 +368,69 @@ void main() {
     await tester.pump(const Duration(milliseconds: 50));
   });
 
-  testWidgets('LibraryTreeList switches to SliverMasonryGrid in grid mode', (
+  testWidgets('local grid lays out imported works between mounted cards', (
     tester,
   ) async {
-    setTestViewport(tester, const Size(400, 800));
-
+    final width = defaultTargetPlatform == TargetPlatform.windows ? 730.0 : 400.0;
+    setTestViewport(tester, Size(width, 800));
     final fixture = AppRuntimeWidgetTestFixture();
     fixture.settings
       ..workLibraryDisplayMode = WorkLibraryDisplayMode.grid
       ..syncSlice(isInitialized: true);
     final scrollController = ScrollController();
+    final revision = ValueNotifier(1);
     addTearDown(scrollController.dispose);
+    addTearDown(revision.dispose);
     addTearDown(fixture.dispose);
 
-    final tree = <LibraryNode>[
-      FolderNode('Local Work 1', 'E:/Works/RJ111111'),
-      FolderNode('Local Work 2', 'E:/Works/RJ222222'),
-    ];
+    final first = FolderNode('First work', 'E:/Works/RJ111111');
+    final second = FolderNode('Second work', 'E:/Works/RJ222222');
+    final imported = FolderNode('Imported work', 'E:/Works/RJ333333');
 
     await tester.pumpWidget(
       fixture.build(
         Scaffold(
-          body: LibraryTreeList(
-            tree: tree,
-            structureRevision: 1,
-            selectedPaths: const <String>{},
-            isSelectionMode: false,
-            scrollController: scrollController,
-            i18n: AppLanguageProvider(),
-            topPadding: 0,
-            bottomPadding: 0,
-            cacheExtent: 200,
-            physics: null,
-            loadFolder: (_) async => null,
-            currentStructureRevision: () => 1,
-            onLongPress: (_) {},
-            onToggleSelect: (_) {},
+          body: ValueListenableBuilder<int>(
+            valueListenable: revision,
+            builder: (_, value, _) => LibraryTreeList(
+              tree: [first, if (value > 1) imported, second],
+              structureRevision: value,
+              selectedPaths: const <String>{},
+              isSelectionMode: false,
+              scrollController: scrollController,
+              i18n: fixture.languageProvider,
+              topPadding: 0,
+              bottomPadding: 0,
+              cacheExtent: 200,
+              physics: null,
+              loadFolder: (_) async => null,
+              currentStructureRevision: () => revision.value,
+              onLongPress: (_) {},
+              onToggleSelect: (_) {},
+            ),
           ),
         ),
       ),
     );
-    await pumpUntilFound(tester, find.byType(SliverMasonryGrid));
-    await tester.pump();
-
+    final firstCard = find.text(first.name);
+    final secondCard = find.text(second.name);
+    await pumpUntilFound(tester, secondCard);
     expect(find.byType(SliverMasonryGrid), findsOneWidget);
     expect(find.byType(LibraryLikeCardActions), findsNWidgets(2));
-    expect(find.text('Local Work 1'), findsOneWidget);
-    expect(find.text('Local Work 2'), findsOneWidget);
+    final formerSecondPosition = tester.getTopLeft(secondCard);
+    expect(formerSecondPosition.dx, greaterThan(tester.getTopLeft(firstCard).dx));
 
-    final rect1 = tester.getRect(find.text('Local Work 1'));
-    final rect2 = tester.getRect(find.text('Local Work 2'));
-    expect(rect2.left, greaterThan(rect1.left));
+    revision.value++;
+    final importedCard = find.text(imported.name);
+    await pumpUntilFound(tester, importedCard);
+    expect(find.byType(LibraryLikeCardActions), findsNWidgets(3));
+    expect(tester.getTopLeft(importedCard), formerSecondPosition);
+    expect(tester.getTopLeft(secondCard), isNot(formerSecondPosition));
+    expect(tester.takeException(), isNull);
 
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pump(const Duration(milliseconds: 50));
-  });
+  }, variant: kBothPlatforms);
 }
 
 class _GridTestAsmrController extends LoadedEmptyAsmrLibraryController {

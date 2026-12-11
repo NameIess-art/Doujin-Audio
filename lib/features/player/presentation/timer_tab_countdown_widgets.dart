@@ -45,13 +45,9 @@ class _CountdownCard extends ConsumerWidget {
         ? cs.onSurfaceVariant
         : cs.primary;
 
-    final timeColor = showAutoResumeCountdown
-        ? cs.onPrimaryContainer
-        : timerExpired
+    final timeColor = timerExpired && !showAutoResumeCountdown
         ? cs.error
-        : waitingTrigger
-        ? cs.onSurface
-        : cs.onPrimaryContainer;
+        : cs.onSurface;
 
     return Container(
       decoration: BoxDecoration(

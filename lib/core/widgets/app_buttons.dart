@@ -686,6 +686,7 @@ class AppButtonText extends StatelessWidget {
     super.key,
     required this.states,
     required this.label,
+    this.labelSpan,
     this.style,
     this.accentColor,
     this.maxLines,
@@ -694,6 +695,7 @@ class AppButtonText extends StatelessWidget {
 
   final WidgetStatesController states;
   final String label;
+  final TextSpan? labelSpan;
   final TextStyle? style;
   final Color? accentColor;
   final int? maxLines;
@@ -710,7 +712,14 @@ class AppButtonText extends StatelessWidget {
             hovered: value.contains(WidgetState.hovered),
             enabled: !value.contains(WidgetState.disabled),
             accentColor: accentColor,
-            child: Text(label, maxLines: maxLines, overflow: overflow),
+            child: labelSpan == null
+                ? Text(label, maxLines: maxLines, overflow: overflow)
+                : Text.rich(
+                    labelSpan!,
+                    semanticsLabel: label,
+                    maxLines: maxLines,
+                    overflow: overflow,
+                  ),
           ),
         ),
       );
@@ -722,6 +731,7 @@ class AppTextLink extends StatefulWidget {
     super.key,
     required this.label,
     required this.onTap,
+    this.labelSpan,
     this.style,
     this.padding = EdgeInsets.zero,
     this.maxLines,
@@ -729,6 +739,7 @@ class AppTextLink extends StatefulWidget {
   });
 
   final String label;
+  final TextSpan? labelSpan;
   final VoidCallback? onTap;
   final TextStyle? style;
   final EdgeInsetsGeometry padding;
@@ -765,6 +776,7 @@ class _AppTextLinkState extends State<AppTextLink> {
         child: AppButtonText(
           states: _states,
           label: widget.label,
+          labelSpan: widget.labelSpan,
           style: widget.style,
           maxLines: widget.maxLines,
           overflow: widget.overflow,

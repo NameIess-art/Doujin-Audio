@@ -1645,6 +1645,7 @@ class _LibraryTabState extends ConsumerState<LibraryTab>
       shrinkSpacingToFit: true,
       children: [
         UnifiedPopupMenuButton<_LibraryAddAction>(
+          key: const ValueKey<String>('library_add_button'),
           enabled: !localImportDisabled,
           iconWidget: const BoldAddIcon(),
           tooltip: i18n.tr('add'),

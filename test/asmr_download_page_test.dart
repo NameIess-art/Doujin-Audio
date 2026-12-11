@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:doujin_audio/app/application/app_runtime_lifecycle.dart';
 import 'package:doujin_audio/app/state/app_runtime_providers.dart';
+import 'package:doujin_audio/app/theme/theme_provider.dart';
 import 'package:doujin_audio/core/ui/ui_interaction_coordinator.dart';
 import 'package:doujin_audio/core/widgets/app_transitions.dart';
 import 'package:doujin_audio/core/widgets/file_tree_row.dart';
@@ -13,6 +14,7 @@ import 'package:doujin_audio/features/asmr/domain/asmr_models.dart';
 import 'package:doujin_audio/features/asmr/domain/asmr_download.dart';
 import 'package:doujin_audio/features/asmr/presentation/asmr_download_page.dart';
 import 'package:doujin_audio/features/asmr/presentation/asmr_download_selection_tree.dart';
+import 'package:doujin_audio/features/asmr/presentation/asmr_download_summary_card.dart';
 import 'package:doujin_audio/features/asmr/presentation/asmr_providers.dart';
 import 'package:doujin_audio/features/settings/application/settings_repository.dart';
 import 'package:flutter/material.dart';
@@ -26,6 +28,57 @@ void main() {
   final interaction = UiInteractionCoordinator.instance;
   setUp(interaction.resetForTest);
   tearDown(interaction.resetForTest);
+
+  testWidgets('active download notice and action have readable text', (
+    tester,
+  ) async {
+    final fixture = AppRuntimeWidgetTestFixture();
+    addTearDown(fixture.dispose);
+    final work = AsmrWork.fromJson(const {'id': 1, 'title': 'Download work'});
+    for (final brightness in Brightness.values) {
+      final scheme = ThemeAccentPreset.rose.colorScheme(brightness);
+      await tester.pumpWidget(
+        fixture.build(
+          Theme(
+            data: ThemeData(colorScheme: scheme),
+            child: Scaffold(
+              body: AsmrDownloadSummaryCard(
+                work: work,
+                selectedLeafCount: 0,
+                selectedTotalSizeBytes: 0,
+                hasActiveTask: true,
+                onViewTasks: () {},
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final banner = find.byKey(
+        const ValueKey('asmr_download_active_notice_banner'),
+      );
+      final container = tester.widget<Container>(banner);
+      final background = Color.alphaBlend(
+        (container.decoration! as BoxDecoration).color!,
+        HeaderFloatingSurface.backgroundColorFor(scheme),
+      );
+      final notice = tester.widget<Text>(
+        find.text(fixture.languageProvider.tr('asmr_download_active_notice')),
+      );
+      final action = find.text(
+        fixture.languageProvider.tr('asmr_download_view_tasks'),
+      );
+      for (final foreground in [
+        notice.style!.color!,
+        DefaultTextStyle.of(tester.element(action)).style.color!,
+      ]) {
+        expect(
+          appColorContrastRatio(foreground, background),
+          greaterThanOrEqualTo(4.5),
+        );
+      }
+    }
+  });
 
   for (final platform in [TargetPlatform.android, TargetPlatform.windows]) {
     for (final textScale in [1.0, 1.6]) {

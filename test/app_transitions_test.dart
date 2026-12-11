@@ -5256,6 +5256,47 @@ void main() {
       await tester.pumpAndSettle();
     });
 
+    testWidgets('main navigation prepares a farther tab only during idle', (
+      tester,
+    ) async {
+      final coordinator = UiInteractionCoordinator.instance;
+      coordinator.resetForTest();
+      addTearDown(coordinator.resetForTest);
+      final interaction = Object();
+      final index = ValueNotifier(0);
+      addTearDown(index.dispose);
+      final built = <int>[];
+      coordinator.beginInteraction(interaction);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: AppFadeThroughIndexedStack.lazy(
+            indexListenable: index,
+            itemCount: 4,
+            prepareAdjacentPages: true,
+            prepareUnvisitedPages: true,
+            onIndexSelected: (next) => index.value = next,
+            itemBuilder: (_, page) {
+              built.add(page);
+              return Text('idle-page-$page');
+            },
+          ),
+        ),
+      );
+      expect(built, [0]);
+      coordinator.cancelInteraction(interaction);
+      await tester.pump();
+      expect(built, [0, 1]);
+      await tester.pumpAndSettle();
+      expect(built, [0, 1, 2, 3]);
+      expect(find.text('idle-page-3'), findsNothing);
+      index.value = 3;
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 16));
+      expect(_pageFractionDx(tester, 'idle-page-3'), lessThan(1));
+      expect(built, [0, 1, 2, 3]);
+      await tester.pumpAndSettle();
+    });
+
     testWidgets('a cold swipe prepares its destination before revealing it', (
       tester,
     ) async {

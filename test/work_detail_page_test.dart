@@ -236,11 +236,14 @@ class _DeferredDetailAsmrController extends ChangeNotifier
 }
 
 class _WorkDetailAsmrMetadataService extends AsmrMetadataService {
+  final requests = <String>[];
+
   @override
   Future<DlsiteMetadata> fetchByRjCode(
     String rjCode, {
     AppLanguage language = AppLanguage.zh,
   }) async {
+    requests.add(rjCode);
     return DlsiteMetadata(
       rjCode: rjCode,
       workTitle: 'Fetched work title',
@@ -3248,8 +3251,9 @@ void main() {
       'renders local work detail header, pinned RJ row and action buttons',
       (tester) async {
         SharedPreferences.setMockInitialValues(const <String, Object>{});
+        final metadataService = _WorkDetailAsmrMetadataService();
         final fixture = AppRuntimeWidgetTestFixture(
-          asmrMetadataService: _WorkDetailAsmrMetadataService(),
+          asmrMetadataService: metadataService,
         );
         _detailFixtures.add(fixture);
         addTearDown(fixture.dispose);
@@ -3579,6 +3583,13 @@ void main() {
           );
         }
         await _settleDetail(tester);
+        final rjField = find.descendant(
+          of: find.byKey(const ValueKey('metadata_edit_audio_detail_rj_code')),
+          matching: find.byType(TextField),
+        );
+        await tester.enterText(rjField, '00123456');
+        tester.testTextInput.hide();
+        await tester.pump();
         await tester.tap(
           find.byKey(const ValueKey<String>('audio_detail_edit_fetch_info')),
         );
@@ -3596,6 +3607,8 @@ void main() {
 
         expect(find.byType(DlsiteMetadataReviewPage), findsOneWidget);
         expect(find.text('Fetched work title'), findsOneWidget);
+        expect(find.text('RJ00123456'), findsOneWidget);
+        expect(metadataService.requests, ['RJ00123456']);
         await tester.tap(
           find.byKey(const ValueKey<String>('dlsite_review_confirm')),
         );
@@ -3620,6 +3633,7 @@ void main() {
           findsOneWidget,
         );
         expect(find.text('Fetched work title'), findsOneWidget);
+        expect(tester.widget<TextField>(rjField).controller!.text, '00123456');
         await tester.tap(
           find.descendant(
             of: find.byKey(const ValueKey<String>('dlsite_review_header')),

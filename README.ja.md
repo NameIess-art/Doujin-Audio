@@ -37,15 +37,30 @@ ASMR、同人音声、ローカルメディアライブラリ向けの Android /
 
 ## スクリーンショット
 
+### モバイル版（Android）
+
 <table>
   <tr>
-    <td colspan="2" align="center" valign="top"><strong>ローカル音声ライブラリ</strong><br><img src="docs/screenshots/local-library.jpg" alt="ローカル音声ライブラリページ" width="260"></td>
-    <td colspan="2" align="center" valign="top"><strong>作品詳細情報</strong><br><img src="docs/screenshots/work-details.jpg" alt="作品詳細情報ページ" width="260"></td>
-    <td colspan="2" align="center" valign="top"><strong>プレイリスト</strong><br><img src="docs/screenshots/playlists.jpg" alt="プレイリストページ" width="260"></td>
+    <td align="center" valign="top"><strong>ローカル音声ライブラリ（リスト表示）</strong><br><img src="docs/screenshots/android-local-library-list.png" alt="ローカル音声ライブラリ（リスト表示）" width="195"></td>
+    <td align="center" valign="top"><strong>ローカル音声ライブラリ（グリッド表示）</strong><br><img src="docs/screenshots/android-local-library-grid.png" alt="ローカル音声ライブラリ（グリッド表示）" width="195"></td>
+    <td align="center" valign="top"><strong>作品詳細</strong><br><img src="docs/screenshots/android-work-details.png" alt="作品詳細" width="195"></td>
+    <td align="center" valign="top"><strong>プレイリスト</strong><br><img src="docs/screenshots/android-playlist.png" alt="プレイリスト" width="195"></td>
   </tr>
   <tr>
-    <td colspan="2" align="center" valign="top"><strong>再生詳細（縦画面）</strong><br><img src="docs/screenshots/playback-details.jpg" alt="縦画面の再生詳細ページ" width="260"></td>
-    <td colspan="4" align="center" valign="top"><strong>再生詳細（横画面）</strong><br><img src="docs/screenshots/playback-landscape.jpg" alt="横画面の再生詳細ページ" width="540"></td>
+    <td colspan="4" align="center" valign="top"><strong>再生詳細（横画面）</strong><br><img src="docs/screenshots/android-playback-landscape.png" alt="再生詳細（横画面）" width="780"></td>
+  </tr>
+</table>
+
+### デスクトップ版（Windows）
+
+<table>
+  <tr>
+    <td align="center" valign="top"><strong>ローカル音声ライブラリ（リスト表示）と作品詳細</strong><br><img src="docs/screenshots/windows-local-library-list.png" alt="ローカル音声ライブラリ（リスト表示）と作品詳細" width="390"></td>
+    <td align="center" valign="top"><strong>ローカル音声ライブラリ（グリッド表示）と作品詳細</strong><br><img src="docs/screenshots/windows-local-library-grid.png" alt="ローカル音声ライブラリ（グリッド表示）と作品詳細" width="390"></td>
+  </tr>
+  <tr>
+    <td align="center" valign="top"><strong>プレイリストと作品詳細</strong><br><img src="docs/screenshots/windows-playlist.png" alt="プレイリストと作品詳細" width="390"></td>
+    <td align="center" valign="top"><strong>再生詳細</strong><br><img src="docs/screenshots/windows-playback-details.png" alt="再生詳細" width="390"></td>
   </tr>
 </table>
 

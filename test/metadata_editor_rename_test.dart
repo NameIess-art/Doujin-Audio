@@ -47,9 +47,10 @@ void main() {
             fixture.build(
               DlsiteMetadataReviewPage(
                 editing: true,
-                detail: AudioDetail.empty(
-                  target,
-                ).copyWith(duration: const Duration(seconds: 1)),
+                detail: AudioDetail.empty(target).copyWith(
+                  duration: const Duration(seconds: 1),
+                  rjCode: directory ? 'RJ000123' : '',
+                ),
                 onCompleted: (value) => result = value,
               ),
             ),
@@ -65,6 +66,29 @@ void main() {
             tester.widget<TextField>(nameField).controller!.text,
             directory ? originalName : 'Track.part.01',
           );
+          final rjField = find.descendant(
+            of: find.byKey(
+              const ValueKey('metadata_edit_audio_detail_rj_code'),
+            ),
+            matching: find.byType(TextField),
+          );
+          expect(
+            find.descendant(of: rjField, matching: find.text('RJ')),
+            findsOneWidget,
+          );
+          final rjInput = tester.widget<TextField>(rjField);
+          expect(rjInput.keyboardType, TextInputType.number);
+          expect(rjInput.controller!.text, directory ? '000123' : '');
+          if (rename) {
+            await tester.enterText(rjField, directory ? '' : 'rj00123456');
+            expect(rjInput.controller!.text, directory ? '' : '00123456');
+            await tester.enterText(rjField, 'UND987654');
+            expect(rjInput.controller!.text, directory ? '' : '00123456');
+            expect(
+              find.descendant(of: rjField, matching: find.text('RJ')),
+              findsOneWidget,
+            );
+          }
           if (rename) await tester.enterText(nameField, 'New.part.02');
           await tester.tap(find.byKey(const ValueKey('dlsite_review_confirm')));
           for (var i = 0; i < 50 && result == null; i++) {
@@ -74,6 +98,11 @@ void main() {
             await tester.pump(const Duration(milliseconds: 20));
           }
           expect(result?.isApplied, isTrue);
+          expect(result?.detail?.rjCode, switch ((directory, rename)) {
+            (true, false) => 'RJ000123',
+            (false, true) => 'RJ00123456',
+            _ => '',
+          });
           final expectedName = rename
               ? 'New.part.02${directory ? '' : '.mp3'}'
               : originalName;

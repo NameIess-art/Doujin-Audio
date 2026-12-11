@@ -37,9 +37,12 @@ import 'package:doujin_audio/features/asmr/application/asmr_library_controller.d
 import 'package:doujin_audio/features/asmr/domain/asmr_models.dart';
 import 'package:doujin_audio/features/asmr/presentation/asmr_download_page.dart';
 import 'package:doujin_audio/features/asmr/presentation/asmr_tab.dart';
+import 'package:doujin_audio/features/library/presentation/audio_detail_sheet.dart';
 import 'package:doujin_audio/features/library/presentation/library_cover_ui_controller.dart';
+import 'package:doujin_audio/features/library/presentation/library_providers.dart';
 import 'package:doujin_audio/features/library/presentation/library_tab.dart';
 import 'package:doujin_audio/features/library/presentation/library_tab_empty_scan.dart';
+import 'package:doujin_audio/features/library/presentation/work_detail_entry_tile.dart';
 import 'package:doujin_audio/features/library/presentation/work_detail_page.dart';
 import 'package:doujin_audio/features/player/presentation/playlist_tab.dart';
 import 'package:doujin_audio/features/player/application/playback_facade.dart';
@@ -3107,6 +3110,118 @@ void main() {
     UiInteractionCoordinator.instance.finishInteractionsForTest();
     await tester.pump();
   });
+
+  for (final (layout, expanded, raised) in [
+    ('compact', false, false),
+    ('expanded', true, false),
+    ('raised', false, true),
+  ]) {
+    testWidgets(
+      'first playback created in work detail returns to the $layout dock',
+      (tester) async {
+        _setLogicalTestViewSize(tester, const Size(390, 820));
+        SharedPreferences.setMockInitialValues({
+          AppPreferences.onboardingCompletedKey: true,
+          'mobile_playback_expanded': expanded,
+          'mobile_playback_raised': raised,
+        });
+        final track = testMusicTrack(
+          name: 'First track',
+          path: 'C:/works/first-work/first.mp3',
+          groupKey: 'C:/works/first-work',
+          groupTitle: 'First work',
+        );
+        mockMethodChannel(
+          fileCacheChannel,
+          (_) async => {'ok': true, 'value': null},
+        );
+        mockMethodChannel(nativePlaybackChannel, (call) async {
+          final args = call.arguments as Map?;
+          final playing = call.method == NativePlaybackMethod.play;
+          return <String, Object?>{
+            'ok': true,
+            'value': switch (call.method) {
+              NativePlaybackMethod.prepareSession ||
+              NativePlaybackMethod.play => {
+                'sessionId': args?['sessionId'],
+                'transportCommandId': args?['transportCommandId'],
+                'path': track.path,
+                'uri': Uri.file(track.path, windows: true).toString(),
+                'title': track.displayName,
+                'playing': playing,
+                'playWhenReady': playing,
+                'processingState': 'ready',
+                'durationMs': 1000,
+              },
+              _ => null,
+            },
+          };
+        });
+        final harness = await _pumpAppShell(
+          tester,
+          includePlaybackSession: false,
+        );
+        final homeCard = find.byKey(const ValueKey('mobile_dock_playback'));
+        final routedCard = find.byKey(const ValueKey('routed_playback_dock'));
+        final main = find.byType(MainScreen);
+        final context = tester.element(main);
+        final navigation = WorkDetailNavigationScope.maybeOf(context)!;
+        final library = ProviderScope.containerOf(
+          context,
+        ).read(libraryFacadeProvider);
+        final target = AudioDetailTarget.libraryRootFolder(track.groupKey);
+        await tester.runAsync(() async {
+          library.addWatchedFolder(track.groupKey, notify: false);
+          library.addTracks([track], persist: false);
+          await library.loadAudioDetail(target);
+          await library.loadLibraryFolderTree(track.groupKey);
+        });
+        expect(homeCard, findsNothing);
+        unawaited(showAudioDetailSheet(context, target));
+        await tester.pump();
+        await tester.pump(kAppPagePushDuration);
+        expect(routedCard, findsNothing);
+        final entry = find.byType(WorkDetailEntryTile).hitTestable();
+        for (var frame = 0; frame < 30 && entry.evaluate().isEmpty; frame++) {
+          await tester.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 10)),
+          );
+          await tester.pump(const Duration(milliseconds: 50));
+        }
+        await tester.tap(entry);
+        await tester.pump();
+        expect(harness.playback.activeSessions, hasLength(1));
+        final detailRect = tester.getRect(routedCard);
+        final popDuration = ModalRoute.of(
+          tester.element(find.byType(WorkDetailPage)),
+        )!.reverseTransitionDuration;
+        navigation.navigatorKey.currentState!.pop();
+        await tester.pump();
+        final homeRect = tester.getRect(homeCard);
+        expect(tester.getRect(routedCard), detailRect);
+        await tester.pump(popDuration ~/ 2);
+        final middle = tester.getRect(routedCard);
+        expect(middle.left, closeTo(homeRect.left, 0.01));
+        if (raised) expect(middle.top, lessThan(detailRect.top));
+        await tester.pump(popDuration ~/ 2 + const Duration(milliseconds: 1));
+        final landing = tester.getRect(routedCard);
+        expect((landing.topLeft - homeRect.topLeft).distance, lessThan(0.1));
+        expect(
+          (landing.bottomRight - homeRect.bottomRight).distance,
+          lessThan(0.1),
+        );
+        await tester.pump(Duration.zero);
+        await tester.pump();
+        expect(routedCard, findsNothing);
+        expect(tester.getRect(homeCard), homeRect);
+        await tester.pump(PlaybackSession.loadingIndicatorThreshold);
+        expect(harness.playback.activeSessions.single.state.playing, isTrue);
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.runAsync(library.flushPendingPersistence);
+      },
+      variant: kAndroidPlatform,
+    );
+  }
 
   testWidgets('raised playback card folds down and returns without a gap', (
     tester,

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../app/state/app_runtime_providers.dart';
+import '../../../app/theme/theme_provider.dart' show appReadableOnColor;
 import '../../../core/media/path_display.dart';
 import '../../../core/widgets/app_buttons.dart';
 import '../../../core/widgets/shimmer_loading.dart';
@@ -132,6 +133,11 @@ class AsmrDownloadSummaryCard extends ConsumerWidget {
         : destinationRoot != null && destinationRoot!.trim().isNotEmpty
         ? PathDisplay.displayPathFor(destinationRoot!.trim())
         : null;
+    final noticeBackground = Color.alphaBlend(
+      cs.primaryContainer.withValues(alpha: 0.65),
+      HeaderFloatingSurface.backgroundColorFor(cs),
+    );
+    final noticeForeground = appReadableOnColor(noticeBackground);
 
     return HeaderFloatingSurface(
       key: const ValueKey<String>('asmr_download_summary'),
@@ -148,7 +154,7 @@ class AsmrDownloadSummaryCard extends ConsumerWidget {
               margin: const EdgeInsets.only(bottom: 10),
               padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
               decoration: BoxDecoration(
-                color: cs.primaryContainer.withValues(alpha: 0.65),
+                color: noticeBackground,
                 borderRadius: BorderRadius.circular(10),
               ),
               child: Row(
@@ -156,14 +162,14 @@ class AsmrDownloadSummaryCard extends ConsumerWidget {
                   Icon(
                     Icons.downloading_rounded,
                     size: 16,
-                    color: cs.onPrimaryContainer,
+                    color: noticeForeground,
                   ),
                   const SizedBox(width: 8),
                   Expanded(
                     child: Text(
                       i18n.tr('asmr_download_active_notice'),
-                      style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                        color: cs.onPrimaryContainer,
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: noticeForeground,
                         fontWeight: FontWeight.w600,
                       ),
                     ),
@@ -175,6 +181,7 @@ class AsmrDownloadSummaryCard extends ConsumerWidget {
                       ),
                       onPressed: onViewTasks,
                       style: TextButton.styleFrom(
+                        foregroundColor: noticeForeground,
                         padding: const EdgeInsets.symmetric(horizontal: 8),
                         minimumSize: const Size(0, 32),
                         tapTargetSize: MaterialTapTargetSize.shrinkWrap,

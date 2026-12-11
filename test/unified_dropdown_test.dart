@@ -53,13 +53,7 @@ void main() {
       of: background,
       matching: find.byType(ColoredBox),
     );
-    final scrimFade = tester.widget<FadeTransition>(
-      find.ancestor(of: scrim, matching: find.byType(FadeTransition)).first,
-    );
-    expect(
-      tester.widget<ColoredBox>(scrim).color.a * scrimFade.opacity.value,
-      0,
-    );
+    expect(tester.widget<ColoredBox>(scrim).color.a, 0);
     await tester.pumpAndSettle();
     expect(background, findsNothing);
   });

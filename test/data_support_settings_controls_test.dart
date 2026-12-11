@@ -236,6 +236,10 @@ void main() {
   ) async {
     final languageProvider = AppLanguageProvider();
     final fakeFileService = _InspectOnlyFileService();
+    final scheme = ThemeAccentPreset.rose.colorScheme(
+      Brightness.light,
+      highContrast: true,
+    );
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
@@ -255,8 +259,9 @@ void main() {
             storageService(),
           ),
         ],
-        child: const MaterialApp(
-          home: Scaffold(body: DataSupportSettingsControls()),
+        child: MaterialApp(
+          theme: ThemeData(colorScheme: scheme),
+          home: const Scaffold(body: DataSupportSettingsControls()),
         ),
       ),
     );
@@ -331,9 +336,19 @@ void main() {
     await tester.tap(restoreCard);
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 350));
+    final hint = find.text(
+      languageProvider.tr('backup_import_cross_platform_hint'),
+    );
+    final container = tester.widget<Container>(
+      find.ancestor(of: hint, matching: find.byType(Container)).first,
+    );
+    final background = Color.alphaBlend(
+      (container.decoration! as BoxDecoration).color!,
+      appFloatingSurfaceColor(scheme),
+    );
     expect(
-      find.text(languageProvider.tr('backup_import_cross_platform_hint')),
-      findsOneWidget,
+      appColorContrastRatio(tester.widget<Text>(hint).style!.color!, background),
+      greaterThanOrEqualTo(4.5),
     );
     expect(
       find.byKey(const ValueKey('backup-import-mode-full')),

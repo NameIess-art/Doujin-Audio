@@ -164,6 +164,7 @@ extension _MainScreenLayout on _MainScreenState {
                 duration: AppInteractionEffects.of(context).tabSwitchDuration,
                 separateHeader: true,
                 prepareAdjacentPages: ref.watch(coreRuntimeReadyProvider),
+                prepareUnvisitedPages: true,
                 indexListenable: _activePageIndex,
                 itemCount: destinations.length,
                 itemIds: [

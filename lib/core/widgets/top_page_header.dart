@@ -14,6 +14,7 @@ import 'app_edge_fade_mask.dart';
 import 'app_glass_surface.dart';
 import 'app_transitions.dart';
 import 'marquee_text.dart';
+import 'scroll_activity_gate.dart';
 import 'sliding_selection_indicator.dart';
 import 'unified_popup_menu.dart';
 import 'windows_horizontal_wheel_scroll.dart';
@@ -576,6 +577,11 @@ class HeaderFloatingSurface extends StatelessWidget {
   final bool? hovered;
   final bool? pressed;
 
+  static Color backgroundColorFor(ColorScheme colors) =>
+      colors.brightness == Brightness.dark
+      ? colors.surfaceBright
+      : colors.surfaceContainerHigh;
+
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
@@ -583,9 +589,7 @@ class HeaderFloatingSurface extends StatelessWidget {
     final reduceMotion = MediaQuery.disableAnimationsOf(context);
     final isHovered = hovered ?? false;
     final isPressed = pressed ?? false;
-    final background = cs.brightness == Brightness.dark
-        ? cs.surfaceBright
-        : cs.surfaceContainerHigh;
+    final background = backgroundColorFor(cs);
     final borderRadius = BorderRadius.circular(radius);
     // Content capsules opt in explicitly; full-width glass bars own their filter.
     final headerSurface = context
@@ -627,18 +631,32 @@ class HeaderFloatingSurface extends StatelessWidget {
           )
         : DecoratedBox(decoration: decoration, child: innerChild);
 
+    Widget buildGlass(Widget child, {bool fastScrolling = false}) =>
+        AppGlassSurface(
+          backgroundColor: backgroundColor,
+          borderRadius: borderRadius,
+          clipper: clipper,
+          // Keep sampling the live page with a smaller kernel at high speed.
+          blurSigma: fastScrolling ? 8 : AppGlassSurface.defaultBlurSigma,
+          // Only masked headers need to replace the gradient's filtered
+          // pixels; unmasked capsules keep normal backdrop compositing.
+          blendMode: followBarGlass || headerSurface?.showFadeMask == false
+              ? BlendMode.srcOver
+              : BlendMode.src,
+          child: child,
+        );
+    final fastScroll = useGlass && headerSurface != null
+        ? ScrollActivityGate.fastScrollingListenableOf(context)
+        : null;
     final content = useGlass
-        ? AppGlassSurface(
-            backgroundColor: backgroundColor,
-            borderRadius: borderRadius,
-            clipper: clipper,
-            // Only masked headers need to replace the gradient's filtered
-            // pixels; unmasked capsules keep normal backdrop compositing.
-            blendMode: followBarGlass || headerSurface?.showFadeMask == false
-                ? BlendMode.srcOver
-                : BlendMode.src,
-            child: surface,
-          )
+        ? (fastScroll == null
+              ? buildGlass(surface)
+              : ValueListenableBuilder<bool>(
+                  valueListenable: fastScroll,
+                  child: surface,
+                  builder: (context, fast, child) =>
+                      buildGlass(child!, fastScrolling: fast),
+                ))
         : ClipRRect(
             borderRadius: borderRadius,
             clipper: clipper,

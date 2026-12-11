@@ -227,7 +227,10 @@ class _UnifiedPopupMenuButtonState<T> extends State<UnifiedPopupMenuButton<T>>
     final interaction = UiInteractionCoordinator.instance;
     if (status == AnimationStatus.forward ||
         status == AnimationStatus.reverse) {
-      interaction.beginInteraction(_interactionSource);
+      interaction.beginInteraction(
+        _interactionSource,
+        deferVisualUpdates: true,
+      );
     } else {
       interaction.endInteraction(_interactionSource);
     }
@@ -342,7 +345,10 @@ class _UnifiedPopupMenuButtonState<T> extends State<UnifiedPopupMenuButton<T>>
       hoverEnabled = true;
       entry.markNeedsBuild();
     });
-    UiInteractionCoordinator.instance.beginInteraction(_interactionSource);
+    UiInteractionCoordinator.instance.beginInteraction(
+      _interactionSource,
+      deferVisualUpdates: true,
+    );
     _menuDismiss = MobileOverlayInset.menuDismissOf(context);
     _menuDismiss?.value?.call();
     _dismissCallback = () => unawaited(_removeOverlay());
@@ -800,54 +806,60 @@ class _UnifiedPopupMenuCard<T> extends StatelessWidget {
       ).withWindowsSmoothScroll(),
     );
 
-    Widget buildSurface(double opacity, Widget foreground) => DecoratedBox(
-      decoration: BoxDecoration(
-        borderRadius: borderRadius,
-        boxShadow: [
-          BoxShadow(
-            color: cs.shadow.withValues(
-              alpha: (isDark ? 0.34 : 0.14) * opacity,
-            ),
-            blurRadius: 24,
-            spreadRadius: -4,
-            offset: const Offset(0, 10),
-          ),
-          BoxShadow(
-            color: cs.shadow.withValues(
-              alpha: (isDark ? 0.18 : 0.06) * opacity,
-            ),
-            blurRadius: 6,
-            offset: const Offset(0, 2),
-          ),
-        ],
-      ),
-      child: AppGlassSurface(
-        enabled: tokens.barGlassEnabled,
-        blurSigma: 10,
-        blurProgress: opacity,
-        backgroundColor: background.withValues(alpha: background.a * opacity),
-        borderRadius: borderRadius,
-        child: foreground,
-      ),
+    final shadow = BoxDecoration(
+      borderRadius: borderRadius,
+      boxShadow: [
+        BoxShadow(
+          color: cs.shadow.withValues(alpha: isDark ? 0.34 : 0.14),
+          blurRadius: 24,
+          spreadRadius: -4,
+          offset: const Offset(0, 10),
+        ),
+        BoxShadow(
+          color: cs.shadow.withValues(alpha: isDark ? 0.18 : 0.06),
+          blurRadius: 6,
+          offset: const Offset(0, 2),
+        ),
+      ],
     );
-
+    Widget glass(double opacity, Widget foreground) => AppGlassSurface(
+      enabled: tokens.barGlassEnabled,
+      blurSigma: 10,
+      blurProgress: opacity,
+      backgroundColor: background.withValues(alpha: background.a * opacity),
+      borderRadius: borderRadius,
+      child: foreground,
+    );
     final animation = appearance;
     final Widget card;
-    if (animation == null) {
-      card = buildSurface(1, content);
-    } else if (!applyGlass) {
-      card = AppFadeTransition(
-        opacity: animation,
-        child: buildSurface(1, content),
+    if (animation == null || !applyGlass) {
+      final surface = DecoratedBox(
+        decoration: shadow,
+        child: glass(1, content),
       );
+      card = animation == null
+          ? surface
+          : AppFadeTransition(opacity: animation, child: surface);
     } else {
-      // A fade around the glass surface isolates its BackdropFilter until
-      // opacity reaches 1, making blur pop in after the scale animation ends.
-      card = AnimatedBuilder(
-        animation: animation,
-        child: AppFadeTransition(opacity: animation, child: content),
-        builder: (_, child) =>
-            buildSurface(animation.value.clamp(0.0, 1.0), child!),
+      // Keep the animated shadow off the glass's backdrop layer, so changing
+      // the fade can reuse the shadow's painting without isolating the blur.
+      card = Stack(
+        fit: StackFit.passthrough,
+        clipBehavior: Clip.none,
+        children: [
+          Positioned.fill(
+            child: AppFadeTransition(
+              opacity: animation,
+              child: RepaintBoundary(child: DecoratedBox(decoration: shadow)),
+            ),
+          ),
+          AnimatedBuilder(
+            animation: animation,
+            child: AppFadeTransition(opacity: animation, child: content),
+            builder: (_, child) =>
+                glass(animation.value.clamp(0.0, 1.0), child!),
+          ),
+        ],
       );
     }
     return fitContent ? IntrinsicWidth(child: card) : card;
@@ -1167,7 +1179,10 @@ Future<T?> _showDockAwareMenu<T>({
     ),
   );
 
-  UiInteractionCoordinator.instance.beginInteraction(interactionSource);
+  UiInteractionCoordinator.instance.beginInteraction(
+    interactionSource,
+    deferVisualUpdates: true,
+  );
   tickerMode.addListener(cancelWhenHidden);
   // This notifier belongs to the launching widget's disposal. Its overlay
   // cannot remain interactive after the host is gone.
@@ -1360,7 +1375,10 @@ class _DockMenuOverlayState<T> extends State<_DockMenuOverlay<T>>
     final interaction = UiInteractionCoordinator.instance;
     if (status == AnimationStatus.forward ||
         status == AnimationStatus.reverse) {
-      interaction.beginInteraction(_interactionSource);
+      interaction.beginInteraction(
+        _interactionSource,
+        deferVisualUpdates: true,
+      );
     } else {
       interaction.endInteraction(_interactionSource);
     }

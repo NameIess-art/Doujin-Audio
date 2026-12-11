@@ -556,7 +556,7 @@ void main() {
           );
           await tester.pumpAndSettle();
           expect(find.text('Remove entry'), findsOneWidget);
-          expect(find.text('Also delete downloaded content'), findsOneWidget);
+          expect(find.text('Also delete downloaded files'), findsOneWidget);
           await tester.tap(
             find.byKey(ValueKey('asmr_download_${option}_option')),
           );

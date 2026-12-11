@@ -49,6 +49,8 @@ void main() {
             ),
           ),
         );
+        expect(find.text('RJ'), findsOneWidget);
+        expect(find.byKey(const ValueKey('work_detail_rj_copy')), findsNothing);
         for (final offset in [0.0, 0.2, 0.4, 1.0, 59.25, 120.3, 140.0]) {
           scroll.jumpTo(offset);
           await tester.pumpAndSettle();
@@ -120,6 +122,11 @@ void main() {
           ),
         );
         await tester.pumpAndSettle();
+        final rjLabel = tester.widget<Text>(find.text('RJ123456'));
+        final rjMark =
+            (rjLabel.textSpan! as TextSpan).children!.first as TextSpan;
+        expect(rjMark.text, 'RJ');
+        expect(rjMark.style?.fontWeight, FontWeight.w900);
         final isWindows = defaultTargetPlatform == TargetPlatform.windows;
         final mouse = isWindows
             ? await tester.createGesture(kind: PointerDeviceKind.mouse)
@@ -517,7 +524,11 @@ void main() {
         debugOnRebuildDirtyWidget = (element, builtOnce) {
           previousCallback?.call(element, builtOnce);
           if (element.widget is WorkPageTranslationText) titleBuilds++;
-          if (element.widget case Text(data: 'RJ123456')) rjBuilds++;
+          if (element.widget case Text(
+            :final textSpan,
+          ) when textSpan?.toPlainText() == 'RJ123456') {
+            rjBuilds++;
+          }
         };
         addTearDown(() => debugOnRebuildDirtyWidget = previousCallback);
         for (var offset = 4.0; offset <= 48; offset += 4) {

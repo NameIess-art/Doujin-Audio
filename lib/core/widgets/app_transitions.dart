@@ -3065,6 +3065,7 @@ class AppFadeThroughIndexedStack extends StatefulWidget {
     this.contentRevision,
     this.separateHeader = false,
     this.prepareAdjacentPages = false,
+    this.prepareUnvisitedPages = false,
     this.duration = kAppFadeDuration,
     this.onIndexSelected,
     this.onDragPositionChanged,
@@ -3089,6 +3090,9 @@ class AppFadeThroughIndexedStack extends StatefulWidget {
 
   /// Prepares adjacent swipe destinations one at a time during UI idle.
   final bool prepareAdjacentPages;
+
+  /// Prepares unvisited destinations after the neighboring ones during UI idle.
+  final bool prepareUnvisitedPages;
 
   final Duration duration;
   final ValueChanged<int>? onIndexSelected;
@@ -3134,7 +3138,7 @@ class _AppFadeThroughIndexedStackState extends State<AppFadeThroughIndexedStack>
   BoxConstraints? _preparedConstraints;
   int? _pendingIndex;
   int? _warmingIndex;
-  late final String _swipeWarmupKey = 'swipe_prepare_${identityHashCode(this)}';
+  late final String _pageWarmupKey = 'swipe_prepare_${identityHashCode(this)}';
 
   int get _itemCount => widget.itemCount;
 
@@ -3199,7 +3203,7 @@ class _AppFadeThroughIndexedStackState extends State<AppFadeThroughIndexedStack>
       );
     }
     if (!widget.prepareAdjacentPages) _warmingIndex = null;
-    _scheduleAdjacentPreparation();
+    _scheduleIdlePagePreparation();
   }
 
   @override
@@ -3216,7 +3220,7 @@ class _AppFadeThroughIndexedStackState extends State<AppFadeThroughIndexedStack>
       );
     }
     if (!_animateSwipeEnabled) _warmingIndex = null;
-    _scheduleAdjacentPreparation();
+    _scheduleIdlePagePreparation();
   }
 
   bool get _isInBuildPhase =>
@@ -3359,7 +3363,7 @@ class _AppFadeThroughIndexedStackState extends State<AppFadeThroughIndexedStack>
     }
   }
 
-  bool get _canPrepareAdjacentPage =>
+  bool get _canPreparePageInIdle =>
       widget.prepareAdjacentPages &&
       widget.onIndexSelected != null &&
       _animateSwipeEnabled &&
@@ -3368,24 +3372,29 @@ class _AppFadeThroughIndexedStackState extends State<AppFadeThroughIndexedStack>
       _pendingIndex == null &&
       _warmingIndex == null;
 
-  int? _adjacentPageToPrepare() {
+  int? _pageToPrepare() {
     for (final index in [_currentIndex + 1, _currentIndex - 1]) {
       if (index >= 0 && index < _itemCount && !_preparedPages.contains(index)) {
         return index;
       }
     }
+    if (widget.prepareUnvisitedPages) {
+      for (var index = 0; index < _itemCount; index++) {
+        if (index != _currentIndex && _lazyChildren[index] == null) return index;
+      }
+    }
     return null;
   }
 
-  void _scheduleAdjacentPreparation() {
-    if (!_canPrepareAdjacentPage || _adjacentPageToPrepare() == null) return;
+  void _scheduleIdlePagePreparation() {
+    if (!_canPreparePageInIdle || _pageToPrepare() == null) return;
     UiInteractionCoordinator.instance.scheduleCommit(
-      key: _swipeWarmupKey,
+      key: _pageWarmupKey,
       priority: 150,
       structural: true,
       commit: () {
-        if (!mounted || !_canPrepareAdjacentPage) return;
-        if (_adjacentPageToPrepare() case final index?) {
+        if (!mounted || !_canPreparePageInIdle) return;
+        if (_pageToPrepare() case final index?) {
           setState(() => _warmingIndex = index);
         }
       },
@@ -3522,7 +3531,7 @@ class _AppFadeThroughIndexedStackState extends State<AppFadeThroughIndexedStack>
           _controller.value = 1;
         });
         UiInteractionCoordinator.instance.endNavigation(_transitionInteraction);
-        _scheduleAdjacentPreparation();
+        _scheduleIdlePagePreparation();
         return;
       }
       _rubberBandStart = currentRubberBand;
@@ -3744,7 +3753,7 @@ class _AppFadeThroughIndexedStackState extends State<AppFadeThroughIndexedStack>
     }
     _notifyTransitionCompleted(index);
     UiInteractionCoordinator.instance.endNavigation(_transitionInteraction);
-    _scheduleAdjacentPreparation();
+    _scheduleIdlePagePreparation();
   }
 
   Widget _childAt(int index) {
@@ -3767,7 +3776,7 @@ class _AppFadeThroughIndexedStackState extends State<AppFadeThroughIndexedStack>
   @override
   void dispose() {
     widget.indexListenable.removeListener(_handleIndexChanged);
-    UiInteractionCoordinator.instance.cancelCommit(_swipeWarmupKey);
+    UiInteractionCoordinator.instance.cancelCommit(_pageWarmupKey);
     UiInteractionCoordinator.instance.cancelNavigation(_transitionInteraction);
     _rubberBandOffset.dispose();
     _controller.dispose();
@@ -3838,7 +3847,7 @@ class _AppFadeThroughIndexedStackState extends State<AppFadeThroughIndexedStack>
         _preparedPages.add(index);
         if (_warmingIndex == index) {
           setState(() => _warmingIndex = null);
-          _scheduleAdjacentPreparation();
+          _scheduleIdlePagePreparation();
         } else if (_isDragging && _targetIndex == index) {
           _handleHorizontalSwipeUpdate(0);
         } else if (_pendingIndex == index) {
@@ -4043,7 +4052,7 @@ class _AppFadeThroughIndexedStackState extends State<AppFadeThroughIndexedStack>
       );
       if (widget.prepareAdjacentPages) {
         WidgetsBinding.instance.addPostFrameCallback((_) {
-          if (mounted) _scheduleAdjacentPreparation();
+          if (mounted) _scheduleIdlePagePreparation();
         });
       }
     }

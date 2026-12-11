@@ -1,9 +1,11 @@
 import 'package:flutter/material.dart';
 import '../../../app/theme/app_styles.dart';
+import '../../../core/media/audio_detail.dart';
 import '../../../core/widgets/app_buttons.dart';
 import '../../../app/presentation/element_action_menu.dart';
 import '../../../core/widgets/async_cover_image.dart';
 import '../../../core/widgets/page_translation_scope.dart';
+import '../../../core/widgets/rj_code_text.dart';
 
 class WorkDetailHeaderDelegate extends SliverPersistentHeaderDelegate {
   WorkDetailHeaderDelegate({
@@ -129,44 +131,19 @@ class WorkDetailHeaderDelegate extends SliverPersistentHeaderDelegate {
       type: MaterialType.transparency,
       child: Row(
         children: [
-          if (rjCode.isNotEmpty) ...[
-            ConstrainedBox(
-              constraints: BoxConstraints(maxWidth: rjMaxWidth),
-              child: Semantics(
-                button: true,
-                label: rjCode,
-                child: ElementActionMenu(
-                  value: rjCode,
-                  onCopy: () => onCopyMetadata(rjCode),
-                  child: AppTextLink(
-                    key: const ValueKey<String>('work_detail_rj_copy'),
-                    onTap: () => onCopyMetadata(rjCode),
-                    label: rjCode,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    padding: const EdgeInsets.symmetric(vertical: 2),
-                    style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                      fontWeight: FontWeight.bold,
-                      fontSize: 13,
-                      color: accentColor,
-                    ),
-                  ),
-                ),
-              ),
+          _buildRjCode(context),
+          const SizedBox(width: 8),
+          Text(
+            '|',
+            style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+              fontSize: 13,
+              color: Theme.of(
+                context,
+              ).colorScheme.outlineVariant.withValues(alpha: 0.8),
+              fontWeight: FontWeight.w300,
             ),
-            const SizedBox(width: 8),
-            Text(
-              '|',
-              style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                fontSize: 13,
-                color: Theme.of(
-                  context,
-                ).colorScheme.outlineVariant.withValues(alpha: 0.8),
-                fontWeight: FontWeight.w300,
-              ),
-            ),
-            const SizedBox(width: 8),
-          ],
+          ),
+          const SizedBox(width: 8),
           Icon(
             Icons.storefront_outlined,
             size: 14,
@@ -208,6 +185,41 @@ class WorkDetailHeaderDelegate extends SliverPersistentHeaderDelegate {
       ),
     ),
   );
+
+  Widget _buildRjCode(BuildContext context) {
+    final code = rjCode.trim();
+    final codeStyle = Theme.of(context).textTheme.bodyMedium?.copyWith(
+      fontWeight: FontWeight.bold,
+      fontSize: 13,
+      color: accentColor,
+    );
+    if (code.isEmpty || code.toUpperCase() == 'RJ') {
+      return Text.rich(rjCodeSpan(''), style: codeStyle);
+    }
+    final digits = AudioDetail.rjCodeDigits(code);
+    final displayCode = digits == null ? code : 'RJ$digits';
+    return ConstrainedBox(
+      constraints: BoxConstraints(maxWidth: rjMaxWidth),
+      child: Semantics(
+        button: true,
+        label: displayCode,
+        child: ElementActionMenu(
+          value: displayCode,
+          onCopy: () => onCopyMetadata(displayCode),
+          child: AppTextLink(
+            key: const ValueKey<String>('work_detail_rj_copy'),
+            onTap: () => onCopyMetadata(displayCode),
+            label: displayCode,
+            labelSpan: digits == null ? null : rjCodeSpan(digits),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            padding: const EdgeInsets.symmetric(vertical: 2),
+            style: codeStyle,
+          ),
+        ),
+      ),
+    );
+  }
 
   @override
   double get maxExtent => topSafeArea + coverMaxHeight + rjBarHeight;

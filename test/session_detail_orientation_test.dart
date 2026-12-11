@@ -220,6 +220,11 @@ void main() {
             }
             if (receivesPortraitMetrics) {
               tester.view.physicalSize = const Size(390, 820);
+              if (action == 'close' && !reducedMotion) {
+                await tester.pump();
+                expect(homePaintSizes, isNotEmpty);
+                expect(route.animation!.status, AnimationStatus.reverse);
+              }
             } else {
               await tester.pump(const Duration(seconds: 1));
             }

@@ -380,4 +380,67 @@ void main() {
     expect(render.visibleItemRange!.first, greaterThan(500));
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets('deep grid stays anchored across same-column width changes', (
+    tester,
+  ) async {
+    final controller = ScrollController();
+    final width = ValueNotifier(600.0);
+    addTearDown(controller.dispose);
+    addTearDown(width.dispose);
+    const targetRow = 100000;
+    const spacing = 8.0;
+    const destination = targetRow * (200.0 + spacing);
+    var built = 0;
+    await tester.pumpWidget(
+      Directionality(
+        textDirection: TextDirection.ltr,
+        child: Align(
+          alignment: Alignment.topLeft,
+          child: ValueListenableBuilder<double>(
+            valueListenable: width,
+            builder: (_, value, _) => SizedBox(
+              width: value,
+              child: CustomScrollView(
+                controller: controller,
+                slivers: [
+                  SliverMasonryGrid.builder(
+                    crossAxisCount: 3,
+                    mainAxisSpacing: spacing,
+                    estimatedItemExtent: value / 3,
+                    itemCount: 1000000,
+                    itemBuilder: (_, index) {
+                      built++;
+                      return AspectRatio(
+                        key: ValueKey(index),
+                        aspectRatio: 1,
+                      );
+                    },
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    final first = find.byKey(const ValueKey(targetRow * 3));
+    built = 0;
+    controller.jumpTo(destination);
+    await tester.pump();
+    expect(tester.getTopLeft(first), Offset.zero);
+    expect(built, lessThan(40));
+    final jumpBuilds = built;
+    built = 0;
+    width.value = 603;
+    await tester.pump();
+    expect(controller.offset, destination);
+    expect(tester.getSize(first), const Size(201, 201));
+    expect(tester.getTopLeft(first).dy.abs(), lessThan(8));
+    expect(built, lessThanOrEqualTo(jumpBuilds + 3));
+    controller.jumpTo(0);
+    await tester.pump();
+    expect(tester.getTopLeft(find.byKey(const ValueKey(0))), Offset.zero);
+    expect(tester.takeException(), isNull);
+  });
 }

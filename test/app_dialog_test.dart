@@ -16,13 +16,8 @@ import 'package:doujin_audio/core/widgets/unified_dropdown.dart';
 import 'package:doujin_audio/core/widgets/unified_popup_menu.dart';
 import 'package:doujin_audio/core/ui/ui_interaction_coordinator.dart';
 
-double _effectiveScrimOpacity(WidgetTester tester, Finder scrim) {
-  final box = tester.widget<ColoredBox>(scrim);
-  final fade = tester.widget<FadeTransition>(
-    find.ancestor(of: scrim, matching: find.bySubtype<FadeTransition>()).first,
-  );
-  return box.color.a * fade.opacity.value.clamp(0.0, 1.0);
-}
+double _effectiveScrimOpacity(WidgetTester tester, Finder scrim) =>
+    tester.widget<ColoredBox>(scrim).color.a;
 
 void main() {
   for (final platform in [TargetPlatform.android, TargetPlatform.windows]) {

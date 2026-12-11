@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:doujin_audio/app/localization/app_language_provider.dart';
 import 'package:doujin_audio/app/theme/app_design_tokens.dart';
 import 'package:doujin_audio/app/theme/app_styles.dart';
+import 'package:doujin_audio/app/theme/theme_provider.dart';
 import 'package:doujin_audio/core/media/time_text_formatters.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -13,6 +14,7 @@ import 'package:doujin_audio/app/state/app_runtime_providers.dart';
 import 'package:doujin_audio/core/ui/ui_interaction_coordinator.dart';
 import 'package:doujin_audio/core/widgets/app_buttons.dart';
 import 'package:doujin_audio/core/widgets/app_transitions.dart';
+import 'package:doujin_audio/core/widgets/target_countdown_builder.dart';
 import 'package:doujin_audio/core/widgets/top_page_header.dart';
 import 'package:doujin_audio/features/player/presentation/timer_tab.dart';
 import 'package:doujin_audio/features/player/domain/playback_mode.dart';
@@ -147,10 +149,56 @@ void main() {
 
   for (final compact in [false, true]) {
     testWidgets(
+      '${compact ? 'compact' : 'full'} selected timer mode has readable text',
+      (tester) async {
+        final fixture = AppRuntimeWidgetTestFixture();
+        addTearDown(fixture.dispose);
+        final scheme = ThemeAccentPreset.rose.colorScheme(Brightness.light);
+        await tester.pumpWidget(
+          fixture.build(
+            Theme(
+              data: ThemeData(colorScheme: scheme),
+              child: TimerTab(showHeader: false, compactOnly: compact),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        final card = find.ancestor(
+          of: find.byIcon(Icons.play_circle_outline_rounded),
+          matching: find.byType(Material),
+        ).first;
+        final material = tester.widget<Material>(card);
+        final background = Color.alphaBlend(
+          material.color!,
+          compact
+              ? appFloatingSurfaceColor(scheme)
+              : scheme.surfaceContainerLow,
+        );
+        for (final key in [
+          'manual_start',
+          if (!compact) 'manual_start_subtitle',
+        ]) {
+          final label = find.descendant(
+            of: card,
+            matching: find.text(fixture.languageProvider.tr(key)),
+          );
+          final foreground = tester.widget<Text>(label).style!.color!;
+          expect(
+            appColorContrastRatio(foreground, background),
+            greaterThanOrEqualTo(4.5),
+          );
+        }
+      },
+      variant: kBothPlatforms,
+    );
+
+    testWidgets(
       '${compact ? 'compact' : 'full'} timer isolates ten seconds of ticks and refreshes phase and language',
       (tester) async {
         final fixture = AppRuntimeWidgetTestFixture();
         addTearDown(fixture.dispose);
+        final theme = ThemeProvider(loadPersistedState: false);
+        await theme.setAppThemeColor(ThemeAccentPreset.rose);
         fixture.timerService
           ..timerMode = TimerMode.manual
           ..timerDuration = const Duration(minutes: 1)
@@ -164,9 +212,26 @@ void main() {
               compactOnly: compact,
               initialCompactDetail: compact,
             ),
+            themeProvider: theme,
           ),
         );
         await tester.pumpAndSettle();
+        void expectReadableCountdown(double minContrast) {
+          final countdown = find.descendant(
+            of: find.byType(TargetCountdownBuilder),
+            matching: find.byType(Text),
+          );
+          final foreground = tester.widget<Text>(countdown).style!.color!;
+          final background = Theme.of(
+            tester.element(countdown),
+          ).colorScheme.surfaceContainerLow;
+          expect(
+            appColorContrastRatio(foreground, background),
+            greaterThanOrEqualTo(minContrast),
+          );
+        }
+
+        expectReadableCountdown(4.5);
         final builds = <String, int>{};
         final previous = debugOnRebuildDirtyWidget;
         debugOnRebuildDirtyWidget = (element, builtOnce) {
@@ -202,6 +267,7 @@ void main() {
           find.text(fixture.languageProvider.tr('countdown_finished')),
           findsWidgets,
         );
+        expectReadableCountdown(3);
         fixture.timerService
           ..autoResumeEnabled = true
           ..autoResumeHour = 9
@@ -214,6 +280,7 @@ void main() {
           find.text(fixture.languageProvider.tr('waiting_for_auto_resume')),
           findsWidgets,
         );
+        expectReadableCountdown(4.5);
         await fixture.languageProvider.setLanguage(AppLanguage.en);
         await tester.pump();
         await tester.pump();

@@ -46,7 +46,7 @@ void main() {
       await provider.setLanguage(AppLanguage.ja);
       expect(provider.tr('background_transparency'), '背景透明度');
       expect(provider.tr('volume_range_hint'), '0-150');
-      expect(provider.tr('volume_warning_message'), '音量増幅で音割れや歪みが生じる場合があります。');
+      expect(provider.tr('volume_warning_message'), '音量増幅で音割れや歪みが出る場合があります。');
 
       await provider.setLanguage(AppLanguage.en);
       expect(provider.tr('background_transparency'), 'Background transparency');
@@ -87,31 +87,31 @@ void main() {
       await provider.setLanguage(AppLanguage.en);
       expect(provider.tr('add_playback_queue'), 'Create queue');
       expect(provider.tr('edit_queue_color'), 'Edit queue color');
-      expect(provider.tr('multi_select'), 'Select multiple');
+      expect(provider.tr('multi_select'), 'Multi-select');
       expect(
         provider.tr('batch_added_to_playlist', {'count': '2'}),
         'Added 2 works to playlist',
       );
       expect(
         provider.tr('batch_metadata_completion_skipped', {'count': '3'}),
-        '3 works skipped',
+        'Info skipped for 3 works',
       );
       expect(provider.tr('audio_detail_title'), 'Details');
       expect(provider.tr('asmr_detail_other'), 'Other info');
 
       await provider.setLanguage(AppLanguage.ja);
       expect(provider.tr('add_playback_queue'), 'キューを作成');
-      expect(provider.tr('edit_queue_color'), 'キューの色');
+      expect(provider.tr('edit_queue_color'), 'キューの色を編集');
       expect(provider.tr('multi_select'), '複数選択');
       expect(
         provider.tr('batch_added_to_playlist', {'count': '2'}),
-        '2作品をプレイリストに追加しました',
+        '2作品をプレイリストに追加',
       );
       expect(
         provider.tr('batch_metadata_completion_failed', {'count': '1'}),
         '1作品の補完に失敗',
       );
-      expect(provider.tr('audio_detail_title'), '作品詳細');
+      expect(provider.tr('audio_detail_title'), '詳細情報');
       expect(provider.tr('asmr_detail_other'), 'その他');
     },
   );
@@ -283,16 +283,16 @@ void main() {
     expect(provider.tr('unmute'), 'Unmute');
 
     await provider.setLanguage(AppLanguage.ja);
-    expect(provider.tr('loop_mode_title'), '再生モード');
+    expect(provider.tr('loop_mode_title'), 'リピート設定');
     expect(provider.tr('sequential_playback'), '順番再生');
     expect(provider.tr('loop_playback'), '順番再生');
     expect(provider.tr('shuffle_playback'), 'シャッフル再生');
     expect(provider.tr('single_loop'), '1曲リピート');
-    expect(provider.tr('pause_after_playback'), 'リスト1周後に停止');
+    expect(provider.tr('pause_after_playback'), '1周後に一時停止');
     expect(provider.tr('cross_folder'), 'フォルダ横断');
     expect(provider.tr('current_folder'), '現在のフォルダ');
     expect(provider.tr('eq_delete_preset'), 'プリセット削除');
-    expect(provider.tr('segment_delete_title'), '区間ラベルを削除');
+    expect(provider.tr('segment_delete_title'), 'ラベルを削除');
     expect(provider.tr('mute'), 'ミュート');
     expect(provider.tr('unmute'), 'ミュート解除');
   });
@@ -308,7 +308,7 @@ void main() {
     expect(provider.tr('copied'), 'Copied');
 
     await provider.setLanguage(AppLanguage.ja);
-    expect(provider.tr('copied'), 'コピーしました');
+    expect(provider.tr('copied'), 'コピー済み');
   });
 
   test(

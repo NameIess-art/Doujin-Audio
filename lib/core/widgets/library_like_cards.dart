@@ -17,6 +17,7 @@ import '../translation/text_translation_service.dart';
 import '../ui/visual_settings_providers.dart' show WorkLibraryDisplayMode;
 import 'async_cover_image.dart';
 import 'marquee_text.dart';
+import 'rj_code_text.dart';
 import 'scroll_activity_gate.dart';
 import 'search_highlight.dart';
 import 'shimmer_loading.dart';
@@ -1426,15 +1427,10 @@ class _FastWorkCodeText extends SearchHighlightedText {
 
   @override
   Widget build(BuildContext context) => RichText(
-    text: TextSpan(
+    text: rjCodeSpan(
+      text.substring(2),
       style: resolvedStyle,
-      children: [
-        TextSpan(
-          text: text.substring(0, 2),
-          style: TextStyle(color: primaryColor, fontWeight: FontWeight.w900),
-        ),
-        if (text.length > 2) TextSpan(text: text.substring(2)),
-      ],
+      markColor: primaryColor,
     ),
     textDirection: textDirection,
     textScaler: textScaler,

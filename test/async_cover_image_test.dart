@@ -1586,6 +1586,62 @@ void main() {
     expect(find.text('fallback'), findsNothing);
   });
 
+  testWidgets('a cover entering in the last few scroll pixels loads at rest', (
+    tester,
+  ) async {
+    final controller = ScrollController();
+    final provider = _ControlledImageProvider();
+    addTearDown(controller.dispose);
+    addTearDown(provider.evict);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Align(
+          alignment: Alignment.topLeft,
+          child: SizedBox(
+            width: 120,
+            height: 100,
+            child: ListView(
+              controller: controller,
+              padding: EdgeInsets.zero,
+              cacheExtent: 100,
+              physics: const ClampingScrollPhysics(),
+              children: [
+                const SizedBox(height: 108),
+                SizedBox(
+                  height: 60,
+                  child: RetryingImage(
+                    retryKey: provider,
+                    imageProviderBuilder: () => provider,
+                    fallbackBuilder: (_) => const SizedBox(),
+                    browseThumbnail: true,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+    expect(provider.loadCount, 0);
+    final drag = controller.position.drag(DragStartDetails(), () {});
+    drag.update(
+      DragUpdateDetails(
+        delta: const Offset(0, -12),
+        primaryDelta: -12,
+        globalPosition: Offset.zero,
+      ),
+    );
+    await tester.pump();
+    expect(controller.offset, 12);
+    expect(provider.loadCount, 0);
+    drag.end(DragEndDetails(primaryVelocity: 0));
+    await tester.pump(const Duration(milliseconds: 16));
+    await tester.pump(const Duration(milliseconds: 16));
+    expect(provider.loadCount, 1);
+    provider.complete(await _createTestImage());
+    await tester.pumpAndSettle();
+  }, variant: kBothPlatforms);
+
   testWidgets('scroll changes retain the mounted cover element', (
     tester,
   ) async {

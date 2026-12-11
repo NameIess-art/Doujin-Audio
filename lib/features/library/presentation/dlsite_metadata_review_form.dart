@@ -1,10 +1,13 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../app/state/app_runtime_providers.dart';
 import '../../../app/theme/app_design_tokens.dart';
+import '../../../core/media/audio_detail.dart';
 import '../../../core/media/dlsite_metadata.dart';
 import '../../../core/media/time_text_formatters.dart';
+import '../../../core/widgets/rj_code_text.dart';
 import '../../../core/widgets/unified_popup_menu.dart';
 
 String? metadataDateErrorKey(String value) =>
@@ -31,7 +34,7 @@ class DlsiteMetadataReviewForm extends StatelessWidget {
     required this.editing,
     required this.metadata,
     required this.folderNameController,
-    required this.rjCodeController,
+    required this.rjDigitsController,
     required this.titleController,
     required this.circleController,
     required this.voiceActorsController,
@@ -50,7 +53,7 @@ class DlsiteMetadataReviewForm extends StatelessWidget {
   final bool editing;
   final DlsiteMetadata? metadata;
   final TextEditingController folderNameController;
-  final TextEditingController rjCodeController;
+  final TextEditingController rjDigitsController;
   final TextEditingController titleController;
   final TextEditingController circleController;
   final TextEditingController voiceActorsController;
@@ -103,13 +106,13 @@ class DlsiteMetadataReviewForm extends StatelessWidget {
         if (editing)
           _ReviewTextField(
             key: const ValueKey<String>('metadata_edit_audio_detail_rj_code'),
-            controller: rjCodeController,
+            controller: rjDigitsController,
             label: i18n.tr('audio_detail_rj_code'),
+            rjDigitsOnly: true,
           )
-        else if ((metadata?.rjCode.trim().isNotEmpty ?? false)) ...[
-          _ReviewInfoLine(
-            label: i18n.tr('audio_detail_rj_code'),
-            value: metadata!.rjCode.trim(),
+        else ...[
+          _ReviewRjCodeLine(
+            digits: AudioDetail.rjCodeDigits(metadata?.rjCode ?? '') ?? '',
           ),
           const SizedBox(height: 12),
         ],
@@ -181,7 +184,8 @@ class DlsiteMetadataReviewForm extends StatelessWidget {
             controller: ratingController,
             label: i18n.tr('audio_detail_rating'),
             errorText:
-                validate && metadataRatingErrorKey(ratingController.text) != null
+                validate &&
+                    metadataRatingErrorKey(ratingController.text) != null
                 ? i18n.tr('metadata_invalid_rating')
                 : null,
           ),
@@ -195,11 +199,10 @@ class DlsiteMetadataReviewForm extends StatelessWidget {
   }
 }
 
-class _ReviewInfoLine extends StatelessWidget {
-  const _ReviewInfoLine({required this.label, required this.value});
+class _ReviewRjCodeLine extends StatelessWidget {
+  const _ReviewRjCodeLine({required this.digits});
 
-  final String label;
-  final String value;
+  final String digits;
 
   @override
   Widget build(BuildContext context) {
@@ -213,33 +216,11 @@ class _ReviewInfoLine extends StatelessWidget {
         borderRadius: BorderRadius.circular(tokens.radiusControl),
         border: Border.all(color: cs.outlineVariant),
       ),
-      child: Row(
-        children: [
-          Icon(
-            Icons.numbers_rounded,
-            size: 18,
-            color: cs.onSurfaceVariant,
-          ),
-          const SizedBox(width: 8),
-          Text(
-            '$label: ',
-            style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-              color: cs.onSurfaceVariant,
-              fontWeight: FontWeight.w700,
-            ),
-          ),
-          Expanded(
-            child: Text(
-              value,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                color: cs.onSurface,
-                fontWeight: FontWeight.w900,
-              ),
-            ),
-          ),
-        ],
+      child: Text.rich(
+        rjCodeSpan(digits, markColor: cs.primary),
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        style: Theme.of(context).textTheme.bodyMedium,
       ),
     );
   }
@@ -252,12 +233,26 @@ class _ReviewTextField extends StatelessWidget {
     required this.label,
     this.hint,
     this.errorText,
+    this.rjDigitsOnly = false,
   });
 
   final TextEditingController controller;
   final String label;
   final String? hint;
   final String? errorText;
+  final bool rjDigitsOnly;
+
+  static final _rjInputFormatter = TextInputFormatter.withFunction((
+    oldValue,
+    newValue,
+  ) {
+    if (newValue.text.isEmpty) return newValue;
+    if (AudioDetail.rjCodeDigits(newValue.text) == null) return oldValue;
+    return FilteringTextInputFormatter.digitsOnly.formatEditUpdate(
+      oldValue,
+      newValue,
+    );
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -267,11 +262,30 @@ class _ReviewTextField extends StatelessWidget {
         contextMenuBuilder: buildAppEditableTextMenu,
         controller: controller,
         minLines: 1,
-        maxLines: 3,
+        maxLines: rjDigitsOnly ? 1 : 3,
+        keyboardType: rjDigitsOnly ? TextInputType.number : null,
+        inputFormatters: rjDigitsOnly ? [_rjInputFormatter] : null,
+        autocorrect: !rjDigitsOnly,
+        enableSuggestions: !rjDigitsOnly,
         decoration: InputDecoration(
           labelText: label,
           hintText: hint,
           errorText: errorText,
+          prefixIcon: rjDigitsOnly
+              ? ExcludeSemantics(
+                  child: Center(
+                    widthFactor: 1,
+                    heightFactor: 1,
+                    child: Text.rich(
+                      rjCodeSpan(
+                        '',
+                        markColor: Theme.of(context).colorScheme.primary,
+                      ),
+                      style: Theme.of(context).textTheme.labelLarge,
+                    ),
+                  ),
+                )
+              : null,
         ),
       ),
     );

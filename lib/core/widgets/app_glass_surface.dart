@@ -21,13 +21,14 @@ class AppGlassSurface extends StatelessWidget {
     required this.backgroundColor,
     this.borderRadius = BorderRadius.zero,
     this.clipper,
-    this.blurSigma = 16,
+    this.blurSigma = defaultBlurSigma,
     this.blurProgress = 1,
     this.blendMode = BlendMode.srcOver,
     this.enabled = true,
   }) : assert(blurSigma >= 0 && blurSigma < double.infinity),
        assert(blurProgress >= 0 && blurProgress <= 1);
 
+  static const double defaultBlurSigma = 16;
   static const double darkGlassOpacity = 0.68;
   static const double lightGlassOpacity = 0.66;
   static const int _fadeSteps = 16;

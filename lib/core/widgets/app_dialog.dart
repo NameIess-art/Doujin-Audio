@@ -173,6 +173,7 @@ class _AppModalBackgroundState extends State<AppModalBackground> {
 
   @override
   Widget build(BuildContext context) {
+    final scrim = kSecondaryOverlayConfig.scrimColor(context, 1.0);
     return RepaintBoundary(
       child: Stack(
         fit: StackFit.passthrough,
@@ -194,11 +195,15 @@ class _AppModalBackgroundState extends State<AppModalBackground> {
             ),
           ),
           if (widget.showScrim)
-            FadeTransition(
-              opacity: _scrimAnimation,
-              child: ColoredBox(
+            // A solid scrim can blend directly without an opacity layer over
+            // the same viewport that already needs a backdrop filter.
+            AnimatedBuilder(
+              animation: _scrimAnimation,
+              builder: (_, _) => ColoredBox(
                 key: widget.scrimKey,
-                color: kSecondaryOverlayConfig.scrimColor(context, 1.0),
+                color: scrim.withValues(
+                  alpha: scrim.a * _scrimAnimation.value.clamp(0.0, 1.0),
+                ),
               ),
             ),
         ],

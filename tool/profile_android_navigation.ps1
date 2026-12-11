@@ -1,6 +1,6 @@
 param(
     [string]$Device = '',
-    [ValidateSet('page-transitions', 'core', 'library-large', 'asmr-large', 'interaction-overlap')]
+    [ValidateSet('page-transitions', 'menu-transitions', 'core', 'library-large', 'asmr-large', 'interaction-overlap')]
     [string]$Scenario = 'page-transitions',
     [ValidateSet('baseline', 'idle', 'os-resume', 'resume', 'memory-pressure')]
     [string]$Condition = 'baseline',
@@ -22,7 +22,8 @@ New-Item -ItemType Directory -Force $OutputDirectory | Out-Null
 $OutputDirectory = [IO.Path]::GetFullPath($OutputDirectory)
 if ($Playing -and $ProductionStartup) { throw 'Choose either Playing or ProductionStartup.' }
 if (($Playing -or $ProductionStartup) -and $Scenario -ne 'page-transitions') { throw 'Playing and ProductionStartup require page-transitions.' }
-if ($Scenario -ne 'page-transitions' -and ($Condition -ne 'baseline' -or $Openings -ne 3)) { throw 'Scroll scenarios require baseline and Openings=3.' }
+if ($Scenario -ne 'page-transitions' -and $Condition -ne 'baseline') { throw 'Menu and scroll scenarios require baseline.' }
+if ($Scenario -notin @('page-transitions', 'menu-transitions') -and $Openings -ne 3) { throw 'Scroll scenarios require Openings=3.' }
 if ($ProductionStartup -and ($Condition -ne 'baseline' -or $Openings -ne 1)) { throw 'Production startup requires baseline and Openings=1.' }
 if ($ProductionStartup -or $Scenario -ne 'page-transitions') { $IdleSeconds = 0 }
 if (!$PSBoundParameters.ContainsKey('LibraryItems') -and $Scenario -eq 'library-large') { $LibraryItems = 10000 }
@@ -204,7 +205,13 @@ try {
     }
     $env:PERF_DRIVER_TIMEOUT_SECONDS = [string](($IdleSeconds + 180) * $Openings + 600)
     $suffix = if ($ProductionStartup) { 'startup' } elseif ($Playing) { 'playing' } else { 'idle' }
-    $responsePath = if ($scenario.StartsWith('page-transitions')) { "build/page_transitions_android_$suffix.json" } else { 'build/integration_response_data.json' }
+    $responsePath = if ($scenario.StartsWith('page-transitions')) {
+        "build/page_transitions_android_$suffix.json"
+    } elseif ($scenario -eq 'menu-transitions') {
+        'build/menu_transitions_android.json'
+    } else {
+        'build/integration_response_data.json'
+    }
     if (Test-Path -LiteralPath $responsePath) {
         Move-Item -LiteralPath $responsePath -Destination "$OutputDirectory/$Label-previous-report.json" -Force
     }

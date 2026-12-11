@@ -8,8 +8,10 @@ import 'dart:ui';
 import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart';
-import 'package:flutter/gestures.dart' show PointerScrollEvent;
+import 'package:flutter/gestures.dart'
+    show PointerScrollEvent, kSecondaryMouseButton;
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart' show LogicalKeyboardKey;
 import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_riverpod/flutter_riverpod.dart' show ProviderScope;
 import 'package:flutter_test/flutter_test.dart';
@@ -25,9 +27,11 @@ import 'package:doujin_audio/core/media/audio_detail.dart';
 import 'package:doujin_audio/core/persistence/app_database.dart';
 import 'package:doujin_audio/core/ui/ui_interaction_coordinator.dart';
 import 'package:doujin_audio/core/widgets/app_entry_ink_well.dart';
+import 'package:doujin_audio/core/widgets/app_dialog.dart';
 import 'package:doujin_audio/core/widgets/app_transitions.dart';
 import 'package:doujin_audio/core/widgets/drag_only_scrollbar.dart';
 import 'package:doujin_audio/core/widgets/top_page_header.dart';
+import 'package:doujin_audio/core/widgets/unified_popup_menu.dart';
 import 'package:doujin_audio/features/asmr/application/asmr_library_controller.dart';
 import 'package:doujin_audio/features/asmr/application/asmr_api_service.dart';
 import 'package:doujin_audio/features/asmr/domain/asmr_models.dart';
@@ -105,7 +109,8 @@ const _generatedCoverCount = int.fromEnvironment(
 );
 const _libraryGrid = bool.fromEnvironment('PERF_LIBRARY_GRID');
 bool get _libraryPrepared => const bool.fromEnvironment('PERF_LIBRARY_PREPARED');
-const _libraryGlass = bool.fromEnvironment('PERF_LIBRARY_GLASS');
+const _libraryGlass =
+    _scenario == 'menu-transitions' || bool.fromEnvironment('PERF_LIBRARY_GLASS');
 String get _libraryInput => const String.fromEnvironment(
   'PERF_LIBRARY_INPUT',
   defaultValue: 'drag',
@@ -157,6 +162,7 @@ void main() {
         'playlist-sessions',
         'playlist-queue',
         'page-transitions',
+        'menu-transitions',
         'page-transitions-playing',
         'page-transitions-settings-cycle',
         'page-transitions-startup',
@@ -291,7 +297,6 @@ void main() {
         : null;
     if (profileTheme != null) {
       await profileTheme.setBarGlassEnabled(true);
-      addTearDown(profileTheme.dispose);
     }
     await tester.pumpWidget(
       fixture.build(
@@ -345,8 +350,10 @@ void main() {
       return;
     }
 
-    if (_scenario == 'page-transitions') {
-      final samples = await _measurePageTransitions(tester);
+    if (_scenario == 'page-transitions' || _scenario == 'menu-transitions') {
+      final samples = _scenario == 'page-transitions'
+          ? await _measurePageTransitions(tester)
+          : await _measureMenuTransitions(tester);
       final report = _pageTransitionReport(samples, playing: false);
       binding.reportData = {'uiPerformance': report};
       debugPrint('UI_PERFORMANCE ${jsonEncode(report)}');
@@ -629,7 +636,9 @@ Future<void> _measureProductionStartup(
       tester,
       'startup-main-${firstDestination.name}',
       1,
-      firstAction,
+      () {
+        firstAction();
+      },
       slideVisible,
     ),
   );
@@ -651,7 +660,9 @@ Future<void> _measureProductionStartup(
       tester,
       'startup-ordinary-about',
       1,
-      openAbout!,
+      () {
+        openAbout!();
+      },
       () => _routeTransitionVisible(aboutRoute),
       afterFirstPump: () {
         final about = find.byType(AboutPage, skipOffstage: false);
@@ -1696,11 +1707,13 @@ Map<String, Object> _pageTransitionReport(
   'frameSampleWindow':
       'Action invocation through 36 pumps at 16 ms; preparation and trailing UI frames included',
   'firstVisibleFrameMeasurement':
-      'UI frame commit with 0 < route progress < 1 or incoming slide within viewport; not display presentation time',
+      'UI frame commit with 0 < route or menu progress < 1 or incoming slide within viewport; not display presentation time',
   'firstVisibleFrameSampleWindow':
       'First 10 visible animation frames, matched by engine frame number; includes the first visible frame',
-  'firstVisibleProbe':
-      'Retained slide elements resolved before timing; no widget-tree search in frame callbacks',
+  'firstVisibleProbe': _scenario == 'menu-transitions'
+      ? 'Retain the overlay animation after the first backdrop lookup'
+      : 'Retained slide elements resolved before timing; no widget-tree search in frame callbacks',
+  if (_scenario == 'menu-transitions') 'headerGlass': _libraryGlass,
   'asmrDetailEntry': 'Real ASMR card onTap -> showAsmrWorkDetailSheet',
   'conditionApplication': 'Once before each opening cycle, starting on Library',
   'lifecycleSource': _transitionCondition == 'resume'
@@ -1781,8 +1794,8 @@ Future<_TransitionSamples> _measureSessionCoverTransitions(
         'session-cover-$direction',
         opening,
         openingDetail
-            ? tester.widget<AppEntryInkWell>(ink).onTap!
-            : tester.widget<IconButton>(close).onPressed!,
+            ? () { tester.widget<AppEntryInkWell>(ink).onTap!(); }
+            : () => tester.tap(close.hitTestable()),
         () {
           final visible = _routeTransitionVisible(routeObserver.lastPushed);
           if (visible && !sawFlight) {
@@ -1802,7 +1815,7 @@ Future<Map<String, Object>> _measureTransitionAction(
   WidgetTester tester,
   String name,
   int opening,
-  VoidCallback action,
+  FutureOr<void> Function() action,
   bool Function() visible, {
   VoidCallback? afterFirstPump,
 }) async {
@@ -1831,8 +1844,8 @@ Future<Map<String, Object>> _measureTransitionAction(
   late int finished;
   late int timelineFinished;
   try {
-    action();
     WidgetsBinding.instance.addPostFrameCallback(observeVisibleFrame);
+    await action();
     // Observe every frame rather than jumping over the preparation interval.
     for (var frame = 0; frame < 36; frame++) {
       await tester.pump(const Duration(milliseconds: 16));
@@ -1958,7 +1971,7 @@ Future<_TransitionSamples> _measurePageTransitions(
   Future<void> measure(
     String name,
     int opening,
-    VoidCallback action,
+    FutureOr<void> Function() action,
     bool Function() visible,
   ) async {
     rounds.add(
@@ -2069,12 +2082,18 @@ Future<_TransitionSamples> _measurePageTransitions(
     final openWork = tester.widget<InkWell>(workCard).onTap;
     expect(openWork, isNotNull);
     routeObserver.lastPushed = null;
-    await measure('work-asmr', opening, openWork!, () {
+    await measure('work-asmr', opening, () { openWork!(); }, () {
       final route = routeObserver.lastPushed;
       return route?.settings.name == workDetailRouteName &&
           _routeTransitionVisible(route);
     });
-    navigator.pop();
+    final asmrRoute = routeObserver.lastPushed!;
+    await measure(
+      'work-asmr-return',
+      opening,
+      () => asmrRoute.navigator!.pop(),
+      () => _routeTransitionVisible(asmrRoute),
+    );
     await settleTransition();
     routeObserver.lastPushed = null;
     await measure(
@@ -2087,7 +2106,14 @@ Future<_TransitionSamples> _measurePageTransitions(
       },
       () => _routeTransitionVisible(routeObserver.lastPushed),
     );
-    navigator.pop();
+    final sessionRoute = routeObserver.lastPushed!;
+    final close = find.byKey(const ValueKey('session_detail_close_button'));
+    await measure(
+      'session-detail-return',
+      opening,
+      () => tester.tap(close.hitTestable()),
+      () => _routeTransitionVisible(sessionRoute),
+    );
     await settleTransition();
     await _switchMainPage(tester, MainDestinationType.library);
     for (final (name, page) in <(String, Widget)>[
@@ -2121,7 +2147,12 @@ Future<_TransitionSamples> _measurePageTransitions(
           unawaited(navigator.push(route));
         }
       }, () => _routeTransitionVisible(route));
-      navigator.pop();
+      await measure(
+        '$name-return',
+        opening,
+        () => route.navigator!.pop(),
+        () => _routeTransitionVisible(route),
+      );
       await settleTransition();
     }
     conditionSample['imageCacheAfterCycle'] = _imageCacheSample();
@@ -2137,6 +2168,91 @@ Future<_TransitionSamples> _measurePageTransitions(
     );
   }
   return (rounds: rounds, conditions: conditions);
+}
+
+Future<_TransitionSamples> _measureMenuTransitions(WidgetTester tester) async {
+  await _waitForHostTimeline(tester);
+  await _switchMainPage(tester, MainDestinationType.library);
+  await _ensureLocalLibrary(tester);
+  final backdrop = find.byType(AppModalBackground);
+  final rounds = <Map<String, Object>>[];
+  final library = find.byType(LibraryTab);
+  final view = tester.view.physicalSize / tester.view.devicePixelRatio;
+  final add = find.descendant(
+    of: find.byKey(const ValueKey('library_add_button')),
+    matching: find.byType(IconButton),
+  );
+  final sort = find.byKey(const ValueKey('library_sort_button')).hitTestable();
+  void openButton(Finder finder) {
+    // A drawer callback completes after dismissal. Start it without awaiting
+    // its result so the open and close actions can be sampled independently.
+    tester.widget<IconButton>(finder).onPressed!();
+  }
+  for (var opening = 1; opening <= _openings; opening++) {
+    for (final (name, open, outside) in
+        <(String, FutureOr<void> Function(), Offset)>[
+      ('library-add', () => openButton(add), Offset(12, view.height * 0.85)),
+      if (Platform.isWindows)
+        (
+          'library-context',
+          () => tester.tap(
+            find
+                .descendant(
+                  of: library,
+                  matching: find.byType(UnifiedContextMenuRegion),
+                )
+                .hitTestable()
+                .first,
+            kind: PointerDeviceKind.mouse,
+            buttons: kSecondaryMouseButton,
+          ),
+          Offset(12, view.height * 0.85),
+        ),
+      (
+        'library-sort-drawer',
+        () => openButton(sort),
+        Offset(12, view.height * 0.1),
+      ),
+    ]) {
+      Animation<double>? animation;
+      bool visible() {
+        if (animation == null) {
+          for (final element in backdrop.evaluate()) {
+            final candidate = (element.widget as AppModalBackground).animation;
+            if (candidate.status == AnimationStatus.forward) {
+              animation = candidate;
+              break;
+            }
+          }
+        }
+        final progress = animation?.value;
+        return progress != null && progress > 0 && progress < 1;
+      }
+      rounds.add(
+        await _measureTransitionAction(
+          tester,
+          '$name-open',
+          opening,
+          open,
+          visible,
+        ),
+      );
+      expect(backdrop, findsOneWidget);
+      rounds.add(
+        await _measureTransitionAction(
+          tester,
+          '$name-close',
+          opening,
+          () => Platform.isWindows && name != 'library-sort-drawer'
+              ? tester.sendKeyEvent(LogicalKeyboardKey.escape)
+              : tester.tapAt(outside),
+          visible,
+        ),
+      );
+      expect(backdrop, findsNothing);
+    }
+  }
+  return (rounds: rounds, conditions: <Map<String, Object>>[]);
 }
 
 Future<List<Map<String, Object>>> _measureDetailComparison(

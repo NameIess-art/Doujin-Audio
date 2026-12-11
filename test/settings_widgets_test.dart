@@ -1976,7 +1976,7 @@ void main() {
 
   for (final (width, scale, wraps) in [
     (1280.0, 1.0, false),
-    (320.0, 1.0, false),
+    (320.0, 1.0, true),
     (320.0, 3.0, true),
   ]) {
     testWidgets(
@@ -2000,20 +2000,72 @@ void main() {
         final dropdown = find.byType(
           UnifiedDropdownButton<AppLanguagePreference>,
         );
+        void expectHorizontallyAligned(Finder label, Finder trigger) {
+          final labelRect = tester.getRect(label);
+          final triggerRect = tester.getRect(trigger);
+          expect(labelRect.right, lessThan(triggerRect.left));
+          expect(labelRect.center.dy, closeTo(triggerRect.center.dy, 0.5));
+        }
+
+        int lineCount(Finder text) {
+          final paragraph = tester.renderObject<RenderParagraph>(text);
+          return paragraph
+              .getBoxesForSelection(
+                TextSelection(
+                  baseOffset: 0,
+                  extentOffset: paragraph.text.toPlainText().length,
+                ),
+              )
+              .map((box) => box.top)
+              .toSet()
+              .length;
+        }
+
+        final interfaceLabel = find.text(i18n.tr('interface_language'));
+        expectHorizontallyAligned(interfaceLabel, dropdown);
+        if (scale == 1) {
+          expect(lineCount(interfaceLabel), 1);
+          final selectedLanguage = find.descendant(
+            of: dropdown,
+            matching: find.text(i18n.languageName(AppLanguage.ja)),
+          );
+          expect(lineCount(selectedLanguage), 1);
+        }
+
+        for (final labelKey in [
+          'dlsite_metadata_language',
+          'asmr_page_language',
+        ]) {
+          final title = i18n.tr(labelKey);
+          final tile = find.widgetWithText(ListTile, title);
+          final trigger = find.descendant(
+            of: tile,
+            matching: find.byType(
+              UnifiedDropdownButton<ContentLanguagePreference>,
+            ),
+          );
+          final label = find.descendant(of: tile, matching: find.text(title));
+          final choice = find.descendant(
+            of: trigger,
+            matching: find.text(i18n.tr('follow_interface_language')),
+          );
+          expectHorizontallyAligned(label, trigger);
+          if (width > 320) {
+            expect(lineCount(label), 1);
+            expect(lineCount(choice), 1);
+          } else if (labelKey == 'asmr_page_language') {
+            expect(lineCount(label), greaterThan(1));
+            if (scale == 3) expect(lineCount(choice), greaterThan(1));
+          }
+        }
+
         final triggerBounds = tester.getRect(dropdown);
         await tester.tap(dropdown);
         await tester.pumpAndSettle();
 
         final followSystem = i18n.tr('follow_system');
         final option = find.text(followSystem);
-        final paragraph = tester.renderObject<RenderParagraph>(option);
-        final lines = paragraph
-            .getBoxesForSelection(
-              TextSelection(baseOffset: 0, extentOffset: followSystem.length),
-            )
-            .map((box) => box.top)
-            .toSet();
-        expect(lines.length, wraps ? greaterThan(1) : 1);
+        expect(lineCount(option), wraps ? greaterThan(1) : 1);
         expect(tester.getRect(option).right, lessThan(triggerBounds.right));
         expect(tester.takeException(), isNull);
       },

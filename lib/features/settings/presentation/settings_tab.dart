@@ -9,6 +9,7 @@ import 'asmr_download_folder_name_settings_sheet.dart';
 import '../../asmr/presentation/asmr_providers.dart';
 import 'settings_providers.dart';
 import 'dart:async';
+import 'dart:math' show min;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';

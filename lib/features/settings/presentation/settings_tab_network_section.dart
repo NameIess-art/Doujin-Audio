@@ -211,14 +211,12 @@ class _NetworkSettingsControlsState
                     key: ValueKey(asmrApiDomain),
                     insetTrigger: false,
                     blurBackground: false,
+                    multilineItems: true,
                     items: [
                       for (final domain in asmrApiDomains)
                         DropdownMenuItem(
                           value: domain,
-                          child: Text(
-                            Uri.parse(domain).host,
-                            overflow: TextOverflow.ellipsis,
-                          ),
+                          child: Text(Uri.parse(domain).host, softWrap: true),
                         ),
                     ],
                     onChanged: _saving

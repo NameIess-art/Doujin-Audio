@@ -51,12 +51,33 @@ Widget _settingsDropdownText(
 }
 
 Widget _settingsDropdownRow({required Widget label, required Widget dropdown}) {
-  return OverflowBar(
-    spacing: 12,
-    alignment: MainAxisAlignment.spaceBetween,
-    overflowAlignment: OverflowBarAlignment.end,
-    children: [label, dropdown],
+  return Table(
+    columnWidths: const {
+      0: _SettingsOptionColumnWidth(flex: 1),
+      1: FixedColumnWidth(_settingsDropdownGap),
+      2: _SettingsOptionColumnWidth(),
+    },
+    defaultVerticalAlignment: TableCellVerticalAlignment.middle,
+    children: [
+      TableRow(children: [label, const SizedBox.shrink(), dropdown]),
+    ],
   );
+}
+
+const _settingsDropdownGap = 12.0;
+
+class _SettingsOptionColumnWidth extends IntrinsicColumnWidth {
+  const _SettingsOptionColumnWidth({super.flex});
+
+  @override
+  double minIntrinsicWidth(Iterable<RenderBox> cells, double containerWidth) {
+    // Keep short labels whole while allowing long text or unbroken words to
+    // give up space at large text scales.
+    return min(
+      super.maxIntrinsicWidth(cells, containerWidth),
+      (containerWidth - _settingsDropdownGap).clamp(0.0, double.infinity) / 2,
+    );
+  }
 }
 
 Widget _settingsDropdown<T>({

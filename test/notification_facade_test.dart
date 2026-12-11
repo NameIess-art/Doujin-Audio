@@ -37,7 +37,7 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
   test(
-    'taskbar thumbnail prioritizes playing audio and falls back in playlist order',
+    'taskbar thumbnail keeps the displayed audio through pause and falls back in order',
     () async {
       const channel = MethodChannel('test/taskbar_cover');
       final calls = <MethodCall>[];
@@ -122,8 +122,119 @@ void main() {
       expect(calls.last.method, 'clearUnifiedPlaybackNotifications');
       await service.syncUnifiedPlaybackNotifications(payload);
       expect((calls.last.arguments as Map)['taskbarCover'], isA<Uint8List>());
+
+      final firstAudio = {
+        ...items[2],
+        'taskbarTrackKey': 1,
+        'taskbarPlaybackOrder': 1,
+      };
+      final secondAudio = {
+        ...items[0],
+        'playing': true,
+        'taskbarTrackKey': 2,
+        'taskbarPlaybackOrder': 2,
+      };
+      final pausedFirst = {...firstAudio, 'playing': false};
+      final pausedSecond = {...secondAudio, 'playing': false};
+      final temporary = items[4];
+
+      // The first audio stays selected even though the second started later.
+      await service.syncUnifiedPlaybackNotifications({
+        'mainSessionId': firstAudio['id'],
+        'items': [temporary, firstAudio, secondAudio],
+      });
+      await service.syncUnifiedPlaybackNotifications({
+        'mainSessionId': temporary['id'],
+        'items': [temporary, pausedFirst, pausedSecond],
+      });
+      expect(calls.last.arguments as Map, isNot(contains('taskbarCover')));
+
+      await service.syncUnifiedPlaybackNotifications({
+        'mainSessionId': firstAudio['id'],
+        'items': [temporary, pausedFirst, secondAudio],
+      });
+      expect(
+        calls.last.arguments,
+        containsPair('taskbarCoverKey', laterCover.path),
+      );
+      await service.syncUnifiedPlaybackNotifications({
+        'mainSessionId': firstAudio['id'],
+        'items': [temporary, pausedFirst, pausedSecond],
+      });
+      expect(calls.last.arguments as Map, isNot(contains('taskbarCover')));
+
+      await service.syncUnifiedPlaybackNotifications({
+        'mainSessionId': firstAudio['id'],
+        'items': [temporary, pausedFirst],
+      });
+      expect(
+        calls.last.arguments,
+        containsPair('taskbarCoverKey', playingCover.path),
+      );
+      await service.syncUnifiedPlaybackNotifications({
+        'mainSessionId': firstAudio['id'],
+        'items': [
+          temporary,
+          {...items[2], 'playing': false},
+        ],
+      });
+      expect(calls.last.arguments, containsPair('taskbarCoverKey', cover.path));
+
+      // Without a displayed audio, use the most recent played track with art.
+      await service.syncUnifiedPlaybackNotifications({
+        'mainSessionId': temporary['id'],
+        'items': [temporary, pausedFirst, pausedSecond],
+      });
+      expect(
+        calls.last.arguments,
+        containsPair('taskbarCoverKey', laterCover.path),
+      );
     },
   );
+
+  test('Windows keeps late artwork after play and pause coalesce', () async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.windows;
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
+    final covers = _RecordingNotificationCoverCache();
+    final service = _RecordingPlaybackNotificationService();
+    final fixture = _createNotificationFixture(service, coverCache: covers);
+    addTearDown(fixture.dispose);
+    final other = _additionalSession();
+    fixture.session.state = const PlayerState(false, ProcessingState.ready);
+    fixture.playback.registerSession(other);
+    fixture.facade.setFocusedSession(fixture.session.id);
+      fixture.facade.observeTaskbarPlayback(other, audible: false);
+      other.state = const PlayerState(false, ProcessingState.ready);
+      fixture.facade.syncRuntimePlaybackState(immediateUnifiedSync: true);
+      await Future<void>.delayed(Duration.zero);
+
+      Map<String, dynamic> otherItem() =>
+          (service.payloads.last['items'] as List<Map<String, dynamic>>)
+              .singleWhere((item) => item['id'] == other.id);
+
+      expect(otherItem(), isNot(contains('taskbarTrackKey')));
+      expect(covers.requests, isNot(contains(other.currentTrackPath)));
+
+      other.state = const PlayerState(true, ProcessingState.ready);
+      fixture.facade.observeTaskbarPlayback(other, audible: true);
+    other.state = const PlayerState(false, ProcessingState.ready);
+      fixture.facade.observeTaskbarPlayback(other, audible: false);
+    fixture.facade.syncRuntimePlaybackState(immediateUnifiedSync: true);
+    await Future<void>.delayed(Duration.zero);
+      expect(service.payloads, hasLength(2));
+    expect(otherItem(), containsPair('playing', false));
+    expect(otherItem(), containsPair('taskbarTrackKey', isA<int>()));
+    covers.requests[other.currentTrackPath]!.complete('/covers/paused.jpg');
+    await Future<void>.delayed(const Duration(milliseconds: 120));
+    expect(otherItem(), containsPair('artPath', '/covers/paused.jpg'));
+
+    other.currentTrackPath = '/tracks/replacement.mp3';
+    fixture.facade.syncRuntimePlaybackState(immediateUnifiedSync: true);
+    await Future<void>.delayed(Duration.zero);
+    expect(otherItem(), isNot(contains('taskbarTrackKey')));
+    expect(otherItem(), isNot(contains('artPath')));
+    expect(covers.requests, isNot(contains(other.currentTrackPath)));
+  });
 
   test(
     'Windows sync refreshes artwork from non-focused temporary sessions',

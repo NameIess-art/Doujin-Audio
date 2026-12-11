@@ -11,6 +11,7 @@ import 'package:doujin_audio/core/ui/cover_image_retention.dart';
 import 'package:doujin_audio/core/platform/notifications_platform_service.dart';
 import 'package:doujin_audio/core/platform/platform_channels.dart';
 import 'package:doujin_audio/core/widgets/interaction_effects.dart';
+import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:doujin_audio/core/widgets/top_page_header.dart';
 import 'package:doujin_audio/features/player/application/playback_session_snapshot.dart';
@@ -315,7 +316,7 @@ void main() {
     }, variant: TargetPlatformVariant.only(platform));
   }
 
-  testWidgets('mobile navigation indicator slides between its icon slots', (
+  testWidgets('mobile navigation paints only its selected capsule', (
     tester,
   ) async {
     setTestViewport(tester, const Size(400, 800));
@@ -352,10 +353,35 @@ void main() {
       tester.getCenter(leftmostIcon).dx,
       closeTo(leftmostIndicator.center.dx, 0.01),
     );
-    final playlist = find.byKey(const ValueKey('main_destination_ink_nav_sessions'));
+    final playlist = find.byKey(
+      const ValueKey('main_destination_ink_nav_sessions'),
+    );
     final start = leftmostIndicator.center.dx;
     final end = tester.getCenter(playlist).dx;
-    await tester.tap(playlist);
+    void expectNoPointerCapsule(Finder destination) {
+      final dynamic material = Material.of(tester.element(destination));
+      final ink = material.debugInkFeatures as List<InkFeature>? ?? [];
+      expect(
+        ink.whereType<InteractiveInkFeature>().where(
+          (feature) => feature.color.a > 0,
+        ),
+        isEmpty,
+      );
+    }
+
+    final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+    await mouse.addPointer(location: Offset.zero);
+    await mouse.moveTo(tester.getCenter(playlist));
+    await tester.pump(const Duration(milliseconds: 120));
+    expectNoPointerCapsule(playlist);
+    expect(tester.getRect(indicator), leftmostIndicator);
+
+    final touch = await tester.startGesture(tester.getCenter(playlist));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 120));
+    expectNoPointerCapsule(playlist);
+    expect(tester.getRect(indicator), leftmostIndicator);
+    await touch.up();
     await tester.pump();
     expect(tester.getCenter(indicator).dx, closeTo(start, 0.01));
     await tester.pump(const Duration(milliseconds: 60));
@@ -364,6 +390,8 @@ void main() {
     final middleIndicator = tester.getRect(indicator);
     expect(middleIndicator.center.dx, closeTo(end, 0.01));
     expect(middleIndicator.width, closeTo(leftmostIndicator.width, 0.01));
+    expectNoPointerCapsule(playlist);
+    await mouse.removePointer();
 
     await tester.tap(find.byKey(const ValueKey('main_destination_ink_nav_settings')));
     await tester.pumpAndSettle();

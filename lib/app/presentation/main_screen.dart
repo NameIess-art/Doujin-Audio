@@ -31,7 +31,6 @@ import '../../features/player/presentation/timer_tab.dart';
 import '../../features/player/presentation/active_session_carousel.dart';
 import '../../core/widgets/app_feedback.dart';
 import '../../core/widgets/app_buttons.dart';
-import '../../core/widgets/app_tap_highlight.dart';
 import '../../core/widgets/app_edge_fade_mask.dart';
 import '../../core/widgets/app_transitions.dart';
 import '../../core/widgets/interaction_effects.dart';

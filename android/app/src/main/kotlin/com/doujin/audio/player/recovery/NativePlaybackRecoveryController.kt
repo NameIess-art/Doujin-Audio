@@ -12,7 +12,6 @@ import android.net.Network
 import android.net.NetworkCapabilities
 import android.os.Handler
 import android.os.SystemClock
-import androidx.media3.common.C
 import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
 
@@ -47,6 +46,7 @@ internal interface NativePlaybackRecoveryHost {
 }
 
 internal interface NativePlaybackRecoveryEnvironment {
+    val defaultNetworkUnavailable: Boolean
     fun elapsedRealtimeMs(): Long
     fun uptimeMs(): Long = elapsedRealtimeMs()
     fun postDelayed(runnable: Runnable, delayMs: Long)
@@ -59,7 +59,6 @@ internal data class NativePlaybackHealthSample(
     val sessionId: String,
     val positionMs: Long,
     val bufferedPositionMs: Long,
-    val durationMs: Long?,
     val mediaItemIndex: Int,
     val playbackState: Int,
     val playWhenReady: Boolean,
@@ -94,8 +93,7 @@ internal fun evaluateNativePlaybackHealth(
     readyStallThresholdMs: Long = 30_000L,
     bufferingStallThresholdMs: Long = 45_000L,
     frozenPositionThresholdMs: Long = 30_000L,
-    progressToleranceMs: Long = 250L,
-    endToleranceMs: Long = 1_500L
+    progressToleranceMs: Long = 250L
 ): NativePlaybackHealthEvaluation {
     val nowMs = current.capturedElapsedRealtimeMs
     val previousSample = previous?.sample
@@ -111,14 +109,10 @@ internal fun evaluateNativePlaybackHealth(
         previousSample.positionMs - current.positionMs >= progressToleranceMs
     val bufferAdvanced = previousSample != null &&
         current.bufferedPositionMs - previousSample.bufferedPositionMs >= progressToleranceMs
-    val nearEnd = current.durationMs?.let { durationMs ->
-        durationMs > 0L && durationMs - current.positionMs <= endToleranceMs
-    } ?: false
     val eligible = (current.playWhenReady || current.playbackState == Player.STATE_IDLE) &&
         !current.hasPlayerError &&
         current.playbackState != Player.STATE_ENDED &&
-        current.playbackSuppressionReason == Player.PLAYBACK_SUPPRESSION_REASON_NONE &&
-        !nearEnd
+        current.playbackSuppressionReason == Player.PLAYBACK_SUPPRESSION_REASON_NONE
     val activityAdvanced = positionAdvanced ||
         positionRewound ||
         (current.playbackState == Player.STATE_BUFFERING && bufferAdvanced)
@@ -164,6 +158,8 @@ internal class AndroidNativePlaybackRecoveryEnvironment(
     private val logWarn: (String, Exception) -> Unit
 ) : NativePlaybackRecoveryEnvironment {
     private var networkCallback: ConnectivityManager.NetworkCallback? = null
+    override var defaultNetworkUnavailable = false
+        private set
 
     override fun elapsedRealtimeMs(): Long = SystemClock.elapsedRealtime()
 
@@ -180,8 +176,10 @@ internal class AndroidNativePlaybackRecoveryEnvironment(
     override fun startListening(onTrigger: (String) -> Unit) {
         if (networkCallback != null) return
         val manager = connectivityManager() ?: return
+        val initialDefault = manager.activeNetwork
+        defaultNetworkUnavailable = initialDefault == null
         val callback = object : ConnectivityManager.NetworkCallback() {
-            private var currentDefault = manager.activeNetwork
+            private var currentDefault = initialDefault
             private var validated = currentDefault?.let(manager::getNetworkCapabilities)
                 ?.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
 
@@ -189,6 +187,7 @@ internal class AndroidNativePlaybackRecoveryEnvironment(
                 if (currentDefault == network) return@dispatch
                 currentDefault = network
                 validated = null
+                defaultNetworkUnavailable = false
                 onTrigger("network_available")
             }
 
@@ -196,6 +195,7 @@ internal class AndroidNativePlaybackRecoveryEnvironment(
                 if (currentDefault != network) return@dispatch
                 currentDefault = null
                 validated = null
+                defaultNetworkUnavailable = true
             }
 
             override fun onCapabilitiesChanged(network: Network, capabilities: NetworkCapabilities) =
@@ -204,8 +204,14 @@ internal class AndroidNativePlaybackRecoveryEnvironment(
                     val available = capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
                     val regainedInternet = validated == false && available
                     validated = available
-                    if (regainedInternet) onTrigger("network_available")
+                    if (regainedInternet && !defaultNetworkUnavailable) onTrigger("network_available")
                 }
+
+            override fun onBlockedStatusChanged(network: Network, blocked: Boolean) = dispatch {
+                if (currentDefault != network || defaultNetworkUnavailable == blocked) return@dispatch
+                defaultNetworkUnavailable = blocked
+                if (!blocked) onTrigger("network_available")
+            }
 
             private fun dispatch(action: () -> Unit) {
                 handler.post {
@@ -217,6 +223,7 @@ internal class AndroidNativePlaybackRecoveryEnvironment(
             manager.registerDefaultNetworkCallback(callback)
             networkCallback = callback
         } catch (error: Exception) {
+            defaultNetworkUnavailable = false
             logWarn("network_recovery_callback_register_failed", error)
         }
     }
@@ -224,6 +231,7 @@ internal class AndroidNativePlaybackRecoveryEnvironment(
     override fun stopListening() {
         val callback = networkCallback ?: return
         networkCallback = null
+        defaultNetworkUnavailable = false
         try {
             connectivityManager()?.unregisterNetworkCallback(callback)
         } catch (error: Exception) {
@@ -244,7 +252,6 @@ internal fun captureNativePlaybackHealthSample(
         sessionId = session.sessionId,
         positionMs = player.currentPosition.coerceAtLeast(0L),
         bufferedPositionMs = player.bufferedPosition.coerceAtLeast(0L),
-        durationMs = player.duration.takeUnless { it == C.TIME_UNSET || it < 0L },
         mediaItemIndex = player.currentMediaItemIndex,
         playbackState = player.playbackState,
         playWhenReady = player.playWhenReady,
@@ -267,6 +274,7 @@ internal class NativePlaybackRecoveryController(
     private val isScreenInteractive: () -> Boolean = { true }
 ) {
     private class Recovery {
+        var waitingForNetwork = false
         var startedAtMs: Long? = null
         var attempt = 0
         var baseline: NativePlaybackHealthSample? = null
@@ -317,7 +325,8 @@ internal class NativePlaybackRecoveryController(
 
     fun markIntended(sessionId: String) {
         intended += sessionId
-        resetHealth(sessionId, "playback_intended", cancelRecovery = true)
+        healthStates.remove(sessionId)
+        clearRecovery(sessionId)
         if (!listening) {
             listening = true
             environment.startListening(::trigger)
@@ -343,7 +352,8 @@ internal class NativePlaybackRecoveryController(
     fun resetHealth(sessionId: String, reason: String, cancelRecovery: Boolean = false) {
         healthStates.remove(sessionId)
         val recovery = recoveries[sessionId] ?: return
-        if (cancelRecovery) {
+        // A seek or queue edit can invalidate preparation without restoring network access.
+        if (cancelRecovery && !recovery.waitingForNetwork) {
             host.logInfo("playback_recovery_cancelled sessionId=$sessionId reason=$reason")
             clearRecovery(sessionId)
         } else {
@@ -452,6 +462,7 @@ internal class NativePlaybackRecoveryController(
      */
     fun needsBridgeWakeLock(): Boolean = intended.any { sessionId ->
         val session = host.session(sessionId) ?: return@any false
+        if (recoveries[sessionId]?.waitingForNetwork == true) return@any false
         val player = session.playerOrNull() ?: return@any true
         val hasRecoverableError = sessionId in recoveries
         val playerHoldsOwnLock = !hasRecoverableError &&
@@ -473,7 +484,7 @@ internal class NativePlaybackRecoveryController(
         immediate: Boolean = false,
         waitingForBuffer: Boolean = false
     ) {
-        if (recoveries[sessionId] !== recovery) return
+        if (recoveries[sessionId] !== recovery || waitForNetwork(sessionId, recovery)) return
         val delayMs = if (host.interruptionActive) {
             // Phone calls and ducking interruptions do not count against recovery.
             recovery.startedAtMs = null
@@ -522,6 +533,27 @@ internal class NativePlaybackRecoveryController(
         recovery.task = null
     }
 
+    private fun waitForNetwork(sessionId: String, recovery: Recovery): Boolean {
+        if (!environment.defaultNetworkUnavailable) return false
+        val session = host.session(sessionId) ?: return false
+        if (!isNativePlaybackNetworkUri(session.uri)) return false
+        if (!recovery.waitingForNetwork) {
+            // Keep the foreground session and its persisted intent while a retry
+            // cannot reach the network. Release both the retry and player wake locks.
+            recovery.waitingForNetwork = true
+            recovery.startedAtMs = null
+            recovery.attempt = 0
+            recovery.inFlight = null
+            cancelTask(recovery)
+            healthStates.remove(sessionId)
+            session.playerOrNull()?.takeIf { it.playWhenReady }?.pause()
+            host.logInfo("playback_waiting_for_network sessionId=$sessionId", session)
+            rescheduleHealthCheckIfNeeded()
+            host.syncForeground()
+        }
+        return true
+    }
+
     private fun retry(
         sessionId: String,
         recovery: Recovery,
@@ -538,6 +570,11 @@ internal class NativePlaybackRecoveryController(
         if (hasRecoveredProgress(recovery.baseline, currentHealth)) {
             confirmRecovery(sessionId, reason)
             return
+        }
+        if (waitForNetwork(sessionId, recovery)) return
+        if (recovery.waitingForNetwork) {
+            recovery.waitingForNetwork = false
+            rescheduleHealthCheckIfNeeded()
         }
         val nowMs = environment.uptimeMs()
         val startedAt = recovery.startedAtMs ?: nowMs.also { recovery.startedAtMs = it }
@@ -601,6 +638,7 @@ internal class NativePlaybackRecoveryController(
                 scheduleRetry(sessionId, recovery)
                 return
             }
+            if (waitForNetwork(sessionId, recovery)) return
             if (environment.uptimeMs() - startedAt >= maxRecoveryDurationMs) {
                 timeOut(sessionId)
                 return
@@ -650,7 +688,7 @@ internal class NativePlaybackRecoveryController(
                 } else if (host.interruptionActive) {
                     recovery.inFlight = null
                     scheduleRetry(sessionId, recovery)
-                } else {
+                } else if (!waitForNetwork(sessionId, recovery)) {
                     timeOut(sessionId)
                 }
             }
@@ -673,12 +711,17 @@ internal class NativePlaybackRecoveryController(
             confirmRecovery(sessionId, trigger)
             return
         }
-        val evaluation = sample?.let { evaluateHealth(sessionId, it) }
         if (recovery != null) {
             if (recovery.inFlight?.matches(host.session(sessionId)) == false) {
                 clearRecovery(sessionId)
                 return
             }
+            if (waitForNetwork(sessionId, recovery)) return
+            if (recovery.waitingForNetwork) {
+                retry(sessionId, recovery, trigger)
+                return
+            }
+            sample?.let { evaluateHealth(sessionId, it) }
             val startedAt = recovery.startedAtMs
             if (startedAt != null &&
                 environment.uptimeMs() - startedAt >= maxRecoveryDurationMs
@@ -695,6 +738,7 @@ internal class NativePlaybackRecoveryController(
             }
             return
         }
+        val evaluation = sample?.let { evaluateHealth(sessionId, it) }
         if (sample == null) {
             if (host.session(sessionId)?.uri != null) retryNow(sessionId, trigger)
             return
@@ -791,8 +835,11 @@ internal class NativePlaybackRecoveryController(
     }
 
     private fun currentHealthCheckIntervalMs(): Long {
-        if (isScreenInteractive() || recoveries.isNotEmpty()) return healthCheckIntervalMs
+        if (isScreenInteractive() || recoveries.values.any { !it.waitingForNetwork }) {
+            return healthCheckIntervalMs
+        }
         val anyUnsettled = intended.any { sessionId ->
+            if (recoveries[sessionId]?.waitingForNetwork == true) return@any false
             val player = host.session(sessionId)?.playerOrNull()
             player != null && (
                 player.playbackState != Player.STATE_READY ||

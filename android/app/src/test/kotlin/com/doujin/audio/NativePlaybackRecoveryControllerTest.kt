@@ -401,7 +401,7 @@ class NativePlaybackRecoveryControllerTest {
         host.onHealthSample = { _, nowMs ->
             NativePlaybackHealthSample(
                 sessionId = "player", positionMs = if (recovered) 2_000L else 1_000L,
-                bufferedPositionMs = 5_000L, durationMs = 120_000L, mediaItemIndex = 0,
+                bufferedPositionMs = 5_000L, mediaItemIndex = 0,
                 playbackState = Player.STATE_READY, playWhenReady = true, isPlaying = recovered,
                 playbackSuppressionReason = Player.PLAYBACK_SUPPRESSION_REASON_NONE,
                 hasPlayerError = !recovered, capturedElapsedRealtimeMs = nowMs
@@ -483,7 +483,6 @@ class NativePlaybackRecoveryControllerTest {
                     1_000L
                 },
                 bufferedPositionMs = 5_000L,
-                durationMs = 120_000L,
                 mediaItemIndex = 0,
                 playbackState = Player.STATE_READY,
                 playWhenReady = true,
@@ -617,6 +616,70 @@ class NativePlaybackRecoveryControllerTest {
         assertEquals(listOf("player"), host.abandonedRecoveries)
         assertEquals(listOf("player"), host.recoveryTimeouts)
         assertTrue(environment.tasks.isEmpty())
+    }
+
+    @Test
+    fun `offline recovery preserves intent without retrying or holding bridge locks`() {
+        val environment = FakeRecoveryEnvironment().apply { defaultNetworkUnavailable = true }
+        val remote = HealthCheckPlayer("remote", environment).apply {
+            session.uri = "https://remote/audio.mp3"
+            playWhenReady = true
+            playbackState = Player.STATE_IDLE
+            hasPlayerError = true
+        }
+        val host = healthCheckHost(remote)
+        val controller = NativePlaybackRecoveryController(
+            host, environment, maxRecoveryDurationMs = 10_000L, isScreenInteractive = { false }
+        )
+        controller.markIntended("remote")
+        controller.onPlayerError(
+            "remote", recoverable = true, errorCodeName = "ERROR_CODE_IO_NETWORK_CONNECTION_FAILED"
+        )
+        controller.resetHealth("remote", "seek", cancelRecovery = true)
+        remote.positionMs += 5_000L
+        environment.now += 12 * 60 * 60 * 1000L
+        controller.trigger("scheduled_health_check")
+
+        assertFalse(remote.playWhenReady)
+        assertTrue(controller.isIntended("remote"))
+        assertTrue(controller.isPending("remote"))
+        assertTrue(controller.shouldKeepAlive())
+        assertFalse(controller.needsBridgeWakeLock())
+        assertEquals(listOf(60_000L), environment.delays)
+        assertEquals(0, host.requestAudioFocusCalls)
+
+        environment.defaultNetworkUnavailable = false
+        controller.trigger("network_available")
+
+        assertEquals(1, host.requestAudioFocusCalls)
+        assertTrue(controller.isPending("remote"))
+        assertTrue(host.recoveryTimeouts.isEmpty())
+    }
+
+    @Test
+    fun `clearing offline playback intent cancels reconnect recovery`() {
+        val environment = FakeRecoveryEnvironment().apply { defaultNetworkUnavailable = true }
+        val remote = HealthCheckPlayer("remote", environment).apply {
+            session.uri = "https://remote/audio.mp3"
+            playbackState = Player.STATE_IDLE
+            hasPlayerError = true
+        }
+        val host = healthCheckHost(remote)
+        val controller = NativePlaybackRecoveryController(host, environment)
+        controller.markIntended("remote")
+        controller.onPlayerError(
+            "remote", recoverable = true, errorCodeName = "ERROR_CODE_IO_NETWORK_CONNECTION_FAILED"
+        )
+        assertFalse(controller.needsBridgeWakeLock())
+
+        controller.clear("remote")
+        environment.defaultNetworkUnavailable = false
+        controller.trigger("network_available")
+
+        assertFalse(environment.listening)
+        assertTrue(environment.tasks.isEmpty())
+        assertEquals(0, host.requestAudioFocusCalls)
+        assertFalse(controller.isPending("remote"))
     }
 
     @Test
@@ -962,6 +1025,7 @@ class NativePlaybackRetryIntegrationTest {
 }
 
 private class FakeRecoveryEnvironment : NativePlaybackRecoveryEnvironment {
+    override var defaultNetworkUnavailable = false
     var now = 0L
     var uptimeOffsetMs = 0L
     var listening = false
@@ -1057,7 +1121,6 @@ private class HealthCheckPlayer(
             "getPlayerError" -> reportedError
             "getCurrentPosition" -> positionMs
             "getBufferedPosition" -> bufferedPositionMs
-            "getDuration" -> 60_000L
             "getCurrentMediaItemIndex" -> 2
             "setVolume" -> null
             "play" -> {

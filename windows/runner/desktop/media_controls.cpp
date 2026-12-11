@@ -28,6 +28,7 @@ constexpr const char* kHotkeyActions[] = {"toggle", "previous", "next", "showWin
 // The notification gateway supplies opaque RGBA pixels at this size.
 constexpr int kCoverWidth = 320;
 constexpr int kCoverHeight = 240;
+constexpr wchar_t kPreviewOwner[] = L"DoujinAudio.WindowPreviewOwner";
 
 uint64_t HashBytes(const uint8_t* data, size_t size) {
   uint64_t hash = 14695981039346656037ULL;
@@ -47,6 +48,40 @@ BITMAPINFO ThumbnailBitmapInfo(int width, int height) {
   info.bmiHeader.biBitCount = 32;
   info.bmiHeader.biCompression = BI_RGB;
   return info;
+}
+
+template <typename Paint>
+HBITMAP RenderPreviewBitmap(int width, int height, bool reject_blank, Paint paint) {
+  if (width <= 0 || height <= 0) return nullptr;
+  const auto dc = CreateCompatibleDC(nullptr);
+  if (!dc) return nullptr;
+  const auto info = ThumbnailBitmapInfo(width, height);
+  void* pixels = nullptr;
+  const auto bitmap = CreateDIBSection(dc, &info, DIB_RGB_COLORS, &pixels,
+                                       nullptr, 0);
+  bool painted = false;
+  if (bitmap) {
+    const auto previous = SelectObject(dc, bitmap);
+    if (previous && previous != HGDI_ERROR) {
+      painted = paint(dc);
+      SelectObject(dc, previous);
+      GdiFlush();
+    }
+  }
+  DeleteDC(dc);
+  if (painted) {
+    auto colors = static_cast<DWORD*>(pixels);
+    const size_t pixel_count = static_cast<size_t>(width) * height;
+    if (!reject_blank ||
+        std::any_of(colors, colors + pixel_count,
+                    [](DWORD pixel) { return (pixel & 0x00ffffff) != 0; })) {
+      // DWM uses the alpha channel, which GDI capture and scaling may clear.
+      for (size_t i = 0; i < pixel_count; ++i) colors[i] |= 0xff000000;
+      return bitmap;
+    }
+  }
+  if (bitmap) DeleteObject(bitmap);
+  return nullptr;
 }
 
 bool TaskbarUsesDarkTheme() {
@@ -432,7 +467,30 @@ bool Flag(const flutter::EncodableMap& map, const char* key) {
   auto v = Find(map,key); auto b = v ? std::get_if<bool>(v) : nullptr; return b && *b;
 }
 }
-MediaControls::MediaControls(HWND window) : window_(window) {}
+MediaControls::MediaControls(HWND window) : window_(window) {
+  if (SetPropW(window_, kPreviewOwner, this)) {
+    window_minmax_hook_ = SetWindowsHookExW(WH_CBT, BeforeWindowMinMax, nullptr,
+                                           GetCurrentThreadId());
+    if (!window_minmax_hook_) RemovePropW(window_, kPreviewOwner);
+  }
+}
+
+LRESULT CALLBACK MediaControls::BeforeWindowMinMax(int code, WPARAM wp, LPARAM lp) {
+  if (code == HCBT_MINMAX) {
+    const auto command = LOWORD(lp);
+    if (command == SW_MINIMIZE || command == SW_SHOWMINIMIZED ||
+        command == SW_SHOWMINNOACTIVE || command == SW_FORCEMINIMIZE) {
+      const auto window = reinterpret_cast<HWND>(wp);
+      if (const auto owner = static_cast<MediaControls*>(
+              GetPropW(window, kPreviewOwner))) {
+        // Once minimized, even full-content capture can return a blank surface.
+        owner->CaptureWindowPreview();
+      }
+    }
+  }
+  return CallNextHookEx(nullptr, code, wp, lp);
+}
+
 void MediaControls::EnsureHotkeysRegistered() {
   if (hotkeys_registered_) return;
   hotkeys_registered_ = true;
@@ -476,6 +534,11 @@ void MediaControls::Initialize() {
   }
 }
 MediaControls::~MediaControls() {
+  if (window_minmax_hook_) {
+    RemovePropW(window_, kPreviewOwner);
+    UnhookWindowsHookEx(window_minmax_hook_);
+  }
+  if (window_preview_) DeleteObject(window_preview_);
   for (int i = 0; i < 4; ++i) {
     if (hotkeys_[i]) UnregisterHotKey(window_, kControlId + i);
   }
@@ -553,7 +616,7 @@ flutter::EncodableMap MediaControls::HotkeyStatus() {
   return status;
 }
 std::optional<std::string> MediaControls::HandleMessage(UINT message, WPARAM wp,
-                                                        LPARAM lp, HWND content) {
+                                                        LPARAM lp) {
   if (message == kAudioEndpointChanged) {
     Microsoft::WRL::ComPtr<EndpointNotifications> listener;
     if (endpoint_state_) {
@@ -588,17 +651,15 @@ std::optional<std::string> MediaControls::HandleMessage(UINT message, WPARAM wp,
     }
   }
   if (message == WM_DWMSENDICONICTHUMBNAIL && !thumbnail_cover_.empty()) {
-    const int scale = std::min({HIWORD(lp) / 4, LOWORD(lp) / 3, kCoverWidth / 4});
-    SupplyPreviewBitmap(scale * 4, scale * 3, false);
+    SupplyThumbnail(HIWORD(lp), LOWORD(lp));
     return std::string();
   }
   if (message == WM_DWMSENDICONICLIVEPREVIEWBITMAP && !thumbnail_cover_.empty()) {
-    RECT client{};
-    // The Flutter child retains its client size when the parent is minimized.
-    if (GetClientRect(IsIconic(window_) ? content : window_, &client)) {
-      SupplyPreviewBitmap(client.right, client.bottom, true);
+    CaptureWindowPreview();
+    if (window_preview_) {
+      DwmSetIconicLivePreviewBitmap(window_, window_preview_, nullptr, 0);
+      return std::string();
     }
-    return std::string();
   }
   int action = -1;
   if (message == WM_HOTKEY && wp >= kControlId && wp < kControlId + 4) {
@@ -691,56 +752,39 @@ void MediaControls::SetThumbnailCover(const flutter::EncodableValue* cover,
   if (had_cover || has_cover) DwmInvalidateIconicBitmaps(window_);
 }
 
-void MediaControls::SupplyPreviewBitmap(int width, int height, bool live_preview) {
-  if (width <= 0 || height <= 0) return;
-  const auto info = ThumbnailBitmapInfo(width, height);
-  const auto dc = CreateCompatibleDC(nullptr);
-  if (!dc) return;
-  void* pixels = nullptr;
-  const auto bitmap = CreateDIBSection(dc, &info, DIB_RGB_COLORS, &pixels,
-                                       nullptr, 0);
+void MediaControls::SupplyThumbnail(int max_width, int max_height) {
+  const int scale = std::min({max_width / 4, max_height / 3, kCoverWidth / 4});
+  const int width = scale * 4;
+  const int height = scale * 3;
+  const auto bitmap = RenderPreviewBitmap(width, height, false, [&](HDC dc) {
+    const auto source = ThumbnailBitmapInfo(kCoverWidth, kCoverHeight);
+    SetStretchBltMode(dc, HALFTONE);
+    SetBrushOrgEx(dc, 0, 0, nullptr);
+    return StretchDIBits(dc, 0, 0, width, height, 0, 0, kCoverWidth, kCoverHeight,
+                         thumbnail_cover_.data(), &source, DIB_RGB_COLORS,
+                         SRCCOPY) > 0;
+  });
   if (bitmap) {
-    const auto previous = SelectObject(dc, bitmap);
-    if (previous && previous != HGDI_ERROR) {
-      const size_t pixel_count = static_cast<size_t>(width) * height;
-      auto colors = static_cast<DWORD*>(pixels);
-      // Full-content capture includes Flutter's composited child. A minimized
-      // window can report success even though its rendered surface is gone.
-      bool painted = live_preview && !IsIconic(window_) &&
-          PrintWindow(window_, dc, PW_CLIENTONLY | PW_RENDERFULLCONTENT);
-      if (painted) {
-        GdiFlush();
-        painted = std::any_of(colors, colors + pixel_count,
-                              [](DWORD pixel) { return (pixel & 0x00ffffff) != 0; });
-      }
-      if (!painted && !thumbnail_cover_.empty()) {
-        const int scale = std::min(width / 4, height / 3);
-        const int cover_width = scale * 4;
-        const int cover_height = scale * 3;
-        if (live_preview) PatBlt(dc, 0, 0, width, height, BLACKNESS);
-        const auto source = ThumbnailBitmapInfo(kCoverWidth, kCoverHeight);
-        SetStretchBltMode(dc, HALFTONE);
-        SetBrushOrgEx(dc, 0, 0, nullptr);
-        painted = StretchDIBits(
-            dc, (width - cover_width) / 2, (height - cover_height) / 2,
-            cover_width, cover_height, 0, 0, kCoverWidth, kCoverHeight,
-            thumbnail_cover_.data(), &source, DIB_RGB_COLORS, SRCCOPY) > 0;
-      }
-      SelectObject(dc, previous);
-      if (painted) {
-        GdiFlush();
-        // DWM uses the alpha channel, which GDI capture and scaling may clear.
-        for (size_t i = 0; i < pixel_count; ++i) colors[i] |= 0xff000000;
-        if (live_preview) {
-          DwmSetIconicLivePreviewBitmap(window_, bitmap, nullptr, 0);
-        } else {
-          DwmSetIconicThumbnail(window_, bitmap, 0);
-        }
-      }
-    }
+    DwmSetIconicThumbnail(window_, bitmap, 0);
     DeleteObject(bitmap);
   }
-  DeleteDC(dc);
+}
+
+void MediaControls::CaptureWindowPreview() {
+  if (capturing_window_preview_ || IsIconic(window_) || !IsWindowVisible(window_)) return;
+  RECT client{};
+  if (!GetClientRect(window_, &client)) return;
+  capturing_window_preview_ = true;
+  const auto bitmap = RenderPreviewBitmap(client.right, client.bottom, true,
+      [&](HDC dc) {
+        // The full-content flag includes the Flutter child surface.
+        return PrintWindow(window_, dc, PW_CLIENTONLY | PW_RENDERFULLCONTENT) != FALSE;
+      });
+  capturing_window_preview_ = false;
+  if (bitmap) {
+    if (window_preview_) DeleteObject(window_preview_);
+    window_preview_ = bitmap;
+  }
 }
 
 void MediaControls::Update(const flutter::EncodableMap& payload) {

@@ -183,9 +183,9 @@ class NativePlaybackHealthPolicyTest {
     }
 
     @Test
-    fun `near end and completed media are never treated as stalled`() {
+    fun `a frozen track tail is recovered while genuine completion is ignored`() {
         val stale = NativePlaybackHealthState(
-            sample = sample(nowMs = 0L),
+            sample = sample(nowMs = 0L, positionMs = 99_000L),
             lastActivityElapsedRealtimeMs = 0L
         )
 
@@ -194,7 +194,6 @@ class NativePlaybackHealthPolicyTest {
             current = sample(
                 nowMs = 60_000L,
                 positionMs = 99_000L,
-                durationMs = 100_000L,
                 isPlaying = false
             )
         )
@@ -206,9 +205,14 @@ class NativePlaybackHealthPolicyTest {
                 isPlaying = false
             )
         )
+        val nextTrack = evaluateNativePlaybackHealth(
+            previous = stale,
+            current = sample(nowMs = 60_000L, mediaItemIndex = 1)
+        )
 
-        assertNull(nearEnd.stallReason)
+        assertEquals(NativePlaybackStallReason.READY_NOT_PLAYING, nearEnd.stallReason)
         assertNull(ended.stallReason)
+        assertNull(nextTrack.stallReason)
     }
 
     @Test
@@ -226,7 +230,6 @@ class NativePlaybackHealthPolicyTest {
         nowMs: Long,
         positionMs: Long = 1_000L,
         bufferedPositionMs: Long = 2_000L,
-        durationMs: Long? = 120_000L,
         mediaItemIndex: Int = 0,
         playbackState: Int = Player.STATE_READY,
         playWhenReady: Boolean = true,
@@ -237,7 +240,6 @@ class NativePlaybackHealthPolicyTest {
         sessionId = "session",
         positionMs = positionMs,
         bufferedPositionMs = bufferedPositionMs,
-        durationMs = durationMs,
         mediaItemIndex = mediaItemIndex,
         playbackState = playbackState,
         playWhenReady = playWhenReady,

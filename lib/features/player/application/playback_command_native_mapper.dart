@@ -57,10 +57,16 @@ extension PlaybackCommandNativeMapper on PlaybackCommandCoordinator {
           sessionTrackForPath(currentSession, path) != null,
     );
     if (!application.applied) return;
+    final normalizedSnapshot = application.snapshot;
+    final audible =
+        normalizedSnapshot.playing &&
+        normalizedSnapshot.processingState == 'ready';
+    _notificationFacade.observeTaskbarPlayback(
+      application.session!,
+      audible: audible,
+    );
     if (_onAudiblePlaybackChanged case final onChanged?) {
-      final audiblePath =
-          application.snapshot.playing &&
-              application.snapshot.processingState == 'ready'
+      final audiblePath = audible
           ? application.session!.currentTrackPath
           : null;
       if (audiblePath != _audibleTrackPaths[snapshot.sessionId]) {
@@ -77,7 +83,6 @@ extension PlaybackCommandNativeMapper on PlaybackCommandCoordinator {
       _timerFacade.onNativePlaybackPaused();
     }
     _syncActivePlaybackCacheLease(application.session!);
-    final normalizedSnapshot = application.snapshot;
     final session = application.session;
     final previousTrackPath = application.previousTrackPath;
     if (consumeDetachedTrack && session != null) {

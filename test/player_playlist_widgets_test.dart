@@ -15104,8 +15104,7 @@ void main() {
         final coverRect = tester.getRect(coverFrameFinder);
         final titleRect = tester.getRect(titleFinder);
 
-        // Title is in the right section (to the right of the cover); the cover
-        // sits inset inside its left stage slot with even breathing room.
+        // The heading stays to the right of the inset cover.
         expect(titleRect.left, greaterThan(coverRect.right));
         expect(coverRect.top, greaterThan(titleRect.top));
         expect(coverRect.width / coverRect.height, closeTo(4 / 3, 0.001));
@@ -15143,7 +15142,9 @@ void main() {
           );
           final compactHeight = bounds.height < 520;
           final expectedCoverToProgressGap = compactHeight ? 10.0 : 18.0;
-          final expectedCoverScale = compactHeight ? 0.84 : 0.76;
+          final expectedCoverScale = platform == TargetPlatform.android
+              ? 0.78
+              : 0.76;
           final expectedRailGap = compactHeight ? 12.0 : 24.0;
           final expectedMainWidth =
               bounds.width - secondaryRect.width - expectedRailGap;
@@ -15169,9 +15170,15 @@ void main() {
           expect(cover.width / cover.height, closeTo(4 / 3, 0.001));
           expect(cover.center.dx, closeTo(left.center.dx, 0.5));
           expect(cover.width, closeTo(left.width, 0.5));
+          final latestCoverCenter =
+              progress.top - expectedCoverToProgressGap - cover.height / 2;
           expect(
-            progress.top,
-            greaterThan(cover.bottom + expectedCoverToProgressGap),
+            cover.center.dy,
+            closeTo(bounds.center.dy.clamp(bounds.top, latestCoverCenter), 0.5),
+          );
+          expect(
+            cover.bottom,
+            lessThanOrEqualTo(progress.top - expectedCoverToProgressGap + 0.5),
           );
           expect(progress.center.dy, closeTo(primary.center.dy, 0.5));
           expect(right.left - progress.right, closeTo(expectedGap, 0.5));

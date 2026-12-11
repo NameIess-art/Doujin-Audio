@@ -1156,7 +1156,7 @@ std::optional<LRESULT> DesktopIntegration::HandleMessage(UINT message, WPARAM wp
   if (message == ScheduledTasks::kReply) { scheduled_tasks_->Reply(); return 0; }
   if (message == NetworkProxy::kReply) { network_proxy_->Reply(); return 0; }
   if (message == kAsyncIoReply) { ReplyAsyncIo(); return 0; }
-  if (auto action = media_->HandleMessage(message, wp, lp, content_)) {
+  if (auto action = media_->HandleMessage(message, wp, lp)) {
     if (*action == "showWindow") Show();
     else if (!action->empty()) Action(*action);
     return 0;

@@ -462,92 +462,6 @@ class _MainTabOverlayInsetState extends State<_MainTabOverlayInset> {
   }
 }
 
-class _MobileBottomBarDragScrubber extends StatefulWidget {
-  const _MobileBottomBarDragScrubber({
-    required this.enabled,
-    required this.destinationCount,
-    required this.activeIndex,
-    required this.slotAt,
-    required this.onSelectIndex,
-    required this.builder,
-  });
-
-  final bool enabled;
-  final int destinationCount;
-  final int activeIndex;
-  final Rect Function(int index) slotAt;
-  final ValueChanged<int> onSelectIndex;
-  final Widget Function(BuildContext context, double? dragPosition) builder;
-
-  @override
-  State<_MobileBottomBarDragScrubber> createState() =>
-      _MobileBottomBarDragScrubberState();
-}
-
-class _MobileBottomBarDragScrubberState
-    extends State<_MobileBottomBarDragScrubber> {
-  double? _dragPosition;
-  int? _lastNotifiedIndex;
-
-  @override
-  void didUpdateWidget(covariant _MobileBottomBarDragScrubber oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (!widget.enabled && _dragPosition != null) {
-      _dragPosition = null;
-      _lastNotifiedIndex = null;
-    }
-  }
-
-  double _positionForDx(double dx) {
-    final first = widget.slotAt(0).center.dx;
-    final last = widget.slotAt(widget.destinationCount - 1).center.dx;
-    final span = last - first;
-    if (span <= 0) return widget.activeIndex.toDouble();
-    final t = ((dx - first) / span).clamp(0.0, 1.0);
-    return t * (widget.destinationCount - 1);
-  }
-
-  void _updateDrag(double dx) {
-    final position = _positionForDx(dx);
-    final nearest = position.round().clamp(0, widget.destinationCount - 1);
-    setState(() => _dragPosition = position);
-    if (nearest != _lastNotifiedIndex) {
-      _lastNotifiedIndex = nearest;
-      unawaited(
-        AppInteractionFeedback.trigger(AppInteractionFeedbackType.selection),
-      );
-      if (nearest != widget.activeIndex) {
-        widget.onSelectIndex(nearest);
-      }
-    }
-  }
-
-  void _endDrag() {
-    if (_dragPosition == null) return;
-    setState(() => _dragPosition = null);
-    _lastNotifiedIndex = null;
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return GestureDetector(
-      behavior: HitTestBehavior.translucent,
-      onHorizontalDragStart: widget.enabled
-          ? (details) {
-              _lastNotifiedIndex = widget.activeIndex;
-              _updateDrag(details.localPosition.dx);
-            }
-          : null,
-      onHorizontalDragUpdate: widget.enabled
-          ? (details) => _updateDrag(details.localPosition.dx)
-          : null,
-      onHorizontalDragEnd: widget.enabled ? (_) => _endDrag() : null,
-      onHorizontalDragCancel: widget.enabled ? _endDrag : null,
-      child: widget.builder(context, _dragPosition),
-    );
-  }
-}
-
 class _MobileBottomBarGeometry {
   _MobileBottomBarGeometry({
     required this.availableWidth,
@@ -762,8 +676,6 @@ class _MobileBottomBarContentState extends State<_MobileBottomBarContent> {
     );
   }
 
-  Rect _indicatorRect(int index) => _geometry().indicatorRect(index);
-
   @override
   Widget build(BuildContext context) {
     final destinations = widget.destinations;
@@ -860,69 +772,62 @@ class _MobileBottomBarContentState extends State<_MobileBottomBarContent> {
       ),
     );
     final layoutKey = Object.hashAll(destinations.map((item) => item.type));
-    return _MobileBottomBarDragScrubber(
-      enabled: !widget.isPlaybackExpanded && destinations.length > 1,
-      destinationCount: destinations.length,
-      activeIndex: activeIndex,
-      slotAt: _indicatorRect,
-      onSelectIndex: widget.onSwitchPage,
-      builder: (context, dragPosition) => AnimatedBuilder(
-        animation: _motionListenable,
-        builder: (context, _) {
-          final geometry = _geometry();
-          return Stack(
-            fit: StackFit.expand,
-            children: [
-              Positioned.fill(
-                child: ValueListenableBuilder<double?>(
-                  valueListenable: widget.pageDragPosition,
-                  child: RepaintBoundary(child: indicatorBox),
-                  builder: (context, pageDragPosition, cachedIndicator) =>
-                      SlidingSelectionIndicator(
-                        index: activeIndex,
-                        layoutKey: layoutKey,
-                        overridePosition: dragPosition ?? pageDragPosition,
-                        child: cachedIndicator!,
-                        builder: (context, position, child) {
-                          final indicatorRect =
-                              SlidingSelectionIndicator.rectAt(
-                                position,
-                                geometry.indicatorRect,
-                              )!;
-                          return Stack(
-                            fit: StackFit.expand,
-                            children: [
-                              Positioned.fromRect(
-                                rect: indicatorRect,
-                                child: child!,
-                              ),
-                            ],
-                          );
-                        },
-                      ),
-                ),
-              ),
-              for (final entry in layeredEntries)
-                Positioned.fromRect(
-                  key: ValueKey(entry.value.type),
-                  rect: geometry.destinationRect(entry.key),
-                  child: entry.key == activeIndex
-                      ? destinationChildren[entry.key]!
-                      : Offstage(
-                          offstage: geometry.fadeProgress == 1,
-                          child: FadeTransition(
-                            opacity: _inactiveOpacity,
-                            child: Transform.scale(
-                              scale: 1 - 0.15 * geometry.fadeProgress,
-                              child: destinationChildren[entry.key]!,
+    return AnimatedBuilder(
+      animation: _motionListenable,
+      builder: (context, _) {
+        final geometry = _geometry();
+        return Stack(
+          fit: StackFit.expand,
+          children: [
+            Positioned.fill(
+              child: ValueListenableBuilder<double?>(
+                valueListenable: widget.pageDragPosition,
+                child: RepaintBoundary(child: indicatorBox),
+                builder: (context, pageDragPosition, cachedIndicator) =>
+                    SlidingSelectionIndicator(
+                      index: activeIndex,
+                      layoutKey: layoutKey,
+                      overridePosition: pageDragPosition,
+                      child: cachedIndicator!,
+                      builder: (context, position, child) {
+                        final indicatorRect =
+                            SlidingSelectionIndicator.rectAt(
+                              position,
+                              geometry.indicatorRect,
+                            )!;
+                        return Stack(
+                          fit: StackFit.expand,
+                          children: [
+                            Positioned.fromRect(
+                              rect: indicatorRect,
+                              child: child!,
                             ),
+                          ],
+                        );
+                      },
+                    ),
+              ),
+            ),
+            for (final entry in layeredEntries)
+              Positioned.fromRect(
+                key: ValueKey(entry.value.type),
+                rect: geometry.destinationRect(entry.key),
+                child: entry.key == activeIndex
+                    ? destinationChildren[entry.key]!
+                    : Offstage(
+                        offstage: geometry.fadeProgress == 1,
+                        child: FadeTransition(
+                          opacity: _inactiveOpacity,
+                          child: Transform.scale(
+                            scale: 1 - 0.15 * geometry.fadeProgress,
+                            child: destinationChildren[entry.key]!,
                           ),
                         ),
-                ),
-            ],
-          );
-        },
-      ),
+                      ),
+              ),
+          ],
+        );
+      },
     );
   }
 }

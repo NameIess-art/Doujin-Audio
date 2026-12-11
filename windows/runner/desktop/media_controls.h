@@ -18,7 +18,7 @@ class MediaControls {
   void Update(const flutter::EncodableMap& payload);
   void Clear();
   std::optional<std::string> HandleMessage(UINT message, WPARAM wparam,
-                                           LPARAM lparam, HWND content);
+                                           LPARAM lparam);
   flutter::EncodableMap HotkeyStatus();
  private:
   void EnsureHotkeysRegistered();
@@ -26,8 +26,13 @@ class MediaControls {
   HICON CachedButtonIcon(int button, bool playing, bool dark);
   void SetThumbnailCover(const flutter::EncodableValue* cover,
                          const std::string* cover_key);
-  void SupplyPreviewBitmap(int width, int height, bool live_preview);
+  void SupplyThumbnail(int max_width, int max_height);
+  void CaptureWindowPreview();
+  static LRESULT CALLBACK BeforeWindowMinMax(int code, WPARAM wp, LPARAM lp);
   HWND window_;
+  HHOOK window_minmax_hook_ = nullptr;
+  HBITMAP window_preview_ = nullptr;
+  bool capturing_window_preview_ = false;
   bool initialized_ = false;
   bool hotkeys_registered_ = false;
   std::optional<flutter::EncodableMap> pending_update_;

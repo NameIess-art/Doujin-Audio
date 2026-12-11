@@ -447,8 +447,10 @@ class NativePlaybackService : MediaSessionService() {
                     get() = focusRecovery.interruptionActive
                 override fun session(sessionId: String) = sessionManager.get(sessionId)
                 override fun requestAudioFocus() = focusRecovery.requestIfNeeded()
-                override fun establishForegroundPlayback(sessionId: String): Boolean =
-                    foregroundCoordinator.startOrUpdate().playbackAllowed
+                override fun establishForegroundPlayback(sessionId: String): Boolean {
+                    syncWakeLocks()
+                    return foregroundCoordinator.startOrUpdate().playbackAllowed
+                }
                 override fun ensurePlayer(session: NativePlaybackSession) = ensureFocusedPlayer(session)
                 override fun onBeforeReleasePlayer(session: NativePlaybackSession) {
                     detachPlayerAttachments(session, "playback_recovery_rebuild", keepSessionAlive = true)

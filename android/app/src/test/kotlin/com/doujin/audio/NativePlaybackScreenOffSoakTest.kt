@@ -3,6 +3,7 @@ package com.doujin.audio
 import android.app.AlarmManager
 import android.app.NotificationManager
 import android.content.Intent
+import android.net.ConnectivityManager
 import android.os.Handler
 import android.os.Looper
 import android.os.PowerManager
@@ -52,7 +53,14 @@ class NativePlaybackScreenOffSoakTest {
         runSoak("https://audio.example.test", C.WAKE_MODE_NETWORK)
 
     @Test
-    fun `screen off recoverable error holds wake locks preserves media session and recovers without screen on`() {
+    fun `screen off recoverable error holds wake locks and resumes without screen on`() =
+        runNetworkRecovery(Duration.ZERO)
+
+    @Test
+    fun `screen off stream resumes at the saved position after twelve hours of blocked network`() =
+        runNetworkRecovery(Duration.ofHours(12))
+
+    private fun runNetworkRecovery(networkBlockDuration: Duration) {
         val service = Robolectric.buildService(NativePlaybackService::class.java).get()
         val sessions = ReflectionHelpers.callInstanceMethod<NativePlaybackSessionManager>(service, "getSessionManager")
         val foreground = ReflectionHelpers.callInstanceMethod<NativePlaybackForegroundCoordinator>(service, "getForegroundCoordinator")
@@ -110,6 +118,18 @@ class NativePlaybackScreenOffSoakTest {
             clock.idle()
             assertFalse(progress.isScreenInteractive())
 
+            val connectivity = service.getSystemService(ConnectivityManager::class.java)
+            val defaultNetwork = checkNotNull(connectivity.activeNetwork)
+            val networkCallback = shadowOf(connectivity).networkCallbacks.single()
+            val networkBlocked = !networkBlockDuration.isZero
+            clock.idleFor(Duration.ofSeconds(12))
+            val interruptedPosition = player.currentPosition
+            if (networkBlocked) {
+                networkCallback.onBlockedStatusChanged(defaultNetwork, true)
+                clock.idle()
+                player.frozenPositionMs = interruptedPosition
+            }
+
             // Simulate ExoPlayer dropping into STATE_IDLE on a transient network error while screen is off.
             player.simulatedState = Player.STATE_IDLE
             timeline.playWhenReady = false
@@ -121,13 +141,25 @@ class NativePlaybackScreenOffSoakTest {
                     PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT
                 )
             )
-            // Service-level bridge locks must stay held while ExoPlayer is IDLE
-            // so Handler backoff does not freeze.
-            assertTrue(wakeLocks.isCpuWakeHeld)
-            assertTrue(wakeLocks.isWifiWakeHeld)
-
-            player.simulatedState = Player.STATE_READY
-            clock.idleFor(Duration.ofSeconds(2))
+            assertEquals(!networkBlocked, wakeLocks.isCpuWakeHeld)
+            assertEquals(!networkBlocked, wakeLocks.isWifiWakeHeld)
+            if (networkBlocked) {
+                clock.idleFor(networkBlockDuration)
+                assertFalse(player.isPlaying)
+                assertTrue(foreground.isStarted)
+                assertFalse(wakeLocks.isCpuWakeHeld)
+                assertFalse(wakeLocks.isWifiWakeHeld)
+                val saved = NativePlaybackStateStore.loadSessions(service, setOf(sessionId), activeOnly = true).single()
+                assertEquals(interruptedPosition, saved.positionMs)
+                player.simulatedState = Player.STATE_READY
+                networkCallback.onBlockedStatusChanged(defaultNetwork, false)
+                clock.idle()
+                assertEquals(interruptedPosition, timeline.currentPosition)
+                player.frozenPositionMs = null
+            } else {
+                player.simulatedState = Player.STATE_READY
+                clock.idleFor(Duration.ofSeconds(2))
+            }
             assertFalse(progress.isScreenInteractive())
             assertTrue(player.isPlaying)
             assertSame(initialMediaSession, mediaSessionHost.current())
@@ -259,6 +291,7 @@ class NativePlaybackScreenOffSoakTest {
     private class SimulatedAudioOutput(private val timeline: ExoPlayer) : ExoPlayer by timeline {
         private var chapterStartedAt = SystemClock.elapsedRealtime()
         var simulatedState: Int = Player.STATE_READY
+        var frozenPositionMs: Long? = null
         var configuredWakeMode = C.WAKE_MODE_NONE
             private set
 
@@ -267,7 +300,7 @@ class NativePlaybackScreenOffSoakTest {
         override fun isPlaying(): Boolean = timeline.playWhenReady && simulatedState == Player.STATE_READY
         override fun getDuration(): Long = CHAPTER_MS
         override fun getCurrentPosition(): Long =
-            (SystemClock.elapsedRealtime() - chapterStartedAt).coerceAtMost(CHAPTER_MS)
+            frozenPositionMs ?: (SystemClock.elapsedRealtime() - chapterStartedAt).coerceAtMost(CHAPTER_MS)
         override fun getBufferedPosition(): Long = CHAPTER_MS
         override fun setWakeMode(wakeMode: Int) {
             configuredWakeMode = wakeMode

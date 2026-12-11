@@ -55,8 +55,8 @@ class SessionDetailLayout extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
-    final compactLandscape =
-        isLandscape && MediaQuery.sizeOf(context).height < 520;
+    final viewSize = MediaQuery.sizeOf(context);
+    final compactLandscape = isLandscape && viewSize.height < 520;
     final titleOverArtwork = !segmentPanelExpanded &&
         (!isLandscape || (isVideo && Theme.of(context).platform == TargetPlatform.windows));
     final roomyLandscapeHeading = isLandscape && !titleOverArtwork && !compactLandscape;
@@ -178,6 +178,9 @@ class SessionDetailLayout extends StatelessWidget {
         child: CustomMultiChildLayout(
           key: const ValueKey('session_detail_landscape_layout'),
           delegate: _LandscapeDetailLayoutDelegate(
+            phoneLandscape:
+                Theme.of(context).platform == TargetPlatform.android &&
+                viewSize.shortestSide < 600,
             topPadding: padding.top,
             bottomPadding: padding.bottom,
             estimatedProgressHeight: SessionProgressBar.preferredHeight(
@@ -515,11 +518,13 @@ enum _LandscapeDetailSlot {
 
 class _LandscapeDetailLayoutDelegate extends MultiChildLayoutDelegate {
   _LandscapeDetailLayoutDelegate({
+    required this.phoneLandscape,
     required this.topPadding,
     required this.bottomPadding,
     required this.estimatedProgressHeight,
   });
 
+  final bool phoneLandscape;
   final double topPadding;
   final double bottomPadding;
   final double estimatedProgressHeight;
@@ -632,16 +637,19 @@ class _LandscapeDetailLayoutDelegate extends MultiChildLayoutDelegate {
       progressTop - topPadding - coverToProgressGap,
     );
     final stageCoverHeight = min(stageAvailableHeight, stageCoverWidth * 3 / 4);
-    final stageTop =
-        topPadding + max(0.0, stageAvailableHeight - stageCoverHeight) * 0.46;
-
     // Give the cover generous breathing room around all four sides inside its
     // left stage slot without shrinking the progress bar or expanded console.
-    final coverScale = compactHeight ? 0.84 : 0.76;
+    final baseCoverScale = compactHeight ? 0.84 : 0.76;
+    final coverScale = phoneLandscape ? baseCoverScale - 0.06 : baseCoverScale;
     final coverWidth = stageCoverWidth * coverScale;
     final coverHeight = stageCoverHeight * coverScale;
     final coverLeft = stageLeft + (stageCoverWidth - coverWidth) / 2;
-    final coverTop = stageTop + (stageCoverHeight - coverHeight) / 2;
+    // Center in the detail viewport unless that would crowd the progress bar.
+    final latestCoverTop = topPadding + (stageAvailableHeight - coverHeight);
+    final coverTop = ((size.height - coverHeight) / 2).clamp(
+      topPadding,
+      latestCoverTop,
+    );
 
     final detailsToPrimaryGap = compactHeight ? 8.0 : 16.0;
     final detailsTop = headingBottom;
@@ -693,6 +701,7 @@ class _LandscapeDetailLayoutDelegate extends MultiChildLayoutDelegate {
 
   @override
   bool shouldRelayout(_LandscapeDetailLayoutDelegate oldDelegate) =>
+      phoneLandscape != oldDelegate.phoneLandscape ||
       topPadding != oldDelegate.topPadding ||
       bottomPadding != oldDelegate.bottomPadding ||
       estimatedProgressHeight != oldDelegate.estimatedProgressHeight;

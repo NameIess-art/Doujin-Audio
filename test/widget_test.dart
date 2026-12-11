@@ -1,4 +1,3 @@
-import 'package:doujin_audio/core/widgets/app_tap_highlight.dart';
 import 'package:doujin_audio/app/application/browse_page_state_store.dart';
 import 'package:doujin_audio/app/presentation/my_page.dart';
 import 'package:doujin_audio/features/settings/presentation/settings_tab.dart';
@@ -730,7 +729,7 @@ void main() {
             ),
           )
           .splashFactory,
-      AppTapHighlightFactory.button,
+      NoSplash.splashFactory,
     );
     platformCalls.clear();
     await tester.tap(
@@ -762,6 +761,25 @@ void main() {
     );
 
     final mainPageStack = find.byKey(const ValueKey<String>('main_page_stack'));
+    final libraryDestination = find.byKey(
+      const ValueKey('main_destination_music_library'),
+    );
+    final settingsDestination = find.byKey(
+      const ValueKey('main_destination_nav_settings'),
+    );
+    final libraryCenter = tester.getCenter(libraryDestination);
+    final settingsCenter = tester.getCenter(settingsDestination);
+    await tester.dragFrom(settingsCenter, libraryCenter - settingsCenter);
+    await _pumpMainScreenAnimations(tester);
+    expect(tester.widget<AppFadeThroughIndexedStack>(mainPageStack).index, 4);
+    await tester.dragFrom(libraryCenter, settingsCenter - libraryCenter);
+    await _pumpMainScreenAnimations(tester);
+    expect(tester.widget<AppFadeThroughIndexedStack>(mainPageStack).index, 4);
+    expect(
+      platformCalls.where((call) => call.method == 'HapticFeedback.vibrate'),
+      isEmpty,
+    );
+
     await tester.drag(mainPageStack, const Offset(600, 0));
     await _pumpMainScreenAnimations(tester);
     expect(tester.widget<AppFadeThroughIndexedStack>(mainPageStack).index, 3);
@@ -1395,7 +1413,7 @@ void main() {
     );
     expect(destinationInkResponse.highlightColor, Colors.transparent);
     expect(destinationInkResponse.customBorder, isA<StadiumBorder>());
-    expect(destinationInkResponse.splashFactory, AppTapHighlightFactory.button);
+    expect(destinationInkResponse.splashFactory, NoSplash.splashFactory);
     final bottomCapsule = tester.widget<FractionallySizedBox>(
       find.byKey(const ValueKey<String>('mobile_bottom_capsule_panel')),
     );

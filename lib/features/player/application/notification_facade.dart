@@ -70,6 +70,8 @@ final class NotificationFacade {
   bool _runtimeNotificationSyncPending = false;
   final Map<String, _NotificationSessionPresentation>
   _notificationPresentations = <String, _NotificationSessionPresentation>{};
+  final _taskbarPlayedTracks = <String, _TaskbarPlayedTrack>{};
+  int _taskbarPlaybackOrder = 0;
   List<Map<String, dynamic>> _lastNotificationItems =
       const <Map<String, dynamic>>[];
   String? _lastNotificationMainSessionId;
@@ -232,6 +234,7 @@ final class NotificationFacade {
     _cancelNotificationTimers();
     _runtimeNotificationSyncPending = false;
     _notificationPresentations.clear();
+    _taskbarPlayedTracks.clear();
     _lastNotificationItems = const <Map<String, dynamic>>[];
     _lastNotificationMainSessionId = null;
     _playback = null;

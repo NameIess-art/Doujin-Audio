@@ -54,11 +54,21 @@ class NativePlaybackDefaultNetworkTest {
         shadowOf(mainLooper).idle()
         assertEquals(List(3) { "network_available" }, triggers)
 
+        // The default network and its validation can remain unchanged during an app-level block.
+        callback.onBlockedStatusChanged(cellular, true)
+        callback.onBlockedStatusChanged(wireless, false)
+        shadowOf(mainLooper).idle()
+        assertEquals(3, triggers.size)
+        callback.onBlockedStatusChanged(cellular, false)
+        callback.onBlockedStatusChanged(cellular, false)
+        shadowOf(mainLooper).idle()
+        assertEquals(List(4) { "network_available" }, triggers)
+
         callback.onLost(cellular)
         callback.onAvailable(wireless)
         environment.stopListening()
         shadowOf(mainLooper).idle()
-        assertEquals(3, triggers.size)
+        assertEquals(4, triggers.size)
         assertTrue(shadowConnectivity.networkCallbacks.isEmpty())
     }
 }

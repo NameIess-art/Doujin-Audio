@@ -35,9 +35,7 @@ class _BottomDestinationInkResponse extends StatefulWidget {
   final Key inkKey;
   final VoidCallback onTap;
 
-  /// Ink bounds in this response's local coordinates. Read at paint time so
-  /// press, hover and focus feedback track the selection indicator while the
-  /// dock morphs.
+  /// Keeps keyboard focus aligned with the selection capsule as the dock resizes.
   final RectCallback inkRect;
   final Widget child;
 
@@ -58,13 +56,10 @@ class _BottomDestinationInkResponseState
 
   @override
   Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
     return _BottomDestinationInk(
       inkRect: widget.inkRect,
       key: widget.inkKey,
       onTap: widget.onTap,
-      hoverColor: appHoverTint(colors),
-      splashColor: appPressedTint(colors),
       statesController: _states,
       child: AppTouchFeedback(
         enabled: true,
@@ -74,15 +69,12 @@ class _BottomDestinationInkResponseState
   }
 }
 
-/// Keeps the full destination cell as the hit target while confining ink to
-/// the selection indicator's inset capsule.
+/// Keeps the full cell as the hit target with an inset keyboard focus highlight.
 class _BottomDestinationInk extends InkResponse {
   _BottomDestinationInk({
     super.key,
     required this.inkRect,
     required super.onTap,
-    required super.hoverColor,
-    required super.splashColor,
     required super.statesController,
     required super.child,
   }) : super(
@@ -93,8 +85,9 @@ class _BottomDestinationInk extends InkResponse {
          containedInkWell: true,
          highlightShape: BoxShape.rectangle,
          customBorder: const StadiumBorder(),
+         hoverColor: Colors.transparent,
          highlightColor: Colors.transparent,
-         splashFactory: AppTapHighlightFactory.button,
+         splashFactory: NoSplash.splashFactory,
        );
 
   final RectCallback inkRect;

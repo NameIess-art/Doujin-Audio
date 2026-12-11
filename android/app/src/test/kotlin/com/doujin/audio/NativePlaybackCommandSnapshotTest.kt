@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.Intent
 import android.media.AudioManager
 import android.media.audiofx.LoudnessEnhancer
+import android.net.ConnectivityManager
 import android.os.Looper
 import androidx.media3.common.Player
 import androidx.media3.common.Timeline
@@ -105,7 +106,7 @@ class NativePlaybackCommandSnapshotTest {
     }
 
     @Test
-    fun `timer expiry clears a network retry waiting without a playing player`() {
+    fun `timer expiry cancels playback waiting for network and reconnect cannot restart it`() {
         val service = Robolectric.buildService(NativePlaybackService::class.java).get()
         val sessions = ReflectionHelpers.callInstanceMethod<NativePlaybackSessionManager>(service, "getSessionManager")
         val recovery = ReflectionHelpers.callInstanceMethod<NativePlaybackRecoveryController>(service, "getPlaybackRecovery")
@@ -120,10 +121,19 @@ class NativePlaybackCommandSnapshotTest {
         )
         try {
             recovery.markIntended(session.sessionId)
+            val connectivity = service.getSystemService(ConnectivityManager::class.java)
+            val defaultNetwork = checkNotNull(connectivity.activeNetwork)
+            val callback = shadowOf(connectivity).networkCallbacks.single()
+            callback.onBlockedStatusChanged(defaultNetwork, true)
+            val clock = shadowOf(Looper.getMainLooper())
+            clock.idle()
             recovery.onPlayerError(session.sessionId, recoverable = true, errorCodeName = "ERROR_CODE_IO_NETWORK_CONNECTION_FAILED")
             assertTrue(recovery.isPending(session.sessionId))
+            assertFalse(recovery.needsBridgeWakeLock())
 
             val paused = service.pausePlayingSessionsForTimer(generation = 1, stopAfterCurrentTrack = true)
+            callback.onBlockedStatusChanged(defaultNetwork, false)
+            clock.idle()
 
             assertEquals(listOf(session.sessionId), paused.sessionIds)
             assertFalse(paused.waitingForTrackEnd)

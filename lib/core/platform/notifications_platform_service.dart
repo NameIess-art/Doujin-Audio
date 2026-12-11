@@ -10,6 +10,8 @@ import '../logging/app_log_service.dart';
 import 'platform_channels.dart';
 import 'platform_method_client.dart';
 
+typedef _TaskbarCover = ({String path, int? trackKey});
+
 class NotificationsPlatformService {
   NotificationsPlatformService({
     MethodChannel? channel,
@@ -25,6 +27,7 @@ class NotificationsPlatformService {
   final bool? _isWindowsOverride;
   final Duration _timeout;
   String? _sentTaskbarCoverPath;
+  int? _sentTaskbarTrackKey;
   List<String> _sentTaskbarCoverCandidates = const [];
   int _syncRevision = 0;
   // The Windows runner consumes a fixed-size, opaque RGBA thumbnail.
@@ -40,11 +43,12 @@ class NotificationsPlatformService {
     if (!_isWindows) return const NativeSuccess<void>();
     final revision = ++_syncRevision;
     final candidates = _taskbarCoverCandidates(payload);
+    final candidatePaths = candidates.keys.toList(growable: false);
     var coverPath = _sentTaskbarCoverPath;
     Uint8List? cover;
-    if (!listEquals(candidates, _sentTaskbarCoverCandidates)) {
+    if (!listEquals(candidatePaths, _sentTaskbarCoverCandidates)) {
       coverPath = null;
-      for (final path in candidates) {
+      for (final path in candidatePaths) {
         if (path == _sentTaskbarCoverPath) {
           coverPath = path;
           break;
@@ -71,7 +75,8 @@ class NotificationsPlatformService {
     );
     if (result.isOk && revision == _syncRevision) {
       _sentTaskbarCoverPath = coverPath;
-      _sentTaskbarCoverCandidates = candidates;
+      _sentTaskbarTrackKey = candidates[coverPath];
+      _sentTaskbarCoverCandidates = candidatePaths;
     }
     return result;
   }
@@ -79,6 +84,7 @@ class NotificationsPlatformService {
   Future<NativeResult<void>> clearUnifiedPlaybackNotifications() {
     _syncRevision++;
     _sentTaskbarCoverPath = null;
+    _sentTaskbarTrackKey = null;
     _sentTaskbarCoverCandidates = const [];
     return _invoke(
       NotificationsMethod.clearUnifiedPlaybackNotifications,
@@ -86,29 +92,51 @@ class NotificationsPlatformService {
     );
   }
 
-  static List<String> _taskbarCoverCandidates(Map<String, dynamic> payload) {
+  Map<String, int?> _taskbarCoverCandidates(Map<String, dynamic> payload) {
     final items = payload['items'];
-    if (items is! List<Object?>) return const [];
-    String? focusedPlayingCover;
-    final playingCovers = <String>[];
-    final temporaryCovers = <String>[];
+    if (items is! List<Object?>) return const {};
+    _TaskbarCover? focusedPlayingCover;
+    _TaskbarCover? retainedCover;
+    final playingCovers = <_TaskbarCover>[];
+    final recentCovers = <({_TaskbarCover cover, int order})>[];
+    final temporaryCovers = <_TaskbarCover>[];
     for (final item in items.whereType<Map<Object?, Object?>>()) {
       final path = item['artPath'];
       if (path is! String || path.isEmpty) continue;
-      if (item['playing'] == true && item['isVideo'] != true) {
+      final isAudio = item['isVideo'] != true;
+      final trackKey = item['taskbarTrackKey'];
+      final order = item['taskbarPlaybackOrder'];
+      final cover = (
+        path: path,
+        trackKey: isAudio && trackKey is int ? trackKey : null,
+      );
+      if (isAudio && item['playing'] == true) {
         if (item['id'] == payload['mainSessionId']) {
-          focusedPlayingCover = path;
+          focusedPlayingCover = cover;
         } else {
-          playingCovers.add(path);
+          playingCovers.add(cover);
+        }
+      } else if (cover.trackKey != null && order is int) {
+        if (cover.trackKey == _sentTaskbarTrackKey) {
+          retainedCover = cover;
+        } else {
+          recentCovers.add((cover: cover, order: order));
         }
       }
-      if (item['isTemporary'] == true) temporaryCovers.add(path);
+      if (item['isTemporary'] == true) temporaryCovers.add(cover);
     }
-    return <String>{
+    recentCovers.sort((a, b) => b.order.compareTo(a.order));
+    final candidates = <String, int?>{};
+    for (final cover in [
       ?focusedPlayingCover,
       ...playingCovers,
+      ?retainedCover,
+      for (final recent in recentCovers) recent.cover,
       ...temporaryCovers,
-    }.toList(growable: false);
+    ]) {
+      candidates.putIfAbsent(cover.path, () => cover.trackKey);
+    }
+    return candidates;
   }
 
   static Future<Uint8List?> _readTaskbarCover(String path) async {

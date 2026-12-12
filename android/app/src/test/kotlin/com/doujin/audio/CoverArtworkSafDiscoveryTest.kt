@@ -9,6 +9,7 @@ import android.provider.DocumentsContract
 import com.doujin.audio.metadata.CoverArtworkOperations
 import com.doujin.audio.metadata.MediaMetadataOperations
 import com.doujin.audio.storage.DocumentStorageOperations
+import com.doujin.audio.storage.FileCacheOperations
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Rule
@@ -24,6 +25,24 @@ import java.io.File
 @Config(sdk = [33], manifest = Config.NONE)
 class CoverArtworkSafDiscoveryTest {
     @get:Rule val temporary = TemporaryFolder()
+
+    @Test
+    fun `work preparation lists once and only copies the requested image`() {
+        val (_, provider) = setup(extraFiles = listOf("work/sub/extra.jpg"))
+        val operations = FileCacheOperations(RuntimeEnvironment.getApplication())
+        val work = "$root::work"
+        val rows = operations.discoverWorkSourcePaths(work)
+        assertEquals(42, rows.count { it["isImage"] == true })
+        assertEquals(emptyList<String>(), provider.opened)
+        val source = rows.single { it["relativePath"] == "sub/extra.jpg" }["path"] as String
+        val display = operations.covers.cacheWorkImage(work, source)
+        assertEquals("work/sub/extra.jpg", File(requireNotNull(display)).readText())
+        assertEquals(display, operations.covers.cacheWorkImage(work, source))
+        assertEquals(null, operations.covers.cacheWorkImage(work, "$root/document/other%2Fcover.jpg"))
+        assertEquals(listOf("work/sub/extra.jpg"), provider.opened)
+        assertEquals(1, provider.directories.count { it == "work" })
+        assertEquals(1, provider.directories.count { it == "work/sub" })
+    }
 
     @Test
     fun `given sibling works when resolving a track cover then only its subtree is scanned`() {

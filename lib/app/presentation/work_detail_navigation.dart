@@ -228,9 +228,9 @@ class WorkDetailNavigation extends ChangeNotifier {
     if (_identity == current) _identity = next;
   }
 
-  Future<void> open(
+  Future<T?> open<T>(
     Object identity,
-    PageRoute<void> Function(BuildContext context) buildRoute, {
+    PageRoute<T> Function(BuildContext context) buildRoute, {
     bool returnToMain = false,
   }) async {
     final request = ++_request;
@@ -239,21 +239,22 @@ class WorkDetailNavigation extends ChangeNotifier {
       resetContent();
       await WidgetsBinding.instance.endOfFrame;
     }
-    if (_disposed || request != _request) return;
+    if (_disposed || request != _request) return null;
     if (_identity == identity && _routes.length > 1) {
       await _completion;
-      return;
+      return null;
     }
     final navigator = navigatorKey.currentState!;
     _identity = identity;
     final routeContext = navigator.overlay!.context;
-    if (!routeContext.mounted) return;
+    if (!routeContext.mounted) return null;
     final route = buildRoute(routeContext);
-    _completion = navigator.pushAndRemoveUntil<void>(
+    final completion = navigator.pushAndRemoveUntil<T>(
       route,
       (route) => route.isFirst,
     );
-    await _completion;
+    _completion = completion;
+    return completion;
   }
 
   void _changed() {

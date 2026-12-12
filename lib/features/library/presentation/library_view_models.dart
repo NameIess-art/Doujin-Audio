@@ -354,6 +354,7 @@ class LibrarySearchIndex {
   }
 
   Future<FilteredLibraryTreeResult> searchInBackground({
+    Set<AudioDetailTarget> customSubtitleTargets = const {},
     required List<LibraryNode> tree,
     required String query,
     required int structureRevision,
@@ -370,7 +371,7 @@ class LibrarySearchIndex {
       _worker = _LibrarySearchWorker(tree, categorySnapshot);
     }
     final worker = _worker!;
-    final selection = await worker.search(query, filters);
+    final selection = await worker.search(query, filters, customSubtitleTargets);
     bool isCurrent() => !worker.isClosed && (isActive?.call() ?? true);
     if (!isCurrent()) throw StateError('Library search was superseded.');
     final projection = _LibrarySearchProjection(tree, selection.branches);
@@ -414,6 +415,7 @@ class LibrarySearchIndex {
   }
 
   FilteredLibraryTreeResult resolve({
+    Set<AudioDetailTarget> customSubtitleTargets = const {},
     required List<LibraryNode> tree,
     required String query,
     required int structureRevision,
@@ -435,8 +437,10 @@ class LibrarySearchIndex {
     }
     final result = _projectLibrarySearchSelection(
       tree,
-      _corpus!.select(query, filters),
+      _corpus!.select(query, filters, customSubtitleTargets),
     );
+    // File-based subtitle availability is checked by the caller after selection.
+    if (filters.hasSubtitle != null) return result;
     storeResult(
       query: query,
       structureRevision: structureRevision,
@@ -532,11 +536,23 @@ class _LibrarySearchCorpus {
     });
   }
 
-  bool _matchesRootMetadata(LibraryNode node, SearchFilters filters) {
+  bool _matchesRootMetadata(
+    LibraryNode node,
+    SearchFilters filters,
+    Set<AudioDetailTarget> customSubtitleTargets,
+  ) {
     final target = node is FolderNode
         ? AudioDetailTarget.libraryRootFolder(node.path)
         : AudioDetailTarget.singleAudioFile(node.path);
-    final detail = _categorySnapshot?.detailFor(target);
+    final entry = _categorySnapshot?.entryFor(target);
+    final indexed = entry?.indexedHasSubtitle;
+    if (filters.hasSubtitle != null &&
+        indexed != null &&
+        filters.hasSubtitle !=
+            (indexed || customSubtitleTargets.contains(target))) {
+      return false;
+    }
+    final detail = entry?.detail;
     Duration? duration;
     if (filters.minimumDuration != null || filters.maximumDuration != null) {
       duration = detail?.duration;
@@ -562,7 +578,11 @@ class _LibrarySearchCorpus {
     );
   }
 
-  _LibrarySearchSelection select(String query, SearchFilters filters) {
+  _LibrarySearchSelection select(
+    String query,
+    SearchFilters filters,
+    Set<AudioDetailTarget> customSubtitleTargets,
+  ) {
     final elements = parseSearchElements(query) ?? emptySearchElements;
     final terms = (
       all: elements.all.map((term) => term.toLowerCase()).toList(),
@@ -570,6 +590,7 @@ class _LibrarySearchCorpus {
     );
     final hasText = terms.all.isNotEmpty || terms.any.isNotEmpty;
     final hasMetadataFilters =
+        filters.hasSubtitle != null ||
         filters.minimumRating != null ||
         filters.minimumUserRating != null ||
         filters.listenStatus != null ||
@@ -608,7 +629,8 @@ class _LibrarySearchCorpus {
 
     for (var index = 0; index < tree.length; index++) {
       final node = tree[index];
-      if (hasMetadataFilters && !_matchesRootMetadata(node, filters)) {
+      if (hasMetadataFilters &&
+          !_matchesRootMetadata(node, filters, customSubtitleTargets)) {
         continue;
       }
       filter(node, index);
@@ -689,6 +711,7 @@ final class _LibrarySearchWorker {
   ({
     String query,
     SearchFilters filters,
+    Set<AudioDetailTarget> customSubtitleTargets,
     Completer<_LibrarySearchSelection> completer,
   })?
   _queued;
@@ -717,7 +740,11 @@ final class _LibrarySearchWorker {
     }
   }
 
-  Future<_LibrarySearchSelection> search(String query, SearchFilters filters) {
+  Future<_LibrarySearchSelection> search(
+    String query,
+    SearchFilters filters,
+    Set<AudioDetailTarget> customSubtitleTargets,
+  ) {
     if (isClosed) {
       return Future<_LibrarySearchSelection>.error(
         StateError('Library search was closed.'),
@@ -734,9 +761,14 @@ final class _LibrarySearchWorker {
     final requests = _requests;
     if (requests != null && _inFlight == null) {
       _inFlight = response;
-      requests.send((query, filters));
+      requests.send((query, filters, customSubtitleTargets));
     } else {
-      _queued = (query: query, filters: filters, completer: response);
+      _queued = (
+        query: query,
+        filters: filters,
+        customSubtitleTargets: customSubtitleTargets,
+        completer: response,
+      );
     }
     return response.future;
   }
@@ -749,7 +781,7 @@ final class _LibrarySearchWorker {
     }
     _queued = null;
     _inFlight = next.completer;
-    requests.send((next.query, next.filters));
+    requests.send((next.query, next.filters, next.customSubtitleTargets));
   }
 
   void _receive(Object? message) {
@@ -793,9 +825,23 @@ void _serveLibrarySearches(
   final requests = ReceivePort();
   responses.send(requests.sendPort);
   requests.listen((message) {
-    final (query, filters) = message as (String, SearchFilters);
-    responses.send(corpus.select(query, filters));
+    final (query, filters, customTargets) =
+        message as (String, SearchFilters, Set<AudioDetailTarget>);
+    responses.send(corpus.select(query, filters, customTargets));
   });
+}
+
+bool useBackgroundLibrarySearch(List<LibraryNode> tree) {
+  var remaining = 60;
+  bool exceedsBudget(List<LibraryNode> nodes) {
+    for (final node in nodes) {
+      if (--remaining < 0) return true;
+      if (node is FolderNode && exceedsBudget(node.children)) return true;
+    }
+    return false;
+  }
+
+  return exceedsBudget(tree);
 }
 
 int libraryTreeTrackCount(List<LibraryNode> tree) {

@@ -1,6 +1,8 @@
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/gestures.dart'
+    show PointerScrollEvent, PointerSignalEvent;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -24,6 +26,7 @@ import '../application/session_switcher_tree.dart';
 import 'playback_position_ui_gate.dart';
 import 'playback_providers.dart';
 import 'playlist/playlist_progress_widgets.dart';
+import 'playlist/playlist_shared_helpers.dart';
 import 'playlist/playlist_subtitle_panel.dart';
 import 'playlist/session_detail_background.dart';
 import 'playlist/session_detail_theme.dart';
@@ -454,6 +457,28 @@ class _FloatingTrackState extends ConsumerState<_FloatingTrack> {
   );
   bool _openingTrackSwitcher = false;
 
+  void _scrollVolume(PointerSignalEvent event) {
+    if (event is! PointerScrollEvent || event.scrollDelta.dy == 0) return;
+    final playback = ref.read(playbackFacadeProvider);
+    final id = widget.session.id;
+    final session = playback.sessionById(id);
+    if (session == null) return;
+    final percent = (sessionVolumeDisplayValueFromGain(session.volume) * 100)
+        .round();
+    final next = (percent + (event.scrollDelta.dy < 0 ? 5 : -5)).clamp(
+      0,
+      sessionVolumeDisplayMaximumPercent,
+    );
+    if (next != percent) {
+      unawaited(
+        playback.setSessionVolume(
+          id,
+          sessionVolumeGainFromDisplayValue(next / 100),
+        ),
+      );
+    }
+  }
+
   Future<void> _switchAudio(BuildContext anchor) async {
     if (_openingTrackSwitcher) return;
     _openingTrackSwitcher = true;
@@ -540,6 +565,8 @@ class _FloatingTrackState extends ConsumerState<_FloatingTrack> {
         : queue?.name ?? i18n.tr('switch_audio');
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
+    final volume = (sessionVolumeDisplayValueFromGain(session.volume) * 100)
+        .round();
     return Column(
       children: [
         Row(
@@ -572,14 +599,54 @@ class _FloatingTrackState extends ConsumerState<_FloatingTrack> {
           children: [
             Align(
               alignment: Alignment.centerLeft,
-              child: Builder(
-                builder: (anchor) => _FloatingControl(
-                  label: i18n.tr('switch_audio'),
-                  icon: Icons.queue_music_rounded,
-                  onPressed: canSwitch
-                      ? () => unawaited(_switchAudio(anchor))
-                      : null,
-                ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Builder(
+                    builder: (anchor) => _FloatingControl(
+                      label: i18n.tr('switch_audio'),
+                      icon: Icons.queue_music_rounded,
+                      onPressed: canSwitch
+                          ? () => unawaited(_switchAudio(anchor))
+                          : null,
+                    ),
+                  ),
+                  Listener(
+                    behavior: HitTestBehavior.opaque,
+                    onPointerSignal: _scrollVolume,
+                    child: SizedBox(
+                      width: 34,
+                      height: 30,
+                      child: IconButton(
+                        padding: EdgeInsets.zero,
+                        onPressed: () =>
+                            unawaited(playback.toggleSessionMute(session.id)),
+                        icon: FittedBox(
+                          fit: BoxFit.scaleDown,
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(
+                                sessionVolumeIcon(session.volume),
+                                size: 15,
+                                semanticLabel: i18n.tr(
+                                  session.volume <= 0.001 ? 'unmute' : 'mute',
+                                ),
+                              ),
+                              Text(
+                                '$volume',
+                                semanticsLabel: '$volume%',
+                                style: theme.textTheme.labelSmall?.copyWith(
+                                  fontSize: 10,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
               ),
             ),
             Row(

@@ -4706,6 +4706,57 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('routes opened with reduced motion restore their pop duration', (
+    tester,
+  ) async {
+    final navigator = GlobalKey<NavigatorState>();
+    final reduced = ValueNotifier(true);
+    addTearDown(reduced.dispose);
+    await tester.pumpWidget(
+      MaterialApp(
+        navigatorKey: navigator,
+        builder: (context, child) => ValueListenableBuilder<bool>(
+          valueListenable: reduced,
+          child: child,
+          builder: (context, enabled, child) => MediaQuery(
+            data: MediaQuery.of(context).copyWith(disableAnimations: enabled),
+            child: child!,
+          ),
+        ),
+        home: const Scaffold(),
+      ),
+    );
+    final state = navigator.currentState!;
+    for (final bedtime in [false, true]) {
+      reduced.value = true;
+      await tester.pump();
+      final route = bedtime
+          ? buildBedtimeCanvasRoute(
+              context: state.context,
+              child: const Scaffold(),
+            )
+          : buildAppPageRoute<void>(
+              context: state.context,
+              child: const Scaffold(),
+              reverseDuration: kAppMotionFast,
+            );
+      expect(route.transitionDuration, Duration.zero);
+      unawaited(state.push(route));
+      await tester.pumpAndSettle();
+      reduced.value = false;
+      await tester.pump();
+      expect(
+        route.reverseTransitionDuration,
+        bedtime ? kAppMotionSlow : kAppMotionFast,
+      );
+      state.pop();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 60));
+      expect(route.animation!.status, AnimationStatus.reverse);
+      await tester.pumpAndSettle();
+    }
+  });
+
   testWidgets('reduced motion makes routes, expansion and tabs immediate', (
     tester,
   ) async {

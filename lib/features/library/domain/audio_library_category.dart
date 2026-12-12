@@ -11,6 +11,7 @@ class AudioLibraryCategoryEntry {
     required this.path,
     required this.isFolder,
     required this.detail,
+    this.indexedHasSubtitle,
     required List<MusicTrack> tracks,
   }) : tracks = immutableList(tracks);
 
@@ -19,6 +20,7 @@ class AudioLibraryCategoryEntry {
   final String path;
   final bool isFolder;
   final AudioDetail detail;
+  final bool? indexedHasSubtitle;
   final List<MusicTrack> tracks;
 
   late final List<String> tagTerms = AudioLibraryCategorySnapshot.splitTerms(
@@ -142,6 +144,7 @@ class AudioLibraryCategorySnapshot {
           path: previous.path,
           isFolder: previous.isFolder,
           detail: change.value,
+          indexedHasSubtitle: previous.indexedHasSubtitle,
           tracks: previous.tracks,
         );
         updated[index] = next;

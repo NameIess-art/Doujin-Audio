@@ -161,8 +161,9 @@ internal fun saveLocalTrackSubtitle(
         rename = { file, newName -> File(file.parentFile, newName).takeIf { file.renameTo(it) } },
         delete = { it.delete() }
     ) ?: throw IOException("Cannot save subtitle")
-    val replaced = matching.take(1) + matching.filter { subtitleMatchRank(track.name, it.name) == 0 }
-    for (old in replaced.distinct()) {
+    // Prefix matches can belong to another track in the same directory.
+    for (old in matching) {
+        if (subtitleMatchRank(track.name, old.name) != 0) continue
         if (old.canonicalFile == saved.canonicalFile || (sourcePath != null && sameSource(old.absolutePath, sourcePath))) continue
         if (!old.delete()) throw IOException("Cannot remove replaced subtitle: ${old.name}")
     }
@@ -517,8 +518,8 @@ internal class SubtitleOperations(private val context: Context, private val stor
             sourcePath == null || sameDocument(sourcePath, it) || deleteSource(sourcePath)
         }
             ?: throw IOException("Cannot save subtitle")
-        val replaced = matching.take(1) + matching.filter { subtitleMatchRank(audioName, it.name) == 0 }
-        for (old in replaced.distinctBy { it.uri }) {
+        for (old in matching) {
+            if (subtitleMatchRank(audioName, old.name) != 0) continue
             val oldPath = old.uri.toString()
             if (sameDocument(oldPath, saved) || old == existing || (sourcePath != null && sameDocument(oldPath, sourcePath))) continue
             if (!storage.deleteDocumentPath(oldPath)) throw IOException("Cannot remove replaced subtitle")

@@ -432,14 +432,20 @@ class _SubtitleEditorPageState extends ConsumerState<SubtitleEditorPage> {
     _insertCueAt(targetIndex);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted || !_scrollController.hasClients) return;
+      _scrollToOffset(_scrollController.position.maxScrollExtent);
+    });
+  }
+
+  void _scrollToOffset(double offset) {
+    if (MediaQuery.disableAnimationsOf(context)) {
+      _scrollController.jumpTo(offset);
+    } else {
       _scrollController.animateTo(
-        _scrollController.position.maxScrollExtent,
-        duration: MediaQuery.disableAnimationsOf(context)
-            ? Duration.zero
-            : kAppMotionFast,
+        offset,
+        duration: kAppMotionFast,
         curve: Curves.easeOutCubic,
       );
-    });
+    }
   }
 
   void _deleteCue(int index, SubtitleCue cue) {
@@ -492,13 +498,7 @@ class _SubtitleEditorPageState extends ConsumerState<SubtitleEditorPage> {
       final estimatedOffset = _cues!.length <= 1
           ? 0.0
           : (invalidIndex / (_cues!.length - 1)) * maxExtent;
-      _scrollController.animateTo(
-        estimatedOffset.clamp(0.0, maxExtent),
-        duration: MediaQuery.disableAnimationsOf(context)
-            ? Duration.zero
-            : kAppMotionFast,
-        curve: Curves.easeOutCubic,
-      );
+      _scrollToOffset(estimatedOffset.clamp(0.0, maxExtent));
     }
     final i18n = ref.read(appLanguageProviderInstanceProvider);
     showAppSnackBar(

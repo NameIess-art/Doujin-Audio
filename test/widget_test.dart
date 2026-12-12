@@ -2161,6 +2161,9 @@ void main() {
 
       for (var frame = 0; frame < 29; frame++) {
         await tester.pump(const Duration(milliseconds: 16));
+        if (frame == 10) {
+          expect(tester.widget<AppDockPanel>(surface).blurSigma, 8);
+        }
         final current = tester.getRect(card);
         expect(
           current.top,
@@ -2203,6 +2206,7 @@ void main() {
         closeTo(inline.top - (raising ? inline.height : 0), 0.01),
       );
       await tester.pumpAndSettle();
+      expect(tester.widget<AppDockPanel>(surface).blurSigma, 16);
       expect(hiddenSettingsRebuilds, 0);
       if (raising) {
         final raisedInset = MobileOverlayInset.of(
@@ -2324,8 +2328,9 @@ void main() {
     expect(tester.getRect(surface).height, tester.getRect(menu).height);
 
     setPlayback(true);
-    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 16));
     final offscreen = tester.getRect(card);
+    expect(offscreen.right, closeTo(tester.getRect(surface).left, 0.01));
     expect(offscreen.top, closeTo(raisedRect.top, 0.01));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 120));
@@ -3535,10 +3540,19 @@ void main() {
         await tester.pumpAndSettle();
         expect(tooltip, findsOneWidget);
 
-        await gesture.moveTo(outside);
+        final tipCenter = tester.getCenter(tooltip);
+        expect(tester.getRect(target).contains(tipCenter), isFalse);
+        final hitWhileVisible = tester
+            .hitTestOnBinding(tipCenter)
+            .path.first.target;
+        await gesture.moveTo(tipCenter);
         await tester.pump(const Duration(milliseconds: 300));
         await tester.pumpAndSettle();
         expect(tooltip, findsNothing);
+        expect(
+          tester.hitTestOnBinding(tipCenter).path.first.target,
+          same(hitWhileVisible),
+        );
       }
 
       final captionButton = find

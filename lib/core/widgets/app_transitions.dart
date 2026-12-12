@@ -15,17 +15,17 @@ import 'app_edge_fade_mask.dart';
 import 'app_feedback.dart';
 import 'interaction_effects.dart';
 
-const kAppFadeDuration = Duration(milliseconds: 360);
+export 'interaction_effects.dart' show kAppMotionFast, kAppPlaybackIconDuration;
+
+const kAppFadeDuration = Duration(milliseconds: 320);
 const kAppFadeCurve = Curves.easeInOutCubic;
 const kPlaceholderContentTransitionDuration = Duration(milliseconds: 220);
-const kAppMotionFast = Duration(milliseconds: 220);
 const kAppMotionStandard = Duration(milliseconds: 280);
 const kAppMotionSlow = Duration(milliseconds: 380);
 const kAppSelectionDuration = Duration(milliseconds: 120);
 const kAppPagePushDuration = Duration(milliseconds: 320);
 const kAppPagePopDuration = Duration(milliseconds: 260);
 const kAppOverlayDuration = Duration(milliseconds: 260);
-const kAppPlaybackIconDuration = Duration(milliseconds: 240);
 
 /// Fast-attack spring deceleration curve without overshoot for menus and overlays.
 const Curve kAppSpringCurve = Cubic(0.18, 0.9, 0.25, 1.0);
@@ -2183,15 +2183,17 @@ class _RenderHeaderSwitchHeightBox extends RenderShiftedBox {
 
   double? _fromHeight;
   double _progress;
+  bool _heightChanges = false;
 
   void updateTransition({
     required double? fromHeight,
     required double progress,
   }) {
     if (_fromHeight == fromHeight && _progress == progress) return;
+    final needsLayout = _heightChanges || _fromHeight != fromHeight;
     _fromHeight = fromHeight;
     _progress = progress;
-    markNeedsLayout();
+    if (needsLayout) markNeedsLayout();
   }
 
   @override
@@ -2205,7 +2207,8 @@ class _RenderHeaderSwitchHeightBox extends RenderShiftedBox {
     final parentData = target.parentData! as BoxParentData;
     parentData.offset = Offset.zero;
     final fromHeight = _fromHeight;
-    if (fromHeight == null || _progress >= 1.0) {
+    _heightChanges = fromHeight != null && fromHeight != target.size.height;
+    if (!_heightChanges || fromHeight == null || _progress >= 1.0) {
       size = target.size;
       return;
     }
@@ -4442,11 +4445,9 @@ PageRouteBuilder<T> buildAppPageRoute<T>({
     settings: settings,
     fullscreenDialog: fullscreenDialog,
     slide: slide,
-    transitionDuration: reducedMotion || effectiveDuration == Duration.zero
-        ? Duration.zero
-        : effectiveDuration,
-    reverseTransitionDuration:
-        reducedMotion || effectiveDuration == Duration.zero
+    initiallyReducedMotion: reducedMotion,
+    transitionDuration: effectiveDuration,
+    reverseTransitionDuration: effectiveDuration == Duration.zero
         ? Duration.zero
         : effectiveReverseDuration,
     pageBuilder: (context, animation, secondaryAnimation) => child,
@@ -4468,6 +4469,7 @@ PageRouteBuilder<T> buildAppPageRoute<T>({
 class BedtimeCanvasRoute extends AppPreparedPageRoute<void> {
   BedtimeCanvasRoute({
     required this.orientation,
+    super.initiallyReducedMotion,
     required super.pageBuilder,
     required super.transitionsBuilder,
     required super.transitionDuration,
@@ -4499,12 +4501,9 @@ PageRoute<void> buildBedtimeCanvasRoute({
     settings: settings,
     fullscreenDialog: fullscreenDialog,
     slide: slide,
-    transitionDuration: reducedMotion || duration == Duration.zero
-        ? Duration.zero
-        : duration,
-    reverseTransitionDuration: reducedMotion || duration == Duration.zero
-        ? Duration.zero
-        : duration,
+    initiallyReducedMotion: reducedMotion,
+    transitionDuration: duration,
+    reverseTransitionDuration: duration,
     pageBuilder: (context, animation, secondaryAnimation) => child,
     transitionsBuilder: (context, animation, secondaryAnimation, routedChild) {
       return _CoveringPageTransition(
@@ -4524,6 +4523,7 @@ PageRoute<void> buildBedtimeCanvasRoute({
 // and retain a closing page until its final frame has painted.
 class AppPreparedPageRoute<T> extends PageRouteBuilder<T> {
   AppPreparedPageRoute({
+    bool initiallyReducedMotion = false,
     required super.pageBuilder,
     required super.transitionsBuilder,
     required super.transitionDuration,
@@ -4531,12 +4531,12 @@ class AppPreparedPageRoute<T> extends PageRouteBuilder<T> {
     super.settings,
     super.fullscreenDialog,
     this.slide = true,
-  });
+  }) : _reducedMotion = initiallyReducedMotion;
 
   final bool slide;
   bool _prepared = false;
   bool _disposed = false;
-  bool _reducedMotion = false;
+  bool _reducedMotion;
   bool _interactivePopInProgress = false;
   final ValueNotifier<bool> _useLinearSlide = ValueNotifier<bool>(false);
   double? _interactivePopReleaseVelocity;
@@ -5066,11 +5066,18 @@ class _PreparedPageSimulation extends Simulation {
   _PreparedPageSimulation({
     required Duration duration,
     required this.isPrepared,
-  }) : _duration = duration.inMicroseconds / Duration.microsecondsPerSecond;
+  }) : _durationUs = duration.inMicroseconds;
 
-  final double _duration;
+  final int _durationUs;
   final bool Function() isPrepared;
-  double? _visibleStartTime;
+  int? _visibleStartUs;
+
+  // Restore the ticker's microsecond precision before subtracting timestamps.
+  int _elapsedUs(double time) {
+    final nowUs = (time * Duration.microsecondsPerSecond).round();
+    _visibleStartUs ??= nowUs;
+    return nowUs - _visibleStartUs!;
+  }
 
   @override
   double x(double time) {
@@ -5079,16 +5086,16 @@ class _PreparedPageSimulation extends Simulation {
     }
     // Anchor to the first prepared tick, not the preceding vsync: that gap
     // includes the actual first layout cost, which must not skip the entrance.
-    _visibleStartTime ??= time;
-    return ((time - _visibleStartTime!) / _duration).clamp(0.0, 1.0);
+    return (_elapsedUs(time) / _durationUs).clamp(0.0, 1.0);
   }
 
   @override
-  double dx(double time) => isPrepared() ? 1 / _duration : 0;
+  double dx(double time) =>
+      isPrepared() ? Duration.microsecondsPerSecond / _durationUs : 0;
 
   @override
   bool isDone(double time) =>
-      _visibleStartTime != null && time - _visibleStartTime! >= _duration;
+      _visibleStartUs != null && _elapsedUs(time) >= _durationUs;
 }
 
 class AppRollingNumber extends StatefulWidget {

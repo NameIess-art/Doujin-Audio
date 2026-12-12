@@ -276,7 +276,7 @@ class FileCacheSubtitleWriteTest {
         val album = temporary.newFolder("album")
         val nested = File(album, "nested").apply { mkdir() }
         val track = File(nested, "voice.mp3").apply { writeText("audio") }
-        val current = File(nested, "voice.zh.srt").apply { writeText("old") }
+        val current = File(nested, "voice.srt").apply { writeText("old") }
         val otherLanguage = File(nested, "voice_ja.srt").apply { writeText("keep") }
         val source = temporary.newFile("selected.ass").apply { writeText("new") }
         val saved = saveLocalTrackSubtitle(track.path, ".ass", source.readBytes(), source.path, true)
@@ -284,6 +284,16 @@ class FileCacheSubtitleWriteTest {
         assertEquals("new", File(saved).readText())
         assertFalse(source.exists()); assertFalse(current.exists()); assertTrue(otherLanguage.exists())
         assertFalse(File(album, "voice.ass").exists())
+    }
+
+    @Test
+    fun `import never deletes a prefix match belonging to another track`() {
+        val track = temporary.newFile("01.mp3")
+        temporary.newFile("01_intro.mp3")
+        val other = temporary.newFile("01_intro.srt").apply { writeText("keep") }
+        val source = temporary.newFile("selected.srt").apply { writeText("new") }
+        saveLocalTrackSubtitle(track.path, ".srt", source.readBytes(), source.path, true)
+        assertEquals("keep", other.readText())
     }
 
     @Test

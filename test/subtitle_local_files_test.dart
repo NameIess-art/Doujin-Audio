@@ -20,6 +20,44 @@ void main() {
     SharedPreferences.setMockInitialValues(<String, Object>{});
   });
 
+  test('import preserves a different track with the same prefix', () async {
+    final dir = await createTempTestDir('subtitle_prefix_');
+    final audio = await File(path.join(dir.path, '01.mp3')).create();
+    await File(path.join(dir.path, '01_intro.mp3')).create();
+    final other = await File(path.join(dir.path, '01_intro.srt'))
+        .writeAsString('keep');
+    final source = await File(path.join(dir.path, 'selected.lrc'))
+        .writeAsString('[00:01.00]new');
+    final service = PlaybackSubtitleService(trackResolver: (_) => null);
+    addTearDown(service.dispose);
+    expect(
+      await service.importSubtitle(audio.path, source.path, overwrite: true),
+      isNotNull,
+    );
+    expect(await other.readAsString(), 'keep');
+  });
+
+  test('failed remote subtitle move restores the previous file and selection', () async {
+    final dir = await createTempTestDir('subtitle_rollback_');
+    const track = 'https://example.org/audio.mp3';
+    final service = PlaybackSubtitleService(
+      trackResolver: (_) => null,
+      subtitlesDirectoryResolver: () async => dir,
+      fileCacheGateway: _FailedMoveGateway(),
+    );
+    addTearDown(service.dispose);
+    final original = await File(path.join(dir.path, 'original.lrc'))
+        .writeAsString('[00:01.00]original');
+    final saved = (await service.importSubtitle(track, original.path))!;
+    expect(
+      await service.importSubtitle(track, 'content://provider/new.lrc', overwrite: true),
+      isNull,
+    );
+    expect(await File(saved.sourcePath).readAsString(), '[00:01.00]original');
+    expect(service.customPathFor(track), saved.sourcePath);
+    expect(service.trackSync(track)?.cues.single.text, 'original');
+  });
+
   const editedCues = [
     SubtitleCue(
       start: Duration(milliseconds: 1500),
@@ -555,6 +593,17 @@ void main() {
       );
     },
   );
+}
+
+class _FailedMoveGateway extends FileCachePlatformGateway {
+  @override
+  Future<Uint8List?> readDocumentBytes(String filePath) async =>
+      filePath.startsWith('content://')
+      ? Uint8List.fromList(utf8.encode('[00:01.00]replacement'))
+      : File(filePath).readAsBytes();
+
+  @override
+  Future<bool> deleteDocumentPath(String path) async => false;
 }
 
 class _EditableSubtitleGateway extends FileCachePlatformGateway {

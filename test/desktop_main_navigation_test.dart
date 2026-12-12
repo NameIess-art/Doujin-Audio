@@ -409,7 +409,6 @@ void main() {
               .where((transform) => !transform.transformHitTests);
           return scales.isEmpty ? 1.0 : scales.first.transform.entry(0, 0);
         }
-        final windows = platform == TargetPlatform.windows;
         final primary = Theme.of(
           tester.element(find.byType(DesktopMainNavigation)),
         ).colorScheme.primary;
@@ -420,24 +419,20 @@ void main() {
           RendererBinding.instance.mouseTracker.debugDeviceActiveCursor(1),
           SystemMouseCursors.click,
         );
-        expect(labelColor(), windows ? primary : idleLabelColor);
+        expect(labelColor(), primary);
         expect(labelScale(), 1.0);
         expect(tester.getRect(labelFinder), labelRect);
         expect(activePage.value, 0);
         final labelHover = await capsulePixels();
-        expect(labelHover[0], isNot(idlePixels[0]));
-        expect(labelHover[1], isNot(idlePixels[1]));
-        expect(labelHover.skip(2), idlePixels.skip(2));
+        expect(labelHover, idlePixels);
         expect(iconScale(), 1.0);
         await mouse.down(
           tester.getCenter(find.byWidget(rail.destinations[1].label)),
         );
         await tester.pumpAndSettle();
         final labelPress = await capsulePixels();
-        expect(labelPress[0], isNot(labelHover[0]));
-        expect(labelPress[1], isNot(labelHover[1]));
-        expect(labelPress.skip(2), idlePixels.skip(2));
-        expect(iconScale(), windows ? 1.0 : 0.84);
+        expect(labelPress, idlePixels);
+        expect(iconScale(), 1.0);
         expect(labelColor(), primary);
         expect(labelScale(), 1.0);
         expect(activePage.value, 0);
@@ -445,7 +440,7 @@ void main() {
         await tester.pumpAndSettle();
         await mouse.moveTo(center);
         await tester.pumpAndSettle();
-        expect(labelColor(), windows ? primary : idleLabelColor);
+        expect(labelColor(), primary);
         expect(labelScale(), 1.0);
         final iconHover = await capsulePixels();
         expect(iconHover, labelHover);
@@ -454,7 +449,7 @@ void main() {
         await tester.pumpAndSettle();
         final iconPress = await capsulePixels();
         expect(iconPress, labelPress);
-        expect(iconScale(), windows ? 1.0 : 0.84);
+        expect(iconScale(), 1.0);
         await mouse.cancel();
         await tester.pumpAndSettle();
         await mouse.moveTo(center + const Offset(25, 0));
@@ -830,7 +825,7 @@ void main() {
       final initialElement = playlistIconButtonElement();
       await mouse.moveTo(playlistLabelCenter);
       await tester.pumpAndSettle();
-      expect(playlistColor(), cs.primary);
+      expect(playlistColor(), cs.onSurfaceVariant);
 
       await mouse.down(playlistLabelCenter);
       await tester.pump();

@@ -483,6 +483,7 @@ LRESULT CALLBACK MediaControls::BeforeWindowMinMax(int code, WPARAM wp, LPARAM l
       const auto window = reinterpret_cast<HWND>(wp);
       if (const auto owner = static_cast<MediaControls*>(
               GetPropW(window, kPreviewOwner))) {
+        if (owner->thumbnail_cover_.empty()) return CallNextHookEx(nullptr, code, wp, lp);
         // Once minimized, even full-content capture can return a blank surface.
         owner->CaptureWindowPreview();
       }
@@ -741,6 +742,10 @@ void MediaControls::SetThumbnailCover(const flutter::EncodableValue* cover,
     thumbnail_cover_key_.clear();
     if (!had_cover) return;
     thumbnail_cover_.clear();
+    if (window_preview_) {
+      DeleteObject(window_preview_);
+      window_preview_ = nullptr;
+    }
   }
   const BOOL has_cover = !thumbnail_cover_.empty();
   if (had_cover != (has_cover != FALSE)) {
@@ -774,6 +779,7 @@ void MediaControls::CaptureWindowPreview() {
   if (capturing_window_preview_ || IsIconic(window_) || !IsWindowVisible(window_)) return;
   RECT client{};
   if (!GetClientRect(window_, &client)) return;
+  if (client.right <= 0 || client.bottom <= 0) return;
   capturing_window_preview_ = true;
   const auto bitmap = RenderPreviewBitmap(client.right, client.bottom, true,
       [&](HDC dc) {

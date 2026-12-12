@@ -545,7 +545,7 @@ class _WindowsPlaybackSession {
               if (desired[i] == null) i,
           ];
           var nextAddition = 0;
-          if (native != null && restoreNativeQueue && additions.length >= 32) {
+          if (native != null && additions.length >= 32) {
             final medias = [
               for (final i in additions)
                 mediaFor(items[i], useNativeHttpCacheKey: true),
@@ -617,6 +617,38 @@ class _WindowsPlaybackSession {
                 if (!isCurrent()) return;
               }
               order.insert(index, order.removeAt(0));
+            }
+          } else if (!preserveShuffleOrder &&
+              desired.length == order.length &&
+              desired.asMap().entries.every(
+                (entry) => entry.value == order[order.length - 1 - entry.key],
+              )) {
+            // Each move extends the reversed prefix by one entry. Build
+            // this order once, even on a partial failure, for retry and recovery.
+            final tail = order.length - 1;
+            var moved = 0;
+            try {
+              while (moved < tail) {
+                if (native != null) {
+                  await native.command(['playlist-move', '${moved + 1}', '0']);
+                } else {
+                  await player.move(moved + 1, 0);
+                }
+                moved++;
+                if (!isCurrent()) return;
+              }
+            } finally {
+              if (moved > 0) {
+                List<T> reordered<T>(List<T> entries) => [
+                  ...entries.reversed.skip(entries.length - moved - 1),
+                  ...entries.skip(moved + 1),
+                ];
+                order.setAll(0, reordered(order));
+                if (native != null) {
+                  nativeMedias = reordered(nativeMedias ?? native.current);
+                  nativeMediasMutated = true;
+                }
+              }
             }
           } else if (!preserveShuffleOrder) {
             // Keep the longest subsequence already in physical order. A

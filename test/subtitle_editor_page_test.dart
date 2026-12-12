@@ -119,6 +119,37 @@ Future<void> _tapInputSave(WidgetTester tester) async {
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
+  testWidgets('reduced motion jumps to appended and invalid cues', (
+    tester,
+  ) async {
+    SharedPreferences.setMockInitialValues(<String, Object>{});
+    tester.platformDispatcher.accessibilityFeaturesTestValue =
+        const FakeAccessibilityFeatures(disableAnimations: true);
+    addTearDown(tester.platformDispatcher.clearAccessibilityFeaturesTestValue);
+    final service = _RecordingSubtitleService(
+      List.generate(
+        30,
+        (i) => SubtitleCue(
+          start: Duration(seconds: i),
+          end: Duration(seconds: i + 1),
+          text: 'Line $i',
+        ),
+      ),
+    );
+    await _showEditor(tester, service);
+    final controller = tester
+        .widget<ListView>(find.byType(ListView))
+        .controller!;
+    await tester.tap(find.byKey(const ValueKey('subtitle_add_button')));
+    await tester.pumpAndSettle();
+    expect(controller.offset, greaterThan(0));
+    controller.jumpTo(0);
+    await tester.pump();
+    await tester.tap(_saveButton);
+    expect(controller.offset, greaterThan(0));
+    await tester.pumpAndSettle();
+  });
+
   testWidgets('text-only subtitle edits can save an overlapping timeline', (
     tester,
   ) async {

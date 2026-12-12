@@ -10,7 +10,6 @@ import '../../../app/presentation/screen_view_models.dart';
 import '../../../core/logging/app_log_service.dart';
 import '../../../core/media/path_matcher.dart';
 import '../../../core/media/audio_detail.dart';
-import '../../../core/media/music_track.dart';
 import '../../../core/media/search_query_utils.dart';
 import '../../player/presentation/playback_providers.dart';
 import '../../settings/presentation/settings_providers.dart';
@@ -154,7 +153,7 @@ class _LibrarySearchAllResultsState
     if (_visibleSearchErrorKey == requestKey) return;
 
     final hasSubtitle = filters.hasSubtitle;
-    final subtitles = hasSubtitle == null || libraryFacade.hasPreparedWorkIndex
+    final subtitles = hasSubtitle == null
         ? null
         : ref.read(playbackSubtitleServiceProvider);
     final availabilityRevision = subtitles?.availabilityRevision;
@@ -174,7 +173,14 @@ class _LibrarySearchAllResultsState
         detailRevision: detailRevision,
         filters: filters,
       );
-      if (cached != null && hasSubtitle == null) return cached;
+      if (cached != null) return cached;
+      final indexed = libraryFacade.hasPreparedWorkIndex;
+      final customTargets = indexed && subtitles != null
+          ? (await subtitles.localTracksWithCustomSubtitles())
+                .map(libraryFacade.audioDetailTargetForPath)
+                .toSet()
+          : const <AudioDetailTarget>{};
+      if (!isCurrentRequest()) return null;
       late final AudioLibraryCategorySnapshot effectiveCategorySnapshot;
       if (categorySnapshot != null) {
         effectiveCategorySnapshot = categorySnapshot;
@@ -187,19 +193,17 @@ class _LibrarySearchAllResultsState
               .then((snapshot) {
                 effectiveCategorySnapshot = snapshot;
               }),
-        if (cached == null)
-          libraryFacade.loadLibraryTree().then((nodes) {
-            tree = nodes;
-          }),
+        libraryFacade.loadLibraryTree().then((nodes) {
+          tree = nodes;
+        }),
       ], eagerError: true);
       if (!isCurrentRequest()) return null;
       var yielded = false;
       final FilteredLibraryTreeResult result;
-      if (cached != null) {
-        result = cached;
-      } else if (libraryTreeTrackCount(tree) > 60) {
+      if (useBackgroundLibrarySearch(tree)) {
         yielded = true;
         result = await _searchIndex.searchInBackground(
+          customSubtitleTargets: customTargets,
           tree: tree,
           query: query,
           filters: filters,
@@ -210,6 +214,7 @@ class _LibrarySearchAllResultsState
         );
       } else {
         result = _searchIndex.resolve(
+          customSubtitleTargets: customTargets,
           tree: tree,
           query: query,
           filters: filters,
@@ -218,48 +223,13 @@ class _LibrarySearchAllResultsState
         );
       }
       if (!isCurrentRequest()) return null;
-      if (cached == null) {
-        _searchIndex.storeResult(
-          query: query,
-          structureRevision: searchRevision,
-          detailRevision: detailRevision,
-          filters: filters,
-          result: result,
-        );
-      }
-      if (libraryFacade.hasPreparedWorkIndex && hasSubtitle != null) {
-        final matches = result.tree
-            .where((node) {
-              final target = node is FolderNode
-                  ? AudioDetailTarget.libraryRootFolder(node.path)
-                  : AudioDetailTarget.singleAudioFile(node.path);
-              final work = libraryFacade.resolvedPreparedWork(target);
-              if (work == null) return false;
-              final tracks = node is FolderNode
-                  ? node.allTracks
-                  : node is TrackNode
-                  ? [node.track]
-                  : <MusicTrack>[];
-              final hasImportedSubtitle =
-                  subtitles != null &&
-                  tracks.any(
-                    (track) => subtitles.customPathFor(track.path) != null,
-                  );
-              return (work.hasSubtitle || hasImportedSubtitle) == hasSubtitle;
-            })
-            .toList(growable: false);
-        return FilteredLibraryTreeResult(
-          tree: matches,
-          matchCount: libraryTreeTrackCount(matches),
-          expandedFolderPaths: result.expandedFolderPaths,
-        );
-      }
-      if (subtitles != null && hasSubtitle != null) {
+      var finalResult = result;
+      if (!indexed && subtitles != null && hasSubtitle != null) {
         if (!yielded) {
           await Future<void>.delayed(Duration.zero);
           if (!isCurrentRequest()) return null;
         }
-        return result.filterSubtitles(
+        final filtered = await result.filterSubtitles(
           snapshot: effectiveCategorySnapshot,
           hasSubtitle: hasSubtitle,
           isActive: isCurrentRequest,
@@ -271,8 +241,17 @@ class _LibrarySearchAllResultsState
             structureRevision,
           ),
         );
+        if (filtered == null || !isCurrentRequest()) return null;
+        finalResult = filtered;
       }
-      return result;
+      _searchIndex.storeResult(
+        query: query,
+        structureRevision: searchRevision,
+        detailRevision: detailRevision,
+        filters: filters,
+        result: finalResult,
+      );
+      return finalResult;
     }();
     unawaited(
       searchFuture.then<void>(
@@ -438,8 +417,7 @@ class _LibrarySearchAllResultsState
       final useMasonryGrid =
           canUseGrid && displayMode == WorkLibraryDisplayMode.grid;
       final fixedExtents =
-          !useMasonryGrid &&
-          libraryTileExtentsAreFixed(context);
+          !useMasonryGrid && libraryTileExtentsAreFixed(context);
       final highlightQuery = searchElementHighlight(
         _visibleSearchKey?.$3 ?? '',
       );
@@ -623,12 +601,19 @@ class _LibrarySearchAllResultsState
                     return Row(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        for (var column = 0; column < columnCount; column++) ...[
+                        for (
+                          var column = 0;
+                          column < columnCount;
+                          column++
+                        ) ...[
                           if (column > 0)
-                            const SizedBox(width: kResponsiveLibraryCardSpacing),
+                            const SizedBox(
+                              width: kResponsiveLibraryCardSpacing,
+                            ),
                           Expanded(
                             child:
-                                index * columnCount + column < visibleItems.length
+                                index * columnCount + column <
+                                    visibleItems.length
                                 ? RepaintBoundary(
                                     child: buildSearchItem(
                                       index * columnCount + column,
@@ -665,9 +650,11 @@ class _LibrarySearchAllResultsState
           ),
           if (hasCurrentError)
             AppOperationFeedback(
-              key: ValueKey<String>(result == null
-                  ? 'library_search_error'
-                  : 'library_search_stale_error'),
+              key: ValueKey<String>(
+                result == null
+                    ? 'library_search_error'
+                    : 'library_search_stale_error',
+              ),
               message: i18n.tr('operation_failed_retry'),
               onAction: _retrySearch,
               actionLabel: i18n.tr('retry'),

@@ -831,6 +831,7 @@ class _FolderNodeWidgetState extends ConsumerState<LibraryFolderNodeWidget> {
                   context,
                   ref,
                   AudioDetailTarget.libraryRootFolder(folder.path),
+                  openInRightPane: true,
                 ),
               ),
               label: i18n.tr('audio_detail_edit_info'),
@@ -1029,6 +1030,7 @@ class _TrackNodeWidget extends ConsumerWidget {
                   context,
                   ref,
                   AudioDetailTarget.singleAudioFile(track.path),
+                  openInRightPane: true,
                 ),
               )
             : null,

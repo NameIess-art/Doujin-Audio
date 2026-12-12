@@ -42,6 +42,26 @@ void main() {
   setUp(UiInteractionCoordinator.instance.resetForTest);
   tearDown(UiInteractionCoordinator.instance.resetForTest);
 
+  test('cold dispatch and counts never materialize nested track lists', () {
+    final node = _ReadCountingTrackNode(
+      testMusicTrack(
+        name: 'Rain',
+        path: '/work/rain.mp3',
+        groupKey: '/work',
+        groupTitle: 'Work',
+      ),
+    );
+    final folder = FolderNode('Inner', '/work/inner')
+      ..addChildren(List.filled(59, node));
+    final root = FolderNode('Work', '/work')..addChild(folder);
+    expect(useBackgroundLibrarySearch([folder]), isFalse);
+    expect(useBackgroundLibrarySearch([root]), isTrue);
+    expect(root.totalTrackCount, 59);
+    folder.addChild(node);
+    expect(root.totalTrackCount, 60);
+    expect(node.reads, 0);
+  });
+
   test(
     'work metadata and subtitle filters narrow keyword matches independently',
     () async {
@@ -107,6 +127,52 @@ void main() {
         filters: filters,
       );
       expect(result.matchCount, 1);
+      final indexed = AudioLibraryCategorySnapshot(
+        entries: [
+          AudioLibraryCategoryEntry(
+            title: root.name,
+            path: root.path,
+            isFolder: true,
+            target: target,
+            detail: snapshot.entries.single.detail,
+            indexedHasSubtitle: false,
+            tracks: [matching],
+          ),
+        ],
+        structureRevision: 2,
+        detailRevision: 1,
+      );
+      final excluded = await index.searchInBackground(
+        query: 'Rain',
+        tree: [root],
+        structureRevision: 2,
+        detailRevision: 1,
+        categorySnapshot: indexed,
+        filters: filters,
+      );
+      expect(excluded.matchCount, 0);
+      expect(excluded.initialRows, isEmpty);
+      final imported = await index.searchInBackground(
+        query: 'Rain',
+        tree: [root],
+        structureRevision: 2,
+        detailRevision: 1,
+        categorySnapshot: indexed,
+        filters: filters,
+        customSubtitleTargets: {target},
+      );
+      expect(imported.matchCount, 1);
+      expect(
+        index.resolve(
+          query: 'Rain',
+          tree: [root],
+          structureRevision: 2,
+          categorySnapshot: indexed,
+          filters: filters,
+          customSubtitleTargets: {target},
+        ).matchCount,
+        1,
+      );
       expect(
         (result.tree.single as FolderNode).children.single.path,
         matching.path,
@@ -114,14 +180,16 @@ void main() {
       final withSubtitle = await result.filterSubtitles(
         snapshot: snapshot,
         hasSubtitle: true,
-        checkTracks: (paths) async => paths.where((p) => p == sibling.path).toSet(),
+        checkTracks: (paths) async =>
+            paths.where((p) => p == sibling.path).toSet(),
         isActive: () => true,
       );
       expect(withSubtitle, same(result));
       final withoutSubtitle = await result.filterSubtitles(
         snapshot: snapshot,
         hasSubtitle: false,
-        checkTracks: (paths) async => paths.where((p) => p == sibling.path).toSet(),
+        checkTracks: (paths) async =>
+            paths.where((p) => p == sibling.path).toSet(),
         isActive: () => true,
       );
       expect(withoutSubtitle?.tree, isEmpty);

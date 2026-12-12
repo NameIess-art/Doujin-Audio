@@ -14,6 +14,9 @@ import '../data/audio_detail_json_codec.dart';
 import '../domain/remote_media_source.dart';
 import 'library_facade.dart' show AudioDetailRenameException;
 
+// Keep the validated server projection separate from local review overlays.
+typedef WebDavSidecar = ({String etag, AudioDetail detail});
+
 typedef WebDavWorkDirectory = ({
   List<AsmrTrackFile> entries,
   String? discoveredCoverUrl,
@@ -62,6 +65,7 @@ class WebDavMediaSourceAdapter {
     required RemoteMediaSource source,
     required WebDavClient client,
     Iterable<RemoteLibraryWork> cachedWorks = const [],
+    Map<String, WebDavSidecar>? sidecars,
     int? indexedAtMs,
     void Function(List<RemoteLibraryWork>)? onDirectory,
     bool Function()? isActive,
@@ -80,6 +84,13 @@ class WebDavMediaSourceAdapter {
     final excludedSet = source.excludedWorkIds.toSet();
     final pinnedSet = source.pinnedWorkIds.toSet();
     final works = <RemoteLibraryWork>[];
+    final listedSidecars = <String, WebDavEntry?>{};
+    void recordListing(String id, List<WebDavEntry> entries) {
+      listedSidecars[id] = entries
+          .where((entry) => !entry.isDirectory && entry.name == 'doujin-audio.json')
+          .firstOrNull;
+    }
+
     final nonRjDirs = <WebDavEntry>[];
 
     for (final dir in directories) {
@@ -137,6 +148,7 @@ class WebDavMediaSourceAdapter {
                   ),
             );
             final dirId = _stableWorkId(dir.uri.toString());
+            recordListing(dirId, children);
             works.add(
               _workFromEntry(
                 source.id,
@@ -171,6 +183,7 @@ class WebDavMediaSourceAdapter {
           .toList(growable: false);
       if (looseMedia.isNotEmpty) {
         final rootWorkId = _stableWorkId(client.baseUri.toString());
+        recordListing(rootWorkId, topEntries);
         works.add(
           RemoteLibraryWork(
             sourceId: source.id,
@@ -198,6 +211,10 @@ class WebDavMediaSourceAdapter {
             addedAtMs: cachedById[work.workId]?.addedAtMs ?? firstIndexedAtMs,
           ),
     ];
+    if (sidecars != null && sidecars.isNotEmpty) {
+      final visibleIds = {for (final work in visibleWorks) work.workId};
+      sidecars.removeWhere((id, _) => !visibleIds.contains(id));
+    }
     if (onDirectory != null) {
       final directory = [
         for (final work in visibleWorks)
@@ -215,10 +232,17 @@ class WebDavMediaSourceAdapter {
         if (isActive?.call() == false) return;
         final index = nextIndex++;
         final work = visibleWorks[index];
+        final id = work.workId;
+        if (listedSidecars.containsKey(id) && listedSidecars[id] == null) {
+          sidecars?.remove(id);
+          continue;
+        }
         visibleWorks[index] = await _hydrateFromFolderJson(
           work,
           client,
-          cached: cachedById[work.workId],
+          cached: cachedById[id],
+          sidecars: sidecars,
+          listedEtag: listedSidecars[id]?.etag,
         );
       }
     }
@@ -236,18 +260,38 @@ class WebDavMediaSourceAdapter {
     RemoteLibraryWork base,
     WebDavClient client, {
     RemoteLibraryWork? cached,
+    Map<String, WebDavSidecar>? sidecars,
+    String? listedEtag,
   }) async {
     final dirRaw = base.directoryUri;
     if (dirRaw == null || dirRaw.isEmpty) return base;
     try {
       final dirUri = WebDavClient.normalizeDirectoryUri(Uri.parse(dirRaw));
-      final jsonBytes = await client.getBytesOrNull(
-        dirUri.resolve('doujin-audio.json'),
-        maxBytes: 2 * 1024 * 1024,
-      );
-      if (jsonBytes == null) return base;
-      final target = AudioDetailTarget.libraryRootFolder(dirUri.path);
-      final detail = _jsonCodec.decode(jsonBytes, target);
+      final previous = sidecars?[base.workId];
+      // The folder ETag says nothing about edits to an existing child file.
+      final AudioDetail detail;
+      if (previous != null && previous.etag == listedEtag) {
+        detail = previous.detail;
+      } else {
+        final response = await client.getFile(
+          dirUri.resolve('doujin-audio.json'),
+          maxBytes: 2 * 1024 * 1024,
+          ifNoneMatch: previous?.etag,
+        );
+        if (response.notModified && previous != null) {
+          detail = previous.detail;
+        } else {
+          sidecars?.remove(base.workId);
+          final jsonBytes = response.bytes;
+          if (jsonBytes == null) return base;
+          final target = AudioDetailTarget.libraryRootFolder(dirUri.path);
+          detail = _jsonCodec.decode(jsonBytes, target);
+          final etag = response.etag;
+          if (etag != null && etag.isNotEmpty) {
+            sidecars?[base.workId] = (etag: etag, detail: detail);
+          }
+        }
+      }
       String? resolvedCover = base.coverUrl;
       final relCover = detail.cardCoverPath?.trim() ?? '';
       if (relCover.isNotEmpty && !relCover.contains('://')) {

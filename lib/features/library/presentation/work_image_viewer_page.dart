@@ -27,12 +27,14 @@ class WorkImageItem {
     required this.path,
     this.relativePath = '',
     this.sourcePath,
+    this.sourceFolder,
   });
 
   final String name;
   final String path;
   final String relativePath;
   final String? sourcePath;
+  final String? sourceFolder;
 
   @override
   bool operator ==(Object other) =>
@@ -41,10 +43,12 @@ class WorkImageItem {
           name == other.name &&
           path == other.path &&
           relativePath == other.relativePath &&
-          sourcePath == other.sourcePath;
+          sourcePath == other.sourcePath &&
+          sourceFolder == other.sourceFolder;
 
   @override
-  int get hashCode => Object.hash(name, path, relativePath, sourcePath);
+  int get hashCode =>
+      Object.hash(name, path, relativePath, sourcePath, sourceFolder);
 }
 
 class WorkImageViewerPage extends ConsumerStatefulWidget {
@@ -490,9 +494,13 @@ class _WorkImageViewerPageState extends ConsumerState<WorkImageViewerPage>
         child: CircularProgressIndicator(color: cs.primary, strokeWidth: 2.5),
       ),
     );
-    if (isRemoteImage) {
-      return _RemoteWorkImage(
+    final sourceFolder = PathMatcher.isContentUri(imagePath)
+        ? image.sourceFolder
+        : null;
+    if (isRemoteImage || sourceFolder != null) {
+      return _AsyncWorkImage(
         url: imagePath,
+        sourceFolder: sourceFolder,
         isActive: isActive,
         maxDecodeSide: maxDecodeSide,
         loadingBuilder: loadingIndicator,
@@ -1060,24 +1068,26 @@ class _ImageLoadErrorView extends ConsumerWidget {
   }
 }
 
-class _RemoteWorkImage extends ConsumerStatefulWidget {
-  const _RemoteWorkImage({
+class _AsyncWorkImage extends ConsumerStatefulWidget {
+  const _AsyncWorkImage({
     required this.url,
+    required this.sourceFolder,
     required this.isActive,
     required this.maxDecodeSide,
     required this.loadingBuilder,
   });
 
   final String url;
+  final String? sourceFolder;
   final bool isActive;
   final int maxDecodeSide;
   final WidgetBuilder loadingBuilder;
 
   @override
-  ConsumerState<_RemoteWorkImage> createState() => _RemoteWorkImageState();
+  ConsumerState<_AsyncWorkImage> createState() => _AsyncWorkImageState();
 }
 
-class _RemoteWorkImageState extends ConsumerState<_RemoteWorkImage> {
+class _AsyncWorkImageState extends ConsumerState<_AsyncWorkImage> {
   Object? _requestKey;
   Future<String?>? _future;
   int _retryCount = 0;
@@ -1085,17 +1095,21 @@ class _RemoteWorkImageState extends ConsumerState<_RemoteWorkImage> {
   @override
   Widget build(BuildContext context) {
     final library = ref.read(libraryFacadeProvider);
-    final (revision, resolved) = ref.watch(
-      coverGenerationProvider.select(
-        (_) => (
-          library.coverArtworkCacheService.revisionForScope(widget.url),
-          library.resolvedCoverPathForRemoteCover(widget.url),
-        ),
-      ),
-    );
-    Future<String?> loadImage() =>
-        library.coverPathFutureForRemoteCover(widget.url);
-    final requestKey = (widget.url, resolved, revision, _retryCount);
+    final folder = widget.sourceFolder;
+    final (revision, resolved) = folder == null
+        ? ref.watch(
+            coverGenerationProvider.select(
+              (_) => (
+                library.coverArtworkCacheService.revisionForScope(widget.url),
+                library.resolvedCoverPathForRemoteCover(widget.url),
+              ),
+            ),
+          )
+        : (null, null);
+    Future<String?> loadImage() => folder == null
+        ? library.coverPathFutureForRemoteCover(widget.url)
+        : library.coverArtworkCacheService.loadWorkImage(folder, widget.url);
+    final requestKey = (widget.url, folder, resolved, revision, _retryCount);
     if (_requestKey != requestKey) {
       _requestKey = requestKey;
       _future = resolved != null && _retryCount == 0
@@ -1110,7 +1124,9 @@ class _RemoteWorkImageState extends ConsumerState<_RemoteWorkImage> {
       future: _future!,
       initialPath: _retryCount == 0 ? resolved : null,
       retryFutureBuilder: loadImage,
-      onImageError: library.coverArtworkCacheService.reportArtworkReadFailure,
+      onImageError: folder == null
+          ? library.coverArtworkCacheService.reportArtworkReadFailure
+          : null,
       fit: BoxFit.contain,
       cacheWidth: widget.maxDecodeSide,
       cacheHeight: widget.maxDecodeSide,
@@ -1120,7 +1136,7 @@ class _RemoteWorkImageState extends ConsumerState<_RemoteWorkImage> {
       fallbackBuilder: (_) => _ImageLoadErrorView(
         isActive: widget.isActive,
         onRetry: () {
-          library.invalidateRemoteCover(widget.url);
+          if (folder == null) library.invalidateRemoteCover(widget.url);
           setState(() {
             _retryCount += 1;
           });
@@ -1160,15 +1176,14 @@ class _WorkImageViewerItemState extends State<_WorkImageViewerItem>
   void initState() {
     super.initState();
     _controller.addListener(_onTransformationChanged);
-    _zoomController = AnimationController(
-      vsync: this,
-      duration: kAppMotionStandard,
-    )..addListener(() {
-        final anim = _zoomAnimation;
-        if (anim != null) {
-          _controller.value = anim.value;
-        }
-      });
+    _zoomController =
+        AnimationController(vsync: this, duration: kAppMotionStandard)
+          ..addListener(() {
+            final anim = _zoomAnimation;
+            if (anim != null) {
+              _controller.value = anim.value;
+            }
+          });
   }
 
   @override

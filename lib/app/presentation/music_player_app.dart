@@ -8,6 +8,7 @@ import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -520,7 +521,9 @@ class _MusicPlayerAppState extends ConsumerState<MusicPlayerApp>
                                   disableAnimations ||
                                   mediaQuery.disableAnimations,
                             ),
-                            child: routedContent,
+                            child: _WindowsTooltipPassThrough(
+                              child: routedContent,
+                            ),
                           );
                         },
                       )
@@ -743,5 +746,47 @@ class _MusicPlayerAppState extends ConsumerState<MusicPlayerApp>
       );
     });
     WidgetsBinding.instance.scheduleFrame();
+  }
+}
+
+class _WindowsTooltipPassThrough extends SingleChildRenderObjectWidget {
+  const _WindowsTooltipPassThrough({required super.child});
+
+  @override
+  RenderProxyBox createRenderObject(BuildContext context) =>
+      _RenderWindowsTooltipPassThrough();
+}
+
+class _RenderWindowsTooltipPassThrough extends RenderProxyBox {
+  @override
+  bool hitTestChildren(BoxHitTestResult result, {required Offset position}) {
+    final filtered = _TooltipHitTestResult(result);
+    final hit = super.hitTestChildren(filtered, position: position);
+    if (!filtered.skippedTooltip) return hit;
+    return super.hitTestChildren(result, position: position);
+  }
+}
+
+class _TooltipHitTestResult extends BoxHitTestResult {
+  _TooltipHitTestResult(super.result) : super.wrap();
+
+  bool skippedTooltip = false;
+
+  @override
+  void add(HitTestEntry entry) {
+    if (skippedTooltip) return;
+    final target = entry.target;
+    // RawTooltip puts an opaque mouse region outside Material's IgnorePointer.
+    // Defer to the ignored fade layer and retry the hit behind the overlay.
+    if (target case RenderMouseRegion(
+      behavior: HitTestBehavior.opaque,
+      parent: RenderCustomSingleChildLayoutBox(),
+      child: RenderIgnorePointer(ignoring: true, child: RenderAnimatedOpacity()),
+    )) {
+      target.behavior = HitTestBehavior.deferToChild;
+      skippedTooltip = true;
+      return;
+    }
+    super.add(entry);
   }
 }

@@ -45,11 +45,10 @@ internal class NativePlaybackNotificationHost(
 
     fun ensureChannel() = notification.ensureChannel()
 
-    private fun artworkFor(uri: String?): Bitmap? =
-        artworkLoader.peekCached(uri) ?: run {
-            artworkLoader.requestIfNeeded(uri)
-            null
-        }
+    private fun artworkFor(uri: String?): Bitmap? {
+        artworkLoader.requestIfNeeded(uri)
+        return artworkLoader.peekCached(uri)
+    }
 
     override val hasPlaybackToKeepAlive: Boolean get() = shouldKeepAlive()
     override val playbackSuspended: Boolean get() = isSuspended()
@@ -173,7 +172,7 @@ internal class NativePlaybackNotificationHost(
         val updated = paused.copy(artUri = artwork)
         pausedSession = updated
         mediaSessionHost().updatePausedSnapshot(updated)
-        if (artwork != null) artworkLoader.requestIfNeeded(artwork)
+        artworkLoader.requestIfNeeded(artwork)
         return true
     }
 }

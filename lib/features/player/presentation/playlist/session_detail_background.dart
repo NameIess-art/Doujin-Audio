@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 
 import '../../../../core/widgets/async_cover_image.dart';
+import 'session_detail_theme.dart';
 
 class SessionDetailBlurredCoverBackground extends StatefulWidget {
   const SessionDetailBlurredCoverBackground({
@@ -71,14 +72,14 @@ class _SessionDetailBlurredCoverBackgroundState
             ),
           ),
         ),
-        const _SessionDetailBackgroundVeil(),
+        _SessionDetailBackgroundVeil(isDark: isDark),
       ],
     );
   }
 
   Widget _buildPreview(BuildContext context) {
     final preview = widget.coverPreview;
-    if (preview == null) return const SizedBox.shrink();
+    if (preview == null) return const _SessionDetailBackgroundVeil();
     // The route owns this decoded cover and only supplies it for its track.
     return _buildBackground(RawImage(image: preview, fit: BoxFit.cover));
   }
@@ -296,32 +297,54 @@ class RenderSessionDetailBlurredCover extends RenderProxyBox {
 }
 
 class _SessionDetailBackgroundVeil extends StatelessWidget {
-  const _SessionDetailBackgroundVeil();
+  const _SessionDetailBackgroundVeil({this.isDark});
+
+  // Without artwork the surface is opaque, with no gradient over it.
+  final bool? isDark;
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final surface = theme.colorScheme.surface;
-    final isDark = theme.brightness == Brightness.dark;
-    return Stack(
-      fit: StackFit.expand,
-      children: [
-        ColoredBox(color: surface.withValues(alpha: isDark ? 0.62 : 0.68)),
-        DecoratedBox(
-          decoration: BoxDecoration(
-            gradient: LinearGradient(
-              begin: Alignment.topCenter,
-              end: Alignment.bottomCenter,
-              colors: [
-                surface.withValues(alpha: isDark ? 0.32 : 0.22),
-                Colors.transparent,
-                surface.withValues(alpha: isDark ? 0.48 : 0.36),
-              ],
-              stops: const [0.0, 0.45, 1.0],
-            ),
-          ),
-        ),
-      ],
+    final color = SessionDetailTheme.surfaceOf(context) ??
+        AlwaysStoppedAnimation<Color?>(Theme.of(context).colorScheme.surface);
+    return RepaintBoundary(
+      child: CustomPaint(painter: _SurfacePainter(color, isDark)),
     );
   }
+}
+
+class _SurfacePainter extends CustomPainter {
+  _SurfacePainter(this.color, this.isDark) : super(repaint: color);
+
+  final Animation<Color?> color;
+  final bool? isDark;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final surface = color.value!;
+    final dark = isDark;
+    final bounds = Offset.zero & size;
+    final paint = Paint();
+    if (dark == null) {
+      canvas.drawRect(bounds, paint..color = surface);
+      return;
+    }
+    paint.color = surface.withValues(alpha: dark ? 0.62 : 0.68);
+    canvas.drawRect(bounds, paint);
+    paint.color = Colors.white;
+    paint.shader = LinearGradient(
+      begin: Alignment.topCenter,
+      end: Alignment.bottomCenter,
+      colors: [
+        surface.withValues(alpha: dark ? 0.32 : 0.22),
+        Colors.transparent,
+        surface.withValues(alpha: dark ? 0.48 : 0.36),
+      ],
+      stops: const [0.0, 0.45, 1.0],
+    ).createShader(bounds);
+    canvas.drawRect(bounds, paint);
+  }
+
+  @override
+  bool shouldRepaint(_SurfacePainter oldDelegate) =>
+      oldDelegate.color != color || oldDelegate.isDark != isDark;
 }

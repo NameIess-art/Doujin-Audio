@@ -92,7 +92,9 @@ List<Widget> _buildSettingsDataSection({
                   ),
                   contentPadding: const EdgeInsets.symmetric(horizontal: 8),
                   trailing: AnimatedSwitcher(
-                    duration: kAppPlaybackIconDuration,
+                    duration: MediaQuery.disableAnimationsOf(context)
+                        ? Duration.zero
+                        : kAppMotionFast,
                     switchInCurve: kAppFadeCurve,
                     switchOutCurve: kAppFadeCurve,
                     child: cacheOperation.isBusy

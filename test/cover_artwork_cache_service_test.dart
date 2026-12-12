@@ -397,6 +397,20 @@ void main() {
     expect(cache.revisionForScope('/library/work').revision, 1);
   });
 
+  test('large invalidations retire old zero revisions across rollover', () {
+    final library = LibraryService();
+    final cache = CoverArtworkCacheService(libraryService: library);
+    addTearDown(cache.dispose);
+    addTearDown(library.dispose);
+    final initial = cache.revisionForScope('/library/0');
+    cache.invalidateFolders([for (var i = 0; i < 2500; i++) '/library/$i']);
+    final retired = cache.revisionForScope('/library/0');
+    expect(retired.epoch, greaterThan(initial.epoch));
+    expect(retired.revision, 0);
+    cache.invalidateFolder('/library/0');
+    expect(cache.revisionForScope('/library/0'), isNot(retired));
+  });
+
   test('scope revisions preserve unrelated covers and recognize aliases', () {
     final library = LibraryService();
     final cache = CoverArtworkCacheService(libraryService: library);
@@ -1959,6 +1973,14 @@ void main() {
       expect(
         await cache.setFolderCoverSelection(folder, cachedCover.path),
         cachedCover.path,
+      );
+      expect(
+        await cache.setFolderCoverSelection(folder, source),
+        cachedCover.path,
+      );
+      expect(
+        await cache.setFolderCoverSelection(folder, '$source.invalid'),
+        isNull,
       );
       expect(
         await details.loadCardCoverSelection(
@@ -3568,6 +3590,16 @@ class _FakeFileCachePlatformGateway extends FileCachePlatformGateway {
     final handler = resolveTrackCoverHandler;
     if (handler != null) return handler(path, groupKey);
     return coversByPath[path];
+  }
+
+  @override
+  Future<String?> cacheWorkImage(String folder, String source) async {
+    final images =
+        await discoveredImages?.call(folder) ?? const <CoverImageReference>[];
+    return images
+        .where((image) => image.sourcePath == source)
+        .firstOrNull
+        ?.displayPath;
   }
 
   @override

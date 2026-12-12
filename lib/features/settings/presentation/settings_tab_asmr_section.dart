@@ -47,7 +47,9 @@ List<Widget> _buildSettingsAsmrSection({
                   tooltip: i18n.tr('asmr_download_choose_path'),
                   color: cs.onSurfaceVariant,
                   icon: AnimatedSwitcher(
-                    duration: kAppPlaybackIconDuration,
+                    duration: MediaQuery.disableAnimationsOf(context)
+                        ? Duration.zero
+                        : kAppMotionFast,
                     switchInCurve: kAppFadeCurve,
                     switchOutCurve: kAppFadeCurve,
                     child: asmrDownloadPathOperation.isBusy

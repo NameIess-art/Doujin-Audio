@@ -296,20 +296,28 @@ class CoverArtworkCacheService {
   Future<String?> prepareLibraryThumbnail(
     String source, {
     required int maxEdge,
+    int? sizeBytes,
+    int? modifiedAtMs,
   }) async {
     if (_disposed || PathMatcher.isRemoteUri(source)) return null;
     await _artworkStore.initialize();
-    final stat = await File(source).stat();
-    if (stat.type != FileSystemEntityType.file) return null;
+    final saf = PathMatcher.isContentUri(source);
+    final stat = saf ? null : await File(source).stat();
+    if (stat != null && stat.type != FileSystemEntityType.file) return null;
+    final version = stat == null
+        ? '$sizeBytes|$modifiedAtMs'
+        : '${stat.size}|${stat.modified.microsecondsSinceEpoch}';
     final key = sha256
         .convert(
           utf8.encode(
-            '${PathMatcher.equivalenceKey(source)}|${stat.size}|${stat.modified.microsecondsSinceEpoch}|$maxEdge|thumb1',
+            '${PathMatcher.equivalenceKey(source)}|$version|$maxEdge|thumb1',
           ),
         )
         .toString();
     final logicalKey = 'library-thumbnail:$key';
-    final existing = await _artworkStore.validatedPath(logicalKey);
+    final existing = saf && (modifiedAtMs == null || modifiedAtMs <= 0)
+        ? null
+        : await _artworkStore.validatedPath(logicalKey);
     if (existing != null) return existing;
     final staging = await _artworkStore.openStagingWrite(
       namespace: CoverArtworkNamespace.generated,
@@ -1021,6 +1029,24 @@ class CoverArtworkCacheService {
     );
   }
 
+  Future<String?> loadWorkImage(String folder, String source) async {
+    if (_disposed ||
+        _isClearingPersistentCache ||
+        !PathMatcher.isContentUri(source)) {
+      return null;
+    }
+    final lease = await AppCacheService.protectTemporaryDirectories({
+      'doujin_audio_covers',
+    });
+    try {
+      final display = await _fileCacheGateway.cacheWorkImage(folder, source);
+      if (display != null) AppCacheService.scheduleEnforce();
+      return display;
+    } finally {
+      lease.release();
+    }
+  }
+
   Future<String?> setFolderCoverSelection(
     String folderPath,
     String coverPath, {
@@ -1043,10 +1069,19 @@ class CoverArtworkCacheService {
     String? sourcePath,
   }) async {
     final normalizedFolder = PathMatcher.normalize(folderPath);
-    final normalizedCover = coverPath.trim();
+    var normalizedCover = coverPath.trim();
     if (normalizedFolder.isEmpty || normalizedCover.isEmpty) return null;
+    final indexedImage =
+        !newlySaved && PathMatcher.isContentUri(normalizedCover);
+    if (indexedImage) {
+      // Native resolution verifies actual folder membership, including opaque IDs.
+      final display = await loadWorkImage(normalizedFolder, normalizedCover);
+      if (display == null) return null;
+      sourcePath = normalizedCover;
+      normalizedCover = display;
+    }
     invalidateFolder(normalizedFolder);
-    if (!newlySaved) {
+    if (!newlySaved && !indexedImage) {
       final fastLocalImage =
           !PathMatcher.isContentUri(normalizedCover) &&
           folderCoverImageExtensions.contains(
@@ -1356,6 +1391,17 @@ class CoverArtworkCacheService {
   int _coverKeyRevision(String key) => _coverKeyRevisions[key] ?? 0;
 
   void _advanceCoverKeyRevision(String key) {
+    // Forgetting a single revision could make an old revision-zero lookup
+    // current again. Rotate the epoch without evicting decoded covers.
+    if (_coverKeyRevisions.length >=
+            _resolvedTrackCoverLimit + _resolvedFolderCoverLimit &&
+        !_coverKeyRevisions.containsKey(key)) {
+      _cacheEpoch++;
+      _coverKeyRevisions.clear();
+      // A stale playback lookup retries through this map. It must never
+      // receive its own pending future after an unrelated scope rolls over.
+      _playbackTrackCoverFutures.clear();
+    }
     _coverKeyRevisions[key] = _coverKeyRevision(key) + 1;
   }
 
@@ -2088,8 +2134,16 @@ class CoverArtworkCacheService {
       return _validatedManualCoverPath(value);
     }
     final cached = _sourceResolver.displayPathForSource(value);
-    if (cached != null) return _validatedManualCoverPath(cached);
+    if (cached != null && await _validatedManualCoverPath(cached) != null) {
+      return cached;
+    }
     if (!target.isLibraryRootFolder) return null;
+    if (PathMatcher.hasSameContentTree(value, target.targetPath)) {
+      final display = await loadWorkImage(target.targetPath, value);
+      if (display == null) return null;
+      _sourceResolver.rememberFolderImageSource(display, value);
+      return display;
+    }
     await _sourceResolver.discoverFolderImages(target.targetPath);
     final discovered = _sourceResolver.displayPathForSource(value);
     return discovered == null

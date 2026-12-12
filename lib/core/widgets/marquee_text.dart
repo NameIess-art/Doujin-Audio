@@ -329,6 +329,43 @@ class MarqueeText extends StatefulWidget {
   State<MarqueeText> createState() => _MarqueeTextState();
 }
 
+class _MarqueeController extends ScrollController {
+  _MarqueeController() : super(keepScrollOffset: false);
+
+  @override
+  _MarqueePosition createScrollPosition(
+    ScrollPhysics physics,
+    ScrollContext context,
+    ScrollPosition? oldPosition,
+  ) => _MarqueePosition(
+    physics: physics,
+    context: context,
+    oldPosition: oldPosition,
+  );
+}
+
+class _MarqueePosition extends ScrollPositionWithSingleContext {
+  _MarqueePosition({
+    required super.physics,
+    required super.context,
+    super.oldPosition,
+  }) : super(keepScrollOffset: false);
+
+  // Notify viewport paint and edge fades without starting and ending a
+  // separate scroll activity on every tick.
+  void moveToFrame(double offset) {
+    final previous = pixels;
+    if (previous == offset) return;
+    forcePixels(offset);
+    if (previous <= minScrollExtent + 0.5 ||
+        offset <= minScrollExtent + 0.5 ||
+        previous >= maxScrollExtent - 0.5 ||
+        offset >= maxScrollExtent - 0.5) {
+      didUpdateScrollPositionBy(offset - previous);
+    }
+  }
+}
+
 class _MarqueeTextState extends State<MarqueeText>
     with SingleTickerProviderStateMixin {
   // Marquee progress must not share PageStorage offsets with the parent list.
@@ -336,7 +373,8 @@ class _MarqueeTextState extends State<MarqueeText>
   Ticker? _ticker;
   Timer? _pauseTimer;
   Duration? _previousTick;
-  bool _atEnd = false;
+  double? _returnFrom;
+  Duration _returnElapsed = Duration.zero;
   bool _canAnimate = false;
   bool _pausedHoverScope = false;
   bool _pointerDown = false;
@@ -351,8 +389,7 @@ class _MarqueeTextState extends State<MarqueeText>
   ValueListenable<TickerModeData>? _tickerMode;
   ValueListenable<int>? _menuLocks;
 
-  ScrollController _ensureController() =>
-      _controller ??= ScrollController(keepScrollOffset: false);
+  ScrollController _ensureController() => _controller ??= _MarqueeController();
 
   Ticker _ensureTicker() => _ticker ??= createTicker(_tick);
 
@@ -380,7 +417,7 @@ class _MarqueeTextState extends State<MarqueeText>
     if (_usesStaticAndroidText) {
       _canAnimate = false;
       _pausedHoverScope = false;
-      _menuLocks?.removeListener(_handleMenuLocks);
+      _menuLocks?.removeListener(_syncTicker);
       _menuLocks = null;
       _tickerMode?.removeListener(_syncTicker);
       _tickerMode = null;
@@ -397,9 +434,9 @@ class _MarqueeTextState extends State<MarqueeText>
     _pausedHoverScope = isPaused && hoverToRun;
     final menuLocks = _pausedHoverScope ? null : pauseScope?.menuLocks;
     if (!identical(menuLocks, _menuLocks)) {
-      _menuLocks?.removeListener(_handleMenuLocks);
+      _menuLocks?.removeListener(_syncTicker);
       _menuLocks = menuLocks;
-      _menuLocks?.addListener(_handleMenuLocks);
+      _menuLocks?.addListener(_syncTicker);
     }
     if (_pausedHoverScope) {
       _canAnimate = false;
@@ -453,18 +490,6 @@ class _MarqueeTextState extends State<MarqueeText>
     }
   }
 
-  void _handleMenuLocks() {
-    _syncTicker();
-    final controller = _controller;
-    if ((_menuLocks?.value ?? 0) > 0 &&
-        controller != null &&
-        controller.hasClients &&
-        controller.position.isScrollingNotifier.value) {
-      // Also stop the animated return to the start, preserving its painted offset.
-      controller.jumpTo(controller.offset);
-    }
-  }
-
   @override
   void didUpdateWidget(MarqueeText oldWidget) {
     super.didUpdateWidget(oldWidget);
@@ -481,7 +506,7 @@ class _MarqueeTextState extends State<MarqueeText>
       _ticker?.stop();
       final controller = _controller;
       if (controller != null && controller.hasClients) controller.jumpTo(0);
-      _atEnd = false;
+      _returnFrom = null;
     }
     _syncTicker();
   }
@@ -497,28 +522,6 @@ class _MarqueeTextState extends State<MarqueeText>
     _pauseTimer = Timer(duration, () {
       _pauseTimer = null;
       if (!mounted || !_shouldRun) return;
-      final controller = _controller;
-      if (_atEnd && controller != null && controller.hasClients) {
-        _atEnd = false;
-        unawaited(
-          controller
-              .animateTo(
-                0,
-                duration: const Duration(milliseconds: 360),
-                curve: Curves.easeOutCubic,
-              )
-              .then((_) {
-                if (!mounted || !_shouldRun) return;
-                if (widget.pauseDuration > Duration.zero) {
-                  _schedulePause(widget.pauseDuration);
-                } else {
-                  _previousTick = null;
-                  _ensureTicker().start();
-                }
-              }),
-        );
-        return;
-      }
       _previousTick = null;
       _ensureTicker().start();
     });
@@ -534,12 +537,17 @@ class _MarqueeTextState extends State<MarqueeText>
               .getInheritedWidgetOfExactType<_MarqueePauseScope>()
               ?.hoverToRun ??
           false;
+      final controller = _controller!;
+      final atEnd = controller.offset >= controller.position.maxScrollExtent;
+      if (atEnd) {
+        _beginReturn(controller.offset);
+      } else if (controller.offset <= 0 || _returnElapsed == Duration.zero) {
+        _returnFrom = null;
+      }
       final initialPause =
-          defaultTargetPlatform == TargetPlatform.windows && hoverToRun
+          defaultTargetPlatform == TargetPlatform.windows && hoverToRun && !atEnd
           ? Duration.zero
           : widget.pauseDuration;
-      final controller = _controller!;
-      _atEnd = controller.offset >= controller.position.maxScrollExtent;
       if (initialPause > Duration.zero) {
         _schedulePause(initialPause);
       } else {
@@ -551,6 +559,11 @@ class _MarqueeTextState extends State<MarqueeText>
     }
   }
 
+  void _beginReturn(double offset) {
+    _returnFrom = offset;
+    _returnElapsed = Duration.zero;
+  }
+
   void _tick(Duration elapsed) {
     final controller = _controller;
     if (controller == null || !controller.hasClients) {
@@ -560,26 +573,29 @@ class _MarqueeTextState extends State<MarqueeText>
     final previous = _previousTick;
     _previousTick = elapsed;
     if (previous == null) return;
-    final seconds = (elapsed - previous).inMicroseconds / 1000000;
-    if (_atEnd) {
-      controller.jumpTo(0);
-      _atEnd = false;
-      if (widget.pauseDuration > Duration.zero) {
-        _schedulePause(widget.pauseDuration);
-      }
-      return;
+    final delta = elapsed - previous;
+    final position = controller.position as _MarqueePosition;
+    final end = position.maxScrollExtent;
+    final from = _returnFrom;
+    if (from != null) {
+      const duration = Duration(milliseconds: 360);
+      _returnElapsed += delta;
+      final progress = (_returnElapsed.inMicroseconds / duration.inMicroseconds)
+          .clamp(0.0, 1.0);
+      position.moveToFrame(
+        (from * (1 - Curves.easeOutCubic.transform(progress))).clamp(0.0, end),
+      );
+      if (progress < 1) return;
+      _returnFrom = null;
+    } else {
+      final seconds = delta.inMicroseconds / Duration.microsecondsPerSecond;
+      final target = position.pixels + widget.scrollSpeed * seconds;
+      position.moveToFrame(target.clamp(0.0, end));
+      if (position.pixels < end) return;
+      _beginReturn(end);
     }
-    final position = controller.position;
-    final target = (position.pixels + widget.scrollSpeed * seconds).clamp(
-      position.minScrollExtent,
-      position.maxScrollExtent,
-    );
-    controller.jumpTo(target);
-    if (target == position.maxScrollExtent) {
-      _atEnd = true;
-      if (widget.pauseDuration > Duration.zero) {
-        _schedulePause(widget.pauseDuration);
-      }
+    if (widget.pauseDuration > Duration.zero) {
+      _schedulePause(widget.pauseDuration);
     }
   }
 
@@ -633,7 +649,7 @@ class _MarqueeTextState extends State<MarqueeText>
   @override
   void dispose() {
     _cancelPauseTimer();
-    _menuLocks?.removeListener(_handleMenuLocks);
+    _menuLocks?.removeListener(_syncTicker);
     _scrollActivity?.removeListener(_handleScrollActivity);
     _tickerMode?.removeListener(_syncTicker);
     _ticker?.dispose();

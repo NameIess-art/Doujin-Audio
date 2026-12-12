@@ -26,7 +26,6 @@ import '../../application/playback_session_snapshot.dart';
 import '../../application/playback_subtitle_service.dart';
 import '../../application/subtitle_model_store.dart';
 import '../../application/subtitle_generation.dart';
-import '../global_subtitle_overlay_provider.dart';
 import '../playback_providers.dart';
 import 'subtitle_editor_page.dart';
 import 'subtitle_model_download_dialog.dart';
@@ -864,8 +863,6 @@ class _SubtitleMenuSheetState extends ConsumerState<SubtitleMenuSheet> {
     ref.watch(appLanguageStateProvider);
     final i18n = ref.read(appLanguageProviderInstanceProvider);
     final subtitles = ref.watch(playbackSubtitleServiceProvider);
-    final overlay = ref.watch(globalSubtitleOverlayProvider);
-    final overlaySourceId = overlay.selected?.session.id;
     final (showSubtitles, globalSubtitles) = ref.watch(
       subtitleSettingsProvider.select(
         (state) => (
@@ -1256,52 +1253,6 @@ class _SubtitleMenuSheetState extends ConsumerState<SubtitleMenuSheet> {
                             ),
                           ),
                           const SizedBox(height: 12),
-
-                          if (overlay.names.length > 1) ...[
-                            Container(
-                              decoration: cardDecoration,
-                              clipBehavior: Clip.antiAlias,
-                              child: Column(
-                                children: [
-                                  for (final entry
-                                      in overlay.names.entries) ...[
-                                    if (entry.key == overlaySourceId)
-                                      ListTile(
-                                        leading: Icon(
-                                          Icons.check_rounded,
-                                          color: cs.primary,
-                                        ),
-                                        title: Text(
-                                          i18n.tr(
-                                            'subtitle_overlay_current_source',
-                                            {'name': entry.value},
-                                          ),
-                                        ),
-                                      )
-                                    else
-                                      actionTile(
-                                        key: ValueKey(
-                                          'subtitle_overlay_source_${entry.key}',
-                                        ),
-                                        enabled: true,
-                                        icon: Icons.swap_horiz_rounded,
-                                        title: i18n.tr(
-                                          'subtitle_overlay_switch_source',
-                                          {'name': entry.value},
-                                        ),
-                                        onTap: () => ref
-                                            .read(
-                                              globalSubtitleOverlayProvider
-                                                  .notifier,
-                                            )
-                                            .selectSource(entry.key),
-                                      ),
-                                  ],
-                                ],
-                              ),
-                            ),
-                            const SizedBox(height: 12),
-                          ],
 
                           // Import Subtitle Card
                           Container(

@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../../core/ui/ui_interaction_coordinator.dart';
+import '../../core/widgets/app_glass_surface.dart';
 import '../../core/widgets/app_transitions.dart';
 import '../localization/app_language_provider.dart';
 import 'app_dock_panel.dart';
@@ -411,10 +412,8 @@ class MobileDockCapsuleContentState extends State<MobileDockCapsuleContent>
                   ),
                 ),
               );
-        return AppDockPanel(
-          key: const ValueKey<String>('mobile_bottom_capsule_surface'),
-          radius: compactWidth / 2,
-          showTopHighlight: false,
+        return _MobileDockSurface(
+          animation: _rowCurve,
           child: AnimatedBuilder(
             animation: _animationListenable,
             builder: (context, _) {
@@ -484,4 +483,21 @@ class MobileDockCapsuleContentState extends State<MobileDockCapsuleContent>
       },
     );
   }
+}
+
+// Only row changes resize the glass. Keep the original filter during
+// horizontal motion and rebuild it only at the start and end of a resize.
+class _MobileDockSurface extends StatusTransitionWidget {
+  const _MobileDockSurface({required super.animation, required this.child});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => AppDockPanel(
+    key: const ValueKey<String>('mobile_bottom_capsule_surface'),
+    radius: kActiveSessionCarouselDockHeight / 2,
+    showTopHighlight: false,
+    blurSigma: animation.isAnimating ? 8 : AppGlassSurface.defaultBlurSigma,
+    child: child,
+  );
 }

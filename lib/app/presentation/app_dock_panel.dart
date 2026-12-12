@@ -11,10 +11,12 @@ class AppDockPanel extends StatelessWidget {
     this.showTopHighlight = true,
     this.tinyMode = false,
     this.radius = AppRadius.pill,
+    this.blurSigma = AppGlassSurface.defaultBlurSigma,
   });
 
   final Widget child;
   final double radius;
+  final double blurSigma;
   final bool showTopHighlight;
   final bool tinyMode;
 
@@ -28,6 +30,7 @@ class AppDockPanel extends StatelessWidget {
     final borderColor = appOverlayBorderColor(cs, tokens, elevated: true);
     return AppGlassSurface(
       enabled: glassEnabled,
+      blurSigma: blurSigma,
       borderRadius: BorderRadius.circular(radius),
       backgroundColor: bgColor,
       child: DecoratedBox(

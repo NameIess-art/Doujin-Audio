@@ -422,6 +422,9 @@ class _ListeningTimeChartState extends State<ListeningTimeChart> {
           child: InkWell(
             mouseCursor: WidgetStateMouseCursor.clickable,
             key: ValueKey(period.start),
+            hoverColor: Colors.transparent,
+            highlightColor: Colors.transparent,
+            splashFactory: NoSplash.splashFactory,
             onTap: () => setState(() => _selected = period.start),
             borderRadius: BorderRadius.circular(radius),
             child: ExcludeSemantics(child: child),
@@ -1086,6 +1089,11 @@ class _BarListeningChartState extends State<_BarListeningChart> {
   Widget build(BuildContext context) {
     final periods = widget.periods;
     final colors = widget.colors;
+    final activeColor = appReadableAccentColor(
+      colors.primary,
+      colors.primaryContainer,
+      minContrast: 2.5,
+    );
     final barDuration = widget.disableAnimations
         ? Duration.zero
         : _barHeightTransitionDuration;
@@ -1137,7 +1145,6 @@ class _BarListeningChartState extends State<_BarListeningChart> {
           itemBuilder: (context, index) {
             final period = periods[periods.length - index - 1];
             final active = widget.selectedStart == period.start;
-            final barColor = active ? colors.primary : colors.primaryContainer;
             final durationMs = period.duration.inMilliseconds;
             return widget.wrapPeriod(
               period,
@@ -1165,11 +1172,10 @@ class _BarListeningChartState extends State<_BarListeningChart> {
                                     2,
                                     132 * durationMs / scaleDenom,
                                   ),
-                                  decoration: BoxDecoration(
-                                    color: barColor,
-                                    borderRadius: const BorderRadius.vertical(
-                                      top: Radius.circular(5),
-                                    ),
+                                  child: _BarFill(
+                                    selected: active,
+                                    color: colors.primaryContainer,
+                                    activeColor: activeColor,
                                   ),
                                 );
                               },
@@ -1198,6 +1204,36 @@ class _BarListeningChartState extends State<_BarListeningChart> {
       ],
     );
   }
+}
+
+class _BarFill extends StatelessWidget {
+  const _BarFill({
+    required this.selected,
+    required this.color,
+    required this.activeColor,
+  });
+
+  final bool selected;
+  final Color color;
+  final Color activeColor;
+
+  @override
+  Widget build(BuildContext context) => AppButtonPointerRegion(
+    builder: (context, states) => ValueListenableBuilder<Set<WidgetState>>(
+      valueListenable: states,
+      builder: (context, value, _) {
+        final active = selected ||
+            value.contains(WidgetState.pressed) ||
+            value.contains(WidgetState.hovered);
+        return DecoratedBox(
+          decoration: BoxDecoration(
+            color: active ? activeColor : color,
+            borderRadius: const BorderRadius.vertical(top: Radius.circular(5)),
+          ),
+        );
+      },
+    ),
+  );
 }
 
 class _HeatmapPeriodCell extends StatefulWidget {

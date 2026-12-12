@@ -25,6 +25,8 @@ import 'package:doujin_audio/features/library/presentation/library_tree_list.dar
 import 'package:doujin_audio/app/application/browse_page_state_store.dart';
 import 'package:doujin_audio/app/presentation/app_presentation_providers.dart';
 import 'package:doujin_audio/app/presentation/browse_page_scroll.dart';
+import 'package:doujin_audio/app/presentation/main_screen.dart';
+import 'package:doujin_audio/app/presentation/work_detail_navigation.dart';
 import 'package:doujin_audio/app/state/app_runtime_providers.dart';
 import 'package:doujin_audio/app/theme/app_design_tokens.dart';
 import 'package:doujin_audio/features/library/presentation/library_tab_edit.dart';
@@ -5990,38 +5992,67 @@ void main() {
     variant: kBothPlatforms,
   );
 
-  for (final displayMode in WorkLibraryDisplayMode.values) {
+  for (final (displayMode, single) in [
+    (WorkLibraryDisplayMode.list, false),
+    (WorkLibraryDisplayMode.grid, false),
+    (WorkLibraryDisplayMode.list, true),
+  ]) {
     testWidgets(
-      'Windows folder work context menu edits information in $displayMode',
+      'Windows ${single ? 'single file' : 'folder work'} context menu edits in the right pane in $displayMode',
       (tester) async {
         setTestViewport(tester, const Size(1280, 800));
         final fixture = AppRuntimeWidgetTestFixture(
           coverArtworkCacheService: _NoCoverArtworkCacheService(),
-          configureSettingsRepository: (settings) =>
-              settings.workLibraryDisplayMode = displayMode,
+          configureSettingsRepository: (settings) {
+            settings.workLibraryDisplayMode = displayMode;
+            settings.startupPage = StartupPage.library;
+            settings.showAsmrOne = false;
+          },
         );
         addTearDown(fixture.dispose);
+        fixture.settings.syncSlice(isInitialized: true);
         final directory = (await tester.runAsync(
           () => createTempTestDir('folder_work_edit_'),
         ))!;
         final root = directory.path;
-        final target = AudioDetailTarget.libraryRootFolder(root);
+        final trackPath = PathMatcher.join(root, 'track.mp3');
+        final target = single
+            ? AudioDetailTarget.singleAudioFile(trackPath)
+            : AudioDetailTarget.libraryRootFolder(root);
         final track = testMusicTrack(
           name: 'Context edit track',
-          path: '$root/track.mp3',
+          path: trackPath,
           groupKey: root,
           groupTitle: 'Context edit work',
+          isSingle: single,
         );
-        fixture.library
-          ..addWatchedFolder(root, notify: false)
-          ..addTracks([track], persist: false);
+        if (!single) fixture.library.addWatchedFolder(root, notify: false);
+        fixture.library.addTracks([track], persist: false);
         fixture.libraryService.syncSlice(
           isInitialized: true,
           detailRevision: 0,
         );
-        await tester.pumpWidget(fixture.build(const LibraryTab()));
+        final rootNavigatorKey = GlobalKey<NavigatorState>();
+        final navigation = WorkDetailNavigation(
+          rootNavigatorKey: rootNavigatorKey,
+        );
+        addTearDown(navigation.dispose);
+        await tester.pumpWidget(
+          fixture.build(
+            WorkDetailNavigationScope(
+              navigation: navigation,
+              child: MaterialApp(
+                navigatorKey: rootNavigatorKey,
+                home: const MainScreen(),
+              ),
+            ),
+          ),
+        );
         await pumpUntilLibraryTreeReady(tester, fixture.library);
-        final card = find.byType(SwipeRevealCard);
+        final card = find.descendant(
+          of: find.byType(LibraryTab),
+          matching: find.byType(SwipeRevealCard),
+        );
         await pumpUntilFound(tester, card);
         await tester.pump(const Duration(milliseconds: 350));
 
@@ -6048,6 +6079,18 @@ void main() {
         await pumpUntilFound(tester, editor);
         await tester.pumpAndSettle();
         expect(
+          Navigator.of(tester.element(editor)),
+          same(navigation.navigatorKey.currentState),
+        );
+        expect(rootNavigatorKey.currentState!.canPop(), isFalse);
+        expect(card.hitTestable(), findsOneWidget);
+        final main = find.byKey(const ValueKey('main_content_region'));
+        final pane = find.byKey(const ValueKey('work_detail_pane'));
+        expect(
+          tester.getRect(pane).left,
+          greaterThan(tester.getRect(main).right),
+        );
+        expect(
           tester.widget<DlsiteMetadataReviewPage>(editor).detail.target,
           fixture.library.canonicalAudioDetailTarget(target),
         );
@@ -6062,13 +6105,15 @@ void main() {
               .descendant(of: editor, matching: find.byType(Scrollable))
               .first,
         );
-        await tester.enterText(titleField, 'Edited folder work');
+        await tester.enterText(titleField, 'Edited work title');
         await tester.tap(find.byKey(const ValueKey('dlsite_review_confirm')));
         await pumpUntilNotFound(tester, editor);
         final saved = await tester.runAsync(
           () => fixture.library.loadAudioDetail(target),
         );
-        expect(saved?.detail.workTitle, 'Edited folder work');
+        expect(saved?.detail.workTitle, 'Edited work title');
+        await tester.pumpAndSettle();
+        expect(navigation.isOpen, isFalse);
         await finishLibraryTest(tester, fixture);
       },
       variant: kWindowsPlatform,

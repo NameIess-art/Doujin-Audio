@@ -891,8 +891,6 @@ const Map<String, String> appLanguageJa = {
   'subtitle_offset_current': 'ずれ：{offset}',
   'no_subtitle_for_track': '字幕が見つかりません',
   'subtitle_global_display': '字幕ウィンドウ',
-  'subtitle_overlay_current_source': '表示中：{name}',
-  'subtitle_overlay_switch_source': '{name}に切り替え',
   'overlay_permission_title': '他のアプリ上に字幕を表示',
   'overlay_permission_message':
       '別ページやバックグラウンドでも字幕を表示するには、重ね表示の許可が必要です。システム設定を開きますか？',

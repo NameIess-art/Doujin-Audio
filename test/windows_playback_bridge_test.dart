@@ -2259,8 +2259,9 @@ void main() {
   );
 
   test('reverse queue uses one move per displaced entry', () async {
+    const count = 1024;
     final original = [
-      for (var i = 0; i < 8; i++) {'uri': 'https://example.com/$i.wav'},
+      for (var i = 0; i < count; i++) {'uri': 'https://example.com/$i.wav'},
     ];
     await bridge.prepareSession(
       sessionId: 'one',
@@ -2278,12 +2279,12 @@ void main() {
       queueRevision: 1,
     );
     expect(result.isOk, true, reason: result.errorOrNull);
-    expect(player.moves, 7);
+    expect(player.moves, count - 1);
     expect(
       player.state.playlist.medias.map((media) => media.uri),
       original.reversed.map((item) => item['uri']),
     );
-    expect(player.state.playlist.medias[5], same(decoder));
+    expect(player.state.playlist.medias[count - 3], same(decoder));
     expect(player.opens, 1);
   });
 

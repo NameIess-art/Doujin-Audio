@@ -159,17 +159,12 @@ class AsmrPlaybackCacheService implements PlaybackTrackCache {
       if (await target.exists()) {
         final length = await target.length();
         if (length > 0 && (expectedBytes == null || length == expectedBytes)) {
-          var valid = true;
-          if (reference.isHls) {
-            try {
-              await validateAsmrAudioFile(target);
-            } on FormatException {
-              valid = false;
-            }
-          }
-          if (valid) {
+          try {
+            await validateAsmrAudioFile(target);
             await target.setLastModified(DateTime.now());
             return target.path;
+          } on FormatException {
+            // Older cache entries may contain a CDN error page.
           }
         }
         await target.delete();
@@ -192,6 +187,8 @@ class AsmrPlaybackCacheService implements PlaybackTrackCache {
         }
       } else {
         await _download(transfer, source, temp, expectedBytes: expectedBytes);
+        if (transfer.cancelled) return null;
+        await validateAsmrAudioFile(temp);
       }
       if (transfer.cancelled) return null;
       final length = await temp.length();
@@ -349,6 +346,19 @@ class AsmrPlaybackCacheService implements PlaybackTrackCache {
           'Unexpected ASMR playback cache status ${response.statusCode}',
           uri: uri,
         );
+      }
+      final mime = response.headers
+          .value(HttpHeaders.contentTypeHeader)
+          ?.split(';')
+          .first
+          .trim()
+          .toLowerCase();
+      if (mime == 'text/html' ||
+          mime == 'application/json' ||
+          mime == 'application/xml' ||
+          mime?.endsWith('+json') == true) {
+        await response.listen(null).cancel();
+        throw const HttpException('Unexpected playback cache document.');
       }
       final encoding = response.headers.value(
         HttpHeaders.contentEncodingHeader,

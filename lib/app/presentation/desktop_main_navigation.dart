@@ -4,7 +4,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter/foundation.dart';
 import '../../core/ui/ui_interaction_coordinator.dart';
 import '../../core/widgets/app_buttons.dart';
-import '../../core/widgets/app_tap_highlight.dart';
 import '../../core/widgets/app_transitions.dart';
 import '../../core/widgets/interaction_effects.dart';
 import '../../core/widgets/sliding_selection_indicator.dart';
@@ -458,6 +457,7 @@ class _DesktopMainNavigationState extends State<DesktopMainNavigation>
                         onPressed: () => onSwitchPage(index),
                         colorScheme: cs,
                         pointerStates: _destinationStates[item.type]!,
+                        showPointerFill: selected,
                         foregroundColor: selected
                             ? cs.primary
                             : cs.onSurfaceVariant,
@@ -509,14 +509,10 @@ class _DesktopMainNavigationState extends State<DesktopMainNavigation>
 
                     return Theme(
                       data: Theme.of(context).copyWith(
-                        splashFactory: isLandscapeLayout
-                            ? NoSplash.splashFactory
-                            : AppTapHighlightFactory.button,
+                        splashFactory: NoSplash.splashFactory,
                         highlightColor: Colors.transparent,
-                        // Overlay controls paint their own feedback in the extended rail.
-                        colorScheme: isLandscapeLayout
-                            ? cs.copyWith(primary: Colors.transparent)
-                            : cs,
+                        // NavigationRail derives its pointer ink from primary.
+                        colorScheme: cs.copyWith(primary: Colors.transparent),
                         navigationRailTheme: Theme.of(context)
                             .navigationRailTheme
                             .copyWith(
@@ -723,6 +719,16 @@ class _DesktopMainNavigationState extends State<DesktopMainNavigation>
                                       ? Tooltip(message: label, child: target)
                                       : target;
                                 }
+                                final states = _destinationStates[item.type]!;
+                                final text = AppButtonText(
+                                  states: states,
+                                  hoverOnAndroid: true,
+                                  label: label,
+                                  style: labelStyle,
+                                  accentColor: cs.primary,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                );
                                 return NavigationRailDestination(
                                   icon: iconTarget(false),
                                   selectedIcon: iconTarget(true),
@@ -736,24 +742,13 @@ class _DesktopMainNavigationState extends State<DesktopMainNavigation>
                                             child: FadeTransition(
                                               opacity: _landscapeLabelOpacity,
                                               alwaysIncludeSemantics: true,
-                                              child: AppButtonText(
-                                                states:
-                                                    _destinationStates[item
-                                                        .type]!,
-                                                label: label,
-                                                style: labelStyle,
-                                                accentColor: cs.primary,
-                                                maxLines: 1,
-                                                overflow: TextOverflow.ellipsis,
-                                              ),
+                                              child: text,
                                             ),
                                           ),
                                         )
-                                      : Text(
-                                          label,
-                                          style: labelStyle,
-                                          maxLines: 1,
-                                          overflow: TextOverflow.ellipsis,
+                                      : AppButtonPointerRegion(
+                                          statesController: states,
+                                          builder: (context, _) => text,
                                         ),
                                 );
                               }).toList(),
@@ -1008,27 +1003,29 @@ class _DesktopMainNavigationState extends State<DesktopMainNavigation>
     required double railMinWidth,
     required ColorScheme colorScheme,
     required WidgetStatesController pointerStates,
+    required bool showPointerFill,
     required Color foregroundColor,
     required Widget icon,
     required VoidCallback onPressed,
   }) {
     if (landscapeWidthListenable == null) return icon;
+    final style = IconButton.styleFrom(
+      fixedSize: const Size.square(48),
+      shape: const CircleBorder(),
+      foregroundColor: foregroundColor,
+    );
     return Theme(
       data: Theme.of(context).copyWith(colorScheme: colorScheme),
       child: _DestinationPointerRow(
         landscapeWidthListenable: landscapeWidthListenable,
         railMinWidth: railMinWidth,
         pointerStates: pointerStates,
+        showPointerFill: showPointerFill,
         onPressed: onPressed,
         iconButton: IconButton(
-          style: appIconButtonStyle(
-            IconButton.styleFrom(
-              fixedSize: const Size.square(48),
-              shape: const CircleBorder(),
-              foregroundColor: foregroundColor,
-            ),
-            pointerStates,
-          ),
+          style: showPointerFill || widget.isMenuCollapsed
+              ? appIconButtonStyle(style, pointerStates)
+              : style,
           onPressed: onPressed,
           icon: icon,
         ),
@@ -1042,6 +1039,7 @@ class _DestinationPointerRow extends StatelessWidget {
     required this.landscapeWidthListenable,
     required this.railMinWidth,
     required this.pointerStates,
+    required this.showPointerFill,
     required this.onPressed,
     required this.iconButton,
   });
@@ -1049,6 +1047,7 @@ class _DestinationPointerRow extends StatelessWidget {
   final ValueListenable<double> landscapeWidthListenable;
   final double railMinWidth;
   final WidgetStatesController pointerStates;
+  final bool showPointerFill;
   final VoidCallback onPressed;
   final Widget iconButton;
 
@@ -1096,8 +1095,10 @@ class _DestinationPointerRow extends StatelessWidget {
                               color: appSurfaceHighlight(
                                 colors,
                                 Colors.transparent,
-                                pressed: value.contains(WidgetState.pressed),
-                                hovered: value.contains(WidgetState.hovered),
+                                pressed: showPointerFill &&
+                                    value.contains(WidgetState.pressed),
+                                hovered: showPointerFill &&
+                                    value.contains(WidgetState.hovered),
                               ),
                             ),
                             child: child,

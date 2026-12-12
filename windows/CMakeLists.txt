@@ -51,13 +51,24 @@ endfunction()
 set(FLUTTER_MANAGED_DIR "${CMAKE_CURRENT_SOURCE_DIR}/flutter")
 add_subdirectory(${FLUTTER_MANAGED_DIR})
 
-# Application build; see runner/CMakeLists.txt.
+# Windows uses the bundled FFmpeg tools. Filter both generated inputs together
+# so Flutter can regenerate them freely and Android keeps its native plugin.
+set(plugin_rules "${FLUTTER_MANAGED_DIR}/generated_plugins.cmake")
+set(registrant "${FLUTTER_MANAGED_DIR}/generated_plugin_registrant.cc")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${plugin_rules}" "${registrant}")
+file(READ "${plugin_rules}" rules)
+file(READ "${registrant}" registrations)
+string(REGEX REPLACE "[ \t]+ffmpeg_kit_flutter_new_full[ \t]*\n" "\n" rules "${rules}")
+string(REGEX REPLACE "#include <ffmpeg_kit_flutter_new_full/[^>]+>" "" registrations "${registrations}")
+string(REGEX REPLACE "FFmpegKitFlutterPluginRegisterWithRegistrar\\([^;]+;" "" registrations "${registrations}")
+if(rules MATCHES "ffmpeg_kit" OR registrations MATCHES "ffmpeg_kit|FFmpegKit")
+  message(FATAL_ERROR "Flutter FFmpegKit registration changed; review Windows plugin filtering")
+endif()
+set(WINDOWS_REGISTRANT "${CMAKE_CURRENT_BINARY_DIR}/windows_plugin_registrant.cc")
+file(CONFIGURE OUTPUT "${WINDOWS_REGISTRANT}" CONTENT "${registrations}" @ONLY)
+file(CONFIGURE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/windows_plugins.cmake" CONTENT "${rules}" @ONLY)
 add_subdirectory("runner")
-
-
-# Generated plugin build rules, which manage building the plugins and adding
-# them to the application.
-include(flutter/generated_plugins.cmake)
+include("${CMAKE_CURRENT_BINARY_DIR}/windows_plugins.cmake")
 
 
 # === Installation ===

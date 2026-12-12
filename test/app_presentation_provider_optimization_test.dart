@@ -15,7 +15,6 @@ import 'package:doujin_audio/features/library/presentation/library_providers.dar
 import 'package:doujin_audio/features/library/presentation/library_tab.dart';
 import 'package:doujin_audio/features/player/application/playback_subtitle_service.dart';
 import 'package:doujin_audio/features/player/presentation/global_subtitle_overlay_provider.dart';
-import 'package:doujin_audio/features/player/presentation/playlist/playlist_subtitle_menu_sheet.dart';
 import 'package:doujin_audio/features/settings/application/settings_state.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
@@ -475,12 +474,12 @@ void main() {
   );
 
   testWidgets(
-    'global subtitles keep their source until switched or unavailable',
+    'global subtitles show labels only when multiple enabled sessions play',
     (tester) async {
       final fixture = AppRuntimeWidgetTestFixture();
       addTearDown(fixture.dispose);
       final tracks = [
-        for (final work in ['A', 'B', 'C'])
+        for (final work in ['A', 'B'])
           testMusicTrack(
             name: 'Opening',
             path: '/music/$work.mp3',
@@ -488,14 +487,14 @@ void main() {
             groupTitle: 'Work $work',
           ),
       ];
-      final [first, second, third] = [
+      final [first, second] = [
         for (final track in tracks)
           fixture.playback.createTrackSession(
             track,
             customQueueTracks: [track],
           ),
       ];
-      final sessions = [first, second, third];
+      final sessions = [first, second];
       for (final session in sessions) {
         addTearDown(session.shutdown);
       }
@@ -520,23 +519,16 @@ void main() {
       addTearDown(subtitles.dispose);
       final subtitleSettings = SubtitleSettingsNotifier(
         loadState: () async => SubtitleSettingsState(
-          globalSubtitlesMap: {
-            for (final session in sessions) session.id: true,
-          },
+          globalSubtitlesMap: {first.id: true},
         ),
       );
-      String? selected;
-      String? source;
-      late WidgetRef overlayRef;
+      late GlobalSubtitleOverlayState overlay;
       var builds = 0;
       await tester.pumpWidget(
         fixture.build(
           Consumer(
             builder: (context, ref, _) {
-              overlayRef = ref;
-              final target = ref.watch(globalSubtitleOverlaySessionProvider);
-              selected = target?.session.id;
-              source = target?.source;
+              overlay = ref.watch(globalSubtitleOverlayProvider);
               builds++;
               return const SizedBox.shrink();
             },
@@ -548,8 +540,8 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      expect(selected, first.id);
-      expect(source, isNull);
+      expect(overlay.targets.single.session.id, first.id);
+      expect(overlay.targets.single.source, isNull);
       final initialBuilds = builds;
       first.volume = 0.3;
       fixture.playback.publishSessionState(first.id);
@@ -557,70 +549,54 @@ void main() {
       await tester.pumpAndSettle();
       expect(builds, initialBuilds);
 
-      second.lastPlayedAt = DateTime(2026, 12, 11, 10);
+      subtitleSettings.setGlobalEnabled(second.id, true);
+      await tester.pumpAndSettle();
+      expect(overlay.targets.single.source, isNull);
+
       second.setOptimisticState(playing: true);
       fixture.playback.publishSessionState(second.id);
       await tester.pumpAndSettle();
-      expect(selected, first.id);
-      expect(source, 'Opening · Work A');
-
-      final navigatorContext = overlayRef.context;
-      unawaited(
-        showSubtitleMenuBottomSheet(
-          context: navigatorContext,
-          session: fixture.playback.sessionSnapshotById(first.id)!,
-          onToggleGlobalSubtitle: null,
-        ),
-      );
-      await tester.pumpAndSettle();
-      await tester.tap(
-        find.byKey(ValueKey('subtitle_overlay_source_${second.id}')),
-      );
-      await tester.pumpAndSettle();
-      expect(selected, second.id);
-      expect(source, 'Opening · Work B');
-      expect(fixture.playback.aggregateState.playingSessionCount, 2);
-      Navigator.of(navigatorContext, rootNavigator: true).pop();
-      await tester.pumpAndSettle();
+      expect(overlay.targets.map((target) => target.session.id), [first.id, second.id]);
+      expect(overlay.targets.map((target) => target.source), ['Opening · Work A', 'Opening · Work B']);
 
       second.currentTrackPath = '/music/next.mp3';
       fixture.playback.publishSessionState(second.id);
       await tester.pumpAndSettle();
-      expect(selected, second.id);
+      expect(overlay.targets.map((target) => target.ready), [true, false]);
       nextTrack.complete(null);
       await tester.pumpAndSettle();
-      expect(selected, first.id);
-      expect(source, isNull);
+      expect(overlay.targets.single.session.id, first.id);
+      expect(overlay.targets.single.source, 'Opening');
 
       second.currentTrackPath = tracks[1].path;
       fixture.playback.publishSessionState(second.id);
-      third.lastPlayedAt = DateTime(2026, 12, 11, 9);
-      third.setOptimisticState(playing: true);
-      fixture.playback.publishSessionState(third.id);
       await tester.pumpAndSettle();
-      expect(selected, first.id);
+      expect(overlay.targets.length, 2);
+
+      second.setOptimisticState(playing: false);
+      fixture.playback.publishSessionState(second.id);
+      await tester.pumpAndSettle();
+      expect(overlay.targets.single.session.id, first.id);
+      expect(overlay.targets.single.source, isNull);
+
+      second.setOptimisticState(playing: true);
+      fixture.playback.publishSessionState(second.id);
+      await tester.pumpAndSettle();
+      expect(overlay.targets.map((target) => target.source), [
+        'Opening · Work A',
+        'Opening · Work B',
+      ]);
+      subtitleSettings.setGlobalEnabled(second.id, false);
+      await tester.pumpAndSettle();
+      expect(overlay.targets.single.session.id, first.id);
+      expect(overlay.targets.single.source, isNull);
+      expect(fixture.playback.aggregateState.playingSessionCount, 2);
 
       first.setOptimisticState(playing: false);
       fixture.playback.publishSessionState(first.id);
       await tester.pumpAndSettle();
-      expect(selected, second.id);
-      expect(fixture.playback.aggregateState.playingSessionCount, 2);
-
-      subtitleSettings.setGlobalEnabled(second.id, false);
-      await tester.pumpAndSettle();
-      expect(selected, third.id);
-      third.setOptimisticState(playing: false);
-      fixture.playback.publishSessionState(third.id);
-      await tester.pumpAndSettle();
-      expect(selected, isNull);
-      expect(
-        overlayRef.read(globalSubtitleOverlayProvider).hasEnabledSessions,
-        isTrue,
-      );
-      first.setOptimisticState(playing: true);
-      fixture.playback.publishSessionState(first.id);
-      await tester.pumpAndSettle();
-      expect(selected, first.id);
+      expect(overlay.targets, isEmpty);
+      expect(overlay.hasEnabledSessions, isTrue);
     },
   );
 
@@ -668,10 +644,8 @@ void main() {
         fixture.build(
           Consumer(
             builder: (context, ref, _) {
-              selected = ref
-                  .watch(globalSubtitleOverlaySessionProvider)
-                  ?.session
-                  .id;
+              final targets = ref.watch(globalSubtitleOverlayProvider).targets;
+              selected = targets.where((target) => target.ready).firstOrNull?.session.id;
               return const SizedBox.shrink();
             },
           ),

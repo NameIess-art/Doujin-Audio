@@ -23,10 +23,14 @@ internal class SubtitleOverlayMethodHandler(
                     envelope.success(true)
                 }
                 SubtitleOverlayMethods.UPDATE_SUBTITLE -> {
-                    val arguments = call.argumentReader()
-                    val text = arguments.requiredString("text", allowBlank = true)
-                    val source = if (arguments.hasKey("source")) arguments.requiredString("source") else null
-                    coordinator.updateSubtitle(SubtitleOverlayContent(text, source))
+                    val entries = call.argumentReader().requiredList("entries").map { item ->
+                        require(item is Map<*, *>) { "Invalid subtitle entry" }
+                        val entry = MethodCall(call.method, item).argumentReader()
+                        val text = entry.requiredString("text", allowBlank = true)
+                        val source = if (entry.hasKey("source")) entry.requiredString("source") else null
+                        SubtitleOverlayEntry(text, source)
+                    }
+                    coordinator.updateSubtitle(entries)
                     envelope.success(true)
                 }
                 SubtitleOverlayMethods.UPDATE_STYLE -> {

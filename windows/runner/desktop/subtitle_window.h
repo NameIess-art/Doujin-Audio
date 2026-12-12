@@ -10,14 +10,21 @@ class SubtitleWindow {
   explicit SubtitleWindow(HINSTANCE instance);
   ~SubtitleWindow();
   void Show(bool visible);
-  void Update(const std::string& text, const std::string& source);
+  struct Entry {
+    std::wstring text;
+    std::wstring source;
+    bool operator==(const Entry& other) const {
+      return text == other.text && source == other.source;
+    }
+  };
+  void Update(std::vector<Entry> entries);
   void Style(const flutter::EncodableMap& style);
   void SavePlacement();
  private:
   bool EnsureWindow();
   void LoadPlacement(LONG& x, LONG& y, LONG& width, LONG& height) const;
   void FitText();
-  int MeasureText(HDC dc, int width);
+  int MeasureText(HDC dc, int width, UINT dpi);
   bool EnsureFont(UINT dpi);
   bool EnsureSurface(HDC screen, int width, int rows);
   bool EnsureMaskSurface(HDC screen, int width, int rows);
@@ -30,7 +37,8 @@ class SubtitleWindow {
   static LRESULT CALLBACK WndProc(HWND, UINT, WPARAM, LPARAM);
   HINSTANCE instance_ = nullptr;
   HWND window_ = nullptr;
-  std::wstring text_, source_;
+  std::vector<Entry> entries_;
+  bool has_cues_ = false;
   std::wstring family_ = L"Segoe UI";
   double font_size_ = 22;
   double border_depth_ = 1;
@@ -49,7 +57,12 @@ class SubtitleWindow {
   int mask_capacity_width_ = 0, mask_capacity_rows_ = 0;
   UINT surface_dpi_ = 0;
   int measured_text_width_ = 0, measured_text_height_ = 0;
-  int measured_source_height_ = 0;
+  struct EntryHeight {
+    LONG gap;
+    LONG source;
+    LONG text;
+  };
+  std::vector<EntryHeight> measured_entries_;
   RECT painted_text_bounds_{};
   std::vector<DWORD> background_pixels_;
   std::vector<DWORD> cached_top_strip_;

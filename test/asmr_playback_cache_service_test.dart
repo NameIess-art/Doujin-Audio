@@ -95,17 +95,17 @@ void main() {
 
   for (final testCase
       in <({int status, int length, int? expected, bool success})>[
-        (status: 200, length: 3, expected: 3, success: true),
-        (status: 200, length: 4, expected: null, success: false),
-        (status: 200, length: 2, expected: null, success: false),
-        (status: 206, length: 3, expected: 3, success: false),
+        (status: 200, length: 4, expected: 4, success: true),
+        (status: 200, length: 5, expected: null, success: false),
+        (status: 200, length: 3, expected: null, success: false),
+        (status: 206, length: 4, expected: 4, success: false),
         (status: 200, length: -1, expected: null, success: true),
-        (status: 200, length: -1, expected: 4, success: false),
+        (status: 200, length: -1, expected: 5, success: false),
       ]) {
     test('cache verifies EOF and lengths $testCase', () async {
       final directory = await Directory.systemTemp.createTemp('cache_length_');
       final client = _StreamClient(
-        Stream.value([1, 2, 3]),
+        Stream.value(_mp3Header),
         status: testCase.status,
         length: testCase.length,
       );
@@ -139,7 +139,7 @@ void main() {
       expect(files.where((file) => file.path.endsWith('.part')), isEmpty);
       if (testCase.success) {
         expect(result, contains('v2-'));
-        expect(await File(result!).readAsBytes(), [1, 2, 3]);
+        expect(await File(result!).readAsBytes(), _mp3Header);
       } else {
         expect(files, isEmpty);
       }
@@ -153,7 +153,7 @@ void main() {
       final service = AsmrPlaybackCacheService(
         temporaryDirectory: () async => directory,
         httpClientFactory: () =>
-            _StreamClient(Stream.value([1, 2, 3]), length: 3),
+            _StreamClient(Stream.value(_mp3Header), length: 4),
       );
       addTearDown(() async {
         await service.dispose();
@@ -193,7 +193,7 @@ void main() {
         temporaryDirectory: () async => directory,
         httpClientFactory: () {
           requests++;
-          return _StreamClient(Stream.value([1, 2, 3]), length: 3);
+          return _StreamClient(Stream.value(_mp3Header), length: 4);
         },
       );
       addTearDown(() async {
@@ -202,14 +202,14 @@ void main() {
       });
       final track = _track(
         url,
-        fileSizeBytes: 3,
+        fileSizeBytes: 4,
         remoteMetadata: {
           'fullQualityPlaybackUrls': [url],
         },
       );
       expect(await service.cacheTrack(track), path.normalize(current.path));
       expect(await legacy.exists(), isFalse);
-      expect(await current.readAsBytes(), [1, 2, 3]);
+      expect(await current.readAsBytes(), _mp3Header);
       expect(await service.cacheTrack(track), path.normalize(current.path));
       expect(requests, 1);
     },
@@ -228,7 +228,9 @@ void main() {
     Stream<List<int>> body() async* {
       for (var index = 0; index < chunkCount; index++) {
         producedChunks++;
-        yield List<int>.filled(chunkSize, index);
+        final chunk = List<int>.filled(chunkSize, index);
+        if (index == 0) chunk.setAll(0, _mp3Header);
+        yield chunk;
       }
     }
 
@@ -256,7 +258,7 @@ void main() {
         final bytes = await File(cached!).readAsBytes();
         expect(bytes.length, chunkSize * chunkCount);
         for (var index = 0; index < chunkCount; index++) {
-          expect(bytes[index * chunkSize], index);
+          expect(bytes[index * chunkSize], index == 0 ? _mp3Header.first : index);
         }
       },
       createFile: (filePath) {
@@ -289,17 +291,17 @@ void main() {
     final fourth = service.cacheTrack(_track(_url(server, '/4.mp3')));
     await Future<void>.delayed(const Duration(milliseconds: 30));
     expect(requests.keys, unorderedEquals(['/1.mp3', '/2.mp3']));
-    requests['/1.mp3']!.response.add([1, 2, 3]);
+    requests['/1.mp3']!.response.add(_mp3Header);
     await requests['/1.mp3']!.response.close();
     await first;
     await _waitUntil(() => requests.length == 3);
     expect(requests.keys.last, '/3.mp3');
-    requests['/2.mp3']!.response.add([4, 5]);
+    requests['/2.mp3']!.response.add(_mp3Header);
     await requests['/2.mp3']!.response.close();
     await second;
     await _waitUntil(() => requests.length == 4);
     for (final key in ['/3.mp3', '/4.mp3']) {
-      requests[key]!.response.add([6, 7]);
+      requests[key]!.response.add(_mp3Header);
       await requests[key]!.response.close();
     }
     final results = await Future.wait([third, duplicate, fourth]);
@@ -330,11 +332,11 @@ void main() {
         ownerId: 'a',
       );
       await _waitUntil(() => requests.length == 2);
-      requests['/shared.mp3']!.response.add([1, 2]);
+      requests['/shared.mp3']!.response.add(_mp3Header);
       await requests['/shared.mp3']!.response.close();
       expect(await first, isNotNull);
       expect(await shared, await first);
-      requests['/next.mp3']!.response.add([3, 4]);
+      requests['/next.mp3']!.response.add(_mp3Header);
       await requests['/next.mp3']!.response.close();
       expect(await next, isNotNull);
       expect(requests, hasLength(2));
@@ -349,7 +351,7 @@ void main() {
       final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
       server.listen((request) async {
         requests[request.uri.path] = request;
-        request.response.add([1]);
+        request.response.add(_mp3Header.take(1).toList());
         await request.response.flush();
       });
       final service = _service(directory);
@@ -381,7 +383,7 @@ void main() {
       expect(await obsolete.timeout(const Duration(seconds: 1)), isNull);
       await _waitUntil(() => requests.containsKey('/latest.mp3'));
       expect(requests.containsKey('/obsolete.mp3'), isFalse);
-      requests['/latest.mp3']!.response.add([2]);
+      requests['/latest.mp3']!.response.add(_mp3Header.sublist(1));
       await requests['/latest.mp3']!.response.close();
       expect(await latest, isNotNull);
       service.releaseOwner('b');
@@ -400,7 +402,7 @@ void main() {
     final requests = <HttpRequest>[];
     final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
     server.listen((request) async {
-      request.response.add([1]);
+      request.response.add(_mp3Header.take(1).toList());
       await request.response.flush();
       requests.add(request);
     });
@@ -417,11 +419,11 @@ void main() {
     final replacement = service.cacheTrack(track, ownerId: 'session');
     expect(await first, isNull);
     await _waitUntil(() => requests.length == 2);
-    requests.last.response.add([2, 3]);
+    requests.last.response.add(_mp3Header.sublist(1));
     await requests.last.response.close();
     final output = await replacement;
     expect(output, isNotNull);
-    expect(await File(output!).readAsBytes(), [1, 2, 3]);
+    expect(await File(output!).readAsBytes(), _mp3Header);
     expect(
       await directory.list(recursive: true)
           .where((e) => e.path.endsWith('.part')).toList(),
@@ -533,7 +535,7 @@ void main() {
       requests++;
       if (!requestStarted.isCompleted) requestStarted.complete();
       await release.future;
-      request.response.add(<int>[1, 2, 3, 4]);
+      request.response.add(_mp3Header);
       await request.response.close();
     });
     final service = _service(directory);
@@ -553,7 +555,34 @@ void main() {
     final paths = await Future.wait(<Future<String?>>[first, second]);
     expect(paths.first, isNotNull);
     expect(paths.last, paths.first);
-    expect(await File(paths.first!).readAsBytes(), <int>[1, 2, 3, 4]);
+    expect(await File(paths.first!).readAsBytes(), _mp3Header);
+  });
+
+  test('HTTP 200 documents cannot poison new or existing audio caches', () async {
+    final directory = await Directory.systemTemp.createTemp('asmr_document_');
+    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    var requests = 0;
+    server.listen((request) async {
+      requests++;
+      request.response.headers.contentType = ContentType.binary;
+      request.response.add(requests == 1
+          ? utf8.encode('  <html>Access denied</html>')
+          : _hlsAudio);
+      await request.response.close();
+    });
+    final service = _service(directory);
+    addTearDown(() async {
+      await service.dispose();
+      await server.close(force: true);
+      await directory.delete(recursive: true);
+    });
+    final track = _track(_url(server, '/document.m4a'));
+    expect(await service.cacheTrack(track), isNull);
+    final file = File((await service.cacheTrack(track))!);
+    await file.writeAsString('{"error":"expired"}');
+    expect(await service.cacheTrack(track), file.path);
+    expect(await file.readAsBytes(), _hlsAudio);
+    expect(requests, 3);
   });
 
   test('failed ASMR cache download remains retryable', () async {
@@ -565,7 +594,7 @@ void main() {
       if (requests == 1) {
         request.response.statusCode = HttpStatus.serviceUnavailable;
       } else {
-        request.response.add(<int>[5, 6, 7]);
+        request.response.add(_mp3Header);
       }
       await request.response.close();
     });
@@ -728,6 +757,9 @@ class _WriteGateFile implements File {
   @override
   Future<int> length() => file.length();
   @override
+  Future<RandomAccessFile> open({FileMode mode = FileMode.read}) =>
+      file.open(mode: mode);
+  @override
   Future<FileSystemEntity> delete({bool recursive = false}) =>
       file.delete(recursive: recursive);
   @override
@@ -830,6 +862,7 @@ class _Headers implements HttpHeaders {
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
+const _mp3Header = [0xff, 0xfb, 0x90, 0x64];
 const _hlsAudio = [0, 0, 0, 24, 102, 116, 121, 112, 77, 52, 65, 32];
 
 class _HlsCacheTransfer extends AsmrHlsAudioTransfer {

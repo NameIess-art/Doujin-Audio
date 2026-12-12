@@ -325,14 +325,8 @@ extension _MainScreenLayout on _MainScreenState {
             left: 0,
             right: 0,
             bottom: 0,
-            child: AnimatedBuilder(
-              animation: rowProgress,
-              builder: (context, child) => SizedBox(
-                height:
-                    maskHeight +
-                    rowProgress.value * MobileDockCapsuleContentState.rowTravel,
-                child: child,
-              ),
+            child: CustomSingleChildLayout(
+              delegate: _DockMaskLayout(maskHeight, rowProgress),
               child: const Listener(
                 behavior: HitTestBehavior.opaque,
                 child: AppEdgeFadeMask(
@@ -767,9 +761,18 @@ class _MobileBottomBarContentState extends State<_MobileBottomBarContent> {
       );
     }
 
+    final scale = _inactiveOpacity.drive(Tween<double>(begin: 0.85, end: 1));
     final destinationChildren = <int, Widget>{
       for (final entry in layeredEntries)
-        entry.key: buildDestinationChild(entry),
+        entry.key: entry.key == activeIndex
+            ? buildDestinationChild(entry)
+            : FadeTransition(
+                opacity: _inactiveOpacity,
+                child: ScaleTransition(
+                  scale: scale,
+                  child: buildDestinationChild(entry),
+                ),
+              ),
     };
     final indicatorBox = IgnorePointer(
       child: DecoratedBox(
@@ -781,42 +784,41 @@ class _MobileBottomBarContentState extends State<_MobileBottomBarContent> {
       ),
     );
     final layoutKey = Object.hashAll(destinations.map((item) => item.type));
+    final indicator = ValueListenableBuilder<double?>(
+      valueListenable: widget.pageDragPosition,
+      child: RepaintBoundary(child: indicatorBox),
+      builder: (context, pageDragPosition, child) => SlidingSelectionIndicator(
+        index: activeIndex,
+        layoutKey: layoutKey,
+        overridePosition: pageDragPosition,
+        child: child!,
+        builder: (context, position, child) => AnimatedBuilder(
+          animation: _motionListenable,
+          child: child,
+          builder: (context, child) => Stack(
+            fit: StackFit.expand,
+            children: [
+              Positioned.fromRect(
+                rect: SlidingSelectionIndicator.rectAt(
+                  position,
+                  _geometry().indicatorRect,
+                )!,
+                child: child!,
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
     return AnimatedBuilder(
       animation: _motionListenable,
-      builder: (context, _) {
+      child: indicator,
+      builder: (context, child) {
         final geometry = _geometry();
         return Stack(
           fit: StackFit.expand,
           children: [
-            Positioned.fill(
-              child: ValueListenableBuilder<double?>(
-                valueListenable: widget.pageDragPosition,
-                child: RepaintBoundary(child: indicatorBox),
-                builder: (context, pageDragPosition, cachedIndicator) =>
-                    SlidingSelectionIndicator(
-                      index: activeIndex,
-                      layoutKey: layoutKey,
-                      overridePosition: pageDragPosition,
-                      child: cachedIndicator!,
-                      builder: (context, position, child) {
-                        final indicatorRect =
-                            SlidingSelectionIndicator.rectAt(
-                              position,
-                              geometry.indicatorRect,
-                            )!;
-                        return Stack(
-                          fit: StackFit.expand,
-                          children: [
-                            Positioned.fromRect(
-                              rect: indicatorRect,
-                              child: child!,
-                            ),
-                          ],
-                        );
-                      },
-                    ),
-              ),
-            ),
+            Positioned.fill(child: child!),
             for (final entry in layeredEntries)
               Positioned.fromRect(
                 key: ValueKey(entry.value.type),
@@ -825,13 +827,7 @@ class _MobileBottomBarContentState extends State<_MobileBottomBarContent> {
                     ? destinationChildren[entry.key]!
                     : Offstage(
                         offstage: geometry.fadeProgress == 1,
-                        child: FadeTransition(
-                          opacity: _inactiveOpacity,
-                          child: Transform.scale(
-                            scale: 1 - 0.15 * geometry.fadeProgress,
-                            child: destinationChildren[entry.key]!,
-                          ),
-                        ),
+                        child: destinationChildren[entry.key]!,
                       ),
               ),
           ],
@@ -839,6 +835,27 @@ class _MobileBottomBarContentState extends State<_MobileBottomBarContent> {
       },
     );
   }
+}
+
+class _DockMaskLayout extends SingleChildLayoutDelegate {
+  _DockMaskLayout(this.baseHeight, this.row) : super(relayout: row);
+
+  final double baseHeight;
+  final Animation<double> row;
+
+  @override
+  Size getSize(BoxConstraints constraints) => Size(
+    constraints.maxWidth,
+    baseHeight + row.value * MobileDockCapsuleContentState.rowTravel,
+  );
+
+  @override
+  BoxConstraints getConstraintsForChild(BoxConstraints constraints) =>
+      BoxConstraints.tight(constraints.constrain(getSize(constraints)));
+
+  @override
+  bool shouldRelayout(_DockMaskLayout oldDelegate) =>
+      baseHeight != oldDelegate.baseHeight || row != oldDelegate.row;
 }
 
 class _DestinationIconOffsetDelegate extends SingleChildLayoutDelegate {

@@ -122,6 +122,34 @@ class NativePlaybackNotificationTest {
     }
 
     @Test
+    fun `notification skips obsolete requests but preserves Media3 consumers`() {
+        val pending = mutableListOf<Runnable>()
+        val loaded = mutableListOf<String>()
+        val bitmap = Bitmap.createBitmap(16, 16, Bitmap.Config.ARGB_8888)
+        val loader = NativeNotificationArtworkLoader(
+            context = context,
+            postMain = { it.run() },
+            executor = Executor { pending += it },
+            loadFromUriOverride = { loaded += it.toString(); bitmap }
+        )
+        val shared = "https://example.test/a.jpg"
+        val obsolete = "https://example.test/b.jpg"
+        val current = "file:///c.jpg"
+        loader.requestIfNeeded(shared)
+        val future = loader.loadBitmap(Uri.parse(shared))
+        loader.requestIfNeeded(obsolete)
+        loader.requestIfNeeded(current)
+        pending.forEach { it.run() }
+        assertSame(bitmap, future.get(1, TimeUnit.SECONDS))
+        assertEquals(listOf(shared, current), loaded)
+        loader.requestIfNeeded(obsolete)
+        loader.requestIfNeeded(current)
+        pending.last().run()
+        assertEquals(listOf(shared, current), loaded)
+        loader.shutdown()
+    }
+
+    @Test
     fun `artwork sampling and byte cap helpers constrain oversized images`() {
         assertEquals(1, computeNotificationArtworkSampleSize(512, 512, 512))
         assertEquals(2, computeNotificationArtworkSampleSize(1200, 800, 512))

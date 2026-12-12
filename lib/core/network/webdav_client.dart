@@ -239,12 +239,25 @@ class WebDavClient {
   Future<Uint8List?> getBytesOrNull(
     Uri fileUri, {
     int maxBytes = 4 * 1024 * 1024,
+  }) async => (await getFile(fileUri, maxBytes: maxBytes)).bytes;
+
+  Future<({Uint8List? bytes, String? etag, bool notModified})> getFile(
+    Uri fileUri, {
+    required int maxBytes,
+    String? ifNoneMatch,
   }) async {
     final request = await _openRequest('GET', fileUri);
+    if (ifNoneMatch != null) {
+      request.headers.set(HttpHeaders.ifNoneMatchHeader, ifNoneMatch);
+    }
     final response = await request.close().timeout(_requestTimeout);
+    if (response.statusCode == HttpStatus.notModified && ifNoneMatch != null) {
+      await response.drain<void>().timeout(_requestTimeout);
+      return (bytes: null, etag: ifNoneMatch, notModified: true);
+    }
     if (response.statusCode == HttpStatus.notFound) {
       await response.listen(null).cancel();
-      return null;
+      return (bytes: null, etag: null, notModified: false);
     }
     if (response.statusCode < 200 || response.statusCode >= 300) {
       await response.listen(null).cancel();
@@ -254,7 +267,12 @@ class WebDavClient {
         uri: fileUri,
       );
     }
-    return _readLimitedBytes(response, maxBytes: maxBytes);
+    final bytes = await _readLimitedBytes(response, maxBytes: maxBytes);
+    return (
+      bytes: bytes,
+      etag: response.headers.value(HttpHeaders.etagHeader),
+      notModified: false,
+    );
   }
 
   Future<void> moveUri({

@@ -93,6 +93,9 @@ class _CatalogWebDav extends WebDavClient {
   final Future<void> Function()? beforeWorkTree;
   final Future<List<WebDavEntry>> Function(Uri)? workEntries;
   int listings = 0;
+  int sidecarReads = 0;
+  String? sidecarEtag;
+  String? folderName;
   int count = 120;
   int writes = 0;
   int moves = 0;
@@ -126,23 +129,29 @@ class _CatalogWebDav extends WebDavClient {
     return [
       for (var i = 100000; i < 100000 + count; i++)
         WebDavEntry(
-          uri: directoryUri.resolve('RJ$i/'),
-          name: 'RJ$i',
+          uri: directoryUri.resolve('${folderName ?? 'RJ$i'}/'),
+          name: folderName ?? 'RJ$i',
           isDirectory: true,
         ),
     ];
   }
 
   @override
-  Future<Uint8List?> getBytesOrNull(
+  Future<({Uint8List? bytes, String? etag, bool notModified})> getFile(
     Uri fileUri, {
-    int maxBytes = 4 * 1024 * 1024,
+    required int maxBytes,
+    String? ifNoneMatch,
   }) async {
+    sidecarReads++;
     if (beforeSidecar case final pending?) await pending;
     if (failSidecarRead) {
       throw WebDavException('Temporary failure', statusCode: 503, uri: fileUri);
     }
-    return Uint8List.fromList(utf8.encode(sidecar));
+    return (
+      bytes: Uint8List.fromList(utf8.encode(sidecar)),
+      etag: sidecarEtag,
+      notModified: false,
+    );
   }
 
   @override
@@ -444,6 +453,124 @@ void main() {
       },
     );
   }
+
+  test(
+    'WebDAV skips GET when a file listing proves unchanged or absent JSON',
+    () async {
+      String? version = '"v1"';
+      final client = _CatalogWebDav(
+        workEntries: (uri) async => [
+          if (version != null)
+            WebDavEntry(
+              uri: uri.resolve('doujin-audio.json'),
+              name: 'doujin-audio.json',
+              isDirectory: false,
+              etag: version,
+            ),
+        ],
+      )
+        ..count = 1
+        ..folderName = 'Album'
+        ..sidecarEtag = version;
+      addTearDown(client.close);
+      final source = RemoteMediaSource(
+        id: 'dav',
+        type: RemoteMediaSourceType.webDav,
+        name: 'NAS',
+        baseUrl: client.baseUri.toString(),
+        createdAtMs: 0,
+      );
+      final sidecars = <String, WebDavSidecar>{};
+      Future<String> refresh() async =>
+          (await const WebDavMediaSourceAdapter().fetchWorks(
+            source: source,
+            client: client,
+            sidecars: sidecars,
+          )).single.title;
+      expect(await refresh(), 'Saved title');
+      expect(await refresh(), 'Saved title');
+      version = null;
+      expect(await refresh(), 'Album');
+      expect(sidecars, isEmpty);
+      expect(client.sidecarReads, 1);
+    },
+  );
+
+  test(
+    'WebDAV validates the JSON file independently of its directory and notices deletion',
+    () async {
+      final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      addTearDown(() => server.close(force: true));
+      final validators = <String?>[];
+      var version = 1;
+      server.listen((request) async {
+        await request.drain<void>();
+        final response = request.response;
+        if (request.method == 'PROPFIND') {
+          response.statusCode = HttpStatus.multiStatus;
+          response.write(
+            '<d:multistatus xmlns:d="DAV:"><d:response>'
+            '<d:href>/RJ100000/</d:href><d:propstat><d:prop>'
+            '<d:getetag>"directory"</d:getetag>'
+            '<d:resourcetype><d:collection/></d:resourcetype>'
+            '</d:prop></d:propstat></d:response></d:multistatus>',
+          );
+        } else {
+          expect(request.uri.path, '/RJ100000/doujin-audio.json');
+          final validator = request.headers.value(HttpHeaders.ifNoneMatchHeader);
+          validators.add(validator);
+          final etag = '"v$version"';
+          if (version == 0) {
+            response.statusCode = HttpStatus.notFound;
+          } else if (validator == etag) {
+            response.statusCode = HttpStatus.notModified;
+          } else {
+            response.headers.set(HttpHeaders.etagHeader, etag);
+            response.write(
+              jsonEncode({
+                'schemaVersion': 1,
+                'type': 'audio-detail',
+                'workTitle': 'Title $version',
+              }),
+            );
+          }
+        }
+        await response.close();
+      });
+      final sync = CrossPlatformSyncService();
+      addTearDown(sync.dispose);
+      final controller = RemoteLibraryController(
+        syncService: sync,
+        supportDirectoryProvider: () async => tempDir,
+        readSecret: (_) async => null,
+        writeSecret: (_, _) async {},
+      );
+      addTearDown(controller.dispose);
+      final source = await controller.addOrUpdateSource(
+        type: RemoteMediaSourceType.webDav,
+        name: 'NAS',
+        baseUrl: 'http://127.0.0.1:${server.port}/',
+      );
+      Future<String> refresh() async =>
+          (await controller.refreshSource(source.id)).single.title;
+      expect(await refresh(), 'Title 1');
+      await controller.addOrUpdateSource(
+        id: source.id,
+        type: source.type,
+        name: 'Renamed source',
+        baseUrl: source.baseUrl,
+      );
+      expect(controller.isLoading(source.id), isFalse);
+      expect(await refresh(), 'Title 1');
+      version = 2;
+      expect(await refresh(), 'Title 2');
+      version = 0;
+      expect(await refresh(), 'RJ100000');
+      version = 3;
+      expect(await refresh(), 'Title 3');
+      expect(validators, [null, '"v1"', '"v1"', '"v2"', null]);
+    },
+  );
 
   test(
     'WebDAV publishes the work directory while sidecars are pending',

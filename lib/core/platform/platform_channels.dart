@@ -126,6 +126,7 @@ abstract final class PowerMethod {
 abstract final class FileCacheMethod {
   static const String discoverRootImages = 'discoverRootImages';
   static const String resolveTrackCover = 'resolveTrackCover';
+  static const String cacheWorkImage = 'cacheWorkImage';
   static const String createImageThumbnail = 'createImageThumbnail';
   static const String discoverWorkSourcePaths = 'discoverWorkSourcePaths';
   static const String resolveTrackSubtitle = 'resolveTrackSubtitle';

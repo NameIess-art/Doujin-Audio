@@ -19,7 +19,7 @@ class _AndroidInteractionEffects extends AppInteractionEffects {
   @override
   Duration get sheetEnterDuration => const Duration(milliseconds: 280);
   @override
-  Duration get sheetExitDuration => const Duration(milliseconds: 220);
+  Duration get sheetExitDuration => kAppMotionFast;
   @override
   Duration get feedbackEnterDuration => const Duration(milliseconds: 280);
   @override
@@ -108,7 +108,7 @@ class _AndroidInteractionEffects extends AppInteractionEffects {
   @override
   Widget buildPlaybackIconTransition(Widget child, double beginScale) =>
       AnimatedSwitcher(
-        duration: const Duration(milliseconds: 240),
+        duration: kAppPlaybackIconDuration,
         switchOutCurve: Curves.easeInCubic,
         transitionBuilder: (child, animation) => FadeTransition(
           opacity: animation,

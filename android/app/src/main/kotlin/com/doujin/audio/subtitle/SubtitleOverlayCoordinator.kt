@@ -21,7 +21,7 @@ internal data class SubtitleOverlayStyle(
     val borderDepth: Float = 0.5f
 )
 
-internal data class SubtitleOverlayContent(val text: String, val source: String?)
+internal data class SubtitleOverlayEntry(val text: String, val source: String?)
 
 internal class SubtitleOverlayCoordinator(
     context: Context
@@ -33,7 +33,7 @@ internal class SubtitleOverlayCoordinator(
     }
     private var service: SubtitleOverlayService? = null
     private var connection: ServiceConnection? = null
-    private var pendingContent: SubtitleOverlayContent? = null
+    private var pendingContent: List<SubtitleOverlayEntry>? = null
     private var pendingStyle: SubtitleOverlayStyle? = null
 
     private fun newConnection() = object : ServiceConnection {
@@ -120,7 +120,7 @@ internal class SubtitleOverlayCoordinator(
         pendingContent = null
     }
 
-    fun updateSubtitle(content: SubtitleOverlayContent) {
+    fun updateSubtitle(content: List<SubtitleOverlayEntry>) {
         pendingContent = content
         service?.updateSubtitle(content)
     }

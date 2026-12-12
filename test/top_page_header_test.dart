@@ -7,12 +7,96 @@ import 'package:doujin_audio/core/widgets/app_edge_fade_mask.dart';
 import 'package:doujin_audio/core/widgets/app_transitions.dart';
 import 'package:doujin_audio/core/widgets/scroll_activity_gate.dart';
 import 'package:doujin_audio/core/widgets/top_page_header.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+class _HeaderLayoutProbe extends SingleChildLayoutDelegate {
+  int layouts = 0;
+
+  @override
+  Offset getPositionForChild(Size size, Size childSize) {
+    layouts++;
+    return Offset.zero;
+  }
+
+  @override
+  bool shouldRelayout(_HeaderLayoutProbe oldDelegate) => false;
+}
+
 void main() {
+  testWidgets('inactive categories only tint their text', (tester) async {
+    String? tapped;
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: ThemeData(platform: defaultTargetPlatform),
+        home: Scaffold(
+          body: SegmentedCategoryPillStrip<String>(
+            items: const ['Latest', 'History'],
+            selected: 'Latest',
+            onSelected: (item) => tapped = item,
+            labelBuilder: (item) => item,
+            itemKeyBuilder: (item) => ValueKey(item),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final target = find.byKey(const ValueKey('History'));
+    final ink = tester.widget<InkWell>(target);
+    expect(ink.hoverColor, Colors.transparent);
+    expect(ink.highlightColor, Colors.transparent);
+    expect(ink.splashFactory, NoSplash.splashFactory);
+    Color? textColor() => tester.widget<RichText>(
+      find.descendant(of: target, matching: find.byType(RichText)),
+    ).text.style?.color;
+    final idle = textColor();
+    final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+    await mouse.addPointer(location: tester.getCenter(target));
+    await tester.pumpAndSettle();
+    expect(textColor(), isNot(idle));
+    await mouse.down(tester.getCenter(target));
+    await tester.pumpAndSettle();
+    expect(textColor(), isNot(idle));
+    await mouse.up();
+    await mouse.removePointer();
+    await tester.pumpAndSettle();
+    expect(tapped, 'History');
+    expect(textColor(), idle);
+  }, variant: kBothPlatforms);
+
+  testWidgets('equal-height header fades skip parent layout on ticks', (
+    tester,
+  ) async {
+    final probe = _HeaderLayoutProbe();
+    final selected = ValueNotifier(false);
+    addTearDown(selected.dispose);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: CustomSingleChildLayout(
+          delegate: probe,
+          child: ValueListenableBuilder<bool>(
+            valueListenable: selected,
+            builder: (_, value, _) => AppHeaderTransition(
+              child: SizedBox(key: ValueKey(value), height: 56, width: 300),
+            ),
+          ),
+        ),
+      ),
+    );
+    selected.value = true;
+    await tester.pump();
+    final initialLayouts = probe.layouts;
+    expect(initialLayouts, greaterThan(0));
+    for (var frame = 0; frame < 10; frame++) {
+      await tester.pump(const Duration(milliseconds: 16));
+    }
+    expect(probe.layouts, initialLayouts);
+    await tester.pumpAndSettle();
+  });
+
   testWidgets('header glass uses a smaller kernel only while scrolling fast', (
     tester,
   ) async {

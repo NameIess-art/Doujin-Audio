@@ -7,6 +7,8 @@ import 'app_platform.dart';
 import 'platform_channels.dart';
 import 'platform_method_client.dart';
 
+typedef SubtitleOverlayEntry = ({String text, String? source});
+
 class SubtitleOverlayPlatformService {
   SubtitleOverlayPlatformService({
     MethodChannel? channel,
@@ -38,10 +40,15 @@ class SubtitleOverlayPlatformService {
     return _invokeBestEffort(SubtitleOverlayMethod.stopOverlay);
   }
 
-  Future<void> updateSubtitle(String text, {String? source}) {
+  Future<void> updateSubtitle(List<SubtitleOverlayEntry> entries) {
     return _invokeBestEffort(
       SubtitleOverlayMethod.updateSubtitle,
-      <String, Object?>{'text': text, 'source': ?source},
+      <String, Object?>{
+        'entries': [
+          for (final entry in entries)
+            <String, Object?>{'text': entry.text, 'source': ?entry.source},
+        ],
+      },
     );
   }
 

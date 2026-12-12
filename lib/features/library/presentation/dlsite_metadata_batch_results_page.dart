@@ -522,7 +522,9 @@ class _BatchMetadataStatusIcon extends StatelessWidget {
         message: label,
         child: Semantics(
           label: label,
-          child: _RotatingBatchMetadataStatusIcon(color: cs.primary),
+          child: MediaQuery.disableAnimationsOf(context)
+              ? Icon(Icons.autorenew_rounded, color: cs.primary, size: 22)
+              : _RotatingBatchMetadataStatusIcon(color: cs.primary),
         ),
       );
     }

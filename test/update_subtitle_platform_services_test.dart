@@ -108,7 +108,7 @@ void main() {
       final service = SubtitleOverlayPlatformService(channel: channel);
 
       expect(await service.canDrawOverlays(), isTrue);
-      await service.updateSubtitle('line');
+      await service.updateSubtitle([(text: 'line', source: null)]);
       await service.updateStyle(<String, Object?>{'fontSize': 18.0});
 
       expect(calls.map((call) => call.method), <String>[
@@ -116,7 +116,7 @@ void main() {
         SubtitleOverlayMethod.updateSubtitle,
         SubtitleOverlayMethod.updateStyle,
       ]);
-      expect(calls[1].arguments, <String, Object?>{'text': 'line'});
+      expect(calls[1].arguments, {'entries': [{'text': 'line'}]});
       expect(calls[2].arguments, <String, Object?>{'fontSize': 18.0});
     });
 

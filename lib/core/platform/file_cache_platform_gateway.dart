@@ -654,6 +654,19 @@ class FileCachePlatformGateway {
     return result.valueOrNull;
   }
 
+  Future<String?> cacheWorkImage(String folder, String source) async {
+    if (!_isAndroid()) return null;
+    final result = await _client.invoke<String?>(
+      FileCacheMethod.cacheWorkImage,
+      arguments: {'folder': folder, 'path': source},
+      decode: (value) => value as String?,
+    );
+    if (result is NativeFailure<String?>) {
+      _logOptionalFailure(FileCacheMethod.cacheWorkImage, result);
+    }
+    return result.valueOrNull;
+  }
+
   /// Writes one bounded, aspect-preserving thumbnail outside the UI isolate.
   Future<bool> createImageThumbnail({
     required String source,
@@ -1175,16 +1188,6 @@ class FileCachePlatformGateway {
               ))) {
         oldFiles.add(entity);
       }
-    }
-    if (current != null &&
-        !path.equals(path.absolute(current.path), path.absolute(destination)) &&
-        (source == null ||
-            !path.equals(
-              path.absolute(current.path),
-              path.absolute(source.path),
-            )) &&
-        !oldFiles.any((file) => path.equals(file.path, current.path))) {
-      oldFiles.add(current);
     }
     final target = File(destination);
     final sameSource =

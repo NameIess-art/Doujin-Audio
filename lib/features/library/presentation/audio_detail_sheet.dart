@@ -91,8 +91,9 @@ Future<void> showAudioDetailSheet(
 Future<DlsiteMetadataReviewResult?> showAudioDetailEditor(
   BuildContext context,
   WidgetRef ref,
-  AudioDetailTarget target,
-) async {
+  AudioDetailTarget target, {
+  bool openInRightPane = false,
+}) async {
   final navigator = Navigator.of(context);
   final origin = readAppRoute(context);
   try {
@@ -102,10 +103,21 @@ Future<DlsiteMetadataReviewResult?> showAudioDetailEditor(
     if (!context.mounted || !navigator.mounted || origin?.isCurrent == false) {
       return null;
     }
-    final route = buildAppPageRoute<DlsiteMetadataReviewResult>(
-      context: context,
-      child: DlsiteMetadataReviewPage.edit(detail: result.detail),
-    );
+    PageRoute<DlsiteMetadataReviewResult> buildRoute(BuildContext routeContext) =>
+        buildAppPageRoute<DlsiteMetadataReviewResult>(
+          context: routeContext,
+          child: DlsiteMetadataReviewPage.edit(detail: result.detail),
+        );
+    if (openInRightPane && WorkDetailNavigationScope.isLandscapeOf(context)) {
+      final navigation = WorkDetailNavigationScope.maybeOf(context);
+      if (navigation != null && navigation.canOpenInPane(context)) {
+        return await navigation.open(
+          ('local-editor', result.detail.target),
+          buildRoute,
+        );
+      }
+    }
+    final route = buildRoute(context);
     // The caller refreshes the work and its directory when it gets the result.
     await navigator.push(route);
     return await route.completed;

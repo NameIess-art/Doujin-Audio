@@ -954,8 +954,6 @@ const Map<String, String> appLanguageEn = {
   'subtitle_offset_current': 'Offset: {offset}',
   'no_subtitle_for_track': 'No subtitles detected',
   'subtitle_global_display': 'Subtitle window',
-  'subtitle_overlay_current_source': 'Showing {name}',
-  'subtitle_overlay_switch_source': 'Switch to {name}',
   'overlay_permission_title': 'Allow subtitle overlay',
   'overlay_permission_message':
       'Allow display over other apps to keep subtitles visible across pages and in the background. Open system settings?',

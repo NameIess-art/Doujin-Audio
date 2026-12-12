@@ -913,7 +913,7 @@ void main() {
   }
 
   testWidgets(
-    'Windows marquee moves forward at 30px per second then pauses and jumps back',
+    'Windows marquee moves at 30px per second, pauses and eases back',
     (tester) async {
       await tester.pumpWidget(
         _buildApp(
@@ -937,6 +937,9 @@ void main() {
       final before = position.pixels;
       await _pumpMarqueeFrames(tester, 500);
       expect(position.pixels - before, closeTo(15, 0.5));
+      final edges = await _edgeMaskAlphas(tester, find.byType(MarqueeText));
+      expect(edges.$1, lessThan(edges.$2));
+      expect(edges.$3, lessThan(edges.$2));
       for (
         var frame = 0;
         frame < 300 && position.pixels < position.maxScrollExtent;
@@ -955,6 +958,36 @@ void main() {
       expect(position.pixels, 0);
       await tester.pumpWidget(const SizedBox.shrink());
       expect(tester.takeException(), isNull);
+    },
+    variant: kWindowsPlatform,
+  );
+
+  testWidgets(
+    'zero-pause marquee returns smoothly instead of jumping to the start',
+    (tester) async {
+      await tester.pumpWidget(
+        _buildApp(
+          const SizedBox(
+            width: 100,
+            child: MarqueeText(
+              text: 'This title is wider than the viewport',
+              pauseDuration: Duration.zero,
+              scrollSpeed: 2000,
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+      final position = tester
+          .state<ScrollableState>(find.byType(Scrollable))
+          .position;
+      await tester.pump(const Duration(seconds: 1));
+      expect(position.pixels, position.maxScrollExtent);
+      await tester.pump(const Duration(milliseconds: 120));
+      expect(position.pixels, inExclusiveRange(0, position.maxScrollExtent));
+      await tester.pump(const Duration(milliseconds: 240));
+      expect(position.pixels, 0);
+      await tester.pumpWidget(const SizedBox.shrink());
     },
     variant: kWindowsPlatform,
   );

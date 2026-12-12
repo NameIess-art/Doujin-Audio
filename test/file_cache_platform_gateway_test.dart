@@ -37,6 +37,23 @@ void main() {
     messenger.setMockStreamHandler(scanEvents, null);
   });
 
+  test('SAF image staging requests one source on Android only', () async {
+    const folder = 'content://provider/tree/root::work';
+    const source = 'content://provider/tree/root/document/opaque';
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      calls.add(call);
+      return success('/cache/art.jpg');
+    });
+    expect(await gateway.cacheWorkImage(folder, source), '/cache/art.jpg');
+    final windows = FileCachePlatformGateway(
+      channel: channel,
+      isWindows: () => true,
+    );
+    expect(await windows.cacheWorkImage(folder, source), isNull);
+    expect(calls.single.method, FileCacheMethod.cacheWorkImage);
+    expect(calls.single.arguments, {'folder': folder, 'path': source});
+  });
+
   test('typed document operations preserve the platform payload', () async {
     messenger.setMockMethodCallHandler(channel, (call) async {
       calls.add(call);

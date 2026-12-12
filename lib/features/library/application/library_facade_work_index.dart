@@ -189,6 +189,7 @@ final class LibraryPreparedWorks {
             AudioLibraryCategoryEntry(
               target: work.target,
               title: work.title,
+              indexedHasSubtitle: work.hasSubtitle,
               path: work.target.targetPath,
               isFolder: work.target.isLibraryRootFolder,
               detail:

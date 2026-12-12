@@ -293,18 +293,22 @@ void main() {
           'textColor': '#ffffff',
           'backgroundOpacity': 0.0,
         });
-        await overlay.updateSubtitle('Windows subtitle smoke test');
+        await overlay.updateSubtitle([(text: 'Windows subtitle smoke test', source: null)]);
         expect(await overlay.startOverlay(), isTrue);
-        await overlay.updateSubtitle(
-          List.filled(30, '多行字幕 Windows wrapping').join(' '),
-          source: '音频 A · 同名作品',
-        );
+        await overlay.updateSubtitle([
+          (
+            text: List.filled(30, 'Windows wrapping').join(' '),
+            source: List.filled(25, 'Long audio title').join(' '),
+          ),
+          (text: 'Second caption', source: 'Audio B'),
+        ]);
         await overlay.updateStyle({'fontSize': 36.0, 'borderDepth': 0.5});
         const overlayChannel = MethodChannel('doujin_audio/subtitle_overlay');
         await expectLater(
           overlayChannel.invokeMethod<Object?>('updateSubtitle', {
-            'text': 'Cue',
-            'source': 2,
+            'entries': [
+              {'text': 'Cue', 'source': 2},
+            ],
           }),
           throwsA(
             isA<PlatformException>().having(
@@ -328,8 +332,8 @@ void main() {
             );
           }
         }
-        await overlay.updateSubtitle('', source: '音频 B');
-        await overlay.updateSubtitle('Short subtitle');
+        await overlay.updateSubtitle([(text: '', source: 'Audio B')]);
+        await overlay.updateSubtitle([(text: 'Short subtitle', source: null)]);
         await overlay.stopOverlay();
         await WindowsDesktopService.instance.setFullscreen(true);
         await WindowsDesktopService.instance.setFullscreen(false);

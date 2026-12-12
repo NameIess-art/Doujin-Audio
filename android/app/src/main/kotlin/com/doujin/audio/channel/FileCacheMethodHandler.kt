@@ -423,6 +423,14 @@ internal class FileCacheMethodHandler(
                     operations.mediaMetadata.resolveVideoFrame(trackPath, modifiedAtMs)
                 }
             }
+            FileCacheMethods.CACHE_WORK_IMAGE -> {
+                val folder = arguments.requiredString("folder")
+                val source = arguments.requiredString("path")
+                require(folder.startsWith("content://") && source.startsWith("content://"))
+                runAsync(result, errorCode = { "work_image_failed" }, metadata = true) {
+                    operations.covers.cacheWorkImage(folder, source)
+                }
+            }
             FileCacheMethods.CREATE_IMAGE_THUMBNAIL -> {
                 val source = arguments.requiredString("path")
                 val destination = arguments.requiredString("destination")

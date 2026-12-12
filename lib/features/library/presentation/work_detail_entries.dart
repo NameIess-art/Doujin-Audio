@@ -185,6 +185,7 @@ class IndexedLocalWorkDirectory implements BrowsableWorkDirectory {
         image = WorkImageItem(
           name: entry.name,
           path: entry.displayPath ?? entry.sourcePath,
+          sourceFolder: entry.displayPath == null ? work.target.targetPath : null,
           relativePath: entry.relativePath,
           sourcePath: entry.sourcePath,
         );

@@ -1227,10 +1227,14 @@ class _HeaderCategorySegmentItemState
           mouseCursor: WidgetStateMouseCursor.clickable,
           key: widget.itemKey,
           borderRadius: BorderRadius.circular(15),
-          hoverColor: appHoverTint(Theme.of(context).colorScheme),
+          hoverColor: widget.selected
+              ? appHoverTint(Theme.of(context).colorScheme)
+              : Colors.transparent,
           highlightColor: Colors.transparent,
           splashColor: appPressedTint(Theme.of(context).colorScheme),
-          splashFactory: AppTapHighlightFactory.button,
+          splashFactory: widget.selected
+              ? AppTapHighlightFactory.button
+              : NoSplash.splashFactory,
           statesController: _states,
           onTap: widget.onTap,
           child: AppTouchFeedback(
@@ -1245,6 +1249,7 @@ class _HeaderCategorySegmentItemState
                     duration: widget.motionDuration,
                     curve: Curves.easeOutCubic,
                     builder: (context, selection, _) => AppButtonText(
+                      hoverOnAndroid: true,
                       states: _states,
                       label: widget.label,
                       accentColor: widget.activeColor,

@@ -205,6 +205,21 @@ void main() {
       findsOneWidget,
     );
 
+    final rotation = find.descendant(
+      of: find.byKey(const ValueKey<String>('batch_metadata_status_3')),
+      matching: find.byType(RotationTransition),
+    );
+    expect(rotation, findsOneWidget);
+    tester.platformDispatcher.accessibilityFeaturesTestValue =
+        const FakeAccessibilityFeatures(disableAnimations: true);
+    addTearDown(tester.platformDispatcher.clearAccessibilityFeaturesTestValue);
+    await tester.pump();
+    expect(rotation, findsNothing);
+    expect(find.byIcon(Icons.autorenew_rounded), findsOneWidget);
+    tester.platformDispatcher.clearAccessibilityFeaturesTestValue();
+    await tester.pump();
+    expect(rotation, findsOneWidget);
+
     final navigator = Navigator.of(
       tester.element(find.byType(DlsiteMetadataBatchResultsPage)),
     );

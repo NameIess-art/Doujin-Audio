@@ -3,6 +3,9 @@ import 'package:flutter/material.dart';
 part 'interaction_effects_android.dart';
 part 'interaction_effects_windows.dart';
 
+const kAppMotionFast = Duration(milliseconds: 220);
+const kAppPlaybackIconDuration = Duration(milliseconds: 240);
+
 enum AppButtonFeedbackKind { icon, text, surface }
 
 /// Platform presentation only. Gesture ownership and business state stay in

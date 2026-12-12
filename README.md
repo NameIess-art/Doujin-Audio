@@ -1,29 +1,83 @@
 <p align="center">
-  <img src="assets/icons/app_mark_light.png" alt="Doujin Audio 应用图标" width="112">
+  <img src="assets/icons/app_mark_light.png" alt="Doujin Audio" width="96">
 </p>
 
-# Doujin Audio
+<h1 align="center">Doujin Audio</h1>
+
+<p align="center">
+  <a href="https://github.com/NameIess-art/Doujin-Audio/releases/latest"><img alt="最新版本" src="https://img.shields.io/github/v/release/NameIess-art/Doujin-Audio"></a>
+  <a href="https://github.com/NameIess-art/Doujin-Audio/releases"><img alt="累计下载量" src="https://img.shields.io/github/downloads/NameIess-art/Doujin-Audio/total"></a>
+  <a href="https://github.com/NameIess-art/Doujin-Audio/actions/workflows/flutter.yml"><img alt="构建状态" src="https://github.com/NameIess-art/Doujin-Audio/actions/workflows/flutter.yml/badge.svg?branch=main"></a>
+  <a href="LICENSE"><img alt="GPL-3.0" src="https://img.shields.io/badge/license-GPL--3.0-blue"></a>
+</p>
 
 简体中文 | [English](README.en.md) | [日本語](README.ja.md) | [Türkçe](README.tr.md)
 
-面向 ASMR、同人音声与本地媒体库的 Android / Windows 播放器。支持本地音视频、在线作品库播放与下载，可同时管理多个播放会话，独立设置进度、音量、字幕和音效。
+为 ASMR 和同人音声设计的 Android 与 Windows 播放器。整理本地收藏，在线播放作品，或让人声和环境音同时播放，分别调节音量。
 
-[下载安装](https://github.com/NameIess-art/Doujin-Audio/releases/latest) · [项目 Wiki](https://github.com/NameIess-art/Doujin-Audio/wiki) · [更新记录](release_notes.md) · [GPL-3.0](LICENSE) · [隐私说明](PRIVACY.md) · [安全说明](SECURITY.md)
+**[下载最新版](https://github.com/NameIess-art/Doujin-Audio/releases/latest) · [使用指南](https://github.com/NameIess-art/Doujin-Audio/wiki) · [更新记录](release_notes.md) · [提交问题](https://github.com/NameIess-art/Doujin-Audio/issues)**
 
-## 下载与安装
+<p align="center">
+  <img src="docs/screenshots/android-local-library-grid.png" alt="Android 本地作品库" width="22%">
+  <img src="docs/screenshots/windows-playback-details.png" alt="Windows 播放详情" width="74%">
+</p>
 
-Android 设备架构不确定时选择 universal。Windows 10/11 x64 使用安装向导。各安装包附有同名 SHA-256 校验文件。
+[查看全部截图](https://github.com/NameIess-art/Doujin-Audio/wiki/Screenshots)
 
-| 平台 | 安装包 | SHA-256 |
-| --- | --- | --- |
-| Android 通用 | `DoujinAudio-android-universal-<tag>.apk` | `DoujinAudio-android-universal-<tag>.apk.sha256` |
-| Android ARM64 | `DoujinAudio-android-arm64-<tag>.apk` | `DoujinAudio-android-arm64-<tag>.apk.sha256` |
-| Android ARMv7 | `DoujinAudio-android-armv7-<tag>.apk` | `DoujinAudio-android-armv7-<tag>.apk.sha256` |
-| Android x64 | `DoujinAudio-android-x64-<tag>.apk` | `DoujinAudio-android-x64-<tag>.apk.sha256` |
-| Windows x64 | `DoujinAudio-windows-x64-<tag>-setup.exe` | `DoujinAudio-windows-x64-<tag>-setup.exe.sha256` |
+## 主要功能
 
-> 当前 Android 应用 ID 为 `com.doujin.audio`，不能覆盖更名前的版本，也不会继承旧应用的私有数据。兼容的 `.dabackup` 支持同平台完整恢复或跨平台增量合并。
+- **多会话播放** 为每个会话单独设置播放进度、音量、字幕和音效。
+- **作品库** 扫描本地音视频目录，按封面浏览作品，编辑 RJ 编号等资料。
+- **在线收听** 浏览 ASMR.ONE 和 Japanese ASMR，在线播放或下载到本地。
+- **字幕与台本** 离线识别语音，或将已有台本与音频对齐。翻译后的字幕可另存为 SRT。
+- **桌面播放** 在 Windows 上用快捷键控制播放，最小化到托盘后仍可查看悬浮字幕。
 
-校验步骤、首次导入和更新说明见 Wiki 的[安装与更新](https://github.com/NameIess-art/Doujin-Audio/wiki/Installation)。
+## 下载安装
 
-[应用截图](https://github.com/NameIess-art/Doujin-Audio/wiki/Screenshots) · [支持项目](https://ifdian.net/a/nameIess)
+在 [最新版](https://github.com/NameIess-art/Doujin-Audio/releases/latest) 的 **Assets** 中，按设备选择文件名含以下标识的安装包。
+
+| 设备 | 安装包标识 |
+| --- | --- |
+| Android，架构不确定 | `universal` |
+| Android 64 位 ARM | `arm64` |
+| Android 32 位 ARM | `armv7` |
+| Android x86_64 设备或模拟器 | `android-x64` |
+| Windows 10/11 x64 | `-setup.exe` |
+
+手动更新 Android 时请沿用原 APK 架构，换装 universal 可能被系统判定为降级。每个安装包都有同名的 `.sha256` 校验文件。
+
+<details>
+<summary>展开查看安装包与校验文件名</summary>
+
+```text
+DoujinAudio-android-universal-<tag>.apk
+DoujinAudio-android-universal-<tag>.apk.sha256
+DoujinAudio-android-arm64-<tag>.apk
+DoujinAudio-android-arm64-<tag>.apk.sha256
+DoujinAudio-android-armv7-<tag>.apk
+DoujinAudio-android-armv7-<tag>.apk.sha256
+DoujinAudio-android-x64-<tag>.apk
+DoujinAudio-android-x64-<tag>.apk.sha256
+DoujinAudio-windows-x64-<tag>-setup.exe
+DoujinAudio-windows-x64-<tag>-setup.exe.sha256
+```
+
+</details>
+
+> **从旧版迁移** 当前 Android 应用 ID 为 `com.doujin.audio`，不能覆盖更名前的版本，也不会继承旧应用的私有数据。请先用旧版导出 `.dabackup`。兼容备份可在同平台完整恢复，跨平台仅增量合并。
+
+## 使用与隐私
+
+首次使用可在本地作品库添加媒体目录，或直接打开在线作品库。
+
+[安装与更新](https://github.com/NameIess-art/Doujin-Audio/wiki/Installation) · [作品库](https://github.com/NameIess-art/Doujin-Audio/wiki/Media-Library) · [播放与字幕](https://github.com/NameIess-art/Doujin-Audio/wiki/Playback-and-Subtitles) · [Windows 快捷键](https://github.com/NameIess-art/Doujin-Audio/wiki/Windows) · [数据与排障](https://github.com/NameIess-art/Doujin-Audio/wiki/Data-and-Troubleshooting)
+
+离线识别和台本对齐需要先下载模型，音频和台本在本机处理。主动翻译时，所选文本会发送到你配置的翻译服务。
+
+## 参与项目
+
+欢迎提交问题、建议功能或改进翻译。报告故障时，请附上应用版本、系统版本和复现步骤。
+
+感谢 Flutter、AndroidX Media3、media_kit 和 libmpv 等开源项目。
+
+[开发与发布](https://github.com/NameIess-art/Doujin-Audio/wiki/Development) · [支持项目](https://ifdian.net/a/nameIess) · [隐私说明](PRIVACY.md) · [安全说明](SECURITY.md) · [GPL-3.0](LICENSE)

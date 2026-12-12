@@ -429,6 +429,14 @@ class PlaybackSubtitleService extends ChangeNotifier {
 
   String? customPathFor(String trackPath) => _customPaths[_trackKey(trackPath)];
 
+  Future<List<String>> localTracksWithCustomSubtitles() async {
+    await _settingsReady;
+    return [
+      for (final track in _customRawPaths.values)
+        if (!_isRemote(track)) track,
+    ];
+  }
+
   bool _isRemote(String trackPath) =>
       trackPath.startsWith('https://') || trackPath.startsWith('http://');
 
@@ -809,6 +817,7 @@ class PlaybackSubtitleService extends ChangeNotifier {
     String trackPath,
     SubtitleTrack subtitle, {
     bool Function()? isCancelled,
+    Future<void> Function()? finishMove,
   }) async {
     if (isCancelled?.call() == true) throw const SubtitleTaskCancelled();
     final key = _trackKey(trackPath);
@@ -819,6 +828,7 @@ class PlaybackSubtitleService extends ChangeNotifier {
     try {
       await _persistCustomPaths(throwOnFailure: true);
       if (isCancelled?.call() == true) throw const SubtitleTaskCancelled();
+      if (finishMove != null) await finishMove();
     } catch (_) {
       if (previousPath == null) {
         _customPaths.remove(key);
@@ -855,6 +865,8 @@ class PlaybackSubtitleService extends ChangeNotifier {
     _notifyIfActive();
   }
 
+  final _importingTracks = <String>{};
+
   Future<SubtitleTrack?> importSubtitle(
     String trackPath,
     String filePath, {
@@ -865,8 +877,7 @@ class PlaybackSubtitleService extends ChangeNotifier {
     final bytes = await _fileCacheGateway.readDocumentBytes(filePath);
     if (bytes == null) return null;
     final key = _trackKey(trackPath);
-    final previousPath = _customPaths[key];
-    final previousRawPath = _customRawPaths[key];
+    if (!_importingTracks.add(key)) return null;
     try {
       final extension = path.extension(fileName ?? filePath).toLowerCase();
       final parsed = await _parseSubtitleBytes(
@@ -875,32 +886,19 @@ class PlaybackSubtitleService extends ChangeNotifier {
         extension: extension,
       );
       if (parsed == null || parsed.cues.isEmpty) return null;
-      String? savedPath;
       if (_isRemote(trackPath)) {
-        if (previousPath != null && !overwrite) return null;
+        if (_customPaths.containsKey(key) && !overwrite) return null;
         final dest = await _remoteSubtitleFile(trackPath, extension);
-        await dest.writeAsBytes(bytes, flush: true);
-        if (filePath.startsWith('content://')) {
-          if (!await _fileCacheGateway.deleteDocumentPath(filePath)) {
-            throw StateError('Failed to move subtitle source');
-          }
-        } else if (!path.equals(
-          path.absolute(filePath),
-          path.absolute(dest.path),
-        )) {
-          await File(filePath).delete();
-        }
-        savedPath = dest.path;
-      } else {
-        savedPath = await _fileCacheGateway.saveTrackSubtitle(
-          trackPath: trackPath,
-          groupKey: _trackResolver(trackPath)?.groupKey,
-          extension: extension,
-          bytes: bytes,
-          sourcePath: filePath,
-          overwrite: overwrite,
-        );
+        return await _importRemoteSubtitle(trackPath, filePath, dest, bytes);
       }
+      final savedPath = await _fileCacheGateway.saveTrackSubtitle(
+        trackPath: trackPath,
+        groupKey: _trackResolver(trackPath)?.groupKey,
+        extension: extension,
+        bytes: bytes,
+        sourcePath: filePath,
+        overwrite: overwrite,
+      );
       if (savedPath == null) return null;
       final saved = await _loadFromFile(savedPath);
       if (saved == null) {
@@ -908,21 +906,75 @@ class PlaybackSubtitleService extends ChangeNotifier {
       }
       return await _rememberAndApplySubtitle(trackPath, saved);
     } catch (error, stackTrace) {
-      if (previousPath == null) {
-        _customPaths.remove(key);
-        _customRawPaths.remove(key);
-      } else {
-        _customPaths[key] = previousPath;
-        if (previousRawPath != null) {
-          _customRawPaths[key] = previousRawPath;
-        }
-      }
       AppLogService.warning(
         'import_subtitle_failed',
         error: error,
         stackTrace: stackTrace,
       );
       return null;
+    } finally {
+      _importingTracks.remove(key);
+    }
+  }
+
+  Future<SubtitleTrack> _importRemoteSubtitle(
+    String trackPath,
+    String source,
+    File destination,
+    Uint8List bytes,
+  ) async {
+    final isDocument = source.startsWith('content://');
+    if (!isDocument &&
+        path.equals(path.absolute(source), destination.absolute.path)) {
+      final existing = await _loadFromFile(destination.path);
+      if (existing == null) throw StateError('Cannot read subtitle');
+      return _rememberAndApplySubtitle(trackPath, existing);
+    }
+    final staging = await destination.parent.createTemp('.import-');
+    final temporary = File(path.join(staging.path, 'incoming'));
+    final backup = File(path.join(staging.path, 'original'));
+    var installed = false;
+    var committed = false;
+    try {
+      await temporary.writeAsBytes(bytes, flush: true);
+      if (await destination.exists()) await destination.rename(backup.path);
+      await temporary.rename(destination.path);
+      installed = true;
+      final saved = await _loadFromFile(destination.path);
+      if (saved == null || saved.cues.isEmpty) {
+        throw StateError('Imported subtitle could not be read');
+      }
+      return await _rememberAndApplySubtitle(
+        trackPath,
+        saved,
+        finishMove: () async {
+          if (isDocument) {
+            if (!await _fileCacheGateway.deleteDocumentPath(source)) {
+              throw StateError('Failed to move subtitle source');
+            }
+          } else {
+            await File(source).delete();
+          }
+          committed = true;
+        },
+      );
+    } finally {
+      if (!committed) {
+        if (await backup.exists()) {
+          await backup.rename(destination.path);
+        } else if (installed) {
+          await destination.delete();
+        }
+      }
+      try {
+        await staging.delete(recursive: true);
+      } on FileSystemException catch (error, stackTrace) {
+        AppLogService.warning(
+          'subtitle_import_cleanup_failed',
+          error: error,
+          stackTrace: stackTrace,
+        );
+      }
     }
   }
 

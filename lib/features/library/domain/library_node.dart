@@ -112,7 +112,12 @@ class FolderNode extends LibraryNode {
     if (cached != null) {
       return cached;
     }
-    return allTracks.length;
+    var count = 0;
+    for (final child in _children) {
+      if (child is TrackNode) count++;
+      if (child is FolderNode) count += child.totalTrackCount;
+    }
+    return _cachedTotalTrackCount = count;
   }
 
   Duration get totalDuration {

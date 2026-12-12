@@ -17,6 +17,7 @@ import 'package:doujin_audio/features/player/domain/playback_queue.dart';
 import 'package:doujin_audio/features/player/presentation/floating_playback_panel.dart';
 import 'package:doujin_audio/features/player/presentation/playlist/playlist_progress_widgets.dart';
 import 'package:doujin_audio/features/player/presentation/playlist/session_detail_background.dart';
+import 'package:flutter/gestures.dart' show PointerScrollEvent;
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter_test/flutter_test.dart';
@@ -246,6 +247,31 @@ void main() {
       expect(service.sessions['rain']?.position, const Duration(seconds: 5));
 
       final rain = service.sessions['rain']!;
+      final volume = find.widgetWithIcon(IconButton, Icons.volume_up_rounded);
+      expect(find.text('100'), findsOneWidget);
+      final volumeCenter = tester.getCenter(volume);
+      Future<void> scrollVolume(double dy) async {
+        await tester.sendEventToBinding(
+          PointerScrollEvent(
+            position: volumeCenter,
+            scrollDelta: Offset(0, dy),
+          ),
+        );
+        await tester.pumpAndSettle();
+      }
+
+      await scrollVolume(-120);
+      expect(find.text('105'), findsOneWidget);
+      await tester.tap(find.text('105'));
+      await tester.pumpAndSettle();
+      expect(rain.volume, 0);
+      expect(find.text('0'), findsOneWidget);
+      await tester.tap(find.byIcon(Icons.volume_off_rounded));
+      await tester.pumpAndSettle();
+      expect(find.text('105'), findsOneWidget);
+      await scrollVolume(120);
+      expect(rain.volume, 1);
+      expect(service.sessions['sea']!.volume, 1);
       final subtitleHeight = tester.getSize(subtitleBackground).height;
       expect(subtitleHeight, lessThanOrEqualTo(26));
       final subtitleViewport = find.descendant(

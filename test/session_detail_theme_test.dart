@@ -279,7 +279,7 @@ void main() {
     }
   });
 
-  testWidgets('late cover colors fade for 300 ms without replacing the child', (
+  testWidgets('cover surface fades continuously between palette steps', (
     tester,
   ) async {
     final file = await _cover(tester, Colors.red);
@@ -299,7 +299,13 @@ void main() {
       ),
     ))!.primary;
     expect(_theme(tester).colorScheme.primary, original);
-    await tester.pump(const Duration(milliseconds: 190));
+    final surface = SessionDetailTheme.surfaceOf(originalElement)!;
+    final samples = <Color?>{surface.value};
+    for (var frame = 0; frame < 19; frame++) {
+      await tester.pump(const Duration(milliseconds: 10));
+      samples.add(surface.value);
+    }
+    expect(samples.length, greaterThan(7));
     final halfway = _theme(tester).colorScheme.primary;
     expect(halfway, isNot(original));
     expect(halfway, isNot(destination));

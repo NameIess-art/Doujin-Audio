@@ -297,12 +297,11 @@ class _MainScreenState extends ConsumerState<MainScreen>
           mounted &&
           ref.read(coreRuntimeReadyProvider) &&
           shouldRunGlobalSubtitleOverlay(appInForeground: _appInForeground),
-      session: () => ref.read(globalSubtitleOverlaySessionProvider)?.session,
-      source: () => ref.read(globalSubtitleOverlaySessionProvider)?.source,
+      targets: () => ref.read(globalSubtitleOverlayProvider).targets,
       subtitles: () => ref.read(playbackSubtitleServiceProvider),
       style: _globalSubtitleStyle,
     );
-    ref.listenManual(globalSubtitleOverlaySessionProvider, (_, _) {
+    ref.listenManual(globalSubtitleOverlayProvider, (_, _) {
       _subtitleOverlay.requestRuntimeSync();
     });
     ref.listenManual<SubtitleSettingsState>(subtitleSettingsProvider, (_, _) {

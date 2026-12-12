@@ -27,6 +27,7 @@ internal class FileCacheOperations(private val context: Context) {
             ?: throw IllegalStateException("Work directory is unavailable")
         check(root.isDirectory && root.canRead()) { "Work directory is unreadable" }
         val result = ArrayList<Map<String, Any?>>()
+        val images = mutableListOf<CoverArtworkOperations.DocumentCandidate>()
         val pending = ArrayDeque<Pair<Uri, String>>()
         pending.add(root.uri to "")
         val projection = arrayOf(DocumentsContract.Document.COLUMN_DOCUMENT_ID,
@@ -45,15 +46,27 @@ internal class FileCacheOperations(private val context: Context) {
                     if (name.isBlank()) continue
                     val relative = if (parent.isEmpty()) name else "$parent/$name"
                     val child = DocumentsContract.buildDocumentUriUsingTree(uri, it.getString(0))
-                    val directory = it.getString(2) == DocumentsContract.Document.MIME_TYPE_DIR
+                    val mime = it.getString(2)
+                    val directory = mime == DocumentsContract.Document.MIME_TYPE_DIR
+                    val size = if (it.isNull(3)) null else it.getLong(3)
+                    val modified = if (it.isNull(4)) null else it.getLong(4)
+                    val displayName = MediaNameMetadata.normalizeDisplayName(name)
+                    val image = !directory && covers.isImage(displayName, mime)
+                    if (image) {
+                        images += CoverArtworkOperations.DocumentCandidate(
+                            child, name, relative, displayName, size, modified
+                        )
+                    }
                     result.add(mapOf("path" to child.toString(), "relativePath" to relative,
-                        "isDirectory" to directory,
-                        "sizeBytes" to if (it.isNull(3)) null else it.getLong(3),
-                        "modifiedAtMs" to if (it.isNull(4)) null else it.getLong(4)))
+                        "isDirectory" to directory, "isImage" to image,
+                        "displayName" to displayName,
+                        "isWorkText" to (!directory && WorkTextDocumentReader.isSupportedWorkDocName(displayName)),
+                        "sizeBytes" to size, "modifiedAtMs" to modified))
                     if (directory) pending.add(child to relative)
                 }
             }
         }
+        covers.rememberWorkImages(root.uri, images)
         return result
     }
 

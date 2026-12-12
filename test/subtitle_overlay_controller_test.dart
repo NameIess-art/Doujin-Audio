@@ -15,7 +15,7 @@ void main() {
   setUp(() => SharedPreferences.setMockInitialValues({}));
 
   testWidgets(
-    'paused overlay has no polling and follows only its target stream',
+    'overlay follows independent positions and stops listening to disabled sessions',
     (tester) async {
       const channel = MethodChannel('test.subtitle.overlay.events');
       final calls = <MethodCall>[];
@@ -36,12 +36,10 @@ void main() {
         platform: SubtitleOverlayPlatformService(channel: channel),
       );
       addTearDown(controller.dispose);
-      var selected = first;
-      String? source;
+      var targets = [_target(first)];
       controller.attachRuntime(
         enabled: () => true,
-        session: () => selected,
-        source: () => source,
+        targets: () => targets,
         subtitles: () => subtitles,
         style: () => (
           fontSize: null,
@@ -66,30 +64,51 @@ void main() {
 
       first.emit(const Duration(seconds: 2));
       await tester.pump();
-      expect(calls.last.arguments, {'text': 'a:next'});
-      selected = second;
-      source = 'Audio B';
+      expect(calls.last.arguments, {
+        'entries': [
+          {'text': 'a:next'},
+        ],
+      });
+      targets = [_target(first, 'Audio A'), _target(second, 'Audio B')];
       controller.requestRuntimeSync();
-      for (var i = 0; i < 8; i++) {
-        await tester.pump();
-      }
-      expect(first.positions.hasListener, isFalse);
-      expect(second.positions.hasListener, isTrue);
-      expect(calls.last.arguments, {'text': 'b:first', 'source': 'Audio B'});
-      final switchedCalls = calls.length;
-      first.emit(const Duration(seconds: 3));
       await tester.pump();
-      expect(calls.length, switchedCalls);
+      expect(first.positions.hasListener, isTrue);
+      expect(second.positions.hasListener, isTrue);
+      expect(calls.last.arguments, {
+        'entries': [
+          {'text': 'a:next', 'source': 'Audio A'},
+          {'text': 'b:first', 'source': 'Audio B'},
+        ],
+      });
+
+      final readsBeforeSecond = subtitles.textReads;
       second.emit(const Duration(seconds: 1));
       await tester.pump();
-      expect(calls.last.arguments, {'text': '', 'source': 'Audio B'});
+      expect(subtitles.textReads, readsBeforeSecond + 1);
+      expect(calls.last.arguments, {
+        'entries': [
+          {'text': 'a:next', 'source': 'Audio A'},
+          {'text': '', 'source': 'Audio B'},
+        ],
+      });
       second.emit(const Duration(seconds: 2));
       await tester.pump();
-      expect(calls.last.arguments, {'text': 'b:next', 'source': 'Audio B'});
-      source = null;
+      expect(calls.last.arguments, {
+        'entries': [
+          {'text': 'a:next', 'source': 'Audio A'},
+          {'text': 'b:next', 'source': 'Audio B'},
+        ],
+      });
+
+      targets = [_target(second)];
       controller.requestRuntimeSync();
       await tester.pump();
-      expect(calls.last.arguments, {'text': 'b:next'});
+      expect(first.positions.hasListener, isFalse);
+      expect(calls.last.arguments, {
+        'entries': [
+          {'text': 'b:next'},
+        ],
+      });
 
       await tester.runAsync(controller.detachRuntime);
       expect(second.positions.hasListener, isFalse);
@@ -127,7 +146,7 @@ void main() {
     addTearDown(controller.dispose);
     controller.attachRuntime(
       enabled: () => true,
-      session: () => _OverlaySession(),
+      targets: () => [_target(_OverlaySession())],
       subtitles: () =>
           throw StateError('Detached runtime must not load subtitles'),
       style: () => (
@@ -238,7 +257,7 @@ void main() {
       var enabled = true;
       controller.attachRuntime(
         enabled: () => enabled,
-        session: () => session,
+        targets: () => [_target(session)],
         subtitles: () => subtitles,
         style: () => (
           fontSize: null,
@@ -284,7 +303,7 @@ void main() {
     addTearDown(controller.dispose);
     controller.attachRuntime(
       enabled: () => true,
-      session: () => session,
+      targets: () => [_target(session)],
       subtitles: () => subtitles,
       style: () => (
         fontSize: null,
@@ -308,6 +327,13 @@ void main() {
     await tester.runAsync(controller.detachRuntime);
   });
 }
+
+SubtitleOverlayTarget _target(PlaybackSession session, [String? source]) => (
+  session: session,
+  trackPath: session.currentTrackPath,
+  source: source,
+  ready: true,
+);
 
 final class _TestTimer implements Timer {
   _TestTimer(this._callback);

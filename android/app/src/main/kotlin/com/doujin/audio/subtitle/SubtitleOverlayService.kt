@@ -4,16 +4,22 @@ import android.annotation.SuppressLint
 import android.app.Service
 import android.content.Context
 import android.content.Intent
+import android.content.res.Configuration
 import android.graphics.Color
+import android.graphics.Paint
 import android.graphics.PixelFormat
 import android.graphics.drawable.GradientDrawable
 import android.os.Binder
 import android.os.Build
 import android.os.IBinder
+import android.text.Layout
 import android.text.Spannable
-import android.text.SpannableString
+import android.text.SpannableStringBuilder
+import android.text.TextDirectionHeuristics
 import android.text.TextPaint
 import android.text.TextUtils
+import android.text.style.AlignmentSpan
+import android.text.style.LineHeightSpan
 import android.text.style.RelativeSizeSpan
 import android.view.Gravity
 import android.view.MotionEvent
@@ -24,6 +30,7 @@ import kotlin.math.roundToInt
 
 private const val INITIAL_WIDTH_DP = 160f
 private const val SOURCE_SIZE_RATIO = 0.72f
+private const val GROUP_SPACING_DP = 8f
 
 class SubtitleOverlayService : Service() {
 
@@ -32,7 +39,7 @@ class SubtitleOverlayService : Service() {
     private lateinit var params: WindowManager.LayoutParams
     private val binder = LocalBinder()
     private var appliedStyle: OverlayStyle? = null
-    private var appliedContent: SubtitleOverlayContent? = null
+    private var appliedContent: List<SubtitleOverlayEntry>? = null
     private var dragLayoutUpdatePending = false
     private val applyPendingDragLayout = Runnable {
         dragLayoutUpdatePending = false
@@ -77,6 +84,13 @@ class SubtitleOverlayService : Service() {
         createOverlay()
     }
 
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        val view = subtitleTextView ?: return
+        val content = appliedContent ?: return
+        renderContent(view, content)
+    }
+
     fun ensureOverlayAttached(): Boolean {
         if (subtitleTextView != null) return true
         return createOverlay()
@@ -116,6 +130,7 @@ class SubtitleOverlayService : Service() {
             textSize = 16f
             setPadding(dpInt(22f), dpInt(12f), dpInt(22f), dpInt(12f))
             gravity = Gravity.CENTER
+            textDirection = View.TEXT_DIRECTION_FIRST_STRONG_LTR
             includeFontPadding = false
             
             // Initial style
@@ -186,40 +201,75 @@ class SubtitleOverlayService : Service() {
         }
     }
 
-    internal fun updateSubtitle(content: SubtitleOverlayContent) {
+    internal fun updateSubtitle(content: List<SubtitleOverlayEntry>) {
         val view = subtitleTextView ?: return
         view.post {
             if (subtitleTextView !== view || appliedContent == content) return@post
             val previous = appliedContent
             appliedContent = content
-            val source = content.source
-            if (source == null) {
-                view.text = content.text
-            } else {
-                val labelPaint = TextPaint(view.paint).apply { textSize *= SOURCE_SIZE_RATIO }
-                val maxWidth = (resources.displayMetrics.widthPixels - view.paddingLeft - view.paddingRight)
-                    .coerceAtLeast(0)
-                val label = TextUtils.ellipsize(source, labelPaint, maxWidth.toFloat(), TextUtils.TruncateAt.END)
-                view.text = if (label.isEmpty()) content.text else {
-                    val text = if (content.text.isEmpty()) "$label" else "$label\n${content.text}"
-                    SpannableString(text).apply {
-                        setSpan(RelativeSizeSpan(SOURCE_SIZE_RATIO), 0, label.length, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE)
-                    }
-                }
-            }
-
-            if (content.text.isEmpty() && (source == null || previous?.source == source)) {
+            val noCues = content.none { it.text.isNotEmpty() }
+            val keepBounds = noCues && (
+                content.none { it.source != null } || previous?.map { it.source } == content.map { it.source }
+            )
+            val previousWidth = params.width
+            val previousHeight = params.height
+            if (keepBounds) {
                 // Subtitle gaps keep the previous cue's bounds.
                 params.width = view.width.takeIf { it > 0 } ?: dpInt(INITIAL_WIDTH_DP)
                 params.height = view.height.takeIf { it > 0 }
                     ?: WindowManager.LayoutParams.WRAP_CONTENT
             } else {
-                if (params.width == WindowManager.LayoutParams.WRAP_CONTENT &&
-                    params.height == WindowManager.LayoutParams.WRAP_CONTENT) return@post
                 params.width = WindowManager.LayoutParams.WRAP_CONTENT
                 params.height = WindowManager.LayoutParams.WRAP_CONTENT
             }
-            updateOverlayLayout(view)
+            renderContent(view, content)
+            if (params.width != previousWidth || params.height != previousHeight) updateOverlayLayout(view)
+        }
+    }
+
+    private fun renderContent(view: TextView, content: List<SubtitleOverlayEntry>) {
+        val labelPaint = TextPaint(view.paint).apply { textSize *= SOURCE_SIZE_RATIO }
+        val displayWidth = resources.displayMetrics.widthPixels
+        val width = if (params.width > 0) minOf(params.width, displayWidth) else displayWidth
+        val textWidth = (width - view.paddingLeft - view.paddingRight).coerceAtLeast(0).toFloat()
+        view.text = SpannableStringBuilder().apply {
+            for ((text, source) in content) {
+                val label = source?.let {
+                    TextUtils.ellipsize("$it：", labelPaint, textWidth, TextUtils.TruncateAt.END)
+                }
+                val hasLabel = !label.isNullOrEmpty()
+                if (!hasLabel && text.isEmpty()) continue
+                if (isNotEmpty()) {
+                    append('\n')
+                    val start = length
+                    append('\n')
+                    setSpan(GroupSpacing(dpInt(GROUP_SPACING_DP)), start, length, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE)
+                }
+                if (label != null && hasLabel) {
+                    val start = length
+                    append(label)
+                    val alignment = if (TextDirectionHeuristics.FIRSTSTRONG_LTR.isRtl(label, 0, label.length)) {
+                        Layout.Alignment.ALIGN_OPPOSITE
+                    } else {
+                        Layout.Alignment.ALIGN_NORMAL
+                    }
+                    setSpan(AlignmentSpan.Standard(alignment), start, length, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE)
+                    setSpan(RelativeSizeSpan(SOURCE_SIZE_RATIO), start, length, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE)
+                    if (text.isNotEmpty()) append('\n')
+                }
+                append(text)
+            }
+        }
+    }
+
+    private class GroupSpacing(private val height: Int) : LineHeightSpan {
+        override fun chooseHeight(
+            text: CharSequence, start: Int, end: Int, spanstartv: Int, v: Int, metrics: Paint.FontMetricsInt
+        ) {
+            metrics.top = -height
+            metrics.ascent = -height
+            metrics.descent = 0
+            metrics.bottom = 0
         }
     }
 
@@ -274,6 +324,7 @@ class SubtitleOverlayService : Service() {
 
                 view.setShadowLayer(dp(4f), 0f, dp(2f), Color.parseColor("#80000000"))
                 appliedStyle = nextStyle
+                appliedContent?.let { renderContent(view, it) }
             } catch (e: Exception) {
                 // Ignore invalid colors
             }

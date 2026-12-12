@@ -92,8 +92,18 @@ void main() {
         (await service.syncUnifiedPlaybackNotifications(payload)).isOk,
         true,
       );
-      final pixels =
-          (calls.single.arguments as Map)['taskbarCover'] as Uint8List;
+      expect(calls, hasLength(1));
+      final inFlight = service.pendingCoverUpdate;
+      await service.syncUnifiedPlaybackNotifications({...payload, 'volume': 1});
+      expect(service.pendingCoverUpdate, same(inFlight));
+      await inFlight;
+      expect(calls.length, 3);
+      expect(calls.last.arguments, containsPair('volume', 1));
+      expect(
+        (calls.first.arguments as Map).containsKey('taskbarCover'),
+        isFalse,
+      );
+      final pixels = (calls.last.arguments as Map)['taskbarCover'] as Uint8List;
       expect(pixels.length, 320 * 240 * 4);
       expect(pixels.sublist(0, 4), [0, 0, 255, 255]);
       expect(pixels.sublist(pixels.length - 4), [0, 0, 255, 255]);
@@ -102,25 +112,32 @@ void main() {
         containsPair('taskbarCoverKey', playingCover.path),
       );
 
-      await service.syncUnifiedPlaybackNotifications(payload);
+      Future<void> sync(Map<String, dynamic> value) async {
+        await service.syncUnifiedPlaybackNotifications(value);
+        await service.pendingCoverUpdate;
+      }
+
+      await sync(payload);
       expect(
         (calls.last.arguments as Map).containsKey('taskbarCover'),
         isFalse,
       );
-      await service.syncUnifiedPlaybackNotifications({
+      await sync({
         'mainSessionId': 'video',
         'items': items.where((item) => item['id'] != 'playing').toList(),
       });
       expect(calls.last.arguments, containsPair('taskbarCoverKey', cover.path));
-      await service.syncUnifiedPlaybackNotifications({
+      await sync({
         'mainSessionId': 'paused',
         'items': items.take(2).toList(),
       });
       expect(calls.last.arguments, containsPair('taskbarCover', null));
       await service.syncUnifiedPlaybackNotifications(payload);
+      final obsolete = service.pendingCoverUpdate;
       await service.clearUnifiedPlaybackNotifications();
+      await obsolete;
       expect(calls.last.method, 'clearUnifiedPlaybackNotifications');
-      await service.syncUnifiedPlaybackNotifications(payload);
+      await sync(payload);
       expect((calls.last.arguments as Map)['taskbarCover'], isA<Uint8List>());
 
       final firstAudio = {
@@ -139,17 +156,17 @@ void main() {
       final temporary = items[4];
 
       // The first audio stays selected even though the second started later.
-      await service.syncUnifiedPlaybackNotifications({
+      await sync({
         'mainSessionId': firstAudio['id'],
         'items': [temporary, firstAudio, secondAudio],
       });
-      await service.syncUnifiedPlaybackNotifications({
+      await sync({
         'mainSessionId': temporary['id'],
         'items': [temporary, pausedFirst, pausedSecond],
       });
       expect(calls.last.arguments as Map, isNot(contains('taskbarCover')));
 
-      await service.syncUnifiedPlaybackNotifications({
+      await sync({
         'mainSessionId': firstAudio['id'],
         'items': [temporary, pausedFirst, secondAudio],
       });
@@ -157,13 +174,13 @@ void main() {
         calls.last.arguments,
         containsPair('taskbarCoverKey', laterCover.path),
       );
-      await service.syncUnifiedPlaybackNotifications({
+      await sync({
         'mainSessionId': firstAudio['id'],
         'items': [temporary, pausedFirst, pausedSecond],
       });
       expect(calls.last.arguments as Map, isNot(contains('taskbarCover')));
 
-      await service.syncUnifiedPlaybackNotifications({
+      await sync({
         'mainSessionId': firstAudio['id'],
         'items': [temporary, pausedFirst],
       });
@@ -171,7 +188,7 @@ void main() {
         calls.last.arguments,
         containsPair('taskbarCoverKey', playingCover.path),
       );
-      await service.syncUnifiedPlaybackNotifications({
+      await sync({
         'mainSessionId': firstAudio['id'],
         'items': [
           temporary,
@@ -181,7 +198,7 @@ void main() {
       expect(calls.last.arguments, containsPair('taskbarCoverKey', cover.path));
 
       // Without a displayed audio, use the most recent played track with art.
-      await service.syncUnifiedPlaybackNotifications({
+      await sync({
         'mainSessionId': temporary['id'],
         'items': [temporary, pausedFirst, pausedSecond],
       });

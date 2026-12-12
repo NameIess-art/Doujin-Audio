@@ -67,8 +67,8 @@ class SessionDetailLayout extends StatelessWidget {
         opacity: showCoverOverlays ? 1 : 0,
         duration: MediaQuery.disableAnimationsOf(context)
             ? Duration.zero
-            : kAppFadeDuration,
-        curve: kAppFadeCurve,
+            : kAppMotionSlow,
+        curve: Curves.easeOutQuad,
         child: Container(
           padding: isLandscape && !titleOverArtwork
               ? EdgeInsets.fromLTRB(

@@ -410,7 +410,10 @@ class WorkTextService {
 
   /// Import must not publish stale cached files after a failed discovery.
   Future<({List<WorkTextFile> texts, List<CoverImageReference> images})>
-  prepareWorkFiles(String folderPath) async {
+  prepareWorkFiles(
+    String folderPath, {
+    List<Map<String, Object?>>? sources,
+  }) async {
     if (_disposed) throw StateError('WorkTextService is disposed.');
     if (_canUseCombinedWindowsDiscovery(folderPath)) {
       final files = await _platformGateway.discoverWindowsWorkFiles(
@@ -418,6 +421,34 @@ class WorkTextService {
         strict: true,
       );
       return (texts: _parseWorkTextFiles(files.texts), images: files.images);
+    }
+    if (sources != null) {
+      final texts = <WorkTextFile>[];
+      final images = <CoverImageReference>[];
+      for (final row in sources) {
+        if (row['isWorkText'] == true) {
+          final relative = row['relativePath'] as String;
+          texts.add(
+            WorkTextFile(
+              name: row['displayName'] as String,
+              relativePath: relative,
+              path: row['path'] as String,
+              fileSizeBytes: row['sizeBytes'] as int?,
+            ),
+          );
+        }
+        if (row['isImage'] == true) {
+          final source = row['path'] as String;
+          images.add(
+            CoverImageReference(
+              displayPath: source,
+              sourcePath: source,
+              fileSizeBytes: row['sizeBytes'] as int?,
+            ),
+          );
+        }
+      }
+      return (texts: texts, images: images);
     }
     final texts = _discoverWorkTextFiles(folderPath);
     final images =

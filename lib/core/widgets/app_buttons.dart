@@ -161,6 +161,7 @@ resolveAppButtonIconFeedback({
 
 ({double? scale, double opacity, Color? color, Duration duration})
 resolveAppTextButtonFeedback({
+  bool hoverOnAndroid = false,
   required BuildContext context,
   required bool pressed,
   required bool hovered,
@@ -176,7 +177,7 @@ resolveAppTextButtonFeedback({
   final visible = TickerMode.valuesOf(context).enabled;
   final reduceMotion = MediaQuery.disableAnimationsOf(context);
   final isPressed = visible && enabled && pressed;
-  final isHovered = visible && enabled && hovered && isWindows;
+  final isHovered = visible && enabled && hovered && (isWindows || hoverOnAndroid);
   final cs = theme.colorScheme;
   final accent = accentColor ?? cs.primary;
   final canHighlight =
@@ -638,6 +639,7 @@ class _ButtonIconFeedback extends StatelessWidget {
 
 class _TextButtonFeedback extends StatelessWidget {
   const _TextButtonFeedback({
+    this.hoverOnAndroid = false,
     required this.pressed,
     required this.hovered,
     required this.enabled,
@@ -651,6 +653,7 @@ class _TextButtonFeedback extends StatelessWidget {
   final bool hovered;
   final bool enabled;
   final bool scaleOnPress;
+  final bool hoverOnAndroid;
   final Color? backgroundColor;
   final Color? accentColor;
   final Widget child;
@@ -660,6 +663,7 @@ class _TextButtonFeedback extends StatelessWidget {
     final baseColor = DefaultTextStyle.of(context).style.color;
     final feedback = resolveAppTextButtonFeedback(
       context: context,
+      hoverOnAndroid: hoverOnAndroid,
       pressed: pressed || _AppTouchState.isPressed(context),
       hovered: hovered,
       enabled: enabled,
@@ -684,6 +688,7 @@ class _TextButtonFeedback extends StatelessWidget {
 class AppButtonText extends StatelessWidget {
   const AppButtonText({
     super.key,
+    this.hoverOnAndroid = false,
     required this.states,
     required this.label,
     this.labelSpan,
@@ -694,6 +699,7 @@ class AppButtonText extends StatelessWidget {
   });
 
   final WidgetStatesController states;
+  final bool hoverOnAndroid;
   final String label;
   final TextSpan? labelSpan;
   final TextStyle? style;
@@ -708,6 +714,7 @@ class AppButtonText extends StatelessWidget {
         builder: (context, value, _) => DefaultTextStyle.merge(
           style: style,
           child: _TextButtonFeedback(
+            hoverOnAndroid: hoverOnAndroid,
             pressed: value.contains(WidgetState.pressed),
             hovered: value.contains(WidgetState.hovered),
             enabled: !value.contains(WidgetState.disabled),

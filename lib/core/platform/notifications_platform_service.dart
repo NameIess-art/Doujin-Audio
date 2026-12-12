@@ -28,7 +28,12 @@ class NotificationsPlatformService {
   final Duration _timeout;
   String? _sentTaskbarCoverPath;
   int? _sentTaskbarTrackKey;
-  List<String> _sentTaskbarCoverCandidates = const [];
+  List<String>? _taskbarCoverCandidatesInUse;
+  Future<void>? _coverUpdate;
+
+  @visibleForTesting
+  Future<void>? get pendingCoverUpdate => _coverUpdate;
+  Map<String, dynamic>? _latestTaskbarPayload;
   int _syncRevision = 0;
   // The Windows runner consumes a fixed-size, opaque RGBA thumbnail.
   static const _taskbarWidth = 320;
@@ -41,51 +46,78 @@ class NotificationsPlatformService {
     Map<String, dynamic> payload,
   ) async {
     if (!_isWindows) return const NativeSuccess<void>();
-    final revision = ++_syncRevision;
     final candidates = _taskbarCoverCandidates(payload);
     final candidatePaths = candidates.keys.toList(growable: false);
-    var coverPath = _sentTaskbarCoverPath;
-    Uint8List? cover;
-    if (!listEquals(candidatePaths, _sentTaskbarCoverCandidates)) {
-      coverPath = null;
-      for (final path in candidatePaths) {
-        if (path == _sentTaskbarCoverPath) {
-          coverPath = path;
-          break;
-        }
-        cover = await _readTaskbarCover(
-          path,
-        ).timeout(_timeout, onTimeout: () => null);
-        if (revision != _syncRevision) return const NativeSuccess<void>();
-        if (cover != null) {
-          coverPath = path;
-          break;
-        }
-      }
-    }
-    final coverChanged = coverPath != _sentTaskbarCoverPath;
+    final changed = !listEquals(candidatePaths, _taskbarCoverCandidatesInUse);
+    final revision = changed ? ++_syncRevision : _syncRevision;
+    _latestTaskbarPayload = payload;
+    _taskbarCoverCandidatesInUse = candidatePaths;
     final result = await _invoke(
       NotificationsMethod.syncUnifiedPlaybackNotifications,
-      arguments: {
-        ...payload,
-        if (coverChanged) 'taskbarCover': cover,
-        if (coverChanged && coverPath != null) 'taskbarCoverKey': coverPath,
-      },
+      arguments: payload,
       timeoutMessage: 'Notification sync timed out.',
     );
-    if (result.isOk && revision == _syncRevision) {
-      _sentTaskbarCoverPath = coverPath;
-      _sentTaskbarTrackKey = candidates[coverPath];
-      _sentTaskbarCoverCandidates = candidatePaths;
+    if (revision != _syncRevision) return result;
+    if (changed && !result.isOk) {
+      _taskbarCoverCandidatesInUse = null;
+    } else if (changed) {
+      // The facade serializes control updates. Never keep its lane occupied
+      // while reading artwork from a slow drive.
+      _coverUpdate = _resolveTaskbarCover(candidatePaths, revision);
+    } else if (result.isOk) {
+      _sentTaskbarTrackKey = candidates[_sentTaskbarCoverPath];
     }
     return result;
   }
 
+  Future<void> _resolveTaskbarCover(List<String> paths, int revision) async {
+    String? coverPath;
+    Uint8List? cover;
+    for (final path in paths) {
+      if (path == _sentTaskbarCoverPath) {
+        coverPath = path;
+        break;
+      }
+      cover = await _readTaskbarCover(
+        path,
+      ).timeout(_timeout, onTimeout: () => null);
+      if (revision != _syncRevision) return;
+      if (cover != null) {
+        coverPath = path;
+        break;
+      }
+    }
+    final payload = _latestTaskbarPayload;
+    if (revision != _syncRevision || payload == null) return;
+    if (coverPath != _sentTaskbarCoverPath) {
+      final result = await _invoke(
+        NotificationsMethod.syncUnifiedPlaybackNotifications,
+        arguments: {
+          ...payload,
+          'taskbarCover': cover,
+          'taskbarCoverKey': ?coverPath,
+        },
+        timeoutMessage: 'Notification sync timed out.',
+      );
+      if (revision != _syncRevision) return;
+      if (!result.isOk) {
+        _taskbarCoverCandidatesInUse = null;
+        return;
+      }
+      _sentTaskbarCoverPath = coverPath;
+    }
+    _sentTaskbarTrackKey = _taskbarCoverCandidates(
+      _latestTaskbarPayload!,
+    )[coverPath];
+  }
+
   Future<NativeResult<void>> clearUnifiedPlaybackNotifications() {
     _syncRevision++;
+    _latestTaskbarPayload = null;
     _sentTaskbarCoverPath = null;
     _sentTaskbarTrackKey = null;
-    _sentTaskbarCoverCandidates = const [];
+    _taskbarCoverCandidatesInUse = null;
+    _coverUpdate = null;
     return _invoke(
       NotificationsMethod.clearUnifiedPlaybackNotifications,
       timeoutMessage: 'Notification clear timed out.',

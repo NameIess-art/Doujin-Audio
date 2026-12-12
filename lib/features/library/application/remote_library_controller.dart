@@ -108,6 +108,7 @@ class RemoteLibraryController extends ChangeNotifier {
   final Map<String, Future<List<RemoteLibraryWork>>> _inFlightRefreshes =
       <String, Future<List<RemoteLibraryWork>>>{};
   final Map<String, WebDavClient> _webDavCatalogClients = {};
+  final _webDavSidecars = <String, Map<String, WebDavSidecar>>{};
   final _catalogCacheWrites = <String, Future<void>>{};
   final _workDirectories = <String, _RemoteWorkDirectories>{};
   final Map<String, MusicTrack> _activeRemoteTracksByUrl =
@@ -129,6 +130,7 @@ class RemoteLibraryController extends ChangeNotifier {
       client.close(force: true);
     }
     _webDavCatalogClients.clear();
+    _webDavSidecars.clear();
     for (final directories in _workDirectories.values) {
       directories.close();
     }
@@ -598,6 +600,17 @@ class RemoteLibraryController extends ChangeNotifier {
     if (cacheDeletion != null) await cacheDeletion;
     _syncHeaderRules();
     notifyListeners();
+    // Saving display settings does not invalidate an already loaded catalog.
+    // A loose-file root derives its title from the source name.
+    final catalog = worksFor(sourceId);
+    if (saved.isWebDav &&
+        !connectionChanged &&
+        catalog.isNotEmpty &&
+        errorFor(sourceId) == null &&
+        !(catalog.length == 1 && catalog.single.directoryUri == saved.baseUrl)) {
+      unawaited(probeSourceConnection(sourceId));
+      return saved;
+    }
     unawaited(
       refreshSource(saved.id).catchError((_) => const <RemoteLibraryWork>[]),
     );
@@ -651,6 +664,7 @@ class RemoteLibraryController extends ChangeNotifier {
   Future<void> _invalidateCatalog(String sourceId) {
     unawaited(_inFlightRefreshes.remove(sourceId));
     _webDavCatalogClients.remove(sourceId)?.close(force: true);
+    _webDavSidecars.remove(sourceId);
     _worksBySourceId.remove(sourceId);
     _loadingBySourceId.remove(sourceId);
     _errorBySourceId.remove(sourceId);
@@ -705,6 +719,7 @@ class RemoteLibraryController extends ChangeNotifier {
             source: source,
             client: client,
             cachedWorks: worksFor(sourceId),
+            sidecars: _webDavSidecars.putIfAbsent(sourceId, () => {}),
             indexedAtMs: _clock().millisecondsSinceEpoch,
             isActive: isCurrent,
             onDirectory: (directory) {
@@ -2132,6 +2147,7 @@ class RemoteLibraryController extends ChangeNotifier {
     RemoteLibraryWork previous,
     RemoteLibraryWork updated,
   ) async {
+    _webDavSidecars[previous.sourceId]?.remove(previous.workId);
     final list = _worksBySourceId[previous.sourceId];
     if (list != null) {
       final idx = list.indexWhere((w) => w.workId == previous.workId);

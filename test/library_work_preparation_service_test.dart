@@ -16,7 +16,10 @@ class _Files extends Fake implements WorkTextService {
   bool fail = false;
   @override
   Future<({List<WorkTextFile> texts, List<CoverImageReference> images})>
-  prepareWorkFiles(String folderPath) async {
+  prepareWorkFiles(
+    String folderPath, {
+    List<Map<String, Object?>>? sources,
+  }) async {
     reads++;
     if (fail) throw const FileSystemException('Permission denied');
     return (
@@ -57,13 +60,17 @@ class _Covers extends Fake implements CoverArtworkCacheService {
   Future<String?> prepareLibraryThumbnail(
     String source, {
     required int maxEdge,
+    int? sizeBytes,
+    int? modifiedAtMs,
   }) async {
     thumbnails++;
     return null;
   }
 }
 
-class _OpaqueFiles extends _Files {
+class _OpaqueFiles extends WorkTextService {
+  _OpaqueFiles()
+    : super(discoverImages: (_) async => fail('Duplicate image traversal'));
   static const root = 'content://provider/tree/root/document/opaque-root';
   static const folder = 'content://provider/tree/root/document/id-22';
   static const audio = 'content://provider/tree/root/document/id-77';
@@ -73,11 +80,27 @@ class _OpaqueFiles extends _Files {
   ) async => [
     {'path': folder, 'relativePath': '音声', 'isDirectory': true},
     {'path': audio, 'relativePath': '音声/01.wav', 'isDirectory': false},
+    {
+      'path': 'content://provider/tree/root/document/id-9',
+      'relativePath': '音声/01%2Esrt',
+      'displayName': '01.srt',
+      'isWorkText': true,
+    },
+    {
+      'path': 'content://provider/tree/root/document/id-8',
+      'relativePath': '音声/art.jpg',
+      'isImage': true,
+      'sizeBytes': 45,
+      'modifiedAtMs': 123,
+    },
+    {
+      'path': 'content://provider/tree/root/document/id-10',
+      'relativePath': '音声/notes.md',
+      'displayName': 'notes.md',
+      'isWorkText': true,
+      'sizeBytes': 42,
+    },
   ];
-  @override
-  Future<({List<WorkTextFile> texts, List<CoverImageReference> images})>
-  prepareWorkFiles(String folderPath) async =>
-      (texts: <WorkTextFile>[], images: <CoverImageReference>[]);
 }
 
 void main() {
@@ -120,6 +143,20 @@ void main() {
       expect(audio.sourcePath, _OpaqueFiles.audio);
       expect(audio.relativePath, '音声/01.wav');
       expect(audio.parentPath, '音声');
+      expect(result.hasSubtitle, isTrue);
+      final text = result.entries.singleWhere(
+        (entry) => entry.kind == LibraryWorkEntryKind.text,
+      );
+      expect(text.name, 'notes.md');
+      expect(text.sizeBytes, 42);
+      expect(text.sourcePath, 'content://provider/tree/root/document/id-10');
+      final image = result.entries.singleWhere(
+        (e) => e.kind == LibraryWorkEntryKind.image,
+      );
+      expect(image.name, 'art.jpg');
+      expect(image.sourcePath, 'content://provider/tree/root/document/id-8');
+      expect(image.displayPath, isNull);
+      expect(image.modifiedAtMs, 123);
     },
   );
   test('prepares directory, file metadata and explicit absence once', () async {

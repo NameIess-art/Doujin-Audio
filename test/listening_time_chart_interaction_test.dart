@@ -5,6 +5,7 @@ import 'package:doujin_audio/app/localization/app_language_provider.dart';
 import 'package:doujin_audio/app/presentation/listening_time_chart.dart';
 import 'package:doujin_audio/app/theme/theme_provider.dart';
 import 'package:doujin_audio/core/persistence/app_preferences.dart';
+import 'package:flutter/foundation.dart';
 import 'package:doujin_audio/core/widgets/app_dialog.dart';
 import 'package:doujin_audio/core/widgets/app_transitions.dart';
 import 'package:doujin_audio/core/widgets/drag_only_scrollbar.dart';
@@ -153,6 +154,72 @@ void main() {
 
   final heatmapSwitch = find.byKey(const ValueKey('listening-style-heatmap'));
   final barSwitch = find.byKey(const ValueKey('listening-style-bar'));
+
+  for (final (brightness, accent) in [
+    (Brightness.dark, const Color(0xFFFF9DB5)),
+    (Brightness.light, const Color(0xFF782348)),
+  ]) {
+    testWidgets('hover, press and selection share a contrasting bar color on $brightness', (
+      tester,
+    ) async {
+      final yesterday = DateTime(today.year, today.month, today.day - 1);
+      await pumpChart(
+        tester,
+        theme: ThemeData(
+          platform: defaultTargetPlatform,
+          colorScheme: ColorScheme.fromSeed(
+            seedColor: accent,
+            brightness: brightness,
+          ).copyWith(primary: accent, primaryContainer: accent),
+          tooltipTheme: const TooltipThemeData(
+            waitDuration: Duration(milliseconds: 600),
+          ),
+        ),
+        days: [
+          ListeningDay(date: yesterday, duration: const Duration(hours: 1)),
+          ListeningDay(date: today, duration: const Duration(hours: 2)),
+        ],
+      );
+      final period = find.byKey(ValueKey(yesterday));
+      final ink = tester.widget<InkWell>(period);
+      expect(ink.hoverColor, Colors.transparent);
+      expect(ink.highlightColor, Colors.transparent);
+      expect(ink.splashFactory, NoSplash.splashFactory);
+      final bar = tester.getRect(
+        find.descendant(of: period, matching: find.byType(AnimatedContainer)),
+      );
+      final fill = find.descendant(of: period, matching: find.byType(DecoratedBox));
+      Color barColor() {
+        expect(tester.getRect(fill), bar);
+        return (tester.widget<DecoratedBox>(fill).decoration as BoxDecoration).color!;
+      }
+
+      final idle = barColor();
+      final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+      await mouse.addPointer(location: bar.center);
+      await tester.pump();
+      final hovered = barColor();
+      expect(appColorContrastRatio(hovered, idle), greaterThanOrEqualTo(2.5));
+      await mouse.down(bar.center);
+      await tester.pump();
+      expect(barColor(), hovered);
+      await mouse.up();
+      await tester.pumpAndSettle();
+      final semantics = find.ancestor(of: period, matching: find.byType(Semantics));
+      expect(tester.widget<Semantics>(semantics.first).properties.selected, isTrue);
+      await mouse.moveTo(tester.getRect(period).bottomCenter - const Offset(0, 4));
+      await tester.pump();
+      final selected = barColor();
+      expect(selected, hovered);
+      await mouse.removePointer();
+      final touch = await tester.startGesture(bar.center);
+      await tester.pump();
+      expect(barColor(), selected);
+      await touch.up();
+      await tester.pumpAndSettle();
+      expect(barColor(), selected);
+    }, variant: kBothPlatforms);
+  }
 
   for (final (platform, width, dayColumns) in [
     (TargetPlatform.android, 280.0, 7),

@@ -261,7 +261,7 @@ void main() {
                   )
                   .scale
                   .value;
-              const iconProgress = 45 / 240;
+              final iconProgress = 45 / kAppPlaybackIconDuration.inMilliseconds;
               expect(
                 scale,
                 closeTo(

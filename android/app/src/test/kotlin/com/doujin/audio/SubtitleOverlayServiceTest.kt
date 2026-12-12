@@ -8,7 +8,7 @@ import android.text.style.RelativeSizeSpan
 import android.view.View
 import android.view.WindowManager
 import android.widget.TextView
-import com.doujin.audio.subtitle.SubtitleOverlayContent
+import com.doujin.audio.subtitle.SubtitleOverlayEntry
 import com.doujin.audio.subtitle.SubtitleOverlayService
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -19,6 +19,7 @@ import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 import org.robolectric.shadows.ShadowSettings
 import org.robolectric.shadows.ShadowWindowManagerImpl
 import org.robolectric.shadow.api.Shadow
@@ -43,21 +44,21 @@ class SubtitleOverlayServiceTest {
             assertTrue(initialHeight > 0)
 
             val multiline = "First line of the subtitle\nSecond line\nThird line"
-            service.updateSubtitle(SubtitleOverlayContent(multiline, null))
+            service.updateSubtitle(listOf(SubtitleOverlayEntry(multiline, null)))
             looper.idle()
             assertEquals(multiline, window.text.toString())
             val cueWidth = window.width
             val cueHeight = window.height
             assertTrue(cueHeight > initialHeight)
 
-            service.updateSubtitle(SubtitleOverlayContent("", null))
+            service.updateSubtitle(listOf(SubtitleOverlayEntry("", null)))
             looper.idle()
             assertEquals(View.VISIBLE, window.visibility)
             assertTrue(window.text.isEmpty())
             assertEquals(cueWidth, window.width)
             assertEquals(cueHeight, window.height)
 
-            service.updateSubtitle(SubtitleOverlayContent("Short cue", null))
+            service.updateSubtitle(listOf(SubtitleOverlayEntry("Short cue", null)))
             looper.idle()
             assertEquals("Short cue", window.text.toString())
             assertTrue(window.width < cueWidth)
@@ -69,7 +70,8 @@ class SubtitleOverlayServiceTest {
     }
 
     @Test
-    fun `source stays visible through a cue gap and clears with the next update`() {
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun `source labels align left and ellipsize with spacing between audio groups`() {
         ShadowSettings.setCanDrawOverlays(true)
         val controller = Robolectric.buildService(SubtitleOverlayService::class.java).create()
         try {
@@ -78,28 +80,37 @@ class SubtitleOverlayServiceTest {
             val window = Shadow.extract<ShadowWindowManagerImpl>(manager).views.single() as TextView
             val looper = shadowOf(Looper.getMainLooper())
 
-            service.updateSubtitle(SubtitleOverlayContent("Old cue", "Audio A"))
+            val first = SubtitleOverlayEntry("First cue", "Audio A")
+            val second = SubtitleOverlayEntry("Second cue", "Audio B")
+            service.updateSubtitle(listOf(first, second))
             looper.idle()
             val caption = window.text as Spanned
-            assertEquals("Audio A\nOld cue", caption.toString())
-            val sourceSize = caption.getSpans(0, caption.length, RelativeSizeSpan::class.java).single()
-            assertEquals(0, caption.getSpanStart(sourceSize))
-            assertEquals("Audio A".length, caption.getSpanEnd(sourceSize))
-            assertTrue(sourceSize.sizeChange < 1f)
-            val cueHeight = window.height
+            assertEquals("Audio A\uFF1A\nFirst cue\n\nAudio B\uFF1A\nSecond cue", caption.toString())
+            val labels = caption.getSpans(0, caption.length, RelativeSizeSpan::class.java)
+            assertEquals(
+                listOf("Audio A\uFF1A", "Audio B\uFF1A"),
+                labels.map { caption.subSequence(caption.getSpanStart(it), caption.getSpanEnd(it)).toString() }
+            )
+            assertTrue(labels.all { it.sizeChange < 1f })
+            val layout = window.layout
+            assertEquals(0f, layout.getLineLeft(0), 0.01f)
+            assertEquals(0f, layout.getLineLeft(3), 0.01f)
+            assertTrue(layout.getLineLeft(1) > 0f || layout.getLineLeft(4) > 0f)
+            val expectedGap = (8 * service.resources.displayMetrics.density + 0.5f).toInt()
+            assertEquals(expectedGap, layout.getLineTop(3) - layout.getLineTop(2))
 
-            service.updateSubtitle(SubtitleOverlayContent("", "Audio A"))
+            service.updateSubtitle(listOf(first.copy(text = ""), second))
             looper.idle()
-            assertEquals("Audio A", window.text.toString())
-            assertEquals(cueHeight, window.height)
+            assertEquals("Audio A\uFF1A\n\nAudio B\uFF1A\nSecond cue", window.text.toString())
 
-            service.updateSubtitle(SubtitleOverlayContent("", "Audio B"))
+            service.updateSubtitle(listOf(first.copy(source = "Long title ".repeat(50)), second))
             looper.idle()
-            assertEquals("Audio B", window.text.toString())
+            assertTrue(window.text.toString().lineSequence().first().endsWith("\u2026"))
+            assertEquals(5, window.layout.lineCount)
 
-            service.updateSubtitle(SubtitleOverlayContent("New cue", null))
+            service.updateSubtitle(listOf(second.copy(source = null)))
             looper.idle()
-            assertEquals("New cue", window.text.toString())
+            assertEquals("Second cue", window.text.toString())
         } finally {
             controller.destroy()
             ShadowSettings.setCanDrawOverlays(false)
@@ -199,7 +210,7 @@ class SubtitleOverlayServiceTest {
 
             // Detach the view behind the service's back so updateViewLayout throws IllegalArgumentException.
             manager.removeView(window)
-            service.updateSubtitle(SubtitleOverlayContent("Detached update", null))
+            service.updateSubtitle(listOf(SubtitleOverlayEntry("Detached update", null)))
             looper.idle()
             assertEquals("Detached update", window.text.toString())
         } finally {

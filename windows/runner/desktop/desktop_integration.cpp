@@ -506,12 +506,25 @@ DesktopIntegration::DesktopIntegration(HWND window, flutter::BinaryMessenger* me
     else if (name == "startOverlay") { subtitles_->Show(true); Success(result,Value(true)); }
     else if (name == "stopOverlay") { subtitles_->Show(false); Success(result); }
     else if (name == "updateSubtitle") {
-      auto value = Find(args,"text"); auto text = value ? std::get_if<std::string>(value) : nullptr;
-      if (!text) throw std::invalid_argument("text");
-      const auto source_value = Find(args, "source");
-      const auto source = source_value ? std::get_if<std::string>(source_value) : nullptr;
-      if (source_value && (!source || source->empty())) throw std::invalid_argument("source");
-      subtitles_->Update(*text, source ? *source : std::string{});
+      const auto raw = Find(args, "entries");
+      const auto entries = raw ? std::get_if<flutter::EncodableList>(raw) : nullptr;
+      if (!entries) throw std::invalid_argument("entries");
+      std::vector<SubtitleWindow::Entry> content;
+      content.reserve(entries->size());
+      for (const auto& entry : *entries) {
+        const auto data = std::get_if<Map>(&entry);
+        if (!data) throw std::invalid_argument("entry");
+        const auto value = Find(*data, "text");
+        const auto text = value ? std::get_if<std::string>(value) : nullptr;
+        if (!text) throw std::invalid_argument("text");
+        content.push_back({
+            std::wstring(winrt::to_hstring(*text)),
+            Find(*data, "source")
+                ? std::wstring(winrt::to_hstring(RequiredText(*data, "source")))
+                : std::wstring{},
+        });
+      }
+      subtitles_->Update(std::move(content));
       Success(result);
     } else if (name == "updateStyle") { subtitles_->Style(args); Success(result); }
     else result.NotImplemented();

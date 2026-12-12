@@ -138,7 +138,10 @@ final class LibraryWorkPreparationService {
         sources = await _files.prepareWorkSourcePaths(work.path);
         check();
       }
-      final discovered = await _files.prepareWorkFiles(work.path);
+      final discovered = await _files.prepareWorkFiles(
+        work.path,
+        sources: PathMatcher.isContentUri(work.path) ? sources : null,
+      );
       texts = discovered.texts;
       images = discovered.images;
     }
@@ -363,17 +366,31 @@ final class LibraryWorkPreparationService {
         final batch = images.sublist(start, end);
         final thumbs = await Future.wait([
           for (final image in batch)
-            _covers.prepareLibraryThumbnail(image.displayPath, maxEdge: 160),
+            _covers.prepareLibraryThumbnail(
+              image.displayPath,
+              maxEdge: 160,
+              sizeBytes: image.fileSizeBytes,
+              modifiedAtMs:
+                  sourceInfo[PathMatcher.equivalenceKey(
+                        image.sourcePath,
+                      )]?['modifiedAtMs']
+                      as int?,
+            ),
         ]);
         check();
         for (var i = 0; i < batch.length; i++) {
           final image = batch[i];
-          final name = PathDisplay.fileName(image.sourcePath);
-          final rel = relative(image.sourcePath, name);
+          final rel = relative(
+            image.sourcePath,
+            PathDisplay.fileName(image.sourcePath),
+          );
+          final name = path.posix.basename(rel);
           add(
             LibraryWorkEntry(
               sourcePath: image.sourcePath,
-              displayPath: image.displayPath,
+              displayPath: PathMatcher.isContentUri(image.displayPath)
+                  ? null
+                  : image.displayPath,
               relativePath: rel,
               parentPath: parentOf(rel),
               name: name,

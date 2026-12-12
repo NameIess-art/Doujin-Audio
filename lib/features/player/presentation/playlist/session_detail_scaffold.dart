@@ -646,8 +646,8 @@ class _SessionDetailScaffoldState extends ConsumerState<SessionDetailScaffold>
                         opacity: visible ? 1 : 0,
                         duration: MediaQuery.disableAnimationsOf(context)
                             ? Duration.zero
-                            : kAppFadeDuration,
-                        curve: kAppFadeCurve,
+                            : kAppMotionSlow,
+                        curve: Curves.easeOutQuad,
                         child: child,
                       ),
                     ),

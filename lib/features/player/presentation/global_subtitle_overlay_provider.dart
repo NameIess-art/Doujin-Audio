@@ -7,22 +7,13 @@ import '../../../app/state/subtitle_settings_provider.dart';
 import '../../../core/logging/app_log_service.dart';
 import '../../../core/media/path_display.dart';
 import '../../library/presentation/library_providers.dart';
-import '../application/playback_session.dart';
 import '../application/playback_session_snapshot.dart';
+import '../application/subtitle_overlay_controller.dart';
 import 'playback_providers.dart';
-
-typedef _OverlayCandidate = ({
-  PlaybackSession session,
-  String trackPath,
-  String title,
-  String? workTitle,
-  DateTime? lastPlayedAt,
-});
 
 typedef GlobalSubtitleOverlayState = ({
   bool hasEnabledSessions,
-  ({PlaybackSession session, String trackPath})? selected,
-  Map<String, String> names,
+  List<SubtitleOverlayTarget> targets,
 });
 
 final globalSubtitleOverlayProvider =
@@ -31,28 +22,10 @@ final globalSubtitleOverlayProvider =
       GlobalSubtitleOverlayState
     >(GlobalSubtitleOverlayNotifier.new);
 
-final globalSubtitleOverlaySessionProvider = Provider.autoDispose((ref) {
-  return ref.watch(
-    globalSubtitleOverlayProvider.select((state) {
-      final selected = state.selected;
-      if (selected == null) return null;
-      return (
-        session: selected.session,
-        trackPath: selected.trackPath,
-        source: state.names.length > 1
-            ? state.names[selected.session.id]
-            : null,
-      );
-    }),
-  );
-});
-
 final _sourceWhitespace = RegExp(r'\s+');
 
 class GlobalSubtitleOverlayNotifier
     extends Notifier<GlobalSubtitleOverlayState> {
-  String? _selectedId;
-
   @override
   GlobalSubtitleOverlayState build() {
     final (show, enabled) = ref.watch(
@@ -61,8 +34,7 @@ class GlobalSubtitleOverlayNotifier
       ),
     );
     if (!enabled.values.contains(true)) {
-      _selectedId = null;
-      return (hasEnabledSessions: false, selected: null, names: const {});
+      return (hasEnabledSessions: false, targets: const []);
     }
     final playback = ref.watch(playbackFacadeProvider);
     final catalog =
@@ -71,17 +43,27 @@ class GlobalSubtitleOverlayNotifier
         ) ??
         playback.catalogState.sessions;
     final subtitles = ref.watch(playbackSubtitleServiceProvider);
-    final ready = <_OverlayCandidate>[];
+    final sources =
+        <({SubtitleOverlayTarget target, String title, String? workTitle})>[];
     final pendingPaths = <String>{};
-    _OverlayCandidate? current;
-    _OverlayCandidate? mostRecent;
     Duration? nextRetry;
     var hasEnabledSessions = false;
-    for (final entry in catalog) {
+    var playingCount = 0;
+    final ordered =
+        catalog
+            .where(
+              (entry) => show[entry.id] != false && enabled[entry.id] == true,
+            )
+            .toList()
+          ..sort((left, right) {
+            final byCreation = left.createdAt.compareTo(right.createdAt);
+            return byCreation == 0 ? left.id.compareTo(right.id) : byCreation;
+          });
+    for (final entry in ordered) {
       final id = entry.id;
-      if (show[id] == false || enabled[id] != true) continue;
       final session = playback.sessions[id];
       if (session == null) continue;
+      hasEnabledSessions = true;
       final live = ref.watch(
         playbackSessionProvider(id).select(
           (snapshot) => (
@@ -99,8 +81,8 @@ class GlobalSubtitleOverlayNotifier
       );
       final trackPath = live.trackPath;
       if (trackPath == null || trackPath.isEmpty) continue;
-      hasEnabledSessions = true;
       if (!live.playing) continue;
+      playingCount++;
       final (:available, :retryAfter) = subtitles.overlaySubtitleAvailability(
         trackPath,
       );
@@ -109,30 +91,23 @@ class GlobalSubtitleOverlayNotifier
       }
       if (available == false) continue;
       if (available == null) pendingPaths.add(trackPath);
-      if (available == null && id != _selectedId) continue;
       final track =
           session.trackForPath(trackPath) ??
           ref.read(libraryFacadeProvider).trackByPath(trackPath);
       final displayName = track?.displayName.trim();
-      final candidate = (
-        session: session,
-        trackPath: trackPath,
-        title: displayName != null && displayName.isNotEmpty
-            ? displayName
-            : PathDisplay.fileName(trackPath, withoutExtension: true),
-        workTitle: track?.groupTitle,
-        lastPlayedAt: entry.lastPlayedAt,
-      );
-      if (id == _selectedId) current = candidate;
-      if (available == null) continue;
-      ready.add(candidate);
-      final playedAt = candidate.lastPlayedAt;
-      final previous = mostRecent?.lastPlayedAt;
-      if (mostRecent == null ||
-          (playedAt != null &&
-              (previous == null || playedAt.isAfter(previous)))) {
-        mostRecent = candidate;
-      }
+      final title = displayName != null && displayName.isNotEmpty
+          ? displayName
+          : PathDisplay.fileName(trackPath, withoutExtension: true);
+      sources.add((
+        target: (
+          session: session,
+          trackPath: trackPath,
+          source: null,
+          ready: available == true,
+        ),
+        title: title.isEmpty ? trackPath : title,
+        workTitle: track?.groupTitle.trim(),
+      ));
     }
 
     if (hasEnabledSessions) {
@@ -177,12 +152,12 @@ class GlobalSubtitleOverlayNotifier
       }
     }
 
-    final selected = current ?? mostRecent;
-    _selectedId = selected?.session.id;
-    final sources = [
-      ...ready,
-      if (current != null && !ready.contains(current)) current,
-    ];
+    if (playingCount < 2) {
+      return (
+        hasEnabledSessions: hasEnabledSessions,
+        targets: List.unmodifiable(sources.map((source) => source.target)),
+      );
+    }
     final titleCounts = <String, int>{};
     for (final source in sources) {
       titleCounts.update(source.title, (count) => count + 1, ifAbsent: () => 1);
@@ -190,7 +165,7 @@ class GlobalSubtitleOverlayNotifier
     final names = <String, String>{};
     final nameCounts = <String, int>{};
     for (final source in sources) {
-      final workTitle = source.workTitle?.trim();
+      final workTitle = source.workTitle;
       final name =
           titleCounts[source.title]! > 1 &&
               workTitle != null &&
@@ -199,8 +174,8 @@ class GlobalSubtitleOverlayNotifier
           ? '${source.title} · $workTitle'
           : source.title;
       final label = name.replaceAll(_sourceWhitespace, ' ').trim();
-      final visibleLabel = label.isEmpty ? source.trackPath : label;
-      names[source.session.id] = visibleLabel;
+      final visibleLabel = label.isEmpty ? source.target.trackPath : label;
+      names[source.target.session.id] = visibleLabel;
       nameCounts.update(visibleLabel, (count) => count + 1, ifAbsent: () => 1);
     }
     final ordinals = <String, int>{};
@@ -214,18 +189,17 @@ class GlobalSubtitleOverlayNotifier
       return '$name ($ordinal)';
     });
     return (
-      hasEnabledSessions: hasEnabledSessions,
-      selected: selected == null
-          ? null
-          : (session: selected.session, trackPath: selected.trackPath),
-      names: Map.unmodifiable(names),
+      hasEnabledSessions: true,
+      targets: List.unmodifiable([
+        for (final source in sources)
+          (
+            session: source.target.session,
+            trackPath: source.target.trackPath,
+            source: names[source.target.session.id],
+            ready: source.target.ready,
+          ),
+      ]),
     );
-  }
-
-  void selectSource(String sessionId) {
-    if (_selectedId == sessionId || !state.names.containsKey(sessionId)) return;
-    _selectedId = sessionId;
-    ref.invalidateSelf();
   }
 
   @override
@@ -233,7 +207,6 @@ class GlobalSubtitleOverlayNotifier
     GlobalSubtitleOverlayState previous,
     GlobalSubtitleOverlayState next,
   ) =>
-      previous.selected != next.selected ||
       previous.hasEnabledSessions != next.hasEnabledSessions ||
-      !mapEquals(previous.names, next.names);
+      !listEquals(previous.targets, next.targets);
 }

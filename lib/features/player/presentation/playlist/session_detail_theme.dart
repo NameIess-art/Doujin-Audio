@@ -321,6 +321,18 @@ class SessionDetailTheme extends StatefulWidget {
 
   @override
   State<SessionDetailTheme> createState() => _SessionDetailThemeState();
+
+  static Animation<Color?>? surfaceOf(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<_DetailSurface>()?.color;
+}
+
+class _DetailSurface extends InheritedWidget {
+  const _DetailSurface({required this.color, required super.child});
+
+  final Animation<Color?> color;
+
+  @override
+  bool updateShouldNotify(_DetailSurface oldWidget) => color != oldWidget.color;
 }
 
 class _SessionDetailThemeState extends State<SessionDetailTheme>
@@ -329,6 +341,7 @@ class _SessionDetailThemeState extends State<SessionDetailTheme>
   (Brightness, double)? _appearance;
   (ThemeData, ColorScheme?, int?)? _themeInputs;
   _SessionDetailThemeTween? _themeTween;
+  Animation<Color?>? _surface;
   (_SessionDetailThemeTween, double, ThemeData)? _displayedTheme;
   late final AnimationController _themeController;
   late final CurvedAnimation _themeProgress;
@@ -550,6 +563,12 @@ class _SessionDetailThemeState extends State<SessionDetailTheme>
           ? createPlaybackQueueSessionDetailTheme(base, Color(queueColor))
           : base;
       final current = _themeTween == null ? target : _currentTheme();
+      // Keep the large background continuous even when the control palette
+      // advances in steps or a second cover arrives during the fade.
+      _surface = ColorTween(
+        begin: _surface?.value ?? current.colorScheme.surface,
+        end: target.colorScheme.surface,
+      ).animate(_themeProgress);
       _themeTween = _SessionDetailThemeTween(
         base: base,
         begin: current,
@@ -564,10 +583,13 @@ class _SessionDetailThemeState extends State<SessionDetailTheme>
     } else if (snap && !_themeController.isCompleted) {
       _themeController.value = 1;
     }
-    return AnimatedBuilder(
-      animation: _themeProgress,
-      builder: (context, child) => Theme(data: _currentTheme(), child: child!),
-      child: widget.child,
+    return _DetailSurface(
+      color: _surface!,
+      child: AnimatedBuilder(
+        animation: _themeProgress,
+        builder: (context, child) => Theme(data: _currentTheme(), child: child!),
+        child: widget.child,
+      ),
     );
   }
 }

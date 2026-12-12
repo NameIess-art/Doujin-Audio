@@ -144,6 +144,14 @@ internal class CoverArtworkOperations(
         return ReadableLocalDirectory(dir, entries)
     }
 
+    fun cacheWorkImage(folder: String, source: String): String? {
+        val root = storage.resolveDocumentFileForFolderPath(folder)
+            ?: throw IOException("Image directory is unavailable")
+        val candidate = documentImages(root, recursive = true, strict = true)
+            .firstOrNull { it.uri.toString() == source } ?: return null
+        return cacheCandidate(candidate)
+    }
+
     private fun cacheCandidate(candidate: DocumentCandidate): String? =
         cacheUri(
             candidate.uri,
@@ -319,6 +327,29 @@ internal class CoverArtworkOperations(
             if (strict) throw error
             return emptyList()
         }
+        return rememberImages(cacheKey, found)
+    }
+
+    fun rememberWorkImages(root: Uri, images: List<DocumentCandidate>) {
+        // Only publish after the complete SAF traversal succeeds.
+        val key = SafFolderCacheKey(root.toString(), recursive = true, stopAtRootTopPriority = false)
+        val sorted = rememberImages(key, images)
+        val direct = sorted.filter { '/' !in it.path }
+        val preferred = direct.filter { priority(it.name) < preferredNames.size }
+        synchronized(safFolderCache) {
+            safFolderCache[key.copy(recursive = false)] = SafFolderCacheEntry(
+                direct, clockMs() + SAF_FOLDER_CACHE_TTL_MS
+            )
+            safFolderCache[key.copy(stopAtRootTopPriority = true)] = SafFolderCacheEntry(
+                preferred.ifEmpty { sorted }, clockMs() + SAF_FOLDER_CACHE_TTL_MS
+            )
+        }
+    }
+
+    private fun rememberImages(
+        cacheKey: SafFolderCacheKey,
+        found: List<DocumentCandidate>
+    ): List<DocumentCandidate> {
         val sorted = found.sortedWith(compareBy<DocumentCandidate>({ priority(it.name) }, { it.path.lowercase(Locale.US) }))
         val expiresAtMs = clockMs() + SAF_FOLDER_CACHE_TTL_MS
         synchronized(safFolderCache) {
@@ -353,7 +384,7 @@ internal class CoverArtworkOperations(
         }
     }
 
-    private fun isImage(name: String, mime: String?): Boolean =
+    fun isImage(name: String, mime: String?): Boolean =
         mime?.lowercase(Locale.US)?.startsWith("image/") == true ||
             name.substringAfterLast('.', "").lowercase(Locale.US) in imageExtensions
 
@@ -373,7 +404,7 @@ internal class CoverArtworkOperations(
         if (!it.exists()) it.mkdirs()
     }
 
-    private data class DocumentCandidate(
+    data class DocumentCandidate(
         val uri: Uri,
         val rawName: String,
         val path: String,

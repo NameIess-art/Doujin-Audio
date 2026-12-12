@@ -361,6 +361,11 @@ Future<List<LibraryWorkIndexRecord>> _hydrateWorkIndexRows(
       final args = <Object?>[entry.key, ...chunk];
       final aggRows = await db.rawQuery('''
         SELECT e.target_match_key,
+          (SELECT first.source_path FROM library_work_entries first
+           WHERE first.target_type = e.target_type
+             AND first.target_match_key = e.target_match_key
+             AND first.kind IN ('audio','video')
+           ORDER BY first.sort_order, first.relative_path LIMIT 1) AS first_path,
           MIN(s.scanned_at_ms) AS added_at_ms,
           MAX(p.last_played_at_ms) AS last_played_at_ms
         FROM library_work_entries e
@@ -368,31 +373,13 @@ Future<List<LibraryWorkIndexRecord>> _hydrateWorkIndexRows(
         LEFT JOIN track_playback_state p ON p.path = e.source_path
         WHERE e.target_type = ? AND e.target_match_key IN ($placeholders)
           AND e.kind IN ('audio','video')
-        GROUP BY e.target_match_key
+        GROUP BY e.target_type, e.target_match_key
       ''', args);
       for (final row in aggRows) {
         final key = '${entry.key}\x1f${row['target_match_key']}';
         addedAtByTarget[key] = row['added_at_ms'] as int?;
         lastPlayedByTarget[key] = row['last_played_at_ms'] as int?;
-      }
-      final firstRows = await db.rawQuery('''
-        SELECT target_match_key, source_path FROM (
-          SELECT target_match_key, source_path,
-            ROW_NUMBER() OVER (
-              PARTITION BY target_match_key
-              ORDER BY sort_order, relative_path
-            ) AS rn
-          FROM library_work_entries
-          WHERE target_type = ? AND target_match_key IN ($placeholders)
-            AND kind IN ('audio','video')
-        ) WHERE rn = 1
-      ''', args);
-      for (final row in firstRows) {
-        final sourcePath = row['source_path'] as String?;
-        if (sourcePath != null) {
-          firstPathByTarget['${entry.key}\x1f${row['target_match_key']}'] =
-              sourcePath;
-        }
+        firstPathByTarget[key] = row['first_path']! as String;
       }
     }
   }

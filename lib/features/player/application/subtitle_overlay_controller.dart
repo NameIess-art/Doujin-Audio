@@ -1,7 +1,8 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
+
 import '../../../core/platform/subtitle_overlay_platform_service.dart';
-import '../../../core/logging/app_log_service.dart';
 import 'playback_session.dart';
 import 'playback_subtitle_service.dart';
 
@@ -21,6 +22,13 @@ typedef SubtitleOverlayRuntimeStyle = ({
   double? borderDepth,
 });
 
+typedef SubtitleOverlayTarget = ({
+  PlaybackSession session,
+  String trackPath,
+  String? source,
+  bool ready,
+});
+
 final class SubtitleOverlayController {
   SubtitleOverlayController({
     SubtitleOverlayPlatformService? platform,
@@ -38,16 +46,14 @@ final class SubtitleOverlayController {
   bool _runtimeSyncing = false;
   bool _runtimeSyncPending = false;
   int _runtimeGeneration = 0;
-  StreamSubscription<Duration>? _runtimePositionSubscription;
-  PlaybackSession? _observedRuntimeSession;
+  final _positionSubscriptions =
+      <PlaybackSession, StreamSubscription<Duration>>{};
+  final _cues = <PlaybackSession, ({String trackPath, String text})>{};
   PlaybackSubtitleService? _observedRuntimeSubtitles;
-  String? _runtimeSessionId;
-  String? _runtimeTrackPath;
-  ({String text, String? source})? _lastRuntimeFrame;
+  List<SubtitleOverlayEntry>? _lastRuntimeFrame;
   SubtitleOverlayRuntimeStyle? _appliedRuntimeStyle;
   bool Function()? _isRuntimeEnabled;
-  PlaybackSession? Function()? _runtimeSession;
-  String? Function()? _runtimeSource;
+  List<SubtitleOverlayTarget> Function()? _runtimeTargets;
   PlaybackSubtitleService Function()? _runtimeSubtitles;
   SubtitleOverlayRuntimeStyle Function()? _runtimeStyle;
   bool get _runtimeEnabled => !_disposed && _isRuntimeEnabled?.call() == true;
@@ -56,20 +62,17 @@ final class SubtitleOverlayController {
       _runtimeRunning ||
       _runtimeSyncing ||
       _stopTimer != null ||
-      _runtimePositionSubscription != null ||
-      _observedRuntimeSession != null ||
+      _positionSubscriptions.isNotEmpty ||
       _observedRuntimeSubtitles != null;
 
   void attachRuntime({
     required bool Function() enabled,
-    required PlaybackSession? Function() session,
-    String? Function()? source,
+    required List<SubtitleOverlayTarget> Function() targets,
     required PlaybackSubtitleService Function() subtitles,
     required SubtitleOverlayRuntimeStyle Function() style,
   }) {
     _isRuntimeEnabled = enabled;
-    _runtimeSession = session;
-    _runtimeSource = source;
+    _runtimeTargets = targets;
     _runtimeSubtitles = subtitles;
     _runtimeStyle = style;
   }
@@ -77,8 +80,7 @@ final class SubtitleOverlayController {
   Future<void> detachRuntime() {
     final stopped = stopRuntime(immediate: true);
     _isRuntimeEnabled = null;
-    _runtimeSession = null;
-    _runtimeSource = null;
+    _runtimeTargets = null;
     _runtimeSubtitles = null;
     _runtimeStyle = null;
     return stopped;
@@ -91,15 +93,11 @@ final class SubtitleOverlayController {
 
   bool _isRuntimeRequestCurrent(
     int generation,
-    String sessionId,
-    String trackPath,
-  ) {
-    if (!_runtimeEnabled || generation != _runtimeGeneration) {
-      return false;
-    }
-    final session = _runtimeSession?.call();
-    return session?.id == sessionId && session?.currentTrackPath == trackPath;
-  }
+    List<SubtitleOverlayTarget> targets,
+  ) =>
+      _runtimeEnabled &&
+      generation == _runtimeGeneration &&
+      listEquals(_runtimeTargets?.call(), targets);
 
   Future<void> _syncRuntime() async {
     if (_runtimeSyncing) {
@@ -109,30 +107,19 @@ final class SubtitleOverlayController {
     final generation = _runtimeGeneration;
     _runtimeSyncing = true;
     try {
-      if (!_runtimeEnabled) {
-        if (_runtimeRunning ||
-            _runtimePositionSubscription != null ||
-            _observedRuntimeSession != null ||
-            _observedRuntimeSubtitles != null) {
+      final targets = _runtimeEnabled
+          ? _runtimeTargets!()
+          : const <SubtitleOverlayTarget>[];
+      if (targets.isEmpty ||
+          (!_runtimeRunning && !targets.any((target) => target.ready))) {
+        if (_runtimeRunning || _positionSubscriptions.isNotEmpty) {
           await stopRuntime(immediate: true);
         }
         return;
       }
-      final session = _runtimeSession?.call();
-      if (session == null) {
-        if (_runtimeRunning ||
-            _runtimePositionSubscription != null ||
-            _observedRuntimeSession != null ||
-            _observedRuntimeSubtitles != null) {
-          await stopRuntime(immediate: true);
-        }
-        return;
-      }
-      final sessionId = session.id;
-      final trackPath = session.currentTrackPath;
       if (!_runtimeRunning) {
         final canDraw = await canDrawOverlays();
-        if (!_isRuntimeRequestCurrent(generation, sessionId, trackPath)) {
+        if (!_isRuntimeRequestCurrent(generation, targets)) {
           if (!_runtimeEnabled) await stopRuntime(immediate: true);
           return;
         }
@@ -143,14 +130,13 @@ final class SubtitleOverlayController {
         // Apply style before showing the overlay so startup never flashes the
         // platform default style.
         await _applyRuntimeStyle();
-        if (!_isRuntimeRequestCurrent(generation, sessionId, trackPath)) {
+        if (!_isRuntimeRequestCurrent(generation, targets)) {
           _appliedRuntimeStyle = null;
           if (!_runtimeEnabled) await stopRuntime(immediate: true);
           return;
         }
         final started = await startOverlay();
-        if (!started ||
-            !_isRuntimeRequestCurrent(generation, sessionId, trackPath)) {
+        if (!started || !_isRuntimeRequestCurrent(generation, targets)) {
           _appliedRuntimeStyle = null;
           if (started) await stopOverlay(immediate: true);
           if (!_runtimeEnabled) await stopRuntime(immediate: true);
@@ -159,13 +145,13 @@ final class SubtitleOverlayController {
         _runtimeRunning = true;
       } else {
         await _applyRuntimeStyle();
-        if (!_isRuntimeRequestCurrent(generation, sessionId, trackPath)) {
+        if (!_isRuntimeRequestCurrent(generation, targets)) {
           if (!_runtimeEnabled) await stopRuntime(immediate: true);
           return;
         }
       }
-      _bindRuntimeSession(session);
-      _updateRuntimeSession(session);
+      _bindRuntimeTargets(targets);
+      _updateRuntime();
     } finally {
       _runtimeSyncing = false;
       if (_runtimeSyncPending) {
@@ -178,22 +164,27 @@ final class SubtitleOverlayController {
   Future<void> stopRuntime({bool immediate = false}) async {
     _runtimeGeneration++;
     _runtimeSyncPending = false;
-    final subscription = _runtimePositionSubscription;
-    _runtimePositionSubscription = null;
-    _observedRuntimeSession = null;
-    _observedRuntimeSubtitles?.removeListener(_updateRuntime);
-    _observedRuntimeSubtitles = null;
-    _runtimeSessionId = null;
-    _runtimeTrackPath = null;
+    final wasRunning = _runtimeRunning;
+    _runtimeRunning = false;
     _lastRuntimeFrame = null;
     _appliedRuntimeStyle = null;
-    await subscription?.cancel();
-    if (!_runtimeRunning && !immediate) return;
-    _runtimeRunning = false;
-    if (!immediate) {
-      await updateSubtitle('');
+    final unbound = _unbindRuntime();
+    if (wasRunning || immediate) {
+      if (!immediate) await _platform.updateSubtitle(const []);
+      await stopOverlay(immediate: immediate);
     }
-    await stopOverlay(immediate: immediate);
+    await unbound;
+  }
+
+  Future<void> _unbindRuntime() async {
+    _observedRuntimeSubtitles?.removeListener(_updateRuntime);
+    _observedRuntimeSubtitles = null;
+    final subscriptions = _positionSubscriptions.values.toList();
+    _positionSubscriptions.clear();
+    _cues.clear();
+    await Future.wait(
+      subscriptions.map((subscription) => subscription.cancel()),
+    );
   }
 
   Future<void> _applyRuntimeStyle() {
@@ -219,94 +210,92 @@ final class SubtitleOverlayController {
     );
   }
 
-  void _bindRuntimeSession(PlaybackSession session) {
-    if (!identical(_observedRuntimeSession, session)) {
-      unawaited(_runtimePositionSubscription?.cancel());
-      _observedRuntimeSession = session;
-      _runtimePositionSubscription = session.positionStream.listen((position) {
-        if (_runtimeEnabled &&
-            _runtimeRunning &&
-            identical(_observedRuntimeSession, session) &&
-            identical(_runtimeSession?.call(), session)) {
-          _updateRuntimeSession(session, position: position);
-        }
-      });
+  void _bindRuntimeTargets(List<SubtitleOverlayTarget> targets) {
+    final sessions = targets.map((target) => target.session).toSet();
+    for (final session in _positionSubscriptions.keys.toList()) {
+      if (sessions.contains(session)) continue;
+      unawaited(_positionSubscriptions.remove(session)?.cancel());
+      _cues.remove(session);
     }
+
     final subtitles = _runtimeSubtitles!();
     if (!identical(_observedRuntimeSubtitles, subtitles)) {
       _observedRuntimeSubtitles?.removeListener(_updateRuntime);
       _observedRuntimeSubtitles = subtitles;
       subtitles.addListener(_updateRuntime);
     }
+
+    for (final target in targets) {
+      final session = target.session;
+      _positionSubscriptions.putIfAbsent(
+        session,
+        () => session.positionStream.listen((position) {
+          if (!_runtimeEnabled ||
+              !_runtimeRunning ||
+              !_positionSubscriptions.containsKey(session)) {
+            return;
+          }
+          final current = _runtimeTargets!();
+          for (final target in current) {
+            if (target.session != session ||
+                target.trackPath != session.currentTrackPath) {
+              continue;
+            }
+            final cue = (
+              trackPath: target.trackPath,
+              text: _readCue(target, position),
+            );
+            if (_cues[session] != cue) {
+              _cues[session] = cue;
+              _sendFrame(current);
+            }
+            return;
+          }
+        }),
+      );
+    }
   }
 
   void _updateRuntime() {
-    if (!_runtimeEnabled) {
-      unawaited(stopRuntime(immediate: true));
-      return;
+    if (!_runtimeEnabled || !_runtimeRunning) return;
+    final targets = _runtimeTargets!();
+    for (final target in targets) {
+      _cues[target.session] = (
+        trackPath: target.trackPath,
+        text: _readCue(target, target.session.position),
+      );
     }
-    final session = _runtimeSession?.call();
-    if (session == null) {
-      unawaited(stopRuntime(immediate: true));
-      return;
-    }
-    if (!identical(_observedRuntimeSession, session) ||
-        _runtimeTrackPath != session.currentTrackPath) {
-      requestRuntimeSync();
-      return;
-    }
-    _updateRuntimeSession(session, loadIfMissing: false);
+    _sendFrame(targets);
   }
 
-  void _updateRuntimeSession(
-    PlaybackSession session, {
-    Duration? position,
-    bool loadIfMissing = true,
-  }) {
-    final subtitles = _runtimeSubtitles!();
-    if (_runtimeSessionId != session.id) {
-      _runtimeSessionId = session.id;
-      _lastRuntimeFrame = null;
-    }
-    final trackChanged = _runtimeTrackPath != session.currentTrackPath;
-    if (trackChanged) {
-      final trackPath = session.currentTrackPath;
-      _runtimeTrackPath = trackPath;
-      _lastRuntimeFrame = null;
-    }
-    final trackPath = session.currentTrackPath;
-    final (:text, :loading) = subtitles.readPlaybackSubtitle(
-      trackPath,
-      position ?? session.position,
-      loadIfMissing: loadIfMissing,
-      loadOnTrackChange: trackChanged,
-    );
-    if (loading != null) {
-      unawaited(() async {
-        try {
-          await loading;
-          if (_runtimeEnabled &&
-              _runtimeRunning &&
-              identical(_observedRuntimeSession, session) &&
-              identical(_runtimeSession?.call(), session) &&
-              _runtimeTrackPath == trackPath) {
-            _updateRuntimeSession(session, loadIfMissing: false);
-          }
-        } catch (error, stackTrace) {
-          AppLogService.warning(
-            'global_subtitle_load_failed',
-            error: error,
-            stackTrace: stackTrace,
-          );
-        }
-      }());
-    }
+  String _readCue(SubtitleOverlayTarget target, Duration position) =>
+      target.ready && target.trackPath == target.session.currentTrackPath
+      ? _observedRuntimeSubtitles!
+                .readPlaybackSubtitle(
+                  target.trackPath,
+                  position,
+                  loadIfMissing: false,
+                )
+                .text ??
+            ''
+      : '';
 
-    final frame = (text: text ?? '', source: _runtimeSource?.call());
-    if (_lastRuntimeFrame != frame) {
-      _lastRuntimeFrame = frame;
-      unawaited(updateSubtitle(frame.text, source: frame.source));
+  void _sendFrame(List<SubtitleOverlayTarget> targets) {
+    final frame = <SubtitleOverlayEntry>[];
+    for (final target in targets) {
+      final cue = _cues[target.session];
+      final text =
+          target.ready &&
+              cue != null &&
+              cue.trackPath == target.trackPath &&
+              target.trackPath == target.session.currentTrackPath
+          ? cue.text
+          : '';
+      frame.add((source: target.source, text: text));
     }
+    if (listEquals(frame, _lastRuntimeFrame)) return;
+    _lastRuntimeFrame = frame;
+    unawaited(_platform.updateSubtitle(frame));
   }
 
   Future<bool> canDrawOverlays() => _platform.canDrawOverlays();
@@ -348,9 +337,6 @@ final class SubtitleOverlayController {
     await _platform.stopOverlay();
   }
 
-  Future<void> updateSubtitle(String text, {String? source}) =>
-      _platform.updateSubtitle(text, source: source);
-
   Future<void> updateStyle({
     double? fontSize,
     String? backgroundColor,
@@ -373,21 +359,16 @@ final class SubtitleOverlayController {
   Future<void> dispose() async {
     if (_disposed) return;
     _runtimeGeneration++;
-    final subscription = _runtimePositionSubscription;
-    _runtimePositionSubscription = null;
-    _observedRuntimeSession = null;
-    _observedRuntimeSubtitles?.removeListener(_updateRuntime);
-    _observedRuntimeSubtitles = null;
+    final unbound = _unbindRuntime();
     _isRuntimeEnabled = null;
-    _runtimeSession = null;
-    _runtimeSource = null;
+    _runtimeTargets = null;
     _runtimeSubtitles = null;
     _runtimeStyle = null;
     _disposed = true;
     _commandGeneration++;
     _stopTimer?.cancel();
     _stopTimer = null;
-    await subscription?.cancel();
     await _platform.stopOverlay();
+    await unbound;
   }
 }

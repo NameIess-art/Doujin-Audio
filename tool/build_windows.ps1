@@ -161,6 +161,16 @@ try {
         'doujin_audio.exe',
         'flutter_windows.dll',
         'data/app.so',
+        'data/icudtl.dat',
+        'data/flutter_assets/AssetManifest.bin',
+        'pdfium.dll',
+        'pdfx_plugin.dll',
+        'flutter_secure_storage_windows_plugin.dll',
+        'media_kit_libs_windows_video_plugin.dll',
+        'media_kit_video_plugin.dll',
+        'permission_handler_windows_plugin.dll',
+        'url_launcher_windows_plugin.dll',
+        'dartjni.dll',
         'crispasr.dll',
         'ggml.dll',
         'ggml-base.dll',
@@ -176,8 +186,27 @@ try {
         'tools/ffmpeg.exe',
         'tools/ffprobe.exe'
     )
+    # The runner is built directly in Release and may be absent from CMake's
+    # install manifest. Never sweep the incremental build directory for DLLs.
+    $releasePrefix = [IO.Path]::GetFullPath($release) + '\'
+    $runtimeFiles = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+    $null = $runtimeFiles.Add('doujin_audio.exe')
+    foreach ($entry in Get-Content -LiteralPath (Join-Path $windowsBuildRoot 'install_manifest.txt') -Encoding UTF8) {
+        $source = [IO.Path]::GetFullPath($entry)
+        if (!$source.StartsWith($releasePrefix, [StringComparison]::OrdinalIgnoreCase)) {
+            throw "Expected a Release install manifest. Rebuild Windows Release before packaging: $entry"
+        }
+        $relative = $source.Substring($releasePrefix.Length)
+        if ($relative -match '^(tdjson|ffmpeg_kit_flutter_.*_plugin|libffmpegkit)\.dll$') {
+            throw "Obsolete Windows dependency in install manifest: $relative"
+        }
+        $null = $runtimeFiles.Add($relative)
+    }
     foreach ($required in $requiredFiles) {
-        if (!(Test-Path -LiteralPath (Join-Path $release $required))) { throw "Missing Release file: $required" }
+        if (!$runtimeFiles.Contains($required.Replace('/', '\'))) { throw "Missing Release manifest entry: $required" }
+    }
+    foreach ($relative in $runtimeFiles) {
+        if (!(Test-Path -LiteralPath (Join-Path $release $relative) -PathType Leaf)) { throw "Missing Release file: $relative" }
     }
     $mpvVerifyDir = Join-Path $dependencyRoot "mpv-verify-$($manifest.mpv.version)"
     if (Test-Path -LiteralPath $mpvVerifyDir) { Remove-Item -LiteralPath $mpvVerifyDir -Recurse -Force }
@@ -207,7 +236,11 @@ try {
         } | Remove-Item -Force
     }
     $null = New-Item -ItemType Directory -Path $appRoot -Force
-    Copy-Item -Path (Join-Path $release '*') -Destination $appRoot -Recurse -Force
+    foreach ($relative in $runtimeFiles) {
+        $destination = Join-Path $appRoot $relative
+        $null = New-Item -ItemType Directory -Path (Split-Path -Parent $destination) -Force
+        Copy-Item -LiteralPath (Join-Path $release $relative) -Destination $destination
+    }
     $toolRoot = Join-Path $appRoot 'tools'
     $null = New-Item -ItemType Directory -Path $toolRoot -Force
     foreach ($exe in @('ffmpeg.exe','ffprobe.exe')) {

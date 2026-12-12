@@ -17,6 +17,7 @@ import com.doujin.audio.player.common.nativePlaybackRequestHeadersForHost
 import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
 import com.google.common.util.concurrent.SettableFuture
+import okhttp3.Call
 import okhttp3.Request
 import java.io.ByteArrayOutputStream
 import java.io.File
@@ -38,7 +39,10 @@ internal class NativeNotificationArtworkLoader(
     private val decodeBytesOverride: ((ByteArray) -> Bitmap?)? = null
 ) : BitmapLoader {
     private val ownedExecutor: ExecutorService? = if (executor == null) {
-        Executors.newSingleThreadExecutor { runnable ->
+        // Keep a slow remote artwork request from serializing the current track's
+        // local artwork request. The cache and in-flight map still deduplicate
+        // identical URIs, while the small fixed pool bounds background work.
+        Executors.newFixedThreadPool(2) { runnable ->
             Thread(runnable, "doujin-notif-artwork").apply { isDaemon = true }
         }
     } else null
@@ -47,7 +51,13 @@ internal class NativeNotificationArtworkLoader(
 
     private val lock = Any()
     private val cache = LruCache<String, Bitmap>(MAX_CACHED_BITMAPS)
-    private val inFlight = mutableMapOf<String, SettableFuture<Bitmap>>()
+    private class ArtworkRequest(var shared: Boolean) {
+        val future = SettableFuture.create<Bitmap>()
+        var call: Call? = null
+    }
+
+    private val inFlight = mutableMapOf<String, ArtworkRequest>()
+    private var notificationKey: String? = null
     private val failedUntilElapsedMs = LinkedHashMap<String, Long>()
     @Volatile
     private var closed = false
@@ -60,17 +70,19 @@ internal class NativeNotificationArtworkLoader(
     }
 
     fun requestIfNeeded(artUri: String?) {
-        val key = artUri?.trim()?.takeIf(String::isNotEmpty) ?: return
-        if (closed) return
-        val now = elapsedRealtimeMs()
-        synchronized(lock) {
-            if (cache.get(key)?.takeUnless(Bitmap::isRecycled) != null) return
-            if (inFlight.containsKey(key)) return
-            val cooldownUntil = failedUntilElapsedMs[key]
-            if (cooldownUntil != null && now < cooldownUntil) return
+        val key = artUri?.trim()?.takeIf(String::isNotEmpty)
+        val obsolete = synchronized(lock) {
+            if (closed) return
+            val previous = notificationKey
+            notificationKey = key
+            // Media3 may have joined the same request and still needs its future.
+            if (previous != null && previous != key && inFlight[previous]?.shared == false) {
+                inFlight.remove(previous)
+            } else null
         }
-        val uri = runCatching { Uri.parse(key) }.getOrNull() ?: return
-        loadBitmap(uri)
+        obsolete?.call?.cancel()
+        obsolete?.future?.cancel(false)
+        if (key != null) loadBitmap(Uri.parse(key), shared = false)
     }
 
     fun invalidate(artUri: String?) {
@@ -82,7 +94,7 @@ internal class NativeNotificationArtworkLoader(
     }
 
     fun shutdown() {
-        val pending: List<SettableFuture<Bitmap>>
+        val pending: List<ArtworkRequest>
         synchronized(lock) {
             if (closed) return
             closed = true
@@ -91,7 +103,10 @@ internal class NativeNotificationArtworkLoader(
             failedUntilElapsedMs.clear()
             cache.evictAll()
         }
-        pending.forEach { it.cancel(false) }
+        pending.forEach {
+            it.call?.cancel()
+            it.future.cancel(false)
+        }
         ownedExecutor?.shutdownNow()
     }
 
@@ -124,12 +139,14 @@ internal class NativeNotificationArtworkLoader(
         return future
     }
 
-    override fun loadBitmap(uri: Uri): ListenableFuture<Bitmap> {
+    override fun loadBitmap(uri: Uri): ListenableFuture<Bitmap> = loadBitmap(uri, shared = true)
+
+    private fun loadBitmap(uri: Uri, shared: Boolean): ListenableFuture<Bitmap> {
         val key = uri.toString().trim()
         if (key.isEmpty()) {
             return Futures.immediateFailedFuture(IOException("Artwork URI is empty."))
         }
-        val future: SettableFuture<Bitmap>
+        val request: ArtworkRequest
         synchronized(lock) {
             if (closed) {
                 return Futures.immediateFailedFuture(IOException("Artwork loader is closed."))
@@ -138,22 +155,28 @@ internal class NativeNotificationArtworkLoader(
                 return Futures.immediateFuture(cached)
             }
             inFlight[key]?.let { existing ->
-                return existing
+                if (shared) existing.shared = true
+                return existing.future
             }
-            future = SettableFuture.create<Bitmap>()
-            inFlight[key] = future
+            if (!shared && (notificationKey != key ||
+                    (failedUntilElapsedMs[key] ?: 0L) > elapsedRealtimeMs())) {
+                return Futures.immediateCancelledFuture()
+            }
+            request = ArtworkRequest(shared)
+            inFlight[key] = request
         }
+        val future = request.future
         try {
             workerExecutor.execute {
+                if (synchronized(lock) { inFlight[key] !== request }) return@execute
                 val bitmap = runCatching {
-                    if (closed) null else loadBitmapBlocking(uri)
+                    loadBitmapBlocking(uri, request)
                 }.getOrNull()?.takeUnless(Bitmap::isRecycled)
 
                 val shouldNotify: Boolean
                 synchronized(lock) {
-                    if (inFlight[key] === future) {
-                        inFlight.remove(key)
-                    }
+                    if (inFlight[key] !== request) return@execute
+                    inFlight.remove(key)
                     if (bitmap != null && !closed) {
                         cache.put(key, bitmap)
                         failedUntilElapsedMs.remove(key)
@@ -178,7 +201,7 @@ internal class NativeNotificationArtworkLoader(
             }
         } catch (error: RuntimeException) {
             synchronized(lock) {
-                if (inFlight[key] === future) {
+                if (inFlight[key] === request) {
                     inFlight.remove(key)
                 }
             }
@@ -196,12 +219,12 @@ internal class NativeNotificationArtworkLoader(
         }
     }
 
-    private fun loadBitmapBlocking(uri: Uri): Bitmap? {
+    private fun loadBitmapBlocking(uri: Uri, request: ArtworkRequest): Bitmap? {
         loadFromUriOverride?.let { return it(uri) }
         return when (uri.scheme?.lowercase()) {
             "file" -> loadFileBitmap(uri)
             "content" -> loadContentBitmap(uri)
-            "http", "https" -> loadRemoteBitmap(uri)
+            "http", "https" -> loadRemoteBitmap(uri, request)
             null, "" -> loadFilePathBitmap(uri.toString())
             else -> null
         }
@@ -249,13 +272,18 @@ internal class NativeNotificationArtworkLoader(
         return scaleDownBitmapIfNeeded(decoded, MAX_ARTWORK_DIMENSION_PX)
     }
 
-    private fun loadRemoteBitmap(uri: Uri): Bitmap? {
+    private fun loadRemoteBitmap(uri: Uri, request: ArtworkRequest): Bitmap? {
         val requestBuilder = Request.Builder().url(uri.toString())
         nativePlaybackRequestHeadersForHost(uri.host).forEach { (name, value) ->
             requestBuilder.header(name, value)
         }
         val client = NetworkRouteRuntime.get(context)
-        client.newCall(requestBuilder.build()).execute().use { response ->
+        val call = client.newCall(requestBuilder.build())
+        synchronized(lock) {
+            if (inFlight[uri.toString().trim()] !== request) return null
+            request.call = call
+        }
+        call.execute().use { response ->
             if (!response.isSuccessful) return null
             val body = response.body ?: return null
             val contentLength = body.contentLength()

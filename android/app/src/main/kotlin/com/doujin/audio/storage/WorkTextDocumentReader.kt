@@ -33,9 +33,9 @@ internal class WorkTextDocumentReader(
 ) {
     private val contentResolver get() = context.contentResolver
 
-    private fun isSupportedWorkDocName(name: String): Boolean {
-        val ext = name.substringAfterLast('.', "").lowercase(Locale.US)
-        return ext in supportedWorkDocExtensions
+    companion object {
+        fun isSupportedWorkDocName(name: String): Boolean =
+            name.substringAfterLast('.', "").lowercase(Locale.US) in supportedWorkDocExtensions
     }
 
     fun discoverWorkTexts(folderPath: String): List<Map<String, String>> {

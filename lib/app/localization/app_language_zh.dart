@@ -885,8 +885,6 @@ const Map<String, String> appLanguageZh = {
   'subtitle_offset_current': '当前校准: {offset}',
   'no_subtitle_for_track': '未检测到字幕',
   'subtitle_global_display': '字幕悬浮窗',
-  'subtitle_overlay_current_source': '当前显示 {name}',
-  'subtitle_overlay_switch_source': '切换到 {name}',
   'overlay_permission_title': '允许悬浮窗显示字幕',
   'overlay_permission_message':
       '开启字幕悬浮窗前，需要先允许本应用显示悬浮窗，这样切到后台或其他页面时字幕才能继续显示。现在前往系统设置开启吗？',

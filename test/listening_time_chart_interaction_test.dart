@@ -200,6 +200,9 @@ void main() {
       await tester.pump();
       final hovered = barColor();
       expect(appColorContrastRatio(hovered, idle), greaterThanOrEqualTo(2.5));
+      final activeHsl = HSLColor.fromColor(hovered);
+      expect(activeHsl.saturation, lessThanOrEqualTo(0.4));
+      expect(activeHsl.hue, closeTo(HSLColor.fromColor(idle).hue, 2));
       await mouse.down(bar.center);
       await tester.pump();
       expect(barColor(), hovered);

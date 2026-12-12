@@ -1089,8 +1089,10 @@ class _BarListeningChartState extends State<_BarListeningChart> {
   Widget build(BuildContext context) {
     final periods = widget.periods;
     final colors = widget.colors;
+    // Darkening a fully saturated pastel can turn it into a vivid warning red.
+    final accent = HSLColor.fromColor(colors.primary);
     final activeColor = appReadableAccentColor(
-      colors.primary,
+      accent.withSaturation(math.min(accent.saturation, 0.38)).toColor(),
       colors.primaryContainer,
       minContrast: 2.5,
     );

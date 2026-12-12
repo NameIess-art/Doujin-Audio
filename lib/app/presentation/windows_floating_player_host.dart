@@ -77,8 +77,9 @@ class WindowsFloatingPlayerHost extends StatelessWidget {
               close: () => _runFloatingWindowAction(
                 () => desktop.runWindowCommand(WindowsWindowCommand.close),
               ),
-              resizeForSubtitles: (expanded) => _runFloatingWindowAction(
-                () => desktop.setFloatingPlayerSubtitles(expanded),
+              dragging: desktop.floatingPlayerDragging,
+              resize: (height) => _runFloatingWindowAction(
+                () => desktop.setFloatingPlayerHeight(height),
               ),
             ),
         ],

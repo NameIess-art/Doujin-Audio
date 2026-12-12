@@ -32,13 +32,14 @@ using Result = flutter::MethodResult<Value>;
 void Success(Result& result, const Value& value = Value()) {
   result.Success(Value(Map{{Value("ok"),Value(true)},{Value("value"),value}}));
 }
+constexpr UINT kRelayoutPlayer = WM_APP + 51;
 constexpr UINT kTray = WM_APP + 42;
 constexpr UINT kAsyncIoReply = WM_APP + 46;
 constexpr UINT kDeferredInit = WM_APP + 48;
 constexpr UINT kDeferredMediaInit = WM_APP + 49;
 constexpr UINT kTrayRegistrationFailed = WM_APP + 50;
-constexpr int kFloatingExpandedHeight = 176;
-constexpr int kFloatingCollapsedHeight = 154;
+constexpr int kFloatingExpandedHeight = 148;
+constexpr int kFloatingCollapsedHeight = 56;
 constexpr DWORD kFramelessWindowStyle = WS_POPUP | WS_CLIPCHILDREN;
 const UINT kTaskbarCreated = RegisterWindowMessageW(L"TaskbarCreated");
 #ifdef _DEBUG
@@ -478,8 +479,13 @@ DesktopIntegration::DesktopIntegration(HWND window, flutter::BinaryMessenger* me
         SetFullscreen(RequiredBool(Arguments(call),"enabled")); result->Success();
       } else if (call.method_name() == "setFloatingPlayer") {
         SetFloatingPlayer(RequiredBool(Arguments(call), "enabled")); result->Success();
-      } else if (call.method_name() == "setFloatingPlayerSubtitles") {
-        SetFloatingPlayerSubtitles(RequiredBool(Arguments(call), "expanded")); result->Success();
+      } else if (call.method_name() == "setFloatingPlayerHeight") {
+        const auto value = Find(Arguments(call), "height");
+        const auto height = value ? std::get_if<int32_t>(value) : nullptr;
+        if (!height || *height < kFloatingCollapsedHeight || *height > kFloatingExpandedHeight)
+          throw std::invalid_argument("height");
+        if (floating_player_ && *height != floating_height_) ResizeFloatingPlayer(*height, false);
+        result->Success();
       } else if (call.method_name() == "windowCommand") {
         RunWindowCommand(RequiredText(Arguments(call), "command"));
         result->Success();
@@ -1139,35 +1145,39 @@ void DesktopIntegration::SetFullscreen(bool enabled) {
   UpdateHitTestMetrics();
 }
 
-void DesktopIntegration::ResizeFloatingPlayer(bool expanded, bool entering) {
+void DesktopIntegration::ResizeFloatingPlayer(int logical_height, bool entering) {
   RECT rect{};
   if (!GetWindowRect(window_, &rect)) winrt::throw_last_error();
-  const auto dpi = SafeWindowDpi(window_);
-  const int height = MulDiv(
-      expanded ? kFloatingExpandedHeight : kFloatingCollapsedHeight, dpi, 96);
-  if (!entering) {
-    // A subtitle toggle changes only the bottom edge. Reapplying the frame
-    // or the topmost order causes Windows to redraw the whole window.
-    if (!SetWindowPos(window_, nullptr, 0, 0, rect.right - rect.left, height,
-                      SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE)) {
-      winrt::throw_last_error();
-    }
-    return;
-  }
   MONITORINFO monitor{sizeof(MONITORINFO)};
-  if (!GetMonitorInfoW(MonitorFromWindow(window_, MONITOR_DEFAULTTONEAREST),
-                       &monitor)) {
+  if (!GetMonitorInfoW(MonitorFromWindow(window_, MONITOR_DEFAULTTONEAREST), &monitor))
     winrt::throw_last_error();
-  }
+  const auto dpi = SafeWindowDpi(window_);
+  const int height = MulDiv(logical_height, dpi, 96);
   const int width = MulDiv(320, dpi, 96);
+  const int expanded = MulDiv(kFloatingExpandedHeight, dpi, 96);
   const int margin = MulDiv(16, dpi, 96);
   const RECT& work = monitor.rcWork;
-  const LONG x = std::max<LONG>(work.left, work.right - width - margin);
-  const LONG y = std::max<LONG>(work.top, work.bottom - height - margin);
-  if (!SetWindowPos(window_, HWND_TOPMOST, x, y, width, height,
-                    SWP_FRAMECHANGED | SWP_NOACTIVATE)) {
+  const LONG x = std::clamp<LONG>(entering ? work.right - width - margin : rect.left,
+      work.left, std::max<LONG>(work.left, work.right - width));
+  const LONG y = std::clamp<LONG>(entering ? work.bottom - expanded - margin : rect.top,
+      work.top, std::max<LONG>(work.top, work.bottom - expanded));
+  // The system move loop owns the origin, including across a monitor seam.
+  // Hover animation and DPI updates may still resize the player mid-drag.
+  const UINT flags = SWP_NOACTIVATE | (entering ? SWP_FRAMECHANGED : SWP_NOZORDER) |
+                     (floating_moving_ ? SWP_NOMOVE : 0);
+  if (!SetWindowPos(window_, HWND_TOPMOST, x, y, width, height, flags))
     winrt::throw_last_error();
+  // Clip the actual HWND so neither the hidden Flutter surface nor the
+  // rounded corners intercept clicks intended for the desktop.
+  const int diameter = MulDiv(56 - MulDiv(logical_height - kFloatingCollapsedHeight,
+      20, kFloatingExpandedHeight - kFloatingCollapsedHeight), dpi, 96);
+  HRGN region = CreateRoundRectRgn(0, 0, width + 1, height + 1, diameter, diameter);
+  if (!region) winrt::throw_last_error();
+  if (!SetWindowRgn(window_, region, TRUE)) {
+    DeleteObject(region);
+    throw std::runtime_error("Failed to clip floating player");
   }
+  floating_height_ = logical_height;
 }
 
 void DesktopIntegration::SetFloatingPlayer(bool enabled) {
@@ -1179,20 +1189,24 @@ void DesktopIntegration::SetFloatingPlayer(bool enabled) {
     if (!GetWindowPlacement(window_, &floating_player_restore_)) winrt::throw_last_error();
     SavePlacement();
     floating_player_ = true;
-    floating_player_subtitles_ = true;
     UpdateTheme();
     if (IsZoomed(window_) || IsIconic(window_)) ShowWindow(window_, SW_RESTORE);
     SetWindowLongPtr(window_, GWL_STYLE, kFramelessWindowStyle | WS_VISIBLE);
+    // The custom region alone defines the silhouette. A DWM frame would
+    // leave a second, smaller-radius rectangle behind the Flutter capsule.
+    const auto corners = DWMWCP_DONOTROUND;
+    DwmSetWindowAttribute(window_, DWMWA_WINDOW_CORNER_PREFERENCE, &corners, sizeof(corners));
     try {
-      ResizeFloatingPlayer(true, true);
+      ResizeFloatingPlayer(kFloatingCollapsedHeight, true);
     } catch (...) {
       SetFloatingPlayer(false);
       throw;
     }
-    const auto corners = DWMWCP_ROUND;
-    DwmSetWindowAttribute(window_, DWMWA_WINDOW_CORNER_PREFERENCE, &corners, sizeof(corners));
   } else {
     floating_player_ = false;
+    floating_moving_ = false;
+    floating_height_ = 0;
+    SetWindowRgn(window_, nullptr, TRUE);
     const auto corners = DWMWCP_DEFAULT;
     DwmSetWindowAttribute(window_, DWMWA_WINDOW_CORNER_PREFERENCE, &corners, sizeof(corners));
     SetWindowLongPtr(window_, GWL_STYLE,
@@ -1209,11 +1223,6 @@ void DesktopIntegration::SetFloatingPlayer(bool enabled) {
   if (ready_) desktop_->InvokeMethod("floatingPlayer", std::make_unique<Value>(floating_player_));
 }
 
-void DesktopIntegration::SetFloatingPlayerSubtitles(bool expanded) {
-  if (!floating_player_ || floating_player_subtitles_ == expanded) return;
-  ResizeFloatingPlayer(expanded, false);
-  floating_player_subtitles_ = expanded;
-}
 void DesktopIntegration::RunWindowCommand(const std::string& command) {
   UINT message = WM_SYSCOMMAND;
   WPARAM param;
@@ -1250,21 +1259,27 @@ std::optional<LRESULT> DesktopIntegration::HandleMessage(UINT message, WPARAM wp
     return DefWindowProc(window_, message, wp, static_cast<LPARAM>(-1));
   }
   if (message == WM_NCPAINT && !IsIconic(window_)) return 0;
-  if (floating_player_ && message == WM_MOVING) {
-    auto& proposed = *reinterpret_cast<RECT*>(lp);
-    const HMONITOR target = MonitorFromRect(&proposed, MONITOR_DEFAULTTONEAREST);
-    MONITORINFO monitor{sizeof(MONITORINFO)};
-    if (GetMonitorInfoW(target, &monitor)) {
-      // Leave space to expand downward when dragging the collapsed player.
-      const int expanded_height =
-          MulDiv(kFloatingExpandedHeight, SafeMonitorDpi(target, window_), 96);
-      const LONG lowest_top = std::max<LONG>(
-          monitor.rcWork.top, monitor.rcWork.bottom - expanded_height);
-      if (proposed.top > lowest_top) {
-        OffsetRect(&proposed, 0, lowest_top - proposed.top);
-        return TRUE;
+  if (floating_player_ && (message == WM_ENTERSIZEMOVE || message == WM_EXITSIZEMOVE)) {
+    floating_moving_ = message == WM_ENTERSIZEMOVE;
+    if (!floating_moving_) PostMessage(window_, kRelayoutPlayer, 0, 0);
+    if (ready_) {
+      desktop_->InvokeMethod("floatingPlayerDragging", std::make_unique<Value>(floating_moving_));
+    }
+  }
+  if (floating_player_ && (message == WM_DPICHANGED || message == WM_DISPLAYCHANGE ||
+                           (message == WM_SETTINGCHANGE && wp == SPI_SETWORKAREA))) {
+    // Apply logical bounds after the default handler accepts the suggested DPI rect.
+    PostMessage(window_, kRelayoutPlayer, 0, 0);
+  }
+  if (message == kRelayoutPlayer) {
+    if (floating_player_ && floating_height_ > 0) {
+      try {
+        ResizeFloatingPlayer(floating_height_, false);
+      } catch (const std::exception& error) {
+        std::cerr << "Floating player relayout failed: " << error.what() << std::endl;
       }
     }
+    return 0;
   }
   if (floating_player_ && message == WM_SYSCOMMAND && (wp & 0xFFF0) == SC_MAXIMIZE) return 0;
   if (floating_player_ && message == WM_GETMINMAXINFO) return 0;

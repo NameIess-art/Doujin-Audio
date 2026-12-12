@@ -96,10 +96,12 @@ class TimecodeLabel extends StatelessWidget {
     super.key,
     required this.text,
     this.alignEnd = false,
+    this.compact = false,
     this.reserveText,
   });
 
   final String text;
+  final bool compact;
   final bool alignEnd;
   final String? reserveText;
 
@@ -113,14 +115,20 @@ class TimecodeLabel extends StatelessWidget {
       text,
       textAlign: alignEnd ? TextAlign.end : TextAlign.start,
       style: theme.textTheme.labelMedium?.copyWith(
-        color: sessionDetailForeground(
-          cs,
-          SessionDetailForegroundLevel.muted,
-          darkFallback: cs.onSurface.withValues(alpha: 0.8),
-        ),
-        fontWeight: isWindows ? FontWeight.w600 : FontWeight.w800,
+        color: compact
+            ? const Color(0x73FFFFFF)
+            : sessionDetailForeground(
+                cs,
+                SessionDetailForegroundLevel.muted,
+                darkFallback: cs.onSurface.withValues(alpha: 0.8),
+              ),
+        fontWeight: compact
+            ? FontWeight.w400
+            : isWindows
+            ? FontWeight.w600
+            : FontWeight.w800,
         letterSpacing: 0.5,
-        fontSize: 13,
+        fontSize: compact ? 11 : 13,
         height: 1.1,
         fontFeatures: const [FontFeature.tabularFigures()],
       ),

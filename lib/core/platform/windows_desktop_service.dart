@@ -13,6 +13,8 @@ class WindowsDesktopService {
   static final instance = WindowsDesktopService();
   final MethodChannel _channel;
   final _maximized = ValueNotifier(false);
+  final _dragging = ValueNotifier(false);
+  ValueListenable<bool> get floatingPlayerDragging => _dragging;
   final _floatingPlayer = ValueNotifier(false);
   ValueListenable<bool> get maximized => _maximized;
   ValueListenable<bool> get floatingPlayer => _floatingPlayer;
@@ -25,6 +27,10 @@ class WindowsDesktopService {
         _maximized.value = call.arguments as bool;
       } else if (call.method == 'floatingPlayer' && call.arguments is bool) {
         _floatingPlayer.value = call.arguments as bool;
+        if (!_floatingPlayer.value) _dragging.value = false;
+      } else if (call.method == 'floatingPlayerDragging' &&
+          call.arguments is bool) {
+        _dragging.value = call.arguments as bool;
       }
     });
     await _channel.invokeMethod<void>('ready');
@@ -45,8 +51,8 @@ class WindowsDesktopService {
     }
   }
 
-  Future<void> setFloatingPlayerSubtitles(bool expanded) => _channel
-      .invokeMethod<void>('setFloatingPlayerSubtitles', {'expanded': expanded});
+  Future<void> setFloatingPlayerHeight(int height) => _channel
+      .invokeMethod<void>('setFloatingPlayerHeight', {'height': height});
 
   Future<void> runWindowCommand(WindowsWindowCommand command) =>
       _channel.invokeMethod<void>('windowCommand', {'command': command.name});

@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart'
     show PointerScrollEvent, PointerSignalEvent;
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart' show LogicalKeyboardKey;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../app/localization/app_language_provider.dart';
@@ -13,6 +14,7 @@ import '../../../core/logging/app_log_service.dart';
 import '../../../core/media/media_file_support.dart';
 import '../../../core/media/music_track.dart';
 import '../../../core/media/path_display.dart';
+import '../../../core/media/time_text_formatters.dart';
 import '../../../core/widgets/app_buttons.dart';
 import '../../../core/widgets/app_feedback.dart';
 import '../../../core/widgets/async_cover_image.dart';
@@ -108,49 +110,125 @@ class FloatingPlaybackPanel extends ConsumerStatefulWidget {
     required this.dragArea,
     required this.restore,
     required this.close,
-    required this.resizeForSubtitles,
+    required this.resize,
+    required this.dragging,
   });
 
   final Widget Function(Widget child) dragArea;
   final VoidCallback restore;
   final VoidCallback close;
-  final Future<bool> Function(bool expanded) resizeForSubtitles;
+  final Future<bool> Function(int height) resize;
+  final ValueListenable<bool> dragging;
 
   @override
   ConsumerState<FloatingPlaybackPanel> createState() =>
       _FloatingPlaybackPanelState();
 }
 
-class _FloatingPlaybackPanelState extends ConsumerState<FloatingPlaybackPanel> {
+const _curve = Cubic(.22, 1, .36, 1);
+const _titleStyle = TextStyle(
+  fontSize: 12.5,
+  fontWeight: FontWeight.w500,
+  color: Color(0xb8ffffff),
+);
+const _timeStyle = TextStyle(
+  fontSize: 11,
+  color: Color(0x73ffffff),
+  fontFeatures: [FontFeature.tabularFigures()],
+);
+
+enum _Hold { drag, menu, playlist, seek, volume, focus }
+
+class _FloatingPlaybackPanelState extends ConsumerState<FloatingPlaybackPanel>
+    with SingleTickerProviderStateMixin {
   Object? _coverRequest;
   Future<String?> _coverPathFuture = SynchronousFuture(null);
   String? _selectedSessionId;
-  bool _preferExpandedSubtitles = true;
-  bool _requestedSubtitlesExpanded = true;
-  bool _windowSubtitlesExpanded = true;
+  bool _showSubtitles = true;
+  bool _disposed = false;
+  final _holds = <_Hold>{};
+  bool _inside = false;
+  Timer? _collapse;
+  int _requestedHeight = 56;
+  int _appliedHeight = 56;
   bool _resizing = false;
+  late final _motion = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 220),
+  )..addListener(_resize);
 
-  void _scheduleSubtitleHeight(bool expanded) {
-    if (_requestedSubtitlesExpanded == expanded) return;
-    _requestedSubtitlesExpanded = expanded;
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) unawaited(_syncSubtitleHeight());
-    });
+  @override
+  void initState() {
+    super.initState();
+    widget.dragging.addListener(_dragChanged);
   }
 
-  Future<void> _syncSubtitleHeight() async {
+  @override
+  void didUpdateWidget(FloatingPlaybackPanel oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.dragging != oldWidget.dragging) {
+      oldWidget.dragging.removeListener(_dragChanged);
+      widget.dragging.addListener(_dragChanged);
+      _dragChanged();
+    }
+  }
+
+  void _dragChanged() => _hold(_Hold.drag, widget.dragging.value);
+
+  void _hold(_Hold reason, bool active) {
+    if (_disposed || !mounted) return;
+    if (active ? _holds.add(reason) : _holds.remove(reason)) _updateHover();
+  }
+
+  void _updateHover() {
+    _collapse?.cancel();
+    if (_inside || _holds.isNotEmpty) {
+      if ((!_motion.isCompleted && !_motion.isAnimating) ||
+          _motion.status == AnimationStatus.reverse) {
+        _animate(true);
+      }
+    } else {
+      _collapse = Timer(
+        const Duration(milliseconds: 300),
+        () => _animate(false),
+      );
+    }
+  }
+
+  void _animate(bool expand) {
+    final duration = MediaQuery.disableAnimationsOf(context)
+        ? Duration.zero
+        : Duration(milliseconds: expand ? 220 : 200);
+    if (expand) {
+      _motion.animateTo(1, duration: duration, curve: _curve);
+    } else {
+      _motion.animateBack(0, duration: duration, curve: _curve);
+    }
+  }
+
+  // At most one native resize is in flight. Intermediate frames can be dropped.
+  Future<void> _resize() async {
+    _requestedHeight = (56 + 92 * _motion.value).round();
     if (_resizing) return;
     _resizing = true;
     try {
-      while (mounted &&
-          _windowSubtitlesExpanded != _requestedSubtitlesExpanded) {
-        final expanded = _requestedSubtitlesExpanded;
-        if (!await widget.resizeForSubtitles(expanded)) break;
-        _windowSubtitlesExpanded = expanded;
+      while (mounted && _requestedHeight != _appliedHeight) {
+        final height = _requestedHeight;
+        if (!await widget.resize(height)) break;
+        _appliedHeight = height;
       }
     } finally {
       _resizing = false;
     }
+  }
+
+  @override
+  void dispose() {
+    _disposed = true;
+    widget.dragging.removeListener(_dragChanged);
+    _collapse?.cancel();
+    _motion.dispose();
+    super.dispose();
   }
 
   @override
@@ -230,19 +308,16 @@ class _FloatingPlaybackPanelState extends ConsumerState<FloatingPlaybackPanel> {
     final coverPathFuture = _coverPathFuture;
     final requestKey = (session?.id, trackPath);
     final onImageError = coverCache.reportArtworkReadFailure;
-    const coverHeight = 44.0;
-    const coverWidth = coverHeight * 4 / 3;
-    final cover = SizedBox(
-      width: coverWidth,
-      height: coverHeight,
-      child: ClipRRect(
-        borderRadius: BorderRadius.circular(8),
+    const coverSize = 36.0;
+    final cover = SizedBox.square(
+      dimension: coverSize,
+      child: ClipOval(
         child: AsyncLocalCoverImage(
           future: coverPathFuture,
           requestKey: requestKey,
           initialPath: initialPath,
           onImageError: onImageError,
-          cacheWidth: (coverWidth * MediaQuery.devicePixelRatioOf(context))
+          cacheWidth: (coverSize * MediaQuery.devicePixelRatioOf(context))
               .ceil(),
           browseThumbnail: true,
           deferLoadDuringInteraction: true,
@@ -251,141 +326,84 @@ class _FloatingPlaybackPanelState extends ConsumerState<FloatingPlaybackPanel> {
       ),
     );
 
-    final controls = ListenableBuilder(
-      listenable: subtitles,
-      child: Builder(
-        builder: (context) {
-          final colors = Theme.of(context).colorScheme;
-          return Row(
-            children: [
-              if (sessions.length > 1)
-                Builder(
-                  builder: (anchor) => Semantics(
-                    label: i18n.tr('floating_playback_sessions'),
-                    child: TextButton(
-                      onPressed: () async {
-                        final entries = sessions
-                            .map((option) {
-                              final path = option.currentTrackPath;
-                              final track = path.isEmpty
-                                  ? null
-                                  : paths.sessionTrackForPath(option.id, path);
-                              final groupTitle =
-                                  track?.groupKey ==
-                                      LibraryOrganizer.singleFilesGroupKey
-                                  ? ''
-                                  : track?.groupTitle.trim() ?? '';
-                              final queueName = option.queueName?.trim() ?? '';
-                              final fallbackTitle = groupTitle.isNotEmpty
-                                  ? groupTitle
-                                  : queueName.isNotEmpty
-                                  ? queueName
-                                  : i18n.tr('my_untitled_work');
-                              return UnifiedMenuEntry.action(
-                                value: option.id,
-                                label: track == null
-                                    ? fallbackTitle
-                                    : paths.workTitleForTrack(
-                                        track,
-                                        fallbackTitle: fallbackTitle,
-                                      ),
-                                selected: option.id == selected?.id,
-                                iconWidget: option.id == selected?.id
-                                    ? Icon(
-                                        Icons.check_rounded,
-                                        color: colors.primary,
-                                      )
-                                    : null,
-                              );
-                            })
-                            .toList(growable: false);
-                        final picked = await _showFloatingMenu(anchor, entries);
-                        if (picked != null && mounted) {
-                          setState(() => _selectedSessionId = picked);
-                        }
-                      },
-                      style: TextButton.styleFrom(
-                        padding: const EdgeInsets.symmetric(horizontal: 4),
-                        minimumSize: const Size(0, 30),
-                        foregroundColor: colors.onSurfaceVariant,
-                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                      ),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          const Icon(Icons.layers_outlined, size: 16),
-                          const SizedBox(width: 4),
-                          Text(
-                            i18n.tr('floating_playback_session_count', {
-                              'count': sessions.length,
-                            }),
-                          ),
-                          const Icon(
-                            Icons.keyboard_arrow_down_rounded,
-                            size: 16,
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                ),
-              Expanded(child: widget.dragArea(const SizedBox(height: 30))),
-              _FloatingControl(
-                label: i18n.tr('window_restore'),
-                icon: Icons.north_east_rounded,
-                onPressed: widget.restore,
+    final title = session == null
+        ? i18n.tr('floating_player_idle')
+        : trackPath.isEmpty
+        ? session.playbackQueue?.name ?? i18n.tr('switch_audio')
+        : track?.displayName ??
+              PathDisplay.fileName(trackPath, withoutExtension: true);
+    final picker = Builder(
+      builder: (anchor) {
+        final colors = Theme.of(anchor).colorScheme;
+        return Semantics(
+          label: i18n.tr('floating_playback_sessions'),
+          child: TextButton(
+            onPressed: () async {
+              _hold(_Hold.menu, true);
+              try {
+                final entries = sessions
+                    .map((option) {
+                      final path = option.currentTrackPath;
+                      final track = path.isEmpty
+                          ? null
+                          : paths.sessionTrackForPath(option.id, path);
+                      final groupTitle =
+                          track?.groupKey ==
+                              LibraryOrganizer.singleFilesGroupKey
+                          ? ''
+                          : track?.groupTitle.trim() ?? '';
+                      final queueName = option.queueName?.trim() ?? '';
+                      final fallbackTitle = groupTitle.isNotEmpty
+                          ? groupTitle
+                          : queueName.isNotEmpty
+                          ? queueName
+                          : i18n.tr('my_untitled_work');
+                      return UnifiedMenuEntry.action(
+                        value: option.id,
+                        label: track == null
+                            ? fallbackTitle
+                            : paths.workTitleForTrack(
+                                track,
+                                fallbackTitle: fallbackTitle,
+                              ),
+                        selected: option.id == selected?.id,
+                        iconWidget: option.id == selected?.id
+                            ? Icon(Icons.check_rounded, color: colors.primary)
+                            : null,
+                      );
+                    })
+                    .toList(growable: false);
+                final picked = await _showFloatingMenu(anchor, entries);
+                if (picked != null && mounted) {
+                  setState(() => _selectedSessionId = picked);
+                }
+              } finally {
+                _hold(_Hold.menu, false);
+              }
+            },
+            style: TextButton.styleFrom(
+              padding: const EdgeInsets.symmetric(horizontal: 4),
+              minimumSize: const Size(0, 30),
+              foregroundColor: Colors.white60,
+              textStyle: const TextStyle(
+                fontSize: 11,
+                fontWeight: FontWeight.w400,
               ),
-              _FloatingControl(
-                label: i18n.tr('floating_player_hide'),
-                icon: Icons.close_rounded,
-                onPressed: widget.close,
-              ),
-            ],
-          );
-        },
-      ),
-      builder: (context, header) {
-        final hasSubtitles =
-            session != null &&
-            session.currentTrackPath.isNotEmpty &&
-            subtitles
-                    .overlaySubtitleAvailability(session.currentTrackPath)
-                    .available ==
-                true;
-        final expanded = hasSubtitles && _preferExpandedSubtitles;
-        _scheduleSubtitleHeight(expanded);
-        // The runner clips 22 logical pixels on collapse. Keep popup
-        // placement inside the visible area of the fixed Flutter surface.
-        return Padding(
-          padding: EdgeInsets.only(bottom: expanded ? 0 : 22),
-          child: Overlay.wrap(
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(12, 6, 12, 6),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
+              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+            ),
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
                 children: [
-                  header!,
-                  Expanded(
-                    child: session == null
-                        ? Center(child: Text(i18n.tr('floating_player_idle')))
-                        : _FloatingTrack(
-                            key: ValueKey((
-                              session.id,
-                              session.currentTrackPath,
-                            )),
-                            session: session,
-                            track: track,
-                            cover: cover,
-                            i18n: i18n,
-                            subtitlesExpanded: expanded,
-                            onToggleSubtitles: hasSubtitles
-                                ? () => setState(
-                                    () => _preferExpandedSubtitles =
-                                        !_preferExpandedSubtitles,
-                                  )
-                                : null,
-                          ),
+                  const Icon(Icons.layers_outlined, size: 16),
+                  const SizedBox(width: 4),
+                  Text(
+                    i18n.tr('floating_playback_session_count', {
+                      'count': sessions.length,
+                    }),
                   ),
+                  const Icon(Icons.keyboard_arrow_down_rounded, size: 16),
                 ],
               ),
             ),
@@ -393,33 +411,199 @@ class _FloatingPlaybackPanelState extends ConsumerState<FloatingPlaybackPanel> {
         );
       },
     );
-    return SessionDetailTheme(
+    final header = Row(
+      children: [
+        if (sessions.length > 1)
+          ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 107),
+            child: picker,
+          ),
+        Expanded(
+          child: widget.dragArea(
+            SizedBox(
+              height: 30,
+              child: Center(
+                child: IgnorePointer(
+                  child: MarqueeText(
+                    text: title,
+                    style: _titleStyle,
+                    edgePadding: 4,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+        _FloatingControl(
+          label: i18n.tr('window_restore'),
+          icon: Icons.north_east_rounded,
+          onPressed: widget.restore,
+        ),
+        _FloatingControl(
+          label: i18n.tr('floating_player_hide'),
+          icon: Icons.close_rounded,
+          onPressed: widget.close,
+        ),
+      ],
+    );
+    final artwork = SessionDetailBlurredCoverBackground(
+      isDark: true,
+      requestKey: requestKey,
       coverPathFuture: coverPathFuture,
       initialCoverPath: initialPath,
-      requestKey: requestKey,
-      coverRevision: coverRevision,
-      queueColorValue: session?.playbackQueue?.colorValue,
-      child: Builder(
-        builder: (context) {
-          final theme = Theme.of(context);
-          return Material(
-            color: theme.colorScheme.surface,
-            animationDuration: Duration.zero,
-            child: Stack(
-              fit: StackFit.expand,
-              children: [
-                SessionDetailBlurredCoverBackground(
-                  isDark: theme.brightness == Brightness.dark,
-                  requestKey: requestKey,
-                  coverPathFuture: coverPathFuture,
-                  initialCoverPath: initialPath,
-                  onImageError: onImageError,
+      onImageError: onImageError,
+    );
+    final content = Overlay.wrap(
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          widget.dragArea(const SizedBox.expand()),
+          ListenableBuilder(
+            listenable: subtitles,
+            builder: (context, _) {
+              final available =
+                  trackPath.isNotEmpty &&
+                  subtitles.overlaySubtitleAvailability(trackPath).available ==
+                      true;
+              if (session == null) {
+                return AnimatedBuilder(
+                  animation: _motion,
+                  builder: (_, _) => _motion.value < .5
+                      ? IgnorePointer(
+                          child: Align(
+                            alignment: Alignment.topCenter,
+                            child: SizedBox(
+                              height: 56,
+                              child: Center(
+                                child: Text(title, style: _titleStyle),
+                              ),
+                            ),
+                          ),
+                        )
+                      : Align(alignment: Alignment.topCenter, child: header),
+                );
+              }
+              return _FloatingTrack(
+                key: ValueKey((session.id, trackPath)),
+                session: session,
+                title: title,
+                cover: cover,
+                i18n: i18n,
+                motion: _motion,
+                header: header,
+                hold: _hold,
+                subtitlesExpanded: available && _showSubtitles,
+                onToggleSubtitles: available
+                    ? () => setState(() => _showSubtitles = !_showSubtitles)
+                    : null,
+              );
+            },
+          ),
+        ],
+      ),
+    );
+    final base = Theme.of(context);
+    final dark = base.copyWith(
+      textTheme: base.textTheme.apply(
+        bodyColor: Colors.white,
+        displayColor: Colors.white,
+      ),
+      colorScheme: const ColorScheme.dark(primary: Color(0xffffb59d)),
+    );
+    return Theme(
+      data: dark,
+      child: SessionDetailTheme(
+        coverPathFuture: coverPathFuture,
+        initialCoverPath: initialPath,
+        requestKey: requestKey,
+        coverRevision: coverRevision,
+        queueColorValue: session?.playbackQueue?.colorValue,
+        child: Builder(
+          builder: (context) {
+            final source = HSLColor.fromColor(
+              Theme.of(context).colorScheme.primary,
+            );
+            final accent = source
+                .withLightness(source.lightness.clamp(.70, .82))
+                .withSaturation(source.saturation.clamp(.38, .85))
+                .toColor();
+            final theme = dark.copyWith(
+              colorScheme: dark.colorScheme.copyWith(
+                primary: accent,
+                onPrimary: const Color(0xff211c20),
+                surface: const Color(0xff1f1f25),
+                onSurface: Colors.white,
+                onSurfaceVariant: Colors.white70,
+              ),
+            );
+            return Theme(
+              data: theme,
+              child: Align(
+                alignment: Alignment.topCenter,
+                child: MouseRegion(
+                  onEnter: (_) {
+                    _inside = true;
+                    _updateHover();
+                  },
+                  onExit: (_) {
+                    _inside = false;
+                    _updateHover();
+                  },
+                  child: AnimatedBuilder(
+                    animation: _motion,
+                    child: Stack(
+                      fit: StackFit.expand,
+                      children: [
+                        IgnorePointer(
+                          child: ShaderMask(
+                            blendMode: BlendMode.dstIn,
+                            shaderCallback: (rect) => const RadialGradient(
+                              center: Alignment(-.8, -.4),
+                              radius: 1.8,
+                              colors: [Color(0x2bffffff), Colors.transparent],
+                            ).createShader(rect),
+                            child: Stack(
+                              fit: StackFit.expand,
+                              children: [artwork],
+                            ),
+                          ),
+                        ),
+                        content,
+                      ],
+                    ),
+                    builder: (context, child) {
+                      final t = _motion.value;
+                      final radius = BorderRadius.circular(28 - 10 * t);
+                      return SizedBox(
+                        width: 320,
+                        height: 56 + 92 * t,
+                        child: ClipRRect(
+                          borderRadius: radius,
+                          child: Material(
+                            color: const Color(0xff121216),
+                            child: DecoratedBox(
+                              position: DecorationPosition.foreground,
+                              decoration: BoxDecoration(
+                                borderRadius: radius,
+                                border: Border.all(color: Colors.white10),
+                              ),
+                              child: OverflowBox(
+                                alignment: Alignment.topCenter,
+                                minHeight: 148,
+                                maxHeight: 148,
+                                child: child,
+                              ),
+                            ),
+                          ),
+                        ),
+                      );
+                    },
+                  ),
                 ),
-                controls,
-              ],
-            ),
-          );
-        },
+              ),
+            );
+          },
+        ),
       ),
     );
   }
@@ -429,7 +613,10 @@ class _FloatingTrack extends ConsumerStatefulWidget {
   const _FloatingTrack({
     super.key,
     required this.session,
-    required this.track,
+    required this.title,
+    required this.motion,
+    required this.hold,
+    required this.header,
     required this.cover,
     required this.i18n,
     required this.subtitlesExpanded,
@@ -437,7 +624,10 @@ class _FloatingTrack extends ConsumerStatefulWidget {
   });
 
   final PlaybackSessionSnapshot session;
-  final MusicTrack? track;
+  final String title;
+  final Animation<double> motion;
+  final void Function(_Hold, bool) hold;
+  final Widget header;
   final Widget cover;
   final AppLanguageProvider i18n;
   final bool subtitlesExpanded;
@@ -457,31 +647,73 @@ class _FloatingTrackState extends ConsumerState<_FloatingTrack> {
   );
   bool _openingTrackSwitcher = false;
 
-  void _scrollVolume(PointerSignalEvent event) {
-    if (event is! PointerScrollEvent || event.scrollDelta.dy == 0) return;
+  Timer? _volumeDelay;
+  Timer? _hintDelay;
+  bool _volumeOpen = false;
+  bool _adjusting = false;
+  bool _overVolume = false;
+  int? _hint;
+
+  void _volumeVisible(bool show) {
+    _volumeDelay?.cancel();
+    if (!show) _adjusting = false;
+    if (!mounted || _volumeOpen == show) return;
+    widget.hold(_Hold.volume, show);
+    setState(() => _volumeOpen = show);
+  }
+
+  void _hoverVolume(bool inside) {
+    _overVolume = inside;
+    _volumeDelay?.cancel();
+    if (_adjusting) return;
+    _volumeDelay = Timer(
+      Duration(milliseconds: inside ? 180 : 250),
+      () => _volumeVisible(inside),
+    );
+  }
+
+  void _setVolume(int percent) {
     final playback = ref.read(playbackFacadeProvider);
-    final id = widget.session.id;
-    final session = playback.sessionById(id);
+    unawaited(
+      playback.setSessionVolume(
+        widget.session.id,
+        sessionVolumeGainFromDisplayValue(percent / 100),
+      ),
+    );
+    setState(() => _hint = percent);
+    _hintDelay?.cancel();
+    _hintDelay = Timer(
+      const Duration(seconds: 1),
+      () => setState(() => _hint = null),
+    );
+  }
+
+  void _scrollVolume(PointerSignalEvent event) {
+    if (event is! PointerScrollEvent ||
+        event.scrollDelta.dy == 0 ||
+        _openingTrackSwitcher) {
+      return;
+    }
+    final session = ref
+        .read(playbackFacadeProvider)
+        .sessionById(widget.session.id);
     if (session == null) return;
     final percent = (sessionVolumeDisplayValueFromGain(session.volume) * 100)
         .round();
-    final next = (percent + (event.scrollDelta.dy < 0 ? 5 : -5)).clamp(
-      0,
-      sessionVolumeDisplayMaximumPercent,
+    _setVolume(
+      (percent + (event.scrollDelta.dy < 0 ? 5 : -5)).clamp(
+        0,
+        sessionVolumeDisplayMaximumPercent,
+      ),
     );
-    if (next != percent) {
-      unawaited(
-        playback.setSessionVolume(
-          id,
-          sessionVolumeGainFromDisplayValue(next / 100),
-        ),
-      );
-    }
   }
 
   Future<void> _switchAudio(BuildContext anchor) async {
     if (_openingTrackSwitcher) return;
+    _volumeVisible(false);
     _openingTrackSwitcher = true;
+    final hold = widget.hold;
+    hold(_Hold.playlist, true);
     final paths = ref.read(audioPathCoordinatorProvider);
     final i18n = widget.i18n;
     try {
@@ -521,6 +753,7 @@ class _FloatingTrackState extends ConsumerState<_FloatingTrack> {
       }
     } finally {
       _openingTrackSwitcher = false;
+      hold(_Hold.playlist, false);
     }
   }
 
@@ -532,6 +765,10 @@ class _FloatingTrackState extends ConsumerState<_FloatingTrack> {
 
   @override
   void dispose() {
+    _hintDelay?.cancel();
+    _volumeDelay?.cancel();
+    if (_volumeOpen) widget.hold(_Hold.volume, false);
+    widget.hold(_Hold.focus, false);
     _progress.dispose();
     super.dispose();
   }
@@ -539,7 +776,6 @@ class _FloatingTrackState extends ConsumerState<_FloatingTrack> {
   @override
   Widget build(BuildContext context) {
     final session = widget.session;
-    final track = widget.track;
     final i18n = widget.i18n;
     final hasCurrentTrack = session.currentTrackPath.isNotEmpty;
     final canSeek = (session.duration ?? Duration.zero) > Duration.zero;
@@ -556,53 +792,111 @@ class _FloatingTrackState extends ConsumerState<_FloatingTrack> {
                       ) !=
                   false;
     final playback = ref.read(playbackFacadeProvider);
-    final title = hasCurrentTrack
-        ? track?.displayName ??
-              PathDisplay.fileName(
-                session.currentTrackPath,
-                withoutExtension: true,
-              )
-        : queue?.name ?? i18n.tr('switch_audio');
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
     final volume = (sessionVolumeDisplayValueFromGain(session.volume) * 100)
         .round();
-    return Column(
+    final transport = Row(
+      mainAxisSize: MainAxisSize.min,
       children: [
-        Row(
-          children: [
-            widget.cover,
-            const SizedBox(width: 10),
-            Expanded(
-              child: Text(
-                title,
-                style: theme.textTheme.titleSmall,
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
+        _FloatingControl(
+          main: true,
+          label: i18n.tr('previous_track'),
+          icon: Icons.skip_previous_rounded,
+          onPressed:
+              playback.hasSessionAdjacentTrack(session.id, forward: false) ||
+                  (!session.isPlaybackQueue &&
+                      _progress.value.position.inSeconds > 3)
+              ? () => unawaited(playback.seekSessionToPrev(session.id))
+              : null,
+        ),
+        _FloatingControl(
+          main: true,
+          label: i18n.tr('rewind_5s'),
+          icon: Icons.replay_5_rounded,
+          onPressed: canSeek
+              ? () => unawaited(
+                  playback.seekSessionByOffset(
+                    session.id,
+                    const Duration(seconds: -5),
+                  ),
+                )
+              : null,
+        ),
+        SizedBox.square(
+          dimension: 42,
+          child: IconButton.filled(
+            padding: EdgeInsets.zero,
+            style: appSurfaceButtonStyle(
+              colorScheme: colors,
+              platform: theme.platform,
+              style: IconButton.styleFrom(
+                backgroundColor: colors.primary,
+                foregroundColor: colors.onPrimary,
               ),
             ),
-          ],
-        ),
-        SizedBox(
-          height: 28,
-          child: Center(
-            child: SessionProgressBar(
-              session: session,
-              playback: playback,
-              inlineTimecodes: true,
-              compactSeekTarget: true,
+            icon: Icon(
+              session.playbackRequested
+                  ? Icons.pause_rounded
+                  : Icons.play_arrow_rounded,
+              size: 24,
+              semanticLabel: i18n.tr(
+                session.playbackRequested ? 'pause' : 'play',
+              ),
             ),
+            onPressed: hasCurrentTrack
+                ? () => unawaited(playback.toggleSessionPlayPause(session.id))
+                : null,
           ),
         ),
-        Stack(
-          alignment: Alignment.center,
-          children: [
-            Align(
-              alignment: Alignment.centerLeft,
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Builder(
+        _FloatingControl(
+          main: true,
+          label: i18n.tr('forward_5s'),
+          icon: Icons.forward_5_rounded,
+          onPressed: canSeek
+              ? () => unawaited(
+                  playback.seekSessionByOffset(
+                    session.id,
+                    const Duration(seconds: 5),
+                  ),
+                )
+              : null,
+        ),
+        _FloatingControl(
+          main: true,
+          label: i18n.tr('next_track'),
+          icon: Icons.skip_next_rounded,
+          onPressed: playback.hasSessionAdjacentTrack(session.id, forward: true)
+              ? () => unawaited(playback.seekSessionToNext(session.id))
+              : null,
+        ),
+      ],
+    );
+    final hold = widget.hold;
+    final expanded = Padding(
+      padding: const EdgeInsets.fromLTRB(10, 5, 10, 5),
+      child: Column(
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        children: [
+          SizedBox(height: 30, child: widget.header),
+          transport,
+          SessionProgressBar(
+            session: session,
+            playback: playback,
+            inlineTimecodes: true,
+            floating: true,
+            compactSeekTarget: true,
+            onSeekStart: () => hold(_Hold.seek, true),
+            onSeekCancel: () => hold(_Hold.seek, false),
+            onManualSeek: (_) => hold(_Hold.seek, false),
+          ),
+          Row(
+            children: [
+              SizedBox(
+                width: 60,
+                child: Align(
+                  alignment: Alignment.centerLeft,
+                  child: Builder(
                     builder: (anchor) => _FloatingControl(
                       label: i18n.tr('switch_audio'),
                       icon: Icons.queue_music_rounded,
@@ -611,128 +905,21 @@ class _FloatingTrackState extends ConsumerState<_FloatingTrack> {
                           : null,
                     ),
                   ),
-                  Listener(
-                    behavior: HitTestBehavior.opaque,
-                    onPointerSignal: _scrollVolume,
-                    child: SizedBox(
-                      width: 34,
-                      height: 30,
-                      child: IconButton(
-                        padding: EdgeInsets.zero,
-                        onPressed: () =>
-                            unawaited(playback.toggleSessionMute(session.id)),
-                        icon: FittedBox(
-                          fit: BoxFit.scaleDown,
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Icon(
-                                sessionVolumeIcon(session.volume),
-                                size: 15,
-                                semanticLabel: i18n.tr(
-                                  session.volume <= 0.001 ? 'unmute' : 'mute',
-                                ),
-                              ),
-                              Text(
-                                '$volume',
-                                semanticsLabel: '$volume%',
-                                style: theme.textTheme.labelSmall?.copyWith(
-                                  fontSize: 10,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
-                ],
+                ),
               ),
-            ),
-            Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                _FloatingControl(
-                  label: i18n.tr('previous_track'),
-                  icon: Icons.skip_previous_rounded,
-                  onPressed:
-                      playback.hasSessionAdjacentTrack(
-                            session.id,
-                            forward: false,
-                          ) ||
-                          (!session.isPlaybackQueue &&
-                              _progress.value.position.inSeconds > 3)
-                      ? () => unawaited(playback.seekSessionToPrev(session.id))
-                      : null,
+              Expanded(
+                child: IgnorePointer(child: Center(child: _line(null))),
+              ),
+              MouseRegion(
+                onEnter: (_) => _hoverVolume(true),
+                onExit: (_) => _hoverVolume(false),
+                child: _FloatingControl(
+                  label: i18n.tr('volume'),
+                  icon: sessionVolumeIcon(session.volume),
+                  onPressed: () => _volumeVisible(true),
                 ),
-                _FloatingControl(
-                  label: i18n.tr('rewind_5s'),
-                  icon: Icons.replay_5_rounded,
-                  onPressed: canSeek
-                      ? () => unawaited(
-                          playback.seekSessionByOffset(
-                            session.id,
-                            const Duration(seconds: -5),
-                          ),
-                        )
-                      : null,
-                ),
-                SizedBox.square(
-                  dimension: 36,
-                  child: IconButton.filled(
-                    padding: EdgeInsets.zero,
-                    style: appSurfaceButtonStyle(
-                      style: IconButton.styleFrom(
-                        backgroundColor: colors.primary,
-                        foregroundColor: colors.onPrimary,
-                      ),
-                      colorScheme: colors,
-                      platform: theme.platform,
-                    ),
-                    icon: Icon(
-                      session.playbackRequested
-                          ? Icons.pause_rounded
-                          : Icons.play_arrow_rounded,
-                      size: 22,
-                      semanticLabel: i18n.tr(
-                        session.playbackRequested ? 'pause' : 'play',
-                      ),
-                    ),
-                    onPressed: hasCurrentTrack
-                        ? () => unawaited(
-                            playback.toggleSessionPlayPause(session.id),
-                          )
-                        : null,
-                  ),
-                ),
-                _FloatingControl(
-                  label: i18n.tr('forward_5s'),
-                  icon: Icons.forward_5_rounded,
-                  onPressed: canSeek
-                      ? () => unawaited(
-                          playback.seekSessionByOffset(
-                            session.id,
-                            const Duration(seconds: 5),
-                          ),
-                        )
-                      : null,
-                ),
-                _FloatingControl(
-                  label: i18n.tr('next_track'),
-                  icon: Icons.skip_next_rounded,
-                  onPressed:
-                      playback.hasSessionAdjacentTrack(
-                        session.id,
-                        forward: true,
-                      )
-                      ? () => unawaited(playback.seekSessionToNext(session.id))
-                      : null,
-                ),
-              ],
-            ),
-            Align(
-              alignment: Alignment.centerRight,
-              child: _FloatingControl(
+              ),
+              _FloatingControl(
                 label: i18n.tr(
                   widget.onToggleSubtitles == null
                       ? 'no_subtitle_for_track'
@@ -743,44 +930,264 @@ class _FloatingTrackState extends ConsumerState<_FloatingTrack> {
                 icon: widget.subtitlesExpanded
                     ? Icons.closed_caption_rounded
                     : Icons.closed_caption_outlined,
+                active: widget.subtitlesExpanded,
                 onPressed: widget.onToggleSubtitles,
               ),
+            ],
+          ),
+        ],
+      ),
+    );
+    final compact = _compact(colors);
+    return Listener(
+      behavior: HitTestBehavior.translucent,
+      onPointerDown: (_) => widget.hold(_Hold.focus, false),
+      onPointerSignal: _scrollVolume,
+      child: Focus(
+        canRequestFocus: false,
+        onFocusChange: (focused) {
+          if (!focused) widget.hold(_Hold.focus, false);
+        },
+        onKeyEvent: (node, event) {
+          if (event.logicalKey == LogicalKeyboardKey.tab) {
+            widget.hold(_Hold.focus, true);
+          } else if (event.logicalKey == LogicalKeyboardKey.escape) {
+            widget.hold(_Hold.focus, false);
+          }
+          if (event.logicalKey == LogicalKeyboardKey.escape && _volumeOpen) {
+            _volumeVisible(false);
+            return KeyEventResult.handled;
+          }
+          return KeyEventResult.ignored;
+        },
+        child: Stack(
+          children: [
+            Positioned.fill(
+              child: AnimatedBuilder(
+                animation: widget.motion,
+                child: expanded,
+                builder: (context, child) {
+                  final t = widget.motion.value;
+                  return Stack(
+                    children: [
+                      if (t < 1) Opacity(opacity: 1 - t, child: compact),
+                      if (t > 0)
+                        Positioned.fill(
+                          child: IgnorePointer(
+                            ignoring: t < .95,
+                            child: Opacity(opacity: t, child: child),
+                          ),
+                        ),
+                    ],
+                  );
+                },
+              ),
             ),
-          ],
-        ),
-        Expanded(
-          child: PlaybackSubtitleCueBuilder(
-            session: session,
-            positionGate: _progress,
-            builder: (context, text) {
-              if (!widget.subtitlesExpanded) {
-                return const SizedBox.shrink();
-              }
-              final line = text?.replaceAll(_subtitleWhitespace, ' ').trim();
-              return Container(
-                key: const ValueKey('floating_subtitle_panel'),
-                width: double.infinity,
-                margin: const EdgeInsets.only(top: 4),
-                padding: const EdgeInsets.symmetric(horizontal: 8),
-                decoration: BoxDecoration(
-                  color: colors.surfaceContainerHighest,
-                  borderRadius: BorderRadius.circular(8),
-                ),
-                alignment: Alignment.center,
-                child: line == null || line.isEmpty
-                    ? null
-                    : ClipRect(
-                        child: MarqueeText(
-                          text: line,
-                          style: theme.textTheme.bodySmall,
-                          edgePadding: 0,
+            if (_volumeOpen)
+              Positioned(
+                right: 12,
+                bottom: 35,
+                child: TapRegion(
+                  onTapOutside: (_) => _volumeVisible(false),
+                  child: MouseRegion(
+                    onEnter: (_) => _hoverVolume(true),
+                    onExit: (_) => _hoverVolume(false),
+                    child: Focus(
+                      autofocus: true,
+                      child: Material(
+                        color: const Color(0xff303038),
+                        elevation: 6,
+                        borderRadius: BorderRadius.circular(16),
+                        child: SizedBox(
+                          width: 190,
+                          height: 34,
+                          child: Row(
+                            children: [
+                              _FloatingControl(
+                                label: i18n.tr(volume == 0 ? 'unmute' : 'mute'),
+                                icon: sessionVolumeIcon(session.volume),
+                                onPressed: () => unawaited(
+                                  playback.toggleSessionMute(session.id),
+                                ),
+                              ),
+                              Expanded(
+                                child: SliderTheme(
+                                  data: SliderTheme.of(context).copyWith(
+                                    trackHeight: 3,
+                                    thumbShape: const RoundSliderThumbShape(
+                                      enabledThumbRadius: 5,
+                                    ),
+                                    overlayShape: const RoundSliderOverlayShape(
+                                      overlayRadius: 10,
+                                    ),
+                                  ),
+                                  child: Slider(
+                                    value: volume.toDouble(),
+                                    max: sessionVolumeDisplayMaximumPercent
+                                        .toDouble(),
+                                    onChangeStart: (_) {
+                                      _adjusting = true;
+                                      _volumeDelay?.cancel();
+                                    },
+                                    onChanged: (v) => _setVolume(v.round()),
+                                    onChangeEnd: (_) {
+                                      _adjusting = false;
+                                      if (!_overVolume) _hoverVolume(false);
+                                    },
+                                  ),
+                                ),
+                              ),
+                              SizedBox(
+                                width: 43,
+                                child: Text(
+                                  '$volume%',
+                                  style: _timeStyle.copyWith(
+                                    color: Colors.white70,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
                         ),
                       ),
-              );
-            },
-          ),
+                    ),
+                  ),
+                ),
+              ),
+            if (_hint != null)
+              Positioned(
+                top: 10,
+                left: 0,
+                right: 0,
+                child: IgnorePointer(
+                  child: Center(
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(
+                        color: const Color(0xff36363e),
+                        borderRadius: BorderRadius.circular(16),
+                      ),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: 6,
+                        ),
+                        child: Text(
+                          "${i18n.tr('volume')} $_hint%",
+                          style: _titleStyle,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+          ],
         ),
-      ],
+      ),
+    );
+  }
+
+  Widget _compact(ColorScheme colors) => SizedBox(
+    height: 56,
+    child: IgnorePointer(
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 12),
+            child: Row(
+              children: [
+                widget.cover,
+                const SizedBox(width: 10),
+                Expanded(child: _line(widget.title)),
+                const SizedBox(width: 8),
+                ListenableBuilder(
+                  listenable: _progress,
+                  builder: (context, _) {
+                    final elapsed = _progress.value.position;
+                    final duration = _progress.value.duration ?? Duration.zero;
+                    return SizedBox(
+                      width: duration.inHours > 0 || elapsed.inHours > 0
+                          ? 54
+                          : 34,
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        alignment: Alignment.centerRight,
+                        child: Text(
+                          formatDurationCompact(elapsed),
+                          style: _timeStyle,
+                        ),
+                      ),
+                    );
+                  },
+                ),
+              ],
+            ),
+          ),
+          Positioned(
+            left: 0,
+            right: 0,
+            bottom: 0,
+            child: ListenableBuilder(
+              listenable: _progress,
+              builder: (context, _) {
+                final total = _progress.value.duration?.inMilliseconds ?? 0;
+                return LinearProgressIndicator(
+                  minHeight: 2,
+                  borderRadius: BorderRadius.zero,
+                  value: total <= 0
+                      ? 0
+                      : (_progress.value.position.inMilliseconds / total).clamp(
+                          0,
+                          1,
+                        ),
+                  color: colors.primary,
+                  backgroundColor: Colors.white12,
+                );
+              },
+            ),
+          ),
+        ],
+      ),
+    ),
+  );
+
+  Widget _line(String? fallback) {
+    final idle = fallback != null;
+    return PlaybackSubtitleCueBuilder(
+      session: widget.session,
+      positionGate: _progress,
+      builder: (context, text) {
+        final cue = widget.subtitlesExpanded
+            ? text?.replaceAll(_subtitleWhitespace, ' ').trim()
+            : null;
+        final hasCue = cue != null && cue.isNotEmpty;
+        final line = hasCue ? cue : fallback ?? '';
+        return AnimatedSwitcher(
+          duration: MediaQuery.disableAnimationsOf(context)
+              ? Duration.zero
+              : const Duration(milliseconds: 180),
+          switchInCurve: _curve,
+          switchOutCurve: _curve,
+          layoutBuilder: (current, previous) => Stack(
+            alignment: idle ? Alignment.centerLeft : Alignment.center,
+            children: [...previous, ?current],
+          ),
+          child: line.isEmpty
+              ? const SizedBox.shrink()
+              : MarqueeText(
+                  key: ValueKey(line),
+                  text: line,
+                  edgePadding: 0,
+                  style: idle && hasCue
+                      ? const TextStyle(
+                          fontSize: 14,
+                          color: Color(0xf2ffffff),
+                          fontWeight: FontWeight.w500,
+                        )
+                      : _titleStyle,
+                ),
+        );
+      },
     );
   }
 }
@@ -790,19 +1197,28 @@ class _FloatingControl extends StatelessWidget {
     required this.label,
     required this.icon,
     required this.onPressed,
+    this.main = false,
+    this.active = false,
   });
-
   final String label;
   final IconData icon;
   final VoidCallback? onPressed;
+  final bool main;
+  final bool active;
 
   @override
-  Widget build(BuildContext context) => SizedBox(
-    width: 32,
-    height: 30,
+  Widget build(BuildContext context) => SizedBox.square(
+    dimension: main ? 36 : 30,
     child: IconButton(
       padding: EdgeInsets.zero,
-      icon: Icon(icon, size: 18, semanticLabel: label),
+      style: IconButton.styleFrom(
+        foregroundColor: active
+            ? Theme.of(context).colorScheme.primary
+            : const Color(0xc7ffffff),
+        disabledForegroundColor: Colors.white24,
+        hoverColor: Colors.white10,
+      ),
+      icon: Icon(icon, size: main ? 20 : 17, semanticLabel: label),
       onPressed: onPressed,
     ),
   );

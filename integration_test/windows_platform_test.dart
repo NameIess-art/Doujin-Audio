@@ -43,12 +43,16 @@ class _RecordingNativePlayer extends NativePlayer {
 
 Future<({Offset origin, Size clientSize})> _readCaptionlessWindow({
   bool checkActivation = false,
+  int? cornerRadius,
+  bool crossDisplay = false,
 }) async {
   final result = await Process.run('powershell', [
     '-NoProfile',
     '-NonInteractive',
     '-Command',
     "\$testProcessId = $pid\n"
+        "\$cornerRadius = ${cornerRadius ?? 0}\n"
+        "\$crossDisplay = ${crossDisplay ? r'$true' : r'$false'}\n"
         "\$checkActivation = ${checkActivation ? r'$true' : r'$false'}\n"
         r'''
 $ErrorActionPreference = 'Stop'
@@ -60,6 +64,12 @@ public static class CaptionTest {
   [StructLayout(LayoutKind.Sequential)]
   public struct Rect { public int Left, Top, Right, Bottom; }
   [DllImport("user32.dll")] public static extern IntPtr SetThreadDpiAwarenessContext(IntPtr context);
+  [DllImport("user32.dll")] public static extern uint GetDpiForWindow(IntPtr window);
+  [DllImport("user32.dll")] public static extern int GetWindowRgn(IntPtr window, IntPtr region);
+  [DllImport("gdi32.dll")] public static extern IntPtr CreateRectRgn(int l, int t, int r, int b);
+  [DllImport("gdi32.dll")] public static extern bool PtInRegion(IntPtr region, int x, int y);
+  [DllImport("gdi32.dll")] public static extern bool DeleteObject(IntPtr obj);
+  [DllImport("user32.dll")] public static extern bool SetWindowPos(IntPtr window, IntPtr after, int x, int y, int w, int h, uint flags);
   [DllImport("user32.dll")] public static extern int GetWindowLongW(IntPtr window, int index);
   [DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern int GetClassNameW(IntPtr window, StringBuilder name, int size);
   [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr window, out Rect rect);
@@ -90,6 +100,28 @@ if ($checkActivation) {
   if ($inactive -eq [IntPtr]::Zero) { throw 'Non-client deactivation was rejected' }
   [void][CaptionTest]::SendMessageW($window, 0x86, [IntPtr]1, [IntPtr]::Zero)
 }
+if ($crossDisplay) {
+  Add-Type -AssemblyName System.Windows.Forms
+  $source = [System.Windows.Forms.Screen]::FromHandle($window)
+  $target = [System.Windows.Forms.Screen]::AllScreens |
+    Where-Object { $_.DeviceName -ne $source.DeviceName } | Select-Object -First 1
+  if ($target) {
+    $work = $target.WorkingArea
+    [void][CaptionTest]::SendMessageW($window, 0x231, [IntPtr]::Zero, [IntPtr]::Zero)
+    try {
+      if (-not [CaptionTest]::SetWindowPos($window, [IntPtr]::Zero, ($work.Left + 24), ($work.Top + 24), 0, 0, 0x15)) {
+        throw 'Moving the test player to the second monitor failed'
+      }
+    } finally {
+      [void][CaptionTest]::SendMessageW($window, 0x232, [IntPtr]::Zero, [IntPtr]::Zero)
+    }
+    [void][CaptionTest]::SendMessageW($window, 0, [IntPtr]::Zero, [IntPtr]::Zero)
+    if ([System.Windows.Forms.Screen]::FromHandle($window).DeviceName -ne $target.DeviceName) {
+      throw 'Floating player returned to its original monitor'
+    }
+    [Console]::Error.WriteLine("Floating player crossed $($source.DeviceName) to $($target.DeviceName)")
+  }
+}
 $rect = New-Object CaptionTest+Rect
 if (-not [CaptionTest]::GetWindowRect($window, [ref]$rect)) {
   throw 'Could not read the test window bounds'
@@ -98,10 +130,29 @@ $client = New-Object CaptionTest+Rect
 if (-not [CaptionTest]::GetClientRect($window, [ref]$client)) {
   throw 'Could not read the test client area'
 }
+if ($cornerRadius) {
+  $region = [CaptionTest]::CreateRectRgn(0,0,0,0)
+  try {
+    if ([CaptionTest]::GetWindowRgn($window, $region) -le 1) { throw 'Missing player region' }
+    $radius = [int]($cornerRadius * [CaptionTest]::GetDpiForWindow($window) / 96)
+    $inset = [int]($radius * 0.18)
+    foreach ($x in @($inset, ($client.Right - 1 - $inset))) {
+      foreach ($y in @($inset, ($client.Bottom - 1 - $inset))) {
+        if ([CaptionTest]::PtInRegion($region, $x, $y)) { throw 'Rectangular corner outside capsule' }
+      }
+      if (-not [CaptionTest]::PtInRegion($region, $x, $radius)) { throw 'Player edge clipped' }
+    }
+  } finally {
+    [void][CaptionTest]::DeleteObject($region)
+  }
+}
 '{0},{1},{2},{3}' -f $rect.Left, $rect.Top, $client.Right, $client.Bottom
 ''',
   ]);
   expect(result.exitCode, 0, reason: '${result.stdout}\n${result.stderr}');
+  if (crossDisplay && result.stderr.toString().isNotEmpty) {
+    debugPrint(result.stderr.toString().trim());
+  }
   final bounds = (result.stdout as String)
       .trim()
       .split(',')
@@ -205,26 +256,46 @@ void main() {
         final original = logicalSize();
         await desktop.setFloatingPlayer(true);
         expect(desktop.floatingPlayer.value, isTrue);
-        await waitForSize(const Size(320, 176));
+        await waitForSize(const Size(320, 148));
+        final idle = (await tester.runAsync(
+          () => _readCaptionlessWindow(cornerRadius: 28),
+        ))!;
+        expect(idle.clientSize.height / view.devicePixelRatio, closeTo(56, 1));
+        await desktop.setFloatingPlayerHeight(104);
+        final halfway = (await tester.runAsync(_readCaptionlessWindow))!;
+        expect(halfway.origin, idle.origin);
+        expect(
+          halfway.clientSize.height / view.devicePixelRatio,
+          closeTo(104, 1),
+        );
+        await desktop.setFloatingPlayerHeight(148);
         final expanded = (await tester.runAsync(
-          () => _readCaptionlessWindow(checkActivation: true),
+          () => _readCaptionlessWindow(checkActivation: true, cornerRadius: 18),
         ))!;
         final surfaceSize = view.physicalSize;
         expect(expanded.clientSize, surfaceSize);
-        await desktop.setFloatingPlayerSubtitles(false);
+        await desktop.setFloatingPlayerHeight(56);
         final collapsed = (await tester.runAsync(_readCaptionlessWindow))!;
         await tester.pumpAndSettle();
         expect(collapsed.origin, expanded.origin);
         expect(collapsed.clientSize.width, expanded.clientSize.width);
         expect(
           collapsed.clientSize.height / view.devicePixelRatio,
-          closeTo(154, 1),
+          closeTo(56, 1),
         );
         expect(view.physicalSize, surfaceSize);
-        await desktop.setFloatingPlayerSubtitles(true);
+        await desktop.setFloatingPlayerHeight(148);
         expect(await tester.runAsync(_readCaptionlessWindow), expanded);
         await tester.pumpAndSettle();
         expect(view.physicalSize, surfaceSize);
+        if (maximized == initiallyMaximized) {
+          await tester.runAsync(
+            () => _readCaptionlessWindow(crossDisplay: true, cornerRadius: 18),
+          );
+          await waitForSize(const Size(320, 148));
+          await desktop.setFloatingPlayerHeight(56);
+          await tester.runAsync(() => _readCaptionlessWindow(cornerRadius: 28));
+        }
         await desktop.setFloatingPlayer(false);
         await waitForSize(original);
         await tester.pumpAndSettle();

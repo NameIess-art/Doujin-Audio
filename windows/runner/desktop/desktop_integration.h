@@ -40,8 +40,7 @@ class DesktopIntegration {
   void ShowTrayMenu();
   void SetFullscreen(bool enabled);
   void SetFloatingPlayer(bool enabled);
-  void SetFloatingPlayerSubtitles(bool expanded);
-  void ResizeFloatingPlayer(bool expanded, bool entering);
+  void ResizeFloatingPlayer(int height, bool entering);
   void RunWindowCommand(const std::string& command);
   void PublishWindowMaximized();
   void UpdateHitTestBounds();
@@ -81,7 +80,8 @@ class DesktopIntegration {
   bool ending_session_ = false;
   bool fullscreen_ = false;
   bool floating_player_ = false;
-  bool floating_player_subtitles_ = true;
+  bool floating_moving_ = false;
+  int floating_height_ = 0;
   RECT client_screen_rect_{};
   int resize_border_x_ = 0;
   int resize_border_y_ = 0;

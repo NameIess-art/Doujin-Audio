@@ -56,6 +56,7 @@ class SessionProgressBar extends StatelessWidget {
     required this.session,
     required this.playback,
     this.inlineTimecodes = false,
+    this.floating = false,
     this.compactSeekTarget = false,
     this.timeSegmentLabels = const <TimeSegmentLabel>[],
     this.selectedSegmentId,
@@ -89,8 +90,9 @@ class SessionProgressBar extends StatelessWidget {
         : seekTargetHeight + max(20.0, timecodeHeight);
   }
 
-  static bool get isInteracting =>
-      _mountedFrames.any((frame) => frame._sliderDragging || frame._pointerDown);
+  static bool get isInteracting => _mountedFrames.any(
+    (frame) => frame._sliderDragging || frame._pointerDown,
+  );
 
   static bool isInProgressOrBottomControlsZone(Offset globalPosition) {
     for (final frame in _mountedFrames) {
@@ -109,6 +111,7 @@ class SessionProgressBar extends StatelessWidget {
 
   final PlaybackSessionSnapshot session;
   final PlaybackFacade playback;
+  final bool floating;
   final bool inlineTimecodes;
   final bool compactSeekTarget;
   final List<TimeSegmentLabel> timeSegmentLabels;
@@ -137,6 +140,7 @@ class SessionProgressBar extends StatelessWidget {
       onSeekStart: onSeekStart,
       onSeekCancel: onSeekCancel,
       onManualSeek: onManualSeek,
+      floating: floating,
       inlineTimecodes: inlineTimecodes,
       seekTargetHeight: compactSeekTarget
           ? _compactSeekTargetHeight
@@ -156,6 +160,7 @@ class _ProgressSliderAndTimecodes extends ConsumerStatefulWidget {
     required this.onSeekStart,
     required this.onSeekCancel,
     required this.onManualSeek,
+    required this.floating,
     required this.inlineTimecodes,
     required this.seekTargetHeight,
   });
@@ -169,6 +174,7 @@ class _ProgressSliderAndTimecodes extends ConsumerStatefulWidget {
   final VoidCallback? onSeekStart;
   final VoidCallback? onSeekCancel;
   final ValueChanged<Duration>? onManualSeek;
+  final bool floating;
   final bool inlineTimecodes;
   final double seekTargetHeight;
 
@@ -260,8 +266,9 @@ class _ProgressSliderAndTimecodesState
   void didChangeDependencies() {
     super.didChangeDependencies();
     _devicePixelRatio = MediaQuery.maybeDevicePixelRatioOf(context) ?? 1.0;
-    _positionGate.positionAnimationEnabled =
-        !MediaQuery.disableAnimationsOf(context);
+    _positionGate.positionAnimationEnabled = !MediaQuery.disableAnimationsOf(
+      context,
+    );
     final nextTickerMode = TickerMode.valuesOf(context).enabled;
     if (_tickerModeEnabled == nextTickerMode) return;
     _tickerModeEnabled = nextTickerMode;
@@ -316,6 +323,7 @@ class _ProgressSliderAndTimecodesState
         onChanged: _handleSliderChanged,
         onChangeEnd: _handleSliderChangeEnd,
         onChangeCancel: _cancelActiveDrag,
+        floating: widget.floating,
         inlineTimecodes: widget.inlineTimecodes,
         seekTargetHeight: widget.seekTargetHeight,
         sliderKey: _sliderKey,
@@ -590,6 +598,7 @@ class _ProgressSliderFrame extends StatefulWidget {
     required this.onChanged,
     required this.onChangeEnd,
     required this.onChangeCancel,
+    required this.floating,
     required this.inlineTimecodes,
     required this.seekTargetHeight,
     required this.sliderKey,
@@ -606,6 +615,7 @@ class _ProgressSliderFrame extends StatefulWidget {
   final ValueChanged<double> onChanged;
   final ValueChanged<double> onChangeEnd;
   final VoidCallback onChangeCancel;
+  final bool floating;
   final bool inlineTimecodes;
   final double seekTargetHeight;
   final GlobalKey sliderKey;
@@ -885,19 +895,25 @@ class _ProgressSliderFrameState extends State<_ProgressSliderFrame>
                     (_disableAnimations ||
                         !TickerMode.valuesOf(context).enabled)
                     ? Duration.zero
+                    : widget.floating
+                    ? const Duration(milliseconds: 200)
                     : kAppMotionFast,
-                curve: kAppSpringCurve,
+                curve: widget.floating
+                    ? const Cubic(.22, 1, .36, 1)
+                    : kAppSpringCurve,
                 builder: (context, engagement, _) {
                   final baseTheme = sessionDetailProgressSliderTheme(
                     context,
                     widget.primaryColor,
                   );
-                  final sliderTheme = engagement == 0.0
+                  final sliderTheme = engagement == 0.0 && !widget.floating
                       ? baseTheme
                       : baseTheme.copyWith(
                           trackHeight: 3.0 + 2.0 * engagement,
                           thumbShape: RoundSliderThumbShape(
-                            enabledThumbRadius: 6.0 + 2.0 * engagement,
+                            enabledThumbRadius: widget.floating
+                                ? 6 * engagement
+                                : 6.0 + 2.0 * engagement,
                             elevation: 2,
                             pressedElevation: 5,
                           ),
@@ -1101,6 +1117,7 @@ class _ProgressSliderFrameState extends State<_ProgressSliderFrame>
                       children: [
                         timecode(
                           TimecodeLabel(
+                            compact: widget.floating,
                             text: value.elapsedText,
                             reserveText: widthText,
                           ),
@@ -1111,6 +1128,7 @@ class _ProgressSliderFrameState extends State<_ProgressSliderFrame>
                         SizedBox(width: gap),
                         timecode(
                           TimecodeLabel(
+                            compact: widget.floating,
                             text: value.remainingText,
                             reserveText: '-$widthText',
                             alignEnd: true,

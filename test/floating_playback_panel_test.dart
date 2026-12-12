@@ -16,10 +16,8 @@ import 'package:doujin_audio/features/player/domain/playback_mode.dart';
 import 'package:doujin_audio/features/player/domain/playback_queue.dart';
 import 'package:doujin_audio/features/player/presentation/floating_playback_panel.dart';
 import 'package:doujin_audio/features/player/presentation/playlist/playlist_progress_widgets.dart';
-import 'package:doujin_audio/features/player/presentation/playlist/session_detail_background.dart';
 import 'package:flutter/gestures.dart' show PointerScrollEvent;
 import 'package:flutter/material.dart';
-import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -27,7 +25,7 @@ import 'support/app_runtime_test_fixture.dart';
 
 void main() {
   testWidgets(
-    'compact controls target the selected session and fit with subtitles collapsed',
+    'capsule follows hover, drag, subtitles and the selected session',
     (tester) async {
       SharedPreferences.setMockInitialValues({});
       final service = PlaybackSessionService();
@@ -76,9 +74,11 @@ void main() {
               )
             : null,
       );
-      final resizeRequests = <bool>[];
+      final resizeRequests = <int>[];
+      final dragging = ValueNotifier(false);
+      addTearDown(dragging.dispose);
       tester.view.devicePixelRatio = 1;
-      tester.view.physicalSize = const Size(320, 176);
+      tester.view.physicalSize = const Size(320, 148);
       addTearDown(tester.view.resetDevicePixelRatio);
       addTearDown(tester.view.resetPhysicalSize);
       addTearDown(language.dispose);
@@ -139,16 +139,22 @@ void main() {
         );
       }
 
+      var windowDrags = 0;
       await tester.pumpWidget(
         buildAppRuntimeTestApp(
           runtimeGraph: graph,
           languageProvider: language,
           subtitleService: subtitles,
           child: FloatingPlaybackPanel(
-            dragArea: (child) => child,
+            dragArea: (child) => Listener(
+              behavior: HitTestBehavior.opaque,
+              onPointerDown: (_) => windowDrags++,
+              child: child,
+            ),
             restore: () {},
             close: () {},
-            resizeForSubtitles: (expanded) async {
+            dragging: dragging,
+            resize: (expanded) async {
               resizeRequests.add(expanded);
               return true;
             },
@@ -158,35 +164,50 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('rain'), findsOneWidget);
       final cover = find.byType(AsyncLocalCoverImage);
-      final coverSize = tester.getSize(cover);
-      expect(coverSize.aspectRatio, closeTo(4 / 3, 0.001));
-      expect(tester.widget<AsyncLocalCoverImage>(cover).fit, BoxFit.cover);
-      final progressBar = find.byType(SessionProgressBar);
-      final background = find.byType(SessionDetailBlurredCoverSurface);
-      Color primary() =>
-          Theme.of(tester.element(progressBar)).colorScheme.primary;
-      bool hasArtworkColor() =>
-          primary().g > primary().r && primary().g > primary().b;
-      for (var frame = 0; frame < 80; frame++) {
-        if (background.evaluate().isNotEmpty && hasArtworkColor()) break;
-        await tester.runAsync(
-          () => Future<void>.delayed(const Duration(milliseconds: 10)),
-        );
-        await tester.pumpAndSettle();
-      }
-      expect(background, findsOneWidget);
-      expect(tester.getSize(background), const Size(320, 176));
-      expect(hasArtworkColor(), isTrue);
-      final shortTitle = find.text('rain');
-      final singleLineHeight = tester.getSize(shortTitle).height;
-      expect(find.text('Work'), findsNothing);
-      expect(find.byType(MarqueeText), findsNothing);
-      final subtitleBackground = find.byKey(
-        const ValueKey('floating_subtitle_panel'),
+      expect(tester.getSize(cover), const Size.square(36));
+      expect(
+        find.ancestor(of: cover, matching: find.byType(ClipOval)),
+        findsOneWidget,
       );
-      expect(subtitleBackground, findsOneWidget);
-      expect(find.text('Subtitle cue'), findsNothing);
-      resizeRequests.clear();
+      expect(tester.getCenter(cover).dy, 28);
+      expect(find.byType(SessionProgressBar), findsNothing);
+      expect(find.text('00:03'), findsOneWidget);
+      await tester.tapAt(const Offset(100, 24));
+      expect(windowDrags, 1);
+      final rain = service.sessions['rain']!;
+      rain.setOptimisticPosition(const Duration(seconds: 11));
+      await tester.pumpAndSettle();
+      expect(find.text('Subtitle cue'), findsOneWidget);
+      expect(find.text('rain'), findsNothing);
+      rain.setOptimisticPosition(const Duration(seconds: 17));
+      await tester.pump(const Duration(milliseconds: 64));
+      await tester.pump(const Duration(milliseconds: 250));
+      expect(find.text(longCue), findsOneWidget);
+      rain.setOptimisticPosition(const Duration(seconds: 3));
+      await tester.pumpAndSettle();
+      final mouse = await tester.createGesture(
+        kind: ui.PointerDeviceKind.mouse,
+      );
+      const outside = Offset(350, 180);
+      await mouse.addPointer(location: outside);
+      await mouse.moveTo(const Offset(150, 25));
+      await tester.pumpAndSettle();
+      expect(resizeRequests.last, 148);
+      final progressBar = find.byType(SessionProgressBar);
+      expect(progressBar, findsOneWidget);
+      await mouse.moveTo(outside);
+      await tester.pump(const Duration(milliseconds: 270));
+      expect(progressBar, findsOneWidget);
+      dragging.value = true;
+      await tester.pump(const Duration(seconds: 1));
+      expect(progressBar, findsOneWidget);
+      dragging.value = false;
+      await tester.pump(const Duration(milliseconds: 310));
+      await tester.pumpAndSettle();
+      expect(resizeRequests.last, 56);
+      expect(progressBar, findsNothing);
+      await mouse.moveTo(const Offset(150, 25));
+      await tester.pumpAndSettle();
       final semantics = tester.ensureSemantics();
       final rewind = find.widgetWithIcon(IconButton, Icons.replay_5_rounded);
       final forward = find.widgetWithIcon(IconButton, Icons.forward_5_rounded);
@@ -195,10 +216,7 @@ void main() {
         Icons.closed_caption_rounded,
       );
       expect(find.bySemanticsLabel(language.tr('rewind_5s')), findsOneWidget);
-      final mouse = await tester.createGesture(
-        kind: ui.PointerDeviceKind.mouse,
-      );
-      await mouse.addPointer(location: tester.getCenter(rewind));
+      await mouse.moveTo(tester.getCenter(rewind));
       await tester.pump(const Duration(seconds: 1));
       expect(find.text(language.tr('rewind_5s')), findsNothing);
       expect(find.byType(Tooltip), findsNothing);
@@ -220,7 +238,8 @@ void main() {
       await mouse.moveTo(tester.getCenter(playButton));
       await tester.pumpAndSettle();
       expect(playIconColor(), playColors.onPrimary);
-      expect(playFill(), isNot(playColors.primary));
+      expect(tester.getCenter(playButton).dx, 160);
+      expect(tester.getCenter(rewind).dx + tester.getCenter(forward).dx, 320);
       expect(find.byType(Tooltip), findsNothing);
 
       final slider = find.byType(Slider);
@@ -230,10 +249,19 @@ void main() {
       await mouse.moveTo(tester.getCenter(slider));
       await tester.pumpAndSettle();
       expect(playFill(), playColors.primary);
-      expect(trackHeight(), greaterThan(3));
+      expect(trackHeight(), 5);
       expect(find.text('00:30'), findsOneWidget);
       expect(service.sessions['rain']?.position, const Duration(seconds: 3));
-      await mouse.removePointer();
+      await mouse.down(tester.getCenter(slider));
+      await mouse.moveTo(outside);
+      await tester.pump(const Duration(milliseconds: 600));
+      expect(progressBar, findsOneWidget);
+      await mouse.moveTo(tester.getCenter(slider));
+      await mouse.up();
+      await tester.pumpAndSettle();
+      expect(windowDrags, 1);
+      rain.setOptimisticPosition(const Duration(seconds: 3));
+      await mouse.moveTo(const Offset(130, 8));
       await tester.pumpAndSettle();
       expect(find.text('00:30'), findsNothing);
       expect(trackHeight(), 3);
@@ -246,80 +274,57 @@ void main() {
       await tester.tap(forward);
       expect(service.sessions['rain']?.position, const Duration(seconds: 5));
 
-      final rain = service.sessions['rain']!;
+      expect(windowDrags, 1);
       final volume = find.widgetWithIcon(IconButton, Icons.volume_up_rounded);
-      expect(find.text('100'), findsOneWidget);
-      final volumeCenter = tester.getCenter(volume);
-      Future<void> scrollVolume(double dy) async {
-        await tester.sendEventToBinding(
-          PointerScrollEvent(
-            position: volumeCenter,
-            scrollDelta: Offset(0, dy),
-          ),
-        );
-        await tester.pumpAndSettle();
-      }
-
-      await scrollVolume(-120);
-      expect(find.text('105'), findsOneWidget);
-      await tester.tap(find.text('105'));
+      expect(find.text('100'), findsNothing);
+      await tester.sendEventToBinding(
+        const PointerScrollEvent(
+          position: Offset(30, 60),
+          scrollDelta: Offset(0, -120),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.textContaining('105%'), findsOneWidget);
+      await tester.pump(const Duration(milliseconds: 1100));
+      expect(find.textContaining('105%'), findsNothing);
+      await mouse.moveTo(tester.getCenter(volume));
+      await tester.pump(const Duration(milliseconds: 200));
+      await tester.pumpAndSettle();
+      expect(find.byType(Slider), findsNWidgets(2));
+      expect(find.text('105%'), findsOneWidget);
+      await tester.tap(volume.last);
       await tester.pumpAndSettle();
       expect(rain.volume, 0);
-      expect(find.text('0'), findsOneWidget);
-      await tester.tap(find.byIcon(Icons.volume_off_rounded));
+      await tester.tap(find.byIcon(Icons.volume_off_rounded).last);
       await tester.pumpAndSettle();
-      expect(find.text('105'), findsOneWidget);
-      await scrollVolume(120);
-      expect(rain.volume, 1);
+      expect(find.text('105%'), findsOneWidget);
       expect(service.sessions['sea']!.volume, 1);
-      final subtitleHeight = tester.getSize(subtitleBackground).height;
-      expect(subtitleHeight, lessThanOrEqualTo(26));
-      final subtitleViewport = find.descendant(
-        of: subtitleBackground,
-        matching: find.byType(Scrollable),
-      );
+      await mouse.moveTo(const Offset(130, 8));
+      await tester.pump(const Duration(milliseconds: 300));
+      await tester.pumpAndSettle();
+      expect(find.byType(Slider), findsOneWidget);
       rain.setOptimisticPosition(const Duration(seconds: 11));
-      await tester.pump(const Duration(milliseconds: 64));
+      await tester.pumpAndSettle();
       expect(find.text('Subtitle cue'), findsOneWidget);
-      expect(subtitleViewport, findsNothing);
-      rain.setOptimisticPosition(const Duration(seconds: 17));
-      await tester.pump(const Duration(milliseconds: 64));
-      expect(find.text(longCue), findsOneWidget);
-      expect(tester.getSize(subtitleBackground).height, subtitleHeight);
-      final marquee = tester.state<ScrollableState>(subtitleViewport);
-      await tester.pump(const Duration(milliseconds: 1600));
-      await tester.pump(const Duration(milliseconds: 100));
-      expect(marquee.position.pixels, greaterThan(0));
-      rain.setOptimisticPosition(const Duration(seconds: 5));
-      await tester.pumpAndSettle();
-
-      List<Rect> upperControlBounds() => [
-        tester.getRect(
-          find.widgetWithIcon(IconButton, Icons.north_east_rounded),
-        ),
-        tester.getRect(shortTitle),
-        tester.getRect(find.byType(Slider)),
-        tester.getRect(forward),
-      ];
-      final initialBounds = upperControlBounds();
       await tester.tap(collapse);
-      await tester.pump();
-      expect(upperControlBounds(), initialBounds);
       await tester.pumpAndSettle();
-      expect(subtitleBackground, findsNothing);
-      expect(upperControlBounds(), initialBounds);
+      expect(find.text('Subtitle cue'), findsNothing);
       final expand = find.widgetWithIcon(
         IconButton,
         Icons.closed_caption_outlined,
       );
-      await tester.tap(expand);
-      await tester.pump();
-      expect(upperControlBounds(), initialBounds);
+      await mouse.moveTo(outside);
+      await tester.pump(const Duration(milliseconds: 350));
       await tester.pumpAndSettle();
-      expect(subtitleBackground, findsOneWidget);
-      expect(upperControlBounds(), initialBounds);
-      expect(resizeRequests, [false, true]);
-
+      expect(find.text('rain'), findsOneWidget);
+      expect(progressBar, findsNothing);
+      await mouse.moveTo(const Offset(150, 25));
+      await tester.pumpAndSettle();
+      await tester.tap(expand);
+      await tester.pumpAndSettle();
+      expect(find.text('Subtitle cue'), findsOneWidget);
+      rain.setOptimisticPosition(const Duration(seconds: 5));
+      await tester.pumpAndSettle();
       final sessionMenu = find.text(
         language.tr('floating_playback_session_count', {'count': 2}),
       );
@@ -329,6 +334,10 @@ void main() {
       );
       await tester.tap(sessionMenu);
       await tester.pumpAndSettle();
+      await mouse.moveTo(outside);
+      await tester.pump(const Duration(milliseconds: 600));
+      expect(progressBar, findsOneWidget);
+      await mouse.moveTo(const Offset(130, 8));
       final unnamedWork = language.tr('my_untitled_work');
       expect(menuRow('Work'), findsOneWidget);
       expect(menuRow('rain'), findsNothing);
@@ -355,9 +364,6 @@ void main() {
         find.bySemanticsLabel(language.tr('no_subtitle_for_track')),
         findsOneWidget,
       );
-      expect(subtitleBackground, findsNothing);
-      expect(background, findsNothing);
-      expect(resizeRequests, [false, true, false]);
       await tester.tap(forward);
       expect(service.sessions['sea']?.position, const Duration(seconds: 8));
       expect(service.sessions['rain']?.position, const Duration(seconds: 5));
@@ -366,8 +372,6 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(menuRow('Work'));
       await tester.pumpAndSettle();
-      expect(subtitleBackground, findsOneWidget);
-      expect(resizeRequests, [false, true, false, true]);
       final switchAudio = find.widgetWithIcon(
         IconButton,
         Icons.queue_music_rounded,
@@ -381,7 +385,7 @@ void main() {
       await tester.tap(switchAudio);
       await tester.pumpAndSettle();
       expect(find.byType(Scrollbar), findsNothing);
-      expect(tester.getRect(find.byType(ListView)).bottom, lessThan(154));
+      expect(tester.getRect(find.byType(ListView)).bottom, lessThan(148));
       final longLabel = tester.widget<Text>(find.text(longTitle));
       expect(longLabel.maxLines, 1);
       expect(longLabel.overflow, TextOverflow.ellipsis);
@@ -413,14 +417,9 @@ void main() {
       await tester.tap(lastTrack);
       await tester.pumpAndSettle();
       await tester.pump(PlaybackSession.loadingIndicatorThreshold);
-      final selectedTitle = find.text(lastTitle);
-      final paragraph = tester.renderObject<RenderParagraph>(selectedTitle);
-      expect(paragraph.maxLines, 2);
-      expect(paragraph.overflow, TextOverflow.ellipsis);
-      expect(paragraph.didExceedMaxLines, isTrue);
-      expect(paragraph.size.height, greaterThan(singleLineHeight));
-      expect(paragraph.size.height, lessThanOrEqualTo(coverSize.height));
-      expect(find.byType(MarqueeText), findsNothing);
+      expect(find.text(lastTitle), findsOneWidget);
+      expect(find.byType(MarqueeText), findsWidgets);
+      await mouse.removePointer();
       expect(
         service.sessions['rain']?.currentTrackPath,
         PathMatcher.normalize('/audio/chapter-9.mp3'),
@@ -428,8 +427,6 @@ void main() {
       expect(service.sessions['rain']?.currentQueueIndex, 9);
       expect(find.text('10 / 10'), findsNothing);
       expect(service.sessions['rain']?.playbackRequested, isFalse);
-      expect(subtitleBackground, findsNothing);
-      expect(resizeRequests, [false, true, false, true, false]);
       expect(tester.takeException(), isNull);
       await tester.pumpWidget(const SizedBox());
       semantics.dispose();

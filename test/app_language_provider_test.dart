@@ -66,7 +66,7 @@ void main() {
       await provider.setLanguage(AppLanguage.zh);
       expect(provider.tr('add_playback_queue'), '创建播放队列');
       expect(provider.tr('edit_queue_color'), '编辑队列颜色');
-      expect(provider.tr('multi_select'), '多选模式');
+      expect(provider.tr('multi_select'), '选择模式');
       expect(provider.tr('batch_favorite'), '批量收藏');
       expect(provider.tr('batch_unfavorite'), '批量取消收藏');
       expect(
@@ -87,7 +87,7 @@ void main() {
       await provider.setLanguage(AppLanguage.en);
       expect(provider.tr('add_playback_queue'), 'Create queue');
       expect(provider.tr('edit_queue_color'), 'Edit queue color');
-      expect(provider.tr('multi_select'), 'Multi-select');
+      expect(provider.tr('multi_select'), 'Selection mode');
       expect(
         provider.tr('batch_added_to_playlist', {'count': '2'}),
         'Added 2 works to playlist',
@@ -102,7 +102,7 @@ void main() {
       await provider.setLanguage(AppLanguage.ja);
       expect(provider.tr('add_playback_queue'), 'キューを作成');
       expect(provider.tr('edit_queue_color'), 'キューの色を編集');
-      expect(provider.tr('multi_select'), '複数選択');
+      expect(provider.tr('multi_select'), '選択モード');
       expect(
         provider.tr('batch_added_to_playlist', {'count': '2'}),
         '2作品をプレイリストに追加',

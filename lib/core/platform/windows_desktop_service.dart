@@ -13,7 +13,9 @@ class WindowsDesktopService {
   static final instance = WindowsDesktopService();
   final MethodChannel _channel;
   final _maximized = ValueNotifier(false);
+  final _floatingPlayer = ValueNotifier(false);
   ValueListenable<bool> get maximized => _maximized;
+  ValueListenable<bool> get floatingPlayer => _floatingPlayer;
 
   Future<void> attach(Future<void> Function(String action) onAction) async {
     _channel.setMethodCallHandler((call) async {
@@ -21,6 +23,8 @@ class WindowsDesktopService {
         await onAction(call.arguments as String);
       } else if (call.method == 'windowMaximized' && call.arguments is bool) {
         _maximized.value = call.arguments as bool;
+      } else if (call.method == 'floatingPlayer' && call.arguments is bool) {
+        _floatingPlayer.value = call.arguments as bool;
       }
     });
     await _channel.invokeMethod<void>('ready');
@@ -28,6 +32,21 @@ class WindowsDesktopService {
 
   Future<void> setFullscreen(bool enabled) =>
       _channel.invokeMethod<void>('setFullscreen', {'enabled': enabled});
+
+  Future<void> setFloatingPlayer(bool enabled) async {
+    if (enabled) _floatingPlayer.value = true;
+    try {
+      await _channel.invokeMethod<void>('setFloatingPlayer', {
+        'enabled': enabled,
+      });
+    } catch (_) {
+      if (enabled) _floatingPlayer.value = false;
+      rethrow;
+    }
+  }
+
+  Future<void> setFloatingPlayerSubtitles(bool expanded) => _channel
+      .invokeMethod<void>('setFloatingPlayerSubtitles', {'expanded': expanded});
 
   Future<void> runWindowCommand(WindowsWindowCommand command) =>
       _channel.invokeMethod<void>('windowCommand', {'command': command.name});

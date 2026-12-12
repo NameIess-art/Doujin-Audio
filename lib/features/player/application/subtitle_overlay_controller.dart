@@ -43,10 +43,11 @@ final class SubtitleOverlayController {
   PlaybackSubtitleService? _observedRuntimeSubtitles;
   String? _runtimeSessionId;
   String? _runtimeTrackPath;
-  String? _lastRuntimeText;
+  ({String text, String? source})? _lastRuntimeFrame;
   SubtitleOverlayRuntimeStyle? _appliedRuntimeStyle;
   bool Function()? _isRuntimeEnabled;
   PlaybackSession? Function()? _runtimeSession;
+  String? Function()? _runtimeSource;
   PlaybackSubtitleService Function()? _runtimeSubtitles;
   SubtitleOverlayRuntimeStyle Function()? _runtimeStyle;
   bool get _runtimeEnabled => !_disposed && _isRuntimeEnabled?.call() == true;
@@ -62,11 +63,13 @@ final class SubtitleOverlayController {
   void attachRuntime({
     required bool Function() enabled,
     required PlaybackSession? Function() session,
+    String? Function()? source,
     required PlaybackSubtitleService Function() subtitles,
     required SubtitleOverlayRuntimeStyle Function() style,
   }) {
     _isRuntimeEnabled = enabled;
     _runtimeSession = session;
+    _runtimeSource = source;
     _runtimeSubtitles = subtitles;
     _runtimeStyle = style;
   }
@@ -75,6 +78,7 @@ final class SubtitleOverlayController {
     final stopped = stopRuntime(immediate: true);
     _isRuntimeEnabled = null;
     _runtimeSession = null;
+    _runtimeSource = null;
     _runtimeSubtitles = null;
     _runtimeStyle = null;
     return stopped;
@@ -181,7 +185,7 @@ final class SubtitleOverlayController {
     _observedRuntimeSubtitles = null;
     _runtimeSessionId = null;
     _runtimeTrackPath = null;
-    _lastRuntimeText = null;
+    _lastRuntimeFrame = null;
     _appliedRuntimeStyle = null;
     await subscription?.cancel();
     if (!_runtimeRunning && !immediate) return;
@@ -262,13 +266,13 @@ final class SubtitleOverlayController {
     final subtitles = _runtimeSubtitles!();
     if (_runtimeSessionId != session.id) {
       _runtimeSessionId = session.id;
-      _lastRuntimeText = null;
+      _lastRuntimeFrame = null;
     }
     final trackChanged = _runtimeTrackPath != session.currentTrackPath;
     if (trackChanged) {
       final trackPath = session.currentTrackPath;
       _runtimeTrackPath = trackPath;
-      _lastRuntimeText = null;
+      _lastRuntimeFrame = null;
     }
     final trackPath = session.currentTrackPath;
     final (:text, :loading) = subtitles.readPlaybackSubtitle(
@@ -298,10 +302,10 @@ final class SubtitleOverlayController {
       }());
     }
 
-    final overlayText = text ?? '';
-    if (_lastRuntimeText != overlayText) {
-      _lastRuntimeText = overlayText;
-      unawaited(updateSubtitle(overlayText));
+    final frame = (text: text ?? '', source: _runtimeSource?.call());
+    if (_lastRuntimeFrame != frame) {
+      _lastRuntimeFrame = frame;
+      unawaited(updateSubtitle(frame.text, source: frame.source));
     }
   }
 
@@ -344,7 +348,8 @@ final class SubtitleOverlayController {
     await _platform.stopOverlay();
   }
 
-  Future<void> updateSubtitle(String text) => _platform.updateSubtitle(text);
+  Future<void> updateSubtitle(String text, {String? source}) =>
+      _platform.updateSubtitle(text, source: source);
 
   Future<void> updateStyle({
     double? fontSize,
@@ -375,6 +380,7 @@ final class SubtitleOverlayController {
     _observedRuntimeSubtitles = null;
     _isRuntimeEnabled = null;
     _runtimeSession = null;
+    _runtimeSource = null;
     _runtimeSubtitles = null;
     _runtimeStyle = null;
     _disposed = true;

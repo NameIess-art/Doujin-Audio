@@ -10,7 +10,7 @@ class SubtitleWindow {
   explicit SubtitleWindow(HINSTANCE instance);
   ~SubtitleWindow();
   void Show(bool visible);
-  void Update(const std::string& text);
+  void Update(const std::string& text, const std::string& source);
   void Style(const flutter::EncodableMap& style);
   void SavePlacement();
  private:
@@ -30,7 +30,7 @@ class SubtitleWindow {
   static LRESULT CALLBACK WndProc(HWND, UINT, WPARAM, LPARAM);
   HINSTANCE instance_ = nullptr;
   HWND window_ = nullptr;
-  std::wstring text_;
+  std::wstring text_, source_;
   std::wstring family_ = L"Segoe UI";
   double font_size_ = 22;
   double border_depth_ = 1;
@@ -40,7 +40,7 @@ class SubtitleWindow {
   HDC output_dc_ = nullptr, mask_dc_ = nullptr;
   HBITMAP output_bitmap_ = nullptr, mask_bitmap_ = nullptr;
   HGDIOBJ previous_output_bitmap_ = nullptr, previous_mask_bitmap_ = nullptr;
-  HFONT font_ = nullptr;
+  HFONT font_ = nullptr, source_font_ = nullptr;
   int font_height_ = 0;
   std::wstring font_family_;
   DWORD *pixels_ = nullptr, *coverage_ = nullptr;
@@ -49,6 +49,7 @@ class SubtitleWindow {
   int mask_capacity_width_ = 0, mask_capacity_rows_ = 0;
   UINT surface_dpi_ = 0;
   int measured_text_width_ = 0, measured_text_height_ = 0;
+  int measured_source_height_ = 0;
   RECT painted_text_bounds_{};
   std::vector<DWORD> background_pixels_;
   std::vector<DWORD> cached_top_strip_;

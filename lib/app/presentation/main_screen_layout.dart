@@ -380,6 +380,11 @@ extension _MainScreenLayout on _MainScreenState {
     bool canToggleMenu = true,
   }) {
     final destinations = ref.watch(_mainDestinationsProvider);
+    final canOpenFloatingPlayer =
+        defaultTargetPlatform == TargetPlatform.windows &&
+        ref.watch(
+          floatingPlaybackSessionsProvider.select((sessions) => sessions.isNotEmpty),
+        );
 
     return DesktopMainNavigation(
       i18n: i18n,
@@ -393,6 +398,9 @@ extension _MainScreenLayout on _MainScreenState {
       collapseOffset: _menuIconCollapseOffset,
       onSwitchPage: _switchPage,
       onToggleMenu: canToggleMenu ? _toggleMenuCollapsed : null,
+      onOpenFloatingPlayer: canOpenFloatingPlayer
+          ? () => unawaited(openWindowsFloatingPlayer(context, i18n))
+          : null,
       playbackGeometryKey: _desktopPlaybackGeometryKey,
       onReportPlaybackRect: _reportDesktopPlaybackRect,
       pageDragPosition: _pageDragPosition,

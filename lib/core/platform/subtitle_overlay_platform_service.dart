@@ -38,10 +38,10 @@ class SubtitleOverlayPlatformService {
     return _invokeBestEffort(SubtitleOverlayMethod.stopOverlay);
   }
 
-  Future<void> updateSubtitle(String text) {
+  Future<void> updateSubtitle(String text, {String? source}) {
     return _invokeBestEffort(
       SubtitleOverlayMethod.updateSubtitle,
-      <String, Object?>{'text': text},
+      <String, Object?>{'text': text, 'source': ?source},
     );
   }
 

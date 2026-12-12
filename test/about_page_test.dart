@@ -324,7 +324,7 @@ void main() {
     );
   });
 
-  testWidgets('wiki opens the repository README page', (tester) async {
+  testWidgets('wiki opens the repository GitHub Wiki', (tester) async {
     final harness = AppRuntimeWidgetTestFixture();
     final updateService = _FakeAppUpdateService(openResult: true);
     addTearDown(harness.dispose);
@@ -350,9 +350,9 @@ void main() {
 
     expect(
       updateService.openedUrl,
-      'https://github.com/NameIess-art/Doujin-Audio/blob/main/README.md',
+      'https://github.com/NameIess-art/doujin-audio/wiki',
     );
-  });
+  }, variant: kBothPlatforms);
 
   testWidgets('reward shows a warning when the sponsorship page cannot open', (
     tester,

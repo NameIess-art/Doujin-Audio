@@ -37,9 +37,11 @@ void main() {
       );
       addTearDown(controller.dispose);
       var selected = first;
+      String? source;
       controller.attachRuntime(
         enabled: () => true,
         session: () => selected,
+        source: () => source,
         subtitles: () => subtitles,
         style: () => (
           fontSize: null,
@@ -66,17 +68,26 @@ void main() {
       await tester.pump();
       expect(calls.last.arguments, {'text': 'a:next'});
       selected = second;
+      source = 'Audio B';
       controller.requestRuntimeSync();
       for (var i = 0; i < 8; i++) {
         await tester.pump();
       }
       expect(first.positions.hasListener, isFalse);
       expect(second.positions.hasListener, isTrue);
+      expect(calls.last.arguments, {'text': 'b:first', 'source': 'Audio B'});
       final switchedCalls = calls.length;
       first.emit(const Duration(seconds: 3));
       await tester.pump();
       expect(calls.length, switchedCalls);
+      second.emit(const Duration(seconds: 1));
+      await tester.pump();
+      expect(calls.last.arguments, {'text': '', 'source': 'Audio B'});
       second.emit(const Duration(seconds: 2));
+      await tester.pump();
+      expect(calls.last.arguments, {'text': 'b:next', 'source': 'Audio B'});
+      source = null;
+      controller.requestRuntimeSync();
       await tester.pump();
       expect(calls.last.arguments, {'text': 'b:next'});
 
@@ -360,7 +371,9 @@ class _CountingSubtitles extends PlaybackSubtitleService {
     textReads++;
     final name = trackPath.contains('/a.') ? 'a' : 'b';
     return (
-      text: '$name:${position.inSeconds >= 2 ? 'next' : 'first'}',
+      text: position.inSeconds == 1
+          ? null
+          : '$name:${position.inSeconds >= 2 ? 'next' : 'first'}',
       loading: null,
     );
   }

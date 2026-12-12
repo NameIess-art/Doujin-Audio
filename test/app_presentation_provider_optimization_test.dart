@@ -4,6 +4,7 @@ import 'package:doujin_audio/app/presentation/app_presentation_providers.dart';
 import 'package:doujin_audio/app/state/subtitle_settings_provider.dart';
 import 'package:doujin_audio/core/media/audio_detail.dart';
 import 'package:doujin_audio/core/media/music_track.dart';
+import 'package:doujin_audio/core/media/subtitle_parser.dart';
 import 'package:doujin_audio/features/library/application/cover_artwork_cache_service.dart';
 import 'package:doujin_audio/features/library/application/library_service.dart';
 import 'package:doujin_audio/core/media/path_matcher.dart';
@@ -12,6 +13,9 @@ import 'package:doujin_audio/core/widgets/library_like_cards.dart';
 import 'package:doujin_audio/features/library/domain/library_node.dart';
 import 'package:doujin_audio/features/library/presentation/library_providers.dart';
 import 'package:doujin_audio/features/library/presentation/library_tab.dart';
+import 'package:doujin_audio/features/player/application/playback_subtitle_service.dart';
+import 'package:doujin_audio/features/player/presentation/global_subtitle_overlay_provider.dart';
+import 'package:doujin_audio/features/player/presentation/playlist/playlist_subtitle_menu_sheet.dart';
 import 'package:doujin_audio/features/settings/application/settings_state.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
@@ -470,74 +474,231 @@ void main() {
     },
   );
 
-  testWidgets('global subtitles switch by target state and ignore parameters', (
-    tester,
-  ) async {
-    final fixture = AppRuntimeWidgetTestFixture();
-    addTearDown(fixture.dispose);
-    final sessions = [
-      for (final name in ['A', 'B'])
-        fixture.playback.createTrackSession(
+  testWidgets(
+    'global subtitles keep their source until switched or unavailable',
+    (tester) async {
+      final fixture = AppRuntimeWidgetTestFixture();
+      addTearDown(fixture.dispose);
+      final tracks = [
+        for (final work in ['A', 'B', 'C'])
           testMusicTrack(
-            name: name,
-            path: '/music/$name.mp3',
-            groupKey: '/music',
-            groupTitle: 'Music',
+            name: 'Opening',
+            path: '/music/$work.mp3',
+            groupKey: '/music/$work',
+            groupTitle: 'Work $work',
           ),
-        ),
-    ];
-    for (final session in sessions) {
-      addTearDown(session.shutdown);
-    }
-    sessions.first.setOptimisticState(playing: true);
-    fixture.playback.publishSessionState(sessions.first.id);
-    final subtitleSettings = SubtitleSettingsNotifier(
-      loadState: () async => SubtitleSettingsState(
-        globalSubtitlesMap: {for (final session in sessions) session.id: true},
-      ),
-    );
-    String? selected;
-    var builds = 0;
-    await tester.pumpWidget(
-      fixture.build(
-        Consumer(
-          builder: (context, ref, _) {
-            selected = ref
-                .watch(globalSubtitleOverlaySessionProvider)
-                ?.session
-                .id;
-            builds++;
-            return const SizedBox.shrink();
+      ];
+      final [first, second, third] = [
+        for (final track in tracks)
+          fixture.playback.createTrackSession(
+            track,
+            customQueueTracks: [track],
+          ),
+      ];
+      final sessions = [first, second, third];
+      for (final session in sessions) {
+        addTearDown(session.shutdown);
+      }
+      first.setOptimisticState(playing: true);
+      fixture.playback.publishSessionState(first.id);
+      final nextTrack = Completer<SubtitleTrack?>();
+      final subtitles = PlaybackSubtitleService(
+        trackResolver: (_) => null,
+        subtitleLoader: (path, _) async => path.endsWith('/next.mp3')
+            ? nextTrack.future
+            : SubtitleTrack(
+                sourcePath: '$path.srt',
+                cues: const [
+                  SubtitleCue(
+                    start: Duration.zero,
+                    end: Duration(seconds: 1),
+                    text: 'cue',
+                  ),
+                ],
+              ),
+      );
+      addTearDown(subtitles.dispose);
+      final subtitleSettings = SubtitleSettingsNotifier(
+        loadState: () async => SubtitleSettingsState(
+          globalSubtitlesMap: {
+            for (final session in sessions) session.id: true,
           },
         ),
-        overrides: [
-          subtitleSettingsProvider.overrideWith(() => subtitleSettings),
-        ],
-      ),
-    );
-    await tester.pumpAndSettle();
-    expect(selected, sessions.first.id);
-    final initialBuilds = builds;
-    sessions.first.volume = 0.3;
-    fixture.playback.publishSessionState(sessions.first.id);
-    sessions.first.setOptimisticPosition(const Duration(seconds: 3));
-    await tester.pumpAndSettle();
-    expect(builds, initialBuilds);
+      );
+      String? selected;
+      String? source;
+      late WidgetRef overlayRef;
+      var builds = 0;
+      await tester.pumpWidget(
+        fixture.build(
+          Consumer(
+            builder: (context, ref, _) {
+              overlayRef = ref;
+              final target = ref.watch(globalSubtitleOverlaySessionProvider);
+              selected = target?.session.id;
+              source = target?.source;
+              builds++;
+              return const SizedBox.shrink();
+            },
+          ),
+          subtitleService: subtitles,
+          overrides: [
+            subtitleSettingsProvider.overrideWith(() => subtitleSettings),
+          ],
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(selected, first.id);
+      expect(source, isNull);
+      final initialBuilds = builds;
+      first.volume = 0.3;
+      fixture.playback.publishSessionState(first.id);
+      first.setOptimisticPosition(const Duration(seconds: 3));
+      await tester.pumpAndSettle();
+      expect(builds, initialBuilds);
 
-    sessions.first.setOptimisticState(playing: false);
-    sessions.last.setOptimisticState(playing: true);
-    fixture.playback
-      ..publishSessionState(sessions.first.id)
-      ..publishSessionState(sessions.last.id);
-    await tester.pumpAndSettle();
-    expect(selected, sessions.last.id);
-    expect(fixture.playback.aggregateState.playingSessionCount, 1);
+      second.lastPlayedAt = DateTime(2026, 12, 11, 10);
+      second.setOptimisticState(playing: true);
+      fixture.playback.publishSessionState(second.id);
+      await tester.pumpAndSettle();
+      expect(selected, first.id);
+      expect(source, 'Opening · Work A');
 
-    sessions.last.setOptimisticState(playing: false);
-    fixture.playback.publishSessionState(sessions.last.id);
-    await tester.pumpAndSettle();
-    expect(selected, fixture.playback.catalogState.sessions.first.id);
-  });
+      final navigatorContext = overlayRef.context;
+      unawaited(
+        showSubtitleMenuBottomSheet(
+          context: navigatorContext,
+          session: fixture.playback.sessionSnapshotById(first.id)!,
+          onToggleGlobalSubtitle: null,
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.byKey(ValueKey('subtitle_overlay_source_${second.id}')),
+      );
+      await tester.pumpAndSettle();
+      expect(selected, second.id);
+      expect(source, 'Opening · Work B');
+      expect(fixture.playback.aggregateState.playingSessionCount, 2);
+      Navigator.of(navigatorContext, rootNavigator: true).pop();
+      await tester.pumpAndSettle();
+
+      second.currentTrackPath = '/music/next.mp3';
+      fixture.playback.publishSessionState(second.id);
+      await tester.pumpAndSettle();
+      expect(selected, second.id);
+      nextTrack.complete(null);
+      await tester.pumpAndSettle();
+      expect(selected, first.id);
+      expect(source, isNull);
+
+      second.currentTrackPath = tracks[1].path;
+      fixture.playback.publishSessionState(second.id);
+      third.lastPlayedAt = DateTime(2026, 12, 11, 9);
+      third.setOptimisticState(playing: true);
+      fixture.playback.publishSessionState(third.id);
+      await tester.pumpAndSettle();
+      expect(selected, first.id);
+
+      first.setOptimisticState(playing: false);
+      fixture.playback.publishSessionState(first.id);
+      await tester.pumpAndSettle();
+      expect(selected, second.id);
+      expect(fixture.playback.aggregateState.playingSessionCount, 2);
+
+      subtitleSettings.setGlobalEnabled(second.id, false);
+      await tester.pumpAndSettle();
+      expect(selected, third.id);
+      third.setOptimisticState(playing: false);
+      fixture.playback.publishSessionState(third.id);
+      await tester.pumpAndSettle();
+      expect(selected, isNull);
+      expect(
+        overlayRef.read(globalSubtitleOverlayProvider).hasEnabledSessions,
+        isTrue,
+      );
+      first.setOptimisticState(playing: true);
+      fixture.playback.publishSessionState(first.id);
+      await tester.pumpAndSettle();
+      expect(selected, first.id);
+    },
+  );
+
+  testWidgets(
+    'global subtitles retry an unavailable remote source while hidden',
+    (tester) async {
+      final fixture = AppRuntimeWidgetTestFixture();
+      addTearDown(fixture.dispose);
+      final track = MusicTrack(
+        path: 'https://example.test/audio.mp3',
+        displayName: 'Remote audio',
+        groupKey: '/work',
+        groupTitle: 'Work',
+        groupSubtitle: '',
+        isSingle: false,
+        remoteMetadataKind: MusicTrack.remoteMetadataKindAsmrOne,
+        remoteMetadata: {'subtitleUrl': 'https://example.test/subtitle.vtt'},
+      );
+      final session = fixture.playback.createTrackSession(track);
+      addTearDown(session.shutdown);
+      session.setOptimisticState(playing: true);
+      fixture.playback.publishSessionState(session.id);
+
+      var now = DateTime(2026);
+      var attempts = 0;
+      final subtitles = PlaybackSubtitleService(
+        now: () => now,
+        trackResolver: (_) => track,
+        subtitleLoader: (_, _) async => ++attempts == 1
+            ? null
+            : SubtitleTrack(
+                sourcePath: 'subtitle.vtt',
+                cues: const [
+                  SubtitleCue(
+                    start: Duration.zero,
+                    end: Duration(seconds: 1),
+                    text: 'Recovered cue',
+                  ),
+                ],
+              ),
+      );
+      addTearDown(subtitles.dispose);
+      String? selected;
+      await tester.pumpWidget(
+        fixture.build(
+          Consumer(
+            builder: (context, ref, _) {
+              selected = ref
+                  .watch(globalSubtitleOverlaySessionProvider)
+                  ?.session
+                  .id;
+              return const SizedBox.shrink();
+            },
+          ),
+          subtitleService: subtitles,
+          overrides: [
+            subtitleSettingsProvider.overrideWith(
+              () => SubtitleSettingsNotifier(
+                loadState: () async => SubtitleSettingsState(
+                  globalSubtitlesMap: {session.id: true},
+                ),
+              ),
+            ),
+          ],
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(attempts, 1);
+      expect(selected, isNull);
+
+      const cooldown = Duration(seconds: 30);
+      now = now.add(cooldown);
+      await tester.pump(cooldown);
+      await tester.pumpAndSettle();
+      expect(attempts, 2);
+      expect(selected, session.id);
+    },
+  );
 
   testWidgets(
     'scan progress and unrelated details do not re-sort the library',

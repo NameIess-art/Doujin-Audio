@@ -41,6 +41,7 @@ import '../../features/data_support/application/data_backup_service.dart';
 import 'routed_playback_dock_host.dart';
 import 'work_detail_navigation.dart';
 import 'windows_window_title_bar.dart';
+import 'windows_floating_player_host.dart';
 
 Widget createAudioPlayerApp({
   required bool shouldShowOnboarding,
@@ -622,7 +623,11 @@ class _MusicPlayerAppState extends ConsumerState<MusicPlayerApp>
                     : content;
                 return ValueListenableBuilder<bool>(
                   valueListenable: _appTickersEnabled,
-                  child: AppThemeRevealHost(child: platformContent),
+                  child: AppThemeRevealHost(
+                    child: isWindows
+                        ? WindowsFloatingPlayerHost(child: platformContent)
+                        : platformContent,
+                  ),
                   builder: (context, enabled, child) =>
                       TickerMode(enabled: enabled, child: child!),
                 );

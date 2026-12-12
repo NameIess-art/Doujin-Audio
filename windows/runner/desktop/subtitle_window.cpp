@@ -7,6 +7,7 @@
 
 namespace {
 constexpr UINT kTextFlags = DT_CENTER | DT_WORDBREAK | DT_EDITCONTROL | DT_NOPREFIX;
+constexpr UINT kSourceFlags = DT_CENTER | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX;
 constexpr UINT_PTR kResizePaintTimer = 1;
 constexpr UINT kResizePaintIntervalMs = 16;
 #ifdef _DEBUG
@@ -79,6 +80,7 @@ SubtitleWindow::~SubtitleWindow() {
   }
   ReleaseSurface();
   if (font_) DeleteObject(font_);
+  if (source_font_) DeleteObject(source_font_);
 }
 bool SubtitleWindow::EnsureWindow() {
   if (window_) return true;
@@ -163,6 +165,9 @@ void SubtitleWindow::Show(bool visible) {
     ShowWindow(window_, SW_SHOWNOACTIVATE);
     InvalidateRect(window_, nullptr, FALSE);
   } else {
+    text_.clear();
+    source_.clear();
+    measured_text_width_ = 0;
     if (!window_) return;
     CancelResizePaintTimer();
     ShowWindow(window_, SW_HIDE);
@@ -176,10 +181,12 @@ void SubtitleWindow::Show(bool visible) {
     painted_text_bounds_ = {};
   }
 }
-void SubtitleWindow::Update(const std::string& text) {
+void SubtitleWindow::Update(const std::string& text, const std::string& source) {
   const std::wstring next(winrt::to_hstring(text));
-  if (text_ == next) return;
+  const std::wstring next_source(winrt::to_hstring(source));
+  if (text_ == next && source_ == next_source) return;
   text_ = next;
+  source_ = next_source;
   measured_text_width_ = 0;
   content_dirty_ = true;
   if (!window_ || !IsWindowVisible(window_)) return;
@@ -232,8 +239,7 @@ void SubtitleWindow::CancelResizePaintTimer() {
 }
 
 void SubtitleWindow::FitText() {
-  // Keep the current window bounds during gaps between cues or interactive drag.
-  if (!window_ || fitting_text_ || resizing_ || text_.empty()) return;
+  if (!window_ || fitting_text_ || resizing_ || (text_.empty() && source_.empty())) return;
   fitting_text_ = true;
   RECT bounds{}; GetWindowRect(window_, &bounds);
   RECT client{}; GetClientRect(window_, &client);
@@ -264,8 +270,11 @@ void SubtitleWindow::FitText() {
     return;
   }
   const auto& area = monitor.rcWork;
+  // Between cues, only grow the window if the source line needs more space.
+  const LONG minimum_height = text_.empty() ? bounds.bottom - bounds.top
+                                          : static_cast<LONG>(50 * scale);
   const int height = std::min<LONG>(area.bottom - area.top,
-      std::max<LONG>(static_cast<LONG>(50 * scale),
+      std::max<LONG>(minimum_height,
           text_height + static_cast<LONG>((20 + border_depth_ * 8) * scale)));
   const int top = std::clamp<LONG>(bounds.top, area.top, area.bottom - height);
   if (height != bounds.bottom - bounds.top || top != bounds.top) {
@@ -279,10 +288,20 @@ int SubtitleWindow::MeasureText(HDC dc, int width) {
   if (width != measured_text_width_) {
     auto previous = SelectObject(dc, font_);
     RECT measured{0, 0, width, 0};
-    DrawTextW(dc, text_.c_str(), -1, &measured, kTextFlags | DT_CALCRECT);
+    if (!text_.empty()) {
+      DrawTextW(dc, text_.c_str(), -1, &measured, kTextFlags | DT_CALCRECT);
+    }
+    measured_source_height_ = 0;
+    if (!source_.empty()) {
+      SelectObject(dc, source_font_);
+      RECT source_bounds{0, 0, width, 0};
+      DrawTextW(dc, source_.c_str(), -1, &source_bounds,
+          (kSourceFlags & ~DT_END_ELLIPSIS) | DT_CALCRECT);
+      measured_source_height_ = source_bounds.bottom;
+    }
     SelectObject(dc, previous);
     measured_text_width_ = width;
-    measured_text_height_ = measured.bottom;
+    measured_text_height_ = measured_source_height_ + measured.bottom;
   }
   return measured_text_height_;
 }
@@ -290,12 +309,22 @@ int SubtitleWindow::MeasureText(HDC dc, int width) {
 bool SubtitleWindow::EnsureFont(UINT dpi) {
   const int height = static_cast<int>(font_size_ * dpi / 96.0);
   if (font_ && height == font_height_ && family_ == font_family_) return true;
-  auto font = CreateFontW(-height, 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE,
-      DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, ANTIALIASED_QUALITY,
-      DEFAULT_PITCH, ResolveSubtitleFontFamily(family_));
+  const auto create_font = [this](int pixel_height) {
+    return CreateFontW(-pixel_height, 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE,
+        DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, ANTIALIASED_QUALITY,
+        DEFAULT_PITCH, ResolveSubtitleFontFamily(family_));
+  };
+  auto font = create_font(height);
   if (!font) return false;
+  auto source_font = create_font(std::max(1, static_cast<int>(std::lround(height * 0.72))));
+  if (!source_font) {
+    DeleteObject(font);
+    return false;
+  }
   if (font_) DeleteObject(font_);
+  if (source_font_) DeleteObject(source_font_);
   font_ = font;
+  source_font_ = source_font;
   font_height_ = height;
   font_family_ = family_;
   measured_text_width_ = 0;
@@ -595,7 +624,7 @@ void SubtitleWindow::Paint(HDC screen) {
     RECT text_rect = rect;
     InflateRect(&text_rect, -static_cast<int>((20 + border_depth_ * 4) * scale),
         -static_cast<int>((10 + border_depth_ * 4) * scale));
-    if (!text_.empty() && !IsRectEmpty(&text_rect)) {
+    if ((!text_.empty() || !source_.empty()) && !IsRectEmpty(&text_rect)) {
       const int text_w = text_rect.right - text_rect.left;
       const int text_height = MeasureText(output_dc_, text_w);
       const int available_height = text_rect.bottom - text_rect.top;
@@ -618,7 +647,16 @@ void SubtitleWindow::Paint(HDC screen) {
         auto previous = SelectObject(mask_dc_, font_);
         SetBkMode(mask_dc_, TRANSPARENT);
         SetTextColor(mask_dc_, RGB(255, 255, 255));
-        DrawTextW(mask_dc_, text_.c_str(), -1, &local_rect, kTextFlags);
+        if (!source_.empty()) {
+          RECT source_rect{0, 0, text_w, std::min(measured_source_height_, text_h)};
+          SelectObject(mask_dc_, source_font_);
+          DrawTextW(mask_dc_, source_.c_str(), -1, &source_rect, kSourceFlags);
+          SelectObject(mask_dc_, font_);
+          local_rect.top = source_rect.bottom;
+        }
+        if (!text_.empty() && !IsRectEmpty(&local_rect)) {
+          DrawTextW(mask_dc_, text_.c_str(), -1, &local_rect, kTextFlags);
+        }
         GdiFlush();
         // DrawText lays out across the window, but only pixels touched by the
         // glyphs and their shadow need compositing.

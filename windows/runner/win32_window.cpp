@@ -142,7 +142,7 @@ bool Win32Window::Create(const std::wstring& title,
   AdjustFrameRect(outer, dpi);
 
   HWND window = CreateWindow(
-      window_class, title.c_str(), WS_OVERLAPPEDWINDOW,
+      window_class, title.c_str(), kMainWindowStyle,
       Scale(origin.x, scale_factor), Scale(origin.y, scale_factor),
       outer.right-outer.left, outer.bottom-outer.top,
       nullptr, nullptr, GetModuleHandle(nullptr), this);

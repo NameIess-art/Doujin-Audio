@@ -393,6 +393,26 @@ class PlaybackSubtitleService extends ChangeNotifier {
     return _tracks.containsKey(key);
   }
 
+  /// Null means discovery is pending. An empty track has no overlay content.
+  ({bool? available, Duration? retryAfter}) overlaySubtitleAvailability(
+    String trackPath,
+  ) {
+    final key = _trackKey(trackPath);
+    final source = _refreshSubtitleSource(trackPath, key: key);
+    if (_tracks.containsKey(key)) {
+      return (
+        available: _tracks[key]?.cues.isNotEmpty == true,
+        retryAfter: null,
+      );
+    }
+    final retry = _automaticRetries[key];
+    if (retry != null && retry.source == source) {
+      final delay = retry.retryAt.difference(_now());
+      if (delay > Duration.zero) return (available: false, retryAfter: delay);
+    }
+    return (available: null, retryAfter: null);
+  }
+
   bool isLoading(String trackPath) {
     final key = _trackKey(trackPath);
     _refreshSubtitleSource(trackPath, key: key);

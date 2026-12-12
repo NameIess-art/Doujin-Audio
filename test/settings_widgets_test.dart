@@ -1867,6 +1867,53 @@ void main() {
     );
   });
 
+  testWidgets(
+    'Windows subtitle preview stays with the header while settings scroll',
+    (tester) async {
+      await tester.binding.setSurfaceSize(const Size(960, 600));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      final harness = AppRuntimeWidgetTestFixture();
+      addTearDown(harness.dispose);
+      final i18n = harness.languageProvider;
+      await tester.pumpWidget(harness.build(const SettingsTab()));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(i18n.tr('section_appearance')));
+      await tester.pumpAndSettle();
+
+      final subtitleSettings = find.widgetWithText(
+        ListTile,
+        i18n.tr('subtitle_window_settings'),
+      );
+      await tester.ensureVisible(subtitleSettings);
+      await tester.pumpAndSettle();
+      await tester.tap(subtitleSettings);
+      await tester.pumpAndSettle();
+
+      final header = find.byType(AppBottomSheetHeader);
+      final preview = find.byKey(
+        const ValueKey<String>('subtitle_window_preview_card'),
+      );
+      final scrollView = find.descendant(
+        of: find.byType(SubtitleWindowSettingsSheet),
+        matching: find.byType(SingleChildScrollView),
+      );
+      final headerRect = tester.getRect(header);
+      final previewRect = tester.getRect(preview);
+      await tester.sendEventToBinding(
+        PointerScrollEvent(
+          position: tester.getCenter(scrollView),
+          scrollDelta: const Offset(0, 1000),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text(i18n.tr('border_depth')).hitTestable(), findsOneWidget);
+      expect(tester.getRect(header), headerRect);
+      expect(tester.getRect(preview), previewRect);
+    },
+    variant: kWindowsPlatform,
+  );
+
   testWidgets('subtitle preview fallback text stays white in both themes', (
     tester,
   ) async {

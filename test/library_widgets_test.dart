@@ -5990,6 +5990,91 @@ void main() {
     variant: kBothPlatforms,
   );
 
+  for (final displayMode in WorkLibraryDisplayMode.values) {
+    testWidgets(
+      'Windows folder work context menu edits information in $displayMode',
+      (tester) async {
+        setTestViewport(tester, const Size(1280, 800));
+        final fixture = AppRuntimeWidgetTestFixture(
+          coverArtworkCacheService: _NoCoverArtworkCacheService(),
+          configureSettingsRepository: (settings) =>
+              settings.workLibraryDisplayMode = displayMode,
+        );
+        addTearDown(fixture.dispose);
+        final directory = (await tester.runAsync(
+          () => createTempTestDir('folder_work_edit_'),
+        ))!;
+        final root = directory.path;
+        final target = AudioDetailTarget.libraryRootFolder(root);
+        final track = testMusicTrack(
+          name: 'Context edit track',
+          path: '$root/track.mp3',
+          groupKey: root,
+          groupTitle: 'Context edit work',
+        );
+        fixture.library
+          ..addWatchedFolder(root, notify: false)
+          ..addTracks([track], persist: false);
+        fixture.libraryService.syncSlice(
+          isInitialized: true,
+          detailRevision: 0,
+        );
+        await tester.pumpWidget(fixture.build(const LibraryTab()));
+        await pumpUntilLibraryTreeReady(tester, fixture.library);
+        final card = find.byType(SwipeRevealCard);
+        await pumpUntilFound(tester, card);
+        await tester.pump(const Duration(milliseconds: 350));
+
+        expect(card, findsOneWidget);
+        expect(
+          tester
+              .widget<LibraryTreeItem>(find.byType(LibraryTreeItem))
+              .displayMode,
+          displayMode,
+        );
+        await tester.tap(
+          card,
+          buttons: kSecondaryMouseButton,
+          kind: PointerDeviceKind.mouse,
+        );
+        await tester.pumpAndSettle();
+        final edit = find.text(
+          fixture.languageProvider.tr('audio_detail_edit_info'),
+        );
+        expect(edit, findsOneWidget);
+        await tester.tap(edit);
+
+        final editor = find.byType(DlsiteMetadataReviewPage);
+        await pumpUntilFound(tester, editor);
+        await tester.pumpAndSettle();
+        expect(
+          tester.widget<DlsiteMetadataReviewPage>(editor).detail.target,
+          fixture.library.canonicalAudioDetailTarget(target),
+        );
+        expect(find.byType(WorkDetailPage), findsNothing);
+        final titleField = find.byKey(
+          const ValueKey('metadata_edit_audio_detail_work_title'),
+        );
+        await tester.scrollUntilVisible(
+          titleField,
+          200,
+          scrollable: find
+              .descendant(of: editor, matching: find.byType(Scrollable))
+              .first,
+        );
+        await tester.enterText(titleField, 'Edited folder work');
+        await tester.tap(find.byKey(const ValueKey('dlsite_review_confirm')));
+        await pumpUntilNotFound(tester, editor);
+        final saved = await tester.runAsync(
+          () => fixture.library.loadAudioDetail(target),
+        );
+        expect(saved?.detail.workTitle, 'Edited folder work');
+        await finishLibraryTest(tester, fixture);
+      },
+      variant: kWindowsPlatform,
+    );
+  }
+
   testWidgets(
     'local folder download resolves Japanese ASMR and loads its directory',
     (WidgetTester tester) async {

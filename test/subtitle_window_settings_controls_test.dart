@@ -214,7 +214,17 @@ void main() {
       expect(values, isNot(contains('KaiTi')));
       expect(values, isNot(contains('SimHei')));
 
-      await tester.tap(find.byKey(const ValueKey('subtitle_reset_all_button')));
+      final resetButton = find.byKey(
+        const ValueKey('subtitle_reset_all_button'),
+      );
+      expect(
+        find.descendant(
+          of: resetButton,
+          matching: find.text(language.tr('subtitle_reset')),
+        ),
+        findsOneWidget,
+      );
+      await tester.tap(resetButton);
       await tester.pumpAndSettle();
       expect(find.text('16 px'), findsOneWidget);
       expect(find.text('50%'), findsOneWidget);

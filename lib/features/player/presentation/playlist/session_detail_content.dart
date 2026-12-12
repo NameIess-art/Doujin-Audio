@@ -970,12 +970,16 @@ class SessionDetailContentState extends ConsumerState<SessionDetailContent> {
     );
   }
 
-  _TrackSwitcherKey _trackSwitcherKey(PlaybackSessionSnapshot session) => (
+  _TrackSwitcherKey _trackSwitcherKey(
+    PlaybackSessionSnapshot session, {
+    int? libraryRevision,
+  }) => (
     sessionId: session.id,
     trackPath: session.currentTrackPath,
     trackIndex: session.currentQueueIndex,
     queueVersion: session.queueVersion,
-    libraryRevision: ref.read(libraryFacadeProvider).structureRevision,
+    libraryRevision:
+        libraryRevision ?? ref.read(libraryFacadeProvider).structureRevision,
   );
 
   Future<_PreparedTrackSwitcher?> _prepareTrackSwitcher(
@@ -990,46 +994,23 @@ class SessionDetailContentState extends ConsumerState<SessionDetailContent> {
 
     try {
       if (!canPrepare()) return null;
-      if (!await _playback.ensureSessionQueueLoaded(sessionId)) {
-        throw StateError('Unable to load the playback queue.');
+      final current = _playback.sessionSnapshotById(sessionId);
+      if (current == null) return null;
+      final cached = _preparedTrackSwitcher;
+      if (!current.queueLoadingRequired &&
+          cached?.key == _trackSwitcherKey(current)) {
+        return cached;
       }
-      while (canPrepare()) {
-        final session = _playback.sessionSnapshotById(sessionId);
-        if (session == null) return null;
-        final key = _trackSwitcherKey(session);
-        final cached = _preparedTrackSwitcher;
-        if (cached?.key == key) return cached;
-        final tracks = session.isPlaybackQueue
-            ? session.playbackQueue!.expandedTracks
-            : await _paths.tracksForSessionSwitcher(sessionId);
-        if (!canPrepare()) return null;
-        final afterRead = _playback.sessionSnapshotById(sessionId);
-        if (afterRead == null) return null;
-        if (_trackSwitcherKey(afterRead) != key) continue;
-        if (tracks.isEmpty) return null;
-        final tree = await prepareSessionSwitcherTree(
-          tracks: tracks,
-          queue: session.playbackQueue,
-          customQueueTracks: session.customQueueTracks,
-          currentPath: session.currentTrackPath,
-          currentQueueIndex: session.currentQueueIndex,
-          workRoot: session.isPlaybackQueue
-              ? null
-              : _paths.workRootForTrack(session.currentTrackPath),
-          resolveTrack: _paths.trackByPath,
-          workRootForTrack: _paths.workRootForTrack,
-        );
-        if (!canPrepare()) return null;
-        final afterBuild = _playback.sessionSnapshotById(sessionId);
-        if (afterBuild == null) return null;
-        if (_trackSwitcherKey(afterBuild) != key) continue;
-        return _preparedTrackSwitcher = (
-          key: key,
-          tree: tree,
-          trackCount: tracks.length,
-        );
-      }
-      return null;
+      final prepared = await _paths.prepareSessionSwitcher(sessionId);
+      if (prepared == null || !canPrepare()) return null;
+      return _preparedTrackSwitcher = (
+        key: _trackSwitcherKey(
+          prepared.session,
+          libraryRevision: prepared.libraryRevision,
+        ),
+        tree: prepared.tree,
+        trackCount: prepared.trackCount,
+      );
     } catch (error, stackTrace) {
       AppLogService.error(
         'session_switcher_prepare_failed',
@@ -1074,20 +1055,13 @@ class SessionDetailContentState extends ConsumerState<SessionDetailContent> {
           selectionStarted = true;
           Navigator.of(ctx).pop();
           unawaited(() async {
-            final latest = currentSession();
-            if (latest == null || latest.queueVersion != current.queueVersion) {
+            if (currentSession() == null ||
+                !await _paths.switchSessionSwitcherTrack(
+                  current,
+                  path: selectedNode.track.path,
+                  queueIndex: selectedNode.queueIndex,
+                )) {
               return;
-            }
-            if (current.isPlaybackQueue) {
-              await _playback.switchSessionQueueTrack(
-                sessionId,
-                selectedNode.queueIndex,
-              );
-            } else {
-              await _playback.switchSessionTrack(
-                sessionId,
-                selectedNode.track.path,
-              );
             }
             // Switch while the sheet exits, then show feedback after removal.
             await route.completed;

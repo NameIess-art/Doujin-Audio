@@ -12,12 +12,16 @@
 // rendering and input handling
 class Win32Window {
  public:
-  // Keeps the native caption style for snapping and window animations, but
-  // DesktopIntegration removes the caption in WM_NCCALCSIZE and Flutter paints
-  // it. Only the native side and bottom resize frames surround the client.
+  // Win32 supplies a caption when creating an overlapped window. An unowned
+  // popup with a sizing frame lets Flutter draw the title bar in every mode.
+  static constexpr DWORD kMainWindowStyle =
+      WS_POPUP | WS_THICKFRAME | WS_SYSMENU | WS_MINIMIZEBOX | WS_MAXIMIZEBOX |
+      WS_CLIPCHILDREN;
+
+  // DesktopIntegration extends the client through the top resize frame.
   static void AdjustFrameRect(RECT& rect, UINT dpi) {
     const LONG client_top = rect.top;
-    AdjustWindowRectExForDpi(&rect, WS_OVERLAPPEDWINDOW, FALSE, 0, dpi);
+    AdjustWindowRectExForDpi(&rect, kMainWindowStyle, FALSE, 0, dpi);
     rect.top = client_top;
   }
 

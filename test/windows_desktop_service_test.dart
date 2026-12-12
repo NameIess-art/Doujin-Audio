@@ -39,4 +39,22 @@ void main() {
       await expectLater(service.getHotkeyStatus(), throwsFormatException);
     },
   );
+
+  test(
+    'reverts floating mode when the runner rejects the transition',
+    () async {
+      final desktop = WindowsDesktopService(channel: channel);
+      messenger.setMockMethodCallHandler(channel, (call) async {
+        expect(call.method, 'setFloatingPlayer');
+        expect(call.arguments, {'enabled': true});
+        expect(desktop.floatingPlayer.value, isTrue);
+        throw PlatformException(code: 'desktop_error');
+      });
+      await expectLater(
+        desktop.setFloatingPlayer(true),
+        throwsA(isA<PlatformException>()),
+      );
+      expect(desktop.floatingPlayer.value, isFalse);
+    },
+  );
 }

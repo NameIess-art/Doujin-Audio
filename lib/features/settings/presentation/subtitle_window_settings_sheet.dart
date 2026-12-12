@@ -355,7 +355,9 @@ class _SubtitleWindowSettingsSheetState
     final panel = LayoutBuilder(
       builder: (context, constraints) {
         final pinPreview =
-            !constraints.hasBoundedHeight || constraints.maxHeight >= 420;
+            defaultTargetPlatform == TargetPlatform.windows ||
+            !constraints.hasBoundedHeight ||
+            constraints.maxHeight >= 420;
         if (!pinPreview) {
           return SingleChildScrollView(
             padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
@@ -425,7 +427,7 @@ class _SubtitleWindowSettingsSheetState
                     style: appTextButtonStyle(scaleOnPress: true),
                     onPressed: hasCustomStyle ? _resetAllAppearance : null,
                     icon: const Icon(Icons.restart_alt_rounded, size: 18),
-                    label: Text(i18n.tr('subtitle_reset_all')),
+                    label: Text(i18n.tr('subtitle_reset')),
                   );
                 },
               ),

@@ -445,6 +445,7 @@ class _UnifiedPopupOverlay<T> extends StatefulWidget {
     this.pointerAnchored = false,
     this.openBelow = false,
     this.onTrailingSelected,
+    this.compact = false,
   });
 
   final Animation<double> animation;
@@ -457,6 +458,7 @@ class _UnifiedPopupOverlay<T> extends StatefulWidget {
   final bool isWindows;
   final bool pointerAnchored;
   final bool openBelow;
+  final bool compact;
   final Future<void> Function() onDismiss;
   final ValueChanged<T> onSelected;
   final ValueChanged<T>? onTrailingSelected;
@@ -587,11 +589,15 @@ class _UnifiedPopupOverlayState<T> extends State<_UnifiedPopupOverlay<T>> {
                   ),
                 ),
                 Padding(
-                  padding: widget.menuInsets,
+                  // Leave room to dismiss compact menus from the right edge.
+                  padding:
+                      widget.menuInsets +
+                      EdgeInsets.only(right: widget.compact ? 18 : 0),
                   child: LayoutBuilder(
                     builder: (context, constraints) {
                       final size = constraints.biggest;
                       final layout = _PopupMenuPositionDelegate(
+                        horizontalInset: widget.compact ? 6 : 10,
                         preferredLeft: widget.pointerAnchored
                             ? widget.anchorRect.left
                             : null,
@@ -622,6 +628,7 @@ class _UnifiedPopupOverlayState<T> extends State<_UnifiedPopupOverlay<T>> {
                               child: _UnifiedPopupMenuCard<T>(
                                 entries: widget.entries,
                                 fitContent: true,
+                                compact: widget.compact,
                                 suppressHover: !widget.hoverEnabled,
                                 appearance: _curved,
                                 onSelected: widget.onSelected,
@@ -662,6 +669,7 @@ class _PopupMenuPositionDelegate extends SingleChildLayoutDelegate {
     this.preferredBottom,
     this.menuWidth,
     this.avoidRect,
+    this.horizontalInset = 10,
   });
 
   final double preferredRight;
@@ -670,10 +678,14 @@ class _PopupMenuPositionDelegate extends SingleChildLayoutDelegate {
   final double? preferredBottom;
   final double? menuWidth;
   final Rect? avoidRect;
+  final double horizontalInset;
 
   @override
   BoxConstraints getConstraintsForChild(BoxConstraints constraints) {
-    final availableWidth = math.max(0.0, constraints.maxWidth - 20.0);
+    final availableWidth = math.max(
+      0.0,
+      constraints.maxWidth - 2 * horizontalInset,
+    );
     final fixedWidth = menuWidth;
     final maxWidth = fixedWidth == null
         ? availableWidth
@@ -688,7 +700,10 @@ class _PopupMenuPositionDelegate extends SingleChildLayoutDelegate {
 
   @override
   Offset getPositionForChild(Size size, Size childSize) {
-    final maxLeft = math.max(10.0, size.width - childSize.width - 10.0);
+    final maxLeft = math.max(
+      horizontalInset,
+      size.width - childSize.width - horizontalInset,
+    );
     final maxTop = math.max(8.0, size.height - childSize.height - 8.0);
     final item = avoidRect;
     if (item != null && !item.isEmpty) {
@@ -709,7 +724,7 @@ class _PopupMenuPositionDelegate extends SingleChildLayoutDelegate {
       var leastShift = double.infinity;
       for (final candidate in candidates) {
         final position = Offset(
-          candidate.dx.clamp(10.0, maxLeft),
+          candidate.dx.clamp(horizontalInset, maxLeft),
           candidate.dy.clamp(8.0, maxTop),
         );
         final intersection = (position & childSize).intersect(item);
@@ -728,14 +743,15 @@ class _PopupMenuPositionDelegate extends SingleChildLayoutDelegate {
     }
     final double desiredLeft;
     if (preferredLeft != null) {
-      final fitsRight = preferredLeft! + childSize.width <= size.width - 10.0;
+      final fitsRight =
+          preferredLeft! + childSize.width <= size.width - horizontalInset;
       desiredLeft = fitsRight
           ? preferredLeft!
           : preferredRight - childSize.width;
     } else {
       desiredLeft = preferredRight - childSize.width;
     }
-    final resolvedLeft = desiredLeft.clamp(10.0, maxLeft);
+    final resolvedLeft = desiredLeft.clamp(horizontalInset, maxLeft);
     final desiredTop = preferredTop > maxTop && preferredBottom != null
         ? preferredBottom! - childSize.height
         : preferredTop;
@@ -750,6 +766,7 @@ class _PopupMenuPositionDelegate extends SingleChildLayoutDelegate {
         preferredTop != oldDelegate.preferredTop ||
         preferredBottom != oldDelegate.preferredBottom ||
         menuWidth != oldDelegate.menuWidth ||
+        horizontalInset != oldDelegate.horizontalInset ||
         avoidRect != oldDelegate.avoidRect;
   }
 }
@@ -759,12 +776,14 @@ class _UnifiedPopupMenuCard<T> extends StatelessWidget {
     required this.entries,
     required this.fitContent,
     required this.onSelected,
+    this.compact = false,
     this.onTrailingSelected,
     this.suppressHover = false,
     this.appearance,
   });
 
   final bool fitContent;
+  final bool compact;
   final bool suppressHover;
   final List<UnifiedMenuEntry<T>> entries;
   final ValueChanged<T> onSelected;
@@ -783,27 +802,41 @@ class _UnifiedPopupMenuCard<T> extends StatelessWidget {
         entries.any((entry) => entry.icon != null || entry.iconWidget != null);
     final applyGlass =
         tokens.barGlassEnabled && !AppSolidSurfaceScope.isActiveOf(context);
+    final useLazyRows = compact && entries.length > 8;
+
+    Widget buildRow(UnifiedMenuEntry<T> entry) => _UnifiedPopupMenuRow<T>(
+      entry: entry,
+      compact: compact,
+      reserveIconSpace: reserveIconSpace,
+      suppressHover: suppressHover,
+      onSelected: onSelected,
+      onTrailingSelected: onTrailingSelected,
+    );
 
     final content = ScrollConfiguration(
       // Page overscroll effects would stretch the menu's hit bounds.
       behavior: ScrollConfiguration.of(
         context,
-      ).copyWith(overscroll: false, physics: const ClampingScrollPhysics()),
-      child: SingleChildScrollView(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            for (final entry in entries)
-              _UnifiedPopupMenuRow<T>(
-                entry: entry,
-                reserveIconSpace: reserveIconSpace,
-                suppressHover: suppressHover,
-                onSelected: onSelected,
-                onTrailingSelected: onTrailingSelected,
-              ),
-          ],
-        ),
-      ).withWindowsSmoothScroll(),
+      ).copyWith(
+        overscroll: false,
+        scrollbars: compact ? false : null,
+        physics: const ClampingScrollPhysics(),
+      ),
+      child:
+          (useLazyRows
+                  ? ListView.builder(
+                      padding: EdgeInsets.zero,
+                      shrinkWrap: true,
+                      itemCount: entries.length,
+                      itemBuilder: (_, index) => buildRow(entries[index]),
+                    )
+                  : SingleChildScrollView(
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: entries.map(buildRow).toList(),
+                      ),
+                    ))
+              .withWindowsSmoothScroll(),
     );
 
     final shadow = BoxDecoration(
@@ -862,7 +895,9 @@ class _UnifiedPopupMenuCard<T> extends StatelessWidget {
         ],
       );
     }
-    return fitContent ? IntrinsicWidth(child: card) : card;
+    if (!fitContent) return card;
+    if (useLazyRows) return SizedBox(width: double.infinity, child: card);
+    return IntrinsicWidth(child: card);
   }
 }
 
@@ -872,10 +907,12 @@ class _UnifiedPopupMenuRow<T> extends StatelessWidget {
     required this.suppressHover,
     required this.reserveIconSpace,
     required this.onSelected,
+    required this.compact,
     this.onTrailingSelected,
   });
 
   final bool reserveIconSpace;
+  final bool compact;
   final UnifiedMenuEntry<T> entry;
   final bool suppressHover;
   final ValueChanged<T> onSelected;
@@ -915,6 +952,7 @@ class _UnifiedPopupMenuRow<T> extends StatelessWidget {
             : null,
         child: _UnifiedPopupMenuContent(
           entry: entry,
+          compact: compact,
           reserveIconSpace: reserveIconSpace,
           onTrailingSelected: onTrailingSelected,
         ),
@@ -930,11 +968,13 @@ class _UnifiedPopupMenuContent<T> extends StatelessWidget {
   const _UnifiedPopupMenuContent({
     required this.entry,
     required this.reserveIconSpace,
+    required this.compact,
     this.onTrailingSelected,
   });
 
   final UnifiedMenuEntry<T> entry;
   final bool reserveIconSpace;
+  final bool compact;
   final ValueChanged<T>? onTrailingSelected;
 
   @override
@@ -944,12 +984,12 @@ class _UnifiedPopupMenuContent<T> extends StatelessWidget {
     final effectiveColor = entry.enabled
         ? foreground
         : cs.onSurface.withValues(alpha: 0.38);
-    const iconSize = 21.0;
+    final iconSize = compact ? 16.0 : 21.0;
     final icon = entry.iconWidget ?? Icon(entry.icon);
     return ConstrainedBox(
-      constraints: const BoxConstraints(minHeight: 48),
+      constraints: BoxConstraints(minHeight: compact ? 30 : 48),
       child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 14),
+        padding: EdgeInsets.symmetric(horizontal: compact ? 10 : 14),
         child: Row(
           children: [
             if (reserveIconSpace ||
@@ -964,7 +1004,7 @@ class _UnifiedPopupMenuContent<T> extends StatelessWidget {
                       )
                     : icon,
               ),
-              const SizedBox(width: 12),
+              SizedBox(width: compact ? 8 : 12),
             ],
             Expanded(
               child: Text(
@@ -1096,6 +1136,7 @@ Future<T?> _showDockAwareMenu<T>({
   required List<UnifiedMenuEntry<T>> entries,
   Listenable? dismissOn,
   bool pointerAnchored = false,
+  bool compact = false,
   MenuHighlightedItem? highlightedItem,
   ValueChanged<bool>? onHighlightDismissStart,
   Offset? initialMousePosition,
@@ -1161,6 +1202,7 @@ Future<T?> _showDockAwareMenu<T>({
       key: menuKey,
       position: position,
       pointerAnchored: pointerAnchored,
+      compact: compact,
       entries: entries,
       themes: themes,
       reducedMotion: reducedMotion,
@@ -1284,6 +1326,7 @@ class _DockMenuOverlay<T> extends StatefulWidget {
     super.key,
     required this.position,
     required this.pointerAnchored,
+    required this.compact,
     required this.entries,
     required this.themes,
     required this.reducedMotion,
@@ -1301,6 +1344,7 @@ class _DockMenuOverlay<T> extends StatefulWidget {
 
   final RelativeRect position;
   final bool pointerAnchored;
+  final bool compact;
   final List<UnifiedMenuEntry<T>> entries;
   final CapturedThemes themes;
   final bool reducedMotion;
@@ -1481,6 +1525,7 @@ class _DockMenuOverlayState<T> extends State<_DockMenuOverlay<T>>
                 layoutScale: _entryMenuScale,
                 hoverEnabled: widget.hoverEnabled,
                 pointerAnchored: widget.pointerAnchored,
+                compact: widget.compact,
                 backdropClipper: widget.backdropClipper,
                 menuInsets: widget.menuInsets,
                 onDismiss: () => _dismiss(null),
@@ -2158,6 +2203,7 @@ Future<T?> showUnifiedContextMenu<T>({
   required Offset globalPosition,
   required List<UnifiedMenuEntry<T>> entries,
   Rect? globalAnchorRect,
+  bool compact = false,
   Listenable? dismissOn,
   MenuHighlightedItem? highlightedItem,
   ValueChanged<bool>? onHighlightDismissStart,
@@ -2166,6 +2212,7 @@ Future<T?> showUnifiedContextMenu<T>({
   context: context,
   globalPosition: globalPosition,
   globalAnchorRect: globalAnchorRect,
+  compact: compact,
   entries: entries,
   dismissOn: dismissOn,
   highlightedItem: highlightedItem,
@@ -2178,6 +2225,7 @@ Future<T?> _showUnifiedContextMenu<T>({
   required Offset globalPosition,
   required List<UnifiedMenuEntry<T>> entries,
   Rect? globalAnchorRect,
+  bool compact = false,
   Listenable? dismissOn,
   MenuHighlightedItem? highlightedItem,
   ValueChanged<bool>? onHighlightDismissStart,
@@ -2202,6 +2250,7 @@ Future<T?> _showUnifiedContextMenu<T>({
     position: position,
     entries: entries,
     pointerAnchored: true,
+    compact: compact,
     dismissOn: dismissOn,
     highlightedItem: highlightedItem,
     onHighlightDismissStart: onHighlightDismissStart,

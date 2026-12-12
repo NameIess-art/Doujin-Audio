@@ -23,7 +23,10 @@ internal class SubtitleOverlayMethodHandler(
                     envelope.success(true)
                 }
                 SubtitleOverlayMethods.UPDATE_SUBTITLE -> {
-                    coordinator.updateSubtitle(call.argumentReader().requiredString("text", allowBlank = true))
+                    val arguments = call.argumentReader()
+                    val text = arguments.requiredString("text", allowBlank = true)
+                    val source = if (arguments.hasKey("source")) arguments.requiredString("source") else null
+                    coordinator.updateSubtitle(SubtitleOverlayContent(text, source))
                     envelope.success(true)
                 }
                 SubtitleOverlayMethods.UPDATE_STYLE -> {

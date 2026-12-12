@@ -1242,7 +1242,7 @@ void main() {
                         key: const ValueKey('batch_header'),
                         useSafeAreaTop: false,
                         padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
-                        topCapsuleTitle: '多选模式',
+                        topCapsuleTitle: '选择模式',
                         topCapsuleData: '已选 1 项',
                         titleWidget: const SizedBox.shrink(),
                         leading: HeaderActionPill(

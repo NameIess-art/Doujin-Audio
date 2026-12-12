@@ -29,8 +29,7 @@ class AboutPage extends ConsumerWidget {
   static const _repositoryUrl = AppUpdateService.repositoryPage;
   static const _feedbackPageUrl = '$_repositoryUrl/issues';
   static const _feedbackEmail = 'likenshonameless@gmail.com';
-  static const _readmeUrl =
-      'https://github.com/NameIess-art/Doujin-Audio/blob/main/README.md';
+  static const _wikiUrl = '$_repositoryUrl/wiki';
   static const _sponsorUrl =
       'https://ifdian.net/order/create?user_id=c6acfc3a646d11f0ae8a5254001e7c00';
 
@@ -82,11 +81,11 @@ class AboutPage extends ConsumerWidget {
     );
   }
 
-  Future<void> _openReadme(BuildContext context, WidgetRef ref) async {
+  Future<void> _openWiki(BuildContext context, WidgetRef ref) async {
     final i18n = ref.read(appLanguageProviderInstanceProvider);
     final opened = await ref
         .read(appUpdateServiceProvider)
-        .openReleasePage(_readmeUrl);
+        .openReleasePage(_wikiUrl);
     if (!context.mounted || opened) return;
     showAppSnackBar(
       context,
@@ -149,7 +148,7 @@ class AboutPage extends ConsumerWidget {
                                   icon: Icons.menu_book_outlined,
                                   title: i18n.tr('about_wiki'),
                                   onTap: () =>
-                                      unawaited(_openReadme(context, ref)),
+                                      unawaited(_openWiki(context, ref)),
                                 ),
                                 const SizedBox(height: AppSpacing.xs),
                                 _AboutLinkTile(

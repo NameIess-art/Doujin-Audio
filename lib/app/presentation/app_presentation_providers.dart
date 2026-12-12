@@ -3,8 +3,6 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import '../../core/widgets/app_feedback.dart';
 import '../../core/widgets/unified_popup_menu.dart';
-import '../state/subtitle_settings_provider.dart';
-import '../../features/player/application/playback_session.dart';
 import '../../features/library/presentation/library_providers.dart';
 import '../../features/library/presentation/work_detail_actions.dart'
     show WorkWebsite;
@@ -40,43 +38,6 @@ final localCatalogWebsiteLoaderProvider =
         final work = await controller?.findWorkByRjCode(rjCode);
         return work == null ? null : asmrWorkWebsite(work);
       };
-    });
-
-final globalSubtitleOverlaySessionProvider =
-    Provider.autoDispose<({PlaybackSession session, String trackPath})?>((ref) {
-      final playback = ref.watch(playbackFacadeProvider);
-      final catalog =
-          ref.watch(playbackCatalogProvider).value ?? playback.catalogState;
-      final settings = ref.watch(
-        subtitleSettingsProvider.select(
-          (state) => (state.showSubtitlesMap, state.globalSubtitlesMap),
-        ),
-      );
-      String? selectedId;
-      for (final candidate in catalog.sessions) {
-        final id = candidate.id;
-        if (settings.$1[id] == false || settings.$2[id] != true) continue;
-        final state = ref.watch(
-          playbackSessionProvider(id).select(
-            (session) => (
-              active:
-                  session != null &&
-                  (session.effectivePlaying || session.isLoading),
-              trackPath: session?.currentTrackPath,
-            ),
-          ),
-        );
-        if (state.trackPath == null) continue;
-        selectedId ??= id;
-        if (state.active) {
-          selectedId = id;
-          break;
-        }
-      }
-      final session = selectedId == null ? null : playback.sessions[selectedId];
-      return session == null
-          ? null
-          : (session: session, trackPath: session.currentTrackPath);
     });
 
 final mainScreenControllerProvider = Provider<MainScreenController>((ref) {

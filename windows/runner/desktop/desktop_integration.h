@@ -20,6 +20,7 @@ class DesktopIntegration {
   ~DesktopIntegration();
   std::optional<LRESULT> HandleMessage(UINT message, WPARAM wparam, LPARAM lparam);
   void AttachContent(HWND content);
+  bool LayoutFloatingContent();
   void Show();
   void ShowInitial();
   void OnFirstFrame(bool show_initially);
@@ -38,6 +39,9 @@ class DesktopIntegration {
   void RemoveTray();
   void ShowTrayMenu();
   void SetFullscreen(bool enabled);
+  void SetFloatingPlayer(bool enabled);
+  void SetFloatingPlayerSubtitles(bool expanded);
+  void ResizeFloatingPlayer(bool expanded, bool entering);
   void RunWindowCommand(const std::string& command);
   void PublishWindowMaximized();
   void UpdateHitTestBounds();
@@ -76,6 +80,8 @@ class DesktopIntegration {
   bool quitting_ = false;
   bool ending_session_ = false;
   bool fullscreen_ = false;
+  bool floating_player_ = false;
+  bool floating_player_subtitles_ = true;
   RECT client_screen_rect_{};
   int resize_border_x_ = 0;
   int resize_border_y_ = 0;
@@ -100,6 +106,7 @@ class DesktopIntegration {
   EXECUTION_STATE power_flags_ = 0;
   int initial_show_command_ = SW_SHOWNORMAL;
   WINDOWPLACEMENT placement_{sizeof(WINDOWPLACEMENT)};
+  WINDOWPLACEMENT floating_player_restore_{sizeof(WINDOWPLACEMENT)};
   std::vector<std::string> pending_;
   std::unique_ptr<Channel> desktop_;
   std::vector<std::unique_ptr<Channel>> channels_;

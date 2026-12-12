@@ -2,6 +2,8 @@ import 'package:doujin_audio/app/application/browse_page_state_store.dart';
 import 'package:doujin_audio/app/presentation/my_page.dart';
 import 'package:doujin_audio/features/settings/presentation/settings_tab.dart';
 import 'package:doujin_audio/app/state/subtitle_settings_provider.dart';
+import 'package:doujin_audio/core/media/subtitle_parser.dart';
+import 'package:doujin_audio/features/player/application/playback_subtitle_service.dart';
 import 'package:doujin_audio/features/asmr/presentation/asmr_providers.dart';
 import 'package:doujin_audio/features/settings/presentation/settings_providers.dart';
 import 'support/asmr_controller_test_fixture.dart';
@@ -85,7 +87,10 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import 'support/app_runtime_test_fixture.dart';
 
-List<Override> _testRuntimeOverrides(AppRuntimeGraph graph) {
+List<Override> _testRuntimeOverrides(
+  AppRuntimeGraph graph, {
+  PlaybackSubtitleService? subtitleService,
+}) {
   return createAppRuntimeOverrides(
     persistence: graph.persistence,
     runtime: graph.runtime,
@@ -94,7 +99,7 @@ List<Override> _testRuntimeOverrides(AppRuntimeGraph graph) {
     keepAlive: graph.keepAlive,
     library: graph.library,
     playback: graph.playback,
-    subtitles: graph.subtitles,
+    subtitles: subtitleService ?? graph.subtitles,
     timer: graph.timer,
     notifications: graph.notifications,
     settings: graph.settings,
@@ -907,6 +912,78 @@ void main() {
     debugDefaultTargetPlatformOverride = null;
   });
 
+  testWidgets('Windows floating player entry enables for paused playlist audio', (
+    tester,
+  ) async {
+    _setLogicalTestViewSize(tester, const Size(1280, 800));
+    final harness = await _pumpAppShell(tester, includePlaybackSession: false);
+    final entry = find.byKey(const ValueKey('open_floating_player'));
+    final icon = find.descendant(of: entry, matching: find.byType(Icon));
+    expect(tester.widget<IconButton>(entry).onPressed, isNull);
+    final disabledColor = IconTheme.of(tester.element(icon)).color;
+
+    for (final isTemporary in [false, true]) {
+      final session = PlaybackSession(
+        id: 'floating_session_$isTemporary',
+        currentTrackPath: '/audio/paused.mp3',
+        loopMode: SessionLoopMode.single,
+        nonSingleLoopMode: SessionLoopMode.single,
+        volume: 1,
+        createdAt: DateTime(2026),
+        state: const PlayerState(false, ProcessingState.ready),
+        isTemporary: isTemporary,
+      );
+      addTearDown(session.shutdown);
+      harness.playbackService.registerSession(session);
+      await tester.pumpAndSettle();
+      expect(tester.widget<IconButton>(entry).onPressed, isNotNull);
+      expect(IconTheme.of(tester.element(icon)).color, isNot(disabledColor));
+
+      harness.playbackService.removeSessions([session.id]);
+      await tester.pumpAndSettle();
+      expect(tester.widget<IconButton>(entry).onPressed, isNull);
+    }
+
+    final queue = PlaybackSession(
+      id: 'floating_queue_without_current_track',
+      currentTrackPath: '',
+      loopMode: SessionLoopMode.single,
+      nonSingleLoopMode: SessionLoopMode.single,
+      volume: 1,
+      createdAt: DateTime(2026),
+      state: const PlayerState(false, ProcessingState.idle),
+      playbackQueue: PlaybackQueueDefinition(name: 'Saved queue', entries: []),
+    );
+    addTearDown(queue.shutdown);
+    harness.playbackService.registerSession(queue);
+    await tester.pumpAndSettle();
+    expect(tester.widget<IconButton>(entry).onPressed, isNull);
+
+    queue.playbackQueue = PlaybackQueueDefinition(
+      name: 'Saved queue',
+      entries: [
+        PlaybackQueueEntry(
+          id: 'saved-audio',
+          kind: PlaybackQueueEntryKind.track,
+          title: 'Saved audio',
+          tracks: [
+            MusicTrack(
+              path: '/audio/saved.mp3',
+              displayName: 'Saved audio',
+              groupKey: '/audio',
+              groupTitle: '',
+              groupSubtitle: '',
+              isSingle: true,
+            ),
+          ],
+        ),
+      ],
+    );
+    harness.playbackService.publishSession(queue);
+    await tester.pumpAndSettle();
+    expect(tester.widget<IconButton>(entry).onPressed, isNotNull);
+  }, variant: const TargetPlatformVariant({TargetPlatform.windows}));
+
   testWidgets('Windows playback detail and fullscreen routes cover drawn title bar', (
     tester,
   ) async {
@@ -1075,7 +1152,24 @@ void main() {
         null,
       ),
     );
-    await _pumpAppShell(tester);
+    final subtitles = PlaybackSubtitleService(
+      trackResolver: (_) => null,
+      subtitleLoader: (path, _) async => SubtitleTrack(
+        sourcePath: '$path.srt',
+        cues: const [
+          SubtitleCue(
+            start: Duration.zero,
+            end: Duration(seconds: 1),
+            text: 'Cue',
+          ),
+        ],
+      ),
+    );
+    addTearDown(subtitles.dispose);
+    final harness = await _pumpAppShell(tester, subtitleService: subtitles);
+    final session = harness.playbackService.sessions['orientation_session']!;
+    session.setOptimisticState(playing: true);
+    harness.playbackService.publishSession(session);
     debugDefaultTargetPlatformOverride = TargetPlatform.windows;
     addTearDown(() => debugDefaultTargetPlatformOverride = null);
     final container = ProviderScope.containerOf(
@@ -9346,6 +9440,7 @@ Future<_AppShellHarness> _pumpAppShell(
   MusicTrack? playbackTrack,
   List<MusicTrack> extraPlaybackTracks = const [],
   List<PlaybackSession> additionalPlaybackSessions = const [],
+  PlaybackSubtitleService? subtitleService,
   ThemeProvider? theme,
   bool waitForStartup = true,
   AsmrDownloadManager? downloads,
@@ -9425,7 +9520,7 @@ Future<_AppShellHarness> _pumpAppShell(
 
   final app = ProviderScope(
     overrides: [
-      ..._testRuntimeOverrides(runtimeGraph),
+      ..._testRuntimeOverrides(runtimeGraph, subtitleService: subtitleService),
       themeProviderInstanceProvider.overrideWith((ref) => themeProvider),
       appLanguageProviderInstanceProvider.overrideWithValue(languageProvider),
       appOrientationControllerProvider.overrideWithValue(

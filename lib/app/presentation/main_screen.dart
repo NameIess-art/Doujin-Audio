@@ -1,4 +1,6 @@
 import '../../features/player/presentation/playback_providers.dart';
+import '../../features/player/presentation/floating_playback_panel.dart'
+    show floatingPlaybackSessionsProvider;
 import '../../features/settings/presentation/settings_providers.dart';
 import '../../features/settings/presentation/settings_tab.dart';
 import 'dart:async';
@@ -20,6 +22,7 @@ import '../../features/settings/application/settings_state.dart';
 import '../../features/player/application/playback_session_snapshot.dart';
 import '../../features/player/domain/playback_mode.dart';
 import '../../features/player/application/subtitle_overlay_controller.dart';
+import '../../features/player/presentation/global_subtitle_overlay_provider.dart';
 import '../../core/ui/permission_action_controller.dart';
 import '../../core/ui/ui_interaction_coordinator.dart';
 import '../../core/ui/ui_operation_service.dart';
@@ -45,6 +48,7 @@ import 'mobile_dock_capsule_content.dart';
 import 'main_destination.dart';
 import 'my_page.dart';
 import 'desktop_main_navigation.dart';
+import 'windows_floating_player_host.dart';
 import 'work_detail_navigation.dart';
 export 'main_destination.dart' show MainDestinationType;
 export 'app_dock_panel.dart';
@@ -294,6 +298,7 @@ class _MainScreenState extends ConsumerState<MainScreen>
           ref.read(coreRuntimeReadyProvider) &&
           shouldRunGlobalSubtitleOverlay(appInForeground: _appInForeground),
       session: () => ref.read(globalSubtitleOverlaySessionProvider)?.session,
+      source: () => ref.read(globalSubtitleOverlaySessionProvider)?.source,
       subtitles: () => ref.read(playbackSubtitleServiceProvider),
       style: _globalSubtitleStyle,
     );
@@ -930,10 +935,10 @@ class _MainScreenState extends ConsumerState<MainScreen>
 
   bool _shouldKeepBackgroundEventStream() {
     // On Android, NativePlaybackService owns playback, notifications, and
-    // recovery natively. Detach the Flutter EventChannel in background unless
-    // the global floating subtitle overlay actively needs live progress events.
+    // recovery natively. Enabled subtitle sessions need events to follow
+    // resumes and track changes even while the overlay is hidden.
     if (defaultTargetPlatform != TargetPlatform.android) return true;
-    return ref.read(globalSubtitleOverlaySessionProvider) != null;
+    return ref.read(globalSubtitleOverlayProvider).hasEnabledSessions;
   }
 
   void _protectForegroundFrame({bool reconcileRuntime = false}) {

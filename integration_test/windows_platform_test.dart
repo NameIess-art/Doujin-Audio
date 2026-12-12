@@ -41,6 +41,78 @@ class _RecordingNativePlayer extends NativePlayer {
   }
 }
 
+Future<({Offset origin, Size clientSize})> _readCaptionlessWindow({
+  bool checkActivation = false,
+}) async {
+  final result = await Process.run('powershell', [
+    '-NoProfile',
+    '-NonInteractive',
+    '-Command',
+    "\$testProcessId = $pid\n"
+        "\$checkActivation = ${checkActivation ? r'$true' : r'$false'}\n"
+        r'''
+$ErrorActionPreference = 'Stop'
+Add-Type @'
+using System;
+using System.Runtime.InteropServices;
+using System.Text;
+public static class CaptionTest {
+  [StructLayout(LayoutKind.Sequential)]
+  public struct Rect { public int Left, Top, Right, Bottom; }
+  [DllImport("user32.dll")] public static extern IntPtr SetThreadDpiAwarenessContext(IntPtr context);
+  [DllImport("user32.dll")] public static extern int GetWindowLongW(IntPtr window, int index);
+  [DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern int GetClassNameW(IntPtr window, StringBuilder name, int size);
+  [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr window, out Rect rect);
+  [DllImport("user32.dll")] public static extern bool GetClientRect(IntPtr window, out Rect rect);
+  [DllImport("user32.dll")] public static extern IntPtr SendMessageW(IntPtr window, uint message, IntPtr wp, IntPtr lp);
+}
+'@
+if ([CaptionTest]::SetThreadDpiAwarenessContext([IntPtr](-4)) -eq [IntPtr]::Zero) {
+  throw 'Could not measure window bounds in physical pixels'
+}
+$window = (Get-Process -Id $testProcessId).MainWindowHandle
+if ($window -eq [IntPtr]::Zero) { throw 'Test window missing' }
+$name = New-Object System.Text.StringBuilder 256
+[void][CaptionTest]::GetClassNameW($window, $name, $name.Capacity)
+if (-not $name.ToString().StartsWith('DOUJIN_AUDIO_WIN32_WINDOW')) {
+  throw "Unexpected window class: $name"
+}
+$style = [CaptionTest]::GetWindowLongW($window, -16)
+if ($style -eq 0) { throw 'Could not read the test window style' }
+if (($style -band 0x00C00000) -eq 0x00C00000) {
+  throw ('The runner has a native caption (style 0x{0:X8})' -f $style)
+}
+if (($style -band 0x02000000) -eq 0) {
+  throw 'The parent window can draw over the Flutter child'
+}
+if ($checkActivation) {
+  $inactive = [CaptionTest]::SendMessageW($window, 0x86, [IntPtr]::Zero, [IntPtr]::Zero)
+  if ($inactive -eq [IntPtr]::Zero) { throw 'Non-client deactivation was rejected' }
+  [void][CaptionTest]::SendMessageW($window, 0x86, [IntPtr]1, [IntPtr]::Zero)
+}
+$rect = New-Object CaptionTest+Rect
+if (-not [CaptionTest]::GetWindowRect($window, [ref]$rect)) {
+  throw 'Could not read the test window bounds'
+}
+$client = New-Object CaptionTest+Rect
+if (-not [CaptionTest]::GetClientRect($window, [ref]$client)) {
+  throw 'Could not read the test client area'
+}
+'{0},{1},{2},{3}' -f $rect.Left, $rect.Top, $client.Right, $client.Bottom
+''',
+  ]);
+  expect(result.exitCode, 0, reason: '${result.stdout}\n${result.stderr}');
+  final bounds = (result.stdout as String)
+      .trim()
+      .split(',')
+      .map(double.parse)
+      .toList();
+  return (
+    origin: Offset(bounds[0], bounds[1]),
+    clientSize: Size(bounds[2], bounds[3]),
+  );
+}
+
 void main() {
   final binding = IntegrationTestWidgetsFlutterBinding.ensureInitialized();
   testWidgets('Windows caption command maximizes and restores the window', (
@@ -72,12 +144,101 @@ void main() {
     }
 
     try {
+      await tester.runAsync(
+        () => _readCaptionlessWindow(checkActivation: true),
+      );
       await toggleMaximized();
       expect(desktop.maximized.value, !initial);
+      await tester.runAsync(_readCaptionlessWindow);
+      await desktop.setFullscreen(true);
+      try {
+        await tester.runAsync(_readCaptionlessWindow);
+      } finally {
+        await desktop.setFullscreen(false);
+      }
+      await tester.pumpAndSettle();
+      await tester.runAsync(_readCaptionlessWindow);
     } finally {
       if (desktop.maximized.value != initial) await toggleMaximized();
     }
     expect(desktop.maximized.value, initial);
+    await tester.runAsync(_readCaptionlessWindow);
+  });
+
+  testWidgets('Windows floating player resizes and restores its client area', (
+    tester,
+  ) async {
+    await tester.pumpWidget(const MaterialApp(home: SizedBox()));
+    final desktop = WindowsDesktopService.instance;
+    await desktop.attach((_) async {});
+    await tester.pumpAndSettle();
+    final view = tester.view;
+    Size logicalSize() => view.physicalSize / view.devicePixelRatio;
+    final initiallyMaximized = desktop.maximized.value;
+
+    Future<void> setMaximized(bool maximized) async {
+      if (desktop.maximized.value == maximized) return;
+      await desktop.runWindowCommand(WindowsWindowCommand.toggleMaximized);
+      for (var attempt = 0; attempt < 60; attempt++) {
+        await tester.pump(const Duration(milliseconds: 16));
+        if (desktop.maximized.value == maximized) break;
+      }
+      expect(desktop.maximized.value, maximized);
+    }
+
+    Future<void> waitForSize(Size target) async {
+      for (var attempt = 0; attempt < 60; attempt++) {
+        await tester.pump(const Duration(milliseconds: 16));
+        final current = logicalSize();
+        if ((current.width - target.width).abs() < 2 &&
+            (current.height - target.height).abs() < 2) {
+          return;
+        }
+      }
+      expect(logicalSize(), target);
+    }
+
+    try {
+      for (final maximized in [initiallyMaximized, !initiallyMaximized]) {
+        await setMaximized(maximized);
+        await tester.pumpAndSettle();
+        final original = logicalSize();
+        await desktop.setFloatingPlayer(true);
+        expect(desktop.floatingPlayer.value, isTrue);
+        await waitForSize(const Size(320, 176));
+        final expanded = (await tester.runAsync(
+          () => _readCaptionlessWindow(checkActivation: true),
+        ))!;
+        final surfaceSize = view.physicalSize;
+        expect(expanded.clientSize, surfaceSize);
+        await desktop.setFloatingPlayerSubtitles(false);
+        final collapsed = (await tester.runAsync(_readCaptionlessWindow))!;
+        await tester.pumpAndSettle();
+        expect(collapsed.origin, expanded.origin);
+        expect(collapsed.clientSize.width, expanded.clientSize.width);
+        expect(
+          collapsed.clientSize.height / view.devicePixelRatio,
+          closeTo(154, 1),
+        );
+        expect(view.physicalSize, surfaceSize);
+        await desktop.setFloatingPlayerSubtitles(true);
+        expect(await tester.runAsync(_readCaptionlessWindow), expanded);
+        await tester.pumpAndSettle();
+        expect(view.physicalSize, surfaceSize);
+        await desktop.setFloatingPlayer(false);
+        await waitForSize(original);
+        await tester.pumpAndSettle();
+        expect(desktop.floatingPlayer.value, isFalse);
+        expect(desktop.maximized.value, maximized);
+        expect(
+          (await tester.runAsync(_readCaptionlessWindow))?.clientSize,
+          view.physicalSize,
+        );
+      }
+    } finally {
+      if (desktop.floatingPlayer.value) await desktop.setFloatingPlayer(false);
+      await setMaximized(initiallyMaximized);
+    }
   });
 
   testWidgets(
@@ -136,9 +297,23 @@ void main() {
         expect(await overlay.startOverlay(), isTrue);
         await overlay.updateSubtitle(
           List.filled(30, '多行字幕 Windows wrapping').join(' '),
+          source: '音频 A · 同名作品',
         );
         await overlay.updateStyle({'fontSize': 36.0, 'borderDepth': 0.5});
         const overlayChannel = MethodChannel('doujin_audio/subtitle_overlay');
+        await expectLater(
+          overlayChannel.invokeMethod<Object?>('updateSubtitle', {
+            'text': 'Cue',
+            'source': 2,
+          }),
+          throwsA(
+            isA<PlatformException>().having(
+              (error) => error.code,
+              'code',
+              'invalid_argument',
+            ),
+          ),
+        );
         for (final key in ['fontSize', 'borderDepth', 'backgroundOpacity']) {
           for (final value in [double.nan, double.infinity]) {
             await expectLater(
@@ -153,6 +328,7 @@ void main() {
             );
           }
         }
+        await overlay.updateSubtitle('', source: '音频 B');
         await overlay.updateSubtitle('Short subtitle');
         await overlay.stopOverlay();
         await WindowsDesktopService.instance.setFullscreen(true);

@@ -60,6 +60,7 @@ class SwipeRevealCard extends StatefulWidget {
     this.secondaryLeadingActionTooltip,
     this.secondaryLeadingActionIcon = Icons.download_rounded,
     this.secondaryLeadingActionIconWidget,
+    this.contextMenuAction,
   }) : assert(onSelectMultiple == null || selectMultipleLabel != null);
 
   final Widget child;
@@ -105,6 +106,7 @@ class SwipeRevealCard extends StatefulWidget {
   final String? secondaryLeadingActionTooltip;
   final IconData secondaryLeadingActionIcon;
   final Widget? secondaryLeadingActionIconWidget;
+  final UnifiedMenuEntry<VoidCallback>? contextMenuAction;
 
   @override
   State<SwipeRevealCard> createState() => _SwipeRevealCardState();
@@ -417,6 +419,7 @@ class _SwipeRevealCardState extends State<SwipeRevealCard>
           icon: widget.secondaryActionIcon,
           iconWidget: widget.secondaryActionIconWidget,
         ),
+      ?widget.contextMenuAction,
       if (widget.onSelectMultiple != null)
         UnifiedMenuEntry.action(
           value: widget.onSelectMultiple!,

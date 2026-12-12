@@ -10,6 +10,11 @@ import android.graphics.drawable.GradientDrawable
 import android.os.Binder
 import android.os.Build
 import android.os.IBinder
+import android.text.Spannable
+import android.text.SpannableString
+import android.text.TextPaint
+import android.text.TextUtils
+import android.text.style.RelativeSizeSpan
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
@@ -18,6 +23,7 @@ import android.widget.TextView
 import kotlin.math.roundToInt
 
 private const val INITIAL_WIDTH_DP = 160f
+private const val SOURCE_SIZE_RATIO = 0.72f
 
 class SubtitleOverlayService : Service() {
 
@@ -26,6 +32,7 @@ class SubtitleOverlayService : Service() {
     private lateinit var params: WindowManager.LayoutParams
     private val binder = LocalBinder()
     private var appliedStyle: OverlayStyle? = null
+    private var appliedContent: SubtitleOverlayContent? = null
     private var dragLayoutUpdatePending = false
     private val applyPendingDragLayout = Runnable {
         dragLayoutUpdatePending = false
@@ -179,22 +186,36 @@ class SubtitleOverlayService : Service() {
         }
     }
 
-    fun updateSubtitle(text: String) {
-        subtitleTextView?.post {
-            val view = subtitleTextView ?: return@post
-            if (view.text.toString() == text) return@post
+    internal fun updateSubtitle(content: SubtitleOverlayContent) {
+        val view = subtitleTextView ?: return
+        view.post {
+            if (subtitleTextView !== view || appliedContent == content) return@post
+            val previous = appliedContent
+            appliedContent = content
+            val source = content.source
+            if (source == null) {
+                view.text = content.text
+            } else {
+                val labelPaint = TextPaint(view.paint).apply { textSize *= SOURCE_SIZE_RATIO }
+                val maxWidth = (resources.displayMetrics.widthPixels - view.paddingLeft - view.paddingRight)
+                    .coerceAtLeast(0)
+                val label = TextUtils.ellipsize(source, labelPaint, maxWidth.toFloat(), TextUtils.TruncateAt.END)
+                view.text = if (label.isEmpty()) content.text else {
+                    val text = if (content.text.isEmpty()) "$label" else "$label\n${content.text}"
+                    SpannableString(text).apply {
+                        setSpan(RelativeSizeSpan(SOURCE_SIZE_RATIO), 0, label.length, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE)
+                    }
+                }
+            }
 
-            val wasEmpty = view.text.isEmpty()
-            val isEmpty = text.isEmpty()
-            view.text = text
-            if (wasEmpty == isEmpty) return@post
-
-            if (isEmpty) {
-                // Keep the last rendered size while the window has no cue to measure.
+            if (content.text.isEmpty() && (source == null || previous?.source == source)) {
+                // Subtitle gaps keep the previous cue's bounds.
                 params.width = view.width.takeIf { it > 0 } ?: dpInt(INITIAL_WIDTH_DP)
                 params.height = view.height.takeIf { it > 0 }
                     ?: WindowManager.LayoutParams.WRAP_CONTENT
             } else {
+                if (params.width == WindowManager.LayoutParams.WRAP_CONTENT &&
+                    params.height == WindowManager.LayoutParams.WRAP_CONTENT) return@post
                 params.width = WindowManager.LayoutParams.WRAP_CONTENT
                 params.height = WindowManager.LayoutParams.WRAP_CONTENT
             }
@@ -261,6 +282,7 @@ class SubtitleOverlayService : Service() {
 
     private fun removeOverlayView() {
         appliedStyle = null
+        appliedContent = null
         dragLayoutUpdatePending = false
         val view = subtitleTextView
         subtitleTextView = null

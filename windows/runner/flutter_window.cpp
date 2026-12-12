@@ -91,6 +91,12 @@ FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
   }
 
   switch (message) {
+    case WM_SIZE:
+      if (wparam != SIZE_MINIMIZED && desktop_ &&
+          desktop_->LayoutFloatingContent()) {
+        return 0;
+      }
+      break;
     case WM_FONTCHANGE:
       if (flutter_controller_ && flutter_controller_->engine()) {
         flutter_controller_->engine()->ReloadSystemFonts();

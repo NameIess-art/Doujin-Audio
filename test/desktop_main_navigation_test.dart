@@ -42,6 +42,7 @@ void main() {
         });
         var collapsed = false;
         var backgroundEvents = 0;
+        var floatingRequests = 0;
         await tester.pumpWidget(
           MaterialApp(
             home: StatefulBuilder(
@@ -72,6 +73,7 @@ void main() {
                         onSwitchPage: (index) => activePage.value = index,
                         onToggleMenu: () =>
                             setState(() => collapsed = !collapsed),
+                        onOpenFloatingPlayer: () => floatingRequests++,
                         playbackGeometryKey: GlobalKey(),
                         onReportPlaybackRect:
                             ({
@@ -88,6 +90,29 @@ void main() {
           ),
         );
         await tester.pumpAndSettle();
+        final floatingPlayer = find.byKey(
+          const ValueKey('open_floating_player'),
+        );
+        if (platform == TargetPlatform.windows) {
+          final navMenu = find.byTooltip(
+            MaterialLocalizations.of(
+              tester.element(floatingPlayer),
+            ).drawerLabel,
+          );
+          expect(
+            tester.getCenter(floatingPlayer).dx,
+            tester.getCenter(navMenu).dx,
+          );
+          expect(tester.getSize(floatingPlayer), const Size.square(48));
+          await tester.tapAt(
+            tester.getTopLeft(floatingPlayer) + const Offset(2, 2),
+          );
+          expect(floatingRequests, 0);
+          await tester.tap(floatingPlayer);
+          expect(floatingRequests, 1);
+        } else {
+          expect(floatingPlayer, findsNothing);
+        }
         expect(find.byType(PlaylistIcon), findsOneWidget);
         final indicator = find.byKey(
           const ValueKey('desktop_navigation_indicator'),

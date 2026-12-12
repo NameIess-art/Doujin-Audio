@@ -11,7 +11,9 @@ import '../../features/library/application/library_facade.dart';
 import '../../features/library/application/library_organizer.dart';
 import '../../features/library/domain/library_node.dart';
 import '../../features/player/application/playback_facade.dart';
+import '../../features/player/application/playback_session_snapshot.dart';
 import '../../features/player/application/playback_track_resolver.dart';
+import '../../features/player/application/session_switcher_tree.dart';
 import '../../features/player/domain/listening_activity.dart';
 
 /// Coordinates path changes that affect both the library and active playback.
@@ -369,6 +371,78 @@ final class AudioPathCoordinator implements PlaybackTrackResolver {
         .toList(growable: false);
   }
 
+  Future<
+    ({
+      PlaybackSessionSnapshot session,
+      SessionSwitcherTree tree,
+      int trackCount,
+      int libraryRevision,
+    })?
+  >
+  prepareSessionSwitcher(String sessionId) async {
+    while (_playback.sessionById(sessionId) != null) {
+      if (!await _playback.ensureSessionQueueLoaded(sessionId)) {
+        if (_playback.sessionById(sessionId) == null) return null;
+        throw StateError('Unable to load the playback queue.');
+      }
+      final session = _playback.sessionSnapshotById(sessionId);
+      if (session == null) return null;
+      final revision = _library.structureRevision;
+      bool isCurrent() {
+        final current = _playback.sessionSnapshotById(sessionId);
+        return current != null &&
+            current.currentTrackPath == session.currentTrackPath &&
+            current.currentQueueIndex == session.currentQueueIndex &&
+            current.queueVersion == session.queueVersion &&
+            _library.structureRevision == revision;
+      }
+
+      final tracks =
+          session.playbackQueue?.expandedTracks ??
+          await tracksForSessionSwitcher(sessionId);
+      if (!isCurrent()) continue;
+      if (tracks.isEmpty) return null;
+      final tree = await prepareSessionSwitcherTree(
+        tracks: tracks,
+        queue: session.playbackQueue,
+        customQueueTracks: session.customQueueTracks,
+        currentPath: session.currentTrackPath,
+        currentQueueIndex: session.currentQueueIndex,
+        workRoot: session.isPlaybackQueue
+            ? null
+            : workRootForTrack(session.currentTrackPath),
+        resolveTrack: trackByPath,
+        workRootForTrack: workRootForTrack,
+      );
+      if (isCurrent()) {
+        return (
+          session: session,
+          tree: tree,
+          trackCount: tracks.length,
+          libraryRevision: revision,
+        );
+      }
+    }
+    return null;
+  }
+
+  Future<bool> switchSessionSwitcherTrack(
+    PlaybackSessionSnapshot session, {
+    required String path,
+    required int queueIndex,
+  }) async {
+    final current = _playback.sessionById(session.id);
+    if (current == null || current.queueVersion != session.queueVersion) {
+      return false;
+    }
+    if (session.isPlaybackQueue) {
+      await _playback.switchSessionQueueTrack(session.id, queueIndex);
+    } else {
+      await _playback.switchSessionTrack(session.id, path);
+    }
+    return true;
+  }
+
   Future<List<MusicTrack>> tracksForSessionSwitcher(String sessionId) async {
     while (true) {
       final session = _playback.sessionById(sessionId);
@@ -430,8 +504,10 @@ final class AudioPathCoordinator implements PlaybackTrackResolver {
     WorkNameDisplay display = WorkNameDisplay.workTitle,
     AudioDetailTarget? target,
     String? workTitle,
+    String? fallbackTitle,
   }) {
     final groupTitle = track.groupTitle.trim();
+    final fallback = fallbackTitle ?? track.displayName;
     if (track.isRemoteMedia) {
       final metadata = track.remoteMetadata;
       final remoteTitle = (metadata?['workTitle'] ?? metadata?['title'])
@@ -440,7 +516,7 @@ final class AudioPathCoordinator implements PlaybackTrackResolver {
       return display.resolve(
         workTitle: remoteTitle?.isNotEmpty == true
             ? remoteTitle
-            : (groupTitle.isNotEmpty ? groupTitle : track.displayName),
+            : (groupTitle.isNotEmpty ? groupTitle : fallback),
         folderName: metadata?['folderName']?.toString(),
       );
     }
@@ -454,14 +530,14 @@ final class AudioPathCoordinator implements PlaybackTrackResolver {
               ?.workTitle;
       if (title != null && title.trim().isNotEmpty) return title.trim();
     }
-    if (track.isSingle) return track.displayName;
+    if (track.isSingle) return fallback;
     final folder = detailTarget.isLibraryRootFolder
         ? PathDisplay.folderName(detailTarget.targetPath)
         : rootFolderName(track.path, knownTrack: track);
     if (folder.isNotEmpty && folder.toLowerCase() != groupTitle.toLowerCase()) {
       return folder;
     }
-    return groupTitle.isNotEmpty ? groupTitle : track.displayName;
+    return groupTitle.isNotEmpty ? groupTitle : fallback;
   }
 
   Future<AudioDetailRenameResult> renameAudioDetailTargetToName(

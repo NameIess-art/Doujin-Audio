@@ -823,6 +823,20 @@ class _FolderNodeWidgetState extends ConsumerState<LibraryFolderNodeWidget> {
           ? i18n.tr('work_review_action')
           : null,
       secondaryLeadingActionIcon: Icons.rate_review_rounded,
+      contextMenuAction:
+          isRootFolder && defaultTargetPlatform == TargetPlatform.windows
+          ? UnifiedMenuEntry.action(
+              value: () => unawaited(
+                showAudioDetailEditor(
+                  context,
+                  ref,
+                  AudioDetailTarget.libraryRootFolder(folder.path),
+                ),
+              ),
+              label: i18n.tr('audio_detail_edit_info'),
+              icon: Icons.edit_rounded,
+            )
+          : null,
       onRemove: () => _removeFolder(context),
       onWillReveal: isRootFolder
           ? null

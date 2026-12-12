@@ -38,10 +38,12 @@ class WindowsWindowDragArea extends StatefulWidget {
     super.key,
     required this.child,
     this.runCommand,
+    this.allowMaximize = true,
   });
 
   final Widget child;
   final Future<void> Function(WindowsWindowCommand)? runCommand;
+  final bool allowMaximize;
 
   @override
   State<WindowsWindowDragArea> createState() => _WindowsWindowDragAreaState();
@@ -66,7 +68,9 @@ class _WindowsWindowDragAreaState extends State<WindowsWindowDragArea> {
     }
     final previousTime = _lastPrimaryDownTime;
     final previousPosition = _lastPrimaryDownPosition;
-    if (previousTime != null && previousPosition != null) {
+    if (widget.allowMaximize &&
+        previousTime != null &&
+        previousPosition != null) {
       final elapsed = event.timeStamp - previousTime;
       final distance = (event.position - previousPosition).distance;
       if (elapsed >= Duration.zero &&

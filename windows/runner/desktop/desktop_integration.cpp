@@ -12,6 +12,7 @@
 #include <shellapi.h>
 #include <shlobj.h>
 #include <dwmapi.h>
+#include <algorithm>
 #include <cwchar>
 #include <deque>
 #include <filesystem>
@@ -36,6 +37,9 @@ constexpr UINT kAsyncIoReply = WM_APP + 46;
 constexpr UINT kDeferredInit = WM_APP + 48;
 constexpr UINT kDeferredMediaInit = WM_APP + 49;
 constexpr UINT kTrayRegistrationFailed = WM_APP + 50;
+constexpr int kFloatingExpandedHeight = 176;
+constexpr int kFloatingCollapsedHeight = 154;
+constexpr DWORD kFramelessWindowStyle = WS_POPUP | WS_CLIPCHILDREN;
 const UINT kTaskbarCreated = RegisterWindowMessageW(L"TaskbarCreated");
 #ifdef _DEBUG
 constexpr auto kSettingsKey = L"Software\\DoujinAudio\\Debug";
@@ -446,6 +450,7 @@ DesktopIntegration::DesktopIntegration(HWND window, flutter::BinaryMessenger* me
     saved.showCmd = SW_HIDE;
     SetWindowPlacement(window_,&saved);
   }
+  UpdateTheme();
   UpdateHitTestMetrics();
   subtitles_ = std::make_unique<SubtitleWindow>(GetModuleHandle(nullptr));
   media_ = std::make_unique<MediaControls>(window);
@@ -459,6 +464,7 @@ DesktopIntegration::DesktopIntegration(HWND window, flutter::BinaryMessenger* me
         result->Success();
         window_maximized_.reset();
         PublishWindowMaximized();
+        desktop_->InvokeMethod("floatingPlayer", std::make_unique<Value>(floating_player_));
         auto pending = std::move(pending_); pending_.clear();
         for (const auto& action : pending) Action(action);
       } else if (call.method_name() == "exit") {
@@ -470,6 +476,10 @@ DesktopIntegration::DesktopIntegration(HWND window, flutter::BinaryMessenger* me
         }
       } else if (call.method_name() == "setFullscreen") {
         SetFullscreen(RequiredBool(Arguments(call),"enabled")); result->Success();
+      } else if (call.method_name() == "setFloatingPlayer") {
+        SetFloatingPlayer(RequiredBool(Arguments(call), "enabled")); result->Success();
+      } else if (call.method_name() == "setFloatingPlayerSubtitles") {
+        SetFloatingPlayerSubtitles(RequiredBool(Arguments(call), "expanded")); result->Success();
       } else if (call.method_name() == "windowCommand") {
         RunWindowCommand(RequiredText(Arguments(call), "command"));
         result->Success();
@@ -498,7 +508,11 @@ DesktopIntegration::DesktopIntegration(HWND window, flutter::BinaryMessenger* me
     else if (name == "updateSubtitle") {
       auto value = Find(args,"text"); auto text = value ? std::get_if<std::string>(value) : nullptr;
       if (!text) throw std::invalid_argument("text");
-      subtitles_->Update(*text); Success(result);
+      const auto source_value = Find(args, "source");
+      const auto source = source_value ? std::get_if<std::string>(source_value) : nullptr;
+      if (source_value && (!source || source->empty())) throw std::invalid_argument("source");
+      subtitles_->Update(*text, source ? *source : std::string{});
+      Success(result);
     } else if (name == "updateStyle") { subtitles_->Style(args); Success(result); }
     else result.NotImplemented();
   });
@@ -856,9 +870,11 @@ void DesktopIntegration::UpdateTheme() {
   const bool high_contrast = (contrast.dwFlags & HCF_HIGHCONTRASTON) != 0;
   constexpr DWORD kDwmwaBorderColor = 34;
   constexpr COLORREF kDwmwaColorDefault = 0xFFFFFFFF;
+  constexpr COLORREF kDwmwaColorNone = 0xFFFFFFFE;
   const auto& preferred = dark ? dark_window_border_color_ : light_window_border_color_;
-  const COLORREF border_color =
-      (!high_contrast && preferred.has_value()) ? *preferred : kDwmwaColorDefault;
+  const COLORREF border_color = fullscreen_ || floating_player_
+      ? kDwmwaColorNone
+      : high_contrast ? kDwmwaColorDefault : preferred.value_or(kDwmwaColorNone);
   if (applied_border_color_ != border_color) {
     DwmSetWindowAttribute(window_, kDwmwaBorderColor, &border_color, sizeof(border_color));
     applied_border_color_ = border_color;
@@ -908,6 +924,9 @@ void DesktopIntegration::Show() {
     return;
   }
   if (!initial_shown_) ShowInitial();
+  else if (floating_player_ && !IsWindowVisible(window_)) {
+    SetFloatingPlayer(false);
+  }
   else ShowWindow(window_, IsIconic(window_) ? SW_RESTORE : SW_SHOW);
   SetForegroundWindow(window_); Action("resume");
 }
@@ -951,6 +970,25 @@ void DesktopIntegration::AttachContent(HWND content) {
                SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED);
   UpdateHitTestMetrics();
 }
+
+bool DesktopIntegration::LayoutFloatingContent() {
+  if (!floating_player_ || !content_) return false;
+
+  RECT client{};
+  GetClientRect(window_, &client);
+  if (client.right <= 0 || client.bottom <= 0) return true;
+
+  // Keep the Flutter surface at its expanded height. Windows clips the
+  // bottom of the child when the parent shrinks, preserving the upper frame.
+  const int height = MulDiv(kFloatingExpandedHeight, SafeWindowDpi(window_), 96);
+  RECT content_client{};
+  GetClientRect(content_, &content_client);
+  if (content_client.right != client.right || content_client.bottom != height) {
+    MoveWindow(content_, 0, 0, client.right, height, TRUE);
+  }
+  return true;
+}
+
 void DesktopIntegration::UpdateHitTestBounds() {
   if (!hit_test_metrics_valid_) {
     UpdateHitTestMetrics();
@@ -988,7 +1026,7 @@ void DesktopIntegration::UpdateHitTestMetrics() {
   last_hit_valid_ = false;
 }
 LRESULT DesktopIntegration::TopResizeHit(POINT screen) const {
-  if (fullscreen_ || window_zoomed_ || !hit_test_metrics_valid_) {
+  if (fullscreen_ || floating_player_ || window_zoomed_ || !hit_test_metrics_valid_) {
     return HTNOWHERE;
   }
   if (last_hit_valid_ && last_hit_point_.x == screen.x &&
@@ -1038,7 +1076,7 @@ void DesktopIntegration::RefreshPower() {
   power_flags_ = flags;
 }
 void DesktopIntegration::SavePlacement() {
-  if (fullscreen_ || !IsWindowVisible(window_) || IsIconic(window_)) return;
+  if (fullscreen_ || floating_player_ || !IsWindowVisible(window_) || IsIconic(window_)) return;
   WINDOWPLACEMENT placement{sizeof(WINDOWPLACEMENT)};
   if (!GetWindowPlacement(window_,&placement)) return;
   HKEY key;
@@ -1050,7 +1088,7 @@ void DesktopIntegration::SavePlacement() {
   }
 }
 void DesktopIntegration::SetFullscreen(bool enabled) {
-  if (fullscreen_ == enabled) return;
+  if (floating_player_ || fullscreen_ == enabled) return;
   const LONG_PTR visible = GetWindowLongPtr(window_, GWL_STYLE) & WS_VISIBLE;
   const UINT hidden_flags = visible ? 0 : (SWP_NOZORDER | SWP_NOACTIVATE);
   if (enabled) {
@@ -1068,7 +1106,8 @@ void DesktopIntegration::SetFullscreen(bool enabled) {
     }
     placement_ = placement;
     fullscreen_ = true;
-    SetWindowLongPtr(window_, GWL_STYLE, WS_POPUP | visible);
+    UpdateTheme();
+    SetWindowLongPtr(window_, GWL_STYLE, kFramelessWindowStyle | visible);
     SetWindowPos(window_, visible ? HWND_TOP : nullptr,
       monitor.rcMonitor.left, monitor.rcMonitor.top,
       monitor.rcMonitor.right - monitor.rcMonitor.left,
@@ -1076,14 +1115,91 @@ void DesktopIntegration::SetFullscreen(bool enabled) {
       SWP_FRAMECHANGED | hidden_flags);
   } else {
     fullscreen_ = false;
-    SetWindowLongPtr(window_, GWL_STYLE, WS_OVERLAPPEDWINDOW | visible);
+    SetWindowLongPtr(window_, GWL_STYLE, Win32Window::kMainWindowStyle | visible);
     WINDOWPLACEMENT placement = placement_;
     if (!visible) placement.showCmd = SW_HIDE;
     SetWindowPlacement(window_, &placement);
     SetWindowPos(window_, nullptr, 0, 0, 0, 0,
       SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_FRAMECHANGED | (visible ? 0 : SWP_NOACTIVATE));
+    UpdateTheme();
   }
   UpdateHitTestMetrics();
+}
+
+void DesktopIntegration::ResizeFloatingPlayer(bool expanded, bool entering) {
+  RECT rect{};
+  if (!GetWindowRect(window_, &rect)) winrt::throw_last_error();
+  const auto dpi = SafeWindowDpi(window_);
+  const int height = MulDiv(
+      expanded ? kFloatingExpandedHeight : kFloatingCollapsedHeight, dpi, 96);
+  if (!entering) {
+    // A subtitle toggle changes only the bottom edge. Reapplying the frame
+    // or the topmost order causes Windows to redraw the whole window.
+    if (!SetWindowPos(window_, nullptr, 0, 0, rect.right - rect.left, height,
+                      SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE)) {
+      winrt::throw_last_error();
+    }
+    return;
+  }
+  MONITORINFO monitor{sizeof(MONITORINFO)};
+  if (!GetMonitorInfoW(MonitorFromWindow(window_, MONITOR_DEFAULTTONEAREST),
+                       &monitor)) {
+    winrt::throw_last_error();
+  }
+  const int width = MulDiv(320, dpi, 96);
+  const int margin = MulDiv(16, dpi, 96);
+  const RECT& work = monitor.rcWork;
+  const LONG x = std::max<LONG>(work.left, work.right - width - margin);
+  const LONG y = std::max<LONG>(work.top, work.bottom - height - margin);
+  if (!SetWindowPos(window_, HWND_TOPMOST, x, y, width, height,
+                    SWP_FRAMECHANGED | SWP_NOACTIVATE)) {
+    winrt::throw_last_error();
+  }
+}
+
+void DesktopIntegration::SetFloatingPlayer(bool enabled) {
+  if (floating_player_ == enabled) return;
+  if (enabled) {
+    if (fullscreen_ || quitting_ || ending_session_ || !IsWindowVisible(window_)) {
+      throw std::runtime_error("The main window is unavailable");
+    }
+    if (!GetWindowPlacement(window_, &floating_player_restore_)) winrt::throw_last_error();
+    SavePlacement();
+    floating_player_ = true;
+    floating_player_subtitles_ = true;
+    UpdateTheme();
+    if (IsZoomed(window_) || IsIconic(window_)) ShowWindow(window_, SW_RESTORE);
+    SetWindowLongPtr(window_, GWL_STYLE, kFramelessWindowStyle | WS_VISIBLE);
+    try {
+      ResizeFloatingPlayer(true, true);
+    } catch (...) {
+      SetFloatingPlayer(false);
+      throw;
+    }
+    const auto corners = DWMWCP_ROUND;
+    DwmSetWindowAttribute(window_, DWMWA_WINDOW_CORNER_PREFERENCE, &corners, sizeof(corners));
+  } else {
+    floating_player_ = false;
+    const auto corners = DWMWCP_DEFAULT;
+    DwmSetWindowAttribute(window_, DWMWA_WINDOW_CORNER_PREFERENCE, &corners, sizeof(corners));
+    SetWindowLongPtr(window_, GWL_STYLE,
+                    Win32Window::kMainWindowStyle | (GetWindowLongPtr(window_, GWL_STYLE) & WS_VISIBLE));
+    const bool frame_restored = SetWindowPos(window_, HWND_NOTOPMOST, 0, 0, 0, 0,
+        SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_FRAMECHANGED) != FALSE;
+    if (!SetWindowPlacement(window_, &floating_player_restore_) || !frame_restored) {
+      ShowWindow(window_, SW_RESTORE);
+    }
+    UpdateTheme();
+    PublishWindowMaximized();
+  }
+  UpdateHitTestMetrics();
+  if (ready_) desktop_->InvokeMethod("floatingPlayer", std::make_unique<Value>(floating_player_));
+}
+
+void DesktopIntegration::SetFloatingPlayerSubtitles(bool expanded) {
+  if (!floating_player_ || floating_player_subtitles_ == expanded) return;
+  ResizeFloatingPlayer(expanded, false);
+  floating_player_subtitles_ = expanded;
 }
 void DesktopIntegration::RunWindowCommand(const std::string& command) {
   UINT message = WM_SYSCOMMAND;
@@ -1109,19 +1225,44 @@ void DesktopIntegration::RunWindowCommand(const std::string& command) {
 }
 
 void DesktopIntegration::PublishWindowMaximized() {
-  if (!ready_ || fullscreen_ || IsIconic(window_)) return;
+  if (!ready_ || fullscreen_ || floating_player_ || IsIconic(window_)) return;
   const bool maximized = IsZoomed(window_) != FALSE;
   if (window_maximized_ == maximized) return;
   window_maximized_ = maximized;
   desktop_->InvokeMethod("windowMaximized", std::make_unique<Value>(maximized));
 }
 std::optional<LRESULT> DesktopIntegration::HandleMessage(UINT message, WPARAM wp, LPARAM lp) {
-  if (message == WM_NCCALCSIZE && wp && !fullscreen_) {
-    auto& client = reinterpret_cast<NCCALCSIZE_PARAMS*>(lp)->rgrc[0];
+  if (message == WM_NCACTIVATE && !IsIconic(window_)) {
+    // Update Win32 activation state without its repaint over the Flutter bar.
+    return DefWindowProc(window_, message, wp, static_cast<LPARAM>(-1));
+  }
+  if (message == WM_NCPAINT && !IsIconic(window_)) return 0;
+  if (floating_player_ && message == WM_MOVING) {
+    auto& proposed = *reinterpret_cast<RECT*>(lp);
+    const HMONITOR target = MonitorFromRect(&proposed, MONITOR_DEFAULTTONEAREST);
+    MONITORINFO monitor{sizeof(MONITORINFO)};
+    if (GetMonitorInfoW(target, &monitor)) {
+      // Leave space to expand downward when dragging the collapsed player.
+      const int expanded_height =
+          MulDiv(kFloatingExpandedHeight, SafeMonitorDpi(target, window_), 96);
+      const LONG lowest_top = std::max<LONG>(
+          monitor.rcWork.top, monitor.rcWork.bottom - expanded_height);
+      if (proposed.top > lowest_top) {
+        OffsetRect(&proposed, 0, lowest_top - proposed.top);
+        return TRUE;
+      }
+    }
+  }
+  if (floating_player_ && message == WM_SYSCOMMAND && (wp & 0xFFF0) == SC_MAXIMIZE) return 0;
+  if (floating_player_ && message == WM_GETMINMAXINFO) return 0;
+  if (floating_player_ && message == WM_NCCALCSIZE) return 0;
+  if (message == WM_NCCALCSIZE && !fullscreen_) {
+    auto& client = wp ? reinterpret_cast<NCCALCSIZE_PARAMS*>(lp)->rgrc[0]
+                      : *reinterpret_cast<RECT*>(lp);
     const LONG top = client.top;
     DefWindowProc(window_, message, wp, lp);
-    // Drop the system caption but keep native side and bottom frames. A
-    // maximized window extends past the monitor by its frame on every side.
+    // Use the top frame for the Flutter title bar. A maximized window
+    // extends past the monitor by its resize frame on every side.
     const UINT dpi = SafeWindowDpi(window_);
     client.top = top + (IsZoomed(window_)
         ? GetSystemMetricsForDpi(SM_CYFRAME, dpi) + GetSystemMetricsForDpi(SM_CXPADDEDBORDER, dpi)
@@ -1196,6 +1337,10 @@ std::optional<LRESULT> DesktopIntegration::HandleMessage(UINT message, WPARAM wp
       return std::nullopt;
     }
     if (!tray_state_->IsAdded()) {
+      if (floating_player_) {
+        SetFloatingPlayer(false);
+        return 0;
+      }
       Action("exit");
       return 0;
     }

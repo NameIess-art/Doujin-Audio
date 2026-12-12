@@ -34,6 +34,7 @@ class DesktopMainNavigation extends StatefulWidget {
     required this.onReportPlaybackRect,
     this.expandAnimation,
     this.pageDragPosition,
+    this.onOpenFloatingPlayer,
   });
 
   static const double landscapeCollapsedWidth = 80.0;
@@ -52,6 +53,7 @@ class DesktopMainNavigation extends StatefulWidget {
   collapseOffset;
   final ValueChanged<int> onSwitchPage;
   final VoidCallback? onToggleMenu;
+  final VoidCallback? onOpenFloatingPlayer;
   final GlobalKey playbackGeometryKey;
   final void Function({
     required bool dockCollapsed,
@@ -813,6 +815,33 @@ class _DesktopMainNavigationState extends State<DesktopMainNavigation>
               },
             ),
           ),
+          if (isWindows)
+            Align(
+              alignment: Alignment.centerLeft,
+              child: SizedBox(
+                width: railMinWidth,
+                child: Center(
+                  child: ClipOval(
+                    child: IconButton(
+                      key: const ValueKey('open_floating_player'),
+                      tooltip: i18n.tr('open_floating_player'),
+                      style: appIconButtonStyle(
+                        IconButton.styleFrom(
+                          foregroundColor: cs.onSurfaceVariant,
+                          disabledForegroundColor: cs.onSurface.withValues(
+                            alpha: 0.38,
+                          ),
+                          shape: const CircleBorder(),
+                          fixedSize: const Size.square(48),
+                        ),
+                      ),
+                      onPressed: widget.onOpenFloatingPlayer,
+                      icon: const Icon(Icons.picture_in_picture_alt_rounded),
+                    ),
+                  ),
+                ),
+              ),
+            ),
           if (overlaySessions.isNotEmpty)
             Padding(
               padding: const EdgeInsets.only(top: AppSpacing.sm),

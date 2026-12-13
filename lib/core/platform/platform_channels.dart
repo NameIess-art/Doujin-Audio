@@ -28,6 +28,9 @@ abstract final class AppLifecycleChannel {
 }
 
 abstract final class AppLifecycleMethod {
+  static const String takePlaybackDetail = 'takePlaybackDetail';
+  static const String playbackDetailAvailable = 'playbackDetailAvailable';
+  static const String syncWidgetCover = 'syncWidgetCover';
   static const String terminateForPendingRestore = 'terminateForPendingRestore';
   static const String syncAppTheme = 'syncAppTheme';
   static const String syncTrayMenu = 'syncTrayMenu';
@@ -79,6 +82,7 @@ abstract final class NativePlaybackMethod {
   static const String setRepeatOne = 'setRepeatOne';
   static const String updateQueue = 'updateQueue';
   static const String updateArtwork = 'updateArtwork';
+  static const String updatePlaybackSubtitle = 'updatePlaybackSubtitle';
   static const String setAudioEffects = 'setAudioEffects';
   static const String setFadeMultiplier = 'setFadeMultiplier';
   static const String setStopAfterCurrentTrack = 'setStopAfterCurrentTrack';

@@ -426,6 +426,11 @@ void main() {
           isTrue,
         );
         const desktop = MethodChannel('doujin_audio/windows_desktop');
+        final output = await desktop.invokeMapMethod<String, Object?>(
+          'headphoneOutput',
+        );
+        expect(output, containsPair('ok', true));
+        expect(output?['value'], isA<String>());
         final hotkeys = await desktop.invokeMapMethod<String, bool>(
           'getHotkeyStatus',
         );

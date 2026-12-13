@@ -8,4 +8,9 @@
     <string name="playback_action_play">Play</string>
     <string name="playback_action_pause">Pause</string>
     <string name="playback_action_next">Next</string>
+    <string name="widget_standard">Playback · Standard</string>
+    <string name="widget_compact">Playback · Compact</string>
+    <string name="widget_square">Playback · Square</string>
+    <string name="widget_description">Control playback from your home screen</string>
+    <string name="widget_open">Tap to open</string>
 </resources>

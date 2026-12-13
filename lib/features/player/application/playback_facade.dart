@@ -184,8 +184,8 @@ final class PlaybackFacade implements PlaybackSessionLauncher {
     }
   }
 
-  Future<void> handleAudioDeviceDisconnected() =>
-      _reconcileAudioDeviceDisconnection();
+  Future<void> handleAudioDeviceDisconnected({bool routeChanged = false}) =>
+      _reconcileAudioDeviceDisconnection(routeChanged);
 
   Future<bool> resumeLastPlayback() {
     final pending = _resumeInFlight;

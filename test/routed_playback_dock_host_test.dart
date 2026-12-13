@@ -930,7 +930,7 @@ void main() {
     );
 
     testWidgets(
-      'play pause button stays aligned with the expanded dock on detail routes on $platform',
+      'expanded dock uses platform playback controls on detail routes on $platform',
       (tester) async {
         final navigator = await _pumpHost(
           tester,
@@ -950,6 +950,15 @@ void main() {
                     w.icon == Icons.pause_rounded),
           ),
         );
+        if (platform == TargetPlatform.windows) {
+          expect(playButton, findsNothing);
+          await tester.pumpAndSettle();
+          expect(playButton, findsNothing);
+          navigator.currentState!.pop();
+          await tester.pumpAndSettle();
+          debugDefaultTargetPlatformOverride = null;
+          return;
+        }
         expect(playButton, findsWidgets);
         Offset buttonInset(Finder button) {
           final bounds = tester.getRect(_dock);

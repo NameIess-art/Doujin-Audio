@@ -33,15 +33,18 @@ void main() {
   late List<_Player> players;
   late Duration elapsed;
   late int playlistReads;
+  String? headphoneOutput;
   Future<String> Function(Player)? playlistGetter;
   void Function(_Player)? configureNextPlayer;
   setUp(() {
     players = [];
+    headphoneOutput = null;
     configureNextPlayer = null;
     playlistGetter = null;
     playlistReads = 0;
     elapsed = Duration.zero;
     bridge = WindowsPlaybackBridge(
+      headphoneOutput: () async => headphoneOutput,
       monotonicElapsed: () => elapsed,
       idleReleaseDelay: Duration.zero,
       readNativePlaylist: (player) async {
@@ -2972,11 +2975,52 @@ void main() {
     );
   });
 
+  Future<NativeResult<void>> headphonesOnly(bool enabled) =>
+      bridge.setPlaybackBehavior(
+        headphonesOnly: enabled,
+        privatePlayback: false,
+        pauseOnAudioDeviceDisconnect: false,
+        requestAudioFocus: false,
+        pauseOnTransientAudioFocusLoss: false,
+        resumeAfterTransientAudioFocusGain: false,
+      );
+
+  test('headphones only blocks speakers, resumes manually and overrides continue', () async {
+    await prepare('one', deferred: true);
+    expect((await headphonesOnly(true)).isOk, isTrue);
+    expect((await bridge.play('one')).errorOrNull, headphonesRequired);
+    expect(players.single.plays, 0);
+    expect((await bridge.snapshot()).valueOrNull!.sessions.single.playWhenReady, isFalse);
+    headphoneOutput = 'wasapi/headphones';
+    expect((await bridge.play('one')).isOk, isTrue);
+    expect(players.last.state.playing, isTrue);
+    headphoneOutput = null;
+    expect(await bridge.handleDeviceDisconnected(routeChanged: true), isTrue);
+    expect(players.last.state.playing, isFalse);
+    expect((await bridge.play('one')).errorOrNull, headphonesRequired);
+    await headphonesOnly(false);
+    expect((await bridge.play('one')).isOk, isTrue);
+    expect(await bridge.handleDeviceDisconnected(routeChanged: true), isFalse);
+    expect(players.last.state.playing, isTrue);
+  });
+
+  test('enabling headphones only stops all active speaker sessions', () async {
+    await prepare('one');
+    await prepare('two');
+    expect((await headphonesOnly(true)).isOk, isTrue);
+    expect(players.every((player) => !player.state.playing), isTrue);
+    final sessions = (await bridge.snapshot()).valueOrNull!.sessions;
+    expect(sessions.every((session) => !session.playWhenReady), isTrue);
+    expect(sessions.every((session) => session.error == headphonesRequired), isTrue);
+  });
+
   test('device disconnect follows the configured preference', () async {
     final repository = NativePlaybackRepository(bridge: bridge);
     await prepare('one');
     await bridge.play('one');
     await bridge.setPlaybackBehavior(
+      headphonesOnly: false,
+      privatePlayback: false,
       pauseOnAudioDeviceDisconnect: false,
       requestAudioFocus: false,
       pauseOnTransientAudioFocusLoss: false,
@@ -2985,6 +3029,8 @@ void main() {
     expect(await repository.handleDeviceDisconnected(), false);
     expect(players.single.state.playing, true);
     await bridge.setPlaybackBehavior(
+      headphonesOnly: false,
+      privatePlayback: false,
       pauseOnAudioDeviceDisconnect: true,
       requestAudioFocus: false,
       pauseOnTransientAudioFocusLoss: false,

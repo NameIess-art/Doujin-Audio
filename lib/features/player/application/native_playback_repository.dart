@@ -42,6 +42,23 @@ class NativePlaybackRepository {
 
   Stream<NativePlaybackSnapshot> get snapshots => _bridge.snapshots;
 
+  Stream<PlaybackSubtitleTarget?> get subtitleTargets {
+    final source = _bridge;
+    return source is NativePlaybackBridge ? source.subtitleTargets : const Stream.empty();
+  }
+
+  Stream<PlaybackSubtitleTarget?> get widgetCoverTargets {
+    final source = _bridge;
+    return source is NativePlaybackBridge
+        ? source.widgetCoverTargets.distinct()
+        : const Stream.empty();
+  }
+
+  Future<void> updatePlaybackSubtitle(PlaybackSubtitleTarget target, String? text) async {
+    final source = _bridge;
+    if (source is NativePlaybackBridge) await source.updatePlaybackSubtitle(target, text);
+  }
+
   Stream<NativePlaybackProgressUpdate> get progressUpdates =>
       _bridge.progressUpdates;
 
@@ -215,7 +232,8 @@ class NativePlaybackRepository {
 
   Future<NativeResult<void>> pauseAll() => _bridge.pauseAll();
 
-  Future<bool> handleDeviceDisconnected() => _bridge.handleDeviceDisconnected();
+  Future<bool> handleDeviceDisconnected({bool routeChanged = false}) =>
+      _bridge.handleDeviceDisconnected(routeChanged: routeChanged);
 
   VideoController? videoControllerForSession(String sessionId) =>
       _bridge.videoControllerForSession(sessionId);
@@ -232,12 +250,16 @@ class NativePlaybackRepository {
   Future<NativeResult<void>> clearAll() => _bridge.clearAll();
 
   Future<NativeResult<void>> setPlaybackBehavior({
+    required bool headphonesOnly,
+    required bool privatePlayback,
     required bool pauseOnAudioDeviceDisconnect,
     required bool requestAudioFocus,
     required bool pauseOnTransientAudioFocusLoss,
     required bool resumeAfterTransientAudioFocusGain,
   }) {
     return _bridge.setPlaybackBehavior(
+      headphonesOnly: headphonesOnly,
+      privatePlayback: privatePlayback,
       pauseOnAudioDeviceDisconnect: pauseOnAudioDeviceDisconnect,
       requestAudioFocus: requestAudioFocus,
       pauseOnTransientAudioFocusLoss: pauseOnTransientAudioFocusLoss,

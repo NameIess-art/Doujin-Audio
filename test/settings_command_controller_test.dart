@@ -559,6 +559,8 @@ final class _CapturingPlaybackBehaviorRepository
 
   @override
   Future<NativeResult<void>> setPlaybackBehavior({
+    required bool headphonesOnly,
+    required bool privatePlayback,
     required bool pauseOnAudioDeviceDisconnect,
     required bool requestAudioFocus,
     required bool pauseOnTransientAudioFocusLoss,

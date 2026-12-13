@@ -107,7 +107,9 @@ data class StoredPlaybackBehavior(
     val pauseOnAudioDeviceDisconnect: Boolean = true,
     val requestAudioFocus: Boolean = true,
     val pauseOnTransientAudioFocusLoss: Boolean = false,
-    val resumeAfterTransientAudioFocusGain: Boolean = true
+    val resumeAfterTransientAudioFocusGain: Boolean = true,
+    val privatePlayback: Boolean = false,
+    val headphonesOnly: Boolean = false
 )
 
 object NativePlaybackStateStore {
@@ -368,6 +370,8 @@ object NativePlaybackStateStore {
     fun savePlaybackBehavior(context: Context, behavior: StoredPlaybackBehavior) {
         val owner = context.applicationContext
         val encoded = JSONObject()
+            .put("privatePlayback", behavior.privatePlayback)
+            .put("headphonesOnly", behavior.headphonesOnly)
             .put("pauseOnAudioDeviceDisconnect", behavior.pauseOnAudioDeviceDisconnect)
             .put("requestAudioFocus", behavior.requestAudioFocus)
             .put("pauseOnTransientAudioFocusLoss", behavior.pauseOnTransientAudioFocusLoss)
@@ -402,6 +406,8 @@ object NativePlaybackStateStore {
         return try {
             val json = JSONObject(raw)
             StoredPlaybackBehavior(
+                privatePlayback = json.optBoolean("privatePlayback", false),
+                headphonesOnly = json.optBoolean("headphonesOnly", false),
                 pauseOnAudioDeviceDisconnect =
                     json.optBoolean("pauseOnAudioDeviceDisconnect", true),
                 requestAudioFocus = json.optBoolean("requestAudioFocus", true),

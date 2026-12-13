@@ -8,6 +8,7 @@ import 'dart:ui' show lerpDouble;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter/rendering.dart' show OverflowBoxFit;
 import 'package:flutter/scheduler.dart' show SchedulerBinding, SchedulerPhase;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -16,6 +17,7 @@ import 'package:path/path.dart' as path;
 import '../../../app/localization/app_language_provider.dart';
 import '../../../app/state/app_runtime_providers.dart';
 import '../../../app/presentation/app_presentation_providers.dart';
+import '../../../app/presentation/app_dock_panel.dart';
 import '../../../app/presentation/audio_ui_controllers.dart';
 import '../../../app/theme/app_design_tokens.dart';
 import '../../../app/theme/app_styles.dart';
@@ -37,6 +39,7 @@ import 'playlist/session_cover_transition.dart';
 import 'playback_error_text.dart';
 
 part 'active_session_carousel_widgets.dart';
+part 'active_session_dock_hover.dart';
 
 const double kActiveSessionCarouselCapsuleHeight = 56;
 const double kActiveSessionCarouselDockHeight = 56;
@@ -606,7 +609,7 @@ class _ActiveSessionCarouselState extends ConsumerState<ActiveSessionCarousel> {
         ),
       ),
     );
-    return SizedBox(
+    final carousel = SizedBox(
       height: dockPresentation
           ? kActiveSessionCarouselDockHeight
           : kActiveSessionCarouselCapsuleHeight,
@@ -644,6 +647,14 @@ class _ActiveSessionCarouselState extends ConsumerState<ActiveSessionCarousel> {
           );
         },
       ),
+    );
+    if (!embedded || Theme.of(context).platform != TargetPlatform.windows) {
+      return carousel;
+    }
+    return _DockHover(
+      sessions: visibleSessions,
+      index: _indicatorIndex,
+      child: carousel,
     );
   }
 }

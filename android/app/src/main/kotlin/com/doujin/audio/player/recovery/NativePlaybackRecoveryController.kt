@@ -16,6 +16,7 @@ import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
 
 internal interface NativePlaybackRecoveryHost {
+    fun outputAllowed(): Boolean
     val interruptionActive: Boolean get() = false
     fun session(sessionId: String): NativePlaybackSession?
     fun healthSample(
@@ -413,6 +414,16 @@ internal class NativePlaybackRecoveryController(
         if (triggering) return
         triggering = true
         try {
+            if (intended.isNotEmpty() && !host.outputAllowed()) {
+                intended.toList().forEach { id ->
+                    abandonRecovery(id)
+                    host.session(id)?.playerOrNull()?.pause()
+                    host.publishSession(id)
+                }
+                host.persistNow()
+                host.syncForeground()
+                return
+            }
             val networkChanged = reason == "network_available"
             val immediateWakeRetry = networkChanged ||
                 reason == "screen_on" ||
@@ -607,7 +618,7 @@ internal class NativePlaybackRecoveryController(
             "playback_retry sessionId=$sessionId trigger=$reason attempt=${recovery.attempt} " +
                 "positionMs=${currentHealth?.positionMs}"
         )
-        val canStart = host.establishForegroundPlayback(sessionId) && isCurrent() &&
+        val canStart = host.outputAllowed() && host.establishForegroundPlayback(sessionId) && isCurrent() &&
             host.requestAudioFocus()
         if (!isCurrent()) {
             if (ownsAttempt()) clearRecovery(sessionId)
@@ -618,14 +629,14 @@ internal class NativePlaybackRecoveryController(
             scheduleRetry(sessionId, recovery)
             return
         }
-        if (!canStart) {
+        fun stopRecovery() {
             abandonRecovery(sessionId)
             session.playerOrNull()?.pause()
             host.publishSession(sessionId)
             host.persistNow()
             host.syncForeground()
-            return
         }
+        if (!canStart) return stopRecovery()
 
         fun completeRecovery(prepared: Result<NativePlaybackQueue>?) {
             if (!isCurrent()) {
@@ -639,6 +650,7 @@ internal class NativePlaybackRecoveryController(
                 return
             }
             if (waitForNetwork(sessionId, recovery)) return
+            if (!host.outputAllowed()) return stopRecovery()
             if (environment.uptimeMs() - startedAt >= maxRecoveryDurationMs) {
                 timeOut(sessionId)
                 return

@@ -11,6 +11,7 @@ import com.doujin.audio.player.recovery.*
 import com.doujin.audio.player.session.*
 import com.doujin.audio.player.effects.NativePlaybackResumeFade
 import com.doujin.audio.player.video.*
+import com.doujin.audio.player.widget.PlaybackWidget
 import com.doujin.audio.storage.*
 
 import android.content.Context
@@ -220,6 +221,7 @@ class NativePlaybackService : MediaSessionService() {
     }
     private val notificationHost: NativePlaybackNotificationHost by lazy {
         NativePlaybackNotificationHost(
+            privatePlayback = { playbackBehavior.privatePlayback },
             service = this,
             transportIntent = { command, sessionId ->
                 Intent(applicationContext, NativePlaybackService::class.java).apply {
@@ -248,6 +250,7 @@ class NativePlaybackService : MediaSessionService() {
             onIdle = { stopIdleServiceAfterRestore(restoreCoordinator.latestStartId, "idle_no_playback") },
             onActive = ::onActiveForegroundSync,
             syncWakeLocks = ::syncWakeLocks,
+            onSubtitleTargetChanged = ::syncSubtitleTarget,
             info = ::logInfo,
             warn = ::logWarn,
             seek = { sessionId, positionMs ->
@@ -300,8 +303,10 @@ class NativePlaybackService : MediaSessionService() {
     }
     private val mediaSessionHost: NativeMediaSessionHost by lazy {
         NativeMediaSessionHost(
+            privatePlayback = { playbackBehavior.privatePlayback },
             context = this,
             candidate = ::mediaSessionCandidate,
+            subtitleFor = notificationHost::subtitleFor,
             onPlayerCommand = ::onMediaSessionPlayerCommand,
             onSetPlayWhenReady = ::onMediaSessionSetPlayWhenReady,
             onSessionCreated = ::addSession,
@@ -401,12 +406,18 @@ class NativePlaybackService : MediaSessionService() {
     private val focusRecovery: NativePlaybackFocusRecoveryCoordinator by lazy {
         NativePlaybackFocusRecoveryCoordinator(
             host = object : NativePlaybackFocusRecoveryHost {
+                override fun outputAllowed() = isPlaybackOutputAllowed()
                 override val behavior: StoredPlaybackBehavior
                     get() = playbackBehavior
                 override val playbackSuspended: Boolean
                     get() = this@NativePlaybackService.playbackSuspended
                 override fun activePlaybackSessionIds(): List<String> =
                     sessionManager.activePlaybackSessionIds()
+                override fun devicePauseTargets(): List<String> =
+                    if (playbackBehavior.headphonesOnly) {
+                        sessionManager.playbackIntentBySessionId(playbackRecovery::isIntended)
+                            .filterValues { it }.keys.toList()
+                    } else activePlaybackSessionIds()
                 override fun sessionExists(sessionId: String): Boolean =
                     sessionManager.contains(sessionId)
                 override fun pause(sessionId: String) {
@@ -437,12 +448,14 @@ class NativePlaybackService : MediaSessionService() {
     private val audioDeviceDisconnectMonitor by lazy {
         NativePlaybackAudioDeviceDisconnectMonitor(
             context = applicationContext,
+            onRouteChanged = ::enforcePlaybackOutput,
             onDisconnected = focusRecovery::onAudioDeviceDisconnected
         )
     }
     private val playbackRecovery: NativePlaybackRecoveryController by lazy {
         NativePlaybackRecoveryController(
             host = object : NativePlaybackRecoveryHost {
+                override fun outputAllowed() = isPlaybackOutputAllowed()
                 override val interruptionActive: Boolean
                     get() = focusRecovery.interruptionActive
                 override fun session(sessionId: String) = sessionManager.get(sessionId)
@@ -537,9 +550,11 @@ class NativePlaybackService : MediaSessionService() {
         NativePlaybackUsageLedger.get(this).preloadAsync()
         playbackBehavior = NativePlaybackStateStore.loadPlaybackBehavior(applicationContext)
         audioDeviceDisconnectMonitor.start()
+        audioDeviceDisconnectMonitor.watchHeadphones(playbackBehavior.headphonesOnly)
         progressHeartbeat.start()
         videoOutputs.setScreenInteractive(progressHeartbeat.isScreenInteractive())
         notificationHost.ensureChannel()
+        PlaybackWidget.refresh(applicationContext, null)
         instance = this
         publishController(this)
         logInfo("on_create")
@@ -589,6 +604,39 @@ class NativePlaybackService : MediaSessionService() {
         return START_STICKY
     }
 
+    internal val widgetState get() = notificationHost.widgetState
+
+    internal fun updateWidgetCover(id: String, path: String, colors: Map<*, *>?) =
+        notificationHost.updateWidgetCover(id, path, colors)
+
+    internal fun syncSubtitleTarget() {
+        if (!statePublisher.hasListeners) return
+        val target = widgetState?.takeIf { it.path != null }
+        statePublisher.publishSubtitleTarget(target?.sessionId, target?.path, target != null && PlaybackWidget.hasInstances(this))
+    }
+
+    internal fun updatePlaybackSubtitle(sessionId: String, path: String, text: String?): Map<String, Any?> {
+        if (notificationHost.updatePlaybackSubtitle(sessionId, path, text)) {
+            if (foregroundCoordinator.isStarted) {
+                mediaSessionHost.refreshMetadataForPlayer(sessionManager.get(sessionId)?.playerOrNull())
+                foregroundCoordinator.startOrUpdate()
+            } else {
+                foregroundCoordinator.refreshPausedNotification()
+            }
+        }
+        return okResult(null)
+    }
+
+    internal fun handleWidgetTransport(command: String, sessionId: String) {
+        if (command == NATIVE_PLAYBACK_TRANSPORT_PAUSE) {
+            // Player.pause() can synchronously publish idle before a temporary session is retired.
+            val session = sessionManager.get(sessionId) ?: return
+            if (foregroundSession() !== session) return
+            capturePausedNotificationIfIdle(session, fromWidget = true)
+        }
+        notificationHost.handleTransport(command, sessionId)
+    }
+
     private fun pauseFromMediaControls(sessionId: String) {
         @Suppress("UNCHECKED_CAST")
         val snapshot = pause(sessionId)["value"] as? Map<String, Any?>
@@ -632,8 +680,8 @@ class NativePlaybackService : MediaSessionService() {
         }
     }
 
-    private fun capturePausedNotificationIfIdle(session: NativePlaybackSession?) {
-        if (session == null || session.isTemporary) return
+    private fun capturePausedNotificationIfIdle(session: NativePlaybackSession?, fromWidget: Boolean = false) {
+        if (session == null || (session.isTemporary && !fromWidget)) return
         if (!foregroundCoordinator.isStarted && notificationHost.pausedSession == null) {
             return
         }
@@ -723,6 +771,7 @@ class NativePlaybackService : MediaSessionService() {
 
     fun addStateListener(ownerId: String, listener: (Map<String, Any?>) -> Unit) {
         statePublisher.addListener(ownerId, listener)
+        syncSubtitleTarget()
         progressHeartbeat.ensure()
     }
 
@@ -753,6 +802,7 @@ class NativePlaybackService : MediaSessionService() {
     }
 
     internal fun prepareSession(args: NativePrepareSessionArguments): Map<String, Any?> {
+        if (args.autoPlay && !isPlaybackOutputAllowed()) return rejectSpeakerPlayback(args.sessionId)
         val sessionId = args.sessionId
         val nativeSession = if (args.reuseExistingQueue) {
             sessionManager.reusableSessionFor(sessionId, args.queueStartIndex, args.uri, args.explicitPath)
@@ -928,6 +978,7 @@ class NativePlaybackService : MediaSessionService() {
         transportCommandId: Long = 0L,
         exclusive: Boolean = false
     ): Map<String, Any?> {
+        if (!isPlaybackOutputAllowed()) return rejectSpeakerPlayback(sessionId)
         val session = sessionManager.get(sessionId) ?: run {
             syncForegroundState()
             return errorResult("Unknown session.")
@@ -1253,14 +1304,35 @@ class NativePlaybackService : MediaSessionService() {
         return response
     }
 
+    private fun isPlaybackOutputAllowed() =
+        !playbackBehavior.headphonesOnly || audioDeviceDisconnectMonitor.hasHeadphoneRoute()
+
+    private fun enforcePlaybackOutput() {
+        if (playbackBehavior.headphonesOnly &&
+            (hasActivePlayback() || focusRecovery.hasPendingResume() || playbackRecovery.intendedSessionIds.isNotEmpty()) &&
+            !isPlaybackOutputAllowed()
+        ) focusRecovery.onAudioDeviceDisconnected()
+    }
+
+    private fun rejectSpeakerPlayback(sessionId: String): Map<String, Any?> {
+        foregroundCoordinator.settlePlaybackStart(sessionId)
+        focusRecovery.onAudioDeviceDisconnected()
+        return errorResult("headphones_required")
+    }
+
     fun setPlaybackBehavior(
+        privatePlayback: Boolean,
         pauseOnAudioDeviceDisconnect: Boolean,
         requestAudioFocus: Boolean,
         pauseOnTransientAudioFocusLoss: Boolean,
-        resumeAfterTransientAudioFocusGain: Boolean
+        resumeAfterTransientAudioFocusGain: Boolean,
+        headphonesOnly: Boolean
     ): Map<String, Any?> {
         val previouslyRequestedAudioFocus = playbackBehavior.requestAudioFocus
+        val privacyChanged = privatePlayback != playbackBehavior.privatePlayback
         val nextBehavior = StoredPlaybackBehavior(
+            privatePlayback = privatePlayback,
+            headphonesOnly = headphonesOnly,
             pauseOnAudioDeviceDisconnect = pauseOnAudioDeviceDisconnect,
             requestAudioFocus = requestAudioFocus,
             pauseOnTransientAudioFocusLoss = pauseOnTransientAudioFocusLoss,
@@ -1268,6 +1340,12 @@ class NativePlaybackService : MediaSessionService() {
         )
         playbackBehavior = nextBehavior
         NativePlaybackStateStore.savePlaybackBehavior(applicationContext, nextBehavior)
+        audioDeviceDisconnectMonitor.watchHeadphones(headphonesOnly)
+        enforcePlaybackOutput()
+        if (privacyChanged) {
+            mediaSessionHost.refreshPrivacy(notificationHost.pausedSession)
+            foregroundCoordinator.sync()
+        }
         if (!requestAudioFocus) {
             focusRecovery.abandon(reason = "mix_with_others_enabled")
             statePublisher.publishAllSessionStates()
@@ -1313,6 +1391,7 @@ class NativePlaybackService : MediaSessionService() {
     }
 
     private fun resumeAfterServiceRestart(sessionId: String) {
+        if (!isPlaybackOutputAllowed()) return
         val session = sessionManager.get(sessionId) ?: return
         if (sessionId in NativePlaybackStateStore.loadPausedSessionIds(this)) return
         val timer = NativePlaybackStateStore.loadTimerRuntimeState(this)
@@ -1346,7 +1425,7 @@ class NativePlaybackService : MediaSessionService() {
     fun cancelTimerStopAfterCurrentTrack() = timerExecution.cancel()
 
     internal fun resumeSessionsForTimer(sessionIds: List<String>): NativeTimerResumeResult {
-        if (sessionIds.isEmpty()) {
+        if (sessionIds.isEmpty() || !isPlaybackOutputAllowed()) {
             return NativeTimerResumeResult(emptyList(), audioFocusDenied = false)
         }
         playbackSuspended = false

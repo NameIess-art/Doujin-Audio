@@ -3,7 +3,9 @@
 #include <SystemMediaTransportControlsInterop.h>
 #include <combaseapi.h>
 #include <dwmapi.h>
+#include <initguid.h>
 #include <mmdeviceapi.h>
+#include <propsys.h>
 #include <roapi.h>
 #include <shlwapi.h>
 #include <winrt/Windows.Foundation.h>
@@ -144,6 +146,30 @@ std::optional<std::wstring> LocalPathToFileUri(const std::string& utf8_path) {
 }
 }  // namespace
 
+std::string MediaControls::DefaultHeadphoneId() {
+  Microsoft::WRL::ComPtr<IMMDeviceEnumerator> endpoints;
+  winrt::check_hresult(CoCreateInstance(__uuidof(MMDeviceEnumerator), nullptr,
+      CLSCTX_ALL, IID_PPV_ARGS(&endpoints)));
+  Microsoft::WRL::ComPtr<IMMDevice> device;
+  if (FAILED(endpoints->GetDefaultAudioEndpoint(eRender, eMultimedia, &device))) return {};
+  Microsoft::WRL::ComPtr<IPropertyStore> properties;
+  winrt::check_hresult(device->OpenPropertyStore(STGM_READ, &properties));
+  PROPVARIANT form{};
+  winrt::check_hresult(properties->GetValue(PKEY_AudioEndpoint_FormFactor, &form));
+  const bool headphones = form.vt == VT_UI4 &&
+      (form.ulVal == Headphones || form.ulVal == Headset);
+  PropVariantClear(&form);
+  if (!headphones) return {};
+  LPWSTR raw = nullptr;
+  winrt::check_hresult(device->GetId(&raw));
+  const std::unique_ptr<wchar_t, decltype(&CoTaskMemFree)> id(raw, CoTaskMemFree);
+  // libmpv's WASAPI backend strips the render endpoint prefix from its IDs.
+  std::wstring value(id.get());
+  constexpr wchar_t prefix[] = L"{0.0.0.00000000}.";
+  if (value.rfind(prefix, 0) == 0) value.erase(0, std::size(prefix) - 1);
+  return winrt::to_string(value);
+}
+
 class EndpointNotifications : public Microsoft::WRL::RuntimeClass<
     Microsoft::WRL::RuntimeClassFlags<Microsoft::WRL::ClassicCom>, IMMNotificationClient> {
  public:
@@ -199,6 +225,7 @@ class EndpointNotifications : public Microsoft::WRL::RuntimeClass<
         const ULONGLONG now = GetTickCount64();
         PruneRecentDefaultsLocked(now);
         const std::wstring next = id ? id : L"";
+        if (window_ && current_ != next) PostMessage(window_, kAudioEndpointChanged, 1, 0);
         if (!next.empty()) EraseRecentDefaultLocked(next);
         if (!current_.empty() && current_ != next) {
           // Probe the old device off the UI thread and remember it briefly in
@@ -584,6 +611,7 @@ void MediaControls::Clear() {
     pending_update_.reset();
     return;
   }
+  private_playback_ = false;
   SetThumbnailCover(nullptr, nullptr);
   if (!active_ && !metadata_ready_ && (!controls_ || !smtc_enabled_)) return;
   active_ = false;
@@ -619,6 +647,7 @@ flutter::EncodableMap MediaControls::HotkeyStatus() {
 std::optional<std::string> MediaControls::HandleMessage(UINT message, WPARAM wp,
                                                         LPARAM lp) {
   if (message == kAudioEndpointChanged) {
+    if (wp == 1) return "audioOutputChanged";
     Microsoft::WRL::ComPtr<EndpointNotifications> listener;
     if (endpoint_state_) {
       std::lock_guard<std::mutex> lock(endpoint_state_->mutex);
@@ -656,6 +685,15 @@ std::optional<std::string> MediaControls::HandleMessage(UINT message, WPARAM wp,
     return std::string();
   }
   if (message == WM_DWMSENDICONICLIVEPREVIEWBITMAP && !thumbnail_cover_.empty()) {
+    if (private_playback_) {
+      const auto bitmap = RenderPreviewBitmap(kCoverWidth, kCoverHeight, false,
+          [](HDC dc) { return PatBlt(dc, 0, 0, kCoverWidth, kCoverHeight, BLACKNESS) != FALSE; });
+      if (bitmap) {
+        DwmSetIconicLivePreviewBitmap(window_, bitmap, nullptr, 0);
+        DeleteObject(bitmap);
+      }
+      return std::string();
+    }
     CaptureWindowPreview();
     if (window_preview_) {
       DwmSetIconicLivePreviewBitmap(window_, window_preview_, nullptr, 0);
@@ -722,7 +760,15 @@ void MediaControls::SetThumbnailCover(const flutter::EncodableValue* cover,
     return;
   }
   const auto bytes = cover ? std::get_if<std::vector<uint8_t>>(cover) : nullptr;
-  if (bytes && bytes->size() == kCoverWidth * kCoverHeight * 4) {
+  if (private_playback_) {
+    thumbnail_cover_hash_.reset();
+    thumbnail_cover_key_.clear();
+    thumbnail_cover_.assign(kCoverWidth * kCoverHeight, 0xff202124);
+    if (window_preview_) {
+      DeleteObject(window_preview_);
+      window_preview_ = nullptr;
+    }
+  } else if (bytes && bytes->size() == kCoverWidth * kCoverHeight * 4) {
     if (!cover_key || cover_key->empty()) {
       const uint64_t hash = HashBytes(bytes->data(), bytes->size());
       if (had_cover && thumbnail_cover_hash_ == hash) return;
@@ -776,7 +822,8 @@ void MediaControls::SupplyThumbnail(int max_width, int max_height) {
 }
 
 void MediaControls::CaptureWindowPreview() {
-  if (capturing_window_preview_ || IsIconic(window_) || !IsWindowVisible(window_)) return;
+  if (private_playback_ || capturing_window_preview_ || IsIconic(window_) ||
+      !IsWindowVisible(window_)) return;
   RECT client{};
   if (!GetClientRect(window_, &client)) return;
   if (client.right <= 0 || client.bottom <= 0) return;
@@ -824,7 +871,12 @@ void MediaControls::Update(const flutter::EncodableMap& payload) {
     if (Text(*map,"id") == main_id) break;
   }
   if (!selected) { Clear(); return; }
-  if (const auto cover = Find(payload, "taskbarCover")) {
+  const bool privacy = Flag(payload, "privatePlayback");
+  if (privacy != private_playback_) {
+    private_playback_ = privacy;
+    SetThumbnailCover(nullptr, nullptr);
+  }
+  if (const auto cover = Find(payload, "taskbarCover"); cover && !privacy) {
     const auto key_val = Find(payload, "taskbarCoverKey");
     const auto key = key_val ? std::get_if<std::string>(key_val) : nullptr;
     SetThumbnailCover(cover, key);

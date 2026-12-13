@@ -311,6 +311,11 @@ extension PlaybackCommandPreparation on PlaybackCommandCoordinator {
         if (!nativeResult.succeeded) {
           final failureMessage =
               nativeResult.error ?? 'Failed to prepare the selected track.';
+          if (failureMessage == headphonesRequired) {
+            session.loadedPath = null;
+            preparationError = failureMessage;
+            return false;
+          }
           final restored = await _restorePreviousNativeTrack(
             session,
             generation: generation,
@@ -642,6 +647,7 @@ extension PlaybackCommandPreparation on PlaybackCommandCoordinator {
         if (reuseResult.errorCodeOrNull !=
             nativePlaybackQueueResyncRequiredCode) {
           lastError = reuseResult.errorOrNull;
+          if (lastError == headphonesRequired) break;
           AppLogService.warning(
             'PlaybackCommandCoordinator.prepareAndPlay: attempt ${attempt + 1} failed: '
             '${reuseResult.errorOrNull ?? "unknown error"}.',
@@ -715,6 +721,7 @@ extension PlaybackCommandPreparation on PlaybackCommandCoordinator {
       }
       session.syncedNativeQueueBaseKey = null;
       lastError = result.errorOrNull;
+      if (lastError == headphonesRequired) break;
       AppLogService.warning(
         'PlaybackCommandCoordinator.prepareAndPlay: attempt ${attempt + 1} failed: '
         '${result.errorOrNull ?? "unknown error"}.',

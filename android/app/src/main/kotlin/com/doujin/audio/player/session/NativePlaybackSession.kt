@@ -1113,7 +1113,8 @@ internal class NativePlaybackSession(
         path = resolvedPath
         uri = mediaItem.localConfiguration?.uri?.toString() ?: uri
         title = metadata.title?.toString()?.takeIf { it.isNotBlank() } ?: title
-        subtitle = metadata.artist?.toString()?.takeIf { it.isNotBlank() }
+        // The folder belongs to the queue, while System UI uses the artist field for timed cues.
+        subtitle = (mediaItem.localConfiguration?.tag as? NativeMediaItemDescriptor)?.subtitle
         artUri = if (resolvedPath != null && artworkOverrides.containsKey(resolvedPath)) {
             artworkOverrides[resolvedPath]
         } else {

@@ -306,13 +306,16 @@ class _ActiveSessionCard extends ConsumerWidget {
       isLoading: view.loading,
       useAsmrOneErrorText: hasAsmrOnePlaybackError,
     );
+    final showButton =
+        !embedded || Theme.of(context).platform != TargetPlatform.windows;
     if (expandedDockWidth case final width?) {
       final textWidth =
           (width -
                   contentPadding.horizontal -
                   (showCover ? coverDimension + 10 : 0) -
-                  4 -
-                  _ActiveSessionPlayPauseButton.dimension)
+                  (showButton
+                      ? 4 + _ActiveSessionPlayPauseButton.dimension
+                      : 0))
               .clamp(0.0, double.infinity);
       // Keep the marquee viewport stable while the dock animates its width.
       titleSubtitle = ClipRect(
@@ -365,40 +368,42 @@ class _ActiveSessionCard extends ConsumerWidget {
               ),
             ),
           ),
-          const SizedBox(width: 4),
-          Column(
-            mainAxisSize: MainAxisSize.min,
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              Consumer(
-                builder: (context, ref, child) {
-                  return _ActiveSessionPlayPauseButton(
-                    showPauseIcon: isPlaying,
-                    isLoading: view.loading && view.error == null,
-                    hasError: view.error != null,
-                    enabled: view.trackPath.isNotEmpty,
-                    showTooltip: !embedded,
-                    activeColor: activeColor,
-                    semanticLabel: i18n.tr(
-                      view.error != null
-                          ? 'retry_playback'
-                          : view.loading
-                          ? 'playback_loading'
-                          : (isPlaying ? 'pause' : 'play'),
-                    ),
-                    onPressed: () {
-                      AppInteractionFeedback.trigger(
-                        AppInteractionFeedbackType.confirmation,
-                      );
-                      ref
-                          .read(playbackFacadeProvider)
-                          .toggleSessionPlayPause(session.id);
-                    },
-                  );
-                },
-              ),
-            ],
-          ),
+          if (showButton) ...[
+            const SizedBox(width: 4),
+            Column(
+              mainAxisSize: MainAxisSize.min,
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Consumer(
+                  builder: (context, ref, child) {
+                    return _ActiveSessionPlayPauseButton(
+                      showPauseIcon: isPlaying,
+                      isLoading: view.loading && view.error == null,
+                      hasError: view.error != null,
+                      enabled: view.trackPath.isNotEmpty,
+                      showTooltip: !embedded,
+                      activeColor: activeColor,
+                      semanticLabel: i18n.tr(
+                        view.error != null
+                            ? 'retry_playback'
+                            : view.loading
+                            ? 'playback_loading'
+                            : (isPlaying ? 'pause' : 'play'),
+                      ),
+                      onPressed: () {
+                        AppInteractionFeedback.trigger(
+                          AppInteractionFeedbackType.confirmation,
+                        );
+                        ref
+                            .read(playbackFacadeProvider)
+                            .toggleSessionPlayPause(session.id);
+                      },
+                    );
+                  },
+                ),
+              ],
+            ),
+          ],
         ],
       ),
     );

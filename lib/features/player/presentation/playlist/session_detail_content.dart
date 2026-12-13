@@ -26,6 +26,7 @@ import '../../../asmr/presentation/asmr_work_detail_sheet.dart';
 import '../../../library/presentation/audio_detail_sheet.dart';
 import '../../../library/presentation/library_providers.dart';
 import '../../../library/presentation/remote_library_work_detail.dart';
+import 'audio_waveform_track.dart';
 import 'playlist_progress_widgets.dart';
 import 'playlist_subtitle_panel.dart';
 import 'playlist_subtitle_menu_sheet.dart';
@@ -839,7 +840,7 @@ class SessionDetailContentState extends ConsumerState<SessionDetailContent> {
     final selectedSegmentId = _segmentPanelExpanded ? _selectedSegmentId : null;
 
     Widget buildProgressBar() {
-      return SessionProgressBar(
+      final progress = SessionProgressBar(
         key: ValueKey('progress_${session.id}'),
         session: session,
         playback: playback,
@@ -849,6 +850,23 @@ class SessionDetailContentState extends ConsumerState<SessionDetailContent> {
         timeSegmentLabels: visibleSegmentLabels,
         selectedSegmentId: selectedSegmentId,
         onManualSeek: _handleSegmentManualSeek,
+      );
+      Widget withWaveform() => AudioWaveformProgress(
+        key: ValueKey(session.currentTrackPath),
+        path: playback.resolveRetargetedPath(session.currentTrackPath),
+        session: session,
+        track: track,
+        child: progress,
+      );
+      if (!PathMatcher.isRemoteUri(session.currentTrackPath)) {
+        return withWaveform();
+      }
+      // The playback cache can finish without changing the logical track.
+      return StreamBuilder<int>(
+        stream: session.progressStream
+            .map((_) => playback.retargetRevision)
+            .distinct(),
+        builder: (context, _) => withWaveform(),
       );
     }
 

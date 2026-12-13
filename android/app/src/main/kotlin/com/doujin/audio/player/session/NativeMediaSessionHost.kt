@@ -2,9 +2,7 @@
 
 package com.doujin.audio.player.session
 
-import android.app.PendingIntent
 import android.content.Context
-import android.content.Intent
 import android.net.Uri
 import android.os.Looper
 import androidx.media3.common.C
@@ -14,18 +12,22 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.Player
 import androidx.media3.common.SimpleBasePlayer
+import androidx.media3.common.Timeline
+import androidx.media3.exoplayer.source.ForwardingTimeline
 import androidx.media3.common.util.BitmapLoader
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.session.MediaSession
-import com.doujin.audio.MainActivity
+import com.doujin.audio.player.notification.PlaybackDetailIntent
 import com.doujin.audio.player.notification.PausedNotificationSession
 import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
-import java.util.concurrent.CopyOnWriteArraySet
+import java.util.concurrent.ConcurrentHashMap
 
 internal class NativeMediaSessionHost(
     private val context: Context,
+    private val privatePlayback: () -> Boolean,
     private val candidate: () -> NativePlaybackSession?,
+    private val subtitleFor: (String, String?) -> String?,
     onPlayerCommand: (Int) -> Unit,
     private val onSetPlayWhenReady: (NativePlaybackSession, Boolean) -> Unit,
     private val onSessionCreated: (MediaSession) -> Unit = {},
@@ -83,13 +85,14 @@ internal class NativeMediaSessionHost(
     }
 
     fun attachPaused(
-        snapshot: PausedNotificationSession,
+        original: PausedNotificationSession,
         onResume: () -> Unit,
         onPrevious: () -> Unit,
         onNext: () -> Unit,
         onSeek: (Long) -> Unit,
         onStop: () -> Unit
     ): MediaSession? {
+        val snapshot = displayedSnapshot(original)
         val existing = resources.currentSession
         if (existing != null) {
             val currentPaused = existing.player as? PausedMediaSessionPlayer
@@ -113,6 +116,7 @@ internal class NativeMediaSessionHost(
                     attachBootstrap = { session, pausedPlayer ->
                         logInfo("media_session_attach_paused sessionId=${snapshot.sessionId}", null)
                         session.player = pausedPlayer
+                        session.setSessionActivity(PlaybackDetailIntent.create(context, snapshot.sessionId))
                     },
                     releasePlayer = Player::release
                 )
@@ -147,10 +151,20 @@ internal class NativeMediaSessionHost(
         }
     }
 
+    private fun displayedSnapshot(snapshot: PausedNotificationSession) =
+        if (privatePlayback()) snapshot.copy(
+            path = null, title = "Doujin Audio", subtitle = null, artUri = null
+        ) else snapshot.copy(subtitle = subtitleFor(snapshot.sessionId, snapshot.path))
+
+    fun refreshPrivacy(paused: PausedNotificationSession?) {
+        (current()?.player as? MediaSessionPlayer)?.notifyMediaMetadataChanged(privacyChanged = true)
+        if (paused != null) updatePausedSnapshot(paused)
+    }
+
     fun updatePausedSnapshot(snapshot: PausedNotificationSession) {
         val pausedPlayer = resources.currentSession?.player as? PausedMediaSessionPlayer ?: return
         if (pausedPlayer.sessionId == snapshot.sessionId) {
-            pausedPlayer.updateSnapshot(snapshot)
+            pausedPlayer.updateSnapshot(displayedSnapshot(snapshot))
         }
     }
 
@@ -164,23 +178,9 @@ internal class NativeMediaSessionHost(
             .setId("Doujin Audio")
             .setCallback(callback)
         bitmapLoader?.let(builder::setBitmapLoader)
-        sessionActivityPendingIntent()?.let(builder::setSessionActivity)
+        val id = (player as? PausedMediaSessionPlayer)?.sessionId ?: candidate()?.sessionId
+        builder.setSessionActivity(PlaybackDetailIntent.create(context, id))
         return builder.build()
-    }
-
-    private fun sessionActivityPendingIntent(): PendingIntent? {
-        val launchIntent = Intent(context, MainActivity::class.java).apply {
-            action = Intent.ACTION_MAIN
-            addCategory(Intent.CATEGORY_LAUNCHER)
-            flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
-        }
-        if (context.packageManager.resolveActivity(launchIntent, 0) == null) return null
-        return PendingIntent.getActivity(
-            context,
-            0,
-            launchIntent,
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-        )
     }
 
     fun update() {
@@ -239,13 +239,16 @@ internal class NativeMediaSessionHost(
         if (isAttachedTo(player)) return
         logInfo("media_session_switch_player", session)
         target.player = sessionPlayer(player, session)
+        target.setSessionActivity(PlaybackDetailIntent.create(context, session.sessionId))
         resources.onPlayerAttached(Player::release)
     }
 
     private fun sessionPlayer(player: ExoPlayer, session: NativePlaybackSession): MediaSessionPlayer =
         MediaSessionPlayer(
             delegate = player,
+            privatePlayback = privatePlayback,
             onSetPlayWhenReady = { onSetPlayWhenReady(session, it) },
+            subtitleFor = { mediaId -> subtitleFor(session.sessionId, mediaId) },
             hasArtworkOverride = session::hasArtworkOverrideFor,
             artworkOverrideFor = session::artworkOverrideFor
         )
@@ -256,45 +259,87 @@ internal class NativeMediaSessionHost(
 internal class MediaSessionPlayer(
     val delegate: Player,
     private val onSetPlayWhenReady: (Boolean) -> Unit,
+    private val privatePlayback: () -> Boolean = { false },
+    private val subtitleFor: (String?) -> String? = { null },
     private val hasArtworkOverride: (String?) -> Boolean = { false },
     private val artworkOverrideFor: (String?) -> String? = { null }
 ) : ForwardingPlayer(delegate) {
-    private val listeners = CopyOnWriteArraySet<Player.Listener>()
+    private val listeners = ConcurrentHashMap<Player.Listener, Player.Listener>()
+    private val hiddenMetadata = MediaMetadata.Builder().setTitle("Doujin Audio").build()
+
+    private fun hiddenItem(index: Int) = MediaItem.Builder()
+        .setMediaId("track-$index")
+        .setMediaMetadata(hiddenMetadata)
+        .build()
+
+    // Media3 also publishes queue windows and transition callbacks to controllers.
+    private fun displayedTimeline(source: Timeline): Timeline {
+        if (!privatePlayback()) return source
+        return object : ForwardingTimeline(source) {
+            override fun getWindow(index: Int, window: Timeline.Window, projectionUs: Long): Timeline.Window =
+                super.getWindow(index, window, projectionUs).apply { mediaItem = hiddenItem(index) }
+        }
+    }
+
+    override fun getCurrentTimeline(): Timeline = displayedTimeline(super.getCurrentTimeline())
+
+    override fun getMediaItemAt(index: Int): MediaItem =
+        if (privatePlayback()) hiddenItem(index) else super.getMediaItemAt(index)
+
+    override fun getPlaylistMetadata(): MediaMetadata =
+        if (privatePlayback()) hiddenMetadata else super.getPlaylistMetadata()
 
     override fun addListener(listener: Player.Listener) {
-        listeners.add(listener)
-        super.addListener(listener)
+        val wrapper = object : Player.Listener by listener {
+            override fun onMediaMetadataChanged(metadata: MediaMetadata) =
+                listener.onMediaMetadataChanged(displayedMetadata(metadata, delegate.currentMediaItem?.mediaId))
+
+            override fun onPlaylistMetadataChanged(metadata: MediaMetadata) =
+                listener.onPlaylistMetadataChanged(if (privatePlayback()) hiddenMetadata else metadata)
+
+            override fun onMediaItemTransition(item: MediaItem?, reason: Int) =
+                listener.onMediaItemTransition(item?.let(::displayedItem), reason)
+
+            override fun onTimelineChanged(timeline: Timeline, reason: Int) =
+                listener.onTimelineChanged(displayedTimeline(timeline), reason)
+        }
+        if (listeners.putIfAbsent(listener, wrapper) == null) super.addListener(wrapper)
     }
 
     override fun removeListener(listener: Player.Listener) {
-        listeners.remove(listener)
-        super.removeListener(listener)
+        listeners.remove(listener)?.let { super.removeListener(it) }
     }
 
-    override fun getMediaMetadata(): MediaMetadata {
-        val base = super.getMediaMetadata()
-        val mediaId = delegate.currentMediaItem?.mediaId
-        if (!hasArtworkOverride(mediaId)) return base
-        val overrideUri = artworkOverrideFor(mediaId)?.let(Uri::parse)
-        if (base.artworkUri == overrideUri) return base
-        return base.buildUpon().setArtworkUri(overrideUri).build()
+    private fun displayedMetadata(base: MediaMetadata, mediaId: String?): MediaMetadata {
+        if (privatePlayback()) return hiddenMetadata
+        val cue = subtitleFor(mediaId)
+        val artwork = if (hasArtworkOverride(mediaId)) artworkOverrideFor(mediaId)?.let(Uri::parse) else base.artworkUri
+        if (base.artist == cue && base.subtitle == cue && base.artworkUri == artwork) return base
+        return base.buildUpon().setArtist(cue).setSubtitle(cue).setArtworkUri(artwork).build()
     }
 
-    override fun getCurrentMediaItem(): MediaItem? {
-        val item = super.getCurrentMediaItem() ?: return null
-        if (!hasArtworkOverride(item.mediaId)) return item
-        val overrideUri = artworkOverrideFor(item.mediaId)?.let(Uri::parse)
-        if (item.mediaMetadata.artworkUri == overrideUri) return item
-        val metadata = item.mediaMetadata.buildUpon().setArtworkUri(overrideUri).build()
+    override fun getMediaMetadata(): MediaMetadata =
+        displayedMetadata(super.getMediaMetadata(), delegate.currentMediaItem?.mediaId)
+
+    override fun getCurrentMediaItem(): MediaItem? = super.getCurrentMediaItem()?.let(::displayedItem)
+
+    private fun displayedItem(item: MediaItem): MediaItem {
+        if (privatePlayback()) return hiddenItem(currentMediaItemIndex)
+        val metadata = displayedMetadata(item.mediaMetadata, item.mediaId)
+        if (metadata === item.mediaMetadata) return item
         return item.buildUpon().setMediaMetadata(metadata).build()
     }
 
-    fun notifyMediaMetadataChanged() {
+    fun notifyMediaMetadataChanged(privacyChanged: Boolean = false) {
         val updated = mediaMetadata
-        val events = Player.Events(
-            FlagSet.Builder().add(Player.EVENT_MEDIA_METADATA_CHANGED).build()
-        )
-        listeners.forEach { listener ->
+        val flags = FlagSet.Builder().add(Player.EVENT_MEDIA_METADATA_CHANGED)
+        if (privacyChanged) flags.add(Player.EVENT_TIMELINE_CHANGED).add(Player.EVENT_PLAYLIST_METADATA_CHANGED)
+        val events = Player.Events(flags.build())
+        listeners.keys.forEach { listener ->
+            if (privacyChanged) {
+                listener.onTimelineChanged(currentTimeline, Player.TIMELINE_CHANGE_REASON_SOURCE_UPDATE)
+                listener.onPlaylistMetadataChanged(playlistMetadata)
+            }
             listener.onMediaMetadataChanged(updated)
             listener.onEvents(this, events)
         }
@@ -352,6 +397,7 @@ internal class PausedMediaSessionPlayer(
         val metadata = MediaMetadata.Builder()
             .setTitle(current.title)
             .setArtist(current.subtitle)
+            .setSubtitle(current.subtitle)
             .apply {
                 current.artUri?.takeIf(String::isNotBlank)?.let {
                     setArtworkUri(Uri.parse(it))

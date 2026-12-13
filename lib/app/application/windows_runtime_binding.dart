@@ -207,6 +207,8 @@ class WindowsRuntimeBinding {
         await runtime.resumeForeground();
       case 'background':
         await runtime.enterBackground();
+      case 'audioOutputChanged':
+        await playback.handleAudioDeviceDisconnected(routeChanged: true);
       case 'deviceDisconnected':
         await playback.handleAudioDeviceDisconnected();
     }

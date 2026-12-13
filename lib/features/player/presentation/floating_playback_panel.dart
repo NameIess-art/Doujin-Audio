@@ -908,7 +908,7 @@ class _FloatingTrackState extends ConsumerState<_FloatingTrack> {
                 ),
               ),
               Expanded(
-                child: IgnorePointer(child: Center(child: _line(null))),
+                child: IgnorePointer(child: Center(child: _subtitle())),
               ),
               MouseRegion(
                 onEnter: (_) => _hoverVolume(true),
@@ -1098,7 +1098,20 @@ class _FloatingTrackState extends ConsumerState<_FloatingTrack> {
               children: [
                 widget.cover,
                 const SizedBox(width: 10),
-                Expanded(child: _line(widget.title)),
+                Expanded(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      MarqueeText(
+                        text: widget.title,
+                        style: _titleStyle.copyWith(height: 1.25),
+                        edgePadding: 0,
+                      ),
+                      _subtitle(compact: true),
+                    ],
+                  ),
+                ),
                 const SizedBox(width: 8),
                 ListenableBuilder(
                   listenable: _progress,
@@ -1124,8 +1137,8 @@ class _FloatingTrackState extends ConsumerState<_FloatingTrack> {
             ),
           ),
           Positioned(
-            left: 0,
-            right: 0,
+            left: 24,
+            right: 24,
             bottom: 0,
             child: ListenableBuilder(
               listenable: _progress,
@@ -1133,7 +1146,7 @@ class _FloatingTrackState extends ConsumerState<_FloatingTrack> {
                 final total = _progress.value.duration?.inMilliseconds ?? 0;
                 return LinearProgressIndicator(
                   minHeight: 2,
-                  borderRadius: BorderRadius.zero,
+                  borderRadius: BorderRadius.circular(999),
                   value: total <= 0
                       ? 0
                       : (_progress.value.position.inMilliseconds / total).clamp(
@@ -1151,17 +1164,14 @@ class _FloatingTrackState extends ConsumerState<_FloatingTrack> {
     ),
   );
 
-  Widget _line(String? fallback) {
-    final idle = fallback != null;
+  Widget _subtitle({bool compact = false}) {
     return PlaybackSubtitleCueBuilder(
       session: widget.session,
       positionGate: _progress,
       builder: (context, text) {
-        final cue = widget.subtitlesExpanded
-            ? text?.replaceAll(_subtitleWhitespace, ' ').trim()
-            : null;
-        final hasCue = cue != null && cue.isNotEmpty;
-        final line = hasCue ? cue : fallback ?? '';
+        final line = widget.subtitlesExpanded
+            ? text?.replaceAll(_subtitleWhitespace, ' ').trim() ?? ''
+            : '';
         return AnimatedSwitcher(
           duration: MediaQuery.disableAnimationsOf(context)
               ? Duration.zero
@@ -1169,22 +1179,26 @@ class _FloatingTrackState extends ConsumerState<_FloatingTrack> {
           switchInCurve: _curve,
           switchOutCurve: _curve,
           layoutBuilder: (current, previous) => Stack(
-            alignment: idle ? Alignment.centerLeft : Alignment.center,
+            alignment: compact ? Alignment.centerLeft : Alignment.center,
             children: [...previous, ?current],
           ),
           child: line.isEmpty
               ? const SizedBox.shrink()
-              : MarqueeText(
+              : Padding(
                   key: ValueKey(line),
-                  text: line,
-                  edgePadding: 0,
-                  style: idle && hasCue
-                      ? const TextStyle(
-                          fontSize: 14,
-                          color: Color(0xf2ffffff),
-                          fontWeight: FontWeight.w500,
-                        )
-                      : _titleStyle,
+                  padding: EdgeInsets.only(top: compact ? 3 : 0),
+                  child: MarqueeText(
+                    text: line,
+                    edgePadding: 0,
+                    style: compact
+                        ? const TextStyle(
+                            fontSize: 14,
+                            height: 1.25,
+                            color: Color(0xf2ffffff),
+                            fontWeight: FontWeight.w500,
+                          )
+                        : _titleStyle,
+                  ),
                 ),
         );
       },

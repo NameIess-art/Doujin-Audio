@@ -82,6 +82,8 @@ class SettingsRepository {
   int maxCacheBytes = AppCacheService.defaultMaxCacheBytes;
   bool asmrPlaybackCacheEnabled = true;
   bool recordPlaybackProgress = true;
+  bool privatePlayback = false;
+  bool headphonesOnly = false;
   bool allowVideoPlayback = true;
   bool hapticFeedbackEnabled = true;
   bool showLocalLibrary = true;
@@ -177,6 +179,8 @@ class SettingsRepository {
         startupPage = StartupPage.settings;
       }
       autoCheckUpdates = playback['autoCheckUpdates'] as bool? ?? false;
+      privatePlayback = playback['privatePlayback'] as bool? ?? false;
+      headphonesOnly = playback['headphonesOnly'] as bool? ?? false;
       recordPlaybackProgress =
           playback['recordPlaybackProgress'] as bool? ?? true;
       allowVideoPlayback = playback['allowVideoPlayback'] as bool? ?? true;
@@ -329,6 +333,8 @@ class SettingsRepository {
         'startupPage': startupPage.name,
         'autoCheckUpdates': autoCheckUpdates,
         'recordPlaybackProgress': recordPlaybackProgress,
+        'privatePlayback': privatePlayback,
+        'headphonesOnly': headphonesOnly,
         'allowVideoPlayback': allowVideoPlayback,
         'asmrPlaybackCacheEnabled': asmrPlaybackCacheEnabled,
         'hapticFeedbackEnabled': hapticFeedbackEnabled,
@@ -790,6 +796,26 @@ class SettingsRepository {
     update: () => asmrPlaybackCacheEnabled = enabled,
   );
 
+  Future<void> setPrivatePlayback(
+    bool enabled, {
+    Future<void> Function()? afterSave,
+  }) => _setValue(
+    unchanged: () => privatePlayback == enabled,
+    update: () => privatePlayback = enabled,
+    afterSave: afterSave,
+    applyWhenUnchanged: true,
+  );
+
+  Future<void> setHeadphonesOnly(
+    bool enabled, {
+    Future<void> Function()? afterSave,
+  }) => _setValue(
+    unchanged: () => headphonesOnly == enabled,
+    update: () => headphonesOnly = enabled,
+    afterSave: afterSave,
+    applyWhenUnchanged: true,
+  );
+
   Future<void> setRecordPlaybackProgress(bool enabled) => _setValue(
     unchanged: () => recordPlaybackProgress == enabled,
     update: () => recordPlaybackProgress = enabled,
@@ -1052,6 +1078,8 @@ class SettingsRepository {
     maxCacheBytes = snapshot.maxCacheBytes;
     asmrPlaybackCacheEnabled = snapshot.asmrPlaybackCacheEnabled;
     recordPlaybackProgress = snapshot.recordPlaybackProgress;
+    privatePlayback = snapshot.privatePlayback;
+    headphonesOnly = snapshot.headphonesOnly;
     allowVideoPlayback = snapshot.allowVideoPlayback;
     hapticFeedbackEnabled = snapshot.hapticFeedbackEnabled;
     showLocalLibrary = snapshot.showLocalLibrary;
@@ -1152,6 +1180,8 @@ class SettingsRepository {
       maxCacheBytes: maxCacheBytes,
       asmrPlaybackCacheEnabled: asmrPlaybackCacheEnabled,
       recordPlaybackProgress: recordPlaybackProgress,
+      privatePlayback: privatePlayback,
+      headphonesOnly: headphonesOnly,
       allowVideoPlayback: allowVideoPlayback,
       hapticFeedbackEnabled: hapticFeedbackEnabled,
       showLocalLibrary: showLocalLibrary,

@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
 import 'platform_channels.dart';
+import 'platform_method_client.dart';
 
 /// Windows shell events enter the existing application runtime through this gateway.
 class WindowsDesktopService {
@@ -56,6 +57,14 @@ class WindowsDesktopService {
 
   Future<void> runWindowCommand(WindowsWindowCommand command) =>
       _channel.invokeMethod<void>('windowCommand', {'command': command.name});
+
+  Future<String?> headphoneOutput() async {
+    final id = await PlatformMethodClient(_channel)
+        .invoke<String>('headphoneOutput', decode: (value) => value as String)
+        .then((result) => result.valueOrNull)
+        .timeout(const Duration(seconds: 3), onTimeout: () => null);
+    return id == null || id.isEmpty ? null : 'wasapi/$id';
+  }
 
   Future<Map<String, bool>> getHotkeyStatus() async {
     final status = await _channel.invokeMapMethod<String, bool>(

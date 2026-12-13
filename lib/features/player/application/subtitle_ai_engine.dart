@@ -8,18 +8,15 @@ import 'dart:typed_data';
 
 import 'package:crispasr/crispasr.dart';
 import 'package:crypto/crypto.dart';
-import 'package:ffmpeg_kit_flutter_new_full/ffmpeg_kit.dart';
-import 'package:ffmpeg_kit_flutter_new_full/ffmpeg_kit_config.dart';
-import 'package:ffmpeg_kit_flutter_new_full/return_code.dart';
 import 'package:path/path.dart' as path;
 import 'package:path_provider/path_provider.dart';
 
 import '../../../core/logging/app_log_service.dart';
 import '../../../core/media/subtitle_parser.dart';
 import '../../../core/platform/file_cache_platform_gateway.dart';
-import '../../../core/platform/windows_media_tools.dart';
 import '../../../core/translation/text_translation_service.dart';
 import '../../library/application/work_text_service.dart';
+import 'audio_decode.dart';
 import 'subtitle_asr_postprocess.dart';
 import 'subtitle_ctc_alignment.dart';
 import 'subtitle_generation.dart';
@@ -809,72 +806,15 @@ class SubtitleAiEngine {
     String sampleFormat = 'f32le',
   }) async {
     if (await output.exists()) await output.delete();
-    var input = source;
-    if (Platform.isAndroid && source.startsWith('content://')) {
-      input = await FFmpegKitConfig.getSafParameterForRead(source) ?? '';
-      if (input.isEmpty) {
-        throw FileSystemException('Cannot access audio document', source);
-      }
-    }
-    final args = [
-      '-y',
-      '-nostdin',
-      '-v',
-      'error',
-      '-i',
-      input,
-      '-vn',
-      '-ac',
-      '$channels',
-      '-ar',
-      '16000',
-      '-f',
-      sampleFormat,
-      output.path,
-    ];
     onProgress?.call(
       const SubtitleTaskProgress('decoding', 0, 'Preparing audio'),
     );
-    if (Platform.isWindows) {
-      final process = await WindowsMediaTools.instance.start('ffmpeg', args);
-      final errors = process.stderr.transform(utf8.decoder).join();
-      final outputDrain = process.stdout.drain<void>();
-      final timer = Timer.periodic(const Duration(milliseconds: 200), (_) {
-        if (isCancelled?.call() == true) process.kill();
-      });
-      try {
-        final code = await process.exitCode;
-        await outputDrain;
-        if (isCancelled?.call() == true) throw const SubtitleTaskCancelled();
-        if (code != 0) {
-          throw ProcessException('ffmpeg', args, await errors, code);
-        }
-      } finally {
-        timer.cancel();
-      }
-    } else {
-      final completer = Completer<int>();
-      final session = await FFmpegKit.executeWithArgumentsAsync(args, (
-        result,
-      ) async {
-        final code = await result.getReturnCode();
-        if (!completer.isCompleted) {
-          completer.complete(ReturnCode.isSuccess(code) ? 0 : 1);
-        }
-      });
-      final timer = Timer.periodic(const Duration(milliseconds: 200), (_) {
-        if (isCancelled?.call() == true) {
-          unawaited(FFmpegKit.cancel(session.getSessionId()));
-        }
-      });
-      try {
-        final code = await completer.future;
-        if (isCancelled?.call() == true) throw const SubtitleTaskCancelled();
-        if (code != 0) throw FileSystemException('Cannot decode audio', source);
-      } finally {
-        timer.cancel();
-      }
-    }
+    final completed = await runAudioDecode(
+      source,
+      ['-ac', '$channels', '-ar', '16000', '-f', sampleFormat, output.path],
+      isCancelled: isCancelled,
+    );
+    if (!completed) throw const SubtitleTaskCancelled();
     if (!await output.exists() || await output.length() == 0) {
       throw FileSystemException('Decoded audio is empty', source);
     }

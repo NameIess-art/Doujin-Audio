@@ -154,6 +154,7 @@ struct DesktopIntegration::AsyncIoState {
   enum class Op {
     kOpenFolder,
     kGetStorageUsage,
+    kHeadphoneOutput,
     kOpenReleasePage,
     kInstallUpdate,
   };
@@ -260,6 +261,9 @@ struct DesktopIntegration::AsyncIoState {
             value = Value(true);
             break;
           }
+          case Op::kHeadphoneOutput:
+            value = Value(MediaControls::DefaultHeadphoneId());
+            break;
           case Op::kGetStorageUsage: {
             PWSTR directory = nullptr;
             winrt::check_hresult(
@@ -489,6 +493,11 @@ DesktopIntegration::DesktopIntegration(HWND window, flutter::BinaryMessenger* me
       } else if (call.method_name() == "windowCommand") {
         RunWindowCommand(RequiredText(Arguments(call), "command"));
         result->Success();
+      } else if (call.method_name() == "headphoneOutput") {
+        auto request = std::make_shared<AsyncIoState::Request>();
+        request->op = AsyncIoState::Op::kHeadphoneOutput;
+        request->result = std::move(result);
+        AsyncIoState::Submit(async_io_, std::move(request));
       } else if (call.method_name() == "getHotkeyStatus") {
         result->Success(Value(media_->HotkeyStatus()));
       } else { result->NotImplemented(); }

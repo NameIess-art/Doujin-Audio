@@ -7,4 +7,9 @@
     <string name="playback_action_play">再生</string>
     <string name="playback_action_pause">一時停止</string>
     <string name="playback_action_next">次へ</string>
+    <string name="widget_standard">再生操作 · 標準</string>
+    <string name="widget_compact">再生操作 · ミニ</string>
+    <string name="widget_square">再生操作 · 正方形</string>
+    <string name="widget_description">ホーム画面で再生を操作</string>
+    <string name="widget_open">タップして開く</string>
 </resources>

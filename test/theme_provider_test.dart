@@ -19,6 +19,38 @@ import 'package:shared_preferences/shared_preferences.dart';
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
+  test('widget palette matches app presets, custom seeds and pure black', () async {
+    final provider = ThemeProvider(
+      loadPersistedState: false,
+      preferenceWriter: (_, _) async => true,
+    );
+    addTearDown(provider.dispose);
+    void checkPalette() {
+      for (final contrast in [false, true]) {
+        final colors = provider.playbackWidgetColors(highContrast: contrast);
+        for (final brightness in Brightness.values) {
+          final scheme = provider.themeFor(brightness, highContrast: contrast).colorScheme;
+          final prefix = brightness.name;
+          final black = provider.pureBlackTheme && brightness == Brightness.dark;
+          expect(colors['${prefix}Surface'], (black ? scheme.surface : scheme.surfaceContainer).toARGB32().toSigned(32));
+          expect(colors['${prefix}Primary'], scheme.primary.toARGB32().toSigned(32));
+          expect(colors['${prefix}OnPrimary'], scheme.onPrimary.toARGB32().toSigned(32));
+          expect(colors['${prefix}Title'], scheme.onSurface.toARGB32().toSigned(32));
+          expect(colors['${prefix}Subtitle'], scheme.onSurfaceVariant.toARGB32().toSigned(32));
+        }
+      }
+    }
+    checkPalette();
+    await provider.setAppThemeColor(ThemeAccentPreset.teal);
+    checkPalette();
+    await provider.setCustomThemeColor(const Color(0xFF9234AB));
+    await provider.setPureBlackTheme(true);
+    checkPalette();
+    await provider.setUseSystemAccentColor(true);
+    provider.setSystemAccentColor(Colors.orange);
+    checkPalette();
+  });
+
   testWidgets(
     'changing a digit preserves the position of adjacent text',
     (tester) async {

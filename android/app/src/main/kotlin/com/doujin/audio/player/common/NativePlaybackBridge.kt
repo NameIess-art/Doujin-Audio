@@ -375,6 +375,7 @@ internal fun isSupportedNativePlaybackMethod(method: String): Boolean = method i
     NativePlaybackMethods.SET_REPEAT_ONE,
     NativePlaybackMethods.UPDATE_QUEUE,
     NativePlaybackMethods.UPDATE_ARTWORK,
+    NativePlaybackMethods.UPDATE_PLAYBACK_SUBTITLE,
     NativePlaybackMethods.SET_AUDIO_EFFECTS,
     NativePlaybackMethods.REMOVE_SESSION,
     NativePlaybackMethods.PAUSE_ALL,
@@ -591,6 +592,15 @@ internal fun parsePlaybackCommand(call: MethodCall): ParsedPlaybackCommand {
                 service.updateQueueAsync(queue, complete)
             }) { service -> service.updateQueue(queue) }
         }
+        NativePlaybackMethods.UPDATE_PLAYBACK_SUBTITLE -> {
+            val sessionId = arguments.requiredString("sessionId")
+            val path = arguments.requiredString("path")
+            val text = arguments.requiredNullableString("text")
+            ParsedPlaybackCommand(
+                sessionId = sessionId,
+                dispatchInactive = { channelSuccess(null) }
+            ) { service -> service.updatePlaybackSubtitle(sessionId, path, text) }
+        }
         NativePlaybackMethods.UPDATE_ARTWORK -> {
             val sessionId = arguments.requiredString("sessionId")
             val path = arguments.requiredString("path")
@@ -634,6 +644,8 @@ internal fun parsePlaybackCommand(call: MethodCall): ParsedPlaybackCommand {
             channelSuccess(null)
         }) { service -> service.clearAll() }
         NativePlaybackMethods.SET_PLAYBACK_BEHAVIOR -> {
+            val privatePlayback = arguments.requiredBoolean("privatePlayback")
+            val headphonesOnly = arguments.requiredBoolean("headphonesOnly")
             val pauseOnAudioDeviceDisconnect =
                 arguments.requiredBoolean("pauseOnAudioDeviceDisconnect")
             val requestAudioFocus = arguments.requiredBoolean("requestAudioFocus")
@@ -644,11 +656,14 @@ internal fun parsePlaybackCommand(call: MethodCall): ParsedPlaybackCommand {
             ParsedPlaybackCommand(dispatchInactive = { context ->
                 NativePlaybackStateStore.savePlaybackBehavior(context, StoredPlaybackBehavior(
                     pauseOnAudioDeviceDisconnect, requestAudioFocus,
-                    pauseOnTransientAudioFocusLoss, resumeAfterTransientAudioFocusGain
+                    pauseOnTransientAudioFocusLoss, resumeAfterTransientAudioFocusGain, privatePlayback,
+                    headphonesOnly
                 ))
                 channelSuccess(null)
             }) { service ->
                 service.setPlaybackBehavior(
+                    privatePlayback = privatePlayback,
+                    headphonesOnly = headphonesOnly,
                     pauseOnAudioDeviceDisconnect = pauseOnAudioDeviceDisconnect,
                     requestAudioFocus = requestAudioFocus,
                     pauseOnTransientAudioFocusLoss = pauseOnTransientAudioFocusLoss,

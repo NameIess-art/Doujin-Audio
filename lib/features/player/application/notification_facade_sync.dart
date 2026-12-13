@@ -37,6 +37,14 @@ extension NotificationFacadeSync on NotificationFacade {
     return (await _service.clearUnifiedNotifications()).isOk;
   }
 
+  void refreshPlaybackPrivacy() {
+    _stateService.unifiedNotificationSyncKey = null;
+    _notificationPresentations.clear();
+    if (_notificationsEnabled) {
+      _requestUnifiedPlaybackNotificationFlush(runtimeChange: true);
+    }
+  }
+
   void syncPlaybackState({bool immediateUnifiedSync = false}) {
     if (!_synchronizationAttached) return;
     if (_stateService.synchronizationPaused) {
@@ -262,6 +270,7 @@ extension NotificationFacadeSync on NotificationFacade {
       return true;
     }
     final syncPayload = <String, dynamic>{
+      if (_privatePlayback()) 'privatePlayback': true,
       'mainSessionId': mainSession?.id,
       'items': payload,
     };
@@ -354,7 +363,9 @@ extension NotificationFacadeSync on NotificationFacade {
         (session.isTemporary ||
             (session.state.playing && !isVideo) ||
             playedTrack() != null);
+    final hidden = _privatePlayback();
     final lookupArtwork =
+        !hidden &&
         includeExtras &&
         (isMainSession || isTaskbarCandidate()) &&
         (metadataChanged || !previous.artworkRequested);
@@ -368,20 +379,21 @@ extension NotificationFacadeSync on NotificationFacade {
         : previous.payload['artPath'] as String?;
     // While scrolling, keep the last subtitle for this track until the
     // deferred refresh. A new track must not inherit the old text.
-    final subtitle = includeExtras
+    final subtitle = includeExtras && !hidden
         ? _notificationSubtitleForSession(session)
         : previous?.trackPath == trackPath &&
               identical(previous?.session, session)
         ? previous!.payload['subtitle'] as String?
         : null;
+    final title = metadataChanged
+        ? track?.displayName ?? path.basenameWithoutExtension(trackPath)
+        : previous.payload['title'];
     final taskbarTrack = playedTrack();
     final next = <String, dynamic>{
       'id': session.id,
-      'title': metadataChanged
-          ? track?.displayName ?? path.basenameWithoutExtension(trackPath)
-          : previous.payload['title'],
-      if (subtitle != null && subtitle.isNotEmpty) 'subtitle': subtitle,
-      if (artPath != null && artPath.isNotEmpty) 'artPath': artPath,
+      'title': hidden ? 'Doujin Audio' : title,
+      if (!hidden && subtitle != null && subtitle.isNotEmpty) 'subtitle': subtitle,
+      if (!hidden && artPath != null && artPath.isNotEmpty) 'artPath': artPath,
       'playing': session.state.playing,
       if (isWindows && isVideo) 'isVideo': true,
       if (isWindows && session.isTemporary) 'isTemporary': true,
@@ -428,7 +440,8 @@ extension NotificationFacadeSync on NotificationFacade {
             .futureForPlaybackTrack(track, trackPath: trackPath)
             .then((resolved) {
               final current = _notificationPresentations[session.id];
-              if (resolved == null ||
+              if (_privatePlayback() ||
+                  resolved == null ||
                   resolved.isEmpty ||
                   current == null ||
                   !identical(current.session, session) ||

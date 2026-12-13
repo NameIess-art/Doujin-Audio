@@ -901,6 +901,29 @@ class ThemeProvider with ChangeNotifier implements PersistedStateReloader {
     );
   }
 
+  Map<String, int> playbackWidgetColors({
+    required bool highContrast,
+    ColorScheme? lightCover,
+    ColorScheme? darkCover,
+  }) {
+    final colors = <String, int>{};
+    void addPalette(String prefix, Brightness brightness) {
+      final cover = brightness == Brightness.light ? lightCover : darkCover;
+      final scheme = cover ?? _colorSchemeFor(brightness, highContrast: highContrast);
+      final black = _pureBlackTheme && brightness == Brightness.dark;
+      colors['${prefix}Surface'] = (black || cover != null ? scheme.surface : scheme.surfaceContainer)
+          .toARGB32().toSigned(32);
+      colors['${prefix}Title'] = scheme.onSurface.toARGB32().toSigned(32);
+      colors['${prefix}Subtitle'] = scheme.onSurfaceVariant.toARGB32().toSigned(32);
+      colors['${prefix}Primary'] = scheme.primary.toARGB32().toSigned(32);
+      colors['${prefix}OnPrimary'] = scheme.onPrimary.toARGB32().toSigned(32);
+    }
+
+    addPalette('light', Brightness.light);
+    addPalette('dark', Brightness.dark);
+    return colors;
+  }
+
   /// Computes the Windows window border RGB value for [brightness] without
   /// building the full [ThemeData] for an inactive brightness.
   int windowBorderColorFor(Brightness brightness) {

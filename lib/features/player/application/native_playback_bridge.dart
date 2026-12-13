@@ -12,6 +12,8 @@ import '../../../core/platform/platform_channels.dart';
 import '../domain/audio_effects.dart';
 import '../domain/playback_usage.dart';
 
+typedef PlaybackSubtitleTarget = ({String sessionId, String path});
+
 class NativePlaybackSnapshot {
   NativePlaybackSnapshot({
     required this.sessionId,
@@ -301,6 +303,7 @@ class NativePlaybackBundleSnapshot {
   }
 }
 
+const String headphonesRequired = 'headphones_required';
 const String nativePlaybackQueueResyncRequiredCode = 'queue_resync_required';
 
 abstract interface class NativePlaybackBridgeBase {
@@ -417,6 +420,8 @@ abstract interface class NativePlaybackBridgeBase {
   Future<NativeResult<void>> clearAll();
 
   Future<NativeResult<void>> setPlaybackBehavior({
+    required bool headphonesOnly,
+    required bool privatePlayback,
     required bool pauseOnAudioDeviceDisconnect,
     required bool requestAudioFocus,
     required bool pauseOnTransientAudioFocusLoss,
@@ -425,7 +430,7 @@ abstract interface class NativePlaybackBridgeBase {
 
   bool get handlesQueueCompletion;
 
-  Future<bool> handleDeviceDisconnected();
+  Future<bool> handleDeviceDisconnected({bool routeChanged = false});
 
   VideoController? videoControllerForSession(String sessionId);
 
@@ -448,7 +453,7 @@ class NativePlaybackBridge
   bool get handlesQueueCompletion => true;
 
   @override
-  Future<bool> handleDeviceDisconnected() async => false;
+  Future<bool> handleDeviceDisconnected({bool routeChanged = false}) async => false;
 
   @override
   VideoController? videoControllerForSession(String sessionId) => null;
@@ -485,6 +490,12 @@ class NativePlaybackBridge
   );
 
   StreamController<NativePlaybackSnapshot>? _snapshotController;
+  StreamController<PlaybackSubtitleTarget?>? _subtitleTargets;
+  StreamController<PlaybackSubtitleTarget?>? _widgetCoverTargets;
+  Stream<PlaybackSubtitleTarget?> get widgetCoverTargets =>
+      (_widgetCoverTargets ??= StreamController<PlaybackSubtitleTarget?>.broadcast()).stream;
+  Stream<PlaybackSubtitleTarget?> get subtitleTargets =>
+      (_subtitleTargets ??= StreamController<PlaybackSubtitleTarget?>.broadcast()).stream;
   StreamController<NativePlaybackSnapshot> get _controller =>
       _snapshotController ??=
           StreamController<NativePlaybackSnapshot>.broadcast();
@@ -561,7 +572,13 @@ class NativePlaybackBridge
         if (event is Map) {
           try {
             final eventType = event['eventType'];
-            if (eventType == 'progress') {
+            if (eventType == 'subtitleTarget') {
+              final id = event['sessionId'] as String?;
+              final path = event['path'] as String?;
+              final target = id == null || path == null ? null : (sessionId: id, path: path);
+              _subtitleTargets?.add(target);
+              _widgetCoverTargets?.add(event['hasWidgets'] == true ? target : null);
+            } else if (eventType == 'progress') {
               for (final update in parseNativePlaybackProgressEvent(event)) {
                 _progressUpdatesController.add(update);
               }
@@ -669,6 +686,10 @@ class NativePlaybackBridge
     _snapshotController = null;
     await _progressController?.close();
     _progressController = null;
+    await _subtitleTargets?.close();
+    _subtitleTargets = null;
+    await _widgetCoverTargets?.close();
+    _widgetCoverTargets = null;
   }
 
   @override
@@ -857,6 +878,13 @@ class NativePlaybackBridge
     'shuffle': shuffle,
   });
 
+  Future<NativeResult<void>> updatePlaybackSubtitle(PlaybackSubtitleTarget target, String? text) =>
+      _invokeVoid(NativePlaybackMethod.updatePlaybackSubtitle, {
+        'sessionId': target.sessionId,
+        'path': target.path,
+        'text': text,
+      });
+
   @override
   Future<NativeResult<void>> updateArtwork(
     String sessionId, {
@@ -909,12 +937,16 @@ class NativePlaybackBridge
 
   @override
   Future<NativeResult<void>> setPlaybackBehavior({
+    required bool headphonesOnly,
+    required bool privatePlayback,
     required bool pauseOnAudioDeviceDisconnect,
     required bool requestAudioFocus,
     required bool pauseOnTransientAudioFocusLoss,
     required bool resumeAfterTransientAudioFocusGain,
   }) {
     return _invokeVoid(NativePlaybackMethod.setPlaybackBehavior, {
+      'headphonesOnly': headphonesOnly,
+      'privatePlayback': privatePlayback,
       'pauseOnAudioDeviceDisconnect': pauseOnAudioDeviceDisconnect,
       'requestAudioFocus': requestAudioFocus,
       'pauseOnTransientAudioFocusLoss': pauseOnTransientAudioFocusLoss,

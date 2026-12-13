@@ -265,6 +265,8 @@ class NativePlaybackCommandPayloadsTest {
             MethodCall(
                 NativePlaybackMethods.SET_PLAYBACK_BEHAVIOR,
                 mapOf(
+                    "privatePlayback" to true,
+                    "headphonesOnly" to false,
                     "pauseOnAudioDeviceDisconnect" to true,
                     "requestAudioFocus" to false,
                     "pauseOnTransientAudioFocusLoss" to false,
@@ -279,7 +281,13 @@ class NativePlaybackCommandPayloadsTest {
         parsePlaybackCommand(
             MethodCall(
                 NativePlaybackMethods.SET_PLAYBACK_BEHAVIOR,
-                mapOf("pauseOnAudioDeviceDisconnect" to true)
+                mapOf(
+                    "privatePlayback" to false,
+                    "pauseOnAudioDeviceDisconnect" to true,
+                    "requestAudioFocus" to true,
+                    "pauseOnTransientAudioFocusLoss" to false,
+                    "resumeAfterTransientAudioFocusGain" to true
+                )
             )
         )
     }

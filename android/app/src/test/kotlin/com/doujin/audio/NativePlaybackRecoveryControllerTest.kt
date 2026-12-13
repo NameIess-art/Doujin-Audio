@@ -209,6 +209,20 @@ class NativePlaybackRecoveryControllerTest {
     }
 
     @Test
+    fun `losing headphones while preparing another source cancels the pending restart`() {
+        val environment = FakeRecoveryEnvironment()
+        val session = candidateSession(environment)
+        val host = FakeRecoveryHost(session).apply { deferPreparation = true }
+        val controller = NativePlaybackRecoveryController(host, environment)
+        startCandidateRetry(controller)
+        host.routeAllowed = false
+        host.completePreparation()
+        assertFalse(controller.isIntended("player"))
+        assertEquals(listOf("player"), host.abandonedRecoveries)
+        assertEquals("https://one/0.mp3", session.uri)
+    }
+
+    @Test
     fun `candidate preparation defers long queue mutation and keeps current position`() {
         val environment = FakeRecoveryEnvironment()
         val session = candidateSession(environment, count = 5_000)
@@ -1159,6 +1173,8 @@ private class FakeRecoveryHost(
     private val playbackSessions: Map<String, NativePlaybackSession> =
         playbackSession?.let { mapOf(it.sessionId to it) }.orEmpty()
 ) : NativePlaybackRecoveryHost {
+    var routeAllowed = true
+    override fun outputAllowed() = routeAllowed
     override var interruptionActive = false
     var syncForegroundCalls = 0
     var persistNowCalls = 0

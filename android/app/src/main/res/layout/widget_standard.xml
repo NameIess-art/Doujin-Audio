@@ -1,0 +1,34 @@
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/widget_root"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent">
+    <ImageView
+        android:id="@+id/widget_background"
+        style="@style/WidgetBackground"
+        android:src="@drawable/widget_card" />
+    <LinearLayout
+        style="@style/WidgetCard"
+        android:orientation="horizontal"
+        android:padding="10dp">
+        <ImageView
+            android:id="@+id/widget_art"
+            style="@style/WidgetCover"
+            android:layout_width="112dp"
+            android:layout_height="84dp"
+            android:layout_marginEnd="12dp" />
+        <LinearLayout
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:orientation="vertical">
+            <TextView
+                android:id="@+id/widget_title"
+                style="@style/WidgetText"
+                android:textSize="16sp" />
+            <TextView
+                android:id="@+id/widget_subtitle"
+                style="@style/WidgetSubtitle" />
+            <include layout="@layout/widget_controls" />
+        </LinearLayout>
+    </LinearLayout>
+</FrameLayout>

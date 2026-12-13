@@ -2251,6 +2251,8 @@ class _AcceptingPlaybackRepository extends NativePlaybackRepository {
 
   @override
   Future<NativeResult<void>> setPlaybackBehavior({
+    required bool headphonesOnly,
+    required bool privatePlayback,
     required bool pauseOnAudioDeviceDisconnect,
     required bool requestAudioFocus,
     required bool pauseOnTransientAudioFocusLoss,

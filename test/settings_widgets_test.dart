@@ -520,6 +520,31 @@ void main() {
       tester.widget<SwitchListTile>(allowVideoPlaybackTile).value,
       isFalse,
     );
+    mockMethodChannel(nativePlaybackChannel, (call) async {
+      expect(call.method, 'setPlaybackBehavior');
+      expect(call.arguments, containsPair('privatePlayback', true));
+      return {'ok': true};
+    });
+    final privacy = find.byKey(
+      const ValueKey<String>('private_playback_switch'),
+    );
+    expect(tester.widget<SwitchListTile>(privacy).value, isFalse);
+    await tester.tap(privacy);
+    await tester.pumpAndSettle();
+    expect(harness.settingsRepository.privatePlayback, isTrue);
+    expect(tester.widget<SwitchListTile>(privacy).value, isTrue);
+    final headphones = find.byKey(
+      const ValueKey<String>('headphones_only_switch'),
+    );
+    expect(tester.widget<SwitchListTile>(headphones).value, isFalse);
+    await Scrollable.ensureVisible(tester.element(headphones), alignment: 0.5);
+    await tester.pumpAndSettle();
+    await tester.tap(headphones);
+    await tester.pumpAndSettle();
+    expect(harness.settingsRepository.headphonesOnly, isTrue);
+    final disconnect = find.byType(UnifiedDropdownButton<AudioDeviceDisconnectBehavior>);
+    expect(tester.widget<UnifiedDropdownButton<AudioDeviceDisconnectBehavior>>(disconnect)
+        .onChanged, isNull);
     expect(
       find.text(i18n.tr('audio_device_disconnect_behavior')),
       findsOneWidget,

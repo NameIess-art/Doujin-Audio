@@ -199,6 +199,16 @@ void main() {
           await tester.pumpAndSettle();
           final theme = _theme(tester);
           final scheme = theme.colorScheme;
+          final widgetScheme = await tester.runAsync(() => sessionDetailCoverScheme(
+            path: file.path,
+            revision: (scope: 'track', epoch: 0, revision: 0),
+            brightness: brightness,
+            pureBlack: false,
+            highContrast: false,
+          ));
+          expect(widgetScheme?.surface, scheme.surface);
+          expect(widgetScheme?.primary, scheme.primary);
+          expect(widgetScheme?.onPrimary, scheme.onPrimary);
           expect(scheme.brightness, brightness);
           expect(
             _contrast(scheme.primary, scheme.onPrimary),

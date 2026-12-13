@@ -1,0 +1,193 @@
+package com.doujin.audio.player.widget
+
+import android.app.PendingIntent
+import android.appwidget.AppWidgetManager
+import android.appwidget.AppWidgetProvider
+import android.content.ComponentName
+import android.content.Context
+import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.BitmapShader
+import android.graphics.Canvas
+import android.graphics.Matrix
+import android.graphics.Paint
+import android.graphics.Shader
+import android.net.Uri
+import android.os.Bundle
+import android.util.Log
+import android.view.View
+import android.widget.RemoteViews
+import com.doujin.audio.player.notification.PlaybackDetailIntent
+import com.doujin.audio.R
+import com.doujin.audio.player.service.NATIVE_PLAYBACK_TRANSPORT_NEXT
+import com.doujin.audio.player.service.NATIVE_PLAYBACK_TRANSPORT_PAUSE
+import com.doujin.audio.player.service.NATIVE_PLAYBACK_TRANSPORT_PLAY
+import com.doujin.audio.player.service.NATIVE_PLAYBACK_TRANSPORT_PREVIOUS
+import com.doujin.audio.player.service.NativePlaybackService
+import java.util.UUID
+
+internal data class PlaybackWidgetState(
+    val sessionId: String,
+    val title: String?,
+    val subtitle: String?,
+    val artwork: Bitmap?,
+    val playing: Boolean,
+    val previous: Boolean,
+    val next: Boolean,
+    val path: String? = null,
+    val coverColors: Map<String, Int>? = null
+) {
+    val toggle get() = if (playing) NATIVE_PLAYBACK_TRANSPORT_PAUSE else NATIVE_PLAYBACK_TRANSPORT_PLAY
+
+    fun accepts(command: String) = when (command) {
+        NATIVE_PLAYBACK_TRANSPORT_PREVIOUS -> previous
+        NATIVE_PLAYBACK_TRANSPORT_NEXT -> next
+        else -> command == toggle
+    }
+}
+
+class StandardPlaybackWidget : PlaybackWidget(R.layout.widget_standard)
+class CompactPlaybackWidget : PlaybackWidget(R.layout.widget_compact)
+class SquarePlaybackWidget : PlaybackWidget(R.layout.widget_square)
+
+abstract class PlaybackWidget(private val layout: Int) : AppWidgetProvider() {
+    override fun onDisabled(context: Context) {
+        NativePlaybackService.controller()?.syncSubtitleTarget()
+    }
+
+    override fun onUpdate(context: Context, manager: AppWidgetManager, ids: IntArray) {
+        val service = NativePlaybackService.controller()
+        service?.syncSubtitleTarget()
+        val state = service?.widgetState
+        for (id in ids) update(context, manager, id, manager.getAppWidgetOptions(id), state)
+    }
+
+    override fun onAppWidgetOptionsChanged(context: Context, manager: AppWidgetManager, id: Int, options: Bundle) {
+        update(context, manager, id, options, NativePlaybackService.controller()?.widgetState)
+    }
+
+    override fun onReceive(context: Context, intent: Intent) {
+        if (intent.action != CONTROL) {
+            super.onReceive(context, intent)
+            return
+        }
+        val service = NativePlaybackService.controller()
+        val state = service?.widgetState
+        val data = intent.data
+        val command = data?.lastPathSegment
+        // A launcher can keep an old RemoteViews after the playback process was killed.
+        if (state != null && data?.authority == processId && data.pathSegments.firstOrNull() == state.sessionId &&
+            command != null && state.accepts(command)
+        ) {
+            service.handleWidgetTransport(command, state.sessionId)
+        } else {
+            refresh(context, state)
+        }
+    }
+
+    private fun update(context: Context, manager: AppWidgetManager, id: Int, options: Bundle, state: PlaybackWidgetState?) {
+        val height = options.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT)
+        val views = render(context, state, height)
+        manager.updateAppWidget(id, views)
+    }
+
+    internal fun render(context: Context, state: PlaybackWidgetState?, height: Int): RemoteViews {
+        val views = RemoteViews(context.packageName, layout)
+        PlaybackWidgetTheme.apply(context, views, state?.coverColors)
+        views.setOnClickPendingIntent(R.id.widget_root, PlaybackDetailIntent.create(context, state?.sessionId))
+        val scale = context.resources.configuration.fontScale
+        val compact = layout == R.layout.widget_compact
+        val subtitle = if (state == null) context.getString(R.string.widget_open) else state.subtitle
+        val enoughSpace = scale <= 1.25f || height >= 10 + 36 * scale
+        val title = state?.title?.takeIf { it.isNotBlank() } ?: context.getString(R.string.app_name)
+        views.setTextViewText(R.id.widget_title, title)
+        views.setViewVisibility(R.id.widget_title, if (state == null && compact && !enoughSpace) View.GONE else View.VISIBLE)
+        views.bindSubtitle(subtitle)
+        val art = state?.artwork
+        if (art != null && !art.isRecycled) {
+            views.setImageViewBitmap(R.id.widget_art, roundedCover(art, if (compact) 192 else 384))
+        } else {
+            views.setImageViewResource(R.id.widget_art, R.mipmap.ic_launcher)
+        }
+        views.setViewVisibility(R.id.widget_controls, if (state == null) View.GONE else View.VISIBLE)
+        if (state == null) return views
+
+        fun bind(id: Int, command: String) {
+            val enabled = state.accepts(command)
+            views.setBoolean(id, "setEnabled", enabled)
+            views.setInt(id, "setImageAlpha", if (enabled) 255 else 80)
+            val intent = Intent(context, javaClass).apply {
+                action = CONTROL
+                data = Uri.Builder().scheme("doujin-widget").authority(processId)
+                    .appendPath(state.sessionId).appendPath(command).build()
+            }
+            views.setOnClickPendingIntent(id, if (enabled) PendingIntent.getBroadcast(context, 0, intent, FLAGS) else null)
+        }
+        views.setImageViewResource(R.id.widget_toggle,
+            if (state.playing) R.drawable.ic_notification_pause else R.drawable.ic_notification_play)
+        views.setContentDescription(R.id.widget_toggle, context.getString(
+            if (state.playing) R.string.playback_action_pause else R.string.playback_action_play))
+        bind(R.id.widget_previous, NATIVE_PLAYBACK_TRANSPORT_PREVIOUS)
+        bind(R.id.widget_toggle, state.toggle)
+        bind(R.id.widget_next, NATIVE_PLAYBACK_TRANSPORT_NEXT)
+        return views
+    }
+
+    internal companion object {
+        private fun RemoteViews.bindSubtitle(text: String?) {
+            setTextViewText(R.id.widget_subtitle, text)
+            setViewVisibility(R.id.widget_subtitle, if (text.isNullOrBlank()) View.GONE else View.VISIBLE)
+        }
+
+        internal fun roundedCover(source: Bitmap, limit: Int): Bitmap {
+            val unit = minOf(source.width / 4, source.height / 3, limit / 4).coerceAtLeast(1)
+            val width = unit * 4f
+            val height = unit * 3f
+            val scale = maxOf(width / source.width, height / source.height)
+            val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply {
+                shader = BitmapShader(source, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP).apply {
+                    setLocalMatrix(Matrix().apply {
+                        setScale(scale, scale)
+                        postTranslate((width - source.width * scale) / 2, (height - source.height * scale) / 2)
+                    })
+                }
+            }
+            return Bitmap.createBitmap(unit * 4, unit * 3, Bitmap.Config.ARGB_8888).also {
+                Canvas(it).drawRoundRect(0f, 0f, width, height, height / 6, height / 6, paint)
+            }
+        }
+
+        private const val CONTROL = "com.doujin.audio.widget.CONTROL"
+        private const val FLAGS = PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+        private val processId = UUID.randomUUID().toString()
+        private val providers by lazy { listOf(StandardPlaybackWidget(), CompactPlaybackWidget(), SquarePlaybackWidget()) }
+
+        fun hasInstances(context: Context): Boolean = try {
+            val manager = AppWidgetManager.getInstance(context)
+            manager != null && providers.any { manager.getAppWidgetIds(ComponentName(context, it.javaClass)).isNotEmpty() }
+        } catch (error: RuntimeException) {
+            Log.w("PlaybackWidget", "Unable to query installed widgets", error)
+            false
+        }
+
+        fun refresh(context: Context, state: PlaybackWidgetState?, subtitleOnly: Boolean = false) {
+            val manager = AppWidgetManager.getInstance(context) ?: return
+            for (provider in providers) {
+                try {
+                    val ids = manager.getAppWidgetIds(ComponentName(context, provider.javaClass))
+                    if (ids.isEmpty()) continue
+                    if (subtitleOnly) {
+                        val partial = RemoteViews(context.packageName, provider.layout)
+                        partial.bindSubtitle(state?.subtitle)
+                        manager.partiallyUpdateAppWidget(ids, partial)
+                    } else {
+                        for (id in ids) provider.update(context, manager, id, manager.getAppWidgetOptions(id), state)
+                    }
+                } catch (error: RuntimeException) {
+                    // A launcher or binder failure must never roll back foreground playback.
+                    Log.w("PlaybackWidget", "Unable to update ${provider.javaClass.simpleName}", error)
+                }
+            }
+        }
+    }
+}

@@ -17,6 +17,7 @@ import 'package:doujin_audio/features/player/presentation/active_session_carouse
 import 'package:doujin_audio/features/player/presentation/playback_position_ui_gate.dart';
 import 'package:doujin_audio/features/player/presentation/playlist_tab.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/gestures.dart' show PointerDeviceKind;
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -29,6 +30,87 @@ void main() {
   final interaction = UiInteractionCoordinator.instance;
   setUp(interaction.resetForTest);
   tearDown(interaction.resetForTest);
+
+  for (final width in [56.0, 240.0]) {
+    testWidgets('Windows dock reveals seek and transport at width $width', (
+      tester,
+    ) async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.windows;
+      addTearDown(() => debugDefaultTargetPlatformOverride = null);
+      final fixture = AppRuntimeWidgetTestFixture();
+      addTearDown(fixture.dispose);
+      final track = testMusicTrack(
+        name: 'Track',
+        path: '/music/song.mp3',
+        groupKey: '/music',
+        groupTitle: 'Music',
+      );
+      fixture.library.addTracks([track], persist: false);
+      final session = fixture.playback.createTrackSession(track)
+        ..duration = const Duration(minutes: 4);
+      fixture.playback.publishSessionState(session.id);
+      final opened = <String>[];
+      await tester.pumpWidget(
+        fixture.build(
+          Center(
+            child: SizedBox(
+              width: width,
+              child: ActiveSessionCarousel(
+                sessions: [PlaybackSessionSnapshot.fromRuntime(session)],
+                presentation: ActiveSessionCarouselPresentation.embedded,
+                retainDockPages: true,
+                expandedDockWidth: 240,
+                onOpenSession: (id, _) => opened.add(id),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final card = find.byType(ActiveSessionCarousel);
+      final bounds = tester.getRect(card);
+      final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+      await mouse.addPointer(location: Offset.zero);
+      addTearDown(mouse.removePointer);
+      expect(find.byIcon(Icons.play_arrow_rounded), findsNothing);
+      await mouse.moveTo(bounds.center);
+      await tester.pump(const Duration(milliseconds: 200));
+      expect(find.byType(Slider), findsNothing);
+      await tester.pump(const Duration(milliseconds: 100));
+      await tester.pumpAndSettle();
+      final slider = find.byType(Slider);
+      final center = tester.getCenter(slider);
+      expect(tester.getRect(card), bounds);
+      if (width == 56) {
+        expect(center.dx, greaterThan(bounds.right));
+        expect(center.dy, bounds.center.dy);
+      } else {
+        expect(center.dy, lessThan(bounds.top));
+      }
+      expect(find.byIcon(Icons.skip_previous_rounded), findsOneWidget);
+      expect(find.byIcon(Icons.skip_next_rounded), findsOneWidget);
+      expect(find.byType(PrimaryPlaybackControls), findsOneWidget);
+      await mouse.moveTo(center);
+      await tester.pumpAndSettle();
+      expect(tester.widget<Slider>(slider).max, 240000);
+      expect(slider.hitTestable(), findsOneWidget);
+      expect(find.textContaining(RegExp(r'0?2:00')), findsOneWidget);
+      await mouse.down(center);
+      await mouse.moveTo(center + const Offset(20, -100));
+      await tester.pump(const Duration(milliseconds: 600));
+      expect(slider, findsOneWidget);
+      await mouse.up();
+      expect(session.position, greaterThan(Duration.zero));
+      await mouse.moveTo(Offset.zero);
+      await tester.pump(const Duration(milliseconds: 400));
+      await tester.pumpAndSettle();
+      expect(slider, findsNothing);
+      expect(opened, isEmpty);
+      await tester.tap(card);
+      expect(opened, [session.id]);
+      debugDefaultTargetPlatformOverride = null;
+    });
+  }
 
   testWidgets(
     'expanded playback card opens on tap and ignores upward swipes',

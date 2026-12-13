@@ -18,6 +18,40 @@ class AppLifecyclePlatformService {
   final bool? _isAndroidOverride;
 
   bool get _isAndroid => _isAndroidOverride ?? AppPlatform.isAndroid;
+
+  void setPlaybackDetailListener(VoidCallback? listener) {
+    if (!_isAndroid) return;
+    _client.channel.setMethodCallHandler(listener == null ? null : (call) async {
+      if (call.method != AppLifecycleMethod.playbackDetailAvailable) {
+        throw MissingPluginException();
+      }
+      listener();
+    });
+  }
+
+  Future<String?> takePlaybackDetail() async {
+    if (!_isAndroid) return null;
+    final result = await _client.invoke<String?>(
+      AppLifecycleMethod.takePlaybackDetail,
+      decode: (value) => value as String?,
+    );
+    return result.valueOrNull;
+  }
+
+  Future<bool> syncWidgetCover(
+    String sessionId,
+    String path,
+    Map<String, int>? colors,
+  ) async {
+    if (!_isAndroid) return false;
+    final result = await _client.invoke<void>(
+      AppLifecycleMethod.syncWidgetCover,
+      arguments: {'sessionId': sessionId, 'path': path, 'colors': colors},
+      decode: (_) {},
+    );
+    return result.isOk;
+  }
+
   bool get _isWindows =>
       _isAndroidOverride == null &&
       defaultTargetPlatform == TargetPlatform.windows;
@@ -38,6 +72,7 @@ class AppLifecyclePlatformService {
     required String preset,
     required String themeMode,
     bool pureBlack = false,
+    Map<String, int>? widgetColors,
     int? lightWindowBorderColor,
     int? darkWindowBorderColor,
   }) async {
@@ -48,6 +83,7 @@ class AppLifecyclePlatformService {
         'preset': preset,
         'themeMode': themeMode,
         'pureBlack': pureBlack,
+        if (_isAndroid && widgetColors != null) 'widgetColors': widgetColors,
         'lightWindowBorderColor': ?lightWindowBorderColor,
         'darkWindowBorderColor': ?darkWindowBorderColor,
       },

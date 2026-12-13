@@ -4,6 +4,8 @@ import com.doujin.audio.channel.*
 import com.doujin.audio.player.common.*
 import com.doujin.audio.player.service.NativePlaybackService
 import com.doujin.audio.player.video.NativeVideoPlatformViewFactory
+import com.doujin.audio.player.widget.PlaybackWidgetTheme
+import com.doujin.audio.player.notification.PlaybackDetailIntent
 import com.doujin.audio.scanner.*
 import com.doujin.audio.storage.*
 import com.doujin.audio.subtitle.*
@@ -43,6 +45,7 @@ import io.flutter.plugin.common.StandardMethodCodec
 
 open class MainActivity : FlutterFragmentActivity() {
     private var appLifecycleMethodChannel: MethodChannel? = null
+    private var pendingPlaybackDetail: String? = null
     private var immersiveMode = false
     private var nativePlaybackMethodChannel: MethodChannel? = null
     private var nativePlaybackEventChannel: EventChannel? = null
@@ -64,6 +67,8 @@ open class MainActivity : FlutterFragmentActivity() {
     private val subtitleOverlayCoordinator by lazy { SubtitleOverlayCoordinator(applicationContext) }
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        pendingPlaybackDetail = if (savedInstanceState == null) PlaybackDetailIntent.read(intent)
+            else savedInstanceState.getString("pendingPlaybackDetail")
         super.onCreate(savedInstanceState)
         applyStartupWindowTheme()
         setupSplashScreenExitAnimation()
@@ -76,6 +81,17 @@ open class MainActivity : FlutterFragmentActivity() {
             }
             hideScreenshotStatusBar()
         }
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        outState.putString("pendingPlaybackDetail", pendingPlaybackDetail)
+        super.onSaveInstanceState(outState)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        pendingPlaybackDetail = PlaybackDetailIntent.read(intent) ?: return
+        appLifecycleMethodChannel?.invokeMethod(AppLifecycleMethods.PLAYBACK_DETAIL_AVAILABLE, null)
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
@@ -340,7 +356,14 @@ open class MainActivity : FlutterFragmentActivity() {
             it.setMethodCallHandler(
                 AppLifecycleMethodHandler(
                     terminateForPendingRestore = ::schedulePendingRestoreTermination,
+                    takePlaybackDetail = { pendingPlaybackDetail.also { pendingPlaybackDetail = null } },
+                    syncWidgetCover = { id, path, colors ->
+                        NativePlaybackService.controller()?.updateWidgetCover(id, path, colors)
+                    },
                     syncAppTheme = ::syncAppTheme,
+                    syncWidgetTheme = { mode, colors ->
+                        PlaybackWidgetTheme.sync(applicationContext, mode, colors)
+                    },
                     getSystemAccentColor = ::getSystemAccentColor,
                     setImmersiveMode = ::setImmersiveMode,
                 )

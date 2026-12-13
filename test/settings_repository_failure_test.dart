@@ -47,6 +47,33 @@ void main() {
     AppInteractionFeedbackSettings.hapticFeedbackEnabled = true;
   });
 
+  test('headphones only persists without changing disconnect preference', () async {
+    expect(settings.slice.state.headphonesOnly, isFalse);
+    await settings.setAudioDeviceDisconnectBehavior(
+      AudioDeviceDisconnectBehavior.continuePlayback,
+    );
+    await settings.setHeadphonesOnly(true);
+    final restored = SettingsRepository();
+    addTearDown(restored.dispose);
+    await restored.loadPersistedState(enforceCacheLimit: false);
+    expect(restored.slice.state.headphonesOnly, isTrue);
+    expect(restored.audioDeviceDisconnectBehavior,
+        AudioDeviceDisconnectBehavior.continuePlayback);
+  });
+
+  test('private playback stays local and survives settings reload', () async {
+    expect(settings.slice.state.privatePlayback, isFalse);
+    await settings.setPrivatePlayback(true);
+    final restored = SettingsRepository();
+    addTearDown(restored.dispose);
+    await restored.loadPersistedState(enforceCacheLimit: false);
+    expect(restored.slice.state.privatePlayback, isTrue);
+    expect(restored.recordPlaybackProgress, isTrue);
+    preferences.beforeSave = () async => false;
+    await expectLater(restored.setPrivatePlayback(false), throwsA(anything));
+    expect(restored.slice.state.privatePlayback, isTrue);
+  });
+
   test('flush waits for submitted writes but not later changes', () async {
     final firstGate = Completer<bool>();
     final laterGate = Completer<bool>();

@@ -325,6 +325,40 @@ void main() {
     );
   });
 
+  test('privacy masks every session even when artwork finishes late', () async {
+    var enabled = false;
+    final covers = _RecordingNotificationCoverCache();
+    final service = _RecordingPlaybackNotificationService();
+    final fixture = _createNotificationFixture(
+      service,
+      coverCache: covers,
+      privatePlayback: () => enabled,
+    );
+    addTearDown(fixture.dispose);
+    fixture.playback.registerSession(_additionalSession());
+    fixture.facade.syncPlaybackState(immediateUnifiedSync: true);
+    await Future<void>.delayed(Duration.zero);
+    final original = service.payloads.last['items'] as List;
+    enabled = true;
+    fixture.facade.refreshPlaybackPrivacy();
+    covers.requests.values.single.complete('/private.jpg');
+    covers.requests.clear();
+    await Future<void>.delayed(Duration.zero);
+    final masked = service.payloads.last['items'] as List;
+    expect(masked, hasLength(2));
+    for (final item in masked) {
+      expect(item['title'], 'Doujin Audio');
+      expect(item, isNot(contains('artPath')));
+      expect(item, isNot(contains('subtitle')));
+      expect(item, contains('hasNext'));
+    }
+    enabled = false;
+    fixture.facade.refreshPlaybackPrivacy();
+    await Future<void>.delayed(Duration.zero);
+    final restored = service.payloads.last['items'] as List;
+    expect(restored.map((i) => i['title']), original.map((i) => i['title']));
+  });
+
   test(
     'notification artwork follows focus without loading other covers',
     () async {
@@ -1108,6 +1142,7 @@ _NotificationFixture _createNotificationFixture(
   NotificationPlaybackCommands? commands,
   NotificationTrackResolver? trackByPath,
   PlaybackSubtitleService? subtitles,
+  bool Function()? privatePlayback,
   bool Function()? notificationsEnabled,
   CoverArtworkCacheService? coverCache,
 }) {
@@ -1153,6 +1188,7 @@ _NotificationFixture _createNotificationFixture(
     subtitles: subtitles ?? PlaybackSubtitleService(trackResolver: (_) => null),
     trackByPath: trackByPath ?? (_) => null,
     coverArtworkCacheService: library.coverArtworkCacheService,
+    privatePlayback: privatePlayback ?? () => false,
     notificationsEnabled: notificationsEnabled ?? () => true,
   );
   return _NotificationFixture(library, playback, facade, stateService, session);

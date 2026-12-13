@@ -298,6 +298,30 @@ Future<void> prewarmSessionDetailCoverPalette({
   }
 }
 
+ColorScheme _detailCoverScheme(ColorScheme scheme, bool pureBlack, bool highContrast) =>
+    applyAppSurfaceRamp(
+      scheme,
+      seedColor: scheme.primary,
+      pureBlack: pureBlack && scheme.brightness == Brightness.dark,
+      highContrast: highContrast,
+    );
+
+Future<ColorScheme> sessionDetailCoverScheme({
+  required String path,
+  required SessionDetailCoverRevision revision,
+  required Brightness brightness,
+  required bool pureBlack,
+  required bool highContrast,
+}) async {
+  final scheme = await _loadCoverScheme((
+    path: path,
+    revision: revision,
+    brightness: brightness,
+    contrast: highContrast ? 1.0 : 0.0,
+  ));
+  return _detailCoverScheme(scheme, pureBlack, highContrast);
+}
+
 /// Shares artwork colors without owning artwork discovery or playback state.
 class SessionDetailTheme extends StatefulWidget {
   const SessionDetailTheme({
@@ -551,12 +575,7 @@ class _SessionDetailThemeState extends State<SessionDetailTheme>
       // equality, so recreating them would animate unchanged colors again.
       final effectiveCoverScheme = _scheme == null
           ? null
-          : applyAppSurfaceRamp(
-              _scheme!,
-              seedColor: _scheme!.primary,
-              pureBlack: pureBlack && base.brightness == Brightness.dark,
-              highContrast: highContrast,
-            );
+          : _detailCoverScheme(_scheme!, pureBlack, highContrast);
       final target = effectiveCoverScheme != null
           ? _applyDetailColorScheme(base, effectiveCoverScheme)
           : queueColor != null

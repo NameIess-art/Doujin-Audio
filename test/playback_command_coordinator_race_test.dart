@@ -1199,6 +1199,28 @@ void main() {
       },
     );
 
+    test('headphone policy rejection never retries or reopens the source', () async {
+      var prepares = 0;
+      var plays = 0;
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(nativePlaybackChannel, (call) async {
+            if (call.method == NativePlaybackMethod.prepareSession) prepares++;
+            if (call.method == NativePlaybackMethod.play) {
+              plays++;
+              return {'ok': false, 'errorCode': 'player_error', 'error': headphonesRequired};
+            }
+            return {'ok': true, 'value': null};
+          });
+      final playback = runtimeGraph.playback;
+      await playback.spawnSession(queueTrack('headphones'), autoPlay: true);
+      await playback.pendingSessionPreparation;
+      final session = playback.activeSessions.single;
+      expect(session.playbackError, headphonesRequired);
+      expect(session.playbackRequested, isFalse);
+      expect(prepares, 1);
+      expect(plays, 1);
+    });
+
     test('added sessions stay paused unless playback is requested', () async {
       var prepareCalls = 0;
       var playCalls = 0;

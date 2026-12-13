@@ -3,7 +3,9 @@ part of 'windows_playback_bridge.dart';
 typedef _WindowsQueueEntryKey = (String, Object?, Object?, String?);
 
 class _WindowsPlaybackSession {
-  _WindowsPlaybackSession(this.id, this.readNativePlaylist);
+  _WindowsPlaybackSession(this.id, this.readNativePlaylist, this.startPlayer);
+  final Future<void> Function(_WindowsPlaybackSession, Player) startPlayer;
+  String? pinnedOutput;
   final String id;
   final Future<String> Function(Player)? readNativePlaylist;
   Player? player;
@@ -809,7 +811,7 @@ class _WindowsPlaybackSession {
         generation == this.generation &&
         identical(this.player, player) &&
         wantsPlay) {
-      await player.play();
+      await startPlayer(this, player);
     }
   }
 
@@ -824,6 +826,7 @@ class _WindowsPlaybackSession {
     }
     final hadVideoController = videoController != null;
     player = null;
+    pinnedOutput = null;
     nativeQueueIndices.clear();
     nativeQueueLimited = false;
     nativeOrderMatchesLogical = false;

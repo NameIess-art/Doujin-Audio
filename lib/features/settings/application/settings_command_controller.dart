@@ -79,6 +79,16 @@ final class SettingsCommandController {
     return deletedBytes;
   }
 
+  Future<void> setHeadphonesOnly(bool enabled) => _settings.setHeadphonesOnly(
+    enabled,
+    afterSave: syncNativePlaybackBehavior,
+  );
+
+  Future<void> setPrivatePlayback(bool enabled) => _settings.setPrivatePlayback(
+    enabled,
+    afterSave: syncNativePlaybackBehavior,
+  );
+
   Future<void> setAudioDeviceDisconnectBehavior(
     AudioDeviceDisconnectBehavior behavior,
   ) => _settings.setAudioDeviceDisconnectBehavior(
@@ -105,6 +115,8 @@ final class SettingsCommandController {
 
   Future<void> syncNativePlaybackBehavior() async {
     final result = await _playback.nativeRepository.setPlaybackBehavior(
+      privatePlayback: _settings.privatePlayback,
+      headphonesOnly: _settings.headphonesOnly,
       pauseOnAudioDeviceDisconnect:
           _settings.audioDeviceDisconnectBehavior ==
           AudioDeviceDisconnectBehavior.pause,

@@ -2,12 +2,13 @@ part of 'settings_tab.dart';
 
 Future<bool> _saveSettingsSwitch(
   BuildContext context,
-  Future<void> Function() save,
-) {
+  Future<void> Function() save, {
+  bool retryOnFailure = false,
+}) {
   unawaited(
     AppInteractionFeedback.trigger(AppInteractionFeedbackType.selection),
   );
-  return saveSettingsWithFeedback(context, save);
+  return saveSettingsWithFeedback(context, save, retryOnFailure: retryOnFailure);
 }
 
 Widget _settingsTitle(String text) {
@@ -96,6 +97,8 @@ Widget _settingsDropdown<T>({
 }
 
 Widget _settingsSwitchTile({
+  String? subtitle,
+  bool retryOnFailure = false,
   Key? key,
   required String title,
   required IconData icon,
@@ -108,7 +111,12 @@ Widget _settingsSwitchTile({
     builder: (context, ref, _) => SwitchListTile(
       key: key,
       value: ref.watch(settingsStateProvider.select((s) => select(s.value))),
-      onChanged: (value) => _saveSettingsSwitch(context, () => onSave(value)),
+      onChanged: (value) => _saveSettingsSwitch(
+        context,
+        () => onSave(value),
+        retryOnFailure: retryOnFailure,
+      ),
+      subtitle: subtitle == null ? null : Text(subtitle),
       title: _settingsTitle(title),
       secondary: _settingsIcon(icon, iconColor),
       contentPadding: contentPadding,
@@ -125,6 +133,7 @@ Widget _settingsDropdownTile<T>({
   required List<T> values,
   required String Function(T value) labelFor,
   required Future<void> Function(T value) onSave,
+  bool Function(SettingsState?)? enabledWhen,
   bool retryOnFailure = false,
 }) {
   return Consumer(
@@ -135,15 +144,22 @@ Widget _settingsDropdownTile<T>({
         label: _settingsTitle(title),
         dropdown: _settingsDropdown<T>(
           value: ref.watch(settingsStateProvider.select((s) => select(s.value))),
-          onChanged: (value) {
-            if (value != null) {
-              unawaited(saveSettingsWithFeedback(
-                context,
-                () => onSave(value),
-                retryOnFailure: retryOnFailure,
-              ));
-            }
-          },
+          onChanged:
+              enabledWhen != null &&
+                  !ref.watch(
+                    settingsStateProvider.select((s) => enabledWhen(s.value)),
+                  )
+              ? null
+              : (value) {
+                  if (value == null) return;
+                  unawaited(
+                    saveSettingsWithFeedback(
+                      context,
+                      () => onSave(value),
+                      retryOnFailure: retryOnFailure,
+                    ),
+                  );
+                },
           items: [
             for (final value in values)
               DropdownMenuItem<T>(

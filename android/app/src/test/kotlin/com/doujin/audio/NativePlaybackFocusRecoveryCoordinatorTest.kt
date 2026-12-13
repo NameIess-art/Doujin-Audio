@@ -155,6 +155,20 @@ class NativePlaybackFocusRecoveryCoordinatorTest {
     }
 
     @Test
+    fun `headphones only overrides continue and blocks a pending focus resume on speaker`() {
+        val host = FakeFocusRecoveryHost(activeIds = linkedSetOf("a", "b"))
+        host.behavior = host.behavior.copy(headphonesOnly = true, pauseOnAudioDeviceDisconnect = false)
+        val coordinator = NativePlaybackFocusRecoveryCoordinator(host, FakeAudioFocusAccess(isHeld = true))
+        coordinator.onFocusChange(AudioManager.AUDIOFOCUS_LOSS_TRANSIENT)
+        assertTrue(coordinator.hasPendingResume())
+        coordinator.onFocusChange(AudioManager.AUDIOFOCUS_GAIN)
+        assertFalse(coordinator.hasPendingResume())
+        assertTrue(host.played.isEmpty())
+        assertEquals(listOf("a", "b"), host.clearedIntents)
+        assertEquals(1, host.clearAllRecoveryCount)
+    }
+
+    @Test
     fun `device disconnect with pause disabled leaves playback and recovery alone`() {
         val host = FakeFocusRecoveryHost(activeIds = linkedSetOf("a"))
         host.behavior = host.behavior.copy(pauseOnAudioDeviceDisconnect = false)
@@ -223,6 +237,7 @@ private class FakeAudioFocusAccess(
 private class FakeFocusRecoveryHost(
     val activeIds: LinkedHashSet<String>
 ) : NativePlaybackFocusRecoveryHost {
+    override fun outputAllowed() = !behavior.headphonesOnly
     override var behavior = StoredPlaybackBehavior()
     override var playbackSuspended = false
     val paused = mutableListOf<String>()

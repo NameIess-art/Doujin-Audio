@@ -15,9 +15,11 @@ internal interface NativePlaybackAudioFocusAccess {
 }
 
 internal interface NativePlaybackFocusRecoveryHost {
+    fun outputAllowed(): Boolean
     val behavior: StoredPlaybackBehavior
     val playbackSuspended: Boolean
     fun activePlaybackSessionIds(): List<String>
+    fun devicePauseTargets(): List<String> = activePlaybackSessionIds()
     fun sessionExists(sessionId: String): Boolean
     fun pause(sessionId: String)
     fun play(sessionId: String)
@@ -130,6 +132,10 @@ internal class NativePlaybackFocusRecoveryCoordinator(
                 host.playbackSuspended
             )
         ) return false
+        if (!host.outputAllowed()) {
+            onAudioDeviceDisconnected()
+            return false
+        }
         val sessionIds = takePendingResumeSessions()
         if (sessionIds.isEmpty()) return false
         host.logInfo("audio_focus_pending_resume trigger=$trigger sessionCount=${sessionIds.size}")
@@ -163,13 +169,13 @@ internal class NativePlaybackFocusRecoveryCoordinator(
     }
 
     fun onAudioDeviceDisconnected() {
-        if (!host.behavior.pauseOnAudioDeviceDisconnect) {
+        if (!host.behavior.headphonesOnly && !host.behavior.pauseOnAudioDeviceDisconnect) {
             host.logInfo("audio_device_disconnect_continue")
             return
         }
+        val pausedIds = host.devicePauseTargets()
         clearInterruptionState()
         host.clearAllPlaybackRecovery()
-        val pausedIds = host.activePlaybackSessionIds()
         pausedIds.forEach { sessionId ->
             host.clearPlaybackIntent(sessionId)
             host.pause(sessionId)

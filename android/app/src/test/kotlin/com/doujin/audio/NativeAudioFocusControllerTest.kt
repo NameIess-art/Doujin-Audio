@@ -118,6 +118,7 @@ private class FocusFixture(pauseOnDuck: Boolean) {
 }
 
 private class FocusPolicyHost(pauseOnDuck: Boolean) : NativePlaybackFocusRecoveryHost {
+    override fun outputAllowed() = true
     override var behavior = StoredPlaybackBehavior(pauseOnTransientAudioFocusLoss = pauseOnDuck)
     override val playbackSuspended = false
     var pauseCount = 0

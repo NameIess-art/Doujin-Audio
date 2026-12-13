@@ -23,6 +23,7 @@ class AppCacheService {
     'embedded_covers',
     'notification_covers',
     'video_frames',
+    'audio_waveforms',
     'doujin_audio_covers',
     'exports',
     'page_translations',

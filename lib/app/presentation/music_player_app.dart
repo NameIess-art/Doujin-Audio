@@ -37,6 +37,9 @@ import '../theme/theme_provider.dart';
 import '../../core/persistence/app_preferences.dart';
 import '../../features/settings/application/settings_state.dart';
 import '../../features/player/presentation/playlist/session_detail_route.dart';
+import '../../features/player/presentation/playback_providers.dart';
+import '../../core/platform/app_lifecycle_platform_service.dart';
+import 'android_playback_widget.dart';
 import '../../features/data_support/application/data_backup_service.dart';
 
 import 'routed_playback_dock_host.dart';
@@ -155,6 +158,9 @@ class _MusicPlayerAppState extends ConsumerState<MusicPlayerApp>
   late final AppRuntimeLifecycle _runtime;
   late final bool _shouldShowOnboarding;
   final _navigatorKey = GlobalKey<NavigatorState>();
+  AppLifecyclePlatformService? _androidLifecycle;
+  String? _pendingPlaybackDetail;
+  SessionDetailRoute? _topDetail;
   late final _workDetailNavigation = WorkDetailNavigation(
     rootNavigatorKey: _navigatorKey,
   );
@@ -211,23 +217,7 @@ class _MusicPlayerAppState extends ConsumerState<MusicPlayerApp>
           theme.systemAccentColor,
         ),
       ),
-      (_, next) {
-        final theme = ref.read(themeProviderInstanceProvider);
-        final windows = defaultTargetPlatform == TargetPlatform.windows;
-        unawaited(
-          ref.read(appLifecyclePlatformServiceProvider).syncAppTheme(
-            preset: next.$1.name,
-            themeMode: next.$2.name,
-            pureBlack: next.$3,
-            lightWindowBorderColor: windows
-                ? theme.windowBorderColorFor(Brightness.light)
-                : null,
-            darkWindowBorderColor: windows
-                ? theme.windowBorderColorFor(Brightness.dark)
-                : null,
-          ),
-        );
-      },
+      (_, _) => _syncAppTheme(),
       fireImmediately: defaultTargetPlatform == TargetPlatform.windows,
     );
     ref.listenManual(
@@ -275,9 +265,50 @@ class _MusicPlayerAppState extends ConsumerState<MusicPlayerApp>
           ref.read(audioRuntimeCoordinatorProvider).start,
     );
     _runtimeBootstrapController.addListener(_scheduleSecondaryInitialization);
+    if (defaultTargetPlatform == TargetPlatform.android) {
+      ref.listenManual(androidPlaybackWidgetColors, (_, _) {});
+      _androidLifecycle = ref.read(appLifecyclePlatformServiceProvider);
+      _androidLifecycle!.setPlaybackDetailListener(_takePlaybackDetail);
+      _runtimeBootstrapController.addListener(_openPendingPlaybackDetail);
+      unawaited(_takePlaybackDetail());
+    }
     _shouldShowOnboarding =
         widget.shouldShowOnboarding ??
         AppPreferences.shouldShowOnboardingSync();
+  }
+
+  Future<void> _takePlaybackDetail() async {
+    final id = await _androidLifecycle?.takePlaybackDetail();
+    if (!mounted || id == null || id.isEmpty) return;
+    _pendingPlaybackDetail = id;
+    _openPendingPlaybackDetail();
+  }
+
+  void _openPendingPlaybackDetail() {
+    if (_pendingPlaybackDetail == null ||
+        _runtimeBootstrapController.state.phase != AppBootstrapPhase.ready) {
+      return;
+    }
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final id = _pendingPlaybackDetail;
+      final navigator = _navigatorKey.currentState;
+      if (id == null || navigator == null) return;
+      _pendingPlaybackDetail = null;
+      if (ref.read(playbackFacadeProvider).sessionById(id) == null) return;
+      final current = _topDetail;
+      if (current != null && current.isCurrent) {
+        if (current.sessionId == id) return;
+        unawaited(
+          navigator.pushReplacement<void, void>(
+            buildSessionDetailRoute(sessionId: id),
+          ),
+        );
+      } else {
+        unawaited(navigator.push(buildSessionDetailRoute(sessionId: id)));
+      }
+    });
+    WidgetsBinding.instance.scheduleFrame();
   }
 
   @override
@@ -295,7 +326,41 @@ class _MusicPlayerAppState extends ConsumerState<MusicPlayerApp>
   @override
   void didChangePlatformBrightness() {
     super.didChangePlatformBrightness();
+    if (defaultTargetPlatform == TargetPlatform.android) _syncAppTheme();
     unawaited(_refreshSystemAccentColor());
+  }
+
+  @override
+  void didChangeAccessibilityFeatures() {
+    super.didChangeAccessibilityFeatures();
+    if (defaultTargetPlatform == TargetPlatform.android) {
+      _syncAppTheme();
+      ref.invalidate(androidPlaybackWidgetColors);
+    }
+  }
+
+  void _syncAppTheme() {
+    final theme = ref.read(themeProviderInstanceProvider);
+    final windows = defaultTargetPlatform == TargetPlatform.windows;
+    unawaited(
+      ref.read(appLifecyclePlatformServiceProvider).syncAppTheme(
+        preset: theme.effectiveStartupPreset.name,
+        themeMode: theme.themeMode.name,
+        pureBlack: theme.pureBlackTheme,
+        widgetColors: defaultTargetPlatform == TargetPlatform.android
+            ? theme.playbackWidgetColors(
+                highContrast: WidgetsBinding.instance.platformDispatcher
+                    .accessibilityFeatures.highContrast,
+              )
+            : null,
+        lightWindowBorderColor: windows
+            ? theme.windowBorderColorFor(Brightness.light)
+            : null,
+        darkWindowBorderColor: windows
+            ? theme.windowBorderColorFor(Brightness.dark)
+            : null,
+      ),
+    );
   }
 
   Future<void> _refreshSystemAccentColor() async {
@@ -326,6 +391,8 @@ class _MusicPlayerAppState extends ConsumerState<MusicPlayerApp>
     );
     _presentationBootstrapController.dispose();
     _runtimeBootstrapController.removeListener(_scheduleSecondaryInitialization);
+    _runtimeBootstrapController.removeListener(_openPendingPlaybackDetail);
+    _androidLifecycle?.setPlaybackDetailListener(null);
     _runtimeBootstrapController.dispose();
     _workDetailNavigation.dispose();
     unawaited(_autoListenedSubscription?.cancel());
@@ -466,13 +533,14 @@ class _MusicPlayerAppState extends ConsumerState<MusicPlayerApp>
       navigation: _workDetailNavigation,
       child: RoutedPlaybackDockHost(
         navigatorKey: _navigatorKey,
-        onTopPageChanged: (route) => unawaited(
-          _orientationController.updateTopRoute(
+        onTopPageChanged: (route) {
+          _topDetail = route is SessionDetailRoute ? route : null;
+          unawaited(_orientationController.updateTopRoute(
             playbackDetailVisible: route is SessionDetailRoute,
             bedtimeCanvasOrientation:
                 route is BedtimeCanvasRoute ? route.orientation : null,
-          ),
-        ),
+          ));
+        },
         builder:
             (
               context,

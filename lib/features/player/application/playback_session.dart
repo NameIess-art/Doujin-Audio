@@ -559,8 +559,9 @@ class PlaybackSession {
     return changed || wasPlaybackLoading != isPlaybackLoading;
   }
 
-  bool failTransportCommand(int commandId) {
+  bool failTransportCommand(int commandId, {String? error}) {
     if (isDisposed || commandId != _transportCommandId) return false;
+    if (error != null) _playbackError = error;
     final changed =
         _pendingPlayingIntent != null ||
         _isPlaybackStarting ||

@@ -5,7 +5,10 @@ import io.flutter.plugin.common.MethodChannel
 
 internal class AppLifecycleMethodHandler(
     private val terminateForPendingRestore: () -> Unit,
+    private val takePlaybackDetail: () -> String? = { null },
+    private val syncWidgetCover: (String, String, Map<*, *>?) -> Unit = { _, _, _ -> },
     private val syncAppTheme: (String, String, Boolean) -> Unit = { _, _, _ -> },
+    private val syncWidgetTheme: (String, Map<*, *>) -> Unit = { _, _ -> },
     private val getSystemAccentColor: () -> Int? = { null },
     private val setImmersiveMode: (Boolean) -> Unit = {},
 ) : MethodChannel.MethodCallHandler {
@@ -13,6 +16,14 @@ internal class AppLifecycleMethodHandler(
         val envelope = ChannelEnvelopeResult(result)
         try {
             when (call.method) {
+                AppLifecycleMethods.TAKE_PLAYBACK_DETAIL -> envelope.success(takePlaybackDetail())
+                AppLifecycleMethods.SYNC_WIDGET_COVER -> {
+                    val args = call.argumentReader()
+                    require(args.hasKey("colors")) { "Missing colors" }
+                    val colors = if (call.argument<Any?>("colors") == null) null else args.requiredMap("colors")
+                    syncWidgetCover(args.requiredString("sessionId"), args.requiredString("path"), colors)
+                    envelope.success(null)
+                }
                 AppLifecycleMethods.TERMINATE_FOR_PENDING_RESTORE -> {
                     envelope.success(null)
                     try {
@@ -29,6 +40,10 @@ internal class AppLifecycleMethodHandler(
                         null -> false
                         is Boolean -> pureBlackRaw
                         else -> throw IllegalArgumentException("pureBlack must be a boolean")
+                    }
+                    val args = call.argumentReader()
+                    if (args.hasKey("widgetColors")) {
+                        syncWidgetTheme(themeMode, args.requiredMap("widgetColors"))
                     }
                     syncAppTheme(preset, themeMode, pureBlack)
                     envelope.success(null)

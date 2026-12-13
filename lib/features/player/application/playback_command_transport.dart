@@ -87,6 +87,11 @@ extension PlaybackCommandTransport on PlaybackCommandCoordinator {
       if (!playResult.isOk) {
         final errorCode = playResult.errorCodeOrNull;
         final errorMessage = playResult.errorOrNull;
+        if (errorMessage == headphonesRequired) {
+          session.failTransportCommand(generation, error: headphonesRequired);
+          _notifyPlaybackChanged(session.id);
+          return false;
+        }
         final isRecoverableFailure =
             allowPreparationFallback && session.currentTrackPath.isNotEmpty;
         if (isRecoverableFailure) {

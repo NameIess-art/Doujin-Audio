@@ -169,7 +169,7 @@ final class _RecordingNativeRepository extends NativePlaybackRepository {
   List<NativePlaybackSnapshot> pausedSnapshots = const [];
 
   @override
-  Future<bool> handleDeviceDisconnected() async {
+  Future<bool> handleDeviceDisconnected({bool routeChanged = false}) async {
     deviceDisconnectCount++;
     return false;
   }

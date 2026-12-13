@@ -1,7 +1,6 @@
 package com.doujin.audio.player.notification
 
 import com.doujin.audio.R
-import com.doujin.audio.MainActivity
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -39,6 +38,8 @@ internal data class PausedNotificationSession(
 @OptIn(UnstableApi::class)
 internal class NativeForegroundPlaybackNotification(
     private val service: Service,
+    private val privatePlayback: () -> Boolean = { false },
+    private val subtitleFor: (String, String?) -> String? = { _, _ -> null },
     private val transportIntent: (String, String) -> Intent
 ) {
     internal companion object {
@@ -81,8 +82,8 @@ internal class NativeForegroundPlaybackNotification(
         val hasPrevious = session.hasPreviousMediaItem()
         val hasNext = session.hasNextMediaItem()
         val mediaSessionIdentity = mediaSession?.let(System::identityHashCode) ?: 0
-        return "playback:${session.sessionId}:$mediaSessionIdentity:$attachedToPlayer:$isPlaying:" +
-            "$hasPrevious:$hasNext:${session.title}:${session.subtitle.orEmpty()}:" +
+        return "playback:${privatePlayback()}:${session.sessionId}:$mediaSessionIdentity:$attachedToPlayer:$isPlaying:" +
+            "$hasPrevious:$hasNext:${session.path}:${session.title}:${subtitleFor(session.sessionId, session.path).orEmpty()}:" +
             "${session.artUri.orEmpty()}:$hasArtwork"
     }
 
@@ -92,9 +93,9 @@ internal class NativeForegroundPlaybackNotification(
         hasArtwork: Boolean
     ): String {
         val mediaSessionIdentity = mediaSession?.let(System::identityHashCode) ?: 0
-        return "paused:${paused.sessionId}:$mediaSessionIdentity:" +
+        return "paused:${privatePlayback()}:${paused.sessionId}:$mediaSessionIdentity:" +
             "${paused.hasPrevious}:${paused.hasNext}:${paused.title}:" +
-            "${paused.subtitle.orEmpty()}:${paused.artUri.orEmpty()}:$hasArtwork"
+            "${paused.path}:${subtitleFor(paused.sessionId, paused.path).orEmpty()}:${paused.artUri.orEmpty()}:$hasArtwork"
     }
 
     fun startPlayback(
@@ -143,7 +144,8 @@ internal class NativeForegroundPlaybackNotification(
         return buildNotification(
             mediaSession = mediaSession,
             title = session?.title,
-            subtitle = session?.subtitle,
+            sessionId = sessionId,
+            subtitle = session?.let { subtitleFor(it.sessionId, it.path) },
             isPlaying = isPlaying,
             ongoing = true,
             hasPrevious = session?.hasPreviousMediaItem() == true,
@@ -173,7 +175,8 @@ internal class NativeForegroundPlaybackNotification(
             val notification = buildNotification(
                 mediaSession = mediaSession,
                 title = paused.title,
-                subtitle = paused.subtitle,
+                sessionId = paused.sessionId,
+                subtitle = subtitleFor(paused.sessionId, paused.path),
                 isPlaying = false,
                 ongoing = false,
                 hasPrevious = paused.hasPrevious,
@@ -189,7 +192,10 @@ internal class NativeForegroundPlaybackNotification(
     }
 
     fun startBootstrap(mediaSession: MediaSession?) =
-        startForeground(buildNotification(mediaSession = mediaSession))
+        startForeground(buildNotification(
+            mediaSession = mediaSession,
+            subtitle = resolveString(R.string.keep_alive_playback_active, "Background playback active")
+        ))
 
     private fun startForeground(notification: Notification) = ServiceCompat.startForeground(
         service,
@@ -228,6 +234,7 @@ internal class NativeForegroundPlaybackNotification(
     // with transport actions so SystemUI, lockscreen controls, and OEM power managers
     // consistently recognize the service as active media playback during screen-off.
     internal fun buildNotification(
+        sessionId: String? = null,
         mediaSession: MediaSession? = null,
         title: String? = null,
         subtitle: String? = null,
@@ -241,16 +248,16 @@ internal class NativeForegroundPlaybackNotification(
         deleteIntent: PendingIntent? = null,
         artwork: Bitmap? = null
     ): Notification {
-        val resolvedTitle = title?.trim()?.takeIf { it.isNotEmpty() }
+        val hideMetadata = privatePlayback()
+        val resolvedTitle = title?.takeUnless { hideMetadata }?.trim()?.takeIf { it.isNotEmpty() }
             ?: resolveString(R.string.app_name, "Doujin Audio")
-        val resolvedSubtitle = subtitle?.trim()?.takeIf { it.isNotEmpty() }
-            ?: resolveString(R.string.keep_alive_playback_active, "Background playback active")
+        val resolvedSubtitle = subtitle?.takeUnless { hideMetadata }?.trim()?.takeIf { it.isNotEmpty() }
         val builder = NotificationCompat.Builder(service, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_stat_playback)
             .setContentTitle(resolvedTitle)
             .setContentText(resolvedSubtitle)
             .setCategory(NotificationCompat.CATEGORY_TRANSPORT)
-            .setContentIntent(launchPendingIntent())
+            .setContentIntent(PlaybackDetailIntent.create(service, sessionId))
             .setShowWhen(false)
             .setOngoing(ongoing)
             .setOnlyAlertOnce(true)
@@ -258,7 +265,7 @@ internal class NativeForegroundPlaybackNotification(
             .setPriority(NotificationCompat.PRIORITY_LOW)
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
             .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
-        if (artwork != null && !artwork.isRecycled) {
+        if (!hideMetadata && artwork != null && !artwork.isRecycled) {
             builder.setLargeIcon(artwork)
         }
         if (!ongoing && deleteIntent != null) {
@@ -307,15 +314,4 @@ internal class NativeForegroundPlaybackNotification(
     private fun resolveString(resId: Int, fallback: String): String =
         runCatching { service.getString(resId) }.getOrDefault(fallback)
 
-    private fun launchPendingIntent(): PendingIntent {
-        val launchIntent = Intent(service, MainActivity::class.java).apply {
-            action = Intent.ACTION_MAIN
-            addCategory(Intent.CATEGORY_LAUNCHER)
-            flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
-        }
-        return PendingIntent.getActivity(
-            service, 0, launchIntent,
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-        )
-    }
 }

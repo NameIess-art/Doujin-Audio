@@ -136,6 +136,8 @@ void main() {
         .setMockMethodCallHandler(channel, (call) async {
           expect(call.method, NativePlaybackMethod.setPlaybackBehavior);
           expect(call.arguments, <String, Object?>{
+            'headphonesOnly': true,
+            'privatePlayback': true,
             'pauseOnAudioDeviceDisconnect': true,
             'requestAudioFocus': false,
             'pauseOnTransientAudioFocusLoss': false,
@@ -145,6 +147,8 @@ void main() {
         });
 
     final result = await NativePlaybackBridge.instance.setPlaybackBehavior(
+      headphonesOnly: true,
+      privatePlayback: true,
       pauseOnAudioDeviceDisconnect: true,
       requestAudioFocus: false,
       pauseOnTransientAudioFocusLoss: false,

@@ -64,6 +64,8 @@ class SettingsState {
     this.maxCacheBytes = 300 * 1024 * 1024,
     this.asmrPlaybackCacheEnabled = true,
     this.recordPlaybackProgress = true,
+    this.privatePlayback = false,
+    this.headphonesOnly = false,
     this.allowVideoPlayback = true,
     this.hapticFeedbackEnabled = true,
     this.showLocalLibrary = true,
@@ -119,6 +121,8 @@ class SettingsState {
   final int maxCacheBytes;
   final bool asmrPlaybackCacheEnabled;
   final bool recordPlaybackProgress;
+  final bool privatePlayback;
+  final bool headphonesOnly;
   final bool allowVideoPlayback;
   final bool hapticFeedbackEnabled;
   final bool showLocalLibrary;
@@ -168,6 +172,8 @@ class SettingsState {
         other.maxCacheBytes == maxCacheBytes &&
         other.asmrPlaybackCacheEnabled == asmrPlaybackCacheEnabled &&
         other.recordPlaybackProgress == recordPlaybackProgress &&
+        other.privatePlayback == privatePlayback &&
+        other.headphonesOnly == headphonesOnly &&
         other.allowVideoPlayback == allowVideoPlayback &&
         other.hapticFeedbackEnabled == hapticFeedbackEnabled &&
         other.showLocalLibrary == showLocalLibrary &&
@@ -221,6 +227,8 @@ class SettingsState {
     maxCacheBytes,
     asmrPlaybackCacheEnabled,
     recordPlaybackProgress,
+    privatePlayback,
+    headphonesOnly,
     allowVideoPlayback,
     hapticFeedbackEnabled,
     showLocalLibrary,

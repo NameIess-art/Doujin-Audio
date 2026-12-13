@@ -165,6 +165,12 @@ void main() {
       expect(find.text('rain'), findsOneWidget);
       final cover = find.byType(AsyncLocalCoverImage);
       expect(tester.getSize(cover), const Size.square(36));
+      final idleProgress = find.byType(LinearProgressIndicator);
+      expect(tester.getRect(idleProgress), const Rect.fromLTWH(24, 54, 272, 2));
+      expect(
+        tester.widget<LinearProgressIndicator>(idleProgress).borderRadius,
+        BorderRadius.circular(999),
+      );
       expect(
         find.ancestor(of: cover, matching: find.byType(ClipOval)),
         findsOneWidget,
@@ -178,13 +184,19 @@ void main() {
       rain.setOptimisticPosition(const Duration(seconds: 11));
       await tester.pumpAndSettle();
       expect(find.text('Subtitle cue'), findsOneWidget);
-      expect(find.text('rain'), findsNothing);
+      final titleRect = tester.getRect(find.text('rain'));
+      final cueRect = tester.getRect(find.text('Subtitle cue'));
+      expect(titleRect.left, cueRect.left);
+      expect(titleRect.bottom, lessThan(cueRect.top));
+      expect(cueRect.bottom, lessThan(54));
       rain.setOptimisticPosition(const Duration(seconds: 17));
       await tester.pump(const Duration(milliseconds: 64));
       await tester.pump(const Duration(milliseconds: 250));
       expect(find.text(longCue), findsOneWidget);
+      expect(tester.getRect(find.text('rain')), titleRect);
       rain.setOptimisticPosition(const Duration(seconds: 3));
       await tester.pumpAndSettle();
+      expect(tester.getCenter(find.text('rain')).dy, closeTo(28, 0.5));
       final mouse = await tester.createGesture(
         kind: ui.PointerDeviceKind.mouse,
       );

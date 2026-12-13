@@ -8,6 +8,9 @@ String localizedPlaybackErrorText(
   bool useAsmrOneText = false,
 }) {
   final normalized = error?.toLowerCase() ?? '';
+  if (normalized.contains('headphones_required')) {
+    return i18n.tr('headphones_required');
+  }
   final isServerError =
       normalized.contains('server error') ||
       normalized.contains('bad gateway') ||

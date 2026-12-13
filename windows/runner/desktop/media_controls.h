@@ -15,6 +15,7 @@ class MediaControls {
   explicit MediaControls(HWND window);
   ~MediaControls();
   void Initialize();
+  static std::string DefaultHeadphoneId();
   void Update(const flutter::EncodableMap& payload);
   void Clear();
   std::optional<std::string> HandleMessage(UINT message, WPARAM wparam,
@@ -33,6 +34,7 @@ class MediaControls {
   HHOOK window_minmax_hook_ = nullptr;
   HBITMAP window_preview_ = nullptr;
   bool capturing_window_preview_ = false;
+  bool private_playback_ = false;
   bool initialized_ = false;
   bool hotkeys_registered_ = false;
   std::optional<flutter::EncodableMap> pending_update_;

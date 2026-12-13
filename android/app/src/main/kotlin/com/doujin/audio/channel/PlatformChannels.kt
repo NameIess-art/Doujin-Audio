@@ -28,6 +28,7 @@ internal object NativePlaybackMethods {
     const val SET_REPEAT_ONE = "setRepeatOne"
     const val UPDATE_QUEUE = "updateQueue"
     const val UPDATE_ARTWORK = "updateArtwork"
+    const val UPDATE_PLAYBACK_SUBTITLE = "updatePlaybackSubtitle"
     const val SET_AUDIO_EFFECTS = "setAudioEffects"
     const val SET_FADE_MULTIPLIER = "setFadeMultiplier"
     const val SET_STOP_AFTER_CURRENT_TRACK = "setStopAfterCurrentTrack"
@@ -44,6 +45,9 @@ internal object NetworkMethods {
 }
 
 internal object AppLifecycleMethods {
+    const val TAKE_PLAYBACK_DETAIL = "takePlaybackDetail"
+    const val PLAYBACK_DETAIL_AVAILABLE = "playbackDetailAvailable"
+    const val SYNC_WIDGET_COVER = "syncWidgetCover"
     const val TERMINATE_FOR_PENDING_RESTORE = "terminateForPendingRestore"
     const val SYNC_APP_THEME = "syncAppTheme"
     const val GET_SYSTEM_ACCENT_COLOR = "getSystemAccentColor"

@@ -88,6 +88,11 @@ internal class NativePlaybackStatePublisher(
         sessions.sessionIds.toList().forEach { publishSessionState(it) }
     }
 
+    fun publishSubtitleTarget(sessionId: String?, path: String?, hasWidgets: Boolean) {
+        val event = mapOf("eventType" to "subtitleTarget", "sessionId" to sessionId, "path" to path, "hasWidgets" to hasWidgets)
+        listeners.values.forEach { it(event) }
+    }
+
     fun publishProgress(nowElapsedRealtimeMs: Long) {
         if (closed) return
         if (Looper.myLooper() == mainHandler.looper) {

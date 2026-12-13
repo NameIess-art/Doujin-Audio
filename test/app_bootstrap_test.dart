@@ -782,6 +782,7 @@ class _FakeSystemAccentLifecycleService extends AppLifecyclePlatformService {
     required String preset,
     required String themeMode,
     bool pureBlack = false,
+    Map<String, int>? widgetColors,
     int? lightWindowBorderColor,
     int? darkWindowBorderColor,
   }) async => true;

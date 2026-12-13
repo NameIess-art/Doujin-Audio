@@ -8755,6 +8755,62 @@ void main() {
     );
   }
 
+  testWidgets('Android playback detail opens once after startup and on tap', (
+    tester,
+  ) async {
+    const channel = MethodChannel(AppLifecycleChannel.name);
+    final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    const id = 'orientation_session';
+    String? pending = id;
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      final value = call.method == AppLifecycleMethod.takePlaybackDetail ? pending : null;
+      if (value != null) pending = null;
+      return <String, Object?>{'ok': true, 'value': value};
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+    final ready = Completer<void>();
+    await _pumpAppShell(
+      tester,
+      shouldShowOnboarding: false,
+      waitForStartup: false,
+      runtimeInitializer: () => ready.future,
+      additionalOverrides: [
+        appLifecyclePlatformServiceProvider.overrideWithValue(
+          AppLifecyclePlatformService(isAndroidOverride: true),
+        ),
+      ],
+    );
+    final detail = find.byType(SessionDetailPage, skipOffstage: false);
+    await tester.pump();
+    expect(detail, findsNothing);
+    ready.complete();
+    await _pumpMainScreenAnimations(tester, startup: true);
+    expect(tester.widget<SessionDetailPage>(detail).sessionId, id);
+
+    Future<void> tap(String target) async {
+      pending = target;
+      await messenger.handlePlatformMessage(
+        channel.name,
+        const StandardMethodCodec().encodeMethodCall(
+          const MethodCall(AppLifecycleMethod.playbackDetailAvailable),
+        ),
+        (_) {},
+      );
+      await _pumpMainScreenAnimations(tester);
+    }
+
+    await tap(id);
+    expect(detail, findsOneWidget);
+    Navigator.of(tester.element(detail)).pop();
+    await _pumpMainScreenAnimations(tester);
+    await tap('expired');
+    expect(detail, findsNothing);
+    await tap(id);
+    expect(tester.widget<SessionDetailPage>(detail).sessionId, id);
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump(const Duration(milliseconds: 200));
+  }, variant: kAndroidPlatform);
+
   for (final platform in [TargetPlatform.android, TargetPlatform.windows]) {
     for (final scenario in ['success', 'rollback', 'superseded failure']) {
       testWidgets(
@@ -8769,6 +8825,11 @@ void main() {
             if (call.method == AppLifecycleMethod.syncAppTheme) {
               final arguments = Map<Object?, Object?>.of(call.arguments as Map);
               expect(arguments.remove('pureBlack'), isFalse);
+              if (platform == TargetPlatform.android) {
+                final colors = arguments.remove('widgetColors') as Map;
+                expect(colors['lightPrimary'], isA<int>());
+                expect(colors['darkPrimary'], isA<int>());
+              }
               if (platform == TargetPlatform.windows) {
                 expect(arguments.remove('lightWindowBorderColor'), isA<int>());
                 expect(arguments.remove('darkWindowBorderColor'), isA<int>());
@@ -9035,6 +9096,8 @@ final class _StartupMaintenanceCountingRepository
 final class _AppShellNativePlaybackRepository extends NativePlaybackRepository {
   @override
   Future<NativeResult<void>> setPlaybackBehavior({
+    required bool headphonesOnly,
+    required bool privatePlayback,
     required bool pauseOnAudioDeviceDisconnect,
     required bool requestAudioFocus,
     required bool pauseOnTransientAudioFocusLoss,

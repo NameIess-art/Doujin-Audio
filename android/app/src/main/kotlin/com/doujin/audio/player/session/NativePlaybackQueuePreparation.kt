@@ -163,7 +163,6 @@ internal class NativePlaybackQueue private constructor(
 private fun buildQueueMediaItem(descriptor: NativeMediaItemDescriptor): MediaItem {
     val metadata = MediaMetadata.Builder()
         .setTitle(descriptor.title)
-        .setArtist(descriptor.subtitle)
     descriptor.artUri?.takeIf(String::isNotBlank)?.let {
         metadata.setArtworkUri(android.net.Uri.parse(it))
     }

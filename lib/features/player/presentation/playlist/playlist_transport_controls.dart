@@ -162,12 +162,14 @@ class PrimaryPlaybackControls extends ConsumerStatefulWidget {
     required this.playback,
     this.isLandscape = false,
     this.compactLandscape = false,
+    this.dock = false,
   });
 
   final PlaybackSessionSnapshot session;
   final PlaybackFacade playback;
   final bool isLandscape;
   final bool compactLandscape;
+  final bool dock;
 
   @override
   ConsumerState<PrimaryPlaybackControls> createState() =>
@@ -347,7 +349,12 @@ class _PrimaryPlaybackControlsState
           final double sideButtonSize;
           final double playIconSize;
           final double playButtonSize;
-          if (isLandscape) {
+          if (widget.dock) {
+            skipIconSize = 20;
+            sideButtonSize = 32;
+            playButtonSize = 36;
+            playIconSize = 32;
+          } else if (isLandscape) {
             final ultraTight = constraints.maxWidth < 216;
             final tight = compactLandscape || constraints.maxWidth < 290;
             skipIconSize = ultraTight
@@ -400,17 +407,18 @@ class _PrimaryPlaybackControlsState
                   playback.seekSessionToPrev(session.id);
                 },
               ),
-              PrimaryTransportButton(
-                tooltip: i18n.tr('rewind_5s'),
-                constraints: sideBox,
-                enabled: enabled,
-                icon: Icons.replay_5_rounded,
-                iconSize: skipIconSize * 0.85,
-                nudgeX: -4,
-                onPressed: () => _seekOnce(_rewindOffset),
-                onHold: () => _startSeekRepeat(_rewindOffset),
-                onHoldEnd: () => _finishSeekRepeat(_rewindOffset),
-              ),
+              if (!widget.dock)
+                PrimaryTransportButton(
+                  tooltip: i18n.tr('rewind_5s'),
+                  constraints: sideBox,
+                  enabled: enabled,
+                  icon: Icons.replay_5_rounded,
+                  iconSize: skipIconSize * 0.85,
+                  nudgeX: -4,
+                  onPressed: () => _seekOnce(_rewindOffset),
+                  onHold: () => _startSeekRepeat(_rewindOffset),
+                  onHoldEnd: () => _finishSeekRepeat(_rewindOffset),
+                ),
               Container(
                 decoration: sessionDetailPlayButtonDecoration(
                   context,
@@ -474,17 +482,18 @@ class _PrimaryPlaybackControlsState
                   ),
                 ),
               ),
-              PrimaryTransportButton(
-                tooltip: i18n.tr('forward_5s'),
-                constraints: sideBox,
-                enabled: enabled,
-                icon: Icons.forward_5_rounded,
-                iconSize: skipIconSize * 0.85,
-                nudgeX: 4,
-                onPressed: () => _seekOnce(_forwardOffset),
-                onHold: () => _startSeekRepeat(_forwardOffset),
-                onHoldEnd: () => _finishSeekRepeat(_forwardOffset),
-              ),
+              if (!widget.dock)
+                PrimaryTransportButton(
+                  tooltip: i18n.tr('forward_5s'),
+                  constraints: sideBox,
+                  enabled: enabled,
+                  icon: Icons.forward_5_rounded,
+                  iconSize: skipIconSize * 0.85,
+                  nudgeX: 4,
+                  onPressed: () => _seekOnce(_forwardOffset),
+                  onHold: () => _startSeekRepeat(_forwardOffset),
+                  onHoldEnd: () => _finishSeekRepeat(_forwardOffset),
+                ),
               PrimaryTransportButton(
                 tooltip: i18n.tr('next_track'),
                 constraints: sideBox,

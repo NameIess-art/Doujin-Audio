@@ -65,6 +65,7 @@ final class NotificationFacade {
   late NotificationPlaybackCommands _playbackCommands;
   late PlaybackSubtitleService _subtitleService;
   late CoverArtworkCacheService _coverArtworkCacheService;
+  bool Function() _privatePlayback = _alwaysFalse;
   bool Function() _notificationsEnabledResolver = _alwaysFalse;
   bool _synchronizationAttached = false;
   bool _runtimeNotificationSyncPending = false;
@@ -221,11 +222,13 @@ final class NotificationFacade {
     required NotificationTrackResolver trackByPath,
     required CoverArtworkCacheService coverArtworkCacheService,
     required bool Function() notificationsEnabled,
+    bool Function() privatePlayback = _alwaysFalse,
   }) {
     _playbackCommands = playbackCommands;
     _subtitleService = subtitles;
     _trackByPath = trackByPath;
     _coverArtworkCacheService = coverArtworkCacheService;
+    _privatePlayback = privatePlayback;
     _notificationsEnabledResolver = notificationsEnabled;
     _synchronizationAttached = true;
   }
@@ -246,6 +249,7 @@ final class NotificationFacade {
     _syncKeepAlive = _noop;
     _notifyNotificationChanged = _noop;
     _trackByPath = _noTrack;
+    _privatePlayback = _alwaysFalse;
     _notificationsEnabledResolver = _alwaysFalse;
     _synchronizationAttached = false;
   }

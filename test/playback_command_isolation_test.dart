@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:doujin_audio/core/errors/native_result.dart';
 import 'package:doujin_audio/core/media/music_track.dart';
 import 'package:doujin_audio/core/media/playback_media_reference.dart';
+import 'package:doujin_audio/core/media/subtitle_parser.dart';
 import 'package:doujin_audio/core/network/remote_source_headers.dart';
 import 'package:doujin_audio/features/asmr/application/asmr_playback_cache_service.dart';
 import 'package:doujin_audio/features/player/application/audio_state_services.dart'
@@ -38,6 +39,7 @@ void main() {
   late TimerService timerService;
   late NotificationFacade notifications;
   late PlaybackSubtitleService subtitles;
+  SubtitleTrack? subtitleTrack;
 
   setUp(() {
     SharedPreferences.setMockInitialValues(const {});
@@ -52,9 +54,10 @@ void main() {
     notifications = NotificationFacade.create(
       service: PlaybackNotificationService(),
     );
+    subtitleTrack = null;
     subtitles = PlaybackSubtitleService(
       trackResolver: catalog.trackByPath,
-      subtitleLoader: (_, _) async => null,
+      subtitleLoader: (_, _) async => subtitleTrack,
     );
     commands = PlaybackCommandCoordinator(
       library: catalog,
@@ -75,6 +78,7 @@ void main() {
 
   tearDown(() async {
     await commands.dispose();
+    await native.targets.close();
     await playback.dispose();
     await timer.dispose();
     await notifications.dispose();
@@ -150,6 +154,31 @@ void main() {
     playback.registerSession(session);
     return session;
   }
+
+  test('Android media controls send only the current timed cue and clears gaps', () async {
+    final session = register('widget', playing: true);
+    final path = session.currentTrackPath;
+    subtitleTrack = SubtitleTrack(
+      sourcePath: 'test.srt',
+      cues: const [
+        SubtitleCue(start: Duration.zero, end: Duration(seconds: 2), text: 'Rain'),
+        SubtitleCue(start: Duration(seconds: 3), end: Duration(seconds: 5), text: 'Wind'),
+      ],
+    );
+    await subtitles.load(path);
+    native.targets.add((sessionId: session.id, path: path));
+    await Future<void>.delayed(Duration.zero);
+    for (final second in [1, 2, 3, 4]) {
+      session.setOptimisticPosition(Duration(seconds: second));
+      commands.handleSessionPositionChanged(session, session.position);
+    }
+    expect(native.playbackCues, ['Rain', null, 'Wind']);
+    native.targets.add(null);
+    await Future<void>.delayed(Duration.zero);
+    session.setOptimisticPosition(Duration.zero);
+    commands.handleSessionPositionChanged(session, session.position);
+    expect(native.playbackCues, hasLength(3));
+  });
 
   test(
     'chapter queue preparation keeps identity separate from transport',
@@ -1288,6 +1317,15 @@ class _Catalog implements PlaybackLibraryCatalog {
 }
 
 class _Native extends NativePlaybackRepository {
+  final targets = StreamController<PlaybackSubtitleTarget?>.broadcast();
+  final playbackCues = <String?>[];
+  @override
+  Stream<PlaybackSubtitleTarget?> get subtitleTargets => targets.stream;
+  @override
+  Future<void> updatePlaybackSubtitle(PlaybackSubtitleTarget target, String? text) async {
+    playbackCues.add(text);
+  }
+
   bool? handlesQueueCompletionValue;
   int lastPauseCommandId = 0;
   final trackStops = <String, bool>{};

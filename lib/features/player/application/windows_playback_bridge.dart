@@ -17,6 +17,7 @@ import '../../../core/immutable_collections.dart';
 import '../../../core/media/media_file_support.dart';
 import '../../../core/media/playback_media_reference.dart';
 import '../../../core/network/app_network.dart';
+import '../../../core/platform/windows_desktop_service.dart';
 import '../domain/audio_effects.dart';
 import '../domain/playback_usage.dart';
 import 'playback_usage_ledger.dart';
@@ -32,6 +33,7 @@ class WindowsPlaybackBridge
 
   WindowsPlaybackBridge({
     Player Function()? createPlayer,
+    Future<String?> Function()? headphoneOutput,
     bool persistUsage = false,
     Future<String> Function(Player)? readNativePlaylist,
     Duration Function()? monotonicElapsed,
@@ -39,6 +41,7 @@ class WindowsPlaybackBridge
         const VideoControllerConfiguration(),
     Duration idleReleaseDelay = defaultIdleReleaseDelay,
   }) : _persistUsage = persistUsage,
+       _headphoneOutput = headphoneOutput ?? WindowsDesktopService.instance.headphoneOutput,
        _createPlayer = createPlayer ?? _defaultPlayer,
        _readNativePlaylist = readNativePlaylist,
        _monotonicElapsed = monotonicElapsed,
@@ -200,6 +203,8 @@ class WindowsPlaybackBridge
   String? _focusedSessionId;
   bool _listening = false;
   bool _pauseOnDisconnect = true;
+  bool _headphonesOnly = false;
+  final Future<String?> Function() _headphoneOutput;
   bool _disposed = false;
 
   @override
@@ -517,6 +522,9 @@ class WindowsPlaybackBridge
           _emit(session);
           return session.snapshot(includeRetainedUris: false);
         } catch (error) {
+          if (error is _WindowsBridgeFailure && error.message == headphonesRequired) {
+            _emit(session);
+          }
           if (markPlaybackError &&
               _isCurrent(session) &&
               error is! ArgumentError &&
@@ -666,7 +674,7 @@ class WindowsPlaybackBridge
       _validateQueue(items);
       final session = _sessions.putIfAbsent(
         sessionId,
-        () => _WindowsPlaybackSession(sessionId, _readNativePlaylist),
+        () => _WindowsPlaybackSession(sessionId, _readNativePlaylist, _startPlayer),
       );
       final generation = ++session.generation;
       session.wantsPlay = autoPlay;
@@ -814,6 +822,56 @@ class WindowsPlaybackBridge
     return true;
   }
 
+  Future<void> _selectOutput(_WindowsPlaybackSession session, Player player) async {
+    final generation = session.generation;
+    final restricted = _headphonesOnly;
+    if (!restricted && session.pinnedOutput == null) return;
+    final output = restricted ? await _headphoneOutput() : null;
+    if (!_isCurrent(session) || session.generation != generation ||
+        !identical(session.player, player) || restricted != _headphonesOnly) {
+      throw ArgumentError('Playback output selection was superseded');
+    }
+    if (restricted && output == null) {
+      await _blockOutput(session, player);
+    }
+    if (session.pinnedOutput == output) return;
+    final platform = player.platform;
+    if (platform is NativePlayer) {
+      final device = output ?? 'auto';
+      await platform.setProperty('audio-device', device);
+      if (await platform.getProperty('audio-device') != device) {
+        await _blockOutput(session, player);
+      }
+    }
+    session.pinnedOutput = output;
+  }
+
+  Future<Never> _blockOutput(_WindowsPlaybackSession session, Player player) async {
+    session.wantsPlay = false;
+    session.cancelRetry();
+    session.error = headphonesRequired;
+    try {
+      await player.pause();
+    } catch (_) {
+      await session.releasePlayer();
+      rethrow;
+    }
+    _scheduleIdleRelease(session);
+    throw const _WindowsBridgeFailure(NativeErrorCode.playerError, headphonesRequired);
+  }
+
+  Future<void> _startPlayer(_WindowsPlaybackSession session, Player player) async {
+    final generation = session.generation;
+    if (_headphonesOnly || session.pinnedOutput != null) {
+      await _selectOutput(session, player);
+    }
+    if (_isCurrent(session) && generation == session.generation &&
+        session.wantsPlay && identical(session.player, player) &&
+        (!_headphonesOnly || session.pinnedOutput != null)) {
+      await player.play();
+    }
+  }
+
   Future<void> _seekExistingTrack(
     _WindowsPlaybackSession session,
     Player player,
@@ -858,7 +916,7 @@ class WindowsPlaybackBridge
       throw ArgumentError('Playback preparation was superseded');
     }
     if (session.wantsPlay && !player.state.playing) {
-      await player.play();
+      await _startPlayer(session, player);
       if (!_isCurrent(session) || generation != session.generation) {
         throw ArgumentError('Playback preparation was superseded');
       }
@@ -887,7 +945,9 @@ class WindowsPlaybackBridge
           (entryId) => session.nativeQueueIndices[entryId] == session.index,
         );
       }
-      if (physicalIndex < 0 ||
+      // media_kit jump() starts playback even when the source was paused.
+      if ((_headphonesOnly && !session.wantsPlay) ||
+          physicalIndex < 0 ||
           (player.platform is! NativePlayer &&
               physicalIndex >= player.state.playlist.medias.length)) {
         fallbackToOpen = true;
@@ -905,12 +965,20 @@ class WindowsPlaybackBridge
         if (!_isCurrent(session) || generation != session.generation) {
           throw ArgumentError('Playback preparation was superseded');
         }
+        if (_headphonesOnly || session.pinnedOutput != null) {
+          await _selectOutput(session, player);
+          if (!_isCurrent(session) ||
+              generation != session.generation ||
+              !session.wantsPlay) {
+            return;
+          }
+        }
         await player.jump(physicalIndex);
         if (!_isCurrent(session) || generation != session.generation) {
           throw ArgumentError('Playback preparation was superseded');
         }
         if (session.wantsPlay && !player.state.playing) {
-          await player.play();
+          await _startPlayer(session, player);
           if (!_isCurrent(session) || generation != session.generation) {
             throw ArgumentError('Playback preparation was superseded');
           }
@@ -1005,7 +1073,7 @@ class WindowsPlaybackBridge
           generation == session.generation &&
           session.wantsPlay &&
           session.pendingStart == null) {
-        await player.play();
+        await _startPlayer(session, player);
       }
       if (!_isCurrent(session) || generation != session.generation) {
         throw ArgumentError('Playback preparation was superseded');
@@ -1493,7 +1561,7 @@ class WindowsPlaybackBridge
         session.retryStartedAt = null;
         await _open(session);
       } else if (session.pendingStart == null) {
-        await session.player!.play();
+        await _startPlayer(session, session.player!);
         await _loadVideoIfIdle(session);
       }
     });
@@ -1813,19 +1881,51 @@ class WindowsPlaybackBridge
   );
   @override
   Future<NativeResult<void>> setPlaybackBehavior({
+    required bool headphonesOnly,
+    required bool privatePlayback,
     required bool pauseOnAudioDeviceDisconnect,
     required bool requestAudioFocus,
     required bool pauseOnTransientAudioFocusLoss,
     required bool resumeAfterTransientAudioFocusGain,
   }) async {
     _pauseOnDisconnect = pauseOnAudioDeviceDisconnect;
+    if (_headphonesOnly == headphonesOnly) return const NativeSuccess();
+    _headphonesOnly = headphonesOnly;
+    final updates = await Future.wait([
+      for (final session in _sessions.values.toList())
+        if (session.wantsPlay || session.player?.state.playing == true)
+          _change(session.id, (current) async {
+            final player = current.player;
+            if (player == null) return;
+            if (headphonesOnly && player.state.playing) {
+              try {
+                await player.pause();
+              } catch (_) {
+                current.wantsPlay = false;
+                await current.releasePlayer();
+                rethrow;
+              }
+            }
+            if (headphonesOnly && current.wantsPlay && current.pendingStart == null) {
+              await _startPlayer(current, player);
+            } else {
+              await _selectOutput(current, player);
+            }
+          }),
+    ]);
+    for (final update in updates) {
+      if (update.isFailure && update.errorOrNull != headphonesRequired) {
+        return NativeFailure(update.errorOrNull!);
+      }
+    }
     return const NativeSuccess();
   }
 
   /// Called by the Windows endpoint notification, sharing the saved preference.
   @override
-  Future<bool> handleDeviceDisconnected() async {
-    return _pauseOnDisconnect && (await pauseAll()).isOk;
+  Future<bool> handleDeviceDisconnected({bool routeChanged = false}) async {
+    if (!_headphonesOnly && (routeChanged || !_pauseOnDisconnect)) return false;
+    return (await pauseAll()).isOk;
   }
 
   @override

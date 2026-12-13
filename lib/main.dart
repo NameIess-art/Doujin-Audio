@@ -87,6 +87,11 @@ Future<void> main() async {
               preset: themeProvider.effectiveStartupPreset.name,
               themeMode: themeProvider.themeMode.name,
               pureBlack: themeProvider.pureBlackTheme,
+              widgetColors: Platform.isAndroid
+                  ? themeProvider.playbackWidgetColors(
+                      highContrast: binding.platformDispatcher.accessibilityFeatures.highContrast,
+                    )
+                  : null,
             ),
           );
         }

@@ -73,7 +73,7 @@ extension PlaybackNativeStateCoordinator on PlaybackFacade {
     return retryTargets.isEmpty;
   }
 
-  Future<void> _reconcileAudioDeviceDisconnection() async {
+  Future<void> _reconcileAudioDeviceDisconnection(bool routeChanged) async {
     final sequence = ++_pauseSequence;
     final generations = {
       for (final session in _service.sessions.values)
@@ -84,7 +84,10 @@ extension PlaybackNativeStateCoordinator on PlaybackFacade {
             session.playbackCommandGeneration,
           ),
     };
-    if (!await nativeRepository.handleDeviceDisconnected()) return;
+    final paused = await nativeRepository.handleDeviceDisconnected(
+      routeChanged: routeChanged,
+    );
+    if (!paused) return;
     if (generations.isEmpty || sequence <= _recordedPauseSequence) return;
     final result = await nativeRepository.snapshot();
     final snapshots = result.valueOrNull?.sessions;

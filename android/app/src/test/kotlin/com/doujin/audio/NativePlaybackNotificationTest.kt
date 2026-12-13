@@ -2,12 +2,17 @@ package com.doujin.audio
 
 import android.app.Notification
 import android.app.NotificationManager
+import android.appwidget.AppWidgetManager
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
+import android.media.AudioDeviceInfo
 import android.media.AudioManager
 import android.net.Uri
 import android.os.Looper
+import android.view.View
+import android.widget.FrameLayout
+import com.doujin.audio.player.widget.StandardPlaybackWidget
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.Player
@@ -20,10 +25,12 @@ import com.doujin.audio.player.common.parsePlaybackCommand
 import com.doujin.audio.player.notification.NativeForegroundPlaybackNotification
 import com.doujin.audio.player.notification.NativeNotificationArtworkLoader
 import com.doujin.audio.player.notification.PausedNotificationSession
+import com.doujin.audio.player.notification.PlaybackDetailIntent
 import com.doujin.audio.player.notification.computeNotificationArtworkSampleSize
 import com.doujin.audio.player.notification.readBoundedBytes
 import com.doujin.audio.player.notification.scaleDownBitmapIfNeeded
 import com.doujin.audio.player.recovery.NativePlaybackWakeLockController
+import com.doujin.audio.player.recovery.isHeadphoneRoute
 import com.doujin.audio.player.service.NativePlaybackForegroundCoordinator
 import com.doujin.audio.player.service.NativePlaybackService
 import com.doujin.audio.player.service.nativePlaybackTransportAction
@@ -341,10 +348,12 @@ class NativePlaybackNotificationTest {
             .build()
         delegate.setMediaItem(item)
         var overrideUri: String? = null
+        var privatePlayback = false
         var hasOverride = false
         val wrapped = MediaSessionPlayer(
             delegate = delegate,
             onSetPlayWhenReady = {},
+            privatePlayback = { privatePlayback },
             hasArtworkOverride = { it == "/audio/a.mp3" && hasOverride },
             artworkOverrideFor = { overrideUri }
         )
@@ -364,9 +373,65 @@ class NativePlaybackNotificationTest {
             assertEquals("file:///cache/cover.webp", wrapped.mediaMetadata.artworkUri?.toString())
             assertEquals("file:///cache/cover.webp", wrapped.currentMediaItem?.mediaMetadata?.artworkUri?.toString())
             assertEquals(listOf("file:///cache/cover.webp"), receivedArtUris)
+            privatePlayback = true
+            wrapped.notifyMediaMetadataChanged(privacyChanged = true)
+            assertNull(receivedArtUris.last())
+            assertEquals("Doujin Audio", wrapped.mediaMetadata.title)
+            assertNull(wrapped.currentMediaItem?.mediaMetadata?.artworkUri)
+            assertEquals("track-0", wrapped.currentTimeline.getWindow(0, androidx.media3.common.Timeline.Window()).mediaItem.mediaId)
+            privatePlayback = false
+            wrapped.notifyMediaMetadataChanged(privacyChanged = true)
+            assertEquals("file:///cache/cover.webp", receivedArtUris.last())
         } finally {
             wrapped.removeListener(listener)
             delegate.release()
+        }
+    }
+
+    @Test
+    fun `only known personal routes without a parallel speaker are accepted`() {
+        assertTrue(isHeadphoneRoute(listOf(AudioDeviceInfo.TYPE_WIRED_HEADSET)))
+        assertTrue(isHeadphoneRoute(listOf(AudioDeviceInfo.TYPE_USB_HEADSET)))
+        assertTrue(isHeadphoneRoute(listOf(AudioDeviceInfo.TYPE_BLUETOOTH_A2DP)))
+        assertTrue(isHeadphoneRoute(listOf(AudioDeviceInfo.TYPE_BLE_HEADSET)))
+        assertFalse(isHeadphoneRoute(emptyList()))
+        assertFalse(isHeadphoneRoute(listOf(AudioDeviceInfo.TYPE_UNKNOWN)))
+        assertFalse(isHeadphoneRoute(listOf(AudioDeviceInfo.TYPE_BLE_SPEAKER)))
+        assertFalse(isHeadphoneRoute(listOf(AudioDeviceInfo.TYPE_WIRED_HEADPHONES, AudioDeviceInfo.TYPE_BUILTIN_SPEAKER)))
+    }
+
+    @Test
+    fun `without a headphone route autoplay play and timer resume are rejected but staging is allowed`() {
+        val service = Robolectric.buildService(NativePlaybackService::class.java).create().get()
+        val original = NativePlaybackStateStore.loadPlaybackBehavior(context)
+        val wav = writeSilentWav(File(context.cacheDir, "headphones.wav"))
+        val args = NativePrepareSessionArguments(
+            sessionId = "headphones", uri = wav.toURI().toString(), path = wav.absolutePath,
+            title = "Track", subtitle = null, artUri = null, startPositionMs = 0L,
+            autoPlay = true, volume = 1f, speed = 1f, audioEffects = NativeAudioEffects(),
+            repeatOne = false, queue = listOf(
+                NativeMediaItemDescriptor(wav.absolutePath, wav.toURI().toString(), "Track", null, null)
+            ), queueStartIndex = 0, repeatAll = false,
+            shuffle = false, candidateUris = emptyList(), deferPlayerCreation = false
+        )
+        try {
+            service.setPlaybackBehavior(false, false, false, false, true, headphonesOnly = true)
+            assertTrue(NativePlaybackStateStore.loadPlaybackBehavior(context).headphonesOnly)
+            assertEquals("headphones_required", service.prepareSession(args)["error"])
+            assertEquals(true, service.prepareSession(args.copy(autoPlay = false, deferPlayerCreation = true))["ok"])
+            assertEquals("headphones_required", service.play(args.sessionId)["error"])
+            assertTrue(service.resumeSessionsForTimer(listOf(args.sessionId)).resumedSessionIds.isEmpty())
+            service.setPlaybackBehavior(false, false, false, false, true, headphonesOnly = false)
+            assertEquals(true, service.play(args.sessionId)["ok"])
+            val sessions = ReflectionHelpers.callInstanceMethod<NativePlaybackSessionManager>(service, "getSessionManager")
+            val player = checkNotNull(sessions.get(args.sessionId)?.playerOrNull())
+            assertTrue(player.playWhenReady)
+            service.setPlaybackBehavior(false, false, false, false, true, headphonesOnly = true)
+            assertFalse(player.playWhenReady)
+        } finally {
+            service.onDestroy()
+            NativePlaybackStateStore.savePlaybackBehavior(context, original)
+            wav.delete()
         }
     }
 
@@ -418,6 +483,33 @@ class NativePlaybackNotificationTest {
 
             // Live artwork update reaches the active session without recreating ExoPlayer.
             val activePlayer = checkNotNull(sessions.get(sessionId)?.playerOrNull())
+            assertEquals("Track 1", service.widgetState?.title)
+            assertEquals(true, service.widgetState?.playing)
+            assertNull(service.widgetState?.subtitle)
+            fun assertDisplayedCue(expected: String?) {
+                val posted = notificationManager.getNotification(NativeForegroundPlaybackNotification.NOTIFICATION_ID)
+                assertEquals(expected, posted.extras.getCharSequence(Notification.EXTRA_TEXT)?.toString())
+                val metadata = checkNotNull(mediaHost.current()).player.mediaMetadata
+                assertEquals(expected, metadata.artist?.toString())
+                assertEquals(expected, metadata.subtitle?.toString())
+            }
+            assertDisplayedCue(null)
+            val events = mutableListOf<Map<String, Any?>>()
+            service.addStateListener("notification-test", events::add)
+            val target = events.last { it["eventType"] == "subtitleTarget" }
+            assertEquals(sessionId, target["sessionId"])
+            assertEquals(track1.path, target["path"])
+            service.removeStateListener("notification-test")
+            service.updatePlaybackSubtitle(sessionId, track1.path, "Opening")
+            assertDisplayedCue("Opening")
+            service.updatePlaybackSubtitle(sessionId, track1.path, null)
+            assertDisplayedCue(null)
+            val widgets = shadowOf(AppWidgetManager.getInstance(context))
+            widgets.createWidget(StandardPlaybackWidget::class.java, R.layout.widget_standard)
+            service.updatePlaybackSubtitle(sessionId, track1.path, "First cue")
+            assertDisplayedCue("First cue")
+            assertEquals("Work 1", sessions.get(sessionId)?.subtitle)
+            assertEquals("First cue", service.widgetState?.subtitle)
             assertEquals(true, service.updateArtwork(sessionId, track1.path, "file:///cover1.png")["ok"])
             assertEquals("file:///cover1.png", sessions.get(sessionId)?.artUri)
             assertSame(activePlayer, sessions.get(sessionId)?.playerOrNull())
@@ -425,6 +517,8 @@ class NativePlaybackNotificationTest {
             // Pausing demotes foreground, releases wake locks, retires ExoPlayer, and keeps a
             // dismissible paused notification backed by PausedMediaSessionPlayer.
             val activeNotification = notificationManager.getNotification(NativeForegroundPlaybackNotification.NOTIFICATION_ID)
+            assertEquals(sessionId, PlaybackDetailIntent.read(shadowOf(activeNotification.contentIntent).savedIntent))
+            assertEquals(sessionId, PlaybackDetailIntent.read(shadowOf(checkNotNull(mediaHost.current()?.sessionActivity)).savedIntent))
             val pauseAction = activeNotification.actions.single { it.getIcon().resId == R.drawable.ic_notification_pause }
             service.onStartCommand(shadowOf(pauseAction.actionIntent).savedIntent, 0, 1)
             shadowOf(Looper.getMainLooper()).idle()
@@ -433,11 +527,34 @@ class NativePlaybackNotificationTest {
             assertFalse(wakeLocks.isCpuWakeHeld)
             assertFalse(wakeLocks.isWifiWakeHeld)
             assertTrue(mediaHost.isAttachedToPausedSession(sessionId))
+            assertEquals(false, service.widgetState?.playing)
+            assertEquals("First cue", service.widgetState?.subtitle)
             assertFalse(shadowOf(service).isStoppedBySelf)
+            assertDisplayedCue("First cue")
+            service.updatePlaybackSubtitle(sessionId, track1.path, "Paused cue")
+            assertDisplayedCue("Paused cue")
             val posted = notificationManager.getNotification(NativeForegroundPlaybackNotification.NOTIFICATION_ID)
             assertNotNull(posted)
             assertTrue((posted.flags and Notification.FLAG_ONGOING_EVENT) == 0)
             assertNotNull(posted.deleteIntent)
+            assertEquals(sessionId, PlaybackDetailIntent.read(shadowOf(posted.contentIntent).savedIntent))
+
+            service.setPlaybackBehavior(true, true, true, false, true, headphonesOnly = false)
+            shadowOf(Looper.getMainLooper()).idle()
+            val hidden = notificationManager.getNotification(NativeForegroundPlaybackNotification.NOTIFICATION_ID)
+            assertEquals("Doujin Audio", hidden.extras.getCharSequence(Notification.EXTRA_TITLE))
+            assertEquals("Doujin Audio", mediaHost.current()?.player?.mediaMetadata?.title)
+            assertNull(mediaHost.current()?.player?.mediaMetadata?.artworkUri)
+            val privateWidget = checkNotNull(service.widgetState)
+            service.updatePlaybackSubtitle(sessionId, track1.path, "Hidden cue")
+            assertDisplayedCue(null)
+            assertNull(service.widgetState?.subtitle)
+            assertNull(privateWidget.title)
+            assertNull(privateWidget.subtitle)
+            assertNull(privateWidget.artwork)
+            service.setPlaybackBehavior(false, true, true, false, true, headphonesOnly = false)
+            shadowOf(Looper.getMainLooper()).idle()
+            assertEquals("Track 1", mediaHost.current()?.player?.mediaMetadata?.title)
 
             // Artwork update while paused updates PausedMediaSessionPlayer too.
             assertEquals(true, service.updateArtwork(sessionId, track1.path, "file:///cover1_hd.png")["ok"])
@@ -455,8 +572,56 @@ class NativePlaybackNotificationTest {
             val next = posted.actions.single { it.getIcon().resId == R.drawable.ic_notification_next }
             service.onStartCommand(shadowOf(next.actionIntent).savedIntent, 0, 2)
             assertEquals("Track 2", mediaHost.current()?.player?.mediaMetadata?.title?.toString())
+            assertEquals("Track 2", service.widgetState?.title)
             assertFalse(foreground.isStarted)
             assertTrue(NativePlaybackStateStore.awaitPendingPersistence())
+
+            val widget = StandardPlaybackWidget()
+            val pausedView = widget.render(context, service.widgetState, 130).apply(context, FrameLayout(context))
+            fun clickWidget(view: View, id: Int) {
+                assertTrue(view.findViewById<View>(id).performClick())
+                val sent = shadowOf(RuntimeEnvironment.getApplication()).broadcastIntents.last {
+                    it.component?.className == StandardPlaybackWidget::class.java.name
+                }
+                widget.onReceive(context, sent)
+            }
+            clickWidget(pausedView, R.id.widget_previous)
+            assertEquals("Track 1", service.widgetState?.title)
+            clickWidget(pausedView, R.id.widget_next)
+            assertEquals("Track 2", service.widgetState?.title)
+            val stale = widget.render(context, service.widgetState?.copy(sessionId = "obsolete"), 130)
+                .apply(context, FrameLayout(context))
+            clickWidget(stale, R.id.widget_previous)
+            assertEquals("Track 2", service.widgetState?.title)
+
+            shadowOf(audioManager).setNextFocusRequestResponse(AudioManager.AUDIOFOCUS_REQUEST_GRANTED)
+            clickWidget(pausedView, R.id.widget_toggle)
+            assertTrue(foreground.isStarted)
+            assertEquals(true, service.widgetState?.playing)
+            val playingView = widget.render(context, service.widgetState, 130).apply(context, FrameLayout(context))
+            checkNotNull(sessions.get(sessionId)).isTemporary = true
+            service.updatePlaybackSubtitle(sessionId, track2.path, "Second\ncue")
+            val colors = listOf("light", "dark").flatMap { prefix ->
+                listOf("Surface", "Primary", "OnPrimary", "Title", "Subtitle").map { prefix + it }
+            }.associateWith { 0xff123456.toInt() }
+            service.updateWidgetCover(sessionId, track2.path, colors)
+            service.updateWidgetCover(sessionId, track1.path, null)
+            assertEquals(colors, service.widgetState?.coverColors)
+            service.updatePlaybackSubtitle(sessionId, track1.path, "Late cue")
+            assertDisplayedCue("Second cue")
+            clickWidget(playingView, R.id.widget_toggle)
+            shadowOf(Looper.getMainLooper()).idle()
+            assertEquals(false, service.widgetState?.playing)
+            assertEquals("Track 2", service.widgetState?.title)
+            assertEquals("Second cue", service.widgetState?.subtitle)
+            assertEquals(colors, service.widgetState?.coverColors)
+            clickWidget(pausedView, R.id.widget_toggle)
+            assertEquals(true, service.widgetState?.playing)
+            assertEquals("Track 2", service.widgetState?.title)
+            checkNotNull(sessions.get(sessionId)).isTemporary = false
+            clickWidget(playingView, R.id.widget_toggle)
+            shadowOf(Looper.getMainLooper()).idle()
+            assertTrue(mediaHost.isAttachedToPausedSession(sessionId))
 
             // SystemUI uses MediaSession. Foreground promotion must complete in the play callback.
             shadowOf(audioManager).setNextFocusRequestResponse(AudioManager.AUDIOFOCUS_REQUEST_GRANTED)
@@ -479,6 +644,7 @@ class NativePlaybackNotificationTest {
 
             assertNull(mediaHost.current())
             assertNull(notificationManager.getNotification(NativeForegroundPlaybackNotification.NOTIFICATION_ID))
+            assertNull(service.widgetState)
             assertTrue(shadowOf(service).isStoppedBySelf)
         } finally {
             service.onDestroy()

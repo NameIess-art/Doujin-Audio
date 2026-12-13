@@ -391,10 +391,20 @@ AppRuntimeGraph createAppRuntimeGraph({
       trackByPath: (path) =>
           audioPaths.trackByPath(path, includeLibraryFallback: false),
       coverArtworkCacheService: library.coverArtworkCacheService,
+      privatePlayback: () => settings.slice.state.privatePlayback,
       notificationsEnabled: () =>
           defaultTargetPlatform == TargetPlatform.windows,
     );
-    return CallbackRuntimeBinding(notifications.detachRuntime);
+    var privatePlayback = settings.slice.state.privatePlayback;
+    final privacySubscription = settings.slice.stream.listen((state) {
+      if (privatePlayback == state.privatePlayback) return;
+      privatePlayback = state.privatePlayback;
+      notifications.refreshPlaybackPrivacy();
+    });
+    return CallbackRuntimeBinding(() async {
+      await privacySubscription.cancel();
+      notifications.detachRuntime();
+    });
   }
 
   library.configurePersistence(enabled: persistenceEnabled);

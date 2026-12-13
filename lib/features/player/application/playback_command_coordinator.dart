@@ -78,7 +78,16 @@ final class PlaybackCommandCoordinator
        _notifyPlaybackChangedCallback = notifyPlaybackChanged,
        _syncNotificationStateCallback = syncNotificationState,
        _onAudiblePlaybackChanged = onAudiblePlaybackChanged,
-       _random = random ?? Random();
+       _random = random ?? Random() {
+    if (defaultTargetPlatform == TargetPlatform.android) {
+      _subtitleTargetSubscription = _nativePlaybackRepository.subtitleTargets.listen((target) {
+        _subtitleTarget = target;
+        _lastPlaybackCue = null;
+        _syncPlaybackSubtitle();
+      });
+      _subtitleService.addListener(_syncPlaybackSubtitle);
+    }
+  }
 
   final PlaybackLibraryCatalog _libraryFacade;
   final PlaybackFacade _playbackFacade;
@@ -125,6 +134,27 @@ final class PlaybackCommandCoordinator
   final Map<String, ({String trackPath, String playedPath})>
   _automaticPlaybackCacheTracks = {};
   final _audibleTrackPaths = <String, String>{};
+  StreamSubscription<PlaybackSubtitleTarget?>? _subtitleTargetSubscription;
+  PlaybackSubtitleTarget? _subtitleTarget;
+  ({String? text})? _lastPlaybackCue;
+
+  void _syncPlaybackSubtitle() {
+    final target = _subtitleTarget;
+    if (target == null) return;
+    final session = _sessions[target.sessionId];
+    if (session == null || session.isDisposed) return;
+    final trackPath = session.currentTrackPath;
+    if (trackPath != target.path &&
+        session.loadedPath != target.path &&
+        _playbackFacade.resolveRetargetedPath(trackPath) != target.path) {
+      return;
+    }
+    final (:text, :loading) = _subtitleService.readPlaybackSubtitle(trackPath, session.position);
+    unawaited(loading);
+    if (_lastPlaybackCue == (text: text)) return;
+    _lastPlaybackCue = (text: text);
+    unawaited(_nativePlaybackRepository.updatePlaybackSubtitle(target, text));
+  }
   final _lastSyncedNativeArtwork =
       <String, ({String path, String? artUri})>{};
   final _nativeSnapshotsWaitingForQueue =
@@ -143,6 +173,8 @@ final class PlaybackCommandCoordinator
   }
 
   Future<void> dispose() async {
+    _subtitleService.removeListener(_syncPlaybackSubtitle);
+    await _subtitleTargetSubscription?.cancel();
     for (final lease in _activePlaybackCacheLeases.values) {
       lease.release();
     }
@@ -295,6 +327,7 @@ final class PlaybackCommandCoordinator
     PlaybackSession session,
     Duration position,
   ) {
+    if (_subtitleTarget?.sessionId == session.id) _syncPlaybackSubtitle();
     if (_timerFacade.stopsAfterCurrentTrack(session.id) &&
         session.duration != null &&
         session.duration! > Duration.zero) {

@@ -58,6 +58,7 @@ extension PlaybackCommandNativeMapper on PlaybackCommandCoordinator {
     );
     if (!application.applied) return;
     final normalizedSnapshot = application.snapshot;
+    if (_subtitleTarget?.sessionId == snapshot.sessionId) _syncPlaybackSubtitle();
     final audible =
         normalizedSnapshot.playing &&
         normalizedSnapshot.processingState == 'ready';

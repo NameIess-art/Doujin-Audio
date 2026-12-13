@@ -29,6 +29,17 @@ List<Widget> _buildSettingsPlaybackSection({
           contentPadding: null,
         ),
         _settingsSwitchTile(
+          key: const ValueKey<String>('private_playback_switch'),
+          title: i18n.tr('private_playback'),
+          subtitle: i18n.tr('private_playback_desc'),
+          icon: Icons.visibility_off_outlined,
+          iconColor: cs.primary,
+          select: (s) => s?.privatePlayback ?? false,
+          onSave: settingsController.setPrivatePlayback,
+          retryOnFailure: true,
+          contentPadding: null,
+        ),
+        _settingsSwitchTile(
           title: i18n.tr('record_playback_progress'),
           icon: Icons.history_rounded,
           iconColor: cs.primary,
@@ -52,13 +63,28 @@ List<Widget> _buildSettingsPlaybackSection({
     _SettingsSectionCard(
       title: i18n.tr('settings_group_audio_recovery'),
       children: [
+        _settingsSwitchTile(
+          key: const ValueKey<String>('headphones_only_switch'),
+          title: i18n.tr('headphones_only'),
+          subtitle: i18n.tr(
+            isNotWindows ? 'headphones_only_android_desc' : 'headphones_only_desc',
+          ),
+          icon: Icons.headphones_rounded,
+          iconColor: cs.primary,
+          select: (s) => s?.headphonesOnly ?? false,
+          onSave: settingsController.setHeadphonesOnly,
+          retryOnFailure: true,
+          contentPadding: null,
+        ),
         _settingsDropdownTile<AudioDeviceDisconnectBehavior>(
           title: i18n.tr('audio_device_disconnect_behavior'),
           icon: Icons.headset_off_rounded,
           iconColor: cs.primary,
-          select: (s) =>
-              s?.audioDeviceDisconnectBehavior ??
-              AudioDeviceDisconnectBehavior.pause,
+          select: (s) => s?.headphonesOnly == true
+              ? AudioDeviceDisconnectBehavior.pause
+              : s?.audioDeviceDisconnectBehavior ??
+                    AudioDeviceDisconnectBehavior.pause,
+          enabledWhen: (s) => s?.headphonesOnly != true,
           values: AudioDeviceDisconnectBehavior.values,
           labelFor: (v) => i18n.tr('audio_device_disconnect_${v.name}'),
           onSave: settingsController.setAudioDeviceDisconnectBehavior,

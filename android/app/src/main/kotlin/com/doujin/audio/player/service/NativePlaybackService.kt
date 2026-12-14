@@ -373,6 +373,7 @@ class NativePlaybackService : MediaSessionService() {
                 statePersistence.ensureTicker()
                 statePersistence.persistNow()
                 syncForegroundState()
+                syncWidgetForDesktop()
             },
             sessionExists = sessionManager::contains,
             hasSessions = { sessionManager.isNotEmpty },
@@ -383,6 +384,7 @@ class NativePlaybackService : MediaSessionService() {
                 restoredSessionIds.forEach { statePublisher.publishSessionState(it, includePositionChange = true) }
                 evictPlayersIfNeeded()
                 statePersistence.persistNow()
+                syncWidgetForDesktop()
             },
             resumeRestartSession = ::resumeAfterServiceRestart,
             logInfo = ::logInfo,
@@ -606,6 +608,13 @@ class NativePlaybackService : MediaSessionService() {
 
     internal val widgetState get() = notificationHost.widgetState
 
+    internal fun syncWidgetForDesktop() {
+        if (foregroundCoordinator.isStarted || notificationHost.pausedSession != null) return
+        if (!PlaybackWidget.hasInstances(this)) return
+        val session = foregroundSession()?.takeIf { !it.path.isNullOrBlank() } ?: return
+        notificationHost.publishIdleSessionWidget(session)
+    }
+
     internal fun updateWidgetCover(id: String, path: String, colors: Map<*, *>?) =
         notificationHost.updateWidgetCover(id, path, colors)
 
@@ -667,21 +676,28 @@ class NativePlaybackService : MediaSessionService() {
         if (notificationHost.pausedSession?.sessionId == session.sessionId) {
             notificationHost.updatePausedSession(session)
             foregroundCoordinator.refreshPausedNotification()
+        } else if (!foregroundCoordinator.isStarted && notificationHost.widgetState?.sessionId == session.sessionId) {
+            notificationHost.publishIdleSessionWidget(session)
         }
     }
 
     private fun onNotificationArtworkLoaded(artUri: String) {
-        if (hasPlaybackToKeepAlive()) {
-            if (foregroundSession()?.artUri == artUri) {
-                foregroundCoordinator.startOrUpdate()
-            }
-        } else if (notificationHost.pausedSession?.artUri == artUri) {
+        if (hasPlaybackToKeepAlive() && foregroundSession()?.artUri?.trim() == artUri) {
+            foregroundCoordinator.startOrUpdate()
+        } else if (notificationHost.pausedSession?.artUri?.trim() == artUri) {
             foregroundCoordinator.refreshPausedNotification()
+        } else {
+            val activeWidgetSessionId = notificationHost.widgetState?.sessionId ?: return
+            val session = sessionManager.get(activeWidgetSessionId) ?: return
+            if (session.artUri?.trim() == artUri) {
+                notificationHost.publishIdleSessionWidget(session)
+            }
         }
     }
 
     private fun capturePausedNotificationIfIdle(session: NativePlaybackSession?, fromWidget: Boolean = false) {
-        if (session == null || (session.isTemporary && !fromWidget)) return
+        if (session == null) return
+        if (session.isTemporary && !fromWidget && !PlaybackWidget.hasInstances(this)) return
         if (!foregroundCoordinator.isStarted && notificationHost.pausedSession == null) {
             return
         }
@@ -853,6 +869,7 @@ class NativePlaybackService : MediaSessionService() {
             statePersistence.persistNow()
             statePersistence.ensureTicker()
             syncForegroundState()
+            if (!args.autoPlay) syncWidgetForDesktop()
             okResult(snapshot)
         } catch (e: Exception) {
             if (args.reuseExistingQueue) {
@@ -960,6 +977,10 @@ class NativePlaybackService : MediaSessionService() {
                 }
                 if (hasPlaybackToKeepAlive()) {
                     foregroundCoordinator.startOrUpdate()
+                } else if (notificationHost.pausedSession == null &&
+                    notificationHost.widgetState?.sessionId == sessionId
+                ) {
+                    notificationHost.publishIdleSessionWidget(session)
                 }
             }
         }
@@ -1244,7 +1265,7 @@ class NativePlaybackService : MediaSessionService() {
             notificationHost.pausedSession != null
         val pausedCandidate = if (hadActiveOrNotified) {
             foregroundSession()
-                ?.takeIf { !it.isTemporary }
+                ?.takeIf { !it.isTemporary || PlaybackWidget.hasInstances(this) }
                 ?.pausedNotificationSnapshot()
                 ?: notificationHost.pausedSession
         } else {
@@ -1345,6 +1366,7 @@ class NativePlaybackService : MediaSessionService() {
         if (privacyChanged) {
             mediaSessionHost.refreshPrivacy(notificationHost.pausedSession)
             foregroundCoordinator.sync()
+            syncWidgetForDesktop()
         }
         if (!requestAudioFocus) {
             focusRecovery.abandon(reason = "mix_with_others_enabled")

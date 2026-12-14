@@ -1,3 +1,4 @@
+import '../../../app/presentation/item_actions.dart';
 import 'dart:async';
 import 'dart:math' as math;
 
@@ -184,6 +185,11 @@ class _DlsiteMetadataBatchResultsPageState
       contentHeight: AppPageHeaderMetrics.expandedContentHeight,
     );
 
+    final mediaPadding = MediaQuery.paddingOf(context);
+    final bottomSafeInset = math.max(
+      mediaPadding.bottom,
+      MobileOverlayInset.of(context),
+    );
     final session = widget.session;
     final total = session.itemCount;
     final done = session.completedLookupCount;
@@ -210,21 +216,25 @@ class _DlsiteMetadataBatchResultsPageState
                       final maxWidth = AppDesignTokens.of(
                         context,
                       ).readableContentMaxWidth;
-                      final horizontalPadding = math.max(
-                        16.0,
-                        (constraints.maxWidth - maxWidth) / 2,
+                      final centeredPadding =
+                          (constraints.maxWidth - maxWidth) / 2;
+                      final leftPadding = math.max(
+                        mediaPadding.left + 16.0,
+                        centeredPadding,
+                      );
+                      final rightPadding = math.max(
+                        mediaPadding.right + 16.0,
+                        centeredPadding,
                       );
                       return ListView.builder(
                         key: const ValueKey<String>(
                           'batch_metadata_results_list',
                         ),
                         padding: EdgeInsets.fromLTRB(
-                          horizontalPadding,
+                          leftPadding,
                           topInset,
-                          horizontalPadding,
-                          78 +
-                              MediaQuery.paddingOf(context).bottom +
-                              MobileOverlayInset.of(context),
+                          rightPadding,
+                          78 + bottomSafeInset,
                         ),
                         itemCount: visibleIndices?.length ?? total,
                         itemBuilder: (context, listIndex) {
@@ -320,35 +330,20 @@ class _DlsiteMetadataBatchResultsPageState
                               shape: const RoundedRectangleBorder(
                                 borderRadius: FileTreeRow.borderRadius,
                               ),
-                              buildEntries: () => [
+                              buildEntries: () => resolveItemActions(i18n, {
                                 if (!isExcluded &&
                                     item.status !=
                                         DlsiteMetadataBatchLookupStatus
                                             .searching)
-                                  UnifiedMenuEntry.action(
-                                    value: () =>
-                                        unawaited(_handleItemTap(index)),
-                                    icon: item.isReviewable
-                                        ? Icons.rate_review_rounded
-                                        : Icons.refresh_rounded,
-                                    label: i18n.tr(
-                                      item.isReviewable
-                                          ? 'dlsite_review_title'
-                                          : 'retry',
-                                    ),
-                                  ),
-                                UnifiedMenuEntry.action(
-                                  value: toggleExcluded,
-                                  icon: isExcluded
-                                      ? Icons.undo_rounded
-                                      : Icons.block_rounded,
-                                  label: i18n.tr(
-                                    isExcluded
-                                        ? 'batch_metadata_action_restore'
-                                        : 'batch_metadata_action_exclude',
-                                  ),
-                                ),
-                              ],
+                                  (item.isReviewable
+                                      ? ItemAction.reviewMetadata
+                                      : ItemAction.retry): () =>
+                                      _handleItemTap(index),
+                                (isExcluded
+                                        ? ItemAction.restoreMetadata
+                                        : ItemAction.excludeMetadata):
+                                    toggleExcluded,
+                              }),
                               child: row,
                             );
                           }
@@ -383,8 +378,8 @@ class _DlsiteMetadataBatchResultsPageState
               ),
               Positioned(
                 top: 0,
-                left: 0,
-                right: 0,
+                left: mediaPadding.left,
+                right: mediaPadding.right,
                 child: TopPageHeader(
                   key: const ValueKey<String>('batch_metadata_results_header'),
                   topCapsuleChild: Row(
@@ -459,11 +454,8 @@ class _DlsiteMetadataBatchResultsPageState
                 ),
               ),
               Positioned(
-                right: 16,
-                bottom:
-                    16 +
-                    MediaQuery.paddingOf(context).bottom +
-                    MobileOverlayInset.of(context),
+                right: mediaPadding.right + 16,
+                bottom: 16 + bottomSafeInset,
                 child: AppPageContentTransition(
                   child: HeaderFloatingActionPill(
                     pillKey: const ValueKey<String>(

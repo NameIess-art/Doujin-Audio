@@ -47,6 +47,20 @@ void main() {
     AppInteractionFeedbackSettings.hapticFeedbackEnabled = true;
   });
 
+  test('waveform preference persists and rolls back failed changes', () async {
+    expect(settings.slice.state.audioWaveformEnabled, isTrue);
+    await settings.setAudioWaveformEnabled(false);
+    final restored = SettingsRepository();
+    addTearDown(restored.dispose);
+    await restored.loadPersistedState(enforceCacheLimit: false);
+    expect(restored.slice.state.audioWaveformEnabled, isFalse);
+
+    preferences.beforeSave = () async => false;
+    await expectLater(restored.setAudioWaveformEnabled(true), throwsA(anything));
+    expect(restored.slice.state.audioWaveformEnabled, isFalse);
+    expect(restored.audioWaveformEnabled, isFalse);
+  });
+
   test('headphones only persists without changing disconnect preference', () async {
     expect(settings.slice.state.headphonesOnly, isFalse);
     await settings.setAudioDeviceDisconnectBehavior(

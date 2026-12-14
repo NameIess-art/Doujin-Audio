@@ -591,6 +591,7 @@ class _SessionDetailScaffoldState extends ConsumerState<SessionDetailScaffold>
                               segmentPanelExpandedNotifier:
                                   widget.segmentPanelExpandedNotifier,
                               isLandscape: isLandscape,
+                              compactLandscape: compactLandscape,
                               artworkWidget: artworkWidget,
                               statusIndicators: statusIndicators,
                               detailPadding: detailPadding,

@@ -1,3 +1,4 @@
+import '../../../core/media/music_track.dart';
 import 'dart:async';
 import 'dart:io';
 
@@ -76,7 +77,7 @@ Future<RemoteLibraryWork?> openRemoteWorkDetailEditor(
   final remoteController = ref.read(remoteLibraryControllerProvider);
   final source = remoteController.sourceById(initialWork.sourceId);
   final i18n = ref.read(appLanguageProviderInstanceProvider);
-  if (source != null && !source.allowEdit) {
+  if (source != null && !source.canEditMetadata) {
     showAppSnackBar(
       context,
       i18n.tr('remote_source_edit_disabled'),
@@ -94,6 +95,7 @@ Future<RemoteLibraryWork?> openRemoteWorkDetailEditor(
     child: DlsiteMetadataReviewPage.edit(
       detail: buildEditableAudioDetailForRemoteWork(activeWork),
       remoteInitialCoverUrl: activeWork.coverUrl,
+      allowRename: source?.allowEdit == true,
       remoteSaveEdits:
           (
             current,
@@ -107,7 +109,9 @@ Future<RemoteLibraryWork?> openRemoteWorkDetailEditor(
               activeWork,
               metadata: edited,
               newFolderName:
-                  requestedFolder.isNotEmpty && requestedFolder != currentFolder
+                  source?.allowEdit == true &&
+                      requestedFolder.isNotEmpty &&
+                      requestedFolder != currentFolder
                   ? requestedFolder
                   : null,
               preserveDuration: preserveDuration,
@@ -274,9 +278,18 @@ Future<void> openRemoteLibraryWorkDetail(
   returnToMain: returnToMain,
 );
 
-class RemoteLibraryWorkDetail implements RemoteWorkDetail {
-  const RemoteLibraryWorkDetail(this.work);
+class RemoteLibraryWorkDetail implements LibrarySourceWorkDetail {
+  const RemoteLibraryWorkDetail(
+    this.work, {
+    this.supportsEntryMutation = true,
+    this.supportsEditInfo = true,
+    this.playable = true,
+  });
 
+  @override
+  final bool playable;
+
+  @override
   final RemoteLibraryWork work;
 
   @override
@@ -290,13 +303,30 @@ class RemoteLibraryWorkDetail implements RemoteWorkDetail {
 
   @override
   RemoteWorkDetail watchLatest(WidgetRef ref) {
-    final latest = ref.watch(
-      remoteLibraryControllerProvider.select(
-        (c) => c.workByUniqueKey(work.uniqueKey),
-      ),
+    final (latest, online, editable, metadata) = ref.watch(
+      remoteLibraryControllerProvider.select((controller) {
+        final source = controller.sourceById(work.sourceId);
+        final online = source != null && !controller.isSourceOffline(work.sourceId);
+        return (
+          controller.workByUniqueKey(work.uniqueKey) ?? work,
+          online,
+          source?.allowEdit == true,
+          online && source.canEditMetadata,
+        );
+      }),
     );
-    if (latest == null || identical(latest, work)) return this;
-    return RemoteLibraryWorkDetail(latest);
+    if (identical(latest, work) &&
+        playable == online &&
+        supportsEditInfo == metadata &&
+        supportsEntryMutation == (online && editable)) {
+      return this;
+    }
+    return RemoteLibraryWorkDetail(
+      latest,
+      playable: online,
+      supportsEditInfo: metadata,
+      supportsEntryMutation: online && editable,
+    );
   }
 
   @override
@@ -405,7 +435,7 @@ class RemoteLibraryWorkDetail implements RemoteWorkDetail {
   }
 
   @override
-  bool get supportsEditInfo => true;
+  final bool supportsEditInfo;
 
   @override
   Future<RemoteWorkDetail?> editInfo(
@@ -417,7 +447,7 @@ class RemoteLibraryWorkDetail implements RemoteWorkDetail {
   }
 
   @override
-  bool get supportsEntryMutation => true;
+  final bool supportsEntryMutation;
 
   @override
   Future<bool> renameEntry(
@@ -558,6 +588,21 @@ class RemoteLibraryWorkDetail implements RemoteWorkDetail {
     final controller = ref.read(remoteLibraryControllerProvider);
     final current = controller.workByUniqueKey(work.uniqueKey) ?? work;
     return controller.playTrack(current, item.remoteReference as AsmrTrackFile);
+  }
+
+  @override
+  Future<MusicTrack?> queueTrack(WidgetRef ref, WorkEntryItem item) async {
+    final controller = ref.read(remoteLibraryControllerProvider);
+    final target = item.remoteReference as AsmrTrackFile;
+    final tracks = await controller.loadPlayableTracks(
+      controller.workByUniqueKey(work.uniqueKey) ?? work,
+    );
+    return tracks
+        .where(
+          (track) =>
+              track.remoteMetadata?['trackRelativePath'] == target.relativePath,
+        )
+        .firstOrNull;
   }
 
   @override

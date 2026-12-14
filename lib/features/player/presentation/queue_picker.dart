@@ -1,0 +1,222 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../../app/localization/app_language_provider.dart';
+import '../../../app/state/app_runtime_providers.dart';
+import '../../../core/logging/app_log_service.dart';
+import '../../../core/media/music_track.dart';
+import '../../../core/widgets/app_bottom_sheet.dart';
+import '../../../core/widgets/app_dialog.dart';
+import '../../../core/widgets/destination_picker.dart';
+import '../../../core/widgets/app_feedback.dart';
+import '../domain/playback_queue.dart';
+import 'playback_providers.dart';
+import 'playlist/playlist_shared_helpers.dart';
+
+typedef QueueAddition = ({List<PlaybackQueueEntry> entries, int skipped});
+
+Future<void> addAudioToQueue(
+  BuildContext context,
+  WidgetRef ref,
+  Future<MusicTrack?> Function() load,
+) => choosePlaybackQueue(context, ref, () async {
+  final track = await load();
+  return (
+    entries: [if (track != null) PlaybackQueueEntry.forTrack(track)],
+    skipped: track == null ? 1 : 0,
+  );
+});
+
+Future<void> choosePlaybackQueue(
+  BuildContext context,
+  WidgetRef ref,
+  Future<QueueAddition?> Function() prepare, {
+  Set<String> exclude = const {},
+  Future<void> Function()? create,
+  VoidCallback? onCreated,
+  VoidCallback? onAdded,
+}) async {
+  final lang = ref.read(appLanguageProviderInstanceProvider);
+  final playback = ref.read(playbackFacadeProvider);
+  final removals = ref.read(undoableRemovalServiceProvider);
+  bool hidden(String id) =>
+      removals.state.isHidden(playbackSessionRemovalKey(id));
+  final queues = {
+    for (final session in playback.sessions.values)
+      if (!exclude.contains(session.id) && !hidden(session.id))
+        session.id: ?session.playbackQueue,
+  };
+  final targets = queues.entries.toList(growable: false);
+  String? selected;
+  final choice = await showDestinationPicker<({String? id})>(
+    context,
+    (dialog) => StatefulBuilder(
+      builder: (context, refresh) => DestinationPicker(
+        title: lang.tr('append_playback_queue'),
+        icon: Icons.playlist_add_rounded,
+        emptyLabel: targets.isEmpty ? lang.tr('no_queue_targets') : null,
+        createButton: TextButton.icon(
+          key: const ValueKey('queue_target_new'),
+          icon: const Icon(Icons.playlist_add_rounded),
+          label: Text(lang.tr('new_playback_queue')),
+          onPressed: () => Navigator.pop(dialog, (id: null)),
+        ),
+        list: RadioGroup<String>(
+          groupValue: selected,
+          onChanged: (id) => refresh(() => selected = id),
+          child: ListView.builder(
+            shrinkWrap: true,
+            itemCount: targets.length,
+            itemBuilder: (context, index) {
+              final target = targets[index];
+              final color = target.value.colorValue;
+              return RadioListTile<String>(
+                key: ValueKey('queue_target_${target.key}'),
+                value: target.key,
+                controlAffinity: ListTileControlAffinity.trailing,
+                activeColor: color == null ? null : Color(color),
+                title: Text(
+                  target.value.name,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+                subtitle: Text(
+                  lang.tr('audio_count', {'count': target.value.trackCount}),
+                ),
+              );
+            },
+          ),
+        ),
+        actions: AppBottomSheetActions(
+          cancelLabel: lang.tr('cancel'),
+          confirmLabel: lang.tr('confirm'),
+          onCancel: () => Navigator.pop(dialog),
+          onConfirm: selected == null
+              ? null
+              : () => Navigator.pop(dialog, (id: selected)),
+        ),
+      ),
+    ),
+  );
+  if (!context.mounted || choice == null) return;
+  if (choice.id == null && create != null) {
+    await create();
+    return;
+  }
+  try {
+    final batch = await prepare();
+    if (!context.mounted || batch == null) return;
+    final existing = choice.id;
+    final queueCount = playback.sessions.values.where((s) => s.isPlaybackQueue);
+    final id =
+        existing ??
+        (batch.entries.isEmpty
+            ? null
+            : playback
+                  .createPlaybackQueue(
+                    lang.tr('default_playback_queue_name', {
+                      'number': queueCount.length + 1,
+                    }),
+                  )
+                  .id);
+    final queue = playback.sessions[id]?.playbackQueue;
+    final added =
+        id != null &&
+        queue != null &&
+        !hidden(id) &&
+        await playback.addPlaybackQueueEntries(id, batch.entries);
+    if (!context.mounted) return;
+    if (added) {
+      showAppSnackBar(
+        context,
+        lang.tr(
+          batch.skipped == 0 ? 'queue_append_success' : 'queue_append_partial',
+          {
+            'name': queue.name,
+            'count': batch.entries.length,
+            'skipped': batch.skipped,
+          },
+        ),
+        tone: batch.skipped == 0
+            ? AppFeedbackTone.success
+            : AppFeedbackTone.warning,
+      );
+      if (existing == null) onCreated?.call();
+      onAdded?.call();
+      return;
+    }
+  } catch (error, stack) {
+    AppLogService.warning(
+      'queue_append_failed',
+      error: error,
+      stackTrace: stack,
+    );
+  }
+  if (context.mounted) {
+    showAppSnackBar(
+      context,
+      lang.tr('operation_failed_retry'),
+      tone: AppFeedbackTone.warning,
+    );
+  }
+}
+
+class QueuePreparation<T> extends StatefulWidget {
+  const QueuePreparation({
+    super.key,
+    required this.language,
+    required this.total,
+    required this.prepare,
+  });
+  final AppLanguageProvider language;
+  final int total;
+  final Future<T> Function(bool Function(), void Function(int)) prepare;
+
+  @override
+  State<QueuePreparation<T>> createState() => _QueuePreparationState<T>();
+}
+
+class _QueuePreparationState<T> extends State<QueuePreparation<T>> {
+  int _done = 0;
+  bool _cancelled = false;
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      if (!mounted) return;
+      final route = ModalRoute.of(context)!;
+      bool cancelled() => !mounted || _cancelled || !route.isActive;
+      final result = await widget.prepare(
+        cancelled,
+        (value) => setState(() => _done = value),
+      );
+      if (!mounted || cancelled()) return;
+      if (route.isCurrent) {
+        Navigator.pop(context, result);
+      } else {
+        Navigator.of(context).removeRoute(route);
+      }
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) => AppDialog(
+    title: widget.language.tr('collection_preparing', {
+      'done': _done,
+      'total': widget.total,
+    }),
+    icon: Icons.queue_music_rounded,
+    content: LinearProgressIndicator(value: _done / widget.total),
+    actions: AppDialogActions(
+      children: [
+        TextButton(
+          onPressed: () {
+            _cancelled = true;
+            Navigator.pop(context);
+          },
+          child: Text(widget.language.tr('cancel')),
+        ),
+      ],
+    ),
+  );
+}

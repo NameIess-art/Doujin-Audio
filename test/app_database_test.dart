@@ -41,8 +41,26 @@ void main() {
 
   tearDown(() => db.close());
 
-  test('schema starts from version 27', () {
-    expect(AppDatabase.schemaVersion, 27);
+  test('schema starts from version 28', () {
+    expect(AppDatabase.schemaVersion, 28);
+  });
+
+  test('v27 backups gain all collection tables without losing data', () async {
+    final directory = await createTempTestDir('collections_v27_backup_');
+    final file = await appDatabase.createPortableSnapshot(
+      '${directory.path}/candidate.db',
+    );
+    final legacy = await databaseFactoryFfi.openDatabase(file.path);
+    for (final name in ['groups', 'items', 'bindings']) {
+      await legacy.execute('DROP TABLE work_collection_$name');
+    }
+    await legacy.setVersion(27);
+    await legacy.close();
+    expect(await appDatabase.validateAndMigrateRestoreCandidate(file.path), 27);
+    final migrated = await databaseFactoryFfi.openDatabase(file.path);
+    addTearDown(migrated.close);
+    expect(await migrated.getVersion(), AppDatabase.schemaVersion);
+    expect(await AppDatabase.test(migrated).readCollections(), isEmpty);
   });
 
   test('v24 ASMR outbox restores without claiming legacy operations', () async {

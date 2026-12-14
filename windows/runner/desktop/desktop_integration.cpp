@@ -13,6 +13,7 @@
 #include <shlobj.h>
 #include <dwmapi.h>
 #include <algorithm>
+#include <cmath>
 #include <cwchar>
 #include <deque>
 #include <filesystem>
@@ -39,6 +40,7 @@ constexpr UINT kDeferredInit = WM_APP + 48;
 constexpr UINT kDeferredMediaInit = WM_APP + 49;
 constexpr UINT kTrayRegistrationFailed = WM_APP + 50;
 constexpr int kFloatingExpandedHeight = 148;
+constexpr int kFloatingMaxMenuHeight = 320;
 constexpr int kFloatingCollapsedHeight = 56;
 constexpr DWORD kFramelessWindowStyle = WS_POPUP | WS_CLIPCHILDREN;
 const UINT kTaskbarCreated = RegisterWindowMessageW(L"TaskbarCreated");
@@ -486,7 +488,7 @@ DesktopIntegration::DesktopIntegration(HWND window, flutter::BinaryMessenger* me
       } else if (call.method_name() == "setFloatingPlayerHeight") {
         const auto value = Find(Arguments(call), "height");
         const auto height = value ? std::get_if<int32_t>(value) : nullptr;
-        if (!height || *height < kFloatingCollapsedHeight || *height > kFloatingExpandedHeight)
+        if (!height || *height < kFloatingCollapsedHeight || *height > kFloatingMaxMenuHeight)
           throw std::invalid_argument("height");
         if (floating_player_ && *height != floating_height_) ResizeFloatingPlayer(*height, false);
         result->Success();
@@ -1006,9 +1008,10 @@ bool DesktopIntegration::LayoutFloatingContent() {
   GetClientRect(window_, &client);
   if (client.right <= 0 || client.bottom <= 0) return true;
 
-  // Keep the Flutter surface at its expanded height. Windows clips the
-  // bottom of the child when the parent shrinks, preserving the upper frame.
-  const int height = MulDiv(kFloatingExpandedHeight, SafeWindowDpi(window_), 96);
+  // Keep the Flutter surface at least at expanded height while letting
+  // menu-expanded windows grow smoothly without clipping the popup overlay.
+  const int height = std::max<int>(
+      client.bottom, MulDiv(kFloatingExpandedHeight, SafeWindowDpi(window_), 96));
   RECT content_client{};
   GetClientRect(content_, &content_client);
   if (content_client.right != client.right || content_client.bottom != height) {
@@ -1163,7 +1166,8 @@ void DesktopIntegration::ResizeFloatingPlayer(int logical_height, bool entering)
   const auto dpi = SafeWindowDpi(window_);
   const int height = MulDiv(logical_height, dpi, 96);
   const int width = MulDiv(320, dpi, 96);
-  const int expanded = MulDiv(kFloatingExpandedHeight, dpi, 96);
+  const int expanded = MulDiv(
+      std::max(kFloatingExpandedHeight, logical_height), dpi, 96);
   const int margin = MulDiv(16, dpi, 96);
   const RECT& work = monitor.rcWork;
   const LONG x = std::clamp<LONG>(entering ? work.right - width - margin : rect.left,
@@ -1174,15 +1178,30 @@ void DesktopIntegration::ResizeFloatingPlayer(int logical_height, bool entering)
   // Hover animation and DPI updates may still resize the player mid-drag.
   const UINT flags = SWP_NOACTIVATE | (entering ? SWP_FRAMECHANGED : SWP_NOZORDER) |
                      (floating_moving_ ? SWP_NOMOVE : 0);
-  if (!SetWindowPos(window_, HWND_TOPMOST, x, y, width, height, flags))
-    winrt::throw_last_error();
   // Clip the actual HWND so neither the hidden Flutter surface nor the
   // rounded corners intercept clicks intended for the desktop.
-  const int diameter = MulDiv(56 - MulDiv(logical_height - kFloatingCollapsedHeight,
-      20, kFloatingExpandedHeight - kFloatingCollapsedHeight), dpi, 96);
+  const double progress = std::clamp(
+      static_cast<double>(logical_height - kFloatingCollapsedHeight) /
+          static_cast<double>(kFloatingExpandedHeight - kFloatingCollapsedHeight),
+      0.0, 1.0);
+  const int diameter = static_cast<int>(
+      std::lround((56.0 - 20.0 * progress) * static_cast<double>(dpi) / 96.0));
   HRGN region = CreateRoundRectRgn(0, 0, width + 1, height + 1, diameter, diameter);
   if (!region) winrt::throw_last_error();
-  if (!SetWindowRgn(window_, region, TRUE)) {
+  const bool shrinking_vertically =
+      !entering && (rect.right - rect.left) == width && (rect.bottom - rect.top) > height;
+  if (shrinking_vertically) {
+    if (!SetWindowRgn(window_, region, FALSE)) {
+      DeleteObject(region);
+      throw std::runtime_error("Failed to clip floating player");
+    }
+    region = nullptr;
+  }
+  if (!SetWindowPos(window_, HWND_TOPMOST, x, y, width, height, flags)) {
+    if (region) DeleteObject(region);
+    winrt::throw_last_error();
+  }
+  if (region && !SetWindowRgn(window_, region, TRUE)) {
     DeleteObject(region);
     throw std::runtime_error("Failed to clip floating player");
   }

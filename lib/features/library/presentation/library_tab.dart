@@ -37,7 +37,6 @@ import '../../../core/widgets/unified_popup_menu.dart';
 import '../../../core/widgets/windows_smooth_scroll_controller.dart';
 import '../../../core/widgets/glass_refresh_indicator.dart';
 import '../../../core/widgets/library_edit_icon.dart';
-import 'audio_detail_sheet.dart' show showAudioDetailEditor;
 import 'dlsite_metadata_batch_page.dart';
 import 'library_removal_feedback.dart';
 import 'library_scan_feedback.dart';
@@ -48,7 +47,6 @@ import '../../../app/presentation/main_tab_state_mixin.dart';
 import 'library_tab_ui_helpers.dart';
 import 'library_tab_empty_scan.dart';
 import 'library_search_page.dart';
-import 'remote_library_work_detail.dart';
 import 'remote_source_sheets.dart';
 export 'library_tab_tree_widgets.dart' show LibraryTreeItem;
 
@@ -1014,74 +1012,12 @@ class _LibraryTabState extends ConsumerState<LibraryTab>
                                   onSelectAll: sortedVisible.isEmpty
                                       ? null
                                       : () => _selectAllRemote(sortedVisible),
-                                  onEditInfo: selectedWorks.length == 1
-                                      ? () {
-                                          final work = selectedWorks.single;
-                                          _exitSelectionMode();
-                                          unawaited(
-                                            openRemoteWorkDetailEditor(
-                                              context,
-                                              ref,
-                                              work,
-                                            ),
-                                          );
-                                        }
-                                      : null,
-                                  onAddToPlaylist:
-                                      selectedWorks.isEmpty ||
-                                          !ref.watch(coreRuntimeReadyProvider)
-                                      ? null
-                                      : () => addRemoteBatchWorksToPlaylist(
-                                          context: context,
-                                          ref: ref,
-                                          works: selectedWorks,
-                                          exitSelectionMode: _exitSelectionMode,
-                                        ),
-                                  onCompleteMetadata: selectedWorks.isEmpty
-                                      ? null
-                                      : () {
-                                          final ids = selectedWorks
-                                              .map((w) => w.workId)
-                                              .toSet();
-                                          _exitSelectionMode();
-                                          unawaited(
-                                            Navigator.of(context).push(
-                                              buildAppPageRoute<void>(
-                                                context: context,
-                                                child: DlsiteMetadataBatchPage(
-                                                  remoteSourceId:
-                                                      selectedRemoteSource.id,
-                                                  initialRemoteWorkIds: ids,
-                                                  initialScope:
-                                                      DlsiteMetadataBatchScope
-                                                          .all,
-                                                ),
-                                              ),
-                                            ),
-                                          );
-                                        },
-                                  onTogglePin: selectedWorks.isEmpty
-                                      ? null
-                                      : () => toggleRemoteBatchWorksPinned(
-                                          context: context,
-                                          ref: ref,
-                                          sourceId: selectedRemoteSource.id,
-                                          workIds: selectedWorks
-                                              .map((w) => w.workId)
-                                              .toList(growable: false),
-                                          exitSelectionMode: _exitSelectionMode,
-                                        ),
-                                  isPinned:
-                                      selectedWorks.isNotEmpty &&
-                                      selectedWorks.every((w) => w.isPinned),
-                                  onRemove: selectedWorks.isEmpty
-                                      ? null
-                                      : () => stageRemoteBatchWorksRemoval(
-                                          context: context,
-                                          ref: ref,
-                                          works: selectedWorks,
-                                          exitSelectionMode: _exitSelectionMode,
-                                        ),
+                                  actions: remoteItemActions(
+                                    context,
+                                    ref,
+                                    selectedWorks,
+                                    exit: _exitSelectionMode,
+                                  ),
                                   onExit: _exitSelectionMode,
                                 );
                               },
@@ -1120,67 +1056,16 @@ class _LibraryTabState extends ConsumerState<LibraryTab>
                                   onSelectAll: selectableCount == 0
                                       ? null
                                       : () => _selectAllLibrary(tree),
-                                  onEditInfo: selectedSelections.length == 1
-                                      ? () {
-                                          final target =
-                                              selectedSelections.single.target;
-                                          _exitSelectionMode();
-                                          unawaited(
-                                            showAudioDetailEditor(
-                                              context,
-                                              ref,
-                                              target,
-                                            ),
-                                          );
-                                        }
-                                      : null,
-                                  onAddToPlaylist:
-                                      selectedSelections.isEmpty ||
-                                          !ref.watch(coreRuntimeReadyProvider)
-                                      ? null
-                                      : () =>
-                                            addLibraryBatchSelectionsToPlaylist(
-                                              context: context,
-                                              ref: ref,
-                                              selections: selectedSelections,
-                                              exitSelectionMode:
-                                                  _exitSelectionMode,
-                                            ),
-                                  onCompleteMetadata: selectedSelections.isEmpty
-                                      ? null
-                                      : () =>
-                                            completeLibraryBatchSelectionsMetadata(
-                                              context: context,
-                                              ref: ref,
-                                              selections: selectedSelections,
-                                              exitSelectionMode:
-                                                  _exitSelectionMode,
-                                            ),
-                                  onTogglePin: selectedSelections.isEmpty
-                                      ? null
-                                      : () =>
-                                            toggleLibraryBatchSelectionsPinned(
-                                              context: context,
-                                              ref: ref,
-                                              selections: selectedSelections,
-                                              exitSelectionMode:
-                                                  _exitSelectionMode,
-                                            ),
-                                  isPinned:
-                                      selectedSelections.isNotEmpty &&
-                                      selectedSelections.every(
-                                        (s) => pinnedLibraryPaths.contains(
-                                          PathMatcher.normalize(s.path),
+                                  actions: libraryItemActions(
+                                    context,
+                                    ref,
+                                    selectedSelections,
+                                    pinned: (item) =>
+                                        pinnedLibraryPaths.contains(
+                                          PathMatcher.normalize(item.path),
                                         ),
-                                      ),
-                                  onRemove: selectedSelections.isEmpty
-                                      ? null
-                                      : () => removeLibraryBatchSelections(
-                                          context: context,
-                                          ref: ref,
-                                          selections: selectedSelections,
-                                          exitSelectionMode: _exitSelectionMode,
-                                        ),
+                                    exit: _exitSelectionMode,
+                                  ),
                                   onExit: _exitSelectionMode,
                                 );
                               },
@@ -1284,7 +1169,7 @@ class _LibraryTabState extends ConsumerState<LibraryTab>
                               batchMetadataDisabled:
                                   selectedRemoteSource != null
                                   ? remoteSourceBusy ||
-                                        !selectedRemoteSource.allowEdit
+                                        !selectedRemoteSource.canEditMetadata
                                   : libraryRefreshBusy,
                             ),
                             trailing: SizedBox(
@@ -1332,46 +1217,46 @@ class _LibraryTabState extends ConsumerState<LibraryTab>
                                                     ),
                                               )
                                             : const Icon(Icons.refresh_rounded),
-                                          tooltip: i18n.tr(
-                                            selectedRemoteSource != null
-                                                ? 'refresh'
-                                                : 'refresh_watched_folder',
-                                          ),
+                                        tooltip: i18n.tr(
+                                          selectedRemoteSource != null
+                                              ? 'refresh'
+                                              : 'refresh_watched_folder',
                                         ),
-                                      ),
-                                      const SizedBox(width: 8),
-                                    ],
-                                    HeaderFloatingButton(
-                                      child: IconButton(
-                                        key: const ValueKey<String>(
-                                          'library_search_button',
-                                        ),
-                                        onPressed: _openSearchPage,
-                                        icon: const Icon(Icons.search_rounded),
-                                        tooltip: i18n.tr('search'),
                                       ),
                                     ),
                                     const SizedBox(width: 8),
-                                    const WorkPageTranslationButton(
-                                      buttonKey: 'library_translation',
-                                      compact: true,
-                                    ),
-                                    const SizedBox(width: 8),
-                                    HeaderFloatingButton(
-                                      child: IconButton(
-                                        key: const ValueKey<String>(
-                                          'library_sort_button',
-                                        ),
-                                        onPressed:
-                                            (selectedRemoteSource != null
-                                                ? remoteSourceBusy
-                                                : libraryRefreshBusy)
-                                            ? null
-                                            : _openSortOptions,
-                                        icon: const Icon(Icons.sort_rounded),
-                                        tooltip: i18n.tr('sort_by'),
+                                  ],
+                                  HeaderFloatingButton(
+                                    child: IconButton(
+                                      key: const ValueKey<String>(
+                                        'library_search_button',
                                       ),
+                                      onPressed: _openSearchPage,
+                                      icon: const Icon(Icons.search_rounded),
+                                      tooltip: i18n.tr('search'),
                                     ),
+                                  ),
+                                  const SizedBox(width: 8),
+                                  const WorkPageTranslationButton(
+                                    buttonKey: 'library_translation',
+                                    compact: true,
+                                  ),
+                                  const SizedBox(width: 8),
+                                  HeaderFloatingButton(
+                                    child: IconButton(
+                                      key: const ValueKey<String>(
+                                        'library_sort_button',
+                                      ),
+                                      onPressed:
+                                          (selectedRemoteSource != null
+                                              ? remoteSourceBusy
+                                              : libraryRefreshBusy)
+                                          ? null
+                                          : _openSortOptions,
+                                      icon: const Icon(Icons.sort_rounded),
+                                      tooltip: i18n.tr('sort_by'),
+                                    ),
+                                  ),
                                 ],
                               ),
                             ),

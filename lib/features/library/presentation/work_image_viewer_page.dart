@@ -9,6 +9,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../app/presentation/app_presentation_providers.dart';
+import '../../../app/presentation/windows_window_title_bar.dart';
 import '../../../app/state/app_runtime_providers.dart';
 import '../../../app/theme/app_styles.dart';
 import '../../../app/theme/app_design_tokens.dart';
@@ -712,14 +713,25 @@ class _WorkImageViewerPageState extends ConsumerState<WorkImageViewerPage>
       i18n.language,
       _fullscreenController.isShowing,
     ));
-    final imageTop =
-        (_headerHeight > 0
-            ? _headerHeight
-            : AppPageHeaderMetrics.headerHeight(context)) +
-        AppPageHeaderMetrics.firstContentSpacing;
+    final isWindowsFullscreen =
+        defaultTargetPlatform == TargetPlatform.windows &&
+        _fullscreenController.isShowing;
+    final headerTopOffset = isWindowsFullscreen
+        ? WindowsWindowTitleBar.height
+        : 0.0;
+    final compactHeight = mediaSize.height < 480.0;
+    final imageTop = compactHeight
+        ? mediaPadding.top
+        : headerTopOffset +
+              (_headerHeight > 0
+                  ? _headerHeight
+                  : AppPageHeaderMetrics.headerHeight(context)) +
+              AppPageHeaderMetrics.firstContentSpacing;
     final bottomInset = mediaPadding.bottom;
     final switcherHeight = _switcherHeight > 0 ? _switcherHeight : 38.0;
-    final imageBottom = widget.images.length > 1
+    final imageBottom = compactHeight
+        ? bottomInset
+        : widget.images.length > 1
         ? bottomInset + 20.0 + switcherHeight + _imageSwitcherGap
         : bottomInset + 20.0;
 
@@ -808,6 +820,11 @@ class _WorkImageViewerPageState extends ConsumerState<WorkImageViewerPage>
       child: pageContent,
       builder: (context, isZoomed, child) => GestureDetector(
         behavior: HitTestBehavior.translucent,
+        // Disable mouse left-drag dismiss on Windows to avoid accidental close
+        // while browsing with a pointer; keep touch drag-to-dismiss enabled.
+        supportedDevices: defaultTargetPlatform == TargetPlatform.windows
+            ? const {PointerDeviceKind.touch}
+            : null,
         onVerticalDragStart: isZoomed ? null : _handleDragDismissStart,
         onVerticalDragUpdate: isZoomed ? null : _handleDragDismissUpdate,
         onVerticalDragEnd: isZoomed ? null : _handleDragDismissEnd,
@@ -866,12 +883,20 @@ class _WorkImageViewerPageState extends ConsumerState<WorkImageViewerPage>
                 },
               ),
             ),
+            if (isWindowsFullscreen)
+              const Positioned(
+                top: 0,
+                left: 0,
+                right: 0,
+                height: WindowsWindowTitleBar.height,
+                child: WindowsWindowDragArea(child: SizedBox.expand()),
+              ),
             // Floating Top Page Header
             Positioned(
               key: _headerKey,
-              top: 0,
-              left: 0,
-              right: 0,
+              top: headerTopOffset,
+              left: mediaPadding.left,
+              right: mediaPadding.right,
               child: wrapChrome(
                 slideOffsetY: -16,
                 TopPageHeader(
@@ -969,8 +994,8 @@ class _WorkImageViewerPageState extends ConsumerState<WorkImageViewerPage>
             if (widget.images.length > 1)
               Positioned(
                 key: _switcherKey,
-                right: 16,
-                bottom: MediaQuery.paddingOf(context).bottom + 20,
+                right: mediaPadding.right + 16,
+                bottom: bottomInset + 20,
                 child: wrapChrome(
                   slideOffsetY: 16,
                   AppPageContentTransition(

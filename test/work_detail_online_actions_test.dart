@@ -343,11 +343,11 @@ void main() {
       final audioMore = find.byKey(const ValueKey('work_entry_more_audio.mp3'));
       await tester.tap(audioMore);
       await tester.pumpAndSettle();
-      expect(find.text(fixture.languageProvider.tr('play')), findsNWidgets(2));
+      expect(find.text(fixture.languageProvider.tr('play')), findsOneWidget);
       expect(find.text(fixture.languageProvider.tr('exclude')), findsNothing);
       expect(find.text(fixture.languageProvider.tr('remove')), findsNothing);
       await tester.tap(
-        find.text(fixture.languageProvider.tr('detail_add_to_queue')),
+        find.text(fixture.languageProvider.tr('collection_add_playlist')),
       );
       await settleIo(tester);
       expect(fixture.playback.sessions, hasLength(1));
@@ -369,7 +369,7 @@ void main() {
       }
       await tester.pumpAndSettle();
       expect(
-        find.text(fixture.languageProvider.tr('detail_add_to_queue')),
+        find.text(fixture.languageProvider.tr('collection_add_playlist')),
         findsOneWidget,
       );
       expect(find.text(fixture.languageProvider.tr('exclude')), findsNothing);
@@ -498,7 +498,8 @@ void main() {
       await tester.pumpWidget(page());
       await settleIo(tester);
       final language = find.byKey(const ValueKey('work_detail_language'));
-      final play = find.byKey(const ValueKey('work_detail_play'));
+      expect(find.byKey(const ValueKey('work_detail_play')), findsNothing);
+      final collect = find.byKey(const ValueKey('work_detail_collect'));
       final websites = find.byKey(const ValueKey('work_detail_open_website'));
       final download = find.byKey(const ValueKey('asmr_work_detail_download'));
       expect(api.infoRequests, isEmpty);
@@ -506,7 +507,7 @@ void main() {
       final actionBar = find.byKey(const ValueKey('work_detail_action_bar'));
       final bar = tester.getRect(actionBar);
       var nextLeft = bar.left;
-      for (final segment in [play, download, language, websites]) {
+      for (final segment in [download, collect, language, websites]) {
         final rect = tester.getRect(segment.hitTestable());
         final label = find.descendant(of: segment, matching: find.byType(Text));
         final paragraph = tester.renderObject<RenderParagraph>(label);
@@ -553,14 +554,13 @@ void main() {
         );
       }
 
-      await pressAction(play);
+      await tester.tap(find.text('Original disc'));
+      await settleIo(tester);
+      await tester.tap(find.text('original'));
       await settleIo(tester);
       expect(launcher.played, [
         ['original'],
       ]);
-      await tester.tap(find.text('Original disc'));
-      await settleIo(tester);
-      expect(find.text('original'), findsOneWidget);
 
       final languageLabel = find.descendant(
         of: language,
@@ -601,7 +601,7 @@ void main() {
       expect(find.text('Original disc'), findsNothing);
       expect(find.text('english'), findsOneWidget);
       expect(launcher.played, hasLength(1));
-      await tester.tap(play);
+      await tester.tap(find.text('english'));
       await settleIo(tester);
       expect(launcher.played, [
         ['original'],

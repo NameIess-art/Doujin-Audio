@@ -3016,15 +3016,15 @@ void main() {
           await _settleDetail(tester);
           expect(
             find.byKey(const ValueKey<String>('work_detail_play')),
-            findsOneWidget,
+            findsNothing,
           );
           expect(
             find.text(fixture.languageProvider.tr('play')),
-            findsNWidgets(2),
+            findsOneWidget,
           );
           expect(find.text(removalLabel), findsOneWidget);
           final removalIcon = tester.element(
-            find.byIcon(Icons.remove_circle_outline_rounded),
+            find.byIcon(Icons.delete_outline_rounded),
           );
           expect(
             IconTheme.of(removalIcon).color,
@@ -3036,7 +3036,7 @@ void main() {
             findsOneWidget,
           );
           await tester.tap(
-            find.text(fixture.languageProvider.tr('detail_add_to_queue')),
+            find.text(fixture.languageProvider.tr('collection_add_playlist')),
           );
           await _settleDetail(tester);
           expect(fixture.playback.sessions.length, 1);
@@ -3198,7 +3198,10 @@ void main() {
           }
           await _settleDetail(tester);
           final removalIcon = tester.element(
-            find.byIcon(Icons.remove_circle_outline_rounded),
+            find.descendant(
+                of: find.ancestor(of: remove, matching: find.byType(Row)).first,
+                matching: find.byIcon(Icons.delete_outline_rounded),
+              ),
           );
           expect(
             IconTheme.of(removalIcon).color,
@@ -3393,17 +3396,17 @@ void main() {
         );
         expect(surface.surfaceTintColor, Colors.transparent);
         expect(surface.elevation, greaterThan(0));
-        final playButton = find.byKey(const ValueKey('work_detail_play'));
+        final collectButton = find.byKey(const ValueKey('work_detail_collect'));
         final actionSegments = [
-          (playButton, Icons.play_arrow_rounded),
           (downloadButton, Icons.download_rounded),
+          (collectButton, Icons.star_border_rounded),
           (editButton, Icons.edit_rounded),
           (
             find.byKey(const ValueKey('work_detail_open_website')),
             Icons.open_in_new_rounded,
           ),
         ];
-        final first = tester.getRect(playButton.hitTestable());
+        final first = tester.getRect(downloadButton.hitTestable());
         var nextLeft = first.left;
         for (final (segment, icon) in actionSegments) {
           final rect = tester.getRect(segment.hitTestable());
@@ -3419,10 +3422,7 @@ void main() {
           final iconContext = tester.element(iconFinder);
           final colors = Theme.of(iconContext).colorScheme;
           expect(tester.widget<Icon>(iconFinder).color, colors.primary);
-          expect(
-            paragraph.text.style?.color,
-            segment == playButton ? colors.primary : colors.onSurface,
-          );
+          expect(paragraph.text.style?.color, colors.onSurface);
           expect(rect.top, first.top);
           expect(rect.height, 42);
           expect(
@@ -3893,18 +3893,18 @@ void main() {
       expect(find.text('#Roleplay'), findsOneWidget);
       expect(find.text('根目录'), findsOneWidget);
 
-      final playButton = find.byKey(const ValueKey('work_detail_play'));
+      final collectButton = find.byKey(const ValueKey('work_detail_collect'));
       final downloadButton = find.byKey(
         const ValueKey<String>('asmr_work_detail_download'),
       );
       final actionBar = find.byKey(const ValueKey('work_detail_action_bar'));
       final onlineSegments = [
-        playButton,
         downloadButton,
+        collectButton,
         find.byKey(const ValueKey('work_detail_language')),
         find.byKey(const ValueKey('work_detail_open_website')),
       ];
-      final first = tester.getRect(playButton);
+      final first = tester.getRect(downloadButton);
       var nextLeft = first.left;
       for (final segment in onlineSegments) {
         expect(find.descendant(of: actionBar, matching: segment), findsOneWidget);
@@ -5807,7 +5807,9 @@ void main() {
                             type: WorkEntryType.audio,
                           ),
                           accentColor: Colors.deepPurple,
-                          menuEntries: const [],
+                          menuEntries: const [
+                              UnifiedMenuEntry.action(value: WorkEntryAction.play, label: 'Play'),
+                            ],
                           moreLabel: 'More',
                           unknownSizeLabel: '大小未知',
                           onAction: (_) {},
@@ -6199,17 +6201,7 @@ void main() {
             await tester.pumpAndSettle();
             expect(actions, isEmpty);
             expect(copy, findsOneWidget);
-            expect(rename, findsOneWidget);
-            expect(
-              tester.getCenter(copy).dy,
-              lessThan(tester.getCenter(rename).dy),
-            );
-
-            await tester.tap(rename);
-            await tester.pumpAndSettle();
-            expect(actions, isEmpty);
-            expect(copy, findsOneWidget);
-
+            expect(rename, findsNothing);
             await tester.tap(copy);
             await tester.pumpAndSettle();
             expect(actions, [WorkEntryAction.copy]);

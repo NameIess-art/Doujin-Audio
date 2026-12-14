@@ -102,8 +102,8 @@ class AboutPage extends ConsumerWidget {
     final theme = Theme.of(context);
     final cs = theme.colorScheme;
     final tokens = AppDesignTokens.of(context);
-    final bottomInset =
-        MediaQuery.paddingOf(context).bottom + MobileOverlayInset.of(context);
+    final mediaPadding = MediaQuery.paddingOf(context);
+    final bottomInset = mediaPadding.bottom + MobileOverlayInset.of(context);
 
     final contentTopInset = AppPageHeaderMetrics.contentTopInset(context);
 
@@ -117,16 +117,16 @@ class AboutPage extends ConsumerWidget {
               child: AppPageContentTransition(
                 child: ListView(
                   padding: EdgeInsets.fromLTRB(
-                    tokens.pageHorizontalPadding,
+                    tokens.pageHorizontalPadding + mediaPadding.left,
                     contentTopInset,
-                    tokens.pageHorizontalPadding,
+                    tokens.pageHorizontalPadding + mediaPadding.right,
                     bottomInset + AppSpacing.xl,
                   ),
                   children: [
                     Center(
                       child: ConstrainedBox(
                         constraints: BoxConstraints(
-                          maxWidth: tokens.readableContentMaxWidth,
+                          maxWidth: tokens.compactContentMaxWidth,
                         ),
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -226,8 +226,24 @@ class _AboutCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final tokens = AppDesignTokens.of(context);
+    final needsBorder =
+        tokens.highContrast ||
+        tokens.pureBlack ||
+        MediaQuery.highContrastOf(context);
+    final cs = Theme.of(context).colorScheme;
     return Card(
       clipBehavior: Clip.antiAlias,
+      shape: needsBorder
+          ? RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(tokens.radiusCard),
+              side: BorderSide(
+                color: cs.outlineVariant.withValues(
+                  alpha: tokens.standardBorderAlpha,
+                ),
+              ),
+            )
+          : null,
       child: Padding(
         padding: const EdgeInsets.all(AppSpacing.sm),
         child: SettingsTileTheme(child: Column(children: children)),
@@ -258,7 +274,10 @@ class _AboutIdentity extends ConsumerWidget {
                 maxLines: 1,
                 softWrap: false,
                 style: Theme.of(context).textTheme.headlineMedium?.copyWith(
-                  fontWeight: FontWeight.w900,
+                  fontWeight:
+                      Theme.of(context).platform == TargetPlatform.windows
+                      ? FontWeight.w600
+                      : FontWeight.w900,
                   fontSize: 32,
                 ),
               ),

@@ -59,6 +59,7 @@ class SessionDetailContent extends ConsumerStatefulWidget {
     this.transitionActive,
     this.showCoverOverlays = true,
     this.isLandscape = false,
+    this.compactLandscape,
     this.detailPadding = EdgeInsets.zero,
     this.hasSubtitle = false,
     this.subtitleEnabled = true,
@@ -74,6 +75,7 @@ class SessionDetailContent extends ConsumerStatefulWidget {
   final ValueListenable<bool>? transitionActive;
   final bool showCoverOverlays;
   final bool isLandscape;
+  final bool? compactLandscape;
   final EdgeInsetsGeometry detailPadding;
   final bool hasSubtitle;
   final bool subtitleEnabled;
@@ -913,6 +915,7 @@ class SessionDetailContentState extends ConsumerState<SessionDetailContent> {
       isVideo: track?.isVideo == true,
       showCoverOverlays: widget.showCoverOverlays,
       isLandscape: widget.isLandscape,
+      compactLandscape: widget.compactLandscape,
       padding: resolvedDetailPadding,
       segmentPanelExpanded: _segmentPanelExpanded,
       artwork: KeyedSubtree(key: _artworkKey, child: widget.artworkWidget),
@@ -937,6 +940,7 @@ class SessionDetailContentState extends ConsumerState<SessionDetailContent> {
         session: session,
         playback: playback,
         isLandscape: widget.isLandscape,
+        compactLandscape: widget.compactLandscape ?? false,
       ),
       transport: buildTransportControls(),
       subtitle: SessionSubtitlePanel(

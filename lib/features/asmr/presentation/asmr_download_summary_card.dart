@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../app/state/app_runtime_providers.dart';
+import '../../../app/theme/app_design_tokens.dart';
 import '../../../app/theme/theme_provider.dart' show appReadableOnColor;
 import '../../../core/media/path_display.dart';
 import '../../../core/widgets/app_buttons.dart';
@@ -47,6 +48,7 @@ class AsmrDownloadSummaryCard extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final theme = Theme.of(context);
     final cs = theme.colorScheme;
+    final tokens = AppDesignTokens.of(context);
     final toggleFileGroup = onToggleFileGroup;
     ref.watch(appLanguageStateProvider);
     final i18n = ref.read(appLanguageProviderInstanceProvider);
@@ -56,7 +58,7 @@ class AsmrDownloadSummaryCard extends ConsumerWidget {
       return HeaderFloatingSurface(
         key: const ValueKey<String>('asmr_download_summary_skeleton'),
         height: null,
-        radius: 16,
+        radius: tokens.radiusSection,
         padding: const EdgeInsets.all(16),
         child: ShimmerLoader(
           child: Column(
@@ -139,10 +141,14 @@ class AsmrDownloadSummaryCard extends ConsumerWidget {
     );
     final noticeForeground = appReadableOnColor(noticeBackground);
 
+    final compactChipTapTarget =
+        theme.platform == TargetPlatform.windows ||
+        MediaQuery.sizeOf(context).height < 520;
+
     return HeaderFloatingSurface(
       key: const ValueKey<String>('asmr_download_summary'),
       height: null,
-      radius: 16,
+      radius: tokens.radiusSection,
       padding: const EdgeInsets.all(16),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -155,7 +161,14 @@ class AsmrDownloadSummaryCard extends ConsumerWidget {
               padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
               decoration: BoxDecoration(
                 color: noticeBackground,
-                borderRadius: BorderRadius.circular(10),
+                borderRadius: BorderRadius.circular(tokens.radiusControl),
+                border: tokens.highContrast
+                    ? Border.all(
+                        color: noticeForeground.withValues(
+                          alpha: tokens.standardBorderAlpha,
+                        ),
+                      )
+                    : null,
               ),
               child: Row(
                 children: [
@@ -180,11 +193,13 @@ class AsmrDownloadSummaryCard extends ConsumerWidget {
                         'asmr_download_active_notice_view_tasks',
                       ),
                       onPressed: onViewTasks,
-                      style: TextButton.styleFrom(
-                        foregroundColor: noticeForeground,
-                        padding: const EdgeInsets.symmetric(horizontal: 8),
-                        minimumSize: const Size(0, 32),
-                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      style: appTextButtonStyle(
+                        style: TextButton.styleFrom(
+                          foregroundColor: noticeForeground,
+                          padding: const EdgeInsets.symmetric(horizontal: 8),
+                          minimumSize: const Size(0, 32),
+                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                        ),
                       ),
                       child: Text(i18n.tr('asmr_download_view_tasks')),
                     ),
@@ -247,14 +262,10 @@ class AsmrDownloadSummaryCard extends ConsumerWidget {
                       labelStyle: theme.chipTheme.labelStyle?.copyWith(
                         fontSize: theme.textTheme.labelSmall?.fontSize,
                       ),
-                      color: appChipColor(
-                        colorScheme: cs,
-                        platform: theme.platform,
-                        background: cs.surface,
-                        selectedBackground: cs.secondaryContainer,
-                      ),
                       visualDensity: VisualDensity.compact,
-                      materialTapTargetSize: MaterialTapTargetSize.padded,
+                      materialTapTargetSize: compactChipTapTarget
+                          ? MaterialTapTargetSize.shrinkWrap
+                          : MaterialTapTargetSize.padded,
                       padding: EdgeInsets.zero,
                       labelPadding: const EdgeInsets.symmetric(horizontal: 8),
                       showCheckmark: false,

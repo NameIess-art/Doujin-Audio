@@ -111,6 +111,7 @@ extension PlaybackCommandNativeMapper on PlaybackCommandCoordinator {
           unawaited(
             _resolveNotificationCoverPathForTrack(
               nextTrack,
+              trackPath: session.currentTrackPath,
             ).then((_) => syncNativePlaybackArtwork()),
           );
         } else {

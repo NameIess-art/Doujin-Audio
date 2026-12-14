@@ -1,3 +1,5 @@
+import '../../../../app/presentation/item_actions.dart';
+import 'playlist_batch_controller.dart';
 import 'dart:async';
 import 'dart:math';
 
@@ -179,11 +181,7 @@ class PlaylistPinnedIndicator extends StatelessWidget {
               color: cs.primary,
               border: Border.all(color: cs.surface, width: 2),
             ),
-            child: Icon(
-              Icons.push_pin_rounded,
-              size: 13,
-              color: cs.onPrimary,
-            ),
+            child: Icon(Icons.push_pin_rounded, size: 13, color: cs.onPrimary),
           ),
         ),
       ),
@@ -322,6 +320,7 @@ class SessionsEmptyState extends StatelessWidget {
       listen: false,
     ).read(appLanguageProviderInstanceProvider);
     final cs = Theme.of(context).colorScheme;
+    final tokens = AppDesignTokens.of(context);
     return LayoutBuilder(
       builder: (context, constraints) {
         final availableHeight = constraints.maxHeight - topInset - bottomInset;
@@ -344,7 +343,7 @@ class SessionsEmptyState extends StatelessWidget {
                   key: const ValueKey('playlist_empty_state_card'),
                   width: double.infinity,
                   decoration: BoxDecoration(
-                    borderRadius: AppRadius.borderDialog,
+                    borderRadius: BorderRadius.circular(tokens.radiusSection),
                     gradient: LinearGradient(
                       begin: Alignment.topLeft,
                       end: Alignment.bottomRight,
@@ -354,7 +353,7 @@ class SessionsEmptyState extends StatelessWidget {
                       ],
                     ),
                     border: Border.all(
-                      color: cs.outlineVariant.withValues(alpha: 0.1),
+                      color: appOverlayBorderColor(cs, tokens),
                     ),
                   ),
                   child: Padding(
@@ -372,19 +371,21 @@ class SessionsEmptyState extends StatelessWidget {
                         Text(
                           i18n.tr('no_active_sessions'),
                           textAlign: TextAlign.center,
-                          style: Theme.of(context).textTheme.titleLarge?.copyWith(
-                            fontWeight: FontWeight.w900,
-                            letterSpacing: -0.5,
-                          ),
+                          style: Theme.of(context).textTheme.titleLarge
+                              ?.copyWith(
+                                fontWeight: FontWeight.w900,
+                                letterSpacing: -0.5,
+                              ),
                         ),
                         const SizedBox(height: AppSpacing.sm),
                         Text(
                           i18n.tr('go_library_hint'),
                           textAlign: TextAlign.center,
-                          style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                            color: cs.onSurfaceVariant,
-                            height: 1.4,
-                          ),
+                          style: Theme.of(context).textTheme.bodyMedium
+                              ?.copyWith(
+                                color: cs.onSurfaceVariant,
+                                height: 1.4,
+                              ),
                         ),
                         if (onOpenLibrary != null) ...[
                           const SizedBox(height: AppSpacing.lg),
@@ -575,9 +576,9 @@ class PlaylistSessionCardFrame extends StatelessWidget {
     this.isEmptyQueue = false,
     this.onLongPress,
     this.onToggleSelect,
-    this.onTogglePin,
     this.onRemove,
     this.onEdit,
+    this.buildItemMenu,
   }) : assert(onRemove != null || onEdit != null);
 
   final String sessionId;
@@ -600,9 +601,9 @@ class PlaylistSessionCardFrame extends StatelessWidget {
   final bool isEmptyQueue;
   final VoidCallback? onLongPress;
   final VoidCallback? onToggleSelect;
-  final VoidCallback? onTogglePin;
   final FutureOr<void> Function()? onRemove;
   final FutureOr<void> Function()? onEdit;
+  final List<ItemCommand> Function(bool pinned)? buildItemMenu;
 
   @override
   Widget build(BuildContext context) {
@@ -884,9 +885,11 @@ class PlaylistSessionCardFrame extends StatelessWidget {
               showPinnedBadge &&
               (PlaylistPinnedScope.maybeIsPinnedOf(swipeContext, sessionId) ??
                   isPinned);
-          final pinLabel = i18n.tr(pinned ? 'unpin_from_top' : 'pin_to_top');
           return SwipeRevealCard(
             key: ValueKey(sessionId),
+            buildMenu: buildItemMenu == null
+                ? null
+                : () => buildItemMenu!(pinned),
             shape: playlistRowShape,
             swipeEnabled: isQueue && !selectionMode,
             leadingSwipeEnabled: false,
@@ -910,19 +913,6 @@ class PlaylistSessionCardFrame extends StatelessWidget {
             onRemove: useWindowsQueueContextActions
                 ? onRemove!
                 : (onEdit ?? onRemove!),
-            onSecondaryAction: useWindowsQueueContextActions
-                ? () => unawaited(Future<void>.sync(onEdit!))
-                : null,
-            secondaryActionIcon: Icons.edit_rounded,
-            secondaryActionLabel: i18n.tr('edit'),
-            secondaryActionTooltip: i18n.tr('edit_playback_queue'),
-            onLeadingAction: showPinnedBadge ? onTogglePin : null,
-            onSelectMultiple: onLongPress,
-            selectMultipleLabel: i18n.tr('select_multiple'),
-            leadingActionLabel: pinLabel,
-            leadingActionTooltip: pinLabel,
-            leadingActionIcon: Icons.push_pin_rounded,
-            leadingActionIconWidget: pinned ? const PushPinOffIcon() : null,
             child: cardBody,
           );
         },
@@ -1010,6 +1000,14 @@ class SessionListCard extends ConsumerWidget {
 
     return PlaylistSessionCardFrame(
       sessionId: sessionId,
+      buildItemMenu: (pinned) => PlaylistBatchActions.actions(
+        ref,
+        {sessionId},
+        pinned: (_) => pinned,
+        select: onLongPress,
+        pin: onTogglePin,
+        remove: () => stagePlaybackSessionRemovals(context, ref, [sessionId]),
+      ),
       session: resolvedSession,
       cardState: cardState,
       showSubtitles: showSubtitles,
@@ -1024,7 +1022,6 @@ class SessionListCard extends ConsumerWidget {
       onOpen: onOpen,
       onLongPress: onLongPress,
       onToggleSelect: onToggleSelect,
-      onTogglePin: onTogglePin,
       onTogglePlayPause: () => playback.toggleSessionPlayPause(sessionId),
       onRemove: () => stagePlaybackSessionRemovals(context, ref, [sessionId]),
       coverChild: SessionCoverThumbnail(

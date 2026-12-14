@@ -52,6 +52,7 @@ const _portablePlaybackSettingKeys = <String>{
   'listeningChartStyle',
   'coverImageResolution',
   'preferEmbeddedCover',
+  'audioWaveformEnabled',
   'asmrDownloadConflictPolicy',
   'asmrDownloadRetryCount',
   'asmrDownloadThreadCount',
@@ -1520,6 +1521,7 @@ CrossPlatformSyncBundle _buildBackupSyncBundle({
       ),
   ],
   deletedTimeSegments: rawSync.deletedTimeSegments,
+  collections: rawSync.collections,
   interests: CrossPlatformSyncService.buildPortableInterestsJson(
     deviceId: rawSync.deviceId,
     interestSettings: rawSync.interestSettings,

@@ -85,7 +85,7 @@ extension PlaybackQueuePathCoordinator on PlaybackFacade {
     PlaybackQueueEntry entry,
   ) => _appendPlaybackQueueEntries(sessionId, [entry]);
 
-  Future<void> addPlaybackQueueEntries(
+  Future<bool> addPlaybackQueueEntries(
     String sessionId,
     List<PlaybackQueueEntry> entries,
   ) => _appendPlaybackQueueEntries(sessionId, [
@@ -99,18 +99,20 @@ extension PlaybackQueuePathCoordinator on PlaybackFacade {
       ),
   ]);
 
-  Future<void> _appendPlaybackQueueEntries(
+  Future<bool> _appendPlaybackQueueEntries(
     String sessionId,
     List<PlaybackQueueEntry> entries,
   ) async {
     final session = _service.sessions[sessionId];
-    if (session == null || entries.isEmpty) return;
+    if (session == null || entries.isEmpty) return false;
     if (session.queueLoadingRequired &&
         !await ensureSessionQueueLoaded(sessionId)) {
-      return;
+      return false;
     }
     final queue = session.playbackQueue;
-    if (queue == null) return;
+    if (!identical(_service.sessions[sessionId], session) || queue == null) {
+      return false;
+    }
     final shouldSelectFirst =
         queue.trackCount == 0 && !session.hasDetachedQueueTrack;
     _replacePlaybackQueueEntries(session, <PlaybackQueueEntry>[
@@ -126,6 +128,7 @@ extension PlaybackQueuePathCoordinator on PlaybackFacade {
     );
     _notifySessionStateChanged(session);
     publishSessionActivated(session.id);
+    return true;
   }
 
   Future<void> removePlaybackQueueEntry(

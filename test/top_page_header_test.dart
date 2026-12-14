@@ -1178,4 +1178,208 @@ void main() {
       expect(backRect.width, closeTo(38, 0.01));
     },
   );
+
+  testWidgets(
+    'HeaderActionPill button hover and press highlights are inset circles while hit area stays unchanged',
+    (tester) async {
+      final captureKey = GlobalKey();
+      final taps = <int>[];
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: ThemeData.dark(useMaterial3: true).copyWith(
+            platform: TargetPlatform.windows,
+          ),
+          home: RepaintBoundary(
+            key: captureKey,
+            child: Scaffold(
+              body: TopPageHeader(
+                useSafeAreaTop: false,
+                topCapsuleTitle: 'Selection',
+                titleWidget: HeaderActionPill(
+                  children: [
+                    for (var i = 0; i < 3; i++)
+                      IconButton(
+                        key: ValueKey('pill_btn_$i'),
+                        onPressed: () => taps.add(i),
+                        icon: const Icon(Icons.star_outline_rounded),
+                        iconSize: 20,
+                        padding: EdgeInsets.zero,
+                        constraints: HeaderActionPill.buttonConstraints,
+                      ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final buttonFinder = find.byKey(const ValueKey('pill_btn_1'));
+      final buttonRect = tester.getRect(buttonFinder);
+      expect(buttonRect.size, const Size(48, 38));
+
+      final ink = tester.widget<InkWell>(
+        find.descendant(of: buttonFinder, matching: find.byType(InkWell)),
+      );
+      final shape = ink.customBorder!;
+      final localBounds = Offset.zero & buttonRect.size;
+      final pathBounds = shape.getOuterPath(localBounds).getBounds();
+      final expectedDiameter =
+          buttonRect.height - HeaderActionPill.highlightInset * 2;
+      expect(pathBounds.width, closeTo(expectedDiameter, 0.01));
+      expect(pathBounds.height, closeTo(expectedDiameter, 0.01));
+      expect(pathBounds.center, localBounds.center);
+      expect(pathBounds.top, closeTo(HeaderActionPill.highlightInset, 0.01));
+      expect(
+        localBounds.bottom - pathBounds.bottom,
+        closeTo(HeaderActionPill.highlightInset, 0.01),
+      );
+
+      Future<int> pixelAt(Offset globalPoint) async {
+        final boundary =
+            captureKey.currentContext!.findRenderObject()!
+                as RenderRepaintBoundary;
+        final image = boundary.toImageSync();
+        try {
+          final bytes = (await tester.runAsync(image.toByteData))!;
+          final local = boundary.globalToLocal(globalPoint);
+          return bytes.getUint32(
+            (local.dy.floor() * image.width + local.dx.floor()) * 4,
+          );
+        } finally {
+          image.dispose();
+        }
+      }
+
+      // Sample points inside the circle (clear of the icon), in the top border
+      // margin, and in the horizontal hit margin outside the circle.
+      final insideCircle = buttonRect.center + const Offset(13, 0);
+      final topInsetGap = Offset(buttonRect.center.dx, buttonRect.top + 2);
+      final leftHitMargin = Offset(buttonRect.left + 4, buttonRect.center.dy);
+      final rightHitMargin = Offset(buttonRect.right - 4, buttonRect.center.dy);
+
+      final restInside = await pixelAt(insideCircle);
+      final restTopGap = await pixelAt(topInsetGap);
+      final restLeftMargin = await pixelAt(leftHitMargin);
+
+      // Hovering in the outer horizontal hit margin still activates the button
+      // and paints a centered inset circle highlight only inside the circle.
+      final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+      await mouse.addPointer(location: leftHitMargin);
+      await tester.pumpAndSettle();
+      expect(await pixelAt(insideCircle), isNot(restInside));
+      expect(await pixelAt(topInsetGap), restTopGap);
+      expect(await pixelAt(leftHitMargin), restLeftMargin);
+
+      // Pressing in the outer horizontal hit margin triggers tap highlight
+      // inside the circle only and fires onPressed without shrinking hit area.
+      final press = await tester.startGesture(leftHitMargin);
+      await tester.pump();
+      expect(await pixelAt(insideCircle), isNot(restInside));
+      expect(await pixelAt(topInsetGap), restTopGap);
+      expect(await pixelAt(leftHitMargin), restLeftMargin);
+      await press.up();
+      await tester.pumpAndSettle();
+
+      await tester.tapAt(rightHitMargin);
+      await tester.pumpAndSettle();
+      expect(taps, [1, 1]);
+      await mouse.removePointer();
+    },
+    variant: kWindowsPlatform,
+  );
+
+  testWidgets(
+    'HeaderFloatingButton hover and press highlights are inset circles while hit area stays 38x38',
+    (tester) async {
+      final captureKey = GlobalKey();
+      var taps = 0;
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: ThemeData.dark(useMaterial3: true).copyWith(
+            platform: TargetPlatform.windows,
+          ),
+          home: RepaintBoundary(
+            key: captureKey,
+            child: Scaffold(
+              body: TopPageHeader(
+                useSafeAreaTop: false,
+                topCapsuleTitle: 'Selection',
+                titleWidget: const SizedBox.shrink(),
+                trailing: HeaderFloatingButton(
+                  child: IconButton(
+                    key: const ValueKey('floating_close_btn'),
+                    onPressed: () => taps++,
+                    icon: const Icon(Icons.close_rounded),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final buttonFinder = find.byKey(const ValueKey('floating_close_btn'));
+      final buttonRect = tester.getRect(buttonFinder);
+      expect(buttonRect.size, const Size(38, 38));
+
+      final ink = tester.widget<InkWell>(
+        find.descendant(of: buttonFinder, matching: find.byType(InkWell)),
+      );
+      final shape = ink.customBorder!;
+      expect(shape, isA<CircleBorder>());
+      final localBounds = Offset.zero & buttonRect.size;
+      final pathBounds = shape.getOuterPath(localBounds).getBounds();
+      final expectedDiameter =
+          buttonRect.height - HeaderFloatingButton.highlightInset * 2;
+      expect(pathBounds.width, closeTo(expectedDiameter, 0.01));
+      expect(pathBounds.height, closeTo(expectedDiameter, 0.01));
+      expect(pathBounds.center, localBounds.center);
+      expect(
+        pathBounds.top,
+        closeTo(HeaderFloatingButton.highlightInset, 0.01),
+      );
+
+      Future<int> pixelAt(Offset globalPoint) async {
+        final boundary =
+            captureKey.currentContext!.findRenderObject()!
+                as RenderRepaintBoundary;
+        final image = boundary.toImageSync();
+        try {
+          final bytes = (await tester.runAsync(image.toByteData))!;
+          final local = boundary.globalToLocal(globalPoint);
+          return bytes.getUint32(
+            (local.dy.floor() * image.width + local.dx.floor()) * 4,
+          );
+        } finally {
+          image.dispose();
+        }
+      }
+
+      final insideCircle = buttonRect.center + const Offset(12, 0);
+      final topInsetGap = Offset(buttonRect.center.dx, buttonRect.top + 2);
+      final leftEdgeHit = Offset(buttonRect.left + 2, buttonRect.center.dy);
+
+      final restInside = await pixelAt(insideCircle);
+      final restTopGap = await pixelAt(topInsetGap);
+
+      final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+      await mouse.addPointer(location: leftEdgeHit);
+      await tester.pumpAndSettle();
+      expect(await pixelAt(insideCircle), isNot(restInside));
+      expect(await pixelAt(topInsetGap), restTopGap);
+
+      final press = await tester.startGesture(leftEdgeHit);
+      await tester.pump();
+      expect(await pixelAt(insideCircle), isNot(restInside));
+      expect(await pixelAt(topInsetGap), restTopGap);
+      await press.up();
+      await tester.pumpAndSettle();
+      expect(taps, 1);
+      await mouse.removePointer();
+    },
+    variant: kWindowsPlatform,
+  );
 }

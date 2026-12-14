@@ -47,7 +47,13 @@ Widget _settingsDropdownText(
     softWrap: true,
     overflow: TextOverflow.visible,
     textAlign: TextAlign.right,
-    style: style ?? const TextStyle(fontWeight: FontWeight.w700),
+    style:
+        style ??
+        TextStyle(
+          fontWeight: defaultTargetPlatform == TargetPlatform.windows
+              ? FontWeight.w600
+              : FontWeight.w700,
+        ),
   );
 }
 
@@ -240,7 +246,11 @@ class _SettingsSectionTitlePill extends StatelessWidget {
           padding: const EdgeInsets.symmetric(horizontal: 16),
           child: ConstrainedBox(
             constraints: BoxConstraints(
-              maxWidth: MediaQuery.sizeOf(context).width - 64,
+              maxWidth:
+                  (MediaQuery.sizeOf(context).width -
+                          MediaQuery.paddingOf(context).horizontal -
+                          64)
+                      .clamp(0.0, double.infinity),
             ),
             child: Row(
               mainAxisSize: MainAxisSize.min,
@@ -252,7 +262,10 @@ class _SettingsSectionTitlePill extends StatelessWidget {
                     overflow: TextOverflow.ellipsis,
                     style: Theme.of(context).textTheme.titleSmall?.copyWith(
                       color: Theme.of(context).colorScheme.onSurface,
-                      fontWeight: FontWeight.w700,
+                      fontWeight:
+                          Theme.of(context).platform == TargetPlatform.windows
+                          ? FontWeight.w600
+                          : FontWeight.w700,
                     ),
                   ),
                 ),

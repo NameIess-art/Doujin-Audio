@@ -15,19 +15,26 @@ import '../../../core/media/audio_detail.dart';
 import '../../../core/media/media_file_support.dart';
 import '../../../core/media/music_track.dart';
 import '../../../core/media/natural_sort.dart';
+import '../../../core/media/path_display.dart';
+import '../../../core/platform/file_cache_platform_gateway.dart';
+import '../../../core/platform/network_platform_service.dart';
 import '../../../core/media/path_matcher.dart';
 import '../../../core/media/subtitle_parser.dart'
     show supportedSubtitleExtensions;
 import '../../../core/persistence/app_preferences.dart';
 import '../../data_support/application/cross_platform_sync_service.dart';
+import '../../work_collection/domain/collection_store.dart';
+import '../../work_collection/domain/collection_work.dart';
 import '../domain/remote_media_source.dart';
 import 'cover_artwork_source_resolver.dart' show folderCoverImageExtensions;
 import 'lan_discovery_service.dart';
+import 'lan_pairing.dart';
 import 'library_facade.dart';
 
 const String _lanServerSettingsPrefKey = 'windows_lan_server_settings_v1';
 const String _lanServerIdPrefKey = 'windows_lan_server_id_v1';
-const String _lanServerAccessCodeSecretKey = 'windows_lan_server_access_code_v1';
+const String _lanServerAccessCodeSecretKey =
+    'windows_lan_server_access_code_v1';
 
 const Set<String> _imageExtensions = <String>{
   ...folderCoverImageExtensions,
@@ -51,7 +58,11 @@ class LanMediaServerService extends ChangeNotifier {
     bool enableDiscovery = true,
     bool allowNonWindowsForTest = false,
     String? serverName,
-  }) : _library = library,
+    FileCachePlatformGateway? documents,
+    CollectionStore? collectionStore,
+  }) : _collectionStore = collectionStore,
+       _documents = documents ?? FileCachePlatformGateway.instance,
+       _library = library,
        _syncService = syncService,
        _readPinnedPaths = readPinnedPaths,
        _togglePinnedPaths = togglePinnedPaths,
@@ -71,6 +82,9 @@ class LanMediaServerService extends ChangeNotifier {
       ? _secureStorage.delete(key: key)
       : _secureStorage.write(key: key, value: value);
 
+  final CollectionStore? _collectionStore;
+  StreamSubscription<void>? _collectionChanges;
+  final FileCachePlatformGateway _documents;
   final LibraryFacade _library;
   final CrossPlatformSyncService _syncService;
   final Set<String> Function()? _readPinnedPaths;
@@ -92,6 +106,8 @@ class LanMediaServerService extends ChangeNotifier {
   bool _initialized = false;
   bool _disposed = false;
 
+  final _tracksByWork = <String, List<MusicTrack>>{};
+  (int, int)? _indexedRevision;
   final Map<String, String> _groupKeyByWorkId = <String, String>{};
   final Map<String, String> _filePathByFileId = <String, String>{};
   final Map<String, Duration> _trackDurationByPath = <String, Duration>{};
@@ -100,8 +116,10 @@ class LanMediaServerService extends ChangeNotifier {
     (int, int, int, int) revision,
     Set<String> pinned,
     Future<Uint8List> bytes,
-  })? _workCatalog;
+  })?
+  _workCatalog;
 
+  final pairing = LanPairing();
   LanServerSettings get settings => _settings;
   String get accessCode => _accessCode;
   String get serverName => _serverName;
@@ -111,9 +129,16 @@ class LanMediaServerService extends ChangeNotifier {
   List<String> get localAddresses => _localAddresses;
 
   bool get isSupportedPlatform =>
-      _allowNonWindowsForTest || (!kIsWeb && Platform.isWindows);
+      _allowNonWindowsForTest ||
+      (!kIsWeb && (Platform.isWindows || Platform.isAndroid));
 
-  Future<void> initialize() async {
+  Future<void>? _initialization;
+  Future<void> initialize() =>
+      _initialization ??= _initialize().whenComplete(() {
+        _initialization = null;
+      });
+
+  Future<void> _initialize() async {
     if (_initialized || _disposed) return;
     if (!isSupportedPlatform) {
       _initialized = true;
@@ -124,7 +149,9 @@ class LanMediaServerService extends ChangeNotifier {
       _serverId = _generateRandomHex(16);
       await AppPreferences.setString(_lanServerIdPrefKey, _serverId);
     }
-    final rawSettings = await AppPreferences.getString(_lanServerSettingsPrefKey);
+    final rawSettings = await AppPreferences.getString(
+      _lanServerSettingsPrefKey,
+    );
     if (rawSettings != null && rawSettings.isNotEmpty) {
       try {
         final decoded = jsonDecode(rawSettings);
@@ -141,6 +168,7 @@ class LanMediaServerService extends ChangeNotifier {
         );
       }
     }
+    _settings = _platformSettings(_settings);
     _accessCode = (await _readSecret(_lanServerAccessCodeSecretKey)) ?? '';
     if (_accessCode.isEmpty) {
       _accessCode = _generateSixDigitPin();
@@ -148,10 +176,16 @@ class LanMediaServerService extends ChangeNotifier {
     }
     _localAddresses = await LanDiscoveryClient.listLocalLanIpv4Addresses();
     _initialized = true;
+    if (_disposed) return;
     if (_settings.enabled) {
-      await _startServer();
+      try {
+        await _startServer();
+      } on Object {
+        // A busy port or blocked foreground start must not prevent app startup.
+        _settings = _settings.copyWith(enabled: false);
+      }
     }
-    notifyListeners();
+    if (!_disposed) notifyListeners();
   }
 
   Future<String> regenerateAccessCode() async {
@@ -163,6 +197,13 @@ class LanMediaServerService extends ChangeNotifier {
     return nextCode;
   }
 
+  LanServerSettings _platformSettings(LanServerSettings settings) {
+    if (Platform.isAndroid) return settings.copyWith(allowRemoteEdit: false);
+    return _allowNonWindowsForTest
+        ? settings
+        : settings.copyWith(allowRemoteMetadataEdit: false);
+  }
+
   Future<void> updateSettings(LanServerSettings next) async {
     if (!isSupportedPlatform || _disposed) return;
     await initialize();
@@ -171,20 +212,34 @@ class LanMediaServerService extends ChangeNotifier {
     }
     final portChanged = next.port != _settings.port;
     final enabledChanged = next.enabled != _settings.enabled;
-    _settings = next;
-
-    await AppPreferences.setString(
+    final effective = _platformSettings(next);
+    if (!await AppPreferences.setString(
       _lanServerSettingsPrefKey,
-      jsonEncode(_settings.toJson()),
-    );
+      jsonEncode(effective.toJson()),
+    )) {
+      throw StateError('Unable to save LAN settings');
+    }
+    if (_disposed) return;
+    if (next.allowSync != _settings.allowSync) _workCatalog = null;
+    _settings = effective;
 
     if (!_settings.enabled) {
       await _stopServer(force: false);
     } else if (enabledChanged || portChanged || _httpServer == null) {
       await _stopServer(force: false);
-      await _startServer();
+      try {
+        await _startServer();
+      } on Object {
+        _settings = effective.copyWith(enabled: false);
+        await AppPreferences.setString(
+          _lanServerSettingsPrefKey,
+          jsonEncode(_settings.toJson()),
+        );
+        if (!_disposed) notifyListeners();
+        rethrow;
+      }
     }
-    notifyListeners();
+    if (!_disposed) notifyListeners();
   }
 
   Future<void> stopForShutdown({bool fastShutdown = false}) async {
@@ -203,12 +258,20 @@ class LanMediaServerService extends ChangeNotifier {
     if (_disposed || _httpServer != null) return;
     try {
       _localAddresses = await LanDiscoveryClient.listLocalLanIpv4Addresses();
-      final server = await HttpServer.bind(
-        _bindAddress,
-        _settings.port,
-      );
+      final server = await HttpServer.bind(_bindAddress, _settings.port);
+      if (_disposed || !_settings.enabled) {
+        await server.close(force: true);
+        return;
+      }
       server.idleTimeout = const Duration(seconds: 30);
       _httpServer = server;
+      _collectionChanges = _collectionStore?.changes.listen(
+        (_) => _workCatalog = null,
+      );
+      if (Platform.isAndroid) {
+        await NetworkPlatformService().setLanSharing(true);
+        if (_httpServer != server) return;
+      }
       server.listen(
         (request) {
           unawaited(_handleRequest(request));
@@ -234,7 +297,11 @@ class LanMediaServerService extends ChangeNotifier {
         );
         try {
           await responder.start();
-          _discoveryResponder = responder;
+          if (_httpServer == server) {
+            _discoveryResponder = responder;
+          } else {
+            responder.stop();
+          }
         } on Object catch (error, stack) {
           AppLogService.warning(
             'lan_discovery_responder_bind_failed',
@@ -244,6 +311,7 @@ class LanMediaServerService extends ChangeNotifier {
         }
       }
     } on Object catch (error, stack) {
+      await _stopServer(force: true);
       AppLogService.error(
         'lan_media_server_start_failed',
         error: error,
@@ -254,16 +322,24 @@ class LanMediaServerService extends ChangeNotifier {
   }
 
   Future<void> _stopServer({required bool force}) async {
+    unawaited(_collectionChanges?.cancel());
+    _collectionChanges = null;
     _discoveryResponder?.stop();
     _discoveryResponder = null;
+    _tracksByWork.clear();
+    _groupKeyByWorkId.clear();
+    _indexedRevision = null;
     final server = _httpServer;
     _httpServer = null;
     _workCatalog = null;
     if (server != null) {
       try {
-        await server.close(force: force);
+        await server.close(force: force || Platform.isAndroid);
       } on Object {
         // Ignore socket teardown races during shutdown.
+      }
+      if (Platform.isAndroid) {
+        await NetworkPlatformService().setLanSharing(false);
       }
     }
   }
@@ -286,8 +362,17 @@ class LanMediaServerService extends ChangeNotifier {
           'authRequired': _settings.requireAccessCode,
           'allowSync': _settings.allowSync,
           'allowEdit': _settings.allowRemoteEdit,
+          'allowMetadataEdit': _settings.allowRemoteMetadataEdit,
+          'pairing': pairing.accept != null,
+          'openPairing': pairing.accept != null && !_settings.requireAccessCode,
+          'proof': ?pairing.answer(_serverId, request.uri.queryParameters),
           'protocolVersion': 1,
         });
+        return;
+      }
+
+      if (request.method == 'POST' && request.uri.path == '/api/v1/pair') {
+        await _handlePair(request);
         return;
       }
 
@@ -396,10 +481,12 @@ class LanMediaServerService extends ChangeNotifier {
 
   Future<Map<String, Object?>?> _serializeWork(
     String groupKey, {
+    required String workId,
     Set<String>? pinnedPaths,
+    Map<String, String> bindings = const {},
     VoidCallback? onDetailUnavailable,
   }) async {
-    final tracks = _library.tracksInGroup(groupKey);
+    final tracks = _workTracks(groupKey);
     if (tracks.isEmpty) return null;
     final firstTrack = tracks.first;
     if (firstTrack.isRemoteMedia) return null;
@@ -423,16 +510,15 @@ class LanMediaServerService extends ChangeNotifier {
         '';
     final title = (detail?.workTitle.trim().isNotEmpty == true)
         ? detail!.workTitle.trim()
-        : (firstTrack.groupTitle.trim().isNotEmpty
-              ? firstTrack.groupTitle.trim()
-              : path.basename(groupKey));
+        : (!firstTrack.isSingle || firstTrack.groupTitle.trim().isEmpty
+              ? PathDisplay.folderName(groupKey)
+              : firstTrack.groupTitle.trim());
     final circle = detail?.circleName.trim() ?? '';
     final totalDurationMs =
         detail?.duration != null && detail!.duration! > Duration.zero
         ? detail.duration!.inMilliseconds
         : tracks.fold<int>(0, (sum, t) => sum + t.duration.inMilliseconds);
 
-    final workId = _registerWorkGroup(groupKey);
     int? addedAtMs;
     int? lastPlayedAtMs;
     for (final t in tracks) {
@@ -464,9 +550,11 @@ class LanMediaServerService extends ChangeNotifier {
 
     return <String, Object?>{
       'workId': workId,
+      if (_settings.allowSync)
+        'collectionId': bindings[CollectionWork.targetKey(target)] ?? 'local:lan:$workId',
       'rjCode': rjCode,
       'title': title,
-      'folderName': path.basename(checkPath),
+      'folderName': PathDisplay.folderName(checkPath),
       'circleName': circle,
       'voiceActors': detail?.voiceActors ?? const <String>[],
       'tags': detail?.tags.isNotEmpty == true ? detail!.tags : firstTrack.tags,
@@ -505,7 +593,8 @@ class LanMediaServerService extends ChangeNotifier {
     );
     final pinned = _currentPinnedNormalizedPaths();
     final catalog = _workCatalog;
-    final future = catalog != null &&
+    final future =
+        catalog != null &&
             catalog.revision == revision &&
             setEquals(catalog.pinned, pinned)
         ? catalog.bytes
@@ -521,21 +610,22 @@ class LanMediaServerService extends ChangeNotifier {
     final pinnedSnapshot = Set<String>.unmodifiable(pinned);
     var incomplete = false;
     late final Future<Uint8List> bytes;
-    bytes = _serializeWorkCatalog(
-      pinned: pinnedSnapshot,
-      onDetailUnavailable: () => incomplete = true,
-    ).then(
-      (value) {
-        if (incomplete && identical(_workCatalog?.bytes, bytes)) {
-          _workCatalog = null;
-        }
-        return value;
-      },
-      onError: (Object error, StackTrace stack) {
-        if (identical(_workCatalog?.bytes, bytes)) _workCatalog = null;
-        Error.throwWithStackTrace(error, stack);
-      },
-    );
+    bytes =
+        _serializeWorkCatalog(
+          pinned: pinnedSnapshot,
+          onDetailUnavailable: () => incomplete = true,
+        ).then(
+          (value) {
+            if (incomplete && identical(_workCatalog?.bytes, bytes)) {
+              _workCatalog = null;
+            }
+            return value;
+          },
+          onError: (Object error, StackTrace stack) {
+            if (identical(_workCatalog?.bytes, bytes)) _workCatalog = null;
+            Error.throwWithStackTrace(error, stack);
+          },
+        );
     _workCatalog = (revision: revision, pinned: pinnedSnapshot, bytes: bytes);
     return bytes;
   }
@@ -545,27 +635,48 @@ class LanMediaServerService extends ChangeNotifier {
     required VoidCallback onDetailUnavailable,
   }) async {
     final works = <Map<String, Object?>>[];
-    final groupKeys = _library.activeGroupKeys;
+    final bindings = await _collectionBindings();
+    _populateWorkIndex();
+    final worksById = _groupKeyByWorkId.entries.toList(growable: false);
     const batchSize = 32;
-    for (var start = 0; start < groupKeys.length; start += batchSize) {
-      final end = min(start + batchSize, groupKeys.length);
+    for (var start = 0; start < worksById.length; start += batchSize) {
+      final end = min(start + batchSize, worksById.length);
       final batch = await Future.wait(
-        groupKeys.getRange(start, end).map(
-          (groupKey) => _serializeWork(
-            groupKey,
-            pinnedPaths: pinned,
-            onDetailUnavailable: onDetailUnavailable,
-          ),
-        ),
+        worksById
+            .getRange(start, end)
+            .map(
+              (entry) => _serializeWork(
+                entry.value,
+                workId: entry.key,
+                pinnedPaths: pinned,
+                bindings: bindings,
+                onDetailUnavailable: onDetailUnavailable,
+              ),
+            ),
       );
       works.addAll(batch.nonNulls);
-      if (end < groupKeys.length) await Future<void>.delayed(Duration.zero);
+      if (end < worksById.length) await Future<void>.delayed(Duration.zero);
     }
 
     final body = <String, Object?>{'works': works};
     return works.length >= batchSize
         ? compute(_encodeJson, body)
         : _encodeJson(body);
+  }
+
+  Future<Map<String, String>> _collectionBindings() async {
+    final bindings = <String, String>{};
+    if (_settings.allowSync && _collectionStore != null) {
+      for (final row in await _collectionStore.read()) {
+        if (row.kind != 'binding') continue;
+        final target = AudioDetailTarget(
+          targetType: AudioDetailTargetType.values.byName(row.data['type']!),
+          targetPath: row.data['path']!,
+        );
+        bindings[CollectionWork.targetKey(target)] = row.id;
+      }
+    }
+    return bindings;
   }
 
   static AudioDetailTarget _detailTargetForTrack(
@@ -575,8 +686,11 @@ class LanMediaServerService extends ChangeNotifier {
       ? AudioDetailTarget.singleAudioFile(firstTrack.path)
       : AudioDetailTarget.libraryRootFolder(groupKey);
 
-  bool _ensureEditEnabled(HttpResponse response) {
-    if (_settings.allowRemoteEdit) return true;
+  bool _ensureEditEnabled(HttpResponse response, {bool metadataOnly = false}) {
+    if (_settings.allowRemoteEdit ||
+        (metadataOnly && _settings.allowRemoteMetadataEdit)) {
+      return true;
+    }
     _writeError(response, HttpStatus.forbidden, 'edit_disabled');
     return false;
   }
@@ -631,13 +745,9 @@ class LanMediaServerService extends ChangeNotifier {
     return Map<String, Object?>.from(decoded);
   }
 
-  Future<String?> _resolveActiveGroupKey(String workId) async {
-    var groupKey = _groupKeyByWorkId[workId];
-    if (groupKey == null) {
-      await _populateWorkIndex();
-      groupKey = _groupKeyByWorkId[workId];
-    }
-    return groupKey;
+  String? _resolveActiveGroupKey(String workId) {
+    _ensureWorkIndex();
+    return _groupKeyByWorkId[workId];
   }
 
   Future<
@@ -648,11 +758,14 @@ class LanMediaServerService extends ChangeNotifier {
     String workId, {
     int maxBytes = 8 * 1024 * 1024,
     bool requireTarget = false,
+    bool metadataOnly = false,
   }) async {
-    if (!_ensureEditEnabled(request.response)) return null;
+    if (!_ensureEditEnabled(request.response, metadataOnly: metadataOnly)) {
+      return null;
+    }
     final body = await _readJsonBody(request, maxBytes: maxBytes);
     if (body == null) return null;
-    final groupKey = await _resolveActiveGroupKey(workId);
+    final groupKey = _resolveActiveGroupKey(workId);
     if (groupKey == null) {
       _writeError(request.response, HttpStatus.notFound, 'work_not_found');
       return null;
@@ -660,7 +773,7 @@ class LanMediaServerService extends ChangeNotifier {
     if (!requireTarget) {
       return (body: body, groupKey: groupKey, target: null);
     }
-    final tracks = _library.tracksInGroup(groupKey);
+    final tracks = _workTracks(groupKey);
     if (tracks.isEmpty) {
       _writeError(request.response, HttpStatus.notFound, 'work_empty');
       return null;
@@ -725,7 +838,11 @@ class LanMediaServerService extends ChangeNotifier {
     String groupKey,
   ) async {
     _writeJson(response, HttpStatus.ok, <String, Object?>{
-      'work': await _serializeWork(groupKey),
+      'work': await _serializeWork(
+        groupKey,
+        workId: _idForPath('work', groupKey),
+        bindings: await _collectionBindings(),
+      ),
     });
   }
 
@@ -738,6 +855,7 @@ class LanMediaServerService extends ChangeNotifier {
       workId,
       maxBytes: 32 * 1024 * 1024,
       requireTarget: true,
+      metadataOnly: true,
     );
     if (prepared == null) return;
     final body = prepared.body;
@@ -745,6 +863,9 @@ class LanMediaServerService extends ChangeNotifier {
     var detail = (await _library.loadAudioDetail(prepared.target!)).detail;
 
     final newFolderName = body['newFolderName']?.toString().trim() ?? '';
+    if (!_ensureEditEnabled(request.response, metadataOnly: newFolderName.isEmpty)) {
+      return;
+    }
     final currentName = path.basename(detail.target.targetPath);
     if (newFolderName.isNotEmpty && newFolderName != currentName) {
       try {
@@ -754,14 +875,8 @@ class LanMediaServerService extends ChangeNotifier {
           onRenamed: _onPathRenamed,
         );
         detail = renameResult.detail;
-        _groupKeyByWorkId.remove(workId);
-        groupKey = detail.target.isLibraryRootFolder
-            ? detail.target.targetPath
-            : (_library
-                      .trackByPath(detail.target.targetPath)
-                      ?.groupKey ??
-                  detail.target.targetPath);
-        _registerWorkGroup(groupKey);
+        groupKey = PathMatcher.normalize(detail.target.targetPath);
+        _populateWorkIndex();
       } on AudioDetailRenameException catch (error) {
         _writeError(request.response, HttpStatus.conflict, error.reason);
         return;
@@ -773,37 +888,64 @@ class LanMediaServerService extends ChangeNotifier {
 
     final coverBase64 = body['coverBytesBase64']?.toString() ?? '';
     if (coverBase64.isNotEmpty && detail.target.isLibraryRootFolder) {
+      final Uint8List bytes;
       try {
-        final coverBytes = base64Decode(coverBase64);
-        final rawExt = body['coverExtension']?.toString() ?? 'jpg';
-        final safeExt = rawExt.replaceAll(RegExp(r'[^a-zA-Z0-9]'), '');
-        final coverFile = File(
-          path.join(
-            detail.target.targetPath,
-            'cover.${safeExt.isEmpty ? 'jpg' : safeExt.toLowerCase()}',
-          ),
-        );
-        if (_library.isActiveAllowedFileSystemPath(coverFile.path)) {
-          await coverFile.writeAsBytes(coverBytes, flush: true);
-          final savedCover = await _library.setFolderManualCover(
-            detail.target.targetPath,
-            coverFile.path,
-            newlySaved: true,
-          );
-          if (savedCover != null) {
-            detail = detail.copyWith(
-              cardCoverPath: savedCover,
-              cardCoverSelected: true,
-            );
-          }
-        }
-      } on Object catch (error, stack) {
-        AppLogService.warning(
-          'lan_server_save_cover_failed',
-          error: error,
-          stackTrace: stack,
-        );
+        bytes = base64Decode(coverBase64);
+      } on FormatException {
+        _writeError(request.response, HttpStatus.badRequest, 'invalid_cover');
+        return;
       }
+      final mime = lookupMimeType('', headerBytes: bytes);
+      final extension = switch (mime) {
+        'image/jpeg' => 'jpg',
+        'image/png' => 'png',
+        'image/webp' => 'webp',
+        _ => null,
+      };
+      if (extension == null) {
+        _writeError(request.response, HttpStatus.badRequest, 'invalid_cover');
+        return;
+      }
+      final folder = detail.target.targetPath;
+      final name = 'cover.$extension';
+      final String displayPath;
+      String? sourcePath;
+      if (PathMatcher.isContentUri(folder)) {
+        final saved = await _documents.writeFileBytesToFolder(
+          folder: folder,
+          name: name,
+          bytes: bytes,
+          mimeType: mime,
+        );
+        if (saved == null) {
+          _writeError(request.response, HttpStatus.conflict, 'cover_save_failed');
+          return;
+        }
+        displayPath = saved.displayPath;
+        sourcePath = saved.sourcePath;
+      } else {
+        final file = File(path.join(folder, name));
+        if (!_library.isActiveAllowedFileSystemPath(file.path)) {
+          _writeError(request.response, HttpStatus.forbidden, 'invalid_path');
+          return;
+        }
+        await file.writeAsBytes(bytes, flush: true);
+        displayPath = file.path;
+      }
+      final savedCover = await _library.setFolderManualCover(
+        folder,
+        displayPath,
+        sourcePath: sourcePath,
+        newlySaved: true,
+      );
+      if (savedCover == null) {
+        _writeError(request.response, HttpStatus.conflict, 'cover_save_failed');
+        return;
+      }
+      detail = detail.copyWith(
+        cardCoverPath: savedCover,
+        cardCoverSelected: true,
+      );
     }
 
     final rjCode = body['rjCode']?.toString().trim() ?? detail.rjCode;
@@ -940,12 +1082,12 @@ class LanMediaServerService extends ChangeNotifier {
     final workIds = await _readMutationWorkIds(request);
     if (workIds == null) return;
 
-    await _populateWorkIndex();
+    _ensureWorkIndex();
     final targetPaths = <String>[];
     for (final id in workIds) {
       final gk = _groupKeyByWorkId[id];
       if (gk == null) continue;
-      final tracks = _library.tracksInGroup(gk);
+      final tracks = _workTracks(gk);
       if (tracks.isEmpty) continue;
       targetPaths.add(tracks.first.isSingle ? tracks.first.path : gk);
     }
@@ -953,7 +1095,9 @@ class LanMediaServerService extends ChangeNotifier {
       if (_togglePinnedPaths != null) {
         await _togglePinnedPaths(targetPaths);
       } else {
-        final normalizedTargets = targetPaths.map(PathMatcher.normalize).toList();
+        final normalizedTargets = targetPaths
+            .map(PathMatcher.normalize)
+            .toList();
         final allPinned = normalizedTargets.every(
           _fallbackPinnedNormalizedPaths.contains,
         );
@@ -968,8 +1112,7 @@ class LanMediaServerService extends ChangeNotifier {
     final pinnedPaths = _currentPinnedNormalizedPaths();
     final pinnedWorkIds = <String>[
       for (final entry in _groupKeyByWorkId.entries)
-        if (pinnedPaths.contains(PathMatcher.normalize(entry.value)))
-          entry.key,
+        if (pinnedPaths.contains(PathMatcher.normalize(entry.value))) entry.key,
     ];
     _writeJson(request.response, HttpStatus.ok, <String, Object?>{
       'pinnedWorkIds': pinnedWorkIds,
@@ -980,12 +1123,12 @@ class LanMediaServerService extends ChangeNotifier {
     final workIds = await _readMutationWorkIds(request);
     if (workIds == null) return;
 
-    await _populateWorkIndex();
+    _ensureWorkIndex();
     var removedCount = 0;
     for (final id in workIds) {
       final gk = _groupKeyByWorkId[id];
       if (gk == null) continue;
-      final tracks = _library.tracksInGroup(gk);
+      final tracks = _workTracks(gk);
       if (tracks.isEmpty) continue;
       final first = tracks.first;
       final result = first.isSingle
@@ -1002,13 +1145,13 @@ class LanMediaServerService extends ChangeNotifier {
   }
 
   Future<void> _handleWorkTree(HttpRequest request, String workId) async {
-    final resolvedGroup = await _resolveActiveGroupKey(workId);
+    final resolvedGroup = _resolveActiveGroupKey(workId);
     if (resolvedGroup == null) {
       _writeError(request.response, HttpStatus.notFound, 'work_not_found');
       return;
     }
 
-    final tracks = _library.tracksInGroup(resolvedGroup);
+    final tracks = _workTracks(resolvedGroup);
     if (tracks.isEmpty) {
       _writeError(request.response, HttpStatus.notFound, 'work_empty');
       return;
@@ -1020,6 +1163,13 @@ class LanMediaServerService extends ChangeNotifier {
     }
 
     final first = tracks.first;
+    if (PathMatcher.isContentUri(first.path) ||
+        PathMatcher.isContentUri(resolvedGroup)) {
+      _writeJson(request.response, HttpStatus.ok, {
+        'tree': _documentTree(resolvedGroup, tracks),
+      });
+      return;
+    }
     if (first.isSingle) {
       final file = File(first.path);
       if (!_library.isActiveAllowedFileSystemPath(file.path) ||
@@ -1047,6 +1197,65 @@ class LanMediaServerService extends ChangeNotifier {
         ? await compute(_encodeJson, body)
         : _encodeJson(body);
     _writeJsonBytes(request.response, HttpStatus.ok, bytes);
+  }
+
+  List<Map<String, Object?>> _documentTree(String rootPath, List<MusicTrack> tracks) {
+    final root = <Map<String, Object?>>[];
+    final folders = <String, List<Map<String, Object?>>>{};
+    final seen = <String>{};
+    for (final track in tracks) {
+      if (track.isRemoteMedia) continue;
+      for (final uri in [track.path, ?track.lyricsPath]) {
+        if (!seen.add(uri) ||
+            (!PathMatcher.isContentUri(uri) &&
+                !_library.isActiveAllowedFileSystemPath(uri))) {
+          continue;
+        }
+        final fileName = PathDisplay.fileName(uri);
+        final name =
+            uri == track.path &&
+                !isSupportedMediaFile(fileName) &&
+                track.displayName.trim().isNotEmpty
+            ? track.displayName
+            : fileName;
+        final type = uri == track.path
+            ? (track.isVideo ? 'video' : 'audio')
+            : 'text';
+        var nodes = root;
+        final relative = path.posix.relative(
+          PathDisplay.displayPathFor(uri),
+          from: PathDisplay.displayPathFor(rootPath),
+        );
+        var prefix = '';
+        if (!track.isSingle &&
+            !relative.startsWith('../') &&
+            !path.posix.isAbsolute(relative)) {
+          final segments = path.posix.split(relative);
+          for (final segment in segments.take(segments.length - 1)) {
+            prefix = '$prefix/$segment';
+            nodes = folders.putIfAbsent(prefix, () {
+              final children = <Map<String, Object?>>[];
+              nodes.add({
+                'hash': _idForPath('dir', '$rootPath$prefix'),
+                'title': segment,
+                'type': 'folder',
+                'children': children,
+              });
+              return children;
+            });
+          }
+        }
+        nodes.add(
+          _mediaNode(
+            uri,
+            name,
+            type,
+            uri == track.path ? track.fileSizeBytes : null,
+          ),
+        );
+      }
+    }
+    return root;
   }
 
   Future<({List<Map<String, Object?>> nodes, int nodeCount})>
@@ -1136,6 +1345,15 @@ class LanMediaServerService extends ChangeNotifier {
     }
 
     if (!_library.isActiveAllowedFileSystemPath(normalizedPath)) return null;
+    return _mediaNode(normalizedPath, fileName, nodeType, stat.size);
+  }
+
+  Map<String, Object?> _mediaNode(
+    String normalizedPath,
+    String fileName,
+    String nodeType,
+    int? size,
+  ) {
     final fileId = _registerAllowedFile(normalizedPath);
     final streamPath =
         '/api/v1/stream/$fileId/${Uri.encodeComponent(fileName)}';
@@ -1147,22 +1365,19 @@ class LanMediaServerService extends ChangeNotifier {
       'mediaStreamUrl': streamPath,
       'mediaDownloadUrl': streamPath,
       'duration': duration.inMilliseconds / 1000.0,
-      'size': stat.size,
+      'size': ?size,
       'children': const <Object?>[],
     };
   }
 
   Future<void> _handleCover(HttpRequest request, String workId) async {
-    if (!_groupKeyByWorkId.containsKey(workId)) {
-      await _populateWorkIndex();
-    }
-    final groupKey = _groupKeyByWorkId[workId];
+    final groupKey = _resolveActiveGroupKey(workId);
     if (groupKey == null) {
       request.response.statusCode = HttpStatus.notFound;
       await request.response.close();
       return;
     }
-    final tracks = _library.tracksInGroup(groupKey);
+    final tracks = _workTracks(groupKey);
     final first = tracks.firstOrNull;
     String? coverPath;
     try {
@@ -1171,8 +1386,16 @@ class LanMediaServerService extends ChangeNotifier {
             _library.resolvedCoverPathForTrack(first) ??
             await _library.coverPathFutureForTrack(first);
       } else {
-        coverPath =
-            _library.resolvedCoverPathForFolder(groupKey) ??
+        final card = _library.resolvedPreparedWork(
+          AudioDetailTarget.libraryRootFolder(groupKey),
+        );
+        for (final candidate in [card?.thumbnailPath, card?.coverPath]) {
+          if (candidate != null && await File(candidate).exists()) {
+            coverPath = candidate;
+            break;
+          }
+        }
+        coverPath ??= _library.resolvedCoverPathForFolder(groupKey) ??
             await _library.coverPathFutureForFolder(groupKey);
       }
     } on Object {
@@ -1182,6 +1405,12 @@ class LanMediaServerService extends ChangeNotifier {
     if ((coverPath == null || coverPath.isEmpty) &&
         (first == null || !first.isSingle)) {
       coverPath = await _findDirectFolderCover(groupKey);
+    }
+    if (first != null &&
+        coverPath != null &&
+        PathMatcher.isContentUri(coverPath)) {
+      await _serveDocument(request, coverPath);
+      return;
     }
     if (coverPath == null ||
         coverPath.isEmpty ||
@@ -1203,6 +1432,15 @@ class LanMediaServerService extends ChangeNotifier {
   Future<void> _handleStreamFile(HttpRequest request, String fileId) async {
     var filePath = _filePathByFileId[fileId];
     filePath ??= await _recoverAllowedFileById(fileId);
+    if (filePath != null &&
+        PathMatcher.isContentUri(filePath) &&
+        (_library.trackByPath(filePath)?.isRemoteMedia == false ||
+            _library.library.any(
+              (t) => !t.isRemoteMedia && t.lyricsPath == filePath,
+            ))) {
+      await _serveDocument(request, filePath);
+      return;
+    }
     if (filePath == null || !_library.isActiveAllowedFileSystemPath(filePath)) {
       request.response.statusCode = HttpStatus.notFound;
       await request.response.close();
@@ -1221,13 +1459,15 @@ class LanMediaServerService extends ChangeNotifier {
     for (final track in _library.library) {
       if (track.isRemoteMedia) continue;
       final normalizedTrackPath = PathMatcher.normalize(track.path);
-      if (_library.isActiveAllowedFileSystemPath(normalizedTrackPath)) {
+      if (PathMatcher.isContentUri(normalizedTrackPath) ||
+          _library.isActiveAllowedFileSystemPath(normalizedTrackPath)) {
         _registerAllowedFile(normalizedTrackPath);
       }
       final lyricsPath = track.lyricsPath?.trim();
       if (lyricsPath != null && lyricsPath.isNotEmpty) {
         final normalizedLyrics = PathMatcher.normalize(lyricsPath);
-        if (_library.isActiveAllowedFileSystemPath(normalizedLyrics)) {
+        if (PathMatcher.isContentUri(normalizedLyrics) ||
+            _library.isActiveAllowedFileSystemPath(normalizedLyrics)) {
           _registerAllowedFile(normalizedLyrics);
         }
       }
@@ -1235,9 +1475,9 @@ class LanMediaServerService extends ChangeNotifier {
       if (hit != null) return hit;
     }
 
-    await _populateWorkIndex();
-    for (final groupKey in _library.activeGroupKeys) {
-      final tracks = _library.tracksInGroup(groupKey);
+    _ensureWorkIndex();
+    for (final groupKey in _tracksByWork.keys.toList()) {
+      final tracks = _workTracks(groupKey);
       if (tracks.isEmpty || tracks.first.isRemoteMedia) continue;
       final first = tracks.first;
       if (first.isSingle) continue;
@@ -1253,23 +1493,39 @@ class LanMediaServerService extends ChangeNotifier {
     return _filePathByFileId[fileId];
   }
 
-  Future<void> _serveFileWithRange(HttpRequest request, File file) async {
-    final response = request.response;
-    final stat = await file.stat();
-    final totalLength = stat.size;
-    final mimeType =
-        lookupMimeType(file.path) ?? 'application/octet-stream';
-    final etag =
-        '"${totalLength.toRadixString(16)}-${stat.modified.millisecondsSinceEpoch.toRadixString(16)}"';
+  Future<void> _serveDocument(HttpRequest request, String uri) =>
+      _documents.withLanDocument(
+        uri,
+        (length, read) =>
+            _serveRange(request, PathDisplay.fileName(uri), length, read),
+      );
 
-    response.headers.set(HttpHeaders.acceptRangesHeader, 'bytes');
-    response.headers.set(HttpHeaders.contentTypeHeader, mimeType);
-    response.headers.set(HttpHeaders.etagHeader, etag);
-    response.headers.set(
+  Future<void> _serveFileWithRange(HttpRequest request, File file) async {
+    final stat = await file.stat();
+    final headers = request.response.headers;
+    headers.set(
+      HttpHeaders.etagHeader,
+      '"${stat.size.toRadixString(16)}-${stat.modified.millisecondsSinceEpoch.toRadixString(16)}"',
+    );
+    headers.set(
       HttpHeaders.lastModifiedHeader,
       HttpDate.format(stat.modified.toUtc()),
     );
+    await _serveRange(request, file.path, stat.size, file.openRead);
+  }
 
+  Future<void> _serveRange(
+    HttpRequest request,
+    String name,
+    int totalLength,
+    Stream<List<int>> Function(int, int) read,
+  ) async {
+    final response = request.response;
+    response.headers.set(HttpHeaders.acceptRangesHeader, 'bytes');
+    response.headers.set(
+      HttpHeaders.contentTypeHeader,
+      lookupMimeType(name) ?? 'application/octet-stream',
+    );
     final rangeHeader = request.headers.value(HttpHeaders.rangeHeader);
     if (rangeHeader == null || !rangeHeader.startsWith('bytes=')) {
       response.statusCode = HttpStatus.ok;
@@ -1278,7 +1534,7 @@ class LanMediaServerService extends ChangeNotifier {
         await response.close();
         return;
       }
-      await response.addStream(file.openRead());
+      await response.addStream(read(0, totalLength));
       await response.close();
       return;
     }
@@ -1306,8 +1562,38 @@ class LanMediaServerService extends ChangeNotifier {
       await response.close();
       return;
     }
-    await response.addStream(file.openRead(start, endInclusive + 1));
+    await response.addStream(read(start, endInclusive + 1));
     await response.close();
+  }
+
+  Future<void> _handlePair(HttpRequest request) async {
+    final accept = pairing.accept;
+    final address = request.connectionInfo?.remoteAddress;
+    final auth = request.headers.value(HttpHeaders.authorizationHeader);
+    final public = auth == null && !_settings.requireAccessCode;
+    if (accept == null || address == null ||
+        (!public && (_accessCode.isEmpty ||
+            !_constantTimeEquals(auth ?? '', 'Bearer $_accessCode')))) {
+      _writeError(request.response, HttpStatus.unauthorized, 'unauthorized');
+      return;
+    }
+    final body = await _readJsonBody(request, maxBytes: 1024);
+    if (body == null) return;
+    final id = body['serverId'];
+    final port = body['port'];
+    final key = body['key'];
+    if (id is! String || id == _serverId || key is! String ||
+        !LanPairing.validOffer(id, key) || port is! int || port < 1 ||
+        port > 65535 || body['recipient'] != _serverId) {
+      _writeError(request.response, HttpStatus.badRequest, 'invalid_pair');
+      return;
+    }
+    final peer = Uri(scheme: 'http', host: address.address, port: port);
+    if (!await accept(peer, id, key, public)) {
+      _writeError(request.response, HttpStatus.conflict, 'pair_unreachable');
+      return;
+    }
+    _writeJson(request.response, HttpStatus.ok, {'serverId': _serverId});
   }
 
   Future<void> _handleSyncExchange(HttpRequest request) async {
@@ -1330,25 +1616,50 @@ class LanMediaServerService extends ChangeNotifier {
     await request.response.close();
   }
 
-  Future<void> _populateWorkIndex() async {
-    for (final groupKey in _library.activeGroupKeys) {
-      final tracks = _library.tracksInGroup(groupKey);
-      if (tracks.isEmpty || tracks.first.isRemoteMedia) continue;
-      _registerWorkGroup(groupKey);
+  void _ensureWorkIndex() {
+    if (_indexedRevision != (_library.structureRevision, _library.contentRevision)) {
+      _populateWorkIndex();
     }
   }
 
-  String _registerWorkGroup(String groupKey) {
-    final normalized = PathMatcher.normalize(groupKey);
-    final workId = _idForPath('work', normalized);
-    _groupKeyByWorkId[workId] = normalized;
-    return workId;
+  List<MusicTrack> _workTracks(String root) {
+    _ensureWorkIndex();
+    return _tracksByWork[root] ?? const [];
+  }
+
+  void _populateWorkIndex() {
+    _tracksByWork.clear();
+    _groupKeyByWorkId.clear();
+    // Scanner groups describe audio directories. One local work can span
+    // multiple discs, formats and bonus folders under the same root.
+    for (final group in _library.activeGroupKeys) {
+      String? folderRoot;
+      for (final track in _library.tracksInGroup(group)) {
+        if (track.isRemoteMedia) continue;
+        final root = track.isSingle
+            ? PathMatcher.normalize(track.path)
+            : (folderRoot ??= PathMatcher.normalize(
+                _library.audioDetailTargetForTrack(track).targetPath,
+              ));
+        (_tracksByWork[root] ??= []).add(track);
+      }
+    }
+    for (final root in _tracksByWork.keys) {
+      _groupKeyByWorkId[_idForPath('work', root)] = root;
+    }
+    _indexedRevision = (_library.structureRevision, _library.contentRevision);
   }
 
   String _registerAllowedFile(String normalizedFilePath) {
     final fileId = _idForPath('file', normalizedFilePath);
     _filePathByFileId[fileId] = normalizedFilePath;
     return fileId;
+  }
+
+  String? collectionIdForTarget(AudioDetailTarget target) {
+    if (_serverId.isEmpty) return null;
+    final root = PathMatcher.normalize(target.targetPath);
+    return "local:lan:${_idForPath('work', root)}";
   }
 
   String _idForPath(String namespace, String value) {
@@ -1359,11 +1670,12 @@ class LanMediaServerService extends ChangeNotifier {
   }
 
   bool _isAuthorized(HttpRequest request) {
-    if (_accessCode.isEmpty) return true;
+    if (_accessCode.isEmpty) return false;
     final auth = request.headers.value(HttpHeaders.authorizationHeader) ?? '';
     if (!auth.startsWith('Bearer ')) return false;
     final candidate = auth.substring('Bearer '.length).trim();
-    return _constantTimeEquals(candidate, _accessCode);
+    final paired = pairing.expectedToken(_serverId, candidate);
+    return _constantTimeEquals(candidate, paired ?? _accessCode);
   }
 
   String? _tryResolvedCoverForTrack(MusicTrack track) {
@@ -1491,9 +1803,13 @@ class LanMediaServerService extends ChangeNotifier {
 
   static String _safeHostname() {
     try {
-      return Platform.localHostname;
+      final host = Platform.localHostname.trim();
+      if (Platform.isAndroid && (host.isEmpty || host.toLowerCase() == 'localhost')) {
+        return 'Android';
+      }
+      return host;
     } on Object {
-      return 'Windows PC';
+      return Platform.isAndroid ? 'Android' : 'Windows PC';
     }
   }
 }

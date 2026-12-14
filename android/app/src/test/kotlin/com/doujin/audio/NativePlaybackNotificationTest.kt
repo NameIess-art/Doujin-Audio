@@ -31,6 +31,7 @@ import com.doujin.audio.player.notification.readBoundedBytes
 import com.doujin.audio.player.notification.scaleDownBitmapIfNeeded
 import com.doujin.audio.player.recovery.NativePlaybackWakeLockController
 import com.doujin.audio.player.recovery.isHeadphoneRoute
+import com.doujin.audio.player.recovery.hasBluetoothMediaOutput
 import com.doujin.audio.player.service.NativePlaybackForegroundCoordinator
 import com.doujin.audio.player.service.NativePlaybackService
 import com.doujin.audio.player.service.nativePlaybackTransportAction
@@ -401,6 +402,18 @@ class NativePlaybackNotificationTest {
     }
 
     @Test
+    fun `selected bluetooth can resolve missing media devices but never override a speaker`() {
+        val speaker = AudioDeviceInfo.TYPE_BUILTIN_SPEAKER
+        val sco = AudioDeviceInfo.TYPE_BLUETOOTH_SCO
+        val a2dp = AudioDeviceInfo.TYPE_BLUETOOTH_A2DP
+        val outputs = listOf(speaker, sco, a2dp)
+        assertTrue(isHeadphoneRoute(emptyList()) { hasBluetoothMediaOutput(outputs) })
+        assertFalse(isHeadphoneRoute(emptyList()) { hasBluetoothMediaOutput(listOf(speaker, sco)) })
+        assertFalse(isHeadphoneRoute(listOf(speaker)) { true })
+        assertFalse(isHeadphoneRoute(listOf(a2dp, speaker)) { true })
+    }
+
+    @Test
     fun `without a headphone route autoplay play and timer resume are rejected but staging is allowed`() {
         val service = Robolectric.buildService(NativePlaybackService::class.java).create().get()
         val original = NativePlaybackStateStore.loadPlaybackBehavior(context)
@@ -484,6 +497,8 @@ class NativePlaybackNotificationTest {
             // Live artwork update reaches the active session without recreating ExoPlayer.
             val activePlayer = checkNotNull(sessions.get(sessionId)?.playerOrNull())
             assertEquals("Track 1", service.widgetState?.title)
+            assertEquals("Work 1", service.widgetState?.workSubtitle)
+            assertEquals("Work 1", service.widgetState?.displaySubtitle)
             assertEquals(true, service.widgetState?.playing)
             assertNull(service.widgetState?.subtitle)
             fun assertDisplayedCue(expected: String?) {
@@ -510,6 +525,7 @@ class NativePlaybackNotificationTest {
             assertDisplayedCue("First cue")
             assertEquals("Work 1", sessions.get(sessionId)?.subtitle)
             assertEquals("First cue", service.widgetState?.subtitle)
+            assertEquals("First cue", service.widgetState?.displaySubtitle)
             assertEquals(true, service.updateArtwork(sessionId, track1.path, "file:///cover1.png")["ok"])
             assertEquals("file:///cover1.png", sessions.get(sessionId)?.artUri)
             assertSame(activePlayer, sessions.get(sessionId)?.playerOrNull())
@@ -551,6 +567,8 @@ class NativePlaybackNotificationTest {
             assertNull(service.widgetState?.subtitle)
             assertNull(privateWidget.title)
             assertNull(privateWidget.subtitle)
+            assertNull(privateWidget.workSubtitle)
+            assertNull(privateWidget.displaySubtitle)
             assertNull(privateWidget.artwork)
             service.setPlaybackBehavior(false, true, true, false, true, headphonesOnly = false)
             shadowOf(Looper.getMainLooper()).idle()
@@ -652,6 +670,93 @@ class NativePlaybackNotificationTest {
             NativePlaybackStateStore.clearSessions(service)
             wav1.delete()
             wav2.delete()
+        }
+    }
+
+    @Test
+    fun `desktop widget retains cover and work info for prepared idle and paused temporary sessions`() {
+        val service = Robolectric.buildService(NativePlaybackService::class.java).create().get()
+        val sessions = ReflectionHelpers.callInstanceMethod<NativePlaybackSessionManager>(service, "getSessionManager")
+        val persistence = ReflectionHelpers.callInstanceMethod<NativePlaybackStatePersistenceCoordinator>(service, "getStatePersistence")
+        val audioManager = service.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+        shadowOf(audioManager).setNextFocusRequestResponse(AudioManager.AUDIOFOCUS_REQUEST_GRANTED)
+        val notificationManager = shadowOf(service.getSystemService(NotificationManager::class.java))
+        notificationManager.setNotificationsEnabled(true)
+
+        val widgets = shadowOf(AppWidgetManager.getInstance(context))
+        widgets.createWidget(StandardPlaybackWidget::class.java, R.layout.widget_standard)
+
+        val wav = writeSilentWav(File(context.cacheDir, "widget_temp.wav"))
+        val coverFile = File(context.cacheDir, "widget_cover.png")
+        FileOutputStream(coverFile).use { out ->
+            Bitmap.createBitmap(64, 48, Bitmap.Config.ARGB_8888)
+                .compress(Bitmap.CompressFormat.PNG, 100, out)
+        }
+        val coverUri = coverFile.toURI().toString()
+        val track = NativeMediaItemDescriptor(wav.absolutePath, wav.toURI().toString(), "Track A", "RJ999 Work", coverUri)
+        val sessionId = "widget-temp-session"
+        service.addStateListener("widget-test") {}
+        try {
+            val prepared = service.prepareSession(
+                NativePrepareSessionArguments(
+                    sessionId = sessionId,
+                    uri = track.uri,
+                    path = track.path,
+                    title = track.title,
+                    subtitle = track.subtitle,
+                    artUri = coverUri,
+                    startPositionMs = 0L,
+                    autoPlay = false,
+                    volume = 1f,
+                    speed = 1f,
+                    audioEffects = NativeAudioEffects(),
+                    repeatOne = false,
+                    queue = listOf(track),
+                    queueStartIndex = 0,
+                    repeatAll = false,
+                    shuffle = false,
+                    candidateUris = emptyList(),
+                    deferPlayerCreation = true,
+                    isTemporary = true,
+                    definitionRevision = NativePlaybackStateStore.sessionRevision(sessionId)
+                )
+            )
+            assertEquals(true, prepared["ok"])
+            assertEquals("Track A", service.widgetState?.title)
+            assertEquals("RJ999 Work", service.widgetState?.workSubtitle)
+            assertEquals("RJ999 Work", service.widgetState?.displaySubtitle)
+            assertEquals(false, service.widgetState?.playing)
+
+            // Wait for background artwork decode to deliver bitmap to the idle widget state.
+            val deadline = System.currentTimeMillis() + 3000L
+            while (service.widgetState?.artwork == null && System.currentTimeMillis() < deadline) {
+                shadowOf(Looper.getMainLooper()).runToNextTask()
+                Thread.sleep(20L)
+            }
+            assertNotNull(service.widgetState?.artwork)
+
+            // Start playback, detach UI (background app), then pause the temporary session from the app.
+            assertEquals(true, service.play(sessionId)["ok"])
+            assertEquals(true, service.widgetState?.playing)
+            assertEquals("RJ999 Work", service.widgetState?.workSubtitle)
+            assertNotNull(service.widgetState?.artwork)
+
+            service.removeStateListener("widget-test")
+            assertEquals(true, service.pause(sessionId)["ok"])
+            shadowOf(Looper.getMainLooper()).idle()
+
+            assertEquals("Track A", service.widgetState?.title)
+            assertEquals("RJ999 Work", service.widgetState?.workSubtitle)
+            assertEquals(false, service.widgetState?.playing)
+            assertNotNull(service.widgetState?.artwork)
+            assertNotNull(sessions.get(sessionId))
+        } finally {
+            service.removeStateListener("widget-test")
+            service.onDestroy()
+            assertTrue(persistence.awaitTermination())
+            NativePlaybackStateStore.clearSessions(service)
+            wav.delete()
+            coverFile.delete()
         }
     }
 

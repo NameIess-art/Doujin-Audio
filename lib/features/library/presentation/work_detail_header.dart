@@ -22,6 +22,10 @@ class WorkDetailHeaderDelegate extends SliverPersistentHeaderDelegate {
     required this.onCopyMetadata,
     this.rjMaxWidth = double.infinity,
     this.topOverlayClearance = 0.0,
+    this.contentLeftInset = 0.0,
+    this.contentRightInset = 0.0,
+    this.coverLeftInset = 0.0,
+    this.coverRightInset = 0.0,
     this.subtitleStatus,
   });
 
@@ -38,6 +42,10 @@ class WorkDetailHeaderDelegate extends SliverPersistentHeaderDelegate {
   final ValueChanged<String> onCopyMetadata;
   final double rjMaxWidth;
   final double topOverlayClearance;
+  final double contentLeftInset;
+  final double contentRightInset;
+  final double coverLeftInset;
+  final double coverRightInset;
   final Widget? subtitleStatus;
 
   // Reuse text and metadata while the sliver only changes cover geometry.
@@ -125,7 +133,12 @@ class WorkDetailHeaderDelegate extends SliverPersistentHeaderDelegate {
   Widget _buildRjBar(BuildContext context) => Container(
     key: const ValueKey('work_detail_metadata_bar'),
     decoration: BoxDecoration(color: surfaceColor),
-    padding: const EdgeInsets.symmetric(horizontal: 16),
+    padding: EdgeInsets.fromLTRB(
+      16 + contentLeftInset,
+      0,
+      16 + contentRightInset,
+      0,
+    ),
     alignment: Alignment.centerLeft,
     child: Material(
       type: MaterialType.transparency,
@@ -276,8 +289,8 @@ class WorkDetailHeaderDelegate extends SliverPersistentHeaderDelegate {
           Positioned(
             key: const ValueKey('work_detail_cover_bounds'),
             top: 0,
-            left: 0,
-            right: 0,
+            left: coverLeftInset,
+            right: coverRightInset,
             height: topSafeArea + currentCoverHeight,
             // Paint after the metadata row so its opaque surface does not
             // cover the shadow along the full-width artwork's bottom edge.
@@ -308,8 +321,8 @@ class WorkDetailHeaderDelegate extends SliverPersistentHeaderDelegate {
                         fit: StackFit.expand,
                         children: [
                           Positioned(
-                            left: 16,
-                            right: 16,
+                            left: 16 + (contentLeftInset - coverLeftInset),
+                            right: 16 + (contentRightInset - coverRightInset),
                             bottom: 10,
                             child: _title,
                           ),
@@ -335,6 +348,10 @@ class WorkDetailHeaderDelegate extends SliverPersistentHeaderDelegate {
         oldDelegate.onCopyMetadata != onCopyMetadata ||
         oldDelegate.rjMaxWidth != rjMaxWidth ||
         oldDelegate.topOverlayClearance != topOverlayClearance ||
+        oldDelegate.contentLeftInset != contentLeftInset ||
+        oldDelegate.contentRightInset != contentRightInset ||
+        oldDelegate.coverLeftInset != coverLeftInset ||
+        oldDelegate.coverRightInset != coverRightInset ||
         oldDelegate.title != title ||
         oldDelegate.rjCode != rjCode ||
         oldDelegate.circleName != circleName ||

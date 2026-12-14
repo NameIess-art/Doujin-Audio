@@ -139,8 +139,23 @@ class _StorageUsageUnavailableCard extends StatelessWidget {
       listen: false,
     ).read(appLanguageProviderInstanceProvider);
     final cs = Theme.of(context).colorScheme;
+    final tokens = AppDesignTokens.of(context);
+    final needsBorder =
+        tokens.highContrast ||
+        tokens.pureBlack ||
+        MediaQuery.highContrastOf(context);
     return Card(
       key: const ValueKey('data-support-storage-unavailable'),
+      shape: needsBorder
+          ? RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(tokens.radiusCard),
+              side: BorderSide(
+                color: cs.outlineVariant.withValues(
+                  alpha: tokens.standardBorderAlpha,
+                ),
+              ),
+            )
+          : null,
       child: ListTile(
         contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
         leading: Icon(Icons.sd_storage_outlined, color: cs.onSurface),
@@ -193,9 +208,10 @@ class _StorageUsageCard extends StatelessWidget {
             28
         ? tokens.success
         : otherCandidate;
-    final availableColor = isDark
-        ? cs.outlineVariant.withValues(alpha: 0.55)
-        : cs.outlineVariant.withValues(alpha: 0.72);
+    final availableColor = Color.alphaBlend(
+      cs.outlineVariant.withValues(alpha: isDark ? 0.55 : 0.72),
+      cs.surfaceContainerLow,
+    );
 
     final audioLibrarySegment = (
       bytes: current?.audioLibraryBytes ?? 0,
@@ -228,7 +244,21 @@ class _StorageUsageCard extends StatelessWidget {
       availableSegment,
     ];
 
+    final needsBorder =
+        tokens.highContrast ||
+        tokens.pureBlack ||
+        MediaQuery.highContrastOf(context);
     return Card(
+      shape: needsBorder
+          ? RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(tokens.radiusCard),
+              side: BorderSide(
+                color: cs.outlineVariant.withValues(
+                  alpha: tokens.standardBorderAlpha,
+                ),
+              ),
+            )
+          : null,
       child: Padding(
         key: ValueKey(
           isLoaded
@@ -294,9 +324,7 @@ class _StorageUsageCard extends StatelessWidget {
                                       segment.bytes,
                                       current.totalBytes,
                                     ),
-                                    child: ColoredBox(
-                                      color: segment.color.withValues(alpha: 1),
-                                    ),
+                                    child: ColoredBox(color: segment.color),
                                   ),
                             ],
                           )
@@ -306,17 +334,51 @@ class _StorageUsageCard extends StatelessWidget {
               ),
             ),
             const SizedBox(height: 12),
-            for (final segment in segments)
-              Padding(
-                padding: const EdgeInsets.only(bottom: 6),
-                child: _StorageUsageLegendRow(
+            LayoutBuilder(
+              builder: (context, constraints) {
+                Widget buildLegendRow(
+                  ({int bytes, Color color, String label, String key}) segment,
+                ) => _StorageUsageLegendRow(
                   color: segment.color,
                   label: segment.label,
                   value: isLoaded
                       ? AppCacheService.formatBytes(segment.bytes)
                       : '--',
-                ),
-              ),
+                );
+                if (constraints.maxWidth >= 480) {
+                  return Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Row(
+                        children: [
+                          Expanded(child: buildLegendRow(segments[0])),
+                          const SizedBox(width: 20),
+                          Expanded(child: buildLegendRow(segments[1])),
+                        ],
+                      ),
+                      const SizedBox(height: 6),
+                      Row(
+                        children: [
+                          Expanded(child: buildLegendRow(segments[2])),
+                          const SizedBox(width: 20),
+                          Expanded(child: buildLegendRow(segments[3])),
+                        ],
+                      ),
+                    ],
+                  );
+                }
+                return Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    for (final segment in segments)
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 6),
+                        child: buildLegendRow(segment),
+                      ),
+                  ],
+                );
+              },
+            ),
           ],
         ),
       ),
@@ -359,7 +421,15 @@ class _StorageUsageLegendRow extends StatelessWidget {
           ),
         ),
         const SizedBox(width: 8),
-        Expanded(child: Text(label, style: textStyle)),
+        Expanded(
+          child: Text(
+            label,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: textStyle,
+          ),
+        ),
+        const SizedBox(width: 8),
         Text(value, style: textStyle?.copyWith(fontWeight: FontWeight.w600)),
       ],
     );

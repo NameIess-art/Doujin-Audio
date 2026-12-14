@@ -20,6 +20,7 @@ import android.animation.ValueAnimator
 import android.app.ActivityManager
 import android.content.ComponentCallbacks2
 import android.content.Context
+import com.doujin.audio.common.network.LanSharingService
 import android.content.Intent
 import android.content.res.Configuration
 import android.graphics.Color
@@ -477,6 +478,7 @@ open class MainActivity : FlutterFragmentActivity() {
     }
 
     override fun cleanUpFlutterEngine(flutterEngine: FlutterEngine) {
+        stopService(Intent(this, LanSharingService::class.java))
         disposeFlutterChannels()
         super.cleanUpFlutterEngine(flutterEngine)
     }

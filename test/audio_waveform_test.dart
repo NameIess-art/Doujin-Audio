@@ -12,6 +12,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
+import 'package:shared_preferences/shared_preferences.dart';
 
 import 'support/app_runtime_test_fixture.dart';
 
@@ -47,8 +48,9 @@ void main() {
   });
 
   testWidgets(
-    'duration updates activate the waveform without replacing the slider',
+    'waveform switch stops loading and keeps the same seek slider',
     (tester) async {
+      SharedPreferences.setMockInitialValues({});
       const path = '/library/sample.wav';
       final session = PlaybackSession(
         id: 'waveform',
@@ -63,6 +65,8 @@ void main() {
       final shape = AudioWaveformTrack(Uint8List.fromList([0, 120, 255, 60]));
       final fixture = AppRuntimeWidgetTestFixture();
       addTearDown(fixture.dispose);
+      var loads = 0;
+      var disposed = false;
       final snapshot = PlaybackSessionSnapshot.fromRuntime(session);
       Duration? seek;
       await tester.pumpWidget(
@@ -79,7 +83,11 @@ void main() {
           ),
           overrides: [
             audioWaveformProvider.overrideWith(
-              (ref, source) async => source.durationMs == 10000 ? shape : null,
+              (ref, source) async {
+                loads++;
+                ref.onDispose(() => disposed = true);
+                return source.durationMs == 10000 ? shape : null;
+              },
             ),
           ],
         ),
@@ -91,13 +99,25 @@ void main() {
         SliderTheme.of(element).trackShape,
         isNot(isA<AudioWaveformTrack>()),
       );
+      await fixture.settingsRepository.setAudioWaveformEnabled(false);
       session.setOptimisticDuration(const Duration(seconds: 10));
+      await tester.pumpAndSettle();
+      expect(loads, 0);
+      await fixture.settingsRepository.setAudioWaveformEnabled(true);
       await tester.pumpAndSettle();
       expect(tester.element(slider), same(element));
       expect(SliderTheme.of(element).trackShape, same(shape));
       await tester.tapAt(tester.getRect(slider).center);
       await tester.pumpAndSettle();
       expect(seek?.inMilliseconds, closeTo(5000, 25));
+      await fixture.settingsRepository.setAudioWaveformEnabled(false);
+      await tester.pumpAndSettle();
+      expect(disposed, isTrue);
+      expect(tester.element(slider), same(element));
+      expect(
+        SliderTheme.of(element).trackShape,
+        isNot(isA<AudioWaveformTrack>()),
+      );
     },
   );
 

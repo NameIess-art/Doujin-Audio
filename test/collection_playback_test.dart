@@ -1,0 +1,298 @@
+import 'package:doujin_audio/features/player/presentation/queue_picker.dart';
+import 'dart:async';
+
+import 'package:doujin_audio/features/asmr/domain/asmr_models.dart';
+import 'package:doujin_audio/features/work_collection/application/collection_playback.dart';
+import 'package:doujin_audio/features/work_collection/domain/collection_work.dart';
+import 'package:doujin_audio/features/work_collection/presentation/collection_play_actions.dart';
+import 'package:doujin_audio/features/work_collection/presentation/collection_tile.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+import 'support/app_runtime_test_fixture.dart';
+import 'support/runtime_test_models.dart';
+
+void main() {
+  AppRuntimeTestFixture.initialize();
+
+  testWidgets('local picker keeps selections across searches', (tester) async {
+    final fixture = AppRuntimeWidgetTestFixture();
+    addTearDown(fixture.dispose);
+    fixture.library.addTracks([
+      for (final code in ['RJ123456', 'RJ123457'])
+        testMusicTrack(
+          name: code,
+          path: '/library/$code.mp3',
+          groupKey: code,
+          groupTitle: code,
+          isSingle: true,
+        ),
+    ], persist: false);
+    await tester.runAsync(fixture.library.audioLibraryCategorySnapshot);
+    List<CollectionWork>? picked;
+    await tester.pumpWidget(
+      fixture.build(
+        Consumer(
+          builder: (context, ref, _) => TextButton(
+            onPressed: () async {
+              picked = await pickCollectionWorks(context, ref, local: true);
+            },
+            child: const Text('pick'),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('pick'));
+    await tester.pumpAndSettle();
+    expect(find.byType(CollectionWorkTile), findsNWidgets(2));
+    for (final code in ['RJ123456', 'RJ123457']) {
+      await tester.enterText(
+        find.byKey(const ValueKey('app_search_field')),
+        code,
+      );
+      await tester.pump();
+      expect(find.byType(CollectionWorkTile), findsOneWidget);
+      await tester.tap(find.byType(CollectionWorkTile));
+      await tester.pump();
+    }
+    await tester.tap(
+      find.text(
+        fixture.languageProvider.tr('collection_pick_count', {'count': 2}),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(picked?.map((work) => work.code), ['RJ123456', 'RJ123457']);
+  });
+
+  CollectionWork local(String name) => CollectionWork.local(
+    AudioDetailTarget.libraryRootFolder('/$name'),
+    title: name,
+  );
+  MusicTrack track(String name) => testMusicTrack(
+    name: name,
+    path: '/$name/track.mp3',
+    groupKey: '/$name',
+    groupTitle: name,
+  );
+
+  test('mixed sources keep a selected audio separate from its work', () async {
+    final audio = track('one');
+    final items = await resolveCollectionEntries(
+      [
+        local('work'),
+        CollectionWork.local(
+          AudioDetailTarget.singleAudioFile(audio.path),
+          title: 'single',
+        ),
+      ],
+      load: (work) async => [audio, track('two')],
+      cancelled: () => false,
+      report: (_) {},
+    );
+    expect(items.first.kind, PlaybackQueueEntryKind.work);
+    expect(items.first.tracks, hasLength(2));
+    expect(items.last.kind, PlaybackQueueEntryKind.track);
+    expect(items.last.tracks, [audio]);
+  });
+
+  testWidgets(
+    'queue picker requires an explicit target and appends only the selected audio',
+    (tester) async {
+      final fixture = AppRuntimeWidgetTestFixture();
+      addTearDown(fixture.dispose);
+      final playback = fixture.runtimeGraph.playback;
+      final audio = track('one');
+      fixture.library.addTracks([audio], persist: false);
+      var loads = 0;
+      await tester.pumpWidget(
+        fixture.build(
+          Consumer(
+            builder: (context, ref, _) => TextButton(
+              onPressed: () => addAudioToQueue(context, ref, () async {
+                loads++;
+                return audio;
+              }),
+              child: const Text('append'),
+            ),
+          ),
+        ),
+      );
+      Future<void> open() async {
+        await tester.tap(find.text('append'));
+        await tester.pumpAndSettle();
+      }
+
+      await open();
+      expect(
+        find.text(fixture.languageProvider.tr('append_playback_queue')),
+        findsOneWidget,
+      );
+      expect(
+        find.text(fixture.languageProvider.tr('no_queue_targets')),
+        findsOneWidget,
+      );
+      expect(playback.sessions, isEmpty);
+      expect(loads, 0);
+      expect(
+        find.text(fixture.languageProvider.tr('new_playback_queue')),
+        findsOneWidget,
+      );
+      await tester.tap(find.text(fixture.languageProvider.tr('cancel')));
+      await tester.pumpAndSettle();
+      expect(playback.sessions, isEmpty);
+      expect(loads, 0);
+      final first = playback.createPlaybackQueue('First');
+      await open();
+      expect(find.text('First'), findsOneWidget);
+      await tester.tap(find.text(fixture.languageProvider.tr('cancel')));
+      await tester.pumpAndSettle();
+      expect(loads, 0);
+      final second = playback.createPlaybackQueue('Second');
+      for (var i = 0; i < 2; i++) {
+        await open();
+        await tester.tap(find.byKey(ValueKey('queue_target_${second.id}')));
+        await tester.pumpAndSettle();
+        expect(loads, i);
+        await tester.tap(find.text(fixture.languageProvider.tr('confirm')));
+        await tester.pumpAndSettle();
+      }
+      expect(loads, 2);
+      expect(first.playbackQueue!.entries, isEmpty);
+      expect(second.playbackQueue!.entries.map((e) => e.kind), [
+        PlaybackQueueEntryKind.track,
+        PlaybackQueueEntryKind.track,
+      ]);
+      expect(
+        second.playbackQueue!.entries.map((e) => e.id).toSet(),
+        hasLength(2),
+      );
+      expect(second.playbackQueue!.expandedTracks, [audio, audio]);
+      expect(second.state.playing, isFalse);
+      await open();
+      await tester.tap(find.byKey(const ValueKey('queue_target_new')));
+      await tester.pumpAndSettle();
+      final created = playback.sessions.values.singleWhere(
+        (session) => session.id != first.id && session.id != second.id,
+      );
+      expect(created.playbackQueue!.expandedTracks, [audio]);
+      expect(created.state.playing, isFalse);
+      expect(loads, 3);
+      // Allow the focused-session notification refresh to finish on Windows.
+      await tester.pump(const Duration(seconds: 1));
+      expect(
+        await playback.addPlaybackQueueEntries(
+          'missing',
+          second.playbackQueue!.entries,
+        ),
+        isFalse,
+      );
+    },
+    variant: const TargetPlatformVariant({
+      TargetPlatform.android,
+      TargetPlatform.windows,
+    }),
+  );
+
+  test(
+    'mixed preparation keeps source order, ignores placeholders and skips empty works',
+    () async {
+      final online = CollectionWork.online(
+        AsmrWork.fromJson(const {
+          'title': 'remote',
+          'id': 123456,
+          'sourceId': 'RJ123456',
+        }),
+      );
+      final placeholder = CollectionWork.fromItem(local('missing').toItem());
+      final gate = Completer<List<MusicTrack>>();
+      final progress = <int>[];
+      final loaded = <String>[];
+      final pending = resolveCollectionEntries(
+        [local('a'), placeholder, online, local('empty')],
+        load: (work) async {
+          loaded.add(work.title);
+          if (work.title == 'a') return gate.future;
+          if (work.title == 'empty') return [];
+          return [track('remote')];
+        },
+        cancelled: () => false,
+        report: progress.add,
+      );
+      await Future<void>.delayed(Duration.zero);
+      gate.complete([track('a1'), track('a2')]);
+      final entries = await pending;
+      expect(loaded, ['a', 'remote', 'empty']);
+      expect(entries.map((e) => e.title), ['a', 'remote']);
+      expect(entries.first.tracks.map((t) => t.displayName), ['a1', 'a2']);
+      expect(entries.first.workRootPath, '/a');
+      expect(entries.last.workRootPath, isNull);
+      expect(
+        entries.every((e) => e.kind == PlaybackQueueEntryKind.work),
+        isTrue,
+      );
+      expect(progress, [1, 2, 3, 4]);
+    },
+  );
+
+  test(
+    'cancelling a large request stops scheduling and discards pending results',
+    () async {
+      final gate = Completer<List<MusicTrack>>();
+      var started = 0;
+      var cancelled = false;
+      final pending = resolveCollectionEntries(
+        List.generate(12, (i) => local('work$i')),
+        load: (work) {
+          started++;
+          return gate.future;
+        },
+        cancelled: () => cancelled,
+        report: (_) => fail('cancelled request reported progress'),
+      );
+      expect(started, 3);
+      cancelled = true;
+      gate.complete([track('late')]);
+      expect(await pending, isEmpty);
+      expect(started, 3);
+    },
+  );
+
+  test(
+    'named queue is independent and empty requests leave existing sessions alone',
+    () async {
+      final fixture = AppRuntimeWidgetTestFixture();
+      addTearDown(fixture.dispose);
+      final playback = fixture.runtimeGraph.playback;
+      final tracks = [track('first'), track('next')];
+      fixture.runtimeGraph.library.addTracks(tracks, persist: false);
+      const queue = (name: 'Evening', autoPlay: false);
+      final entries = await resolveCollectionEntries(
+        [local('first'), local('next')],
+        load: (work) async => [
+          tracks.firstWhere((track) => track.displayName == work.title),
+        ],
+        cancelled: () => false,
+        report: (_) {},
+      );
+      expect(
+        await launchCollection(playback, Future.value(entries), queue: queue),
+        isTrue,
+      );
+      final session = playback.sessions.values.single;
+      expect(session.playbackQueue!.name, 'Evening');
+      expect(session.playbackQueue!.expandedTracks, tracks);
+      expect(session.state.playing, isFalse);
+      expect(
+        await launchCollection(playback, Future.value([]), queue: queue),
+        isFalse,
+      );
+      expect(await launchCollection(playback, Future.value()), isFalse);
+      expect(playback.sessions.values.single, same(session));
+      expect(
+        session.playbackQueue!.entries.map((e) => e.id).toSet(),
+        hasLength(2),
+      );
+    },
+  );
+}

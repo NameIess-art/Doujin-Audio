@@ -157,8 +157,10 @@ class _ActiveSessionCard extends ConsumerWidget {
               )
             : null,
         excludeFromSemantics: true,
-        customBorder: embedded ? const StadiumBorder() : null,
-        borderRadius: embedded ? null : BorderRadius.circular(cardRadius),
+        customBorder: embedded && !isPlaybackRaised
+            ? const StadiumBorder()
+            : null,
+        borderRadius: embedded && !isPlaybackRaised ? null : cardBorderRadius,
         onTap: () => onOpen(context),
         child: Ink(
           height: cardHeight,
@@ -617,21 +619,22 @@ class _ActiveSessionTitleSubtitle extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final theme = Theme.of(context);
-    final isAndroid = defaultTargetPlatform == TargetPlatform.android;
+    final isAndroid = theme.platform == TargetPlatform.android;
+    final isWindows = theme.platform == TargetPlatform.windows;
     final cs = theme.colorScheme;
     ref.watch(appLanguageStateProvider);
     final i18n = ref.read(appLanguageProviderInstanceProvider);
     final title = displayName.replaceAll('\n', ' ');
     final titleStyle = theme.textTheme.titleSmall?.copyWith(
-      fontWeight: FontWeight.w800,
+      fontWeight: isWindows ? FontWeight.w600 : FontWeight.w800,
       fontSize: 13.5,
-      height: 1.12,
+      height: isWindows ? 1.18 : 1.12,
     );
     final secondaryStyle = theme.textTheme.bodySmall?.copyWith(
       color: playbackError == null ? cs.onSurfaceVariant : cs.error,
-      fontWeight: FontWeight.w600,
-      fontSize: 10.5,
-      height: 1.15,
+      fontWeight: isWindows ? FontWeight.w500 : FontWeight.w600,
+      fontSize: isWindows ? 11.5 : 10.5,
+      height: isWindows ? 1.18 : 1.15,
     );
     return PlaybackSubtitleCueBuilder(
       session: session,
@@ -665,7 +668,6 @@ class _ActiveSessionTitleSubtitle extends ConsumerWidget {
             else
               SizedBox(
                 width: double.infinity,
-                height: 16,
                 child: MarqueeText(
                   text: title,
                   style: titleStyle,

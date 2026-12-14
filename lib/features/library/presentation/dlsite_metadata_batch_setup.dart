@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -55,14 +56,17 @@ class BatchMetadataSetupView extends StatelessWidget {
     final optionTextStyle = theme.textTheme.titleMedium?.copyWith(
       fontWeight: FontWeight.w600,
     );
+    final mediaPadding = MediaQuery.paddingOf(context);
+    final bottomInset = math.max(
+      mediaPadding.bottom,
+      MobileOverlayInset.of(context),
+    );
     return ListView(
       padding: EdgeInsets.fromLTRB(
-        16,
+        mediaPadding.left + 16,
         topInset ?? AppPageHeaderMetrics.firstContentSpacing,
-        16,
-        88 +
-            MediaQuery.paddingOf(context).bottom +
-            MobileOverlayInset.of(context),
+        mediaPadding.right + 16,
+        88 + bottomInset,
       ),
       children: [
         Center(
@@ -98,50 +102,54 @@ class BatchMetadataSetupView extends StatelessWidget {
                 },
                 child: Theme(
                   data: AppEntryInkWell.entryTheme(context),
-                  child: Column(
-                    children: [
-                      RadioListTile<DlsiteMetadataBatchScope>(
-                        value: DlsiteMetadataBatchScope.anyMissing,
-                        title: Text(
-                          '${i18n.tr('batch_metadata_any_missing')} ($anyMissingCount)',
-                          style: optionTextStyle,
+                  child: ListTileTheme.merge(
+                    shape: const RoundedRectangleBorder(),
+                    child: Column(
+                      children: [
+                        RadioListTile<DlsiteMetadataBatchScope>(
+                          value: DlsiteMetadataBatchScope.anyMissing,
+                          title: Text(
+                            '${i18n.tr('batch_metadata_any_missing')} ($anyMissingCount)',
+                            style: optionTextStyle,
+                          ),
                         ),
-                      ),
-                      RadioListTile<DlsiteMetadataBatchScope>(
-                        value: DlsiteMetadataBatchScope.noMetadata,
-                        title: Text(
-                          '${i18n.tr('batch_metadata_no_metadata')} ($noMetadataCount)',
-                          style: optionTextStyle,
+                        RadioListTile<DlsiteMetadataBatchScope>(
+                          value: DlsiteMetadataBatchScope.noMetadata,
+                          title: Text(
+                            '${i18n.tr('batch_metadata_no_metadata')} ($noMetadataCount)',
+                            style: optionTextStyle,
+                          ),
                         ),
-                      ),
-                      RadioListTile<DlsiteMetadataBatchScope>(
-                        value: DlsiteMetadataBatchScope.hasRjCode,
-                        title: Text(
-                          '${i18n.tr('batch_metadata_has_rj_code')} ($hasRjCodeCount)',
-                          style: optionTextStyle,
+                        RadioListTile<DlsiteMetadataBatchScope>(
+                          value: DlsiteMetadataBatchScope.hasRjCode,
+                          title: Text(
+                            '${i18n.tr('batch_metadata_has_rj_code')} ($hasRjCodeCount)',
+                            style: optionTextStyle,
+                          ),
                         ),
-                      ),
-                      RadioListTile<DlsiteMetadataBatchScope>(
-                        value: DlsiteMetadataBatchScope.specific,
-                        title: Text(
-                          '${i18n.tr('batch_metadata_specific')} ($specificCount)',
-                          style: optionTextStyle,
+                        RadioListTile<DlsiteMetadataBatchScope>(
+                          value: DlsiteMetadataBatchScope.specific,
+                          title: Text(
+                            '${i18n.tr('batch_metadata_specific')} ($specificCount)',
+                            style: optionTextStyle,
+                          ),
+                          secondary: scope == DlsiteMetadataBatchScope.specific
+                              ? IconButton(
+                                  tooltip: i18n.tr('edit'),
+                                  icon: const Icon(Icons.edit_rounded),
+                                  onPressed: onPickSpecific,
+                                )
+                              : null,
                         ),
-                        secondary: scope == DlsiteMetadataBatchScope.specific
-                            ? IconButton(
-                                icon: const Icon(Icons.edit_rounded),
-                                onPressed: onPickSpecific,
-                              )
-                            : null,
-                      ),
-                      RadioListTile<DlsiteMetadataBatchScope>(
-                        value: DlsiteMetadataBatchScope.all,
-                        title: Text(
-                          '${i18n.tr('batch_metadata_all')} ($allCount)',
-                          style: optionTextStyle,
+                        RadioListTile<DlsiteMetadataBatchScope>(
+                          value: DlsiteMetadataBatchScope.all,
+                          title: Text(
+                            '${i18n.tr('batch_metadata_all')} ($allCount)',
+                            style: optionTextStyle,
+                          ),
                         ),
-                      ),
-                    ],
+                      ],
+                    ),
                   ),
                 ),
               ),

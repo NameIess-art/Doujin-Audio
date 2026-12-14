@@ -77,6 +77,7 @@ class SettingsState {
     this.startupPage = StartupPage.library,
     this.coverImageResolution = CoverImageResolution.balanced,
     this.preferEmbeddedCover = false,
+    this.audioWaveformEnabled = true,
     this.asmrDownloadDestinationRoot,
     this.asmrDownloadConflictPolicy = AsmrDownloadConflictPolicy.overwrite,
     this.asmrDownloadRetryCount = kDefaultAsmrDownloadRetryCount,
@@ -134,6 +135,7 @@ class SettingsState {
   final StartupPage startupPage;
   final CoverImageResolution coverImageResolution;
   final bool preferEmbeddedCover;
+  final bool audioWaveformEnabled;
   final String? asmrDownloadDestinationRoot;
   final AsmrDownloadConflictPolicy asmrDownloadConflictPolicy;
   final int asmrDownloadRetryCount;
@@ -185,6 +187,7 @@ class SettingsState {
         other.startupPage == startupPage &&
         other.coverImageResolution == coverImageResolution &&
         other.preferEmbeddedCover == preferEmbeddedCover &&
+        other.audioWaveformEnabled == audioWaveformEnabled &&
         other.asmrDownloadDestinationRoot == asmrDownloadDestinationRoot &&
         other.asmrDownloadConflictPolicy == asmrDownloadConflictPolicy &&
         other.asmrDownloadRetryCount == asmrDownloadRetryCount &&
@@ -240,6 +243,7 @@ class SettingsState {
     startupPage,
     coverImageResolution,
     preferEmbeddedCover,
+    audioWaveformEnabled,
     asmrDownloadDestinationRoot,
     asmrDownloadConflictPolicy,
     asmrDownloadRetryCount,

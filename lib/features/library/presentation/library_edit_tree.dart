@@ -1,10 +1,12 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../app/localization/app_language_provider.dart';
 import '../../../app/state/app_runtime_providers.dart';
+import '../../../app/theme/app_design_tokens.dart';
 import '../../../app/theme/app_styles.dart';
 import '../../../core/logging/app_log_service.dart';
 import '../../../core/media/path_matcher.dart';
@@ -251,10 +253,12 @@ class _LibraryEditTreeState extends ConsumerState<LibraryEditTree>
       context,
       additionalHeight: 6 + AppPageHeaderMetrics.buttonSize,
     );
-    final bottomInset =
-        MediaQuery.paddingOf(context).bottom + MobileOverlayInset.of(context);
-    final listPadding =
-        EdgeInsets.fromLTRB(16, headerTopInset, 16, bottomInset + 24);
+    final mediaPadding = MediaQuery.paddingOf(context);
+    final bottomInset = math.max(
+      mediaPadding.bottom,
+      MobileOverlayInset.of(context),
+    );
+    final maxWidth = AppDesignTokens.of(context).readableContentMaxWidth;
     final content = SearchHighlightScope(
       query: _searchQuery,
       child: PageHeaderInset(
@@ -262,137 +266,160 @@ class _LibraryEditTreeState extends ConsumerState<LibraryEditTree>
         child: Stack(
           children: [
             AppPageContentTransition(
-              child: PlaceholderContentTransition(
-                showPlaceholder: localSnapshotPending,
-                placeholder: LayoutBuilder(
-                  builder: (context, constraints) => ListView(
-                    // Both lists mount during the fade; content owns primary.
-                    primary: false,
-                    physics: const NeverScrollableScrollPhysics(),
-                    padding: listPadding,
-                    children: [
-                      LibraryEditTreeSkeleton(
-                        key: const ValueKey('library_edit_entries_skeleton'),
-                        viewportHeight:
-                            (constraints.maxHeight - headerTopInset - 24).clamp(
-                              0.0,
-                              double.infinity,
-                            ),
-                      ),
-                    ],
-                  ),
-                ),
-                content: LibraryEditTreeList(
-                  libraryPath: widget.libraryPath,
-                  nodes: editTree,
-                  initiallyExpanded: _searchQuery.isNotEmpty,
-                  onRememberFolder: rememberFolderStructureSnapshot,
-                  padding: listPadding,
-                  leading: snapshotError
-                      ? Padding(
-                          key: const ValueKey<String>(
-                            'library_edit_snapshot_error',
-                          ),
-                          padding: const EdgeInsets.only(bottom: 12),
-                          child: Container(
-                            width: double.infinity,
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 12,
-                              vertical: 10,
-                            ),
-                            decoration: BoxDecoration(
-                              color: cs.error.withValues(alpha: 0.10),
-                              borderRadius: BorderRadius.circular(12),
-                              border: Border.all(
-                                color: cs.error.withValues(alpha: 0.22),
+              child: LayoutBuilder(
+                builder: (context, constraints) {
+                  final centeredPadding = (constraints.maxWidth - maxWidth) / 2;
+                  final leftPadding = math.max(
+                    mediaPadding.left + 16.0,
+                    centeredPadding,
+                  );
+                  final rightPadding = math.max(
+                    mediaPadding.right + 16.0,
+                    centeredPadding,
+                  );
+                  final listPadding = EdgeInsets.fromLTRB(
+                    leftPadding,
+                    headerTopInset,
+                    rightPadding,
+                    bottomInset + 24,
+                  );
+                  final availableEmptyHeight = math.max(
+                    0.0,
+                    constraints.maxHeight - headerTopInset - bottomInset - 24,
+                  );
+                  return PlaceholderContentTransition(
+                    showPlaceholder: localSnapshotPending,
+                    placeholder: ListView(
+                      // Both lists mount during the fade; content owns primary.
+                      primary: false,
+                      physics: const NeverScrollableScrollPhysics(),
+                      padding: listPadding,
+                      children: [
+                        LibraryEditTreeSkeleton(
+                          key: const ValueKey('library_edit_entries_skeleton'),
+                          viewportHeight: (constraints.maxHeight -
+                                  headerTopInset -
+                                  24)
+                              .clamp(0.0, double.infinity),
+                        ),
+                      ],
+                    ),
+                    content: LibraryEditTreeList(
+                      libraryPath: widget.libraryPath,
+                      nodes: editTree,
+                      initiallyExpanded: _searchQuery.isNotEmpty,
+                      onRememberFolder: rememberFolderStructureSnapshot,
+                      padding: listPadding,
+                      leading: snapshotError
+                          ? Padding(
+                              key: const ValueKey<String>(
+                                'library_edit_snapshot_error',
                               ),
-                            ),
-                            child: Row(
-                              children: [
-                                Icon(
-                                  Icons.error_outline_rounded,
-                                  color: cs.error,
-                                  size: 20,
+                              padding: const EdgeInsets.only(bottom: 12),
+                              child: Container(
+                                width: double.infinity,
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 12,
+                                  vertical: 10,
                                 ),
-                                const SizedBox(width: 10),
-                                Expanded(
-                                  child: Text(
-                                    i18n.tr('scan_failed_next_step'),
-                                    maxLines: 2,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: Theme.of(context)
-                                        .textTheme
-                                        .bodyMedium
-                                        ?.copyWith(
-                                          color: cs.error,
-                                          fontWeight: FontWeight.w700,
-                                        ),
+                                decoration: BoxDecoration(
+                                  color: cs.error.withValues(alpha: 0.10),
+                                  borderRadius: BorderRadius.circular(12),
+                                  border: Border.all(
+                                    color: cs.error.withValues(alpha: 0.22),
                                   ),
                                 ),
-                                const SizedBox(width: 10),
-                                AppPillButton(
-                                  onPressed: _requestDiskSnapshotRefresh,
-                                  style: FilledButton.styleFrom(
-                                    minimumSize: const Size(0, 36),
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 14,
+                                child: Row(
+                                  children: [
+                                    Icon(
+                                      Icons.error_outline_rounded,
+                                      color: cs.error,
+                                      size: 20,
                                     ),
+                                    const SizedBox(width: 10),
+                                    Expanded(
+                                      child: Text(
+                                        i18n.tr('scan_failed_next_step'),
+                                        maxLines: 2,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: Theme.of(context)
+                                            .textTheme
+                                            .bodyMedium
+                                            ?.copyWith(
+                                              color: cs.error,
+                                              fontWeight: FontWeight.w700,
+                                            ),
+                                      ),
+                                    ),
+                                    const SizedBox(width: 10),
+                                    AppPillButton(
+                                      onPressed: _requestDiskSnapshotRefresh,
+                                      style: FilledButton.styleFrom(
+                                        minimumSize: const Size(0, 36),
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 14,
+                                        ),
+                                        backgroundColor: cs.secondaryContainer,
+                                        foregroundColor:
+                                            cs.onSecondaryContainer,
+                                      ),
+                                      child: Text(i18n.tr('retry')),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            )
+                          : null,
+                      empty: ConstrainedBox(
+                        constraints: BoxConstraints(
+                          minHeight: availableEmptyHeight,
+                        ),
+                        child: Center(
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              AppEmptyState(
+                                icon: _searchQuery.isEmpty
+                                    ? Icons.folder_open_rounded
+                                    : Icons.search_off_rounded,
+                                title: _searchQuery.isEmpty
+                                    ? i18n.tr('library_edit_empty')
+                                    : i18n.tr('no_search_results'),
+                                message: _searchQuery.isEmpty
+                                    ? null
+                                    : i18n.tr('search_no_match'),
+                              ),
+                              if (_searchQuery.isNotEmpty) ...[
+                                const SizedBox(height: 16),
+                                AppPillButton(
+                                  key: const ValueKey<String>(
+                                    'library_edit_clear_search',
+                                  ),
+                                  onPressed: () {
+                                    _searchController.clear();
+                                    _searchDebounceTimer?.cancel();
+                                    setState(() => _searchQuery = '');
+                                  },
+                                  style: FilledButton.styleFrom(
                                     backgroundColor: cs.secondaryContainer,
                                     foregroundColor: cs.onSecondaryContainer,
                                   ),
-                                  child: Text(i18n.tr('retry')),
+                                  child: Text(i18n.tr('clear_search')),
                                 ),
                               ],
-                            ),
+                            ],
                           ),
-                        )
-                      : null,
-                  empty: Padding(
-                    padding: const EdgeInsets.only(top: 80),
-                    child: Center(
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          AppEmptyState(
-                            icon: _searchQuery.isEmpty
-                                ? Icons.folder_open_rounded
-                                : Icons.search_off_rounded,
-                            title: _searchQuery.isEmpty
-                                ? i18n.tr('library_edit_empty')
-                                : i18n.tr('no_search_results'),
-                            message: _searchQuery.isEmpty
-                                ? null
-                                : i18n.tr('search_no_match'),
-                          ),
-                          if (_searchQuery.isNotEmpty) ...[
-                            const SizedBox(height: 16),
-                            AppPillButton(
-                              key: const ValueKey<String>(
-                                'library_edit_clear_search',
-                              ),
-                              onPressed: () {
-                                _searchController.clear();
-                                _searchDebounceTimer?.cancel();
-                                setState(() => _searchQuery = '');
-                              },
-                              style: FilledButton.styleFrom(
-                                backgroundColor: cs.secondaryContainer,
-                                foregroundColor: cs.onSecondaryContainer,
-                              ),
-                              child: Text(i18n.tr('clear_search')),
-                            ),
-                          ],
-                        ],
+                        ),
                       ),
                     ),
-                  ),
-                ),
+                  );
+                },
               ),
             ),
             Positioned(
               top: 0,
-              left: 0,
-              right: 0,
+              left: mediaPadding.left,
+              right: mediaPadding.right,
               child: widget.headerBuilder(
                 context,
                 ListenableBuilder(

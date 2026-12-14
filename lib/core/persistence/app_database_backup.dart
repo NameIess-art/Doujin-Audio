@@ -745,6 +745,7 @@ Future<void> _validateRestoreSchema(
     )).map((row) => row['name']).toSet();
     for (final table in requiredTables) {
       final name = table['name']! as String;
+      if (version < 28 && name.startsWith('work_collection_')) continue;
       if (version < 26 &&
           (name == 'library_work_index' || name == 'library_work_entries')) {
         continue;

@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../app/state/app_runtime_providers.dart';
 import '../../../app/theme/app_design_tokens.dart';
+import '../../../app/theme/app_styles.dart';
 import '../../../core/media/audio_detail.dart';
 import '../../../core/media/dlsite_metadata.dart';
 import '../../../core/media/time_text_formatters.dart';
@@ -32,6 +33,7 @@ class DlsiteMetadataReviewForm extends StatelessWidget {
   const DlsiteMetadataReviewForm({
     super.key,
     required this.editing,
+    this.allowRename = true,
     required this.metadata,
     required this.folderNameController,
     required this.rjDigitsController,
@@ -51,6 +53,7 @@ class DlsiteMetadataReviewForm extends StatelessWidget {
     this.ratingFieldKey,
   });
   final bool editing;
+  final bool allowRename;
   final DlsiteMetadata? metadata;
   final TextEditingController folderNameController;
   final TextEditingController rjDigitsController;
@@ -78,7 +81,7 @@ class DlsiteMetadataReviewForm extends StatelessWidget {
     final fields = Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        if (editing)
+        if (editing && allowRename)
           KeyedSubtree(
             key: folderNameFieldKey,
             child: _ReviewTextField(
@@ -214,7 +217,7 @@ class _ReviewRjCodeLine extends StatelessWidget {
       decoration: BoxDecoration(
         color: cs.surfaceContainerHighest.withValues(alpha: 0.55),
         borderRadius: BorderRadius.circular(tokens.radiusControl),
-        border: Border.all(color: cs.outlineVariant),
+        border: Border.all(color: appOverlayBorderColor(cs, tokens)),
       ),
       child: Text.rich(
         rjCodeSpan(digits, markColor: cs.primary),

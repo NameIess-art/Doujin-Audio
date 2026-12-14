@@ -1287,4 +1287,141 @@ void main() {
     },
     variant: kBothPlatforms,
   );
+
+  testWidgets(
+    'first-row header button tooltip paints above second header row on tabs and child routes',
+    (tester) async {
+      const tooltipColor = Color(0xff00ff00);
+      const secondRowColor = Color(0xff0000ff);
+      final surface = GlobalKey();
+      final navigator = GlobalKey<NavigatorState>();
+      final tab = ValueNotifier<int>(0);
+      addTearDown(tab.dispose);
+
+      Widget twoRowHeaderPage(String prefix) => Scaffold(
+        body: Stack(
+          fit: StackFit.expand,
+          children: [
+            const AppPageContentTransition(
+              child: ColoredBox(color: Colors.white),
+            ),
+            Positioned(
+              top: 0,
+              left: 0,
+              right: 0,
+              child: TopPageHeader(
+                useSafeAreaTop: false,
+                topCapsuleTitle: '$prefix-title',
+                topRowTrailing: HeaderFloatingButton(
+                  child: IconButton(
+                    key: ValueKey('$prefix-row1-btn'),
+                    tooltip: '$prefix-tooltip',
+                    onPressed: () {},
+                    icon: const Icon(Icons.dns_rounded),
+                  ),
+                ),
+                titleWidget: SizedBox(
+                  key: ValueKey('$prefix-row2'),
+                  width: double.infinity,
+                  height: 38,
+                  child: const ColoredBox(color: secondRowColor),
+                ),
+              ),
+            ),
+          ],
+        ),
+      );
+
+      await tester.pumpWidget(
+        RepaintBoundary(
+          key: surface,
+          child: MaterialApp(
+            navigatorKey: navigator,
+            theme: ThemeData(
+              platform: defaultTargetPlatform,
+              tooltipTheme: const TooltipThemeData(
+                waitDuration: Duration(milliseconds: 50),
+                decoration: BoxDecoration(color: tooltipColor),
+                textStyle: TextStyle(color: tooltipColor),
+                padding: EdgeInsets.symmetric(horizontal: 24, vertical: 10),
+              ),
+              pageTransitionsTheme: const PageTransitionsTheme(
+                builders: {
+                  TargetPlatform.android: AppPageTransitionsBuilder(),
+                  TargetPlatform.windows: AppPageTransitionsBuilder(),
+                },
+              ),
+            ),
+            builder: (_, child) => AppPageTransitionHost(child: child!),
+            home: AppFadeThroughIndexedStack.lazy(
+              indexListenable: tab,
+              itemCount: 2,
+              separateHeader: true,
+              itemBuilder: (_, index) => twoRowHeaderPage('tab$index'),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+      addTearDown(mouse.removePointer);
+      await mouse.addPointer(location: const Offset(400, 400));
+
+      Future<void> expectTooltipAboveSecondRow(String prefix) async {
+        final button = find.byKey(ValueKey('$prefix-row1-btn'));
+        final secondRow = find.byKey(ValueKey('$prefix-row2'));
+        await mouse.moveTo(tester.getCenter(button));
+        await tester.pump(const Duration(milliseconds: 100));
+        await tester.pumpAndSettle();
+
+        final tooltipFinder = find.text('$prefix-tooltip');
+        expect(tooltipFinder, findsOneWidget);
+        final tooltipRect = tester.getRect(tooltipFinder);
+        final secondRowRect = tester.getRect(secondRow);
+        final overlap = tooltipRect.intersect(secondRowRect);
+        expect(
+          overlap.isEmpty,
+          isFalse,
+          reason:
+              'Expected tooltip $tooltipRect to overlap second row $secondRowRect',
+        );
+        final sampled = (await _pixels(tester, surface, [
+          overlap.center,
+        ])).single;
+        expect(
+          sampled,
+          tooltipColor,
+          reason:
+              'Tooltip for $prefix should paint above second row at ${overlap.center}',
+        );
+        await mouse.moveTo(const Offset(400, 400));
+        await tester.pumpAndSettle();
+      }
+
+      await expectTooltipAboveSecondRow('tab0');
+
+      tab.value = 1;
+      await tester.pumpAndSettle();
+      await expectTooltipAboveSecondRow('tab1');
+
+      unawaited(
+        navigator.currentState!.push(
+          buildAppPageRoute<void>(
+            context: navigator.currentContext!,
+            child: twoRowHeaderPage('child'),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await expectTooltipAboveSecondRow('child');
+
+      navigator.currentState!.pop();
+      await tester.pumpAndSettle();
+      await expectTooltipAboveSecondRow('tab1');
+
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+    variant: kBothPlatforms,
+  );
 }

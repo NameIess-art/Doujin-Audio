@@ -1,6 +1,7 @@
 import 'support/test_helpers.dart';
 import 'dart:async';
 
+import 'package:doujin_audio/app/theme/app_design_tokens.dart';
 import 'package:doujin_audio/core/widgets/app_bottom_sheet.dart';
 import 'package:doujin_audio/core/widgets/interaction_effects.dart';
 import 'package:doujin_audio/core/widgets/drag_only_scrollbar.dart';
@@ -73,7 +74,65 @@ void main() {
       expect(find.byType(BottomSheet), findsNothing);
       expect(blur, findsNothing);
     },
-    variant: kBothPlatforms,
+    variant: kAndroidPlatform,
+  );
+
+  testWidgets(
+    'Windows sheet opens as a centered dialog with scale-fade transition and blur',
+    (tester) async {
+      setTestViewport(tester, const Size(1280, 800));
+      late BuildContext pageContext;
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: Builder(
+              builder: (context) {
+                pageContext = context;
+                return const SizedBox();
+              },
+            ),
+          ),
+        ),
+      );
+      unawaited(
+        AppBottomSheet.show<void>(
+          context: pageContext,
+          builder: (_) =>
+              const SizedBox(height: 120, child: Text('Dialog sheet content')),
+        ),
+      );
+      final dialog = find.byKey(AppBottomSheet.dialogSurfaceKey);
+      final blur = find.byType(BackdropFilter);
+      await tester.pump();
+      expect(find.byType(BottomSheet), findsNothing);
+      expect(dialog, findsOneWidget);
+      expect(blur, findsNothing);
+
+      final effects = AppInteractionEffects.of(pageContext);
+      await tester.pump(effects.overlayEnterDuration ~/ 2);
+      final openingBlur = tester.widget<BackdropFilter>(blur).filter;
+      await tester.pumpAndSettle();
+      expect(tester.widget<BackdropFilter>(blur).filter, isNot(openingBlur));
+
+      final rect = tester.getRect(dialog);
+      expect(rect.center, const Offset(640, 400));
+      final material = tester.widget<Material>(
+        find
+            .descendant(of: dialog, matching: find.byType(Material))
+            .first,
+      );
+      final tokens = AppDesignTokens.of(pageContext);
+      expect(
+        (material.shape! as RoundedRectangleBorder).borderRadius,
+        BorderRadius.circular(tokens.radiusOverlay),
+      );
+
+      Navigator.of(pageContext).pop();
+      await tester.pumpAndSettle();
+      expect(dialog, findsNothing);
+      expect(blur, findsNothing);
+    },
+    variant: kWindowsPlatform,
   );
 
   testWidgets(
@@ -126,7 +185,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(sheet, findsNothing);
     },
-    variant: kBothPlatforms,
+    variant: kAndroidPlatform,
   );
 
   testWidgets('closing during entrance holds the reached sheet opacity', (
@@ -247,7 +306,17 @@ void main() {
         await tester.tap(find.text('Open'));
         await tester.pumpAndSettle();
 
-        final sheet = find.byType(BottomSheet);
+        final isWindows = platform == TargetPlatform.windows;
+        final sheet = isWindows
+            ? find.byKey(AppBottomSheet.dialogSurfaceKey)
+            : find.byType(BottomSheet);
+        expect(sheet, findsOneWidget);
+        expect(
+          isWindows
+              ? find.byType(BottomSheet)
+              : find.byKey(AppBottomSheet.dialogSurfaceKey),
+          findsNothing,
+        );
         expect(
           find.descendant(of: sheet, matching: find.byType(DragOnlyScrollbar)),
           findsNothing,
@@ -255,7 +324,7 @@ void main() {
         expect(find.byType(DragOnlyScrollbar), findsOneWidget);
 
         final list = find.descendant(of: sheet, matching: find.byType(ListView));
-        if (platform == TargetPlatform.windows) {
+        if (isWindows) {
           await tester.sendEventToBinding(
             PointerScrollEvent(
               position: tester.getCenter(list),
@@ -298,18 +367,27 @@ void main() {
           await tester.tap(find.text('Open'));
           await tester.pumpAndSettle();
 
+          final isWindows = platform == TargetPlatform.windows;
+          final container = isWindows
+              ? find.byKey(AppBottomSheet.dialogSurfaceKey)
+              : find.byType(BottomSheet);
           final material = find.descendant(
-            of: find.byType(BottomSheet),
+            of: container,
             matching: find.byType(Material),
           );
           final rect = tester.getRect(material.first);
           final expectedWidth = (windowWidth * 0.5).clamp(420.0, 600.0);
           expect(rect.width, expectedWidth);
           expect(rect.center.dx, windowWidth / 2);
-          expect(rect.bottom, 800);
+          if (isWindows) {
+            expect(find.byType(BottomSheet), findsNothing);
+            expect(rect.center.dy, 400);
+          } else {
+            expect(rect.bottom, 800);
+          }
           expect(tester.takeException(), isNull);
 
-          if (platform == TargetPlatform.windows) {
+          if (isWindows) {
             for (final resizedWidth in [960.0, 1920.0]) {
               tester.view.physicalSize = Size(resizedWidth, 800);
               await tester.pumpAndSettle();
@@ -319,12 +397,12 @@ void main() {
                 (resizedWidth * 0.5).clamp(420.0, 600.0),
               );
               expect(resizedRect.center.dx, resizedWidth / 2);
-              expect(resizedRect.bottom, 800);
+              expect(resizedRect.center.dy, 400);
               expect(tester.takeException(), isNull);
             }
             await tester.tapAt(const Offset(20, 780));
             await tester.pumpAndSettle();
-            expect(find.byType(BottomSheet), findsNothing);
+            expect(container, findsNothing);
           }
         },
         variant: TargetPlatformVariant.only(platform),
@@ -333,8 +411,9 @@ void main() {
   }
 
   testWidgets(
-    'Windows sheet keeps drag handle by default and header offers close button',
+    'Windows sheet renders as a centered dialog without header close button',
     (tester) async {
+      setTestViewport(tester, const Size(1280, 800));
       await tester.pumpWidget(
         MaterialApp(
           home: Scaffold(
@@ -364,28 +443,24 @@ void main() {
       await tester.tap(find.text('Open'));
       await tester.pumpAndSettle();
 
-      final sheetWidget = tester.widget<BottomSheet>(find.byType(BottomSheet));
-      expect(sheetWidget.showDragHandle, isTrue);
-      final closeBtn = find.byKey(
-        const ValueKey<String>('app_bottom_sheet_close_button'),
-      );
-      expect(closeBtn, findsOneWidget);
-      expect(
-        find.descendant(
-          of: closeBtn,
-          matching: find.byIcon(Icons.keyboard_arrow_down_rounded),
-        ),
-        findsOneWidget,
-      );
-      await tester.tap(closeBtn);
-      await tester.pumpAndSettle();
       expect(find.byType(BottomSheet), findsNothing);
+      final dialog = find.byKey(AppBottomSheet.dialogSurfaceKey);
+      expect(dialog, findsOneWidget);
+      expect(tester.getRect(dialog).center, const Offset(640, 400));
+      expect(
+        find.byKey(const ValueKey<String>('app_bottom_sheet_close_button')),
+        findsNothing,
+      );
+      expect(find.byIcon(Icons.close_rounded), findsNothing);
+      await tester.tapAt(const Offset(20, 20));
+      await tester.pumpAndSettle();
+      expect(dialog, findsNothing);
     },
     variant: kWindowsPlatform,
   );
 
   testWidgets(
-    'Windows sheet header keeps close button alongside trailing widgets and aligns action heights',
+    'Windows sheet header shows trailing widgets without close button and aligns action heights',
     (tester) async {
       await tester.pumpWidget(
         MaterialApp(
@@ -427,7 +502,7 @@ void main() {
       expect(find.text('12'), findsOneWidget);
       expect(
         find.byKey(const ValueKey<String>('app_bottom_sheet_close_button')),
-        findsOneWidget,
+        findsNothing,
       );
       final cancelButton = find.widgetWithText(TextButton, 'Cancel');
       final confirmButton = find.widgetWithText(FilledButton, 'Confirm');
@@ -495,6 +570,10 @@ void main() {
       await tester.tap(find.text('Open sort options'));
       await tester.pumpAndSettle();
 
+      final isWindows = defaultTargetPlatform == TargetPlatform.windows;
+      final container = isWindows
+          ? find.byKey(AppBottomSheet.dialogSurfaceKey)
+          : find.byType(BottomSheet);
       final header = find.byType(AppBottomSheetHeader);
       final actions = find.byType(AppBottomSheetActions);
       final body = find.byType(SingleChildScrollView);
@@ -506,8 +585,8 @@ void main() {
       final bodyTop = tester.getTopLeft(body).dy;
       expect(bodyTop - headerRect.bottom, AppBottomSheet.headerSpacing);
       expect(
-        headerRect.top - tester.getTopLeft(find.byType(BottomSheet)).dy,
-        kMinInteractiveDimension,
+        headerRect.top - tester.getTopLeft(container).dy,
+        isWindows ? AppBottomSheet.dialogTopPadding : kMinInteractiveDimension,
       );
       final sampleX = headerRect.right - 60;
 
@@ -553,7 +632,7 @@ void main() {
       expect(tester.getRect(actions), actionsRect);
       await tester.tap(find.text('Cancel'));
       await tester.pumpAndSettle();
-      expect(find.byType(BottomSheet), findsNothing);
+      expect(container, findsNothing);
     },
     variant: kBothPlatforms,
   );

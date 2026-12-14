@@ -1,3 +1,4 @@
+import '../../../core/media/music_track.dart';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -13,7 +14,7 @@ import '../../library/presentation/library_providers.dart';
 import '../../library/presentation/work_detail_actions.dart';
 import '../../library/presentation/work_image_viewer_page.dart';
 import '../application/asmr_library_controller.dart';
-import '../application/asmr_playback_coordinator.dart';
+import '../../work_collection/presentation/collection_actions.dart';
 import '../../library/presentation/work_detail_page.dart';
 import '../domain/asmr_models.dart';
 import 'asmr_download_page.dart';
@@ -229,6 +230,9 @@ class _AsmrWorkDetail implements OnlineCatalogWorkDetail {
   bool get supportsEntryMutation => false;
 
   @override
+  bool get playable => true;
+
+  @override
   Future<bool> renameEntry(
     BuildContext context,
     WidgetRef ref,
@@ -253,14 +257,7 @@ class _AsmrWorkDetail implements OnlineCatalogWorkDetail {
   }
 
   @override
-  Future<void> playWork(WidgetRef ref) async {
-    final playback = ref.read(asmrPlaybackCoordinatorProvider);
-    if (playback == null ||
-        await playback.playDirectWorkWithStatus(work) ==
-            AsmrDirectPlayResult.empty) {
-      throw StateError('The work could not be played.');
-    }
-  }
+  CollectionWork get collectionWork => CollectionWork.online(work);
 
   @override
   Future<bool> play(WidgetRef ref, WorkEntryItem item) =>
@@ -268,6 +265,14 @@ class _AsmrWorkDetail implements OnlineCatalogWorkDetail {
           .read(asmrPlaybackCoordinatorProvider)
           ?.playDirectTrack(work, item.remoteReference as AsmrTrackFile) ??
       (throw StateError('Playback is unavailable.'));
+
+  @override
+  Future<MusicTrack?> queueTrack(WidgetRef ref, WorkEntryItem item) async {
+    final tracks = await _controller(
+      ref,
+    ).loadPlayableTracksStartingAt(work, item.remoteReference as AsmrTrackFile);
+    return tracks.firstOrNull;
+  }
 
   @override
   Future<bool> addToPlaylist(WidgetRef ref, WorkEntryItem item) =>

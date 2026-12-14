@@ -7,6 +7,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../app/localization/app_language_provider.dart';
+import '../../../app/theme/app_design_tokens.dart';
 import '../../../app/theme/app_styles.dart';
 import '../../../app/state/app_runtime_providers.dart';
 import '../../../app/presentation/app_presentation_providers.dart';
@@ -124,9 +125,12 @@ Widget _buildPreparedCoverThumbnail({
 }) {
   final height = width / kStandardCoverAspectRatio;
   final cardScope = WorkCardThemeScope.readOf(context);
-  final borderColor = cardScope?.colorScheme.outlineVariant.withValues(
-    alpha: 0.32,
-  );
+  final tokens =
+      cardScope?.theme?.extension<AppDesignTokens>() ??
+      AppDesignTokens.of(context);
+  final borderColor = cardScope != null
+      ? appOverlayBorderColor(cardScope.colorScheme, tokens)
+      : null;
   final primaryColor = cardScope?.colorScheme.primary;
   final cover = CoverArtworkFrame(
     clipBehavior: Clip.hardEdge,

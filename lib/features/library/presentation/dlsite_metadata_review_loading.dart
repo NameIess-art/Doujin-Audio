@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/widgets/app_buttons.dart';
 import '../../../app/state/app_runtime_providers.dart';
 import '../../../app/theme/app_design_tokens.dart';
+import '../../../app/theme/app_styles.dart';
 import '../../../core/widgets/async_cover_image.dart';
 import '../../../core/widgets/shimmer_loading.dart';
 
@@ -15,6 +16,7 @@ class MetadataReviewSkeleton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
+    final tokens = AppDesignTokens.of(context);
     final fieldCount = (MediaQuery.sizeOf(context).height / 68).ceil();
     return ShimmerLoader(
       child: Column(
@@ -70,10 +72,8 @@ class MetadataReviewSkeleton extends StatelessWidget {
                 alignment: Alignment.centerLeft,
                 decoration: BoxDecoration(
                   color: cs.surfaceContainerHighest.withValues(alpha: 0.25),
-                  borderRadius: BorderRadius.circular(
-                    AppDesignTokens.of(context).radiusControl,
-                  ),
-                  border: Border.all(color: cs.outlineVariant),
+                  borderRadius: BorderRadius.circular(tokens.radiusControl),
+                  border: Border.all(color: appOverlayBorderColor(cs, tokens)),
                 ),
                 child: ShimmerContainer(
                   width: index.isEven ? 140 : 180,

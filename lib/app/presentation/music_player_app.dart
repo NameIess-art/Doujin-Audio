@@ -1,3 +1,4 @@
+import '../../features/work_collection/presentation/collection_providers.dart';
 import '../../core/widgets/drag_only_scrollbar.dart';
 import 'package:flutter/foundation.dart';
 import '../../features/asmr/presentation/asmr_providers.dart';
@@ -63,6 +64,7 @@ Widget createAudioPlayerApp({
     :asmrLibraryController,
     :asmrPlaybackCoordinator,
     :workSmartStatusCoordinator,
+    :collectionStore,
     :crossPlatformSyncService,
     :lanMediaServerService,
     :remoteLibraryController,
@@ -73,6 +75,7 @@ Widget createAudioPlayerApp({
 
   final app = ProviderScope(
     overrides: [
+      collectionStoreProvider.overrideWithValue(collectionStore),
       listeningActivityServiceProvider.overrideWithValue(
         runtimeGraph.listeningActivity!,
       ),

@@ -22,15 +22,20 @@ class SubtitleWindow {
   void SavePlacement();
  private:
   bool EnsureWindow();
+  int HorizontalPadding(double scale) const;
+  int VerticalPadding(double scale) const;
+  int SourceHorizontalInset(double scale) const;
+  LONG BaselineHeight(UINT dpi) const;
   void LoadPlacement(LONG& x, LONG& y, LONG& width, LONG& height) const;
   void FitText();
-  int MeasureText(HDC dc, int width, UINT dpi);
+  int MeasureText(HDC dc, int width, int source_width, UINT dpi);
   bool EnsureFont(UINT dpi);
   bool EnsureSurface(HDC screen, int width, int rows);
   bool EnsureMaskSurface(HDC screen, int width, int rows);
   void ReleaseMaskSurface();
   void ReleaseSurface();
   void ClearStripCache();
+  void SyncHoverState();
   void PaintBackground(DWORD* target, size_t stride, int width, int rows, double scale);
   void Paint(HDC screen);
   void CancelResizePaintTimer();
@@ -39,12 +44,13 @@ class SubtitleWindow {
   HWND window_ = nullptr;
   std::vector<Entry> entries_;
   bool has_cues_ = false;
+  bool has_fitted_cue_ = false;
   std::wstring family_ = L"Segoe UI";
-  double font_size_ = 22;
-  double border_depth_ = 1;
+  double font_size_ = 16;
+  double border_depth_ = 0.5;
   COLORREF text_color_ = RGB(255,255,255);
-  COLORREF background_ = RGB(24,24,24);
-  BYTE opacity_ = 230;
+  COLORREF background_ = RGB(0,0,0);
+  BYTE opacity_ = 51;
   HDC output_dc_ = nullptr, mask_dc_ = nullptr;
   HBITMAP output_bitmap_ = nullptr, mask_bitmap_ = nullptr;
   HGDIOBJ previous_output_bitmap_ = nullptr, previous_mask_bitmap_ = nullptr;
@@ -56,7 +62,7 @@ class SubtitleWindow {
   int surface_capacity_width_ = 0, surface_capacity_rows_ = 0;
   int mask_capacity_width_ = 0, mask_capacity_rows_ = 0;
   UINT surface_dpi_ = 0;
-  int measured_text_width_ = 0, measured_text_height_ = 0;
+  int measured_text_width_ = 0, measured_source_width_ = 0, measured_text_height_ = 0;
   struct EntryHeight {
     LONG gap;
     LONG source;
@@ -67,7 +73,10 @@ class SubtitleWindow {
   std::vector<DWORD> background_pixels_;
   std::vector<DWORD> cached_top_strip_;
   std::vector<DWORD> cached_middle_row_;
-  std::vector<uint16_t> shadow_blur_temp_;
+  std::vector<uint8_t> shadow_blur_h1_;
+  std::vector<uint8_t> shadow_blur_a_;
+  std::vector<uint8_t> shadow_blur_b_;
+  std::vector<uint32_t> shadow_col_sums_;
   int strip_width_ = 0, strip_top_rows_ = 0;
   UINT strip_dpi_ = 0;
   double strip_font_size_ = 0.0, strip_border_depth_ = 0.0;

@@ -1,5 +1,6 @@
+import '../../../app/presentation/item_actions.dart';
+import '../../player/presentation/queue_picker.dart';
 import 'work_detail_actions.dart';
-import 'library_download_actions.dart';
 import 'library_providers.dart';
 import 'library_removal_feedback.dart';
 import '../../player/presentation/playback_providers.dart';
@@ -27,14 +28,12 @@ import '../../../core/widgets/library_like_cards.dart';
 import '../../../core/widgets/search_highlight.dart';
 import '../../../core/widgets/selection_checkmark.dart';
 import '../../../core/widgets/page_translation_scope.dart';
-import '../../../core/widgets/playlist_icon.dart';
 import '../../../core/translation/text_translation_service.dart';
 import '../../../core/ui/visual_settings_providers.dart'
     show WorkLibraryDisplayMode;
 import '../../../core/widgets/swipe_reveal_card.dart';
 import '../../../core/widgets/unified_popup_menu.dart';
 import 'audio_detail_sheet.dart';
-import 'work_detail_review_actions.dart';
 import '../../../app/theme/app_styles.dart';
 
 import 'library_card_artwork.dart';
@@ -760,84 +759,25 @@ class _FolderNodeWidgetState extends ConsumerState<LibraryFolderNodeWidget> {
     );
 
     final card = SwipeRevealCard(
-      onSelectMultiple: isRootFolder ? widget.onLongPress : null,
-      selectMultipleLabel: i18n.tr('select_multiple'),
-      onTertiaryAction: defaultTargetPlatform == TargetPlatform.windows
-          ? () => unawaited(
-              openLocalContainingFolder(context, ref, widget.folder.path),
+      buildMenu: () => isRootFolder
+          ? libraryItemActions(
+              context,
+              ref,
+              [LibraryBatchSelection.fromNode(folder)],
+              pinned: (_) => isPinned,
+              select: widget.onLongPress,
             )
-          : null,
-      tertiaryActionLabel: i18n.tr('open_containing_folder'),
-      tertiaryActionTooltip: i18n.tr('open_containing_folder'),
-      tertiaryActionIcon: Icons.folder_open_rounded,
+          : resolveItemActions(i18n, {
+              ItemAction.folder: () =>
+                  openLocalContainingFolder(context, ref, folder.path),
+              ItemAction.remove: () => _removeFolder(context),
+            }),
       shape: folderShape,
       swipeEnabled: false,
       enabled: !widget.isSelectionMode,
       closedColor: cs.surface,
       actionLabel: i18n.tr('remove'),
       removeTooltip: i18n.tr('remove_audio_folder'),
-      secondaryActionLabel: isRootFolder ? i18n.tr('download') : null,
-      secondaryActionIcon: Icons.download_rounded,
-      onSecondaryAction:
-          isRootFolder && defaultTargetPlatform == TargetPlatform.windows
-          ? () => unawaited(
-              downloadAudioTargetFromAsmr(
-                context: context,
-                ref: ref,
-                target: AudioDetailTarget.libraryRootFolder(widget.folder.path),
-              ),
-            )
-          : null,
-      onLeadingAction: isRootFolder
-          ? () => unawaited(
-              saveSettingsWithFeedback(
-                context,
-                () => ref
-                    .read(settingsRepositoryProvider)
-                    .toggleLibraryPathPinned(widget.folder.path),
-              ),
-            )
-          : null,
-      leadingActionLabel: isRootFolder
-          ? i18n.tr(isPinned ? 'unpin_from_top' : 'pin_to_top')
-          : null,
-      leadingActionTooltip: isRootFolder
-          ? i18n.tr(isPinned ? 'unpin_from_top' : 'pin_to_top')
-          : null,
-      leadingActionIcon: Icons.push_pin_rounded,
-      leadingActionIconWidget: isPinned ? const PushPinOffIcon() : null,
-      onSecondaryLeadingAction: isRootFolder
-          ? () => unawaited(
-              openLocalWorkReviewEditor(
-                context,
-                ref,
-                AudioDetailTarget.libraryRootFolder(widget.folder.path),
-                fallbackTitle: folder.name,
-              ),
-            )
-          : null,
-      secondaryLeadingActionLabel: isRootFolder
-          ? i18n.tr('work_review_action')
-          : null,
-      secondaryLeadingActionTooltip: isRootFolder
-          ? i18n.tr('work_review_action')
-          : null,
-      secondaryLeadingActionIcon: Icons.rate_review_rounded,
-      contextMenuAction:
-          isRootFolder && defaultTargetPlatform == TargetPlatform.windows
-          ? UnifiedMenuEntry.action(
-              value: () => unawaited(
-                showAudioDetailEditor(
-                  context,
-                  ref,
-                  AudioDetailTarget.libraryRootFolder(folder.path),
-                  openInRightPane: true,
-                ),
-              ),
-              label: i18n.tr('audio_detail_edit_info'),
-              icon: Icons.edit_rounded,
-            )
-          : null,
       onRemove: () => _removeFolder(context),
       onWillReveal: isRootFolder
           ? null
@@ -1002,15 +942,14 @@ class _TrackNodeWidget extends ConsumerWidget {
 
     Widget buildSingleTrackCard(bool useFeaturedCard) {
       return SwipeRevealCard(
-        onSelectMultiple: onLongPress,
-        selectMultipleLabel: i18n.tr('select_multiple'),
-        onTertiaryAction: defaultTargetPlatform == TargetPlatform.windows
-            ? () =>
-                  unawaited(openLocalContainingFolder(context, ref, track.path))
-            : null,
-        tertiaryActionLabel: i18n.tr('open_containing_folder'),
-        tertiaryActionTooltip: i18n.tr('open_containing_folder'),
-        tertiaryActionIcon: Icons.folder_open_rounded,
+        buildMenu: () => libraryItemActions(
+          context,
+          ref,
+          [LibraryBatchSelection.fromNode(trackNode)],
+          pinned: (_) => isPinned,
+          select: onLongPress,
+          removeLabel: removalLabel,
+        ),
         shape: cardShape,
         swipeEnabled: false,
         enabled: !isSelectionMode,
@@ -1022,43 +961,6 @@ class _TrackNodeWidget extends ConsumerWidget {
             : cs.surface,
         actionLabel: removalLabel,
         removeTooltip: removalLabel,
-        secondaryActionLabel: i18n.tr('audio_detail_edit_info'),
-        secondaryActionIcon: Icons.edit_rounded,
-        onSecondaryAction: defaultTargetPlatform == TargetPlatform.windows
-            ? () => unawaited(
-                showAudioDetailEditor(
-                  context,
-                  ref,
-                  AudioDetailTarget.singleAudioFile(track.path),
-                  openInRightPane: true,
-                ),
-              )
-            : null,
-        onLeadingAction: () => unawaited(
-          saveSettingsWithFeedback(
-            context,
-            () => ref
-                .read(settingsRepositoryProvider)
-                .toggleLibraryPathPinned(track.path),
-          ),
-        ),
-        leadingActionLabel: i18n.tr(isPinned ? 'unpin_from_top' : 'pin_to_top'),
-        leadingActionTooltip: i18n.tr(
-          isPinned ? 'unpin_from_top' : 'pin_to_top',
-        ),
-        leadingActionIcon: Icons.push_pin_rounded,
-        leadingActionIconWidget: isPinned ? const PushPinOffIcon() : null,
-        onSecondaryLeadingAction: () => unawaited(
-          openLocalWorkReviewEditor(
-            context,
-            ref,
-            AudioDetailTarget.singleAudioFile(track.path),
-            fallbackTitle: track.displayName,
-          ),
-        ),
-        secondaryLeadingActionLabel: i18n.tr('work_review_action'),
-        secondaryLeadingActionTooltip: i18n.tr('work_review_action'),
-        secondaryLeadingActionIcon: Icons.rate_review_rounded,
         onRemove: () => _removeTrack(context, ref, track),
         child: Material(
           color: Colors.transparent,
@@ -1117,22 +1019,23 @@ class _TrackNodeWidget extends ConsumerWidget {
     }
 
     Widget buildNestedTrackRow() {
+      List<ItemCommand> trackActions() => resolveItemActions(i18n, {
+        ItemAction.play: playSingleTrack,
+        ItemAction.playlist: addTrackToPlaylist,
+        ItemAction.queue: () =>
+            addAudioToQueue(context, ref, () async => track),
+        if (defaultTargetPlatform == TargetPlatform.windows)
+          ItemAction.folder: () =>
+              openLocalContainingFolder(context, ref, track.path),
+        ItemAction.editInfo: () => showAudioDetailEditor(
+          context,
+          ref,
+          AudioDetailTarget.singleAudioFile(track.path),
+        ),
+        ItemAction.remove: () => _removeTrack(context, ref, track),
+      }, removeLabel: removalLabel);
       final row = SwipeRevealCard(
-        onTertiaryAction: defaultTargetPlatform == TargetPlatform.windows
-            ? () =>
-                  unawaited(openLocalContainingFolder(context, ref, track.path))
-            : null,
-        tertiaryActionLabel: i18n.tr('open_containing_folder'),
-        tertiaryActionTooltip: i18n.tr('open_containing_folder'),
-        tertiaryActionIcon: Icons.folder_open_rounded,
-        onLeadingAction: () => unawaited(playSingleTrack()),
-        leadingActionLabel: i18n.tr('play'),
-        leadingActionTooltip: i18n.tr('play'),
-        leadingActionIcon: Icons.play_arrow_rounded,
-        onSecondaryLeadingAction: () => unawaited(addTrackToPlaylist()),
-        secondaryLeadingActionLabel: i18n.tr('add_to_playlist'),
-        secondaryLeadingActionTooltip: i18n.tr('add_to_playlist'),
-        secondaryLeadingActionIconWidget: const PlaylistIcon.add(),
+        buildMenu: trackActions,
         shape: cardShape,
         swipeEnabled: false,
         enabled: !isSelectionMode,
@@ -1202,35 +1105,7 @@ class _TrackNodeWidget extends ConsumerWidget {
       return UnifiedContextMenuRegion(
         openOnAndroidLongPress: true,
         shape: cardShape,
-        buildEntries: () => [
-          UnifiedMenuEntry<VoidCallback>.action(
-            value: () => unawaited(playSingleTrack()),
-            icon: Icons.play_arrow_rounded,
-            label: i18n.tr('play'),
-          ),
-          UnifiedMenuEntry<VoidCallback>.action(
-            value: () => unawaited(addTrackToPlaylist()),
-            iconWidget: const PlaylistIcon.add(),
-            label: i18n.tr('add_to_playlist'),
-          ),
-          UnifiedMenuEntry<VoidCallback>.action(
-            value: () => unawaited(
-              showAudioDetailEditor(
-                context,
-                ref,
-                AudioDetailTarget.singleAudioFile(track.path),
-              ),
-            ),
-            icon: Icons.edit_rounded,
-            label: i18n.tr('audio_detail_edit_info'),
-          ),
-          UnifiedMenuEntry<VoidCallback>.action(
-            value: () => unawaited(_removeTrack(context, ref, track)),
-            icon: Icons.delete_outline_rounded,
-            label: removalLabel,
-            destructive: true,
-          ),
-        ],
+        buildEntries: trackActions,
         child: row,
       );
     }

@@ -1,11 +1,27 @@
 part of 'playback_command_coordinator.dart';
 
+Uri? _nativeArtworkUri(String? coverPath, String? remoteCoverUrl) {
+  final trimmedCover = coverPath?.trim();
+  if (trimmedCover != null && trimmedCover.isNotEmpty) {
+    if (PathMatcher.isContentUri(trimmedCover) ||
+        PathMatcher.isRemoteUri(trimmedCover) ||
+        trimmedCover.startsWith('file://')) {
+      return Uri.tryParse(trimmedCover);
+    }
+    return Uri.file(trimmedCover);
+  }
+  final trimmedRemote = remoteCoverUrl?.trim();
+  if (trimmedRemote == null || trimmedRemote.isEmpty) return null;
+  return Uri.tryParse(trimmedRemote);
+}
+
 class _PlaybackPreparationTarget {
   _PlaybackPreparationTarget({
     required this.logicalPath,
     required this.resolvedPath,
     required this.uri,
     required this.track,
+    required this.subtitle,
     required List<Uri>? candidateUris,
     required this.coverPath,
     required this.isNewTrack,
@@ -19,6 +35,7 @@ class _PlaybackPreparationTarget {
   final String resolvedPath;
   final Uri uri;
   final MusicTrack? track;
+  final String? subtitle;
   final List<Uri>? candidateUris;
   final String? coverPath;
   final bool isNewTrack;
@@ -28,11 +45,7 @@ class _PlaybackPreparationTarget {
   String get title =>
       track?.displayName ?? path.basenameWithoutExtension(resolvedPath);
 
-  Uri? get artUri => coverPath != null
-      ? Uri.file(coverPath!)
-      : (track?.remoteCoverUrl == null
-            ? null
-            : Uri.tryParse(track!.remoteCoverUrl!));
+  Uri? get artUri => _nativeArtworkUri(coverPath, track?.remoteCoverUrl);
 }
 
 class _NativePreparationResult {
@@ -52,6 +65,7 @@ class _NativePreparationResult {
 typedef _NativeQueueTrack = ({
   String path,
   MusicTrack? track,
+  String? subtitle,
   String? coverPath,
   Map<String, String> httpHeaders,
   bool playOnceBeforeQueue,
@@ -62,9 +76,10 @@ List<Map<String, Object?>> _buildNativePlaybackQueue(
 ) => List<Map<String, Object?>>.unmodifiable(
   tracks.map((descriptor) {
     final track = descriptor.track;
-    final artUri = descriptor.coverPath == null
-        ? track?.remoteCoverUrl
-        : Uri.file(descriptor.coverPath!).toString();
+    final artUri = _nativeArtworkUri(
+      descriptor.coverPath,
+      track?.remoteCoverUrl,
+    )?.toString();
     final candidates = _candidatePlaybackUris(track);
     final reference = PlaybackMediaReference.parse(
       descriptor.path,
@@ -87,7 +102,8 @@ List<Map<String, Object?>> _buildNativePlaybackQueue(
       if (descriptor.playOnceBeforeQueue) 'playOnceBeforeQueue': true,
       'title':
           track?.displayName ?? path.basenameWithoutExtension(descriptor.path),
-      if (track != null) 'subtitle': track.groupTitle,
+      if (descriptor.subtitle != null && descriptor.subtitle!.isNotEmpty)
+        'subtitle': descriptor.subtitle,
       if (track != null) 'usageDescriptor': _compactUsageDescriptor(track),
       if (artUri != null && artUri.isNotEmpty) 'artUri': artUri,
       if (candidates != null)
@@ -407,6 +423,9 @@ extension PlaybackCommandPreparation on PlaybackCommandCoordinator {
           autoPlay: autoPlay,
           error: preparationError,
         );
+        if (prepared && defaultTargetPlatform == TargetPlatform.android) {
+          syncNativePlaybackArtwork();
+        }
         _syncActivePlaybackCacheLease(session);
         _syncNotificationState();
         if (prepared || preparationError != null) {
@@ -459,6 +478,18 @@ extension PlaybackCommandPreparation on PlaybackCommandCoordinator {
         session.isPreparationCurrent(generation);
   }
 
+  String? _nativeSubtitleForTrack(PlaybackSession session, MusicTrack? track) {
+    if (track != null && !track.isSingle) {
+      final workTitle = _audioPathCoordinator.workTitleForTrack(track).trim();
+      if (workTitle.isNotEmpty) return workTitle;
+      final groupTitle = track.groupTitle.trim();
+      if (groupTitle.isNotEmpty) return groupTitle;
+    }
+    final queueName = session.playbackQueue?.name.trim();
+    if (queueName != null && queueName.isNotEmpty) return queueName;
+    return null;
+  }
+
   _PlaybackPreparationTarget _resolvePlaybackPreparationTarget(
     PlaybackSession session, {
     required String nextPath,
@@ -478,11 +509,15 @@ extension PlaybackCommandPreparation on PlaybackCommandCoordinator {
                 : resolvedPath,
           )
         : Uri.file(resolvedPath);
-    final coverPath = resolvedPlaybackCoverPathForTrack(track);
+    final coverPath = resolvedPlaybackCoverPathForTrack(
+      track,
+      trackPath: logicalPath,
+    );
     if (coverPath == null) {
       unawaited(
         _resolveNotificationCoverPathForTrack(
           track,
+          trackPath: logicalPath,
         ).then((_) => syncNativePlaybackArtwork()),
       );
     }
@@ -509,6 +544,7 @@ extension PlaybackCommandPreparation on PlaybackCommandCoordinator {
       resolvedPath: resolvedPath,
       uri: uri,
       track: track,
+      subtitle: _nativeSubtitleForTrack(session, track),
       candidateUris: candidatePlaybackUrisForTrack(track),
       coverPath: coverPath,
       isNewTrack: isNewTrack,
@@ -613,7 +649,7 @@ extension PlaybackCommandPreparation on PlaybackCommandCoordinator {
           uri: target.uri,
           title: target.title,
           path: target.resolvedPath,
-          subtitle: target.track?.groupTitle,
+          subtitle: target.subtitle,
           artUri: target.artUri,
           startPosition: target.startPosition,
           volume: session.volume,
@@ -677,7 +713,7 @@ extension PlaybackCommandPreparation on PlaybackCommandCoordinator {
         uri: target.uri,
         title: target.title,
         path: target.resolvedPath,
-        subtitle: target.track?.groupTitle,
+        subtitle: target.subtitle,
         artUri: target.artUri,
         startPosition: target.startPosition,
         volume: session.volume,
@@ -893,15 +929,18 @@ extension PlaybackCommandPreparation on PlaybackCommandCoordinator {
         final track = scope.isCustomQueue && customTracks != null
             ? customTracks[scope.queueIndices[index]]
             : sessionTrackForPath(session, paths[index]);
-        final coverPath = resolvedPlaybackCoverPathForTrack(track);
+        final coverPath = resolvedPlaybackCoverPathForTrack(
+          track,
+          trackPath: paths[index],
+        );
         final String? artUri;
         if (coverPath == null) {
-          artUri = track?.remoteCoverUrl;
+          artUri = _nativeArtworkUri(null, track?.remoteCoverUrl)?.toString();
         } else if (coverPath == lastCoverPath) {
           artUri = lastArtUri;
         } else {
           lastCoverPath = coverPath;
-          lastArtUri = Uri.file(coverPath).toString();
+          lastArtUri = _nativeArtworkUri(coverPath, null)?.toString();
           artUri = lastArtUri;
         }
         final expectedArtUri = artUri != null && artUri.isNotEmpty
@@ -1028,7 +1067,11 @@ extension PlaybackCommandPreparation on PlaybackCommandCoordinator {
             descriptors.add((
               path: trackPath,
               track: track,
-              coverPath: resolvedPlaybackCoverPathForTrack(track),
+              subtitle: _nativeSubtitleForTrack(session, track),
+              coverPath: resolvedPlaybackCoverPathForTrack(
+                track,
+                trackPath: trackPath,
+              ),
               httpHeaders: PlaybackMediaReference.parse(
                 trackPath,
                 sourceId: track?.remoteSourceId,

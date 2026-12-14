@@ -9,6 +9,7 @@ import 'package:flutter/scheduler.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../app/state/app_runtime_providers.dart';
+import '../../../../app/theme/app_design_tokens.dart';
 import '../../../../app/theme/app_styles.dart';
 import '../../../../core/media/subtitle_parser.dart';
 import '../../../../core/media/time_text_formatters.dart';
@@ -713,10 +714,11 @@ class _TimelineSubtitleViewState extends State<TimelineSubtitleView> {
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
+    final tokens = AppDesignTokens.of(context);
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final fadeTop =
-        defaultTargetPlatform == TargetPlatform.windows ||
-        MediaQuery.orientationOf(context) == Orientation.landscape;
+    final highContrast =
+        tokens.highContrast || MediaQuery.highContrastOf(context);
+    final fadeTop = widget.isLandscape;
     final textLeftInset = widget.isLandscape
         ? landscapeDetailTextInset
         : _textHorizontalPadding;
@@ -729,11 +731,11 @@ class _TimelineSubtitleViewState extends State<TimelineSubtitleView> {
       height: 1.3,
     );
     final unfocusedColor = isDark
-        ? cs.onSurface.withValues(alpha: 0.46)
+        ? cs.onSurface.withValues(alpha: highContrast ? 0.72 : 0.46)
         : Color.alphaBlend(
             cs.primary.withValues(alpha: 0.04),
             cs.onSurfaceVariant,
-          ).withValues(alpha: 0.50);
+          ).withValues(alpha: highContrast ? 0.74 : 0.50);
     final unfocusedTextStyle = focusedTextStyle.copyWith(
       color: unfocusedColor,
       fontWeight: FontWeight.w500,
@@ -855,6 +857,15 @@ class _TimelineSubtitleViewState extends State<TimelineSubtitleView> {
             _scheduleLayoutAlignment();
           }
         }
+        final narrowLandscape =
+            widget.isLandscape && constraints.maxWidth < 400;
+        final focusedBrowsingRightPadding =
+            widget.isLandscape && _isBrowsing && narrowLandscape
+            ? max(
+                _textHorizontalPadding,
+                min(92.0, constraints.maxWidth * 0.34),
+              )
+            : _textHorizontalPadding;
         return SizedBox(
           key: const ValueKey('subtitle_timeline_viewport'),
           width: double.infinity,
@@ -911,6 +922,8 @@ class _TimelineSubtitleViewState extends State<TimelineSubtitleView> {
                                   isLandscape: widget.isLandscape,
                                   textLeftInset: textLeftInset,
                                   textHorizontalPadding: _textHorizontalPadding,
+                                  focusedBrowsingRightPadding:
+                                      focusedBrowsingRightPadding,
                                   textVerticalPadding: _textVerticalPadding,
                                   focusedTextStyle: focusedTextStyle,
                                   unfocusedTextStyle: unfocusedTextStyle,
@@ -987,7 +1000,9 @@ class _TimelineSubtitleViewState extends State<TimelineSubtitleView> {
                             );
                         return Positioned(
                           left: widget.isLandscape ? 12 : 6,
-                          right: widget.isLandscape ? 12 : 4,
+                          right: widget.isLandscape
+                              ? (narrowLandscape ? 8 : 12)
+                              : 4,
                           top: seekBarTop,
                           height: seekBarHeight,
                           child: RepaintBoundary(
@@ -1022,7 +1037,9 @@ class _TimelineSubtitleViewState extends State<TimelineSubtitleView> {
                                     key: const ValueKey(
                                       'subtitle_timeline_seek_dashes',
                                     ),
-                                    width: widget.isLandscape ? 36 : 8,
+                                    width: widget.isLandscape
+                                        ? (narrowLandscape ? 10 : 36)
+                                        : 8,
                                     child: IgnorePointer(
                                       child: CustomPaint(
                                         painter: _DashedLinePainter(
@@ -1076,8 +1093,11 @@ class _TimelineSubtitleViewState extends State<TimelineSubtitleView> {
                                                           height: 32,
                                                           child: Padding(
                                                             padding:
-                                                                const EdgeInsets.only(
-                                                                  left: 10,
+                                                                EdgeInsets.only(
+                                                                  left:
+                                                                      narrowLandscape
+                                                                      ? 8
+                                                                      : 10,
                                                                   right: 4,
                                                                 ),
                                                             child: Row(
@@ -1086,8 +1106,11 @@ class _TimelineSubtitleViewState extends State<TimelineSubtitleView> {
                                                                       .min,
                                                               children: [
                                                                 buildCueTimeText(),
-                                                                const SizedBox(
-                                                                  width: 6,
+                                                                SizedBox(
+                                                                  width:
+                                                                      narrowLandscape
+                                                                      ? 4
+                                                                      : 6,
                                                                 ),
                                                                 Container(
                                                                   width: 24,
@@ -1178,6 +1201,7 @@ class _TimelineSubtitleRow extends StatefulWidget {
     required this.isLandscape,
     required this.textLeftInset,
     required this.textHorizontalPadding,
+    required this.focusedBrowsingRightPadding,
     required this.textVerticalPadding,
     required this.focusedTextStyle,
     required this.unfocusedTextStyle,
@@ -1192,6 +1216,7 @@ class _TimelineSubtitleRow extends StatefulWidget {
   final bool isLandscape;
   final double textLeftInset;
   final double textHorizontalPadding;
+  final double focusedBrowsingRightPadding;
   final double textVerticalPadding;
   final TextStyle focusedTextStyle;
   final TextStyle unfocusedTextStyle;
@@ -1263,7 +1288,9 @@ class _TimelineSubtitleRowState extends State<_TimelineSubtitleRow> {
               padding: EdgeInsets.fromLTRB(
                 widget.textLeftInset,
                 widget.textVerticalPadding,
-                widget.textHorizontalPadding,
+                isFocused && widget.isBrowsing
+                    ? widget.focusedBrowsingRightPadding
+                    : widget.textHorizontalPadding,
                 widget.textVerticalPadding,
               ),
               child: Align(

@@ -10,6 +10,7 @@ class SubtitleWindowPreviewCard extends StatelessWidget {
     super.key,
     required this.settings,
     required this.height,
+    this.maxHeight,
     required this.title,
     required this.sampleText,
     required this.animateChanges,
@@ -17,6 +18,7 @@ class SubtitleWindowPreviewCard extends StatelessWidget {
 
   final SubtitleSettingsState settings;
   final double height;
+  final double? maxHeight;
   final String title;
   final String sampleText;
   final bool animateChanges;
@@ -30,11 +32,20 @@ class SubtitleWindowPreviewCard extends StatelessWidget {
     );
 
     final contentMinHeight = (height - 46).clamp(40.0, double.infinity);
+    final effectiveMaxHeight = maxHeight == null
+        ? double.infinity
+        : (maxHeight! < height ? height : maxHeight!);
+    final contentMaxHeight = maxHeight == null
+        ? double.infinity
+        : (effectiveMaxHeight - 46).clamp(contentMinHeight, double.infinity);
 
     return RepaintBoundary(
       child: ConstrainedBox(
         key: const ValueKey<String>('subtitle_window_preview_card'),
-        constraints: BoxConstraints(minHeight: height),
+        constraints: BoxConstraints(
+          minHeight: height,
+          maxHeight: effectiveMaxHeight,
+        ),
         child: DecoratedBox(
           decoration: BoxDecoration(
             borderRadius: cardRadius,
@@ -84,7 +95,11 @@ class SubtitleWindowPreviewCard extends StatelessWidget {
                       Text(
                         title,
                         style: Theme.of(context).textTheme.titleSmall?.copyWith(
-                          fontWeight: FontWeight.w900,
+                          fontWeight:
+                              Theme.of(context).platform ==
+                                  TargetPlatform.windows
+                              ? FontWeight.w600
+                              : FontWeight.w900,
                           color: cs.onSurface,
                         ),
                       ),
@@ -92,21 +107,27 @@ class SubtitleWindowPreviewCard extends StatelessWidget {
                       ConstrainedBox(
                         constraints: BoxConstraints(
                           minHeight: contentMinHeight,
+                          maxHeight: contentMaxHeight,
                         ),
                         child: Center(
                           child: LayoutBuilder(
                             builder: (context, constraints) {
+                              final horizontalChrome =
+                                  40.0 + settings.borderDepth * 8.0;
                               final availableTextWidth =
-                                  (constraints.maxWidth - 40).clamp(
-                                    160.0,
-                                    480.0,
-                                  );
-                              return SubtitleWindowVisual(
+                                  (constraints.maxWidth - horizontalChrome)
+                                      .clamp(0.0, 480.0);
+                              final visual = SubtitleWindowVisual(
                                 settings: settings,
                                 text: sampleText,
                                 maxTextWidth: availableTextWidth,
                                 animateChanges: animateChanges,
                                 fallbackBackgroundColor: Colors.black,
+                              );
+                              if (maxHeight == null) return visual;
+                              return FittedBox(
+                                fit: BoxFit.scaleDown,
+                                child: visual,
                               );
                             },
                           ),

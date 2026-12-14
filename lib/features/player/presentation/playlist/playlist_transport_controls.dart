@@ -424,6 +424,7 @@ class _PrimaryPlaybackControlsState
                   context,
                   primaryColor,
                   enabled: enabled,
+                  compactShadow: widget.dock,
                 ),
                 child: AppPlaybackTooltip(
                   message: playPauseLabel,
@@ -884,6 +885,7 @@ class _PlaybackSecondaryControlsState
                   playback: widget.playback,
                   volumePreview: _volumePreview,
                   axis: axis,
+                  tooltipBuilder: tooltipBuilder,
                   onBack: () => setState(() => _volumeMode = false),
                 ),
               )
@@ -990,6 +992,7 @@ class SessionVolumeControls extends ConsumerStatefulWidget {
     required this.playback,
     required this.volumePreview,
     this.axis = Axis.horizontal,
+    this.tooltipBuilder,
     this.onBack,
     this.onInteractionStart,
     this.onInteractionEnd,
@@ -1000,6 +1003,7 @@ class SessionVolumeControls extends ConsumerStatefulWidget {
   final PlaybackFacade playback;
   final ValueNotifier<double?> volumePreview;
   final Axis axis;
+  final Widget Function(String message, Widget button)? tooltipBuilder;
   final VoidCallback? onBack;
   final VoidCallback? onInteractionStart;
   final VoidCallback? onInteractionEnd;
@@ -1208,6 +1212,7 @@ class _SessionVolumeControlsState extends ConsumerState<SessionVolumeControls> {
             axis: widget.axis,
             icon: sessionVolumeIcon(gain),
             tooltip: gain <= 0.001 ? i18n.tr('unmute') : i18n.tr('mute'),
+            tooltipBuilder: widget.tooltipBuilder,
             foregroundColor: isBoosted ? cs.primary : null,
             onPressed: () async {
               final ok = await widget.playback.toggleSessionMute(_sessionId);
@@ -1224,6 +1229,7 @@ class _SessionVolumeControlsState extends ConsumerState<SessionVolumeControls> {
                   axis: widget.axis,
                   icon: Icons.arrow_back_rounded,
                   tooltip: i18n.tr('back'),
+                  tooltipBuilder: widget.tooltipBuilder,
                   onPressed: widget.onBack!,
                 ),
                 axis: widget.axis,

@@ -1,3 +1,4 @@
+import '../../../app/presentation/item_actions.dart';
 import '../../../app/presentation/browse_page_scroll.dart';
 import '../../library/presentation/library_providers.dart';
 import 'playback_providers.dart';
@@ -9,7 +10,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../../app/application/audio_path_coordinator.dart';
 import '../../../app/localization/app_language_provider.dart';
 import '../../../app/presentation/app_presentation_providers.dart';
 import '../../../app/presentation/main_tab_state_mixin.dart';
@@ -17,7 +17,6 @@ import '../../../app/presentation/screen_view_models.dart';
 import '../../../app/state/app_runtime_providers.dart';
 import '../../../app/theme/app_styles.dart';
 import '../../../core/ui/visual_settings_providers.dart';
-import '../../../core/widgets/app_buttons.dart';
 import '../../../core/widgets/app_feedback.dart';
 import '../../../core/widgets/app_transitions.dart';
 import '../../../core/widgets/animated_reorder.dart';
@@ -28,7 +27,6 @@ import '../../../core/widgets/playlist_icon.dart';
 import '../../../core/widgets/scroll_activity_gate.dart';
 import '../../../core/widgets/scroll_to_top_list.dart';
 import '../../../core/widgets/sort_options_bottom_sheet.dart';
-import '../../../core/widgets/swipe_reveal_card.dart';
 import '../../../core/widgets/top_page_header.dart';
 import '../../../core/widgets/unified_popup_menu.dart';
 import '../../../core/widgets/windows_smooth_scroll_controller.dart';
@@ -83,7 +81,7 @@ class PlaylistTab extends ConsumerStatefulWidget {
 class _PlaylistTabState extends ConsumerState<PlaylistTab>
     with MainTabStateMixin<PlaylistTab> {
   final ScrollController _scrollController = WindowsSmoothScrollController();
-  bool _creatingQueue = false;
+  bool _addingToQueue = false;
   final _selection = ValueNotifier<Set<String>>(const {});
   Set<String> get _selectedSessionIds => _selection.value;
   Set<String>? _knownSessionIds;
@@ -109,7 +107,7 @@ class _PlaylistTabState extends ConsumerState<PlaylistTab>
   }
 
   void _selectOnlySession(String sessionId) {
-    if (_creatingQueue) return;
+    if (_addingToQueue) return;
     if (_selectedSessionIds.isNotEmpty) {
       _toggleSessionSelection(sessionId);
       return;
@@ -119,7 +117,7 @@ class _PlaylistTabState extends ConsumerState<PlaylistTab>
   }
 
   void _toggleSelectAll(List<PlaybackDirectoryEntry> entries) {
-    if (_creatingQueue || entries.isEmpty) return;
+    if (_addingToQueue || entries.isEmpty) return;
     AppInteractionFeedback.trigger(AppInteractionFeedbackType.selection);
     final allIds = entries.map((entry) => entry.id).toSet();
     final allSelected = allIds.every(_selectedSessionIds.contains);
@@ -127,13 +125,13 @@ class _PlaylistTabState extends ConsumerState<PlaylistTab>
   }
 
   void _exitSelectionMode() {
-    if (_creatingQueue) return;
+    if (_addingToQueue) return;
     _selection.value = const {};
   }
 
   bool _handleHardwareKey(KeyEvent event) {
     if (!mounted ||
-        _creatingQueue ||
+        _addingToQueue ||
         _selectedSessionIds.isEmpty ||
         !_isActive ||
         event is! KeyDownEvent ||
@@ -145,7 +143,7 @@ class _PlaylistTabState extends ConsumerState<PlaylistTab>
   }
 
   void _toggleSessionSelection(String sessionId) {
-    if (_creatingQueue) return;
+    if (_addingToQueue) return;
     AppInteractionFeedback.trigger(AppInteractionFeedbackType.selection);
     final next = {..._selectedSessionIds};
     if (!next.remove(sessionId)) next.add(sessionId);
@@ -161,23 +159,16 @@ class _PlaylistTabState extends ConsumerState<PlaylistTab>
     _selection.value = _selectedSessionIds.intersection(availableSessionIds);
   }
 
-  Future<void> _handleBatchPlay() => PlaylistBatchActions.playSelected(
-    ref: ref,
-    selectedSessionIds: _selectedSessionIds,
-  );
-
-  Future<void> _handleBatchPause() => PlaylistBatchActions.pauseSelected(
-    ref: ref,
-    selectedSessionIds: _selectedSessionIds,
-  );
-
   Future<void> _handleBatchPin() async {
-    if (_creatingQueue) return;
-    final sessionIds = PlaylistBatchActions.pinnableSessionIds(
-      ref.read(playlistStructureUiProvider).entries,
-      _selectedSessionIds,
-    );
-    if (sessionIds.isEmpty) return;
+    if (_addingToQueue) return;
+    final sessionIds = Set.of(_selectedSessionIds);
+    final playback = ref.read(playbackFacadeProvider);
+    if (sessionIds.isEmpty ||
+        sessionIds.any(
+          (id) => playback.sessionById(id)?.isTemporary != false,
+        )) {
+      return;
+    }
     _exitSelectionMode();
     await PlaylistBatchActions.pinSelected(
       context: context,
@@ -187,7 +178,7 @@ class _PlaylistTabState extends ConsumerState<PlaylistTab>
   }
 
   Future<void> _handleBatchRemove() async {
-    if (_creatingQueue) return;
+    if (_addingToQueue) return;
     final toRemove = _selectedSessionIds.toList(growable: false);
     _exitSelectionMode();
     await PlaylistBatchActions.removeSelected(
@@ -197,47 +188,20 @@ class _PlaylistTabState extends ConsumerState<PlaylistTab>
     );
   }
 
-  Future<void> _handleCreatePlaybackQueue(
-    PlaybackFacade playback,
-    AudioPathCoordinator paths,
-  ) async {
-    if (_creatingQueue) return;
-    final selectedIds = Set<String>.of(_selectedSessionIds);
-    final visibleEntries = ref.read(playlistSortedEntriesUiProvider);
-    setState(() => _creatingQueue = true);
+  Future<void> _handleAddToQueue(List<String> ids) async {
+    if (_addingToQueue) return;
+    setState(() => _addingToQueue = true);
     try {
-      await PlaylistBatchActions.createPlaybackQueue(
-        ref: ref,
-        visibleEntries: visibleEntries,
-        selectedSessionIds: selectedIds,
-        playback: playback,
-        paths: paths,
-        onQueueAdded: _scrollToTopOnQueueAdded,
+      await PlaylistBatchActions.appendToQueue(
+        ref,
+        ids,
+        onCreated: _scrollToTopOnQueueAdded,
+        onAdded: () => _selection.value = const {},
       );
-      if (!mounted) return;
-      setState(() => _creatingQueue = false);
-      _exitSelectionMode();
-    } catch (_) {
-      if (mounted) {
-        showAppSnackBar(
-          context,
-          ref
-              .read(appLanguageProviderInstanceProvider)
-              .tr('operation_failed_retry'),
-          tone: AppFeedbackTone.warning,
-        );
-      }
     } finally {
-      if (mounted && _creatingQueue) setState(() => _creatingQueue = false);
+      if (mounted) setState(() => _addingToQueue = false);
     }
   }
-
-  bool _hasSelectedPlaybackQueueSource(AudioPathCoordinator paths) =>
-      PlaylistBatchActions.hasSelectedPlaybackQueueSource(
-        playback: ref.read(playbackFacadeProvider),
-        paths: paths,
-        selectedSessionIds: _selectedSessionIds,
-      );
 
   @override
   int get tabIndex => widget.tabIndex;
@@ -481,37 +445,22 @@ class _PlaylistTabState extends ConsumerState<PlaylistTab>
                                         ),
                                       ),
                                     );
-                                final paths = ref.read(
-                                  audioPathCoordinatorProvider,
-                                );
-                                final playback = ref.read(
-                                  playbackFacadeProvider,
-                                );
                                 final count = selectedIds.length;
                                 final entries = ref
                                     .watch(playlistStructureUiProvider)
                                     .entries;
-                                final pinTargets =
-                                    PlaylistBatchActions.pinnableSessionIds(
-                                      entries,
-                                      selectedIds,
-                                    );
-                                final isPlayEnabled =
-                                    count > 0 && !_creatingQueue;
-                                final isPauseEnabled =
-                                    count > 0 && !_creatingQueue;
-                                final isPinEnabled =
-                                    pinTargets.isNotEmpty && !_creatingQueue;
-                                final isAllPinned =
-                                    pinTargets.isNotEmpty &&
-                                    pinTargets.every(
-                                      pinnedPlaylistSessionIds.contains,
-                                    );
-                                final isRemoveEnabled =
-                                    count > 0 && !_creatingQueue;
-                                final canCreateQueue =
-                                    !_creatingQueue &&
-                                    _hasSelectedPlaybackQueueSource(paths);
+                                final commands = _addingToQueue
+                                    ? const <ItemCommand>[]
+                                    : PlaylistBatchActions.actions(
+                                        ref,
+                                        selectedIds,
+                                        pinned:
+                                            pinnedPlaylistSessionIds.contains,
+                                        exit: _exitSelectionMode,
+                                        pin: _handleBatchPin,
+                                        remove: _handleBatchRemove,
+                                        queue: _handleAddToQueue,
+                                      );
                                 final allSelected =
                                     entries.isNotEmpty &&
                                     entries.every(
@@ -523,7 +472,7 @@ class _PlaylistTabState extends ConsumerState<PlaylistTab>
                                     key: const ValueKey(
                                       'exit_selection_button',
                                     ),
-                                    onPressed: _creatingQueue
+                                    onPressed: _addingToQueue
                                         ? null
                                         : _exitSelectionMode,
                                     icon: const Icon(Icons.close_rounded),
@@ -540,108 +489,9 @@ class _PlaylistTabState extends ConsumerState<PlaylistTab>
                                   topCapsuleData: i18n.tr('selected_count'),
                                   topCapsuleDataCount: count,
                                   titleWidget: const SizedBox.shrink(),
-                                  leading: HeaderActionPill(
-                                    shrinkSpacingToFit: true,
-                                    children: [
-                                      AppPlaybackTooltip(
-                                        message: i18n.tr('play'),
-                                        child: IconButton(
-                                          key: const ValueKey(
-                                            'batch_play_button',
-                                          ),
-                                          onPressed: isPlayEnabled
-                                              ? _handleBatchPlay
-                                              : null,
-                                          icon: const Icon(
-                                            Icons.play_arrow_rounded,
-                                          ),
-                                          tooltip: i18n.tr('play'),
-                                          iconSize: 20,
-                                          padding: EdgeInsets.zero,
-                                          constraints: HeaderActionPill
-                                              .buttonConstraints,
-                                        ),
-                                      ),
-                                      AppPlaybackTooltip(
-                                        message: i18n.tr('pause'),
-                                        child: IconButton(
-                                          key: const ValueKey(
-                                            'batch_pause_button',
-                                          ),
-                                          onPressed: isPauseEnabled
-                                              ? _handleBatchPause
-                                              : null,
-                                          icon: const Icon(Icons.pause_rounded),
-                                          tooltip: i18n.tr('pause'),
-                                          iconSize: 20,
-                                          padding: EdgeInsets.zero,
-                                          constraints: HeaderActionPill
-                                              .buttonConstraints,
-                                        ),
-                                      ),
-                                      IconButton(
-                                        key: const ValueKey(
-                                          'batch_create_queue_button',
-                                        ),
-                                        onPressed: canCreateQueue
-                                            ? () => _handleCreatePlaybackQueue(
-                                                playback,
-                                                paths,
-                                              )
-                                            : null,
-                                        icon: const Icon(
-                                          Icons.playlist_add_rounded,
-                                        ),
-                                        tooltip: i18n.tr('add_playback_queue'),
-                                        iconSize: 20,
-                                        padding: EdgeInsets.zero,
-                                        constraints:
-                                            HeaderActionPill.buttonConstraints,
-                                      ),
-                                      IconButton(
-                                        key: const ValueKey('batch_pin_button'),
-                                        onPressed: isPinEnabled
-                                            ? _handleBatchPin
-                                            : null,
-                                        icon: isAllPinned
-                                            ? const PushPinOffIcon()
-                                            : const Icon(
-                                                Icons.push_pin_rounded,
-                                              ),
-                                        tooltip: i18n.tr(
-                                          isAllPinned
-                                              ? 'unpin_from_top'
-                                              : 'pin_to_top',
-                                        ),
-                                        iconSize: 20,
-                                        padding: EdgeInsets.zero,
-                                        constraints:
-                                            HeaderActionPill.buttonConstraints,
-                                      ),
-                                      IconButton(
-                                        key: const ValueKey(
-                                          'batch_remove_button',
-                                        ),
-                                        onPressed: isRemoveEnabled
-                                            ? _handleBatchRemove
-                                            : null,
-                                        icon: const Icon(
-                                          Icons.delete_outline_rounded,
-                                        ),
-                                        style: appIconButtonStyle(
-                                          IconButton.styleFrom(
-                                            foregroundColor: Theme.of(
-                                              context,
-                                            ).colorScheme.error,
-                                          ),
-                                        ),
-                                        tooltip: i18n.tr('remove'),
-                                        iconSize: 20,
-                                        padding: EdgeInsets.zero,
-                                        constraints:
-                                            HeaderActionPill.buttonConstraints,
-                                      ),
-                                    ],
+                                  leading: ItemActionBar(
+                                    prefix: '',
+                                    actions: commands,
                                   ),
                                   trailing: Row(
                                     mainAxisSize: MainAxisSize.min,
@@ -652,7 +502,7 @@ class _PlaylistTabState extends ConsumerState<PlaylistTab>
                                             'batch_select_all_button',
                                           ),
                                           onPressed:
-                                              entries.isEmpty || _creatingQueue
+                                              entries.isEmpty || _addingToQueue
                                               ? null
                                               : () => _toggleSelectAll(entries),
                                           icon: Icon(
@@ -701,15 +551,13 @@ class _PlaylistTabState extends ConsumerState<PlaylistTab>
                                   iconWidget: const PlaylistIcon(),
                                   collapseController: _scrollController,
                                   topCapsuleTitle: i18n.tr('playback_sessions'),
-                                  topCapsuleData: i18n.tr(
-                                    'playlist_header_stats',
-                                    {
-                                      'sessions':
-                                          headerState.sessionCount.toString(),
-                                      'playing':
-                                          headerState.playingCount.toString(),
-                                    },
-                                  ),
+                                  topCapsuleData: i18n
+                                      .tr('playlist_header_stats', {
+                                        'sessions': headerState.sessionCount
+                                            .toString(),
+                                        'playing': headerState.playingCount
+                                            .toString(),
+                                      }),
                                   title: i18n.tr('playback_sessions'),
                                   titleWidget: _buildHeaderLeftActions(
                                     context,
@@ -735,7 +583,8 @@ class _PlaylistTabState extends ConsumerState<PlaylistTab>
                                               key: const ValueKey<String>(
                                                 'playlist_sleep_canvas_button',
                                               ),
-                                              onPressed: headerState
+                                              onPressed:
+                                                  headerState
                                                       .hasPlayingAudioSession
                                                   ? () {
                                                       if (!ref
@@ -1204,10 +1053,7 @@ class _PlaylistTabState extends ConsumerState<PlaylistTab>
 /// Caches the built row card until its structural inputs change so pin/sort
 /// reorders reuse live row elements instead of rebuilding every visible card.
 class _MemoizedPlaylistCard extends StatefulWidget {
-  const _MemoizedPlaylistCard({
-    required this.signature,
-    required this.builder,
-  });
+  const _MemoizedPlaylistCard({required this.signature, required this.builder});
 
   final Object signature;
   final WidgetBuilder builder;

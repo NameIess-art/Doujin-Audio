@@ -4,20 +4,18 @@ import 'dart:ui' show FlutterView;
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 
-import '../../app/theme/app_design_tokens.dart';
 import '../../app/theme/app_styles.dart';
 import '../ui/ui_interaction_coordinator.dart';
 import '../media/search_query_utils.dart';
 import 'app_buttons.dart';
 import 'app_edge_fade_mask.dart';
 import 'app_entry_ink_well.dart';
-import 'app_glass_surface.dart';
 import 'app_transitions.dart';
+import 'horizontal_edge_fade_scroll.dart';
 import 'mobile_overlay_inset.dart';
 import 'page_header_inset.dart';
 import 'scroll_activity_gate.dart';
 import 'top_page_header.dart';
-import 'windows_horizontal_wheel_scroll.dart';
 import 'unified_popup_menu.dart';
 
 export 'app_search_suggestions.dart';
@@ -362,7 +360,9 @@ class _AppSearchPageScaffoldState<T> extends State<AppSearchPageScaffold<T>>
                 children: [
                   if (showSuggestions)
                     KeyedSubtree(
-                      key: const ValueKey<String>('app_search_suggestions_slot'),
+                      key: const ValueKey<String>(
+                        'app_search_suggestions_slot',
+                      ),
                       child: TickerMode(
                         enabled: !hasResults || isAnimating,
                         child: IgnorePointer(
@@ -416,64 +416,21 @@ class _AppSearchPageScaffoldState<T> extends State<AppSearchPageScaffold<T>>
     Widget buildControlsRow() => Row(
       children: [
         Expanded(
-          child: SizedBox(
-            key: const ValueKey<String>('app_search_field_shell'),
-            height: 38,
-            child: _SearchFloatingCapsule(
-              radius: 19,
-              child: widget.committedElements != null && !_editingElements
-                  ? _buildElements(context, widget.committedElements!)
-                  : TextSelectionTheme(
-                      data: TextSelectionThemeData(
-                        cursorColor: accent,
-                        selectionColor: accent.withValues(alpha: 0.24),
-                        selectionHandleColor: accent,
-                      ),
-                      child: TextField(
-                        contextMenuBuilder: buildAppEditableTextMenu,
-                        key: const ValueKey<String>('app_search_field'),
-                        controller: widget.controller,
-                        focusNode: widget.focusNode,
-                        cursorColor: accent,
-                        textInputAction: TextInputAction.search,
-                        textAlignVertical: TextAlignVertical.center,
-                        onChanged: widget.onChanged,
-                        onSubmitted: (value) {
-                          widget.onSubmitted(value);
-                          if (canonicalElementQuery(value).isNotEmpty &&
-                              _editingElements) {
-                            setState(() => _editingElements = false);
-                          }
-                        },
-                        style: theme.textTheme.bodyMedium?.copyWith(
-                          fontSize: 14,
-                        ),
-                        decoration: InputDecoration(
-                          filled: false,
-                          fillColor: Colors.transparent,
-                          prefixIcon: Icon(
-                            Icons.search_rounded,
-                            color: cs.onSurfaceVariant,
-                            size: 20,
-                          ),
-                          prefixIconConstraints: const BoxConstraints.tightFor(
-                            width: 38,
-                            height: 38,
-                          ),
-                          hintText: widget.hintText,
-                          hintStyle: theme.textTheme.bodyMedium?.copyWith(
-                            color: cs.onSurfaceVariant,
-                            fontSize: 14,
-                          ),
-                          border: InputBorder.none,
-                          enabledBorder: InputBorder.none,
-                          focusedBorder: InputBorder.none,
-                          isDense: true,
-                          contentPadding: const EdgeInsets.only(right: 10),
-                        ),
-                      ),
-                    ),
-            ),
+          child: AppSearchCapsule(
+            controller: widget.controller,
+            focusNode: widget.focusNode,
+            accentColor: accent,
+            hintText: widget.hintText,
+            onChanged: widget.onChanged,
+            onSubmitted: (value) {
+              widget.onSubmitted(value);
+              if (canonicalElementQuery(value).isNotEmpty && _editingElements) {
+                setState(() => _editingElements = false);
+              }
+            },
+            content: widget.committedElements != null && !_editingElements
+                ? _buildElements(context, widget.committedElements!)
+                : null,
           ),
         ),
         if (MediaQuery.disableAnimationsOf(context))
@@ -512,6 +469,7 @@ class _AppSearchPageScaffoldState<T> extends State<AppSearchPageScaffold<T>>
                   maximumSize: const Size(38, 38),
                   padding: EdgeInsets.zero,
                   tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  shape: HeaderFloatingButton.highlightShape,
                 ),
               ),
             ),
@@ -575,52 +533,55 @@ class _AppSearchPageScaffoldState<T> extends State<AppSearchPageScaffold<T>>
                   : Padding(
                       key: const ValueKey('search_normal_controls'),
                       padding: EdgeInsets.fromLTRB(
-                        16,
+                        16 + MediaQuery.paddingOf(context).left,
                         MediaQuery.paddingOf(context).top + 6,
-                        16,
+                        16 + MediaQuery.paddingOf(context).right,
                         0,
                       ),
                       // The mask paints in a separate header layer. Keep these
                       // samples independent so they respect the controls' fade.
                       child: Column(
                         mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
                           buildControlsRow(),
                           if (widget.categories.isNotEmpty) ...[
                             const SizedBox(height: 6),
-                            SizedBox(
-                              key: const ValueKey<String>(
-                                'app_search_category_shell',
-                              ),
-                              width: double.infinity,
-                              height: 38,
-                              child: _SearchFloatingCapsule(
-                                radius: 19,
-                                child: SegmentedCategoryPillStrip<T>(
-                                  scrollViewKey: const ValueKey<String>(
-                                    'app_search_categories',
-                                  ),
-                                  indicatorKey: const ValueKey<String>(
-                                    'app_search_category_indicator',
-                                  ),
-                                  items: [
-                                    for (final category in widget.categories)
-                                      category.value,
-                                  ],
-                                  selected: widget.selectedCategory,
-                                  onSelected: widget.onCategorySelected,
-                                  labelBuilder: (value) {
-                                    for (final category in widget.categories) {
-                                      if (category.value == value) {
-                                        return category.label;
+                            Align(
+                              alignment: Alignment.centerLeft,
+                              child: SizedBox(
+                                key: const ValueKey<String>(
+                                  'app_search_category_shell',
+                                ),
+                                height: 38,
+                                child: _SearchFloatingCapsule(
+                                  radius: 19,
+                                  child: SegmentedCategoryPillStrip<T>(
+                                    scrollViewKey: const ValueKey<String>(
+                                      'app_search_categories',
+                                    ),
+                                    indicatorKey: const ValueKey<String>(
+                                      'app_search_category_indicator',
+                                    ),
+                                    items: [
+                                      for (final category in widget.categories)
+                                        category.value,
+                                    ],
+                                    selected: widget.selectedCategory,
+                                    onSelected: widget.onCategorySelected,
+                                    labelBuilder: (value) {
+                                      for (final category in widget.categories) {
+                                        if (category.value == value) {
+                                          return category.label;
+                                        }
                                       }
-                                    }
-                                    return '$value';
-                                  },
-                                  itemKeyBuilder: (value) => ValueKey<String>(
-                                    'app_search_category_$value',
+                                      return '$value';
+                                    },
+                                    itemKeyBuilder: (value) => ValueKey<String>(
+                                      'app_search_category_$value',
+                                    ),
+                                    accentColor: accent,
                                   ),
-                                  accentColor: accent,
                                 ),
                               ),
                             ),
@@ -644,18 +605,20 @@ class _AppSearchPageScaffoldState<T> extends State<AppSearchPageScaffold<T>>
       });
     }
 
+    final theme = Theme.of(context);
+    final cs = theme.colorScheme;
     final tr = widget.translate!;
     return AppEntryInkWell(
       key: const ValueKey('app_search_element_summary'),
       onTap: edit,
       borderRadius: BorderRadius.circular(19),
-      child: WindowsHorizontalWheelScroll(
+      child: HorizontalEdgeFadeScroll(
         builder: (controller) => ListView(
           controller: controller,
           scrollDirection: Axis.horizontal,
           padding: const EdgeInsets.symmetric(horizontal: 10),
           children: [
-            const Icon(Icons.search_rounded, size: 18),
+            Icon(Icons.search_rounded, size: 20, color: cs.onSurfaceVariant),
             for (final (key, terms, matchAll) in [
               ('search_elements_all', elements.all, true),
               ('search_elements_any', elements.any, false),
@@ -663,44 +626,58 @@ class _AppSearchPageScaffoldState<T> extends State<AppSearchPageScaffold<T>>
               if (terms.isNotEmpty) ...[
                 Padding(
                   padding: const EdgeInsets.symmetric(horizontal: 8),
-                  child: Center(child: Text(tr(key))),
+                  child: Center(
+                    child: Text(
+                      tr(key),
+                      style: theme.textTheme.labelMedium?.copyWith(
+                        color: cs.onSurfaceVariant,
+                      ),
+                    ),
+                  ),
                 ),
                 for (final term in terms)
                   Padding(
                     padding: const EdgeInsets.only(right: 4),
                     child: Center(
-                      child: InputChip(
-                        mouseCursor: WidgetStateMouseCursor.clickable,
-                        deleteIcon: const MouseRegion(
-                          cursor: SystemMouseCursors.click,
-                          child: Icon(Icons.clear_rounded, size: 18),
-                        ),
-                        shape: const StadiumBorder(),
-                        label: ConstrainedBox(
-                          constraints: const BoxConstraints(maxWidth: 200),
-                          child: Text(
-                            term,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
+                      child: appNoPointerInkTheme(
+                        context: context,
+                        androidPressHighlight: true,
+                        child: InputChip(
+                          mouseCursor: WidgetStateMouseCursor.clickable,
+                          padding: const EdgeInsets.symmetric(horizontal: 6),
+                          labelPadding: const EdgeInsets.only(left: 2),
+                          deleteIcon: const MouseRegion(
+                            cursor: SystemMouseCursors.click,
+                            child: Icon(Icons.clear_rounded, size: 16),
                           ),
+                          shape: const StadiumBorder(),
+                          label: ConstrainedBox(
+                            constraints: const BoxConstraints(maxWidth: 200),
+                            child: Text(
+                              term,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                          onPressed: edit,
+                          onDeleted: () => widget.onRemoveElement!(
+                            formatSearchElements((
+                              all: matchAll
+                                  ? elements.all
+                                        .where((item) => item != term)
+                                        .toList()
+                                  : elements.all,
+                              any: matchAll
+                                  ? elements.any
+                                  : elements.any
+                                        .where((item) => item != term)
+                                        .toList(),
+                            )),
+                          ),
+                          visualDensity: VisualDensity.compact,
+                          materialTapTargetSize:
+                              MaterialTapTargetSize.shrinkWrap,
                         ),
-                        onPressed: edit,
-                        onDeleted: () => widget.onRemoveElement!(
-                          formatSearchElements((
-                            all: matchAll
-                                ? elements.all
-                                      .where((item) => item != term)
-                                      .toList()
-                                : elements.all,
-                            any: matchAll
-                                ? elements.any
-                                : elements.any
-                                      .where((item) => item != term)
-                                      .toList(),
-                          )),
-                        ),
-                        visualDensity: VisualDensity.compact,
-                        materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
                       ),
                     ),
                   ),
@@ -720,27 +697,98 @@ class _SearchFloatingCapsule extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
-    final tokens = AppDesignTokens.of(context);
-    final background = cs.brightness == Brightness.dark
-        ? cs.surfaceBright
-        : cs.surfaceContainerHigh;
-    final glassEnabled = tokens.barGlassEnabled;
     final borderRadius = BorderRadius.circular(radius);
-    final capsuleSurface = DecoratedBox(
-      decoration: BoxDecoration(
+    return HeaderFloatingSurface(
+      radius: radius,
+      height: null,
+      padding: EdgeInsets.zero,
+      followBarGlass: true,
+      child: Material(
+        type: MaterialType.transparency,
         borderRadius: borderRadius,
-        border: Border.all(
-          color: appOverlayBorderColor(cs, tokens, elevated: true),
-        ),
+        clipBehavior: Clip.antiAlias,
+        child: child,
       ),
-      child: child,
     );
-    return AppGlassSurface(
-      enabled: glassEnabled,
-      backgroundColor: background,
-      borderRadius: borderRadius,
-      child: capsuleSurface,
+  }
+}
+
+class AppSearchCapsule extends StatelessWidget {
+  const AppSearchCapsule({
+    super.key,
+    required this.controller,
+    required this.focusNode,
+    required this.hintText,
+    required this.onChanged,
+    this.onSubmitted,
+    this.accentColor,
+    this.content,
+    this.suffixIcon,
+  });
+  final TextEditingController controller;
+  final FocusNode focusNode;
+  final String hintText;
+  final ValueChanged<String> onChanged;
+  final ValueChanged<String>? onSubmitted;
+  final Color? accentColor;
+  final Widget? content, suffixIcon;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final cs = theme.colorScheme;
+    final accent = accentColor ?? cs.primary;
+    return SizedBox(
+      key: const ValueKey<String>('app_search_field_shell'),
+      height: AppPageHeaderMetrics.contentHeight,
+      child: _SearchFloatingCapsule(
+        radius: 19,
+        child:
+            content ??
+            TextSelectionTheme(
+              data: TextSelectionThemeData(
+                cursorColor: accent,
+                selectionColor: accent.withValues(alpha: 0.24),
+                selectionHandleColor: accent,
+              ),
+              child: TextField(
+                contextMenuBuilder: buildAppEditableTextMenu,
+                key: const ValueKey<String>('app_search_field'),
+                controller: controller,
+                focusNode: focusNode,
+                cursorColor: accent,
+                textInputAction: TextInputAction.search,
+                textAlignVertical: TextAlignVertical.center,
+                onChanged: onChanged,
+                onSubmitted: onSubmitted,
+                style: theme.textTheme.bodyMedium?.copyWith(fontSize: 14),
+                decoration: InputDecoration(
+                  filled: false,
+                  fillColor: Colors.transparent,
+                  prefixIcon: Icon(
+                    Icons.search_rounded,
+                    color: cs.onSurfaceVariant,
+                    size: 20,
+                  ),
+                  prefixIconConstraints: const BoxConstraints.tightFor(
+                    width: 38,
+                    height: 38,
+                  ),
+                  hintText: hintText,
+                  suffixIcon: suffixIcon,
+                  hintStyle: theme.textTheme.bodyMedium?.copyWith(
+                    color: cs.onSurfaceVariant,
+                    fontSize: 14,
+                  ),
+                  border: InputBorder.none,
+                  enabledBorder: InputBorder.none,
+                  focusedBorder: InputBorder.none,
+                  isDense: true,
+                  contentPadding: const EdgeInsets.only(right: 10),
+                ),
+              ),
+            ),
+      ),
     );
   }
 }

@@ -34,14 +34,9 @@ class _AsmrWorkTreeCardState extends ConsumerState<_AsmrWorkTreeCard> {
     final playback = ref.read(asmrPlaybackCoordinatorProvider);
     if (playback == null) return;
     setState(() => _runningAction = true);
-    int? requestEpoch;
     try {
       if (play) {
-        requestEpoch = playback.directPlayEpoch + 1;
-        final result = await playback.playDirectWorkWithStatus(widget.work);
-        if (result == AsmrDirectPlayResult.empty) {
-          throw StateError('The work could not be played.');
-        }
+        await _playSelectedAsmrWork(context, ref, widget.work);
       } else {
         await _addAsmrWorksToPlaylist(
           context: context,
@@ -50,11 +45,6 @@ class _AsmrWorkTreeCardState extends ConsumerState<_AsmrWorkTreeCard> {
         );
       }
     } catch (error) {
-      if (play &&
-          requestEpoch != null &&
-          playback.directPlayEpoch > requestEpoch) {
-        return;
-      }
       if (!mounted) return;
       final i18n = ref.read(appLanguageProviderInstanceProvider);
       if (shouldShowAsmrUnavailableFeedback(error)) {
@@ -78,10 +68,6 @@ class _AsmrWorkTreeCardState extends ConsumerState<_AsmrWorkTreeCard> {
     }
   }
 
-  Future<void> _toggleFavorite(BuildContext context) async {
-    await setAsmrWorksFavoriteWithFeedback(context, ref, [widget.work]);
-  }
-
   @override
   Widget build(BuildContext context) {
     ref.watch(appLanguageStateProvider);
@@ -93,40 +79,19 @@ class _AsmrWorkTreeCardState extends ConsumerState<_AsmrWorkTreeCard> {
         ref.watch(asmrPlaybackCoordinatorProvider) != null;
     const cardShape = LibraryLikeCardMetrics.cardShape;
     final isGrid = widget.displayMode == WorkLibraryDisplayMode.grid;
-    final metadataCard = LibraryLikeMetadataWorkCardContent(
-      title: widget.work.title,
-      metadata: _workMetadata(widget.work),
-      voiceActorLabel: i18n.tr('card_info_voice_actors'),
-      circleLabel: i18n.tr('asmr_circle_label'),
-      tagsLabel: i18n.tr('asmr_tags_label'),
-      releaseDateLabel: i18n.tr('card_info_release_date'),
-      ratingLabel: i18n.tr('card_info_rating'),
-      userRatingLabel: i18n.tr('work_user_rating'),
-      reviewNoteLabel: i18n.tr('work_review_note'),
-      listSeparator: '\u3001',
-      elementBuilder: ElementActionMenu.workCard,
+    final actions = LibraryLikeCardActions(
+      compact: isGrid,
+      addLabel: i18n.tr('add'),
+      playLabel: i18n.tr('play'),
+      onAdd: actionsEnabled ? () => unawaited(_runAction(play: false)) : null,
+      onPlay: actionsEnabled ? () => unawaited(_runAction(play: true)) : null,
+    );
+    final metadataCard = AsmrWorkCardContent(
+      work: widget.work,
+      selected: widget.isSelected,
       displayMode: widget.displayMode,
       gridContentWidth: widget.gridContentWidth,
-      coverBuilder: (coverWidth) => _AsmrWorkCover(
-        workKey: widget.work.workKey,
-        urls: widget.work.browseCoverUrls,
-        width: coverWidth,
-        duration: widget.work.duration,
-        listenStatus: widget.work.listenStatus,
-        isSelected: widget.isSelected,
-      ),
-      accentColor: cs.primary,
-      trailingActions: LibraryLikeCardActions(
-        compact: isGrid,
-        addLabel: i18n.tr('add'),
-        playLabel: i18n.tr('play'),
-        onAdd: actionsEnabled
-            ? () => unawaited(_runAction(play: false))
-            : null,
-        onPlay: actionsEnabled
-            ? () => unawaited(_runAction(play: true))
-            : null,
-      ),
+      trailingActions: actions,
     );
     final cardBody = Padding(
       padding: const EdgeInsets.all(AppSpacing.xs),
@@ -161,34 +126,29 @@ class _AsmrWorkTreeCardState extends ConsumerState<_AsmrWorkTreeCard> {
       ),
     );
 
-    final favoriteLabel = i18n.tr(
-      widget.work.isFavorite
-          ? 'asmr_unfavorite_action'
-          : 'asmr_favorite_action',
+    final collection = collectionCommand(
+      context,
+      ref,
+      i18n,
+      CollectionWork.online(widget.work),
     );
     return SwipeRevealCard(
-      onSelectMultiple: widget.onLongPress,
-      selectMultipleLabel: i18n.tr('select_multiple'),
+      buildMenu: () => asmrWorkActions(
+        context,
+        ref,
+        widget.work,
+        select: widget.onLongPress,
+        cardActions: actions,
+      ),
       shape: cardShape,
       enabled: !widget.isSelectionMode,
       closedColor: cs.surface,
       destructive: false,
       swipeEnabled: false,
-      actionLabel: favoriteLabel,
-      removeTooltip: favoriteLabel,
-      primaryActionIcon: widget.work.isFavorite
-          ? Icons.favorite_rounded
-          : Icons.favorite_border_rounded,
-      onRemove: () => unawaited(_toggleFavorite(context)),
-      secondaryActionLabel: i18n.tr('download'),
-      secondaryActionIcon: Icons.download_rounded,
-      onSecondaryAction: () =>
-          unawaited(_downloadAsmrWorks(context, [widget.work])),
-      leadingActionLabel: i18n.tr('work_review_action'),
-      leadingActionTooltip: i18n.tr('work_review_action'),
-      leadingActionIcon: Icons.rate_review_rounded,
-      onLeadingAction: () =>
-          unawaited(openAsmrWorkReviewEditor(context, ref, widget.work)),
+      actionLabel: collection.label,
+      removeTooltip: collection.label,
+      primaryActionIcon: collection.icon!,
+      onRemove: collection.value!,
       child: cardContent,
     );
   }
@@ -205,4 +165,51 @@ LibraryLikeInfoMetadata _workMetadata(AsmrWork work) {
     userRating: work.userRating,
     hasReviewNote: work.reviewText.trim().isNotEmpty,
   );
+}
+
+class AsmrWorkCardContent extends ConsumerWidget {
+  const AsmrWorkCardContent({
+    super.key,
+    required this.work,
+    required this.selected,
+    required this.displayMode,
+    this.gridContentWidth,
+    this.trailingActions,
+  });
+  final AsmrWork work;
+  final bool selected;
+  final WorkLibraryDisplayMode displayMode;
+  final double? gridContentWidth;
+  final Widget? trailingActions;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final cs = Theme.of(context).colorScheme;
+    final i18n = ref.read(appLanguageProviderInstanceProvider);
+    return LibraryLikeMetadataWorkCardContent(
+      title: work.title,
+      metadata: _workMetadata(work),
+      voiceActorLabel: i18n.tr('card_info_voice_actors'),
+      circleLabel: i18n.tr('asmr_circle_label'),
+      tagsLabel: i18n.tr('asmr_tags_label'),
+      releaseDateLabel: i18n.tr('card_info_release_date'),
+      ratingLabel: i18n.tr('card_info_rating'),
+      userRatingLabel: i18n.tr('work_user_rating'),
+      reviewNoteLabel: i18n.tr('work_review_note'),
+      listSeparator: '\u3001',
+      elementBuilder: ElementActionMenu.workCard,
+      displayMode: displayMode,
+      gridContentWidth: gridContentWidth,
+      coverBuilder: (coverWidth) => AsmrWorkCover(
+        workKey: work.workKey,
+        urls: work.browseCoverUrls,
+        width: coverWidth,
+        duration: work.duration,
+        listenStatus: work.listenStatus,
+        isSelected: selected,
+      ),
+      accentColor: cs.primary,
+      trailingActions: trailingActions,
+    );
+  }
 }

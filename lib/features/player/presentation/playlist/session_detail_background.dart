@@ -4,6 +4,7 @@ import 'dart:ui' as ui show Image, ImageFilter, PictureRecorder;
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 
+import '../../../../app/theme/app_design_tokens.dart';
 import '../../../../core/widgets/async_cover_image.dart';
 import 'session_detail_theme.dart';
 
@@ -304,19 +305,37 @@ class _SessionDetailBackgroundVeil extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final tokens = AppDesignTokens.of(context);
+    final pureBlack = tokens.pureBlack && isDark == true;
+    final highContrast =
+        tokens.highContrast || MediaQuery.highContrastOf(context);
     final color = SessionDetailTheme.surfaceOf(context) ??
         AlwaysStoppedAnimation<Color?>(Theme.of(context).colorScheme.surface);
     return RepaintBoundary(
-      child: CustomPaint(painter: _SurfacePainter(color, isDark)),
+      child: CustomPaint(
+        painter: _SurfacePainter(
+          color,
+          isDark,
+          pureBlack: pureBlack,
+          highContrast: highContrast,
+        ),
+      ),
     );
   }
 }
 
 class _SurfacePainter extends CustomPainter {
-  _SurfacePainter(this.color, this.isDark) : super(repaint: color);
+  _SurfacePainter(
+    this.color,
+    this.isDark, {
+    required this.pureBlack,
+    required this.highContrast,
+  }) : super(repaint: color);
 
   final Animation<Color?> color;
   final bool? isDark;
+  final bool pureBlack;
+  final bool highContrast;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -328,16 +347,27 @@ class _SurfacePainter extends CustomPainter {
       canvas.drawRect(bounds, paint..color = surface);
       return;
     }
-    paint.color = surface.withValues(alpha: dark ? 0.62 : 0.68);
+    final baseAlpha = pureBlack && highContrast
+        ? 0.94
+        : pureBlack
+        ? 0.90
+        : highContrast
+        ? 0.88
+        : (dark ? 0.62 : 0.68);
+    paint.color = surface.withValues(alpha: baseAlpha);
     canvas.drawRect(bounds, paint);
     paint.color = Colors.white;
     paint.shader = LinearGradient(
       begin: Alignment.topCenter,
       end: Alignment.bottomCenter,
       colors: [
-        surface.withValues(alpha: dark ? 0.32 : 0.22),
+        surface.withValues(
+          alpha: pureBlack || highContrast ? 0.24 : (dark ? 0.32 : 0.22),
+        ),
         Colors.transparent,
-        surface.withValues(alpha: dark ? 0.48 : 0.36),
+        surface.withValues(
+          alpha: pureBlack || highContrast ? 0.36 : (dark ? 0.48 : 0.36),
+        ),
       ],
       stops: const [0.0, 0.45, 1.0],
     ).createShader(bounds);
@@ -346,5 +376,8 @@ class _SurfacePainter extends CustomPainter {
 
   @override
   bool shouldRepaint(_SurfacePainter oldDelegate) =>
-      oldDelegate.color != color || oldDelegate.isDark != isDark;
+      oldDelegate.color != color ||
+      oldDelegate.isDark != isDark ||
+      oldDelegate.pureBlack != pureBlack ||
+      oldDelegate.highContrast != highContrast;
 }

@@ -458,6 +458,7 @@ class _DesktopMainNavigationState extends State<DesktopMainNavigation>
                         colorScheme: cs,
                         pointerStates: _destinationStates[item.type]!,
                         showPointerFill: selected,
+                        tooltip: isMenuCollapsed ? i18n.tr(item.labelKey) : null,
                         foregroundColor: selected
                             ? cs.primary
                             : cs.onSurfaceVariant,
@@ -715,7 +716,7 @@ class _DesktopMainNavigationState extends State<DesktopMainNavigation>
                                           : (selected ? 22 : 21),
                                     ),
                                   );
-                                  return isMenuCollapsed
+                                  return isMenuCollapsed && !isLandscapeLayout
                                       ? Tooltip(message: label, child: target)
                                       : target;
                                 }
@@ -1007,6 +1008,7 @@ class _DesktopMainNavigationState extends State<DesktopMainNavigation>
     required Color foregroundColor,
     required Widget icon,
     required VoidCallback onPressed,
+    String? tooltip,
   }) {
     if (landscapeWidthListenable == null) return icon;
     final style = IconButton.styleFrom(
@@ -1021,6 +1023,7 @@ class _DesktopMainNavigationState extends State<DesktopMainNavigation>
         railMinWidth: railMinWidth,
         pointerStates: pointerStates,
         showPointerFill: showPointerFill,
+        tooltip: tooltip,
         onPressed: onPressed,
         iconButton: IconButton(
           style: showPointerFill || widget.isMenuCollapsed
@@ -1042,6 +1045,7 @@ class _DestinationPointerRow extends StatelessWidget {
     required this.showPointerFill,
     required this.onPressed,
     required this.iconButton,
+    this.tooltip,
   });
 
   final ValueListenable<double> landscapeWidthListenable;
@@ -1050,6 +1054,7 @@ class _DestinationPointerRow extends StatelessWidget {
   final bool showPointerFill;
   final VoidCallback onPressed;
   final Widget iconButton;
+  final String? tooltip;
 
   @override
   Widget build(BuildContext context) {
@@ -1060,6 +1065,36 @@ class _DestinationPointerRow extends StatelessWidget {
       child: Align(alignment: Alignment.centerLeft, child: iconButton),
       builder: (context, landscapeWidth, icon) {
         final inset = (railMinWidth - 48) / 2;
+        final interactiveRow = AppButtonPointerRegion(
+          statesController: pointerStates,
+          cursor: SystemMouseCursors.click,
+          builder: (context, states) => GestureDetector(
+            behavior: HitTestBehavior.translucent,
+            onTap: onPressed,
+            child: IgnorePointer(
+              child: ValueListenableBuilder<Set<WidgetState>>(
+                valueListenable: states,
+                child: icon,
+                builder: (context, value, child) => DecoratedBox(
+                  decoration: ShapeDecoration(
+                    shape: capsule,
+                    color: appSurfaceHighlight(
+                      colors,
+                      Colors.transparent,
+                      pressed:
+                          showPointerFill &&
+                          value.contains(WidgetState.pressed),
+                      hovered:
+                          showPointerFill &&
+                          value.contains(WidgetState.hovered),
+                    ),
+                  ),
+                  child: child,
+                ),
+              ),
+            ),
+          ),
+        );
         return SizedBox(
           width: landscapeWidth,
           height: 64,
@@ -1079,34 +1114,9 @@ class _DestinationPointerRow extends StatelessWidget {
                       ? const ShapeBorderClipper(shape: capsule)
                       : null,
                   clipBehavior: Clip.none,
-                  child: AppButtonPointerRegion(
-                    statesController: pointerStates,
-                    cursor: SystemMouseCursors.click,
-                    builder: (context, states) => GestureDetector(
-                      behavior: HitTestBehavior.translucent,
-                      onTap: onPressed,
-                      child: IgnorePointer(
-                        child: ValueListenableBuilder<Set<WidgetState>>(
-                          valueListenable: states,
-                          child: icon,
-                          builder: (context, value, child) => DecoratedBox(
-                            decoration: ShapeDecoration(
-                              shape: capsule,
-                              color: appSurfaceHighlight(
-                                colors,
-                                Colors.transparent,
-                                pressed: showPointerFill &&
-                                    value.contains(WidgetState.pressed),
-                                hovered: showPointerFill &&
-                                    value.contains(WidgetState.hovered),
-                              ),
-                            ),
-                            child: child,
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
+                  child: tooltip != null
+                      ? Tooltip(message: tooltip!, child: interactiveRow)
+                      : interactiveRow,
                 ),
               ),
             ),

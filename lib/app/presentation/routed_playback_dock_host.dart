@@ -15,9 +15,17 @@ import '../presentation/main_screen.dart';
 import '../../features/library/presentation/work_detail_page.dart';
 import '../../features/player/presentation/active_session_carousel.dart';
 import '../../features/player/presentation/playlist_tab.dart';
+import '../../features/work_collection/presentation/collection_actions.dart'
+    show workCollectionRouteName;
 import '../theme/app_styles.dart' show AppSpacing;
 
-const _playbackDockRouteNames = {workDetailRouteName, appSearchRouteName};
+const _playbackDockRouteNames = {
+  workDetailRouteName,
+  appSearchRouteName,
+  workCollectionRouteName,
+};
+
+const _keyboardDockRouteNames = {appSearchRouteName, workCollectionRouteName};
 
 typedef RoutedPlaybackDockAppBuilder =
     Widget Function(
@@ -180,6 +188,9 @@ class _RoutedPlaybackDockHostState
     final size = MediaQuery.sizeOf(context);
     final supportsRoutedDock = size.width >= 300 && size.height >= 300;
     final isSearch = route.settings.name == appSearchRouteName;
+    final hasInlineKeyboard = _keyboardDockRouteNames.contains(
+      route.settings.name,
+    );
     return Positioned.fill(
       child: RepaintBoundary(
         child: ValueListenableBuilder<int>(
@@ -220,6 +231,7 @@ class _RoutedPlaybackDockHostState
                 fixedDockVisible: fixedDockVisible,
                 sharesDock: sharesDock,
                 isSearch: isSearch,
+                hasInlineKeyboard: hasInlineKeyboard,
                 geometry: _playbackDockGeometry,
               ),
             );
@@ -271,18 +283,20 @@ class _RoutedPlaybackDockHostState
                 : false;
             final double routeDockInset;
             if (hasOverlaySessions) {
-              final isSearch = wrapState.dockRouteName == appSearchRouteName;
-              final padding = isSearch
+              final hasInlineKeyboard = _keyboardDockRouteNames.contains(
+                wrapState.dockRouteName,
+              );
+              final padding = hasInlineKeyboard
                   ? MediaQuery.viewPaddingOf(context)
                   : MediaQuery.paddingOf(context);
               final dockBottom = math.max(
                 padding.bottom,
                 kMobileDockBottomMargin,
               );
-              final keyboardInset = isSearch
+              final keyboardInset = hasInlineKeyboard
                   ? MediaQuery.viewInsetsOf(context).bottom
                   : 0.0;
-              // The search viewport already ends at the keyboard's top edge.
+              // Routes with inline search inputs already end at the keyboard's top edge.
               routeDockInset = math.max(
                 0.0,
                 kActiveSessionCarouselDockHeight +
@@ -543,6 +557,7 @@ class _RoutedPlaybackDock extends ConsumerStatefulWidget {
     required this.fixedDockVisible,
     required this.sharesDock,
     required this.isSearch,
+    required this.hasInlineKeyboard,
     required this.geometry,
     this.departing = false,
   });
@@ -557,6 +572,7 @@ class _RoutedPlaybackDock extends ConsumerStatefulWidget {
   final bool? fixedDockVisible;
   final bool sharesDock;
   final bool isSearch;
+  final bool hasInlineKeyboard;
   final PlaybackDockGeometryController geometry;
 
   @override
@@ -685,7 +701,7 @@ class _RoutedPlaybackDockState extends ConsumerState<_RoutedPlaybackDock> {
     final hasFixedEntrance = widget.fixedDockVisible != null;
     final openedFromPlayback = hasFixedEntrance && !widget.departing;
     final stationary = widget.sharesDock || openedFromPlayback;
-    final keyboardInset = widget.isSearch
+    final keyboardInset = widget.hasInlineKeyboard
         ? MediaQuery.viewInsetsOf(context).bottom
         : 0.0;
     final ignoreInput =
@@ -707,8 +723,8 @@ class _RoutedPlaybackDockState extends ConsumerState<_RoutedPlaybackDock> {
       child: dock,
     );
 
-    // The platform keyboard overlays the search route's screen-aligned card.
-    final padding = widget.isSearch
+    // The platform keyboard overlays screen-aligned docks on routes with inline search.
+    final padding = widget.hasInlineKeyboard
         ? MediaQuery.viewPaddingOf(context)
         : MediaQuery.paddingOf(context);
     final bottom = math.max(padding.bottom, kMobileDockBottomMargin);

@@ -1,6 +1,7 @@
 import 'library_providers.dart';
 import '../../settings/presentation/settings_providers.dart';
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -351,10 +352,13 @@ class _DlsiteMetadataBatchPageState
     ).read(appLanguageProviderInstanceProvider);
     final cs = Theme.of(context).colorScheme;
     final canStart = !_loading && _selectedEntries.isNotEmpty;
+    final mediaSize = MediaQuery.sizeOf(context);
     final mediaPadding = MediaQuery.paddingOf(context);
+    final shortHeight = mediaSize.height < 480;
     _scheduleHeaderMeasurement((
       _error != null,
-      MediaQuery.sizeOf(context).width,
+      mediaSize.width,
+      shortHeight,
       mediaPadding.top,
       MediaQuery.textScalerOf(context),
       i18n.language,
@@ -362,11 +366,14 @@ class _DlsiteMetadataBatchPageState
     final effectiveHeaderHeight = _headerHeight > 0
         ? _headerHeight
         : (_error == null
-              ? mediaPadding.top + 140.0
+              ? mediaPadding.top + (shortHeight ? 100.0 : 140.0)
               : AppPageHeaderMetrics.headerHeight(context));
     final contentTopInset =
         effectiveHeaderHeight + AppPageHeaderMetrics.firstContentSpacing;
-    final bottomInset = mediaPadding.bottom + MobileOverlayInset.of(context);
+    final bottomInset = math.max(
+      mediaPadding.bottom,
+      MobileOverlayInset.of(context),
+    );
     return Scaffold(
       backgroundColor: cs.surface,
       body: PageHeaderInset(
@@ -404,8 +411,8 @@ class _DlsiteMetadataBatchPageState
             ),
             Positioned(
               top: 0,
-              left: 0,
-              right: 0,
+              left: mediaPadding.left,
+              right: mediaPadding.right,
               child: TopPageHeader(
                 key: _headerKey,
                 icon: Icons.cloud_download_rounded,
@@ -414,15 +421,24 @@ class _DlsiteMetadataBatchPageState
                 additionalChild: _error != null
                     ? null
                     : Padding(
-                        padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+                        padding: EdgeInsets.fromLTRB(
+                          16,
+                          shortHeight ? 4 : 8,
+                          16,
+                          0,
+                        ),
                         child: HeaderFloatingSurface(
                           height: null,
-                          padding: const EdgeInsets.symmetric(
+                          padding: EdgeInsets.symmetric(
                             horizontal: 14,
-                            vertical: 9,
+                            vertical: shortHeight ? 5 : 9,
                           ),
                           child: Text(
                             i18n.tr('batch_metadata_hint'),
+                            maxLines: shortHeight ? 1 : null,
+                            overflow: shortHeight
+                                ? TextOverflow.ellipsis
+                                : TextOverflow.clip,
                             style: Theme.of(context).textTheme.bodyMedium
                                 ?.copyWith(
                                   color: cs.onSurfaceVariant,
@@ -435,7 +451,7 @@ class _DlsiteMetadataBatchPageState
             ),
             if (_error == null)
               Positioned(
-                right: 16,
+                right: mediaPadding.right + 16,
                 bottom: 16 + bottomInset,
                 child: AppPageContentTransition(
                   child: HeaderFloatingActionPill(

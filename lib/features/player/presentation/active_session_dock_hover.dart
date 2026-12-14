@@ -29,6 +29,7 @@ class _DockHoverState extends State<_DockHover>
   Timer? _delay;
   bool _overCard = false;
   bool _overControls = false;
+  bool _focused = false;
   bool _seeking = false;
 
   @override
@@ -47,7 +48,7 @@ class _DockHoverState extends State<_DockHover>
 
   void _update() {
     _delay?.cancel();
-    if (_overCard || _overControls) {
+    if (_overCard || _overControls || _focused) {
       if (_portal.isShowing) {
         _animation.forward();
       } else {
@@ -76,12 +77,13 @@ class _DockHoverState extends State<_DockHover>
   void _close() {
     _delay?.cancel();
     _overControls = false;
+    _focused = false;
     _animation.reverse();
   }
 
   void _endSeek() {
     _seeking = false;
-    if (!_overCard && !_overControls) _update();
+    if (!_overCard && !_overControls && !_focused) _update();
   }
 
   @override
@@ -101,34 +103,55 @@ class _DockHoverState extends State<_DockHover>
           final session =
               ref.watch(playbackSessionProvider(snapshot.id)) ?? snapshot;
           final playback = ref.read(playbackFacadeProvider);
-          return Material(
-            type: MaterialType.transparency,
-            child: Row(
-              children: [
-                Expanded(
-                  child: SessionProgressBar(
-                    session: session,
-                    playback: playback,
-                    tooltipOnly: true,
-                    onSeekStart: () {
-                      _seeking = true;
-                      _delay?.cancel();
-                    },
-                    onSeekCancel: _endSeek,
-                    onManualSeek: (_) => _endSeek(),
+          final theme = Theme.of(context);
+          final cs = theme.colorScheme;
+          final queueColor = session.playbackQueue?.colorValue;
+          final effectiveTheme = queueColor == null
+              ? theme
+              : () {
+                  final accent = appReadableAccentColor(
+                    Color(queueColor),
+                    cs.surfaceContainerHigh,
+                  );
+                  return theme.copyWith(
+                    colorScheme: cs.copyWith(
+                      primary: accent,
+                      onPrimary: appReadableOnColor(accent),
+                    ),
+                  );
+                }();
+          return Theme(
+            data: effectiveTheme,
+            child: Material(
+              type: MaterialType.transparency,
+              child: Row(
+                children: [
+                  Expanded(
+                    child: SessionProgressBar(
+                      session: session,
+                      playback: playback,
+                      tooltipOnly: true,
+                      onSeekStart: () {
+                        _seeking = true;
+                        _delay?.cancel();
+                      },
+                      onSeekCancel: _endSeek,
+                      onManualSeek: (_) => _endSeek(),
+                    ),
                   ),
-                ),
-                SizedBox(
-                  width: 104,
-                  child: PrimaryPlaybackControls(
-                    session: session,
-                    playback: playback,
-                    isLandscape: true,
-                    compactLandscape: true,
-                    dock: true,
+                  const SizedBox(width: 4),
+                  SizedBox(
+                    width: 112,
+                    child: PrimaryPlaybackControls(
+                      session: session,
+                      playback: playback,
+                      isLandscape: true,
+                      compactLandscape: true,
+                      dock: true,
+                    ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
           );
         },
@@ -138,11 +161,14 @@ class _DockHoverState extends State<_DockHover>
 
   @override
   Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     return LayoutBuilder(
       builder: (context, constraints) {
         final width = constraints.maxWidth;
         final narrow = width < _expandedDockThreshold;
         const height = kActiveSessionCarouselDockHeight;
+        final radius = BorderRadius.circular(height / 2);
         return OverlayPortal(
           controller: _portal,
           overlayChildBuilder: (context) => Align(
@@ -157,33 +183,54 @@ class _DockHoverState extends State<_DockHover>
                 axisAlignment: narrow ? -1 : 1,
                 fixedCrossAxisSizeFactor: 1,
                 sizeFactor: _animation.drive(
-                  CurveTween(curve: Curves.easeOutCubic),
+                  CurveTween(curve: kAppSpringCurve),
                 ),
                 child: ClipPath(
                   clipper: _DockExtensionClipper(width),
-                  child: MouseRegion(
-                    onEnter: (_) {
-                      _overControls = true;
+                  child: Focus(
+                    canRequestFocus: false,
+                    onFocusChange: (hasFocus) {
+                      if (_focused == hasFocus) return;
+                      _focused = hasFocus;
                       _update();
                     },
-                    onExit: (_) {
-                      _overControls = false;
-                      _update();
-                    },
-                    child: SizedBox(
-                      width: narrow ? width + 220 : width,
-                      height: narrow ? height : height + 48,
-                      child: AppDockPanel(
-                        radius: height / 2,
-                        showTopHighlight: false,
-                        child: Padding(
-                          padding: EdgeInsets.only(
-                            left: narrow ? width : 4,
-                            top: narrow ? 4 : 0,
-                            right: 8,
-                            bottom: narrow ? 0 : height,
+                    child: MouseRegion(
+                      onEnter: (_) {
+                        _overControls = true;
+                        _update();
+                      },
+                      onExit: (_) {
+                        _overControls = false;
+                        _update();
+                      },
+                      child: DecoratedBox(
+                        decoration: BoxDecoration(
+                          borderRadius: radius,
+                          boxShadow: [
+                            BoxShadow(
+                              color: cs.shadow.withValues(
+                                alpha: isDark ? 0.28 : 0.12,
+                              ),
+                              blurRadius: 18,
+                              offset: const Offset(0, 8),
+                            ),
+                          ],
+                        ),
+                        child: SizedBox(
+                          width: narrow ? width + 228 : width,
+                          height: narrow ? height : height + 48,
+                          child: AppDockPanel(
+                            radius: height / 2,
+                            showTopHighlight: false,
+                            child: Padding(
+                              padding: EdgeInsets.only(
+                                left: narrow ? width + 4 : 10,
+                                right: 10,
+                                bottom: narrow ? 0 : height,
+                              ),
+                              child: Center(child: _buildControls()),
+                            ),
                           ),
-                          child: _buildControls(),
                         ),
                       ),
                     ),
@@ -194,22 +241,30 @@ class _DockHoverState extends State<_DockHover>
           ),
           child: CompositedTransformTarget(
             link: _link,
-            child: MouseRegion(
-              onEnter: (event) {
-                if (event.kind != PointerDeviceKind.mouse ||
-                    event.buttons != 0) {
-                  return;
-                }
-                _overCard = true;
+            child: Focus(
+              canRequestFocus: false,
+              onFocusChange: (hasFocus) {
+                if (_focused == hasFocus) return;
+                _focused = hasFocus;
                 _update();
               },
-              onExit: (_) {
-                _overCard = false;
-                _update();
-              },
-              child: Listener(
-                onPointerDown: (_) => _close(),
-                child: widget.child,
+              child: MouseRegion(
+                onEnter: (event) {
+                  if (event.kind != PointerDeviceKind.mouse ||
+                      event.buttons != 0) {
+                    return;
+                  }
+                  _overCard = true;
+                  _update();
+                },
+                onExit: (_) {
+                  _overCard = false;
+                  _update();
+                },
+                child: Listener(
+                  onPointerDown: (_) => _close(),
+                  child: widget.child,
+                ),
               ),
             ),
           ),

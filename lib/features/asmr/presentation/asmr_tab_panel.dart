@@ -45,8 +45,8 @@ class _AsmrAccountStatusLine extends StatelessWidget {
       child: Row(
         children: [
           Container(
-            width: 36,
-            height: 36,
+            width: tokens.iconContainerSize,
+            height: tokens.iconContainerSize,
             decoration: BoxDecoration(
               color: cs.primary.withValues(alpha: 0.12),
               borderRadius: BorderRadius.circular(tokens.radiusSmall),
@@ -63,7 +63,6 @@ class _AsmrAccountStatusLine extends StatelessWidget {
               text,
               style: Theme.of(context).textTheme.bodyMedium?.copyWith(
                 fontWeight: FontWeight.w700,
-                fontSize: 14,
                 color: cs.onSurface,
               ),
             ),
@@ -145,7 +144,6 @@ class _AsmrAccountPanelState extends ConsumerState<_AsmrAccountPanel> {
             : localizedAsmrCatalogErrorText(i18n, error),
         tone: AppFeedbackTone.destructive,
         icon: Icons.error_outline_rounded,
-        iconColor: _accountAccentColor(context),
       );
     } finally {
       if (mounted) {
@@ -196,7 +194,7 @@ class _AsmrAccountPanelState extends ConsumerState<_AsmrAccountPanel> {
             ),
         tone: failed ? AppFeedbackTone.destructive : AppFeedbackTone.success,
         icon: failed ? Icons.sync_problem_rounded : Icons.sync_rounded,
-        iconColor: _accountAccentColor(context),
+        iconColor: failed ? null : _accountAccentColor(context),
       );
     } finally {
       if (mounted) {
@@ -250,7 +248,6 @@ class _AsmrAccountPanelState extends ConsumerState<_AsmrAccountPanel> {
             .tr('operation_failed_retry'),
         tone: AppFeedbackTone.destructive,
         icon: Icons.error_outline_rounded,
-        iconColor: _accountAccentColor(context),
       );
     } finally {
       if (mounted) {
@@ -363,6 +360,7 @@ class _AsmrAccountPanelState extends ConsumerState<_AsmrAccountPanel> {
                 labelText: i18n.tr('asmr_login_password'),
                 prefixIcon: const Icon(Icons.lock_outline_rounded),
                 suffixIcon: IconButton(
+                  style: appIconButtonStyle(),
                   onPressed: _submitting
                       ? null
                       : () => setState(

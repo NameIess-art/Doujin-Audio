@@ -14,11 +14,15 @@ class AsmrDownloadSelectionList extends StatefulWidget {
     required this.selection,
     required this.onSelectionChanged,
     this.padding = EdgeInsets.zero,
+    this.header,
+    this.headerSpacing = 12,
   });
 
   final AsmrDownloadSelectionModel selection;
   final VoidCallback onSelectionChanged;
   final EdgeInsetsGeometry padding;
+  final Widget? header;
+  final double headerSpacing;
 
   @override
   State<AsmrDownloadSelectionList> createState() =>
@@ -163,39 +167,66 @@ class _AsmrDownloadSelectionListState extends State<AsmrDownloadSelectionList>
       minRowHeight: _minMotionRowHeight,
     );
     final indices = identical(rows, _rows) ? _rowIndices : _indicesFor(rows);
+    Widget buildRow(BuildContext context, int index) {
+      final row = rows[index];
+      final path = row.node.track.relativePath;
+      final tile = row.emptyFolder
+          ? Consumer(
+              builder: (context, ref, _) {
+                ref.watch(appLanguageStateProvider);
+                final i18n = ref.read(appLanguageProviderInstanceProvider);
+                return FileTreeRow(
+                  title: i18n.tr('asmr_download_empty_folder'),
+                  depth: row.depth,
+                  minHeight: 28,
+                  leading: const SizedBox(width: 56),
+                  titleColor: Theme.of(context).colorScheme.onSurfaceVariant,
+                );
+              },
+            )
+          : AsmrDownloadNodeTile(
+              key: ValueKey<String>('asmr_download_node_$path'),
+              node: row.node,
+              depth: row.depth,
+              selection: widget.selection,
+              expanded: _expandedPaths.contains(path),
+              onToggleExpansion: () => _toggleExpansion(path),
+              onSelectionChanged: _handleNodeSelectionChanged,
+            );
+      return _motion.wrap(index, tile, key: _rowKey(row));
+    }
+
+    if (widget.header != null) {
+      return CustomScrollView(
+        key: _listKey,
+        slivers: [
+          SliverPadding(
+            padding: widget.padding,
+            sliver: SliverMainAxisGroup(
+              slivers: [
+                SliverToBoxAdapter(
+                  child: Padding(
+                    padding: EdgeInsets.only(bottom: widget.headerSpacing),
+                    child: widget.header,
+                  ),
+                ),
+                SliverList.builder(
+                  itemCount: rows.length,
+                  findChildIndexCallback: (key) => indices[key],
+                  itemBuilder: buildRow,
+                ),
+              ],
+            ),
+          ),
+        ],
+      ).withWindowsSmoothScroll();
+    }
     return ListView.builder(
       key: _listKey,
       padding: widget.padding,
       itemCount: rows.length,
       findChildIndexCallback: (key) => indices[key],
-      itemBuilder: (context, index) {
-        final row = rows[index];
-        final path = row.node.track.relativePath;
-        final tile = row.emptyFolder
-            ? Consumer(
-                builder: (context, ref, _) {
-                  ref.watch(appLanguageStateProvider);
-                  final i18n = ref.read(appLanguageProviderInstanceProvider);
-                  return FileTreeRow(
-                    title: i18n.tr('asmr_download_empty_folder'),
-                    depth: row.depth,
-                    minHeight: 28,
-                    leading: const SizedBox(width: 56),
-                    titleColor: Theme.of(context).colorScheme.onSurfaceVariant,
-                  );
-                },
-              )
-            : AsmrDownloadNodeTile(
-                key: ValueKey<String>('asmr_download_node_$path'),
-                node: row.node,
-                depth: row.depth,
-                selection: widget.selection,
-                expanded: _expandedPaths.contains(path),
-                onToggleExpansion: () => _toggleExpansion(path),
-                onSelectionChanged: _handleNodeSelectionChanged,
-              );
-        return _motion.wrap(index, tile, key: _rowKey(row));
-      },
+      itemBuilder: buildRow,
     ).withWindowsSmoothScroll();
   }
 }

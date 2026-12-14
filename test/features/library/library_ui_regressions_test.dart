@@ -405,10 +405,9 @@ void main() {
   );
 
   testWidgets(
-    'LibraryBatchSelectionHeader exposes select-all toggle and single-item edit info action',
+    'LibraryBatchSelectionHeader keeps select-all without a local edit action',
     (tester) async {
       var toggleSelectAllCalls = 0;
-      var editInfoCalls = 0;
 
       await tester.pumpWidget(
         MaterialApp(
@@ -419,11 +418,7 @@ void main() {
               i18n: i18n,
               selectedCount: 1,
               onSelectAll: () => toggleSelectAllCalls++,
-              onEditInfo: () => editInfoCalls++,
-              onAddToPlaylist: () {},
-              onCompleteMetadata: () {},
-              onTogglePin: () {},
-              onRemove: () {},
+              actions: const [],
               onExit: () {},
             ),
           ),
@@ -433,16 +428,10 @@ void main() {
       await tester.tap(
         find.byKey(const ValueKey('library_batch_select_all_button')),
       );
-      await tester.tap(
-        find.byKey(const ValueKey('library_batch_edit_info_button')),
-      );
       await tester.pump();
-
       expect(toggleSelectAllCalls, 1);
-      expect(editInfoCalls, 1);
+      expect(find.byKey(const ValueKey('library_batch_edit_info_button')), findsNothing);
 
-      // Keeping the edit-info slot disabled on multi-item selection prevents
-      // pin and remove buttons from shifting horizontally.
       await tester.pumpWidget(
         MaterialApp(
           theme: ThemeData(extensions: const [AppDesignTokens.light]),
@@ -452,20 +441,14 @@ void main() {
               i18n: i18n,
               selectedCount: 2,
               onSelectAll: () {},
-              onAddToPlaylist: () {},
-              onCompleteMetadata: () {},
-              onTogglePin: () {},
-              onRemove: () {},
+              actions: const [],
               onExit: () {},
             ),
           ),
         ),
       );
       await tester.pump();
-      final disabledEditButton = tester.widget<IconButton>(
-        find.byKey(const ValueKey('library_batch_edit_info_button')),
-      );
-      expect(disabledEditButton.onPressed, isNull);
+      expect(find.byKey(const ValueKey('library_batch_edit_info_button')), findsNothing);
     },
   );
 

@@ -16,6 +16,7 @@ import 'package:doujin_audio/core/widgets/app_search_page.dart';
 import 'package:doujin_audio/core/widgets/app_transitions.dart';
 import 'package:doujin_audio/core/widgets/mobile_overlay_inset.dart';
 import 'package:doujin_audio/features/library/presentation/work_detail_page.dart';
+import 'package:doujin_audio/features/work_collection/presentation/collection_actions.dart';
 import 'package:doujin_audio/features/player/application/playback_session_snapshot.dart';
 import 'package:doujin_audio/features/player/presentation/active_session_carousel.dart';
 import 'package:doujin_audio/features/player/presentation/playlist_view_models.dart';
@@ -984,6 +985,50 @@ void main() {
           expect(inset.dy, closeTo(initialInset.dy, 0.01));
         }
 
+        await tester.pumpAndSettle();
+        expect(_dock, findsNothing);
+        await tester.pump(UiInteractionCoordinator.instance.idleDelay);
+        expect(UiInteractionCoordinator.instance.isInteracting, isFalse);
+        expect(tester.takeException(), isNull);
+        debugDefaultTargetPlatformOverride = null;
+      },
+    );
+
+    testWidgets(
+      'work collection routes reuse the shared playback dock transition and stay stationary across nested collection pages on $platform',
+      (tester) async {
+        final navigator = await _pumpHost(tester, platform);
+        PageRoute<void> collectionRoute(String label) => buildAppPageRoute<void>(
+          context: navigator.currentContext!,
+          settings: const RouteSettings(name: workCollectionRouteName),
+          child: Scaffold(body: Text(label)),
+        );
+
+        unawaited(navigator.currentState!.push(collectionRoute('Collections')));
+        await tester.pump();
+        await tester.pump();
+        expect(_dock, findsOneWidget);
+        final startWidth = tester.getSize(_dock).width;
+        await tester.pumpAndSettle();
+        final expandedRect = tester.getRect(_dock);
+        expect(expandedRect.width, greaterThan(startWidth));
+
+        // Navigating to a single collection shares the expanded dock without jumping.
+        unawaited(navigator.currentState!.push(collectionRoute('Group')));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 80));
+        expect(_dock, findsOneWidget);
+        expect(tester.getRect(_dock), expandedRect);
+        await tester.pumpAndSettle();
+        expect(tester.getRect(_dock), expandedRect);
+
+        // Popping back to groups keeps the dock expanded; popping home removes it.
+        navigator.currentState!.pop();
+        await tester.pumpAndSettle();
+        expect(_dock, findsOneWidget);
+        expect(tester.getRect(_dock), expandedRect);
+
+        navigator.currentState!.pop();
         await tester.pumpAndSettle();
         expect(_dock, findsNothing);
         await tester.pump(UiInteractionCoordinator.instance.idleDelay);

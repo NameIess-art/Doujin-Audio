@@ -5,6 +5,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../../app/theme/app_design_tokens.dart';
+import '../../../../app/theme/app_styles.dart';
 import '../../../../core/media/time_segment_label.dart';
 import '../../../../core/media/time_text_formatters.dart';
 import '../../../../core/widgets/app_feedback.dart';
@@ -907,9 +909,7 @@ class _ProgressSliderFrameState extends State<_ProgressSliderFrame>
                     : widget.floating
                     ? const Duration(milliseconds: 200)
                     : kAppMotionFast,
-                curve: widget.floating
-                    ? const Cubic(.22, 1, .36, 1)
-                    : kAppSpringCurve,
+                curve: kAppSpringCurve,
                 builder: (context, engagement, _) {
                   final baseTheme = sessionDetailProgressSliderTheme(
                     context,
@@ -1080,7 +1080,10 @@ class _ProgressSliderFrameState extends State<_ProgressSliderFrame>
                 link: _layerLink,
                 showWhenUnlinked: false,
                 followerAnchor: Alignment.bottomLeft,
-                offset: Offset(value.left, sliderHeight / 2 - 18),
+                offset: Offset(
+                  value.left,
+                  widget.floating ? sliderHeight / 2 - 12 : sliderHeight / 2 - 18,
+                ),
                 child: AppInteractionEffects.of(context).buildScaleTransition(
                   scale: Tween<double>(
                     begin: 0.92,
@@ -1092,6 +1095,7 @@ class _ProgressSliderFrameState extends State<_ProgressSliderFrame>
                     child: _TimeSegmentDragTooltip(
                       labels: value.labels,
                       hoverTimeText: value.hoverTimeText,
+                      compact: widget.floating,
                     ),
                   ),
                 ),
@@ -1434,31 +1438,43 @@ class _TimeSegmentProgressPainter extends CustomPainter {
 }
 
 class _TimeSegmentDragTooltip extends StatelessWidget {
-  const _TimeSegmentDragTooltip({required this.labels, this.hoverTimeText});
+  const _TimeSegmentDragTooltip({
+    required this.labels,
+    this.hoverTimeText,
+    this.compact = false,
+  });
 
   final List<TimeSegmentLabel> labels;
   final String? hoverTimeText;
+  final bool compact;
 
   @override
   Widget build(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
+    final theme = Theme.of(context);
+    final cs = theme.colorScheme;
+    final tokens = AppDesignTokens.of(context);
+    final isWindows = theme.platform == TargetPlatform.windows;
     return ConstrainedBox(
       constraints: const BoxConstraints(maxWidth: 192),
       child: DecoratedBox(
         decoration: BoxDecoration(
-          color: cs.surfaceContainerHigh.withValues(alpha: 0.96),
-          borderRadius: BorderRadius.circular(16),
-          border: Border.all(color: cs.outlineVariant.withValues(alpha: 0.4)),
+          color: appFloatingSurfaceColor(cs).withValues(alpha: 0.96),
+          borderRadius: BorderRadius.circular(tokens.radiusControl),
+          border: Border.all(
+            color: appOverlayBorderColor(cs, tokens, elevated: true),
+          ),
           boxShadow: [
             BoxShadow(
-              color: cs.shadow.withValues(alpha: 0.16),
-              blurRadius: 16,
-              offset: const Offset(0, 8),
+              color: cs.shadow.withValues(alpha: 0.14),
+              blurRadius: 12,
+              offset: const Offset(0, 4),
             ),
           ],
         ),
         child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+          padding: compact
+              ? const EdgeInsets.symmetric(horizontal: 6, vertical: 3)
+              : const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
           child: Wrap(
             spacing: 6,
             runSpacing: 4,
@@ -1472,9 +1488,9 @@ class _TimeSegmentDragTooltip extends StatelessWidget {
                   ),
                   child: Text(
                     hoverTimeText!,
-                    style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                    style: theme.textTheme.labelSmall?.copyWith(
                       color: cs.onSurface,
-                      fontWeight: FontWeight.w800,
+                      fontWeight: isWindows ? FontWeight.w600 : FontWeight.w800,
                       fontFeatures: const [FontFeature.tabularFigures()],
                     ),
                   ),
@@ -1492,9 +1508,9 @@ class _TimeSegmentDragTooltip extends StatelessWidget {
                     ),
                     child: Text(
                       label.name,
-                      style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                      style: theme.textTheme.labelSmall?.copyWith(
                         color: cs.onSurface,
-                        fontWeight: FontWeight.w800,
+                        fontWeight: isWindows ? FontWeight.w600 : FontWeight.w800,
                       ),
                     ),
                   ),

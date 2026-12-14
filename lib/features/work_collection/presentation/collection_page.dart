@@ -1,0 +1,943 @@
+import '../../../app/presentation/item_actions.dart';
+import 'dart:async';
+import 'dart:math' as math;
+import 'package:flutter/foundation.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../../app/localization/app_language_provider.dart';
+import '../../../app/presentation/app_presentation_providers.dart';
+import '../../../app/state/app_runtime_providers.dart';
+import '../../../app/theme/app_design_tokens.dart';
+import '../../../app/theme/app_styles.dart';
+import '../../../core/media/audio_detail.dart';
+import '../../../core/media/natural_sort.dart';
+import '../../../core/media/search_query_utils.dart';
+import '../../../core/ui/undoable_removal_service.dart';
+import '../../../core/ui/visual_settings_providers.dart';
+import '../../../core/widgets/animated_reorder.dart';
+import '../../../core/widgets/app_buttons.dart';
+import '../../../core/widgets/app_edit_panel.dart';
+import '../../../core/widgets/app_feedback.dart';
+import '../../../core/widgets/app_search_page.dart';
+import '../../../core/widgets/app_transitions.dart';
+import '../../../core/widgets/async_cover_image.dart';
+import '../../../core/widgets/confirm_action_dialog.dart';
+import '../../../core/widgets/library_like_cards.dart';
+import '../../../core/widgets/mobile_overlay_inset.dart';
+import '../../../core/widgets/operation_feedback.dart';
+import '../../../core/widgets/page_header_inset.dart';
+import '../../../core/widgets/search_highlight.dart';
+import '../../../core/widgets/sliver_masonry_grid.dart';
+import '../../../core/widgets/sort_options_bottom_sheet.dart';
+import '../../../core/widgets/top_page_header.dart';
+import '../../../core/widgets/unified_popup_menu.dart';
+import '../../../core/widgets/windows_smooth_scroll_controller.dart';
+import '../../library/application/library_facade.dart';
+import '../../library/presentation/library_providers.dart';
+import '../../library/presentation/library_tab_ui_helpers.dart';
+import '../../player/application/playback_subtitle_service.dart';
+import '../../player/presentation/playback_providers.dart';
+import '../../settings/presentation/settings_providers.dart';
+import '../application/collection_controller.dart';
+import 'collection_actions.dart';
+import 'collection_play_actions.dart';
+import 'collection_providers.dart';
+import 'collection_tile.dart';
+
+part 'collection_members.dart';
+part 'collection_search_page.dart';
+
+typedef _Action = UnifiedMenuEntry<VoidCallback>;
+
+typedef _MemberHeaderInfo = ({
+  Widget header,
+  Widget? selectionHeader,
+  VoidCallback? exitOverlay,
+});
+
+typedef _CollectionLayout =
+    Widget Function(Widget body, _MemberHeaderInfo header);
+
+_Action _action(
+  IconData icon,
+  String label,
+  VoidCallback? action, {
+  bool destructive = false,
+}) => UnifiedMenuEntry.action(
+  icon: icon,
+  label: label,
+  value: action,
+  enabled: action != null,
+  destructive: destructive,
+);
+
+Widget _menu(
+  String label,
+  List<_Action> actions, {
+  Key? key,
+  IconData icon = Icons.more_vert_rounded,
+}) => UnifiedPopupMenuButton<VoidCallback>(
+  key: key,
+  tooltip: label,
+  entries: actions,
+  icon: icon,
+  iconSize: 20,
+  padding: EdgeInsets.zero,
+  constraints: const BoxConstraints.tightFor(
+    width: AppPageHeaderMetrics.buttonSize,
+    height: AppPageHeaderMetrics.buttonSize,
+  ),
+  onSelected: (action) => action(),
+);
+
+bool _matches(CollectionWork work, String query) =>
+    work.title.toLowerCase().contains(query) ||
+    work.code.toLowerCase().contains(query);
+
+const _collectionGroupRemovalNamespace = 'collection_group';
+const _collectionMemberRemovalNamespace = 'collection_member';
+
+UndoableRemovalKey _groupRemovalKey(String groupId) =>
+    UndoableRemovalKey(_collectionGroupRemovalNamespace, groupId);
+
+UndoableRemovalKey _memberRemovalKey(String groupId, String workId) =>
+    UndoableRemovalKey(_collectionMemberRemovalNamespace, '$groupId:$workId');
+
+String? _memberWorkIdFromKey(UndoableRemovalKey key, String groupId) {
+  if (key.namespace != _collectionMemberRemovalNamespace) return null;
+  final prefix = '$groupId:';
+  return key.id.startsWith(prefix) ? key.id.substring(prefix.length) : null;
+}
+
+class _CollectionEntryMotion extends StatefulWidget {
+  const _CollectionEntryMotion({
+    required this.animate,
+    required this.animateSize,
+    required this.child,
+    this.onComplete,
+  });
+
+  final bool animate;
+  final bool animateSize;
+  final Widget child;
+  final VoidCallback? onComplete;
+
+  @override
+  State<_CollectionEntryMotion> createState() => _CollectionEntryMotionState();
+}
+
+class _CollectionEntryMotionState extends State<_CollectionEntryMotion>
+    with SingleTickerProviderStateMixin {
+  AnimationController? _controller;
+  CurvedAnimation? _animation;
+  Animation<double>? _scale;
+  bool _initialized = false;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (_initialized) {
+      if (_controller != null &&
+          (MediaQuery.disableAnimationsOf(context) ||
+              !TickerMode.valuesOf(context).enabled)) {
+        _finishImmediately();
+      }
+      return;
+    }
+    _initialized = true;
+    if (!widget.animate) return;
+    if (MediaQuery.disableAnimationsOf(context) ||
+        !TickerMode.valuesOf(context).enabled) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) widget.onComplete?.call();
+      });
+      return;
+    }
+    final controller = AnimationController(
+      vsync: this,
+      duration: kAppMotionFast,
+    );
+    final animation = CurvedAnimation(
+      parent: controller,
+      curve: kAppSpringCurve,
+    );
+    controller.addStatusListener((status) {
+      if (status == AnimationStatus.completed) {
+        widget.onComplete?.call();
+      }
+    });
+    _controller = controller;
+    _animation = animation;
+    _scale = Tween<double>(begin: 0.96, end: 1.0).animate(animation);
+    controller.forward();
+  }
+
+  void _finishImmediately() {
+    final controller = _controller;
+    if (controller == null || controller.value == 1.0) return;
+    controller.value = 1.0;
+    widget.onComplete?.call();
+  }
+
+  @override
+  void dispose() {
+    _animation?.dispose();
+    _controller?.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final controller = _controller;
+    final animation = _animation;
+    if (controller == null || animation == null) return widget.child;
+    return AnimatedBuilder(
+      animation: controller,
+      builder: (context, child) {
+        if (controller.value == 1.0) return child!;
+        if (widget.animateSize) {
+          return ClipRect(
+            child: SizeTransition(
+              sizeFactor: animation,
+              axisAlignment: -1.0,
+              child: FadeTransition(opacity: animation, child: child),
+            ),
+          );
+        }
+        return FadeTransition(
+          opacity: animation,
+          child: ScaleTransition(scale: _scale!, child: child),
+        );
+      },
+      child: widget.child,
+    );
+  }
+}
+
+class CollectionPage extends ConsumerStatefulWidget {
+  const CollectionPage({super.key, this.groupId});
+  final String? groupId;
+  @override
+  ConsumerState<CollectionPage> createState() => _CollectionPageState();
+}
+
+class _CollectionPageState extends ConsumerState<CollectionPage> {
+  Timer? _lanProbe;
+  final _selectedGroups = <String>{};
+  final _appearingGroupIds = <String>{};
+  final _removingGroupIds = <String>{};
+  Set<String>? _knownGroupIds;
+  VoidCallback? _activeExitOverlay;
+
+  final _groupsScroll = WindowsSmoothScrollController();
+  final _search = TextEditingController();
+  final _focus = FocusNode();
+  String _query = '';
+  var _sort = _defaultGroupSort;
+
+  CollectionController get controller =>
+      ref.read(collectionControllerProvider)!;
+  AppLanguageProvider get lang => ref.read(appLanguageProviderInstanceProvider);
+
+  @override
+  void initState() {
+    super.initState();
+    HardwareKeyboard.instance.addHandler(_handleHardwareKey);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final remote = ref.read(remoteLibraryControllerProvider);
+      if (widget.groupId == null &&
+          (remote.sources.isNotEmpty || remote.webDavSyncEnabled)) {
+        unawaited(remote.syncAllConfiguredInBackground());
+      }
+      if (!remote.sources.any((s) => s.isLan)) return;
+      unawaited(remote.checkLanCatalogs(refresh: true));
+      _lanProbe = Timer.periodic(const Duration(seconds: 8), (_) {
+        if (ModalRoute.of(context)?.isCurrent == true &&
+            WidgetsBinding.instance.lifecycleState ==
+                AppLifecycleState.resumed) {
+          unawaited(remote.checkLanCatalogs());
+        }
+      });
+    });
+  }
+
+  @override
+  void dispose() {
+    _lanProbe?.cancel();
+    HardwareKeyboard.instance.removeHandler(_handleHardwareKey);
+    _groupsScroll.dispose();
+    _search.dispose();
+    _focus.dispose();
+    super.dispose();
+  }
+
+  bool _handleHardwareKey(KeyEvent event) {
+    if (!mounted ||
+        _activeExitOverlay == null ||
+        ModalRoute.of(context)?.isCurrent == false ||
+        event is! KeyDownEvent ||
+        event.logicalKey != LogicalKeyboardKey.escape) {
+      return false;
+    }
+    _activeExitOverlay?.call();
+    return true;
+  }
+
+  void _toggleGroup(String id) {
+    _focus.unfocus();
+    unawaited(
+      AppInteractionFeedback.trigger(AppInteractionFeedbackType.selection),
+    );
+    setState(() {
+      if (!_selectedGroups.add(id)) _selectedGroups.remove(id);
+    });
+  }
+
+  Future<void> _pickGroupSort() async {
+    final result = await _selectSort(context, lang, _sort, true);
+    if (result != null && mounted) setState(() => _sort = result);
+  }
+
+  void _handleGroupRemovalChanged(
+    UndoableRemovalState? previous,
+    UndoableRemovalState next,
+  ) {
+    var changed = false;
+    for (final key in next.hiddenKeys) {
+      if (key.namespace == _collectionGroupRemovalNamespace) {
+        changed = _removingGroupIds.add(key.id) || changed;
+      }
+    }
+    for (final key in next.restoredKeys) {
+      if (key.namespace == _collectionGroupRemovalNamespace) {
+        changed = _removingGroupIds.remove(key.id) || changed;
+      }
+    }
+    if (changed && mounted) setState(() {});
+  }
+
+  Future<void> _delete(WorkGroup group) async {
+    final confirmed = await showConfirmActionDialog(
+      context: context,
+      title: lang.tr('collection_delete'),
+      message: lang.tr('collection_warning', {'name': group.name}),
+      cancelLabel: lang.tr('cancel'),
+      confirmLabel: lang.tr('confirm'),
+    );
+    if (!confirmed || !mounted) return;
+    final staged = await showUndoableRemovalFeedback(
+      context,
+      service: ref.read(undoableRemovalServiceProvider),
+      action: UndoableRemovalAction(
+        key: _groupRemovalKey(group.id),
+        commit: () => controller.deleteGroup(group.id),
+        undo: () {},
+      ),
+      message: lang.tr('collection_removed'),
+      batchMessage: (count) => lang.tr('items_removed_count', {'count': count}),
+      undoLabel: lang.tr('undo'),
+      failureMessage: lang.tr('removal_failed'),
+    );
+    if (staged && mounted) {
+      setState(() => _selectedGroups.remove(group.id));
+    }
+  }
+
+  List<ItemCommand> _groupActions(
+    List<WorkGroup> groups, {
+    bool selecting = false,
+  }) {
+    if (groups.isEmpty) return const [];
+    final first = groups.first;
+    late final works = [
+      for (final group in groups)
+        for (final item in group.items) item.work,
+    ];
+    final playable = groups.every(
+      (group) => group.items.any((item) => item.work.available),
+    );
+    return resolveItemActions(
+      lang,
+      {
+        if (playable) ...{
+          ItemAction.play: () =>
+              playCollection(context, ref, works, name: first.name),
+          ItemAction.queue: () => addWorksToQueue(
+            context,
+            ref,
+            works,
+            queueName: first.name,
+            onAdded: selecting ? () => setState(_selectedGroups.clear) : null,
+          ),
+        },
+        ItemAction.rename: () => editGroupName(context, ref, group: first),
+        ItemAction.select: () => _toggleGroup(first.id),
+        if (groups.length == 1) ItemAction.deleteGroup: () => _delete(first),
+      },
+      count: groups.length,
+      selecting: selecting,
+    );
+  }
+
+  Widget _groupCard(WorkGroup g, {required bool animateSize}) {
+    final covers = g.items
+        .map((m) => m.work)
+        .where((w) => w.cover?.isNotEmpty == true)
+        .take(4)
+        .toList();
+    final count = lang.tr('collection_count', {'count': g.items.length});
+    final summary = [
+      '${lang.tr('collection_local')} ${g.localCount}',
+      if (g.remoteCount > 0) '${lang.tr('collection_remote')} ${g.remoteCount}',
+      '${lang.tr('collection_online')} ${g.items.length - g.localCount - g.remoteCount}',
+    ].join(' · ');
+    void open() {
+      if (_selectedGroups.isNotEmpty) {
+        _toggleGroup(g.id);
+        return;
+      }
+      Navigator.of(context).push(
+        buildAppPageRoute<void>(
+          context: context,
+          settings: const RouteSettings(name: workCollectionRouteName),
+          child: CollectionPage(groupId: g.id),
+        ),
+      );
+    }
+
+    final isSelectionSelected = _selectedGroups.contains(g.id);
+    final card = UnifiedContextMenuRegion(
+      shape: LibraryLikeCardMetrics.cardShape,
+      buildEntries: () => _groupActions([g]),
+      enabled: _selectedGroups.isEmpty,
+      skipTraversal: true,
+      child: CollectionCardSurface(
+        onTap: open,
+        onLongPress: () => _toggleGroup(g.id),
+        local: true,
+        selectionMode: _selectedGroups.isNotEmpty,
+        child: LibraryLikeWorkCardContent(
+          title: g.name,
+          lines: [
+            LibraryLikeInfoLineData(
+              '',
+              count,
+              icon: Icons.library_music_rounded,
+            ),
+            LibraryLikeInfoLineData('', summary, icon: Icons.folder_rounded),
+          ],
+          coverBuilder: (width) => SelectableCollectionCover(
+            id: g.id,
+            selected: isSelectionSelected,
+            child: _GroupArt(covers, width),
+          ),
+        ),
+      ),
+    );
+    return AnimatedReorderItem(
+      key: ValueKey<String>('collection_group:${g.id}'),
+      id: g.id,
+      child: UndoableRemovalTransition(
+        hidden: _removingGroupIds.contains(g.id),
+        child: _CollectionEntryMotion(
+          animate: _appearingGroupIds.contains(g.id),
+          animateSize: animateSize,
+          onComplete: () => _appearingGroupIds.remove(g.id),
+          child: card,
+        ),
+      ),
+    );
+  }
+
+  Widget _groupSelection(List<WorkGroup> groups) {
+    final chosen = groups.where((g) => _selectedGroups.contains(g.id)).toList();
+    final actions = _groupActions(chosen, selecting: true);
+    return _selectionHeader(
+      context,
+      lang,
+      'collection_groups',
+      chosen.length,
+      groups.length,
+      () => setState(_selectedGroups.clear),
+      () => setState(() => _selectedGroups.addAll(groups.map((g) => g.id))),
+      actions,
+    );
+  }
+
+  Widget _groups(List<WorkGroup> groups, double topInset, double bottomInset) {
+    final emptyPlaceholder = controller.groups.isEmpty
+        ? Padding(
+            key: const ValueKey<String>('collection_groups_empty'),
+            padding: EdgeInsets.only(top: topInset, bottom: bottomInset),
+            child: Center(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(lang.tr('collection_empty')),
+                  const SizedBox(height: AppSpacing.md),
+                  AppPrimaryButton(
+                    label: lang.tr('collection_new'),
+                    icon: Icons.add_rounded,
+                    onPressed: () => editGroupName(context, ref),
+                  ),
+                ],
+              ),
+            ),
+          )
+        : Padding(
+            key: const ValueKey<String>('collection_groups_no_results'),
+            padding: EdgeInsets.only(top: topInset, bottom: bottomInset),
+            child: Center(child: Text(lang.tr('collection_no_results'))),
+          );
+    final groupOrder = [for (final g in groups) g.id];
+    final groupIndices = {
+      for (var i = 0; i < groups.length; i++)
+        'collection_group:${groups[i].id}': i,
+    };
+    return PlaceholderContentTransition(
+      showPlaceholder: groups.isEmpty,
+      placeholder: emptyPlaceholder,
+      content: LayoutBuilder(
+        builder: (context, constraints) {
+          final innerWidth = math.max(
+            0.0,
+            constraints.maxWidth -
+                LibraryLikeCardMetrics.listHorizontalPadding * 2,
+          );
+          final columnCount = responsiveLibraryCardColumnCount(innerWidth);
+          final rowCount = (groups.length / columnCount).ceil();
+          return WorkCardThemeScope.provide(
+            context,
+            listTagLineMaxWidth: LibraryLikeCardMetrics.listTagLineMaxWidth(
+              constraints.maxWidth,
+              columnCount: columnCount,
+            ),
+            child: AnimatedReorder(
+              order: groupOrder,
+              child: CustomScrollView(
+                controller: _groupsScroll,
+                primary: false,
+                slivers: [
+                  SliverPadding(
+                    padding: EdgeInsets.fromLTRB(
+                      LibraryLikeCardMetrics.listHorizontalPadding,
+                      topInset,
+                      LibraryLikeCardMetrics.listHorizontalPadding,
+                      bottomInset,
+                    ),
+                    sliver: SliverList.builder(
+                      itemCount: rowCount,
+                      findChildIndexCallback: columnCount == 1
+                          ? (key) => key is ValueKey<String>
+                                ? groupIndices[key.value]
+                                : null
+                          : null,
+                      itemBuilder: (_, rowIndex) {
+                        if (columnCount == 1) {
+                          return _groupCard(
+                            groups[rowIndex],
+                            animateSize: true,
+                          );
+                        }
+                        return Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            for (var col = 0; col < columnCount; col++) ...[
+                              if (col > 0)
+                                const SizedBox(
+                                  width: kResponsiveLibraryCardSpacing,
+                                ),
+                              Expanded(
+                                child:
+                                    rowIndex * columnCount + col < groups.length
+                                    ? _groupCard(
+                                        groups[rowIndex * columnCount + col],
+                                        animateSize: false,
+                                      )
+                                    : const SizedBox.shrink(),
+                              ),
+                            ],
+                          ],
+                        );
+                      },
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          );
+        },
+      ),
+    );
+  }
+
+  Widget _buildSearchCapsule() => AppSearchCapsule(
+    controller: _search,
+    focusNode: _focus,
+    hintText: lang.tr('search'),
+    onChanged: (value) => setState(() => _query = value.trim().toLowerCase()),
+    onSubmitted: (_) => _focus.unfocus(),
+    suffixIcon: _search.text.isEmpty
+        ? null
+        : IconButton(
+            tooltip: lang.tr('clear'),
+            icon: const Icon(Icons.close_rounded, size: 18),
+            onPressed: () {
+              _search.clear();
+              setState(() => _query = '');
+            },
+          ),
+  );
+
+  Widget _buildGroupsHeader(
+    BuildContext context,
+    CollectionController? state,
+    List<WorkGroup> groups,
+  ) {
+    final cs = Theme.of(context).colorScheme;
+    final addGroupButton = HeaderFloatingButton(
+      child: IconButton(
+        key: const ValueKey('collection_add_group_button'),
+        tooltip: lang.tr('collection_new'),
+        icon: const Icon(Icons.add_rounded),
+        onPressed: state?.ready == true
+            ? () => unawaited(editGroupName(context, ref))
+            : null,
+      ),
+    );
+    final groupSortButton = HeaderFloatingButton(
+      child: IconButton(
+        key: const ValueKey('collection_group_sort_button'),
+        tooltip: lang.tr('sort_by'),
+        icon: const Icon(Icons.sort_rounded),
+        onPressed: state?.ready == true ? _pickGroupSort : null,
+      ),
+    );
+    final topRow = Row(
+      children: [
+        const HeaderFloatingButton(child: AppHeaderBackButton()),
+        const SizedBox(width: 8),
+        Expanded(
+          child: HeaderTopCapsule(
+            title: lang.tr('collection_title'),
+            leading: Icon(
+              Icons.folder_special_rounded,
+              color: cs.primary,
+              size: AppPageHeaderMetrics.titleIconSize,
+            ),
+            data: lang.tr('collection_groups'),
+            dataCount: groups.length,
+            compactData: '${groups.length}',
+          ),
+        ),
+        const SizedBox(width: 8),
+        addGroupButton,
+      ],
+    );
+    return TopPageHeader(
+      topCapsuleChild: topRow,
+      titleWidget: _buildSearchCapsule(),
+      trailing: groupSortButton,
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    ref.watch(appLanguageStateProvider);
+    ref.listen(undoableRemovalStateProvider, _handleGroupRemovalChanged);
+    final state = ref.watch(collectionControllerProvider);
+    final disableAnimations = MediaQuery.disableAnimationsOf(context);
+    if (state != null && state.ready) {
+      final allGroupIds = {for (final g in state.groups) g.id};
+      _removingGroupIds.addAll(
+        ref
+            .read(undoableRemovalStateProvider)
+            .hiddenKeys
+            .where((key) => key.namespace == _collectionGroupRemovalNamespace)
+            .map((key) => key.id),
+      );
+      _removingGroupIds.retainWhere(allGroupIds.contains);
+      if (_knownGroupIds case final known?) {
+        for (final id in allGroupIds) {
+          if (!known.contains(id) && !_removingGroupIds.contains(id)) {
+            _appearingGroupIds.add(id);
+          }
+        }
+      }
+      _knownGroupIds = allGroupIds;
+      _appearingGroupIds.retainWhere(allGroupIds.contains);
+    }
+    if (disableAnimations) _appearingGroupIds.clear();
+    final topInset = AppPageHeaderMetrics.contentTopInset(
+      context,
+      contentHeight: AppPageHeaderMetrics.expandedContentHeight,
+    );
+    final bottomInset =
+        math.max(
+          MediaQuery.paddingOf(context).bottom,
+          MobileOverlayInset.of(context),
+        ) +
+        AppSpacing.md;
+    final groups =
+        state?.groups
+            .where(
+              (g) =>
+                  g.name.toLowerCase().contains(_query) ||
+                  g.items.any((m) => _matches(m.work, _query)),
+            )
+            .toList() ??
+        [];
+    groups.sort((a, b) {
+      final cmp = _sort.criterion == 'collection_by_name'
+          ? a.name.toLowerCase().compareTo(b.name.toLowerCase())
+          : a.updated.compareTo(b.updated);
+      final resolved = _sort.ascending ? cmp : -cmp;
+      return resolved == 0 ? a.id.compareTo(b.id) : resolved;
+    });
+    final activeGroups = [
+      for (final g in groups)
+        if (!_removingGroupIds.contains(g.id)) g,
+    ];
+    final current = state?.group(widget.groupId ?? '');
+    final detail = widget.groupId != null;
+    _selectedGroups.removeWhere((id) => !activeGroups.any((g) => g.id == id));
+    void exitGroups() => setState(_selectedGroups.clear);
+
+    Widget scaffold(Widget body, Widget header, VoidCallback? exitOverlay) {
+      final selectingGroups = _selectedGroups.isNotEmpty;
+      final resolvedHeader = selectingGroups
+          ? _groupSelection(activeGroups)
+          : header;
+      final resolvedExit = selectingGroups ? exitGroups : exitOverlay;
+      _activeExitOverlay = resolvedExit;
+      return PopScope(
+        canPop: resolvedExit == null,
+        onPopInvokedWithResult: (didPop, _) {
+          if (!didPop) resolvedExit?.call();
+        },
+        child: Scaffold(
+          body: SafeArea(
+            top: false,
+            bottom: false,
+            child: PageHeaderInset(
+              topInset: topInset,
+              child: Stack(
+                children: [
+                  Positioned.fill(child: AppPageContentTransition(child: body)),
+                  Positioned(top: 0, left: 0, right: 0, child: resolvedHeader),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+
+    final defaultHeader = detail
+        ? TopPageHeader(
+            topCapsuleChild: Row(
+              children: [
+                const HeaderFloatingButton(child: AppHeaderBackButton()),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: HeaderTopCapsule(
+                    title: current?.name ?? '',
+                    leading: Icon(
+                      Icons.folder_special_rounded,
+                      color: Theme.of(context).colorScheme.primary,
+                      size: AppPageHeaderMetrics.titleIconSize,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            titleWidget: const SizedBox.shrink(),
+          )
+        : _buildGroupsHeader(context, state, activeGroups);
+
+    if (state == null || state.error != null) {
+      return scaffold(
+        Padding(
+          padding: EdgeInsets.only(top: topInset, bottom: bottomInset),
+          child: Center(
+            child: TextButton(
+              onPressed: state?.retry,
+              child: Text(lang.tr('retry')),
+            ),
+          ),
+        ),
+        defaultHeader,
+        null,
+      );
+    }
+    if (!state.ready) {
+      return scaffold(
+        LibrarySkeletonListView(topInset: topInset, bottomInset: bottomInset),
+        defaultHeader,
+        null,
+      );
+    }
+    if (current == null) {
+      return scaffold(
+        detail
+            ? Padding(
+                padding: EdgeInsets.only(top: topInset, bottom: bottomInset),
+                child: Center(child: Text(lang.tr('collection_empty'))),
+              )
+            : _groups(groups, topInset, bottomInset),
+        defaultHeader,
+        null,
+      );
+    }
+    return _Members(
+      key: ValueKey(current.id),
+      group: current,
+      topInset: topInset,
+      bottomInset: bottomInset,
+      layout: (body, info) =>
+          scaffold(body, info.selectionHeader ?? info.header, info.exitOverlay),
+    );
+  }
+}
+
+Widget _selectionHeader(
+  BuildContext context,
+  AppLanguageProvider lang,
+  String key,
+  int count,
+  int total,
+  VoidCallback exit,
+  VoidCallback selectAll,
+  List<ItemCommand> actions,
+) {
+  return LibrarySelectionHeader(
+    keyPrefix: key,
+    i18n: lang,
+    selectedCount: count,
+    onExit: exit,
+    allSelected: count == total,
+    onSelectAll: selectAll,
+    leading: ItemActionBar(actions: actions, prefix: '${key}_'),
+  );
+}
+
+List<ItemCommand> _memberActions(
+  BuildContext context,
+  WidgetRef ref,
+  WorkGroup group,
+  List<CollectionWork> works, {
+  required VoidCallback select,
+  required VoidCallback bind,
+  required VoidCallback lookup,
+  required VoidCallback remove,
+  VoidCallback? exit,
+}) {
+  if (works.isEmpty || works.any((w) => w.remoteOffline)) return const [];
+  final first = works.first;
+  final selecting = exit != null;
+  Future<void> chooseGroups() async {
+    final changed = await chooseWorkGroups(context, ref, works);
+    if (context.mounted && changed) exit?.call();
+  }
+
+  return resolveItemActions(
+    ref.read(appLanguageProviderInstanceProvider),
+    {
+      if (works.every((work) => work.available)) ...{
+        ItemAction.play: () =>
+            playCollection(context, ref, works, name: group.name),
+        if (works.length == 1)
+          ItemAction.playlist: () =>
+              addCollectionWorkToPlaylist(context, ref, first),
+        ItemAction.queue: () => addWorksToQueue(
+          context,
+          ref,
+          works,
+          queueName: group.name,
+          onAdded: exit,
+        ),
+      },
+      if (!first.available && first.isLocal) ...{
+        ItemAction.link: bind,
+        if (first.code.startsWith('RJ')) ItemAction.lookup: lookup,
+      },
+      ItemAction.collected: chooseGroups,
+      ItemAction.select: select,
+      ItemAction.removeMember: remove,
+    },
+    count: works.length,
+    selecting: selecting,
+  );
+}
+
+class _GroupArt extends StatelessWidget {
+  const _GroupArt(this.covers, this.width);
+  final List<CollectionWork> covers;
+  final double width;
+  @override
+  Widget build(BuildContext context) {
+    final height = width / kStandardCoverAspectRatio;
+    final cs = Theme.of(context).colorScheme;
+    final tokens = AppDesignTokens.of(context);
+    return SizedBox(
+      width: width,
+      height: height,
+      child: CoverArtworkFrame(
+        showShadow: false,
+        showBorder: true,
+        borderColor: appOverlayBorderColor(cs, tokens),
+        borderRadius: BorderRadius.circular(LibraryLikeCardMetrics.coverRadius),
+        child: covers.isEmpty
+            ? Icon(Icons.folder_special_rounded, color: cs.primary)
+            : covers.length == 1
+            ? collectionCover(covers.first, width)
+            : Wrap(
+                children: [
+                  for (final work in covers) collectionCover(work, width / 2),
+                ],
+              ),
+      ),
+    );
+  }
+}
+
+const _defaultGroupSort = SortSelection<String>(
+  criterion: 'collection_recent',
+  ascending: false,
+  groupByLibrary: false,
+);
+
+const _defaultMemberSort = SortSelection<String>(
+  criterion: 'collection_added',
+  ascending: false,
+  groupByLibrary: false,
+);
+
+Future<SortSelection<String>?> _selectSort(
+  BuildContext context,
+  AppLanguageProvider lang,
+  SortSelection<String> current,
+  bool groups,
+) => showSortOptionsBottomSheet(
+  context: context,
+  options: [
+    for (final key in [
+      groups ? 'collection_recent' : 'collection_added',
+      'collection_by_name',
+    ])
+      SortOption(value: key, label: lang.tr(key)),
+  ],
+  selectedCriterion: current.criterion,
+  ascending: current.ascending,
+  groupByLibrary: false,
+  title: lang.tr('collection_sort'),
+  descriptionLabel: lang.tr('sort_by'),
+  ascendingLabel: lang.tr('sort_ascending'),
+  descendingLabel: lang.tr('sort_descending'),
+  groupByLibraryLabel: '',
+  cancelLabel: lang.tr('cancel'),
+  confirmLabel: lang.tr('confirm'),
+);

@@ -4,6 +4,9 @@ import 'package:doujin_audio/features/settings/presentation/settings_tab.dart';
 import 'package:doujin_audio/app/state/subtitle_settings_provider.dart';
 import 'package:doujin_audio/core/media/subtitle_parser.dart';
 import 'package:doujin_audio/features/player/application/playback_subtitle_service.dart';
+import 'package:doujin_audio/features/asmr/application/asmr_playback_coordinator.dart';
+import 'package:doujin_audio/features/work_collection/presentation/collection_providers.dart';
+import 'support/test_collection_store.dart';
 import 'package:doujin_audio/features/asmr/presentation/asmr_providers.dart';
 import 'package:doujin_audio/features/settings/presentation/settings_providers.dart';
 import 'support/asmr_controller_test_fixture.dart';
@@ -4078,6 +4081,8 @@ void main() {
       services: createTestAsmrServices(),
     );
     final harness = AppRuntimeWidgetTestFixture();
+    final collections = TestCollectionStore();
+    addTearDown(collections.dispose);
     addTearDown(controller.dispose);
     addTearDown(harness.dispose);
 
@@ -4086,6 +4091,10 @@ void main() {
         const AsmrTab(),
         overrides: [
           asmrLibraryControllerProvider.overrideWithValue(controller),
+          asmrPlaybackCoordinatorProvider.overrideWithValue(
+            AsmrPlaybackCoordinator(source: controller, launcher: harness.playback),
+          ),
+          collectionStoreProvider.overrideWithValue(collections),
         ],
       ),
     );
@@ -4125,6 +4134,10 @@ void main() {
       findsOneWidget,
     );
 
+    expect(
+      find.byTooltip(harness.languageProvider.tr('collection_choose')),
+      findsOneWidget,
+    );
     await tester.tap(
       find.byKey(const ValueKey<String>('asmr_search_exit_selection_button')),
     );
@@ -5259,16 +5272,13 @@ void main() {
       swipeCard.closedColor,
       Theme.of(tester.element(workTitle)).colorScheme.surface,
     );
-    expect(
-      swipeCard.secondaryActionLabel,
-      harness.languageProvider.tr('download'),
-    );
-    expect(swipeCard.secondaryActionIcon, Icons.download_rounded);
+    expect(swipeCard.buildMenu!().map((item) => item.label),
+        isNot(contains(harness.languageProvider.tr('download'))));
     expect(
       swipeCard.actionLabel,
-      harness.languageProvider.tr('asmr_favorite_action'),
+      harness.languageProvider.tr('collection_choose'),
     );
-    expect(swipeCard.primaryActionIcon, Icons.favorite_border_rounded);
+    expect(swipeCard.primaryActionIcon, Icons.star_border_rounded);
     final collectedCategory = find.byKey(
       const ValueKey(AsmrCategoryType.collected),
     );

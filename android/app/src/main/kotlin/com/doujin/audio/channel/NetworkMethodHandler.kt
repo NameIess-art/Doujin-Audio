@@ -1,5 +1,8 @@
 package com.doujin.audio.channel
 
+import android.content.Intent
+import androidx.core.content.ContextCompat
+import com.doujin.audio.common.network.LanSharingService
 import android.content.Context
 import com.doujin.audio.common.network.NetworkRoute
 import com.doujin.audio.common.network.NetworkRouteRuntime
@@ -14,6 +17,15 @@ internal class NetworkMethodHandler(private val context: Context) : MethodChanne
             val args = call.argumentReader()
             when (call.method) {
                 NetworkMethods.RESOLVE_SYSTEM_PROXY -> reply.success(NetworkRouteRuntime.systemProxy(args.requiredString("url")))
+                NetworkMethods.SET_LAN_SHARING -> {
+                    val intent = Intent(context, LanSharingService::class.java)
+                    if (args.requiredBoolean("enabled")) {
+                        ContextCompat.startForegroundService(context, intent)
+                    } else {
+                        context.stopService(intent)
+                    }
+                    reply.success(null)
+                }
                 NetworkMethods.APPLY_NETWORK_ROUTE -> {
                     val mode = args.requiredString("proxyMode")
                     val host = args.requiredString("proxyHost", allowBlank = true)

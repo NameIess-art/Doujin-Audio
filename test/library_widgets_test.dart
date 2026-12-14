@@ -1,3 +1,5 @@
+import 'package:doujin_audio/features/work_collection/presentation/collection_providers.dart';
+import 'support/test_collection_store.dart';
 import 'package:doujin_audio/core/widgets/app_feedback.dart';
 import 'dart:async';
 import 'dart:convert';
@@ -3270,6 +3272,8 @@ void main() {
     final fixture = AppRuntimeWidgetTestFixture();
     addTearDown(fixture.dispose);
     const folderPath = '/library/search-selection';
+    final collections = TestCollectionStore();
+    addTearDown(collections.dispose);
     fixture.runtimeGraph.library.addWatchedFolder(folderPath, notify: false);
     fixture.runtimeGraph.library.addTracks(
       <MusicTrack>[
@@ -3285,7 +3289,12 @@ void main() {
     );
     fixture.libraryService.syncSlice(isInitialized: true, detailRevision: 0);
 
-    await tester.pumpWidget(fixture.build(const LibraryTab()));
+    await tester.pumpWidget(
+      fixture.build(
+        const LibraryTab(),
+        overrides: [collectionStoreProvider.overrideWithValue(collections)],
+      ),
+    );
     await tester.pump();
     await pumpUntilLibraryTreeReady(tester, fixture.runtimeGraph.library);
     await tester.tap(
@@ -3356,29 +3365,21 @@ void main() {
     );
     expect(batchAddButton, findsOneWidget);
     expect(tester.widget<IconButton>(batchAddButton).iconSize, 20);
-    final batchRemoveIcon = find.descendant(
-      of: find.byKey(const ValueKey('library_search_batch_remove_button')),
-      matching: find.byIcon(Icons.delete_outline_rounded),
+    Finder headerAction(String label) => find.descendant(
+      of: batchHeader,
+      matching: find.byTooltip(fixture.languageProvider.tr(label)),
     );
-    final batchRemoveContext = tester.element(batchRemoveIcon);
-    expect(
-      IconTheme.of(batchRemoveContext).color,
-      Theme.of(batchRemoveContext).colorScheme.error,
-    );
-    await tester.ensureVisible(batchRemoveIcon);
-    await tester.pumpAndSettle();
-    expect(batchRemoveIcon.hitTestable(), findsOneWidget);
-    final batchPinButton = find.byKey(
-      const ValueKey<String>('library_search_batch_pin_button'),
-    );
-    expect(batchPinButton, findsOneWidget);
-    expect(tester.widget<IconButton>(batchPinButton).iconSize, 20);
-    expect(
-      tester.widget<IconButton>(batchPinButton).tooltip,
-      fixture.languageProvider.tr('pin_to_top'),
-    );
-
-    await tester.tap(batchPinButton);
+    expect(headerAction('more_actions'), findsNothing);
+    expect(headerAction('remove').hitTestable(), findsOneWidget);
+    expect(headerAction('work_review_action'), findsNothing);
+    tester.view.physicalSize = const Size(640, 700);
+    await pumpAndSettleWithAsync(tester);
+    Future<void> choosePin(String label) async {
+      final action = headerAction(label);
+      expect(action.hitTestable(), findsOneWidget);
+      await tester.tap(action);
+    }
+    await choosePin('pin_to_top');
     await pumpAndSettleWithAsync(tester);
     expect(
       find.byKey(
@@ -3401,16 +3402,7 @@ void main() {
       ),
       findsOneWidget,
     );
-    final batchUnpinButton = find.byKey(
-      const ValueKey<String>('library_search_batch_pin_button'),
-    );
-    expect(batchUnpinButton, findsOneWidget);
-    expect(
-      tester.widget<IconButton>(batchUnpinButton).tooltip,
-      fixture.languageProvider.tr('unpin_from_top'),
-    );
-
-    await tester.tap(batchUnpinButton);
+    await choosePin('unpin_from_top');
     await pumpAndSettleWithAsync(tester);
     expect(
       find.byKey(
@@ -5883,12 +5875,8 @@ void main() {
       expect(swipeCardFinder, findsOneWidget);
 
       final swipeCard = tester.widget<SwipeRevealCard>(swipeCardFinder);
-      expect(swipeCard.onLeadingAction, isNotNull);
-      expect(
-        swipeCard.leadingActionLabel,
-        fixture.languageProvider.tr('pin_to_top'),
-      );
-      expect(swipeCard.leadingActionIcon, Icons.push_pin_rounded);
+      final pin = swipeCard.buildMenu!().singleWhere((action) => action.label == fixture.languageProvider.tr('pin_to_top'));
+      expect(pin.icon, Icons.push_pin_rounded);
 
       final initialRect = tester.getRect(rootFolderFinder);
       for (final dx in [-180.0, 180.0]) {
@@ -5981,11 +5969,8 @@ void main() {
       expect(pinPosition.left, isNull);
 
       final updatedSwipeCard = tester.widget<SwipeRevealCard>(swipeCardFinder);
-      expect(
-        updatedSwipeCard.leadingActionLabel,
-        fixture.languageProvider.tr('unpin_from_top'),
-      );
-      expect(updatedSwipeCard.leadingActionIconWidget, isA<PushPinOffIcon>());
+      final unpin = updatedSwipeCard.buildMenu!().singleWhere((action) => action.label == fixture.languageProvider.tr('unpin_from_top'));
+      expect(unpin.iconWidget, isA<PushPinOffIcon>());
 
       await finishLibraryTest(tester, fixture);
     },
@@ -6209,12 +6194,7 @@ void main() {
       expect(swipeCardFinder, findsOneWidget);
 
       final swipeCard = tester.widget<SwipeRevealCard>(swipeCardFinder);
-      expect(swipeCard.onSecondaryAction, isNotNull);
-      expect(
-        swipeCard.secondaryActionLabel,
-        fixture.languageProvider.tr('download'),
-      );
-
+      expect(swipeCard.buildMenu, isNotNull);
       await tester.tap(
         swipeCardFinder,
         buttons: kSecondaryMouseButton,
@@ -6505,7 +6485,11 @@ void main() {
           isInitialized: true,
           detailRevision: 0,
         );
-        await tester.pumpWidget(fixture.build(const LibraryTab()));
+        final collections = TestCollectionStore();
+        addTearDown(collections.dispose);
+        await tester.pumpWidget(fixture.build(const LibraryTab(), overrides: [
+          collectionStoreProvider.overrideWithValue(collections),
+        ]));
         await tester.pump();
         await pumpUntilLibraryTreeReady(tester, fixture.runtimeGraph.library);
         await pumpUntilNotFound(tester, find.byType(LibraryLikeSkeletonCard));
@@ -6518,6 +6502,25 @@ void main() {
           kind: PointerDeviceKind.mouse,
         );
         await tester.pumpAndSettle();
+        expect(find.text(fixture.languageProvider.tr('append_playback_queue')), findsOneWidget);
+        final labels = [
+          'play',
+          'collection_add_playlist',
+          'append_playback_queue',
+          'collection_choose',
+          'pin_to_top',
+          'work_review_action',
+          'open_containing_folder',
+          'audio_detail_edit_info',
+          'batch_metadata',
+          'select_multiple',
+        ];
+        final positions = [
+          for (final key in labels)
+            tester.getTopLeft(find.text(fixture.languageProvider.tr(key))).dy,
+        ];
+        expect(positions, orderedEquals([...positions]..sort()));
+        expect(positions.toSet(), hasLength(labels.length));
         await tester.tap(
           find.text(fixture.languageProvider.tr('select_multiple')),
         );
@@ -6528,6 +6531,15 @@ void main() {
           find.byKey(const ValueKey('library_batch_selection_header')),
           findsOneWidget,
         );
+        expect(
+          find.byKey(const ValueKey('library_batch_collect_button')),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(const ValueKey('library_batch_queue_button')),
+          findsOneWidget,
+        );
+        expect(find.byIcon(Icons.edit_rounded), findsNothing);
         expect(
           find.bySemanticsLabel(
             fixture.languageProvider.tr('selected_count', {'count': '1'}),

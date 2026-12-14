@@ -240,8 +240,13 @@ final class PlaybackCommandCoordinator
     trackPath: trackPath,
   );
 
-  Future<String?> _resolveNotificationCoverPathForTrack(MusicTrack? track) =>
-      _libraryFacade.playbackCoverPathFutureForTrack(track);
+  Future<String?> _resolveNotificationCoverPathForTrack(
+    MusicTrack? track, {
+    String? trackPath,
+  }) => _libraryFacade.playbackCoverPathFutureForTrack(
+    track,
+    trackPath: trackPath,
+  );
 
   void syncNativePlaybackArtwork() {
     if (defaultTargetPlatform != TargetPlatform.android) return;
@@ -253,11 +258,7 @@ final class PlaybackCommandCoordinator
         track,
         trackPath: session.currentTrackPath,
       );
-      final artUri = coverPath != null
-          ? Uri.file(coverPath)
-          : (track?.remoteCoverUrl == null
-                ? null
-                : Uri.tryParse(track!.remoteCoverUrl!));
+      final artUri = _nativeArtworkUri(coverPath, track?.remoteCoverUrl);
       final next = (path: loadedPath, artUri: artUri?.toString());
       if (_lastSyncedNativeArtwork[session.id] == next) continue;
       _lastSyncedNativeArtwork[session.id] = next;

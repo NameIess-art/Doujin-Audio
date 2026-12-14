@@ -768,11 +768,8 @@ class _MainScreenState extends ConsumerState<MainScreen>
     );
   }
 
-  (bool isTiny, bool isLarge, bool isNarrowSplit) _windowsBreakpoints(
-    Size size,
-  ) => (
+  (bool isTiny, bool isNarrowSplit) _windowsBreakpoints(Size size) => (
     size.width < 300 || size.height < 300,
-    size.width >= _desktopBreakpoint,
     size.width < 1120,
   );
 
@@ -1281,34 +1278,46 @@ class _MainScreenState extends ConsumerState<MainScreen>
                                           width: contentWidth,
                                           height: constraints.maxHeight,
                                           child: Builder(
-                                            builder: (context) => MediaQuery(
-                                              data: MediaQuery.of(context)
-                                                  .copyWith(
-                                                    size: Size(
-                                                      contentWidth,
-                                                      constraints.maxHeight,
-                                                    ),
+                                            builder: (context) {
+                                              final mediaQuery = MediaQuery.of(
+                                                context,
+                                              );
+                                              return MediaQuery(
+                                                data: mediaQuery.copyWith(
+                                                  size: Size(
+                                                    contentWidth,
+                                                    constraints.maxHeight,
                                                   ),
-                                              child: ColoredBox(
-                                                color: isLandscape
-                                                    ? landscapeNavigationBackground(
-                                                        Theme.of(
-                                                          context,
-                                                        ).colorScheme,
-                                                      )
-                                                    : Colors.transparent,
-                                                child: ClipRRect(
-                                                  key: const ValueKey(
-                                                    'main_content_clip',
-                                                  ),
-                                                  borderRadius: contentRadius,
-                                                  clipBehavior: isLandscape
-                                                      ? Clip.antiAlias
-                                                      : Clip.none,
-                                                  child: navigatorContent,
+                                                  padding: splitContent
+                                                      ? mediaQuery.padding
+                                                            .copyWith(right: 0)
+                                                      : mediaQuery.padding,
+                                                  viewPadding: splitContent
+                                                      ? mediaQuery.viewPadding
+                                                            .copyWith(right: 0)
+                                                      : mediaQuery.viewPadding,
                                                 ),
-                                              ),
-                                            ),
+                                                child: ColoredBox(
+                                                  color: isLandscape
+                                                      ? landscapeNavigationBackground(
+                                                          Theme.of(
+                                                            context,
+                                                          ).colorScheme,
+                                                        )
+                                                      : Colors.transparent,
+                                                  child: ClipRRect(
+                                                    key: const ValueKey(
+                                                      'main_content_clip',
+                                                    ),
+                                                    borderRadius: contentRadius,
+                                                    clipBehavior: isLandscape
+                                                        ? Clip.antiAlias
+                                                        : Clip.none,
+                                                    child: navigatorContent,
+                                                  ),
+                                                ),
+                                              );
+                                            },
                                           ),
                                         );
                                       },

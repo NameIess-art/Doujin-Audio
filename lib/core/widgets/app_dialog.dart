@@ -370,6 +370,7 @@ Future<T?> showAppOverlayPanel<T>({
           builder: (dialogContext) {
             final mediaSize = MediaQuery.sizeOf(dialogContext);
             final isDesktop =
+                Theme.of(dialogContext).platform == TargetPlatform.windows ||
                 mediaSize.width >= 760 ||
                 MediaQuery.orientationOf(dialogContext) ==
                     Orientation.landscape;
@@ -497,11 +498,13 @@ Future<T?> showAppDialog<T>({
   required BuildContext context,
   required WidgetBuilder builder,
   bool barrierDismissible = true,
+  bool useRootNavigator = true,
   double maxWidth = 420,
   EdgeInsets outerPadding = const EdgeInsets.all(AppSpacing.xl),
   bool captureLocalThemes = true,
 }) {
-  final navigatorContext = Navigator.of(context, rootNavigator: true).context;
+  final navigator = Navigator.of(context, rootNavigator: useRootNavigator);
+  final navigatorContext = navigator.context;
   final capturedThemes = InheritedTheme.capture(
     from: captureLocalThemes ? context : navigatorContext,
     to: navigatorContext,
@@ -580,7 +583,7 @@ Future<T?> showAppDialog<T>({
     },
     transitionBuilder: (context, animation, secondaryAnimation, child) => child,
   );
-  return Navigator.of(context, rootNavigator: true).push<T>(route);
+  return navigator.push<T>(route);
 }
 
 class AppDialog extends StatelessWidget {

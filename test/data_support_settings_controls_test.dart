@@ -33,6 +33,7 @@ void main() {
   const cardKeys = <ValueKey<String>>[
     ValueKey('data-support-export-backup'),
     ValueKey('data-support-restore-backup'),
+    ValueKey('data-support-lan-sync'),
     ValueKey('data-support-webdav-sync'),
     ValueKey('data-support-export-diagnostics'),
     ValueKey('data-support-privacy-summary'),
@@ -840,6 +841,79 @@ void main() {
           themeProvider.dispose();
         }
       }
+    },
+  );
+
+  testWidgets(
+    'StorageUsageCard matches available bar/legend colors and uses a 2x2 legend grid on wide screens',
+    (tester) async {
+      final languageProvider = AppLanguageProvider();
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            appLanguageProviderInstanceProvider.overrideWithValue(
+              languageProvider,
+            ),
+            dataSupportStorageUsageServiceProvider.overrideWithValue(
+              storageService(),
+            ),
+          ],
+          child: const MaterialApp(
+            home: Scaffold(
+              body: SizedBox(width: 600, child: StorageUsageCard()),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final availableSegmentColor = tester
+          .widget<ColoredBox>(
+            find.descendant(
+              of: find.byKey(
+                const ValueKey('data-support-storage-segment-available'),
+              ),
+              matching: find.byType(ColoredBox),
+            ),
+          )
+          .color;
+      final availableLabel = find.text(
+        languageProvider.tr('storage_usage_available'),
+      );
+      final availableRow = find.ancestor(
+        of: availableLabel,
+        matching: find.byType(Row),
+      ).first;
+      final availableDotColor =
+          (tester
+                      .widget<DecoratedBox>(
+                        find.descendant(
+                          of: availableRow,
+                          matching: find.byType(DecoratedBox),
+                        ),
+                      )
+                      .decoration
+                  as BoxDecoration)
+              .color;
+      expect(availableSegmentColor, availableDotColor);
+
+      // 2x2 legend grid on width >= 480: row 1 has audio_library & app_cache,
+      // row 2 has other & available.
+      final audioPos = tester.getTopLeft(
+        find.text(languageProvider.tr('storage_usage_audio_library')),
+      );
+      final cachePos = tester.getTopLeft(
+        find.text(languageProvider.tr('storage_usage_app_cache')),
+      );
+      final otherPos = tester.getTopLeft(
+        find.text(languageProvider.tr('storage_usage_other')),
+      );
+      final availPos = tester.getTopLeft(availableLabel);
+      expect(audioPos.dy, closeTo(cachePos.dy, 0.5));
+      expect(cachePos.dx, greaterThan(audioPos.dx));
+      expect(otherPos.dy, greaterThan(audioPos.dy));
+      expect(otherPos.dy, closeTo(availPos.dy, 0.5));
+      expect(availPos.dx, greaterThan(otherPos.dx));
     },
   );
 }

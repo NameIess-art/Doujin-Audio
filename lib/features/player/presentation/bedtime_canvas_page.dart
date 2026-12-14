@@ -370,6 +370,7 @@ class _BedtimeCanvasPageState extends ConsumerState<BedtimeCanvasPage>
   Widget build(BuildContext context) {
     ref.watch(appLanguageStateProvider);
     final i18n = ref.read(appLanguageProviderInstanceProvider);
+    final safePadding = MediaQuery.paddingOf(context);
     return PopScope<void>(
       canPop: false,
       onPopInvokedWithResult: (didPop, _) {
@@ -397,30 +398,52 @@ class _BedtimeCanvasPageState extends ConsumerState<BedtimeCanvasPage>
             child: GestureDetector(
               behavior: HitTestBehavior.opaque,
               onDoubleTap: _handleDoubleTap,
-              child: Stack(
-                fit: StackFit.expand,
-                children: [
-                  // Main content with gentle breathing animation
-                  FadeTransition(
-                    opacity: _breathingAnimation,
-                    child: Center(
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          const _BedtimeClock(),
-                          const SizedBox(height: 12),
-                          _BedtimeTimerStatus(showCountdown: !_isIdleDimmed),
-                        ],
+              child: LayoutBuilder(
+                builder: (context, constraints) {
+                  final availableHeight = math.max(
+                    0.0,
+                    constraints.maxHeight - safePadding.vertical,
+                  );
+                  final compactHeight = availableHeight < 420;
+                  final clockFontSize = compactHeight
+                      ? (availableHeight * 0.14).clamp(36.0, 68.0)
+                      : 68.0;
+                  final bottomHintMargin =
+                      (compactHeight ? 16.0 : 32.0) + safePadding.bottom;
+                  return Stack(
+                    fit: StackFit.expand,
+                    children: [
+                      // Main content with gentle breathing animation
+                      FadeTransition(
+                        opacity: _breathingAnimation,
+                        child: Padding(
+                          padding: EdgeInsets.fromLTRB(
+                            20 + safePadding.left,
+                            16 + safePadding.top,
+                            20 + safePadding.right,
+                            bottomHintMargin + 40,
+                          ),
+                          child: Center(
+                            child: Column(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                _BedtimeClock(fontSize: clockFontSize),
+                                SizedBox(height: compactHeight ? 8 : 12),
+                                _BedtimeTimerStatus(
+                                  showCountdown: !_isIdleDimmed,
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
                       ),
-                    ),
-                  ),
 
-                  // Bottom subtle hint (dims along with idle timer)
-                  Positioned(
-                    bottom: 32,
-                    left: 20,
-                    right: 20,
-                    child: AnimatedOpacity(
+                      // Bottom subtle hint (dims along with idle timer)
+                      Positioned(
+                        bottom: bottomHintMargin,
+                        left: 20 + safePadding.left,
+                        right: 20 + safePadding.right,
+                        child: AnimatedOpacity(
                       key: const ValueKey<String>('bedtime_bottom_hint_fade'),
                       opacity: _showBackBlockedHint
                           ? 1.0
@@ -575,6 +598,8 @@ class _BedtimeCanvasPageState extends ConsumerState<BedtimeCanvasPage>
                     },
                   ),
                 ],
+              );
+                },
               ),
             ),
           ),
@@ -585,7 +610,9 @@ class _BedtimeCanvasPageState extends ConsumerState<BedtimeCanvasPage>
 }
 
 class _BedtimeClock extends StatefulWidget {
-  const _BedtimeClock();
+  const _BedtimeClock({this.fontSize = 68});
+
+  final double fontSize;
 
   @override
   State<_BedtimeClock> createState() => _BedtimeClockState();
@@ -645,12 +672,12 @@ class _BedtimeClockState extends State<_BedtimeClock>
     final now = DateTime.now();
     return Text(
       formatClockTime(now.hour, now.minute),
-      style: const TextStyle(
+      style: TextStyle(
         color: _bedtimeWarmForeground,
-        fontSize: 68,
+        fontSize: widget.fontSize,
         fontWeight: FontWeight.w200,
         letterSpacing: 2,
-        fontFeatures: [FontFeature.tabularFigures()],
+        fontFeatures: const [FontFeature.tabularFigures()],
       ),
     );
   }

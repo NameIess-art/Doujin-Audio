@@ -11,6 +11,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../app/localization/app_language_provider.dart';
 import '../../../app/state/app_runtime_providers.dart';
 import '../../../app/theme/app_design_tokens.dart';
+import '../../../app/theme/app_styles.dart';
 import '../../../core/media/path_matcher.dart';
 import '../../../core/ui/ui_interaction_coordinator.dart';
 import '../../../core/ui/visual_settings_providers.dart';
@@ -515,6 +516,7 @@ class _FolderCoverSelectorState extends ConsumerState<FolderCoverSelector>
       listen: false,
     ).read(appLanguageProviderInstanceProvider);
     final cs = Theme.of(context).colorScheme;
+    final tokens = AppDesignTokens.of(context);
     final labelStyle = Theme.of(
       context,
     ).textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w700);
@@ -522,6 +524,7 @@ class _FolderCoverSelectorState extends ConsumerState<FolderCoverSelector>
     if (_loading) {
       return Column(
         key: const ValueKey('audio_detail_cover_loading'),
+        mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           if (widget.showLabel) ...[
@@ -534,8 +537,8 @@ class _FolderCoverSelectorState extends ConsumerState<FolderCoverSelector>
             clipBehavior: Clip.antiAlias,
             color: cs.surfaceContainer,
             shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(16),
-              side: BorderSide(color: cs.outlineVariant),
+              borderRadius: BorderRadius.circular(tokens.radiusSection),
+              side: BorderSide(color: appOverlayBorderColor(cs, tokens)),
             ),
             child: const AspectRatio(
               aspectRatio: kStandardCoverAspectRatio,
@@ -554,6 +557,7 @@ class _FolderCoverSelectorState extends ConsumerState<FolderCoverSelector>
 
     final content = Column(
       key: const ValueKey('audio_detail_cover_loaded'),
+      mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         if (widget.showLabel) ...[
@@ -562,7 +566,7 @@ class _FolderCoverSelectorState extends ConsumerState<FolderCoverSelector>
         ],
         CoverArtworkFrame(
           key: const ValueKey('audio_detail_cover_content'),
-          borderRadius: BorderRadius.circular(16),
+          borderRadius: BorderRadius.circular(tokens.radiusSection),
           child: AspectRatio(
               aspectRatio: kStandardCoverAspectRatio,
               child: Stack(

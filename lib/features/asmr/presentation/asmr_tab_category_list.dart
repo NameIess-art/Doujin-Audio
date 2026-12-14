@@ -778,6 +778,11 @@ class _AsmrCategoryListState extends ConsumerState<_AsmrCategoryList>
     final i18n = ref.read(appLanguageProviderInstanceProvider);
     final theme = Theme.of(context);
     final primaryColor = Theme.of(context).colorScheme.primary;
+    final mediaPadding = MediaQuery.paddingOf(context);
+    final leftPadding =
+        LibraryLikeCardMetrics.listHorizontalPadding + mediaPadding.left;
+    final rightPadding =
+        LibraryLikeCardMetrics.listHorizontalPadding + mediaPadding.right;
     double? listWidth;
     Widget? workList;
     final scrollable = NotificationListener<ScrollNotification>(
@@ -816,12 +821,18 @@ class _AsmrCategoryListState extends ConsumerState<_AsmrCategoryList>
             onRefresh: _handleRefresh,
             child: PlaceholderContentTransition(
               showPlaceholder: showPlaceholder,
-              placeholder: LibrarySkeletonListView(
-                key: const ValueKey('loading'),
-                topInset: widget.topInset,
-                bottomInset:
-                    widget.bottomInset + (widget.searchSession ? 0 : 16),
-                displayMode: displayMode,
+              placeholder: Padding(
+                padding: EdgeInsets.only(
+                  left: mediaPadding.left,
+                  right: mediaPadding.right,
+                ),
+                child: LibrarySkeletonListView(
+                  key: const ValueKey('loading'),
+                  topInset: widget.topInset,
+                  bottomInset:
+                      widget.bottomInset + (widget.searchSession ? 0 : 16),
+                  displayMode: displayMode,
+                ),
               ),
               content: LayoutBuilder(
                 builder: (context, constraints) {
@@ -832,20 +843,18 @@ class _AsmrCategoryListState extends ConsumerState<_AsmrCategoryList>
                     return workList!;
                   }
                   listWidth = constraints.maxWidth;
+                  final innerWidth = math.max(
+                    0.0,
+                    constraints.maxWidth - leftPadding - rightPadding,
+                  );
                   final columnCount = isGridMode
-                      ? responsiveLibraryGridColumnCount(
-                          math.max(
-                            0.0,
-                            constraints.maxWidth -
-                                LibraryLikeCardMetrics.listHorizontalPadding *
-                                    2,
-                          ),
-                        )
-                      : responsiveLibraryCardColumnCount(constraints.maxWidth);
+                      ? responsiveLibraryGridColumnCount(innerWidth)
+                      : responsiveLibraryCardColumnCount(innerWidth);
                   final gridCardWidth = isGridMode
                       ? responsiveLibraryGridCardWidth(
                           constraints.maxWidth,
                           columnCount: columnCount,
+                          horizontalPadding: leftPadding + rightPadding,
                         )
                       : 0.0;
                   final prefetchCoverLogicalWidth = isGridMode
@@ -948,7 +957,7 @@ class _AsmrCategoryListState extends ConsumerState<_AsmrCategoryList>
                               state.lastError == null
                           ? Padding(
                               key: const ValueKey('asmr_filtered_load_more'),
-                              padding: const EdgeInsets.only(top: 24),
+                              padding: const EdgeInsets.symmetric(vertical: 16),
                               child: Column(
                                 mainAxisSize: MainAxisSize.min,
                                 children: [
@@ -988,8 +997,9 @@ class _AsmrCategoryListState extends ConsumerState<_AsmrCategoryList>
                           : visibleWorks.isEmpty
                           ? Padding(
                               key: ValueKey(('asmr_empty', state.lastError)),
-                              padding: const EdgeInsets.only(top: 80),
+                              padding: const EdgeInsets.symmetric(vertical: 16),
                               child: Column(
+                                mainAxisSize: MainAxisSize.min,
                                 children: [
                                   AppEmptyState(
                                     icon: Icons.search_off_rounded,
@@ -1107,92 +1117,113 @@ class _AsmrCategoryListState extends ConsumerState<_AsmrCategoryList>
                   );
                   final showFavoritesFilterBar =
                       isFavorites && controller != null && !widget.searchSession;
-                  return workList = CustomScrollView(
-                    key: PageStorageKey(widget.category),
-                    controller: widget.scrollController,
-                    cacheExtent: widget.searchSession ? 120 : 320,
-                    physics: AlwaysScrollableScrollPhysics(
-                      parent: GlassRefreshIndicatorScrollPhysics(
-                        isIndicatorVisible: () =>
-                            _refreshIndicatorKey
-                                .currentState
-                                ?.isIndicatorVisible ??
-                            false,
-                      ),
-                    ),
-                    semanticChildCount: rowCount + 1,
-                    slivers: [
-                      if (showFavoritesFilterBar)
-                        SliverPadding(
-                          padding: EdgeInsets.fromLTRB(
-                            LibraryLikeCardMetrics.listHorizontalPadding,
-                            widget.topInset,
-                            LibraryLikeCardMetrics.listHorizontalPadding,
-                            6,
+                  final listTagLineMaxWidth = isGridMode
+                      ? null
+                      : LibraryLikeCardMetrics.listTagLineMaxWidth(
+                          math.max(
+                            0.0,
+                            constraints.maxWidth -
+                                mediaPadding.left -
+                                mediaPadding.right,
                           ),
-                          sliver: SliverToBoxAdapter(
-                            child: _AsmrFavoritesStatusFilterBar(
-                              selected: activeFavoritesFilter,
-                              i18n: i18n,
-                              onSelected: controller.setFavoritesStatusFilter,
+                          columnCount: columnCount,
+                        );
+                  return workList = WorkCardThemeScope.provide(
+                    context,
+                    listTagLineMaxWidth: listTagLineMaxWidth,
+                    child: CustomScrollView(
+                      key: PageStorageKey(widget.category),
+                      controller: widget.scrollController,
+                      cacheExtent: widget.searchSession ? 120 : 320,
+                      physics: AlwaysScrollableScrollPhysics(
+                        parent: GlassRefreshIndicatorScrollPhysics(
+                          isIndicatorVisible: () =>
+                              _refreshIndicatorKey
+                                  .currentState
+                                  ?.isIndicatorVisible ??
+                              false,
+                        ),
+                      ),
+                      semanticChildCount: rowCount + 1,
+                      slivers: [
+                        if (showFavoritesFilterBar)
+                          SliverPadding(
+                            padding: EdgeInsets.fromLTRB(
+                              leftPadding,
+                              widget.topInset,
+                              rightPadding,
+                              6,
+                            ),
+                            sliver: SliverToBoxAdapter(
+                              child: _AsmrFavoritesStatusFilterBar(
+                                selected: activeFavoritesFilter,
+                                i18n: i18n,
+                                onSelected: controller.setFavoritesStatusFilter,
+                              ),
                             ),
                           ),
+                        SliverPadding(
+                          padding: EdgeInsets.fromLTRB(
+                            leftPadding,
+                            showFavoritesFilterBar ? 0 : widget.topInset,
+                            rightPadding,
+                            0,
+                          ),
+                          // Retiring favorites shrink below the normal row height.
+                          sliver: isGridMode
+                              ? SliverMasonryGrid(
+                                  key: _masonryGridKey,
+                                  crossAxisCount: columnCount,
+                                  layoutKey: _gridLayoutGeneration,
+                                  estimatedItemExtent:
+                                      LibraryLikeCardMetrics.estimatedGridTileExtent(
+                                        prefetchCoverLogicalWidth,
+                                      ),
+                                  delegate: rows,
+                                )
+                              : _collapsingWorks.isEmpty
+                              ? SliverFixedExtentList(
+                                  itemExtent:
+                                      LibraryLikeCardMetrics.rootTileHeight,
+                                  delegate: rows,
+                                )
+                              : ScrollToTopSliverList(delegate: rows),
                         ),
-                      SliverPadding(
-                        padding: EdgeInsets.fromLTRB(
-                          LibraryLikeCardMetrics.listHorizontalPadding,
-                          showFavoritesFilterBar ? 0 : widget.topInset,
-                          LibraryLikeCardMetrics.listHorizontalPadding,
-                          0,
-                        ),
-                        // Retiring favorites shrink below the normal row height.
-                        sliver: isGridMode
-                            ? SliverMasonryGrid(
-                                key: _masonryGridKey,
-                                crossAxisCount: columnCount,
-                                layoutKey: _gridLayoutGeneration,
-                                estimatedItemExtent:
-                                    LibraryLikeCardMetrics.estimatedGridTileExtent(
-                                      prefetchCoverLogicalWidth,
-                                    ),
-                                delegate: rows,
-                              )
-                            : _collapsingWorks.isEmpty
-                            ? SliverFixedExtentList(
-                                itemExtent:
-                                    LibraryLikeCardMetrics.rootTileHeight,
-                                delegate: rows,
-                              )
-                            : ScrollToTopSliverList(delegate: rows),
-                      ),
-                      SliverPadding(
-                        padding: EdgeInsets.fromLTRB(
-                          LibraryLikeCardMetrics.listHorizontalPadding,
-                          0,
-                          LibraryLikeCardMetrics.listHorizontalPadding,
-                          widget.bottomInset + (widget.searchSession ? 0 : 16),
-                        ),
-                        sliver: SliverLayoutBuilder(
-                          builder: (context, constraints) {
-                            if (constraints.remainingCacheExtent > 0 &&
-                                !state.needsLoadMoreRetry) {
-                              _scheduleAutomaticLoadMore(state);
-                            }
-                            return SliverToBoxAdapter(
+                        SliverPadding(
+                          padding: EdgeInsets.fromLTRB(
+                            leftPadding,
+                            0,
+                            rightPadding,
+                            widget.bottomInset +
+                                (widget.searchSession ? 0 : 16),
+                          ),
+                          sliver: SliverLayoutBuilder(
+                            builder: (context, constraints) {
+                              if (constraints.remainingCacheExtent > 0 &&
+                                  !state.needsLoadMoreRetry) {
+                                _scheduleAutomaticLoadMore(state);
+                              }
                               // The footer is measured offscreen too; keep its
                               // progress indicator idle until it can be painted.
-                              child: TickerMode(
+                              final footerChild = TickerMode(
                                 enabled: constraints.remainingPaintExtent > 0,
                                 child: IndexedSemantics(
                                   index: rowCount,
                                   child: footer,
                                 ),
-                              ),
-                            );
-                          },
+                              );
+                              if (visibleWorks.isEmpty) {
+                                return SliverFillRemaining(
+                                  hasScrollBody: false,
+                                  child: Center(child: footerChild),
+                                );
+                              }
+                              return SliverToBoxAdapter(child: footerChild);
+                            },
+                          ),
                         ),
-                      ),
-                    ],
+                      ],
+                    ),
                   );
                 },
               ),
@@ -1203,18 +1234,7 @@ class _AsmrCategoryListState extends ConsumerState<_AsmrCategoryList>
       onMetricsChanged: ref
           .read(libraryCoverUiControllerProvider)
           .viewportChanged,
-      child: Builder(
-        builder: (context) => MediaQuery(
-          data: MediaQuery.of(context).copyWith(
-            padding: EdgeInsets.only(
-              top: widget.topInset,
-              bottom: widget.bottomInset,
-              right: 4,
-            ),
-          ),
-          child: scrollable,
-        ),
-      ),
+      child: scrollable,
     );
     final page = widget.searchSession
         ? content
@@ -1414,106 +1434,100 @@ class _AsmrFavoritesStatusFilterBar extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final cs = theme.colorScheme;
+    final tokens = AppDesignTokens.of(context);
     final isDark = theme.brightness == Brightness.dark;
-    final height =
-        MediaQuery.textScalerOf(context).scale(12) *
-            (theme.textTheme.bodyMedium?.height ?? 1.4) +
-        14;
+    final radius = BorderRadius.circular(tokens.radiusCapsule);
 
     return HorizontalEdgeFadeScroll(
       key: const ValueKey<String>('asmr_favorites_status_filter_bar'),
-      builder: (scrollController) => SizedBox(
-        height: height,
-        child: SingleChildScrollView(
-          controller: scrollController,
-          scrollDirection: Axis.horizontal,
-          child: Row(
-            children: [
-              for (
-                var index = 0;
-                index < AsmrFavoritesStatusFilter.values.length;
-                index++
-              ) ...[
-                if (index > 0) const SizedBox(width: 6),
-                Builder(
-                  builder: (context) {
-                    final filter = AsmrFavoritesStatusFilter.values[index];
-                    final isActive = selected == filter;
-                    final bg = isActive
-                        ? cs.primary.withValues(alpha: isDark ? 0.24 : 0.14)
-                        : (isDark
-                              ? cs.surfaceContainerHighest.withValues(
-                                  alpha: 0.45,
-                                )
-                              : cs.surfaceContainerHigh.withValues(
-                                  alpha: 0.60,
-                                ));
-                    final fg = isActive ? cs.primary : cs.onSurfaceVariant;
-                    final border = isActive
-                        ? cs.primary.withValues(alpha: 0.55)
-                        : cs.outlineVariant.withValues(
-                            alpha: isDark ? 0.28 : 0.38,
-                          );
+      builder: (scrollController) => SingleChildScrollView(
+        controller: scrollController,
+        scrollDirection: Axis.horizontal,
+        child: Row(
+          children: [
+            for (
+              var index = 0;
+              index < AsmrFavoritesStatusFilter.values.length;
+              index++
+            ) ...[
+              if (index > 0) const SizedBox(width: 6),
+              Builder(
+                builder: (context) {
+                  final filter = AsmrFavoritesStatusFilter.values[index];
+                  final isActive = selected == filter;
+                  final bg = isActive
+                      ? appChipSelectedFill(cs)
+                      : appChipUnselectedFill(cs);
+                  final fg = isActive ? cs.primary : cs.onSurfaceVariant;
+                  final border = isActive
+                      ? cs.primary.withValues(
+                          alpha: tokens.highContrast
+                              ? 0.85
+                              : (isDark ? 0.48 : 0.36),
+                        )
+                      : cs.outlineVariant.withValues(
+                          alpha: tokens.highContrast
+                              ? tokens.standardBorderAlpha
+                              : tokens.subtleBorderAlpha,
+                        );
 
-                    return Material(
-                      color: Colors.transparent,
-                      child: AppEntryInkWell(
-                        key: ValueKey<String>(
-                          'asmr_favorites_filter_${filter.name}',
+                  return Material(
+                    color: Colors.transparent,
+                    child: AppEntryInkWell(
+                      key: ValueKey<String>(
+                        'asmr_favorites_filter_${filter.name}',
+                      ),
+                      onTap: () {
+                        unawaited(
+                          AppInteractionFeedback.trigger(
+                            AppInteractionFeedbackType.selection,
+                          ),
+                        );
+                        onSelected(filter);
+                      },
+                      borderRadius: radius,
+                      child: Ink(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 11,
+                          vertical: 5,
                         ),
-                        onTap: () {
-                          unawaited(
-                            AppInteractionFeedback.trigger(
-                              AppInteractionFeedbackType.selection,
-                            ),
-                          );
-                          onSelected(filter);
-                        },
-                        borderRadius: BorderRadius.circular(999),
-                        child: Ink(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 11,
-                            vertical: 5,
+                        decoration: BoxDecoration(
+                          color: bg,
+                          borderRadius: radius,
+                          border: Border.all(
+                            color: border,
+                            width: isActive ? 1.0 : 0.8,
                           ),
-                          decoration: BoxDecoration(
-                            color: bg,
-                            borderRadius: BorderRadius.circular(999),
-                            border: Border.all(
-                              color: border,
-                              width: isActive ? 1.0 : 0.8,
-                            ),
-                          ),
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              if (filter.listenStatus case final status?) ...[
-                                Icon(
-                                  workListenStatusIcon(status),
-                                  size: 13,
-                                  color: fg,
-                                ),
-                                const SizedBox(width: 4),
-                              ],
-                              Text(
-                                _labelFor(filter),
-                                style: theme.textTheme.bodyMedium?.copyWith(
-                                  fontSize: 12,
-                                  fontWeight: isActive
-                                      ? FontWeight.w700
-                                      : FontWeight.w500,
-                                  color: fg,
-                                ),
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            if (filter.listenStatus case final status?) ...[
+                              Icon(
+                                workListenStatusIcon(status),
+                                size: 13,
+                                color: fg,
                               ),
+                              const SizedBox(width: 4),
                             ],
-                          ),
+                            Text(
+                              _labelFor(filter),
+                              style: theme.textTheme.bodySmall?.copyWith(
+                                fontWeight: isActive
+                                    ? FontWeight.w700
+                                    : FontWeight.w500,
+                                color: fg,
+                              ),
+                            ),
+                          ],
                         ),
                       ),
-                    );
-                  },
-                ),
-              ],
+                    ),
+                  );
+                },
+              ),
             ],
-          ),
+          ],
         ),
       ),
     );

@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../theme/app_design_tokens.dart';
 import '../theme/app_styles.dart';
 
 class AppSettingsGroupCard extends StatelessWidget {
@@ -30,7 +31,22 @@ class AppSettingsCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    const shape = RoundedRectangleBorder(borderRadius: AppRadius.borderSmall);
+    final theme = Theme.of(context);
+    final tokens = AppDesignTokens.of(context);
+    final needsBorder =
+        tokens.highContrast ||
+        tokens.pureBlack ||
+        MediaQuery.highContrastOf(context);
+    final shape = needsBorder
+        ? RoundedRectangleBorder(
+            borderRadius: AppRadius.borderSmall,
+            side: BorderSide(
+              color: theme.colorScheme.outlineVariant.withValues(
+                alpha: tokens.subtleBorderAlpha,
+              ),
+            ),
+          )
+        : const RoundedRectangleBorder(borderRadius: AppRadius.borderSmall);
     return Card(
       clipBehavior: Clip.antiAlias,
       color: Colors.transparent,

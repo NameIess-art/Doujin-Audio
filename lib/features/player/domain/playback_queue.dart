@@ -20,6 +20,13 @@ class PlaybackQueueEntry {
     this.workRootPath,
   }) : tracks = immutableList(tracks);
 
+  factory PlaybackQueueEntry.forTrack(MusicTrack track) => PlaybackQueueEntry(
+    id: '',
+    kind: PlaybackQueueEntryKind.track,
+    title: track.displayName,
+    tracks: [track],
+  );
+
   final String id;
   final PlaybackQueueEntryKind kind;
   final String title;

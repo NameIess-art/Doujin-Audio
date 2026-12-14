@@ -689,8 +689,16 @@ class WorkDetailPane extends StatelessWidget {
                             if (paneWidth <= 0) return const SizedBox.shrink();
                             final colors = Theme.of(context).colorScheme;
                             final coverAnim = navigation._coveringAnimation;
+                            final handleWidth =
+                                Theme.of(context).platform ==
+                                    TargetPlatform.windows
+                                ? _WorkDetailResizeHandle.desktopWidth
+                                : _WorkDetailResizeHandle.touchWidth;
                             final handle = _WorkDetailResizeHandle(
+                              width: handleWidth,
                               color: colors.outline,
+                              activeColor: colors.primary,
+                              onDoubleTap: () => preference.value = null,
                               onDragUpdate: (details) {
                                 final contentWidth = contentWidthFor(
                                   currentSidebarWidth,
@@ -713,11 +721,8 @@ class WorkDetailPane extends StatelessWidget {
                             );
                             return Positioned(
                               right:
-                                  paneWidth +
-                                  (_dividerWidth -
-                                          _WorkDetailResizeHandle.width) /
-                                      2,
-                              width: _WorkDetailResizeHandle.width,
+                                  paneWidth + (_dividerWidth - handleWidth) / 2,
+                              width: handleWidth,
                               top: 0,
                               bottom: 0,
                               child: Center(
@@ -769,40 +774,74 @@ class WorkDetailPane extends StatelessWidget {
   }
 }
 
-class _WorkDetailResizeHandle extends StatelessWidget {
+class _WorkDetailResizeHandle extends StatefulWidget {
   const _WorkDetailResizeHandle({
+    required this.width,
     required this.color,
+    required this.activeColor,
     required this.onDragUpdate,
+    this.onDoubleTap,
   });
 
-  static const width = 24.0;
+  // Desktop uses a narrower hit strip so it stays inside the 4px scrollbar
+  // margin and never blocks dragging the main pane's scrollbar thumb.
+  static const desktopWidth = 10.0;
+  static const touchWidth = 24.0;
+  final double width;
   final Color color;
+  final Color activeColor;
   final GestureDragUpdateCallback onDragUpdate;
+  final VoidCallback? onDoubleTap;
 
   @override
-  Widget build(BuildContext context) => MouseRegion(
-    cursor: SystemMouseCursors.resizeColumn,
-    child: GestureDetector(
-      key: const ValueKey('work_detail_divider'),
-      behavior: HitTestBehavior.opaque,
-      dragStartBehavior: DragStartBehavior.down,
-      onHorizontalDragUpdate: onDragUpdate,
-      child: SizedBox(
-        width: width,
-        height: 48,
-        child: Center(
-          child: Container(
-            width: 4,
-            height: 32,
-            decoration: BoxDecoration(
-              color: color,
-              borderRadius: BorderRadius.circular(AppRadius.pill),
+  State<_WorkDetailResizeHandle> createState() =>
+      _WorkDetailResizeHandleState();
+}
+
+class _WorkDetailResizeHandleState extends State<_WorkDetailResizeHandle> {
+  bool _hovered = false;
+  bool _dragging = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final active = _hovered || _dragging;
+    final reducedMotion = MediaQuery.disableAnimationsOf(context);
+    return Semantics(
+      slider: true,
+      child: MouseRegion(
+        cursor: SystemMouseCursors.resizeColumn,
+        onEnter: (_) => setState(() => _hovered = true),
+        onExit: (_) => setState(() => _hovered = false),
+        child: GestureDetector(
+          key: const ValueKey('work_detail_divider'),
+          behavior: HitTestBehavior.opaque,
+          dragStartBehavior: DragStartBehavior.down,
+          onDoubleTap: widget.onDoubleTap,
+          onHorizontalDragStart: (_) => setState(() => _dragging = true),
+          onHorizontalDragUpdate: widget.onDragUpdate,
+          onHorizontalDragEnd: (_) => setState(() => _dragging = false),
+          onHorizontalDragCancel: () => setState(() => _dragging = false),
+          child: SizedBox(
+            width: widget.width,
+            height: 48,
+            child: Center(
+              child: AnimatedContainer(
+                duration: reducedMotion
+                    ? Duration.zero
+                    : const Duration(milliseconds: 140),
+                width: active ? 5 : 4,
+                height: active ? 38 : 32,
+                decoration: BoxDecoration(
+                  color: active ? widget.activeColor : widget.color,
+                  borderRadius: BorderRadius.circular(AppRadius.pill),
+                ),
+              ),
             ),
           ),
         ),
       ),
-    ),
-  );
+    );
+  }
 }
 
 class _ContentPaneOutlinePainter extends CustomPainter {

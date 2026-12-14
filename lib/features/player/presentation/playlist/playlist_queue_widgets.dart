@@ -1,3 +1,4 @@
+import 'playlist_batch_controller.dart';
 import 'dart:async';
 import 'dart:math' as math;
 
@@ -184,9 +185,7 @@ class _PlaybackQueueCardState extends ConsumerState<PlaybackQueueCard> {
     return hash;
   }
 
-  Future<void> _loadCoverPreviews(
-    PlaybackQueueDefinition queue,
-  ) async {
+  Future<void> _loadCoverPreviews(PlaybackQueueDefinition queue) async {
     final sessionId = widget.sessionId;
     try {
       final previews = await widget.playback.loadQueueEntryPreviews(
@@ -496,6 +495,15 @@ class _PlaybackQueueCardState extends ConsumerState<PlaybackQueueCard> {
               path.basenameWithoutExtension(cardState.trackPath);
     return PlaylistSessionCardFrame(
       sessionId: sessionId,
+      buildItemMenu: (pinned) => PlaylistBatchActions.actions(
+        ref,
+        {sessionId},
+        pinned: (_) => pinned,
+        select: onLongPress,
+        pin: onTogglePin,
+        edit: () => unawaited(Future<void>.sync(onEdit)),
+        remove: () => stagePlaybackSessionRemovals(context, ref, [sessionId]),
+      ),
       cardState: cardState,
       showSubtitles: showSubtitles,
       isHidden: isHidden,
@@ -510,7 +518,6 @@ class _PlaybackQueueCardState extends ConsumerState<PlaybackQueueCard> {
       onOpen: onOpen,
       onLongPress: onLongPress,
       onToggleSelect: onToggleSelect,
-      onTogglePin: onTogglePin,
       onTogglePlayPause: !hasTracks && !isPlaying
           ? null
           : () => playback.toggleSessionPlayPause(sessionId),

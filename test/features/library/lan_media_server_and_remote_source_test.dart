@@ -15,6 +15,9 @@ import 'package:doujin_audio/core/persistence/app_preferences.dart';
 import 'package:doujin_audio/core/persistence/json_document_store.dart';
 import 'package:doujin_audio/core/persistence/persistence_records.dart';
 import 'package:doujin_audio/features/data_support/application/cross_platform_sync_service.dart';
+import 'package:doujin_audio/features/asmr/application/asmr_download_manager.dart';
+import 'package:doujin_audio/features/asmr/domain/asmr_download.dart';
+import 'package:doujin_audio/features/library/presentation/remote_library_work_detail.dart';
 import 'package:doujin_audio/features/library/application/lan_media_server_service.dart';
 import 'package:doujin_audio/features/library/application/library_facade.dart';
 import 'package:doujin_audio/features/library/application/library_service.dart';
@@ -25,6 +28,13 @@ import 'package:doujin_audio/features/player/application/playback_session_launch
 import 'package:doujin_audio/features/player/domain/playback_mode.dart';
 import 'package:doujin_audio/infrastructure/sqlite/sqlite_cross_platform_sync_repository.dart';
 import 'package:doujin_audio/infrastructure/sqlite/sqlite_library_repository.dart';
+import 'package:doujin_audio/core/platform/file_cache_platform_gateway.dart';
+import 'package:doujin_audio/core/platform/platform_channels.dart';
+import 'package:doujin_audio/features/work_collection/application/collection_controller.dart';
+import 'package:doujin_audio/features/work_collection/domain/collection_work.dart';
+import 'package:flutter/services.dart';
+
+import '../../support/test_collection_store.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
 import 'package:shared_preferences/shared_preferences.dart';
@@ -171,6 +181,8 @@ class _CatalogWebDav extends WebDavClient {
 }
 
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  HttpOverrides.global = null;
   late Directory tempDir;
 
   setUpAll(() {
@@ -994,6 +1006,234 @@ void main() {
     }
   });
 
+  test('Android SAF library streams ranges and resolves remote-only collections while connected', () async {
+    const libraryUri = 'content://test/tree/primary%3AVoice/document/primary%3AVoice';
+    const root = '$libraryUri%2FWork';
+    const workRoot = '$libraryUri::Work';
+    const media = '$root%2FDisc%2F01.mp3';
+    const lyrics = '$root%2FDisc%2F01.lrc';
+    const channel = MethodChannel('test/lan-saf');
+    final savedImage = File(p.join(tempDir.path, 'saved-cover.png'));
+    final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    final closed = Completer<void>();
+    final calls = <MethodCall>[];
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      if (call.method == FileCacheMethod.closeLanDocument) closed.complete();
+      calls.add(call);
+      final value = switch (call.method) {
+        FileCacheMethod.writeFileBytesToFolder => {
+          'path': (await savedImage.writeAsBytes(call.arguments['bytes'] as Uint8List)).path,
+          'sourcePath': '$root%2Fcover.png',
+        },
+        FileCacheMethod.openLanDocument => {'id': 9, 'length': 10},
+        FileCacheMethod.readLanDocument => Uint8List.fromList([3, 4, 5]),
+        FileCacheMethod.closeLanDocument => true,
+        _ => throw StateError(call.method),
+      };
+      return {'ok': true, 'value': value};
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+    final db = await databaseFactoryFfi.openDatabase(p.join(tempDir.path, 'saf.db'));
+    addTearDown(db.close);
+    await AppDatabase.createSchemaForTest(db);
+    final database = AppDatabase.test(db);
+    final track = MusicTrack(
+      path: media, displayName: '01', groupKey: '$root%2FDisc', groupTitle: 'Disc',
+      groupSubtitle: '', isSingle: false, lyricsPath: lyrics, fileSizeBytes: 10,
+    );
+    final service = LibraryService();
+    service.watchedLibraries.add(libraryUri);
+    service.library.add(track);
+    service.library.add(MusicTrack(
+      path: '$root%2FBonus%2F02.mp3', displayName: '02',
+      groupKey: '$root%2FBonus', groupTitle: 'Bonus',
+      groupSubtitle: '', isSingle: false,
+    ));
+    service.groupOrder.addAll([track.groupKey, '$root%2FBonus']);
+    service.rebuildLibraryIndexes();
+    final library = LibraryFacade.create(
+      databaseRepository: SqliteLibraryRepository(database: database),
+      jsonDocumentStore: DefaultJsonDocumentStore(), service: service,
+    );
+    library.configureCoverArtworkRuntime(
+      isActiveCoverKey: (_) => false,
+      onActiveCoverChanged: () {},
+    );
+    addTearDown(library.dispose);
+    final sync = CrossPlatformSyncService(
+      repository: SqliteCrossPlatformSyncRepository(database: database),
+    );
+    addTearDown(sync.dispose);
+    final cover = await File(p.join(tempDir.path, 'root-cover.jpg'))
+        .writeAsBytes([0xff, 0xd8, 0xff, 0xd9]);
+    expect(await library.setFolderManualCover(workRoot, cover.path, newlySaved: true), isNotNull);
+    final local = CollectionWork.local(
+      AudioDetailTarget.libraryRootFolder(workRoot), title: 'Work',
+    );
+    final hostStore = TestCollectionStore();
+    addTearDown(hostStore.dispose);
+    final host = CollectionController(hostStore, catalog: () => [local]);
+    addTearDown(host.dispose);
+    final group = await host.saveGroup('LAN');
+    await host.setMembership([local], {group: true});
+    final server = LanMediaServerService(
+      library: library, syncService: sync, collectionStore: hostStore,
+      documents: FileCachePlatformGateway(channel: channel, isAndroid: () => true),
+      enableDiscovery: false, bindAddress: InternetAddress.loopbackIPv4,
+      allowNonWindowsForTest: true, readSecret: (_) async => '123456',
+      writeSecret: (_, _) async {},
+    );
+    addTearDown(() async {
+      await server.stopForShutdown(fastShutdown: true);
+      server.dispose();
+    });
+    await server.updateSettings(const LanServerSettings(
+      enabled: true, allowRemoteEdit: false, allowSync: true, port: 0,
+    ));
+    final port = server.boundPort!;
+    var now = DateTime.now();
+    final client = RemoteLibraryController(
+      syncService: sync, clock: () => now,
+      supportDirectoryProvider: () async => tempDir,
+      readSecret: (_) async => null, writeSecret: (_, _) async {},
+    );
+    addTearDown(client.dispose);
+    final source = await client.addOrUpdateSource(
+      name: 'Phone', type: RemoteMediaSourceType.windowsLan,
+      baseUrl: 'http://127.0.0.1:$port', secret: '123456',
+    );
+    expect(source.allowEdit, isFalse);
+    final work = (await client.refreshSource(source.id)).single;
+    expect(work.collectionId, host.identity(local));
+    final tracks = await client.loadPlayableTracks(work);
+    expect(work.folderName, 'Work');
+    expect(work.title, 'Work');
+    expect(work.trackCount, 2);
+    expect(tracks.map((t) => t.remoteMetadata!['trackRelativePath']),
+        unorderedEquals(['Disc/01.mp3', 'Bonus/02.mp3']));
+    final disc = tracks.singleWhere((t) => t.remoteMetadata!['trackRelativePath'] == 'Disc/01.mp3');
+    expect(disc.remoteMetadata!['subtitleUrl'], isNotNull);
+    expect(disc.path, isNot(contains('content:')));
+    final http = HttpClient();
+    addTearDown(() => http.close(force: true));
+    final artwork = await http.getUrl(Uri.parse('http://127.0.0.1:$port/api/v1/covers/${work.workId}'));
+    artwork.headers.set(HttpHeaders.authorizationHeader, 'Bearer 123456');
+    final image = await artwork.close();
+    expect(image.statusCode, HttpStatus.ok);
+    expect(await image.expand((chunk) => chunk).toList(), await cover.readAsBytes());
+    final req = await http.getUrl(Uri.parse(
+      (disc.remoteMetadata!['playbackUrls'] as List).single as String,
+    ));
+    req.headers.set(HttpHeaders.authorizationHeader, 'Bearer 123456');
+    req.headers.set(HttpHeaders.rangeHeader, 'bytes=3-5');
+    final response = await req.close();
+    expect(response.statusCode, HttpStatus.partialContent);
+    expect(await response.expand((chunk) => chunk).toList(), [3, 4, 5]);
+    expect(calls.first.arguments, {'path': media});
+    expect(calls[1].arguments, {'id': 9, 'skip': 3, 'count': 3});
+    await closed.future.timeout(const Duration(seconds: 3));
+    expect(calls.last.method, FileCacheMethod.closeLanDocument);
+
+    Future<int> mutate(String method, String route, Map<String, Object> body) async {
+      final request = await http.openUrl(
+        method, Uri.parse('http://127.0.0.1:$port/api/v1/works/$route'),
+      );
+      request.headers.set(HttpHeaders.authorizationHeader, 'Bearer 123456');
+      request.write(jsonEncode(body));
+      final result = await request.close();
+      await result.drain<void>();
+      return result.statusCode;
+    }
+
+    final id = work.workId;
+    Future<int> edit() => mutate('PUT', '$id/detail', {'title': 'Blocked'});
+    expect(LanServerSettings.fromJson({}).allowRemoteMetadataEdit, isFalse);
+    expect(source.canEditMetadata, isFalse);
+    expect(await edit(), HttpStatus.forbidden);
+    await server.updateSettings(server.settings.copyWith(allowRemoteMetadataEdit: true));
+    expect(LanServerSettings.fromJson(server.settings.toJson()).allowRemoteMetadataEdit, isTrue);
+    await client.refreshSource(source.id);
+    expect(client.sourceById(source.id)!.canEditMetadata, isTrue);
+    expect(client.sourceById(source.id)!.allowEdit, isFalse);
+    expect(await mutate('PUT', '$id/detail', {
+      'title': 'Blocked', 'newFolderName': 'Renamed',
+    }), HttpStatus.forbidden);
+    expect(await mutate('PUT', '$id/review', {}), HttpStatus.forbidden);
+    expect(await mutate('POST', '$id/entry-rename', {}), HttpStatus.forbidden);
+    expect(await mutate('POST', '$id/cover', {}), HttpStatus.forbidden);
+    expect(await mutate('POST', 'remove', {'workIds': [id]}), HttpStatus.forbidden);
+    expect(await mutate('PUT', '$id/detail', {
+      'coverBytesBase64': base64Encode([1, 2, 3]),
+    }), HttpStatus.badRequest);
+    expect((await client.refreshSource(source.id)).single.title, 'Work');
+    expect(await savedImage.exists(), isFalse);
+
+    final png = base64Decode(
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=',
+    );
+    final images = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    addTearDown(() => images.close(force: true));
+    images.listen((request) async {
+      request.response.add(png);
+      await request.response.close();
+    });
+    final updated = await client.saveWorkDetail(
+      work,
+      metadata: DlsiteMetadata(
+        rjCode: 'RJ123456', workTitle: 'Updated', circleName: 'Circle',
+        tags: ['Tag'], voiceActors: ['CV'],
+        coverUrl: 'http://127.0.0.1:${images.port}/image.jpg',
+      ),
+      saveCover: true,
+      preserveDuration: true,
+    );
+    expect(updated.title, 'Updated');
+    final write = calls.singleWhere((call) => call.method == FileCacheMethod.writeFileBytesToFolder);
+    expect(write.arguments['folder'], workRoot);
+    expect(write.arguments['name'], 'cover.png');
+    expect(write.arguments['mimeType'], 'image/png');
+    expect(await savedImage.readAsBytes(), png);
+    expect(updated.coverUrl, isNot(work.coverUrl));
+    final newArtwork = await http.getUrl(Uri.parse(updated.coverUrl!));
+    newArtwork.headers.set(HttpHeaders.authorizationHeader, 'Bearer 123456');
+    final newImage = await newArtwork.close();
+    expect(newImage.statusCode, HttpStatus.ok);
+    expect(await newImage.expand((chunk) => chunk).toList(), png);
+    await server.updateSettings(server.settings.copyWith(allowRemoteMetadataEdit: false));
+    expect(await edit(), HttpStatus.forbidden);
+    final refreshed = (await client.refreshSource(source.id)).single;
+    expect(client.sourceById(source.id)!.canEditMetadata, isFalse);
+    expect(refreshed.title, 'Updated');
+    expect(refreshed.tags, ['Tag']);
+    expect(refreshed.voiceActors, ['CV']);
+    expect(refreshed.folderName, 'Work');
+    final peerStore = TestCollectionStore();
+    addTearDown(peerStore.dispose);
+    await peerStore.write(hostStore.rows.values.where((r) => r.kind != 'binding').toList(), []);
+    final catalog = <CollectionWork>[];
+    final peer = CollectionController(peerStore, catalog: () => catalog,
+      connectedWorks: () => client.connectedLanWorks);
+    addTearDown(peer.dispose);
+    await peer.settled;
+    CollectionWork member() => peer.group(group)!.items.single.work;
+    expect(member().lan?.workId, work.workId);
+    expect(member().target, isNull);
+    expect(member().toItem().toString(), isNot(contains('127.0.0.1')));
+    await server.updateSettings(server.settings.copyWith(enabled: false));
+    now = now.add(const Duration(seconds: 10));
+    await client.checkLanCatalogs();
+    peer.retry();
+    await peer.settled;
+    expect(member().available, isFalse);
+    expect(client.worksFor(source.id), isNotEmpty);
+    await server.updateSettings(server.settings.copyWith(enabled: true, port: port));
+    await client.checkLanCatalogs();
+    peer.retry();
+    await peer.settled;
+    expect(member().lan?.workId, work.workId);
+    expect(peerStore.rows.values.any((r) => r.kind == 'binding'), isFalse);
+  });
+
   test('LanMediaServerService enforces PIN auth, Range slicing, path sandbox, and 1-click LAN sync', () async {
     // 1. Prepare Windows server library root, work folder, excluded folder, and outside file.
     final libraryRoot = await Directory(p.join(tempDir.path, 'VoiceLib')).create();
@@ -1177,7 +1417,9 @@ void main() {
     final infoJson = jsonDecode(await infoResp.transform(utf8.decoder).join()) as Map;
     expect(infoResp.statusCode, HttpStatus.ok);
     expect(infoJson['authRequired'], isTrue);
-    expect(infoJson['allowSync'], isTrue);
+    expect(infoJson['allowSync'], isFalse);
+    expect(LanServerSettings.fromJson(const {}).allowSync, isFalse);
+    await lanServer.updateSettings(lanServer.settings.copyWith(allowSync: true));
 
     final unauthReq = await rawClient.getUrl(
       Uri.parse('http://127.0.0.1:$port/api/v1/works'),
@@ -1228,11 +1470,9 @@ void main() {
       deviceName: 'Phone',
     );
     final launcher = _RecordingPlaybackLauncher();
-    final headerRegistry = RemoteSourceHeaderRegistry();
     final remoteController = RemoteLibraryController(
       syncService: clientSync,
       playbackLauncher: launcher,
-      headerRegistry: headerRegistry,
       supportDirectoryProvider: () async => tempDir,
       readSecret: (k) async => clientSecrets[k],
       writeSecret: (k, v) async {
@@ -1312,6 +1552,25 @@ void main() {
     expect(isVideoMediaFile(videoNode.streamUrl!), isTrue);
     expect(videoNode.isVideo, isTrue);
 
+    final destination = await Directory(p.join(tempDir.path, '下载 作品')).create();
+    final downloads = AsmrDownloadManager(
+      persistTasks: false, stagingDirectoryProvider: () async => tempDir,
+    );
+    addTearDown(downloads.dispose);
+    final completed = downloads.completedTasks.first;
+    await downloads.startDownload(
+      work: RemoteLibraryWorkDetail.buildDownloadableWork(remoteWork),
+      selectedRoots: [audioNode],
+      destinationRoot: destination.path,
+      conflictPolicy: AsmrDownloadConflictPolicy.overwrite,
+      saveCover: false,
+      saveMetadata: false,
+      automaticFileRetryCount: 0,
+    );
+    final task = await completed.timeout(const Duration(seconds: 8));
+    expect(p.isWithin(destination.path, task.workRootPath), isTrue);
+    expect(await File(p.join(task.workRootPath, audioNode.title)).readAsBytes(), audioBytes);
+
     final rangeReq = await rawClient.getUrl(Uri.parse(audioNode.streamUrl!));
     rangeReq.headers.set(HttpHeaders.authorizationHeader, 'Bearer $pin');
     rangeReq.headers.set(HttpHeaders.rangeHeader, 'bytes=4-9');
@@ -1390,6 +1649,22 @@ void main() {
     expect(launcher.lastTracks.first.isVideo, isTrue);
 
     // 4. Verify 1-click bidirectional LAN sync exchanges client & server ledgers in 1 round-trip!
+    expect(remoteController.lanSyncEnabled, isFalse);
+    await expectLater(
+      remoteController.syncWithLanSource(addedSource.id),
+      throwsStateError,
+    );
+    await remoteController.syncAllConfiguredInBackground();
+    final worksWithoutSync = await remoteController.pullRefreshAndSync(
+      addedSource.id,
+      onSyncSummary: (_) => fail('Disabled LAN sync exchanged data'),
+    );
+    expect(worksWithoutSync, isNotEmpty);
+    final beforeSync = (await serverDb.loadAllTracks()).firstWhere(
+      (track) => track.path == trackFile.path,
+    );
+    expect(beforeSync.lastPlayedPosition, isNot(phonePosition));
+    await remoteController.setLanSyncEnabled(true);
     final syncSummary = await remoteController.syncWithLanSource(addedSource.id);
     expect(syncSummary.listeningDaysUpdated, greaterThanOrEqualTo(0));
     expect(_daysMap(await serverDb.loadListeningDays())['2026-11-24'], 2100000);

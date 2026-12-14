@@ -128,6 +128,11 @@ class _NetworkSettingsControlsState
       },
     );
     final cs = Theme.of(context).colorScheme;
+    final tokens = AppDesignTokens.of(context);
+    final needsSurfaceBorder =
+        tokens.highContrast ||
+        tokens.pureBlack ||
+        MediaQuery.highContrastOf(context);
     bool isHostInvalid() =>
         NetworkRouteSettings.normalizeHost(_host.text) == null;
     bool isPortInvalid() {
@@ -179,10 +184,27 @@ class _NetworkSettingsControlsState
       );
     }
 
-    Widget inset(Widget child) => ColoredBox(
-      color: cs.surfaceContainerLow,
-      child: Padding(padding: const EdgeInsets.all(16), child: child),
-    );
+    Widget inset(Widget child) {
+      final content = Material(
+        type: MaterialType.transparency,
+        child: Padding(padding: const EdgeInsets.all(16), child: child),
+      );
+      if (!needsSurfaceBorder) {
+        return ColoredBox(color: cs.surfaceContainerLow, child: content);
+      }
+      return DecoratedBox(
+        decoration: BoxDecoration(
+          color: cs.surfaceContainerLow,
+          borderRadius: AppRadius.borderSmall,
+          border: Border.all(
+            color: cs.outlineVariant.withValues(
+              alpha: tokens.standardBorderAlpha,
+            ),
+          ),
+        ),
+        child: content,
+      );
+    }
     String modeLabel(AppProxyMode mode) => switch (mode) {
       AppProxyMode.system => i18n.tr('network_system_vpn'),
       AppProxyMode.http => 'HTTP',
@@ -201,43 +223,33 @@ class _NetworkSettingsControlsState
             'DLsite',
             Uri.parse('https://www.dlsite.com/'),
           ),
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
-            child: Row(
-              children: [
-                Expanded(
-                  child: UnifiedDropdownButton<String>(
-                    value: asmrApiDomain,
-                    key: ValueKey(asmrApiDomain),
-                    insetTrigger: false,
-                    blurBackground: false,
-                    multilineItems: true,
-                    items: [
-                      for (final domain in asmrApiDomains)
-                        DropdownMenuItem(
-                          value: domain,
-                          child: Text(Uri.parse(domain).host, softWrap: true),
-                        ),
-                    ],
-                    onChanged: _saving
-                        ? null
-                        : (value) {
-                            if (value != null) {
-                              unawaited(
-                                _save(() => _settings.setAsmrApiDomain(value)),
-                              );
-                            }
-                          },
+          _probeTile(
+            title: UnifiedDropdownButton<String>(
+              value: asmrApiDomain,
+              key: ValueKey(asmrApiDomain),
+              insetTrigger: false,
+              blurBackground: false,
+              multilineItems: true,
+              items: [
+                for (final domain in asmrApiDomains)
+                  DropdownMenuItem(
+                    value: domain,
+                    child: Text(Uri.parse(domain).host, softWrap: true),
                   ),
-                ),
-                const SizedBox(width: 8),
-                _probeAction(
-                  i18n,
-                  'asmr',
-                  Uri.parse('$asmrApiDomain/api/works?page=1&pageSize=1'),
-                ),
               ],
+              onChanged: _saving
+                  ? null
+                  : (value) {
+                      if (value != null) {
+                        unawaited(
+                          _save(() => _settings.setAsmrApiDomain(value)),
+                        );
+                      }
+                    },
             ),
+            i18n: i18n,
+            key: 'asmr',
+            uri: Uri.parse('$asmrApiDomain/api/works?page=1&pageSize=1'),
           ),
           _probeRow(
             i18n,
@@ -481,10 +493,11 @@ class _NetworkSettingsControlsState
           ),
         ],
       ),
-      if (defaultTargetPlatform == TargetPlatform.windows)
+      if (defaultTargetPlatform == TargetPlatform.windows ||
+          defaultTargetPlatform == TargetPlatform.android)
         _SettingsSectionCard(
           title: i18n.tr('lan_server_title'),
-          children: const [_WindowsLanServerSettingsCard()],
+          children: const [_LanServerSettingsCard()],
         ),
     ]);
   }
@@ -494,13 +507,37 @@ class _NetworkSettingsControlsState
     String key,
     String title,
     Uri uri,
-  ) => ListTile(
-    minTileHeight: SettingsTileTheme.minTileHeight,
+  ) => _probeTile(
     title: Text(title, style: Theme.of(context).textTheme.titleMedium),
-    trailing: _probeAction(i18n, key, uri),
+    i18n: i18n,
+    key: key,
+    uri: uri,
   );
 
-  Widget _probeAction(AppLanguageProvider i18n, String key, Uri uri) {
+  Widget _probeTile({
+    required Widget title,
+    required AppLanguageProvider i18n,
+    required String key,
+    required Uri uri,
+  }) => LayoutBuilder(
+    builder: (context, constraints) {
+      final maxTrailingWidth = constraints.hasBoundedWidth
+          ? (constraints.maxWidth * 0.55).clamp(120.0, 320.0)
+          : 240.0;
+      return ListTile(
+        minTileHeight: SettingsTileTheme.minTileHeight,
+        title: title,
+        trailing: _probeAction(i18n, key, uri, maxWidth: maxTrailingWidth),
+      );
+    },
+  );
+
+  Widget _probeAction(
+    AppLanguageProvider i18n,
+    String key,
+    Uri uri, {
+    required double maxWidth,
+  }) {
     final result = _probe.result(key);
     final testing = result.status == NetworkProbeStatus.testing;
     final text = switch (result.status) {
@@ -527,51 +564,58 @@ class _NetworkSettingsControlsState
       _ => cs.onSurfaceVariant,
     };
     final enabled = !testing && !_saving;
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        if (testing)
-          const SizedBox.square(
-            dimension: 14,
-            child: CircularProgressIndicator(strokeWidth: 2),
-          ),
-        if (testing) const SizedBox(width: 6),
-        Text(
-          text,
-          style: theme.textTheme.bodyMedium?.copyWith(color: color),
-        ),
-        const SizedBox(width: 8),
-        FilledButton.tonal(
-          style: appSurfaceButtonStyle(
-            style: FilledButton.styleFrom(
-              minimumSize: const Size(64, 40),
-              padding: const EdgeInsets.symmetric(horizontal: 12),
+    return ConstrainedBox(
+      constraints: BoxConstraints(maxWidth: maxWidth),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (testing)
+            const SizedBox.square(
+              dimension: 14,
+              child: CircularProgressIndicator(strokeWidth: 2),
             ),
-            colorScheme: cs,
-            platform: theme.platform,
-            defaultBackgroundColor: cs.secondaryContainer,
-            animationDuration: MediaQuery.disableAnimationsOf(context)
-                ? Duration.zero
-                : const Duration(milliseconds: 130),
+          if (testing) const SizedBox(width: 6),
+          Flexible(
+            child: Text(
+              text,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: theme.textTheme.bodyMedium?.copyWith(color: color),
+            ),
           ),
-          onPressed: enabled ? () => _probe.test(key, uri) : null,
-          child: Text(i18n.tr('network_test')),
-        ),
-      ],
+          const SizedBox(width: 8),
+          FilledButton.tonal(
+            style: appSurfaceButtonStyle(
+              style: FilledButton.styleFrom(
+                minimumSize: const Size(64, 40),
+                padding: const EdgeInsets.symmetric(horizontal: 12),
+              ),
+              colorScheme: cs,
+              platform: theme.platform,
+              defaultBackgroundColor: cs.secondaryContainer,
+              animationDuration: MediaQuery.disableAnimationsOf(context)
+                  ? Duration.zero
+                  : const Duration(milliseconds: 130),
+            ),
+            onPressed: enabled ? () => _probe.test(key, uri) : null,
+            child: Text(i18n.tr('network_test')),
+          ),
+        ],
+      ),
     );
   }
 }
 
-class _WindowsLanServerSettingsCard extends ConsumerStatefulWidget {
-  const _WindowsLanServerSettingsCard();
+class _LanServerSettingsCard extends ConsumerStatefulWidget {
+  const _LanServerSettingsCard();
 
   @override
-  ConsumerState<_WindowsLanServerSettingsCard> createState() =>
-      _WindowsLanServerSettingsCardState();
+  ConsumerState<_LanServerSettingsCard> createState() =>
+      _LanServerSettingsCardState();
 }
 
-class _WindowsLanServerSettingsCardState
-    extends ConsumerState<_WindowsLanServerSettingsCard> {
+class _LanServerSettingsCardState
+    extends ConsumerState<_LanServerSettingsCard> {
   late final TextEditingController _portController;
   final FocusNode _portFocusNode = FocusNode();
   bool _busy = false;
@@ -627,10 +671,15 @@ class _WindowsLanServerSettingsCardState
     final server = ref.watch(lanMediaServerServiceProvider);
     final cfg = server.settings;
     final cs = Theme.of(context).colorScheme;
+    final tokens = AppDesignTokens.of(context);
+    final needsSurfaceBorder =
+        tokens.highContrast ||
+        tokens.pureBlack ||
+        MediaQuery.highContrastOf(context);
     final activePort = server.boundPort ?? cfg.port;
 
-    return ColoredBox(
-      color: cs.surfaceContainerLow,
+    final content = Material(
+      type: MaterialType.transparency,
       child: Padding(
         padding: const EdgeInsets.all(16),
         child: Column(
@@ -701,17 +750,22 @@ class _WindowsLanServerSettingsCardState
                       ),
                     ),
             ),
-            if (cfg.requireAccessCode && server.accessCode.isNotEmpty)
+            if (server.accessCode.isNotEmpty)
               Padding(
                 padding: const EdgeInsets.only(bottom: 8),
                 child: Row(
                   children: [
-                    Text(
-                      '${i18n.tr('remote_source_access_code')}: '
-                      '${_showPin ? server.accessCode : '••••••'}',
-                      style: Theme.of(context).textTheme.titleSmall,
+                    Expanded(
+                      child: Text(
+                        '${i18n.tr('remote_source_access_code')}: '
+                        '${_showPin ? server.accessCode : '••••••'}',
+                        maxLines: 2,
+                        softWrap: true,
+                        overflow: TextOverflow.ellipsis,
+                        style: Theme.of(context).textTheme.titleSmall,
+                      ),
                     ),
-                    const Spacer(),
+                    const SizedBox(width: 4),
                     IconButton(
                       tooltip: i18n.tr(
                         _showPin ? 'hide_password' : 'show_password',
@@ -758,19 +812,34 @@ class _WindowsLanServerSettingsCardState
                       () => server.updateSettings(cfg.copyWith(allowSync: v)),
                     ),
             ),
-            SwitchListTile(
-              key: const ValueKey('lan-server-allow-edit-switch'),
-              contentPadding: EdgeInsets.zero,
-              title: Text(i18n.tr('lan_server_allow_edit')),
-              value: cfg.allowRemoteEdit,
-              onChanged: _busy
-                  ? null
-                  : (v) => _update(
-                      () => server.updateSettings(
-                        cfg.copyWith(allowRemoteEdit: v),
+            if (defaultTargetPlatform == TargetPlatform.windows)
+              SwitchListTile(
+                key: const ValueKey('lan-server-allow-edit-switch'),
+                contentPadding: EdgeInsets.zero,
+                title: Text(i18n.tr('lan_server_allow_edit')),
+                value: cfg.allowRemoteEdit,
+                onChanged: _busy
+                    ? null
+                    : (v) => _update(
+                        () => server.updateSettings(
+                          cfg.copyWith(allowRemoteEdit: v),
+                        ),
                       ),
-                    ),
-            ),
+              )
+            else if (defaultTargetPlatform == TargetPlatform.android)
+              SwitchListTile(
+                key: const ValueKey('lan-server-allow-metadata-edit-switch'),
+                contentPadding: EdgeInsets.zero,
+                title: Text(i18n.tr('lan_server_allow_metadata_edit')),
+                value: cfg.allowRemoteMetadataEdit,
+                onChanged: _busy
+                    ? null
+                    : (v) => _update(
+                        () => server.updateSettings(
+                          cfg.copyWith(allowRemoteMetadataEdit: v),
+                        ),
+                      ),
+              ),
             if (server.isRunning && server.localAddresses.isNotEmpty) ...[
               const Divider(height: 20),
               Text(
@@ -785,18 +854,22 @@ class _WindowsLanServerSettingsCardState
                 runSpacing: 8,
                 children: [
                   for (final ip in server.localAddresses)
-                    ActionChip(
-                      avatar: const Icon(Icons.copy_rounded, size: 14),
-                      label: Text('http://$ip:$activePort'),
-                      onPressed: () {
-                        final url = 'http://$ip:$activePort';
-                        Clipboard.setData(ClipboardData(text: url));
-                        showAppSnackBar(
-                          context,
-                          i18n.tr('copied_to_clipboard', {'value': url}),
-                          tone: AppFeedbackTone.success,
-                        );
-                      },
+                    appNoPointerInkTheme(
+                      context: context,
+                      androidPressHighlight: true,
+                      child: ActionChip(
+                        avatar: const Icon(Icons.copy_rounded, size: 14),
+                        label: Text('http://$ip:$activePort'),
+                        onPressed: () {
+                          final url = 'http://$ip:$activePort';
+                          Clipboard.setData(ClipboardData(text: url));
+                          showAppSnackBar(
+                            context,
+                            i18n.tr('copied_to_clipboard', {'value': url}),
+                            tone: AppFeedbackTone.success,
+                          );
+                        },
+                      ),
                     ),
                 ],
               ),
@@ -804,6 +877,19 @@ class _WindowsLanServerSettingsCardState
           ],
         ),
       ),
+    );
+    if (!needsSurfaceBorder) {
+      return ColoredBox(color: cs.surfaceContainerLow, child: content);
+    }
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: cs.surfaceContainerLow,
+        borderRadius: AppRadius.borderSmall,
+        border: Border.all(
+          color: cs.outlineVariant.withValues(alpha: tokens.standardBorderAlpha),
+        ),
+      ),
+      child: content,
     );
   }
 }

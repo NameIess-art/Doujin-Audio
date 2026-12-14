@@ -1,9 +1,13 @@
+import '../../../../app/presentation/item_actions.dart';
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 
 import '../../../../core/widgets/app_buttons.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../app/state/app_runtime_providers.dart';
+import '../../../../app/theme/app_design_tokens.dart';
 import '../../../../app/theme/app_styles.dart';
 import '../../../../core/media/subtitle_parser.dart';
 import '../../../../core/widgets/app_dialog.dart';
@@ -661,9 +665,10 @@ class _SubtitleEditorPageState extends ConsumerState<SubtitleEditorPage> {
     ref.watch(appLanguageStateProvider);
     final i18n = ref.read(appLanguageProviderInstanceProvider);
     final cs = Theme.of(context).colorScheme;
+    final tokens = AppDesignTokens.of(context);
+    final safePadding = MediaQuery.paddingOf(context);
     final contentTopInset = AppPageHeaderMetrics.contentTopInset(context);
-    final bottomInset =
-        MediaQuery.paddingOf(context).bottom + MobileOverlayInset.of(context);
+    final bottomInset = safePadding.bottom + MobileOverlayInset.of(context);
     final cues = _cues;
     Widget transitionChild(Widget child, {required bool interactive}) {
       return ExcludeFocus(
@@ -679,76 +684,101 @@ class _SubtitleEditorPageState extends ConsumerState<SubtitleEditorPage> {
     final page = Scaffold(
       body: PageHeaderInset(
         topInset: contentTopInset,
-        child: Stack(
-          children: [
-            Positioned.fill(
-              child: AppPageContentTransition.deferred(
-                backgroundColor: cs.surface,
-                isReady: _errorKey != null || cues != null,
-                animatePlaceholder: true,
-                placeholder: const Center(
-                  key: ValueKey('cues_loading'),
-                  child: CircularProgressIndicator(),
-                ),
-                builder: (context) => AnimatedSwitcher(
-                  duration: MediaQuery.disableAnimationsOf(context)
-                      ? Duration.zero
-                      : kPlaceholderContentTransitionDuration,
-                  switchInCurve: kAppFadeCurve,
-                  switchOutCurve: kAppFadeCurve,
-                  layoutBuilder: (current, previous) => Stack(
-                    alignment: Alignment.center,
-                    children: [
-                      for (final child in previous)
-                        transitionChild(child, interactive: false),
-                      if (current != null)
-                        transitionChild(current, interactive: true),
-                    ],
-                  ),
-                  child: _errorKey != null
-                      ? Center(
-                          key: ValueKey('error_$_errorKey'),
-                          child: Text(i18n.tr(_errorKey!)),
-                        )
-                      : cues!.isEmpty
-                      ? Center(
-                          key: ValueKey('cues_empty_$_dirty'),
-                          child: Padding(
-                            padding: const EdgeInsets.symmetric(horizontal: 24),
-                            child: Column(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Text(
-                                  i18n.tr(
-                                    _dirty
-                                        ? 'subtitle_all_removed'
-                                        : 'subtitle_no_content',
-                                  ),
-                                  textAlign: TextAlign.center,
+        child: LayoutBuilder(
+          builder: (context, constraints) {
+            final safeWidth = math.max(
+              0.0,
+              constraints.maxWidth - safePadding.left - safePadding.right,
+            );
+            final extraGutter = math.max(
+              0.0,
+              (safeWidth - tokens.readableContentMaxWidth) / 2,
+            );
+            final contentLeft = safePadding.left + extraGutter + 16;
+            final contentRight = safePadding.right + extraGutter + 16;
+            return Stack(
+              children: [
+                Positioned.fill(
+                  child: AppPageContentTransition.deferred(
+                    backgroundColor: cs.surface,
+                    isReady: _errorKey != null || cues != null,
+                    animatePlaceholder: true,
+                    placeholder: const Center(
+                      key: ValueKey('cues_loading'),
+                      child: CircularProgressIndicator(),
+                    ),
+                    builder: (context) => AnimatedSwitcher(
+                      duration: MediaQuery.disableAnimationsOf(context)
+                          ? Duration.zero
+                          : kPlaceholderContentTransitionDuration,
+                      switchInCurve: kAppFadeCurve,
+                      switchOutCurve: kAppFadeCurve,
+                      layoutBuilder: (current, previous) => Stack(
+                        alignment: Alignment.center,
+                        children: [
+                          for (final child in previous)
+                            transitionChild(child, interactive: false),
+                          if (current != null)
+                            transitionChild(current, interactive: true),
+                        ],
+                      ),
+                      child: _errorKey != null
+                          ? Center(
+                              key: ValueKey('error_$_errorKey'),
+                              child: Padding(
+                                padding: EdgeInsets.fromLTRB(
+                                  contentLeft + 8,
+                                  0,
+                                  contentRight + 8,
+                                  0,
                                 ),
-                                const SizedBox(height: 16),
-                                FilledButton.icon(
-                                  key: const ValueKey(
-                                    'subtitle_empty_add_button',
-                                  ),
-                                  onPressed: _saving ? null : _appendCue,
-                                  icon: const Icon(Icons.add_rounded),
-                                  label: Text(i18n.tr('subtitle_add_cue')),
+                                child: Text(i18n.tr(_errorKey!)),
+                              ),
+                            )
+                          : cues!.isEmpty
+                          ? Center(
+                              key: ValueKey('cues_empty_$_dirty'),
+                              child: Padding(
+                                padding: EdgeInsets.fromLTRB(
+                                  contentLeft + 8,
+                                  0,
+                                  contentRight + 8,
+                                  0,
                                 ),
-                              ],
-                            ),
-                          ),
-                        )
-                      : KeyedSubtree(
-                          key: const ValueKey('cues_list'),
-                          child: ListView.separated(
-                            controller: _scrollController,
-                            padding: EdgeInsets.fromLTRB(
-                              16,
-                              contentTopInset,
-                              16,
-                              78 + bottomInset,
-                            ),
+                                child: Column(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Text(
+                                      i18n.tr(
+                                        _dirty
+                                            ? 'subtitle_all_removed'
+                                            : 'subtitle_no_content',
+                                      ),
+                                      textAlign: TextAlign.center,
+                                    ),
+                                    const SizedBox(height: 16),
+                                    FilledButton.icon(
+                                      key: const ValueKey(
+                                        'subtitle_empty_add_button',
+                                      ),
+                                      onPressed: _saving ? null : _appendCue,
+                                      icon: const Icon(Icons.add_rounded),
+                                      label: Text(i18n.tr('subtitle_add_cue')),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            )
+                          : KeyedSubtree(
+                              key: const ValueKey('cues_list'),
+                              child: ListView.separated(
+                                controller: _scrollController,
+                                padding: EdgeInsets.fromLTRB(
+                                  contentLeft,
+                                  contentTopInset,
+                                  contentRight,
+                                  78 + bottomInset,
+                                ),
                             itemCount: cues.length,
                             separatorBuilder: (_, _) =>
                                 const SizedBox(height: 8),
@@ -770,6 +800,14 @@ class _SubtitleEditorPageState extends ConsumerState<SubtitleEditorPage> {
                                   (_highlightInvalid || hasOverlap);
                               return SwipeRevealCard(
                                 key: ObjectKey(cue),
+                                buildMenu: () => resolveItemActions(i18n, {
+                                  ItemAction.insertBelow: () =>
+                                      _insertAfter(index, cue),
+                                  ItemAction.insertAbove: () =>
+                                      _insertBefore(index, cue),
+                                  ItemAction.deleteCue: () =>
+                                      _deleteCue(index, cue),
+                                }),
                                 enabled: !_saving,
                                 shape: RoundedRectangleBorder(
                                   borderRadius: BorderRadius.circular(12),
@@ -932,7 +970,7 @@ class _SubtitleEditorPageState extends ConsumerState<SubtitleEditorPage> {
               ),
             ),
             Positioned(
-              right: 16,
+              right: contentRight,
               bottom: 16 + bottomInset,
               child: AppPageContentTransition(
                 child: GestureDetector(
@@ -972,6 +1010,8 @@ class _SubtitleEditorPageState extends ConsumerState<SubtitleEditorPage> {
               ),
             ),
           ],
+        );
+          },
         ),
       ),
     );

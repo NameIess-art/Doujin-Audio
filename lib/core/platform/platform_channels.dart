@@ -12,6 +12,7 @@ abstract final class NetworkChannel {
 
 abstract final class NetworkMethod {
   static const String resolveSystemProxy = 'resolveSystemProxy';
+  static const String setLanSharing = 'setLanSharing';
   static const String applyNetworkRoute = 'applyNetworkRoute';
 }
 
@@ -165,6 +166,9 @@ abstract final class FileCacheMethod {
   static const String pickAudioFiles = 'pickAudioFiles';
   static const String pickAudioFolder = 'pickAudioFolder';
   static const String discoverWorkTexts = 'discoverWorkTexts';
+  static const String openLanDocument = 'openLanDocument';
+  static const String readLanDocument = 'readLanDocument';
+  static const String closeLanDocument = 'closeLanDocument';
   static const String readDocumentBytes = 'readDocumentBytes';
   static const String stageWorkPdf = 'stageWorkPdf';
   static const String cancelWorkPdf = 'cancelWorkPdf';

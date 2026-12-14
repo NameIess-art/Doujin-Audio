@@ -392,6 +392,7 @@ class _RenderPageTransitionHost extends RenderProxyBox {
 
   final Set<_RenderPageHeader> headers = {};
   bool _enabled;
+  bool _lifting = false;
 
   @override
   bool get isRepaintBoundary => true;
@@ -400,6 +401,16 @@ class _RenderPageTransitionHost extends RenderProxyBox {
   set enabled(bool value) {
     if (_enabled == value) return;
     _enabled = value;
+    syncLifting();
+  }
+
+  bool get isLifting => _lifting;
+
+  void syncLifting() {
+    final next =
+        _enabled && headers.any((header) => header.isTransitioning());
+    if (_lifting == next) return;
+    _lifting = next;
     for (final header in headers) {
       header.markNeedsPaint();
     }
@@ -446,7 +457,7 @@ class _RenderPageTransitionHost extends RenderProxyBox {
   @override
   void paint(PaintingContext context, Offset offset) {
     super.paint(context, offset);
-    if (!enabled) {
+    if (!_lifting) {
       for (final header in headers) {
         header.clearHostLayers();
       }
@@ -553,38 +564,55 @@ class _PageHeaderPaint extends SingleChildRenderObjectWidget {
     required this.host,
     required this.animation,
     required this.viewport,
+    required this.isTransitioning,
     required super.child,
   });
 
   final _RenderPageTransitionHost host;
   final Listenable animation;
   final GlobalKey viewport;
+  final bool Function() isTransitioning;
 
   @override
   RenderObject createRenderObject(BuildContext context) =>
-      _RenderPageHeader(host, animation, viewport);
+      _RenderPageHeader(host, animation, viewport, isTransitioning);
 
   @override
   void updateRenderObject(
     BuildContext context,
     _RenderPageHeader renderObject,
   ) {
-    renderObject.update(host, animation, viewport);
+    renderObject.update(host, animation, viewport, isTransitioning);
   }
 }
 
 class _RenderPageHeader extends RenderProxyBox {
-  _RenderPageHeader(this.host, this.animation, this.viewport);
+  _RenderPageHeader(
+    this.host,
+    this.animation,
+    this.viewport,
+    this.isTransitioning,
+  );
 
   _RenderPageTransitionHost host;
   Listenable animation;
   GlobalKey viewport;
+  bool Function() isTransitioning;
   final Set<Animation<double>> _ancestorAnimations = {};
   final LayerHandle<OpacityLayer> _opacityLayer = LayerHandle<OpacityLayer>();
   final LayerHandle<ClipRectLayer> _clipRectLayer =
       LayerHandle<ClipRectLayer>();
   final LayerHandle<TransformLayer> _transformLayer =
       LayerHandle<TransformLayer>();
+
+  void _handleAnimationChanged() {
+    host.syncLifting();
+    if (host.isLifting) host.markNeedsPaint();
+  }
+
+  void _handleAncestorAnimationChanged() {
+    if (host.isLifting) host.markNeedsPaint();
+  }
 
   void clearOpacityLayer() {
     _opacityLayer.layer = null;
@@ -612,10 +640,10 @@ class _RenderPageHeader extends RenderProxyBox {
       return;
     }
     for (final animation in _ancestorAnimations.difference(animations)) {
-      animation.removeListener(host.markNeedsPaint);
+      animation.removeListener(_handleAncestorAnimationChanged);
     }
     for (final animation in animations.difference(_ancestorAnimations)) {
-      animation.addListener(host.markNeedsPaint);
+      animation.addListener(_handleAncestorAnimationChanged);
     }
     _ancestorAnimations
       ..clear()
@@ -626,11 +654,16 @@ class _RenderPageHeader extends RenderProxyBox {
     _RenderPageTransitionHost nextHost,
     Listenable nextAnimation,
     GlobalKey nextViewport,
+    bool Function() nextIsTransitioning,
   ) {
+    isTransitioning = nextIsTransitioning;
     if (host == nextHost &&
         animation == nextAnimation &&
         viewport == nextViewport) {
-      if (attached) updateAncestorAnimations();
+      if (attached) {
+        updateAncestorAnimations();
+        host.syncLifting();
+      }
       return;
     }
     if (attached) _unregister();
@@ -643,21 +676,23 @@ class _RenderPageHeader extends RenderProxyBox {
 
   void _register() {
     host.headers.add(this);
-    animation.addListener(host.markNeedsPaint);
+    animation.addListener(_handleAnimationChanged);
     // Ancestor fades normally update only their own composited opacity layer.
     // Lifted headers paint outside that layer and must repaint on those ticks.
     updateAncestorAnimations();
-    host.markNeedsPaint();
+    host.syncLifting();
+    if (host.isLifting) host.markNeedsPaint();
   }
 
   void _unregister() {
     for (final animation in _ancestorAnimations) {
-      animation.removeListener(host.markNeedsPaint);
+      animation.removeListener(_handleAncestorAnimationChanged);
     }
     _ancestorAnimations.clear();
     host.headers.remove(this);
-    animation.removeListener(host.markNeedsPaint);
-    host.markNeedsPaint();
+    animation.removeListener(_handleAnimationChanged);
+    host.syncLifting();
+    if (host.isLifting) host.markNeedsPaint();
   }
 
   @override
@@ -682,20 +717,21 @@ class _RenderPageHeader extends RenderProxyBox {
   @override
   void markNeedsPaint() {
     super.markNeedsPaint();
-    if (attached) host.markNeedsPaint();
+    if (attached && host.isLifting) host.markNeedsPaint();
   }
 
   @override
   void markNeedsLayout() {
     super.markNeedsLayout();
-    if (attached) host.markNeedsPaint();
+    if (attached && host.isLifting) host.markNeedsPaint();
   }
 
   @override
   void paint(PaintingContext context, Offset offset) {
-    // Layout, semantics and hit testing stay in the page; modal routes use the
-    // original paint location so their barrier can cover the header.
-    if (!host.enabled) super.paint(context, offset);
+    // Layout, semantics and hit testing stay in the page; lift only while a
+    // route or tab transition is active so overlays such as tooltips paint
+    // above settled headers and modal barriers can cover them.
+    if (!host.isLifting) super.paint(context, offset);
   }
 }
 
@@ -708,6 +744,7 @@ class _AppPageMotionScope extends InheritedWidget {
     required this.headerBuilder,
     required this.headerAnimation,
     required this.headerViewport,
+    required this.isTransitioning,
     this.configuration,
     required super.child,
   });
@@ -716,6 +753,7 @@ class _AppPageMotionScope extends InheritedWidget {
   final _PageTransitionBuilder headerBuilder;
   final Listenable headerAnimation;
   final GlobalKey headerViewport;
+  final bool Function() isTransitioning;
   final Object? configuration;
 
   @override
@@ -967,6 +1005,7 @@ class AppPageHeaderTransition extends StatelessWidget {
       host: host,
       animation: motion.headerAnimation,
       viewport: motion.headerViewport,
+      isTransitioning: motion.isTransitioning,
       child: RepaintBoundary(child: header),
     );
   }
@@ -1528,6 +1567,15 @@ class _CoveringPageTransitionState extends State<_CoveringPageTransition> {
   Animation<double> get _secondaryAnimation =>
       _routeSecondaryAnimation ?? widget.secondaryAnimation;
 
+  final ValueNotifier<int> _headerStatusTick = ValueNotifier<int>(0);
+
+  static bool _isAnimationTransitioning(Animation<double> animation) =>
+      animation.isAnimating || (animation.value > 0 && animation.value < 1);
+
+  bool _isHeaderTransitioning() =>
+      _isAnimationTransitioning(widget.animation) ||
+      _isAnimationTransitioning(_secondaryAnimation);
+
   bool get _useLinearSlide =>
       (_trackedPreparedRoute?._useLinearSlide.value ?? false) ||
       (_trackedRoute?.popGestureInProgress ?? false);
@@ -1652,6 +1700,7 @@ class _CoveringPageTransitionState extends State<_CoveringPageTransition> {
     _headerAnimation = Listenable.merge([
       widget.animation,
       _secondaryAnimation,
+      _headerStatusTick,
     ]);
   }
 
@@ -1695,6 +1744,7 @@ class _CoveringPageTransitionState extends State<_CoveringPageTransition> {
   void _handleStatusChanged(AnimationStatus _) {
     _syncSlideProgress();
     _syncSecondarySlideProgress();
+    _headerStatusTick.value++;
     final interactive = _isInteractive;
     if (_interactive == interactive) return;
     setState(() {
@@ -1754,6 +1804,7 @@ class _CoveringPageTransitionState extends State<_CoveringPageTransition> {
     _secondarySlideProgress.parent = null;
     _motion?.dispose();
     _secondaryMotion?.dispose();
+    _headerStatusTick.dispose();
     _pageChild.dispose();
     super.dispose();
   }
@@ -1812,6 +1863,7 @@ class _CoveringPageTransitionState extends State<_CoveringPageTransition> {
       key: widget.contentKey,
       headerAnimation: _headerAnimation,
       headerViewport: _headerViewport,
+      isTransitioning: _isHeaderTransitioning,
       configuration: (
         widget.animation,
         _secondaryAnimation,
@@ -3930,18 +3982,21 @@ class _AppFadeThroughIndexedStackState extends State<AppFadeThroughIndexedStack>
             _controller,
             _cachedParentHeaderAnimation = parentHeaderAnimation,
           ]));
+    final pageTransitioning = outgoing || incoming || preparing;
     return KeyedSubtree(
       key: key,
       child: _AppPageMotionScope(
         headerAnimation: headerAnimation,
         headerViewport: parentMotion?.headerViewport ?? _headerViewport,
+        isTransitioning: () =>
+            pageTransitioning || (parentMotion?.isTransitioning() ?? false),
         configuration: (
           animation,
           outgoing,
           incoming,
           preparing,
           opacity,
-          outgoing || incoming || preparing ? _transitionDirection : 0,
+          pageTransitioning ? _transitionDirection : 0,
           parentMotion?.configuration,
         ),
         contentBuilder: (context, content) {

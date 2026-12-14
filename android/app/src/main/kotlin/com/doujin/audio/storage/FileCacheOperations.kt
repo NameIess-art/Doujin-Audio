@@ -14,6 +14,7 @@ import java.io.File
 
 internal class FileCacheOperations(private val context: Context) {
     internal val documentStorage = DocumentStorageOperations(context)
+    internal val lanDocuments = LanDocumentStreams(documentStorage)
     internal val folderScan = FolderScanOperations(context, documentStorage)
     internal val mediaMetadata = MediaMetadataOperations(context, documentStorage)
     internal val subtitles = SubtitleOperations(context, documentStorage)

@@ -1,3 +1,13 @@
+import 'item_actions.dart';
+import '../../features/player/presentation/queue_picker.dart';
+import '../../core/media/path_matcher.dart';
+import '../../features/asmr/presentation/asmr_tab.dart' show asmrWorkActions;
+import '../../features/library/presentation/library_removal_feedback.dart';
+import '../../features/library/presentation/library_tab_ui_helpers.dart';
+import '../../features/library/presentation/remote_source_sheets.dart'
+    show remoteItemActions;
+import '../../features/work_collection/presentation/collection_actions.dart';
+import '../../core/widgets/app_settings_action_tile.dart';
 import 'dart:async';
 
 import '../../core/widgets/app_buttons.dart';
@@ -63,8 +73,7 @@ class _MyPageState extends ConsumerState<MyPage>
   AsyncValue<ListeningActivityView>? _cachedActivity;
   late final _refreshCommitKey =
       'my_activity_refresh_${identityHashCode(this)}';
-  late final _activeCommitKey =
-      'my_active_state_${identityHashCode(this)}';
+  late final _activeCommitKey = 'my_active_state_${identityHashCode(this)}';
   bool get _isTabActive =>
       widget.activeTabIndexListenable == null ||
       widget.activeTabIndexListenable!.value == widget.tabIndex;
@@ -206,7 +215,8 @@ class _MyPageState extends ConsumerState<MyPage>
   Future<void> _openHistory(MusicTrack track) async {
     final request = ++_historyOpenRequest;
     final origin = readAppRoute(context);
-    bool canOpen() => request == _historyOpenRequest && origin?.isCurrent != false;
+    bool canOpen() =>
+        request == _historyOpenRequest && origin?.isCurrent != false;
 
     final paths = ref.read(audioPathCoordinatorProvider);
     final local = await paths.localTrackForListeningWork(track);
@@ -519,12 +529,14 @@ class _MyPageState extends ConsumerState<MyPage>
                               for (final interest in interests.take(20))
                                 ElementActionMenu(
                                   value: interest.tag.name,
-                                  onCopy: () => _copyInterest(interest.tag.name),
+                                  onCopy: () =>
+                                      _copyInterest(interest.tag.name),
                                   child: appNoPointerInkTheme(
                                     context: context,
                                     androidPressHighlight: true,
                                     child: InputChip(
-                                      mouseCursor: WidgetStateMouseCursor.clickable,
+                                      mouseCursor:
+                                          WidgetStateMouseCursor.clickable,
                                       key: ValueKey(
                                         'my-${interestKeyPrefix}interest-${interest.tag.key}',
                                       ),
@@ -614,7 +626,7 @@ class _MyPageState extends ConsumerState<MyPage>
         16,
         MobileOverlayInset.of(context) + 16,
       ),
-      // There are only three bounded sections. Recreating an offscreen section
+      // There are only a few bounded sections. Recreating an offscreen section
       // would rescan chart history and restart artwork, titles and taste reads
       // as it re-enters the viewport during a drag.
       children: [
@@ -734,6 +746,19 @@ class _MyPageState extends ConsumerState<MyPage>
                   placeholder: skeleton,
                   builder: (_) => pageList([
                     listeningChart(),
+                    Card(
+                      margin: const EdgeInsets.only(bottom: 16),
+                      clipBehavior: Clip.antiAlias,
+                      child: AppSettingsActionTile(
+                        key: const ValueKey('my_collections_button'),
+                        title: i18n.tr('collection_title'),
+                        icon: Icons.folder_special_rounded,
+                        borderRadius: BorderRadius.circular(
+                          AppDesignTokens.of(context).radiusCard,
+                        ),
+                        onTap: () => openWorkCollections(context),
+                      ),
+                    ),
                     interestSection(),
                     section(
                       i18n.tr('my_history'),
@@ -1230,6 +1255,82 @@ class _HistoryWorkRowState extends ConsumerState<_HistoryWorkRow> {
         .deferredPlaybackCover(track, context: context);
   }
 
+  Future<List<ItemCommand>> _sourceActions(MusicTrack track) async {
+    final paths = ref.read(audioPathCoordinatorProvider);
+    final local = await paths.localTrackForListeningWork(track);
+    if (!mounted) return const [];
+    if (local != null) {
+      final target = paths.library.audioDetailTargetForTrack(local);
+      return libraryItemActions(
+        context,
+        ref,
+        [
+          LibraryBatchSelection(
+            path: target.targetPath,
+            firstTrack: local,
+            target: target,
+            removalTarget: target.isLibraryRootFolder
+                ? LibraryRemovalTarget.folder
+                : LibraryRemovalTarget.track,
+          ),
+        ],
+        pinned: (item) => ref
+            .read(settingsRepositoryProvider)
+            .pinnedLibraryPaths
+            .contains(PathMatcher.normalize(item.path)),
+      );
+    }
+    if (track.isRemoteSource) {
+      final controller = ref.read(remoteLibraryControllerProvider);
+      await controller.initialize();
+      if (!mounted) return const [];
+      final work = controller.resolveWorkForTrack(track);
+      if (work != null) return remoteItemActions(context, ref, [work]);
+    } else if (track.isRemoteAsmr && track.remoteMetadata != null) {
+      return asmrWorkActions(
+        context,
+        ref,
+        AsmrWork.fromJson(track.remoteMetadata!),
+      );
+    }
+    return const [];
+  }
+
+  Future<List<ItemCommand>> _historyActions() async {
+    final entry = widget.entry;
+    final language = ref.read(appLanguageProviderInstanceProvider);
+    List<ItemCommand> source;
+    try {
+      source = await _sourceActions(entry.track);
+    } catch (error, stack) {
+      AppLogService.warning(
+        'history_menu_source_failed',
+        error: error,
+        stackTrace: stack,
+      );
+      source = const [];
+    }
+    if (!mounted ||
+        widget.entry.workKey != entry.workKey ||
+        ModalRoute.of(context)?.isCurrent == false) {
+      return const [];
+    }
+    // History removal must never invoke the source library's deletion command.
+    return resolveItemActions(language, {
+      for (final command in source)
+        if (!command.destructive &&
+            command.action != ItemAction.pin &&
+            command.action != ItemAction.unpin)
+          command.action: command.value,
+      if (entry.track.isSingle &&
+          entry.track.isRemoteMedia &&
+          source.any((command) => command.action == ItemAction.queue))
+        ItemAction.queue: () =>
+            addAudioToQueue(context, ref, () async => entry.track),
+      ItemAction.remove: () => widget.onRemove(entry.workKey),
+    }, removeLabel: language.tr('my_history_delete'));
+  }
+
   @override
   Widget build(BuildContext context) {
     final entry = widget.entry;
@@ -1297,14 +1398,7 @@ class _HistoryWorkRowState extends ConsumerState<_HistoryWorkRow> {
       shape: shape,
       skipTraversal: true,
       openOnWindowsLongPress: true,
-      buildEntries: () => [
-        UnifiedMenuEntry.action(
-          value: remove,
-          label: label,
-          icon: Icons.delete_outline_rounded,
-          destructive: true,
-        ),
-      ],
+      buildEntries: _historyActions,
       child: row,
     );
   }

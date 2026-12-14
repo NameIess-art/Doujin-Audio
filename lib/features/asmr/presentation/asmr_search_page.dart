@@ -419,112 +419,109 @@ class _AsmrSearchPageState extends ConsumerState<AsmrSearchPage>
               ),
             ) ??
             ref.read(settingsRepositoryProvider).slice.state.asmrSearchHistory;
-        return PageHeaderInset(
-          topInset: topInset,
-          child: CustomScrollView(
-            key: const ValueKey('asmr_search_suggestions'),
-            controller: _suggestionsScrollController,
-            slivers: [
-              SliverToBoxAdapter(child: SizedBox(height: topInset)),
-              SliverToBoxAdapter(
-                child: ValueListenableBuilder<String>(
-                  valueListenable: _inputQuery,
-                  builder: (context, draftQuery, _) => AppSearchElementTabs(
-                    draft: draftQuery,
-                    matchAll: _matchAll,
-                    onSelected: (value) {
-                      setState(() => _matchAll = value);
-                      _syncSuggestionSelection(allowDuringComposing: true);
-                    },
-                    translate: i18n.tr,
-                    filters: _filters,
-                    onFiltersChanged: (value) =>
-                        setState(() => _filters = value),
-                  ),
+        return CustomScrollView(
+          key: const ValueKey('asmr_search_suggestions'),
+          controller: _suggestionsScrollController,
+          slivers: [
+            SliverToBoxAdapter(child: SizedBox(height: topInset)),
+            SliverToBoxAdapter(
+              child: ValueListenableBuilder<String>(
+                valueListenable: _inputQuery,
+                builder: (context, draftQuery, _) => AppSearchElementTabs(
+                  draft: draftQuery,
+                  matchAll: _matchAll,
+                  onSelected: (value) {
+                    setState(() => _matchAll = value);
+                    _syncSuggestionSelection(allowDuringComposing: true);
+                  },
+                  translate: i18n.tr,
+                  filters: _filters,
+                  onFiltersChanged: (value) =>
+                      setState(() => _filters = value),
                 ),
               ),
-              ValueListenableBuilder<_AsmrSuggestionSelection>(
-                valueListenable: _suggestionSelection,
-                builder: (context, selection, _) {
-                  final canonicalDraft = selection.canonicalDraft;
-                  return AppSearchSuggestionSection(
-                    key: const ValueKey('asmr_search_history'),
-                    title: i18n.tr('search_history'),
-                    items: history,
-                    onClear: () => unawaited(
-                      clearSearchHistoryWithFeedback(context, online: true),
+            ),
+            ValueListenableBuilder<_AsmrSuggestionSelection>(
+              valueListenable: _suggestionSelection,
+              builder: (context, selection, _) {
+                final canonicalDraft = selection.canonicalDraft;
+                return AppSearchSuggestionSection(
+                  key: const ValueKey('asmr_search_history'),
+                  title: i18n.tr('search_history'),
+                  items: history,
+                  onClear: () => unawaited(
+                    clearSearchHistoryWithFeedback(context, online: true),
+                  ),
+                  clearLabel: i18n.tr('clear'),
+                  isSelected: (item) => item == canonicalDraft,
+                  onToggle: (item) => unawaited(_onSubmitted(item)),
+                  buildItemMenu: (item) =>
+                      buildSearchHistoryMenu(context, item, online: true),
+                  emptyText: i18n.tr('search_history_empty'),
+                  expandLabel: i18n.tr('expand'),
+                  collapseLabel: i18n.tr('collapse'),
+                  accentColor: accent,
+                );
+              },
+            ),
+            ListenableBuilder(
+              listenable: _remoteSuggestionChanges,
+              builder: (context, _) {
+                final (suggestions, error) = _suggestions.value;
+                final errorText = error == null
+                    ? null
+                    : localizedAsmrCatalogErrorText(i18n, error);
+                final selectedDraftElements =
+                    _suggestionSelection.value.selectedLowerTerms;
+                bool isSuggestionSelected(String value) =>
+                    selectedDraftElements.isNotEmpty &&
+                    selectedDraftElements.contains(value.toLowerCase());
+                return SliverMainAxisGroup(
+                  slivers: [
+                    AppSearchSuggestionSection(
+                      key: const ValueKey('asmr_search_voice_actors'),
+                      title: i18n.tr('search_hot_voice_actors'),
+                      items: suggestions?.voiceActors ?? const [],
+                      maxExpandedItems: AsmrSearchSuggestions.displayLimit,
+                      isSelected: isSuggestionSelected,
+                      onToggle: _toggleSuggestion,
+                      emptyText: i18n.tr('no_search_results'),
+                      expandLabel: i18n.tr('expand'),
+                      collapseLabel: i18n.tr('collapse'),
+                      accentColor: accent,
+                      errorText: errorText,
+                      retryLabel: i18n.tr('retry'),
+                      onRetry: () => unawaited(
+                        _searchController?.ensureSearchSuggestions(
+                          force: true,
+                        ),
+                      ),
                     ),
-                    clearLabel: i18n.tr('clear'),
-                    isSelected: (item) => item == canonicalDraft,
-                    onToggle: (item) => unawaited(_onSubmitted(item)),
-                    buildItemMenu: (item) =>
-                        buildSearchHistoryMenu(context, item, online: true),
-                    emptyText: i18n.tr('search_history_empty'),
-                    expandLabel: i18n.tr('expand'),
-                    collapseLabel: i18n.tr('collapse'),
-                    accentColor: accent,
-                  );
-                },
-              ),
-              ListenableBuilder(
-                listenable: _remoteSuggestionChanges,
-                builder: (context, _) {
-                  final (suggestions, error) = _suggestions.value;
-                  final errorText = error == null
-                      ? null
-                      : localizedAsmrCatalogErrorText(i18n, error);
-                  final selectedDraftElements =
-                      _suggestionSelection.value.selectedLowerTerms;
-                  bool isSuggestionSelected(String value) =>
-                      selectedDraftElements.isNotEmpty &&
-                      selectedDraftElements.contains(value.toLowerCase());
-                  return SliverMainAxisGroup(
-                    slivers: [
-                      AppSearchSuggestionSection(
-                        key: const ValueKey('asmr_search_voice_actors'),
-                        title: i18n.tr('search_hot_voice_actors'),
-                        items: suggestions?.voiceActors ?? const [],
-                        maxExpandedItems: AsmrSearchSuggestions.displayLimit,
-                        isSelected: isSuggestionSelected,
-                        onToggle: _toggleSuggestion,
-                        emptyText: i18n.tr('no_search_results'),
-                        expandLabel: i18n.tr('expand'),
-                        collapseLabel: i18n.tr('collapse'),
-                        accentColor: accent,
-                        errorText: errorText,
-                        retryLabel: i18n.tr('retry'),
-                        onRetry: () => unawaited(
-                          _searchController?.ensureSearchSuggestions(
-                            force: true,
-                          ),
+                    AppSearchSuggestionSection(
+                      key: const ValueKey('asmr_search_tags'),
+                      title: i18n.tr('search_hot_tags'),
+                      items: suggestions?.tags ?? const [],
+                      maxExpandedItems: AsmrSearchSuggestions.displayLimit,
+                      isSelected: isSuggestionSelected,
+                      onToggle: _toggleSuggestion,
+                      emptyText: i18n.tr('no_search_results'),
+                      expandLabel: i18n.tr('expand'),
+                      collapseLabel: i18n.tr('collapse'),
+                      accentColor: accent,
+                      errorText: errorText,
+                      retryLabel: i18n.tr('retry'),
+                      onRetry: () => unawaited(
+                        _searchController?.ensureSearchSuggestions(
+                          force: true,
                         ),
                       ),
-                      AppSearchSuggestionSection(
-                        key: const ValueKey('asmr_search_tags'),
-                        title: i18n.tr('search_hot_tags'),
-                        items: suggestions?.tags ?? const [],
-                        maxExpandedItems: AsmrSearchSuggestions.displayLimit,
-                        isSelected: isSuggestionSelected,
-                        onToggle: _toggleSuggestion,
-                        emptyText: i18n.tr('no_search_results'),
-                        expandLabel: i18n.tr('expand'),
-                        collapseLabel: i18n.tr('collapse'),
-                        accentColor: accent,
-                        errorText: errorText,
-                        retryLabel: i18n.tr('retry'),
-                        onRetry: () => unawaited(
-                          _searchController?.ensureSearchSuggestions(
-                            force: true,
-                          ),
-                        ),
-                      ),
-                    ],
-                  );
-                },
-              ),
-              SliverToBoxAdapter(child: SizedBox(height: bottomInset)),
-            ],
-          ),
+                    ),
+                  ],
+                );
+              },
+            ),
+            SliverToBoxAdapter(child: SizedBox(height: bottomInset)),
+          ],
         );
       },
     );
@@ -569,47 +566,46 @@ class _AsmrSearchPageState extends ConsumerState<AsmrSearchPage>
         .toList(growable: false);
     final topInset = AppSearchPageScaffold.controlsTopInset(context);
     final bottomInset = AppSearchPageScaffold.contentBottomInset(context);
-    final resultsBottomInset = AppSearchPageScaffold.resultsBottomInset(context);
+    final resultsBottomInset = AppSearchPageScaffold.resultsBottomInset(
+      context,
+    );
     final resultsBody = _submittedQuery == null
         ? null
-        : PageHeaderInset(
-            topInset: topInset,
-            child: AppFadeThroughIndexedStack.lazy(
-              key: const ValueKey<String>('asmr_search_category_stack'),
-              indexListenable: _activeCategoryIndex,
-              itemCount: kAsmrSelectableCategories.length,
-              contentRevision: (
-                _query,
-                _filters,
-                i18n.language,
-                _showSearchPlaceholder,
-                topInset,
-                resultsBottomInset,
-              ),
-              itemBuilder: (context, index) {
-                final category = kAsmrSelectableCategories[index];
-                return _AsmrCategoryList(
-                  key: ValueKey<String>('asmr_search_${category.name}'),
-                  isActive: () => category == _category,
-                  isPageActive: () => _submittedQuery != null,
-                  category: category,
-                  isLoadPending: _showSearchPlaceholder,
-                  scrollController: _scrollControllers[category]!,
-                  searchQuery: _query,
-                  filters: _filters,
-                  searchSession: true,
-                  topInset: topInset,
-                  bottomInset: resultsBottomInset,
-                  onRefresh: () => _refresh(force: true),
-                  onClearFilters: _filters == emptySearchFilters
-                      ? null
-                      : _clearFilters,
-                  selectionListenable: _selectionListenable,
-                  onEnterSelectionMode: _enterSelectionMode,
-                  onToggleSelection: _toggleWorkSelection,
-                );
-              },
+        : AppFadeThroughIndexedStack.lazy(
+            key: const ValueKey<String>('asmr_search_category_stack'),
+            indexListenable: _activeCategoryIndex,
+            itemCount: kAsmrSelectableCategories.length,
+            contentRevision: (
+              _query,
+              _filters,
+              i18n.language,
+              _showSearchPlaceholder,
+              topInset,
+              resultsBottomInset,
             ),
+            itemBuilder: (context, index) {
+              final category = kAsmrSelectableCategories[index];
+              return _AsmrCategoryList(
+                key: ValueKey<String>('asmr_search_${category.name}'),
+                isActive: () => category == _category,
+                isPageActive: () => _submittedQuery != null,
+                category: category,
+                isLoadPending: _showSearchPlaceholder,
+                scrollController: _scrollControllers[category]!,
+                searchQuery: _query,
+                filters: _filters,
+                searchSession: true,
+                topInset: topInset,
+                bottomInset: resultsBottomInset,
+                onRefresh: () => _refresh(force: true),
+                onClearFilters: _filters == emptySearchFilters
+                    ? null
+                    : _clearFilters,
+                selectionListenable: _selectionListenable,
+                onEnterSelectionMode: _enterSelectionMode,
+                onToggleSelection: _toggleWorkSelection,
+              );
+            },
           );
     final page = ValueListenableBuilder<int>(
       valueListenable: _activeCategoryIndex,
@@ -654,9 +650,9 @@ class _AsmrSearchPageState extends ConsumerState<AsmrSearchPage>
                       onDownload: selectedWorks.isEmpty
                           ? null
                           : _downloadSelectedWorks,
-                      onToggleFavorite: selectedWorks.isEmpty
+                      onCollect: selectedWorks.isEmpty
                           ? null
-                          : _toggleSelectedFavorites,
+                          : _collectSelectedWorks,
                       onExit: _exitSelectionMode,
                     );
                   },

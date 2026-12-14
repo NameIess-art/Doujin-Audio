@@ -1242,6 +1242,46 @@ void main() {
       expect(native.artworkUpdates, hasLength(2));
     },
   );
+
+  test(
+    'syncNativePlaybackArtwork runs after preparation finishes if cover resolved during prepareSession',
+    () async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.android;
+      addTearDown(() => debugDefaultTargetPlatformOverride = null);
+
+      final coverCompleter = Completer<String?>();
+      final prepareGate = Completer<void>();
+      catalog.pendingCoverFuture = () async {
+        final path = await coverCompleter.future;
+        catalog.resolvedCoverPath = path;
+        return path;
+      };
+      final track = catalog.tracks.first;
+      final session = register('race-cover');
+      native.blocked[session.id] = prepareGate.future;
+
+      final playFuture = commands.prepareAndPlay(
+        session,
+        nextPath: track.path,
+      );
+      await native.startedFor(session.id).future;
+
+      // Cover resolves before prepareSession returns and commits session.loadedPath.
+      coverCompleter.complete('content://com.doujin.audio.test/covers/1');
+      await Future<void>.delayed(Duration.zero);
+      await Future<void>.delayed(Duration.zero);
+      expect(native.artworkUpdates, isEmpty);
+
+      prepareGate.complete();
+      expect(await playFuture, isTrue);
+
+      expect(native.artworkUpdates, hasLength(1));
+      expect(
+        native.artworkUpdates.single.artUri,
+        Uri.parse('content://com.doujin.audio.test/covers/1'),
+      );
+    },
+  );
 }
 
 class _Persistence extends Fake implements PlaybackPersistenceRepository {
@@ -1257,7 +1297,10 @@ class _Persistence extends Fake implements PlaybackPersistenceRepository {
   Future<void> updateSessionOrder(List<String> sessionIds) async {}
 }
 
-class _Paths extends Fake implements ports.PlaybackTrackResolver {}
+class _Paths extends Fake implements ports.PlaybackTrackResolver {
+  @override
+  String workTitleForTrack(MusicTrack track) => track.groupTitle;
+}
 
 class _Catalog implements PlaybackLibraryCatalog {
   final tracks = List.generate(

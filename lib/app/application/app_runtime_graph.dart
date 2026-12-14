@@ -1,3 +1,5 @@
+import '../../features/work_collection/domain/collection_store.dart';
+import '../../infrastructure/sqlite/sqlite_collection_store.dart';
 import '../../features/library/application/work_text_service.dart';
 import '../../features/library/application/lan_media_server_service.dart';
 import '../../features/library/application/remote_library_controller.dart';
@@ -83,6 +85,7 @@ import 'work_smart_status_coordinator.dart';
 import '../../core/network/app_network.dart';
 
 typedef ProductionAppRuntime = ({
+  CollectionStore collectionStore,
   AppRuntimeGraph runtimeGraph,
   AppLanguageProvider appLanguageProvider,
   AppUpdateService appUpdateService,
@@ -613,7 +616,9 @@ ProductionAppRuntime createProductionAppRuntime({
       }
     },
   );
+  final collectionStore = SqliteCollectionStore(database);
   final lanMediaServerService = LanMediaServerService(
+    collectionStore: collectionStore,
     library: libraryFacade,
     syncService: crossPlatformSyncService,
     readPinnedPaths: () =>
@@ -625,7 +630,7 @@ ProductionAppRuntime createProductionAppRuntime({
   final remoteLibraryController = RemoteLibraryController(
     syncService: crossPlatformSyncService,
     playbackLauncher: playbackFacade,
-    localLanServerId: () => lanMediaServerService.serverId,
+    lanServer: lanMediaServerService,
   );
   listeningActivity = ListeningActivityService(
     repository: SqliteListeningActivityRepository(database: database),
@@ -809,6 +814,7 @@ ProductionAppRuntime createProductionAppRuntime({
     asmrLibraryController: asmrLibraryController,
     asmrPlaybackCoordinator: asmrPlaybackCoordinator,
     workSmartStatusCoordinator: workSmartStatusCoordinator,
+    collectionStore: collectionStore,
     crossPlatformSyncService: crossPlatformSyncService,
     lanMediaServerService: lanMediaServerService,
     remoteLibraryController: remoteLibraryController,

@@ -18,6 +18,8 @@ import 'package:doujin_audio/features/data_support/application/cross_platform_sy
 import 'package:doujin_audio/features/data_support/application/data_backup_service.dart';
 import 'package:doujin_audio/features/data_support/domain/cross_platform_sync_models.dart';
 import 'package:doujin_audio/features/settings/application/app_update_service.dart';
+import 'package:doujin_audio/features/work_collection/domain/collection_store.dart';
+import 'package:doujin_audio/infrastructure/sqlite/sqlite_collection_store.dart';
 import 'package:doujin_audio/infrastructure/sqlite/sqlite_asmr_repository.dart';
 import 'package:doujin_audio/infrastructure/sqlite/sqlite_cross_platform_sync_repository.dart';
 import 'package:doujin_audio/infrastructure/sqlite/sqlite_library_repository.dart';
@@ -74,6 +76,167 @@ void main() {
     groupTitle: 'RJ123456',
     groupSubtitle: '',
     isSingle: false,
+  );
+
+  test(
+    'collection exchange merges independent edits and keeps bindings local',
+    () async {
+      final a = await makeDatabase('collection-a');
+      final b = await makeDatabase('collection-b');
+      final source = SqliteCollectionStore(a);
+      final target = SqliteCollectionStore(b);
+      final first = syncService(a);
+      final second = syncService(b);
+      await source.write(const [
+        CollectionRow(
+          kind: 'group',
+          id: 'g',
+          data: {'name': 'Sleep', 'created': '1'},
+        ),
+        CollectionRow(
+          kind: 'binding',
+          id: 'local:1',
+          data: {'path': 'content://device/root', 'type': 'libraryRootFolder'},
+        ),
+        CollectionRow(
+          kind: 'item',
+          id: 'g:local:1',
+          data: {
+            'group': 'g',
+            'work': 'local:1',
+            'title': 'Local',
+            'source': 'local',
+            'code': 'RJ111111',
+            'created': '2',
+            'path': 'content://device/root',
+          },
+        ),
+        CollectionRow(
+          kind: 'item',
+          id: 'g:online:2',
+          data: {
+            'group': 'g',
+            'work': 'online:2',
+            'title': 'Online',
+            'source': 'online',
+            'onlineId': '2',
+            'created': '3',
+            'resources':
+                '[{"source":"asmrOne","id":"2","url":"https://ephemeral"}]',
+          },
+        ),
+      ], []);
+      final initial = await first.exportSyncBytes();
+      final payload = CrossPlatformSyncService.decodeSyncBytes(
+        initial,
+      ).toPayloadJson();
+      expect(jsonEncode(payload), isNot(contains('content://device')));
+      expect(jsonEncode(payload), isNot(contains('ephemeral')));
+      final notification = target.changes.first;
+      final summary = await second.importSyncBytes(initial);
+      await notification.timeout(const Duration(seconds: 3));
+      expect(summary.collectionsMerged, 3);
+      // Simulate an old client having inferred a local copy from the RJ code.
+      await target.write(const [
+        CollectionRow(kind: 'binding', id: 'local:1', data: {
+          'path': 'C:/copy', 'type': 'libraryRootFolder',
+        }),
+      ], []);
+      expect((await source.read()).where((r) => r.kind == 'binding'), hasLength(1));
+      expect(summary.hasChanges, isTrue);
+      expect(
+        (await target.read()).map((row) => row.kind),
+        unorderedEquals(['group', 'item', 'item']),
+      );
+      await target.write(
+        const [
+          CollectionRow(kind: 'groupOrder', id: 'g', data: {'rank': '5'}),
+        ],
+        [(kind: 'item', id: 'g:local:1')],
+      );
+      await source.write(const [
+        CollectionRow(
+          kind: 'group',
+          id: 'g',
+          data: {'name': 'Renamed', 'created': '1'},
+        ),
+      ], []);
+      await first.importSyncBytes(
+        await second.exchangeSyncBytes(await first.exportSyncBytes()),
+      );
+      expect((await second.importSyncBytes(initial)).collectionsMerged, 0);
+      for (final store in [source, target]) {
+        final rows = await store.read();
+        expect(
+          rows.singleWhere((r) => r.kind == 'group').data['name'],
+          'Renamed',
+        );
+        expect(
+          rows.singleWhere((r) => r.kind == 'groupOrder').data['rank'],
+          '5',
+        );
+        expect(
+          rows.singleWhere((r) => r.kind == 'item').data['title'],
+          'Online',
+        );
+      }
+      final legacy = CrossPlatformSyncBundle.fromPayloadJson(
+        payload..remove('collections'),
+      );
+      expect((await second.applySyncBundle(legacy)).collectionsMerged, 0);
+      expect((await target.read()).length, 3);
+    },
+  );
+
+  test(
+    'WebDAV publishes collection-only edits but never local bindings',
+    () async {
+      final database = await makeDatabase('collections-dav');
+      final peer = await makeDatabase('collections-peer');
+      final store = SqliteCollectionStore(database);
+      await SqliteCollectionStore(peer).write(const [
+        CollectionRow(
+          kind: 'group',
+          id: 'group',
+          data: {'name': 'Peer', 'created': '1'},
+        ),
+      ], []);
+      final baseUri = Uri.parse('https://dav.example.test/collections/');
+      final client = _RecordingWebDavUploads(
+        baseUri,
+        peerBytes: await syncService(peer).exportSyncBytes(),
+      );
+      final service = CrossPlatformSyncService(
+        repository: SqliteCrossPlatformSyncRepository(database: database),
+        webDavClientFactory: ({required baseUri, username, password}) => client,
+      );
+      addTearDown(service.dispose);
+      await service.setWebDavSyncEnabled(true);
+      Future<CrossPlatformSyncSummary?> sync() => service.syncWithWebDav(
+        resolveSources: () => [
+          (id: 'dav', baseUri: baseUri, username: 'reader', password: null),
+        ],
+      );
+      expect((await sync())?.collectionsMerged, 1);
+      expect(client.uploadCount, 1);
+      await store.write(const [
+        CollectionRow(
+          kind: 'binding',
+          id: 'local:one',
+          data: {'path': 'C:/private'},
+        ),
+      ], []);
+      await sync();
+      expect(client.uploadCount, 1);
+      await store.write([], [(kind: 'group', id: 'group')]);
+      await sync();
+      expect(client.uploadCount, 2);
+      final bundle = CrossPlatformSyncService.decodeSyncBytes(
+        client.uploads.values.single,
+      );
+      expect(bundle.collections.single.data, isNull);
+      expect(bundle.collections.single.kind, 'group');
+    },
   );
 
   test('WebDAV preserves an interest edit saved while a peer file is downloading', () async {
@@ -649,6 +812,30 @@ void main() {
       platformName: 'android',
     );
 
+    await SqliteCollectionStore(winDb).write(const [
+      CollectionRow(
+        kind: 'group',
+        id: 'g',
+        data: {'name': 'Sleep', 'created': '1'},
+      ),
+      CollectionRow(
+        kind: 'item',
+        id: 'g:local:1',
+        data: {
+          'source': 'local',
+          'work': 'local:1',
+          'group': 'g',
+          'title': 'Local',
+          'created': '2',
+          'code': 'RJ123456',
+        },
+      ),
+      CollectionRow(
+        kind: 'binding',
+        id: 'local:1',
+        data: {'path': 'D:/private'},
+      ),
+    ], []);
     final winBackupFile = await winBackupService.exportBackup(
       '${tempDir.path}/win.dabackup',
     );
@@ -662,6 +849,16 @@ void main() {
       winBackupFile.path,
       syncService: andService,
       inspection: andInspection,
+    );
+
+    final portableRows = await SqliteCollectionStore(andDb).read();
+    expect(
+      portableRows.map((r) => r.kind),
+      unorderedEquals(['group', 'item']),
+    );
+    expect(
+      portableRows.singleWhere((r) => r.kind == 'item').data['code'],
+      'RJ123456',
     );
 
     final andBackupFile = await andBackupService.exportBackup(

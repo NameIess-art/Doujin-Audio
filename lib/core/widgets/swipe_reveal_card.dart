@@ -60,7 +60,7 @@ class SwipeRevealCard extends StatefulWidget {
     this.secondaryLeadingActionTooltip,
     this.secondaryLeadingActionIcon = Icons.download_rounded,
     this.secondaryLeadingActionIconWidget,
-    this.contextMenuAction,
+    this.buildMenu,
   }) : assert(onSelectMultiple == null || selectMultipleLabel != null);
 
   final Widget child;
@@ -106,7 +106,7 @@ class SwipeRevealCard extends StatefulWidget {
   final String? secondaryLeadingActionTooltip;
   final IconData secondaryLeadingActionIcon;
   final Widget? secondaryLeadingActionIconWidget;
-  final UnifiedMenuEntry<VoidCallback>? contextMenuAction;
+  final List<UnifiedMenuEntry<VoidCallback>> Function()? buildMenu;
 
   @override
   State<SwipeRevealCard> createState() => _SwipeRevealCardState();
@@ -176,9 +176,8 @@ class _SwipeRevealCardState extends State<SwipeRevealCard>
       1 + (_hasSecondaryAction ? 1 : 0) + (_hasTertiaryAction ? 1 : 0);
   int get _leadingActionCount =>
       (_hasLeadingAction ? 1 : 0) + (_hasSecondaryLeadingAction ? 1 : 0);
-  double get _actionWidth => widget.verticalActions && _actionCount > 1
-      ? 76
-      : _actionCount * 72.0;
+  double get _actionWidth =>
+      widget.verticalActions && _actionCount > 1 ? 76 : _actionCount * 72.0;
   double get _leadingActionWidth =>
       widget.verticalActions && _leadingActionCount > 1
       ? 76
@@ -257,11 +256,7 @@ class _SwipeRevealCardState extends State<SwipeRevealCard>
     _overscrollHapticFired = false;
   }
 
-  void _settleTo(
-    double target, {
-    double? velocity,
-    bool immediate = false,
-  }) {
+  void _settleTo(double target, {double? velocity, bool immediate = false}) {
     final controller = _ensureController();
     final generation = ++_settleGeneration;
     final reducedMotion = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
@@ -311,14 +306,11 @@ class _SwipeRevealCardState extends State<SwipeRevealCard>
       );
     }
     unawaited(
-      future.then<void>(
-        (_) {
-          if (!mounted || generation != _settleGeneration) return;
-          controller.value = target;
-          _completeSettle(target, immediate: false);
-        },
-        onError: (_) {},
-      ),
+      future.then<void>((_) {
+        if (!mounted || generation != _settleGeneration) return;
+        controller.value = target;
+        _completeSettle(target, immediate: false);
+      }, onError: (_) {}),
     );
   }
 
@@ -384,6 +376,14 @@ class _SwipeRevealCardState extends State<SwipeRevealCard>
 
   List<UnifiedMenuEntry<VoidCallback>> _buildContextMenuEntries() {
     widget.onWillReveal?.call();
+    if (widget.buildMenu case final build?) return build();
+    final primary = UnifiedMenuEntry<VoidCallback>.action(
+      value: widget.onRemove,
+      label: widget.actionLabel,
+      icon: widget.primaryActionIcon,
+      iconWidget: widget.primaryActionIconWidget,
+      destructive: widget.destructive,
+    );
     return [
       if (_hasLeadingAction)
         UnifiedMenuEntry.action(
@@ -419,20 +419,13 @@ class _SwipeRevealCardState extends State<SwipeRevealCard>
           icon: widget.secondaryActionIcon,
           iconWidget: widget.secondaryActionIconWidget,
         ),
-      ?widget.contextMenuAction,
       if (widget.onSelectMultiple != null)
         UnifiedMenuEntry.action(
           value: widget.onSelectMultiple!,
           label: widget.selectMultipleLabel!,
           icon: Icons.checklist_rounded,
         ),
-      UnifiedMenuEntry.action(
-        value: widget.onRemove,
-        label: widget.actionLabel,
-        icon: widget.primaryActionIcon,
-        iconWidget: widget.primaryActionIconWidget,
-        destructive: widget.destructive,
-      ),
+      primary,
     ];
   }
 
@@ -647,7 +640,10 @@ class _SwipeRevealCardState extends State<SwipeRevealCard>
           ? closed
           : Padding(padding: widget.margin, child: closed);
     }
-    final keyedChild = KeyedSubtree(key: _ensureContentKey(), child: widget.child);
+    final keyedChild = KeyedSubtree(
+      key: _ensureContentKey(),
+      child: widget.child,
+    );
     final actionWidth = _activeActionWidth;
     final controller = _controller;
     // Lists own per-card repaint isolation. Adding it here duplicates the

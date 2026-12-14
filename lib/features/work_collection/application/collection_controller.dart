@@ -1,0 +1,341 @@
+import 'dart:async';
+import 'dart:math';
+
+import 'package:flutter/foundation.dart';
+
+import '../../../core/media/audio_detail.dart';
+import '../../library/domain/remote_media_source.dart';
+import '../domain/collection_store.dart';
+import '../domain/collection_work.dart';
+
+String _uuid() {
+  final random = Random.secure();
+  final bytes = List.generate(16, (_) => random.nextInt(256));
+  bytes[6] = bytes[6] & 15 | 64;
+  bytes[8] = bytes[8] & 63 | 128;
+  return [
+    for (var i = 0; i < 16; i++)
+      '${[4, 6, 8, 10].contains(i) ? '-' : ''}${bytes[i].toRadixString(16).padLeft(2, '0')}',
+  ].join();
+}
+
+typedef Member = ({String id, CollectionWork work, int created});
+typedef RowKey = ({String kind, String id});
+
+class WorkGroup {
+  WorkGroup(this.id, this.name, this.updated, this.items);
+  final String id, name;
+  final int updated;
+  final List<Member> items;
+  late final Set<String> workIds = {for (final item in items) item.work.id};
+  late final int remoteCount = items.where((item) => item.work.isRemote).length;
+  late final int localCount = items.where((item) => item.work.isLocal).length;
+}
+
+class CollectionController extends ChangeNotifier {
+  CollectionController(
+    this._store, {
+    required this.catalog,
+    this.connectedWorks,
+    this.localCollectionId,
+    this.onMembershipChanged,
+    Stream<int>? catalogChanges,
+  }) {
+    _changes = _store.changes.listen((_) {
+      // Each committed local edit already performs a fresh read.
+      if (!_writing) _scheduleReload();
+    });
+    _catalogChanges = catalogChanges?.listen((_) {
+      if (_bound.values.any((work) => work.online == null)) _scheduleReload();
+    });
+    _scheduleReload();
+  }
+
+  final CollectionStore _store;
+  final List<CollectionWork> Function() catalog;
+  final Iterable<RemoteLibraryWork> Function()? connectedWorks;
+  final String? Function(AudioDetailTarget)? localCollectionId;
+  final VoidCallback? onMembershipChanged;
+  late final StreamSubscription<void> _changes;
+  StreamSubscription<int>? _catalogChanges;
+  Future<void> _pending = Future.value();
+  bool _closed = false, _queued = false;
+  bool _writing = false;
+  bool ready = false;
+  Object? error;
+  List<WorkGroup> groups = const [];
+  Map<String, String> _localIds = {};
+  Map<String, CollectionWork> _bound = {};
+  Future<void> get settled => _pending;
+
+  @override
+  void dispose() {
+    _closed = true;
+    unawaited(_changes.cancel());
+    unawaited(_catalogChanges?.cancel());
+    super.dispose();
+  }
+
+  void _scheduleReload() {
+    if (_closed || _queued) return;
+    _queued = true;
+    _pending = _pending.then((_) async {
+      _queued = false;
+      if (_closed) return;
+      try {
+        await _reload();
+      } catch (e) {
+        error = e;
+        if (!_closed) notifyListeners();
+      }
+    });
+  }
+
+  void retry() => _scheduleReload();
+
+  String identity(CollectionWork work) => _localIds[work.id] ?? work.id;
+  bool contains(CollectionWork work) => _bound.containsKey(identity(work));
+  WorkGroup? group(String id) => groups.where((g) => g.id == id).firstOrNull;
+
+  Future<void> _reload() async {
+    final rows = await _store.read();
+    if (_closed) return;
+    final bindings = <String, String>{};
+    final members = <String, List<Member>>{};
+    final names = <String, String>{};
+    final updated = <String, int>{};
+    for (final row in rows) {
+      final d = row.data;
+      switch (row.kind) {
+        case 'group':
+          names[row.id] = d['name']!;
+          updated[row.id] = int.parse(d['created']!);
+        case 'binding':
+          bindings[row.id] = CollectionWork.targetKey(
+            AudioDetailTarget(
+              targetType: AudioDetailTargetType.values.byName(d['type']!),
+              targetPath: d['path']!,
+            ),
+          );
+      }
+    }
+    final activeIds = {
+      for (final row in rows)
+        if (row.kind == 'item' && names.containsKey(row.data['group']))
+          row.data['work'],
+    };
+    final localIds = <String, String>{
+      for (final entry in bindings.entries)
+        if (activeIds.contains(entry.key)) entry.value: entry.key,
+    };
+    final byKey = <String, CollectionWork>{};
+    final byCode = <String, CollectionWork?>{};
+    if (rows.any((r) => r.kind == 'item' && r.data['source'] == 'local')) {
+      // A peer can favorite an original before its owner creates a binding.
+      final unbound = activeIds.whereType<String>().where(
+        (id) => id.startsWith('local:lan:') && !bindings.containsKey(id),
+      ).toSet();
+      for (final work in catalog()) {
+        byKey[work.id] = work;
+        if (unbound.isNotEmpty && work.target != null) {
+          final id = localCollectionId?.call(work.target!);
+          if (id != null && unbound.remove(id)) {
+            bindings[id] = work.id;
+            localIds[work.id] = id;
+          }
+        }
+        if (work.code.startsWith('RJ')) {
+          byCode[work.code] = byCode.containsKey(work.code) ? null : work;
+        }
+      }
+    }
+    final peers = <String, RemoteLibraryWork?>{};
+    for (final work in connectedWorks?.call() ?? const <RemoteLibraryWork>[]) {
+      final key = work.collectionId;
+      if (key == null || key.isEmpty) continue;
+      peers[key] = peers.containsKey(key) ? null : work;
+    }
+    final resolved = <String, CollectionWork>{};
+    for (final row in rows.where((r) => r.kind == 'item')) {
+      final d = row.data;
+      final groupId = d['group']!;
+      if (!names.containsKey(groupId)) continue;
+      final work = resolved.putIfAbsent(d['work']!, () {
+        final reference = CollectionWork.fromItem(d);
+        if (!reference.isLocal) return reference;
+        final localKey = bindings[reference.id];
+        final bound = byKey[localKey];
+        if (bound != null) {
+          return bound.withId(reference.id, origin: reference.origin);
+        }
+        // A matching copy is a playback choice, never a new source binding.
+        final copy = byCode[reference.code.toUpperCase()];
+        if (copy != null) localIds.putIfAbsent(copy.id, () => reference.id);
+        final peer = peers[reference.id];
+        if (peer != null) return reference.onLan(peer);
+        if (copy != null) {
+          return copy.withId(reference.id, origin: reference.origin);
+        }
+        return localKey == null ? reference.onLan(null) : reference;
+      });
+      final created = int.parse(d['created']!);
+      updated[groupId] = max(updated[groupId]!, created);
+      (members[groupId] ??= []).add((id: row.id, work: work, created: created));
+    }
+    if (_closed) return;
+    int compareByTime(String a, String b, int aTime, int bTime) {
+      final value = bTime.compareTo(aTime);
+      return value == 0 ? a.compareTo(b) : value;
+    }
+
+    final result = <WorkGroup>[];
+    for (final entry in names.entries) {
+      final list = members[entry.key] ?? [];
+      list.sort((a, b) => compareByTime(a.id, b.id, a.created, b.created));
+      result.add(
+        WorkGroup(
+          entry.key,
+          entry.value,
+          updated[entry.key]!,
+          List.unmodifiable(list),
+        ),
+      );
+    }
+    result.sort((a, b) => compareByTime(a.id, b.id, a.updated, b.updated));
+    groups = List.unmodifiable(result);
+    _localIds = localIds;
+    _bound = resolved;
+    ready = true;
+    error = null;
+    notifyListeners();
+  }
+
+  // Serialize edits with incoming sync notifications and publish committed rows only.
+  Future<void> _edit(void Function(List<CollectionRow>, List<RowKey>) build) {
+    final task = _pending.then((_) async {
+      if (!ready || error != null || _closed) {
+        throw StateError('Collection unavailable');
+      }
+      final changes = <CollectionRow>[], deletes = <RowKey>[];
+      build(changes, deletes);
+      if (changes.isEmpty && deletes.isEmpty) return;
+      _writing = true;
+      try {
+        await _store.write(changes, deletes);
+      } finally {
+        _writing = false;
+      }
+      if (!_closed &&
+          (changes.any((row) => row.kind == 'item') ||
+              deletes.any((row) => row.kind == 'item'))) {
+        onMembershipChanged?.call();
+      }
+      await _reload();
+    });
+    _pending = task.then<void>((_) {}, onError: (Object _, StackTrace _) {});
+    return task;
+  }
+
+  static CollectionRow _binding(CollectionWork work) => CollectionRow(
+    kind: 'binding',
+    id: work.id,
+    data: {
+      'path': work.target!.targetPath,
+      'type': work.target!.targetType.name,
+    },
+  );
+  bool nameAvailable(String name, {String? except}) =>
+      name.trim().isNotEmpty &&
+      !groups.any(
+        (g) =>
+            g.id != except && g.name.toLowerCase() == name.trim().toLowerCase(),
+      );
+
+  Future<String> saveGroup(String name, {String? id}) async {
+    final key = id ?? _uuid();
+    await _edit((rows, _) {
+      if (!nameAvailable(name, except: id) || id != null && group(id) == null) {
+        throw StateError('Invalid group');
+      }
+      final now = DateTime.now().microsecondsSinceEpoch.toString();
+      rows.add(
+        CollectionRow(
+          kind: 'group',
+          id: key,
+          data: {'name': name.trim(), 'created': now},
+        ),
+      );
+    });
+    return key;
+  }
+
+  Future<void> deleteGroup(String id) => _edit((_, deleted) {
+    final current = group(id);
+    if (current == null) return;
+    deleted.addAll([(kind: 'group', id: id), (kind: 'groupOrder', id: id)]);
+    for (final item in current.items) {
+      deleted.addAll([
+        (kind: 'item', id: item.id),
+        (kind: 'itemOrder', id: item.id),
+      ]);
+    }
+  });
+
+  Future<void> bind(CollectionWork placeholder, CollectionWork local) => _edit((
+    rows,
+    _,
+  ) {
+    if (local.target == null ||
+        !placeholder.isLocal ||
+        _bound[placeholder.id]?.isRemote == true ||
+        !_bound.containsKey(placeholder.id)) {
+      throw StateError('Invalid binding');
+    }
+    final used = _localIds[local.id];
+    if (used != null && used != placeholder.id && _bound.containsKey(used)) {
+      throw StateError('Already bound');
+    }
+    rows.add(_binding(local.withId(placeholder.id)));
+  });
+
+  Future<void> setMembership(
+    List<CollectionWork> works,
+    Map<String, bool> changes,
+  ) => _edit((rows, deletes) {
+    final now = DateTime.now().microsecondsSinceEpoch;
+    final unique = {for (final work in works) identity(work): work};
+    var offset = 0;
+    for (final entry in unique.entries) {
+      var work = entry.value.withId(
+        entry.key,
+        origin: _bound[entry.key]?.origin,
+      );
+      if (work.isLocal && !work.id.startsWith('local:')) {
+        if (!changes.containsValue(true)) continue;
+        work = work.withId(localCollectionId?.call(work.target!) ?? 'local:${_uuid()}');
+        rows.add(_binding(work));
+      }
+      for (final change in changes.entries) {
+        final current = group(change.key);
+        if (current == null) throw StateError('Group removed');
+        if (current.workIds.contains(work.id) == change.value) continue;
+        final id = '${current.id}:${work.id}';
+        if (change.value) {
+          rows.add(
+            CollectionRow(
+              kind: 'item',
+              id: id,
+              data: {
+                ...work.toItem(),
+                'group': current.id,
+                'created': '${now + offset++}',
+              },
+            ),
+          );
+        } else {
+          deletes.addAll([(kind: 'item', id: id), (kind: 'itemOrder', id: id)]);
+        }
+      }
+    }
+  });
+}

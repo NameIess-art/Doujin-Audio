@@ -11,7 +11,6 @@ import '../../../app/state/app_runtime_providers.dart';
 import '../../../app/theme/app_design_tokens.dart';
 import '../../../core/widgets/app_bottom_sheet.dart';
 import '../../../core/widgets/app_feedback.dart';
-import '../../../core/widgets/windows_smooth_scroll_controller.dart';
 import '../../asmr/domain/asmr_download.dart';
 
 class AsmrDownloadFolderNameSettingsSheet extends ConsumerStatefulWidget {
@@ -115,10 +114,9 @@ class _AsmrDownloadFolderNameSettingsSheetState
     final i18n = ref.read(appLanguageProviderInstanceProvider);
     final theme = Theme.of(context);
     final cs = theme.colorScheme;
+    final tokens = AppDesignTokens.of(context);
     final optionShape = RoundedRectangleBorder(
-      borderRadius: BorderRadius.circular(
-        AppDesignTokens.of(context).radiusCard,
-      ),
+      borderRadius: BorderRadius.circular(tokens.radiusCard),
     );
     final unselected = AsmrDownloadFolderNameField.values
         .where((field) => !_selected.contains(field))
@@ -166,11 +164,11 @@ class _AsmrDownloadFolderNameSettingsSheetState
                 key: const ValueKey('asmr_download_folder_name_preview'),
                 decoration: BoxDecoration(
                   color: cs.surfaceContainerLow,
-                  borderRadius: BorderRadius.circular(
-                    AppDesignTokens.of(context).radiusCard,
-                  ),
+                  borderRadius: BorderRadius.circular(tokens.radiusCard),
                   border: Border.all(
-                    color: cs.outlineVariant.withValues(alpha: 0.6),
+                    color: cs.outlineVariant.withValues(
+                      alpha: tokens.standardBorderAlpha,
+                    ),
                   ),
                 ),
                 child: Padding(
@@ -237,12 +235,17 @@ class _AsmrDownloadFolderNameSettingsSheetState
                     secondary: ReorderableDragStartListener(
                       index: index,
                       enabled: !_saving,
-                      child: SizedBox.square(
-                        dimension: kMinInteractiveDimension,
-                        child: Center(
-                          child: Icon(
-                            Icons.drag_handle_rounded,
-                            color: cs.onSurfaceVariant,
+                      child: MouseRegion(
+                        cursor: _saving
+                            ? SystemMouseCursors.basic
+                            : SystemMouseCursors.grab,
+                        child: SizedBox.square(
+                          dimension: kMinInteractiveDimension,
+                          child: Center(
+                            child: Icon(
+                              Icons.drag_handle_rounded,
+                              color: cs.onSurfaceVariant,
+                            ),
                           ),
                         ),
                       ),
@@ -273,7 +276,7 @@ class _AsmrDownloadFolderNameSettingsSheetState
                   contentPadding: EdgeInsets.zero,
                 ),
                   ],
-                ).withWindowsSmoothScroll(),
+                ),
               ),
               Padding(
                 padding: AppBottomSheet.contentPadding,

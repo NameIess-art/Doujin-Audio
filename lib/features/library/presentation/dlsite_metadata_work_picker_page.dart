@@ -154,6 +154,11 @@ class _DlsiteMetadataWorkPickerPageState
     final allFilteredSelected = _allFilteredSelected;
     final cs = Theme.of(context).colorScheme;
 
+    final mediaPadding = MediaQuery.paddingOf(context);
+    final bottomSafeInset = math.max(
+      mediaPadding.bottom,
+      MobileOverlayInset.of(context),
+    );
     final topInset = AppPageHeaderMetrics.contentTopInset(
       context,
       contentHeight: AppPageHeaderMetrics.expandedContentHeight,
@@ -174,19 +179,22 @@ class _DlsiteMetadataWorkPickerPageState
                       final maxWidth = AppDesignTokens.of(
                         context,
                       ).readableContentMaxWidth;
-                      final horizontalPadding = math.max(
-                        16.0,
-                        (constraints.maxWidth - maxWidth) / 2,
+                      final centeredPadding =
+                          (constraints.maxWidth - maxWidth) / 2;
+                      final leftPadding = math.max(
+                        mediaPadding.left + 16.0,
+                        centeredPadding,
+                      );
+                      final rightPadding = math.max(
+                        mediaPadding.right + 16.0,
+                        centeredPadding,
                       );
                       return ListView.builder(
                         padding: EdgeInsets.only(
-                          left: horizontalPadding,
-                          right: horizontalPadding,
+                          left: leftPadding,
+                          right: rightPadding,
                           top: topInset,
-                          bottom:
-                              78 +
-                              MediaQuery.paddingOf(context).bottom +
-                              MobileOverlayInset.of(context),
+                          bottom: 78 + bottomSafeInset,
                         ),
                         itemCount: filtered.isEmpty ? 1 : filtered.length,
                         findChildIndexCallback: filtered.isEmpty
@@ -253,8 +261,8 @@ class _DlsiteMetadataWorkPickerPageState
               ),
               Positioned(
                 top: 0,
-                left: 0,
-                right: 0,
+                left: mediaPadding.left,
+                right: mediaPadding.right,
                 child: TopPageHeader(
                   key: const ValueKey<String>('batch_metadata_picker_header'),
                   topCapsuleChild: Row(
@@ -368,10 +376,8 @@ class _DlsiteMetadataWorkPickerPageState
                 ),
               ),
               Positioned(
-                right: 16,
-                bottom: 16 +
-                    MediaQuery.paddingOf(context).bottom +
-                    MobileOverlayInset.of(context),
+                right: mediaPadding.right + 16,
+                bottom: 16 + bottomSafeInset,
                 child: AppPageContentTransition(
                   child: HeaderFloatingActionPill(
                     pillKey: const ValueKey<String>('batch_metadata_picker_done'),

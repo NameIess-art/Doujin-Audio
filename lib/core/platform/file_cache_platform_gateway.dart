@@ -572,6 +572,57 @@ class FileCachePlatformGateway {
     '.pdf',
   };
 
+  Future<void> withLanDocument(
+    String uri,
+    Future<void> Function(int length, Stream<Uint8List> Function(int, int) read)
+        serve,
+  ) async {
+    if (!_isAndroid()) throw UnsupportedError('Android document required');
+    final opened = await _client.invoke<(int, int)>(
+      FileCacheMethod.openLanDocument,
+      arguments: {'path': uri},
+      decode: (raw) {
+        final map = raw as Map;
+        return (map['id'] as int, map['length'] as int);
+      },
+    );
+    final document = opened.valueOrNull;
+    if (document == null) throw const FileSystemException('Cannot open document');
+    final (id, length) = document;
+    Stream<Uint8List> read(int start, int end) async* {
+      var skip = start;
+      while (start < end) {
+        final result = await _client.invoke<Uint8List>(
+          FileCacheMethod.readLanDocument,
+          arguments: {
+            'id': id,
+            'skip': skip,
+            'count': (end - start).clamp(1, 256 * 1024),
+          },
+          decode: (raw) => raw as Uint8List,
+        );
+        final bytes = result.valueOrNull;
+        if (bytes == null || bytes.isEmpty || bytes.length > end - start) {
+          throw const FileSystemException('Incomplete document stream');
+        }
+        yield bytes;
+        start += bytes.length;
+        skip = 0;
+      }
+    }
+
+    try {
+      await serve(length, read);
+    } finally {
+      final result = await _client.invoke<bool>(
+        FileCacheMethod.closeLanDocument,
+        arguments: {'id': id},
+        decode: (raw) => raw as bool,
+      );
+      _logOptionalFailure(FileCacheMethod.closeLanDocument, result);
+    }
+  }
+
   Future<Uint8List?> readDocumentBytes(String filePath) async {
     if (!filePath.startsWith('content://')) {
       final file = File(filePath);

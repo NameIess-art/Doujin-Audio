@@ -1,3 +1,5 @@
+import 'package:doujin_audio/features/work_collection/presentation/collection_providers.dart';
+import 'support/test_collection_store.dart';
 import 'dart:async';
 
 import 'package:doujin_audio/core/app_language.dart';
@@ -1145,6 +1147,8 @@ void main() {
       'ASMR card exposes compact add and play buttons and retains its menu on $platform',
       (tester) async {
         final controller = _PresentationController(createTestAsmrServices());
+        final collections = TestCollectionStore();
+        addTearDown(collections.dispose);
         final fixture = AppRuntimeWidgetTestFixture();
         addTearDown(controller.dispose);
         addTearDown(fixture.dispose);
@@ -1152,6 +1156,10 @@ void main() {
           fixture.build(
             const AsmrTab(),
             overrides: [
+              asmrPlaybackCoordinatorProvider.overrideWithValue(
+                AsmrPlaybackCoordinator(source: controller, launcher: fixture.playback),
+              ),
+              collectionStoreProvider.overrideWithValue(collections),
               asmrLibraryControllerProvider.overrideWithValue(controller),
             ],
           ),
@@ -1195,12 +1203,9 @@ void main() {
         );
         expect(swipe, findsOneWidget);
         final shell = tester.widget<SwipeRevealCard>(swipe);
-        expect(shell.primaryActionIcon, Icons.favorite_border_rounded);
-        expect(shell.secondaryActionIcon, Icons.download_rounded);
-        expect(shell.onSecondaryAction, isNotNull);
-        final favoriteLabel = fixture.languageProvider.tr(
-          'asmr_favorite_action',
-        );
+        expect(shell.primaryActionIcon, Icons.star_border_rounded);
+        expect(shell.buildMenu, isNotNull);
+        final favoriteLabel = fixture.languageProvider.tr('collection_choose');
         final favoriteMenuAction = find.text(favoriteLabel).hitTestable();
         final downloadLabel = fixture.languageProvider.tr('download');
         if (platform == TargetPlatform.android) {
@@ -1215,7 +1220,19 @@ void main() {
         await tester.pumpAndSettle();
         if (platform == TargetPlatform.windows) {
           expect(favoriteMenuAction, findsOneWidget);
-          expect(find.text(downloadLabel), findsOneWidget);
+          final play = find.text(fixture.languageProvider.tr('play'));
+          final add = find.text(
+            fixture.languageProvider.tr('collection_add_playlist'),
+          );
+          expect(
+            tester.getTopLeft(play).dy,
+            lessThan(tester.getTopLeft(add).dy),
+          );
+          expect(
+            tester.getTopLeft(add).dy,
+            lessThan(tester.getTopLeft(favoriteMenuAction).dy),
+          );
+          expect(find.text(downloadLabel), findsNothing);
         } else {
           expect(find.byTooltip(favoriteLabel), findsNothing);
           expect(find.byTooltip(downloadLabel), findsNothing);
@@ -1225,7 +1242,11 @@ void main() {
         if (platform == TargetPlatform.windows) {
           await tester.tap(favoriteMenuAction);
           await tester.pumpAndSettle();
-          expect(controller.favoriteToggles, 1);
+          expect(
+            find.text(fixture.languageProvider.tr('collection_choose')),
+            findsOneWidget,
+          );
+          expect(controller.favoriteToggles, 0);
         }
         expect(tester.takeException(), isNull);
         await tester.pumpWidget(const SizedBox.shrink());
@@ -1553,8 +1574,13 @@ void main() {
           find.byKey(const ValueKey('asmr_search_collected')),
           findsOneWidget,
         );
-        await tester.tap(
-          find.byKey(const ValueKey('app_search_element_summary')),
+        await tester.tapAt(
+          tester
+                  .getRect(
+                    find.byKey(const ValueKey('app_search_element_summary')),
+                  )
+                  .centerRight -
+              const Offset(16, 0),
         );
         await tester.pumpAndSettle();
         await tester.enterText(find.byType(TextField), 'Voice Actor, Sleep ');
@@ -1586,8 +1612,13 @@ void main() {
           find.byKey(const ValueKey('asmr_search_suggestions')),
           findsNothing,
         );
-        await tester.tap(
-          find.byKey(const ValueKey('app_search_element_summary')),
+        await tester.tapAt(
+          tester
+                  .getRect(
+                    find.byKey(const ValueKey('app_search_element_summary')),
+                  )
+                  .centerRight -
+              const Offset(16, 0),
         );
         await tester.pumpAndSettle();
         expect(search().controller.text, 'Voice Actor');
@@ -1994,8 +2025,13 @@ void main() {
           tester.getBottomLeft(placeholders.last).dy,
           greaterThanOrEqualTo(tester.getBottomLeft(results).dy),
         );
-        await tester.tap(
-          find.byKey(const ValueKey('app_search_element_summary')),
+        await tester.tapAt(
+          tester
+                  .getRect(
+                    find.byKey(const ValueKey('app_search_element_summary')),
+                  )
+                  .centerRight -
+              const Offset(16, 0),
         );
         await tester.pump();
         await tester.enterText(find.byType(TextField), 'New draft');
@@ -2063,8 +2099,13 @@ void main() {
         search().onConfirm!();
         await tester.pumpAndSettle();
         expect(controller.lastSearchQuery, 'Sleep');
-        await tester.tap(
-          find.byKey(const ValueKey('app_search_element_summary')),
+        await tester.tapAt(
+          tester
+                  .getRect(
+                    find.byKey(const ValueKey('app_search_element_summary')),
+                  )
+                  .centerRight -
+              const Offset(16, 0),
         );
         await tester.pumpAndSettle();
         await tester.enterText(find.byType(TextField), 'Disposed pending');
@@ -2294,8 +2335,15 @@ void main() {
               expect(tester.takeException(), isNull);
             }
 
-            expect(responsiveLibraryCardColumnCount(1280), greaterThan(1));
-            expect(responsiveLibraryCardColumnCount(640), 1);
+            const wideInnerWidth =
+                1280 - LibraryLikeCardMetrics.listHorizontalPadding * 2;
+            expect(responsiveLibraryCardColumnCount(wideInnerWidth), greaterThan(1));
+            expect(
+              responsiveLibraryCardColumnCount(
+                640 - LibraryLikeCardMetrics.listHorizontalPadding * 2,
+              ),
+              1,
+            );
             final workSliver = tester.widget<SliverFixedExtentList>(
               find.byType(SliverFixedExtentList),
             );
@@ -2305,7 +2353,7 @@ void main() {
             );
             expect(
               (workSliver.delegate as SliverChildBuilderDelegate).childCount,
-              (count / responsiveLibraryCardColumnCount(1280)).ceil(),
+              (count / responsiveLibraryCardColumnCount(wideInnerWidth)).ceil(),
             );
             await scrollToBottom();
             for (final width in [640.0, 1280.0, 640.0, 1280.0]) {
@@ -2541,7 +2589,9 @@ void main() {
           ),
           skipOffstage: false,
         );
-        final columnCount = responsiveLibraryCardColumnCount(1280);
+        final columnCount = responsiveLibraryCardColumnCount(
+          1280 - LibraryLikeCardMetrics.listHorizontalPadding * 2,
+        );
         expect(searchCards, findsWidgets);
         expect(
           searchCards.evaluate().length,
@@ -2565,7 +2615,7 @@ void main() {
         }
         await tester.pumpAndSettle();
         expect(controller.categoryLoads, loads);
-        tester.view.physicalSize = const Size(640, 800);
+        tester.view.physicalSize = const Size(720, 800);
         await tester.pumpAndSettle();
         expect(
           tester.getSize(searchCards.first).width,

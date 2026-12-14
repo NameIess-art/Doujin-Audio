@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
@@ -23,13 +24,14 @@ part 'app_database_schema.dart';
 part 'app_database_row_codecs.dart';
 part 'app_database_listening.dart';
 part 'app_database_sync.dart';
+part 'app_database_collections.dart';
 
 const int _sqliteInClauseBatchSize = 900;
 
 class AppDatabase {
   AppDatabase._({Future<Database> Function()? opener}) : _opener = opener;
 
-  static const int schemaVersion = 27;
+  static const int schemaVersion = 28;
   static const String fileName = 'audio_player.db';
 
   @visibleForTesting
@@ -53,6 +55,7 @@ class AppDatabase {
   Future<Database>? _openFuture;
   Future<void>? _closeFuture;
   int _generation = 0;
+  final _collectionChanges = StreamController<void>.broadcast();
   bool? _hasPortableTimeSegmentLabels;
 
   Future<Database> get _database async {

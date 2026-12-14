@@ -220,6 +220,44 @@ class SyncWorkStateEntry {
   }
 }
 
+typedef SyncCollectionEntry = ({
+  String kind,
+  String id,
+  Map<String, String>? data,
+  int modified,
+  String author,
+});
+
+SyncCollectionEntry _decodeCollection(Object? value) {
+  if (value
+      case {
+        'kind': final String kind,
+        'id': final String id,
+        'author': final String author,
+        'modified': final int modified,
+        'data': final Object? data,
+      }
+      when const {'group', 'groupOrder', 'item', 'itemOrder'}.contains(kind) &&
+          id.isNotEmpty &&
+          author.isNotEmpty &&
+          modified > 0 &&
+          modified <= 8640000000000000 &&
+          (data == null ||
+              data is Map &&
+                  data.entries.every(
+                    (e) => e.key is String && e.value is String,
+                  ))) {
+    return (
+      kind: kind,
+      id: id,
+      modified: modified,
+      author: author,
+      data: data == null ? null : Map<String, String>.from(data as Map),
+    );
+  }
+  throw const FormatException('invalid_collection_record');
+}
+
 class CrossPlatformSyncBundle {
   const CrossPlatformSyncBundle({
     required this.formatVersion,
@@ -235,6 +273,7 @@ class CrossPlatformSyncBundle {
     required this.timeSegments,
     required this.deletedTimeSegments,
     required this.interests,
+    this.collections = const [],
     this.workStates = const <SyncWorkStateEntry>[],
   });
 
@@ -254,6 +293,7 @@ class CrossPlatformSyncBundle {
   final List<SyncTimeSegmentEntry> timeSegments;
   final Map<String, int> deletedTimeSegments;
   final Map<String, Map<String, Object?>> interests;
+  final List<SyncCollectionEntry> collections;
   final List<SyncWorkStateEntry> workStates;
 
   Map<String, Object?> toPayloadJson() => <String, Object?>{
@@ -271,6 +311,17 @@ class CrossPlatformSyncBundle {
     'timeSegments': timeSegments.map((e) => e.toJson()).toList(growable: false),
     'deletedTimeSegments': deletedTimeSegments,
     'interests': interests,
+    if (collections.isNotEmpty)
+      'collections': <Map<String, Object?>>[
+        for (final row in collections)
+          {
+            'kind': row.kind,
+            'id': row.id,
+            'data': row.data,
+            'modified': row.modified,
+            'author': row.author,
+          },
+      ],
     if (workStates.isNotEmpty)
       'workStates': workStates.map((e) => e.toJson()).toList(growable: false),
   };
@@ -378,6 +429,10 @@ class CrossPlatformSyncBundle {
       timeSegments: segments,
       deletedTimeSegments: deletedSegments,
       interests: interests,
+      collections: [
+        for (final row in json['collections'] as List? ?? const [])
+          _decodeCollection(row),
+      ],
       workStates: workStates,
     );
   }
@@ -437,6 +492,7 @@ class CrossPlatformSyncSummary {
     required this.timeSegmentsMerged,
     required this.interestsChanged,
     required this.peersMerged,
+    this.collectionsMerged = 0,
     this.workStatesMerged = 0,
   });
 
@@ -445,6 +501,7 @@ class CrossPlatformSyncSummary {
   final int timeSegmentsMerged;
   final bool interestsChanged;
   final int peersMerged;
+  final int collectionsMerged;
   final int workStatesMerged;
 
   bool get hasChanges =>
@@ -452,6 +509,7 @@ class CrossPlatformSyncSummary {
       listeningDaysUpdated > 0 ||
       timeSegmentsMerged > 0 ||
       interestsChanged ||
+      collectionsMerged > 0 ||
       workStatesMerged > 0;
 }
 
@@ -462,6 +520,7 @@ class CrossPlatformSyncApplyOutcome {
     required this.listeningDaysUpdated,
     required this.timeSegmentsMerged,
     this.updatedDetailTargets = const <(String, String)>{},
+    this.collectionsMerged = 0,
     this.workStatesMerged = 0,
     this.historyChanged = false,
   });
@@ -471,6 +530,7 @@ class CrossPlatformSyncApplyOutcome {
   final int listeningDaysUpdated;
   final int timeSegmentsMerged;
   final Set<(String, String)> updatedDetailTargets;
+  final int collectionsMerged;
   final int workStatesMerged;
   final bool historyChanged;
 }
@@ -485,6 +545,7 @@ typedef CrossPlatformSyncSnapshot = ({
   List<SyncTimeSegmentEntry> timeSegments,
   Map<String, int> deletedTimeSegments,
   Map<String, String?> interestSettings,
+  List<SyncCollectionEntry> collections,
   List<SyncWorkStateEntry> workStates,
 });
 
@@ -549,6 +610,7 @@ abstract interface class CrossPlatformSyncRepository {
     required Map<String, int> incomingDeletedTimeSegments,
     required Map<String, String?> mergedInterestSettings,
     Map<String, String?>? expectedInterestSettings,
+    List<SyncCollectionEntry> incomingCollections = const [],
     List<SyncWorkStateEntry> incomingWorkStates = const <SyncWorkStateEntry>[],
   });
 }
@@ -628,6 +690,7 @@ class NoopCrossPlatformSyncRepository implements CrossPlatformSyncRepository {
       timeSegments: const <SyncTimeSegmentEntry>[],
       deletedTimeSegments: const <String, int>{},
       interestSettings: const <String, String?>{},
+      collections: const <SyncCollectionEntry>[],
       workStates: const <SyncWorkStateEntry>[],
     ),
   );
@@ -645,6 +708,7 @@ class NoopCrossPlatformSyncRepository implements CrossPlatformSyncRepository {
     required Map<String, int> incomingDeletedTimeSegments,
     required Map<String, String?> mergedInterestSettings,
     Map<String, String?>? expectedInterestSettings,
+    List<SyncCollectionEntry> incomingCollections = const [],
     List<SyncWorkStateEntry> incomingWorkStates = const <SyncWorkStateEntry>[],
   }) async => const CrossPlatformSyncApplyOutcome(
     updatedTrackPaths: <String>{},

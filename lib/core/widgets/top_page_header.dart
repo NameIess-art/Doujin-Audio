@@ -1,3 +1,4 @@
+import 'dart:math' as math;
 import 'dart:ui' as dart_ui;
 
 import 'package:flutter/foundation.dart';
@@ -13,6 +14,7 @@ import '../../app/theme/app_styles.dart';
 import 'app_edge_fade_mask.dart';
 import 'app_glass_surface.dart';
 import 'app_transitions.dart';
+import 'horizontal_edge_fade_scroll.dart';
 import 'marquee_text.dart';
 import 'scroll_activity_gate.dart';
 import 'sliding_selection_indicator.dart';
@@ -496,10 +498,7 @@ class _TopPageHeaderState extends State<TopPageHeader> {
 }
 
 class _AppHeaderSurface extends StatelessWidget {
-  const _AppHeaderSurface({
-    required this.child,
-    this.showFadeMask = true,
-  });
+  const _AppHeaderSurface({required this.child, this.showFadeMask = true});
 
   final Widget child;
   final bool showFadeMask;
@@ -811,6 +810,11 @@ class HeaderFloatingButton extends StatelessWidget {
     this.followBarGlass = false,
   });
 
+  static const double highlightInset = 3;
+  static const OutlinedBorder highlightShape = _InsetCircleBorder(
+    inset: highlightInset,
+  );
+
   final Widget child;
   final double size;
   final double backgroundOpacity;
@@ -836,7 +840,7 @@ class HeaderFloatingButton extends StatelessWidget {
               iconSize: 20,
               visualDensity: VisualDensity.standard,
               tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-              shape: const CircleBorder(),
+              shape: highlightShape,
             ),
           ),
         ),
@@ -888,11 +892,13 @@ class HeaderActionPill extends StatelessWidget {
     required this.children,
     this.padding = EdgeInsets.zero,
     this.shrinkSpacingToFit = false,
+    this.dividerBefore = const {},
   });
 
   static const double _buttonWidth = 48;
-  static const double _minCompactButtonWidth = 32;
+  static const double minCompactButtonWidth = 32;
   static const double _buttonHeight = AppPageHeaderMetrics.buttonSize;
+  static const double highlightInset = HeaderFloatingButton.highlightInset;
   static const BoxConstraints buttonConstraints = BoxConstraints.tightFor(
     width: _buttonWidth,
     height: _buttonHeight,
@@ -901,6 +907,7 @@ class HeaderActionPill extends StatelessWidget {
   final List<Widget> children;
   final EdgeInsetsGeometry padding;
   final bool shrinkSpacingToFit;
+  final Set<int> dividerBefore;
 
   static bool _isStandardButton(Widget child) =>
       child is IconButton ||
@@ -920,7 +927,7 @@ class HeaderActionPill extends StatelessWidget {
         final canShrinkSpacing =
             shrinkSpacingToFit &&
             allStandardButtons &&
-            children.length > 1 &&
+            children.isNotEmpty &&
             constraints.hasBoundedWidth;
         final availableForButtons = constraints.hasBoundedWidth
             ? (constraints.maxWidth - horizontalPadding).clamp(
@@ -932,7 +939,7 @@ class HeaderActionPill extends StatelessWidget {
         final double buttonWidth =
             canShrinkSpacing && availableForButtons < naturalButtonsWidth
             ? (availableForButtons / children.length).clamp(
-                _minCompactButtonWidth,
+                minCompactButtonWidth,
                 _buttonWidth,
               )
             : _buttonWidth;
@@ -940,7 +947,7 @@ class HeaderActionPill extends StatelessWidget {
             constraints.hasBoundedWidth &&
             (availableForButtons < children.length * buttonWidth - 0.01 ||
                 !allStandardButtons);
-        final actions = IconButtonTheme(
+        final buttons = IconButtonTheme(
           data: IconButtonThemeData(
             style: appIconButtonStyle(
               IconButton.styleFrom(
@@ -950,7 +957,7 @@ class HeaderActionPill extends StatelessWidget {
                 padding: EdgeInsets.zero,
                 visualDensity: VisualDensity.standard,
                 tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                shape: const StadiumBorder(),
+                shape: HeaderFloatingButton.highlightShape,
               ),
             ),
           ),
@@ -972,6 +979,27 @@ class HeaderActionPill extends StatelessWidget {
             ],
           ),
         );
+        final actions = dividerBefore.isEmpty
+            ? buttons
+            : Stack(
+                children: [
+                  buttons,
+                  for (final index in dividerBefore)
+                    PositionedDirectional(
+                      start: index * buttonWidth - 0.5,
+                      top: 0,
+                      bottom: 0,
+                      child: const IgnorePointer(
+                        child: Center(
+                          child: SizedBox(
+                            height: 16,
+                            child: VerticalDivider(width: 1, thickness: 1),
+                          ),
+                        ),
+                      ),
+                    ),
+                ],
+              );
         return Align(
           alignment: Alignment.centerLeft,
           child: HeaderFloatingSurface(
@@ -999,6 +1027,90 @@ class HeaderActionPill extends StatelessWidget {
   }
 }
 
+class _InsetCircleBorder extends CircleBorder {
+  const _InsetCircleBorder({required this.inset, super.side});
+
+  final double inset;
+
+  Rect _circleRect(Rect rect) {
+    final maxHeight = math.max(0.0, rect.height - inset * 2);
+    final diameter = math.min(rect.width, maxHeight);
+    return Rect.fromCircle(center: rect.center, radius: diameter / 2);
+  }
+
+  @override
+  EdgeInsetsGeometry get dimensions => EdgeInsets.all(side.strokeInset);
+
+  @override
+  Path getInnerPath(Rect rect, {TextDirection? textDirection}) =>
+      Path()..addOval(_circleRect(rect).deflate(side.strokeInset));
+
+  @override
+  Path getOuterPath(Rect rect, {TextDirection? textDirection}) =>
+      Path()..addOval(_circleRect(rect));
+
+  @override
+  void paint(Canvas canvas, Rect rect, {TextDirection? textDirection}) {
+    if (side.style == BorderStyle.none) return;
+    final circleRect = _circleRect(rect);
+    final radius = (circleRect.width / 2) + side.strokeOffset / 2;
+    if (radius <= 0) return;
+    canvas.drawCircle(circleRect.center, radius, side.toPaint());
+  }
+
+  @override
+  CircleBorder copyWith({BorderSide? side, double? eccentricity}) =>
+      _InsetCircleBorder(inset: inset, side: side ?? this.side);
+
+  @override
+  ShapeBorder scale(double t) =>
+      _InsetCircleBorder(inset: inset * t, side: side.scale(t));
+
+  @override
+  ShapeBorder? lerpFrom(ShapeBorder? a, double t) {
+    if (a is _InsetCircleBorder) {
+      return _InsetCircleBorder(
+        inset: dart_ui.lerpDouble(a.inset, inset, t)!,
+        side: BorderSide.lerp(a.side, side, t),
+      );
+    }
+    if (a is CircleBorder) {
+      return _InsetCircleBorder(
+        inset: dart_ui.lerpDouble(0, inset, t)!,
+        side: BorderSide.lerp(a.side, side, t),
+      );
+    }
+    return super.lerpFrom(a, t);
+  }
+
+  @override
+  ShapeBorder? lerpTo(ShapeBorder? b, double t) {
+    if (b is _InsetCircleBorder) {
+      return _InsetCircleBorder(
+        inset: dart_ui.lerpDouble(inset, b.inset, t)!,
+        side: BorderSide.lerp(side, b.side, t),
+      );
+    }
+    if (b is CircleBorder) {
+      return _InsetCircleBorder(
+        inset: dart_ui.lerpDouble(inset, 0, t)!,
+        side: BorderSide.lerp(side, b.side, t),
+      );
+    }
+    return super.lerpTo(b, t);
+  }
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is _InsetCircleBorder &&
+          other.inset == inset &&
+          other.side == side;
+
+  @override
+  int get hashCode => Object.hash(inset, side);
+}
+
 class HeaderSegmentedCategoryBar<T> extends StatelessWidget {
   const HeaderSegmentedCategoryBar({
     super.key,
@@ -1007,6 +1119,7 @@ class HeaderSegmentedCategoryBar<T> extends StatelessWidget {
     required this.onSelected,
     required this.labelBuilder,
     this.accentColor,
+    this.alignment = Alignment.centerLeft,
   });
 
   final List<T> items;
@@ -1014,11 +1127,12 @@ class HeaderSegmentedCategoryBar<T> extends StatelessWidget {
   final ValueChanged<T> onSelected;
   final String Function(T item) labelBuilder;
   final Color? accentColor;
+  final AlignmentGeometry alignment;
 
   @override
   Widget build(BuildContext context) {
     return Align(
-      alignment: Alignment.centerLeft,
+      alignment: alignment,
       child: HeaderFloatingSurface(
         child: SegmentedCategoryPillStrip<T>(
           items: items,
@@ -1132,7 +1246,7 @@ class _SegmentedCategoryPillStripState<T>
       ],
     );
 
-    return WindowsHorizontalWheelScroll(
+    return HorizontalEdgeFadeScroll(
       builder: (scrollController) => SingleChildScrollView(
         key: widget.scrollViewKey,
         controller: scrollController,
@@ -1222,11 +1336,11 @@ class _HeaderCategorySegmentItemState
       child: Material(
         key: widget.slotKey,
         type: MaterialType.transparency,
-        borderRadius: BorderRadius.circular(15),
+        borderRadius: BorderRadius.circular(16),
         child: InkWell(
           mouseCursor: WidgetStateMouseCursor.clickable,
           key: widget.itemKey,
-          borderRadius: BorderRadius.circular(15),
+          borderRadius: BorderRadius.circular(16),
           hoverColor: widget.selected
               ? appHoverTint(Theme.of(context).colorScheme)
               : Colors.transparent,
@@ -1319,14 +1433,16 @@ class HeaderTopCapsule extends StatelessWidget {
       softWrap: false,
       style: titleStyle,
     );
-    final dataText = trailing == null && data != null && data!.isNotEmpty
+    final dataText = data != null && data!.isNotEmpty
         ? _buildDataText(data!, dataStyle)
         : null;
 
     return HeaderFloatingSurface(
       height: height,
       radius: height / 2,
-      padding: _titleCapsulePadding,
+      padding: trailing == null
+          ? _titleCapsulePadding
+          : const EdgeInsetsDirectional.only(start: 14),
       child: Row(
         children: [
           if (leading != null) _HeaderTitleIcon(child: leading!),
@@ -1389,7 +1505,7 @@ class HeaderTopCapsule extends StatelessWidget {
               },
             ),
           ),
-          if (trailing != null) ...[const SizedBox(width: 8), trailing!],
+          if (trailing != null) ...[const SizedBox(width: 4), trailing!],
         ],
       ),
     );
@@ -1468,7 +1584,8 @@ class _RenderModulateOpacity extends RenderProxyBox {
   }
 
   @override
-  bool get alwaysNeedsCompositing => child != null && _alpha > 0 && _alpha < 255;
+  bool get alwaysNeedsCompositing =>
+      child != null && _alpha > 0 && _alpha < 255;
 
   @override
   void paint(PaintingContext context, Offset offset) {

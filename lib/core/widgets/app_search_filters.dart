@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import '../../app/theme/app_design_tokens.dart';
 import '../media/audio_detail.dart';
 import '../media/search_query_utils.dart';
+import 'app_buttons.dart';
 import 'app_dialog.dart';
 import 'app_edit_panel.dart';
 import 'app_entry_ink_well.dart';
@@ -283,7 +284,10 @@ class AppSearchFiltersPanel extends StatelessWidget {
                 borderRadius: radius,
                 onTap: pick,
                 child: Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 12),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 8,
+                    vertical: 12,
+                  ),
                   child: Text(
                     value ?? label,
                     maxLines: 1,
@@ -306,8 +310,10 @@ class AppSearchFiltersPanel extends StatelessWidget {
                 width: 40,
                 height: 40,
               ),
-              style: IconButton.styleFrom(
-                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              style: appIconButtonStyle(
+                IconButton.styleFrom(
+                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                ),
               ),
             ),
         ],
@@ -327,13 +333,21 @@ class AppSearchFiltersPanel extends StatelessWidget {
       ],
     );
 
+    final tokens = AppDesignTokens.of(context);
     const gap = SizedBox(height: 8);
     Widget card(Widget child) => DecoratedBox(
       decoration: BoxDecoration(
         color: theme.colorScheme.surfaceContainerHighest.withValues(alpha: 0.5),
-        borderRadius: BorderRadius.circular(
-          AppDesignTokens.of(context).radiusControl,
-        ),
+        borderRadius: BorderRadius.circular(tokens.radiusControl),
+        border: tokens.highContrast || tokens.pureBlack
+            ? Border.all(
+                color: theme.colorScheme.outlineVariant.withValues(
+                  alpha: tokens.highContrast
+                      ? tokens.standardBorderAlpha
+                      : tokens.subtleBorderAlpha,
+                ),
+              )
+            : null,
       ),
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
@@ -347,109 +361,147 @@ class AppSearchFiltersPanel extends StatelessWidget {
             'minutes_duration',
           ).replaceAll('{count}', locale.formatDecimal(value.inMinutes));
 
-    return ConstrainedBox(
-      constraints: const BoxConstraints(maxWidth: 560),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+    final subtitleCard = card(
+      Row(
         children: [
-          card(
-            Row(
-              children: [
-                wheel(
-                  key: 'search_subtitle_filter',
-                  selected: subtitleValues.indexOf(filters.hasSubtitle),
-                  itemCount: subtitleValues.length,
-                  labelAt: (index) => subtitleLabels[index],
-                  onSelected: (index) =>
-                      _update(subtitle: (subtitleValues[index],)),
-                ),
-                const SizedBox(width: 16),
-                wheel(
-                  key: 'search_listen_status',
-                  selected: listenStatusValues
-                      .indexOf(filters.listenStatus)
-                      .clamp(0, listenStatusValues.length - 1),
-                  itemCount: listenStatusValues.length,
-                  labelAt: (index) => listenStatusLabels[index],
-                  onSelected: (index) =>
-                      _update(listenStatus: (listenStatusValues[index],)),
-                  alignTitle: true,
-                ),
-              ],
-            ),
+          wheel(
+            key: 'search_subtitle_filter',
+            selected: subtitleValues.indexOf(filters.hasSubtitle),
+            itemCount: subtitleValues.length,
+            labelAt: (index) => subtitleLabels[index],
+            onSelected: (index) => _update(subtitle: (subtitleValues[index],)),
           ),
-          gap,
-          card(
-            Row(
-              children: [
-                wheel(
-                  key: 'search_minimum_rating',
-                  selected: ((filters.minimumRating ?? 0) * 10).round(),
-                  itemCount: 51,
-                  labelAt: _ratingLabel,
-                  onSelected: (index) =>
-                      _update(rating: (index == 0 ? null : index / 10,)),
-                ),
-                const SizedBox(width: 16),
-                wheel(
-                  key: 'search_minimum_user_rating',
-                  selected: (filters.minimumUserRating ?? 0).clamp(0, 5),
-                  itemCount: 6,
-                  labelAt: _userRatingLabel,
-                  onSelected: (index) =>
-                      _update(userRating: (index == 0 ? null : index,)),
-                  alignTitle: true,
-                ),
-              ],
-            ),
+          const SizedBox(width: 16),
+          wheel(
+            key: 'search_listen_status',
+            selected: listenStatusValues
+                .indexOf(filters.listenStatus)
+                .clamp(0, listenStatusValues.length - 1),
+            itemCount: listenStatusValues.length,
+            labelAt: (index) => listenStatusLabels[index],
+            onSelected: (index) =>
+                _update(listenStatus: (listenStatusValues[index],)),
+            alignTitle: true,
           ),
-          gap,
-          card(
-            range(
-              'search_duration_range',
-              endpoint(
-                key: 'search_minimum_duration',
-                label: translate('search_filter_minimum'),
-                value: durationLabel(filters.minimumDuration),
-                pick: () => _pickDuration(context, minimum: true),
-                clear: () => _update(minimumDuration: (null,)),
-              ),
-              endpoint(
-                key: 'search_maximum_duration',
-                label: translate('search_filter_maximum'),
-                value: durationLabel(filters.maximumDuration),
-                pick: () => _pickDuration(context, minimum: false),
-                clear: () => _update(maximumDuration: (null,)),
-              ),
-            ),
-          ),
-          gap,
-          card(
-            range(
-              'search_release_range',
-              endpoint(
-                key: 'search_first_release',
-                label: translate('search_filter_earliest'),
-                value: filters.firstReleaseDate == null
-                    ? null
-                    : locale.formatCompactDate(filters.firstReleaseDate!),
-                pick: () => _pickDate(context, first: true),
-                clear: () => _update(firstReleaseDate: (null,)),
-              ),
-              endpoint(
-                key: 'search_last_release',
-                label: translate('search_filter_latest'),
-                value: filters.lastReleaseDate == null
-                    ? null
-                    : locale.formatCompactDate(filters.lastReleaseDate!),
-                pick: () => _pickDate(context, first: false),
-                clear: () => _update(lastReleaseDate: (null,)),
-              ),
-            ),
-          ),
-          gap,
         ],
       ),
+    );
+    final ratingCard = card(
+      Row(
+        children: [
+          wheel(
+            key: 'search_minimum_rating',
+            selected: ((filters.minimumRating ?? 0) * 10).round(),
+            itemCount: 51,
+            labelAt: _ratingLabel,
+            onSelected: (index) =>
+                _update(rating: (index == 0 ? null : index / 10,)),
+          ),
+          const SizedBox(width: 16),
+          wheel(
+            key: 'search_minimum_user_rating',
+            selected: (filters.minimumUserRating ?? 0).clamp(0, 5),
+            itemCount: 6,
+            labelAt: _userRatingLabel,
+            onSelected: (index) =>
+                _update(userRating: (index == 0 ? null : index,)),
+            alignTitle: true,
+          ),
+        ],
+      ),
+    );
+    final durationCard = card(
+      range(
+        'search_duration_range',
+        endpoint(
+          key: 'search_minimum_duration',
+          label: translate('search_filter_minimum'),
+          value: durationLabel(filters.minimumDuration),
+          pick: () => _pickDuration(context, minimum: true),
+          clear: () => _update(minimumDuration: (null,)),
+        ),
+        endpoint(
+          key: 'search_maximum_duration',
+          label: translate('search_filter_maximum'),
+          value: durationLabel(filters.maximumDuration),
+          pick: () => _pickDuration(context, minimum: false),
+          clear: () => _update(maximumDuration: (null,)),
+        ),
+      ),
+    );
+    final releaseCard = card(
+      range(
+        'search_release_range',
+        endpoint(
+          key: 'search_first_release',
+          label: translate('search_filter_earliest'),
+          value: filters.firstReleaseDate == null
+              ? null
+              : locale.formatCompactDate(filters.firstReleaseDate!),
+          pick: () => _pickDate(context, first: true),
+          clear: () => _update(firstReleaseDate: (null,)),
+        ),
+        endpoint(
+          key: 'search_last_release',
+          label: translate('search_filter_latest'),
+          value: filters.lastReleaseDate == null
+              ? null
+              : locale.formatCompactDate(filters.lastReleaseDate!),
+          pick: () => _pickDate(context, first: false),
+          clear: () => _update(lastReleaseDate: (null,)),
+        ),
+      ),
+    );
+
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        if (constraints.maxWidth >= 840) {
+          return ConstrainedBox(
+            constraints: BoxConstraints(
+              maxWidth: tokens.readableContentMaxWidth,
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Expanded(child: subtitleCard),
+                    const SizedBox(width: 8),
+                    Expanded(child: ratingCard),
+                  ],
+                ),
+                gap,
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Expanded(child: durationCard),
+                    const SizedBox(width: 8),
+                    Expanded(child: releaseCard),
+                  ],
+                ),
+                gap,
+              ],
+            ),
+          );
+        }
+        return ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 560),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              subtitleCard,
+              gap,
+              ratingCard,
+              gap,
+              durationCard,
+              gap,
+              releaseCard,
+              gap,
+            ],
+          ),
+        );
+      },
     );
   }
 }

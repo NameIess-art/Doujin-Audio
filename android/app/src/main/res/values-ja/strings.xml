@@ -12,4 +12,5 @@
     <string name="widget_square">再生操作 · 正方形</string>
     <string name="widget_description">ホーム画面で再生を操作</string>
     <string name="widget_open">タップして開く</string>
+    <string name="lan_sharing_active">LAN でライブラリを共有中</string>
 </resources>

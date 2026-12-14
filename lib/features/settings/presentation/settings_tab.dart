@@ -90,13 +90,16 @@ class _SettingsTabState extends ConsumerState<SettingsTab>
   final ValueNotifier<AppUpdateInfo?> _updateInfoNotifier =
       ValueNotifier<AppUpdateInfo?>(null);
   Future<AppVersionInfo>? _appVersionFuture;
-  final PermissionActionController _permissionActionController =
-      PermissionActionController();
+  late final PermissionActionController? _permissionActionController =
+      defaultTargetPlatform == TargetPlatform.windows
+      ? null
+      : PermissionActionController();
   late final AppUpdateFlow _updateFlow = AppUpdateFlow(
     permissionController: _permissionActionController,
     languageProvider: ref.read(appLanguageProviderInstanceProvider),
     updateService: ref.read(appUpdateServiceProvider),
   );
+  bool _observingLifecycle = false;
 
   final ScrollController _scrollController = WindowsSmoothScrollController();
 
@@ -122,7 +125,10 @@ class _SettingsTabState extends ConsumerState<SettingsTab>
   @override
   void initState() {
     super.initState();
-    WidgetsBinding.instance.addObserver(this);
+    if (_permissionActionController != null) {
+      WidgetsBinding.instance.addObserver(this);
+      _observingLifecycle = true;
+    }
     final controller = ref.read(mainScreenControllerProvider);
     initTabState(controller.scrollToTopTab, controller.stopScrollTab);
   }
@@ -138,15 +144,18 @@ class _SettingsTabState extends ConsumerState<SettingsTab>
     disposeTabState();
     _scrollController.dispose();
     _updateInfoNotifier.dispose();
-    _permissionActionController.dispose();
-    WidgetsBinding.instance.removeObserver(this);
+    _permissionActionController?.dispose();
+    if (_observingLifecycle) {
+      WidgetsBinding.instance.removeObserver(this);
+    }
     super.dispose();
   }
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed) {
-      unawaited(_permissionActionController.handleAppResumed());
+    final controller = _permissionActionController;
+    if (controller != null && state == AppLifecycleState.resumed) {
+      unawaited(controller.handleAppResumed());
     }
   }
 
@@ -218,8 +227,10 @@ class _SettingsTabState extends ConsumerState<SettingsTab>
       context,
       listen: false,
     ).read(appLanguageProviderInstanceProvider);
-    final bottomInset =
-        MediaQuery.paddingOf(context).bottom + MobileOverlayInset.of(context);
+    final mediaPadding = MediaQuery.paddingOf(context);
+    final bottomInset = mediaPadding.bottom + MobileOverlayInset.of(context);
+    final leftInset = 16 + mediaPadding.left;
+    final rightInset = 16 + mediaPadding.right;
     final contentTopInset = AppPageHeaderMetrics.contentTopInset(context);
     final tokens = AppDesignTokens.of(context);
 
@@ -234,9 +245,9 @@ class _SettingsTabState extends ConsumerState<SettingsTab>
                   child: ListView(
                     controller: _scrollController,
                     padding: EdgeInsets.fromLTRB(
-                      16,
+                      leftInset,
                       contentTopInset,
-                      16,
+                      rightInset,
                       bottomInset + AppSpacing.sm,
                     ),
                     clipBehavior: Clip.none,
@@ -244,7 +255,7 @@ class _SettingsTabState extends ConsumerState<SettingsTab>
                       Center(
                         child: ConstrainedBox(
                           constraints: BoxConstraints(
-                            maxWidth: tokens.readableContentMaxWidth,
+                            maxWidth: tokens.compactContentMaxWidth,
                           ),
                           child: SettingsTileTheme.categories(
                             child: AppSettingsGroupCard(
@@ -387,6 +398,7 @@ class _SettingsCategoryTile extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final cs = theme.colorScheme;
+    final listTileTheme = ListTileTheme.of(context);
     return AppEntryInkWell(
       borderRadius: AppRadius.borderSmall,
       onTap: onTap,
@@ -397,17 +409,18 @@ class _SettingsCategoryTile extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(
-              i18n.tr(category.labelKeyFor(defaultTargetPlatform)),
+              i18n.tr(category.labelKeyFor(theme.platform)),
               softWrap: true,
               overflow: TextOverflow.visible,
-              style: theme.textTheme.titleMedium,
+              style: listTileTheme.titleTextStyle ?? theme.textTheme.titleMedium,
             ),
             Text(
-              i18n.tr(category.subtitleKeyFor(defaultTargetPlatform)),
+              i18n.tr(category.subtitleKeyFor(theme.platform)),
               maxLines: 1,
               softWrap: true,
               overflow: TextOverflow.ellipsis,
-              style: theme.textTheme.bodyMedium,
+              style:
+                  listTileTheme.subtitleTextStyle ?? theme.textTheme.bodyMedium,
             ),
           ],
         ),
@@ -498,8 +511,10 @@ class _SettingsCategoryPageState extends ConsumerState<_SettingsCategoryPage> {
     final cs = Theme.of(context).colorScheme;
     final tokens = AppDesignTokens.of(context);
     final contentTopInset = AppPageHeaderMetrics.contentTopInset(context);
-    final bottomInset =
-        MediaQuery.paddingOf(context).bottom + MobileOverlayInset.of(context);
+    final mediaPadding = MediaQuery.paddingOf(context);
+    final bottomInset = mediaPadding.bottom + MobileOverlayInset.of(context);
+    final leftInset = 16 + mediaPadding.left;
+    final rightInset = 16 + mediaPadding.right;
 
     Widget buildSections(List<Widget> rawSections) {
       final sections = <Widget>[];
@@ -555,16 +570,16 @@ class _SettingsCategoryPageState extends ConsumerState<_SettingsCategoryPage> {
             child: ListView(
               controller: _scrollController,
               padding: EdgeInsets.fromLTRB(
-                16,
+                leftInset,
                 contentTopInset,
-                16,
+                rightInset,
                 bottomInset + 24,
               ),
               children: [
                 Center(
                   child: ConstrainedBox(
                     constraints: BoxConstraints(
-                      maxWidth: tokens.readableContentMaxWidth,
+                      maxWidth: tokens.compactContentMaxWidth,
                     ),
                     child: SettingsTileTheme(
                       child: Column(children: sections),
@@ -577,12 +592,12 @@ class _SettingsCategoryPageState extends ConsumerState<_SettingsCategoryPage> {
           Positioned(
             top: contentTopInset,
             bottom: 0,
-            left: 16,
-            right: 16,
+            left: leftInset,
+            right: rightInset,
             child: Center(
               child: ConstrainedBox(
                 constraints: BoxConstraints(
-                  maxWidth: tokens.readableContentMaxWidth,
+                  maxWidth: tokens.compactContentMaxWidth,
                 ),
                 child: IgnorePointer(
                   child: ExcludeSemantics(
@@ -703,7 +718,21 @@ class _SettingsSectionTitleLayout extends FlowDelegate {
         positions.add((index: i, top: top));
       }
     }
-    if (pinned != null) context.paintChild(pinned);
+    if (pinned != null) {
+      final pinnedHeight = context.getChildSize(pinned)?.height ?? 0.0;
+      const gap = AppSpacing.xs;
+      var pinnedOffsetY = 0.0;
+      if (positions.isNotEmpty) {
+        final nextTop = positions.first.top;
+        if (nextTop < pinnedHeight + gap) {
+          pinnedOffsetY = min(0.0, nextTop - pinnedHeight - gap);
+        }
+      }
+      context.paintChild(
+        pinned,
+        transform: Matrix4.translationValues(0, pinnedOffsetY, 0),
+      );
+    }
     for (final position in positions) {
       context.paintChild(
         position.index,

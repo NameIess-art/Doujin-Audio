@@ -41,6 +41,7 @@ internal object NativePlaybackMethods {
 
 internal object NetworkMethods {
     const val RESOLVE_SYSTEM_PROXY = "resolveSystemProxy"
+    const val SET_LAN_SHARING = "setLanSharing"
     const val APPLY_NETWORK_ROUTE = "applyNetworkRoute"
 }
 
@@ -130,6 +131,9 @@ internal object FileCacheMethods {
     const val WRITE_JSON_DOCUMENT = "writeJsonDocument"
     const val WRITE_FILE_BYTES_TO_FOLDER = "writeFileBytesToFolder"
     const val DISCOVER_WORK_TEXTS = "discoverWorkTexts"
+    const val OPEN_LAN_DOCUMENT = "openLanDocument"
+    const val READ_LAN_DOCUMENT = "readLanDocument"
+    const val CLOSE_LAN_DOCUMENT = "closeLanDocument"
     const val READ_DOCUMENT_BYTES = "readDocumentBytes"
     const val STAGE_WORK_PDF = "stageWorkPdf"
     const val CANCEL_WORK_PDF = "cancelWorkPdf"

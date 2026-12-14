@@ -31,13 +31,11 @@ import '../application/library_facade.dart';
 import '../domain/audio_library_category.dart';
 import '../domain/library_node.dart';
 import '../domain/remote_media_source.dart';
-import 'audio_detail_sheet.dart' show showAudioDetailEditor;
-import 'dlsite_metadata_batch_page.dart';
+import 'library_card_artwork.dart' show LibraryCardRenderScope;
 import 'library_providers.dart';
 import 'library_search_all_results.dart';
 import 'library_tab_ui_helpers.dart';
 import 'library_view_models.dart';
-import 'remote_library_work_detail.dart';
 import 'remote_source_sheets.dart';
 
 class LibrarySearchPage extends ConsumerStatefulWidget {
@@ -449,59 +447,6 @@ class _LibrarySearchPageState extends ConsumerState<LibrarySearchPage> {
     });
   }
 
-  List<LibraryBatchSelection> _currentSelections() =>
-      selectedLibraryNodeSelections(_currentSearchTree, _selectedLibraryPaths);
-
-  Future<void> _addCurrentSelectionsToPlaylist() async {
-    final selections = _currentSelections();
-    if (selections.isEmpty) return;
-    await addLibraryBatchSelectionsToPlaylist(
-      context: context,
-      ref: ref,
-      selections: selections,
-      exitSelectionMode: _exitSelectionMode,
-    );
-  }
-
-  Future<void> _completeCurrentSelectionsMetadata() async {
-    final selections = _currentSelections();
-    if (selections.isEmpty) return;
-    await completeLibraryBatchSelectionsMetadata(
-      context: context,
-      ref: ref,
-      selections: selections,
-      exitSelectionMode: _exitSelectionMode,
-    );
-  }
-
-  Future<void> _toggleCurrentSelectionsPinned() async {
-    final selections = _currentSelections();
-    if (selections.isEmpty) return;
-    unawaited(
-      AppInteractionFeedback.trigger(AppInteractionFeedbackType.selection),
-    );
-    final paths = selections
-        .map((selection) => selection.path)
-        .toList(growable: false);
-    _exitSelectionMode();
-    await saveSettingsWithFeedback(
-      context,
-      () =>
-          ref.read(settingsRepositoryProvider).toggleLibraryPathsPinned(paths),
-    );
-  }
-
-  Future<void> _removeCurrentSelections() async {
-    final selections = _currentSelections();
-    if (selections.isEmpty) return;
-    await removeLibraryBatchSelections(
-      context: context,
-      ref: ref,
-      selections: selections,
-      exitSelectionMode: _exitSelectionMode,
-    );
-  }
-
   @override
   void dispose() {
     _controller.removeListener(_handleControllerChanged);
@@ -739,8 +684,7 @@ class _LibrarySearchPageState extends ConsumerState<LibrarySearchPage> {
                 : isSelected,
             onToggle: isHistory ? _onSubmitted : _toggleTerm,
             buildItemMenu: isHistory
-                ? (item) =>
-                      buildSearchHistoryMenu(context, item, online: false)
+                ? (item) => buildSearchHistoryMenu(context, item, online: false)
                 : null,
             emptyText: emptyText,
             expandLabel: i18n.tr('expand'),
@@ -786,7 +730,9 @@ class _LibrarySearchPageState extends ConsumerState<LibrarySearchPage> {
         },
       ),
       SliverToBoxAdapter(
-        child: SizedBox(height: AppSearchPageScaffold.contentBottomInset(context)),
+        child: SizedBox(
+          height: AppSearchPageScaffold.contentBottomInset(context),
+        ),
       ),
     ],
   );
@@ -860,15 +806,22 @@ class _LibrarySearchPageState extends ConsumerState<LibrarySearchPage> {
     final filtered = results.requireValue.works;
     final displayMode = ref.watch(workLibraryDisplayModeProvider);
     final isGridMode = displayMode == WorkLibraryDisplayMode.grid;
+    final language =
+        ref.watch(appLanguageStateProvider).value?.language ?? i18n.language;
+    final workNameDisplay = ref.watch(workNameDisplayProvider);
+    final coverResolution = ref.watch(coverImageResolutionProvider);
+    final devicePixelRatio = MediaQuery.devicePixelRatioOf(context);
 
-    Widget buildCard(RemoteLibraryWork work) => RemoteWorkCardTile(
-      work: work,
-      displayMode: displayMode,
-      isSelectionMode: _isSelectionMode,
-      isSelected: _selectedRemoteWorkIds.contains(work.workId),
-      onLongPress: () => _enterRemoteSelectionMode(work),
-      onToggleSelect: () => _toggleRemoteSelection(work),
-    );
+    Widget buildCard(RemoteLibraryWork work, {double? gridContentWidth}) =>
+        RemoteWorkCardTile(
+          work: work,
+          displayMode: displayMode,
+          gridContentWidth: gridContentWidth,
+          isSelectionMode: _isSelectionMode,
+          isSelected: _selectedRemoteWorkIds.contains(work.workId),
+          onLongPress: () => _enterRemoteSelectionMode(work),
+          onToggleSelect: () => _toggleRemoteSelection(work),
+        );
 
     if (filtered.isEmpty) {
       return Center(
@@ -938,81 +891,115 @@ class _LibrarySearchPageState extends ConsumerState<LibrarySearchPage> {
           );
           final columns = isGridMode
               ? responsiveLibraryGridColumnCount(innerWidth)
-              : responsiveLibraryCardColumnCount(constraints.maxWidth);
+              : responsiveLibraryCardColumnCount(innerWidth);
+          final gridCardWidth = isGridMode
+              ? responsiveLibraryGridCardWidth(
+                  constraints.maxWidth,
+                  columnCount: columns,
+                )
+              : null;
+          final gridContentWidth = gridCardWidth == null
+              ? null
+              : math.max(
+                  1.0,
+                  gridCardWidth - LibraryLikeCardMetrics.coverDistance * 2,
+                );
           final rowCount = isGridMode || columns <= 1
               ? filtered.length
               : (filtered.length / columns).ceil();
-          return NotificationListener<ScrollMetricsNotification>(
-            onNotification: (_) {
-              ref.read(libraryCoverUiControllerProvider).viewportChanged();
-              return false;
-            },
-            child: CustomScrollView(
-              key: const ValueKey<String>('remote_library_search_results_all'),
-              controller: _resultsScrollController,
-              cacheExtent: 320,
-              physics: _resultsScrollPhysics,
-              slivers: [
-                SliverPadding(
-                  padding: EdgeInsets.fromLTRB(
-                    LibraryLikeCardMetrics.listHorizontalPadding,
-                    topInset,
-                    LibraryLikeCardMetrics.listHorizontalPadding,
-                    AppSearchPageScaffold.resultsBottomInset(context),
+          return WorkCardThemeScope.provide(
+            context,
+            listTagLineMaxWidth: isGridMode
+                ? null
+                : LibraryLikeCardMetrics.listTagLineMaxWidth(
+                    constraints.maxWidth,
+                    columnCount: columns,
                   ),
-                  sliver: isGridMode
-                      ? SliverMasonryGrid.builder(
-                          crossAxisCount: columns,
-                          layoutKey: filtered,
-                          estimatedItemExtent: LibraryLikeCardMetrics
-                              .estimatedGridTileExtent(
-                                math.max(
-                                  1.0,
-                                  innerWidth / columns -
-                                      LibraryLikeCardMetrics.coverDistance * 2,
-                                ),
+            child: LibraryCardRenderScope(
+              i18n: i18n,
+              language: language,
+              workNameDisplay: workNameDisplay,
+              coverResolution: coverResolution,
+              devicePixelRatio: devicePixelRatio,
+              child: NotificationListener<ScrollMetricsNotification>(
+                onNotification: (_) {
+                  ref.read(libraryCoverUiControllerProvider).viewportChanged();
+                  return false;
+                },
+                child: CustomScrollView(
+                  key: const ValueKey<String>(
+                    'remote_library_search_results_all',
+                  ),
+                  controller: _resultsScrollController,
+                  cacheExtent: 320,
+                  physics: _resultsScrollPhysics,
+                  slivers: [
+                    SliverPadding(
+                      padding: EdgeInsets.fromLTRB(
+                        LibraryLikeCardMetrics.listHorizontalPadding,
+                        topInset,
+                        LibraryLikeCardMetrics.listHorizontalPadding,
+                        AppSearchPageScaffold.resultsBottomInset(context),
+                      ),
+                      sliver: isGridMode
+                          ? SliverMasonryGrid.builder(
+                              crossAxisCount: columns,
+                              layoutKey: filtered,
+                              estimatedItemExtent:
+                                  LibraryLikeCardMetrics.estimatedGridTileExtent(
+                                    gridContentWidth!,
+                                  ),
+                              addAutomaticKeepAlives: false,
+                              itemCount: filtered.length,
+                              itemBuilder: (context, index) => buildCard(
+                                filtered[index],
+                                gridContentWidth: gridContentWidth,
                               ),
-                          addAutomaticKeepAlives: false,
-                          itemCount: filtered.length,
-                          itemBuilder: (context, index) =>
-                              buildCard(filtered[index]),
-                        )
-                      : SliverFixedExtentList(
-                          itemExtent: LibraryLikeCardMetrics.rootTileHeight,
-                          delegate: SliverChildBuilderDelegate(
-                            (context, rowIndex) {
-                              if (columns <= 1) {
-                                return buildCard(filtered[rowIndex]);
-                              }
-                              final start = rowIndex * columns;
-                              return Row(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  for (var col = 0; col < columns; col++) ...[
-                                    if (col > 0)
-                                      const SizedBox(
-                                        width: kResponsiveLibraryCardSpacing,
-                                      ),
-                                    Expanded(
-                                      child: start + col < filtered.length
-                                          ? RepaintBoundary(
-                                              child: buildCard(
-                                                filtered[start + col],
-                                              ),
-                                            )
-                                          : const SizedBox.shrink(),
-                                    ),
-                                  ],
-                                ],
-                              );
-                            },
-                            childCount: rowCount,
-                            addAutomaticKeepAlives: false,
-                            addRepaintBoundaries: columns <= 1,
-                          ),
-                        ),
+                            )
+                          : SliverFixedExtentList(
+                              itemExtent: LibraryLikeCardMetrics.rootTileHeight,
+                              delegate: SliverChildBuilderDelegate(
+                                (context, rowIndex) {
+                                  if (columns <= 1) {
+                                    return buildCard(filtered[rowIndex]);
+                                  }
+                                  final start = rowIndex * columns;
+                                  return Row(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      for (
+                                        var col = 0;
+                                        col < columns;
+                                        col++
+                                      ) ...[
+                                        if (col > 0)
+                                          const SizedBox(
+                                            width:
+                                                kResponsiveLibraryCardSpacing,
+                                          ),
+                                        Expanded(
+                                          child: start + col < filtered.length
+                                              ? RepaintBoundary(
+                                                  child: buildCard(
+                                                    filtered[start + col],
+                                                  ),
+                                                )
+                                              : const SizedBox.shrink(),
+                                        ),
+                                      ],
+                                    ],
+                                  );
+                                },
+                                childCount: rowCount,
+                                addAutomaticKeepAlives: false,
+                                addRepaintBoundaries: columns <= 1,
+                              ),
+                            ),
+                    ),
+                  ],
                 ),
-              ],
+              ),
             ),
           );
         },
@@ -1074,7 +1061,6 @@ class _LibrarySearchPageState extends ConsumerState<LibrarySearchPage> {
   }
 
   Widget _buildSelectionHeader(AppLanguageProvider i18n) {
-    final coreReady = ref.watch(coreRuntimeReadyProvider);
     final pinnedLibraryPaths = ref
         .watch(
           settingsStateProvider.select(
@@ -1093,11 +1079,6 @@ class _LibrarySearchPageState extends ConsumerState<LibrarySearchPage> {
     final allSelected =
         selectableNodes.isNotEmpty &&
         selectedSelections.length >= selectableNodes.length;
-    final isAllPinned =
-        _selectedLibraryPaths.isNotEmpty &&
-        _selectedLibraryPaths.every(
-          (path) => pinnedLibraryPaths.contains(PathMatcher.normalize(path)),
-        );
     return LibraryBatchSelectionHeader(
       keyPrefix: 'library_search',
       i18n: i18n,
@@ -1106,26 +1087,14 @@ class _LibrarySearchPageState extends ConsumerState<LibrarySearchPage> {
       onSelectAll: selectableNodes.isEmpty
           ? null
           : () => _selectAllSearchResults(selectableNodes),
-      onEditInfo: selectedSelections.length == 1
-          ? () {
-              final target = selectedSelections.single.target;
-              _exitSelectionMode();
-              unawaited(showAudioDetailEditor(context, ref, target));
-            }
-          : null,
-      isPinned: isAllPinned,
-      onAddToPlaylist: !coreReady || selectedSelections.isEmpty
-          ? null
-          : () => unawaited(_addCurrentSelectionsToPlaylist()),
-      onCompleteMetadata: selectedSelections.isEmpty
-          ? null
-          : () => unawaited(_completeCurrentSelectionsMetadata()),
-      onTogglePin: selectedSelections.isEmpty
-          ? null
-          : () => unawaited(_toggleCurrentSelectionsPinned()),
-      onRemove: selectedSelections.isEmpty
-          ? null
-          : () => unawaited(_removeCurrentSelections()),
+      actions: libraryItemActions(
+        context,
+        ref,
+        selectedSelections,
+        pinned: (item) =>
+            pinnedLibraryPaths.contains(PathMatcher.normalize(item.path)),
+        exit: _exitSelectionMode,
+      ),
       onExit: _exitSelectionMode,
     );
   }
@@ -1135,7 +1104,6 @@ class _LibrarySearchPageState extends ConsumerState<LibrarySearchPage> {
     RemoteMediaSource source,
     RemoteLibraryProjection projection,
   ) {
-    final coreReady = ref.watch(coreRuntimeReadyProvider);
     final (works: visible, :indexById) = projection;
     final selectedIndices = [
       for (final id in _selectedRemoteWorkIds) ?indexById[id],
@@ -1143,9 +1111,6 @@ class _LibrarySearchPageState extends ConsumerState<LibrarySearchPage> {
     final selectedWorks = [for (final index in selectedIndices) visible[index]];
     final allSelected =
         visible.isNotEmpty && selectedWorks.length >= visible.length;
-    final isAllPinned =
-        selectedWorks.isNotEmpty && selectedWorks.every((w) => w.isPinned);
-
     return LibraryBatchSelectionHeader(
       keyPrefix: 'library_search',
       i18n: i18n,
@@ -1154,65 +1119,12 @@ class _LibrarySearchPageState extends ConsumerState<LibrarySearchPage> {
       onSelectAll: visible.isEmpty
           ? null
           : () => _selectAllRemoteSearchResults(visible),
-      onEditInfo: selectedWorks.length == 1
-          ? () {
-              final work = selectedWorks.single;
-              _exitSelectionMode();
-              unawaited(openRemoteWorkDetailEditor(context, ref, work));
-            }
-          : null,
-      isPinned: isAllPinned,
-      onAddToPlaylist: !coreReady || selectedWorks.isEmpty
-          ? null
-          : () => unawaited(
-              addRemoteBatchWorksToPlaylist(
-                context: context,
-                ref: ref,
-                works: selectedWorks,
-                exitSelectionMode: _exitSelectionMode,
-              ),
-            ),
-      onCompleteMetadata: selectedWorks.isEmpty
-          ? null
-          : () {
-              final ids = selectedWorks.map((w) => w.workId).toSet();
-              _exitSelectionMode();
-              unawaited(
-                Navigator.of(context).push(
-                  buildAppPageRoute<void>(
-                    context: context,
-                    child: DlsiteMetadataBatchPage(
-                      remoteSourceId: source.id,
-                      initialRemoteWorkIds: ids,
-                      initialScope: DlsiteMetadataBatchScope.all,
-                    ),
-                  ),
-                ),
-              );
-            },
-      onTogglePin: selectedWorks.isEmpty
-          ? null
-          : () => unawaited(
-              toggleRemoteBatchWorksPinned(
-                context: context,
-                ref: ref,
-                sourceId: source.id,
-                workIds: selectedWorks
-                    .map((w) => w.workId)
-                    .toList(growable: false),
-                exitSelectionMode: _exitSelectionMode,
-              ),
-            ),
-      onRemove: selectedWorks.isEmpty
-          ? null
-          : () => unawaited(
-              stageRemoteBatchWorksRemoval(
-                context: context,
-                ref: ref,
-                works: selectedWorks,
-                exitSelectionMode: _exitSelectionMode,
-              ),
-            ),
+      actions: remoteItemActions(
+        context,
+        ref,
+        selectedWorks,
+        exit: _exitSelectionMode,
+      ),
       onExit: _exitSelectionMode,
     );
   }
@@ -1225,7 +1137,10 @@ class _LibrarySearchResultsPhysics extends ClampingScrollPhysics {
 
   @override
   _LibrarySearchResultsPhysics applyTo(ScrollPhysics? ancestor) =>
-      _LibrarySearchResultsPhysics(takeHeaderShift, parent: buildParent(ancestor));
+      _LibrarySearchResultsPhysics(
+        takeHeaderShift,
+        parent: buildParent(ancestor),
+      );
 
   @override
   double adjustPositionForNewDimensions({

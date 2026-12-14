@@ -1,3 +1,6 @@
+import 'dart:math' as math;
+
+import '../../../app/presentation/item_actions.dart';
 import 'library_tab_edit.dart';
 
 import 'package:flutter/material.dart';
@@ -64,6 +67,12 @@ class _LibraryManagementPageState extends ConsumerState<LibraryManagementPage> {
       context,
       additionalHeight: 6 + AppPageHeaderMetrics.buttonSize,
     );
+    final mediaPadding = MediaQuery.paddingOf(context);
+    final bottomInset = math.max(
+      mediaPadding.bottom,
+      MobileOverlayInset.of(context),
+    );
+    final maxWidth = AppDesignTokens.of(context).readableContentMaxWidth;
     return Scaffold(
       backgroundColor: cs.surface,
       body: SearchHighlightScope(
@@ -73,124 +82,147 @@ class _LibraryManagementPageState extends ConsumerState<LibraryManagementPage> {
           child: Stack(
             children: [
               AppPageContentTransition(
-                child: visibleLibraries.isEmpty
-                    ? Center(
-                        child: Column(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            AppEmptyState(
-                              icon: query.isEmpty
-                                  ? Icons.folder_open_rounded
-                                  : Icons.search_off_rounded,
-                              title: i18n.tr(
-                                query.isEmpty
-                                    ? 'library_manage_empty'
-                                    : 'no_search_results',
-                              ),
-                              message: query.isEmpty
-                                  ? null
-                                  : i18n.tr('search_no_match'),
-                            ),
-                            if (query.isNotEmpty) ...[
-                              const SizedBox(height: 16),
-                              AppPillButton(
-                                key: const ValueKey<String>(
-                                  'library_management_clear_search',
-                                ),
-                                onPressed: () =>
-                                    setState(_searchController.clear),
-                                style: FilledButton.styleFrom(
-                                  backgroundColor: cs.secondaryContainer,
-                                  foregroundColor: cs.onSecondaryContainer,
-                                ),
-                                child: Text(i18n.tr('clear_search')),
-                              ),
-                            ],
-                          ],
-                        ),
-                      )
-                    : ListView.builder(
+                child: LayoutBuilder(
+                  builder: (context, constraints) {
+                    final centeredPadding =
+                        (constraints.maxWidth - maxWidth) / 2;
+                    final leftPadding = math.max(
+                      mediaPadding.left + 16.0,
+                      centeredPadding,
+                    );
+                    final rightPadding = math.max(
+                      mediaPadding.right + 16.0,
+                      centeredPadding,
+                    );
+                    if (visibleLibraries.isEmpty) {
+                      return SingleChildScrollView(
                         padding: EdgeInsets.fromLTRB(
-                          16,
+                          leftPadding,
                           headerTopInset,
-                          16,
-                          MediaQuery.paddingOf(context).bottom +
-                              MobileOverlayInset.of(context) +
-                              24,
+                          rightPadding,
+                          bottomInset + 24,
                         ),
-                        itemCount: visibleLibraries.length,
-                        itemBuilder: (context, index) {
-                          final libraryPath = visibleLibraries[index];
-                          void openLibraryEditor() {
-                            Navigator.of(context).push(
-                              buildAppPageRoute<void>(
-                                context: context,
-                                child: LibraryEditPage(
-                                  libraryPath: libraryPath,
-                                ),
-                              ),
-                            );
-                          }
-
-                          void removeLibrary() {
-                            stageLibraryRemoval(
-                              context,
-                              ref,
-                              targetPath: libraryPath,
-                              target: LibraryRemovalTarget.library,
-                            );
-                          }
-
-                          return UnifiedContextMenuRegion(
-                            shape: const RoundedRectangleBorder(
-                              borderRadius: FileTreeRow.borderRadius,
+                        child: ConstrainedBox(
+                          constraints: BoxConstraints(
+                            minHeight: math.max(
+                              0.0,
+                              constraints.maxHeight -
+                                  headerTopInset -
+                                  bottomInset -
+                                  24,
                             ),
-                            buildEntries: () => [
-                              UnifiedMenuEntry.action(
-                                value: openLibraryEditor,
-                                icon: Icons.edit_rounded,
-                                label: i18n.tr('edit'),
-                              ),
-                              UnifiedMenuEntry.action(
-                                value: removeLibrary,
-                                icon: Icons.delete_outline_rounded,
-                                label: i18n.tr('remove_library'),
-                                destructive: true,
-                              ),
-                            ],
-                            child: FileTreeRow(
-                              surfaceKey: ValueKey(
-                                'library-management-surface:$libraryPath',
-                              ),
-                              title: PathDisplay.folderName(libraryPath),
-                              subtitle: PathDisplay.displayPathFor(libraryPath),
-                              subtitleMaxLines: 2,
-                              minHeight: 64,
-                              verticalPadding: 2,
-                              isFolder: true,
-                              leading: Icon(
-                                AppDesignTokens.folderIcon,
-                                size: AppDesignTokens.fileEntryIconSize,
-                                color: AppDesignTokens.of(context).folderColor,
-                              ),
-                              onTap: openLibraryEditor,
-                              trailing: IconButton(
-                                tooltip: i18n.tr('remove_library'),
-                                onPressed: removeLibrary,
-                                icon: Icon(
-                                  Icons.delete_outline_rounded,
-                                  color: cs.error.withValues(alpha: 0.8),
+                          ),
+                          child: Center(
+                            child: Column(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                AppEmptyState(
+                                  icon: query.isEmpty
+                                      ? Icons.folder_open_rounded
+                                      : Icons.search_off_rounded,
+                                  title: i18n.tr(
+                                    query.isEmpty
+                                        ? 'library_manage_empty'
+                                        : 'no_search_results',
+                                  ),
+                                  message: query.isEmpty
+                                      ? null
+                                      : i18n.tr('search_no_match'),
                                 ),
+                                if (query.isNotEmpty) ...[
+                                  const SizedBox(height: 16),
+                                  AppPillButton(
+                                    key: const ValueKey<String>(
+                                      'library_management_clear_search',
+                                    ),
+                                    onPressed: () =>
+                                        setState(_searchController.clear),
+                                    style: FilledButton.styleFrom(
+                                      backgroundColor: cs.secondaryContainer,
+                                      foregroundColor: cs.onSecondaryContainer,
+                                    ),
+                                    child: Text(i18n.tr('clear_search')),
+                                  ),
+                                ],
+                              ],
+                            ),
+                          ),
+                        ),
+                      ).withWindowsSmoothScroll();
+                    }
+                    return ListView.builder(
+                      padding: EdgeInsets.fromLTRB(
+                        leftPadding,
+                        headerTopInset,
+                        rightPadding,
+                        bottomInset + 24,
+                      ),
+                      itemCount: visibleLibraries.length,
+                      itemBuilder: (context, index) {
+                        final libraryPath = visibleLibraries[index];
+                        void openLibraryEditor() {
+                          Navigator.of(context).push(
+                            buildAppPageRoute<void>(
+                              context: context,
+                              child: LibraryEditPage(
+                                libraryPath: libraryPath,
                               ),
                             ),
                           );
-                        },
-                      ).withWindowsSmoothScroll(),
+                        }
+
+                        void removeLibrary() {
+                          stageLibraryRemoval(
+                            context,
+                            ref,
+                            targetPath: libraryPath,
+                            target: LibraryRemovalTarget.library,
+                          );
+                        }
+
+                        return UnifiedContextMenuRegion(
+                          shape: const RoundedRectangleBorder(
+                            borderRadius: FileTreeRow.borderRadius,
+                          ),
+                          buildEntries: () => resolveItemActions(i18n, {
+                            ItemAction.edit: openLibraryEditor,
+                            ItemAction.removeLibrary: removeLibrary,
+                          }),
+                          child: FileTreeRow(
+                            surfaceKey: ValueKey(
+                              'library-management-surface:$libraryPath',
+                            ),
+                            title: PathDisplay.folderName(libraryPath),
+                            subtitle: PathDisplay.displayPathFor(libraryPath),
+                            subtitleMaxLines: 2,
+                            minHeight: 64,
+                            verticalPadding: 2,
+                            isFolder: true,
+                            leading: Icon(
+                              AppDesignTokens.folderIcon,
+                              size: AppDesignTokens.fileEntryIconSize,
+                              color: AppDesignTokens.of(context).folderColor,
+                            ),
+                            onTap: openLibraryEditor,
+                            trailing: IconButton(
+                              tooltip: i18n.tr('remove_library'),
+                              onPressed: removeLibrary,
+                              icon: Icon(
+                                Icons.delete_outline_rounded,
+                                color: cs.error.withValues(alpha: 0.8),
+                              ),
+                            ),
+                          ),
+                        );
+                      },
+                    ).withWindowsSmoothScroll();
+                  },
+                ),
               ),
               Positioned(
                 top: 0,
-                left: 0,
-                right: 0,
+                left: mediaPadding.left,
+                right: mediaPadding.right,
                 child: TopPageHeader(
                   iconWidget: const LibraryEditIcon(),
                   title: i18n.tr('edit_library'),

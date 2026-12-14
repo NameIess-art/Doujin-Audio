@@ -106,12 +106,13 @@ class CrossPlatformSyncService extends ChangeNotifier {
   WebDavSyncSettings _webDavSettings = const WebDavSyncSettings();
   Future<void>? _initialization;
   bool _syncing = false;
+  int _lanRequests = 0;
   DateTime? _lastAutoSyncAttempt;
   Future<void> _serialTail = Future<void>.value();
   (Object, String)? _lastWebDavSnapshot;
 
   WebDavSyncSettings get webDavSettings => _webDavSettings;
-  bool get isSyncing => _syncing;
+  bool get isSyncing => _syncing || _lanRequests > 0;
   Stream<void> get playbackTimesChanged => _playbackTimesChanged.stream;
 
   @override
@@ -163,8 +164,7 @@ class CrossPlatformSyncService extends ChangeNotifier {
     CrossPlatformSyncBundle bundle,
   ) => _runSerialized(() => _applyBundleUnlocked(bundle: bundle));
 
-  /// Used by Windows `LanMediaServerService` (`POST /api/v1/sync/exchange`) to
-  /// merge an Android client's bundle and return Windows's updated bundle in one round-trip.
+  /// Merge the peer bundle before returning the updated local snapshot.
   Future<Uint8List> exchangeSyncBytes(Uint8List peerBytes) =>
       _runSerialized(() async {
         await _applyBundleUnlocked(bytes: peerBytes);
@@ -174,8 +174,30 @@ class CrossPlatformSyncService extends ChangeNotifier {
   Future<CrossPlatformSyncSummary> syncWithLanServer({
     required Uri serverBaseUri,
     String? bearerToken,
-  }) => _runSerialized(() async {
-    final localBytes = await _exportBytesUnlocked();
+  }) async {
+    // A peer may initiate its own exchange while this request is in flight.
+    // Serialize database work only, or each device waits on the other's queue.
+    _lanRequests++;
+    try {
+      final localBytes = await exportSyncBytes();
+      final incoming = await _exchangeLanPayload(
+        serverBaseUri,
+        bearerToken,
+        localBytes,
+      );
+      if (_playbackTimesChanged.isClosed) throw StateError('Sync service closed');
+      return await importSyncBytes(incoming);
+    } finally {
+      _lanRequests--;
+      if (!isSyncing && !_playbackTimesChanged.isClosed) notifyListeners();
+    }
+  }
+
+  Future<Uint8List> _exchangeLanPayload(
+    Uri serverBaseUri,
+    String? bearerToken,
+    Uint8List localBytes,
+  ) async {
     final endpoint = serverBaseUri.replace(
       path: '${serverBaseUri.path.endsWith('/') ? serverBaseUri.path.substring(0, serverBaseUri.path.length - 1) : serverBaseUri.path}/api/v1/sync/exchange',
     );
@@ -185,6 +207,7 @@ class CrossPlatformSyncService extends ChangeNotifier {
       final request = await client
           .postUrl(endpoint)
           .timeout(const Duration(seconds: 15));
+      request.followRedirects = false;
       request.headers.set(
         HttpHeaders.contentTypeHeader,
         'application/octet-stream',
@@ -218,11 +241,11 @@ class CrossPlatformSyncService extends ChangeNotifier {
         }
         builder.add(chunk);
       }
-      return _applyBundleUnlocked(bytes: builder.takeBytes());
+      return builder.takeBytes();
     } finally {
       client.close();
     }
-  });
+  }
 
   Future<CrossPlatformSyncSummary?> syncWithWebDav({
     Iterable<WebDavSyncSource> Function()? resolveSources,
@@ -697,6 +720,7 @@ class CrossPlatformSyncService extends ChangeNotifier {
         deviceId: snapshot.deviceId,
         interestSettings: snapshot.interestSettings,
       ),
+      collections: snapshot.collections,
       workStates: snapshot.workStates,
     );
     final payload = bundle.toPayloadJson();
@@ -710,6 +734,7 @@ class CrossPlatformSyncService extends ChangeNotifier {
       ('tracks', ['workKey', 'relativePath']),
       ('history', ['workKey']),
       ('timeSegments', ['id']),
+      ('collections', ['kind', 'id']),
       ('workStates', ['workKey']),
     ]) {
       final entries = payload[field] as List<Map<String, Object?>>?;
@@ -939,6 +964,7 @@ class CrossPlatformSyncService extends ChangeNotifier {
       deletedTimeSegments: deletedSegments,
       interestSettings: mergedSettingsToWrite,
       expectedInterests: expectedInterests,
+      collections: bundle.collections,
       workStates: workStatesByKey.values.toList(growable: false),
     );
   }
@@ -962,6 +988,7 @@ class CrossPlatformSyncService extends ChangeNotifier {
         expectedInterestSettings: prepared.expectedInterests.isEmpty
             ? null
             : prepared.expectedInterests,
+        incomingCollections: prepared.collections,
         incomingWorkStates: prepared.workStates,
       );
       if (dbResult != null) {
@@ -1078,6 +1105,7 @@ typedef _PreparedSyncBundle = ({
   Map<String, int> deletedTimeSegments,
   Map<String, String?> interestSettings,
   Map<String, String?> expectedInterests,
+  List<SyncCollectionEntry> collections,
   List<SyncWorkStateEntry> workStates,
 });
 
@@ -1088,6 +1116,7 @@ class _SyncChanges {
   var trackStatesMerged = 0;
   var listeningDaysUpdated = 0;
   var timeSegmentsMerged = 0;
+  var collectionsMerged = 0;
   var workStatesMerged = 0;
   var interestsChanged = false;
   var historyChanged = false;
@@ -1102,12 +1131,14 @@ class _SyncChanges {
     trackStatesMerged += outcome.trackStatesMerged;
     listeningDaysUpdated += outcome.listeningDaysUpdated;
     timeSegmentsMerged += outcome.timeSegmentsMerged;
+    collectionsMerged += outcome.collectionsMerged;
     workStatesMerged += outcome.workStatesMerged;
     this.interestsChanged = this.interestsChanged || interestsChanged;
     historyChanged = historyChanged || outcome.historyChanged;
   }
 
   bool get needsNotification =>
+      collectionsMerged > 0 ||
       updatedTrackPaths.isNotEmpty ||
       updatedDetailTargets.isNotEmpty ||
       listeningDaysUpdated > 0 ||
@@ -1121,6 +1152,7 @@ class _SyncChanges {
     timeSegmentsMerged: timeSegmentsMerged,
     interestsChanged: interestsChanged,
     peersMerged: peersMerged,
+    collectionsMerged: collectionsMerged,
     workStatesMerged: workStatesMerged,
   );
 }

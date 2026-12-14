@@ -336,13 +336,31 @@ class _AiSettingsControlsState extends ConsumerState<_AiSettingsControls> {
         ),
       ),
     );
+    final needsSurfaceBorder =
+        tokens.highContrast ||
+        tokens.pureBlack ||
+        MediaQuery.highContrastOf(context);
     Widget cardBlock(
       Widget child, {
       EdgeInsets padding = const EdgeInsets.all(16),
-    }) => ColoredBox(
-      color: cs.surfaceContainerLow,
-      child: Padding(padding: padding, child: child),
-    );
+    }) {
+      final padded = Padding(padding: padding, child: child);
+      if (!needsSurfaceBorder) {
+        return ColoredBox(color: cs.surfaceContainerLow, child: padded);
+      }
+      return DecoratedBox(
+        decoration: BoxDecoration(
+          color: cs.surfaceContainerLow,
+          borderRadius: AppRadius.borderSmall,
+          border: Border.all(
+            color: cs.outlineVariant.withValues(
+              alpha: tokens.standardBorderAlpha,
+            ),
+          ),
+        ),
+        child: padded,
+      );
+    }
 
     bool isEndpointInvalid() =>
         TranslationServiceSettings.resolveChatCompletionsUri(_endpoint.text) ==
@@ -540,28 +558,25 @@ class _AiSettingsControlsState extends ConsumerState<_AiSettingsControls> {
                         ),
                       ),
                       const SizedBox(width: 8),
-                      Padding(
-                        padding: EdgeInsets.zero,
-                        child: FilledButton.tonal(
-                          key: const ValueKey(
-                            'translation_fetch_models_button',
-                          ),
-                          style: _aiCompactTonalButtonStyle(
-                            context,
-                            height: 44,
-                          ),
-                          onPressed: _saving || _fetchingModels
-                              ? null
-                              : _fetchModels,
-                          child: _fetchingModels
-                              ? const SizedBox.square(
-                                  dimension: 16,
-                                  child: CircularProgressIndicator(
-                                    strokeWidth: 2,
-                                  ),
-                                )
-                              : Text(i18n.tr('translation_fetch_models')),
+                      FilledButton.tonal(
+                        key: const ValueKey(
+                          'translation_fetch_models_button',
                         ),
+                        style: _aiCompactTonalButtonStyle(
+                          context,
+                          height: tokens.minimumTapTarget,
+                        ),
+                        onPressed: _saving || _fetchingModels
+                            ? null
+                            : _fetchModels,
+                        child: _fetchingModels
+                            ? const SizedBox.square(
+                                dimension: 16,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                ),
+                              )
+                            : Text(i18n.tr('translation_fetch_models')),
                       ),
                     ],
                   ),
@@ -715,6 +730,17 @@ class _AiSettingsControlsState extends ConsumerState<_AiSettingsControls> {
                         borderRadius: BorderRadius.circular(
                           tokens.radiusControl,
                         ),
+                        border: needsSurfaceBorder
+                            ? Border.all(
+                                color:
+                                    (outcome.isSuccess
+                                            ? tokens.success
+                                            : cs.error)
+                                        .withValues(
+                                          alpha: tokens.standardBorderAlpha,
+                                        ),
+                              )
+                            : null,
                       ),
                       child: Padding(
                         padding: const EdgeInsets.symmetric(
@@ -1108,6 +1134,7 @@ ButtonStyle _aiCompactTonalButtonStyle(
   return appSurfaceButtonStyle(
     style: FilledButton.styleFrom(
       minimumSize: Size(64, height),
+      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
       padding: const EdgeInsets.symmetric(horizontal: 14),
     ),
     colorScheme: cs,

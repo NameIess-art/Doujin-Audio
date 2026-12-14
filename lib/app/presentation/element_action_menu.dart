@@ -141,7 +141,8 @@ class ElementActionMenu extends StatelessWidget {
         theme.extension<AppDesignTokens>()?.radiusSmall ?? AppRadius.small;
     final labels = _elementActionLabelsFor(context);
     final resolvedShape =
-        shape ?? RoundedRectangleBorder(borderRadius: BorderRadius.circular(radius));
+        shape ??
+        RoundedRectangleBorder(borderRadius: BorderRadius.circular(radius));
     final content = theme.platform == TargetPlatform.windows
         ? MouseRegion(cursor: SystemMouseCursors.contextMenu, child: child)
         : child;
@@ -151,20 +152,28 @@ class ElementActionMenu extends StatelessWidget {
       skipTraversal: true,
       openOnAndroidLongPress: true,
       anchorToItemCorners: true,
-      buildEntries: () => [
-        for (final action in _ElementAction.values)
-          UnifiedMenuEntry.action(
-            value: () => unawaited(
-              _runAction(context, action, labels['copied_to_clipboard']!),
-            ),
-            label: labels[action.labelKey]!,
-            icon: action.icon,
-          ),
-      ],
+      buildEntries: () => _elementEntries(context, labels, _runAction),
       child: content,
     );
   }
 }
+
+List<UnifiedMenuEntry<VoidCallback>> _elementEntries(
+  BuildContext context,
+  Map<String, String> labels,
+  _RunElementAction run,
+) => [
+  for (final action in _ElementAction.values)
+    UnifiedMenuEntry.action(
+      value: () {
+        if (context.mounted) {
+          unawaited(run(context, action, labels['copied_to_clipboard']!));
+        }
+      },
+      label: labels[action.labelKey]!,
+      icon: action.icon,
+    ),
+];
 
 Map<String, String> _elementActionLabelsFor(BuildContext context) =>
     switch (Localizations.localeOf(context).languageCode) {
@@ -452,20 +461,7 @@ class _RenderWorkCardElementAction extends RenderProxyBox
       return;
     }
     final labels = _elementActionLabelsFor(_context);
-    final entries = [
-      for (final action in _ElementAction.values)
-        UnifiedMenuEntry<VoidCallback>.action(
-          value: () {
-            if (_context.mounted) {
-              unawaited(
-                _onAction(_context, action, labels['copied_to_clipboard']!),
-              );
-            }
-          },
-          label: labels[action.labelKey]!,
-          icon: action.icon,
-        ),
-    ];
+    final entries = _elementEntries(_context, labels, _onAction);
     final pressedAlpha = appPressedTint(_colorScheme).a;
     final hoverAlpha = appHoverTint(_colorScheme).a;
     final hoverRatio = pressedAlpha > 0 ? hoverAlpha / pressedAlpha : 0.0;
@@ -562,10 +558,7 @@ class _RenderWorkCardElementAction extends RenderProxyBox
     final hoverTint = appHoverTint(_colorScheme);
     final targetAlpha = _pressed
         ? pressedTint.a
-        : math.max(
-            pressedTint.a * _menuOpacity,
-            _hovered ? hoverTint.a : 0.0,
-          );
+        : math.max(pressedTint.a * _menuOpacity, _hovered ? hoverTint.a : 0.0);
     if (targetAlpha <= 0) return;
     context.canvas.drawRRect(
       RRect.fromRectAndRadius(offset & size, Radius.circular(_borderRadius)),

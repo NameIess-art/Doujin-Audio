@@ -1,0 +1,328 @@
+part of 'collection_play_actions.dart';
+
+Future<List<CollectionWork>> pickCollectionWorks(
+  BuildContext context,
+  WidgetRef ref, {
+  required bool local,
+  bool single = false,
+}) async {
+  final chosen = await Navigator.of(context).push(
+    buildAppPageRoute<List<CollectionWork>>(
+      context: context,
+      child: _CollectionPicker(local: local, single: single),
+    ),
+  );
+  return chosen ?? const [];
+}
+
+class _CollectionPicker extends ConsumerStatefulWidget {
+  const _CollectionPicker({required this.local, required this.single});
+  final bool local, single;
+  @override
+  ConsumerState<_CollectionPicker> createState() => _CollectionPickerState();
+}
+
+class _CollectionPickerState extends ConsumerState<_CollectionPicker> {
+  final _field = TextEditingController();
+  final _focus = FocusNode();
+  final _selected = <String, CollectionWork>{};
+  final _scroll = ScrollController();
+  static const _category = AsmrCategoryType.collected;
+  AsmrLibraryController? _online;
+  List<CollectionWork> _allLocal = const [];
+  List<CollectionWork> _visible = const [];
+  bool _busy = true, _failed = false, _more = false;
+  int _request = 0;
+  String _query = '';
+  @override
+  void initState() {
+    super.initState();
+    if (!widget.local) {
+      _online = ref.read(asmrLibraryControllerProvider);
+      _online?.beginSearchSession();
+    }
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) unawaited(_load());
+    });
+  }
+
+  @override
+  void dispose() {
+    _online?.endSearchSession();
+    _scroll.dispose();
+    _field.dispose();
+    _focus.dispose();
+    super.dispose();
+  }
+
+  Future<void> _load({bool more = false, bool retry = false}) async {
+    final request = ++_request;
+    setState(() {
+      _busy = true;
+      _failed = false;
+      if (!more && !retry) {
+        _visible = const [];
+        _more = false;
+      }
+    });
+    try {
+      if (widget.local) {
+        final library = ref.read(libraryFacadeProvider);
+        if (!library.hasPreparedWorkIndex) {
+          await library.audioLibraryCategorySnapshot();
+        }
+        if (!mounted || request != _request) return;
+        final removals = ref.read(undoableRemovalStateProvider);
+        _allLocal = localCollectionWorks(library)
+            .where(
+              (work) => !removals.hiddenKeys.any(
+                (key) =>
+                    key.namespace == 'library' &&
+                    key.id == work.target!.targetPath,
+              ),
+            )
+            .toList();
+        _filterLocal(_field.text);
+      } else {
+        final controller = _online;
+        if (controller == null) throw StateError('Online catalog unavailable');
+        if (more) {
+          await controller.loadMoreCategory(
+            _category,
+            searchQuery: _query,
+            searchSession: true,
+          );
+        } else if (retry) {
+          await controller.refreshCategory(
+            _category,
+            searchQuery: _query,
+            searchSession: true,
+          );
+        } else {
+          await controller.ensureCategoryLoaded(
+            _category,
+            searchQuery: _query,
+            searchSession: true,
+          );
+        }
+        if (!mounted || request != _request) return;
+        final state = controller.categoryViewState(
+          _category,
+          searchQuery: _query,
+          searchSession: true,
+        );
+        _visible = state.works
+            .map(CollectionWork.online)
+            .toList(growable: false);
+        _more = state.hasMore;
+        _failed = state.lastError != null || state.needsLoadMoreRetry;
+      }
+    } catch (error, stack) {
+      AppLogService.warning(
+        'collection_picker_load_failed',
+        error: error,
+        stackTrace: stack,
+      );
+      if (mounted && request == _request) _failed = true;
+    } finally {
+      if (mounted && request == _request) setState(() => _busy = false);
+    }
+  }
+
+  void _filterLocal(String value) {
+    final needle = value.trim().toLowerCase();
+    _visible = needle.isEmpty
+        ? _allLocal
+        : _allLocal
+              .where(
+                (work) =>
+                    work.title.toLowerCase().contains(needle) ||
+                    work.code.toLowerCase().contains(needle),
+              )
+              .toList();
+  }
+
+  void _search(String value) {
+    if (_scroll.hasClients) _scroll.jumpTo(0);
+    if (widget.local) {
+      setState(() => _filterLocal(value));
+    } else {
+      _query = value.trim();
+      unawaited(_load());
+    }
+  }
+
+  void _toggle(CollectionWork work) {
+    if (widget.single) {
+      Navigator.pop(context, [work]);
+      return;
+    }
+    setState(() {
+      if (_selected.remove(work.id) == null) _selected[work.id] = work;
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    ref.watch(appLanguageStateProvider);
+    final language = ref.read(appLanguageProviderInstanceProvider);
+    final inset = AppSearchPageScaffold.resultsBottomInset(context);
+    final showConfirm = _selected.isNotEmpty;
+    final content = _visible.isEmpty
+        ? _busy
+              ? const Center(child: CircularProgressIndicator())
+              : AppEmptyState(
+                  icon: _failed
+                      ? Icons.error_outline_rounded
+                      : Icons.search_off_rounded,
+                  title: language.tr(
+                    _failed ? 'operation_failed_retry' : 'no_results_found',
+                  ),
+                  actionLabel: _failed ? language.tr('retry') : null,
+                  actionIcon: Icons.refresh_rounded,
+                  onAction: _failed ? () => _load(retry: true) : null,
+                )
+        : LayoutBuilder(
+            builder: (context, constraints) {
+              final innerWidth = math.max(
+                0.0,
+                constraints.maxWidth -
+                    LibraryLikeCardMetrics.listHorizontalPadding * 2,
+              );
+              final columns = responsiveLibraryCardColumnCount(innerWidth);
+              final rowCount = columns <= 1
+                  ? _visible.length
+                  : (_visible.length / columns).ceil();
+              Widget buildTile(CollectionWork work) {
+                final selected = _selected.containsKey(work.id);
+                return CollectionWorkTile(
+                  key: ValueKey(work.id),
+                  work: work,
+                  onTap: () => _toggle(work),
+                  selected: selected,
+                  selectionMode: true,
+                  onLongPress: () => _toggle(work),
+                );
+              }
+
+              return WorkCardThemeScope.provide(
+                context,
+                listTagLineMaxWidth: LibraryLikeCardMetrics.listTagLineMaxWidth(
+                  constraints.maxWidth,
+                  columnCount: columns,
+                ),
+                child: CustomScrollView(
+                  controller: _scroll,
+                  slivers: [
+                    SliverPadding(
+                      padding: EdgeInsets.fromLTRB(
+                        LibraryLikeCardMetrics.listHorizontalPadding,
+                        AppSearchPageScaffold.controlsTopInset(
+                          context,
+                          hasSecondRow: false,
+                        ),
+                        LibraryLikeCardMetrics.listHorizontalPadding,
+                        _more || _failed || _busy
+                            ? 0
+                            : inset + (showConfirm ? 64 : 0),
+                      ),
+                      sliver: SliverFixedExtentList.builder(
+                        itemExtent: LibraryLikeCardMetrics.rootTileHeight,
+                        itemCount: rowCount,
+                        itemBuilder: (context, rowIndex) {
+                          if (columns <= 1) {
+                            return buildTile(_visible[rowIndex]);
+                          }
+                          final start = rowIndex * columns;
+                          return Row(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              for (var col = 0; col < columns; col++) ...[
+                                if (col > 0)
+                                  const SizedBox(
+                                    width: kResponsiveLibraryCardSpacing,
+                                  ),
+                                Expanded(
+                                  child: start + col < _visible.length
+                                      ? RepaintBoundary(
+                                          child: buildTile(
+                                            _visible[start + col],
+                                          ),
+                                        )
+                                      : const SizedBox.shrink(),
+                                ),
+                              ],
+                            ],
+                          );
+                        },
+                      ),
+                    ),
+                    if (_more || _failed || _busy)
+                      SliverPadding(
+                        padding: EdgeInsets.fromLTRB(
+                          LibraryLikeCardMetrics.listHorizontalPadding,
+                          AppSpacing.xs,
+                          LibraryLikeCardMetrics.listHorizontalPadding,
+                          inset + (showConfirm ? 64 : 0),
+                        ),
+                        sliver: SliverToBoxAdapter(
+                          child: _busy
+                              ? const LinearProgressIndicator()
+                              : TextButton(
+                                  onPressed: () =>
+                                      _load(more: _more, retry: _failed),
+                                  child: Text(
+                                    language.tr(
+                                      _failed ? 'retry' : 'my_load_more',
+                                    ),
+                                  ),
+                                ),
+                        ),
+                      ),
+                  ],
+                ).withWindowsSmoothScroll(),
+              );
+            },
+          );
+    return AppSearchPageScaffold<void>(
+      controller: _field,
+      focusNode: _focus,
+      requestInitialFocus: false,
+      hintText: language.tr('asmr_search_hint'),
+      translate: language.tr,
+      onChanged: (value) {
+        if (widget.local || value.isEmpty) _search(value);
+      },
+      onSubmitted: _search,
+      showConfirmButton: !widget.local,
+      onConfirm: () => _search(_field.text),
+      confirmLabel: language.tr('search'),
+      onCloseOrClear: () {
+        if (_field.text.isEmpty) {
+          Navigator.pop(context);
+          return;
+        }
+        _field.clear();
+        _search('');
+      },
+      body: Stack(
+        fit: StackFit.expand,
+        children: [
+          content,
+          if (showConfirm)
+            Positioned(
+              right: MediaQuery.paddingOf(context).right + AppSpacing.lg,
+              bottom: inset,
+              child: HeaderFloatingActionPill(
+                icon: Icons.check_rounded,
+                label: language.tr('collection_pick_count', {
+                  'count': _selected.length,
+                }),
+                onTap: () => Navigator.pop(context, _selected.values.toList()),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}

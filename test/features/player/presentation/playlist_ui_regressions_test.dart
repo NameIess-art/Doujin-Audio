@@ -299,7 +299,7 @@ Dialogue: 0,0:00:10.00,0:00:14.00,Default,,0,0,0,,Middle line
             Center(
               child: MediaQuery(
                 data: const MediaQueryData(
-                  textScaler: TextScaler.linear(3.2),
+                  textScaler: TextScaler.linear(4.6),
                 ),
                 child: SizedBox(
                   width: 320,

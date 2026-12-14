@@ -449,12 +449,22 @@ void main() {
       final filename = tester.getRect(
         find.byKey(ValueKey('title_marquee_${session.id}')),
       );
-      expect(filename.top, greaterThan(coverRect.center.dy));
-      expect(coverRect.contains(filename.topLeft), isTrue);
-      for (final credit in ['Video Circle', 'Video Voice']) {
-        final creditRect = tester.getRect(find.text(credit));
-        expect(creditRect.top, greaterThan(filename.bottom));
-        expect(coverRect.contains(creditRect.bottomRight), isTrue);
+      if (defaultTargetPlatform == TargetPlatform.android) {
+        expect(filename.top, greaterThan(coverRect.center.dy));
+        expect(coverRect.contains(filename.topLeft), isTrue);
+        for (final credit in ['Video Circle', 'Video Voice']) {
+          final creditRect = tester.getRect(find.text(credit));
+          expect(creditRect.top, greaterThan(filename.bottom));
+          expect(coverRect.contains(creditRect.bottomRight), isTrue);
+        }
+      } else {
+        expect(filename.left, greaterThan(coverRect.right));
+        expect(coverRect.contains(filename.topLeft), isFalse);
+        for (final credit in ['Video Circle', 'Video Voice']) {
+          final creditRect = tester.getRect(find.text(credit));
+          expect(creditRect.top, greaterThan(filename.bottom));
+          expect(creditRect.left, greaterThan(coverRect.right));
+        }
       }
       final settings = ProviderScope.containerOf(
         tester.element(cover),

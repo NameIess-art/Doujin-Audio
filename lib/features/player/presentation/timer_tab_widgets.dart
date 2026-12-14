@@ -148,17 +148,23 @@ class _TimerPanelCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
+    final radius = BorderRadius.circular(
+      AppDesignTokens.of(context).radiusOverlay,
+    );
 
     return DecoratedBox(
       decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(
-          AppDesignTokens.of(context).radiusOverlay,
-        ),
+        borderRadius: radius,
         color: elevated ? appFloatingSurfaceColor(cs) : cs.surfaceContainerLow,
         border: border,
         boxShadow: elevated ? appOverlayBoxShadows(cs) : null,
       ),
-      child: child,
+      child: Material(
+        type: MaterialType.transparency,
+        borderRadius: radius,
+        clipBehavior: Clip.antiAlias,
+        child: child,
+      ),
     );
   }
 }

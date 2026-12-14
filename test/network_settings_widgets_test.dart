@@ -276,6 +276,49 @@ void main() {
       },
     );
   }
+
+  testWidgets('LAN access code row does not overflow on narrow width and large text', (
+    tester,
+  ) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.android;
+    setTestViewport(tester, const Size(320, 720));
+    final fixture = AppRuntimeWidgetTestFixture();
+    addTearDown(fixture.dispose);
+    await tester.pumpWidget(
+      fixture.build(
+        const MediaQuery(
+          data: MediaQueryData(
+            size: Size(320, 720),
+            textScaler: TextScaler.linear(1.6),
+          ),
+          child: SettingsTab(),
+        ),
+        overrides: [
+          lanMediaServerServiceProvider.overrideWith(
+            (ref) => _RunningLanServer(
+              library: fixture.library,
+              syncService: ref.watch(crossPlatformSyncServiceProvider),
+            ),
+          ),
+        ],
+      ),
+    );
+    await pumpAndSettleWithAsync(tester);
+    final i18n = fixture.languageProvider;
+    final networkSection = find.text(i18n.tr('section_network'));
+    await tester.ensureVisible(networkSection);
+    await tester.tap(networkSection);
+    await pumpAndSettleWithAsync(tester);
+
+    final pinLabel = find.textContaining(
+      '${i18n.tr('remote_source_access_code')}:',
+    );
+    await Scrollable.ensureVisible(tester.element(pinLabel), alignment: 0.5);
+    await tester.pumpAndSettle();
+    expect(pinLabel, findsOneWidget);
+    expect(tester.takeException(), isNull);
+    debugDefaultTargetPlatformOverride = null;
+  });
 }
 
 class _RunningLanServer extends LanMediaServerService {

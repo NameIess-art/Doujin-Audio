@@ -1,5 +1,23 @@
 import 'package:flutter/material.dart';
 
+/// Maps persisted subtitle font family tokens to the concrete typeface used by
+/// each platform's floating subtitle window so live preview matches native rendering.
+String? resolveSubtitleFontFamily(
+  String family, {
+  required TargetPlatform platform,
+}) {
+  if (platform == TargetPlatform.windows) {
+    return switch (family) {
+      '' || 'sans-serif' => 'Segoe UI',
+      'serif' => 'Times New Roman',
+      'monospace' => 'Consolas',
+      _ => family,
+    };
+  }
+  if (family.isEmpty) return null;
+  return family;
+}
+
 abstract interface class SubtitleWindowVisualStyle {
   String get fontFamily;
   Color? get fontColor;
@@ -68,9 +86,13 @@ class SubtitleWindowVisual extends StatelessWidget {
             fontWeight: FontWeight.normal,
             fontFeatures: const [FontFeature.tabularFigures()],
             fontSize: settings.fontSize,
-            fontFamily: settings.fontFamily.isEmpty
-                ? null
-                : settings.fontFamily,
+            fontFamily: resolveSubtitleFontFamily(
+              settings.fontFamily,
+              platform: Theme.of(context).platform,
+            ),
+            fontFamilyFallback: Theme.of(
+              context,
+            ).textTheme.bodyMedium?.fontFamilyFallback,
             shadows: const [
               Shadow(
                 color: Color(0x80000000),

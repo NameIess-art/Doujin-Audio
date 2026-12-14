@@ -7,6 +7,7 @@ import 'package:file_picker/file_picker.dart';
 // ignore: implementation_imports
 import 'package:file_picker/src/platform/file_picker_platform_interface.dart';
 import 'package:flutter/gestures.dart';
+import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -1565,10 +1566,14 @@ void main() {
       expect(find.byKey(const ValueKey('subtitle_version_tile')), findsNothing);
       final tile = find.byKey(const ValueKey('subtitle_import_tile'));
       final header = find.byKey(const ValueKey('subtitle_menu_header'));
+      final isWindows = defaultTargetPlatform == TargetPlatform.windows;
+      final container = isWindows
+          ? find.byKey(AppBottomSheet.dialogSurfaceKey)
+          : find.byType(BottomSheet);
       final headerRect = tester.getRect(header);
       expect(
-        headerRect.top - tester.getTopLeft(find.byType(BottomSheet)).dy,
-        kMinInteractiveDimension,
+        headerRect.top - tester.getTopLeft(container).dy,
+        isWindows ? AppBottomSheet.dialogTopPadding : kMinInteractiveDimension,
       );
       final tileTop = tester.getTopLeft(tile).dy;
       final scrollable = find.descendant(
@@ -1695,7 +1700,9 @@ void main() {
           );
           await tester.tap(find.text('Open'));
           await tester.pumpAndSettle();
-          final sheet = find.byType(BottomSheet);
+          final sheet = platform == TargetPlatform.windows
+              ? find.byKey(AppBottomSheet.dialogSurfaceKey)
+              : find.byType(BottomSheet);
           final originalRect = tester.getRect(sheet);
           final header = find.byKey(const ValueKey('subtitle_script_header'));
           final originalHeaderStyle = tester

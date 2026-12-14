@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
@@ -19,6 +20,7 @@ import '../../../core/widgets/app_bottom_sheet.dart';
 import '../../../core/widgets/app_entry_ink_well.dart';
 import '../../../core/widgets/app_feedback.dart';
 import '../../../core/widgets/file_tree_row.dart';
+import '../../../core/widgets/mobile_overlay_inset.dart';
 import '../../../core/widgets/page_header_inset.dart';
 import '../../../core/widgets/app_transitions.dart';
 import '../../../core/widgets/top_page_header.dart';
@@ -482,6 +484,20 @@ class _WorkTextViewerPageState extends ConsumerState<WorkTextViewerPage> {
     );
   }
 
+  void _adjustFontScale(double delta) {
+    final file = _currentFile;
+    if (file == null || file.isPdf) return;
+    final next = (_fontScale + delta).clamp(0.8, 1.8);
+    if (next == _fontScale) return;
+    setState(() => _fontScale = next);
+  }
+
+  void _resetFontScale() {
+    final file = _currentFile;
+    if (file == null || file.isPdf || _fontScale == 1.0) return;
+    setState(() => _fontScale = 1.0);
+  }
+
   @override
   Widget build(BuildContext context) {
     ref.watch(appLanguageStateProvider);
@@ -497,10 +513,14 @@ class _WorkTextViewerPageState extends ConsumerState<WorkTextViewerPage> {
         !file.isPdf &&
         _document?.isEmpty == false;
 
-    final bottomPadding = MediaQuery.paddingOf(context).bottom;
+    final mediaPadding = MediaQuery.paddingOf(context);
+    final bottomPadding = math.max(
+      mediaPadding.bottom,
+      MobileOverlayInset.of(context),
+    );
     final contentTopInset = AppPageHeaderMetrics.contentTopInset(context);
 
-    final page = Scaffold(
+    Widget page = Scaffold(
       backgroundColor: cs.surface,
       body: PageHeaderInset(
         topInset: contentTopInset,
@@ -519,8 +539,8 @@ class _WorkTextViewerPageState extends ConsumerState<WorkTextViewerPage> {
             ),
             Positioned(
               top: 0,
-              left: 0,
-              right: 0,
+              left: mediaPadding.left,
+              right: mediaPadding.right,
               child: TopPageHeader(
                 key: const ValueKey<String>('work_text_header'),
                 icon: AppDesignTokens.textFileIcon,
@@ -568,7 +588,7 @@ class _WorkTextViewerPageState extends ConsumerState<WorkTextViewerPage> {
             ),
             if (hasMultipleFiles)
               Positioned(
-                right: 16,
+                right: mediaPadding.right + 16,
                 bottom: bottomPadding + 20,
                 child: AppPageContentTransition(
                   child: _buildBottomRightSwitcher(context, theme, cs, i18n),
@@ -578,6 +598,36 @@ class _WorkTextViewerPageState extends ConsumerState<WorkTextViewerPage> {
         ),
       ),
     );
+    if (defaultTargetPlatform == TargetPlatform.windows) {
+      page = CallbackShortcuts(
+        bindings: <ShortcutActivator, VoidCallback>{
+          const SingleActivator(LogicalKeyboardKey.escape): () =>
+              unawaited(Navigator.of(context).maybePop()),
+          const SingleActivator(LogicalKeyboardKey.equal, control: true): () =>
+              _adjustFontScale(0.15),
+          const SingleActivator(
+            LogicalKeyboardKey.equal,
+            control: true,
+            shift: true,
+          ): () => _adjustFontScale(0.15),
+          const SingleActivator(LogicalKeyboardKey.add, control: true): () =>
+              _adjustFontScale(0.15),
+          const SingleActivator(LogicalKeyboardKey.numpadAdd, control: true):
+              () => _adjustFontScale(0.15),
+          const SingleActivator(LogicalKeyboardKey.minus, control: true): () =>
+              _adjustFontScale(-0.15),
+          const SingleActivator(
+            LogicalKeyboardKey.numpadSubtract,
+            control: true,
+          ): () => _adjustFontScale(-0.15),
+          const SingleActivator(LogicalKeyboardKey.digit0, control: true):
+              _resetFontScale,
+          const SingleActivator(LogicalKeyboardKey.numpad0, control: true):
+              _resetFontScale,
+        },
+        child: Focus(autofocus: true, child: page),
+      );
+    }
     final content = WorkPageTranslationHost(
       key: ValueKey(_loadGeneration),
       scene: TextTranslationScene.script,
@@ -717,14 +767,20 @@ class _WorkTextViewerPageState extends ConsumerState<WorkTextViewerPage> {
         borderRadius: BorderRadius.circular(8),
       ),
     );
+    final mediaPadding = MediaQuery.paddingOf(context);
     final maxWidth = AppDesignTokens.of(context).readableContentMaxWidth;
     return SelectionArea(
       contextMenuBuilder: buildAppSelectableTextMenu,
       child: LayoutBuilder(
         builder: (context, constraints) {
-          final horizontalPadding = math.max(
-            20.0,
-            (constraints.maxWidth - maxWidth) / 2,
+          final centeredPadding = (constraints.maxWidth - maxWidth) / 2;
+          final leftPadding = math.max(
+            mediaPadding.left + 20.0,
+            centeredPadding,
+          );
+          final rightPadding = math.max(
+            mediaPadding.right + 20.0,
+            centeredPadding,
           );
           return CustomScrollView(
             controller: _scrollController,
@@ -732,9 +788,9 @@ class _WorkTextViewerPageState extends ConsumerState<WorkTextViewerPage> {
             slivers: [
               SliverPadding(
                 padding: EdgeInsets.fromLTRB(
-                  horizontalPadding,
+                  leftPadding,
                   contentTopInset,
-                  horizontalPadding,
+                  rightPadding,
                   bottomPadding + 76,
                 ),
                 sliver: SliverList.builder(
@@ -804,20 +860,25 @@ class _WorkTextViewerPageState extends ConsumerState<WorkTextViewerPage> {
             tooltip: i18n.tr('prev_text_file'),
             onPressed: () => _onSwitchFile(_currentIndex - 1),
           ),
-          InkWell(
+          Material(
+            type: MaterialType.transparency,
             borderRadius: BorderRadius.circular(12),
-            onTap: widget.files.length > 2
-                ? () => _showFileListSheet(context)
-                : null,
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
-              child: Text(
-                '${_currentIndex + 1}/${widget.files.length}',
-                style: theme.textTheme.titleSmall?.copyWith(
-                  fontWeight: FontWeight.w700,
-                  letterSpacing: 0.5,
-                  fontSize: 12.5,
-                  color: cs.onSurface,
+            clipBehavior: Clip.antiAlias,
+            child: InkWell(
+              borderRadius: BorderRadius.circular(12),
+              onTap: widget.files.length > 2
+                  ? () => _showFileListSheet(context)
+                  : null,
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+                child: Text(
+                  '${_currentIndex + 1}/${widget.files.length}',
+                  style: theme.textTheme.titleSmall?.copyWith(
+                    fontWeight: FontWeight.w700,
+                    letterSpacing: 0.5,
+                    fontSize: 12.5,
+                    color: cs.onSurface,
+                  ),
                 ),
               ),
             ),
@@ -965,47 +1026,47 @@ class _WorkPdfContentState extends State<_WorkPdfContent> {
         }
         final controller = snapshot.data;
         if (controller == null) return loader;
+        final mediaPadding = MediaQuery.paddingOf(context);
         return Stack(
           children: [
             Positioned.fill(
               child: Padding(
                 padding: EdgeInsets.fromLTRB(
-                  16,
+                  mediaPadding.left,
                   widget.contentTopInset,
-                  16,
+                  mediaPadding.right,
                   widget.bottomPadding + 76,
                 ),
-                child: Center(
-                  child: ConstrainedBox(
-                    constraints: const BoxConstraints(maxWidth: 960),
-                    child: ClipRRect(
-                      borderRadius: BorderRadius.circular(12),
-                      child: PdfView(
-                        controller: controller,
-                        scrollDirection: Axis.vertical,
-                        pageSnapping: false,
-                        builders: PdfViewBuilders<DefaultBuilderOptions>(
-                          options: builders.options,
-                          documentLoaderBuilder: (_) => loader,
-                          pageLoaderBuilder: (_) => loader,
-                          pageBuilder: (context, render, index, document) {
-                            _trackPageRender(render);
-                            return builders.pageBuilder(
-                              context,
-                              render,
-                              index,
-                              document,
-                            );
-                          },
-                        ),
-                      ),
+                // The outer Padding already offsets below the floating header,
+                // so clear PageHeaderInset here to avoid double top inset on
+                // the Windows scrollbar and keep it flush against the viewport
+                // right edge.
+                child: PageHeaderInset(
+                  topInset: 0,
+                  child: PdfView(
+                    controller: controller,
+                    scrollDirection: Axis.vertical,
+                    pageSnapping: false,
+                    builders: PdfViewBuilders<DefaultBuilderOptions>(
+                      options: builders.options,
+                      documentLoaderBuilder: (_) => loader,
+                      pageLoaderBuilder: (_) => loader,
+                      pageBuilder: (context, render, index, document) {
+                        _trackPageRender(render);
+                        return builders.pageBuilder(
+                          context,
+                          render,
+                          index,
+                          document,
+                        );
+                      },
                     ),
                   ),
                 ),
               ),
             ),
             Positioned(
-              left: 16,
+              left: mediaPadding.left + 16,
               bottom: widget.bottomPadding + 20,
               child: PdfPageNumber(
                 controller: controller,

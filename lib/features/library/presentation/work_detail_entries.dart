@@ -19,6 +19,7 @@ enum WorkEntryAction {
   open,
   play,
   add,
+  appendQueue,
   remove,
   rename,
   setCover,

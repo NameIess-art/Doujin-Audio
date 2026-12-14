@@ -527,6 +527,28 @@ internal class FileCacheMethodHandler(
                     operations.documentStorage.discoverWorkTexts(folder)
                 }
             }
+            FileCacheMethods.OPEN_LAN_DOCUMENT -> {
+                val path = arguments.requiredString("path")
+                runAsync(result, errorCode = { "open_document_failed" }) {
+                    operations.lanDocuments.open(path)
+                }
+            }
+            FileCacheMethods.READ_LAN_DOCUMENT -> {
+                val id = arguments.requiredLong("id")
+                val skip = arguments.requiredLong("skip")
+                val count = arguments.requiredIntInRange("count", 1..262144)
+                require(skip >= 0)
+                runAsync(result, errorCode = { "read_document_failed" }) {
+                    operations.lanDocuments.read(id, skip, count)
+                }
+            }
+            FileCacheMethods.CLOSE_LAN_DOCUMENT -> {
+                val id = arguments.requiredLong("id")
+                runAsync(result, errorCode = { "close_document_failed" }) {
+                    operations.lanDocuments.close(id)
+                    true
+                }
+            }
             FileCacheMethods.READ_DOCUMENT_BYTES -> {
                 val path = arguments.requiredString("path")
                 runAsync(result, errorCode = { if (it is DocumentTooLargeException) "document_too_large" else "read_document_failed" }) {
@@ -634,6 +656,7 @@ internal class FileCacheMethodHandler(
 
     fun shutdown() {
         closed.set(true)
+        operations.lanDocuments.shutdown()
         workPdfCopies.values.forEach(CancellationSignal::cancel)
         workPdfCopies.clear()
     }

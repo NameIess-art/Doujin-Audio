@@ -83,8 +83,8 @@ internal class NativeForegroundPlaybackNotification(
         val hasNext = session.hasNextMediaItem()
         val mediaSessionIdentity = mediaSession?.let(System::identityHashCode) ?: 0
         return "playback:${privatePlayback()}:${session.sessionId}:$mediaSessionIdentity:$attachedToPlayer:$isPlaying:" +
-            "$hasPrevious:$hasNext:${session.path}:${session.title}:${subtitleFor(session.sessionId, session.path).orEmpty()}:" +
-            "${session.artUri.orEmpty()}:$hasArtwork"
+            "$hasPrevious:$hasNext:${session.path}:${session.title}:${session.subtitle.orEmpty()}:" +
+            "${subtitleFor(session.sessionId, session.path).orEmpty()}:${session.artUri.orEmpty()}:$hasArtwork"
     }
 
     fun pausedSignature(
@@ -94,7 +94,7 @@ internal class NativeForegroundPlaybackNotification(
     ): String {
         val mediaSessionIdentity = mediaSession?.let(System::identityHashCode) ?: 0
         return "paused:${privatePlayback()}:${paused.sessionId}:$mediaSessionIdentity:" +
-            "${paused.hasPrevious}:${paused.hasNext}:${paused.title}:" +
+            "${paused.hasPrevious}:${paused.hasNext}:${paused.title}:${paused.subtitle.orEmpty()}:" +
             "${paused.path}:${subtitleFor(paused.sessionId, paused.path).orEmpty()}:${paused.artUri.orEmpty()}:$hasArtwork"
     }
 

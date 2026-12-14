@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../app/theme/app_design_tokens.dart';
 import '../../app/theme/app_styles.dart';
 import 'app_entry_ink_well.dart';
 
@@ -11,6 +12,7 @@ class AppSettingsActionTile extends StatelessWidget {
     required this.onTap,
     this.busy = false,
     this.trailing,
+    this.borderRadius = AppRadius.borderSmall,
   });
 
   final String title;
@@ -18,17 +20,26 @@ class AppSettingsActionTile extends StatelessWidget {
   final VoidCallback? onTap;
   final bool busy;
   final Widget? trailing;
+  final BorderRadius borderRadius;
 
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
+    final enabled = onTap != null;
+    final disabledColor = cs.onSurface.withValues(alpha: 0.38);
     return AppEntryInkWell(
-      borderRadius: AppRadius.borderSmall,
+      borderRadius: borderRadius,
       onTap: onTap,
       child: ListTile(
+        enabled: enabled,
+        shape: RoundedRectangleBorder(borderRadius: borderRadius),
         leading: SizedBox(
           width: 40,
-          child: Icon(icon, color: cs.primary, size: 30),
+          child: Icon(
+            icon,
+            color: enabled ? cs.primary : disabledColor,
+            size: AppDesignTokens.opticalIconSize(icon, 30),
+          ),
         ),
         title: Text(title, softWrap: true, overflow: TextOverflow.visible),
         trailing:
@@ -40,7 +51,7 @@ class AppSettingsActionTile extends StatelessWidget {
                   )
                 : Icon(
                     Icons.chevron_right_rounded,
-                    color: cs.onSurfaceVariant,
+                    color: enabled ? cs.onSurfaceVariant : disabledColor,
                   )),
         contentPadding: const EdgeInsets.symmetric(horizontal: 8),
       ),

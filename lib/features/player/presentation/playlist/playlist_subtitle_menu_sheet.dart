@@ -1004,7 +1004,6 @@ class _SubtitleMenuSheetState extends ConsumerState<SubtitleMenuSheet> {
                 ? 'subtitle_script_selection_title'
                 : 'subtitles',
           ),
-          showCloseButton: selectingScript || selectingSubtitle ? false : null,
           trailing: selectingScript || selectingSubtitle
               ? IconButton(
                   key: ValueKey(
@@ -1024,14 +1023,13 @@ class _SubtitleMenuSheetState extends ConsumerState<SubtitleMenuSheet> {
                 )
               : null,
         );
-        final cardRadius = AppDesignTokens.of(context).radiusSection;
+        final tokens = AppDesignTokens.of(context);
+        final cardRadius = tokens.radiusSection;
+        final cardBorderColor = appOverlayBorderColor(cs, tokens);
         final cardDecoration = BoxDecoration(
           color: cs.surfaceContainerHighest.withValues(alpha: 0.45),
           borderRadius: BorderRadius.circular(cardRadius),
-          border: Border.all(
-            color: cs.outlineVariant.withValues(alpha: 0.35),
-            width: 0.5,
-          ),
+          border: Border.all(color: cardBorderColor, width: 0.5),
         );
         final disabledColor = cs.onSurface.withValues(alpha: 0.38);
         Widget cardDivider() => Divider(
@@ -1039,7 +1037,7 @@ class _SubtitleMenuSheetState extends ConsumerState<SubtitleMenuSheet> {
           thickness: 0.5,
           indent: 16,
           endIndent: 16,
-          color: cs.outlineVariant.withValues(alpha: 0.35),
+          color: cardBorderColor,
         );
         Widget switchTile({
           required BorderRadius borderRadius,
@@ -1111,7 +1109,9 @@ class _SubtitleMenuSheetState extends ConsumerState<SubtitleMenuSheet> {
                 color:
                     theme.bottomSheetTheme.modalBackgroundColor ??
                     theme.bottomSheetTheme.backgroundColor ??
-                    cs.surfaceContainerLow,
+                    (theme.platform == TargetPlatform.windows
+                        ? appFloatingSurfaceColor(cs)
+                        : cs.surfaceContainerLow),
                 child: SafeArea(
                   top: false,
                   child: buildMenu(
@@ -1132,65 +1132,74 @@ class _SubtitleMenuSheetState extends ConsumerState<SubtitleMenuSheet> {
                             : 'subtitle_script_files',
                       ),
                       // Keep tile backgrounds and feedback inside the scroll viewport.
-                      child: Material(
-                        type: MaterialType.transparency,
-                        child: Theme(
-                          data: AppEntryInkWell.entryTheme(context),
-                          child: Container(
-                            decoration: cardDecoration,
+                      child: Theme(
+                        data: AppEntryInkWell.entryTheme(context),
+                        child: Container(
+                          decoration: cardDecoration,
+                          clipBehavior: Clip.antiAlias,
+                          child: Material(
+                            type: MaterialType.transparency,
+                            borderRadius: BorderRadius.circular(cardRadius),
                             clipBehavior: Clip.antiAlias,
-                            child: Column(
-                              children: [
-                                for (
-                                  var index = 0;
-                                  index < selectionFiles.length;
-                                  index++
-                                ) ...[
-                                  if (index > 0) cardDivider(),
-                                  ListTile(
-                                    key: subtitleFiles == null
-                                        ? null
-                                        : ValueKey(
-                                            selectionFiles[index].sourcePath,
-                                          ),
-                                    enabled:
-                                        subtitleFiles == null || !selectionBusy,
-                                    titleAlignment: ListTileTitleAlignment.top,
-                                    leading: Icon(
-                                      subtitleFiles != null
-                                          ? Icons.subtitles_rounded
-                                          : Icons.text_snippet_rounded,
-                                      color: cs.primary,
-                                    ),
-                                    title: Text(
-                                      selectionFiles[index].name,
-                                      style: theme.textTheme.bodyLarge?.copyWith(
-                                        fontWeight: FontWeight.w600,
+                            child: ListTileTheme.merge(
+                              shape: const RoundedRectangleBorder(),
+                              child: Column(
+                                children: [
+                                  for (
+                                    var index = 0;
+                                    index < selectionFiles.length;
+                                    index++
+                                  ) ...[
+                                    if (index > 0) cardDivider(),
+                                    ListTile(
+                                      key: subtitleFiles == null
+                                          ? null
+                                          : ValueKey(
+                                              selectionFiles[index].sourcePath,
+                                            ),
+                                      enabled:
+                                          subtitleFiles == null ||
+                                          !selectionBusy,
+                                      titleAlignment:
+                                          ListTileTitleAlignment.top,
+                                      leading: Icon(
+                                        subtitleFiles != null
+                                            ? Icons.subtitles_rounded
+                                            : Icons.text_snippet_rounded,
+                                        color: cs.primary,
                                       ),
+                                      title: Text(
+                                        selectionFiles[index].name,
+                                        style: theme.textTheme.bodyLarge
+                                            ?.copyWith(
+                                              fontWeight: FontWeight.w600,
+                                            ),
+                                      ),
+                                      trailing:
+                                          subtitleFiles != null &&
+                                              selectionFiles[index]
+                                                      .sourcePath ==
+                                                  activeTrack?.sourcePath
+                                          ? Icon(
+                                              Icons.check_rounded,
+                                              color: cs.primary,
+                                            )
+                                          : null,
+                                      onTap: selectionBusy
+                                          ? null
+                                          : subtitleFiles != null
+                                          ? () => _selectSubtitleFile(
+                                              subtitles,
+                                              selectionFiles[index].sourcePath,
+                                            )
+                                          : () => _selectScriptFile(
+                                              subtitles,
+                                              scriptFiles![index],
+                                            ),
                                     ),
-                                    trailing:
-                                        subtitleFiles != null &&
-                                            selectionFiles[index].sourcePath ==
-                                                activeTrack?.sourcePath
-                                        ? Icon(
-                                            Icons.check_rounded,
-                                            color: cs.primary,
-                                          )
-                                        : null,
-                                    onTap: selectionBusy
-                                        ? null
-                                        : subtitleFiles != null
-                                        ? () => _selectSubtitleFile(
-                                            subtitles,
-                                            selectionFiles[index].sourcePath,
-                                          )
-                                        : () => _selectScriptFile(
-                                            subtitles,
-                                            scriptFiles![index],
-                                          ),
-                                  ),
+                                  ],
                                 ],
-                              ],
+                              ),
                             ),
                           ),
                         ),
@@ -1220,36 +1229,42 @@ class _SubtitleMenuSheetState extends ConsumerState<SubtitleMenuSheet> {
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
                           Container(
+                            clipBehavior: Clip.antiAlias,
                             decoration: cardDecoration,
-                            child: Column(
-                              children: [
-                                switchTile(
-                                  borderRadius: BorderRadius.vertical(
-                                    top: Radius.circular(cardRadius),
+                            child: Material(
+                              type: MaterialType.transparency,
+                              borderRadius: BorderRadius.circular(cardRadius),
+                              clipBehavior: Clip.antiAlias,
+                              child: Column(
+                                children: [
+                                  switchTile(
+                                    borderRadius: BorderRadius.vertical(
+                                      top: Radius.circular(cardRadius),
+                                    ),
+                                    icon: showSubtitles
+                                        ? Icons.subtitles_rounded
+                                        : Icons.subtitles_off_rounded,
+                                    title: i18n.tr('turn_on_subtitle'),
+                                    value: showSubtitles,
+                                    onToggle: () => ref
+                                        .read(subtitleSettingsProvider.notifier)
+                                        .toggleShowSubtitles(widget.session.id),
                                   ),
-                                  icon: showSubtitles
-                                      ? Icons.subtitles_rounded
-                                      : Icons.subtitles_off_rounded,
-                                  title: i18n.tr('turn_on_subtitle'),
-                                  value: showSubtitles,
-                                  onToggle: () => ref
-                                      .read(subtitleSettingsProvider.notifier)
-                                      .toggleShowSubtitles(widget.session.id),
-                                ),
-                                cardDivider(),
-                                switchTile(
-                                  borderRadius: BorderRadius.vertical(
-                                    bottom: Radius.circular(cardRadius),
+                                  cardDivider(),
+                                  switchTile(
+                                    borderRadius: BorderRadius.vertical(
+                                      bottom: Radius.circular(cardRadius),
+                                    ),
+                                    icon: globalSubtitles
+                                        ? Icons.layers_rounded
+                                        : Icons.layers_clear_rounded,
+                                    title: i18n.tr('subtitle_global_display'),
+                                    value: globalSubtitles,
+                                    onToggle: () =>
+                                        widget.onToggleGlobalSubtitle?.call(),
                                   ),
-                                  icon: globalSubtitles
-                                      ? Icons.layers_rounded
-                                      : Icons.layers_clear_rounded,
-                                  title: i18n.tr('subtitle_global_display'),
-                                  value: globalSubtitles,
-                                  onToggle: () =>
-                                      widget.onToggleGlobalSubtitle?.call(),
-                                ),
-                              ],
+                                ],
+                              ),
                             ),
                           ),
                           const SizedBox(height: 12),
@@ -1258,9 +1273,16 @@ class _SubtitleMenuSheetState extends ConsumerState<SubtitleMenuSheet> {
                           Container(
                             clipBehavior: Clip.antiAlias,
                             decoration: cardDecoration,
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.stretch,
-                              children: [
+                            child: Material(
+                              type: MaterialType.transparency,
+                              borderRadius: BorderRadius.circular(cardRadius),
+                              clipBehavior: Clip.antiAlias,
+                              child: ListTileTheme.merge(
+                                shape: const RoundedRectangleBorder(),
+                                child: Column(
+                                  crossAxisAlignment:
+                                      CrossAxisAlignment.stretch,
+                                  children: [
                                 actionTile(
                                   key: const ValueKey('subtitle_select_tile'),
                                   enabled: selectionEnabled,
@@ -1378,33 +1400,33 @@ class _SubtitleMenuSheetState extends ConsumerState<SubtitleMenuSheet> {
                                     }),
                                     trailing: const Icon(
                                       Icons.chevron_right_rounded,
+                                      size: 20,
                                     ),
                                     onTap: () => _showGeneration(subtitles),
                                   ),
                                 ],
-                              ],
+                                  ],
+                                ),
+                              ),
                             ),
                           ),
                           const SizedBox(height: 12),
 
-                          ListTile(
-                            key: const ValueKey('subtitle_edit_tile'),
-                            enabled: canEditSubtitle,
-                            tileColor: cs.surfaceContainerHighest.withValues(
-                              alpha: 0.45,
-                            ),
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(16),
-                            ),
-                            leading: Icon(
-                              Icons.edit_note_rounded,
-                              color: canEditSubtitle ? cs.primary : disabledColor,
-                            ),
-                            title: Text(i18n.tr('subtitle_edit')),
-                            trailing: const Icon(Icons.chevron_right_rounded),
-                            onTap: !canEditSubtitle
-                                ? null
-                                : () => Navigator.of(context).push(
+                          Container(
+                            clipBehavior: Clip.antiAlias,
+                            decoration: cardDecoration,
+                            child: Material(
+                              type: MaterialType.transparency,
+                              borderRadius: BorderRadius.circular(cardRadius),
+                              clipBehavior: Clip.antiAlias,
+                              child: ListTileTheme.merge(
+                                shape: const RoundedRectangleBorder(),
+                                child: actionTile(
+                                  key: const ValueKey('subtitle_edit_tile'),
+                                  enabled: canEditSubtitle,
+                                  icon: Icons.edit_note_rounded,
+                                  title: i18n.tr('subtitle_edit'),
+                                  onTap: () => Navigator.of(context).push(
                                     buildAppPageRoute<void>(
                                       context: context,
                                       child: SubtitleEditorPage(
@@ -1412,6 +1434,9 @@ class _SubtitleMenuSheetState extends ConsumerState<SubtitleMenuSheet> {
                                       ),
                                     ),
                                   ),
+                                ),
+                              ),
+                            ),
                           ),
                         ],
                       ),

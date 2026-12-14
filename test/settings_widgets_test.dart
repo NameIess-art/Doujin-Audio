@@ -24,6 +24,7 @@ import 'package:doujin_audio/features/settings/application/settings_command_cont
 import 'package:doujin_audio/features/asmr/application/asmr_download_manager.dart';
 import 'package:doujin_audio/features/asmr/presentation/asmr_providers.dart';
 import 'package:doujin_audio/features/settings/presentation/settings_tab.dart';
+import 'package:doujin_audio/features/settings/presentation/settings_tile_theme.dart';
 import 'package:doujin_audio/features/settings/presentation/subtitle_rgb_controls.dart';
 import 'package:doujin_audio/features/settings/presentation/subtitle_window_settings_sheet.dart';
 import 'package:doujin_audio/features/settings/presentation/asmr_download_folder_name_settings_sheet.dart';
@@ -630,7 +631,8 @@ void main() {
       expect(startupSurface, findsOneWidget);
       // Width is determined by text length rather than stretching to full width
       expect(tester.getSize(startupSurface).width, lessThan(300));
-      expect(tester.getTopLeft(startupSurface).dx, equals(16.0));
+      // Centered within compactContentMaxWidth (720) on an 800-wide surface.
+      expect(tester.getTopLeft(startupSurface).dx, equals(40.0));
       final initialAppearanceGap =
           tester.getTopLeft(startupPill).dy -
           tester.getRect(categoryHeader).bottom;
@@ -677,7 +679,10 @@ void main() {
           tester.getTopLeft(coverPill).dy,
           closeTo(previousTop - distance, 0.5),
         );
-        expect(tester.getTopLeft(startupPill).dy, closeTo(pinnedTop, 0.5));
+        expect(
+          tester.getBottomLeft(startupPill).dy,
+          closeTo(tester.getTopLeft(coverPill).dy - AppSpacing.xs, 0.5),
+        );
         expect(tester.widget<Column>(contentColumn), same(content));
       }
 
@@ -690,7 +695,10 @@ void main() {
       controller.jumpTo(controller.offset - 80);
       await tester.pump();
       expect(painted(startupPill), isTrue);
-      expect(tester.getTopLeft(startupPill).dy, closeTo(pinnedTop, 0.5));
+      expect(
+        tester.getBottomLeft(startupPill).dy,
+        closeTo(tester.getTopLeft(coverPill).dy - AppSpacing.xs, 0.5),
+      );
       expect(tester.getTopLeft(coverPill).dy, closeTo(pinnedTop + 10, 0.5));
 
       controller.jumpTo(0);
@@ -706,17 +714,26 @@ void main() {
       await tester.fling(categoryList, const Offset(0, -170), 4000);
       for (var frame = 0; frame < 12; frame++) {
         await tester.pump(const Duration(milliseconds: 16));
-        final visibleTops = [
+        final visibleRects = [
           for (var index = 0; index < pills.evaluate().length; index++)
-            if (painted(pills.at(index))) tester.getTopLeft(pills.at(index)).dy,
+            if (painted(pills.at(index))) tester.getRect(pills.at(index)),
         ];
+        expect(visibleRects, isNotEmpty);
+        // Only the outgoing pinned pill may translate above pinnedTop while
+        // being smoothly pushed up by the incoming section pill.
         expect(
-          visibleTops,
+          visibleRects.skip(1).map((rect) => rect.top),
           everyElement(greaterThanOrEqualTo(pinnedTop - 0.5)),
         );
+        for (var i = 0; i + 1 < visibleRects.length; i++) {
+          expect(
+            visibleRects[i].bottom,
+            lessThanOrEqualTo(visibleRects[i + 1].top - AppSpacing.xs + 0.5),
+          );
+        }
         expect(
-          visibleTops.where((top) => (top - pinnedTop).abs() <= 0.1),
-          hasLength(1),
+          visibleRects.where((rect) => (rect.top - pinnedTop).abs() <= 0.1),
+          hasLength(lessThanOrEqualTo(1)),
         );
       }
       await tester.pumpAndSettle();
@@ -872,6 +889,15 @@ void main() {
       await tester.ensureVisible(category);
       await tester.tap(category);
       await tester.pumpAndSettle();
+      final lanToggle = find.byKey(const ValueKey('data-support-lan-sync'));
+      await tester.ensureVisible(lanToggle);
+      expect(tester.widget<SwitchListTile>(lanToggle).value, isFalse);
+      for (final enabled in [true, false]) {
+        await tester.tap(lanToggle);
+        await pumpAndSettleWithAsync(tester);
+        expect(tester.widget<SwitchListTile>(lanToggle).value, enabled);
+        expect(remoteLibrary.lanSyncEnabled, enabled);
+      }
       final toggle = find.byKey(const ValueKey('data-support-webdav-sync'));
       SwitchListTile syncTile() => tester.widget<SwitchListTile>(toggle);
       await Scrollable.ensureVisible(tester.element(toggle), alignment: 0.5);
@@ -1194,11 +1220,21 @@ void main() {
       await tester.tap(rjCode);
       await tester.pumpAndSettle();
       expect(tester.widget<CheckboxListTile>(rjCode).value, isTrue);
-      final bounds = tester.getRect(find.byType(BottomSheet));
-      await tester.dragFrom(
-        Offset(bounds.center.dx, bounds.top + 24),
-        Offset(0, bounds.height),
-      );
+      if (defaultTargetPlatform == TargetPlatform.windows) {
+        expect(find.byType(BottomSheet), findsNothing);
+        expect(find.byKey(AppBottomSheet.dialogSurfaceKey), findsOneWidget);
+        expect(
+          find.byKey(const ValueKey<String>('app_bottom_sheet_close_button')),
+          findsNothing,
+        );
+        await tester.tapAt(const Offset(10, 10));
+      } else {
+        final bounds = tester.getRect(find.byType(BottomSheet));
+        await tester.dragFrom(
+          Offset(bounds.center.dx, bounds.top + 24),
+          Offset(0, bounds.height),
+        );
+      }
       await tester.pumpAndSettle();
       expect(find.byType(AsmrDownloadFolderNameSettingsSheet), findsNothing);
       expect(harness.settingsRepository.asmrDownloadFolderNameFields, original);
@@ -1470,6 +1506,22 @@ void main() {
       await tester.tap(network);
       await tester.pumpAndSettle();
 
+      final sharing = find.byKey(const ValueKey('lan-server-enable-switch'));
+      expect(tester.widget<SwitchListTile>(sharing).value, isFalse);
+      expect(
+        find.byKey(const ValueKey('lan-server-allow-edit-switch')),
+        defaultTargetPlatform == TargetPlatform.windows
+            ? findsOneWidget
+            : findsNothing,
+      );
+      final metadata = find.byKey(
+        const ValueKey('lan-server-allow-metadata-edit-switch'),
+      );
+      if (defaultTargetPlatform == TargetPlatform.android) {
+        expect(tester.widget<SwitchListTile>(metadata).value, isFalse);
+      } else {
+        expect(metadata, findsNothing);
+      }
       final dropdown = find.byType(UnifiedDropdownButton<String>);
       final domain = tester
           .widget<UnifiedDropdownButton<String>>(dropdown)
@@ -1536,9 +1588,13 @@ void main() {
             find.descendant(of: finder, matching: find.byType(Icon)),
           )) {
             // The setting identity icon is 30 dp; arrows and controls retain
-            // their own state colors.
+            // their own state colors. Disabled tiles dim their leading icon.
             if (icon.size == 30) {
-              expect(icon.color, Theme.of(element).colorScheme.primary);
+              final cs = Theme.of(element).colorScheme;
+              expect(
+                icon.color,
+                tile.enabled ? cs.primary : cs.onSurface.withValues(alpha: 0.38),
+              );
             }
           }
         }
@@ -1686,7 +1742,12 @@ void main() {
         tester,
         harness.languageProvider.tr('subtitle_preview_sample'),
       );
-      expect(previewStyle.fontFamily, 'monospace');
+      expect(
+        previewStyle.fontFamily,
+        defaultTargetPlatform == TargetPlatform.windows
+            ? 'Consolas'
+            : 'monospace',
+      );
       final container = ProviderScope.containerOf(
         tester.element(field),
         listen: false,
@@ -1723,7 +1784,7 @@ void main() {
       expect(decoration.fillColor, fieldTheme.fillColor);
       expect(decoration.enabledBorder, fieldTheme.enabledBorder);
       expect(decoration.focusedBorder, fieldTheme.focusedBorder);
-      expect(tester.getSize(field).width, 46);
+      expect(tester.getSize(field).width, 54);
       expect(
         tester.getSize(field).height,
         lessThan(fieldTheme.constraints!.minHeight),
@@ -1895,8 +1956,7 @@ void main() {
   testWidgets(
     'Windows subtitle preview stays with the header while settings scroll',
     (tester) async {
-      await tester.binding.setSurfaceSize(const Size(960, 600));
-      addTearDown(() => tester.binding.setSurfaceSize(null));
+      setTestViewport(tester, const Size(1280, 800));
       final harness = AppRuntimeWidgetTestFixture();
       addTearDown(harness.dispose);
       final i18n = harness.languageProvider;
@@ -1935,6 +1995,53 @@ void main() {
       expect(find.text(i18n.tr('border_depth')).hitTestable(), findsOneWidget);
       expect(tester.getRect(header), headerRect);
       expect(tester.getRect(preview), previewRect);
+    },
+    variant: kWindowsPlatform,
+  );
+
+  testWidgets(
+    'Windows minimum window scrolls subtitle preview with controls cleanly',
+    (tester) async {
+      setTestViewport(tester, const Size(960, 600));
+      final harness = AppRuntimeWidgetTestFixture();
+      addTearDown(harness.dispose);
+      final i18n = harness.languageProvider;
+      await tester.pumpWidget(harness.build(const SettingsTab()));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(i18n.tr('section_appearance')));
+      await tester.pumpAndSettle();
+
+      final subtitleSettings = find.widgetWithText(
+        ListTile,
+        i18n.tr('subtitle_window_settings'),
+      );
+      await tester.ensureVisible(subtitleSettings);
+      await tester.pumpAndSettle();
+      await tester.tap(subtitleSettings);
+      await tester.pumpAndSettle();
+
+      final header = find.byType(AppBottomSheetHeader);
+      final preview = find.byKey(
+        const ValueKey<String>('subtitle_window_preview_card'),
+      );
+      final scrollView = find.descendant(
+        of: find.byType(SubtitleWindowSettingsSheet),
+        matching: find.byType(SingleChildScrollView),
+      );
+      final headerRect = tester.getRect(header);
+      final initialPreviewTop = tester.getTopLeft(preview).dy;
+      await tester.sendEventToBinding(
+        PointerScrollEvent(
+          position: tester.getCenter(scrollView),
+          scrollDelta: const Offset(0, 1000),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text(i18n.tr('border_depth')).hitTestable(), findsOneWidget);
+      expect(tester.getRect(header), headerRect);
+      expect(tester.getTopLeft(preview).dy, lessThan(initialPreviewTop));
+      expect(tester.takeException(), isNull);
     },
     variant: kWindowsPlatform,
   );
@@ -2414,6 +2521,29 @@ void main() {
         harness.settings.workLibraryDisplayMode,
         WorkLibraryDisplayMode.grid,
       );
+    },
+    variant: kBothPlatforms,
+  );
+
+  testWidgets(
+    'appearance toggles the audio waveform progress bar',
+    (tester) async {
+      final harness = AppRuntimeWidgetTestFixture();
+      addTearDown(harness.dispose);
+      await tester.pumpWidget(harness.build(const SettingsTab()));
+      await tester.pump();
+      final i18n = harness.languageProvider;
+      await tester.tap(find.text(i18n.tr('section_appearance')));
+      await tester.pumpAndSettle();
+      final toggle = find.byKey(const ValueKey<String>('audio_waveform_switch'));
+      await Scrollable.ensureVisible(tester.element(toggle), alignment: 0.5);
+      await tester.pumpAndSettle();
+      expect(find.text(i18n.tr('audio_waveform_progress')), findsOneWidget);
+      expect(tester.widget<SwitchListTile>(toggle).value, isTrue);
+      await tester.tap(toggle);
+      await tester.pumpAndSettle();
+      expect(harness.settingsRepository.audioWaveformEnabled, isFalse);
+      expect(tester.widget<SwitchListTile>(toggle).value, isFalse);
     },
     variant: kBothPlatforms,
   );
@@ -2959,6 +3089,132 @@ void main() {
       await mouse.removePointer();
     },
     variant: kWindowsPlatform,
+  );
+
+  testWidgets(
+    'sticky section title pushes upward cleanly when the next section approaches',
+    (tester) async {
+      await tester.binding.setSurfaceSize(const Size(600, 360));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      final harness = AppRuntimeWidgetTestFixture();
+      addTearDown(harness.dispose);
+      await tester.pumpWidget(harness.build(const SettingsTab()));
+      await tester.pumpAndSettle();
+
+      final i18n = harness.languageProvider;
+      await tester.tap(find.text(i18n.tr('section_appearance')));
+      await tester.pumpAndSettle();
+
+      final firstPill = find.byKey(
+        const ValueKey<String>('settings_section_pill_appearance_0'),
+      );
+      final secondPill = find.byKey(
+        const ValueKey<String>('settings_section_pill_appearance_1'),
+      );
+      final secondSlot = find.byKey(
+        const ValueKey<String>('settings_section_slot_appearance_1'),
+      );
+      final categoryList = find.byType(ListView).last;
+      final controller = tester.widget<ListView>(categoryList).controller!;
+      final pinnedTop = tester.getTopLeft(firstPill).dy;
+      final pillHeight = tester.getSize(firstPill).height;
+
+      // Scroll so the second section enters the pinned pill's height + gap zone.
+      final slotTop = tester.getTopLeft(secondSlot).dy;
+      controller.jumpTo(slotTop - pinnedTop - pillHeight / 2);
+      await tester.pump();
+
+      final firstRect = tester.getRect(firstPill);
+      final secondRect = tester.getRect(secondPill);
+      expect(firstRect.top, lessThan(pinnedTop));
+      expect(firstRect.bottom, lessThanOrEqualTo(secondRect.top));
+    },
+    variant: kBothPlatforms,
+  );
+
+  testWidgets(
+    'SettingsTileTheme preserves global bodyMedium and keeps high-contrast subtitle opaque',
+    (tester) async {
+      TextStyle? outerBodyMedium;
+      TextStyle? innerBodyMedium;
+      TextStyle? tileSubtitleStyle;
+      Color? expectedVariant;
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: ThemeData(
+            extensions: const [AppDesignTokens.highContrastLight],
+          ),
+          home: Builder(
+            builder: (outerContext) {
+              outerBodyMedium = Theme.of(outerContext).textTheme.bodyMedium;
+              expectedVariant = Theme.of(
+                outerContext,
+              ).colorScheme.onSurfaceVariant;
+              return SettingsTileTheme(
+                child: Builder(
+                  builder: (innerContext) {
+                    innerBodyMedium = Theme.of(
+                      innerContext,
+                    ).textTheme.bodyMedium;
+                    tileSubtitleStyle = ListTileTheme.of(
+                      innerContext,
+                    ).subtitleTextStyle;
+                    return const AppSettingsGroupCard(
+                      children: [ListTile(title: Text('Row'))],
+                    );
+                  },
+                ),
+              );
+            },
+          ),
+        ),
+      );
+
+      expect(innerBodyMedium, outerBodyMedium);
+      expect(tileSubtitleStyle?.color, expectedVariant);
+      final card = tester.widget<Card>(find.byType(Card));
+      expect(
+        (card.shape! as RoundedRectangleBorder).side,
+        isNot(BorderSide.none),
+      );
+    },
+  );
+
+  testWidgets(
+    'SubtitleRgbControls keeps a stable 40px header height when custom color toggles',
+    (tester) async {
+      Color? color;
+      late StateSetter setOuterState;
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: StatefulBuilder(
+              builder: (context, setState) {
+                setOuterState = setState;
+                return SubtitleRgbControls(
+                  label: 'Font Color',
+                  resetTooltip: 'Reset',
+                  currentColor: color,
+                  defaultColor: Colors.white,
+                  cs: Theme.of(context).colorScheme,
+                  labelStyle: Theme.of(context).textTheme.bodyMedium,
+                  onChanged: (_) {},
+                  onChangeStart: () {},
+                  onChangeEnd: () {},
+                  onReset: () {},
+                );
+              },
+            ),
+          ),
+        ),
+      );
+
+      final initialHeight = tester.getSize(find.byType(SubtitleRgbControls)).height;
+      setOuterState(() => color = const Color(0xFF123456));
+      await tester.pump();
+      final customHeight = tester.getSize(find.byType(SubtitleRgbControls)).height;
+      expect(customHeight, closeTo(initialHeight, 0.01));
+    },
   );
 }
 

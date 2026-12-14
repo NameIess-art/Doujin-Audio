@@ -1,3 +1,6 @@
+import 'package:doujin_audio/app/localization/app_language_provider.dart';
+import 'package:doujin_audio/app/presentation/item_actions.dart';
+import 'package:doujin_audio/core/widgets/unified_popup_menu.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -13,35 +16,306 @@ import 'package:doujin_audio/features/player/presentation/playlist_tab.dart';
 import 'support/app_runtime_test_fixture.dart';
 
 void main() {
-  group('Playlist batch selection rules', () {
-    bool isPlayEnabled(int count) => count > 0;
+  testWidgets(
+    'selection bar keeps priority winners in menu order as width changes',
+    (tester) async {
+      final language = AppLanguageProvider();
+      addTearDown(language.dispose);
+      Future<void> check(
+        double width,
+        List<ItemAction> expected, {
+        bool queueAvailable = true,
+        bool removable = true,
+        bool libraryActions = false,
+      }) async {
+        final actions = resolveItemActions(language, {
+          ItemAction.play: () {},
+          ItemAction.playlist: () {},
+          ItemAction.queue: queueAvailable ? () {} : null,
+          ItemAction.collect: () {},
+          if (libraryActions) ItemAction.download: () {},
+          if (libraryActions) ItemAction.pin: () {},
+          if (removable) ItemAction.remove: () {},
+        }, selecting: true);
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: SizedBox(
+                width: width,
+                child: ItemActionBar(actions: actions, prefix: 'test_'),
+              ),
+            ),
+          ),
+        );
+        final bar = find.byType(ItemActionBar);
+        final buttons = find.descendant(
+          of: bar,
+          matching: find.byType(IconButton),
+        );
+        expect(
+          tester
+              .widgetList<IconButton>(buttons)
+              .map((button) => button.tooltip),
+          expected.map((action) => language.tr(action.label)),
+        );
+        expect(
+          find.descendant(of: bar, matching: find.byType(Scrollable)),
+          findsNothing,
+        );
+        final dividers = find.descendant(
+          of: bar,
+          matching: find.byType(VerticalDivider),
+        );
+        expect(
+          dividers,
+          findsNWidgets(
+            (expected.contains(ItemAction.collect) ||
+                        expected.contains(ItemAction.pin)
+                    ? 1
+                    : 0) +
+                (expected.contains(ItemAction.download) ? 1 : 0) +
+                (expected.contains(ItemAction.remove) && expected.length > 1
+                    ? 1
+                    : 0),
+          ),
+        );
+        if (expected.length > 1) {
+          for (var i = 1; i < expected.length; i++) {
+            expect(
+              tester.getCenter(buttons.at(i)).dx -
+                  tester.getCenter(buttons.at(i - 1)).dx,
+              greaterThanOrEqualTo(48),
+            );
+          }
+        }
+        expect(find.byIcon(Icons.more_horiz_rounded), findsNothing);
+        expect(tester.takeException(), isNull);
+      }
 
-    bool isPauseEnabled(int count) => count > 0;
-    bool isPinEnabled(int count) => count > 0;
-    bool isRemoveEnabled(int count) => count > 0;
+      await check(31.9, []);
+      await check(32, [ItemAction.remove]);
+      await check(95.9, [ItemAction.remove]);
+      await check(96, [ItemAction.playlist, ItemAction.remove]);
+      await check(96, [
+        ItemAction.playlist,
+        ItemAction.queue,
+      ], removable: false);
+      await check(144, [
+        ItemAction.playlist,
+        ItemAction.collect,
+        ItemAction.remove,
+      ], queueAvailable: false);
+      await check(191.9, [
+        ItemAction.playlist,
+        ItemAction.queue,
+        ItemAction.remove,
+      ]);
+      await check(192, [
+        ItemAction.playlist,
+        ItemAction.queue,
+        ItemAction.collect,
+        ItemAction.remove,
+      ]);
+      await check(228, [
+        ItemAction.playlist,
+        ItemAction.queue,
+        ItemAction.pin,
+        ItemAction.remove,
+      ], libraryActions: true);
+      await check(288, [
+        ItemAction.playlist,
+        ItemAction.queue,
+        ItemAction.collect,
+        ItemAction.pin,
+        ItemAction.download,
+        ItemAction.remove,
+      ], libraryActions: true);
+      await check(320, [
+        ItemAction.play,
+        ItemAction.playlist,
+        ItemAction.queue,
+        ItemAction.collect,
+        ItemAction.remove,
+      ]);
+    },
+  );
 
-    test('Play button is disabled when selected count is 0', () {
-      expect(isPlayEnabled(0), isFalse);
-      expect(isPauseEnabled(0), isFalse);
-      expect(isPinEnabled(0), isFalse);
-      expect(isRemoveEnabled(0), isFalse);
-    });
+  test(
+    'item commands share ordering and hide unavailable and single-only actions',
+    () {
+      final language = AppLanguageProvider();
+      addTearDown(language.dispose);
+      final commands = <ItemAction, VoidCallback?>{
+        ItemAction.remove: () {},
+        ItemAction.edit: () {},
+        ItemAction.select: () {},
+        ItemAction.queue: null,
+        ItemAction.rename: () {},
+        ItemAction.review: () {},
+        ItemAction.playlist: () {},
+      };
+      List<ItemAction> actions(int count, {bool selecting = true}) =>
+          resolveItemActions(
+            language,
+            commands,
+            count: count,
+            selecting: selecting,
+          ).map((entry) => entry.action).toList();
+      final popup = availableMenuEntries(
+        resolveItemActions(language, commands),
+      );
+      expect(popup.map((entry) => entry.label), [
+        language.tr('collection_add_playlist'),
+        '',
+        language.tr('work_review_action'),
+        '',
+        language.tr('edit'),
+        language.tr('rename'),
+        language.tr('select_multiple'),
+        '',
+        language.tr('remove'),
+      ]);
+      expect(availableMenuEntries(popup), hasLength(popup.length));
+      expect(actions(0), isEmpty);
+      expect(actions(1, selecting: false), [
+        ItemAction.playlist,
+        ItemAction.review,
+        ItemAction.edit,
+        ItemAction.rename,
+        ItemAction.select,
+        ItemAction.remove,
+      ]);
+      expect(actions(1), [
+        ItemAction.playlist,
+        ItemAction.review,
+        ItemAction.remove,
+      ]);
+      expect(actions(2), [ItemAction.playlist, ItemAction.remove]);
+      expect(
+        availableMenuEntries<int>(const [
+          UnifiedMenuEntry.divider(),
+          UnifiedMenuEntry.action(value: 1, label: 'first'),
+          UnifiedMenuEntry.divider(),
+          UnifiedMenuEntry.action(value: 2, label: 'disabled', enabled: false),
+          UnifiedMenuEntry.divider(),
+          UnifiedMenuEntry.action(value: 3, label: 'last'),
+          UnifiedMenuEntry.divider(),
+        ]).map((entry) => entry.value),
+        [1, null, 3],
+      );
+    },
+  );
 
-    test('Play button is enabled for a single selection', () {
-      expect(isPlayEnabled(1), isTrue);
-      expect(isPauseEnabled(1), isTrue);
-      expect(isPinEnabled(1), isTrue);
-      expect(isRemoveEnabled(1), isTrue);
-    });
+  testWidgets(
+    'queue creation remains available with only source queues and mixed pins',
+    (tester) async {
+      final fixture = AppRuntimeWidgetTestFixture();
+      addTearDown(fixture.dispose);
+      final playback = fixture.runtimeGraph.playback;
+      final audio = testMusicTrack(
+        name: 'Clip',
+        path: '/work/clip.mp3',
+        groupKey: '/work',
+        groupTitle: 'Work',
+      );
+      final first = playback.createPlaybackQueue('First');
+      await playback.addTrackToPlaybackQueue(first.id, audio);
+      final selected = ValueNotifier({first.id});
+      addTearDown(selected.dispose);
+      List<ItemAction> visible = [];
+      await tester.pumpWidget(
+        fixture.build(
+          ValueListenableBuilder<Set<String>>(
+            valueListenable: selected,
+            builder: (_, ids, _) => Consumer(
+              builder: (_, ref, child) {
+                visible = PlaylistBatchActions.actions(
+                  ref,
+                  ids,
+                  pinned: (id) => id == first.id,
+                  pin: () {},
+                  exit: () {},
+                ).map((entry) => entry.action).toList();
+                return const SizedBox.shrink();
+              },
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(visible, contains(ItemAction.queue));
+      expect(visible, contains(ItemAction.unpin));
+      final second = playback.createPlaybackQueue('Second');
+      await tester.pumpAndSettle();
+      expect(visible, contains(ItemAction.queue));
+      selected.value = {first.id, second.id};
+      await playback.addTrackToPlaybackQueue(second.id, audio);
+      await tester.pumpAndSettle();
+      expect(visible, contains(ItemAction.queue));
+      expect(visible, isNot(contains(ItemAction.pin)));
+      expect(visible, isNot(contains(ItemAction.unpin)));
+    },
+  );
 
-    test('Play button is enabled for multiple selections', () {
-      expect(isPlayEnabled(2), isTrue);
-      expect(isPlayEnabled(5), isTrue);
-      expect(isPauseEnabled(2), isTrue);
-      expect(isPinEnabled(2), isTrue);
-      expect(isRemoveEnabled(2), isTrue);
-    });
-  });
+  testWidgets(
+    'append copies queue entries in order and excludes all source queues',
+    (tester) async {
+      final fixture = AppRuntimeWidgetTestFixture();
+      addTearDown(fixture.dispose);
+      final playback = fixture.runtimeGraph.playback;
+      final audio = testMusicTrack(
+        name: 'Clip',
+        path: '/work/clip.mp3',
+        groupKey: '/work',
+        groupTitle: 'Work',
+      );
+      final source = playback.createPlaybackQueue('Source');
+      final next = playback.createPlaybackQueue('Next');
+      final target = playback.createPlaybackQueue('Destination');
+      await playback.addWorkToPlaybackQueue(
+        source.id,
+        title: 'Work',
+        tracks: [audio, audio],
+      );
+      await playback.addTrackToPlaybackQueue(next.id, audio);
+      await playback.addTrackToPlaybackQueue(target.id, audio);
+      final original = target.playbackQueue!.entries.single;
+      var added = false;
+      await tester.pumpWidget(
+        fixture.build(
+          Consumer(
+            builder: (context, ref, _) => TextButton(
+              onPressed: () => PlaylistBatchActions.appendToQueue(ref, [
+                source.id,
+                next.id,
+              ], onAdded: () => added = true),
+              child: const Text('append'),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.text('append'));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('queue_target_new')), findsOneWidget);
+      expect(find.text('Source'), findsNothing);
+      expect(find.text('Next'), findsNothing);
+      await tester.tap(find.text('Destination'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(fixture.languageProvider.tr('confirm')));
+      await tester.pumpAndSettle();
+      expect(added, isTrue);
+      final entries = target.playbackQueue!.entries;
+      expect(entries.first, original);
+      expect(entries.map((entry) => entry.kind), [
+        PlaybackQueueEntryKind.track,
+        PlaybackQueueEntryKind.work,
+        PlaybackQueueEntryKind.track,
+      ]);
+      expect(entries[1].tracks, [audio, audio]);
+      expect(entries[1].id, isNot(source.playbackQueue!.entries.single.id));
+      expect(target.state.playing, isFalse);
+    },
+  );
 
   group('Playlist batch selection header rendering and transitions', () {
     testWidgets(
@@ -102,11 +376,14 @@ void main() {
           tester.widget<TopPageHeader>(headerFinder).collapseController,
           isNull,
         );
-        final initialCapsuleRect = tester.getRect(find.byType(HeaderTopCapsule));
+        final initialCapsuleRect = tester.getRect(
+          find.byType(HeaderTopCapsule),
+        );
 
         final scrollable = find.byWidgetPredicate(
           (widget) =>
-              widget is Scrollable && widget.axisDirection == AxisDirection.down,
+              widget is Scrollable &&
+              widget.axisDirection == AxisDirection.down,
         );
         await tester.drag(scrollable.first, const Offset(0, -320));
         await tester.pumpAndSettle();
@@ -140,9 +417,7 @@ void main() {
               keyPrefix: 'library',
               i18n: fixture.languageProvider,
               selectedCount: 2,
-              onAddToPlaylist: null,
-              onCompleteMetadata: null,
-              onRemove: null,
+              actions: const [],
               onExit: () {},
             ),
           ),
@@ -160,73 +435,80 @@ void main() {
         );
       },
     );
-    testWidgets('selection header renders AppRollingNumber and leading close button', (
-      tester,
-    ) async {
-      final selectedCount = ValueNotifier<int>(1);
-      addTearDown(selectedCount.dispose);
+    testWidgets(
+      'selection header renders AppRollingNumber and leading close button',
+      (tester) async {
+        final selectedCount = ValueNotifier<int>(1);
+        addTearDown(selectedCount.dispose);
 
-      await tester.pumpWidget(
-        ProviderScope(
-          child: MaterialApp(
-            home: Scaffold(
-              body: ValueListenableBuilder<int>(
-                valueListenable: selectedCount,
-                builder: (context, count, _) {
-                  return TopPageHeader(
-                    key: const ValueKey('playlist_batch_selection_header'),
-                    leading: IconButton(
-                      key: const ValueKey('exit_selection_button'),
-                      onPressed: () {},
-                      icon: const Icon(Icons.close_rounded),
-                      tooltip: 'Cancel',
-                    ),
-                    title: count.toString(),
-                    titleWidget: AppRollingNumber(number: count),
-                    trailing: const SizedBox(
-                      height: 44,
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          IconButton(
-                            key: ValueKey('batch_play_button'),
-                            onPressed: null,
-                            icon: Icon(Icons.play_arrow_rounded),
-                          ),
-                          IconButton(
-                            key: ValueKey('batch_pin_button'),
-                            onPressed: null,
-                            icon: Icon(Icons.push_pin_rounded),
-                          ),
-                        ],
+        await tester.pumpWidget(
+          ProviderScope(
+            child: MaterialApp(
+              home: Scaffold(
+                body: ValueListenableBuilder<int>(
+                  valueListenable: selectedCount,
+                  builder: (context, count, _) {
+                    return TopPageHeader(
+                      key: const ValueKey('playlist_batch_selection_header'),
+                      leading: IconButton(
+                        key: const ValueKey('exit_selection_button'),
+                        onPressed: () {},
+                        icon: const Icon(Icons.close_rounded),
+                        tooltip: 'Cancel',
                       ),
-                    ),
-                  );
-                },
+                      title: count.toString(),
+                      titleWidget: AppRollingNumber(number: count),
+                      trailing: const SizedBox(
+                        height: 44,
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            IconButton(
+                              key: ValueKey('batch_play_button'),
+                              onPressed: null,
+                              icon: Icon(Icons.play_arrow_rounded),
+                            ),
+                            IconButton(
+                              key: ValueKey('batch_pin_button'),
+                              onPressed: null,
+                              icon: Icon(Icons.push_pin_rounded),
+                            ),
+                          ],
+                        ),
+                      ),
+                    );
+                  },
+                ),
               ),
             ),
           ),
-        ),
-      );
+        );
 
-      expect(find.byKey(const ValueKey('playlist_batch_selection_header')), findsOneWidget);
-      expect(find.byKey(const ValueKey('exit_selection_button')), findsOneWidget);
-      expect(find.byKey(const ValueKey('batch_play_button')), findsOneWidget);
-      expect(find.byKey(const ValueKey('batch_pin_button')), findsOneWidget);
-      expect(find.text('1'), findsOneWidget);
-      expect(find.byType(AppRollingNumber), findsOneWidget);
+        expect(
+          find.byKey(const ValueKey('playlist_batch_selection_header')),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(const ValueKey('exit_selection_button')),
+          findsOneWidget,
+        );
+        expect(find.byKey(const ValueKey('batch_play_button')), findsOneWidget);
+        expect(find.byKey(const ValueKey('batch_pin_button')), findsOneWidget);
+        expect(find.text('1'), findsOneWidget);
+        expect(find.byType(AppRollingNumber), findsOneWidget);
 
-      selectedCount.value = 2;
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 100));
+        selectedCount.value = 2;
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 100));
 
-      expect(find.text('1'), findsOneWidget);
-      expect(find.text('2'), findsOneWidget);
+        expect(find.text('1'), findsOneWidget);
+        expect(find.text('2'), findsOneWidget);
 
-      await tester.pumpAndSettle();
-      expect(find.text('2'), findsOneWidget);
-      expect(find.text('1'), findsNothing);
-    });
+        await tester.pumpAndSettle();
+        expect(find.text('2'), findsOneWidget);
+        expect(find.text('1'), findsNothing);
+      },
+    );
 
     testWidgets(
       'selection and pin updates keep card contents and header transition isolated',
@@ -278,7 +560,10 @@ void main() {
         await tester.pumpWidget(fixture.build(const PlaylistTab()));
         await tester.pumpAndSettle();
 
-        final mountedLabels = find.byType(PlaylistAudioLabels).evaluate().toSet();
+        final mountedLabels = find
+            .byType(PlaylistAudioLabels)
+            .evaluate()
+            .toSet();
         final mountedQueueNames = find
             .byKey(ValueKey<String>('playback_queue_name_${queueSession.id}'))
             .evaluate()
@@ -287,7 +572,10 @@ void main() {
           ...find.byType(SessionListCard).evaluate(),
           ...find.byType(PlaybackQueueCard).evaluate(),
         };
-        final headerTransition = find.byType(AppHeaderTransition).evaluate().single;
+        final headerTransition = find
+            .byType(AppHeaderTransition)
+            .evaluate()
+            .single;
         expect(mountedLabels, isNotEmpty);
         expect(mountedQueueNames, hasLength(1));
 
@@ -319,7 +607,9 @@ void main() {
           expect(headerTransitionRebuilds, 0);
           expect(
             find.byKey(
-              ValueKey<String>('playlist_selection_indicator_${queueSession.id}'),
+              ValueKey<String>(
+                'playlist_selection_indicator_${queueSession.id}',
+              ),
             ),
             findsOneWidget,
           );
@@ -496,7 +786,7 @@ void main() {
     );
 
     testWidgets(
-      'select all is a standalone floating button left of exit and left pill shrinks spacing evenly on narrow portrait',
+      'select all is a standalone floating button left of exit and selection actions keep full spacing on narrow portrait',
       (tester) async {
         await tester.binding.setSurfaceSize(const Size(340, 800));
         addTearDown(() => tester.binding.setSurfaceSize(null));
@@ -543,10 +833,7 @@ void main() {
         final exit = find.byKey(const ValueKey('exit_selection_button'));
 
         // Select All sits in its own HeaderFloatingButton left of Exit, not in the left pill.
-        expect(
-          find.descendant(of: pill, matching: selectAll),
-          findsNothing,
-        );
+        expect(find.descendant(of: pill, matching: selectAll), findsNothing);
         final selectAllFloating = find.ancestor(
           of: selectAll,
           matching: find.byType(HeaderFloatingButton),
@@ -561,8 +848,6 @@ void main() {
         final exitRect = tester.getRect(exitFloating);
         expect(exitRect.left - selectAllRect.right, closeTo(8, 0.01));
 
-        // On 340px portrait width, the 5 buttons inside the left pill shrink uniformly
-        // without horizontal scrolling or overflow.
         expect(
           find.descendant(
             of: pill,
@@ -572,20 +857,21 @@ void main() {
         );
         const buttonKeys = [
           ValueKey('batch_play_button'),
-          ValueKey('batch_pause_button'),
-          ValueKey('batch_create_queue_button'),
+          ValueKey('batch_append_queue_button'),
           ValueKey('batch_pin_button'),
           ValueKey('batch_remove_button'),
         ];
         final rects = [
           for (final key in buttonKeys) tester.getRect(find.byKey(key)),
         ];
-        expect(rects.first.width, lessThan(48));
-        expect(rects.first.width, greaterThanOrEqualTo(32));
+        expect(rects.first.width, 48);
         final step = rects[1].center.dx - rects[0].center.dx;
         for (var i = 1; i < rects.length; i++) {
           expect(rects[i].width, closeTo(rects[0].width, 0.01));
-          expect(rects[i].center.dx - rects[i - 1].center.dx, closeTo(step, 0.01));
+          expect(
+            rects[i].center.dx - rects[i - 1].center.dx,
+            closeTo(step, 0.01),
+          );
         }
         final pillSurface = tester.getRect(
           find.descendant(
@@ -593,7 +879,7 @@ void main() {
             matching: find.byType(HeaderFloatingSurface),
           ),
         );
-        expect(selectAllRect.left - pillSurface.right, closeTo(8, 0.01));
+        expect(selectAllRect.left - pillSurface.right, greaterThanOrEqualTo(8));
       },
     );
   });

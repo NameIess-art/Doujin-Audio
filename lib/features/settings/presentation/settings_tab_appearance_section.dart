@@ -275,6 +275,14 @@ List<Widget> _buildSettingsAppearanceSection({
     _SettingsSectionCard(
       title: i18n.tr('settings_group_playback_detail'),
       children: [
+        _settingsSwitchTile(
+          key: const ValueKey<String>('audio_waveform_switch'),
+          title: i18n.tr('audio_waveform_progress'),
+          icon: Icons.graphic_eq_rounded,
+          iconColor: cs.primary,
+          select: (s) => s?.audioWaveformEnabled ?? true,
+          onSave: settingsController.setAudioWaveformEnabled,
+        ),
         AppSettingsActionTile(
           title: i18n.tr('subtitle_window_settings'),
           icon: Icons.subtitles_rounded,
@@ -397,6 +405,9 @@ class _ThemeColorTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
+    final tokens = AppDesignTokens.of(context);
+    final highContrast =
+        tokens.highContrast || MediaQuery.highContrastOf(context);
     return Theme(
       data: AppEntryInkWell.entryTheme(context),
       child: ListTile(
@@ -413,7 +424,9 @@ class _ThemeColorTile extends StatelessWidget {
                 color: color,
                 shape: BoxShape.circle,
                 border: Border.all(
-                  color: cs.outlineVariant.withValues(alpha: 0.8),
+                  color: cs.outlineVariant.withValues(
+                    alpha: highContrast ? 1.0 : 0.8,
+                  ),
                 ),
               ),
             ),
@@ -527,15 +540,12 @@ class _ThemeColorPickerMenuState extends State<_ThemeColorPickerMenu> {
                     label: label,
                     child: Tooltip(
                       message: label,
-                      child: Builder(
-                        builder: (swatchContext) => AppEntryInkWell(
-                          key: ValueKey<String>('theme_color_${preset.name}'),
-                          customBorder: const CircleBorder(),
-                          onTap: () => widget.onSelected(
-                            preset,
-                            _widgetCenterGlobalOrigin(swatchContext),
-                          ),
-                          child: Center(
+                      child: Center(
+                        child: Builder(
+                          builder: (swatchContext) => KeyedSubtree(
+                            key: ValueKey<String>(
+                              'theme_color_${preset.name}',
+                            ),
                             child: AnimatedContainer(
                               duration: tokens.motionFast,
                               width: 48,
@@ -547,18 +557,30 @@ class _ThemeColorPickerMenuState extends State<_ThemeColorPickerMenu> {
                                   color: isSelected
                                       ? cs.onSurface
                                       : cs.outlineVariant.withValues(
-                                          alpha: 0.7,
+                                          alpha: highContrast ? 1.0 : 0.7,
                                         ),
                                   width: isSelected ? 3 : 1,
                                 ),
                               ),
-                              child: isSelected
-                                  ? Icon(
-                                      Icons.check_rounded,
-                                      color: foreground,
-                                      size: 24,
-                                    )
-                                  : null,
+                              child: Material(
+                                type: MaterialType.transparency,
+                                shape: const CircleBorder(),
+                                clipBehavior: Clip.antiAlias,
+                                child: AppEntryInkWell(
+                                  customBorder: const CircleBorder(),
+                                  onTap: () => widget.onSelected(
+                                    preset,
+                                    _widgetCenterGlobalOrigin(swatchContext),
+                                  ),
+                                  child: isSelected
+                                      ? Icon(
+                                          Icons.check_rounded,
+                                          color: foreground,
+                                          size: 24,
+                                        )
+                                      : null,
+                                ),
+                              ),
                             ),
                           ),
                         ),
@@ -600,11 +622,10 @@ class _ThemeColorPickerMenuState extends State<_ThemeColorPickerMenu> {
                 valueListenable: _draftHsl,
                 builder: (context, draftHsl, _) {
                   final draftColor = draftHsl.toColor();
-                  final draftOnColor =
-                      ThemeData.estimateBrightnessForColor(draftColor) ==
-                          Brightness.dark
-                      ? Colors.white
-                      : Colors.black;
+                  final draftOnColor = appReadableOnColor(draftColor);
+                  final highContrast =
+                      tokens.highContrast ||
+                      MediaQuery.highContrastOf(context);
                   final hexCode =
                       '#${(draftColor.toARGB32() & 0xFFFFFF).toRadixString(16).padLeft(6, '0').toUpperCase()}';
                   return Column(
@@ -657,7 +678,7 @@ class _ThemeColorPickerMenuState extends State<_ThemeColorPickerMenu> {
                                         shape: BoxShape.circle,
                                         border: Border.all(
                                           color: cs.outlineVariant.withValues(
-                                            alpha: 0.7,
+                                            alpha: highContrast ? 1.0 : 0.7,
                                           ),
                                         ),
                                       ),
@@ -776,6 +797,8 @@ class _ThemeColorOptionRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
     final tokens = AppDesignTokens.of(context);
+    final highContrast =
+        tokens.highContrast || MediaQuery.highContrastOf(context);
     final rowRadius = BorderRadius.circular(tokens.radiusControl);
     return Material(
       color: Colors.transparent,
@@ -797,7 +820,9 @@ class _ThemeColorOptionRow extends StatelessWidget {
                   border: Border.all(
                     color: selected
                         ? cs.onSurface
-                        : cs.outlineVariant.withValues(alpha: 0.7),
+                        : cs.outlineVariant.withValues(
+                            alpha: highContrast ? 1.0 : 0.7,
+                          ),
                     width: selected ? 2.2 : 1,
                   ),
                 ),
@@ -854,7 +879,7 @@ class _HslColorSliderRow extends StatelessWidget {
       child: Row(
         children: [
           SizedBox(
-            width: 52,
+            width: 72,
             child: Text(
               label,
               maxLines: 1,

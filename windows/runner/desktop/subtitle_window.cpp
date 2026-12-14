@@ -96,22 +96,43 @@ bool SubtitleWindow::EnsureWindow() {
   const UINT default_dpi = SafeMonitorDpi(
       MonitorFromRect(&area, MONITOR_DEFAULTTONEAREST));
   const double scale = default_dpi / 96.0;
-  const LONG margin_x = static_cast<LONG>(std::lround(80 * scale));
-  const LONG margin_bottom = static_cast<LONG>(std::lround(180 * scale));
+  const LONG margin_bottom = static_cast<LONG>(std::lround(100 * scale));
   const LONG margin_total = static_cast<LONG>(std::lround(100 * scale));
   const LONG min_width = static_cast<LONG>(std::lround(160 * scale));
-  const LONG max_width = static_cast<LONG>(std::lround(800 * scale));
+  const LONG max_width = static_cast<LONG>(std::lround(600 * scale));
+  const LONG work_width = area.right - area.left;
   LONG initial_width = std::max<LONG>(min_width,
-      std::min<LONG>(max_width, area.right - area.left - margin_total));
-  LONG initial_height = static_cast<LONG>(std::lround(110 * scale));
-  LONG initial_x = area.left + margin_x;
-  LONG initial_y = std::max<LONG>(area.top, area.bottom - margin_bottom);
+      std::min<LONG>(max_width, work_width - margin_total));
+  LONG initial_height = BaselineHeight(default_dpi);
+  LONG initial_x = area.left + std::max<LONG>(0, (work_width - initial_width) / 2);
+  LONG initial_y = std::clamp<LONG>(
+      area.bottom - initial_height - margin_bottom,
+      area.top,
+      std::max<LONG>(area.top, area.bottom - initial_height));
   LoadPlacement(initial_x, initial_y, initial_width, initial_height);
   window_ = CreateWindowExW(WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_LAYERED,
       wc.lpszClassName, L"Doujin Audio subtitles", WS_POPUP,
       initial_x, initial_y, initial_width, initial_height,
       nullptr, nullptr, instance_, this);
   return window_ != nullptr;
+}
+int SubtitleWindow::HorizontalPadding(double scale) const {
+  return static_cast<int>(std::lround((20.0 + border_depth_ * 4.0) * scale));
+}
+int SubtitleWindow::VerticalPadding(double scale) const {
+  return static_cast<int>(std::lround((10.0 + border_depth_ * 4.0) * scale));
+}
+int SubtitleWindow::SourceHorizontalInset(double scale) const {
+  const double radius = font_size_ * 1.2 * scale;
+  const double pad_x = HorizontalPadding(scale);
+  if (radius <= pad_x) return 0;
+  return static_cast<int>(std::lround((radius - pad_x) * 0.45));
+}
+LONG SubtitleWindow::BaselineHeight(UINT dpi) const {
+  const double scale = dpi / 96.0;
+  const LONG line_height = static_cast<LONG>(std::lround(font_size_ * 1.4 * scale));
+  const LONG min_height = static_cast<LONG>(std::lround(44.0 * scale));
+  return std::max<LONG>(min_height, line_height + 2 * VerticalPadding(scale));
 }
 void SubtitleWindow::SavePlacement() {
   if (!window_ || !placement_dirty_) return;
@@ -152,10 +173,11 @@ void SubtitleWindow::LoadPlacement(LONG& x, LONG& y, LONG& width, LONG& height) 
   const LONG scaled_width = MulDiv(saved.width, target_dpi, saved_dpi);
   const LONG work_width = std::max<LONG>(target_min_width, area.right - area.left);
   width = std::clamp<LONG>(scaled_width, target_min_width, work_width);
-  height = static_cast<LONG>(std::lround(110 * target_scale));
+  height = std::min<LONG>(
+      std::max<LONG>(1, area.bottom - area.top),
+      BaselineHeight(target_dpi));
   const LONG max_x = std::max<LONG>(area.left, area.right - width);
-  const LONG max_y = std::max<LONG>(
-      area.top, area.bottom - static_cast<LONG>(std::lround(50.0 * target_scale)));
+  const LONG max_y = std::max<LONG>(area.top, area.bottom - height);
   x = std::clamp<LONG>(saved.x, area.left, max_x);
   y = std::clamp<LONG>(saved.y, area.top, max_y);
 }
@@ -168,14 +190,19 @@ void SubtitleWindow::Show(bool visible) {
   } else {
     entries_.clear();
     has_cues_ = false;
+    has_fitted_cue_ = false;
     measured_text_width_ = 0;
+    measured_source_width_ = 0;
     if (!window_) return;
     CancelResizePaintTimer();
     ShowWindow(window_, SW_HIDE);
     hovered_ = false;
     ReleaseSurface();
     std::vector<DWORD>().swap(background_pixels_);
-    std::vector<uint16_t>().swap(shadow_blur_temp_);
+    std::vector<uint8_t>().swap(shadow_blur_h1_);
+    std::vector<uint8_t>().swap(shadow_blur_a_);
+    std::vector<uint8_t>().swap(shadow_blur_b_);
+    std::vector<uint32_t>().swap(shadow_col_sums_);
     ClearStripCache();
     background_dirty_ = true;
     content_dirty_ = true;
@@ -191,6 +218,7 @@ void SubtitleWindow::Update(std::vector<Entry> entries) {
   has_cues_ = std::any_of(entries_.begin(), entries_.end(),
       [](const Entry& entry) { return !entry.text.empty(); });
   measured_text_width_ = 0;
+  measured_source_width_ = 0;
   content_dirty_ = true;
   if (!window_ || !IsWindowVisible(window_)) return;
   FitText();
@@ -229,6 +257,11 @@ void SubtitleWindow::Style(const flutter::EncodableMap& style) {
   const bool background_changed = old_size != font_size_ || old_border != border_depth_
       || old_background != background_ || old_opacity != opacity_;
   if (!layout_changed && !background_changed && old_text == text_color_) return;
+  if (layout_changed) {
+    has_fitted_cue_ = false;
+    measured_text_width_ = 0;
+    measured_source_width_ = 0;
+  }
   background_dirty_ = background_dirty_ || background_changed;
   content_dirty_ = true;
   if (!window_ || !IsWindowVisible(window_)) return;
@@ -242,27 +275,38 @@ void SubtitleWindow::CancelResizePaintTimer() {
 }
 
 void SubtitleWindow::FitText() {
-  if (!window_ || fitting_text_ || resizing_ || entries_.empty()) return;
+  if (!window_ || fitting_text_ || resizing_) return;
   fitting_text_ = true;
   RECT bounds{}; GetWindowRect(window_, &bounds);
   RECT client{}; GetClientRect(window_, &client);
   const UINT dpi = SafeWindowDpi(window_);
   const double scale = dpi / 96.0;
-  const int padding = static_cast<int>((20 + border_depth_ * 4) * scale);
+  const int pad_x = HorizontalPadding(scale);
+  const int pad_y = VerticalPadding(scale);
   if (!EnsureFont(dpi)) {
     fitting_text_ = false;
     return;
   }
-  const int text_width = std::max(1L, client.right - 2 * padding);
-  int text_height = measured_text_height_;
-  if (text_width != measured_text_width_) {
-    HDC dc = GetDC(window_);
-    if (!dc) {
-      fitting_text_ = false;
-      return;
+  const int text_width = std::max(1L, client.right - 2 * pad_x);
+  const int source_inset = SourceHorizontalInset(scale);
+  const int source_width = std::max(1, text_width - 2 * source_inset);
+  int text_height = 0;
+  if (!entries_.empty()) {
+    text_height = measured_text_height_;
+    if (text_width != measured_text_width_ || source_width != measured_source_width_) {
+      HDC dc = GetDC(window_);
+      if (!dc) {
+        fitting_text_ = false;
+        return;
+      }
+      text_height = MeasureText(dc, text_width, source_width, dpi);
+      ReleaseDC(window_, dc);
     }
-    text_height = MeasureText(dc, text_width, dpi);
-    ReleaseDC(window_, dc);
+  } else {
+    measured_entries_.clear();
+    measured_text_height_ = 0;
+    measured_text_width_ = text_width;
+    measured_source_width_ = source_width;
   }
   MONITORINFO monitor{sizeof(MONITORINFO)};
   const HMONITOR target_monitor =
@@ -273,36 +317,41 @@ void SubtitleWindow::FitText() {
     return;
   }
   const auto& area = monitor.rcWork;
-  // Between cues, only grow the window if the source line needs more space.
-  const LONG minimum_height = !has_cues_ ? bounds.bottom - bounds.top
-                                          : static_cast<LONG>(50 * scale);
-  const int height = std::min<LONG>(area.bottom - area.top,
-      std::max<LONG>(minimum_height,
-          text_height + static_cast<LONG>((20 + border_depth_ * 8) * scale)));
+  const LONG baseline_height = BaselineHeight(dpi);
+  // Between cues (after at least one real cue has laid out at the current style
+  // and width), keep the previous cue height unless source labels need more room.
+  const LONG minimum_height = (!has_cues_ && has_fitted_cue_)
+      ? (bounds.bottom - bounds.top)
+      : baseline_height;
+  const LONG desired_height = text_height > 0
+      ? std::max<LONG>(minimum_height, text_height + 2 * pad_y)
+      : minimum_height;
+  const int height = std::min<LONG>(area.bottom - area.top, desired_height);
   const int top = std::clamp<LONG>(bounds.top, area.top, area.bottom - height);
   if (height != bounds.bottom - bounds.top || top != bounds.top) {
     SetWindowPos(window_, nullptr, bounds.left, top, bounds.right - bounds.left,
         height, SWP_NOACTIVATE | SWP_NOZORDER);
   }
+  if (has_cues_) has_fitted_cue_ = true;
   fitting_text_ = false;
 }
 
-int SubtitleWindow::MeasureText(HDC dc, int width, UINT dpi) {
-  if (width != measured_text_width_) {
+int SubtitleWindow::MeasureText(HDC dc, int width, int source_width, UINT dpi) {
+  if (width != measured_text_width_ || source_width != measured_source_width_) {
     auto previous = SelectObject(dc, font_);
     measured_entries_.clear();
     measured_entries_.reserve(entries_.size());
     measured_text_height_ = 0;
-    const auto height = [dc, width](const std::wstring& value, HFONT font, UINT flags) -> LONG {
+    const auto height = [dc](const std::wstring& value, int box_width, HFONT font, UINT flags) -> LONG {
       if (value.empty()) return 0;
       SelectObject(dc, font);
-      RECT bounds{0, 0, width, 0};
+      RECT bounds{0, 0, box_width, 0};
       DrawTextW(dc, value.c_str(), -1, &bounds, flags | DT_CALCRECT);
       return bounds.bottom;
     };
     for (const auto& entry : entries_) {
-      const auto source = height(entry.source, source_font_, kSourceFlags & ~DT_END_ELLIPSIS);
-      const auto text = height(entry.text, font_, kTextFlags);
+      const auto source = height(entry.source, source_width, source_font_, kSourceFlags & ~DT_END_ELLIPSIS);
+      const auto text = height(entry.text, width, font_, kTextFlags);
       const LONG gap = measured_text_height_ > 0 && (source > 0 || text > 0)
           ? MulDiv(kGroupSpacingDip, dpi, 96) : 0;
       measured_entries_.push_back({gap, source, text});
@@ -310,6 +359,7 @@ int SubtitleWindow::MeasureText(HDC dc, int width, UINT dpi) {
     }
     SelectObject(dc, previous);
     measured_text_width_ = width;
+    measured_source_width_ = source_width;
   }
   return measured_text_height_;
 }
@@ -336,6 +386,7 @@ bool SubtitleWindow::EnsureFont(UINT dpi) {
   font_height_ = height;
   font_family_ = family_;
   measured_text_width_ = 0;
+  measured_source_width_ = 0;
   content_dirty_ = true;
   return true;
 }
@@ -471,6 +522,26 @@ void SubtitleWindow::ClearStripCache() {
   strip_top_rows_ = 0;
 }
 
+void SubtitleWindow::SyncHoverState() {
+  if (!window_) return;
+  POINT cursor{};
+  RECT rect{};
+  const bool inside = IsWindowVisible(window_) && GetCursorPos(&cursor) &&
+      GetWindowRect(window_, &rect) && PtInRect(&rect, cursor) != FALSE;
+  if (inside) {
+    TRACKMOUSEEVENT tme{sizeof(tme), TME_LEAVE | TME_NONCLIENT, window_, 0};
+    TrackMouseEvent(&tme);
+  }
+  if (hovered_ != inside) {
+    hovered_ = inside;
+    if (opacity_ == 0 && border_depth_ <= 0.0 && IsWindowVisible(window_)) {
+      background_dirty_ = true;
+      content_dirty_ = true;
+      InvalidateRect(window_, nullptr, FALSE);
+    }
+  }
+}
+
 void SubtitleWindow::PaintBackground(DWORD* target, size_t stride, int width, int rows, double scale) {
   const bool fully_transparent_hover =
       hovered_ && opacity_ == 0 && border_depth_ <= 0.0;
@@ -482,17 +553,21 @@ void SubtitleWindow::PaintBackground(DWORD* target, size_t stride, int width, in
   const DWORD green = Div255(GetGValue(background_) * alpha);
   const DWORD blue = Div255(GetBValue(background_) * alpha);
   const DWORD background = (alpha << 24) | (red << 16) | (green << 8) | blue;
-  const DWORD frame = fully_transparent_hover
-      ? ((44u << 24) | (44u << 16) | (44u << 8) | 44u)
-      : (((64 + Div255(alpha * 191)) << 24)
-          | ((64 + Div255(red * 191)) << 16)
-          | ((64 + Div255(green * 191)) << 8)
-          | (64 + Div255(blue * 191)));
+  // Use a dual-ring outline (dark outer + light inner) for transparent hover so
+  // the drag/resize silhouette stays legible over both light and dark windows.
+  const DWORD hover_outer_ring = 96u << 24;
+  const DWORD hover_inner_ring = (112u << 24) | (112u << 16) | (112u << 8) | 112u;
+  const DWORD frame = (((64 + Div255(alpha * 191)) << 24)
+      | ((64 + Div255(red * 191)) << 16)
+      | ((64 + Div255(green * 191)) << 8)
+      | (64 + Div255(blue * 191)));
   const double half_width = width / 2.0, half_height = rows / 2.0;
   const double unclamped_radius = font_size_ * 1.2 * scale;
   const double radius = std::min({unclamped_radius, half_width, half_height});
+  const double hover_outer_width = std::max(1.0 * scale, 1.0);
+  const double hover_inner_width = std::max(1.5 * scale, 1.0);
   const double border = fully_transparent_hover
-      ? std::max(1.5 * scale, 1.0)
+      ? (hover_outer_width + hover_inner_width)
       : border_depth_ * 4 * scale;
   const int edge_span = static_cast<int>(std::ceil(std::max(radius, border + 0.5)));
   const int side_columns = std::min(width / 2, edge_span);
@@ -540,6 +615,12 @@ void SubtitleWindow::PaintBackground(DWORD* target, size_t stride, int width, in
           + std::min(std::max(qx, qy), 0.0) - radius;
       const double edge = -signed_dist;
       const double outer_cov = std::clamp(edge + 0.5, 0.0, 1.0);
+      if (fully_transparent_hover) {
+        const double ring_cov = std::clamp(edge - hover_outer_width + 0.5, 0.0, 1.0);
+        const double inner_cov = std::clamp(edge - border + 0.5, 0.0, 1.0);
+        const DWORD stroke = BlendAndScalePremul(hover_outer_ring, hover_inner_ring, ring_cov, 1.0);
+        return BlendAndScalePremul(stroke, background, inner_cov, outer_cov);
+      }
       const double inner_cov = border > 0.0
           ? std::clamp(edge - border + 0.5, 0.0, 1.0)
           : 1.0;
@@ -630,11 +711,12 @@ void SubtitleWindow::Paint(HDC screen) {
     }
     painted_text_bounds_ = {};
     RECT text_rect = rect;
-    InflateRect(&text_rect, -static_cast<int>((20 + border_depth_ * 4) * scale),
-        -static_cast<int>((10 + border_depth_ * 4) * scale));
+    InflateRect(&text_rect, -HorizontalPadding(scale), -VerticalPadding(scale));
     if (!entries_.empty() && !IsRectEmpty(&text_rect)) {
       const int text_w = text_rect.right - text_rect.left;
-      const int text_height = MeasureText(output_dc_, text_w, dpi);
+      const int source_inset = std::min(SourceHorizontalInset(scale), std::max(0, (text_w - 1) / 2));
+      const int source_w = std::max(1, text_w - 2 * source_inset);
+      const int text_height = MeasureText(output_dc_, text_w, source_w, dpi);
       const int available_height = text_rect.bottom - text_rect.top;
       if (text_height > 0 && available_height > text_height) {
         text_rect.top += (available_height - text_height) / 2;
@@ -654,19 +736,35 @@ void SubtitleWindow::Paint(HDC screen) {
         auto previous = SelectObject(mask_dc_, font_);
         SetBkMode(mask_dc_, TRANSPARENT);
         SetTextColor(mask_dc_, RGB(255, 255, 255));
+        TEXTMETRICW main_metrics{};
+        const LONG main_line_h = GetTextMetricsW(mask_dc_, &main_metrics)
+            ? std::max<LONG>(1, main_metrics.tmHeight + main_metrics.tmExternalLeading)
+            : 0;
         RECT local_rect{0, 0, text_w, 0};
-        const auto draw = [&](const std::wstring& value, LONG height, HFONT font, UINT flags) {
+        const auto draw = [&](const std::wstring& value, LONG height, HFONT font, UINT flags,
+                              LONG inset_x, LONG line_h) {
           if (height <= 0 || local_rect.top >= text_h) return;
-          local_rect.bottom = std::min<LONG>(local_rect.top + height, text_h);
+          const LONG remaining = text_h - local_rect.top;
+          LONG draw_h = std::min<LONG>(height, remaining);
+          if (draw_h < height && line_h > 0) {
+            // Avoid slicing a partially visible line in half when clamped to screen height.
+            draw_h = (draw_h / line_h) * line_h;
+            if (draw_h <= 0) {
+              local_rect.top = text_h;
+              return;
+            }
+          }
+          RECT box{inset_x, local_rect.top, std::max<LONG>(inset_x + 1, text_w - inset_x),
+              local_rect.top + draw_h};
           SelectObject(mask_dc_, font);
-          DrawTextW(mask_dc_, value.c_str(), -1, &local_rect, flags);
-          local_rect.top = local_rect.bottom;
+          DrawTextW(mask_dc_, value.c_str(), -1, &box, flags);
+          local_rect.top = box.bottom;
         };
         for (size_t i = 0; i < entries_.size() && local_rect.top < text_h; ++i) {
           const auto& height = measured_entries_[i];
           local_rect.top += height.gap;
-          draw(entries_[i].source, height.source, source_font_, kSourceFlags);
-          draw(entries_[i].text, height.text, font_, kTextFlags);
+          draw(entries_[i].source, height.source, source_font_, kSourceFlags, source_inset, height.source);
+          draw(entries_[i].text, height.text, font_, kTextFlags, 0, main_line_h);
         }
         GdiFlush();
         // DrawText lays out across the window, but only pixels touched by the
@@ -687,13 +785,15 @@ void SubtitleWindow::Paint(HDC screen) {
         const DWORD red = GetRValue(text_color_), green = GetGValue(text_color_);
         const DWORD blue = GetBValue(text_color_);
         const int shadow_dy = std::max(1, static_cast<int>(std::lround(2.0 * scale)));
-        const int blur_r = std::max(1, static_cast<int>(std::lround(1.5 * scale)));
+        const int blur_r = std::max(1, static_cast<int>(std::lround(2.0 * scale)));
+        const int blur_spread = blur_r * 2;
         if (!IsRectEmpty(&glyph_bounds)) {
-          painted_text_bounds_.left = std::max<LONG>(0, text_rect.left + glyph_bounds.left - blur_r);
-          painted_text_bounds_.top = std::max<LONG>(0, text_rect.top + glyph_bounds.top);
-          painted_text_bounds_.right = std::min<LONG>(width, text_rect.left + glyph_bounds.right + blur_r);
+          painted_text_bounds_.left = std::max<LONG>(0, text_rect.left + glyph_bounds.left - blur_spread);
+          painted_text_bounds_.top = std::max<LONG>(
+              0, text_rect.top + glyph_bounds.top + std::min<LONG>(0, shadow_dy - blur_spread));
+          painted_text_bounds_.right = std::min<LONG>(width, text_rect.left + glyph_bounds.right + blur_spread);
           painted_text_bounds_.bottom = std::min<LONG>(
-              rows, text_rect.top + glyph_bounds.bottom + shadow_dy + blur_r);
+              rows, text_rect.top + glyph_bounds.bottom + shadow_dy + blur_spread);
         }
         if (!IsRectEmpty(&painted_text_bounds_)) {
           const LONG bx0 = painted_text_bounds_.left;
@@ -701,43 +801,91 @@ void SubtitleWindow::Paint(HDC screen) {
           const LONG by0 = painted_text_bounds_.top;
           const LONG by1 = painted_text_bounds_.bottom;
           const LONG bw = bx1 - bx0;
-          const LONG sy_min = std::max<LONG>(0, (by0 - text_rect.top) - shadow_dy - blur_r);
-          const LONG sy_max = std::min<LONG>(text_h - 1, (by1 - 1 - text_rect.top) - shadow_dy + blur_r);
+          const LONG bh = by1 - by0;
+          const int win = blur_r * 2 + 1;
+          const LONG sy_min = std::max<LONG>(0, (by0 - text_rect.top) - shadow_dy - blur_spread);
+          const LONG sy_max = std::min<LONG>(text_h - 1, (by1 - 1 - text_rect.top) - shadow_dy + blur_spread);
           const LONG h_rows = sy_max >= sy_min ? (sy_max - sy_min + 1) : 0;
-          // 2-pass separable [1, 2, 1] blur: horizontal pass first into temp buffer.
+          // 2-iteration separable sliding box blur (H->H->V->V) approximates a
+          // continuous Gaussian blur with total spread 2*blur_r (~4dp) without
+          // sparse-tap ghosting at any DPI.
           if (h_rows > 0) {
-            shadow_blur_temp_.resize(static_cast<size_t>(h_rows) * bw);
+            const LONG mid_w = bw + blur_r * 2;
+            const LONG lx_base = (bx0 - text_rect.left) - blur_r;
+            shadow_blur_h1_.resize(static_cast<size_t>(mid_w));
+            shadow_blur_a_.resize(static_cast<size_t>(h_rows) * bw);
             for (LONG r = 0; r < h_rows; ++r) {
               const auto* mask_row =
                   coverage_ + static_cast<size_t>(sy_min + r) * mask_stride;
-              uint16_t* dst = shadow_blur_temp_.data() + static_cast<size_t>(r) * bw;
+              const auto sample_mask = [mask_row, text_w](LONG lx) -> uint32_t {
+                return (lx >= 0 && lx < text_w) ? (mask_row[lx] & 255u) : 0u;
+              };
+              uint32_t sum = 0;
+              for (int k = -blur_r; k <= blur_r; ++k) {
+                sum += sample_mask(lx_base + k);
+              }
+              for (LONG j = 0; j < mid_w; ++j) {
+                shadow_blur_h1_[j] = static_cast<uint8_t>((sum + blur_r) / win);
+                if (j + 1 < mid_w) {
+                  sum += sample_mask(lx_base + j + blur_r + 1)
+                      - sample_mask(lx_base + j - blur_r);
+                }
+              }
+              uint8_t* dst = shadow_blur_a_.data() + static_cast<size_t>(r) * bw;
+              sum = 0;
+              for (int k = 0; k < win; ++k) {
+                sum += shadow_blur_h1_[k];
+              }
               for (LONG col = 0; col < bw; ++col) {
-                const LONG lx = (bx0 + col) - text_rect.left;
-                const DWORD c0 = (lx - blur_r >= 0 && lx - blur_r < text_w)
-                    ? (mask_row[lx - blur_r] & 255) : 0;
-                const DWORD c1 = (lx >= 0 && lx < text_w)
-                    ? (mask_row[lx] & 255) : 0;
-                const DWORD c2 = (lx + blur_r >= 0 && lx + blur_r < text_w)
-                    ? (mask_row[lx + blur_r] & 255) : 0;
-                dst[col] = static_cast<uint16_t>(c0 + (c1 << 1) + c2);
+                dst[col] = static_cast<uint8_t>((sum + blur_r) / win);
+                if (col + 1 < bw) {
+                  sum += shadow_blur_h1_[col + win] - shadow_blur_h1_[col];
+                }
               }
             }
           }
-          for (LONG y = by0; y < by1; ++y) {
+          const LONG vy0 = (by0 - text_rect.top) - shadow_dy - blur_r;
+          const LONG v1_rows = bh + blur_r * 2;
+          if (h_rows > 0) {
+            shadow_blur_b_.resize(static_cast<size_t>(v1_rows) * bw);
+            shadow_col_sums_.assign(static_cast<size_t>(bw), 0);
+            const auto a_row = [&](LONG sy) -> const uint8_t* {
+              return (sy >= sy_min && sy <= sy_max)
+                  ? (shadow_blur_a_.data() + static_cast<size_t>(sy - sy_min) * bw)
+                  : nullptr;
+            };
+            for (int k = -blur_r; k <= blur_r; ++k) {
+              if (const auto* src = a_row(vy0 + k)) {
+                for (LONG col = 0; col < bw; ++col) shadow_col_sums_[col] += src[col];
+              }
+            }
+            for (LONG i = 0; i < v1_rows; ++i) {
+              uint8_t* dst = shadow_blur_b_.data() + static_cast<size_t>(i) * bw;
+              for (LONG col = 0; col < bw; ++col) {
+                dst[col] = static_cast<uint8_t>((shadow_col_sums_[col] + blur_r) / win);
+              }
+              if (i + 1 < v1_rows) {
+                const LONG sy = vy0 + i;
+                if (const auto* add_row = a_row(sy + blur_r + 1)) {
+                  for (LONG col = 0; col < bw; ++col) shadow_col_sums_[col] += add_row[col];
+                }
+                if (const auto* sub_row = a_row(sy - blur_r)) {
+                  for (LONG col = 0; col < bw; ++col) shadow_col_sums_[col] -= sub_row[col];
+                }
+              }
+            }
+            shadow_col_sums_.assign(static_cast<size_t>(bw), 0);
+            for (int k = 0; k < win; ++k) {
+              const auto* src = shadow_blur_b_.data() + static_cast<size_t>(k) * bw;
+              for (LONG col = 0; col < bw; ++col) shadow_col_sums_[col] += src[col];
+            }
+          }
+          for (LONG r_out = 0; r_out < bh; ++r_out) {
+            const LONG y = by0 + r_out;
             auto* output_row = pixels_ + y * stride;
             const LONG local_y = y - text_rect.top;
             const auto* glyph_row = (local_y >= 0 && local_y < text_h)
                 ? (coverage_ + static_cast<size_t>(local_y) * mask_stride)
-                : nullptr;
-            const LONG sy = local_y - shadow_dy;
-            const uint16_t* h_top = (h_rows > 0 && sy - blur_r >= sy_min && sy - blur_r <= sy_max)
-                ? (shadow_blur_temp_.data() + static_cast<size_t>((sy - blur_r) - sy_min) * bw)
-                : nullptr;
-            const uint16_t* h_mid = (h_rows > 0 && sy >= sy_min && sy <= sy_max)
-                ? (shadow_blur_temp_.data() + static_cast<size_t>(sy - sy_min) * bw)
-                : nullptr;
-            const uint16_t* h_bot = (h_rows > 0 && sy + blur_r >= sy_min && sy + blur_r <= sy_max)
-                ? (shadow_blur_temp_.data() + static_cast<size_t>((sy + blur_r) - sy_min) * bw)
                 : nullptr;
             for (LONG col = 0; col < bw; ++col) {
               const LONG x = bx0 + col;
@@ -745,10 +893,9 @@ void SubtitleWindow::Paint(HDC screen) {
               const DWORD a = (glyph_row && local_x >= 0 && local_x < text_w)
                   ? (glyph_row[local_x] & 255)
                   : 0;
-              const DWORD v_sum = (h_top ? h_top[col] : 0u)
-                  + ((h_mid ? h_mid[col] : 0u) << 1)
-                  + (h_bot ? h_bot[col] : 0u);
-              const DWORD blurred_shadow = (v_sum + 8) >> 4;
+              const DWORD blurred_shadow = h_rows > 0
+                  ? ((shadow_col_sums_[col] + blur_r) / win)
+                  : 0u;
               const DWORD alpha_s = Div255(blurred_shadow * 128);
               if (a == 0 && alpha_s == 0) continue;
               DWORD destination = output_row[x];
@@ -769,6 +916,15 @@ void SubtitleWindow::Paint(HDC screen) {
                 | (Div255(red * a + ((destination >> 16) & 255) * inverse) << 16)
                 | (Div255(green * a + ((destination >> 8) & 255) * inverse) << 8)
                 | (Div255(blue * a + (destination & 255) * inverse));
+            }
+            if (h_rows > 0 && r_out + 1 < bh) {
+              const auto* add_row =
+                  shadow_blur_b_.data() + static_cast<size_t>(r_out + win) * bw;
+              const auto* sub_row =
+                  shadow_blur_b_.data() + static_cast<size_t>(r_out) * bw;
+              for (LONG col = 0; col < bw; ++col) {
+                shadow_col_sums_[col] += add_row[col] - sub_row[col];
+              }
             }
           }
         }
@@ -804,6 +960,10 @@ LRESULT CALLBACK SubtitleWindow::WndProc(HWND hwnd, UINT message, WPARAM wp, LPA
     if (x >= rect.right - hit_border) return HTRIGHT;
     return HTCAPTION;
   }
+  if (message == WM_SETCURSOR && LOWORD(lp) == HTCAPTION) {
+    SetCursor(LoadCursor(nullptr, IDC_SIZEALL));
+    return TRUE;
+  }
   if (message == WM_NCMOUSEMOVE) {
     if (!self->hovered_) {
       self->hovered_ = true;
@@ -830,7 +990,7 @@ LRESULT CALLBACK SubtitleWindow::WndProc(HWND hwnd, UINT message, WPARAM wp, LPA
     const double scale = SafeWindowDpi(hwnd) / 96.0;
     reinterpret_cast<MINMAXINFO*>(lp)->ptMinTrackSize = {
         static_cast<LONG>(std::lround(160 * scale)),
-        static_cast<LONG>(std::lround(50 * scale))};
+        static_cast<LONG>(std::lround(44 * scale))};
     return 0;
   }
   if (message == WM_ENTERSIZEMOVE) {
@@ -844,6 +1004,7 @@ LRESULT CALLBACK SubtitleWindow::WndProc(HWND hwnd, UINT message, WPARAM wp, LPA
     self->CancelResizePaintTimer();
     self->SavePlacement();
     if (was_resizing) {
+      self->has_fitted_cue_ = false;
       self->background_dirty_ = true;
       self->content_dirty_ = true;
       if (IsWindowVisible(hwnd)) {
@@ -851,11 +1012,14 @@ LRESULT CALLBACK SubtitleWindow::WndProc(HWND hwnd, UINT message, WPARAM wp, LPA
         InvalidateRect(hwnd, nullptr, FALSE);
       }
     }
+    self->SyncHoverState();
   }
   if (message == WM_DPICHANGED) {
+    self->has_fitted_cue_ = false;
     self->background_dirty_ = true;
     self->content_dirty_ = true;
     self->measured_text_width_ = 0;
+    self->measured_source_width_ = 0;
     self->dpi_changing_ = true;
     self->sized_during_dpi_change_ = false;
     const auto* suggested = reinterpret_cast<const RECT*>(lp);

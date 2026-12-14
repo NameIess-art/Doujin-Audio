@@ -1,3 +1,4 @@
+import '../../../../app/presentation/item_actions.dart';
 import 'dart:math';
 
 import 'package:flutter/material.dart';
@@ -5,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../app/state/app_runtime_providers.dart';
 import '../../../../app/theme/app_design_tokens.dart';
+import '../../../../app/theme/app_styles.dart';
 import '../../../../core/media/time_segment_label.dart';
 import '../../../../core/media/time_text_formatters.dart';
 import '../../../../core/widgets/app_buttons.dart';
@@ -130,29 +132,18 @@ class _TimeSegmentPanelState extends State<TimeSegmentPanel> {
       if (target != null) action(target);
     }
 
-    return [
-      UnifiedMenuEntry.action(
-        value: () => run(widget.onSelect),
-        icon: Icons.edit_outlined,
-        label: i18n.tr('segment_edit'),
-      ),
-      UnifiedMenuEntry.action(
-        value: () => run(widget.onToggleLoop),
-        icon: loopActive ? Icons.repeat_one_rounded : Icons.repeat_rounded,
-        label: i18n.tr(loopActive ? 'segment_stop_loop' : 'segment_menu_loop'),
-      ),
-      UnifiedMenuEntry.action(
-        value: () => run(widget.onDelete),
-        icon: Icons.delete_outline_rounded,
-        label: i18n.tr('remove'),
-        destructive: true,
-      ),
-    ];
+    return resolveItemActions(i18n, {
+      ItemAction.editSegment: () => run(widget.onSelect),
+      (loopActive ? ItemAction.stopLoop : ItemAction.loop): () =>
+          run(widget.onToggleLoop),
+      ItemAction.remove: () => run(widget.onDelete),
+    });
   }
 
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
+    final tokens = AppDesignTokens.of(context);
     final i18n = ProviderScope.containerOf(
       context,
       listen: false,
@@ -162,11 +153,11 @@ class _TimeSegmentPanelState extends State<TimeSegmentPanel> {
         .firstOrNull;
     final loopActive = selected != null && selected.id == widget.loopSegmentId;
     const pageTopInset = 12.0;
-    const panelRadius = BorderRadius.only(
-      topLeft: Radius.circular(19),
-      topRight: Radius.circular(19),
-      bottomLeft: Radius.circular(16),
-      bottomRight: Radius.circular(16),
+    final panelRadius = BorderRadius.only(
+      topLeft: const Radius.circular(19),
+      topRight: const Radius.circular(19),
+      bottomLeft: Radius.circular(tokens.radiusSection),
+      bottomRight: Radius.circular(tokens.radiusSection),
     );
 
     final content = Column(
@@ -251,7 +242,7 @@ class _TimeSegmentPanelState extends State<TimeSegmentPanel> {
     final panel = SizedBox.expand(
       key: const ValueKey<String>('playback_expanded_control_panel'),
       child: AppGlassSurface(
-        enabled: AppDesignTokens.of(context).barGlassEnabled,
+        enabled: tokens.barGlassEnabled,
         backgroundColor: cs.surfaceContainerHigh.withValues(alpha: 0.9),
         borderRadius: panelRadius,
         child: DecoratedBox(
@@ -261,13 +252,16 @@ class _TimeSegmentPanelState extends State<TimeSegmentPanel> {
           decoration: BoxDecoration(
             borderRadius: panelRadius,
             border: Border.all(
-              color: cs.outlineVariant.withValues(alpha: 0.55),
+              color: appOverlayBorderColor(cs, tokens, elevated: true),
             ),
           ),
           child: content,
         ),
       ),
     );
+    if (Theme.of(context).platform == TargetPlatform.windows) {
+      return panel;
+    }
     return ScrollConfiguration(
       behavior: ScrollConfiguration.of(context).copyWith(scrollbars: false),
       child: panel,
@@ -581,11 +575,12 @@ class SegmentTimeRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final cs = theme.colorScheme;
+    final tokens = AppDesignTokens.of(context);
     return Material(
       color: cs.surfaceContainerHighest.withValues(alpha: 0.18),
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(16),
-        side: BorderSide(color: cs.outlineVariant.withValues(alpha: 0.35)),
+        borderRadius: BorderRadius.circular(tokens.radiusSection),
+        side: BorderSide(color: appOverlayBorderColor(cs, tokens)),
       ),
       clipBehavior: Clip.antiAlias,
       child: Row(

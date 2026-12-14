@@ -1,3 +1,7 @@
+import '../../../app/presentation/item_actions.dart';
+import '../../work_collection/presentation/collection_play_actions.dart';
+import '../../work_collection/presentation/collection_actions.dart';
+import '../../work_collection/presentation/collection_menu.dart';
 import 'asmr_providers.dart';
 import '../../library/presentation/library_providers.dart';
 import '../../library/presentation/library_cover_ui_controller.dart';
@@ -42,7 +46,6 @@ import '../../../core/widgets/app_search_page.dart';
 import '../../../core/widgets/async_cover_image.dart';
 import '../../../core/widgets/glass_refresh_indicator.dart';
 import '../../../core/widgets/library_like_cards.dart';
-import '../../../core/widgets/playlist_icon.dart';
 import '../../../core/widgets/duration_overlay.dart';
 import '../../../core/widgets/work_listen_status_badge.dart';
 import '../../../core/widgets/horizontal_edge_fade_scroll.dart';
@@ -156,18 +159,8 @@ Future<void> _addAsmrWorksToPlaylist({
     icon: failedIds.isEmpty
         ? Icons.playlist_add_check_rounded
         : Icons.error_outline_rounded,
-    iconColor: Theme.of(context).colorScheme.primary,
+    iconColor: failedIds.isEmpty ? Theme.of(context).colorScheme.primary : null,
   );
-}
-
-Future<void> _toggleSelectedAsmrWorksFavorite({
-  required BuildContext context,
-  required WidgetRef ref,
-  required List<AsmrWork> works,
-  required VoidCallback refreshSelectionState,
-}) async {
-  final changed = await setAsmrWorksFavoriteWithFeedback(context, ref, works);
-  if (context.mounted && changed) refreshSelectionState();
 }
 
 Future<void> _downloadAsmrWorks(
@@ -194,6 +187,109 @@ Future<void> _downloadAsmrWorks(
   }
 }
 
+Future<void> _playSelectedAsmrWork(
+  BuildContext context,
+  WidgetRef ref,
+  AsmrWork work,
+) async {
+  final playback = ref.read(asmrPlaybackCoordinatorProvider);
+  if (playback == null) return;
+  final request = playback.directPlayEpoch + 1;
+  try {
+    final result = await playback.playDirectWorkWithStatus(work);
+    if (result == AsmrDirectPlayResult.empty) {
+      throw StateError('The work could not be played.');
+    }
+  } catch (error) {
+    if (!context.mounted || playback.directPlayEpoch > request) return;
+    final language = ref.read(appLanguageProviderInstanceProvider);
+    if (shouldShowAsmrUnavailableFeedback(error)) {
+      showAsmrUnavailableFeedback(
+        context: context,
+        i18n: language,
+        error: error,
+        onRetry: () {
+          if (context.mounted) {
+            unawaited(_playSelectedAsmrWork(context, ref, work));
+          }
+        },
+      );
+    } else {
+      showAppSnackBar(
+        context,
+        localizedAsmrCatalogErrorText(language, error),
+        tone: AppFeedbackTone.destructive,
+      );
+    }
+  }
+}
+
+List<ItemCommand> asmrWorkActions(
+  BuildContext context,
+  WidgetRef ref,
+  AsmrWork work, {
+  VoidCallback? select,
+  LibraryLikeCardActions? cardActions,
+}) => _asmrActions(
+  context,
+  ref,
+  [work],
+  select: select,
+  play: cardActions?.onPlay,
+  add: cardActions == null
+      ? () => _addAsmrWorksToPlaylist(context: context, ref: ref, works: [work])
+      : cardActions.onAdd,
+  collect: () => chooseWorkGroups(context, ref, [CollectionWork.online(work)]),
+  download: () => _downloadAsmrWorks(context, [work]),
+);
+
+List<ItemCommand> _asmrActions(
+  BuildContext context,
+  WidgetRef ref,
+  List<AsmrWork> works, {
+  VoidCallback? exit,
+  VoidCallback? select,
+  VoidCallback? play,
+  required VoidCallback? add,
+  required VoidCallback? collect,
+  required VoidCallback? download,
+}) {
+  if (works.isEmpty) return const [];
+  final selecting = exit != null;
+  final first = works.first;
+  final collected =
+      works.length == 1 &&
+      isWorkCollected(ref, CollectionWork.online(first), watch: selecting);
+  final playback = ref.read(asmrPlaybackCoordinatorProvider);
+  return resolveItemActions(
+    ref.read(appLanguageProviderInstanceProvider),
+    {
+      if (add != null &&
+          playback != null &&
+          ref.read(coreRuntimeReadyProvider)) ...{
+        if (works.length == 1)
+          ItemAction.play:
+              play ?? () => _playSelectedAsmrWork(context, ref, first),
+        ItemAction.playlist: add,
+        ItemAction.queue: () => addWorksToQueue(
+          context,
+          ref,
+          works.map(CollectionWork.online).toList(),
+          onAdded: exit,
+        ),
+      },
+      if (canCollectWorks(ref, watch: selecting))
+        (collected ? ItemAction.collected : ItemAction.collect): collect,
+      ItemAction.review: () => openAsmrWorkReviewEditor(context, ref, first),
+      if (ref.read(asmrDownloadManagerProvider) != null)
+        ItemAction.download: download,
+      ItemAction.select: select,
+    },
+    count: works.length,
+    selecting: selecting,
+  );
+}
+
 class _AsmrBatchSelectionHeader extends ConsumerWidget {
   const _AsmrBatchSelectionHeader({
     required this.keyPrefix,
@@ -201,7 +297,7 @@ class _AsmrBatchSelectionHeader extends ConsumerWidget {
     required this.selectedWorks,
     required this.onAddToPlaylist,
     required this.onDownload,
-    required this.onToggleFavorite,
+    required this.onCollect,
     required this.onExit,
   });
 
@@ -210,7 +306,7 @@ class _AsmrBatchSelectionHeader extends ConsumerWidget {
   final List<AsmrWork> selectedWorks;
   final VoidCallback? onAddToPlaylist;
   final VoidCallback? onDownload;
-  final VoidCallback? onToggleFavorite;
+  final VoidCallback? onCollect;
   final VoidCallback onExit;
 
   @override
@@ -218,21 +314,6 @@ class _AsmrBatchSelectionHeader extends ConsumerWidget {
     final adding = ref
         .watch(uiOperationForScopeProvider(_asmrBatchAddScope))
         .isBusy;
-    final favoriting = selectedWorks.any(
-      (work) => ref
-          .watch(
-            uiOperationForScopeProvider(
-              UiOperationScope.asmrWork(
-                AsmrOperationKind.favorite,
-                work.workKey,
-              ),
-            ),
-          )
-          .isBusy,
-    );
-    final hasUnfavoritedSelection = selectedWorks.any(
-      (work) => !work.isFavorite,
-    );
     return TopPageHeader(
       key: ValueKey<String>('${keyPrefix}_batch_selection_header'),
       icon: Icons.cloud_rounded,
@@ -241,43 +322,17 @@ class _AsmrBatchSelectionHeader extends ConsumerWidget {
       topCapsuleData: i18n.tr('selected_count'),
       topCapsuleDataCount: selectedWorks.length,
       titleWidget: const SizedBox.shrink(),
-      leading: HeaderActionPill(
-        shrinkSpacingToFit: true,
-        children: [
-          IconButton(
-            key: ValueKey<String>('${keyPrefix}_batch_add_button'),
-            onPressed: adding ? null : onAddToPlaylist,
-            icon: const PlaylistIcon.add(),
-            tooltip: i18n.tr('batch_add_to_playlist'),
-            iconSize: 20,
-            padding: EdgeInsets.zero,
-            constraints: HeaderActionPill.buttonConstraints,
-          ),
-          IconButton(
-            key: ValueKey<String>('${keyPrefix}_batch_download_button'),
-            onPressed: onDownload,
-            icon: const Icon(Icons.download_rounded),
-            tooltip: i18n.tr('batch_download'),
-            iconSize: 20,
-            padding: EdgeInsets.zero,
-            constraints: HeaderActionPill.buttonConstraints,
-          ),
-          IconButton(
-            key: ValueKey<String>('${keyPrefix}_batch_favorite_button'),
-            onPressed: favoriting ? null : onToggleFavorite,
-            icon: Icon(
-              hasUnfavoritedSelection
-                  ? Icons.favorite_border_rounded
-                  : Icons.favorite_rounded,
-            ),
-            tooltip: i18n.tr(
-              hasUnfavoritedSelection ? 'batch_favorite' : 'batch_unfavorite',
-            ),
-            iconSize: 20,
-            padding: EdgeInsets.zero,
-            constraints: HeaderActionPill.buttonConstraints,
-          ),
-        ],
+      leading: ItemActionBar(
+        prefix: '${keyPrefix}_',
+        actions: _asmrActions(
+          context,
+          ref,
+          selectedWorks,
+          exit: onExit,
+          add: adding ? null : onAddToPlaylist,
+          collect: onCollect,
+          download: onDownload,
+        ),
       ),
       trailing: HeaderFloatingButton(
         child: IconButton(
@@ -370,19 +425,11 @@ mixin _AsmrWorkSelectionMixin<T extends ConsumerStatefulWidget>
     );
   }
 
-  Future<void> _toggleSelectedFavorites() async {
-    final works = _selectedWorks();
-    if (works.isNotEmpty) {
-      unawaited(
-        AppInteractionFeedback.trigger(AppInteractionFeedbackType.selection),
-      );
-    }
-    await _toggleSelectedAsmrWorksFavorite(
-      context: context,
-      ref: ref,
-      works: works,
-      refreshSelectionState: _syncSelectionListenable,
-    );
+  Future<void> _collectSelectedWorks() async {
+    final works = _selectedWorks().map(CollectionWork.online).toList();
+    if (works.isEmpty) return;
+    final saved = await chooseWorkGroups(context, ref, works);
+    if (mounted && saved) _exitSelectionMode();
   }
 
   Future<void> _downloadSelectedWorks() async {
@@ -397,8 +444,8 @@ class _AsmrTabState extends ConsumerState<AsmrTab>
   static const _headerCategories = <AsmrCategoryType>[
     AsmrCategoryType.collected,
     AsmrCategoryType.recommendation,
-    AsmrCategoryType.favorites,
     AsmrCategoryType.history,
+    AsmrCategoryType.favorites,
   ];
 
   late final ValueNotifier<int> _activeCategoryIndex;
@@ -443,8 +490,7 @@ class _AsmrTabState extends ConsumerState<AsmrTab>
       (widget.activeSectionListenable == null ||
           widget.activeSectionListenable!.value == widget.sectionIndex);
 
-  bool get _isActive =>
-      !_covered && (_route?.isCurrent ?? true) && _isSelected;
+  bool get _isActive => !_covered && (_route?.isCurrent ?? true) && _isSelected;
 
   @override
   bool get handlesScrollToTop => _isActive;
@@ -871,7 +917,6 @@ class _AsmrTabState extends ConsumerState<AsmrTab>
         localizedAsmrCatalogErrorText(i18n, refreshError),
         tone: AppFeedbackTone.warning,
         icon: Icons.sync_problem_rounded,
-        iconColor: primaryColor,
       );
       return;
     }
@@ -1099,7 +1144,8 @@ class _AsmrTabState extends ConsumerState<AsmrTab>
                             return (
                               totalCount: state.totalCount,
                               worksLength: state.works.length,
-                              hasCombinedTotalCount: state.hasCombinedTotalCount,
+                              hasCombinedTotalCount:
+                                  state.hasCombinedTotalCount,
                               isPartialError:
                                   state.lastError
                                       is AsmrPartialCatalogException,
@@ -1120,7 +1166,9 @@ class _AsmrTabState extends ConsumerState<AsmrTab>
                     'count': totalWorks.toString(),
                   });
                   final coreRuntimeReady = ref.watch(coreRuntimeReadyProvider);
-                  return ValueListenableBuilder<({bool active, Set<String> ids})>(
+                  return ValueListenableBuilder<
+                    ({bool active, Set<String> ids})
+                  >(
                     valueListenable: _selectionListenable,
                     builder: (context, selection, _) {
                       final selectedWorks = selection.active
@@ -1139,73 +1187,81 @@ class _AsmrTabState extends ConsumerState<AsmrTab>
                                 onDownload: selectedWorks.isEmpty
                                     ? null
                                     : _downloadSelectedWorks,
-                                onToggleFavorite: selectedWorks.isEmpty
+                                onCollect: selectedWorks.isEmpty
                                     ? null
-                                    : _toggleSelectedFavorites,
+                                    : _collectSelectedWorks,
                                 onExit: _exitSelectionMode,
                               )
                             : TopPageHeader(
-                            key: _headerKey,
-                            icon: Icons.cloud_rounded,
-                            iconColor: Theme.of(context).colorScheme.primary,
-                            collapseController: _scrollController,
-                            topCapsuleTitle: i18n.tr('online_audio_library'),
-                            topCapsuleData: asmrStatsText,
-                            title: i18n.tr('online_audio_library'),
-                            titleWidget: _buildCategorySwitcher(i18n),
-                            trailing: SizedBox(
-                              height: 38,
-                              child: Row(
-                                mainAxisSize: MainAxisSize.min,
-                                mainAxisAlignment: MainAxisAlignment.end,
-                                children: [
-                                  if (isLandscape) ...[
-                                    HeaderFloatingButton(
-                                      child: IconButton(
-                                        key: const ValueKey(
-                                          'asmr_refresh_button',
+                                key: _headerKey,
+                                icon: Icons.cloud_rounded,
+                                iconColor: Theme.of(
+                                  context,
+                                ).colorScheme.primary,
+                                collapseController: _scrollController,
+                                topCapsuleTitle: i18n.tr(
+                                  'online_audio_library',
+                                ),
+                                topCapsuleData: asmrStatsText,
+                                title: i18n.tr('online_audio_library'),
+                                titleWidget: _buildCategorySwitcher(i18n),
+                                trailing: SizedBox(
+                                  height: 38,
+                                  child: Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    mainAxisAlignment: MainAxisAlignment.end,
+                                    children: [
+                                      if (isLandscape) ...[
+                                        HeaderFloatingButton(
+                                          child: IconButton(
+                                            key: const ValueKey(
+                                              'asmr_refresh_button',
+                                            ),
+                                            onPressed: globalInitialized
+                                                ? () => unawaited(
+                                                    _refreshCategoryWithFeedback(
+                                                      showSnackbar: true,
+                                                    ),
+                                                  )
+                                                : null,
+                                            icon: const Icon(
+                                              Icons.refresh_rounded,
+                                            ),
+                                            tooltip: i18n.tr('refresh'),
+                                          ),
                                         ),
-                                        onPressed: globalInitialized
-                                            ? () => unawaited(
-                                                _refreshCategoryWithFeedback(
-                                                  showSnackbar: true,
-                                                ),
-                                              )
-                                            : null,
-                                        icon: const Icon(Icons.refresh_rounded),
-                                        tooltip: i18n.tr('refresh'),
+                                        const SizedBox(width: 8),
+                                      ],
+                                      HeaderFloatingButton(
+                                        child: IconButton(
+                                          key: const ValueKey<String>(
+                                            'asmr_search_button',
+                                          ),
+                                          onPressed: _openSearchPage,
+                                          icon: const Icon(
+                                            Icons.search_rounded,
+                                          ),
+                                          tooltip: i18n.tr('search'),
+                                        ),
                                       ),
-                                    ),
-                                    const SizedBox(width: 8),
-                                  ],
-                                  HeaderFloatingButton(
-                                    child: IconButton(
-                                      key: const ValueKey<String>(
-                                        'asmr_search_button',
+                                      const SizedBox(width: 8),
+                                      const WorkPageTranslationButton(
+                                        buttonKey: 'asmr_translation',
+                                        compact: true,
                                       ),
-                                      onPressed: _openSearchPage,
-                                      icon: const Icon(Icons.search_rounded),
-                                      tooltip: i18n.tr('search'),
-                                    ),
+                                      if (hasDownloadManager)
+                                        const _AsmrDownloadProgressInlineButton(),
+                                      const SizedBox(width: 8),
+                                      HeaderFloatingButton(
+                                        child: _AsmrAccountButton(
+                                          onPressed: _showAccountDialog,
+                                        ),
+                                      ),
+                                    ],
                                   ),
-                                  const SizedBox(width: 8),
-                                  const WorkPageTranslationButton(
-                                    buttonKey: 'asmr_translation',
-                                    compact: true,
-                                  ),
-                                  if (hasDownloadManager)
-                                    const _AsmrDownloadProgressInlineButton(),
-                                  const SizedBox(width: 8),
-                                  HeaderFloatingButton(
-                                    child: _AsmrAccountButton(
-                                      onPressed: _showAccountDialog,
-                                    ),
-                                  ),
-                                ],
+                                ),
                               ),
-                            ),
-                          ),
-                        );
+                      );
                     },
                   );
                 },

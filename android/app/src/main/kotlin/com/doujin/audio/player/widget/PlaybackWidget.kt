@@ -35,9 +35,12 @@ internal data class PlaybackWidgetState(
     val previous: Boolean,
     val next: Boolean,
     val path: String? = null,
-    val coverColors: Map<String, Int>? = null
+    val coverColors: Map<String, Int>? = null,
+    val workSubtitle: String? = null
 ) {
     val toggle get() = if (playing) NATIVE_PLAYBACK_TRANSPORT_PAUSE else NATIVE_PLAYBACK_TRANSPORT_PLAY
+    val displaySubtitle: String?
+        get() = subtitle?.takeIf(String::isNotBlank) ?: workSubtitle?.takeIf(String::isNotBlank)
 
     fun accepts(command: String) = when (command) {
         NATIVE_PLAYBACK_TRANSPORT_PREVIOUS -> previous
@@ -57,6 +60,7 @@ abstract class PlaybackWidget(private val layout: Int) : AppWidgetProvider() {
 
     override fun onUpdate(context: Context, manager: AppWidgetManager, ids: IntArray) {
         val service = NativePlaybackService.controller()
+        service?.syncWidgetForDesktop()
         service?.syncSubtitleTarget()
         val state = service?.widgetState
         for (id in ids) update(context, manager, id, manager.getAppWidgetOptions(id), state)
@@ -97,17 +101,25 @@ abstract class PlaybackWidget(private val layout: Int) : AppWidgetProvider() {
         views.setOnClickPendingIntent(R.id.widget_root, PlaybackDetailIntent.create(context, state?.sessionId))
         val scale = context.resources.configuration.fontScale
         val compact = layout == R.layout.widget_compact
-        val subtitle = if (state == null) context.getString(R.string.widget_open) else state.subtitle
+        val subtitle = if (state == null) context.getString(R.string.widget_open) else state.displaySubtitle
         val enoughSpace = scale <= 1.25f || height >= 10 + 36 * scale
         val title = state?.title?.takeIf { it.isNotBlank() } ?: context.getString(R.string.app_name)
         views.setTextViewText(R.id.widget_title, title)
         views.setViewVisibility(R.id.widget_title, if (state == null && compact && !enoughSpace) View.GONE else View.VISIBLE)
         views.bindSubtitle(subtitle)
         val art = state?.artwork
+        val cornerRatio = when (layout) {
+            R.layout.widget_compact -> 0.30f
+            R.layout.widget_square -> 0.16f
+            else -> 0.12f
+        }
         if (art != null && !art.isRecycled) {
-            views.setImageViewBitmap(R.id.widget_art, roundedCover(art, if (compact) 192 else 384))
+            views.setImageViewBitmap(R.id.widget_art, roundedCover(art, if (compact) 192 else 384, cornerRatio))
+            views.setViewVisibility(R.id.widget_art, View.VISIBLE)
+            views.setViewVisibility(R.id.widget_art_placeholder, View.GONE)
         } else {
-            views.setImageViewResource(R.id.widget_art, R.mipmap.ic_launcher)
+            views.setViewVisibility(R.id.widget_art, View.GONE)
+            views.setViewVisibility(R.id.widget_art_placeholder, View.VISIBLE)
         }
         views.setViewVisibility(R.id.widget_controls, if (state == null) View.GONE else View.VISIBLE)
         if (state == null) return views
@@ -115,7 +127,7 @@ abstract class PlaybackWidget(private val layout: Int) : AppWidgetProvider() {
         fun bind(id: Int, command: String) {
             val enabled = state.accepts(command)
             views.setBoolean(id, "setEnabled", enabled)
-            views.setInt(id, "setImageAlpha", if (enabled) 255 else 80)
+            views.setInt(id, "setImageAlpha", if (enabled) 255 else 97)
             val intent = Intent(context, javaClass).apply {
                 action = CONTROL
                 data = Uri.Builder().scheme("doujin-widget").authority(processId)
@@ -139,10 +151,11 @@ abstract class PlaybackWidget(private val layout: Int) : AppWidgetProvider() {
             setViewVisibility(R.id.widget_subtitle, if (text.isNullOrBlank()) View.GONE else View.VISIBLE)
         }
 
-        internal fun roundedCover(source: Bitmap, limit: Int): Bitmap {
+        internal fun roundedCover(source: Bitmap, limit: Int, cornerRatio: Float = 1f / 6f): Bitmap {
             val unit = minOf(source.width / 4, source.height / 3, limit / 4).coerceAtLeast(1)
             val width = unit * 4f
             val height = unit * 3f
+            val radius = (height * cornerRatio).coerceIn(0f, height / 2f)
             val scale = maxOf(width / source.width, height / source.height)
             val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply {
                 shader = BitmapShader(source, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP).apply {
@@ -153,7 +166,7 @@ abstract class PlaybackWidget(private val layout: Int) : AppWidgetProvider() {
                 }
             }
             return Bitmap.createBitmap(unit * 4, unit * 3, Bitmap.Config.ARGB_8888).also {
-                Canvas(it).drawRoundRect(0f, 0f, width, height, height / 6, height / 6, paint)
+                Canvas(it).drawRoundRect(0f, 0f, width, height, radius, radius, paint)
             }
         }
 
@@ -178,7 +191,7 @@ abstract class PlaybackWidget(private val layout: Int) : AppWidgetProvider() {
                     if (ids.isEmpty()) continue
                     if (subtitleOnly) {
                         val partial = RemoteViews(context.packageName, provider.layout)
-                        partial.bindSubtitle(state?.subtitle)
+                        partial.bindSubtitle(state?.displaySubtitle)
                         manager.partiallyUpdateAppWidget(ids, partial)
                     } else {
                         for (id in ids) provider.update(context, manager, id, manager.getAppWidgetOptions(id), state)

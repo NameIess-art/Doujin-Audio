@@ -3,6 +3,8 @@ import 'dart:io';
 import 'dart:ui' as ui;
 
 import 'package:doujin_audio/app/localization/app_language_provider.dart';
+import 'package:doujin_audio/app/theme/app_styles.dart';
+import 'package:doujin_audio/app/theme/theme_provider.dart';
 import 'package:doujin_audio/core/media/music_track.dart';
 import 'package:doujin_audio/core/media/path_matcher.dart';
 import 'package:doujin_audio/core/media/subtitle_parser.dart';
@@ -166,7 +168,7 @@ void main() {
       final cover = find.byType(AsyncLocalCoverImage);
       expect(tester.getSize(cover), const Size.square(36));
       final idleProgress = find.byType(LinearProgressIndicator);
-      expect(tester.getRect(idleProgress), const Rect.fromLTWH(24, 54, 272, 2));
+      expect(tester.getRect(idleProgress), const Rect.fromLTWH(28, 51, 264, 2));
       expect(
         tester.widget<LinearProgressIndicator>(idleProgress).borderRadius,
         BorderRadius.circular(999),
@@ -188,7 +190,7 @@ void main() {
       final cueRect = tester.getRect(find.text('Subtitle cue'));
       expect(titleRect.left, cueRect.left);
       expect(titleRect.bottom, lessThan(cueRect.top));
-      expect(cueRect.bottom, lessThan(54));
+      expect(cueRect.bottom, lessThanOrEqualTo(51));
       rain.setOptimisticPosition(const Duration(seconds: 17));
       await tester.pump(const Duration(milliseconds: 64));
       await tester.pump(const Duration(milliseconds: 250));
@@ -225,13 +227,13 @@ void main() {
       final forward = find.widgetWithIcon(IconButton, Icons.forward_5_rounded);
       final collapse = find.widgetWithIcon(
         IconButton,
-        Icons.closed_caption_rounded,
+        Icons.subtitles_rounded,
       );
       expect(find.bySemanticsLabel(language.tr('rewind_5s')), findsOneWidget);
       await mouse.moveTo(tester.getCenter(rewind));
       await tester.pump(const Duration(seconds: 1));
-      expect(find.text(language.tr('rewind_5s')), findsNothing);
-      expect(find.byType(Tooltip), findsNothing);
+      expect(find.text(language.tr('rewind_5s')), findsOneWidget);
+      expect(find.byType(Tooltip), findsWidgets);
 
       final playIcon = find.byIcon(Icons.play_arrow_rounded);
       final playButton = find.widgetWithIcon(
@@ -252,7 +254,7 @@ void main() {
       expect(playIconColor(), playColors.onPrimary);
       expect(tester.getCenter(playButton).dx, 160);
       expect(tester.getCenter(rewind).dx + tester.getCenter(forward).dx, 320);
-      expect(find.byType(Tooltip), findsNothing);
+      expect(find.byType(Tooltip), findsWidgets);
 
       final slider = find.byType(Slider);
       double? trackHeight() =>
@@ -323,7 +325,7 @@ void main() {
       expect(find.text('Subtitle cue'), findsNothing);
       final expand = find.widgetWithIcon(
         IconButton,
-        Icons.closed_caption_outlined,
+        Icons.subtitles_outlined,
       );
       await mouse.moveTo(outside);
       await tester.pump(const Duration(milliseconds: 350));
@@ -346,6 +348,7 @@ void main() {
       );
       await tester.tap(sessionMenu);
       await tester.pumpAndSettle();
+      expect(resizeRequests.last, inInclusiveRange(240, 300));
       await mouse.moveTo(outside);
       await tester.pump(const Duration(milliseconds: 600));
       expect(progressBar, findsOneWidget);
@@ -364,6 +367,7 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(menuRow(unnamedWork), findsNothing);
+      expect(resizeRequests.last, 148);
       expect(find.text('rain'), findsOneWidget);
 
       await tester.tap(sessionMenu);
@@ -376,8 +380,15 @@ void main() {
         find.bySemanticsLabel(language.tr('no_subtitle_for_track')),
         findsOneWidget,
       );
+      final previous = find.widgetWithIcon(
+        IconButton,
+        Icons.skip_previous_rounded,
+      );
+      expect(tester.widget<IconButton>(previous).onPressed, isNull);
       await tester.tap(forward);
+      await tester.pump();
       expect(service.sessions['sea']?.position, const Duration(seconds: 8));
+      expect(tester.widget<IconButton>(previous).onPressed, isNotNull);
       expect(service.sessions['rain']?.position, const Duration(seconds: 5));
 
       await tester.tap(sessionMenu);
@@ -442,6 +453,204 @@ void main() {
       expect(tester.takeException(), isNull);
       await tester.pumpWidget(const SizedBox());
       semantics.dispose();
+    },
+    variant: const TargetPlatformVariant({TargetPlatform.windows}),
+  );
+
+  testWidgets(
+    'floating panel follows light, dark, pure black, high contrast and app accent',
+    (tester) async {
+      SharedPreferences.setMockInitialValues({});
+      final service = PlaybackSessionService();
+      final graph = createTestRuntimeGraph(playbackService: service);
+      final language = AppLanguageProvider();
+      final dragging = ValueNotifier(false);
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(320, 148);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(dragging.dispose);
+      addTearDown(language.dispose);
+      addTearDown(() => unawaited(graph.runtime.dispose()));
+
+      service.registerSession(
+        PlaybackSession(
+            id: 'theme-check',
+            currentTrackPath: '/audio/theme-check.mp3',
+            loopMode: SessionLoopMode.single,
+            nonSingleLoopMode: SessionLoopMode.single,
+            volume: 1,
+            createdAt: DateTime(2026),
+            state: const PlayerState(false, ProcessingState.ready),
+            isTemporary: true,
+          )
+          ..setOptimisticDuration(const Duration(minutes: 1))
+          ..setOptimisticPosition(const Duration(seconds: 10)),
+      );
+
+      final themeProvider = ThemeProvider(
+        loadPersistedState: false,
+        preferenceWriter: (_, _) async => true,
+      );
+      addTearDown(themeProvider.dispose);
+      await themeProvider.setAppThemeColor(ThemeAccentPreset.teal);
+
+      Future<void> pumpWith({
+        required Brightness brightness,
+        bool pureBlack = false,
+        bool highContrast = false,
+      }) async {
+        await themeProvider.setPureBlackTheme(pureBlack);
+        final appTheme = themeProvider.themeFor(
+          brightness,
+          highContrast: highContrast,
+        );
+        await tester.pumpWidget(
+          buildAppRuntimeTestApp(
+            runtimeGraph: graph,
+            languageProvider: language,
+            child: Theme(
+              data: appTheme,
+              child: MediaQuery(
+                data: MediaQueryData(
+                  size: const Size(320, 148),
+                  highContrast: highContrast,
+                ),
+                child: FloatingPlaybackPanel(
+                  dragArea: (child) => child,
+                  restore: () {},
+                  close: () {},
+                  dragging: dragging,
+                  resize: (_) async => true,
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        final panelMaterial = tester.widget<Material>(
+          find
+              .descendant(
+                of: find.byType(FloatingPlaybackPanel),
+                matching: find.byType(Material),
+              )
+              .first,
+        );
+        final expectedSurface = pureBlack && brightness == Brightness.dark
+            ? appTheme.colorScheme.surface
+            : appFloatingSurfaceColor(appTheme.colorScheme);
+        expect(panelMaterial.color, expectedSurface);
+
+        final progress = tester.widget<LinearProgressIndicator>(
+          find.byType(LinearProgressIndicator),
+        );
+        expect(progress.color, appTheme.colorScheme.primary);
+      }
+
+      await pumpWith(brightness: Brightness.light);
+      await pumpWith(brightness: Brightness.dark);
+      await pumpWith(brightness: Brightness.dark, pureBlack: true);
+      await pumpWith(brightness: Brightness.light, highContrast: true);
+      await tester.pumpWidget(const SizedBox());
+    },
+    variant: const TargetPlatformVariant({TargetPlatform.windows}),
+  );
+
+  testWidgets(
+    'idle floating panel stays compact on hover, single-session title centers, and slider drag hides duplicate volume hint',
+    (tester) async {
+      SharedPreferences.setMockInitialValues({});
+      final service = PlaybackSessionService();
+      final graph = createTestRuntimeGraph(playbackService: service);
+      final language = AppLanguageProvider();
+      final dragging = ValueNotifier(false);
+      final resizeRequests = <int>[];
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(320, 148);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(dragging.dispose);
+      addTearDown(language.dispose);
+      addTearDown(() => unawaited(graph.runtime.dispose()));
+
+      await tester.pumpWidget(
+        buildAppRuntimeTestApp(
+          runtimeGraph: graph,
+          languageProvider: language,
+          child: MediaQuery(
+            data: const MediaQueryData(
+              size: Size(320, 148),
+              textScaler: TextScaler.linear(1.8),
+            ),
+            child: FloatingPlaybackPanel(
+              dragArea: (child) => child,
+              restore: () {},
+              close: () {},
+              dragging: dragging,
+              resize: (height) async {
+                resizeRequests.add(height);
+                return true;
+              },
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final mouse = await tester.createGesture(
+        kind: ui.PointerDeviceKind.mouse,
+      );
+      await mouse.addPointer(location: const Offset(350, 180));
+      await mouse.moveTo(const Offset(160, 28));
+      await tester.pumpAndSettle();
+
+      // Idle hover keeps the 56px capsule and exposes restore/close inline.
+      expect(resizeRequests, isEmpty);
+      expect(find.byIcon(Icons.north_east_rounded), findsOneWidget);
+      expect(find.byIcon(Icons.close_rounded), findsOneWidget);
+      expect(
+        tester.getCenter(find.byIcon(Icons.close_rounded)).dy,
+        closeTo(28, 1),
+      );
+      expect(tester.takeException(), isNull);
+
+      // Register a single session and verify centered title and non-redundant volume slider.
+      service.registerSession(
+        PlaybackSession(
+            id: 'solo',
+            currentTrackPath: '/audio/solo.mp3',
+            loopMode: SessionLoopMode.single,
+            nonSingleLoopMode: SessionLoopMode.single,
+            volume: 1,
+            createdAt: DateTime(2026),
+            state: const PlayerState(false, ProcessingState.ready),
+            isTemporary: true,
+          )
+          ..setOptimisticDuration(const Duration(minutes: 1))
+          ..setOptimisticPosition(const Duration(seconds: 5)),
+      );
+      await tester.pumpAndSettle();
+      expect(resizeRequests.last, 148);
+
+      final titleCenter = tester.getCenter(find.text('solo')).dx;
+      expect(titleCenter, closeTo(160, 1));
+
+      final volumeButton = find.widgetWithIcon(
+        IconButton,
+        Icons.volume_up_rounded,
+      );
+      await tester.tap(volumeButton);
+      await tester.pumpAndSettle();
+      final volumeSlider = find.byType(Slider).last;
+      await tester.drag(volumeSlider, const Offset(-30, 0));
+      await tester.pumpAndSettle();
+      // Volume popup shows the numeric readout directly without a duplicate top hint pill.
+      expect(find.textContaining(language.tr('volume')), findsNothing);
+      expect(tester.takeException(), isNull);
+
+      await mouse.removePointer();
+      await tester.pumpWidget(const SizedBox());
     },
     variant: const TargetPlatformVariant({TargetPlatform.windows}),
   );

@@ -15,7 +15,7 @@
 
 为 ASMR 和同人音声设计的 Android 与 Windows 播放器。整理本地收藏，在线播放作品，或让人声和环境音同时播放，分别调节音量。
 
-**[下载最新版](https://github.com/NameIess-art/Doujin-Audio/releases/latest) · [使用指南](https://github.com/NameIess-art/Doujin-Audio/wiki) · [更新记录](release_notes.md) · [提交问题](https://github.com/NameIess-art/Doujin-Audio/issues)**
+**[下载最新版](https://github.com/NameIess-art/Doujin-Audio/releases/latest) · [使用指南](https://github.com/NameIess-art/Doujin-Audio/wiki) · [更新记录](release_notes.md) · [提交问题](https://github.com/NameIess-art/Doujin-Audio/issues) · [爱发电](https://ifdian.net/a/nameIess)**
 
 <p align="center">
   <img src="docs/screenshots/android-local-library-grid.png" alt="Android 本地作品库" width="22%">
@@ -28,6 +28,7 @@
 
 - **多会话播放** 为每个会话单独设置播放进度、音量、字幕和音效。
 - **作品库** 扫描本地音视频目录，按封面浏览作品，编辑 RJ 编号等资料。
+- **局域网共享** 两端在「设置 → 网络服务」开启共享，在任意一端通过「添加远程媒体源 → 局域网设备」添加对方。双方都关闭访问码保护时自动配对，否则输入对方六位访问码。配对后即可相互浏览和串流播放。断线后可自动重连，地址变化时需要网络允许 UDP 发现。共享与同步默认关闭。Android 另有默认关闭的「允许远程编辑作品信息」开关，开启后 Windows 可补全手机作品资料和封面，无法删除或重命名手机文件。两端都允许同步后，连接时双向合并数据。双方开启同步后，可以在远端详情页或作品菜单中收藏对方的作品。收藏和取消收藏会自动同步，作品所属设备将其显示为本地收藏。已同步的收藏优先显示来源设备的作品。断线后可按 RJ 号关联唯一的本地副本，否则置灰并禁用。Windows 可右键远端作品播放、添加至播放列表或选择目录下载到本地。
 - **在线收听** 浏览 ASMR.ONE 和 Japanese ASMR，在线播放或下载到本地。
 - **字幕与台本** 离线识别语音，或将已有台本与音频对齐。翻译后的字幕可另存为 SRT。
 - **桌面播放** 在 Windows 上用快捷键控制播放，最小化到托盘后仍可查看悬浮字幕。

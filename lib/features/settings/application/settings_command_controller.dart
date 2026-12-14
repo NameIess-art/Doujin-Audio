@@ -47,6 +47,9 @@ final class SettingsCommandController {
             applyCoverImageCachePolicy(resolution, clear: true),
       );
 
+  Future<void> setAudioWaveformEnabled(bool enabled) =>
+      _settings.setAudioWaveformEnabled(enabled);
+
   Future<void> setPreferEmbeddedCover(bool enabled) =>
       _settings.setPreferEmbeddedCover(
         enabled,

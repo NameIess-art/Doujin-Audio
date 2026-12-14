@@ -29,10 +29,40 @@ void main() {
       for (final contrast in [false, true]) {
         final colors = provider.playbackWidgetColors(highContrast: contrast);
         for (final brightness in Brightness.values) {
-          final scheme = provider.themeFor(brightness, highContrast: contrast).colorScheme;
+          final theme = provider.themeFor(brightness, highContrast: contrast);
+          final scheme = theme.colorScheme;
+          final tokens = theme.extension<AppDesignTokens>()!;
           final prefix = brightness.name;
           final black = provider.pureBlackTheme && brightness == Brightness.dark;
-          expect(colors['${prefix}Surface'], (black ? scheme.surface : scheme.surfaceContainer).toARGB32().toSigned(32));
+          final expectedSurface = black
+              ? scheme.surface
+              : appFloatingSurfaceColor(scheme);
+          expect(
+            colors['${prefix}Surface'],
+            expectedSurface.toARGB32().toSigned(32),
+          );
+          expect(
+            colors['${prefix}Border'],
+            appOverlayBorderColor(
+              scheme,
+              tokens,
+              elevated: true,
+            ).toARGB32().toSigned(32),
+          );
+          final expectedSoft = Color.alphaBlend(
+            scheme.primary.withValues(
+              alpha: brightness == Brightness.dark ? 0.14 : 0.10,
+            ),
+            scheme.surfaceContainerHigh,
+          );
+          expect(
+            colors['${prefix}Soft'],
+            expectedSoft.toARGB32().toSigned(32),
+          );
+          expect(
+            appColorContrastRatio(scheme.primary, expectedSoft),
+            greaterThanOrEqualTo(3.0),
+          );
           expect(colors['${prefix}Primary'], scheme.primary.toARGB32().toSigned(32));
           expect(colors['${prefix}OnPrimary'], scheme.onPrimary.toARGB32().toSigned(32));
           expect(colors['${prefix}Title'], scheme.onSurface.toARGB32().toSigned(32));

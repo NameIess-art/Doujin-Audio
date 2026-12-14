@@ -1309,7 +1309,9 @@ void main() {
 
       await tester.tap(find.byKey(const ValueKey('work_text_options_button')));
       await tester.pumpAndSettle();
-      final sheet = find.byType(BottomSheet);
+      final sheet = defaultTargetPlatform == TargetPlatform.windows
+          ? find.byKey(AppBottomSheet.dialogSurfaceKey)
+          : find.byType(BottomSheet);
       final header = find.byType(AppBottomSheetHeader);
       expect(
         tester.getTopLeft(header).dx - tester.getTopLeft(sheet).dx,

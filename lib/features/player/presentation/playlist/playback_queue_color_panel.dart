@@ -229,41 +229,51 @@ class _PlaybackQueueColorPanelState extends State<PlaybackQueueColorPanel> {
     return Semantics(
       button: true,
       selected: isSelected,
-      child: AppEntryInkWell(
-        onTap: () => _commitImmediateColor(presetColor.toARGB32()),
-        customBorder: const CircleBorder(),
-        child: AnimatedContainer(
-          duration: MediaQuery.disableAnimationsOf(context)
-              ? Duration.zero
-              : const Duration(milliseconds: 180),
-          width: 36,
-          height: 36,
-          decoration: BoxDecoration(
-            color: presetColor,
-            shape: BoxShape.circle,
-            border: Border.all(
-              color: isSelected
-                  ? cs.onSurface
-                  : cs.outlineVariant.withValues(alpha: 0.4),
-              width: isSelected ? 2.5 : 1,
-            ),
-            boxShadow: isSelected
-                ? [
-                    BoxShadow(
-                      color: presetColor.withValues(alpha: 0.45),
-                      blurRadius: 6,
-                      offset: const Offset(0, 2),
-                    ),
-                  ]
-                : null,
-          ),
-          child: isSelected
-              ? Icon(
-                  Icons.check_rounded,
-                  size: 18,
-                  color: appReadableOnColor(presetColor),
-                )
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          shape: BoxShape.circle,
+          boxShadow: isSelected
+              ? [
+                  BoxShadow(
+                    color: presetColor.withValues(alpha: 0.45),
+                    blurRadius: 6,
+                    offset: const Offset(0, 2),
+                  ),
+                ]
               : null,
+        ),
+        child: SizedBox.square(
+          dimension: 36,
+          child: Material(
+            color: presetColor,
+            shape: const CircleBorder(),
+            clipBehavior: Clip.antiAlias,
+            child: AppEntryInkWell(
+              onTap: () => _commitImmediateColor(presetColor.toARGB32()),
+              customBorder: const CircleBorder(),
+              child: AnimatedContainer(
+                duration: MediaQuery.disableAnimationsOf(context)
+                    ? Duration.zero
+                    : const Duration(milliseconds: 180),
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  border: Border.all(
+                    color: isSelected
+                        ? cs.onSurface
+                        : cs.outlineVariant.withValues(alpha: 0.4),
+                    width: isSelected ? 2.5 : 1,
+                  ),
+                ),
+                child: isSelected
+                    ? Icon(
+                        Icons.check_rounded,
+                        size: 18,
+                        color: appReadableOnColor(presetColor),
+                      )
+                    : null,
+              ),
+            ),
+          ),
         ),
       ),
     );

@@ -12,4 +12,5 @@
     <string name="widget_square">播放控制 · 方形</string>
     <string name="widget_description">在桌面控制音频播放</string>
     <string name="widget_open">点击打开应用</string>
+    <string name="lan_sharing_active">正在通过局域网共享作品库</string>
 </resources>

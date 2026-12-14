@@ -12,6 +12,7 @@ import android.net.Uri
 import android.os.Bundle
 import android.provider.DocumentsContract
 import com.doujin.audio.storage.DocumentPathResolver
+import com.doujin.audio.storage.LanDocumentStreams
 import com.doujin.audio.storage.DocumentStorageOperations
 import com.doujin.audio.storage.resolveContainedFilePath
 import com.doujin.audio.subtitle.SubtitleOperations
@@ -47,6 +48,28 @@ class DocumentPathResolverTest {
         paths = DocumentPathResolver(context)
         provider = FolderProvider()
         registerTestDocumentProvider(context, "test.documents", provider)
+    }
+
+    @Test
+    fun `LAN document ranges keep independent offsets and release handles`() {
+        val streams = LanDocumentStreams(DocumentStorageOperations(RuntimeEnvironment.getApplication()))
+        provider.addSubtitle("lan-test", "voice.srt", "0123456789")
+        val path = DocumentsContract.buildDocumentUriUsingTree(grant, "lan-test").toString()
+        val first = streams.open(path)
+        val id = first.getValue("id")
+        val second = streams.open(path).getValue("id")
+        try {
+            assertEquals(10L, first.getValue("length"))
+            assertEquals("345", streams.read(id, 3, 3).decodeToString())
+            assertEquals("01", streams.read(second, 0, 2).decodeToString())
+            assertEquals("6789", streams.read(id, 0, 4).decodeToString())
+            streams.close(id)
+            assertThrows(IllegalStateException::class.java) { streams.read(id, 0, 1) }
+            assertThrows(IllegalArgumentException::class.java) { streams.read(second, 0, 262145) }
+        } finally {
+            streams.shutdown()
+        }
+        assertThrows(IllegalStateException::class.java) { streams.read(second, 0, 1) }
     }
 
     @Test

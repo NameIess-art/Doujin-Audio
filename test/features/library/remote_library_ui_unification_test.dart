@@ -1,3 +1,6 @@
+import 'package:doujin_audio/app/presentation/app_presentation_providers.dart' show coreRuntimeReadyProvider;
+import 'package:doujin_audio/features/player/presentation/playback_providers.dart' show playbackFacadeProvider;
+import 'package:doujin_audio/app/presentation/item_actions.dart';
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
@@ -26,6 +29,8 @@ import 'package:doujin_audio/core/widgets/swipe_reveal_card.dart';
 import 'package:doujin_audio/core/widgets/top_page_header.dart';
 import 'package:doujin_audio/core/widgets/work_listen_status_badge.dart';
 import 'package:doujin_audio/core/widgets/work_review_panel.dart';
+import 'package:doujin_audio/features/asmr/application/asmr_download_manager.dart';
+import 'package:doujin_audio/features/asmr/presentation/asmr_providers.dart';
 import 'package:doujin_audio/features/asmr/domain/asmr_models.dart';
 import 'package:doujin_audio/features/data_support/application/cross_platform_sync_service.dart';
 import 'package:doujin_audio/features/library/application/lan_discovery_service.dart';
@@ -57,7 +62,7 @@ import 'package:doujin_audio/features/settings/presentation/settings_providers.d
 import 'package:doujin_audio/infrastructure/sqlite/sqlite_cross_platform_sync_repository.dart';
 import 'package:doujin_audio/infrastructure/sqlite/sqlite_library_repository.dart';
 import 'package:flutter/foundation.dart' show defaultTargetPlatform;
-import 'package:flutter/gestures.dart' show PointerDeviceKind;
+import 'package:flutter/gestures.dart' show PointerDeviceKind, kSecondaryMouseButton;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -66,6 +71,15 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
 import '../../support/app_runtime_test_fixture.dart';
+
+class _CancelledDownload extends Fake implements AsmrDownloadManager {
+  int picks = 0;
+  @override
+  Future<String?> pickDestinationFolder({String? dialogTitle}) async {
+    picks++;
+    return null;
+  }
+}
 
 class _TestPlaybackLauncher implements PlaybackSessionLauncher {
   _TestPlaybackLauncher([this._playback]);
@@ -148,6 +162,9 @@ class _ProbeHttpRequest extends Fake implements HttpClientRequest {
   _ProbeHttpRequest(this._statusCode);
 
   final int _statusCode;
+  @override
+  bool followRedirects = true;
+
   final HttpHeaders _headers = _ProbeHttpHeaders();
 
   @override
@@ -1018,6 +1035,8 @@ void main() {
   testWidgets(
     'TopPageHeader top-right source menu, RemoteWorkCardTile, and edit dialog render cleanly under full app theme',
     (tester) async {
+      final runtime = AppRuntimeWidgetTestFixture();
+      addTearDown(runtime.dispose);
       Database? rawDb;
       LibraryFacade? libraryFacade;
       CrossPlatformSyncService? syncService;
@@ -1026,6 +1045,7 @@ void main() {
       late final RemoteLibraryWork remoteWork;
       late final ValueChanged<bool> setProbeOnline;
       final launcher = _TestPlaybackLauncher();
+      final downloads = _CancelledDownload();
       final displayMode = ValueNotifier(WorkLibraryDisplayMode.list);
       addTearDown(displayMode.dispose);
 
@@ -1158,6 +1178,7 @@ void main() {
           );
           await ctrl.refreshSource(source.id);
           remoteWork = ctrl.worksFor(source.id).single;
+          await ctrl.ensureWorkTree(remoteWork);
           await lanServer.stopForShutdown(fastShutdown: true);
           lanServer.dispose();
           useFakeProbe = true;
@@ -1179,9 +1200,12 @@ void main() {
       await tester.pumpWidget(
         ProviderScope(
           overrides: [
+            coreRuntimeReadyProvider.overrideWithValue(true),
+            playbackFacadeProvider.overrideWithValue(runtime.playback),
             appLanguageProviderInstanceProvider.overrideWithValue(i18n),
             libraryFacadeProvider.overrideWithValue(facade),
             remoteLibraryControllerProvider.overrideWith((ref) => controller),
+            asmrDownloadManagerProvider.overrideWithValue(downloads),
             settingsStateProvider.overrideWith((ref) => const Stream.empty()),
           ],
           child: MaterialApp(
@@ -1297,7 +1321,11 @@ void main() {
                 .first;
             expect(
               tester.getTopLeft(tooltip).dy,
-              greaterThan(tester.getBottomLeft(sortButton).dy),
+              greaterThan(tester.getBottomLeft(sourceButton).dy),
+            );
+            expect(
+              tester.getTopLeft(tooltip).dy,
+              lessThan(tester.getBottomLeft(sortButton).dy),
             );
           }
           await mouse.moveTo(Offset.zero);
@@ -1332,6 +1360,44 @@ void main() {
       expect(find.byType(LibraryLikeCardActions), findsOneWidget);
       expect(find.byIcon(Icons.add_circle_rounded), findsOneWidget);
       expect(find.byIcon(Icons.play_arrow_rounded), findsOneWidget);
+
+      if (defaultTargetPlatform == TargetPlatform.windows) {
+        Future<void> openMenu() async {
+          final mouse = await tester.createGesture(
+            kind: PointerDeviceKind.mouse, buttons: kSecondaryMouseButton,
+          );
+          final position = tester.getCenter(find.byType(RemoteWorkCardTile));
+          await mouse.addPointer(location: position);
+          await mouse.down(position);
+          await mouse.up();
+          await mouse.removePointer();
+          await tester.pumpAndSettle();
+        }
+        Future<void> waitForPlayback(bool Function() completed) async {
+          // Track preparation reads playback state from the real SQLite worker.
+          for (var attempt = 0; attempt < 50 && !completed(); attempt++) {
+            await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 10)));
+            await tester.pump();
+          }
+          await tester.pumpAndSettle();
+        }
+        await openMenu();
+        expect(find.text(i18n.tr('download_to_local')), findsOneWidget);
+        await tester.tap(find.text(i18n.tr('play')));
+        await tester.pumpAndSettle();
+        await waitForPlayback(() => launcher.playCalls == 1);
+        expect(launcher.playCalls, 1);
+        await openMenu();
+        await tester.tap(find.text(i18n.tr('collection_add_playlist')));
+        await tester.pumpAndSettle();
+        await waitForPlayback(() => launcher.queueCalls == 1);
+        expect(launcher.queueCalls, 1);
+        await openMenu();
+        await tester.tap(find.text(i18n.tr('download_to_local')));
+        await tester.pumpAndSettle();
+        expect(downloads.picks, 1);
+        expect(find.byType(RemoteWorkCardTile), findsOneWidget);
+      }
 
       // 1. Online check: tapping top-right source menu probes 'pc', keeps it enabled, and enters it.
       expect(controller.selectedSource, isNull);
@@ -1492,6 +1558,8 @@ void main() {
   testWidgets(
     'RemoteWorkCardTile long-press enters multi-select and RemoteLibraryWorkDetail renders Edit Info instead of DL',
     (tester) async {
+      final runtime = AppRuntimeWidgetTestFixture();
+      addTearDown(runtime.dispose);
       Database? rawDb;
       LibraryFacade? libraryFacade;
       CrossPlatformSyncService? syncService;
@@ -1565,7 +1633,8 @@ void main() {
       var isSelectionMode = false;
       final selectedIds = <String>{};
       final overrides = [
-        appLanguageProviderInstanceProvider.overrideWithValue(i18n),
+        playbackFacadeProvider.overrideWithValue(runtime.playback),
+            appLanguageProviderInstanceProvider.overrideWithValue(i18n),
         libraryFacadeProvider.overrideWithValue(libraryFacade!),
         remoteLibraryControllerProvider.overrideWith((ref) => remoteController!),
         settingsRepositoryProvider.overrideWithValue(settings),
@@ -1587,12 +1656,8 @@ void main() {
                         selectedCount: selectedIds.length,
                         allSelected: selectedIds.length == 1,
                         onSelectAll: () {},
-                        onEditInfo: () {},
-                        onAddToPlaylist: () {},
-                        onCompleteMetadata: () {},
-                        onTogglePin: () {},
-                        onRemove: () {},
-                        onExit: () => setLocalState(() {
+                        actions: [ItemCommand(ItemAction.queue, i18n.tr('append_playback_queue'), () {})],
+              onExit: () => setLocalState(() {
                           isSelectionMode = false;
                           selectedIds.clear();
                         }),
@@ -1633,6 +1698,8 @@ void main() {
       await tester.pumpAndSettle();
       expect(isSelectionMode, isTrue);
       expect(find.byType(LibraryBatchSelectionHeader), findsOneWidget);
+      expect(find.byKey(const ValueKey('library_batch_queue_button')), findsOneWidget);
+      expect(find.byIcon(Icons.edit_rounded), findsNothing);
       expect(tester.widget<SwipeRevealCard>(card).closedColor, originalColor);
       expect(
         find.byKey(
@@ -1663,6 +1730,21 @@ void main() {
         findsOneWidget,
       );
       expect(find.byKey(const ValueKey('work_detail_dlsite')), findsNothing);
+      final bar = find.byKey(const ValueKey('work_detail_action_bar'));
+      expect(bar, findsOneWidget);
+      for (final key in [
+        'asmr_work_detail_download',
+        'work_detail_collect',
+        'work_detail_edit',
+        'work_detail_open_website',
+      ]) {
+        final action = find.descendant(of: bar, matching: find.byKey(ValueKey(key)));
+        expect(action, findsOneWidget);
+        final button = tester.widget<TextButton>(
+          find.descendant(of: action, matching: find.byType(TextButton)),
+        );
+        expect(button.enabled, key == 'work_detail_open_website');
+      }
       expect(find.byType(WorkUserReviewSection), findsOneWidget);
       expect(find.text('Synced review note'), findsOneWidget);
     },

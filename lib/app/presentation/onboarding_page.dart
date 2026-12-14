@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
@@ -12,6 +13,7 @@ import '../theme/app_styles.dart';
 import '../../core/persistence/app_preferences.dart';
 import '../../core/widgets/app_transitions.dart';
 import '../../core/widgets/app_feedback.dart';
+import '../../core/widgets/mobile_overlay_inset.dart';
 import '../../core/widgets/page_header_inset.dart';
 import '../../core/widgets/top_page_header.dart';
 import '../../core/widgets/windows_smooth_scroll_controller.dart';
@@ -271,7 +273,10 @@ class PrivacySummaryPage extends ConsumerWidget {
     ref.watch(appLanguageStateProvider);
     final i18n = ref.read(appLanguageProviderInstanceProvider);
     final tokens = AppDesignTokens.of(context);
+    final mediaPadding = MediaQuery.paddingOf(context);
     final topInset = AppPageHeaderMetrics.contentTopInset(context);
+    final bottomInset =
+        math.max(mediaPadding.bottom, MobileOverlayInset.of(context)) + 32;
     return Scaffold(
       body: PageHeaderInset(
         topInset: topInset,
@@ -280,10 +285,10 @@ class PrivacySummaryPage extends ConsumerWidget {
             AppPageContentTransition(
               child: ListView(
                 padding: EdgeInsets.fromLTRB(
-                  tokens.pageHorizontalPadding,
+                  tokens.pageHorizontalPadding + mediaPadding.left,
                   topInset,
-                  tokens.pageHorizontalPadding,
-                  32,
+                  tokens.pageHorizontalPadding + mediaPadding.right,
+                  bottomInset,
                 ),
                 children: [
                   Center(

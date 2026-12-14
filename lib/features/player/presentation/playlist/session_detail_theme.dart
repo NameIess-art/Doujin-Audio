@@ -363,7 +363,7 @@ class _SessionDetailThemeState extends State<SessionDetailTheme>
     with SingleTickerProviderStateMixin {
   ColorScheme? _scheme;
   (Brightness, double)? _appearance;
-  (ThemeData, ColorScheme?, int?)? _themeInputs;
+  (ThemeData, ColorScheme?, int?, bool, bool)? _themeInputs;
   _SessionDetailThemeTween? _themeTween;
   Animation<Color?>? _surface;
   (_SessionDetailThemeTween, double, ThemeData)? _displayedTheme;
@@ -398,9 +398,12 @@ class _SessionDetailThemeState extends State<SessionDetailTheme>
   void didChangeDependencies() {
     super.didChangeDependencies();
     _tickerModeEnabled = TickerMode.valuesOf(context).enabled;
+    final effectiveHighContrast =
+        AppDesignTokens.of(context).highContrast ||
+        MediaQuery.highContrastOf(context);
     final appearance = (
       Theme.of(context).brightness,
-      MediaQuery.highContrastOf(context) ? 1.0 : 0.0,
+      effectiveHighContrast ? 1.0 : 0.0,
     );
     if (_appearance != appearance) {
       _appearance = appearance;
@@ -565,9 +568,16 @@ class _SessionDetailThemeState extends State<SessionDetailTheme>
     final base = Theme.of(context);
     final tokens = AppDesignTokens.of(context);
     final pureBlack = tokens.pureBlack;
-    final highContrast = tokens.highContrast || (_appearance?.$2 ?? 0) > 0;
+    final effectiveHighContrast =
+        tokens.highContrast || MediaQuery.highContrastOf(context);
     final queueColor = widget.queueColorValue;
-    final inputs = (base, _scheme, queueColor);
+    final inputs = (
+      base,
+      _scheme,
+      queueColor,
+      pureBlack,
+      effectiveHighContrast,
+    );
     final snap = _snap || MediaQuery.disableAnimationsOf(context);
     if (_themeInputs != inputs) {
       _themeInputs = inputs;
@@ -575,11 +585,15 @@ class _SessionDetailThemeState extends State<SessionDetailTheme>
       // equality, so recreating them would animate unchanged colors again.
       final effectiveCoverScheme = _scheme == null
           ? null
-          : _detailCoverScheme(_scheme!, pureBlack, highContrast);
+          : _detailCoverScheme(_scheme!, pureBlack, effectiveHighContrast);
       final target = effectiveCoverScheme != null
           ? _applyDetailColorScheme(base, effectiveCoverScheme)
           : queueColor != null
-          ? createPlaybackQueueSessionDetailTheme(base, Color(queueColor))
+          ? createPlaybackQueueSessionDetailTheme(
+              base,
+              Color(queueColor),
+              highContrast: effectiveHighContrast,
+            )
           : base;
       final current = _themeTween == null ? target : _currentTheme();
       // Keep the large background continuous even when the control palette
@@ -855,6 +869,7 @@ BoxDecoration sessionDetailPlayButtonDecoration(
   BuildContext context,
   Color primaryColor, {
   required bool enabled,
+  bool compactShadow = false,
 }) {
   final theme = Theme.of(context);
   return BoxDecoration(
@@ -864,10 +879,12 @@ BoxDecoration sessionDetailPlayButtonDecoration(
         ? [
             BoxShadow(
               color: primaryColor.withValues(
-                alpha: theme.brightness == Brightness.dark ? 0.38 : 0.24,
+                alpha: compactShadow
+                    ? (theme.brightness == Brightness.dark ? 0.26 : 0.18)
+                    : (theme.brightness == Brightness.dark ? 0.38 : 0.24),
               ),
-              blurRadius: 18,
-              offset: const Offset(0, 4),
+              blurRadius: compactShadow ? 8 : 18,
+              offset: Offset(0, compactShadow ? 2 : 4),
             ),
           ]
         : null,
@@ -876,20 +893,25 @@ BoxDecoration sessionDetailPlayButtonDecoration(
 
 ThemeData createPlaybackQueueSessionDetailTheme(
   ThemeData base,
-  Color queueColor,
-) {
+  Color queueColor, {
+  bool highContrast = false,
+}) {
+  final effectiveHighContrast =
+      highContrast || (base.extension<AppDesignTokens>()?.highContrast ?? false);
   final generated = ColorScheme.fromSeed(
     seedColor: queueColor,
     brightness: base.brightness,
     dynamicSchemeVariant: DynamicSchemeVariant.fidelity,
+    contrastLevel: effectiveHighContrast ? 1.0 : 0.0,
   );
   final accent = appReadableAccentColor(
     queueColor,
     base.colorScheme.surface,
-    targetContrast: 3.5,
+    targetContrast: effectiveHighContrast ? 4.5 : 3.5,
   );
   Color onAccent = generated.onPrimary;
-  if (appColorContrastRatio(onAccent, accent) < 4.5) {
+  final minOnAccentContrast = effectiveHighContrast ? 7.0 : 4.5;
+  if (appColorContrastRatio(onAccent, accent) < minOnAccentContrast) {
     onAccent = appReadableOnColor(accent);
   }
   final scheme = base.colorScheme.copyWith(

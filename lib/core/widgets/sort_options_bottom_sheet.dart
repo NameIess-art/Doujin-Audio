@@ -219,21 +219,22 @@ class _SortOptionsSheetState<T> extends State<_SortOptionsSheet<T>> {
                           const SizedBox(height: 12),
                           SegmentedButton<_SortControl>(
                             segments: [
-                              ButtonSegment<_SortControl>(
-                                value: _SortControl.groupByLibrary,
-                                icon: Icon(
-                                  Icons.library_music_rounded,
-                                  size: AppDesignTokens.opticalIconSize(
+                              if (widget.groupByLibraryLabel.isNotEmpty)
+                                ButtonSegment<_SortControl>(
+                                  value: _SortControl.groupByLibrary,
+                                  icon: Icon(
                                     Icons.library_music_rounded,
-                                    18,
+                                    size: AppDesignTokens.opticalIconSize(
+                                      Icons.library_music_rounded,
+                                      18,
+                                    ),
+                                  ),
+                                  label: Text(
+                                    widget.groupByLibraryLabel,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
                                   ),
                                 ),
-                                label: Text(
-                                  widget.groupByLibraryLabel,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                ),
-                              ),
                               ButtonSegment<_SortControl>(
                                 value: _SortControl.ascending,
                                 icon: const Icon(Icons.arrow_upward_rounded),

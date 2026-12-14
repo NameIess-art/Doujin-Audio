@@ -1,6 +1,12 @@
+import '../../../app/presentation/item_actions.dart';
+import '../../player/presentation/queue_picker.dart';
+import '../../work_collection/application/collection_playback.dart';
+import '../../work_collection/presentation/collection_actions.dart';
 import '../../../core/widgets/interaction_effects.dart';
 import 'work_detail_breadcrumbs.dart';
 import 'work_detail_actions.dart';
+import '../domain/remote_media_source.dart' show RemoteLibraryWork;
+import '../../asmr/presentation/asmr_providers.dart' show asmrDownloadManagerProvider;
 import 'library_download_actions.dart';
 import 'work_detail_entry_tile.dart';
 import 'work_detail_metadata.dart';
@@ -21,6 +27,7 @@ import '../../../app/presentation/app_presentation_providers.dart';
 import '../../../app/presentation/element_action_menu.dart';
 import '../../../app/presentation/work_detail_navigation.dart';
 import '../../../app/state/app_runtime_providers.dart';
+import '../../../app/theme/app_design_tokens.dart';
 import '../../../app/theme/app_styles.dart';
 import '../../../core/media/audio_detail.dart';
 import '../../../core/media/dlsite_metadata.dart';
@@ -37,7 +44,6 @@ import '../../../core/widgets/app_buttons.dart';
 import '../../../core/widgets/app_edit_panel.dart';
 import '../../../core/widgets/app_entry_ink_well.dart';
 import '../../../core/widgets/drag_only_scrollbar.dart';
-import '../../../core/widgets/playlist_icon.dart';
 import '../../../core/widgets/unified_popup_menu.dart';
 import '../../../core/widgets/async_cover_image.dart';
 import '../../../core/widgets/library_like_cards.dart';
@@ -100,6 +106,7 @@ abstract interface class RemoteWorkDetail {
   bool get supportsEditInfo;
   Future<RemoteWorkDetail?> editInfo(BuildContext context, WidgetRef ref);
   bool get supportsEntryMutation;
+  bool get playable;
   Future<bool> renameEntry(
     BuildContext context,
     WidgetRef ref,
@@ -112,6 +119,7 @@ abstract interface class RemoteWorkDetail {
   );
   Future<void> download(BuildContext context);
   Future<bool> play(WidgetRef ref, WorkEntryItem item);
+  Future<MusicTrack?> queueTrack(WidgetRef ref, WorkEntryItem item);
   Future<bool> addToPlaylist(WidgetRef ref, WorkEntryItem item);
 }
 
@@ -121,10 +129,14 @@ typedef WorkDetailEdition = ({
   Future<OnlineCatalogWorkDetail> Function() resolve,
 });
 
+abstract interface class LibrarySourceWorkDetail implements RemoteWorkDetail {
+  RemoteLibraryWork get work;
+}
+
 abstract interface class OnlineCatalogWorkDetail implements RemoteWorkDetail {
   List<WorkWebsite> get websites;
   Future<List<WorkDetailEdition>> loadEditions(WidgetRef ref);
-  Future<void> playWork(WidgetRef ref);
+  CollectionWork get collectionWork;
 }
 
 class WorkDetailPage extends ConsumerStatefulWidget {
@@ -1322,6 +1334,16 @@ class _WorkDetailPageState extends ConsumerState<WorkDetailPage>
     throw StateError('Playback is unavailable.');
   }
 
+  Future<MusicTrack> _localQueueTrack(WorkEntryItem item) async {
+    final track = item.track!;
+    if (_indexedLocalDirectory == null) return track;
+    return await ref
+            .read(libraryFacadeProvider)
+            .databaseRepository
+            .loadTrackDetail(track.path) ??
+        track;
+  }
+
   Future<void> _handleEntryAction(
     WorkEntryItem item,
     WorkEntryAction action,
@@ -1346,19 +1368,20 @@ class _WorkDetailPageState extends ConsumerState<WorkDetailPage>
           if (request == _playRequest && !played) {
             throw StateError('Playback could not start.');
           }
+        case WorkEntryAction.appendQueue:
+          final remote = _activeRemoteWork;
+          await addAudioToQueue(
+            context,
+            ref,
+            () => remote == null
+                ? _localQueueTrack(item)
+                : remote.queueTrack(ref, item),
+          );
         case WorkEntryAction.add:
           final added = widget.isLocal && item.track != null
               ? await ref
                     .read(playbackFacadeProvider)
-                    .addTrackToPlaylist(
-                      _indexedLocalDirectory == null
-                          ? item.track!
-                          : (await ref
-                                    .read(libraryFacadeProvider)
-                                    .databaseRepository
-                                    .loadTrackDetail(item.track!.path)) ??
-                                item.track!,
-                    )
+                    .addTrackToPlaylist(await _localQueueTrack(item))
               : await _activeRemoteWork!.addToPlaylist(ref, item);
           if (mounted) {
             showAppSnackBar(
@@ -1504,65 +1527,28 @@ class _WorkDetailPageState extends ConsumerState<WorkDetailPage>
     final i18n = ref.read(appLanguageProviderInstanceProvider);
     final canMutateEntry =
         widget.isLocal || (_activeRemoteWork?.supportsEntryMutation ?? false);
-    final entries = <UnifiedMenuEntry<WorkEntryAction>>[
-      if (type == WorkEntryType.audio) ...[
-        UnifiedMenuEntry<WorkEntryAction>.action(
-          value: WorkEntryAction.play,
-          icon: Icons.play_arrow_rounded,
-          label: i18n.tr('play'),
-        ),
-        UnifiedMenuEntry<WorkEntryAction>.action(
-          value: WorkEntryAction.add,
-          iconWidget: const PlaylistIcon.add(),
-          label: i18n.tr('detail_add_to_queue'),
-        ),
-      ] else
-        UnifiedMenuEntry<WorkEntryAction>.action(
-          value: WorkEntryAction.open,
-          icon: type == WorkEntryType.folder
-              ? Icons.folder_rounded
-              : Icons.open_in_new_rounded,
-          label: i18n.tr('open'),
-        ),
-      UnifiedMenuEntry<WorkEntryAction>.action(
-        value: WorkEntryAction.copy,
-        icon: Icons.content_copy_rounded,
-        label: i18n.tr('copy_name'),
-      ),
-      if (canMutateEntry) ...[
-        UnifiedMenuEntry<WorkEntryAction>.action(
-          value: WorkEntryAction.rename,
-          icon: Icons.drive_file_rename_outline_rounded,
-          label: i18n.tr('rename'),
-        ),
+    return resolveItemValues<WorkEntryAction>(i18n, {
+      if (type == WorkEntryType.audio &&
+          (_activeRemoteWork?.playable ?? true)) ...{
+        ItemAction.play: WorkEntryAction.play,
+        ItemAction.playlist: WorkEntryAction.add,
+        ItemAction.queue: WorkEntryAction.appendQueue,
+      } else if (type != WorkEntryType.audio &&
+          (_activeRemoteWork?.playable ?? true))
+        (type == WorkEntryType.folder
+                ? ItemAction.openFolder
+                : ItemAction.openFile):
+            WorkEntryAction.open,
+      ItemAction.copyName: WorkEntryAction.copy,
+      if (canMutateEntry) ...{
+        ItemAction.renameFile: WorkEntryAction.rename,
         if (type == WorkEntryType.image)
-          UnifiedMenuEntry<WorkEntryAction>.action(
-            value: WorkEntryAction.setCover,
-            icon: Icons.photo_size_select_actual_outlined,
-            label: i18n.tr('audio_detail_set_cover'),
-          ),
-      ],
-    ];
-    if (widget.isLocal && defaultTargetPlatform == TargetPlatform.windows) {
-      entries.add(
-        UnifiedMenuEntry<WorkEntryAction>.action(
-          value: WorkEntryAction.openContainingFolder,
-          icon: Icons.folder_open_rounded,
-          label: i18n.tr('open_containing_folder'),
-        ),
-      );
-    }
-    if (removalLabel != null) {
-      entries.add(
-        UnifiedMenuEntry<WorkEntryAction>.action(
-          value: WorkEntryAction.remove,
-          icon: Icons.remove_circle_outline_rounded,
-          label: i18n.tr(removalLabel),
-          destructive: true,
-        ),
-      );
-    }
-    return entries;
+          ItemAction.cover: WorkEntryAction.setCover,
+      },
+      if (widget.isLocal && defaultTargetPlatform == TargetPlatform.windows)
+        ItemAction.folder: WorkEntryAction.openContainingFolder,
+      if (removalLabel != null) ItemAction.remove: WorkEntryAction.remove,
+    }, removeLabel: removalLabel == null ? null : i18n.tr(removalLabel));
   }
 
   Widget _buildRemoteViewer(Widget Function(WorkDirectorySnapshot?) viewer) {
@@ -1721,38 +1707,6 @@ class _WorkDetailPageState extends ConsumerState<WorkDetailPage>
     );
   }
 
-  Future<void> _playWholeWork(OnlineCatalogWorkDetail? online) async {
-    final request = ++_playRequest;
-    try {
-      if (online != null) {
-        await online.playWork(ref);
-        return;
-      }
-      final target = _localTarget!;
-      final List<MusicTrack> tracks;
-      if (_indexedLocalDirectory != null) {
-        tracks = await _collectPlayableLocalTracks();
-      } else if (target.targetType == AudioDetailTargetType.singleAudioFile) {
-        final track = ref
-            .read(libraryFacadeProvider)
-            .trackByPath(target.targetPath);
-        final hidden = ref
-            .read(undoableRemovalStateProvider)
-            .isHidden(libraryRemovalKey(target.targetPath));
-        tracks = [if (track != null && !hidden) track];
-      } else {
-        tracks = await _collectPlayableLocalTracks();
-      }
-      if (tracks.isEmpty ||
-          !await ref.read(playbackFacadeProvider).playDirect(tracks)) {
-        throw StateError('The work could not be played.');
-      }
-    } catch (_) {
-      if (!mounted || request != _playRequest) return;
-      _showWorkActionFailed();
-    }
-  }
-
   void _showWorkActionFailed() {
     final i18n = ref.read(appLanguageProviderInstanceProvider);
     showAppSnackBar(
@@ -1814,38 +1768,60 @@ class _WorkDetailPageState extends ConsumerState<WorkDetailPage>
 
   Widget _buildWorkActions(
     AppLanguageProvider i18n,
-    OnlineCatalogWorkDetail? online,
+    RemoteWorkDetail? remote,
+    String displayTitle,
+    String? coverPath,
   ) {
     final local = _localTarget;
+    final online = remote is OnlineCatalogWorkDetail ? remote : null;
+    final libraryWork = remote is LibrarySourceWorkDetail ? remote.work : null;
     final localRj = local == null
-        ? null
+        ? AudioDetail.findRjCodeInText(libraryWork?.rjCode ?? '')
         : resolveAudioTargetRjCode(local, _localDetail);
     final origin = widget.remoteWork;
+    final work = libraryWork != null
+        ? CollectionWork.remote(libraryWork)
+        : online?.collectionWork ??
+              localCollectionWork(local!, displayTitle, coverPath, _localDetail);
+    final downloadEnabled = libraryWork == null ||
+        (remote!.playable && ref.watch(asmrDownloadManagerProvider) != null);
     return WorkDetailActionBar(
       key: const ValueKey('work_detail_action_bar'),
       actions: [
         WorkDetailActionButton(
-          key: const ValueKey('work_detail_play'),
-          label: i18n.tr('play'),
-          icon: Icons.play_arrow_rounded,
-          emphasized: true,
-          onPressed: _switchingEdition || (local != null && _loadingInitialTree)
-              ? null
-              : () => unawaited(_playWholeWork(online)),
-        ),
-        WorkDetailActionButton(
           key: ValueKey(
-            online == null
+            remote == null
                 ? 'work_detail_download'
                 : 'asmr_work_detail_download',
           ),
           label: i18n.tr('download'),
           icon: Icons.download_rounded,
-          onPressed: _switchingEdition
+          onPressed: _switchingEdition || !downloadEnabled
               ? null
-              : online == null
+              : remote == null
               ? _handleLocalDownload
-              : () => online.download(context),
+              : () => remote.download(context),
+        ),
+        Consumer(
+          builder: (context, ref, _) {
+            final collected = isWorkCollected(ref, work);
+            final canCollect = libraryWork == null ||
+                (canCollectWorks(ref, watch: true) &&
+                    ref.watch(remoteLibraryControllerProvider.select(
+                      (controller) => controller.canCollectRemoteWork(libraryWork),
+                    )));
+            return WorkDetailActionButton(
+              key: const ValueKey('work_detail_collect'),
+              label: i18n.tr(
+                collected ? 'collection_collected' : 'collection_collect',
+              ),
+              icon: collected ? Icons.star_rounded : Icons.star_border_rounded,
+              emphasized: collected,
+              onPressed: _switchingEdition || !canCollect
+                  ? null
+                  : () => chooseWorkGroups(context, ref, [work]),
+            );
+          },
         ),
         if (origin is OnlineCatalogWorkDetail)
           WorkDetailActionMenu<WorkDetailEdition>(
@@ -1892,14 +1868,18 @@ class _WorkDetailPageState extends ConsumerState<WorkDetailPage>
             key: const ValueKey('work_detail_edit'),
             label: i18n.tr('edit'),
             icon: Icons.edit_rounded,
-            onPressed: _localDetail == null ? null : _handleLocalEdit,
+            onPressed: remote == null
+                ? (_localDetail == null ? null : _handleLocalEdit)
+                : remote.supportsEditInfo
+                ? () => unawaited(_handleRemoteEdit(remote))
+                : null,
           ),
         WorkDetailActionMenu<WorkWebsite>(
           key: ValueKey((online?.navigationKey, localRj)),
           triggerKey: const ValueKey('work_detail_open_website'),
           label: i18n.tr('work_detail_open_website'),
           icon: Icons.open_in_new_rounded,
-          enabled: !_switchingEdition,
+          enabled: !_switchingEdition && (libraryWork == null || localRj != null),
           initialItems:
               online?.websites ??
               [
@@ -2099,6 +2079,8 @@ class _WorkDetailPageState extends ConsumerState<WorkDetailPage>
     required String moreLabel,
     required String unknownSizeLabel,
     required bool interactive,
+    double contentLeftInset = 0,
+    double contentRightInset = 0,
   }) {
     if (entries.isEmpty) {
       if (hasError) {
@@ -2140,7 +2122,12 @@ class _WorkDetailPageState extends ConsumerState<WorkDetailPage>
         ? 16.0
         : 8.0;
     return SliverPadding(
-      padding: EdgeInsetsDirectional.fromSTEB(4, 4, directoryEndPadding, 4),
+      padding: EdgeInsets.fromLTRB(
+        4 + contentLeftInset,
+        4,
+        directoryEndPadding + contentRightInset,
+        4,
+      ),
       sliver: Theme(
         data: AppEntryInkWell.entryTheme(context),
         child: SliverList(
@@ -2298,8 +2285,15 @@ class _WorkDetailPageState extends ConsumerState<WorkDetailPage>
       }
     }
 
-    final topSafeArea = MediaQuery.paddingOf(context).top;
-    final bottomOverlayInset = MobileOverlayInset.of(context);
+    final tokens = AppDesignTokens.of(context);
+    final mediaPadding = MediaQuery.paddingOf(context);
+    final topSafeArea = mediaPadding.top;
+    final leftSafeArea = mediaPadding.left;
+    final rightSafeArea = mediaPadding.right;
+    final bottomInset = math.max(
+      mediaPadding.bottom,
+      MobileOverlayInset.of(context),
+    );
     const rjBarHeight = 40.0;
     final topOverlayClearance =
         AppPageHeaderMetrics.padding.top +
@@ -2370,19 +2364,38 @@ class _WorkDetailPageState extends ConsumerState<WorkDetailPage>
       double width,
       double viewportHeight,
     ) {
+      // Constrain full-screen wide layouts to readableContentMaxWidth while
+      // leaving narrow split-view side panes (<= 840px) full-bleed.
+      final wideFullscreen = width > 840.0;
+      final centeredInset = wideFullscreen
+          ? math.max(0.0, (width - tokens.readableContentMaxWidth) / 2)
+          : 0.0;
+      final contentLeftInset = math.max(leftSafeArea, centeredInset);
+      final contentRightInset = math.max(rightSafeArea, centeredInset);
+      final coverLeftInset = wideFullscreen ? centeredInset : 0.0;
+      final coverRightInset = wideFullscreen ? centeredInset : 0.0;
+      final coverWidth = math.max(0.0, width - coverLeftInset - coverRightInset);
+
       // Include the safe area in the 4:3 cover and cap its height to keep the
       // metadata and directory accessible in wide or compact-height panes.
+      final shortViewport = viewportHeight.isFinite && viewportHeight < 450.0;
       final compactViewport = viewportHeight.isFinite && viewportHeight < 680.0;
-      final coverHeightCap = compactViewport
+      final coverHeightCap = shortViewport
+          ? math.min(380.0, viewportHeight * 0.36)
+          : compactViewport
           ? math.min(380.0, viewportHeight * 0.42)
           : 380.0;
-      final coverMaxHeight = (width * 3 / 4 - topSafeArea).clamp(
+      final coverMaxHeight = (coverWidth * 3 / 4 - topSafeArea).clamp(
         0.0,
         coverHeightCap,
       );
       final coverMinHeight = coverMaxHeight.clamp(
         0.0,
-        compactViewport ? 96.0 : 120.0,
+        shortViewport
+            ? 56.0
+            : compactViewport
+            ? 96.0
+            : 120.0,
       );
       _coverCollapseExtent = coverMaxHeight - coverMinHeight;
       final entryMenus =
@@ -2424,8 +2437,17 @@ class _WorkDetailPageState extends ConsumerState<WorkDetailPage>
                     rjBarHeight: rjBarHeight,
                     title: displayTitle,
                     rjCode: displayRj,
-                    rjMaxWidth: math.max(0, width - 32) * 0.45,
+                    rjMaxWidth:
+                        math.max(
+                          0.0,
+                          width - contentLeftInset - contentRightInset - 32,
+                        ) *
+                        0.45,
                     topOverlayClearance: topOverlayClearance,
+                    contentLeftInset: contentLeftInset,
+                    contentRightInset: contentRightInset,
+                    coverLeftInset: coverLeftInset,
+                    coverRightInset: coverRightInset,
                     circleName: displayCircle,
                     subtitleStatus: _headerSubtitleWidget,
                     coverWidget: _headerCoverWidget!,
@@ -2438,7 +2460,12 @@ class _WorkDetailPageState extends ConsumerState<WorkDetailPage>
                 // 2. Collapsible Details: Voice Actors, Tags, and Review
                 SliverToBoxAdapter(
                   child: Padding(
-                    padding: const EdgeInsets.fromLTRB(16, 4, 16, 0),
+                    padding: EdgeInsets.fromLTRB(
+                      16 + contentLeftInset,
+                      4,
+                      16 + contentRightInset,
+                      0,
+                    ),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       mainAxisSize: MainAxisSize.min,
@@ -2449,10 +2476,13 @@ class _WorkDetailPageState extends ConsumerState<WorkDetailPage>
                           onCopy: (value) => _copyText(context, value),
                         ),
                         if (widget.isLocal ||
+                            remote is LibrarySourceWorkDetail ||
                             remote is OnlineCatalogWorkDetail) ...[
                           _buildWorkActions(
                             i18n,
-                            remote is OnlineCatalogWorkDetail ? remote : null,
+                            remote,
+                            displayTitle,
+                            coverPath,
                           ),
                           const SizedBox(height: 10),
                         ],
@@ -2540,8 +2570,10 @@ class _WorkDetailPageState extends ConsumerState<WorkDetailPage>
                       i18n: i18n,
                       language: i18n.language,
                       surfaceColor: cs.surface,
-                      borderColor: cs.outlineVariant.withValues(alpha: 0.35),
+                      borderColor: appOverlayBorderColor(cs, tokens),
                       height: breadcrumbBarHeight,
+                      leftInset: contentLeftInset,
+                      rightInset: contentRightInset,
                       onNavigate: _navigateToBreadcrumbIndex,
                     ),
                   ),
@@ -2549,10 +2581,13 @@ class _WorkDetailPageState extends ConsumerState<WorkDetailPage>
                 // 4. Directory File Tree List
                 if (isLoading)
                   SliverPadding(
-                    padding: EdgeInsetsDirectional.fromSTEB(
+                    padding: EdgeInsets.fromLTRB(
+                      4 + contentLeftInset,
                       4,
-                      4,
-                      defaultTargetPlatform == TargetPlatform.windows ? 16 : 8,
+                      (defaultTargetPlatform == TargetPlatform.windows
+                              ? 16.0
+                              : 8.0) +
+                          contentRightInset,
                       4,
                     ),
                     sliver: SliverLayoutBuilder(
@@ -2560,9 +2595,7 @@ class _WorkDetailPageState extends ConsumerState<WorkDetailPage>
                         child: SizedBox(
                           key: _loadingSkeletonKey,
                           child: _directorySkeleton(
-                            constraints.remainingPaintExtent -
-                                4 -
-                                bottomOverlayInset,
+                            constraints.remainingPaintExtent - 4 - bottomInset,
                           ),
                         ),
                       ),
@@ -2590,6 +2623,8 @@ class _WorkDetailPageState extends ConsumerState<WorkDetailPage>
                         moreLabel: moreLabel,
                         unknownSizeLabel: unknownSizeLabel,
                         interactive: true,
+                        contentLeftInset: contentLeftInset,
+                        contentRightInset: contentRightInset,
                       ),
                       outgoingKey: _outgoingDirectory == null
                           ? null
@@ -2609,16 +2644,18 @@ class _WorkDetailPageState extends ConsumerState<WorkDetailPage>
                               moreLabel: moreLabel,
                               unknownSizeLabel: unknownSizeLabel,
                               interactive: false,
+                              contentLeftInset: contentLeftInset,
+                              contentRightInset: contentRightInset,
                             ),
                       incomingOpacity: _directoryIncomingOpacity,
                       outgoingOpacity: _directoryOutgoingOpacity,
                     ),
                   ),
-                if (bottomOverlayInset > 0)
+                if (bottomInset > 0)
                   SliverToBoxAdapter(
                     child: SizedBox(
                       key: const ValueKey<String>('work_detail_playback_inset'),
-                      height: bottomOverlayInset,
+                      height: bottomInset,
                     ),
                   ),
               ],
@@ -2661,7 +2698,7 @@ class _WorkDetailPageState extends ConsumerState<WorkDetailPage>
         controller: _scrollController,
         padding: EdgeInsets.only(
           top: AppPageHeaderMetrics.contentTopInset(context),
-          bottom: MediaQuery.paddingOf(context).bottom + bottomOverlayInset,
+          bottom: bottomInset,
         ),
         child: body,
       );
@@ -2703,14 +2740,15 @@ class _WorkDetailPageState extends ConsumerState<WorkDetailPage>
                   key: const ValueKey('work_detail_directory_error'),
                   message: widget.isLocal
                       ? i18n.tr('operation_failed_retry')
-                      : (remote ?? _activeRemoteWork!)
-                            .directoryErrorLabel(i18n, error),
+                      : (remote ?? _activeRemoteWork!).directoryErrorLabel(
+                          i18n,
+                          error,
+                        ),
                   actionLabel: i18n.tr('retry'),
                   onAction: () {
                     if (widget.isLocal) {
                       unawaited(_loadLocalData(refresh: true));
-                    } else if (_remoteDirectory
-                            is BrowsableWorkDirectory &&
+                    } else if (_remoteDirectory is BrowsableWorkDirectory &&
                         _currentPathSegments.isNotEmpty) {
                       setState(() => _remoteLoadError = null);
                       unawaited(_prepareDirectory());
@@ -2721,8 +2759,8 @@ class _WorkDetailPageState extends ConsumerState<WorkDetailPage>
                 ),
               Positioned(
                 top: 0,
-                left: 0,
-                right: 0,
+                left: leftSafeArea,
+                right: rightSafeArea,
                 child: TopPageHeader(
                   key: const ValueKey('work_detail_page_header'),
                   showFadeMask: false,
@@ -2741,7 +2779,8 @@ class _WorkDetailPageState extends ConsumerState<WorkDetailPage>
                     mainAxisSize: MainAxisSize.min,
                     children: [
                       if (remote != null &&
-                          remote is! OnlineCatalogWorkDetail) ...[
+                          remote is! OnlineCatalogWorkDetail &&
+                          remote is! LibrarySourceWorkDetail) ...[
                         AppOverlayIconButton(
                           buttonKey: const ValueKey<String>(
                             'asmr_work_detail_download',
@@ -2752,7 +2791,8 @@ class _WorkDetailPageState extends ConsumerState<WorkDetailPage>
                         ),
                         const SizedBox(width: 6),
                       ],
-                      if (remote?.supportsEditInfo ?? false) ...[
+                      if (remote is! LibrarySourceWorkDetail &&
+                          (remote?.supportsEditInfo ?? false)) ...[
                         AppOverlayIconButton(
                           buttonKey: const ValueKey<String>('work_detail_edit'),
                           onPressed: () =>
@@ -2761,7 +2801,7 @@ class _WorkDetailPageState extends ConsumerState<WorkDetailPage>
                           icon: const Icon(Icons.edit_rounded, size: 20),
                         ),
                         const SizedBox(width: 6),
-                      ] else if (remote != null) ...[
+                      ] else if (remote != null && remote is! LibrarySourceWorkDetail) ...[
                         Semantics(
                           toggled: _showDlsiteMetadata,
                           child: AppOverlayIconButton(
@@ -3005,6 +3045,8 @@ class _WorkDetailBreadcrumbsHeaderDelegate
     required this.borderColor,
     required this.height,
     required this.onNavigate,
+    this.leftInset = 0,
+    this.rightInset = 0,
   });
 
   final List<String> segments;
@@ -3015,6 +3057,8 @@ class _WorkDetailBreadcrumbsHeaderDelegate
   final Color borderColor;
   final double height;
   final ValueChanged<int> onNavigate;
+  final double leftInset;
+  final double rightInset;
 
   @override
   double get minExtent => height;
@@ -3040,7 +3084,7 @@ class _WorkDetailBreadcrumbsHeaderDelegate
         ),
       ),
       child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 16),
+        padding: EdgeInsets.fromLTRB(16 + leftInset, 0, 16 + rightInset, 0),
         child: Align(
           alignment: Alignment.centerLeft,
           child: WorkDetailBreadcrumbs(
@@ -3063,7 +3107,9 @@ class _WorkDetailBreadcrumbsHeaderDelegate
       language != oldDelegate.language ||
       surfaceColor != oldDelegate.surfaceColor ||
       borderColor != oldDelegate.borderColor ||
-      height != oldDelegate.height;
+      height != oldDelegate.height ||
+      leftInset != oldDelegate.leftInset ||
+      rightInset != oldDelegate.rightInset;
 }
 
 @immutable

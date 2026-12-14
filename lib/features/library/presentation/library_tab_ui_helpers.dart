@@ -1,3 +1,13 @@
+import '../../../app/presentation/item_actions.dart';
+import 'package:flutter/foundation.dart';
+import '../../work_collection/presentation/collection_play_actions.dart';
+import 'work_detail_review_actions.dart';
+import 'audio_detail_sheet.dart';
+import 'work_detail_actions.dart';
+import 'library_download_actions.dart';
+import '../../work_collection/presentation/collection_actions.dart';
+import '../../../core/media/path_display.dart';
+import '../../work_collection/application/collection_playback.dart';
 import '../../../app/presentation/app_presentation_providers.dart';
 import 'library_removal_feedback.dart';
 import 'library_providers.dart';
@@ -13,11 +23,8 @@ import '../../../core/media/music_track.dart';
 import '../../../core/media/audio_detail.dart';
 import '../domain/library_node.dart';
 import '../../../core/media/path_matcher.dart';
-import '../../../core/widgets/app_buttons.dart';
 import '../../../core/widgets/app_feedback.dart';
 import '../../../core/widgets/app_transitions.dart';
-import '../../../core/widgets/playlist_icon.dart';
-import '../../../core/widgets/swipe_reveal_card.dart';
 import '../../../core/widgets/top_page_header.dart';
 import 'dlsite_metadata_batch_page.dart';
 
@@ -52,6 +59,7 @@ class LibraryBatchSelection {
     required this.firstTrack,
     required this.target,
     required this.removalTarget,
+    this.playable = true,
   });
 
   factory LibraryBatchSelection.fromNode(LibraryNode node) {
@@ -59,6 +67,7 @@ class LibraryBatchSelection {
       FolderNode() => LibraryBatchSelection(
         path: node.path,
         firstTrack: node.firstTrack,
+        playable: node.firstTrack != null || node.totalTrackCount > 0,
         target: AudioDetailTarget.libraryRootFolder(node.path),
         removalTarget: LibraryRemovalTarget.folder,
       ),
@@ -76,6 +85,30 @@ class LibraryBatchSelection {
   final MusicTrack? firstTrack;
   final AudioDetailTarget target;
   final LibraryRemovalTarget removalTarget;
+  final bool playable;
+
+  CollectionWork collectionWork(WidgetRef ref) {
+    final library = ref.read(libraryFacadeProvider);
+    final prepared = library.resolvedPreparedWork(target);
+    return localCollectionWork(
+      target,
+      prepared?.title ?? PathDisplay.folderName(path),
+      prepared?.thumbnailPath ?? prepared?.coverPath,
+      library.resolvedAudioDetail(target),
+    );
+  }
+}
+
+Future<void> collectLibrarySelections(
+  BuildContext context,
+  WidgetRef ref,
+  List<LibraryBatchSelection> selections,
+  VoidCallback onSaved,
+) async {
+  final works = [
+    for (final selection in selections) selection.collectionWork(ref),
+  ];
+  if (await chooseWorkGroups(context, ref, works) && context.mounted) onSaved();
 }
 
 Future<void> runLibraryCardAction({
@@ -236,18 +269,123 @@ class VisibleLibraryItem {
   final bool animateInitialReveal;
 }
 
+List<ItemCommand> libraryItemActions(
+  BuildContext context,
+  WidgetRef ref,
+  List<LibraryBatchSelection> items, {
+  required bool Function(LibraryBatchSelection) pinned,
+  VoidCallback? exit,
+  VoidCallback? select,
+  String? removeLabel,
+}) {
+  if (items.isEmpty) return const [];
+  final selecting = exit != null;
+  final done = exit ?? () {};
+  final first = items.first;
+  final language = ref.read(appLanguageProviderInstanceProvider);
+  final ready = selecting
+      ? ref.watch(coreRuntimeReadyProvider)
+      : ref.read(coreRuntimeReadyProvider);
+  final playable = ready && items.every((item) => item.playable);
+  final isPinned = pinned(first);
+  late final work = first.collectionWork(ref);
+  final collected =
+      items.length == 1 && isWorkCollected(ref, work, watch: selecting);
+  final folder =
+      first.target.targetType == AudioDetailTargetType.libraryRootFolder;
+  final windows = defaultTargetPlatform == TargetPlatform.windows;
+  return resolveItemActions(
+    language,
+    {
+      if (playable) ...{
+        if (items.length == 1)
+          ItemAction.play: () => runLibraryCardAction(
+            context: context,
+            ref: ref,
+            selection: first,
+            temporary: true,
+          ),
+        if (items.every((item) => item.firstTrack != null))
+          ItemAction.playlist: () async {
+            if (items.length > 1) {
+              return addLibraryBatchSelectionsToPlaylist(
+                context: context,
+                ref: ref,
+                selections: items,
+                exitSelectionMode: done,
+              );
+            }
+            await runLibraryCardAction(
+              context: context,
+              ref: ref,
+              selection: first,
+              temporary: false,
+            );
+            if (context.mounted) done();
+          },
+        ItemAction.queue: () => addWorksToQueue(context, ref, [
+          for (final item in items) item.collectionWork(ref),
+        ], onAdded: exit),
+      },
+      if (canCollectWorks(ref, watch: selecting))
+        (collected ? ItemAction.collected : ItemAction.collect): () =>
+            collectLibrarySelections(context, ref, items, done),
+      ItemAction.review: () => openLocalWorkReviewEditor(
+        context,
+        ref,
+        first.target,
+        fallbackTitle: work.title,
+      ),
+      if (folder && items.length == 1 && work.code.isNotEmpty)
+        ItemAction.download: () => downloadAudioTargetFromAsmr(
+          context: context,
+          ref: ref,
+          target: first.target,
+        ),
+      ItemAction.metadata: () => completeLibraryBatchSelectionsMetadata(
+        context: context,
+        ref: ref,
+        selections: items,
+        exitSelectionMode: done,
+      ),
+      if (items.every((item) => pinned(item) == isPinned))
+        (isPinned ? ItemAction.unpin : ItemAction.pin): () =>
+            toggleLibraryBatchSelectionsPinned(
+              context: context,
+              ref: ref,
+              selections: items,
+              exitSelectionMode: done,
+            ),
+      if (windows)
+        ItemAction.folder: () =>
+            openLocalContainingFolder(context, ref, first.path),
+      ItemAction.editInfo: () => showAudioDetailEditor(
+        context,
+        ref,
+        first.target,
+        openInRightPane: true,
+      ),
+      ItemAction.select: select,
+      ItemAction.remove: () => removeLibraryBatchSelections(
+        context: context,
+        ref: ref,
+        selections: items,
+        exitSelectionMode: done,
+      ),
+    },
+    count: items.length,
+    selecting: selecting,
+    removeLabel: removeLabel,
+  );
+}
+
 class LibraryBatchSelectionHeader extends StatelessWidget {
   const LibraryBatchSelectionHeader({
     super.key,
     required this.keyPrefix,
     required this.i18n,
     required this.selectedCount,
-    required this.onAddToPlaylist,
-    required this.onCompleteMetadata,
-    this.onEditInfo,
-    this.onTogglePin,
-    this.isPinned = false,
-    required this.onRemove,
+    required this.actions,
     this.allSelected = false,
     this.onSelectAll,
     required this.onExit,
@@ -256,15 +394,41 @@ class LibraryBatchSelectionHeader extends StatelessWidget {
   final String keyPrefix;
   final AppLanguageProvider i18n;
   final int selectedCount;
-  final VoidCallback? onAddToPlaylist;
-  final VoidCallback? onCompleteMetadata;
-  final VoidCallback? onEditInfo;
-  final VoidCallback? onTogglePin;
-  final bool isPinned;
-  final VoidCallback? onRemove;
+  final List<ItemCommand> actions;
   final bool allSelected;
   final VoidCallback? onSelectAll;
   final VoidCallback onExit;
+
+  @override
+  Widget build(BuildContext context) => LibrarySelectionHeader(
+    keyPrefix: keyPrefix,
+    i18n: i18n,
+    selectedCount: selectedCount,
+    onExit: onExit,
+    allSelected: allSelected,
+    onSelectAll: onSelectAll,
+    leading: ItemActionBar(actions: actions, prefix: '${keyPrefix}_'),
+  );
+}
+
+class LibrarySelectionHeader extends StatelessWidget {
+  const LibrarySelectionHeader({
+    super.key,
+    required this.keyPrefix,
+    required this.i18n,
+    required this.selectedCount,
+    required this.onExit,
+    required this.leading,
+    this.onSelectAll,
+    this.allSelected = false,
+  });
+  final String keyPrefix;
+  final AppLanguageProvider i18n;
+  final int selectedCount;
+  final VoidCallback onExit;
+  final Widget leading;
+  final bool allSelected;
+  final VoidCallback? onSelectAll;
 
   @override
   Widget build(BuildContext context) {
@@ -284,63 +448,7 @@ class LibraryBatchSelectionHeader extends StatelessWidget {
       topCapsuleData: i18n.tr('selected_count'),
       topCapsuleDataCount: selectedCount,
       titleWidget: const SizedBox.shrink(),
-      leading: HeaderActionPill(
-        shrinkSpacingToFit: true,
-        children: [
-          IconButton(
-            key: ValueKey<String>('${keyPrefix}_batch_add_button'),
-            onPressed: onAddToPlaylist,
-            icon: const PlaylistIcon.add(),
-            tooltip: i18n.tr('batch_add_to_playlist'),
-            iconSize: 20,
-            padding: EdgeInsets.zero,
-            constraints: HeaderActionPill.buttonConstraints,
-          ),
-          IconButton(
-            key: ValueKey<String>('${keyPrefix}_batch_metadata_action_button'),
-            onPressed: onCompleteMetadata,
-            icon: const Icon(Icons.cloud_download_rounded),
-            tooltip: i18n.tr('batch_metadata'),
-            iconSize: 20,
-            padding: EdgeInsets.zero,
-            constraints: HeaderActionPill.buttonConstraints,
-          ),
-          IconButton(
-            key: ValueKey<String>('${keyPrefix}_batch_edit_info_button'),
-            onPressed: onEditInfo,
-            icon: const Icon(Icons.edit_rounded),
-            tooltip: i18n.tr('audio_detail_edit_info'),
-            iconSize: 20,
-            padding: EdgeInsets.zero,
-            constraints: HeaderActionPill.buttonConstraints,
-          ),
-          IconButton(
-            key: ValueKey<String>('${keyPrefix}_batch_pin_button'),
-            onPressed: onTogglePin,
-            icon: isPinned
-                ? const PushPinOffIcon()
-                : const Icon(Icons.push_pin_rounded),
-            tooltip: i18n.tr(isPinned ? 'unpin_from_top' : 'pin_to_top'),
-            iconSize: 20,
-            padding: EdgeInsets.zero,
-            constraints: HeaderActionPill.buttonConstraints,
-          ),
-          IconButton(
-            key: ValueKey<String>('${keyPrefix}_batch_remove_button'),
-            onPressed: onRemove,
-            icon: const Icon(Icons.delete_outline_rounded),
-            style: appIconButtonStyle(
-              IconButton.styleFrom(
-                foregroundColor: Theme.of(context).colorScheme.error,
-              ),
-            ),
-            tooltip: i18n.tr('remove'),
-            iconSize: 20,
-            padding: EdgeInsets.zero,
-            constraints: HeaderActionPill.buttonConstraints,
-          ),
-        ],
-      ),
+      leading: leading,
       trailing: selectAll == null
           ? closeButton
           : Row(

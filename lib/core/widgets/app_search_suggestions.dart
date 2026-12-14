@@ -57,12 +57,13 @@ class AppSearchSuggestionSection extends StatelessWidget {
     final theme = Theme.of(context);
     final cs = theme.colorScheme;
     final accent = accentColor ?? cs.primary;
+    final mediaPadding = MediaQuery.paddingOf(context);
     return SliverPadding(
       // Fixed-extent chip rows already include _rowGap beneath the last row.
       padding: EdgeInsets.fromLTRB(
-        16,
+        16 + mediaPadding.left,
         0,
-        16,
+        16 + mediaPadding.right,
         items.isEmpty ? 24 : 24 - _AppElementChipSliverState._rowGap,
       ),
       sliver: AppElementChipSliver(
@@ -1118,14 +1119,21 @@ class _AppSearchElementTabsState extends State<AppSearchElementTabs> {
   Widget build(BuildContext context) {
     final elements = parseSearchElements(widget.draft);
     final translate = widget.translate;
+    final mediaPadding = MediaQuery.paddingOf(context);
     const chipPadding = EdgeInsets.all(8);
     return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+      padding: EdgeInsets.fromLTRB(
+        16 + mediaPadding.left,
+        4,
+        16 + mediaPadding.right,
+        4,
+      ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Wrap(
             spacing: 6,
+            runSpacing: 6,
             children: [
               for (final (all, key, count) in [
                 (true, 'search_elements_all', elements?.all.length ?? 0),
@@ -1185,18 +1193,22 @@ class _AppSearchElementTabsState extends State<AppSearchElementTabs> {
               ),
             ],
           ),
-          if (elements == null)
+          if (elements == null) ...[
+            const SizedBox(height: 8),
             Text(
               translate('search_elements_invalid'),
               style: TextStyle(color: Theme.of(context).colorScheme.error),
             ),
-          if (_showFilters)
+          ],
+          if (_showFilters) ...[
+            const SizedBox(height: 8),
             AppSearchFiltersPanel(
               filters: widget.filters,
               onChanged: widget.onFiltersChanged,
               translate: translate,
               titleStyle: _searchSectionTitleStyle(Theme.of(context)),
             ),
+          ],
         ],
       ),
     );

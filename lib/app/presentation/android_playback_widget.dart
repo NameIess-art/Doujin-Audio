@@ -18,12 +18,19 @@ final androidPlaybackWidgetColors = FutureProvider.autoDispose<void>((
 ) async {
   final target = ref.watch(_widgetTarget).value;
   if (target == null) return;
-  final path = ref.watch(
-    playbackSessionProvider(
-      target.sessionId,
-    ).select((s) => s?.currentTrackPath),
+  final sessionInfo = ref.watch(
+    playbackSessionProvider(target.sessionId).select(
+      (s) => s == null
+          ? null
+          : (
+              path: s.currentTrackPath,
+              queueColorValue: s.playbackQueue?.colorValue,
+            ),
+    ),
   );
+  final path = sessionInfo?.path;
   if (path == null) return;
+  final queueColorValue = sessionInfo?.queueColorValue;
   final playback = ref.read(playbackFacadeProvider);
   if (path != target.path &&
       playback.resolveRetargetedPath(path) != target.path &&
@@ -48,6 +55,7 @@ final androidPlaybackWidgetColors = FutureProvider.autoDispose<void>((
       .platformDispatcher
       .accessibilityFeatures
       .highContrast;
+  final themeProvider = ref.read(themeProviderInstanceProvider);
   Map<String, int>? colors;
   try {
     final cover = await library.playbackCoverPathFutureForTrack(
@@ -71,18 +79,32 @@ final androidPlaybackWidgetColors = FutureProvider.autoDispose<void>((
           ),
       ]);
       if (!ref.mounted) return;
-      colors = ref
-          .read(themeProviderInstanceProvider)
-          .playbackWidgetColors(
-            highContrast: highContrast,
-            lightCover: schemes.first,
-            darkCover: schemes.last,
-          );
+      colors = themeProvider.playbackWidgetColors(
+        highContrast: highContrast,
+        lightCover: schemes.first,
+        darkCover: schemes.last,
+      );
     }
   } on Exception {
-    // Missing or unreadable artwork restores the app palette.
+    // Missing or unreadable artwork falls back to queue or app palette.
   }
   if (!ref.mounted) return;
+  if (colors == null && queueColorValue != null) {
+    final queueColor = Color(queueColorValue);
+    final lightScheme = createPlaybackQueueSessionDetailTheme(
+      themeProvider.themeFor(Brightness.light, highContrast: highContrast),
+      queueColor,
+    ).colorScheme;
+    final darkScheme = createPlaybackQueueSessionDetailTheme(
+      themeProvider.themeFor(Brightness.dark, highContrast: highContrast),
+      queueColor,
+    ).colorScheme;
+    colors = themeProvider.playbackWidgetColors(
+      highContrast: highContrast,
+      lightCover: lightScheme,
+      darkCover: darkScheme,
+    );
+  }
   await ref
       .read(appLifecyclePlatformServiceProvider)
       .syncWidgetCover(target.sessionId, target.path, colors);

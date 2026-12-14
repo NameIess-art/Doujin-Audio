@@ -16,7 +16,7 @@ import '../application/app_update_service.dart';
 
 class AppUpdateFlow {
   AppUpdateFlow({
-    required PermissionActionController permissionController,
+    PermissionActionController? permissionController,
     required AppLanguageProvider languageProvider,
     required AppUpdateService updateService,
     Future<AppUpdateInfo> Function()? checkLatest,
@@ -25,7 +25,7 @@ class AppUpdateFlow {
        _updateService = updateService,
        _checkLatest = checkLatest ?? updateService.checkLatest;
 
-  final PermissionActionController _permissionController;
+  final PermissionActionController? _permissionController;
   final AppLanguageProvider _languageProvider;
   final AppUpdateService _updateService;
   final Future<AppUpdateInfo> Function() _checkLatest;
@@ -179,8 +179,10 @@ class AppUpdateFlow {
     Future<void> Function() onGranted, {
     VoidCallback? onCancelled,
   }) {
+    final controller = _permissionController;
+    if (controller == null) return Future<bool>.value(false);
     final i18n = _languageProvider;
-    return _permissionController.ensureGrantedAndRun(
+    return controller.ensureGrantedAndRun(
       context: context,
       title: i18n.tr('install_permission_title'),
       message: i18n.tr('install_permission_message'),

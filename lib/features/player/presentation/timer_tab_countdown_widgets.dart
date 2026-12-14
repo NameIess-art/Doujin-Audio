@@ -364,7 +364,7 @@ class _DurationPicker extends ConsumerWidget {
         }
 
         return Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          mainAxisAlignment: MainAxisAlignment.center,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             picker(

@@ -1,5 +1,6 @@
 import '../../../settings/presentation/settings_providers.dart';
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
@@ -12,6 +13,7 @@ import '../../../../app/localization/app_language_provider.dart';
 import '../../../../app/presentation/app_presentation_providers.dart';
 import '../../../../app/state/app_runtime_providers.dart';
 import '../../../../app/theme/app_design_tokens.dart';
+import '../../../../app/theme/app_styles.dart';
 import '../../../../core/ui/ui_interaction_coordinator.dart';
 import '../../../../core/ui/undoable_removal_service.dart';
 import '../../../../core/widgets/app_edit_panel.dart';
@@ -156,19 +158,20 @@ class FeatureSwitchTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
-    return SizedBox(
-      height: 66,
+    final tokens = AppDesignTokens.of(context);
+    return ConstrainedBox(
+      constraints: const BoxConstraints(minHeight: 66),
       child: Material(
         color: cs.surfaceContainerHighest.withValues(alpha: 0.18),
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(16),
-          side: BorderSide(color: cs.outlineVariant.withValues(alpha: 0.35)),
+          borderRadius: BorderRadius.circular(tokens.radiusSection),
+          side: BorderSide(color: appOverlayBorderColor(cs, tokens)),
         ),
         clipBehavior: Clip.antiAlias,
         child: AppEntryInkWell(
           onTap: () => onChanged(!value),
           child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 14),
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
             child: Row(
               children: [
                 Icon(
@@ -476,7 +479,9 @@ class _VolumeBalancePageState extends ConsumerState<VolumeBalancePage> {
     return LayoutBuilder(
       builder: (context, constraints) => SingleChildScrollView(
         child: SizedBox(
-          height: constraints.maxHeight.clamp(200.0, double.infinity),
+          height: constraints.maxHeight.isFinite
+              ? math.max(280.0, constraints.maxHeight)
+              : 280.0,
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [

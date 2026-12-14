@@ -89,16 +89,16 @@ const List<AsmrCategoryType> kAsmrSelectableCategories = <AsmrCategoryType>[
   AsmrCategoryType.rating,
   AsmrCategoryType.reviews,
   AsmrCategoryType.release,
-  AsmrCategoryType.favorites,
   AsmrCategoryType.history,
+  AsmrCategoryType.favorites,
 ];
 
 const List<AsmrCategoryType> kDefaultVisibleAsmrCategories = <AsmrCategoryType>[
   AsmrCategoryType.collected,
   AsmrCategoryType.recommendation,
   AsmrCategoryType.rating,
-  AsmrCategoryType.favorites,
   AsmrCategoryType.history,
+  AsmrCategoryType.favorites,
 ];
 
 enum AsmrContentLanguage {

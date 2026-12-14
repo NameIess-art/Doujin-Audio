@@ -95,6 +95,7 @@ class SettingsRepository {
   StartupPage startupPage = StartupPage.library;
   CoverImageResolution coverImageResolution = CoverImageResolution.balanced;
   bool preferEmbeddedCover = false;
+  bool audioWaveformEnabled = true;
   String? asmrDownloadDestinationRoot;
   AsmrDownloadConflictPolicy asmrDownloadConflictPolicy =
       AsmrDownloadConflictPolicy.overwrite;
@@ -215,6 +216,7 @@ class SettingsRepository {
         (value) => value.name == playback['coverImageResolution'],
         orElse: () => CoverImageResolution.balanced,
       );
+      audioWaveformEnabled = playback['audioWaveformEnabled'] as bool? ?? true;
       // Older builds stored this preference under the audio-only key.
       preferEmbeddedCover =
           playback['preferEmbeddedCover'] as bool? ??
@@ -346,6 +348,7 @@ class SettingsRepository {
         'listeningChartStyle': listeningChartStyle.name,
         'coverImageResolution': coverImageResolution.name,
         'preferEmbeddedCover': preferEmbeddedCover,
+        'audioWaveformEnabled': audioWaveformEnabled,
         'asmrDownloadDestinationRoot': asmrDownloadDestinationRoot,
         'asmrDownloadConflictPolicy': asmrDownloadConflictPolicy.name,
         'asmrDownloadRetryCount': asmrDownloadRetryCount,
@@ -886,6 +889,11 @@ class SettingsRepository {
     update: () => listeningChartStyle = style,
   );
 
+  Future<void> setAudioWaveformEnabled(bool enabled) => _setValue(
+    unchanged: () => audioWaveformEnabled == enabled,
+    update: () => audioWaveformEnabled = enabled,
+  );
+
   Future<void> setPreferEmbeddedCover(
     bool enabled, {
     Future<void> Function()? afterSave,
@@ -1091,6 +1099,7 @@ class SettingsRepository {
     startupPage = snapshot.startupPage;
     coverImageResolution = snapshot.coverImageResolution;
     preferEmbeddedCover = snapshot.preferEmbeddedCover;
+    audioWaveformEnabled = snapshot.audioWaveformEnabled;
     asmrDownloadDestinationRoot = snapshot.asmrDownloadDestinationRoot;
     asmrDownloadConflictPolicy = snapshot.asmrDownloadConflictPolicy;
     asmrDownloadRetryCount = snapshot.asmrDownloadRetryCount;
@@ -1193,6 +1202,7 @@ class SettingsRepository {
       startupPage: startupPage,
       coverImageResolution: coverImageResolution,
       preferEmbeddedCover: preferEmbeddedCover,
+      audioWaveformEnabled: audioWaveformEnabled,
       asmrDownloadDestinationRoot: asmrDownloadDestinationRoot,
       asmrDownloadConflictPolicy: asmrDownloadConflictPolicy,
       asmrDownloadRetryCount: asmrDownloadRetryCount,

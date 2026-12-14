@@ -419,6 +419,8 @@ extension _TimerTabBody on _TimerTabState {
     final timerTopInset = widget.showHeader
         ? AppPageHeaderMetrics.contentTopInset(context)
         : 0.0;
+    final tokens = AppDesignTokens.of(context);
+    final safePadding = MediaQuery.paddingOf(context);
 
     final content = showCompactOnly
         ? compactContent
@@ -429,15 +431,21 @@ extension _TimerTabBody on _TimerTabState {
                 AppPageContentTransition(
                   child: ListView(
                     padding: EdgeInsets.fromLTRB(
-                      16,
+                      16 + safePadding.left,
                       widget.showHeader ? timerTopInset : 6,
-                      16,
-                      MediaQuery.paddingOf(context).bottom +
-                          MobileOverlayInset.of(context) +
-                          24,
+                      16 + safePadding.right,
+                      safePadding.bottom + MobileOverlayInset.of(context) + 24,
                     ),
                     physics: const ClampingScrollPhysics(),
                     children: [
+                      Center(
+                        child: ConstrainedBox(
+                          constraints: BoxConstraints(
+                            maxWidth: tokens.compactContentMaxWidth,
+                          ),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
                       Wrap(
                         spacing: 8,
                         runSpacing: 8,
@@ -499,17 +507,17 @@ extension _TimerTabBody on _TimerTabState {
                           ],
                         ),
                       ),
-                      AppDeferredFade(
-                        visible:
-                            timerConfigured || timerSlice.autoResumeEnabled,
-                        child: Column(
-                          children: [
-                            if (defaultTargetPlatform != TargetPlatform.windows)
+                      if (defaultTargetPlatform != TargetPlatform.windows)
+                        AppDeferredFade(
+                          visible:
+                              timerConfigured || timerSlice.autoResumeEnabled,
+                          child: Column(
+                            children: [
                               buildReliabilityCard(),
-                            const SizedBox(height: 16),
-                          ],
+                              const SizedBox(height: 16),
+                            ],
+                          ),
                         ),
-                      ),
                       AppDeferredFade(
                         visible: !timerActive && !timerWaitingTrigger,
                         child: Column(
@@ -545,123 +553,115 @@ extension _TimerTabBody on _TimerTabState {
                         child: _TimerPanelCard(
                           child: Theme(
                             data: AppEntryInkWell.entryTheme(context),
-                            child: Padding(
-                              padding: const EdgeInsets.symmetric(vertical: 4),
+                            child: ListTileTheme.merge(
+                              shape: const RoundedRectangleBorder(),
                               child: Column(
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
-                                SwitchListTile(
-                                  title: Text(
-                                    i18n.tr('auto_resume_after_timer'),
-                                  ),
-                                  subtitle: Text(
-                                    i18n.tr('auto_resume_subtitle'),
-                                  ),
-                                  secondary: const Icon(Icons.restore_rounded),
-                                  value: timerSlice.autoResumeEnabled,
-                                  onChanged: (value) {
-                                    AppInteractionFeedback.trigger(
-                                      AppInteractionFeedbackType.selection,
-                                    );
-                                    unawaited(
-                                      _setAutoResumeWithCapabilityCheck(
-                                        timer,
-                                        enabled: value,
-                                        hour: timerSlice.autoResumeHour,
-                                        minute: timerSlice.autoResumeMinute,
-                                        promptForCapability:
-                                            value &&
-                                            !timerSlice.autoResumeEnabled,
-                                      ),
-                                    );
-                                  },
-                                  shape: RoundedRectangleBorder(
-                                    borderRadius: BorderRadius.circular(16),
-                                  ),
-                                ),
-                                AppDeferredFade(
-                                  visible: timerSlice.autoResumeEnabled,
-                                  child: Column(
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.stretch,
-                                    children: [
-                                      const SizedBox(height: 4),
-                                      ListTile(
-                                        leading: const Icon(
-                                          Icons.alarm_rounded,
+                                  SwitchListTile(
+                                    title: Text(
+                                      i18n.tr('auto_resume_after_timer'),
+                                    ),
+                                    subtitle: Text(
+                                      i18n.tr('auto_resume_subtitle'),
+                                    ),
+                                    secondary: const Icon(
+                                      Icons.restore_rounded,
+                                    ),
+                                    value: timerSlice.autoResumeEnabled,
+                                    onChanged: (value) {
+                                      AppInteractionFeedback.trigger(
+                                        AppInteractionFeedbackType.selection,
+                                      );
+                                      unawaited(
+                                        _setAutoResumeWithCapabilityCheck(
+                                          timer,
+                                          enabled: value,
+                                          hour: timerSlice.autoResumeHour,
+                                          minute: timerSlice.autoResumeMinute,
+                                          promptForCapability:
+                                              value &&
+                                              !timerSlice.autoResumeEnabled,
                                         ),
-                                        title: Text(
-                                          i18n.tr('resume_time', {
-                                            'time': _fmtClockTime(
-                                              timerSlice.autoResumeHour,
-                                              timerSlice.autoResumeMinute,
+                                      );
+                                    },
+                                  ),
+                                  AppDeferredFade(
+                                    visible: timerSlice.autoResumeEnabled,
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.stretch,
+                                      children: [
+                                        const Divider(height: 1),
+                                        ListTile(
+                                          leading: const Icon(
+                                            Icons.alarm_rounded,
+                                          ),
+                                          title: Text(
+                                            i18n.tr('resume_time', {
+                                              'time': _fmtClockTime(
+                                                timerSlice.autoResumeHour,
+                                                timerSlice.autoResumeMinute,
+                                              ),
+                                            }),
+                                            style: const TextStyle(
+                                              fontWeight: FontWeight.w600,
                                             ),
-                                          }),
-                                          style: const TextStyle(
-                                            fontWeight: FontWeight.w600,
                                           ),
+                                          subtitle: Text(
+                                            i18n.tr('tap_choose_resume_time'),
+                                          ),
+                                          trailing: const Icon(
+                                            Icons.chevron_right_rounded,
+                                          ),
+                                          onTap: () async {
+                                            final picked =
+                                                await showAutoResumeTimePicker();
+                                            if (picked != null) {
+                                              timer.setAutoResume(
+                                                timerSlice.autoResumeEnabled,
+                                                picked.hour,
+                                                picked.minute,
+                                              );
+                                            }
+                                          },
                                         ),
-                                        subtitle: Text(
-                                          i18n.tr('tap_choose_resume_time'),
-                                        ),
-                                        trailing: const Icon(
-                                          Icons.chevron_right_rounded,
-                                        ),
-                                        onTap: () async {
-                                          final picked =
-                                              await showAutoResumeTimePicker();
-                                          if (picked != null) {
-                                            timer.setAutoResume(
-                                              timerSlice.autoResumeEnabled,
-                                              picked.hour,
-                                              picked.minute,
+                                      ],
+                                    ),
+                                  ),
+                                  AppDeferredFade(
+                                    visible: !timerExpired,
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.stretch,
+                                      children: [
+                                        const Divider(height: 1),
+                                        SwitchListTile(
+                                          title: Text(
+                                            i18n.tr('stop_after_current_track'),
+                                          ),
+                                          subtitle: Text(
+                                            i18n.tr(
+                                              'stop_after_current_track_subtitle',
+                                            ),
+                                          ),
+                                          secondary: const Icon(
+                                            Icons.music_note_rounded,
+                                          ),
+                                          value:
+                                              timerSlice.stopAfterCurrentTrack,
+                                          onChanged: (value) {
+                                            AppInteractionFeedback.trigger(
+                                              AppInteractionFeedbackType
+                                                  .selection,
                                             );
-                                          }
-                                        },
-                                        shape: const RoundedRectangleBorder(
-                                          borderRadius: BorderRadius.vertical(
-                                            bottom: Radius.circular(16),
-                                          ),
+                                            timer.setStopAfterCurrentTrack(
+                                              value,
+                                            );
+                                          },
                                         ),
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                                AppDeferredFade(
-                                  visible: !timerExpired,
-                                  child: Column(
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.stretch,
-                                    children: [
-                                      const Divider(height: 1),
-                                      SwitchListTile(
-                                        title: Text(
-                                          i18n.tr('stop_after_current_track'),
-                                        ),
-                                        subtitle: Text(
-                                          i18n.tr(
-                                            'stop_after_current_track_subtitle',
-                                          ),
-                                        ),
-                                        secondary: const Icon(
-                                          Icons.music_note_rounded,
-                                        ),
-                                        value: timerSlice.stopAfterCurrentTrack,
-                                        onChanged: (value) {
-                                          AppInteractionFeedback.trigger(
-                                            AppInteractionFeedbackType
-                                                .selection,
-                                          );
-                                          timer.setStopAfterCurrentTrack(value);
-                                        },
-                                        shape: RoundedRectangleBorder(
-                                          borderRadius: BorderRadius.circular(
-                                            16,
-                                          ),
-                                        ),
-                                      ),
-                                    ],
-                                  ),
+                                      ],
+                                    ),
                                   ),
                                 ],
                               ),
@@ -678,6 +678,10 @@ extension _TimerTabBody on _TimerTabState {
                               icon: Icons.info_outline_rounded,
                               text: i18n.tr('set_timer_to_enable_auto_resume'),
                             ),
+                          ),
+                        ),
+                      ),
+                            ],
                           ),
                         ),
                       ),

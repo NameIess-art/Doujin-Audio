@@ -3,6 +3,7 @@ import 'package:doujin_audio/core/app_language.dart';
 import 'package:doujin_audio/core/widgets/app_buttons.dart';
 import 'package:doujin_audio/core/widgets/app_edit_panel.dart';
 import 'package:doujin_audio/core/widgets/app_entry_ink_well.dart';
+import 'package:doujin_audio/core/widgets/app_bottom_sheet.dart';
 import 'package:doujin_audio/core/widgets/app_dialog.dart';
 import 'package:doujin_audio/core/widgets/app_glass_surface.dart';
 import 'package:doujin_audio/core/widgets/app_transitions.dart';
@@ -1407,8 +1408,11 @@ void main() {
         final row = find.byKey(
           ValueKey('queue_switcher_track_${tracks[1].path}'),
         );
+        final switcherSurface = platform == TargetPlatform.windows
+            ? find.byKey(AppBottomSheet.dialogSurfaceKey)
+            : find.byType(BottomSheet);
         final switcherLoading = find.descendant(
-          of: find.byType(BottomSheet),
+          of: switcherSurface,
           matching: find.byType(CircularProgressIndicator),
         );
         await tester.pump();
@@ -9048,13 +9052,8 @@ void main() {
           Consumer(
             builder: (context, ref, _) => TextButton(
               onPressed: () {
-                pending = PlaylistBatchActions.createPlaybackQueue(
-                  ref: ref,
-                  visibleEntries: ref.read(playlistStructureUiProvider).entries,
-                  selectedSessionIds: selection,
-                  playback: fixture.playback,
-                  paths: ref.read(audioPathCoordinatorProvider),
-                  onQueueAdded: selection.clear,
+                pending = PlaylistBatchActions.appendToQueue(
+                  ref, selection.toList(), onAdded: selection.clear,
                 );
               },
               child: const Text('Create snapshot queue'),
@@ -9064,6 +9063,8 @@ void main() {
       );
       await tester.pumpAndSettle();
       await tester.tap(find.text('Create snapshot queue'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('queue_target_new')));
       await tester.pumpAndSettle();
       await pending;
       expect(selection, isEmpty);
@@ -9123,7 +9124,7 @@ void main() {
         });
         final create = tester
             .widget<IconButton>(
-              find.byKey(const ValueKey('batch_create_queue_button')),
+              find.byKey(const ValueKey('batch_append_queue_button')),
             )
             .onPressed!;
         create();
@@ -9135,14 +9136,10 @@ void main() {
             )
             .onPressed!();
         await tester.pump();
-        expect(
-          tester
-              .widget<IconButton>(
-                find.byKey(const ValueKey('batch_create_queue_button')),
-              )
-              .onPressed,
-          isNull,
-        );
+        expect(find.byKey(const ValueKey('batch_append_queue_button')), findsNothing);
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const ValueKey('queue_target_new')));
+        await tester.pumpAndSettle();
         sync.complete();
         await tester.pumpAndSettle();
         final queue = fixture.playback.sessions.values
@@ -9160,7 +9157,7 @@ void main() {
           expect(
             tester
                 .widget<IconButton>(
-                  find.byKey(const ValueKey('batch_create_queue_button')),
+                  find.byKey(const ValueKey('batch_append_queue_button')),
                 )
                 .onPressed,
             isNotNull,
@@ -11995,13 +11992,7 @@ void main() {
         final viewport = tester.getRect(find.byType(SessionVideoFullscreenPage));
         expect(
           tester.getCenter(exit),
-          viewport.topRight +
-              Offset(
-                -AppPageHeaderMetrics.padding.right -
-                    AppPageHeaderMetrics.buttonSize / 2,
-                AppPageHeaderMetrics.padding.top +
-                    AppPageHeaderMetrics.buttonSize / 2,
-              ),
+          viewport.topRight + const Offset(-12.0 - 24.0, 12.0 + 24.0),
         );
         expect(tester.getSize(exit), const Size.square(48));
         final exitIcon = find.descendant(
@@ -12736,17 +12727,19 @@ void main() {
       );
       expect(tester.getCenter(exit), landscapeExitCenter);
       // This fixture has no app-level inset retention. The controls must honor
-      // its supplied inset; the real shell's rotation retention is tested there.
+      // its supplied inset while enforcing the minimum 12px top margin.
       for (final systemBarTop in [0.0, 72.0, 0.0]) {
         tester.view.viewPadding = FakeViewPadding(top: systemBarTop);
         tester.view.padding = FakeViewPadding(top: systemBarTop);
         await tester.pump();
+        final expectedTop =
+            (systemBarTop / 3 +
+                    AppPageHeaderMetrics.padding.top +
+                    (AppPageHeaderMetrics.buttonSize - 48.0) / 2)
+                .clamp(12.0, double.infinity);
         expect(
           tester.getCenter(exit),
-          Offset(
-            landscapeExitCenter.dx,
-            landscapeExitCenter.dy - 24 + systemBarTop / 3,
-          ),
+          Offset(landscapeExitCenter.dx, expectedTop + 24.0),
         );
       }
       expect(tester.state(inlineViewport), same(originalState));
@@ -14001,6 +13994,10 @@ void main() {
           kind: PointerDeviceKind.mouse,
         );
         await tester.pumpAndSettle();
+        expect(
+          find.text(fixture.languageProvider.tr('append_playback_queue')),
+          findsOneWidget,
+        );
         expect(find.text(actionLabel), findsOneWidget);
         expect(
           find.text(fixture.languageProvider.tr('pin_to_top')),
@@ -14009,12 +14006,7 @@ void main() {
         await tester.tap(find.text(actionLabel));
         await tester.pumpAndSettle();
         expect(indicator(temporary.id), findsOneWidget);
-        expect(
-          tester.widget<IconButton>(
-            find.byKey(const ValueKey('batch_pin_button')),
-          ).onPressed,
-          isNull,
-        );
+        expect(find.byKey(const ValueKey('batch_pin_button')), findsNothing);
         await tester.tap(temporaryTitle);
         await tester.pumpAndSettle();
         expect(indicator(temporary.id), findsNothing);
@@ -14515,19 +14507,24 @@ void main() {
         IconTheme.of(removeIconContext).color,
         Theme.of(removeIconContext).colorScheme.error,
       );
-      final createQueueIconButton = find.byKey(
-        const ValueKey<String>('batch_create_queue_button'),
+      final addToQueueButton = find.byKey(
+        const ValueKey<String>('batch_append_queue_button'),
       );
       final pinIconButton = find.byKey(
         const ValueKey<String>('batch_pin_button'),
       );
-      expect(createQueueIconButton, findsOneWidget);
+      expect(addToQueueButton, findsOneWidget);
       expect(
-        tester.widget<IconButton>(createQueueIconButton).tooltip,
-        fixture.languageProvider.tr('add_playback_queue'),
+        tester.widget<IconButton>(addToQueueButton).icon,
+        isA<Icon>().having((icon) => icon.icon, 'icon', Icons.playlist_add_rounded),
+      );
+      expect(find.byIcon(Icons.add_to_queue_rounded), findsNothing);
+      expect(
+        tester.widget<IconButton>(addToQueueButton).tooltip,
+        fixture.languageProvider.tr('append_playback_queue'),
       );
       expect(
-        tester.widget<IconButton>(createQueueIconButton).onPressed,
+        tester.widget<IconButton>(addToQueueButton).onPressed,
         isNotNull,
       );
       expect(pinIconButton, findsOneWidget);
@@ -14536,40 +14533,13 @@ void main() {
         fixture.languageProvider.tr('pin_to_top'),
       );
       expect(tester.widget<IconButton>(pinIconButton).onPressed, isNotNull);
-      expect(
-        tester.widget<IconButton>(playIconButton).tooltip,
-        fixture.languageProvider.tr('play'),
-      );
-      expect(
-        find.descendant(
-          of: playIconButton,
-          matching: find.byIcon(Icons.play_arrow_rounded),
-        ),
-        findsOneWidget,
-      );
-      for (final actionButton in [
-        playIconButton,
-        pauseIconButton,
-        pinIconButton,
-        removeIconButton,
-      ]) {
-        expect(tester.widget<IconButton>(actionButton).iconSize, 20);
-        expect(
-          tester.widget<IconButton>(actionButton).constraints,
-          HeaderActionPill.buttonConstraints,
-        );
-      }
-      expect(
-        tester.widget<IconButton>(pauseIconButton).tooltip,
-        fixture.languageProvider.tr('pause'),
-      );
-      expect(
-        find.descendant(
-          of: pauseIconButton,
-          matching: find.byIcon(Icons.pause_rounded),
-        ),
-        findsOneWidget,
-      );
+      expect(playIconButton, findsNothing);
+      expect(pauseIconButton, findsNothing);
+      await tester.tap(queueTitle);
+      await pumpFiniteTransitions(tester);
+      expect(playIconButton, findsOneWidget);
+      expect(pauseIconButton, findsNothing);
+      expect(tester.widget<IconButton>(playIconButton).tooltip, fixture.languageProvider.tr('play'));
 
       nativeCalls.clear();
       await tester.tap(playIconButton);
@@ -14589,6 +14559,13 @@ void main() {
       );
       expect(batchHeader, findsOneWidget);
 
+      await tester.tap(queueTitle);
+      await tester.pump();
+      await tester.tapAt(tester.getTopLeft(trackContentFinder) + const Offset(20, 20));
+      await pumpFiniteTransitions(tester);
+      expect(playIconButton, findsNothing);
+      expect(pauseIconButton, findsOneWidget);
+      expect(tester.widget<IconButton>(pauseIconButton).tooltip, fixture.languageProvider.tr('pause'));
       nativeCalls.clear();
       await tester.tap(pauseIconButton);
       await tester.pump();
@@ -14607,7 +14584,6 @@ void main() {
       );
       expect(batchHeader, findsOneWidget);
 
-      await tester.tap(trackTitle);
       await pumpFiniteTransitions(tester);
       expect(trackIndicator, findsNothing);
       expect(queueIndicator, findsOneWidget);
@@ -14621,12 +14597,15 @@ void main() {
       await tester.longPress(queueTitle);
       await pumpFiniteTransitions(tester);
       expect(queueIndicator, findsOneWidget);
-      await tester.tap(trackTitle);
+      await tester.tapAt(tester.getTopLeft(trackContentFinder) + const Offset(20, 20));
       await pumpFiniteTransitions(tester);
       expect(trackIndicator, findsOneWidget);
       final sourceQueueIsFirst =
-          tester.getTopLeft(queueTitle).dy < tester.getTopLeft(trackTitle).dy;
-      await tester.tap(createQueueIconButton);
+          tester.getTopLeft(queueTitle).dy < tester.getTopLeft(trackContentFinder).dy;
+      await tester.tap(addToQueueButton);
+      await pumpFiniteTransitions(tester);
+      expect(find.byKey(ValueKey('queue_target_${queueSession.id}')), findsNothing);
+      await tester.tap(find.byKey(const ValueKey('queue_target_new')));
       await pumpFiniteTransitions(tester);
       final createdQueue = fixture.runtimeGraph.playback.activeSessions
           .where(
@@ -14665,6 +14644,7 @@ void main() {
         queueWorkTrack,
         secondQueueWorkTrack,
       ]);
+      await pumpFiniteTransitions(tester);
       expect(batchHeader, findsNothing);
       fixture.playbackService.removeSessions(<String>[queueSession.id]);
       fixture.playbackService.syncSlice(
@@ -14787,20 +14767,16 @@ void main() {
         find.byKey(ValueKey('playlist_selection_indicator_${temporary.id}')),
         findsOneWidget,
       );
-      for (final action in ['play', 'pause', 'remove']) {
+      expect(find.byKey(const ValueKey('batch_pause_button')), findsNothing);
+      for (final action in ['play', 'remove']) {
         final button = find.byKey(ValueKey('batch_${action}_button'));
         expect(tester.widget<IconButton>(button).onPressed, isNotNull);
       }
-      expect(
-        tester.widget<IconButton>(
-          find.byKey(const ValueKey('batch_pin_button')),
-        ).onPressed,
-        isNull,
-      );
+      expect(find.byKey(const ValueKey('batch_pin_button')), findsNothing);
     },
   );
 
-  testWidgets('playlist multiselect batch pin skips temporary sessions', (
+  testWidgets('playlist hides pin and unpin until temporary sessions are deselected', (
     WidgetTester tester,
   ) async {
     setTestViewport(tester, const Size(500, 1000));
@@ -14884,6 +14860,9 @@ void main() {
     final batchPinButton = find.byKey(
       const ValueKey<String>('batch_pin_button'),
     );
+    expect(batchPinButton, findsNothing);
+    await tester.tap(temporaryTitle);
+    await tester.pumpAndSettle();
     expect(batchPinButton, findsOneWidget);
     expect(
       tester.widget<IconButton>(batchPinButton).tooltip,
@@ -14911,6 +14890,9 @@ void main() {
     final batchUnpinButton = find.byKey(
       const ValueKey<String>('batch_pin_button'),
     );
+    expect(batchUnpinButton, findsNothing);
+    await tester.tap(temporaryTitle);
+    await tester.pumpAndSettle();
     expect(batchUnpinButton, findsOneWidget);
     expect(
       tester.widget<IconButton>(batchUnpinButton).tooltip,
@@ -16245,7 +16227,13 @@ void main() {
       expect(decoration.color, isNull);
       expect(
         decoration.border,
-        Border.all(color: colors.outlineVariant.withValues(alpha: 0.55)),
+        Border.all(
+          color: appOverlayBorderColor(
+            colors,
+            AppDesignTokens.of(tester.element(surface)),
+            elevated: true,
+          ),
+        ),
       );
       expect(headerRect.top, closeTo(surfaceRect.top, 1));
       expect(tester.getRect(find.byType(SessionProgressBar)), progressRect);
@@ -16290,7 +16278,9 @@ void main() {
           of: find.byKey(const ValueKey('segments_landscape')),
           matching: find.byType(DragOnlyScrollbar),
         ),
-        findsNothing,
+        defaultTargetPlatform == TargetPlatform.windows
+            ? findsOneWidget
+            : findsNothing,
       );
       final panelPage = find.descendant(
         of: find.byKey(const ValueKey('segments_landscape')),

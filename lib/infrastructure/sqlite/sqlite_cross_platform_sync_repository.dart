@@ -134,6 +134,7 @@ class SqliteCrossPlatformSyncRepository implements CrossPlatformSyncRepository {
       ],
       deletedTimeSegments: raw.deletedTimeSegments,
       interestSettings: raw.interestSettings,
+      collections: raw.collections,
       workStates: [for (final row in raw.workStates) _workEntryFromRow(row)],
     ),
   );
@@ -151,6 +152,7 @@ class SqliteCrossPlatformSyncRepository implements CrossPlatformSyncRepository {
     required Map<String, int> incomingDeletedTimeSegments,
     required Map<String, String?> mergedInterestSettings,
     Map<String, String?>? expectedInterestSettings,
+    List<SyncCollectionEntry> incomingCollections = const [],
     List<SyncWorkStateEntry> incomingWorkStates = const <SyncWorkStateEntry>[],
   }) async {
     final request = (
@@ -181,6 +183,7 @@ class SqliteCrossPlatformSyncRepository implements CrossPlatformSyncRepository {
       incomingDeletedTimeSegments: incomingDeletedTimeSegments,
       mergedInterestSettings: mergedInterestSettings,
       expectedInterestSettings: expectedInterestSettings,
+      incomingCollections: incomingCollections,
       incomingWorkStates: rows.works,
     );
     if (res == null) return null;
@@ -190,6 +193,7 @@ class SqliteCrossPlatformSyncRepository implements CrossPlatformSyncRepository {
       listeningDaysUpdated: res.listeningDaysUpdated,
       timeSegmentsMerged: res.timeSegmentsMerged,
       updatedDetailTargets: res.updatedDetailTargets,
+      collectionsMerged: res.collectionsMerged,
       workStatesMerged: res.workStatesMerged,
       historyChanged: res.historyChanged,
     );

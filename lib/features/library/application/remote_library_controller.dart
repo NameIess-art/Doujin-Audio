@@ -26,9 +26,18 @@ import '../../player/application/playback_session_launcher.dart';
 import '../../player/domain/playback_mode.dart';
 import '../domain/remote_media_source.dart';
 import 'lan_discovery_service.dart';
+import 'lan_media_server_service.dart';
+import 'lan_pairing.dart';
 import 'library_facade.dart' show AudioDetailRenameException;
 import 'webdav_media_source_adapter.dart';
 
+part 'remote_library_pairing.dart';
+
+typedef _LanInfo = ({
+  String? serverId, String name, bool allowSync, bool allowEdit, bool allowMetadataEdit, bool pairing, bool openPairing, bool authRequired,
+});
+
+const String _lanSyncEnabledKey = 'remote_lan_sync_enabled_v1';
 const String _remoteSourcesPrefKey = 'remote_media_sources_v1';
 String _remoteSourceSecretKey(String id) => 'remote_media_source_secret_v1_$id';
 
@@ -49,6 +58,8 @@ class RemoteLibraryController extends ChangeNotifier {
     Future<Directory> Function()? supportDirectoryProvider,
     DateTime Function()? clock,
     String Function()? localLanServerId,
+    LanMediaServerService? lanServer,
+    Future<List<LanDiscoveredServer>> Function() discoverPeers = LanDiscoveryClient.discover,
   }) : _syncService = syncService,
        _playbackLauncher = playbackLauncher,
        _readSecret = readSecret ?? _defaultSecretRead,
@@ -59,7 +70,16 @@ class RemoteLibraryController extends ChangeNotifier {
        _supportDirectoryProvider =
            supportDirectoryProvider ?? getApplicationSupportDirectory,
        _clock = clock ?? DateTime.now,
-       _localLanServerId = localLanServerId;
+       _lanServer = lanServer,
+       _discoverPeers = discoverPeers,
+       _localLanServerId = lanServer == null ? localLanServerId : (() => lanServer.serverId) {
+    if (lanServer != null) {
+      lanServer.pairing
+        ..accept = _acceptPeer
+        ..savedSecret = _savedPairSecret;
+      lanServer.addListener(_sharingChanged);
+    }
+  }
 
   static const FlutterSecureStorage _secureStorage = FlutterSecureStorage();
   static Future<String?> _defaultSecretRead(String key) =>
@@ -89,6 +109,12 @@ class RemoteLibraryController extends ChangeNotifier {
   final Future<Directory> Function() _supportDirectoryProvider;
   final DateTime Function() _clock;
   final String Function()? _localLanServerId;
+  final LanMediaServerService? _lanServer;
+  final Future<List<LanDiscoveredServer>> Function() _discoverPeers;
+  Timer? _peerTimer;
+  Timer? _collectionSyncTimer;
+  Future<void>? _peerCheck;
+  final _syncExchanges = <String, Future<CrossPlatformSyncSummary>>{};
   static const WebDavMediaSourceAdapter _webDavAdapter =
       WebDavMediaSourceAdapter();
 
@@ -126,6 +152,11 @@ class RemoteLibraryController extends ChangeNotifier {
   void dispose() {
     if (_disposed) return;
     _disposed = true;
+    _peerTimer?.cancel();
+    _collectionSyncTimer?.cancel();
+    _lanServer?.removeListener(_sharingChanged);
+    _lanServer?.pairing.accept = null;
+    _lanServer?.pairing.savedSecret = null;
     for (final client in _webDavCatalogClients.values) {
       client.close(force: true);
     }
@@ -206,6 +237,9 @@ class RemoteLibraryController extends ChangeNotifier {
 
   Future<void> _loadCredentialsInternal() async {
     if (_credentialsLoaded) return;
+    if (_lanServer == null) {
+      _lanSyncEnabled = await AppPreferences.getBool(_lanSyncEnabledKey) ?? false;
+    }
     final raw = await AppPreferences.getString(_remoteSourcesPrefKey);
     if (raw != null && raw.isNotEmpty) {
       try {
@@ -254,6 +288,7 @@ class RemoteLibraryController extends ChangeNotifier {
   Future<void> _initializeInternal() async {
     if (_initialized) return;
     await ensureCredentialsLoaded();
+    await _lanServer?.initialize();
     for (final source in _sources) {
       await _loadCachedWorksFromDisk(source.id);
     }
@@ -262,6 +297,7 @@ class RemoteLibraryController extends ChangeNotifier {
     notifyListeners();
     if (_sources.isNotEmpty) {
       unawaited(probeAllSourcesConnection());
+      _schedulePeers(immediate: true);
     }
   }
 
@@ -289,6 +325,9 @@ class RemoteLibraryController extends ChangeNotifier {
         _reachabilityBySourceId[sourceId] = ok;
         if (ok) _successfulProbes[sourceId] = _clock();
         if (previous != ok) notifyListeners();
+        if (ok && previous == false && _pairKey(source) != null) {
+          unawaited(_restoreConnectedPeer(sourceId));
+        }
       }
       return ok;
     } finally {
@@ -296,6 +335,36 @@ class RemoteLibraryController extends ChangeNotifier {
         unawaited(_inFlightProbes.remove(sourceId));
       }
     }
+  }
+
+  bool isPaired(RemoteMediaSource source) => _pairKey(source) != null;
+
+  Iterable<RemoteLibraryWork> get connectedLanWorks sync* {
+    for (final source in sources) {
+      if (source.isLan && canEnterSource(source.id)) {
+        yield* worksFor(source.id);
+      }
+    }
+  }
+
+  Future<void> checkPairedDevices({bool sync = false}) =>
+      _peerCheck ??= _checkPeers(sync).whenComplete(() { _peerCheck = null; });
+
+  Future<void> checkLanCatalogs({bool refresh = false}) async {
+    await initialize();
+    if (_disposed) return;
+    await Future.wait(sources.where((s) => s.isLan).map((source) async {
+      final id = source.id;
+      final connected = canEnterSource(id);
+      if (!await probeSourceConnection(id) || _disposed) return;
+      if (refresh || !connected || !hasLoadedCatalog(id)) {
+        try {
+          await refreshSource(id);
+        } on Object {
+          // refreshSource records the failure and marks the source offline.
+        }
+      }
+    }));
   }
 
   Future<void> probeAllSourcesConnection({
@@ -336,9 +405,19 @@ class RemoteLibraryController extends ChangeNotifier {
   ) async {
     try {
       if (source.isLan) {
+        final key = _pairKey(source);
+        if (key != null) {
+          final info = await _probeLanServerInfo(Uri.parse(source.baseUrl),
+              key: key, expectedId: source.lanServerId).timeout(timeout);
+          if (info == null || (info.authRequired && _lanToken(source) == null)) {
+            return false;
+          }
+          await _updatePeerPermissions(source, info);
+          return true;
+        }
         final status = await _probeLanAccess(
           Uri.parse(source.baseUrl),
-          _secretsBySourceId[source.id],
+          _lanToken(source),
           timeout,
         );
         return status >= 200 && status < 300;
@@ -361,6 +440,7 @@ class RemoteLibraryController extends ChangeNotifier {
     final uri = _resolveLanPath(baseUri, '/api/v1/works');
     Future<int> probe(String method) async {
       final request = await client.openUrl(method, uri);
+      request.followRedirects = false;
       if (secret != null && secret.trim().isNotEmpty) {
         request.headers.set(
           HttpHeaders.authorizationHeader,
@@ -407,7 +487,7 @@ class RemoteLibraryController extends ChangeNotifier {
         ? secret
         : (existingSourceId == null
               ? null
-              : _secretsBySourceId[existingSourceId]);
+              : _credentialFor(existingSourceId));
     final baseUri = _normalizeSourceBaseUri(baseUrl, type);
 
     if (type == RemoteMediaSourceType.webDav) {
@@ -424,6 +504,13 @@ class RemoteLibraryController extends ChangeNotifier {
       return;
     }
 
+    final existing = existingSourceId == null ? null : sourceById(existingSourceId);
+    if (existing != null && (secret == null || secret.isEmpty) &&
+        _pairKey(existing) != null) {
+      final info = await _probeLanServerInfo(baseUri,
+          key: _pairKey(existing), expectedId: existing.lanServerId);
+      if (info == null) throw const HttpException('lan_pair_failed');
+    }
     final status = await _probeLanAccess(
       baseUri,
       effectiveSecret,
@@ -474,21 +561,25 @@ class RemoteLibraryController extends ChangeNotifier {
   }) async {
     await initialize();
     final baseUri = _normalizeSourceBaseUri(baseUrl, type);
+    return _queueSourceSave(
+      () => _saveSource(id: id, type: type, name: name, baseUri: baseUri,
+        username: username.trim(), secret: secret, clearSecret: clearSecret),
+    );
+  }
+
+  Future<RemoteMediaSource> _queueSourceSave(
+    Future<RemoteMediaSource> Function() save,
+  ) async {
     final previousSave = _sourceSaveTail;
     final finished = Completer<void>();
     _sourceSaveTail = finished.future;
     await previousSave;
     try {
-      return await _saveSource(
-        id: id,
-        type: type,
-        name: name,
-        baseUri: baseUri,
-        username: username.trim(),
-        secret: secret,
-        clearSecret: clearSecret,
-      );
+      if (_disposed) throw StateError('Remote library closed');
+      return await save();
     } finally {
+      // Keep the temporary proof available until both secure writes finish.
+      _lanServer?.pairing.pending.clear();
       finished.complete();
     }
   }
@@ -501,6 +592,8 @@ class RemoteLibraryController extends ChangeNotifier {
     required String username,
     required String? secret,
     required bool clearSecret,
+    _LanInfo? verifiedPeer,
+    _LanInfo? pairingCandidate,
   }) async {
     final sourceId = (id != null && id.isNotEmpty) ? id : _generateId();
     final endpoint = _sourceEndpoint(baseUri);
@@ -515,9 +608,9 @@ class RemoteLibraryController extends ChangeNotifier {
       throw RemoteMediaSourceConflict.duplicate;
     }
 
-    final info = type == RemoteMediaSourceType.windowsLan
+    final info = verifiedPeer ?? pairingCandidate ?? (type == RemoteMediaSourceType.windowsLan
         ? await _probeLanServerInfo(baseUri)
-        : null;
+        : null);
     final serverId = info?.serverId;
     if (serverId != null) {
       if (serverId == _localLanServerId?.call()) {
@@ -539,6 +632,27 @@ class RemoteLibraryController extends ChangeNotifier {
     }
 
     final previousSecret = _secretsBySourceId[sourceId];
+    final pin = (secret ?? previousSecret)?.trim();
+    final oldSource = sourceById(sourceId);
+    if (verifiedPeer == null && !clearSecret && secret == null &&
+        oldSource != null && _pairKey(oldSource) != null &&
+        (!_hasSourceEndpoint(oldSource, endpoint) || serverId != oldSource.lanServerId)) {
+      final proof = await _probeLanServerInfo(baseUri,
+          key: _pairKey(oldSource), expectedId: oldSource.lanServerId);
+      if (proof == null) throw const HttpException('lan_pair_failed');
+    }
+    if (verifiedPeer == null && !clearSecret && info?.pairing == true &&
+        serverId != null && _lanServer?.isRunning == true &&
+        (secret != null || oldSource == null || _pairKey(oldSource) == null)) {
+      if (pin != null && RegExp(r'^[0-9]{6}$').hasMatch(pin)) {
+        secret = await _pairWith(baseUri, serverId, pin);
+      } else if (pin == null && info!.openPairing &&
+          !_lanServer!.settings.requireAccessCode) {
+        secret = await _pairWith(baseUri, serverId, null);
+      } else if (info!.authRequired || pin != null) {
+        throw const HttpException('remote_source_unauthorized');
+      }
+    }
     final String? effectiveSecret;
     if (clearSecret) {
       effectiveSecret = null;
@@ -562,11 +676,9 @@ class RemoteLibraryController extends ChangeNotifier {
       username: username,
       lanServerId: serverId ?? (sameEndpoint ? existing.lanServerId : null),
       secretConfigured: effectiveSecret != null && effectiveSecret.isNotEmpty,
-      allowSync:
-          info?.allowSync ??
-          existing?.allowSync ??
-          (type == RemoteMediaSourceType.windowsLan),
+      allowSync: info?.allowSync ?? (sameEndpoint && existing.allowSync),
       allowEdit: info?.allowEdit ?? existing?.allowEdit ?? true,
+      allowMetadataEdit: info?.allowMetadataEdit ?? (sameEndpoint && existing.allowMetadataEdit),
       pinnedWorkIds: existing?.pinnedWorkIds ?? const <String>[],
       excludedWorkIds: existing?.excludedWorkIds ?? const <String>[],
       createdAtMs:
@@ -592,14 +704,31 @@ class RemoteLibraryController extends ChangeNotifier {
     } else {
       _sources.add(saved);
     }
+    if (!await _persistSources()) {
+      if (existing == null) {
+        _sources.remove(saved);
+      } else {
+        _sources[existingIndex] = existing;
+      }
+      if (previousSecret == null) {
+        _secretsBySourceId.remove(sourceId);
+      } else {
+        _secretsBySourceId[sourceId] = previousSecret;
+      }
+      await _writeSecret(_remoteSourceSecretKey(sourceId), previousSecret);
+      throw StateError('Could not save remote media sources');
+    }
     final cacheDeletion = connectionChanged
         ? _invalidateCatalog(sourceId)
         : null;
     _refreshSourcesView();
-    await _persistSources();
     if (cacheDeletion != null) await cacheDeletion;
     _syncHeaderRules();
     notifyListeners();
+    _schedulePeers();
+    if (verifiedPeer == null && saved.isLan && LanPairing.keyOf(effectiveSecret) != null) {
+      unawaited(_syncConnectedPeer(saved));
+    }
     // Saving display settings does not invalidate an already loaded catalog.
     // A loose-file root derives its title from the source name.
     final catalog = worksFor(sourceId);
@@ -650,6 +779,7 @@ class RemoteLibraryController extends ChangeNotifier {
     }
     _pendingSourceRemovals.remove(sourceId);
     _secretsBySourceId.remove(sourceId);
+    _schedulePeers();
     _successfulProbes.remove(sourceId);
     unawaited(_inFlightProbes.remove(sourceId));
     final cacheDeletion = _invalidateCatalog(sourceId);
@@ -1037,16 +1167,93 @@ class RemoteLibraryController extends ChangeNotifier {
     return tree;
   }
 
+  bool _lanSyncEnabled = false;
+  bool get lanSyncEnabled => _lanServer?.settings.allowSync ?? _lanSyncEnabled;
+
+  bool canCollectRemoteWork(RemoteLibraryWork work) {
+    final source = sourceById(work.sourceId);
+    return source != null &&
+        source.isLan &&
+        source.allowSync &&
+        lanSyncEnabled &&
+        canEnterSource(source.id) &&
+        work.collectionId?.startsWith('local:') == true;
+  }
+
+  void scheduleCollectionSync() {
+    _collectionSyncTimer?.cancel();
+    if (_disposed || !lanSyncEnabled) return;
+    _collectionSyncTimer = Timer(const Duration(milliseconds: 300), () {
+      for (final source in sources) {
+        if (source.isLan && source.allowSync && canEnterSource(source.id)) {
+          unawaited(_syncCollectionChange(source));
+        }
+      }
+    });
+  }
+
+  Future<void> _syncCollectionChange(RemoteMediaSource source) async {
+    try {
+      // An exchange already in flight may have taken its snapshot before the edit.
+      await _syncExchanges[source.id];
+      if (_disposed || !lanSyncEnabled || !canEnterSource(source.id) ||
+          sourceById(source.id)?.baseUrl != source.baseUrl) {
+        return;
+      }
+      await syncWithLanSource(source.id);
+    } on Object catch (error) {
+      AppLogService.warning('lan_collection_sync_failed', error: error);
+    }
+  }
+
+  Future<void> setLanSyncEnabled(bool enabled) async {
+    await ensureCredentialsLoaded();
+    if (_lanServer case final server?) {
+      await server.initialize();
+      await server.updateSettings(server.settings.copyWith(allowSync: enabled));
+      return;
+    }
+    if (!await AppPreferences.setBool(_lanSyncEnabledKey, enabled)) {
+      throw StateError('Failed to save LAN sync preference');
+    }
+    _lanSyncEnabled = enabled;
+    notifyListeners();
+  }
+
   Future<CrossPlatformSyncSummary> syncWithLanSource(String sourceId) async {
     await initialize();
     final source = sourceById(sourceId);
     if (source == null || !source.isLan) {
-      throw StateError('Not a Windows LAN media source');
+      throw StateError('Not a LAN media source');
     }
-    return _syncService.syncWithLanServer(
-      serverBaseUri: Uri.parse(source.baseUrl),
-      bearerToken: _secretsBySourceId[source.id],
-    );
+    if (!lanSyncEnabled || !source.allowSync) {
+      throw StateError('LAN sync is disabled');
+    }
+    return _syncExchanges.putIfAbsent(sourceId, () async {
+      try {
+        final address = Uri.parse(source.baseUrl);
+        final key = _pairKey(source);
+        if (key != null) {
+          final info = await _probeLanServerInfo(address,
+              key: key, expectedId: source.lanServerId);
+          if (info == null || !info.allowSync || !lanSyncEnabled || _disposed ||
+              sourceById(sourceId)?.baseUrl != source.baseUrl || _pairKey(source) != key) {
+            throw StateError('LAN sync peer unavailable');
+          }
+        }
+        return await _syncService.syncWithLanServer(
+          serverBaseUri: address,
+          bearerToken: _lanToken(source),
+        );
+      } finally {
+        unawaited(_syncExchanges.remove(sourceId));
+      }
+    });
+  }
+
+  Future<CrossPlatformSyncSummary?> syncWithWebDavSources() async {
+    await ensureCredentialsLoaded();
+    return _syncService.syncWithWebDav(resolveSources: _webDavSyncSources);
   }
 
   bool get webDavSyncEnabled => _syncService.webDavSettings.autoSyncEnabled;
@@ -1062,6 +1269,7 @@ class RemoteLibraryController extends ChangeNotifier {
       throw StateError('No WebDAV sync source');
     }
     await _syncService.setWebDavSyncEnabled(enabled);
+    notifyListeners();
     if (enabled) {
       unawaited(
         _syncService.maybeAutoSyncInBackground(
@@ -1089,6 +1297,9 @@ class RemoteLibraryController extends ChangeNotifier {
 
   Future<void> maybeAutoSyncInBackground() async {
     await ensureCredentialsLoaded();
+    if (_initialized && !_disposed && sources.any(isPaired)) {
+      unawaited(checkPairedDevices(sync: true));
+    }
     await _syncService.maybeAutoSyncInBackground(
       resolveSources: _webDavSyncSources,
     );
@@ -1105,7 +1316,7 @@ class RemoteLibraryController extends ChangeNotifier {
     if (source == null) return const <RemoteLibraryWork>[];
 
     if (source.isLan) {
-      if (source.allowSync) {
+      if (lanSyncEnabled && source.allowSync) {
         try {
           final summary = await syncWithLanSource(source.id);
           onSyncSummary?.call(summary);
@@ -1120,9 +1331,7 @@ class RemoteLibraryController extends ChangeNotifier {
       await _syncService.initialize();
       if (webDavSyncEnabled) {
         try {
-          final summary = await _syncService.syncWithWebDav(
-            resolveSources: _webDavSyncSources,
-          );
+          final summary = await syncWithWebDavSources();
           if (summary != null) onSyncSummary?.call(summary);
         } on Object catch (error) {
           // Read-only WebDAV shares may forbid MKCOL/PUT; still allow catalog refresh.
@@ -1144,7 +1353,7 @@ class RemoteLibraryController extends ChangeNotifier {
     await _syncService.initialize();
     if (webDavSyncEnabled) {
       try {
-        await _syncService.syncWithWebDav(resolveSources: _webDavSyncSources);
+        await syncWithWebDavSources();
       } on Object catch (error) {
         AppLogService.warning(
           'local_refresh_webdav_sync_skipped',
@@ -1153,7 +1362,7 @@ class RemoteLibraryController extends ChangeNotifier {
       }
     }
     for (final source in _sources) {
-      if (!source.isLan || !source.allowSync) continue;
+      if (!lanSyncEnabled || !source.isLan || !source.allowSync) continue;
       try {
         await syncWithLanSource(source.id);
       } on Object {
@@ -1219,7 +1428,7 @@ class RemoteLibraryController extends ChangeNotifier {
     var added = 0;
     for (final work in works) {
       try {
-        final tracks = await _loadPlayableTracks(work);
+        final tracks = await loadPlayableTracks(work);
         if (tracks.isEmpty) continue;
         final ok = await launcher.launchQueue(
           tracks,
@@ -1240,11 +1449,14 @@ class RemoteLibraryController extends ChangeNotifier {
     return added;
   }
 
-  Future<RemoteMediaSource> _requireEditableSource(String sourceId) async {
+  Future<RemoteMediaSource> _requireEditableSource(
+    String sourceId, {
+    bool metadataOnly = false,
+  }) async {
     await initialize();
     final source = sourceById(sourceId);
     if (source == null) throw StateError('Remote media source not found');
-    if (!source.allowEdit) {
+    if (!(metadataOnly ? source.canEditMetadata : source.allowEdit)) {
       throw const HttpException('remote_source_edit_disabled');
     }
     return source;
@@ -1279,7 +1491,10 @@ class RemoteLibraryController extends ChangeNotifier {
     bool saveCover = false,
     bool preserveDuration = false,
   }) async {
-    final source = await _requireEditableSource(work.sourceId);
+    final source = await _requireEditableSource(
+      work.sourceId,
+      metadataOnly: newFolderName == null || newFolderName.trim().isEmpty,
+    );
 
     Uint8List? downloadedCoverBytes;
     var coverExt = 'jpg';
@@ -1290,6 +1505,8 @@ class RemoteLibraryController extends ChangeNotifier {
       if (fetched != null) {
         downloadedCoverBytes = fetched.bytes;
         coverExt = fetched.extension;
+      } else if (source.isLan && !source.allowEdit) {
+        throw const HttpException('cover_download_failed');
       }
     }
 
@@ -1561,13 +1778,13 @@ class RemoteLibraryController extends ChangeNotifier {
   Future<bool> playWork(RemoteLibraryWork work) async {
     final launcher = _requirePlaybackLauncher;
     _directPlayEpoch++;
-    return launcher.playDirect(_loadPlayableTracks(work));
+    return launcher.playDirect(loadPlayableTracks(work));
   }
 
   Future<bool> playTrack(RemoteLibraryWork work, AsmrTrackFile target) async {
     final launcher = _requirePlaybackLauncher;
     final epoch = ++_directPlayEpoch;
-    final pending = _loadPlayableTracks(work, startAt: target).then((tracks) {
+    final pending = loadPlayableTracks(work, startAt: target).then((tracks) {
       return epoch == _directPlayEpoch ? tracks : const <MusicTrack>[];
     });
     return launcher.playDirect(pending);
@@ -1578,14 +1795,14 @@ class RemoteLibraryController extends ChangeNotifier {
     AsmrTrackFile target,
   ) async {
     final launcher = _requirePlaybackLauncher;
-    final tracks = await _loadPlayableTracks(work, startAt: target);
+    final tracks = await loadPlayableTracks(work, startAt: target);
     if (tracks.isEmpty) return false;
     return launcher.addTrackToPlaylist(tracks.first, workTracks: tracks);
   }
 
   Future<void> launchWorkQueue(RemoteLibraryWork work) async {
     final launcher = _requirePlaybackLauncher;
-    final tracks = await _loadPlayableTracks(work);
+    final tracks = await loadPlayableTracks(work);
     if (tracks.isEmpty) return;
     await launcher.launchQueue(
       tracks,
@@ -1616,7 +1833,7 @@ class RemoteLibraryController extends ChangeNotifier {
         remoteMetadata: {'workKey': work.uniqueKey},
       );
 
-  Future<List<MusicTrack>> _loadPlayableTracks(
+  Future<List<MusicTrack>> loadPlayableTracks(
     RemoteLibraryWork work, {
     AsmrTrackFile? startAt,
   }) async {
@@ -1791,8 +2008,12 @@ class RemoteLibraryController extends ChangeNotifier {
         ? await compute(_decodeLanWorks, payload)
         : _decodeLanWorks(payload);
     if (!isCurrent()) return const <RemoteLibraryWork>[];
-    final info = await _probeLanServerInfo(baseUri);
+    final info = await _probeLanServerInfo(baseUri, key: _pairKey(source),
+        expectedId: _pairKey(source) == null ? null : source.lanServerId);
     if (!isCurrent()) return const <RemoteLibraryWork>[];
+    if (_pairKey(source) != null && info == null) {
+      throw const HttpException('lan_peer_identity_changed');
+    }
     if (info != null) {
       final idx = _sources.indexWhere(
         (s) => s.id == source.id && s.baseUrl == source.baseUrl,
@@ -1801,10 +2022,12 @@ class RemoteLibraryController extends ChangeNotifier {
       if (current != null &&
           (info.allowSync != current.allowSync ||
               info.allowEdit != current.allowEdit ||
+              info.allowMetadataEdit != current.allowMetadataEdit ||
               (info.serverId != null && info.serverId != current.lanServerId))) {
         _sources[idx] = current.copyWith(
           allowSync: info.allowSync,
           allowEdit: info.allowEdit,
+          allowMetadataEdit: info.allowMetadataEdit,
           lanServerId: info.serverId,
         );
         _refreshSourcesView();
@@ -1841,15 +2064,22 @@ class RemoteLibraryController extends ChangeNotifier {
     Set<String>? pinned,
   }) {
     final coverPath = map['coverPath']?.toString();
-    final resolvedCover = coverPath == null || coverPath.isEmpty
-        ? null
-        : _resolveLanPath(baseUri, coverPath).toString();
+    final detailUpdatedAtMs = (map['detailUpdatedAtMs'] as num?)?.toInt() ?? 0;
+    String? resolvedCover;
+    if (coverPath != null && coverPath.isNotEmpty) {
+      final uri = _resolveLanPath(baseUri, coverPath);
+      // The server keeps the same cover path when artwork is replaced.
+      resolvedCover = detailUpdatedAtMs > 0
+          ? uri.replace(queryParameters: {'v': '$detailUpdatedAtMs'}).toString()
+          : uri.toString();
+    }
     final workId = map['workId']?.toString() ?? '';
     final serverPinned = map['isPinned'] == true;
     final clientPinned = pinned?.contains(workId) ?? source.pinnedWorkIds.contains(workId);
     return RemoteLibraryWork(
       sourceId: source.id,
       workId: workId,
+      collectionId: map['collectionId'] as String?,
       rjCode: map['rjCode']?.toString() ?? '',
       title: map['title']?.toString() ?? '',
       folderName: map['folderName']?.toString() ?? '',
@@ -1872,7 +2102,7 @@ class RemoteLibraryController extends ChangeNotifier {
       reviewText: map['reviewText']?.toString() ?? '',
       hasReviewNote: map['hasReviewNote'] == true,
       reviewUpdatedAtMs: (map['reviewUpdatedAtMs'] as num?)?.toInt() ?? 0,
-      detailUpdatedAtMs: (map['detailUpdatedAtMs'] as num?)?.toInt() ?? 0,
+      detailUpdatedAtMs: detailUpdatedAtMs,
       isPinned: serverPinned || (!source.allowEdit && clientPinned),
       hasSubtitle: map['hasSubtitle'] == true,
       coverUrl: resolvedCover,
@@ -1957,7 +2187,8 @@ class RemoteLibraryController extends ChangeNotifier {
       final request = await client
           .getUrl(uri)
           .timeout(const Duration(seconds: 12));
-      final token = _secretsBySourceId[source.id];
+      request.followRedirects = false;
+      final token = _lanToken(source);
       if (token != null && token.isNotEmpty) {
         request.headers.set(HttpHeaders.authorizationHeader, 'Bearer $token');
       }
@@ -1995,7 +2226,8 @@ class RemoteLibraryController extends ChangeNotifier {
       final request = await client
           .openUrl(method, uri)
           .timeout(const Duration(seconds: 12));
-      final token = _secretsBySourceId[source.id];
+      request.followRedirects = false;
+      final token = _lanToken(source);
       if (token != null && token.isNotEmpty) {
         request.headers.set(HttpHeaders.authorizationHeader, 'Bearer $token');
       }
@@ -2047,14 +2279,18 @@ class RemoteLibraryController extends ChangeNotifier {
     }
   }
 
-  Future<({String? serverId, bool allowSync, bool allowEdit})?>
-  _probeLanServerInfo(Uri baseUri) async {
+  Future<_LanInfo?> _probeLanServerInfo(Uri baseUri, {
+    String? key, String? expectedId,
+  }) async {
     final client = _httpClientFactory()
       ..connectionTimeout = const Duration(seconds: 5);
     try {
-      final req = await client
-          .getUrl(_resolveLanPath(baseUri, '/api/v1/info'))
+      final challenge = key == null ? null : LanPairing.randomKey();
+      final endpoint = _resolveLanPath(baseUri, '/api/v1/info');
+      final req = await client.getUrl(challenge == null ? endpoint :
+          endpoint.replace(queryParameters: {'peer': _lanServer!.serverId, 'challenge': challenge}))
           .timeout(const Duration(seconds: 5));
+      req.followRedirects = false;
       final resp = await req.close().timeout(const Duration(seconds: 5));
       if (resp.statusCode < 200 || resp.statusCode >= 300) {
         await resp.listen(null).cancel();
@@ -2068,10 +2304,20 @@ class RemoteLibraryController extends ChangeNotifier {
       );
       if (decoded is! Map) return null;
       final serverId = decoded['serverId']?.toString().trim();
+      if (expectedId != null && serverId != expectedId) return null;
+      if (key != null && (serverId == null ||
+          decoded['proof'] != LanPairing.proof(key, serverId, challenge!))) {
+        return null;
+      }
       return (
+        pairing: decoded['pairing'] == true,
+        openPairing: decoded['openPairing'] == true && decoded['authRequired'] == false,
+        authRequired: decoded['authRequired'] == true,
+        name: decoded['name']?.toString().trim() ?? '',
         serverId: serverId == null || serverId.isEmpty ? null : serverId,
         allowSync: decoded['allowSync'] == true,
         allowEdit: decoded['allowEdit'] != false,
+        allowMetadataEdit: decoded['allowMetadataEdit'] == true,
       );
     } on Object {
       return null;
@@ -2287,7 +2533,7 @@ class RemoteLibraryController extends ChangeNotifier {
     for (final source in _sources) {
       final uri = Uri.tryParse(source.baseUrl);
       if (uri == null || uri.host.isEmpty) continue;
-      final secret = _secretsBySourceId[source.id];
+      final secret = _credentialFor(source.id);
       if (source.isLan) {
         if (secret != null && secret.isNotEmpty) {
           rules.add(

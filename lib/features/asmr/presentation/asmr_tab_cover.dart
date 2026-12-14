@@ -1,7 +1,8 @@
 part of 'asmr_tab.dart';
 
-class _AsmrWorkCover extends ConsumerStatefulWidget {
-  const _AsmrWorkCover({
+class AsmrWorkCover extends ConsumerStatefulWidget {
+  const AsmrWorkCover({
+    super.key,
     required this.workKey,
     required this.urls,
     required this.width,
@@ -18,10 +19,10 @@ class _AsmrWorkCover extends ConsumerStatefulWidget {
   final WorkListenStatus? listenStatus;
 
   @override
-  ConsumerState<_AsmrWorkCover> createState() => _AsmrWorkCoverState();
+  ConsumerState<AsmrWorkCover> createState() => _AsmrWorkCoverState();
 }
 
-class _AsmrWorkCoverState extends ConsumerState<_AsmrWorkCover> {
+class _AsmrWorkCoverState extends ConsumerState<AsmrWorkCover> {
   Future<String?>? _coverPathFuture;
   List<String>? _lastUrls;
   Object? _lastCoverRevision;

@@ -13,6 +13,7 @@ import '../../../app/presentation/app_settings_group_card.dart';
 import '../../../app/state/app_runtime_providers.dart';
 import '../../../app/state/listening_activity_provider.dart';
 import '../../../app/state/subtitle_settings_provider.dart';
+import '../../../app/theme/app_design_tokens.dart';
 import '../../../app/theme/app_styles.dart' show appFloatingSurfaceColor;
 import '../../../app/theme/theme_provider.dart' show appReadableOnColor;
 import '../../../core/logging/app_log_service.dart';
@@ -41,7 +42,7 @@ class _DataSupportSettingsControlsState
   UiOperationService get _operationService =>
       ref.read(uiOperationServiceProvider);
   late final DataSupportFileService _fileService;
-  bool _changingWebDavSync = false;
+  bool _changingSync = false;
 
   @override
   void initState() {
@@ -73,17 +74,19 @@ class _DataSupportSettingsControlsState
     );
   }
 
-  Future<void> _setWebDavSync(bool enabled) async {
-    if (_changingWebDavSync) return;
+  Future<void> _setSync(bool enabled, {required bool lan}) async {
+    if (_changingSync) return;
     final remoteLibrary = ref.read(remoteLibraryControllerProvider);
-    setState(() => _changingWebDavSync = true);
+    setState(() => _changingSync = true);
     try {
       await saveSettingsWithFeedback(
         context,
-        () => remoteLibrary.setWebDavSyncEnabled(enabled),
+        () => lan
+            ? remoteLibrary.setLanSyncEnabled(enabled)
+            : remoteLibrary.setWebDavSyncEnabled(enabled),
       );
     } finally {
-      if (mounted) setState(() => _changingWebDavSync = false);
+      if (mounted) setState(() => _changingSync = false);
     }
   }
 
@@ -387,9 +390,9 @@ class _DataSupportSettingsControlsState
     final isSyncing = ref.watch(
       crossPlatformSyncServiceProvider.select((s) => s.isSyncing),
     );
-    final (webDavSyncEnabled, canEnableWebDavSync) = ref.watch(
+    final (lanSyncEnabled, webDavSyncEnabled, canEnableWebDavSync) = ref.watch(
       remoteLibraryControllerProvider.select(
-        (c) => (c.webDavSyncEnabled, c.canEnableWebDavSync),
+        (c) => (c.lanSyncEnabled, c.webDavSyncEnabled, c.canEnableWebDavSync),
       ),
     );
     final dataOperationBusy =
@@ -397,9 +400,12 @@ class _DataSupportSettingsControlsState
         backupExportBusy ||
         backupRestoreBusy ||
         isSyncing;
+    final cs = Theme.of(context).colorScheme;
+    final disabledColor = cs.onSurface.withValues(alpha: 0.38);
+    final canChangeLanSync = !dataOperationBusy && !_changingSync;
     final canChangeWebDavSync =
         !dataOperationBusy &&
-        !_changingWebDavSync &&
+        !_changingSync &&
         (webDavSyncEnabled || canEnableWebDavSync);
     return PopScope(
       canPop: !backupRestoreBusy,
@@ -427,19 +433,44 @@ class _DataSupportSettingsControlsState
                 onTap: dataOperationBusy ? null : _restoreBackup,
               ),
               SwitchListTile(
+                key: const ValueKey('data-support-lan-sync'),
+                secondary: SizedBox(
+                  width: SettingsTileTheme.leadingWidth,
+                  child: Icon(
+                    Icons.lan_outlined,
+                    size: AppDesignTokens.opticalIconSize(
+                      Icons.lan_outlined,
+                      SettingsTileTheme.iconSize,
+                    ),
+                    color: canChangeLanSync ? cs.primary : disabledColor,
+                  ),
+                ),
+                title: Text(i18n.tr('cross_platform_sync_lan')),
+                contentPadding: const EdgeInsets.symmetric(horizontal: 8),
+                value: lanSyncEnabled,
+                onChanged: canChangeLanSync
+                    ? (value) => _setSync(value, lan: true)
+                    : null,
+              ),
+              SwitchListTile(
                 key: const ValueKey('data-support-webdav-sync'),
                 secondary: SizedBox(
                   width: SettingsTileTheme.leadingWidth,
                   child: Icon(
                     Icons.cloud_sync_outlined,
-                    size: SettingsTileTheme.iconSize,
-                    color: Theme.of(context).colorScheme.primary,
+                    size: AppDesignTokens.opticalIconSize(
+                      Icons.cloud_sync_outlined,
+                      SettingsTileTheme.iconSize,
+                    ),
+                    color: canChangeWebDavSync ? cs.primary : disabledColor,
                   ),
                 ),
                 title: Text(i18n.tr('cross_platform_sync_webdav')),
                 contentPadding: const EdgeInsets.symmetric(horizontal: 8),
                 value: webDavSyncEnabled,
-                onChanged: canChangeWebDavSync ? _setWebDavSync : null,
+                onChanged: canChangeWebDavSync
+                    ? (value) => _setSync(value, lan: false)
+                    : null,
               ),
               AppSettingsActionTile(
                 key: const ValueKey('data-support-export-diagnostics'),
@@ -522,6 +553,7 @@ class _BackupImportConfirmDialogState
     final i18n = ref.read(appLanguageProviderInstanceProvider);
     final theme = Theme.of(context);
     final cs = theme.colorScheme;
+    final tokens = AppDesignTokens.of(context);
     final isSamePlatform = widget.inspection.isSamePlatform;
     final isMerge = _mode == _BackupImportMode.mergeSync;
     final accountName = widget.inspection.accountName;
@@ -584,7 +616,7 @@ class _BackupImportConfirmDialogState
                   padding: const EdgeInsets.all(10),
                   decoration: BoxDecoration(
                     color: hintBackground,
-                    borderRadius: BorderRadius.circular(10),
+                    borderRadius: BorderRadius.circular(tokens.radiusControl),
                   ),
                   child: Text(
                     i18n.tr('backup_import_cross_platform_hint'),

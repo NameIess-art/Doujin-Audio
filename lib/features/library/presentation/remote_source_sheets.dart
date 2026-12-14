@@ -1,3 +1,7 @@
+import '../../../app/presentation/item_actions.dart';
+import 'dlsite_metadata_batch_page.dart';
+import '../../work_collection/presentation/collection_play_actions.dart';
+import '../../work_collection/presentation/collection_actions.dart';
 import 'dart:async';
 import 'dart:io';
 import 'dart:math' as math;
@@ -33,6 +37,8 @@ import '../../../core/widgets/unified_popup_menu.dart';
 import '../../../core/widgets/windows_smooth_scroll_controller.dart';
 import '../../../core/widgets/work_listen_status_badge.dart';
 import '../../asmr/presentation/asmr_download_page.dart';
+import '../../asmr/presentation/asmr_providers.dart'
+    show asmrDownloadManagerProvider;
 import '../../settings/application/settings_state.dart';
 import '../../settings/presentation/settings_providers.dart';
 import '../application/lan_discovery_service.dart';
@@ -128,7 +134,7 @@ class LibrarySourceMenuButton extends ConsumerWidget {
       return selected?.id == source.id ? activeCheck() : null;
     }
 
-    final button = UnifiedPopupMenuButton<_SourceMenuAction>(
+    return UnifiedPopupMenuButton<_SourceMenuAction>(
       key: const ValueKey<String>('library_source_menu_button'),
       onOpened: () => unawaited(controller.probeAllSourcesConnection()),
       icon: buttonIcon,
@@ -189,18 +195,6 @@ class LibrarySourceMenuButton extends ConsumerWidget {
             unawaited(showManageRemoteSourcesDialog(context));
         }
       },
-    );
-    if (Theme.of(context).platform != TargetPlatform.windows) return button;
-
-    return TooltipTheme(
-      data: TooltipTheme.of(context).copyWith(
-        // The default offset places this first-row tooltip over the toolbar.
-        verticalOffset:
-            AppPageHeaderMetrics.secondRowOffset +
-            AppPageHeaderMetrics.contentHeight / 2 +
-            AppPageHeaderMetrics.firstContentSpacing,
-      ),
-      child: button,
     );
   }
 }
@@ -491,42 +485,47 @@ List<RemoteLibraryWork> filterRemoteLibraryWorks(
   final anyLower = <String>[for (final t in elements.any) t.toLowerCase()];
   final hasTerms = allLower.isNotEmpty || anyLower.isNotEmpty;
 
-  return works.where((w) {
-    if (filters.hasSubtitle != null && w.hasSubtitle != filters.hasSubtitle) {
-      return false;
-    }
-    if (!matchesSearchMetadata(
-      filters,
-      rating: w.rating,
-      userRating: w.userRating,
-      listenStatus: WorkListenStatus.tryFromWireValue(w.listenStatus),
-      duration: w.durationMs > 0 ? Duration(milliseconds: w.durationMs) : null,
-      releaseDate: w.releaseDateMs == null
-          ? null
-          : DateTime.fromMillisecondsSinceEpoch(w.releaseDateMs!),
-    )) {
-      return false;
-    }
-    if (!hasTerms) return true;
-    final haystack =
-        '${w.title}\n${w.folderName}\n${w.rjCode}\n${w.circleName}\n'
-                '${w.voiceActors.join('\n')}\n${w.tags.join('\n')}'
-            .toLowerCase();
-    for (final term in allLower) {
-      if (!haystack.contains(term)) return false;
-    }
-    if (anyLower.isNotEmpty) {
-      var matchedAny = false;
-      for (final term in anyLower) {
-        if (haystack.contains(term)) {
-          matchedAny = true;
-          break;
+  return works
+      .where((w) {
+        if (filters.hasSubtitle != null &&
+            w.hasSubtitle != filters.hasSubtitle) {
+          return false;
         }
-      }
-      if (!matchedAny) return false;
-    }
-    return true;
-  }).toList(growable: false);
+        if (!matchesSearchMetadata(
+          filters,
+          rating: w.rating,
+          userRating: w.userRating,
+          listenStatus: WorkListenStatus.tryFromWireValue(w.listenStatus),
+          duration: w.durationMs > 0
+              ? Duration(milliseconds: w.durationMs)
+              : null,
+          releaseDate: w.releaseDateMs == null
+              ? null
+              : DateTime.fromMillisecondsSinceEpoch(w.releaseDateMs!),
+        )) {
+          return false;
+        }
+        if (!hasTerms) return true;
+        final haystack =
+            '${w.title}\n${w.folderName}\n${w.rjCode}\n${w.circleName}\n'
+                    '${w.voiceActors.join('\n')}\n${w.tags.join('\n')}'
+                .toLowerCase();
+        for (final term in allLower) {
+          if (!haystack.contains(term)) return false;
+        }
+        if (anyLower.isNotEmpty) {
+          var matchedAny = false;
+          for (final term in anyLower) {
+            if (haystack.contains(term)) {
+              matchedAny = true;
+              break;
+            }
+          }
+          if (!matchedAny) return false;
+        }
+        return true;
+      })
+      .toList(growable: false);
 }
 
 Future<void> refreshRemoteSourceWithFeedback(
@@ -738,7 +737,9 @@ class _RemoteLibraryBrowseViewState
     final devicePixelRatio = MediaQuery.devicePixelRatioOf(context);
     final sourceId = widget.source.id;
     final isOffline = ref.watch(
-      remoteLibraryControllerProvider.select((c) => c.isSourceOffline(sourceId)),
+      remoteLibraryControllerProvider.select(
+        (c) => c.isSourceOffline(sourceId),
+      ),
     );
     final hiddenKeys = ref.watch(
       undoableRemovalStateProvider.select((state) => state.hiddenKeys),
@@ -796,37 +797,36 @@ class _RemoteLibraryBrowseViewState
           triggerMode: GlassRefreshIndicatorTriggerMode.anywhere,
           onRefresh: _refresh,
           child: LayoutBuilder(
-                builder: (context, constraints) {
-                  final innerWidth = math.max(
-                    0.0,
-                    constraints.maxWidth -
-                        LibraryLikeCardMetrics.listHorizontalPadding * 2,
-                  );
-                  final columns = isGridMode
-                      ? responsiveLibraryGridColumnCount(innerWidth)
-                      : responsiveLibraryCardColumnCount(innerWidth);
-                  final gridCardWidth = isGridMode
-                      ? responsiveLibraryGridCardWidth(
-                          constraints.maxWidth,
-                          columnCount: columns,
-                        )
-                      : null;
-                  final gridContentWidth = gridCardWidth == null
-                      ? null
-                      : math.max(
-                          1.0,
-                          gridCardWidth -
-                              LibraryLikeCardMetrics.coverDistance * 2,
-                        );
-                  final rowCount = isGridMode || columns <= 1
-                      ? works.length
-                      : (works.length + columns - 1) ~/ columns;
-                  final physics = AlwaysScrollableScrollPhysics(
-                    parent: GlassRefreshIndicatorScrollPhysics(
-                      isIndicatorVisible: () =>
-                          _refreshKey.currentState?.isIndicatorVisible ?? false,
-                    ),
-                  );
+            builder: (context, constraints) {
+              final innerWidth = math.max(
+                0.0,
+                constraints.maxWidth -
+                    LibraryLikeCardMetrics.listHorizontalPadding * 2,
+              );
+              final columns = isGridMode
+                  ? responsiveLibraryGridColumnCount(innerWidth)
+                  : responsiveLibraryCardColumnCount(innerWidth);
+              final gridCardWidth = isGridMode
+                  ? responsiveLibraryGridCardWidth(
+                      constraints.maxWidth,
+                      columnCount: columns,
+                    )
+                  : null;
+              final gridContentWidth = gridCardWidth == null
+                  ? null
+                  : math.max(
+                      1.0,
+                      gridCardWidth - LibraryLikeCardMetrics.coverDistance * 2,
+                    );
+              final rowCount = isGridMode || columns <= 1
+                  ? works.length
+                  : (works.length + columns - 1) ~/ columns;
+              final physics = AlwaysScrollableScrollPhysics(
+                parent: GlassRefreshIndicatorScrollPhysics(
+                  isIndicatorVisible: () =>
+                      _refreshKey.currentState?.isIndicatorVisible ?? false,
+                ),
+              );
 
               if (works.isEmpty) {
                 final availableHeight =
@@ -862,7 +862,9 @@ class _RemoteLibraryBrowseViewState
                                 begin: Alignment.topLeft,
                                 end: Alignment.bottomRight,
                                 colors: [
-                                  cs.surfaceContainerHigh.withValues(alpha: 0.6),
+                                  cs.surfaceContainerHigh.withValues(
+                                    alpha: 0.6,
+                                  ),
                                   cs.surfaceContainerLow.withValues(alpha: 0.4),
                                 ],
                               ),
@@ -940,32 +942,32 @@ class _RemoteLibraryBrowseViewState
                 );
               }
 
-                  BrowsePageScroll.setAnchorIds(
-                    context,
-                    _anchorIdsFor(works),
-                    columnCount: isGridMode ? null : columns,
-                    rowExtent: isGridMode
-                        ? null
-                        : LibraryLikeCardMetrics.rootTileHeight,
-                    topPadding: widget.topPadding,
-                    masonryGridKey: isGridMode ? _masonryGridKey : null,
-                  );
+              BrowsePageScroll.setAnchorIds(
+                context,
+                _anchorIdsFor(works),
+                columnCount: isGridMode ? null : columns,
+                rowExtent: isGridMode
+                    ? null
+                    : LibraryLikeCardMetrics.rootTileHeight,
+                topPadding: widget.topPadding,
+                masonryGridKey: isGridMode ? _masonryGridKey : null,
+              );
 
-                  return WorkCardThemeScope.provide(
-                    context,
-                    listTagLineMaxWidth: isGridMode
-                        ? null
-                        : LibraryLikeCardMetrics.listTagLineMaxWidth(
-                            constraints.maxWidth,
-                            columnCount: columns,
-                          ),
-                    child: LibraryCardRenderScope(
-                      i18n: i18n,
-                      language: language,
-                      workNameDisplay: workNameDisplay,
-                      coverResolution: coverResolution,
-                      devicePixelRatio: devicePixelRatio,
-                      child: CustomScrollView(
+              return WorkCardThemeScope.provide(
+                context,
+                listTagLineMaxWidth: isGridMode
+                    ? null
+                    : LibraryLikeCardMetrics.listTagLineMaxWidth(
+                        constraints.maxWidth,
+                        columnCount: columns,
+                      ),
+                child: LibraryCardRenderScope(
+                  i18n: i18n,
+                  language: language,
+                  workNameDisplay: workNameDisplay,
+                  coverResolution: coverResolution,
+                  devicePixelRatio: devicePixelRatio,
+                  child: CustomScrollView(
                     controller: widget.scrollController,
                     clipBehavior: Clip.none,
                     cacheExtent: 320,
@@ -985,8 +987,10 @@ class _RemoteLibraryBrowseViewState
                                 key: _masonryGridKey,
                                 crossAxisCount: columns,
                                 layoutKey: works,
-                                estimatedItemExtent: LibraryLikeCardMetrics
-                                    .estimatedGridTileExtent(gridContentWidth!),
+                                estimatedItemExtent:
+                                    LibraryLikeCardMetrics.estimatedGridTileExtent(
+                                      gridContentWidth!,
+                                    ),
                                 addAutomaticKeepAlives: false,
                                 itemCount: works.length,
                                 itemBuilder: (context, index) {
@@ -1066,11 +1070,11 @@ class _RemoteLibraryBrowseViewState
                               ),
                       ),
                     ],
-                    ),
-                    ),
-                  );
-                },
-              ),
+                  ),
+                ),
+              );
+            },
+          ),
         ),
       ),
     );
@@ -1080,6 +1084,147 @@ class _RemoteLibraryBrowseViewState
 /// Renders a [RemoteLibraryWork] with the exact same surface, padding,
 /// [CoverArtworkFrame] + [DurationOverlay] + [WorkListenStatusBadge], metadata
 /// lines, and [LibraryLikeCardActions] as local [RootFolderCardContent].
+Future<void> _downloadRemoteWork(
+  BuildContext context,
+  WidgetRef ref,
+  RemoteLibraryWork work,
+) async {
+  final ctrl = ref.read(remoteLibraryControllerProvider);
+  final lang = ref.read(appLanguageProviderInstanceProvider);
+  final manager = ref.read(asmrDownloadManagerProvider);
+  String? destination;
+  try {
+    if (manager == null) throw StateError('Downloads unavailable');
+    destination = await manager.pickDestinationFolder(
+      dialogTitle: lang.tr('asmr_download_choose_path'),
+    );
+  } on Object {
+    if (context.mounted) {
+      showAppSnackBar(
+        context,
+        lang.tr('operation_failed_retry'),
+        tone: AppFeedbackTone.destructive,
+      );
+    }
+    return;
+  }
+  if (!context.mounted ||
+      destination == null ||
+      destination.trim().isEmpty ||
+      ctrl.isSourceOffline(work.sourceId)) {
+    return;
+  }
+  final synthetic = RemoteLibraryWorkDetail.buildDownloadableWork(work);
+  await Navigator.of(context).push<AsmrDownloadPageResult>(
+    buildAppPageRoute<AsmrDownloadPageResult>(
+      context: context,
+      child: AsmrDownloadPage(
+        work: synthetic,
+        customDestinationRoot: destination,
+        customTreeLoader: () => ctrl.ensureWorkTree(work),
+      ),
+    ),
+  );
+}
+
+List<ItemCommand> remoteItemActions(
+  BuildContext context,
+  WidgetRef ref,
+  List<RemoteLibraryWork> works, {
+  VoidCallback? exit,
+  VoidCallback? select,
+}) {
+  if (works.isEmpty) return const [];
+  final first = works.first;
+  final controller = ref.read(remoteLibraryControllerProvider);
+  final source = controller.sourceById(first.sourceId);
+  if (source == null ||
+      controller.isSourceOffline(first.sourceId) ||
+      !works.every((w) => w.sourceId == first.sourceId)) {
+    return const [];
+  }
+  final selecting = exit != null;
+  final done = exit ?? () {};
+  final ids = works.map((w) => w.workId).toList();
+  final canCollect = works.every(controller.canCollectRemoteWork) &&
+      canCollectWorks(ref, watch: selecting);
+  final collected = canCollect && works.length == 1 &&
+      isWorkCollected(ref, CollectionWork.remote(first), watch: selecting);
+  final ready = selecting
+      ? ref.watch(coreRuntimeReadyProvider)
+      : ref.read(coreRuntimeReadyProvider);
+  return resolveItemActions(
+    ref.read(appLanguageProviderInstanceProvider),
+    {
+      if (ready) ...{
+        if (works.length == 1)
+          ItemAction.play: () => controller.playWork(first),
+        ItemAction.playlist: () => addRemoteBatchWorksToPlaylist(
+          context: context,
+          ref: ref,
+          works: works,
+          exitSelectionMode: done,
+        ),
+        ItemAction.queue: () => addWorksToQueue(
+          context,
+          ref,
+          works.map(CollectionWork.remote).toList(),
+          onAdded: exit,
+        ),
+      },
+      if (canCollect)
+        (collected ? ItemAction.collected : ItemAction.collect): () async {
+          if (await chooseWorkGroups(context, ref, works.map(CollectionWork.remote).toList()) &&
+              context.mounted) {
+            done();
+          }
+        },
+      if (ref.read(asmrDownloadManagerProvider) != null)
+        ItemAction.downloadLocal: () =>
+            _downloadRemoteWork(context, ref, first),
+      if (works.every((w) => w.isPinned == first.isPinned))
+        (first.isPinned ? ItemAction.unpin : ItemAction.pin): () =>
+            toggleRemoteBatchWorksPinned(
+              context: context,
+              ref: ref,
+              sourceId: first.sourceId,
+              workIds: ids,
+              exitSelectionMode: done,
+            ),
+      if (source.allowEdit)
+        ItemAction.review: () =>
+            openRemoteWorkReviewEditor(context, ref, first),
+      if (source.canEditMetadata) ...{
+        ItemAction.editInfo: () =>
+            openRemoteWorkDetailEditor(context, ref, first),
+        ItemAction.metadata: () {
+          done();
+          Navigator.of(context).push(
+            buildAppPageRoute<void>(
+              context: context,
+              child: DlsiteMetadataBatchPage(
+                remoteSourceId: first.sourceId,
+                initialRemoteWorkIds: ids.toSet(),
+                initialScope: DlsiteMetadataBatchScope.all,
+              ),
+            ),
+          );
+        },
+      },
+      ItemAction.select: select,
+      if (!source.isLan || source.allowEdit)
+        ItemAction.remove: () => stageRemoteBatchWorksRemoval(
+          context: context,
+          ref: ref,
+          works: works,
+          exitSelectionMode: done,
+        ),
+    },
+    count: works.length,
+    selecting: selecting,
+  );
+}
+
 class RemoteWorkCardTile extends ConsumerWidget {
   const RemoteWorkCardTile({
     super.key,
@@ -1104,52 +1249,12 @@ class RemoteWorkCardTile extends ConsumerWidget {
   final VoidCallback? onLongPress;
   final VoidCallback? onToggleSelect;
 
-  Future<void> _downloadWork(BuildContext context, WidgetRef ref) async {
-    final ctrl = ref.read(remoteLibraryControllerProvider);
-    final synthetic = RemoteLibraryWorkDetail.buildDownloadableWork(work);
-    await Navigator.of(context).push<AsmrDownloadPageResult>(
-      buildAppPageRoute<AsmrDownloadPageResult>(
-        context: context,
-        child: AsmrDownloadPage(
-          work: synthetic,
-          customTreeLoader: () => ctrl.ensureWorkTree(work),
-        ),
-      ),
-    );
-  }
-
-  Future<void> _togglePin(BuildContext context, WidgetRef ref) async {
-    try {
-      await ref.read(remoteLibraryControllerProvider).toggleWorksPinned(
-        work.sourceId,
-        <String>[work.workId],
-      );
-    } on HttpException catch (error) {
-      if (!context.mounted) return;
-      final i18n = ref.read(appLanguageProviderInstanceProvider);
-      final key = error.message.contains('remote_source_edit_disabled')
-          ? 'remote_source_edit_disabled'
-          : 'operation_failed_retry';
-      showAppSnackBar(context, i18n.tr(key), tone: AppFeedbackTone.warning);
-    } on Object {
-      if (!context.mounted) return;
-      final i18n = ref.read(appLanguageProviderInstanceProvider);
-      showAppSnackBar(
-        context,
-        i18n.tr('operation_failed_retry'),
-        tone: AppFeedbackTone.destructive,
-      );
-    }
-  }
-
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final renderScope = LibraryCardRenderScope.maybeOf(context);
     final bool isHidden =
         this.isHidden ??
-        ref.watch(
-          isUndoableRemovalHiddenProvider(remoteWorkRemovalKey(work)),
-        );
+        ref.watch(isUndoableRemovalHiddenProvider(remoteWorkRemovalKey(work)));
     final bool isOffline =
         this.isOffline ??
         ref.watch(
@@ -1187,7 +1292,7 @@ class RemoteWorkCardTile extends ConsumerWidget {
       if (coverUrl == null || coverUrl.isEmpty) {
         rawCover = const CoverFallbackArtwork();
       } else {
-        rawCover = _RemoteWorkCardCover(
+        rawCover = RemoteWorkCardCover(
           url: coverUrl,
           cacheWidth: coverCacheWidth,
         );
@@ -1254,7 +1359,14 @@ class RemoteWorkCardTile extends ConsumerWidget {
       playLabel: i18n.tr('play'),
       onAdd: isSelectionMode || isOffline
           ? null
-          : () => unawaited(remoteController.launchWorkQueue(work)),
+          : () => unawaited(
+              addRemoteBatchWorksToPlaylist(
+                context: context,
+                ref: ref,
+                works: [work],
+                exitSelectionMode: () {},
+              ),
+            ),
       onPlay: isSelectionMode || isOffline
           ? null
           : () => unawaited(remoteController.playWork(work)),
@@ -1301,7 +1413,8 @@ class RemoteWorkCardTile extends ConsumerWidget {
             ? null
             : (isSelectionMode
                   ? onToggleSelect
-                  : () => unawaited(openRemoteLibraryWorkDetail(context, work))),
+                  : () =>
+                        unawaited(openRemoteLibraryWorkDetail(context, work))),
         child: Padding(
           padding: const EdgeInsets.all(LibraryLikeCardMetrics.coverDistance),
           child: metadataContent,
@@ -1314,29 +1427,12 @@ class RemoteWorkCardTile extends ConsumerWidget {
 
     final card = SwipeRevealCard(
       key: ValueKey('remote_work_${work.uniqueKey}'),
-      onSelectMultiple: isOffline ? null : onLongPress,
-      selectMultipleLabel: i18n.tr('select_multiple'),
+      buildMenu: () =>
+          remoteItemActions(context, ref, [work], select: onLongPress),
       shape: LibraryLikeCardMetrics.cardShape,
       swipeEnabled: false,
       enabled: !isSelectionMode && !isOffline,
       closedColor: cs.surface,
-      onLeadingAction: () => unawaited(_togglePin(context, ref)),
-      leadingActionLabel: i18n.tr(
-        work.isPinned ? 'unpin_from_top' : 'pin_to_top',
-      ),
-      leadingActionTooltip: i18n.tr(
-        work.isPinned ? 'unpin_from_top' : 'pin_to_top',
-      ),
-      leadingActionIcon: Icons.push_pin_rounded,
-      leadingActionIconWidget: work.isPinned ? const PushPinOffIcon() : null,
-      onSecondaryLeadingAction: () =>
-          unawaited(openRemoteWorkReviewEditor(context, ref, work)),
-      secondaryLeadingActionLabel: i18n.tr('work_review_action'),
-      secondaryLeadingActionTooltip: i18n.tr('work_review_action'),
-      secondaryLeadingActionIcon: Icons.rate_review_rounded,
-      onSecondaryAction: () => unawaited(_downloadWork(context, ref)),
-      secondaryActionLabel: i18n.tr('download'),
-      secondaryActionIcon: Icons.download_rounded,
       actionLabel: i18n.tr('remove'),
       removeTooltip: i18n.tr('remove_audio_folder'),
       onRemove: () => stageRemoteWorkRemoval(context, ref, work),
@@ -1485,6 +1581,9 @@ class _RemoteSourceEditDialogState
         context,
         i18n.tr(switch (error) {
           RemoteMediaSourceConflict.duplicate => 'remote_source_duplicate',
+          HttpException(message: 'remote_source_unauthorized') =>
+            'remote_source_auth_failed',
+          HttpException(message: 'lan_pair_failed') => 'lan_pair_failed',
           RemoteMediaSourceConflict.localServer => 'remote_source_local_server',
           _ => 'network_invalid_value',
         }),
@@ -1511,150 +1610,159 @@ class _RemoteSourceEditDialogState
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-              if (!isEditing)
-                Wrap(
-                  spacing: 8,
-                  children: [
-                    ChoiceChip(
-                      showCheckmark: false,
-                      label: Text(i18n.tr('remote_source_type_lan')),
-                      selected: _type == RemoteMediaSourceType.windowsLan,
-                      onSelected: (_) {
-                        setState(
-                          () => _type = RemoteMediaSourceType.windowsLan,
-                        );
-                        if (_discovered.isEmpty) unawaited(_discoverLan());
-                      },
-                    ),
-                    ChoiceChip(
-                      showCheckmark: false,
-                      label: const Text('WebDAV'),
-                      selected: _type == RemoteMediaSourceType.webDav,
-                      onSelected: (_) =>
-                          setState(() => _type = RemoteMediaSourceType.webDav),
-                    ),
-                  ],
+          if (!isEditing)
+            Wrap(
+              spacing: 8,
+              children: [
+                ChoiceChip(
+                  showCheckmark: false,
+                  label: Text(i18n.tr('remote_source_type_lan')),
+                  selected: _type == RemoteMediaSourceType.windowsLan,
+                  onSelected: (_) {
+                    setState(() => _type = RemoteMediaSourceType.windowsLan);
+                    if (_discovered.isEmpty) unawaited(_discoverLan());
+                  },
                 ),
-              if (!isEditing && _type == RemoteMediaSourceType.windowsLan) ...[
-                const SizedBox(height: 12),
-                Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  spacing: AppSpacing.xs,
-                  children: [
-                    TextButton.icon(
-                      onPressed: _discovering ? null : _discoverLan,
-                      icon: _discovering
-                          ? const SizedBox.square(
-                              dimension: 14,
-                              child: CircularProgressIndicator(strokeWidth: 2),
-                            )
-                          : const Icon(Icons.radar_rounded, size: 16),
-                      label: Text(i18n.tr('remote_source_discover')),
-                    ),
-                    if (_discovered.isNotEmpty)
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          spacing: AppSpacing.xxs,
-                          children: [
-                            for (final server in _discovered)
-                              ActionChip(
-                                avatar: Icon(
-                                  Icons.desktop_windows_rounded,
-                                  size: 15,
-                                  color: tokens.success,
-                                ),
-                                label: Column(
-                                  mainAxisSize: MainAxisSize.min,
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Text(
-                                      server.name,
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                    ),
-                                    if (server.host != server.name)
-                                      Text(
-                                        server.host,
-                                        style: Theme.of(
-                                          context,
-                                        ).textTheme.labelSmall,
-                                        maxLines: 1,
-                                        overflow: TextOverflow.ellipsis,
-                                      ),
-                                  ],
-                                ),
-                                tooltip: '${server.name} (${server.baseUrl})',
-                                onPressed: () => _applyDiscovered(server),
-                              ),
-                          ],
-                        ),
-                      ),
-                  ],
+                ChoiceChip(
+                  showCheckmark: false,
+                  label: const Text('WebDAV'),
+                  selected: _type == RemoteMediaSourceType.webDav,
+                  onSelected: (_) =>
+                      setState(() => _type = RemoteMediaSourceType.webDav),
                 ),
               ],
-              const SizedBox(height: 12),
-              TextField(
-                contextMenuBuilder: buildAppEditableTextMenu,
-                controller: _nameController,
-                decoration: InputDecoration(
-                  labelText: i18n.tr('remote_source_name'),
-                ),
+            ),
+          if (_type == RemoteMediaSourceType.windowsLan)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 8),
+              child: Text(
+                i18n.tr('lan_pair_hint'),
+                style: Theme.of(context).textTheme.bodySmall,
               ),
-              const SizedBox(height: 12),
-              TextField(
-                contextMenuBuilder: buildAppEditableTextMenu,
-                controller: _urlController,
-                autocorrect: false,
-                decoration: InputDecoration(
-                  labelText: i18n.tr(
-                    _type == RemoteMediaSourceType.windowsLan
-                        ? 'remote_source_lan_address'
-                        : 'remote_source_webdav_url',
-                  ),
-                  hintText: _type == RemoteMediaSourceType.windowsLan
-                      ? 'http://192.168.1.10:42871'
-                      : 'http://192.168.1.20:5244/dav/Audio',
+            ),
+          if (!isEditing && _type == RemoteMediaSourceType.windowsLan) ...[
+            const SizedBox(height: 12),
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              spacing: AppSpacing.xs,
+              children: [
+                TextButton.icon(
+                  onPressed: _discovering ? null : _discoverLan,
+                  icon: _discovering
+                      ? const SizedBox.square(
+                          dimension: 14,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : const Icon(Icons.radar_rounded, size: 16),
+                  label: Text(i18n.tr('remote_source_discover')),
                 ),
-              ),
-              if (_type == RemoteMediaSourceType.webDav) ...[
-                const SizedBox(height: 12),
-                TextField(
-                  contextMenuBuilder: buildAppEditableTextMenu,
-                  controller: _usernameController,
-                  autocorrect: false,
-                  decoration: InputDecoration(
-                    labelText: i18n.tr('network_proxy_username'),
-                  ),
-                ),
-              ],
-              const SizedBox(height: 12),
-              TextField(
-                contextMenuBuilder: buildAppEditableTextMenu,
-                controller: _secretController,
-                obscureText: _obscureSecret,
-                autocorrect: false,
-                enableSuggestions: false,
-                decoration: InputDecoration(
-                  labelText: i18n.tr(
-                    _type == RemoteMediaSourceType.windowsLan
-                        ? 'remote_source_access_code'
-                        : 'network_proxy_password',
-                  ),
-                  hintText: widget.existing?.secretConfigured == true
-                      ? i18n.tr('network_password_keep')
-                      : null,
-                  suffixIcon: IconButton(
-                    icon: Icon(
-                      _obscureSecret
-                          ? Icons.visibility_outlined
-                          : Icons.visibility_off_outlined,
+                if (_discovered.isNotEmpty)
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      spacing: AppSpacing.xxs,
+                      children: [
+                        for (final server in _discovered)
+                          ActionChip(
+                            avatar: Icon(
+                              Icons.desktop_windows_rounded,
+                              size: 15,
+                              color: tokens.success,
+                            ),
+                            label: Column(
+                              mainAxisSize: MainAxisSize.min,
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  server.name,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                                if (server.host != server.name)
+                                  Text(
+                                    server.host,
+                                    style: Theme.of(
+                                      context,
+                                    ).textTheme.labelSmall,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                              ],
+                            ),
+                            tooltip: '${server.name} (${server.baseUrl})',
+                            onPressed: () => _applyDiscovered(server),
+                          ),
+                      ],
                     ),
-                    onPressed: () =>
-                        setState(() => _obscureSecret = !_obscureSecret),
                   ),
-                ),
+              ],
+            ),
+          ],
+          const SizedBox(height: 12),
+          TextField(
+            contextMenuBuilder: buildAppEditableTextMenu,
+            controller: _nameController,
+            decoration: InputDecoration(
+              labelText: i18n.tr('remote_source_name'),
+            ),
+          ),
+          const SizedBox(height: 12),
+          TextField(
+            contextMenuBuilder: buildAppEditableTextMenu,
+            controller: _urlController,
+            autocorrect: false,
+            decoration: InputDecoration(
+              labelText: i18n.tr(
+                _type == RemoteMediaSourceType.windowsLan
+                    ? 'remote_source_lan_address'
+                    : 'remote_source_webdav_url',
               ),
+              hintText: _type == RemoteMediaSourceType.windowsLan
+                  ? 'http://192.168.1.10:42871'
+                  : 'http://192.168.1.20:5244/dav/Audio',
+            ),
+          ),
+          if (_type == RemoteMediaSourceType.webDav) ...[
+            const SizedBox(height: 12),
+            TextField(
+              contextMenuBuilder: buildAppEditableTextMenu,
+              controller: _usernameController,
+              autocorrect: false,
+              decoration: InputDecoration(
+                labelText: i18n.tr('network_proxy_username'),
+              ),
+            ),
+          ],
+          const SizedBox(height: 12),
+          TextField(
+            contextMenuBuilder: buildAppEditableTextMenu,
+            controller: _secretController,
+            obscureText: _obscureSecret,
+            autocorrect: false,
+            enableSuggestions: false,
+            decoration: InputDecoration(
+              labelText: i18n.tr(
+                _type == RemoteMediaSourceType.windowsLan
+                    ? 'remote_source_access_code'
+                    : 'network_proxy_password',
+              ),
+              hintText: widget.existing?.secretConfigured == true
+                  ? i18n.tr('network_password_keep')
+                  : null,
+              suffixIcon: IconButton(
+                tooltip: i18n.tr(
+                  _obscureSecret ? 'show_password' : 'hide_password',
+                ),
+                icon: Icon(
+                  _obscureSecret
+                      ? Icons.visibility_outlined
+                      : Icons.visibility_off_outlined,
+                ),
+                onPressed: () =>
+                    setState(() => _obscureSecret = !_obscureSecret),
+              ),
+            ),
+          ),
         ],
       ),
       actions: AppDialogActions(
@@ -1737,7 +1845,11 @@ class _ManageRemoteSourcesDialog extends ConsumerWidget {
                       ),
                       title: Text(source.name),
                       subtitle: Text(
-                        source.baseUrl,
+                        ref
+                                .read(remoteLibraryControllerProvider)
+                                .isPaired(source)
+                            ? "${i18n.tr('lan_paired')} · ${source.baseUrl}"
+                            : source.baseUrl,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                       ),
@@ -1811,18 +1923,22 @@ class _ManageRemoteSourcesDialog extends ConsumerWidget {
   }
 }
 
-class _RemoteWorkCardCover extends ConsumerStatefulWidget {
-  const _RemoteWorkCardCover({required this.url, required this.cacheWidth});
+class RemoteWorkCardCover extends ConsumerStatefulWidget {
+  const RemoteWorkCardCover({
+    super.key,
+    required this.url,
+    required this.cacheWidth,
+  });
 
   final String url;
   final int? cacheWidth;
 
   @override
-  ConsumerState<_RemoteWorkCardCover> createState() =>
+  ConsumerState<RemoteWorkCardCover> createState() =>
       _RemoteWorkCardCoverState();
 }
 
-class _RemoteWorkCardCoverState extends ConsumerState<_RemoteWorkCardCover> {
+class _RemoteWorkCardCoverState extends ConsumerState<RemoteWorkCardCover> {
   Object? _observedCache;
   String? _observedUrl;
   ValueListenable<int>? _scopeListenable;

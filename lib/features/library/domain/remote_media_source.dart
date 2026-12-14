@@ -26,6 +26,7 @@ class RemoteMediaSource {
     this.secretConfigured = false,
     this.allowSync = false,
     this.allowEdit = true,
+    this.allowMetadataEdit = false,
     List<String> pinnedWorkIds = const <String>[],
     List<String> excludedWorkIds = const <String>[],
     required this.createdAtMs,
@@ -41,6 +42,8 @@ class RemoteMediaSource {
   final bool secretConfigured;
   final bool allowSync;
   final bool allowEdit;
+  final bool allowMetadataEdit;
+  bool get canEditMetadata => allowEdit || allowMetadataEdit;
   final List<String> pinnedWorkIds;
   final List<String> excludedWorkIds;
   final int createdAtMs;
@@ -56,6 +59,7 @@ class RemoteMediaSource {
     bool? secretConfigured,
     bool? allowSync,
     bool? allowEdit,
+    bool? allowMetadataEdit,
     List<String>? pinnedWorkIds,
     List<String>? excludedWorkIds,
   }) => RemoteMediaSource(
@@ -68,6 +72,7 @@ class RemoteMediaSource {
     secretConfigured: secretConfigured ?? this.secretConfigured,
     allowSync: allowSync ?? this.allowSync,
     allowEdit: allowEdit ?? this.allowEdit,
+    allowMetadataEdit: allowMetadataEdit ?? this.allowMetadataEdit,
     pinnedWorkIds: pinnedWorkIds ?? this.pinnedWorkIds,
     excludedWorkIds: excludedWorkIds ?? this.excludedWorkIds,
     createdAtMs: createdAtMs,
@@ -83,6 +88,7 @@ class RemoteMediaSource {
     'secretConfigured': secretConfigured,
     'allowSync': allowSync,
     'allowEdit': allowEdit,
+    'allowMetadataEdit': allowMetadataEdit,
     if (pinnedWorkIds.isNotEmpty) 'pinnedWorkIds': pinnedWorkIds,
     if (excludedWorkIds.isNotEmpty) 'excludedWorkIds': excludedWorkIds,
     'createdAtMs': createdAtMs,
@@ -99,6 +105,7 @@ class RemoteMediaSource {
         secretConfigured: json['secretConfigured'] == true,
         allowSync: json['allowSync'] == true,
         allowEdit: json['allowEdit'] != false,
+        allowMetadataEdit: json['allowMetadataEdit'] == true,
         pinnedWorkIds: (json['pinnedWorkIds'] as List? ?? const [])
             .whereType<String>()
             .toList(growable: false),
@@ -114,8 +121,9 @@ class LanServerSettings {
     this.enabled = false,
     this.port = defaultHttpPort,
     this.requireAccessCode = true,
-    this.allowSync = true,
+    this.allowSync = false,
     this.allowRemoteEdit = true,
+    this.allowRemoteMetadataEdit = false,
   });
 
   static const int defaultHttpPort = 42871;
@@ -126,6 +134,7 @@ class LanServerSettings {
   final bool requireAccessCode;
   final bool allowSync;
   final bool allowRemoteEdit;
+  final bool allowRemoteMetadataEdit;
 
   LanServerSettings copyWith({
     bool? enabled,
@@ -133,12 +142,14 @@ class LanServerSettings {
     bool? requireAccessCode,
     bool? allowSync,
     bool? allowRemoteEdit,
+    bool? allowRemoteMetadataEdit,
   }) => LanServerSettings(
     enabled: enabled ?? this.enabled,
     port: port ?? this.port,
     requireAccessCode: requireAccessCode ?? this.requireAccessCode,
     allowSync: allowSync ?? this.allowSync,
     allowRemoteEdit: allowRemoteEdit ?? this.allowRemoteEdit,
+    allowRemoteMetadataEdit: allowRemoteMetadataEdit ?? this.allowRemoteMetadataEdit,
   );
 
   Map<String, Object?> toJson() => <String, Object?>{
@@ -147,6 +158,7 @@ class LanServerSettings {
     'requireAccessCode': requireAccessCode,
     'allowSync': allowSync,
     'allowRemoteEdit': allowRemoteEdit,
+    'allowRemoteMetadataEdit': allowRemoteMetadataEdit,
   };
 
   factory LanServerSettings.fromJson(Map<String, Object?> json) {
@@ -155,8 +167,9 @@ class LanServerSettings {
       enabled: json['enabled'] == true,
       port: (rawPort >= 1024 && rawPort <= 65535) ? rawPort : defaultHttpPort,
       requireAccessCode: json['requireAccessCode'] != false,
-      allowSync: json['allowSync'] != false,
+      allowSync: json['allowSync'] == true,
       allowRemoteEdit: json['allowRemoteEdit'] != false,
+      allowRemoteMetadataEdit: json['allowRemoteMetadataEdit'] == true,
     );
   }
 }
@@ -196,6 +209,7 @@ class RemoteLibraryWork {
   RemoteLibraryWork({
     required this.sourceId,
     required this.workId,
+    this.collectionId,
     required this.rjCode,
     required this.title,
     this.folderName = '',
@@ -226,6 +240,7 @@ class RemoteLibraryWork {
 
   final String sourceId;
   final String workId;
+  final String? collectionId;
   final String rjCode;
   final String title;
   final String folderName;
@@ -258,6 +273,7 @@ class RemoteLibraryWork {
   bool hasSameContent(RemoteLibraryWork other) =>
       sourceId == other.sourceId &&
       workId == other.workId &&
+      collectionId == other.collectionId &&
       rjCode == other.rjCode &&
       title == other.title &&
       folderName == other.folderName &&
@@ -312,6 +328,7 @@ class RemoteLibraryWork {
   }) => RemoteLibraryWork(
     sourceId: sourceId,
     workId: workId ?? this.workId,
+    collectionId: collectionId,
     rjCode: rjCode ?? this.rjCode,
     title: title ?? this.title,
     folderName: folderName ?? this.folderName,
@@ -351,6 +368,7 @@ class RemoteLibraryWork {
   Map<String, Object?> toJson() => <String, Object?>{
     'sourceId': sourceId,
     'workId': workId,
+    if (collectionId != null) 'collectionId': collectionId,
     'rjCode': rjCode,
     'title': title,
     if (folderName.isNotEmpty) 'folderName': folderName,
@@ -382,6 +400,7 @@ class RemoteLibraryWork {
       RemoteLibraryWork(
         sourceId: json['sourceId']?.toString() ?? '',
         workId: json['workId']?.toString() ?? '',
+        collectionId: json['collectionId'] as String?,
         rjCode: json['rjCode']?.toString() ?? '',
         title: json['title']?.toString() ?? '',
         folderName: json['folderName']?.toString() ?? '',

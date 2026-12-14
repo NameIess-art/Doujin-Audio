@@ -1,3 +1,4 @@
+import '../../../app/presentation/item_actions.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
@@ -166,38 +167,17 @@ class AsmrDownloadTaskCard extends StatelessWidget {
   }
 
   List<UnifiedMenuEntry<VoidCallback>> _buildContextMenuEntries() {
-    final pauseResumeLabel = task.status == AsmrDownloadTaskStatus.failed
-        ? i18n.tr('retry')
-        : task.status == AsmrDownloadTaskStatus.paused
-        ? i18n.tr('resume')
-        : i18n.tr('pause');
-    final pauseResumeIcon = task.status == AsmrDownloadTaskStatus.failed
-        ? Icons.refresh_rounded
-        : task.status == AsmrDownloadTaskStatus.paused
-        ? Icons.play_arrow_rounded
-        : Icons.pause_rounded;
-
-    return [
-      UnifiedMenuEntry.action(
-        value: onOpen,
-        label: i18n.tr('asmr_download_details_title'),
-        icon: Icons.info_outline_rounded,
-      ),
+    final toggle = switch (task.status) {
+      AsmrDownloadTaskStatus.failed => ItemAction.retry,
+      AsmrDownloadTaskStatus.paused => ItemAction.resume,
+      _ => ItemAction.pause,
+    };
+    return resolveItemActions(i18n, {
+      ItemAction.details: onOpen,
       if (task.status != AsmrDownloadTaskStatus.completed)
-        UnifiedMenuEntry.action(
-          value: onTogglePause ?? () {},
-          label: pauseResumeLabel,
-          icon: pauseResumeIcon,
-          enabled: onTogglePause != null,
-        ),
-      UnifiedMenuEntry.action(
-        value: onRemove ?? () {},
-        label: i18n.tr('asmr_download_remove_task'),
-        icon: Icons.delete_outline_rounded,
-        destructive: true,
-        enabled: onRemove != null,
-      ),
-    ];
+        toggle: onTogglePause,
+      ItemAction.removeDownload: onRemove,
+    });
   }
 }
 
@@ -247,8 +227,7 @@ class AsmrDownloadTaskProgressSection extends StatelessWidget {
     final scrolling = progress == null
         ? ScrollActivityGate.scrollingListenableOf(context)
         : null;
-    final reducedMotion =
-        MediaQuery.maybeDisableAnimationsOf(context) ?? false;
+    final reducedMotion = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
     final Widget indicator = progress == null
         ? LinearProgressIndicator(
             minHeight: 6,

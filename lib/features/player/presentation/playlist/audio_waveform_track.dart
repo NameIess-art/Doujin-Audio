@@ -8,6 +8,7 @@ import '../../../../core/media/media_file_support.dart';
 import '../../../../core/media/music_track.dart';
 import '../../../../core/media/path_matcher.dart';
 import '../../../../core/media/playback_media_reference.dart';
+import '../../../settings/presentation/settings_providers.dart';
 import '../../application/audio_waveform.dart';
 import '../../application/playback_session_snapshot.dart';
 
@@ -49,8 +50,13 @@ class AudioWaveformProgress extends StatelessWidget {
         final duration = snapshot.data ?? track?.duration ?? Duration.zero;
         return Consumer(
           builder: (context, ref, _) {
+            final enabled = ref.watch(
+              settingsStateProvider.select((s) => s.value?.audioWaveformEnabled),
+            );
             final shape =
-                duration <= Duration.zero || PathMatcher.isRemoteUri(path)
+                enabled != true ||
+                    duration <= Duration.zero ||
+                    PathMatcher.isRemoteUri(path)
                 ? null
                 : ref
                       .watch(

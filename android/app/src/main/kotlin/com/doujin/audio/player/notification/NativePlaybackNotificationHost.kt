@@ -55,7 +55,13 @@ internal class NativePlaybackNotificationHost(
         val previous = widgetState
         val sameTrack = previous?.sessionId == state?.sessionId && previous?.path == state?.path
         val visible = when {
-            privatePlayback() -> state?.copy(title = null, subtitle = null, artwork = null, path = null)
+            privatePlayback() -> state?.copy(
+                title = null,
+                subtitle = null,
+                workSubtitle = null,
+                artwork = null,
+                path = null
+            )
             sameTrack -> state?.copy(subtitle = previous?.subtitle, coverColors = previous?.coverColors)
             else -> state
         }
@@ -63,6 +69,27 @@ internal class NativePlaybackNotificationHost(
         widgetState = visible
         PlaybackWidget.refresh(context, visible)
         if (previous?.sessionId != visible?.sessionId || previous?.path != visible?.path) onSubtitleTargetChanged()
+    }
+
+    fun publishIdleSessionWidget(session: NativePlaybackSession?) {
+        if (session == null) {
+            publishWidget(null)
+            return
+        }
+        val artwork = artworkFor(session.artUri)
+        publishWidget(
+            PlaybackWidgetState(
+                sessionId = session.sessionId,
+                title = session.title,
+                subtitle = null,
+                artwork = artwork,
+                playing = false,
+                previous = session.hasPreviousMediaItem(),
+                next = session.hasNextMediaItem(),
+                path = session.path,
+                workSubtitle = session.subtitle?.trim()?.takeIf(String::isNotEmpty)
+            )
+        )
     }
 
     fun updateWidgetCover(sessionId: String, path: String, colors: Map<*, *>?) {
@@ -105,7 +132,13 @@ internal class NativePlaybackNotificationHost(
     override fun onActiveSync() = onActive()
     override fun onSyncStateChanged() {
         syncWakeLocks()
-        if (!isForegroundStarted() && pausedSession == null && !isPlayingOrRecovering()) publishWidget(null)
+        if (!isForegroundStarted() && pausedSession == null && !isPlayingOrRecovering()) {
+            val active = widgetState
+            val keepIdle = active != null &&
+                PlaybackWidget.hasInstances(context) &&
+                foregroundSession()?.let { it.sessionId == active.sessionId && !it.path.isNullOrBlank() } == true
+            if (!keepIdle) publishWidget(null)
+        }
     }
 
     override fun isForegroundNotificationPosted(): Boolean? =
@@ -154,9 +187,15 @@ internal class NativePlaybackNotificationHost(
         }
         publishWidget(session?.let {
             PlaybackWidgetState(
-                it.sessionId, it.title, null, artwork,
-                intended || it.playerOrNull()?.let { player -> player.isPlaying || player.playWhenReady } == true,
-                it.hasPreviousMediaItem(), it.hasNextMediaItem(), it.path
+                sessionId = it.sessionId,
+                title = it.title,
+                subtitle = null,
+                artwork = artwork,
+                playing = intended || it.playerOrNull()?.let { player -> player.isPlaying || player.playWhenReady } == true,
+                previous = it.hasPreviousMediaItem(),
+                next = it.hasNextMediaItem(),
+                path = it.path,
+                workSubtitle = it.subtitle?.trim()?.takeIf(String::isNotEmpty)
             )
         })
     }
@@ -182,9 +221,19 @@ internal class NativePlaybackNotificationHost(
         val paused = pausedSession ?: return
         val artwork = artworkFor(paused.artUri)
         notification.showPaused(paused, attachPaused(paused), wasForeground, artwork)
-        publishWidget(PlaybackWidgetState(
-            paused.sessionId, paused.title, null, artwork, false, paused.hasPrevious, paused.hasNext, paused.path
-        ))
+        publishWidget(
+            PlaybackWidgetState(
+                sessionId = paused.sessionId,
+                title = paused.title,
+                subtitle = null,
+                artwork = artwork,
+                playing = false,
+                previous = paused.hasPrevious,
+                next = paused.hasNext,
+                path = paused.path,
+                workSubtitle = paused.subtitle?.trim()?.takeIf(String::isNotEmpty)
+            )
+        )
     }
 
     fun handleTransport(command: String, sessionId: String) {

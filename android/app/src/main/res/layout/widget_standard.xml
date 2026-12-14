@@ -6,16 +6,42 @@
         android:id="@+id/widget_background"
         style="@style/WidgetBackground"
         android:src="@drawable/widget_card" />
+    <ImageView
+        android:id="@+id/widget_border"
+        style="@style/WidgetBackground"
+        android:src="@drawable/widget_card_border" />
     <LinearLayout
         style="@style/WidgetCard"
         android:orientation="horizontal"
-        android:padding="10dp">
-        <ImageView
-            android:id="@+id/widget_art"
-            style="@style/WidgetCover"
-            android:layout_width="112dp"
-            android:layout_height="84dp"
-            android:layout_marginEnd="12dp" />
+        android:padding="12dp">
+        <FrameLayout
+            android:layout_width="108dp"
+            android:layout_height="81dp"
+            android:layout_marginEnd="12dp">
+            <ImageView
+                android:id="@+id/widget_art"
+                style="@style/WidgetCover"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:visibility="gone" />
+            <FrameLayout
+                android:id="@+id/widget_art_placeholder"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent">
+                <ImageView
+                    android:id="@+id/widget_art_placeholder_bg"
+                    style="@style/WidgetBackground"
+                    android:src="@drawable/widget_cover_placeholder" />
+                <ImageView
+                    android:id="@+id/widget_art_placeholder_icon"
+                    android:layout_width="32dp"
+                    android:layout_height="32dp"
+                    android:layout_gravity="center"
+                    android:importantForAccessibility="no"
+                    android:src="@drawable/ic_stat_playback"
+                    android:tint="@color/widget_accent" />
+            </FrameLayout>
+        </FrameLayout>
         <LinearLayout
             android:layout_width="0dp"
             android:layout_height="wrap_content"
@@ -24,11 +50,15 @@
             <TextView
                 android:id="@+id/widget_title"
                 style="@style/WidgetText"
-                android:textSize="16sp" />
+                android:textSize="15sp" />
             <TextView
                 android:id="@+id/widget_subtitle"
                 style="@style/WidgetSubtitle" />
-            <include layout="@layout/widget_controls" />
+            <include
+                layout="@layout/widget_controls"
+                android:layout_width="match_parent"
+                android:layout_height="38dp"
+                android:layout_marginTop="8dp" />
         </LinearLayout>
     </LinearLayout>
 </FrameLayout>

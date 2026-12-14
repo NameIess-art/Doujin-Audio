@@ -1,3 +1,5 @@
+import 'package:doujin_audio/features/work_collection/presentation/collection_providers.dart';
+import 'support/test_collection_store.dart';
 import 'package:doujin_audio/core/widgets/file_tree_row.dart';
 import 'package:doujin_audio/core/widgets/scroll_activity_gate.dart';
 import 'dart:async';
@@ -81,7 +83,7 @@ void main() {
         );
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 400));
-        await tester.tap(find.text('收藏'));
+        await tester.tap(find.text('收听状态'));
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 400));
         await tester.pump(const Duration(milliseconds: 400));
@@ -276,7 +278,7 @@ void main() {
         categoryTransition,
         deferVisualUpdates: true,
       );
-      await tester.tap(find.text('收藏'));
+      await tester.tap(find.text('收听状态'));
       await tester.pumpAndSettle();
       expect(cache.started, isEmpty);
       coordinator.cancelInteraction(categoryTransition);
@@ -406,7 +408,7 @@ void main() {
           ),
         );
         await tester.pumpAndSettle();
-        await tester.tap(find.text('收藏'));
+        await tester.tap(find.text('收听状态'));
         await tester.pumpAndSettle();
         final card = find.byType(AsyncRemoteCoverImage).first;
         final width = tester.widget<AsyncRemoteCoverImage>(card).cacheWidth;
@@ -596,7 +598,7 @@ void main() {
           ),
         );
         await tester.pumpAndSettle();
-        await tester.tap(find.text('收藏'));
+        await tester.tap(find.text('收听状态'));
         await tester.pumpAndSettle();
         final cardArtwork = tester.widget<AsyncRemoteCoverImage>(
           find.byType(AsyncRemoteCoverImage).first,
@@ -731,7 +733,7 @@ void main() {
             ],
           ),
         );
-        await tester.tap(find.text('收藏'));
+        await tester.tap(find.text('收听状态'));
         await tester.pumpAndSettle();
 
         unawaited(
@@ -978,7 +980,7 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      await tester.tap(find.text('收藏'));
+      await tester.tap(find.text('收听状态'));
       await tester.pumpAndSettle();
       final originalList = tester.widget<ScrollView>(
         find.byType(CustomScrollView),
@@ -991,7 +993,7 @@ void main() {
       expect(find.byType(CustomScrollView), findsNWidgets(2));
       await tester.pumpAndSettle();
       expect(find.byType(CustomScrollView), findsOneWidget);
-      await tester.tap(find.text('收藏'));
+      await tester.tap(find.text('收听状态'));
       await tester.pumpAndSettle();
       expect(
         tester.widget<ScrollView>(find.byType(CustomScrollView)).controller,
@@ -1055,7 +1057,7 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      await tester.tap(find.text('收藏'));
+      await tester.tap(find.text('收听状态'));
       await tester.pumpAndSettle();
       final rootScroll = tester
           .widget<ScrollView>(
@@ -1411,7 +1413,7 @@ void main() {
           ),
         );
         await tester.pumpAndSettle();
-        await tester.tap(find.text('收藏'));
+        await tester.tap(find.text('收听状态'));
         await tester.pumpAndSettle();
         await tester.longPress(find.text('Work 0'));
         await tester.pump();
@@ -1649,11 +1651,13 @@ void main() {
   });
 
   testWidgets(
-    'detail sheet shows download and favorite buttons and allows undoing unfavorite',
+    'collection selection and undoing Want to listen are independent',
     (WidgetTester tester) async {
       await tester.binding.setSurfaceSize(const Size(600, 1000));
       addTearDown(() => tester.binding.setSurfaceSize(null));
       SharedPreferences.setMockInitialValues(const <String, Object>{});
+      final collections = TestCollectionStore();
+      addTearDown(collections.dispose);
       final fixture = AppRuntimeWidgetTestFixture();
       addTearDown(fixture.dispose);
       await fixture.languageProvider.setLanguage(AppLanguage.zh);
@@ -1674,6 +1678,7 @@ void main() {
             ),
           ),
           overrides: [
+            collectionStoreProvider.overrideWithValue(collections),
             asmrLibraryControllerProvider.overrideWithValue(controller),
           ],
         ),
@@ -1696,6 +1701,15 @@ void main() {
       expect(favoriteButtonFinder, findsOneWidget);
       expect(downloadButtonFinder, findsOneWidget);
 
+      final collect = find.byKey(const ValueKey('work_detail_collect'));
+      expect(tester.getRect(collect).left, tester.getRect(downloadButtonFinder).right);
+      await tester.tap(collect);
+      await tester.pumpAndSettle();
+      expect(find.text(fixture.languageProvider.tr('collection_choose')), findsOneWidget);
+      await tester.tap(find.text(fixture.languageProvider.tr('cancel')));
+      await tester.pumpAndSettle();
+      expect(collections.rows, isEmpty);
+
       final downloadBottom = tester.getBottomLeft(downloadButtonFinder).dy;
       final favoriteTop = tester.getTopLeft(favoriteButtonFinder).dy;
       expect(downloadBottom, lessThanOrEqualTo(favoriteTop));
@@ -1707,7 +1721,7 @@ void main() {
 
       expect(controller.isFavorite(work.workKey), isFalse);
 
-      expect(find.text('已取消收藏。'), findsOneWidget);
+      expect(find.text('已取消想听。'), findsOneWidget);
       final undoButtonFinder = find.text('撤销 (5s)');
       expect(undoButtonFinder, findsOneWidget);
 
@@ -1750,7 +1764,7 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    await tester.tap(find.text('收藏'));
+    await tester.tap(find.text('收听状态'));
     await tester.pumpAndSettle();
 
     final first = find.byKey(
@@ -1797,7 +1811,7 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      await tester.tap(find.text('收藏'));
+      await tester.tap(find.text('收听状态'));
       await tester.pumpAndSettle();
       await tester.pump(coordinator.idleDelay);
       await tester.pumpAndSettle();
@@ -1871,7 +1885,7 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      await tester.tap(find.text('收藏'));
+      await tester.tap(find.text('收听状态'));
       await tester.pumpAndSettle();
 
       final card = find.byKey(
@@ -1904,7 +1918,7 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(tester.getRect(content), before);
-      expect(find.byTooltip('取消收藏'), findsNothing);
+      expect(find.byTooltip('收藏'), findsNothing);
       expect(find.byTooltip('下载'), findsNothing);
       expect(find.byTooltip('查看作品详细信息'), findsNothing);
       expect(find.text('查看文档/文本'), findsNothing);
@@ -1960,7 +1974,7 @@ void main() {
         );
         await tester.pumpAndSettle();
       }
-      await tester.tap(find.text('收藏'));
+      await tester.tap(find.text('收听状态'));
       await tester.pumpAndSettle();
       if (inSearch) {
         await tester.enterText(find.byType(TextField), 'Batch');
@@ -2026,7 +2040,7 @@ void main() {
           );
           await tester.pumpAndSettle();
         }
-        await tester.tap(find.text('收藏'));
+        await tester.tap(find.text('收听状态'));
         await tester.pumpAndSettle();
         if (inSearch) {
           await tester.enterText(find.byType(TextField), 'Batch');
@@ -2137,7 +2151,7 @@ void main() {
           );
           await tester.pumpAndSettle();
         }
-        await tester.tap(find.text('收藏'));
+        await tester.tap(find.text('收听状态'));
         await tester.pumpAndSettle();
         if (inSearch) {
           await tester.enterText(find.byType(TextField), 'Batch');
@@ -2179,8 +2193,12 @@ void main() {
       },
     );
 
-    testWidgets('$page batch unfavorite can be undone', (tester) async {
+    testWidgets('$page batch collection keeps listening status', (
+      tester,
+    ) async {
       SharedPreferences.setMockInitialValues(const <String, Object>{});
+      final collections = TestCollectionStore();
+      addTearDown(collections.dispose);
       final fixture = AppRuntimeWidgetTestFixture();
       addTearDown(fixture.dispose);
       await fixture.languageProvider.setLanguage(AppLanguage.zh);
@@ -2193,6 +2211,7 @@ void main() {
         fixture.build(
           const AsmrTab(),
           overrides: [
+            collectionStoreProvider.overrideWithValue(collections),
             asmrLibraryControllerProvider.overrideWithValue(controller),
           ],
         ),
@@ -2204,7 +2223,7 @@ void main() {
         );
         await tester.pumpAndSettle();
       }
-      await tester.tap(find.text('收藏'));
+      await tester.tap(find.text('收听状态'));
       await tester.pumpAndSettle();
       if (inSearch) {
         await tester.enterText(find.byType(TextField), 'Batch');
@@ -2222,10 +2241,15 @@ void main() {
         find.byKey(ValueKey<String>('${keyPrefix}_batch_favorite_button')),
       );
       await tester.pumpAndSettle();
-      expect(controller.favoriteWorks, isEmpty);
-      expect(find.text('已取消收藏。'), findsOneWidget);
-      await tester.tap(find.textContaining('撤销').first);
-      await tester.pumpAndSettle();
+      expect(
+        find.text(fixture.languageProvider.tr('collection_choose')),
+        findsOneWidget,
+      );
+      expect(
+        find.text(fixture.languageProvider.tr('collection_new')),
+        findsOneWidget,
+      );
+      expect(find.text('已取消想听。'), findsNothing);
       expect(controller.favoriteWorks.map((work) => work.id), contains(302));
     });
   }

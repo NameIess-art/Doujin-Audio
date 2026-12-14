@@ -70,13 +70,12 @@ class _AsmrDownloadTaskPageState extends ConsumerState<AsmrDownloadTaskPage> {
     final isCurrent = ModalRoute.isCurrentOf(context) ?? true;
     final i18n = ref.read(appLanguageProviderInstanceProvider);
     final contentTopInset = AppPageHeaderMetrics.contentTopInset(context);
+    final mediaPadding = MediaQuery.paddingOf(context);
     final listPadding = EdgeInsets.fromLTRB(
-      16,
+      16 + mediaPadding.left,
       contentTopInset,
-      16,
-      MediaQuery.paddingOf(context).bottom +
-          MobileOverlayInset.of(context) +
-          16,
+      16 + mediaPadding.right,
+      mediaPadding.bottom + MobileOverlayInset.of(context) + 16,
     );
     return Scaffold(
       backgroundColor: Theme.of(context).colorScheme.surface,
@@ -122,11 +121,14 @@ class _AsmrDownloadTaskPageState extends ConsumerState<AsmrDownloadTaskPage> {
                         _exitWhenEmpty();
                       }
                       return taskIds.isEmpty
-                          ? Center(
-                              child: AppEmptyState(
-                                icon: Icons.download_done_rounded,
-                                title: i18n.tr('asmr_download_no_tasks'),
-                                message: i18n.tr('asmr_download_task_title'),
+                          ? Padding(
+                              padding: listPadding,
+                              child: Center(
+                                child: AppEmptyState(
+                                  icon: Icons.download_done_rounded,
+                                  title: i18n.tr('asmr_download_no_tasks'),
+                                  message: i18n.tr('asmr_download_task_title'),
+                                ),
                               ),
                             )
                           : ListView.builder(

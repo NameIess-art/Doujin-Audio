@@ -10,8 +10,7 @@ import 'package:flutter/services.dart';
 import '../ui/ui_interaction_coordinator.dart';
 import '../../app/theme/app_design_tokens.dart';
 import '../../app/theme/app_styles.dart';
-import 'app_buttons.dart'
-    show appHoverTint, appPressedTint;
+import 'app_buttons.dart' show appHoverTint, appPressedTint;
 import 'app_dialog.dart';
 import 'app_entry_ink_well.dart';
 import 'app_feedback.dart';
@@ -122,9 +121,33 @@ class _RenderAnchoredMenuScale extends RenderTransform {
   }
 }
 
+List<UnifiedMenuEntry<T>> availableMenuEntries<T>(
+  Iterable<UnifiedMenuEntry<T>> entries,
+) {
+  final visible = <UnifiedMenuEntry<T>>[];
+  var divider = false;
+  for (final entry in entries) {
+    if (entry.divider) {
+      divider = visible.isNotEmpty;
+    } else if (entry.enabled && entry.value != null) {
+      final previous = visible.lastOrNull?.group;
+      if (divider ||
+          (previous != null &&
+              entry.group != null &&
+              previous != entry.group)) {
+        visible.add(const UnifiedMenuEntry.divider());
+      }
+      visible.add(entry);
+      divider = false;
+    }
+  }
+  return visible;
+}
+
 class UnifiedMenuEntry<T> {
   const UnifiedMenuEntry.action({
     required this.value,
+    this.group,
     this.icon,
     this.iconWidget,
     required this.label,
@@ -137,7 +160,8 @@ class UnifiedMenuEntry<T> {
   }) : divider = false;
 
   const UnifiedMenuEntry.divider()
-    : value = null,
+    : group = null,
+      value = null,
       icon = null,
       iconWidget = null,
       label = '',
@@ -149,6 +173,7 @@ class UnifiedMenuEntry<T> {
       selected = null,
       divider = true;
 
+  final Enum? group;
   final T? value;
   final IconData? icon;
   final Widget? iconWidget;
@@ -813,30 +838,29 @@ class _UnifiedPopupMenuCard<T> extends StatelessWidget {
       onTrailingSelected: onTrailingSelected,
     );
 
+    final scrollable =
+        (useLazyRows
+                ? ListView.builder(
+                    padding: EdgeInsets.zero,
+                    shrinkWrap: true,
+                    itemCount: entries.length,
+                    itemBuilder: (_, index) => buildRow(entries[index]),
+                  )
+                : SingleChildScrollView(
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: entries.map(buildRow).toList(),
+                    ),
+                  ))
+            .withWindowsSmoothScroll();
     final content = ScrollConfiguration(
       // Page overscroll effects would stretch the menu's hit bounds.
-      behavior: ScrollConfiguration.of(
-        context,
-      ).copyWith(
+      behavior: ScrollConfiguration.of(context).copyWith(
         overscroll: false,
         scrollbars: compact ? false : null,
         physics: const ClampingScrollPhysics(),
       ),
-      child:
-          (useLazyRows
-                  ? ListView.builder(
-                      padding: EdgeInsets.zero,
-                      shrinkWrap: true,
-                      itemCount: entries.length,
-                      itemBuilder: (_, index) => buildRow(entries[index]),
-                    )
-                  : SingleChildScrollView(
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        children: entries.map(buildRow).toList(),
-                      ),
-                    ))
-              .withWindowsSmoothScroll(),
+      child: compact ? _CompactVerticalEdgeFade(child: scrollable) : scrollable,
     );
 
     final shadow = BoxDecoration(
@@ -898,6 +922,77 @@ class _UnifiedPopupMenuCard<T> extends StatelessWidget {
     if (!fitContent) return card;
     if (useLazyRows) return SizedBox(width: double.infinity, child: card);
     return IntrinsicWidth(child: card);
+  }
+}
+
+class _CompactVerticalEdgeFade extends StatefulWidget {
+  const _CompactVerticalEdgeFade({required this.child});
+
+  final Widget child;
+
+  @override
+  State<_CompactVerticalEdgeFade> createState() =>
+      _CompactVerticalEdgeFadeState();
+}
+
+class _CompactVerticalEdgeFadeState extends State<_CompactVerticalEdgeFade> {
+  static const double _fadeExtent = 12.0;
+
+  bool _fadeTop = false;
+  bool _fadeBottom = false;
+
+  bool _updateMetrics(ScrollMetrics metrics) {
+    if (metrics.axis != Axis.vertical) return false;
+    final nextTop = metrics.extentBefore > 0.5;
+    final nextBottom = metrics.extentAfter > 0.5;
+    if (nextTop != _fadeTop || nextBottom != _fadeBottom) {
+      setState(() {
+        _fadeTop = nextTop;
+        _fadeBottom = nextBottom;
+      });
+    }
+    return false;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final content = NotificationListener<ScrollMetricsNotification>(
+      onNotification: (notification) => _updateMetrics(notification.metrics),
+      child: NotificationListener<ScrollNotification>(
+        onNotification: (notification) => _updateMetrics(notification.metrics),
+        child: widget.child,
+      ),
+    );
+    if (!_fadeTop && !_fadeBottom) return content;
+    return ShaderMask(
+      blendMode: BlendMode.dstIn,
+      shaderCallback: (bounds) {
+        final height = bounds.height;
+        if (height <= 0) {
+          return const LinearGradient(
+            colors: [Colors.white, Colors.white],
+          ).createShader(bounds);
+        }
+        final topStop = _fadeTop
+            ? (_fadeExtent / height).clamp(0.0, 0.35)
+            : 0.0;
+        final bottomStop = _fadeBottom
+            ? (1.0 - (_fadeExtent / height).clamp(0.0, 0.35))
+            : 1.0;
+        return LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [
+            _fadeTop ? Colors.transparent : Colors.white,
+            Colors.white,
+            Colors.white,
+            _fadeBottom ? Colors.transparent : Colors.white,
+          ],
+          stops: [0.0, topStop, bottomStop, 1.0],
+        ).createShader(bounds);
+      },
+      child: content,
+    );
   }
 }
 
@@ -1380,9 +1475,8 @@ class _DockMenuOverlayState<T> extends State<_DockMenuOverlay<T>>
   void initState() {
     super.initState();
     _lastMousePosition = widget.initialMousePosition;
-    _controller = AnimationController(
-      vsync: this,
-    )..addStatusListener(_handleAnimationStatus);
+    _controller = AnimationController(vsync: this)
+      ..addStatusListener(_handleAnimationStatus);
     if (widget.onHighlightFade != null) {
       _controller.addListener(_syncHighlight);
     }
@@ -1554,7 +1648,7 @@ class UnifiedContextMenuRegion extends StatefulWidget {
     this.highlightPointer = false,
   });
 
-  final List<UnifiedMenuEntry<VoidCallback>> Function() buildEntries;
+  final FutureOr<List<UnifiedMenuEntry<VoidCallback>>> Function() buildEntries;
   final ShapeBorder shape;
   final Widget child;
   final bool enabled;
@@ -1585,6 +1679,7 @@ class _UnifiedContextMenuRegionState extends State<UnifiedContextMenuRegion> {
   Offset? _touchOrigin;
   Timer? _minimumTouchFeedback;
   ValueNotifier<bool>? _menuDismissal;
+  bool _loadingEntries = false;
 
   bool get _hasActiveHighlight => _pressed || _hovered || _menuOpacity > 0;
 
@@ -1718,11 +1813,24 @@ class _UnifiedContextMenuRegionState extends State<UnifiedContextMenuRegion> {
     bool fromLongPress = false,
     Offset? initialMousePosition,
   ]) async {
-    if (!widget.enabled || _menuDismissal != null) return;
+    if (!widget.enabled || _menuDismissal != null || _loadingEntries) return;
+    final result = widget.buildEntries();
+    final List<UnifiedMenuEntry<VoidCallback>> items;
+    if (result is Future<List<UnifiedMenuEntry<VoidCallback>>>) {
+      _loadingEntries = true;
+      try {
+        items = await result;
+      } finally {
+        _loadingEntries = false;
+      }
+    } else {
+      items = result;
+    }
+    if (!mounted || !widget.enabled || items.isEmpty) return;
     final box = context.findRenderObject() as RenderBox?;
     if (box == null || !box.hasSize) return;
-    final entries = widget.buildEntries();
-    if (entries.isEmpty || !mounted) return;
+    final entries = availableMenuEntries(items);
+    if (entries.isEmpty) return;
     final scheme = Theme.of(context).colorScheme;
     final pressedAlpha = appPressedTint(scheme).a;
     final hoverAlpha = appHoverTint(scheme).a;
@@ -1863,10 +1971,7 @@ class _UnifiedContextMenuRegionState extends State<UnifiedContextMenuRegion> {
     final childHovered = !widget.highlightPointer && _childHovered;
     final targetAlpha = _pressed
         ? pressedTint.a
-        : math.max(
-            pressedTint.a * _menuOpacity,
-            _hovered ? hoverTint.a : 0.0,
-          );
+        : math.max(pressedTint.a * _menuOpacity, _hovered ? hoverTint.a : 0.0);
     final double foregroundAlpha;
     if (targetAlpha <= 0) {
       foregroundAlpha = 0.0;
@@ -1927,8 +2032,9 @@ class _UnifiedContextMenuRegionState extends State<UnifiedContextMenuRegion> {
       onPointerMove: widget.highlightPointer ? _handlePointerMove : null,
       onPointerUp: widget.highlightPointer ? _handlePointerUp : null,
       onPointerCancel: widget.highlightPointer ? _handlePointerCancel : null,
-      onHoverChanged:
-          widget.highlightPointer && isWindows ? _handlePointerHover : null,
+      onHoverChanged: widget.highlightPointer && isWindows
+          ? _handlePointerHover
+          : null,
       onSecondaryTapUp: opensOnSecondaryTap
           ? (details) => unawaited(
               _openMenu(
@@ -2148,8 +2254,9 @@ class _RenderContextMenuSurface extends RenderDecoratedBox
   bool get validForMouseTracker => attached && _trackHover;
 
   @override
-  MouseCursor get cursor =>
-      _trackHover && _enabled ? SystemMouseCursors.contextMenu : MouseCursor.defer;
+  MouseCursor get cursor => _trackHover && _enabled
+      ? SystemMouseCursors.contextMenu
+      : MouseCursor.defer;
 
   @override
   PointerEnterEventListener? get onEnter =>
@@ -2213,7 +2320,7 @@ Future<T?> showUnifiedContextMenu<T>({
   globalPosition: globalPosition,
   globalAnchorRect: globalAnchorRect,
   compact: compact,
-  entries: entries,
+  entries: availableMenuEntries(entries),
   dismissOn: dismissOn,
   highlightedItem: highlightedItem,
   onHighlightDismissStart: onHighlightDismissStart,
@@ -2231,6 +2338,7 @@ Future<T?> _showUnifiedContextMenu<T>({
   ValueChanged<bool>? onHighlightDismissStart,
   Offset? initialMousePosition,
 }) {
+  if (entries.isEmpty) return Future<T?>.value();
   final localOverlay = MobileOverlayInset.menuOverlayOf(context);
   final overlay = localOverlay ?? Overlay.of(context);
   final box = overlay.context.findRenderObject()! as RenderBox;
@@ -2362,10 +2470,9 @@ class _TextSelectionMenuEntranceState extends State<_TextSelectionMenuEntrance>
     super.didChangeDependencies();
     final effects = AppInteractionEffects.of(context);
     _curved.curve = effects.overlayCurve;
-    _scale = _curved.drive(Tween<double>(
-      begin: effects.selectionMenuBeginScale,
-      end: 1,
-    ));
+    _scale = _curved.drive(
+      Tween<double>(begin: effects.selectionMenuBeginScale, end: 1),
+    );
     if (widget.disableAnimations ||
         (MediaQuery.maybeDisableAnimationsOf(context) ?? false)) {
       _controller.value = 1;

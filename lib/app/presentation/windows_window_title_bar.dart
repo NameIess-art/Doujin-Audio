@@ -277,6 +277,9 @@ class WindowsWindowTitleBar extends StatelessWidget {
                             translate('app_title'),
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
+                            style: theme.textTheme.bodySmall?.copyWith(
+                              color: colors.onSurface,
+                            ),
                           ),
                         ),
                       ],

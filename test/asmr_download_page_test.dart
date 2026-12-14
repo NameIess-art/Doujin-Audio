@@ -29,6 +29,16 @@ void main() {
   setUp(interaction.resetForTest);
   tearDown(interaction.resetForTest);
 
+  testWidgets('a one-off destination overrides the default without a custom folder', (tester) async {
+    final manager = await _openReadyDownload(tester, destination: r'D:\作品 库');
+    await tester.tap(_downloadStartButton());
+    await tester.pump();
+    manager.destinationCheck.complete(true);
+    await tester.pumpAndSettle();
+    expect(manager.startedAt, r'D:\作品 库');
+    expect(manager.pickerCalls, 0);
+  });
+
   testWidgets('active download notice and action have readable text', (
     tester,
   ) async {
@@ -653,6 +663,7 @@ Finder _downloadStartProgress() => find.descendant(
 Future<_StartDownloadManager> _openReadyDownload(
   WidgetTester tester, {
   bool japanese = false,
+  String? destination,
   SettingsRepository? settings,
   int? batchTotal,
   List<AsmrTrackFile> additionalTracks = const [],
@@ -716,6 +727,7 @@ Future<_StartDownloadManager> _openReadyDownload(
                       context: context,
                       child: AsmrDownloadPage(
                         work: work,
+                        customDestinationRoot: destination,
                         batchIndex: batchTotal == null ? null : 1,
                         batchTotal: batchTotal,
                       ),
@@ -758,6 +770,7 @@ class _StartDownloadManager extends AsmrDownloadManager {
   int destinationChecks = 0;
   int pickerCalls = 0;
   int starts = 0;
+  String? startedAt;
   List<AsmrTrackFile>? selectedRoots;
 
   @override
@@ -790,6 +803,7 @@ class _StartDownloadManager extends AsmrDownloadManager {
     String? customWorkFolderName,
   }) async {
     starts++;
+    startedAt = destinationRoot;
     this.selectedRoots = selectedRoots;
     if (failStart) throw StateError('start failed');
   }

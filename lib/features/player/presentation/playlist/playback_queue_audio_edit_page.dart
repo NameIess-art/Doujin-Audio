@@ -547,9 +547,14 @@ class _PlaybackQueueAudioEditPageState
     }
 
     final cs = Theme.of(context).colorScheme;
+    final safePadding = MediaQuery.paddingOf(context);
+    final bottomSafeInset = math.max(
+      safePadding.bottom,
+      MobileOverlayInset.of(context),
+    );
     final headerHeight = AppPageHeaderMetrics.contentTopInset(context);
     final addedQueueTop = headerHeight + 44;
-    final horizontalPadding = AppPageHeaderMetrics.padding.copyWith(top: 0);
+    final baseHorizontalPadding = AppPageHeaderMetrics.padding.copyWith(top: 0);
 
     final page = Scaffold(
       backgroundColor: Colors.transparent,
@@ -568,9 +573,28 @@ class _PlaybackQueueAudioEditPageState
                     final paneWidth = isLandscape
                         ? math.max(0.0, (constraints.maxWidth - 1) / 2)
                         : constraints.maxWidth;
+                    final addedHorizontalPadding = baseHorizontalPadding
+                        .copyWith(
+                          left: baseHorizontalPadding.left + safePadding.left,
+                          right: isLandscape
+                              ? baseHorizontalPadding.right
+                              : baseHorizontalPadding.right + safePadding.right,
+                        );
+                    final sourceHorizontalPadding = baseHorizontalPadding
+                        .copyWith(
+                          left: isLandscape
+                              ? baseHorizontalPadding.left
+                              : baseHorizontalPadding.left + safePadding.left,
+                          right:
+                              baseHorizontalPadding.right + safePadding.right,
+                        );
                     final rowAvailableWidth = math.max(
                       0.0,
-                      paneWidth - horizontalPadding.horizontal,
+                      paneWidth - addedHorizontalPadding.horizontal,
+                    );
+                    final sourceRowAvailableWidth = math.max(
+                      0.0,
+                      paneWidth - sourceHorizontalPadding.horizontal,
                     );
                     final removalKeys = ref.watch(
                       undoableRemovalStateProvider.select(
@@ -857,32 +881,34 @@ class _PlaybackQueueAudioEditPageState
                       key: _addedQueueSectionKey,
                       children: [
                         Positioned.fill(
-                          child: rowCount == 0 && footer == null
-                              ? Padding(
-                                  padding: EdgeInsets.only(
-                                    top: addedQueueTop + 4,
-                                    bottom: isLandscape
-                                        ? MediaQuery.paddingOf(context).bottom +
-                                              MobileOverlayInset.of(context)
-                                        : AppSpacing.xs,
-                                  ),
-                                  child: Center(
-                                    child: AppEmptyState(
-                                      icon: Icons.queue_music_rounded,
-                                      title: i18n.tr('empty_playback_queue'),
+                          child: PageHeaderInset(
+                            topInset: addedQueueTop,
+                            child: rowCount == 0 && footer == null
+                                ? Padding(
+                                    padding: EdgeInsets.fromLTRB(
+                                      addedHorizontalPadding.left,
+                                      addedQueueTop + 4,
+                                      addedHorizontalPadding.right,
+                                      isLandscape
+                                          ? bottomSafeInset
+                                          : AppSpacing.xs,
                                     ),
-                                  ),
-                                )
-                              : ReorderableListView.builder(
-                                  scrollController: _addedQueueScrollController,
-                                  padding: horizontalPadding.copyWith(
-                                    top: addedQueueTop,
-                                    bottom: isLandscape
-                                        ? MediaQuery.paddingOf(context).bottom +
-                                              MobileOverlayInset.of(context) +
-                                              AppSpacing.xs
-                                        : AppSpacing.xs,
-                                  ),
+                                    child: Center(
+                                      child: AppEmptyState(
+                                        icon: Icons.queue_music_rounded,
+                                        title: i18n.tr('empty_playback_queue'),
+                                      ),
+                                    ),
+                                  )
+                                : ReorderableListView.builder(
+                                    scrollController:
+                                        _addedQueueScrollController,
+                                    padding: addedHorizontalPadding.copyWith(
+                                      top: addedQueueTop,
+                                      bottom: isLandscape
+                                          ? bottomSafeInset + AppSpacing.xs
+                                          : AppSpacing.xs,
+                                    ),
                                   buildDefaultDragHandles: false,
                                   proxyDecorator: (child, index, animation) {
                                     final drag = _dragFinished;
@@ -1105,13 +1131,14 @@ class _PlaybackQueueAudioEditPageState
                                     );
                                   },
                                 ),
+                          ),
                         ),
                         Positioned(
                           top: headerHeight,
                           left: 0,
                           right: 0,
                           child: _QueueSectionHeading(
-                            horizontalPadding: horizontalPadding,
+                            horizontalPadding: addedHorizontalPadding,
                             child: _QueueSectionCapsule(
                               label: i18n.tr('queue_added_audio'),
                               icon: Icons.playlist_play_rounded,
@@ -1138,8 +1165,8 @@ class _PlaybackQueueAudioEditPageState
                     final sourceKey = (
                       sessionId,
                       sectionTopOffset,
-                      horizontalPadding,
-                      rowAvailableWidth,
+                      sourceHorizontalPadding,
+                      sourceRowAvailableWidth,
                     );
                     if (_sourceSectionKey != sourceKey ||
                         _cachedSourceSection == null) {
@@ -1147,8 +1174,8 @@ class _PlaybackQueueAudioEditPageState
                       _cachedSourceSection = _QueueAudioSourceSection(
                         sessionId: sessionId,
                         topOffset: sectionTopOffset,
-                        horizontalPadding: horizontalPadding,
-                        rowAvailableWidth: rowAvailableWidth,
+                        horizontalPadding: sourceHorizontalPadding,
+                        rowAvailableWidth: sourceRowAvailableWidth,
                       );
                     }
                     final sourceSection = _cachedSourceSection!;
@@ -2003,16 +2030,24 @@ class _QueueAudioSourceSectionState
         child: Stack(
           children: [
             Positioned.fill(
-              child: _QueueAudioSourceList(
-                key: ValueKey(showLocalLibrary),
-                showLibrary: showLocalLibrary,
-                works: localWorks,
-                sessions: ordinarySessions,
-                sessionId: widget.sessionId,
-                rowAvailableWidth: widget.rowAvailableWidth,
-                padding: widget.horizontalPadding.copyWith(
-                  top: widget.topOffset + 44,
-                  bottom: AppSpacing.xs,
+              child: PageHeaderInset(
+                topInset: widget.topOffset + 44,
+                child: _QueueAudioSourceList(
+                  key: ValueKey(showLocalLibrary),
+                  showLibrary: showLocalLibrary,
+                  works: localWorks,
+                  sessions: ordinarySessions,
+                  sessionId: widget.sessionId,
+                  rowAvailableWidth: widget.rowAvailableWidth,
+                  padding: widget.horizontalPadding.copyWith(
+                    top: widget.topOffset + 44,
+                    bottom:
+                        math.max(
+                          MediaQuery.paddingOf(context).bottom,
+                          MobileOverlayInset.of(context),
+                        ) +
+                        AppSpacing.xs,
+                  ),
                 ),
               ),
             ),

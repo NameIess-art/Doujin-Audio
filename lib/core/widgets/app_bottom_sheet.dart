@@ -16,12 +16,21 @@ class AppBottomSheet {
   static const headerSpacing = 8.0;
   static const headerPadding = EdgeInsets.fromLTRB(20, 0, 20, headerSpacing);
   static const contentPadding = EdgeInsets.fromLTRB(20, 0, 20, 12);
+  static const dialogTopPadding = AppSpacing.lg;
+  static const dialogSurfaceKey = ValueKey<String>(
+    'app_bottom_sheet_dialog_surface',
+  );
+  // Matches showAppDialog's default outerPadding (EdgeInsets.all(AppSpacing.xl)).
+  static const _windowsDialogHorizontalPadding = AppSpacing.xl * 2;
 
-  /// Shows a standardized bottom sheet with a drag handle and rounded top corners.
-  static Duration reverseAnimationDurationOf(BuildContext context) =>
-      MediaQuery.disableAnimationsOf(context)
-      ? Duration.zero
-      : AppInteractionEffects.of(context).sheetExitDuration;
+  /// Shows a bottom sheet on mobile and a centered dialog on Windows.
+  static Duration reverseAnimationDurationOf(BuildContext context) {
+    if (MediaQuery.disableAnimationsOf(context)) return Duration.zero;
+    final effects = AppInteractionEffects.of(context);
+    return Theme.of(context).platform == TargetPlatform.windows
+        ? effects.overlayExitDuration
+        : effects.sheetExitDuration;
+  }
 
   static Future<T?> show<T>({
     required BuildContext context,
@@ -37,6 +46,25 @@ class AppBottomSheet {
     Clip? clipBehavior,
     AnimationStyle? sheetAnimationStyle,
   }) {
+    final theme = Theme.of(context);
+    if (theme.platform == TargetPlatform.windows) {
+      return showAppDialog<T>(
+        context: context,
+        barrierDismissible: isDismissible,
+        useRootNavigator: useRootNavigator,
+        maxWidth: double.infinity,
+        builder: (_) => _AppBottomSheetDialogSurface(
+          key: dialogSurfaceKey,
+          isScrollControlled: isScrollControlled,
+          showTopPadding: showDragHandle,
+          backgroundColor: backgroundColor,
+          shape: shape,
+          clipBehavior: clipBehavior,
+          builder: builder,
+        ),
+      );
+    }
+
     final effectiveAnimationStyle = MediaQuery.disableAnimationsOf(context)
         ? AnimationStyle.noAnimation
         : sheetAnimationStyle ??
@@ -51,7 +79,6 @@ class AppBottomSheet {
 
     final navigator = Navigator.of(context, rootNavigator: useRootNavigator);
     final localizations = MaterialLocalizations.of(context);
-    final theme = Theme.of(context);
     final tokens = AppDesignTokens.of(context);
     final sheetTheme = theme.bottomSheetTheme;
     return navigator.push<T>(
@@ -102,6 +129,96 @@ class AppBottomSheet {
   }
 }
 
+class _AppBottomSheetDialogSurface extends StatelessWidget {
+  const _AppBottomSheetDialogSurface({
+    super.key,
+    required this.isScrollControlled,
+    required this.showTopPadding,
+    required this.backgroundColor,
+    required this.shape,
+    required this.clipBehavior,
+    required this.builder,
+  });
+
+  final bool isScrollControlled;
+  final bool showTopPadding;
+  final Color? backgroundColor;
+  final ShapeBorder? shape;
+  final Clip? clipBehavior;
+  final WidgetBuilder builder;
+
+  @override
+  Widget build(BuildContext context) {
+    final size = MediaQuery.sizeOf(context);
+    final theme = Theme.of(context);
+    final cs = theme.colorScheme;
+    final tokens = AppDesignTokens.of(context);
+    final sheetTheme = theme.bottomSheetTheme;
+    final borderRadius = BorderRadius.circular(tokens.radiusOverlay);
+    final maxAvailableWidth = math.max(
+      0.0,
+      size.width - AppBottomSheet._windowsDialogHorizontalPadding,
+    );
+    final targetWidth = (size.width * 0.5)
+        .clamp(
+          math.min(420.0, maxAvailableWidth),
+          math.min(600.0, maxAvailableWidth),
+        )
+        .toDouble();
+    final maxHeight = isScrollControlled
+        ? size.height * 0.75
+        : size.height * (9.0 / 16.0);
+    final resolvedShape =
+        shape ??
+        RoundedRectangleBorder(
+          borderRadius: borderRadius,
+          side: BorderSide(
+            color: appOverlayBorderColor(cs, tokens, elevated: true),
+          ),
+        );
+    final shadowRadius = shape is RoundedRectangleBorder
+        ? (shape! as RoundedRectangleBorder).borderRadius
+        : borderRadius;
+    final resolvedBackground =
+        backgroundColor ??
+        sheetTheme.modalBackgroundColor ??
+        sheetTheme.backgroundColor ??
+        appFloatingSurfaceColor(cs);
+
+    return Semantics(
+      scopesRoute: true,
+      explicitChildNodes: true,
+      child: ConstrainedBox(
+        constraints: BoxConstraints(
+          minWidth: targetWidth,
+          maxWidth: targetWidth,
+          maxHeight: maxHeight,
+        ),
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            borderRadius: shadowRadius,
+            boxShadow: appOverlayBoxShadows(cs),
+          ),
+          child: Material(
+            color: resolvedBackground,
+            surfaceTintColor: Colors.transparent,
+            shape: resolvedShape,
+            clipBehavior: clipBehavior ?? Clip.antiAlias,
+            child: RepaintBoundary(
+              child: Padding(
+                padding: EdgeInsets.only(
+                  top: showTopPadding ? AppBottomSheet.dialogTopPadding : 0,
+                ),
+                child: Builder(builder: builder),
+              ),
+            ).withWindowsSmoothScroll(),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 class AppBottomSheetHeader extends StatelessWidget {
   const AppBottomSheetHeader({
     super.key,
@@ -109,22 +226,16 @@ class AppBottomSheetHeader extends StatelessWidget {
     required this.title,
     this.trailing,
     this.iconKey,
-    this.showCloseButton,
   });
 
   final IconData icon;
   final String title;
   final Widget? trailing;
   final Key? iconKey;
-  final bool? showCloseButton;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final effectiveShowClose =
-        showCloseButton ??
-        (theme.platform == TargetPlatform.windows &&
-            ModalRoute.of(context) is ModalBottomSheetRoute<dynamic>);
     return ConstrainedBox(
       constraints: const BoxConstraints(minHeight: 36),
       child: Row(
@@ -147,18 +258,6 @@ class AppBottomSheetHeader extends StatelessWidget {
             ),
           ),
           if (trailing != null) ...[const SizedBox(width: 12), trailing!],
-          if (effectiveShowClose) ...[
-            const SizedBox(width: 8),
-            IconButton(
-              key: const ValueKey<String>('app_bottom_sheet_close_button'),
-              tooltip: MaterialLocalizations.of(context).closeButtonTooltip,
-              onPressed: () => Navigator.of(context).maybePop(),
-              icon: const Icon(Icons.keyboard_arrow_down_rounded, size: 24),
-              padding: EdgeInsets.zero,
-              constraints: const BoxConstraints.tightFor(width: 36, height: 36),
-              visualDensity: VisualDensity.compact,
-            ),
-          ],
         ],
       ),
     );
@@ -346,8 +445,7 @@ class _AppBottomSheetRoute<T> extends ModalBottomSheetRoute<T> {
   ) {
     final size = MediaQuery.sizeOf(context);
     _lastSheetViewportHeight = size.height;
-    final isWindows = Theme.of(context).platform == TargetPlatform.windows;
-    final constrainWidth = isWindows || size.width > size.height;
+    final constrainWidth = size.width > size.height;
     final rawPage = super.buildPage(context, animation, secondaryAnimation);
     final page = isScrollControlled
         ? ConstrainedBox(

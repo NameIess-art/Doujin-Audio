@@ -23,6 +23,7 @@ import '../../../../core/ui/ui_interaction_coordinator.dart';
 import '../../../../core/widgets/app_feedback.dart';
 import '../../../../core/widgets/app_buttons.dart';
 import '../../../../core/widgets/async_cover_image.dart';
+import '../../../../core/widgets/subtitle_window_visual.dart';
 import '../../application/playback_facade.dart';
 import '../../application/playback_session_snapshot.dart';
 import '../playback_error_text.dart';
@@ -1156,7 +1157,10 @@ class _SessionVideoFullscreenPageState
     final languageProvider = ref.read(appLanguageProviderInstanceProvider);
     final baseControlTheme = ref
         .read(themeProviderInstanceProvider)
-        .darkThemeFor(locale: languageProvider.locale);
+        .darkThemeFor(
+          highContrast: MediaQuery.highContrastOf(context),
+          locale: languageProvider.locale,
+        );
     final controlsLabel = languageProvider.tr('video_controls');
 
     return Theme(
@@ -1217,6 +1221,7 @@ class _SessionVideoFullscreenPageState
                           activeSession,
                           track,
                         );
+                        final viewPadding = MediaQuery.viewPaddingOf(context);
                         return Stack(
                           fit: StackFit.expand,
                           children: [
@@ -1372,14 +1377,14 @@ class _SessionVideoFullscreenPageState
                                     ),
                                     if (subtitleEnabled)
                                       AnimatedPositioned(
-                                        left: 24,
-                                        right: 24,
+                                        left: max(24.0, viewPadding.left + 12),
+                                        right: max(
+                                          24.0,
+                                          viewPadding.right + 12,
+                                        ),
                                         bottom: _controlsVisible
                                             ? controlBarHeight + 12
-                                            : 24 +
-                                                  MediaQuery.viewPaddingOf(
-                                                    context,
-                                                  ).bottom,
+                                            : 24 + viewPadding.bottom,
                                         duration:
                                             MediaQuery.disableAnimationsOf(
                                               context,
@@ -1581,14 +1586,18 @@ class _SessionVideoFullscreenPageState
                     // active, so use the same top origin as other page headers.
                     child: Padding(
                       padding: EdgeInsets.only(
-                        right:
-                            MediaQuery.paddingOf(context).right +
-                            AppPageHeaderMetrics.padding.right +
-                            exitButtonOffset,
-                        top:
-                            MediaQuery.paddingOf(context).top +
-                            AppPageHeaderMetrics.padding.top +
-                            exitButtonOffset,
+                        right: max(
+                          12.0,
+                          MediaQuery.paddingOf(context).right +
+                              AppPageHeaderMetrics.padding.right +
+                              exitButtonOffset,
+                        ),
+                        top: max(
+                          12.0,
+                          MediaQuery.paddingOf(context).top +
+                              AppPageHeaderMetrics.padding.top +
+                              exitButtonOffset,
+                        ),
                         bottom: 8,
                       ),
                       child: Align(
@@ -1945,9 +1954,13 @@ class _FullscreenVideoSubtitleOverlay extends ConsumerWidget {
                         style: TextStyle(
                           color: resolvedTextColor,
                           fontSize: styleState.fontSize.clamp(13.0, 28.0),
-                          fontFamily: styleState.fontFamily.isEmpty
-                              ? null
-                              : styleState.fontFamily,
+                          fontFamily: resolveSubtitleFontFamily(
+                            styleState.fontFamily,
+                            platform: Theme.of(context).platform,
+                          ),
+                          fontFamilyFallback: Theme.of(
+                            context,
+                          ).textTheme.bodyMedium?.fontFamilyFallback,
                           fontWeight: FontWeight.w600,
                           height: 1.35,
                           shadows: const [

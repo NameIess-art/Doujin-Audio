@@ -1,4 +1,5 @@
 import 'support/test_helpers.dart';
+import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:doujin_audio/app/theme/app_styles.dart';
@@ -109,12 +110,15 @@ void main() {
     await tester.tap(find.text('Open short sheet'));
     await tester.pumpAndSettle();
 
-    expect(tester.getSize(find.byType(BottomSheet)).height, lessThan(600));
+    final surface = defaultTargetPlatform == TargetPlatform.windows
+        ? find.byKey(AppBottomSheet.dialogSurfaceKey)
+        : find.byType(BottomSheet);
+    expect(tester.getSize(surface).height, lessThan(600));
     expect(
       tester.getSize(find.byKey(const ValueKey('short_sheet_content'))).height,
       120,
     );
-  });
+  }, variant: kBothPlatforms);
 
   testWidgets('bottom sheets preserve their default motion timing', (
     tester,
@@ -169,8 +173,11 @@ void main() {
     await tester.tap(find.text('Open tall sheet'));
     await tester.pumpAndSettle();
 
-    expect(tester.getSize(find.byType(BottomSheet)).height, 600);
-  });
+    final surface = defaultTargetPlatform == TargetPlatform.windows
+        ? find.byKey(AppBottomSheet.dialogSurfaceKey)
+        : find.byType(BottomSheet);
+    expect(tester.getSize(surface).height, 600);
+  }, variant: kBothPlatforms);
 
   testWidgets('popup menu button exposes a labeled button semantic', (
     tester,

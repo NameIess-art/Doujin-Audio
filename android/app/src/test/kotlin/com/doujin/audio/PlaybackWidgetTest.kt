@@ -49,9 +49,11 @@ class PlaybackWidgetTest {
     @Config(sdk = [26, 33], qualifiers = "en-rUS-night-mdpi")
     fun `widget colors follow system night mode and explicit app overrides across rebinds`() {
         val palette = mapOf(
-            "lightSurface" to 0xfffff0f5.toInt(), "lightTitle" to 0xff30101a.toInt(),
+            "lightSurface" to 0xfffff0f5.toInt(), "lightBorder" to 0x57c5c8ce.toInt(),
+            "lightSoft" to 0xffffd9e2.toInt(), "lightTitle" to 0xff30101a.toInt(),
             "lightSubtitle" to 0xff603850.toInt(), "lightPrimary" to 0xffac0053.toInt(),
             "lightOnPrimary" to 0xffffffff.toInt(), "darkSurface" to 0xff000000.toInt(),
+            "darkBorder" to 0x4d534347.toInt(), "darkSoft" to 0xff5b3140.toInt(),
             "darkTitle" to 0xfffdfafe.toInt(), "darkSubtitle" to 0xffd8bec7.toInt(),
             "darkPrimary" to 0xffff9eb5.toInt(), "darkOnPrimary" to 0xff481225.toInt()
         )
@@ -66,8 +68,12 @@ class PlaybackWidgetTest {
                     root.findViewById<ImageView>(id).colorFilter as PorterDuffColorFilter
                 ).color
                 assertEquals(palette[prefix + "Surface"], tint(R.id.widget_background))
+                assertEquals(palette[prefix + "Border"], tint(R.id.widget_border))
+                assertEquals(palette[prefix + "Soft"], tint(R.id.widget_art_placeholder_bg))
+                assertEquals(palette[prefix + "Primary"], tint(R.id.widget_art_placeholder_icon))
                 assertEquals(palette[prefix + "Primary"], tint(R.id.widget_toggle_background))
-                assertEquals(palette[prefix + "Primary"], tint(R.id.widget_next))
+                assertEquals(palette[prefix + "Title"], tint(R.id.widget_previous))
+                assertEquals(palette[prefix + "Title"], tint(R.id.widget_next))
                 assertEquals(palette[prefix + "OnPrimary"], tint(R.id.widget_toggle))
             }
             checkColors("dark")
@@ -134,9 +140,13 @@ class PlaybackWidgetTest {
             assertTrue(toggle.height >= 36)
             assertFalse(root.findViewById<View>(R.id.widget_previous).isEnabled)
             assertTrue(root.findViewById<View>(R.id.widget_next).isEnabled)
+            assertEquals(View.VISIBLE, root.findViewById<View>(R.id.widget_art).visibility)
+            assertEquals(View.GONE, root.findViewById<View>(R.id.widget_art_placeholder).visibility)
             assertFalse(cover.isRecycled)
             val hidden = live.copy(title = null, subtitle = null, artwork = null, playing = false)
             provider.render(context, hidden, height).reapply(context, root)
+            assertEquals(View.GONE, root.findViewById<View>(R.id.widget_art).visibility)
+            assertEquals(View.VISIBLE, root.findViewById<View>(R.id.widget_art_placeholder).visibility)
             assertEquals("Doujin Audio", title.text)
             assertEquals(View.GONE, root.findViewById<View>(R.id.widget_subtitle).visibility)
             assertEquals("Play", toggle.contentDescription)
@@ -144,6 +154,38 @@ class PlaybackWidgetTest {
             assertEquals(View.GONE, root.findViewById<View>(R.id.widget_controls).visibility)
             assertEquals("Tap to open", root.findViewById<TextView>(R.id.widget_subtitle).text)
             assertTrue(root.hasOnClickListeners())
+        }
+    }
+
+    @Test
+    fun `widget displays work subtitle when live cue is absent and restores it after cue clears`() {
+        val state = PlaybackWidgetState(
+            sessionId = "session",
+            title = "Track 01",
+            subtitle = null,
+            artwork = null,
+            playing = true,
+            previous = false,
+            next = true,
+            workSubtitle = "RJ123456 Rainy Night"
+        )
+        for (provider in listOf(StandardPlaybackWidget(), CompactPlaybackWidget(), SquarePlaybackWidget())) {
+            val root = provider.render(context, state, 140).apply(context, FrameLayout(context))
+            val subtitle = root.findViewById<TextView>(R.id.widget_subtitle)
+            assertEquals(View.VISIBLE, subtitle.visibility)
+            assertEquals("RJ123456 Rainy Night", subtitle.text)
+
+            provider.render(context, state.copy(subtitle = "Live cue line"), 140).reapply(context, root)
+            assertEquals(View.VISIBLE, subtitle.visibility)
+            assertEquals("Live cue line", subtitle.text)
+
+            provider.render(context, state.copy(subtitle = null), 140).reapply(context, root)
+            assertEquals(View.VISIBLE, subtitle.visibility)
+            assertEquals("RJ123456 Rainy Night", subtitle.text)
+
+            provider.render(context, state.copy(title = null, subtitle = null, workSubtitle = null), 140)
+                .reapply(context, root)
+            assertEquals(View.GONE, subtitle.visibility)
         }
     }
 }

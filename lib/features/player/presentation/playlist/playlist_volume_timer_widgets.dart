@@ -115,15 +115,15 @@ class TimecodeLabel extends StatelessWidget {
       text,
       textAlign: alignEnd ? TextAlign.end : TextAlign.start,
       style: theme.textTheme.labelMedium?.copyWith(
-        color: compact
-            ? const Color(0x73FFFFFF)
-            : sessionDetailForeground(
-                cs,
-                SessionDetailForegroundLevel.muted,
-                darkFallback: cs.onSurface.withValues(alpha: 0.8),
-              ),
+        color: sessionDetailForeground(
+          cs,
+          SessionDetailForegroundLevel.muted,
+          darkFallback: compact
+              ? cs.onSurfaceVariant.withValues(alpha: 0.86)
+              : cs.onSurface.withValues(alpha: 0.8),
+        ),
         fontWeight: compact
-            ? FontWeight.w400
+            ? FontWeight.w500
             : isWindows
             ? FontWeight.w600
             : FontWeight.w800,

@@ -113,6 +113,7 @@ class PersistedCrossPlatformSyncSnapshot {
     required this.timeSegments,
     required this.deletedTimeSegments,
     required this.interestSettings,
+    this.collections = const [],
     this.workStates = const <PersistedSyncWorkRow>[],
   });
 
@@ -125,6 +126,7 @@ class PersistedCrossPlatformSyncSnapshot {
   final List<PersistedSyncTimeSegmentRow> timeSegments;
   final Map<String, int> deletedTimeSegments;
   final Map<String, String?> interestSettings;
+  final List<PersistedCollectionRow> collections;
   final List<PersistedSyncWorkRow> workStates;
 }
 
@@ -135,6 +137,7 @@ class PersistedCrossPlatformSyncApplyResult {
     required this.listeningDaysUpdated,
     required this.timeSegmentsMerged,
     this.updatedDetailTargets = const <(String, String)>{},
+    this.collectionsMerged = 0,
     this.workStatesMerged = 0,
     this.historyChanged = false,
   });
@@ -144,6 +147,7 @@ class PersistedCrossPlatformSyncApplyResult {
   final int listeningDaysUpdated;
   final int timeSegmentsMerged;
   final Set<(String, String)> updatedDetailTargets;
+  final int collectionsMerged;
   final int workStatesMerged;
   final bool historyChanged;
 }
@@ -400,6 +404,8 @@ extension AppDatabaseSync on AppDatabase {
       },
     );
 
+    // Concurrent writes during export must force a new snapshot on the next pass.
+    final snapshotRevision = await revision();
     final snapshot = await _exportSyncSnapshotFromExecutor(
       db,
       deviceId: deviceId,
@@ -407,7 +413,7 @@ extension AppDatabaseSync on AppDatabase {
       workDayLedgers: workDayLedgers,
       interestSettingKeys: interestSettingKeys,
     );
-    return (await revision(), snapshot);
+    return (snapshotRevision, snapshot);
   });
 
   Future<PersistedCrossPlatformSyncApplyResult?> applyCrossPlatformSyncData({
@@ -422,6 +428,7 @@ extension AppDatabaseSync on AppDatabase {
     required Map<String, int> incomingDeletedTimeSegments,
     required Map<String, String?> mergedInterestSettings,
     Map<String, String?>? expectedInterestSettings,
+    List<PersistedCollectionRow> incomingCollections = const [],
     List<PersistedSyncWorkRow> incomingWorkStates =
         const <PersistedSyncWorkRow>[],
   }) => _runDatabaseRead((db) async {
@@ -867,10 +874,12 @@ extension AppDatabaseSync on AppDatabase {
         listeningDaysUpdated: dayDeltas.length,
         timeSegmentsMerged: timeSegmentsMerged,
         updatedDetailTargets: workMerge.updatedDetailTargets,
+        collectionsMerged: await _mergeCollections(txn, incomingCollections),
         workStatesMerged: workMerge.mergedCount,
         historyChanged: historyChanged,
       );
     });
+    if ((result?.collectionsMerged ?? 0) > 0) _collectionChanges.add(null);
     if ((result?.timeSegmentsMerged ?? 0) > 0) {
       _hasPortableTimeSegmentLabels = null;
     }
@@ -1216,6 +1225,7 @@ Future<PersistedCrossPlatformSyncSnapshot> _exportSyncSnapshotFromExecutor(
     timeSegments: segments,
     deletedTimeSegments: deletedSegments,
     interestSettings: interestSettings,
+    collections: await _portableCollections(db),
     workStates: workStatesByKey.values.toList(growable: false),
   );
 }

@@ -1,3 +1,8 @@
+import 'package:doujin_audio/features/asmr/application/asmr_playback_coordinator.dart';
+import 'package:doujin_audio/features/work_collection/presentation/collection_providers.dart';
+import 'support/test_collection_store.dart';
+import 'package:doujin_audio/app/theme/app_design_tokens.dart';
+import 'package:doujin_audio/core/widgets/app_entry_ink_well.dart';
 import 'package:doujin_audio/core/widgets/app_feedback.dart';
 import 'package:doujin_audio/core/widgets/app_buttons.dart';
 import 'dart:async';
@@ -333,6 +338,78 @@ void main() {
   );
 
   testWidgets(
+    'history offers local work actions and deletes only the history entry',
+    (tester) async {
+      setTestViewport(tester, const Size(960, 1200));
+      final store = TestCollectionStore();
+      addTearDown(store.dispose);
+      final track = testMusicTrack(
+        path: '/library/album/song.mp3',
+        name: 'Song',
+        groupKey: '/library/album',
+        groupTitle: 'Album',
+      );
+      final repository = _ListeningRepository()
+        ..history = [ListeningHistoryEntry(workKey: 'album', track: track)];
+      final activity = ListeningActivityService(
+        repository: repository,
+        readUsage: () async => [],
+        acknowledgeUsage: (_) async {},
+        resolveTrack: (_) => track,
+        recordInterests: ({required batchId, required contributions}) async {},
+      );
+      final fixture = AppRuntimeWidgetTestFixture(listeningActivity: activity);
+      addTearDown(fixture.dispose);
+      fixture.runtimeGraph.library.addWatchedFolder(track.groupKey, notify: false);
+      fixture.runtimeGraph.library.addTracks([track], persist: false);
+      await tester.pumpWidget(fixture.build(
+        const MyPage(tabIndex: 3),
+        overrides: [
+          collectionStoreProvider.overrideWithValue(store),
+          listeningActivityServiceProvider.overrideWithValue(activity),
+        ],
+      ));
+      await pumpAndSettleWithAsync(tester);
+      final card = find.byKey(const ValueKey('my-history-card-album'));
+      await tester.ensureVisible(card);
+      final tr = fixture.languageProvider.tr;
+      Future<void> openHistoryMenu() async {
+        await tester.tap(
+          card,
+          kind: PointerDeviceKind.mouse,
+          buttons: kSecondaryMouseButton,
+        );
+        await pumpAndSettleWithAsync(tester);
+        expect(find.text(tr('my_history_delete')), findsOneWidget);
+        expect(find.text(tr('pin_to_top')), findsNothing);
+        expect(find.text(tr('unpin_from_top')), findsNothing);
+      }
+
+      await openHistoryMenu();
+      for (final key in [
+        'play', 'collection_add_playlist', 'append_playback_queue',
+        'collection_choose', 'work_review_action',
+        'open_containing_folder', 'audio_detail_edit_info', 'batch_metadata',
+        'my_history_delete',
+      ]) {
+        expect(find.text(tr(key)), findsOneWidget, reason: key);
+      }
+      expect(find.text(tr('select_multiple')), findsNothing);
+      expect(find.text(tr('remove')), findsNothing);
+      await tester.tapAt(const Offset(4, 4));
+      await pumpAndSettleWithAsync(tester);
+      await fixture.settingsRepository.toggleLibraryPathsPinned([track.groupKey]);
+      await pumpAndSettleWithAsync(tester);
+      await openHistoryMenu();
+      await tester.tap(find.text(tr('my_history_delete')));
+      await pumpAndSettleWithAsync(tester);
+      expect(repository.history, isEmpty);
+      expect(fixture.runtimeGraph.library.trackByPath(track.path), isNotNull);
+    },
+    variant: const TargetPlatformVariant({TargetPlatform.windows}),
+  );
+
+  testWidgets(
     'history swipe or context menu deletes immediately and supports undo',
     (tester) async {
       final repository = _ListeningRepository.withHistory(
@@ -346,6 +423,8 @@ void main() {
         resolveTrack: (_) => null,
         recordInterests: ({required batchId, required contributions}) async {},
       );
+      final online = _InterestController(createTestAsmrServices());
+      addTearDown(online.dispose);
       final fixture = AppRuntimeWidgetTestFixture(listeningActivity: activity);
       addTearDown(fixture.dispose);
       await tester.pumpWidget(
@@ -353,6 +432,10 @@ void main() {
           const MyPage(tabIndex: 3),
           overrides: [
             listeningActivityServiceProvider.overrideWithValue(activity),
+            asmrLibraryControllerProvider.overrideWithValue(online),
+            asmrPlaybackCoordinatorProvider.overrideWithValue(
+              AsmrPlaybackCoordinator(source: online, launcher: fixture.playback),
+            ),
           ],
         ),
       );
@@ -388,6 +471,18 @@ void main() {
       }
       await tester.pumpAndSettle();
       expect(deleteAction, findsOneWidget);
+      if (isWindows) {
+        for (final key in [
+          'play',
+          'collection_add_playlist',
+          'append_playback_queue',
+          'work_review_action',
+        ]) {
+          expect(find.text(i18n.tr(key)), findsOneWidget, reason: key);
+        }
+        expect(find.text(i18n.tr('audio_detail_edit_info')), findsNothing);
+        expect(find.text(i18n.tr('open_containing_folder')), findsNothing);
+      }
       expect(repository.history, hasLength(11));
 
       await tester.tap(deleteAction);
@@ -1581,7 +1676,8 @@ void main() {
         expectActionsSideBySide();
         for (final excluded in [false, true]) {
           final entry = excluded ? addExclusion : addInterest;
-          await tester.ensureVisible(entry);
+          await Scrollable.ensureVisible(tester.element(entry), alignment: 0.5);
+          await tester.pumpAndSettle();
           final ink = find.descendant(
             of: entry,
             matching: find.bySubtype<InkWell>(skipOffstage: false),
@@ -2340,6 +2436,49 @@ void main() {
       final i18n = fixture.languageProvider;
       expect(find.text(i18n.tr('my_listening_time')), findsOneWidget);
       expect(find.text(i18n.tr('my_no_history')), findsOneWidget);
+      final listeningCard = find
+          .ancestor(
+            of: find.byKey(
+              ValueKey('my-section-header-${i18n.tr('my_listening_time')}'),
+            ),
+            matching: find.byType(Card),
+          )
+          .first;
+      final collectionsButton = find.byKey(
+        const ValueKey('my_collections_button'),
+      );
+      final interestsCard = find
+          .ancestor(
+            of: find.byKey(
+              ValueKey('my-section-header-${i18n.tr('my_interests')}'),
+            ),
+            matching: find.byType(Card),
+          )
+          .first;
+      final collectionsCard = tester.widget<Card>(
+        find
+            .ancestor(of: collectionsButton, matching: find.byType(Card))
+            .first,
+      );
+      final collectionsInk = tester.widget<AppEntryInkWell>(
+        find.descendant(
+          of: collectionsButton,
+          matching: find.byType(AppEntryInkWell),
+        ),
+      );
+      final expectedCardRadius = BorderRadius.circular(
+        AppDesignTokens.of(tester.element(collectionsButton)).radiusCard,
+      );
+      expect(collectionsCard.clipBehavior, Clip.antiAlias);
+      expect(collectionsInk.borderRadius, expectedCardRadius);
+      expect(
+        tester.getTopLeft(collectionsButton).dy,
+        greaterThanOrEqualTo(tester.getBottomLeft(listeningCard).dy),
+      );
+      expect(
+        tester.getTopLeft(interestsCard).dy,
+        greaterThanOrEqualTo(tester.getBottomLeft(collectionsButton).dy),
+      );
       final headerHeights = <double>[];
       for (final label in ['my_listening_time', 'my_history', 'my_interests']) {
         final header = find.byKey(

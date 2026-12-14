@@ -13,4 +13,5 @@
     <string name="widget_square">Playback · Square</string>
     <string name="widget_description">Control playback from your home screen</string>
     <string name="widget_open">Tap to open</string>
+    <string name="lan_sharing_active">LAN library sharing is active</string>
 </resources>

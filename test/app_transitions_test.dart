@@ -4228,15 +4228,23 @@ void main() {
       reads.fillRange(0, reads.length, 0);
       host.markNeedsPaint();
       await tester.pump();
-      expect(reads.take(reads.length - 1), everyElement(1));
+      expect(reads.take(reads.length - 1), everyElement(0));
     }
     index.value = 0;
+    await tester.pump();
+    await tester.pump(kAppFadeDuration ~/ 2);
+    for (var frame = 0; frame < 3; frame++) {
+      reads.fillRange(0, reads.length, 0);
+      host.markNeedsPaint();
+      await tester.pump();
+      expect(reads.sublist(1, reads.length - 1), everyElement(1));
+    }
     await tester.pumpAndSettle();
     expect(find.text('paint-header-0'), findsOneWidget);
     reads.fillRange(0, reads.length, 0);
     host.markNeedsPaint();
     await tester.pump();
-    expect(reads.skip(1), everyElement(1));
+    expect(reads.skip(1), everyElement(0));
     expect(tester.takeException(), isNull);
   });
 

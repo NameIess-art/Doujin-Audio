@@ -98,6 +98,7 @@ class DlsiteMetadataReviewPage extends ConsumerStatefulWidget {
     this.remoteSaveEdits,
     this.remoteApplyMetadata,
     this.remoteInitialCoverUrl,
+    this.allowRename = true,
   }) : assert(
          editing ||
              initialCandidates != null ||
@@ -111,6 +112,7 @@ class DlsiteMetadataReviewPage extends ConsumerStatefulWidget {
     this.remoteSaveEdits,
     this.remoteApplyMetadata,
     this.remoteInitialCoverUrl,
+    this.allowRename = true,
   }) : rjCode = null,
        searchTitles = const <String>[],
        batchIndex = null,
@@ -144,6 +146,7 @@ class DlsiteMetadataReviewPage extends ConsumerStatefulWidget {
   final RemoteMetadataEditSaver? remoteSaveEdits;
   final RemoteMetadataCandidateApplier? remoteApplyMetadata;
   final String? remoteInitialCoverUrl;
+  final bool allowRename;
 
   @override
   ConsumerState<DlsiteMetadataReviewPage> createState() =>
@@ -546,7 +549,9 @@ class _DlsiteMetadataReviewPageState
     if (metadata == null || _saving) return;
     setState(() => _validate = true);
     GlobalKey? firstInvalidFieldKey;
-    if (widget.editing && _folderNameController.text.trim().isEmpty) {
+    if (widget.editing &&
+        widget.allowRename &&
+        _folderNameController.text.trim().isEmpty) {
       firstInvalidFieldKey = _folderNameFieldKey;
     } else if (metadataDateErrorKey(_releaseDateController.text) != null) {
       firstInvalidFieldKey = _releaseDateFieldKey;
@@ -709,7 +714,7 @@ class _DlsiteMetadataReviewPageState
     var detail = _editingDetail ?? widget.detail;
     var backupFailed = false;
     final folderName = _folderNameController.text.trim();
-    if (folderName.isEmpty) {
+    if (widget.allowRename && folderName.isEmpty) {
       throw const FormatException('Folder name cannot be empty.');
     }
     if (widget.remoteSaveEdits != null) {
@@ -951,12 +956,19 @@ class _DlsiteMetadataReviewPageState
     final hasBatchNavigation =
         widget.onBatchNavigate != null ||
         (widget.batchIndex != null && widget.batchTotal != null);
-    final stackBottomActions = hasBatchNavigation && mediaSize.width < 360;
-    final bottomInset =
-        mediaPadding.bottom +
-        MobileOverlayInset.of(context) +
-        78 +
-        (stackBottomActions ? 54 : 0);
+    final shortHeight = mediaSize.height < 480;
+    final bottomSafeInset = math.max(
+      mediaPadding.bottom,
+      MobileOverlayInset.of(context),
+    );
+    final coverMaxHeight = math.min(
+      360.0,
+      math.max(180.0, mediaSize.height * 0.48),
+    );
+    final coverMaxWidth = math.min(
+      480.0,
+      coverMaxHeight * kStandardCoverAspectRatio,
+    );
     final reviewTitle = widget.editing
         ? i18n.tr('audio_detail_edit_info')
         : i18n.tr('dlsite_review_title');
@@ -970,12 +982,13 @@ class _DlsiteMetadataReviewPageState
       widget.batchTotal,
       hasCandidateNavigation,
       mediaSize.width,
+      shortHeight,
       mediaPadding.top,
       MediaQuery.textScalerOf(context),
       i18n.language,
     ));
 
-    final defaultHeaderHeight = mediaPadding.top + 135.0;
+    final defaultHeaderHeight = mediaPadding.top + (shortHeight ? 100.0 : 135.0);
     final effectiveHeaderHeight = _headerHeight > 0
         ? _headerHeight
         : defaultHeaderHeight;
@@ -1026,27 +1039,37 @@ class _DlsiteMetadataReviewPageState
       backgroundColor: Theme.of(context).colorScheme.surface,
       body: PageHeaderInset(
         topInset: listTopPadding,
-        child: Stack(
-          children: [
-            Positioned.fill(
-              child: AppPageContentTransition(
-                child: PlaceholderContentTransition(
-                  showPlaceholder: _loading,
-                  placeholder: ClipRect(
-                    child: LayoutBuilder(
-                      builder: (context, constraints) {
-                        final maxContentWidth = AppDesignTokens.of(
-                          context,
-                        ).readableContentMaxWidth;
-                        final sidePadding = math.max(
-                          20.0,
-                          (constraints.maxWidth - maxContentWidth) / 2,
-                        );
-                        return Padding(
+        child: LayoutBuilder(
+          builder: (context, constraints) {
+            final stackBottomActions =
+                hasBatchNavigation && constraints.maxWidth < 420;
+            final bottomInset =
+                bottomSafeInset + 78 + (stackBottomActions ? 54 : 0);
+            final maxContentWidth = AppDesignTokens.of(
+              context,
+            ).readableContentMaxWidth;
+            final centeredPadding =
+                (constraints.maxWidth - maxContentWidth) / 2;
+            final leftPadding = math.max(
+              mediaPadding.left + 20.0,
+              centeredPadding,
+            );
+            final rightPadding = math.max(
+              mediaPadding.right + 20.0,
+              centeredPadding,
+            );
+            return Stack(
+              children: [
+                Positioned.fill(
+                  child: AppPageContentTransition(
+                    child: PlaceholderContentTransition(
+                      showPlaceholder: _loading,
+                      placeholder: ClipRect(
+                        child: Padding(
                           padding: EdgeInsets.fromLTRB(
-                            sidePadding,
+                            leftPadding,
                             listTopPadding,
-                            sidePadding,
+                            rightPadding,
                             0,
                           ),
                           child: Stack(
@@ -1062,305 +1085,327 @@ class _DlsiteMetadataReviewPageState
                               ),
                             ],
                           ),
-                        );
-                      },
-                    ),
-                  ),
-                  content: _error != null
-                      ? Padding(
-                          padding: EdgeInsets.fromLTRB(
-                            20,
-                            listTopPadding,
-                            20,
-                            bottomInset,
-                          ),
-                          child: DlsiteReviewErrorView(
-                            onRetry: () => unawaited(_fetch(forceRefresh: true)),
-                            onSkip: widget.allowSkip ? _skip : null,
-                          ),
-                        )
-                      : LayoutBuilder(
-                          builder: (context, constraints) {
-                            final maxContentWidth = AppDesignTokens.of(
-                              context,
-                            ).readableContentMaxWidth;
-                            final sidePadding = math.max(
-                              20.0,
-                              (constraints.maxWidth - maxContentWidth) / 2,
-                            );
-                            return ListView(
+                        ),
+                      ),
+                      content: _error != null
+                          ? Padding(
+                              padding: EdgeInsets.fromLTRB(
+                                leftPadding,
+                                listTopPadding,
+                                rightPadding,
+                                bottomInset,
+                              ),
+                              child: DlsiteReviewErrorView(
+                                onRetry: () =>
+                                    unawaited(_fetch(forceRefresh: true)),
+                                onSkip: widget.allowSkip ? _skip : null,
+                              ),
+                            )
+                          : ListView(
                               controller: _scrollController,
                               padding: EdgeInsets.fromLTRB(
-                                sidePadding,
+                                leftPadding,
                                 listTopPadding,
-                                sidePadding,
+                                rightPadding,
                                 bottomInset,
                               ),
                               children: [
-                            if (!widget.editing &&
-                                _metadata?.dlsiteRegionRestricted == true) ...[
-                              Text(
-                                i18n.tr('dlsite_region_restricted'),
-                                key: const ValueKey('dlsite_region_restricted'),
-                                style: Theme.of(context).textTheme.bodyMedium
-                                    ?.copyWith(
-                                      color: Theme.of(
-                                        context,
-                                      ).colorScheme.error,
+                                if (!widget.editing &&
+                                    _metadata?.dlsiteRegionRestricted ==
+                                        true) ...[
+                                  Text(
+                                    i18n.tr('dlsite_region_restricted'),
+                                    key: const ValueKey(
+                                      'dlsite_region_restricted',
                                     ),
-                              ),
-                              const SizedBox(height: 12),
-                            ],
-                            if (widget.editing &&
-                                editingDetail.target.isLibraryRootFolder &&
-                                widget.remoteSaveEdits == null) ...[
-                              FolderCoverSelector(
-                                key: ValueKey<String>(
-                                  _coverRefreshVersion == 0
-                                      ? 'metadata_edit_cover_${editingDetail.target.targetPath}'
-                                      : 'metadata_edit_cover_${editingDetail.target.targetPath}_$_coverRefreshVersion',
-                                ),
-                                folderPath: editingDetail.target.targetPath,
-                                initialCoverPath: library
-                                    .resolvedCoverPathForFolder(
-                                      editingDetail.target.targetPath,
-                                    ),
-                                compactNavigation: true,
-                                showLabel: false,
-                                onCoverSelected: _handleCoverSelected,
-                              ),
-                              const SizedBox(height: 20),
-                            ] else if (widget.editing &&
-                                widget.remoteInitialCoverUrl != null &&
-                                widget.remoteInitialCoverUrl!.isNotEmpty) ...[
-                              Center(
-                                child: ConstrainedBox(
-                                  constraints: const BoxConstraints(
-                                    maxWidth: 480,
-                                    maxHeight: 360,
+                                    style: Theme.of(context)
+                                        .textTheme
+                                        .bodyMedium
+                                        ?.copyWith(
+                                          color: Theme.of(
+                                            context,
+                                          ).colorScheme.error,
+                                        ),
                                   ),
-                                  child: CoverArtworkFrame(
-                                    borderRadius: BorderRadius.circular(16),
-                                    child: AspectRatio(
-                                      aspectRatio: kStandardCoverAspectRatio,
-                                      child: AsyncRemoteCoverImage(
-                                        url: widget.remoteInitialCoverUrl!,
-                                        future: ref
-                                            .read(
-                                              libraryCoverUiControllerProvider,
-                                            )
-                                            .deferredRemoteCover(
-                                              widget.remoteInitialCoverUrl!,
+                                  const SizedBox(height: 12),
+                                ],
+                                if (widget.editing &&
+                                    editingDetail.target.isLibraryRootFolder &&
+                                    widget.remoteSaveEdits == null) ...[
+                                  Center(
+                                    child: ConstrainedBox(
+                                      constraints: BoxConstraints(
+                                        maxWidth: coverMaxWidth,
+                                        maxHeight: coverMaxHeight,
+                                      ),
+                                      child: FolderCoverSelector(
+                                        key: ValueKey<String>(
+                                          _coverRefreshVersion == 0
+                                              ? 'metadata_edit_cover_${editingDetail.target.targetPath}'
+                                              : 'metadata_edit_cover_${editingDetail.target.targetPath}_$_coverRefreshVersion',
+                                        ),
+                                        folderPath:
+                                            editingDetail.target.targetPath,
+                                        initialCoverPath: library
+                                            .resolvedCoverPathForFolder(
+                                              editingDetail.target.targetPath,
                                             ),
-                                        initialPath: library
-                                            .resolvedCoverPathForRemoteCover(
-                                              widget.remoteInitialCoverUrl!,
-                                            ),
-                                        retryFutureBuilder: () => ref
-                                            .read(
-                                              libraryCoverUiControllerProvider,
-                                            )
-                                            .deferredRemoteCover(
-                                              widget.remoteInitialCoverUrl!,
-                                            ),
-                                        fit: BoxFit.cover,
-                                        cacheWidth: coverCacheWidth,
-                                        useDefaultCacheWidth:
-                                            coverCacheWidth != null,
-                                        loadingBuilder: (_) =>
-                                            const CoverLoadingArtwork(
-                                              placeholder:
-                                                  CoverFallbackArtwork(),
-                                            ),
-                                        fallbackBuilder: (_) =>
-                                            const CoverFallbackArtwork(),
+                                        compactNavigation: true,
+                                        showLabel: false,
+                                        onCoverSelected: _handleCoverSelected,
                                       ),
                                     ),
                                   ),
-                                ),
-                              ),
-                              const SizedBox(height: 20),
-                            ],
-                            if (coverUrl != null) ...[
-                              Center(
-                                child: ConstrainedBox(
-                                  constraints: const BoxConstraints(
-                                    maxWidth: 480,
-                                    maxHeight: 360,
-                                  ),
-                                  child: CoverArtworkFrame(
-                                    borderRadius: BorderRadius.circular(16),
-                                    child: AspectRatio(
-                                      aspectRatio: kStandardCoverAspectRatio,
-                                      child: AsyncRemoteCoverImage(
-                                        url: coverUrl,
-                                        future: ref
-                                            .read(
-                                              libraryCoverUiControllerProvider,
-                                            )
-                                            .deferredRemoteCover(coverUrl),
-                                        initialPath: library
-                                            .resolvedCoverPathForRemoteCover(
-                                              coverUrl,
-                                            ),
-                                        retryFutureBuilder: () => ref
-                                            .read(
-                                              libraryCoverUiControllerProvider,
-                                            )
-                                            .deferredRemoteCover(coverUrl),
-                                        fit: BoxFit.cover,
-                                        cacheWidth: coverCacheWidth,
-                                        useDefaultCacheWidth:
-                                            coverCacheWidth != null,
-                                        loadingBuilder: (_) =>
-                                            const CoverLoadingArtwork(
-                                              placeholder:
-                                                  CoverFallbackArtwork(),
-                                            ),
-                                        fallbackBuilder: (_) =>
-                                            const CoverFallbackArtwork(),
+                                  const SizedBox(height: 20),
+                                ] else if (widget.editing &&
+                                    widget.remoteInitialCoverUrl != null &&
+                                    widget
+                                        .remoteInitialCoverUrl!
+                                        .isNotEmpty) ...[
+                                  Center(
+                                    child: ConstrainedBox(
+                                      constraints: BoxConstraints(
+                                        maxWidth: coverMaxWidth,
+                                        maxHeight: coverMaxHeight,
+                                      ),
+                                      child: CoverArtworkFrame(
+                                        borderRadius: BorderRadius.circular(
+                                          AppDesignTokens.of(
+                                            context,
+                                          ).radiusSection,
+                                        ),
+                                        child: AspectRatio(
+                                          aspectRatio:
+                                              kStandardCoverAspectRatio,
+                                          child: AsyncRemoteCoverImage(
+                                            url: widget.remoteInitialCoverUrl!,
+                                            future: ref
+                                                .read(
+                                                  libraryCoverUiControllerProvider,
+                                                )
+                                                .deferredRemoteCover(
+                                                  widget.remoteInitialCoverUrl!,
+                                                ),
+                                            initialPath: library
+                                                .resolvedCoverPathForRemoteCover(
+                                                  widget.remoteInitialCoverUrl!,
+                                                ),
+                                            retryFutureBuilder: () => ref
+                                                .read(
+                                                  libraryCoverUiControllerProvider,
+                                                )
+                                                .deferredRemoteCover(
+                                                  widget.remoteInitialCoverUrl!,
+                                                ),
+                                            fit: BoxFit.cover,
+                                            cacheWidth: coverCacheWidth,
+                                            useDefaultCacheWidth:
+                                                coverCacheWidth != null,
+                                            loadingBuilder: (_) =>
+                                                const CoverLoadingArtwork(
+                                                  placeholder:
+                                                      CoverFallbackArtwork(),
+                                                ),
+                                            fallbackBuilder: (_) =>
+                                                const CoverFallbackArtwork(),
+                                          ),
+                                        ),
                                       ),
                                     ),
                                   ),
-                                ),
-                              ),
-                              SwitchListTile(
-                                value: _saveCover,
-                                onChanged: (value) {
-                                  unawaited(
-                                    AppInteractionFeedback.trigger(
-                                      AppInteractionFeedbackType.selection,
+                                  const SizedBox(height: 20),
+                                ],
+                                if (coverUrl != null) ...[
+                                  Center(
+                                    child: ConstrainedBox(
+                                      constraints: BoxConstraints(
+                                        maxWidth: coverMaxWidth,
+                                        maxHeight: coverMaxHeight,
+                                      ),
+                                      child: CoverArtworkFrame(
+                                        borderRadius: BorderRadius.circular(
+                                          AppDesignTokens.of(
+                                            context,
+                                          ).radiusSection,
+                                        ),
+                                        child: AspectRatio(
+                                          aspectRatio:
+                                              kStandardCoverAspectRatio,
+                                          child: AsyncRemoteCoverImage(
+                                            url: coverUrl,
+                                            future: ref
+                                                .read(
+                                                  libraryCoverUiControllerProvider,
+                                                )
+                                                .deferredRemoteCover(coverUrl),
+                                            initialPath: library
+                                                .resolvedCoverPathForRemoteCover(
+                                                  coverUrl,
+                                                ),
+                                            retryFutureBuilder: () => ref
+                                                .read(
+                                                  libraryCoverUiControllerProvider,
+                                                )
+                                                .deferredRemoteCover(coverUrl),
+                                            fit: BoxFit.cover,
+                                            cacheWidth: coverCacheWidth,
+                                            useDefaultCacheWidth:
+                                                coverCacheWidth != null,
+                                            loadingBuilder: (_) =>
+                                                const CoverLoadingArtwork(
+                                                  placeholder:
+                                                      CoverFallbackArtwork(),
+                                                ),
+                                            fallbackBuilder: (_) =>
+                                                const CoverFallbackArtwork(),
+                                          ),
+                                        ),
+                                      ),
                                     ),
-                                  );
-                                  setState(() {
-                                    _saveCover = value;
-                                    _onDraftChanged();
-                                  });
-                                },
-                                contentPadding: const EdgeInsets.symmetric(
-                                  horizontal: 16,
+                                  ),
+                                  SwitchListTile(
+                                    value: _saveCover,
+                                    onChanged: (value) {
+                                      unawaited(
+                                        AppInteractionFeedback.trigger(
+                                          AppInteractionFeedbackType.selection,
+                                        ),
+                                      );
+                                      setState(() {
+                                        _saveCover = value;
+                                        _onDraftChanged();
+                                      });
+                                    },
+                                    contentPadding: const EdgeInsets.symmetric(
+                                      horizontal: 16,
+                                    ),
+                                    title: Text(i18n.tr('dlsite_save_cover')),
+                                  ),
+                                  const SizedBox(height: 12),
+                                ],
+                                DlsiteMetadataReviewForm(
+                                  editing: widget.editing,
+                                  allowRename: widget.allowRename,
+                                  validate: _validate,
+                                  enabled: !_saving,
+                                  isLibraryRootFolder:
+                                      editingDetail.target.isLibraryRootFolder,
+                                  metadata: metadata,
+                                  folderNameController: _folderNameController,
+                                  rjDigitsController: _rjDigitsController,
+                                  titleController: _titleController,
+                                  circleController: _circleController,
+                                  voiceActorsController: _voiceActorsController,
+                                  tagsController: _tagsController,
+                                  releaseDateController: _releaseDateController,
+                                  durationController: _durationController,
+                                  ratingController: _ratingController,
+                                  folderNameFieldKey: _folderNameFieldKey,
+                                  releaseDateFieldKey: _releaseDateFieldKey,
+                                  durationFieldKey: _durationFieldKey,
+                                  ratingFieldKey: _ratingFieldKey,
                                 ),
-                                title: Text(i18n.tr('dlsite_save_cover')),
-                              ),
-                              const SizedBox(height: 12),
-                            ],
-                            DlsiteMetadataReviewForm(
-                              editing: widget.editing,
-                              validate: _validate,
-                              enabled: !_saving,
-                              isLibraryRootFolder:
-                                  editingDetail.target.isLibraryRootFolder,
-                              metadata: metadata,
-                              folderNameController: _folderNameController,
-                              rjDigitsController: _rjDigitsController,
-                              titleController: _titleController,
-                              circleController: _circleController,
-                              voiceActorsController: _voiceActorsController,
-                              tagsController: _tagsController,
-                              releaseDateController: _releaseDateController,
-                              durationController: _durationController,
-                              ratingController: _ratingController,
-                              folderNameFieldKey: _folderNameFieldKey,
-                              releaseDateFieldKey: _releaseDateFieldKey,
-                              durationFieldKey: _durationFieldKey,
-                              ratingFieldKey: _ratingFieldKey,
+                              ],
                             ),
-                          ],
-                        );
-                      },
                     ),
-                ),
-              ),
-            ),
-            if (hasBatchNavigation)
-              Positioned(
-                left: 16,
-                bottom:
-                    16 +
-                    MediaQuery.paddingOf(context).bottom +
-                    MobileOverlayInset.of(context) +
-                    (stackBottomActions ? 54 : 0),
-                child: AppPageContentTransition(
-                  child: ReviewWorkNavigation(
-                    skeleton: _loading,
-                    batchIndex: widget.batchIndex,
-                    batchTotal: widget.batchTotal,
-                    canNavigatePrevious: widget.canNavigatePrevious,
-                    canNavigateNext: widget.canNavigateNext,
-                    saving: _saving,
-                    previousLabel: i18n.tr('previous'),
-                    nextLabel: i18n.tr('next'),
-                    onNavigatePrevious: () => _navigateWork(-1),
-                    onNavigateNext: () => _navigateWork(1),
-                    skipLabel: widget.allowSkip
-                        ? i18n.tr('batch_review_skip')
-                        : null,
-                    onSkip: widget.allowSkip ? _skip : null,
-                    excludeLabel: widget.onBatchExclude != null
-                        ? i18n.tr('batch_review_exclude')
-                        : null,
-                    onExclude: widget.onBatchExclude != null
-                        ? _excludeWork
-                        : null,
                   ),
                 ),
-              ),
-            if (_metadata != null || _loading)
-              Positioned(
-                right: 16,
-                bottom: 16 +
-                    MediaQuery.paddingOf(context).bottom +
-                    MobileOverlayInset.of(context),
-                child: AppPageContentTransition(
-                  child: ReviewConfirmButton(
-                    saving: _saving,
-                    onTap: _loading ? null : _apply,
-                    label: i18n.tr(widget.editing ? 'save' : 'confirm'),
-                  ),
-                ),
-              ),
-            Positioned(
-              top: 0,
-              left: 0,
-              right: 0,
-              child: KeyedSubtree(
-                key: const ValueKey<String>('dlsite_review_header'),
-                child: TopPageHeader(
-                  key: _headerKey,
-                  icon: widget.editing
-                      ? Icons.edit_note_rounded
-                      : Icons.rate_review_rounded,
-                  leading: AppHeaderBackButton(
-                    enabled: !_saving,
-                    onPressed: _requestClose,
-                  ),
-                  title: reviewTitle,
-                  trailing: headerTrailing,
-                  additionalChild: Padding(
-                    padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
-                    child: HeaderFloatingSurface(
-                      key: const ValueKey<String>('dlsite_review_target_name'),
-                      height: null,
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 14,
-                        vertical: 9,
+                if (hasBatchNavigation)
+                  Positioned(
+                    left: mediaPadding.left + 16,
+                    bottom:
+                        16 + bottomSafeInset + (stackBottomActions ? 54 : 0),
+                    child: AppPageContentTransition(
+                      child: ReviewWorkNavigation(
+                        skeleton: _loading,
+                        batchIndex: widget.batchIndex,
+                        batchTotal: widget.batchTotal,
+                        canNavigatePrevious: widget.canNavigatePrevious,
+                        canNavigateNext: widget.canNavigateNext,
+                        saving: _saving,
+                        previousLabel: i18n.tr('previous'),
+                        nextLabel: i18n.tr('next'),
+                        onNavigatePrevious: () => _navigateWork(-1),
+                        onNavigateNext: () => _navigateWork(1),
+                        skipLabel: widget.allowSkip
+                            ? i18n.tr('batch_review_skip')
+                            : null,
+                        onSkip: widget.allowSkip ? _skip : null,
+                        excludeLabel: widget.onBatchExclude != null
+                            ? i18n.tr('batch_review_exclude')
+                            : null,
+                        onExclude: widget.onBatchExclude != null
+                            ? _excludeWork
+                            : null,
                       ),
-                      child: Text(
-                        targetName,
-                        maxLines: 3,
-                        overflow: TextOverflow.ellipsis,
-                        style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                          color: Theme.of(context).colorScheme.onSurface,
-                          fontWeight: FontWeight.w700,
-                          height: 1.25,
+                    ),
+                  ),
+                if (_metadata != null || _loading)
+                  Positioned(
+                    right: mediaPadding.right + 16,
+                    bottom: 16 + bottomSafeInset,
+                    child: AppPageContentTransition(
+                      child: ReviewConfirmButton(
+                        saving: _saving,
+                        onTap: _loading ? null : _apply,
+                        label: i18n.tr(widget.editing ? 'save' : 'confirm'),
+                      ),
+                    ),
+                  ),
+                Positioned(
+                  top: 0,
+                  left: mediaPadding.left,
+                  right: mediaPadding.right,
+                  child: KeyedSubtree(
+                    key: const ValueKey<String>('dlsite_review_header'),
+                    child: TopPageHeader(
+                      key: _headerKey,
+                      icon: widget.editing
+                          ? Icons.edit_note_rounded
+                          : Icons.rate_review_rounded,
+                      leading: AppHeaderBackButton(
+                        enabled: !_saving,
+                        onPressed: _requestClose,
+                      ),
+                      title: reviewTitle,
+                      trailing: headerTrailing,
+                      additionalChild: Padding(
+                        padding: EdgeInsets.fromLTRB(
+                          16,
+                          shortHeight ? 4 : 8,
+                          16,
+                          0,
+                        ),
+                        child: HeaderFloatingSurface(
+                          key: const ValueKey<String>(
+                            'dlsite_review_target_name',
+                          ),
+                          height: null,
+                          padding: EdgeInsets.symmetric(
+                            horizontal: 14,
+                            vertical: shortHeight ? 5 : 9,
+                          ),
+                          child: Text(
+                            targetName,
+                            maxLines: shortHeight ? 1 : 3,
+                            overflow: TextOverflow.ellipsis,
+                            style: Theme.of(context).textTheme.bodyMedium
+                                ?.copyWith(
+                                  color: Theme.of(
+                                    context,
+                                  ).colorScheme.onSurface,
+                                  fontWeight: FontWeight.w700,
+                                  height: 1.25,
+                                ),
+                          ),
                         ),
                       ),
                     ),
                   ),
                 ),
-              ),
-            ),
-          ],
+              ],
+            );
+          },
         ),
       ),
     );

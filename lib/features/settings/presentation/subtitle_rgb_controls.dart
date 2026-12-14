@@ -36,28 +36,31 @@ class SubtitleRgbControls extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Row(
-          children: [
-            Expanded(child: Text(label, style: labelStyle)),
-            Container(
-              width: 24,
-              height: 24,
-              decoration: BoxDecoration(
-                color: Color.fromARGB(a, r, g, b),
-                shape: BoxShape.circle,
-                border: Border.all(color: cs.outlineVariant),
+        ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: 40),
+          child: Row(
+            children: [
+              Expanded(child: Text(label, style: labelStyle)),
+              Container(
+                width: 24,
+                height: 24,
+                decoration: BoxDecoration(
+                  color: Color.fromARGB(a, r, g, b),
+                  shape: BoxShape.circle,
+                  border: Border.all(color: cs.outlineVariant),
+                ),
               ),
-            ),
-            if (currentColor != null)
-              IconButton(
-                color: cs.onSurfaceVariant,
-                icon: const Icon(Icons.restart_alt_rounded, size: 18),
-                padding: EdgeInsets.zero,
-                constraints: const BoxConstraints(minWidth: 40, minHeight: 40),
-                onPressed: onReset,
-                tooltip: resetTooltip,
-              ),
-          ],
+              if (currentColor != null)
+                IconButton(
+                  color: cs.onSurfaceVariant,
+                  icon: const Icon(Icons.restart_alt_rounded, size: 18),
+                  padding: EdgeInsets.zero,
+                  constraints: const BoxConstraints(minWidth: 40, minHeight: 40),
+                  onPressed: onReset,
+                  tooltip: resetTooltip,
+                ),
+            ],
+          ),
         ),
         const SizedBox(height: 4),
         _RgbSliderRow(
@@ -209,7 +212,7 @@ class _RgbSliderRowState extends State<_RgbSliderRow> {
           ),
         ),
         SizedBox(
-          width: 46,
+          width: 54,
           child: TextField(
             contextMenuBuilder: buildAppEditableTextMenu,
             controller: _controller,
@@ -220,13 +223,15 @@ class _RgbSliderRowState extends State<_RgbSliderRow> {
               LengthLimitingTextInputFormatter(3),
             ],
             textAlign: TextAlign.center,
-            style: TextStyle(fontSize: 11, color: widget.cs.onSurface),
+            style: Theme.of(
+              context,
+            ).textTheme.labelSmall?.copyWith(color: widget.cs.onSurface),
             decoration: const InputDecoration(
               isDense: true,
               // Keep these inline values compact beside the sliders.
               constraints: BoxConstraints(),
               contentPadding: EdgeInsets.symmetric(
-                horizontal: 2,
+                horizontal: 4,
                 vertical: 4,
               ),
             ),

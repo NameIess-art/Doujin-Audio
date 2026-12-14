@@ -909,12 +909,37 @@ class ThemeProvider with ChangeNotifier implements PersistedStateReloader {
     final colors = <String, int>{};
     void addPalette(String prefix, Brightness brightness) {
       final cover = brightness == Brightness.light ? lightCover : darkCover;
-      final scheme = cover ?? _colorSchemeFor(brightness, highContrast: highContrast);
+      final scheme =
+          cover ?? _colorSchemeFor(brightness, highContrast: highContrast);
       final black = _pureBlackTheme && brightness == Brightness.dark;
-      colors['${prefix}Surface'] = (black || cover != null ? scheme.surface : scheme.surfaceContainer)
-          .toARGB32().toSigned(32);
+      final baseTokens = brightness == Brightness.dark
+          ? (highContrast
+                ? AppDesignTokens.highContrastDark
+                : AppDesignTokens.dark)
+          : (highContrast
+                ? AppDesignTokens.highContrastLight
+                : AppDesignTokens.light);
+      final tokens = baseTokens.copyWith(pureBlack: black);
+      final surface = black || cover != null
+          ? scheme.surface
+          : appFloatingSurfaceColor(scheme);
+      colors['${prefix}Surface'] = surface.toARGB32().toSigned(32);
+      colors['${prefix}Border'] = appOverlayBorderColor(
+        scheme,
+        tokens,
+        elevated: true,
+      ).toARGB32().toSigned(32);
+      final soft = Color.alphaBlend(
+        scheme.primary.withValues(
+          alpha: brightness == Brightness.dark ? 0.14 : 0.10,
+        ),
+        scheme.surfaceContainerHigh,
+      );
+      colors['${prefix}Soft'] = soft.toARGB32().toSigned(32);
       colors['${prefix}Title'] = scheme.onSurface.toARGB32().toSigned(32);
-      colors['${prefix}Subtitle'] = scheme.onSurfaceVariant.toARGB32().toSigned(32);
+      colors['${prefix}Subtitle'] = scheme.onSurfaceVariant
+          .toARGB32()
+          .toSigned(32);
       colors['${prefix}Primary'] = scheme.primary.toARGB32().toSigned(32);
       colors['${prefix}OnPrimary'] = scheme.onPrimary.toARGB32().toSigned(32);
     }

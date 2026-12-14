@@ -16,6 +16,7 @@ class SessionDetailLayout extends StatelessWidget {
   const SessionDetailLayout({
     super.key,
     required this.isLandscape,
+    this.compactLandscape,
     required this.padding,
     required this.segmentPanelExpanded,
     required this.artwork,
@@ -35,6 +36,7 @@ class SessionDetailLayout extends StatelessWidget {
   });
 
   final bool isLandscape;
+  final bool? compactLandscape;
   final EdgeInsets padding;
   final bool segmentPanelExpanded;
   final Widget artwork;
@@ -56,10 +58,16 @@ class SessionDetailLayout extends StatelessWidget {
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
     final viewSize = MediaQuery.sizeOf(context);
-    final compactLandscape = isLandscape && viewSize.height < 520;
-    final titleOverArtwork = !segmentPanelExpanded &&
-        (!isLandscape || (isVideo && Theme.of(context).platform == TargetPlatform.windows));
-    final roomyLandscapeHeading = isLandscape && !titleOverArtwork && !compactLandscape;
+    final phoneLandscape =
+        Theme.of(context).platform != TargetPlatform.windows &&
+        isLandscape &&
+        viewSize.shortestSide < 600;
+    final effectiveCompactLandscape =
+        compactLandscape ??
+        (isLandscape && (phoneLandscape || viewSize.height < 520));
+    final titleOverArtwork = !isLandscape && !segmentPanelExpanded;
+    final roomyLandscapeHeading =
+        isLandscape && !titleOverArtwork && !effectiveCompactLandscape;
     final heading = IgnorePointer(
       ignoring: !showCoverOverlays,
       child: AppAnimatedOpacity(
@@ -75,7 +83,7 @@ class SessionDetailLayout extends StatelessWidget {
                   landscapeDetailTextInset,
                   0,
                   0,
-                  compactLandscape ? 6 : 12,
+                  effectiveCompactLandscape ? 6 : 12,
                 )
               : titleOverArtwork
               ? const EdgeInsets.fromLTRB(16, 28, 16, 12)
@@ -181,6 +189,7 @@ class SessionDetailLayout extends StatelessWidget {
             phoneLandscape:
                 Theme.of(context).platform == TargetPlatform.android &&
                 viewSize.shortestSide < 600,
+            compactLandscape: effectiveCompactLandscape,
             topPadding: padding.top,
             bottomPadding: padding.bottom,
             estimatedProgressHeight: SessionProgressBar.preferredHeight(
@@ -519,19 +528,21 @@ enum _LandscapeDetailSlot {
 class _LandscapeDetailLayoutDelegate extends MultiChildLayoutDelegate {
   _LandscapeDetailLayoutDelegate({
     required this.phoneLandscape,
+    required this.compactLandscape,
     required this.topPadding,
     required this.bottomPadding,
     required this.estimatedProgressHeight,
   });
 
   final bool phoneLandscape;
+  final bool compactLandscape;
   final double topPadding;
   final double bottomPadding;
   final double estimatedProgressHeight;
 
   @override
   void performLayout(Size size) {
-    final compactHeight = size.height < 520;
+    final compactHeight = compactLandscape || size.height < 520;
     const maxContentWidth = 1680.0;
     final contentWidth = min(size.width, maxContentWidth);
     final contentLeft = (size.width - contentWidth) / 2;
@@ -702,6 +713,7 @@ class _LandscapeDetailLayoutDelegate extends MultiChildLayoutDelegate {
   @override
   bool shouldRelayout(_LandscapeDetailLayoutDelegate oldDelegate) =>
       phoneLandscape != oldDelegate.phoneLandscape ||
+      compactLandscape != oldDelegate.compactLandscape ||
       topPadding != oldDelegate.topPadding ||
       bottomPadding != oldDelegate.bottomPadding ||
       estimatedProgressHeight != oldDelegate.estimatedProgressHeight;

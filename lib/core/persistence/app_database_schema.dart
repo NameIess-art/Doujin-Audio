@@ -31,6 +31,7 @@ Future<void> _onCreate(Database db, int version) async {
   await _createSyncTables(db);
   await _createListeningHistoryEditsTable(db);
   await _createPerformanceIndexesV27(db);
+  await _createCollectionTables(db);
 }
 
 Future<void> _onUpgrade(Database db, int oldVersion, int newVersion) async {
@@ -260,6 +261,30 @@ Future<void> _onUpgrade(Database db, int oldVersion, int newVersion) async {
   if (oldVersion < 27 && newVersion >= 27) {
     await _createPerformanceIndexesV27(db);
   }
+  if (oldVersion < 28 && newVersion >= 28) {
+    await _createCollectionTables(db);
+  }
+}
+
+Future<void> _createCollectionTables(Database db) async {
+  for (final table in _collectionTables) {
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS $table (
+        kind TEXT NOT NULL,
+        id TEXT NOT NULL,
+        data TEXT,
+        modified INTEGER NOT NULL,
+        author TEXT NOT NULL,
+        PRIMARY KEY(kind, id)
+      )
+    ''');
+  }
+  await db.execute('''
+    CREATE TABLE IF NOT EXISTS work_collection_bindings (
+      id TEXT PRIMARY KEY,
+      data TEXT NOT NULL
+    )
+  ''');
 }
 
 Future<void> _createPerformanceIndexesV27(Database db) async {

@@ -93,7 +93,7 @@ class _WorkDetailEntryTileState extends State<WorkDetailEntryTile> {
     return showDockAwareMenu<WorkEntryAction>(
       context: context,
       position: RelativeRect.fromRect(rect, Offset.zero & box.size),
-      entries: widget.menuEntries,
+      entries: availableMenuEntries(widget.menuEntries),
       dismissOn: dismissal,
       highlightedItem: _highlightedItem,
     );
@@ -196,6 +196,9 @@ class _WorkDetailEntryTileState extends State<WorkDetailEntryTile> {
             child: fallbackIcon,
           );
 
+    final hasMenu = widget.menuEntries.any(
+      (item) => item.enabled && item.value != null,
+    );
     final tile = ValueListenableBuilder<double>(
       valueListenable: _highlightOpacity,
       builder: (context, opacity, title) => ListTile(
@@ -217,25 +220,31 @@ class _WorkDetailEntryTileState extends State<WorkDetailEntryTile> {
         selectedColor: widget.accentColor,
         leading: leading,
         title: title,
-        trailing: SizedBox.square(
-          dimension: 44,
-          child: Builder(
-            builder: (buttonContext) => IconButton(
-              key: ValueKey<String>('work_entry_more_${item.relativePath}'),
-              // Match the skeleton action center without shrinking its target.
-              padding: const EdgeInsets.only(left: 4),
-              iconSize: 20,
-              style: appIconButtonStyle(
-                IconButton.styleFrom(
-                  foregroundColor: cs.onSurfaceVariant.withValues(alpha: 0.7),
+        trailing: !hasMenu
+            ? null
+            : SizedBox.square(
+                dimension: 44,
+                child: Builder(
+                  builder: (buttonContext) => IconButton(
+                    key: ValueKey<String>(
+                      'work_entry_more_${item.relativePath}',
+                    ),
+                    // Match the skeleton action center without shrinking its target.
+                    padding: const EdgeInsets.only(left: 4),
+                    iconSize: 20,
+                    style: appIconButtonStyle(
+                      IconButton.styleFrom(
+                        foregroundColor: cs.onSurfaceVariant.withValues(
+                          alpha: 0.7,
+                        ),
+                      ),
+                    ),
+                    icon: const Icon(Icons.more_vert_rounded),
+                    tooltip: widget.moreLabel,
+                    onPressed: () => _showMenu(buttonContext),
+                  ),
                 ),
               ),
-              icon: const Icon(Icons.more_vert_rounded),
-              tooltip: widget.moreLabel,
-              onPressed: () => _showMenu(buttonContext),
-            ),
-          ),
-        ),
       ),
       child: Column(
         mainAxisSize: MainAxisSize.min,
@@ -274,7 +283,7 @@ class _WorkDetailEntryTileState extends State<WorkDetailEntryTile> {
       ),
     );
     return UnifiedContextMenuRegion(
-      enabled: widget.menuEntries.isNotEmpty,
+      enabled: hasMenu,
       shape: _shape,
       skipTraversal: true,
       openOnAndroidLongPress: true,

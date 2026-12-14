@@ -32,6 +32,18 @@ class NetworkPlatformService {
     throw StateError(result.errorOrNull ?? 'System proxy lookup failed');
   }
 
+  Future<void> setLanSharing(bool enabled) async {
+    if (!Platform.isAndroid) return;
+    final result = await _client.invoke<void>(
+      NetworkMethod.setLanSharing,
+      arguments: {'enabled': enabled},
+      decode: (_) {},
+    );
+    if (result.isFailure) {
+      throw StateError(result.errorOrNull ?? 'LAN sharing service failed');
+    }
+  }
+
   Future<void> applyNetworkRoute(
     NetworkRouteSettings settings,
     String? password,

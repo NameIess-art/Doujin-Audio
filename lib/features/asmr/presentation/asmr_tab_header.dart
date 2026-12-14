@@ -116,7 +116,10 @@ class _AsmrAccountButton extends ConsumerWidget {
                 decoration: BoxDecoration(
                   color: badgeColor,
                   shape: BoxShape.circle,
-                  border: Border.all(color: cs.surface, width: 1.5),
+                  border: Border.all(
+                    color: HeaderFloatingSurface.backgroundColorFor(cs),
+                    width: 1.5,
+                  ),
                 ),
               ),
             ),

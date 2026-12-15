@@ -208,6 +208,7 @@ class PlaybackSession {
   bool _isAdvancingAfterCompletion = false;
   int? nativePlaybackQueueBaseKey;
   int? nativePlaybackQueueCacheKey;
+  int? nativePlaybackQueueValidatedEvictionGen;
   int? syncedNativeQueueBaseKey;
   List<Map<String, Object?>>? nativePlaybackQueueCache;
   int? nativePlaybackQueueScopeCacheKey;
@@ -217,6 +218,7 @@ class PlaybackSession {
   void clearNativePlaybackQueueCache() {
     nativePlaybackQueueBaseKey = null;
     nativePlaybackQueueCacheKey = null;
+    nativePlaybackQueueValidatedEvictionGen = null;
     syncedNativeQueueBaseKey = null;
     nativePlaybackQueueCache = null;
   }

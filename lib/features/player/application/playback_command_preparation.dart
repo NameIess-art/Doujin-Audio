@@ -967,8 +967,12 @@ extension PlaybackCommandPreparation on PlaybackCommandCoordinator {
         return (queue: const <Map<String, Object?>>[], baseKey: null);
       }
       final hasRetargetedPaths = _playbackFacade.hasRetargetedPaths;
+      final currentEvictionGen = AppCacheService.evictionGeneration;
+      final needsRetargetValidation =
+          hasRetargetedPaths &&
+          session.nativePlaybackQueueValidatedEvictionGen != currentEvictionGen;
 
-      if (!hasRetargetedPaths) {
+      if (!needsRetargetValidation) {
         final baseKey = computeBaseKey();
         final cacheKey = Object.hash(baseKey, _libraryFacade.coverGeneration);
         final cached = session.nativePlaybackQueueCache;
@@ -1001,12 +1005,13 @@ extension PlaybackCommandPreparation on PlaybackCommandCoordinator {
       );
       var retryWithLatest = false;
       try {
-        if (hasRetargetedPaths) {
+        if (needsRetargetValidation) {
           final retargetRevisionBefore = _playbackFacade.retargetRevision;
           await _playbackFacade.validatePlaybackCachePaths(paths);
           if (!_isRegisteredSession(session)) {
             return (queue: const <Map<String, Object?>>[], baseKey: null);
           }
+          session.nativePlaybackQueueValidatedEvictionGen = currentEvictionGen;
           if (_playbackFacade.retargetRevision != retargetRevisionBefore) {
             scope = _playbackQueueScopeFor(
               session,

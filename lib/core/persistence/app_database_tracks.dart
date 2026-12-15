@@ -27,10 +27,12 @@ extension AppDatabaseTracks on AppDatabase {
           t.is_single,
           remote.remote_metadata_json
         FROM tracks t
-        LEFT JOIN track_remote_metadata remote ON remote.path = t.path
+        LEFT JOIN track_remote_metadata remote ON remote.track_id = t.id
       ''');
       final tags = db.rawQuery(
-        'SELECT path, tag FROM track_tags ORDER BY path ASC, sort_order ASC',
+        'SELECT t.path, g.tag FROM track_tags g '
+        'JOIN tracks t ON t.id = g.track_id '
+        'ORDER BY g.track_id ASC, g.sort_order ASC',
       );
       return _recommendationTracksFromRows((tracks, tags));
     });
@@ -111,20 +113,27 @@ extension AppDatabaseTracks on AppDatabase {
 
   Future<void> saveAllTracks(List<MusicTrack> tracks) async {
     await _runDatabaseWrite((db) async {
-      final batch = db.batch();
-      batch.delete('track_tags');
-      batch.delete('track_remote_metadata');
-      batch.delete('track_assets');
-      batch.delete('track_scan_info');
-      batch.delete('tracks');
-      for (final track in tracks) {
-        _writeTrackToBatch(batch, track);
-      }
-      batch.rawDelete(
-        'DELETE FROM track_playback_state WHERE NOT EXISTS ('
-        'SELECT 1 FROM tracks WHERE tracks.path = track_playback_state.path)',
-      );
-      await batch.commit(noResult: true);
+      await db.transaction((txn) async {
+        if (tracks.isEmpty) {
+          await txn.delete('tracks');
+          return;
+        }
+        final incomingPaths = <String>{for (final track in tracks) track.path};
+        final existingRows = await txn.query('tracks', columns: const ['path']);
+        final removedPaths = <String>[
+          for (final row in existingRows)
+            if (!incomingPaths.contains(row['path'] as String))
+              row['path']! as String,
+        ];
+        if (removedPaths.isNotEmpty) {
+          await AppDatabaseTracks._deleteTrackPaths(txn, removedPaths);
+        }
+        final batch = txn.batch();
+        for (final track in tracks) {
+          _writeTrackToBatch(batch, track);
+        }
+        await batch.commit(noResult: true);
+      });
     });
   }
 
@@ -191,10 +200,9 @@ extension AppDatabaseTracks on AppDatabase {
         final batch = txn.batch();
         for (final entry in paths.entries) {
           batch.update(
-            'track_assets',
+            'tracks',
             {'manual_cover_path': entry.value},
-            where:
-                'path = ? AND EXISTS (SELECT 1 FROM tracks WHERE tracks.path = track_assets.path)',
+            where: 'path = ?',
             whereArgs: [entry.key],
           );
         }
@@ -208,6 +216,7 @@ extension AppDatabaseTracks on AppDatabase {
     await _runDatabaseWrite(
       (db) => db.transaction((txn) async {
         final batch = txn.batch();
+        final nowMs = DateTime.now().millisecondsSinceEpoch;
         for (final track in tracks) {
           final played = track.lastPlayedAt?.millisecondsSinceEpoch;
           final position = track.lastPlayedPosition.inMilliseconds;
@@ -221,20 +230,28 @@ extension AppDatabaseTracks on AppDatabase {
                   THEN MAX(?, COALESCE(progress_updated_at_ms, last_played_at_ms, 0) + 1)
                 ELSE progress_updated_at_ms END,
               last_played_position_ms = ?, last_played_at_ms = ?
-            WHERE path = ? AND EXISTS (
-              SELECT 1 FROM tracks WHERE tracks.path = track_playback_state.path
-            )
+            WHERE track_id = (SELECT id FROM tracks WHERE path = ?)
           ''',
-            [
-              played,
-              played,
-              position,
-              DateTime.now().millisecondsSinceEpoch,
-              position,
-              played,
-              track.path,
-            ],
+            [played, played, position, nowMs, position, played, track.path],
           );
+          if (played != null) {
+            batch.rawUpdate(
+              '''
+              UPDATE library_work_index
+              SET last_played_at_ms = CASE
+                WHEN last_played_at_ms IS NULL OR last_played_at_ms < ?
+                THEN ?
+                ELSE last_played_at_ms END
+              WHERE EXISTS (
+                SELECT 1 FROM library_work_entries e
+                WHERE e.target_type = library_work_index.target_type
+                  AND e.target_match_key = library_work_index.target_match_key
+                  AND e.source_path = ?
+              )
+            ''',
+              [played, played, track.path],
+            );
+          }
         }
         await batch.commit(noResult: true);
       }),
@@ -278,17 +295,6 @@ extension AppDatabaseTracks on AppDatabase {
         if (destinations.any((row) => !sourcePaths.contains(row['path']))) {
           throw StateError('Track replacement destination already exists.');
         }
-        // Startup tracks omit these fields. Move the raw rows so neither JSON
-        // decoding nor an empty in-memory projection can alter durable details.
-        final deferredRows = <String, List<Map<String, Object?>>>{
-          for (final table in [
-            'track_tags',
-            'track_remote_metadata',
-            'track_playback_state',
-            'track_scan_info',
-          ])
-            table: await _queryTrackRowsForPaths(txn, table, sources),
-        };
         final entryRows = await _queryTrackRowsForPaths(
           txn,
           'library_entries',
@@ -298,24 +304,42 @@ extension AppDatabaseTracks on AppDatabase {
           for (final entry in replacements.entries)
             PathMatcher.equivalenceKey(entry.key): entry.value,
         };
-        await AppDatabaseTracks._deleteTrackPaths(txn, sources);
+        // Because track_playback_state, track_remote_metadata, and track_tags
+        // reference immutable `tracks.id`, updating `tracks` in place preserves
+        // every child row with zero data copy. Stage through unique temporary
+        // paths first so cyclic swaps (A <-> B) never trip UNIQUE(path).
         final batch = txn.batch();
         for (final entry in replacements.entries) {
-          final track = entry.value.copyWith(
-            duration: Duration(
-              milliseconds: (sourceByPath[entry.key]!['duration_ms'] as num)
-                  .toInt(),
-            ),
+          final id = (sourceByPath[entry.key]!['id'] as num).toInt();
+          batch.update(
+            'tracks',
+            {'path': '__rename_tmp_${id}__'},
+            where: 'id = ?',
+            whereArgs: [id],
           );
-          _writeTrackToBatch(batch, track, writeDeferredDetails: false);
         }
-        for (final entry in deferredRows.entries) {
-          for (final row in entry.value) {
-            batch.insert(entry.key, {
-              ...row,
-              'path': replacements[row['path']]!.path,
-            }, conflictAlgorithm: ConflictAlgorithm.replace);
-          }
+        for (final entry in replacements.entries) {
+          final sourceRow = sourceByPath[entry.key]!;
+          final id = (sourceRow['id'] as num).toInt();
+          final track = entry.value;
+          batch.update(
+            'tracks',
+            {
+              'path': track.path,
+              'display_name': track.displayName,
+              'group_key': track.groupKey,
+              'group_title': track.groupTitle,
+              'group_subtitle': track.groupSubtitle,
+              'is_single': track.isSingle ? 1 : 0,
+              'is_video': track.isVideo ? 1 : 0,
+              'cover_cache_path': track.coverCachePath,
+              'lyrics_path': track.lyricsPath,
+              'manual_cover_path': track.manualCoverPath,
+              'remote_cover_url': track.remoteCoverUrl,
+            },
+            where: 'id = ?',
+            whereArgs: [id],
+          );
         }
         for (final row in entryRows) {
           batch.delete(
@@ -344,7 +368,7 @@ extension AppDatabaseTracks on AppDatabase {
     return _runDatabaseRead((db) async {
       final rows = await db.rawQuery(
         'SELECT COALESCE(MAX(scan_generation), 0) + 1 AS next_generation '
-        'FROM track_scan_info',
+        'FROM tracks',
       );
       return (rows.first['next_generation'] as num?)?.toInt() ?? 1;
     });
@@ -360,17 +384,14 @@ extension AppDatabaseTracks on AppDatabase {
   Future<void> deleteTracksMissingFromGeneration(int generation) async {
     await _runDatabaseWrite((db) async {
       await db.transaction((txn) async {
-        // Range predicates allow SQLite to use idx_tracks_scan_generation
-        // instead of scanning the full table via !=.
-        final rows = await txn.query(
-          'track_scan_info',
-          columns: ['path'],
+        // Range predicates use idx_tracks_scan_generation, and ON DELETE
+        // CASCADE automatically cleans track_playback_state,
+        // track_remote_metadata, and track_tags.
+        await txn.delete(
+          'tracks',
           where: 'scan_generation < ? OR scan_generation > ?',
           whereArgs: [generation, generation],
         );
-        final paths = rows.map((row) => row['path'] as String).toList();
-        if (paths.isEmpty) return;
-        await AppDatabaseTracks._deleteTrackPaths(txn, paths);
       });
     });
   }
@@ -381,21 +402,12 @@ extension AppDatabaseTracks on AppDatabase {
   ) async {
     for (final chunk in _stringChunks(paths)) {
       final placeholders = _sqlPlaceholders(chunk.length);
-      final batch = database.batch();
-      for (final table in <String>[
-        'track_tags',
-        'track_remote_metadata',
-        'track_assets',
-        'track_playback_state',
-        'track_scan_info',
-        'tracks',
-      ]) {
-        batch.rawDelete(
-          'DELETE FROM $table WHERE path IN ($placeholders)',
-          chunk,
-        );
-      }
-      await batch.commit(noResult: true);
+      // ON DELETE CASCADE automatically cleans track_playback_state,
+      // track_remote_metadata, and track_tags.
+      await database.rawDelete(
+        'DELETE FROM tracks WHERE path IN ($placeholders)',
+        chunk,
+      );
     }
   }
 
@@ -457,7 +469,10 @@ Future<Set<String>> _upsertCatalogTrackChunks(
       }
       // Catalog scans own names and file metadata, not playback, artwork, or
       // deferred details. In particular, omitted tags/JSON are not deletions.
-      final core = _trackCoreRow(track)..remove('duration_ms');
+      final updates = <String, Object?>{
+        ..._trackScanColumns(track, scanGeneration: scanGeneration),
+      };
+      final core = _trackCoreRow(track)..remove('duration_ms')..remove('path');
       final coreChanged =
           previous['display_name'] != core['display_name'] ||
           previous['group_key'] != core['group_key'] ||
@@ -466,34 +481,14 @@ Future<Set<String>> _upsertCatalogTrackChunks(
           previous['is_single'] != core['is_single'] ||
           previous['is_video'] != core['is_video'];
       if (coreChanged) {
-        batch.update(
-          'tracks',
-          core,
-          where: 'path = ?',
-          whereArgs: [track.path],
-        );
+        updates.addAll(core);
       }
-      final scan = _trackScanRow(track, scanGeneration: scanGeneration);
-      if (scanGeneration != null) {
-        batch.insert(
-          'track_scan_info',
-          scan,
-          conflictAlgorithm: ConflictAlgorithm.replace,
-        );
-      } else {
-        batch.insert(
-          'track_scan_info',
-          scan,
-          conflictAlgorithm: ConflictAlgorithm.ignore,
-        );
-        scan.remove('scan_generation');
-        batch.update(
-          'track_scan_info',
-          scan,
-          where: 'path = ?',
-          whereArgs: [track.path],
-        );
-      }
+      batch.update(
+        'tracks',
+        updates,
+        where: 'path = ?',
+        whereArgs: [track.path],
+      );
     }
     await batch.commit(noResult: true);
   }

@@ -314,6 +314,81 @@ void main() {
       expect(interaction.isInteracting, isFalse);
     },
   );
+
+  testWidgets(
+    'scrollbar drag clears and suppresses fast scroll until drag ends',
+    (tester) async {
+      late BuildContext scope;
+      await tester.pumpWidget(
+        Directionality(
+          textDirection: TextDirection.ltr,
+          child: ScrollActivityGate(
+            child: Builder(
+              builder: (context) {
+                scope = context;
+                return const SizedBox();
+              },
+            ),
+          ),
+        ),
+      );
+      FixedScrollMetrics metrics(double pixels) => FixedScrollMetrics(
+        minScrollExtent: 0,
+        maxScrollExtent: 10000,
+        pixels: pixels,
+        viewportDimension: 100,
+        axisDirection: AxisDirection.down,
+        devicePixelRatio: 1,
+      );
+      void update(double pixels) => ScrollUpdateNotification(
+        metrics: metrics(pixels),
+        context: scope,
+        scrollDelta: 1,
+      ).dispatch(scope);
+
+      // Start fast scrolling via normal fling updates.
+      ScrollStartNotification(
+        metrics: metrics(0),
+        context: scope,
+      ).dispatch(scope);
+      tester.binding.scheduleFrame();
+      await tester.pump(const Duration(milliseconds: 20));
+      update(50);
+      expect(
+        ScrollActivityGate.isFastScrollingWithoutDependencyOf(scope),
+        isTrue,
+      );
+
+      // Grabbing the scrollbar immediately clears fast-scroll state and keeps
+      // it off across rapid thumb drags.
+      ScrollbarDragNotification(isDragging: true).dispatch(scope);
+      expect(
+        ScrollActivityGate.isFastScrollingWithoutDependencyOf(scope),
+        isFalse,
+      );
+      tester.binding.scheduleFrame();
+      await tester.pump(const Duration(milliseconds: 20));
+      update(500);
+      expect(
+        ScrollActivityGate.isFastScrollingWithoutDependencyOf(scope),
+        isFalse,
+      );
+
+      // After releasing the scrollbar, normal fast updates detect fast scroll again.
+      ScrollbarDragNotification(isDragging: false).dispatch(scope);
+      tester.binding.scheduleFrame();
+      await tester.pump(const Duration(milliseconds: 20));
+      update(500);
+      tester.binding.scheduleFrame();
+      await tester.pump(const Duration(milliseconds: 20));
+      update(700);
+      expect(
+        ScrollActivityGate.isFastScrollingWithoutDependencyOf(scope),
+        isTrue,
+      );
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
 }
 
 class _NotifyScrollDuringLayout extends SingleChildRenderObjectWidget {

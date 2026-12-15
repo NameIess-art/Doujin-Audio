@@ -154,6 +154,7 @@ class WindowsPlaybackBridge
   final Duration _idleReleaseDelay;
   final _sessions = <String, _WindowsPlaybackSession>{};
   final _configuredProxyUrl = Expando<String>();
+  final _configuredBufferTuning = Expando<bool>();
   final _appliedAudioFilters = Expando<String>();
   final _snapshots = StreamController<NativePlaybackSnapshot>.broadcast();
   final _progress = StreamController<NativePlaybackProgressUpdate>.broadcast();
@@ -996,6 +997,21 @@ class WindowsPlaybackBridge
     }
   }
 
+  Uri? _firstRemoteQueueUri(_WindowsPlaybackSession session) {
+    final items = session.stopAfterCurrentTrack
+        ? [session.queue[session.index]]
+        : session.queue;
+    for (final item in items) {
+      final raw = item['uri'] as String? ?? item['path'] as String?;
+      if (raw == null || raw.isEmpty) continue;
+      final uri = Uri.tryParse(raw);
+      if (uri != null && (uri.scheme == 'http' || uri.scheme == 'https')) {
+        return uri;
+      }
+    }
+    return null;
+  }
+
   Future<void> _open(_WindowsPlaybackSession session) async {
     session.cancelIdleRelease();
     final player = session.player ??= _createPlayer();
@@ -1011,18 +1027,46 @@ class WindowsPlaybackBridge
     try {
       final platform = player.platform;
       if (platform is NativePlayer) {
-        await AppNetwork.instance.ensureStarted();
-        final proxyUrl = AppNetwork.instance.proxyUrl;
-        if (_configuredProxyUrl[platform] != proxyUrl) {
-          _configuredProxyUrl[platform] = proxyUrl;
-          final proxy = 'http_proxy=$proxyUrl';
-          // Current libmpv uses curl for the initial request; FFmpeg opens HLS
-          // child streams. Configure both backends, including HTTPS CONNECT.
-          await platform.setProperty('http-proxy', proxyUrl);
-          for (final option in ['stream-lavf-o', 'demuxer-lavf-o']) {
-            // Reading this map as text loses escaping in values such as the
-            // protocol whitelist. Update its key without rewriting other values.
-            await platform.command(['change-list', option, 'append', proxy]);
+        if (_configuredBufferTuning[platform] != true) {
+          _configuredBufferTuning[platform] = true;
+          await platform.setProperty('cache', 'yes');
+          await platform.setProperty('demuxer-max-bytes', '64MiB');
+          await platform.setProperty('demuxer-max-back-bytes', '32MiB');
+          await platform.setProperty('demuxer-readahead-secs', '30');
+          await platform.setProperty('network-timeout', '15');
+        }
+        final sampleRemoteUri = _firstRemoteQueueUri(session);
+        if (sampleRemoteUri != null) {
+          final bypassProxy = await AppNetwork.instance
+              .canBypassLoopbackProxyForMedia(sampleRemoteUri);
+          if (bypassProxy) {
+            if ((_configuredProxyUrl[platform] ?? '').isNotEmpty) {
+              _configuredProxyUrl[platform] = '';
+              await platform.setProperty('http-proxy', '');
+              for (final option in ['stream-lavf-o', 'demuxer-lavf-o']) {
+                await platform.command([
+                  'change-list',
+                  option,
+                  'remove',
+                  'http_proxy',
+                ]);
+              }
+            }
+          } else {
+            await AppNetwork.instance.ensureStarted();
+            final proxyUrl = AppNetwork.instance.proxyUrl;
+            if (_configuredProxyUrl[platform] != proxyUrl) {
+              _configuredProxyUrl[platform] = proxyUrl;
+              final proxy = 'http_proxy=$proxyUrl';
+              // Current libmpv uses curl for the initial request; FFmpeg opens
+              // HLS child streams. Configure both backends, including CONNECT.
+              await platform.setProperty('http-proxy', proxyUrl);
+              for (final option in ['stream-lavf-o', 'demuxer-lavf-o']) {
+                // Reading this map as text loses escaping in values such as the
+                // protocol whitelist. Update its key without rewriting others.
+                await platform.command(['change-list', option, 'append', proxy]);
+              }
+            }
           }
         }
       }

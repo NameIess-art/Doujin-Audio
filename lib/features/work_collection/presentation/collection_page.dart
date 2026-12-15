@@ -23,7 +23,6 @@ import '../../../core/widgets/app_feedback.dart';
 import '../../../core/widgets/app_search_page.dart';
 import '../../../core/widgets/app_transitions.dart';
 import '../../../core/widgets/async_cover_image.dart';
-import '../../../core/widgets/confirm_action_dialog.dart';
 import '../../../core/widgets/library_like_cards.dart';
 import '../../../core/widgets/mobile_overlay_inset.dart';
 import '../../../core/widgets/operation_feedback.dart';
@@ -319,31 +318,61 @@ class _CollectionPageState extends ConsumerState<CollectionPage> {
     if (changed && mounted) setState(() {});
   }
 
-  Future<void> _delete(WorkGroup group) async {
-    final confirmed = await showConfirmActionDialog(
-      context: context,
-      title: lang.tr('collection_delete'),
-      message: lang.tr('collection_warning', {'name': group.name}),
-      cancelLabel: lang.tr('cancel'),
-      confirmLabel: lang.tr('confirm'),
+  Future<void> _delete(List<WorkGroup> groups) async {
+    if (groups.isEmpty) return;
+    final service = ref.read(undoableRemovalServiceProvider);
+    UndoableRemovalAction buildAction(WorkGroup group) => UndoableRemovalAction(
+      key: _groupRemovalKey(group.id),
+      commit: () => controller.deleteGroup(group.id),
+      undo: () {},
     );
-    if (!confirmed || !mounted) return;
-    final staged = await showUndoableRemovalFeedback(
+    if (groups.length == 1) {
+      final group = groups.single;
+      final staged = await showUndoableRemovalFeedback(
+        context,
+        service: service,
+        action: buildAction(group),
+        message: lang.tr('collection_deleted'),
+        batchMessage: (count) =>
+            lang.tr('items_removed_count', {'count': count}),
+        undoLabel: lang.tr('undo'),
+        failureMessage: lang.tr('removal_failed'),
+      );
+      if (staged && mounted) {
+        setState(() => _selectedGroups.remove(group.id));
+      }
+      return;
+    }
+    final stagedIds = <String>{};
+    for (final group in groups) {
+      if (await service.stage(buildAction(group))) {
+        stagedIds.add(group.id);
+      }
+    }
+    if (!mounted) {
+      if (stagedIds.isNotEmpty) {
+        unawaited(service.commitPending());
+      }
+      return;
+    }
+    if (stagedIds.isEmpty) {
+      showAppSnackBar(
+        context,
+        lang.tr('removal_failed'),
+        tone: AppFeedbackTone.destructive,
+        icon: Icons.error_outline_rounded,
+      );
+      return;
+    }
+    setState(() => _selectedGroups.removeAll(stagedIds));
+    showPendingUndoableRemovalFeedback(
       context,
-      service: ref.read(undoableRemovalServiceProvider),
-      action: UndoableRemovalAction(
-        key: _groupRemovalKey(group.id),
-        commit: () => controller.deleteGroup(group.id),
-        undo: () {},
-      ),
-      message: lang.tr('collection_removed'),
+      service: service,
+      message: lang.tr('collection_deleted'),
       batchMessage: (count) => lang.tr('items_removed_count', {'count': count}),
       undoLabel: lang.tr('undo'),
       failureMessage: lang.tr('removal_failed'),
     );
-    if (staged && mounted) {
-      setState(() => _selectedGroups.remove(group.id));
-    }
   }
 
   List<ItemCommand> _groupActions(
@@ -375,7 +404,7 @@ class _CollectionPageState extends ConsumerState<CollectionPage> {
         },
         ItemAction.rename: () => editGroupName(context, ref, group: first),
         ItemAction.select: () => _toggleGroup(first.id),
-        if (groups.length == 1) ItemAction.deleteGroup: () => _delete(first),
+        ItemAction.deleteGroup: () => _delete(groups),
       },
       count: groups.length,
       selecting: selecting,

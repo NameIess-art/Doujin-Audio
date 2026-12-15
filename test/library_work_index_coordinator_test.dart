@@ -513,6 +513,12 @@ final class _Store implements LibraryWorkIndexStore {
   ];
 
   @override
+  Future<Set<AudioDetailTarget>?> searchWorkTargets({
+    required List<String> requiredTerms,
+    required List<String> optionalTerms,
+  }) async => null;
+
+  @override
   Future<List<LibraryWorkEntry>> loadWorkDirectory(
     AudioDetailTarget target, {
     String parentPath = '',

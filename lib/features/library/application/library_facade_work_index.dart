@@ -3,6 +3,7 @@ import 'dart:async';
 import '../../../core/logging/app_log_service.dart';
 import '../../../core/media/audio_detail.dart';
 import '../../../core/media/music_track.dart';
+import '../../../core/media/search_query_utils.dart';
 import '../../../core/platform/file_cache_platform_gateway.dart';
 import '../domain/audio_library_category.dart';
 import '../domain/library_node.dart';
@@ -238,6 +239,36 @@ final class LibraryPreparedWorks {
           },
         );
     return _preparedTree = pending;
+  }
+
+  /// Uses the FTS5 trigram index to pre-narrow candidate works for [query]
+  /// without loading the entire work tree into memory.
+  ///
+  /// Returns `null` when FTS5 cannot safely pre-narrow the query (e.g. empty
+  /// text or terms shorter than 3 code points), signaling the caller to fall
+  /// back to [loadTree].
+  Future<List<LibraryNode>?> searchTree(String query) async {
+    final elements = parseSearchElements(query);
+    if (elements == null || (elements.all.isEmpty && elements.any.isEmpty)) {
+      return null;
+    }
+    final store = _workIndexStore;
+    if (store == null) return null;
+    final matchedTargets = await store.searchWorkTargets(
+      requiredTerms: elements.all,
+      optionalTerms: elements.any,
+    );
+    if (matchedTargets == null) return null;
+    if (matchedTargets.isEmpty) return const <LibraryNode>[];
+    final works = await store.loadWorkIndexesForTargets(matchedTargets);
+    if (works.isEmpty) return const <LibraryNode>[];
+    final tagsByPath = <String, List<String>>{};
+    for (final track in _service.library) {
+      if (track.tags.isNotEmpty) {
+        tagsByPath[track.path] = track.tags;
+      }
+    }
+    return prepareIndexedLibraryTree(works, trackTagsByPath: tagsByPath);
   }
 
   LibraryNode _preparedNode(LibraryWorkRecord record) {

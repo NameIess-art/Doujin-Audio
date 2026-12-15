@@ -13,6 +13,8 @@ import java.io.FileOutputStream
 import java.io.IOException
 import java.util.ArrayDeque
 import java.util.Locale
+import java.util.concurrent.CompletableFuture
+import java.util.concurrent.ExecutionException
 
 internal fun coverBridgeCacheKey(
     sourceKey: String,
@@ -51,6 +53,7 @@ internal class CoverArtworkOperations(
             eldest: MutableMap.MutableEntry<SafFolderCacheKey, SafFolderCacheEntry>?
         ): Boolean = size > MAX_SAF_FOLDER_CACHE_ENTRIES
     }
+    private val inFlightSafWalks = HashMap<SafFolderCacheKey, CompletableFuture<List<DocumentCandidate>>>()
 
     fun resolve(trackPath: String, groupKey: String?, rootFolder: String?): String? {
         if (!rootFolder.isNullOrBlank()) {
@@ -286,11 +289,33 @@ internal class CoverArtworkOperations(
             stopAtRootTopPriority = effectiveStopAtRoot
         )
         val nowMs = clockMs()
+        var existingFlight: CompletableFuture<List<DocumentCandidate>>? = null
+        var leaderFuture: CompletableFuture<List<DocumentCandidate>>? = null
         synchronized(safFolderCache) {
             val cached = safFolderCache[cacheKey]
             if (cached != null) {
                 if (nowMs < cached.expiresAtMs) return cached.candidates
                 safFolderCache.remove(cacheKey)
+            }
+            existingFlight = inFlightSafWalks[cacheKey]
+            if (existingFlight == null) {
+                leaderFuture = CompletableFuture<List<DocumentCandidate>>()
+                inFlightSafWalks[cacheKey] = leaderFuture!!
+            }
+        }
+        if (existingFlight != null) {
+            return try {
+                existingFlight!!.get()
+            } catch (error: ExecutionException) {
+                val cause = error.cause
+                if (strict) {
+                    if (cause is Exception) throw cause
+                    throw IOException("SAF folder walk failed", cause)
+                }
+                emptyList()
+            } catch (error: Exception) {
+                if (strict) throw error
+                emptyList()
             }
         }
         data class Node(val folderUri: Uri, val path: String)
@@ -323,11 +348,20 @@ internal class CoverArtworkOperations(
                 }
                 if (foundRootTopPriority) break
             }
+            val result = rememberImages(cacheKey, found)
+            leaderFuture!!.complete(result)
+            return result
         } catch (error: Exception) {
+            leaderFuture!!.completeExceptionally(error)
             if (strict) throw error
             return emptyList()
+        } finally {
+            synchronized(safFolderCache) {
+                if (inFlightSafWalks[cacheKey] === leaderFuture) {
+                    inFlightSafWalks.remove(cacheKey)
+                }
+            }
         }
-        return rememberImages(cacheKey, found)
     }
 
     fun rememberWorkImages(root: Uri, images: List<DocumentCandidate>) {

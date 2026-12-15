@@ -110,6 +110,9 @@ extension AppDatabaseAudioDetails on AppDatabase {
         final batch = transaction.batch();
         _writeAudioDetailRecordToBatch(batch, detail);
         await batch.commit(noResult: true);
+        await _refreshLibrarySearchFtsForTargets(transaction, [
+          (detail.targetType, detail.targetPath),
+        ]);
       });
     });
   }
@@ -126,6 +129,9 @@ extension AppDatabaseAudioDetails on AppDatabase {
           _writeAudioDetailRecordToBatch(batch, detail);
         }
         await batch.commit(noResult: true);
+        await _refreshLibrarySearchFtsForTargets(transaction, [
+          for (final detail in values) (detail.targetType, detail.targetPath),
+        ]);
       });
     });
   }
@@ -146,22 +152,25 @@ extension AppDatabaseAudioDetails on AppDatabase {
     }
     if (pathsByType.isEmpty) return;
     await _runDatabaseWrite((db) async {
-      final batch = db.batch();
-      for (final entry in pathsByType.entries) {
-        for (final chunk in _stringChunks(entry.value)) {
-          final where =
-              'target_type = ? AND target_path IN (${_sqlPlaceholders(chunk.length)})';
-          final args = <Object?>[entry.key, ...chunk];
-          for (final table in const [
-            'audio_detail_voice_actors',
-            'audio_detail_tags',
-            'audio_details',
-          ]) {
-            batch.delete(table, where: where, whereArgs: args);
+      await db.transaction((transaction) async {
+        final batch = transaction.batch();
+        for (final entry in pathsByType.entries) {
+          for (final chunk in _stringChunks(entry.value)) {
+            final where =
+                'target_type = ? AND target_path IN (${_sqlPlaceholders(chunk.length)})';
+            final args = <Object?>[entry.key, ...chunk];
+            for (final table in const [
+              'audio_detail_voice_actors',
+              'audio_detail_tags',
+              'audio_details',
+            ]) {
+              batch.delete(table, where: where, whereArgs: args);
+            }
           }
         }
-      }
-      await batch.commit(noResult: true);
+        await batch.commit(noResult: true);
+        await _refreshLibrarySearchFtsForTargets(transaction, targets);
+      });
     });
   }
 
@@ -184,10 +193,15 @@ extension AppDatabaseAudioDetails on AppDatabase {
   ) => _runDatabaseWrite(
     (db) => db.transaction((transaction) async {
       final batch = transaction.batch();
+      final detailTargets = <(String, String)>[];
       for (final detail in details) {
         _writeAudioDetailRecordToBatch(batch, detail);
+        detailTargets.add((detail.targetType, detail.targetPath));
       }
       await batch.commit(noResult: true);
+      if (detailTargets.isNotEmpty) {
+        await _refreshLibrarySearchFtsForTargets(transaction, detailTargets);
+      }
       final labelList = [
         for (final label in labels)
           (

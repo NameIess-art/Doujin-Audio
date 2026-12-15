@@ -193,9 +193,17 @@ class _LibrarySearchAllResultsState
               .then((snapshot) {
                 effectiveCategorySnapshot = snapshot;
               }),
-        libraryFacade.loadLibraryTree().then((nodes) {
-          tree = nodes;
-        }),
+        (indexed
+                ? libraryFacade
+                      .searchPreparedLibraryTree(query)
+                      .then(
+                        (narrowed) async =>
+                            narrowed ?? await libraryFacade.loadLibraryTree(),
+                      )
+                : libraryFacade.loadLibraryTree())
+            .then((nodes) {
+              tree = nodes;
+            }),
       ], eagerError: true);
       if (!isCurrentRequest()) return null;
       var yielded = false;

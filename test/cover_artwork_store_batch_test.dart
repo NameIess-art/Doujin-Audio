@@ -4,6 +4,7 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as path;
+import 'package:sqlite3/sqlite3.dart' as sqlite;
 import 'package:doujin_audio/features/library/application/cover_artwork_store.dart';
 
 void main() {
@@ -49,20 +50,20 @@ void main() {
           stopwatch.stop();
           expect(results.toSet(), hasLength(1));
           expect(results.first, isNotNull);
-          expect(io.indexWrites, batch ? 1 : count);
+          expect(store.indexWriteCountForTest, batch ? 1 : count);
           // One read copies the artifact; all remaining reads compute its hash.
           expect(io.sourceReads, batch ? 2 : count + 1);
-          final index =
-              jsonDecode(
-                    await File(
-                      path.join(
-                        store.rootPath!,
-                        coverArtworkStoreIndexFileName,
-                      ),
-                    ).readAsString(),
-                  )
-                  as Map;
-          expect(index['bindings'], hasLength(count));
+          final db = sqlite.sqlite3.open(
+            path.join(store.rootPath!, coverArtworkStoreDatabaseFileName),
+          );
+          try {
+            expect(
+              db.select('SELECT COUNT(*) AS c FROM cover_bindings').single['c'],
+              count,
+            );
+          } finally {
+            db.close();
+          }
           final restarted = CoverArtworkStore(
             persistentDirectory: () async => support,
             isAndroid: () => false,
@@ -74,7 +75,7 @@ void main() {
           );
           // ignore: avoid_print
           print(
-            'COVER_BATCH ${jsonEncode({'batch': batch, 'bindings': count, 'indexWrites': io.indexWrites, 'sourceReads': io.sourceReads, 'elapsedUs': stopwatch.elapsedMicroseconds})}',
+            'COVER_BATCH ${jsonEncode({'batch': batch, 'bindings': count, 'indexWrites': store.indexWriteCountForTest, 'sourceReads': io.sourceReads, 'elapsedUs': stopwatch.elapsedMicroseconds})}',
           );
         }, io);
       }
@@ -100,7 +101,7 @@ void main() {
             ),
         ]);
         expect(outputs, everyElement(isNotNull));
-        expect(io.indexWrites, 3);
+        expect(store.indexWriteCountForTest, 3);
         final restarted = CoverArtworkStore(
           persistentDirectory: () async => directory,
           isAndroid: () => false,
@@ -176,10 +177,36 @@ void main() {
           expect(store.resolvedPath('empty'), isNull);
           expect(io.indexReads, 0);
         }, io);
-        final persisted = jsonDecode(await index.readAsString()) as Map;
-        expect(persisted['bindings'], hasLength(count));
-        expect(persisted['legacyAliases'], {'old': 'remote/old.image'});
-        expect(persisted['managedArtifacts'], {'remote/pinned.image': 0});
+        expect(await index.exists(), isFalse);
+        final db = sqlite.sqlite3.open(
+          path.join(root.path, coverArtworkStoreDatabaseFileName),
+        );
+        try {
+          expect(
+            db.select('SELECT COUNT(*) AS c FROM cover_bindings').single['c'],
+            count,
+          );
+          expect(
+            {
+              for (final row in db.select(
+                'SELECT alias_key, stored_path FROM cover_legacy_aliases',
+              ))
+                row['alias_key']: row['stored_path'],
+            },
+            {'old': 'remote/old.image'},
+          );
+          expect(
+            {
+              for (final row in db.select(
+                'SELECT relative_path, created_at_ms FROM cover_artifacts',
+              ))
+                row['relative_path']: row['created_at_ms'],
+            },
+            {'remote/pinned.image': 0},
+          );
+        } finally {
+          db.close();
+        }
       },
     );
   }
@@ -274,23 +301,21 @@ void main() {
           );
           await restarted.initialize();
           expect(restarted.resolvedPath('small'), isNotNull);
-          final index =
-              jsonDecode(
-                    await File(
-                      path.join(
-                        store.rootPath!,
-                        coverArtworkStoreIndexFileName,
-                      ),
-                    ).readAsString(),
-                  )
-                  as Map;
-          expect(
-            index['managedArtifacts'][path.relative(
-              authored,
-              from: store.rootPath,
-            )],
-            0,
+          final db = sqlite.sqlite3.open(
+            path.join(store.rootPath!, coverArtworkStoreDatabaseFileName),
           );
+          try {
+            final rel = path.relative(authored, from: store.rootPath);
+            final normalizedRel = Platform.isWindows ? rel.toLowerCase() : rel;
+            final row = db.select(
+              'SELECT created_at_ms, pinned FROM cover_artifacts WHERE relative_path = ?',
+              [normalizedRel],
+            ).single;
+            expect(row['created_at_ms'], 0);
+            expect(row['pinned'], 1);
+          } finally {
+            db.close();
+          }
         } finally {
           gate.complete();
           await bulk;
@@ -307,17 +332,13 @@ void main() {
         isAndroid: () => false,
       );
       await store.initialize();
-      final blocker = Directory(
-        path.join(store.rootPath!, '$coverArtworkStoreIndexFileName.part'),
-      );
-      await blocker.create();
+      store.failNextIndexWriteForTest = true;
       final first = store.bind('one', 'content://covers/1');
       final second = store.bind('two', 'content://covers/2');
       await Future.wait([
         expectLater(first, throwsA(isA<FileSystemException>())),
         expectLater(second, throwsA(isA<FileSystemException>())),
       ]);
-      await blocker.delete();
       await store.bind('one', 'content://covers/1');
       final restarted = CoverArtworkStore(
         persistentDirectory: () async => directory,
@@ -427,6 +448,16 @@ class _RecordingFile implements File {
   Directory get parent => file.parent;
   @override
   Future<bool> exists() => file.exists();
+  @override
+  bool existsSync() => file.existsSync();
+  @override
+  String readAsStringSync({Encoding encoding = utf8}) =>
+      file.readAsStringSync(encoding: encoding);
+  @override
+  void deleteSync({bool recursive = false}) =>
+      file.deleteSync(recursive: recursive);
+  @override
+  FileStat statSync() => file.statSync();
   @override
   Future<int> length() => file.length();
   @override

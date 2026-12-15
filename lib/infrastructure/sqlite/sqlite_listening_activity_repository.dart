@@ -1,7 +1,5 @@
 import 'dart:convert';
 
-import 'package:flutter/foundation.dart' show compute;
-
 import '../../core/media/music_track.dart';
 import '../../core/persistence/app_database.dart';
 import '../../core/persistence/persistence_records.dart';
@@ -60,13 +58,6 @@ final class SqliteListeningActivityRepository
       offset: offset,
       limit: limit,
     );
-    if (rows.length >= 16) {
-      return compute(
-        _decodeHistoryEntries,
-        rows,
-        debugLabel: 'decode_listening_history',
-      );
-    }
     return _decodeHistoryEntries(rows);
   }
 
@@ -118,6 +109,43 @@ ListeningWorkRecord _historyRecord(ListeningHistoryEntry entry) =>
       lastPlayedAtMs: entry.lastPlayedAt?.millisecondsSinceEpoch ?? 0,
     );
 
-MusicTrack _track(Map<String, Object?> row) => MusicTrack.fromJson(
-  Map<String, dynamic>.from(jsonDecode(row['track_json'] as String) as Map),
-);
+MusicTrack _track(Map<String, Object?> row) {
+  final rawExtras = row['extras_json'] as String?;
+  final extras = rawExtras != null && rawExtras.isNotEmpty
+      ? Map<String, dynamic>.from(jsonDecode(rawExtras) as Map)
+      : null;
+  final rawRemoteMetadata = extras?['remoteMetadata'];
+  return MusicTrack(
+    path: row['track_path'] as String? ?? '',
+    displayName: row['display_name'] as String? ?? '',
+    groupKey: row['group_key'] as String? ?? '',
+    groupTitle: row['group_title'] as String? ?? '',
+    groupSubtitle: row['group_subtitle'] as String? ?? '',
+    isSingle: (row['is_single'] as num?)?.toInt() == 1,
+    isVideo: (row['is_video'] as num?)?.toInt() == 1,
+    duration: Duration(milliseconds: (row['duration_ms'] as num?)?.toInt() ?? 0),
+    remoteCoverUrl: row['remote_cover_url'] as String?,
+    coverCachePath: row['cover_cache_path'] as String?,
+    manualCoverPath: row['manual_cover_path'] as String?,
+    remoteMetadataKind: row['remote_metadata_kind'] as String?,
+    tags: extras == null
+        ? const <String>[]
+        : (extras['tags'] as List?)?.whereType<String>().toList() ??
+              const <String>[],
+    remoteMetadata: rawRemoteMetadata is Map
+        ? Map<String, dynamic>.from(rawRemoteMetadata)
+        : null,
+    lyricsPath: extras?['lyricsPath'] as String?,
+    isFavorite: extras?['isFavorite'] == true,
+    lastPlayedPosition: Duration(
+      milliseconds: (extras?['lastPlayedPositionMs'] as num?)?.toInt() ?? 0,
+    ),
+    fileSizeBytes: (extras?['fileSizeBytes'] as num?)?.toInt(),
+    modifiedAt: extras?['modifiedAt'] is String
+        ? DateTime.tryParse(extras!['modifiedAt'] as String)
+        : null,
+    scannedAt: extras?['scannedAt'] is String
+        ? DateTime.tryParse(extras!['scannedAt'] as String)
+        : null,
+  );
+}

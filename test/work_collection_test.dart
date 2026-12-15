@@ -15,6 +15,7 @@ import 'package:doujin_audio/features/work_collection/presentation/collection_pa
 import 'package:doujin_audio/features/work_collection/presentation/collection_providers.dart';
 import 'package:doujin_audio/features/work_collection/presentation/collection_tile.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -787,14 +788,17 @@ void main() {
       2,
     );
 
-    // Deleting a group after confirm collapses via UndoableRemovalTransition and supports undo.
+    // Deleting a group skips confirmation, collapses via UndoableRemovalTransition, and supports undo.
     await tester.longPress(addedGroupFinder);
     await tester.pumpAndSettle();
     await tester.tap(find.byIcon(Icons.delete_outline_rounded));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text(fixture.languageProvider.tr('confirm')).last);
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 60));
+    expect(find.byType(Dialog), findsNothing);
+    expect(
+      find.text(fixture.languageProvider.tr('collection_deleted')),
+      findsOneWidget,
+    );
     final groupRemovalTransition = tester.widget<UndoableRemovalTransition>(
       find.descendant(
         of: addedGroupFinder,
@@ -973,4 +977,185 @@ void main() {
       debugDefaultTargetPlatformOverride = null;
     },
   );
+
+  for (final platform in [TargetPlatform.android, TargetPlatform.windows]) {
+    testWidgets(
+      'collection groups support multi-select deletion with undo prompt and no confirm dialog on ${platform.name}',
+      (tester) async {
+        final desktop = platform == TargetPlatform.windows;
+        debugDefaultTargetPlatformOverride = platform;
+        addTearDown(() => debugDefaultTargetPlatformOverride = null);
+        await tester.binding.setSurfaceSize(
+          desktop ? const Size(960, 600) : const Size(360, 680),
+        );
+        addTearDown(() => tester.binding.setSurfaceSize(null));
+
+        final store = TestCollectionStore();
+        final seed = CollectionController(store, catalog: () => [first]);
+        await seed.settled;
+        final groupA = await seed.saveGroup('Alpha');
+        final groupB = await seed.saveGroup('Beta');
+        final groupC = await seed.saveGroup('Gamma');
+        await seed.setMembership([first], {groupA: true});
+        await seed.setMembership([remote], {groupB: true});
+        seed.dispose();
+
+        final fixture = AppRuntimeWidgetTestFixture();
+        addTearDown(store.dispose);
+        addTearDown(fixture.dispose);
+        await tester.pumpWidget(
+          fixture.build(
+            const CollectionPage(),
+            overrides: [
+              collectionStoreProvider.overrideWithValue(store),
+              workLibraryDisplayModeProvider.overrideWithValue(
+                WorkLibraryDisplayMode.list,
+              ),
+            ],
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        final container = ProviderScope.containerOf(
+          tester.element(find.byType(CollectionPage)),
+        );
+        final controller = container.read(collectionControllerProvider)!;
+        final removalService = fixture.undoableRemovalService;
+        final tr = fixture.languageProvider.tr;
+        final finderA = find.byKey(ValueKey<String>('collection_group:$groupA'));
+        final finderB = find.byKey(ValueKey<String>('collection_group:$groupB'));
+        final finderC = find.byKey(ValueKey<String>('collection_group:$groupC'));
+
+        // On Windows, right-click single delete also skips confirmation and shows undo feedback.
+        if (desktop) {
+          await tester.tapAt(
+            tester.getCenter(finderC),
+            buttons: kSecondaryMouseButton,
+          );
+          await tester.pumpAndSettle();
+          await tester.tap(find.text(tr('collection_delete')).last);
+          await tester.pump();
+          await tester.pump(const Duration(milliseconds: 300));
+          await tester.pump(const Duration(milliseconds: 220));
+          expect(find.byType(Dialog), findsNothing);
+          expect(find.text(tr('collection_deleted')), findsOneWidget);
+          expect(
+            tester
+                .widget<HeaderTopCapsule>(find.byType(HeaderTopCapsule))
+                .dataCount,
+            2,
+          );
+          await tester.tap(find.textContaining(tr('undo')));
+          await tester.pumpAndSettle();
+          expect(controller.group(groupC), isNotNull);
+          expect(
+            tester
+                .widget<HeaderTopCapsule>(find.byType(HeaderTopCapsule))
+                .dataCount,
+            3,
+          );
+        }
+
+        // Enter selection mode and select two groups, including one with no works.
+        await tester.longPress(finderA);
+        await tester.pumpAndSettle();
+        await tester.tap(finderC);
+        await tester.pumpAndSettle();
+        expect(find.byType(LibrarySelectionHeader), findsOneWidget);
+        final batchDeleteButton = find.byKey(
+          const ValueKey('collection_groups_batch_deleteGroup_button'),
+        );
+        expect(batchDeleteButton, findsOneWidget);
+
+        // Tap delete: no confirmation dialog, exits selection mode, shows batch undo prompt.
+        await tester.tap(batchDeleteButton);
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 60));
+        expect(find.byType(Dialog), findsNothing);
+        expect(find.byType(LibrarySelectionHeader), findsNothing);
+        expect(
+          find.text(tr('items_removed_count', {'count': 2})),
+          findsOneWidget,
+        );
+        expect(
+          tester
+              .widget<UndoableRemovalTransition>(
+                find.descendant(
+                  of: finderA,
+                  matching: find.byType(UndoableRemovalTransition),
+                ),
+              )
+              .hidden,
+          isTrue,
+        );
+        expect(
+          tester
+              .widget<UndoableRemovalTransition>(
+                find.descendant(
+                  of: finderB,
+                  matching: find.byType(UndoableRemovalTransition),
+                ),
+              )
+              .hidden,
+          isFalse,
+        );
+        expect(
+          tester
+              .widget<UndoableRemovalTransition>(
+                find.descendant(
+                  of: finderC,
+                  matching: find.byType(UndoableRemovalTransition),
+                ),
+              )
+              .hidden,
+          isTrue,
+        );
+        expect(
+          tester
+              .widget<HeaderTopCapsule>(find.byType(HeaderTopCapsule))
+              .dataCount,
+          1,
+        );
+
+        // Undo restores both selected groups.
+        await tester.pump(const Duration(milliseconds: 220));
+        await tester.tap(find.textContaining(tr('undo')));
+        await tester.pumpAndSettle();
+        expect(controller.group(groupA), isNotNull);
+        expect(controller.group(groupB), isNotNull);
+        expect(controller.group(groupC), isNotNull);
+        expect(
+          tester
+              .widget<HeaderTopCapsule>(find.byType(HeaderTopCapsule))
+              .dataCount,
+          3,
+        );
+
+        // Multi-select delete again and commit pending removals permanently.
+        await tester.longPress(finderA);
+        await tester.pumpAndSettle();
+        await tester.tap(finderC);
+        await tester.pumpAndSettle();
+        await tester.tap(batchDeleteButton);
+        await tester.pump();
+        await removalService.commitPending();
+        await tester.pumpAndSettle();
+
+        expect(controller.group(groupA), isNull);
+        expect(controller.group(groupB), isNotNull);
+        expect(controller.group(groupC), isNull);
+        expect(controller.groups.map((g) => g.id), [groupB]);
+        expect(
+          tester
+              .widget<HeaderTopCapsule>(find.byType(HeaderTopCapsule))
+              .dataCount,
+          1,
+        );
+
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.pumpAndSettle();
+        debugDefaultTargetPlatformOverride = null;
+      },
+    );
+  }
 }

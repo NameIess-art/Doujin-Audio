@@ -206,12 +206,16 @@ extension AppDatabaseListening on AppDatabase {
   }) => _runDatabaseWrite(
     // Playback can recreate the entry while its Undo prompt is still open.
     (db) => db.transaction((txn) async {
-      await txn.insert('listening_history', {
-        'work_key': work.workKey,
-        'track_json': jsonEncode(work.track.toJson()),
-        'last_played_at_ms': work.lastPlayedAtMs,
-        'legacy_order': legacyOrder,
-      }, conflictAlgorithm: ConflictAlgorithm.ignore);
+      await txn.insert(
+        'listening_history',
+        _listeningHistoryRowFromTrack(
+          work.workKey,
+          work.track,
+          lastPlayedAtMs: work.lastPlayedAtMs,
+          legacyOrder: legacyOrder,
+        ),
+        conflictAlgorithm: ConflictAlgorithm.ignore,
+      );
       if (sqliteFirstIntValue(await txn.rawQuery('SELECT changes()')) != 0) {
         await _recordListeningHistoryEdit(
           txn,
@@ -376,22 +380,73 @@ Future<void> _enqueueListeningHistoryUpserts(
           entry.work.lastPlayedAtMs <= edit.updatedAtMs) {
         continue;
       }
-      batch.insert('listening_history', {
-        'work_key': entry.work.workKey,
-        'track_json': jsonEncode(entry.work.track.toJson()),
-        'last_played_at_ms': entry.work.lastPlayedAtMs,
-        'legacy_order': entry.legacyOrder,
-      });
+      batch.insert(
+        'listening_history',
+        _listeningHistoryRowFromTrack(
+          entry.work.workKey,
+          entry.work.track,
+          lastPlayedAtMs: entry.work.lastPlayedAtMs,
+          legacyOrder: entry.legacyOrder,
+        ),
+      );
     } else if (entry.work.lastPlayedAtMs >= currentLastPlayed) {
       batch.update(
         'listening_history',
-        {
-          'track_json': jsonEncode(entry.work.track.toJson()),
-          'last_played_at_ms': entry.work.lastPlayedAtMs,
-        },
+        _listeningHistoryTrackUpdateColumns(
+          entry.work.track,
+          lastPlayedAtMs: entry.work.lastPlayedAtMs,
+        ),
         where: 'work_key = ?',
         whereArgs: [workKey],
       );
     }
   }
+}
+
+Map<String, Object?> _listeningHistoryRowFromTrack(
+  String workKey,
+  MusicTrack track, {
+  required int lastPlayedAtMs,
+  required int legacyOrder,
+}) => <String, Object?>{
+  'work_key': workKey,
+  ..._listeningHistoryTrackUpdateColumns(track, lastPlayedAtMs: lastPlayedAtMs),
+  'legacy_order': legacyOrder,
+};
+
+Map<String, Object?> _listeningHistoryTrackUpdateColumns(
+  MusicTrack track, {
+  required int lastPlayedAtMs,
+}) {
+  final extras = <String, Object?>{
+    if (track.tags.isNotEmpty) 'tags': track.tags,
+    if (track.remoteMetadata != null && track.remoteMetadata!.isNotEmpty)
+      'remoteMetadata': track.remoteMetadata,
+    if (track.lyricsPath != null && track.lyricsPath!.isNotEmpty)
+      'lyricsPath': track.lyricsPath,
+    if (track.isFavorite) 'isFavorite': true,
+    if (track.lastPlayedPosition.inMilliseconds > 0)
+      'lastPlayedPositionMs': track.lastPlayedPosition.inMilliseconds,
+    if (track.fileSizeBytes != null) 'fileSizeBytes': track.fileSizeBytes,
+    if (track.modifiedAt != null)
+      'modifiedAt': track.modifiedAt!.toIso8601String(),
+    if (track.scannedAt != null)
+      'scannedAt': track.scannedAt!.toIso8601String(),
+  };
+  return <String, Object?>{
+    'track_path': track.path,
+    'display_name': track.displayName,
+    'group_key': track.groupKey,
+    'group_title': track.groupTitle,
+    'group_subtitle': track.groupSubtitle,
+    'is_single': track.isSingle ? 1 : 0,
+    'is_video': track.isVideo ? 1 : 0,
+    'duration_ms': track.duration.inMilliseconds,
+    'remote_cover_url': track.remoteCoverUrl,
+    'cover_cache_path': track.coverCachePath,
+    'manual_cover_path': track.manualCoverPath,
+    'remote_metadata_kind': track.remoteMetadataKind,
+    'extras_json': extras.isEmpty ? null : jsonEncode(extras),
+    'last_played_at_ms': lastPlayedAtMs,
+  };
 }

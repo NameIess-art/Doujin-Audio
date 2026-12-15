@@ -16,6 +16,7 @@ import '../media/path_display.dart';
 import '../media/subtitle_parser.dart';
 import 'platform_channels.dart';
 import 'platform_method_client.dart';
+import 'windows_desktop_service.dart';
 import 'windows_media_tools.dart';
 
 typedef PrimarySubtitleRevision = ({String? sourcePath, String? revision});
@@ -734,6 +735,14 @@ class FileCachePlatformGateway {
       throw ArgumentError('Invalid thumbnail arguments.');
     }
     if (_isWindows() && !_isAndroid()) {
+      final createdByWic = await WindowsDesktopService.instance
+          .createImageThumbnail(
+            source: source,
+            destination: destination,
+            maxEdge: maxEdge,
+            quality: quality,
+          );
+      if (createdByWic) return true;
       return WindowsMediaTools.instance.createImageThumbnail(
         source,
         destination: destination,

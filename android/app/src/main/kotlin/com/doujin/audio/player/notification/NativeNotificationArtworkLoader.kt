@@ -23,6 +23,8 @@ import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.IOException
 import java.io.InputStream
+import java.security.MessageDigest
+import java.util.Locale
 import java.util.concurrent.Executor
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
@@ -273,6 +275,11 @@ internal class NativeNotificationArtworkLoader(
     }
 
     private fun loadRemoteBitmap(uri: Uri, request: ArtworkRequest): Bitmap? {
+        // Reuse Flutter's persistent CoverArtworkStore remote cache before
+        // issuing a duplicate OkHttp request for the same artwork URL.
+        findCachedRemoteCoverFile(uri)?.let { cachedFile ->
+            loadFilePathBitmap(cachedFile.absolutePath)?.let { return it }
+        }
         val requestBuilder = Request.Builder().url(uri.toString())
         nativePlaybackRequestHeadersForHost(uri.host).forEach { (name, value) ->
             requestBuilder.header(name, value)
@@ -293,7 +300,16 @@ internal class NativeNotificationArtworkLoader(
         }
     }
 
+    private fun findCachedRemoteCoverFile(uri: Uri): File? {
+        val filesDir = context.filesDir ?: return null
+        val normalizedUrl = normalizeRemoteArtworkUrl(uri)
+        val stem = sha1Hex(normalizedUrl)
+        val candidate = File(File(File(filesDir, COVER_ARTWORK_STORE_DIR), "remote"), "$stem.image")
+        return candidate.takeIf { it.isFile && it.canRead() && it.length() > 0L }
+    }
+
     internal companion object {
+        private const val COVER_ARTWORK_STORE_DIR = "cover_artwork_v1"
         const val MAX_ARTWORK_DIMENSION_PX = 512
         const val MAX_CACHED_BITMAPS = 8
         const val MAX_FAILED_URI_ENTRIES = 24
@@ -366,4 +382,20 @@ internal fun readBoundedBytes(stream: InputStream, maxBytes: Int): ByteArray? {
         output.write(buffer, 0, read)
     }
     return output.toByteArray()
+}
+
+internal fun normalizeRemoteArtworkUrl(uri: Uri): String {
+    val raw = uri.toString().trim()
+    val scheme = uri.scheme?.lowercase(Locale.US)
+    val host = uri.host?.lowercase(Locale.US)
+    if (scheme.isNullOrEmpty() || host.isNullOrEmpty()) return raw
+    if (uri.scheme == scheme && uri.host == host) return raw
+    return uri.buildUpon().scheme(scheme).authority(
+        if (uri.port >= 0) "$host:${uri.port}" else host
+    ).build().toString()
+}
+
+internal fun sha1Hex(value: String): String {
+    val digest = MessageDigest.getInstance("SHA-1").digest(value.toByteArray(Charsets.UTF_8))
+    return digest.joinToString("") { byte -> "%02x".format(Locale.US, byte) }
 }

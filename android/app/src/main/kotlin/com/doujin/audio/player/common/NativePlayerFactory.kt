@@ -21,11 +21,17 @@ import androidx.media3.exoplayer.audio.SilenceSkippingAudioProcessor
 import androidx.media3.common.audio.SonicAudioProcessor
 import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.DataSource
+import androidx.media3.datasource.cache.CacheDataSink
+import androidx.media3.datasource.cache.CacheDataSource
+import androidx.media3.datasource.cache.LeastRecentlyUsedCacheEvictor
+import androidx.media3.datasource.cache.SimpleCache
 import androidx.media3.datasource.okhttp.OkHttpDataSource
+import androidx.media3.database.StandaloneDatabaseProvider
 import com.doujin.audio.common.network.NetworkRouteRuntime
 import androidx.media3.datasource.ResolvingDataSource
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.exoplayer.source.MediaSource
+import java.io.File
 
 /**
  * Wake mode for a specific playback URI.
@@ -201,7 +207,11 @@ internal class NativePlayerFactory(
             setEnableDecoderFallback(true)
         }
         val httpDataSourceFactory = OkHttpDataSource.Factory(NetworkRouteRuntime.get(context))
-        val defaultDataSourceFactory = DefaultDataSource.Factory(context, httpDataSourceFactory)
+        val cachedHttpFactory: DataSource.Factory = NativePlaybackMediaCache.wrapHttpFactory(
+            context,
+            httpDataSourceFactory,
+        )
+        val defaultDataSourceFactory = DefaultDataSource.Factory(context, cachedHttpFactory)
         val resolvingDataSourceFactory = ResolvingDataSource.Factory(defaultDataSourceFactory) { dataSpec ->
             // ResolvingDataSource runs on the loader thread, never on the player's
             // application Looper. SAF filesystem checks belong here.
@@ -271,5 +281,52 @@ internal class NativePlayerFactory(
                     }
                 })
             }
+    }
+}
+
+/**
+ * Process-wide Media3 [SimpleCache] shared across all ExoPlayer sessions for
+ * HTTP/HTTPS streams (including HLS segments), avoiding duplicate parallel
+ * downloads and enabling instant replay/seek from local disk.
+ */
+internal object NativePlaybackMediaCache {
+    private const val CACHE_DIR_NAME = "exoplayer_media_cache"
+    private const val MAX_CACHE_BYTES = 150L * 1024L * 1024L
+    private const val FRAGMENT_SIZE_BYTES = 2L * 1024L * 1024L
+
+    private val lock = Any()
+    @Volatile
+    private var cache: SimpleCache? = null
+
+    fun wrapHttpFactory(
+        context: Context,
+        upstream: DataSource.Factory
+    ): DataSource.Factory {
+        val activeCache = getOrCreate(context) ?: return upstream
+        return CacheDataSource.Factory()
+            .setCache(activeCache)
+            .setUpstreamDataSourceFactory(upstream)
+            .setCacheWriteDataSinkFactory(
+                CacheDataSink.Factory()
+                    .setCache(activeCache)
+                    .setFragmentSize(FRAGMENT_SIZE_BYTES)
+            )
+            .setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR)
+    }
+
+    private fun getOrCreate(context: Context): SimpleCache? {
+        cache?.let { return it }
+        return synchronized(lock) {
+            cache?.let { return it }
+            runCatching {
+                val appContext = context.applicationContext ?: context
+                val dir = File(appContext.cacheDir, CACHE_DIR_NAME).apply { mkdirs() }
+                SimpleCache(
+                    dir,
+                    LeastRecentlyUsedCacheEvictor(MAX_CACHE_BYTES),
+                    StandaloneDatabaseProvider(appContext),
+                ).also { cache = it }
+            }.getOrNull()
+        }
     }
 }

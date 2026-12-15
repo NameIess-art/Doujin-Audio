@@ -361,6 +361,11 @@ final class LibraryFacade
     return snapshot.tree;
   }
 
+  Future<List<LibraryNode>?> searchPreparedLibraryTree(String query) async {
+    if (!hasPreparedWorkIndex) return null;
+    return _preparedWorks.searchTree(query);
+  }
+
   Future<FolderNode?> loadLibraryFolderTree(String folderPath) =>
       snapshotCacheService.loadFolderTree(folderPath);
 

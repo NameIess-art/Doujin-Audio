@@ -5,6 +5,7 @@ import 'dart:ui' as ui;
 import 'package:doujin_audio/core/ui/cover_image_retention.dart';
 import 'package:doujin_audio/core/ui/ui_interaction_coordinator.dart';
 import 'package:doujin_audio/core/widgets/async_cover_image.dart';
+import 'package:doujin_audio/core/widgets/drag_only_scrollbar.dart';
 import 'package:doujin_audio/core/widgets/scroll_activity_gate.dart';
 import 'package:doujin_audio/core/widgets/library_like_cards.dart';
 import 'package:doujin_audio/core/widgets/swipe_reveal_card.dart';
@@ -695,6 +696,142 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.byType(Image), findsNWidgets(3));
       expect(warm.loads, 1);
+      await tester.pumpWidget(const SizedBox());
+    },
+    variant: kBothPlatforms,
+  );
+
+  testWidgets(
+    'dragging the scrollbar loads visible cold browse covers while thumb stays held',
+    (tester) async {
+      setTestViewport(tester, const Size(480, 600));
+      final controller = ScrollController();
+      addTearDown(controller.dispose);
+      final providers = List.generate(120, (_) => _SlowImage());
+      late BuildContext scope;
+      await tester.pumpWidget(
+        MaterialApp(
+          scrollBehavior: const AppScrollBehavior(),
+          home: Scaffold(
+            body: ScrollActivityGate(
+              child: Builder(
+                builder: (context) {
+                  scope = context;
+                  return ListView.builder(
+                    controller: controller,
+                    itemCount: providers.length,
+                    itemExtent: 80,
+                    itemBuilder: (_, index) => SizedBox(
+                      height: 80,
+                      child: Row(
+                        children: [
+                          SizedBox.square(
+                            dimension: 64,
+                            child: RetryingImage(
+                              retryKey: providers[index],
+                              browseThumbnail: true,
+                              retainInImageCache: true,
+                              imageProviderBuilder: () => providers[index],
+                              fallbackBuilder: (_) =>
+                                  ColoredBox(color: Colors.grey.shade300),
+                            ),
+                          ),
+                          Text('Work $index'),
+                        ],
+                      ),
+                    ),
+                  );
+                },
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+      // Drain initial top-of-list decodes so slots are free before scrollbar drag.
+      while (providers.any((p) => p.loads > 0 && !p.ready.isCompleted)) {
+        for (final provider in providers) {
+          if (provider.loads > 0 && !provider.ready.isCompleted) {
+            await provider.complete(tester);
+          }
+        }
+        await tester.pump(const Duration(milliseconds: 16));
+        await tester.pump(const Duration(milliseconds: 16));
+      }
+      await tester.pumpAndSettle();
+
+      // On Android, the scrollbar fades in once scrolling begins.
+      if (defaultTargetPlatform == TargetPlatform.android) {
+        await tester.drag(find.byType(ListView), const Offset(0, -40));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 100));
+        while (providers.any((p) => p.loads > 0 && !p.ready.isCompleted)) {
+          for (final provider in providers) {
+            if (provider.loads > 0 && !provider.ready.isCompleted) {
+              await provider.complete(tester);
+            }
+          }
+          await tester.pump(const Duration(milliseconds: 16));
+        }
+      }
+
+      // Grab the scrollbar thumb near the top-right edge and drag rapidly down
+      // without releasing.
+      final scrollbarRect = tester.getRect(find.byType(DragOnlyScrollbar));
+      final thumbStart = Offset(scrollbarRect.right - 4, scrollbarRect.top + 16);
+      final gesture = await tester.startGesture(thumbStart);
+      await tester.pump();
+      // Drag across multiple frames while in-flight decodes finish (mirroring
+      // real thumbnail decodes) without releasing the scrollbar thumb.
+      for (var step = 0; step < 5; step++) {
+        await gesture.moveBy(const Offset(0, 60));
+        await tester.pump(const Duration(milliseconds: 16));
+        for (final provider in providers) {
+          if (provider.loads > 0 && !provider.ready.isCompleted) {
+            await provider.complete(tester);
+          }
+        }
+      }
+      // Large thumb drag jumped far down the list without triggering fast-scroll
+      // cover deferral.
+      expect(controller.offset, greaterThan(2000));
+      expect(
+        ScrollActivityGate.isFastScrollingWithoutDependencyOf(scope),
+        isFalse,
+      );
+
+      // Give budgeted browse decodes a couple frames while still holding thumb.
+      for (var frame = 0; frame < 4; frame++) {
+        await tester.pump(const Duration(milliseconds: 16));
+      }
+      final firstVisible = (controller.offset / 80).floor();
+      final lastVisible = ((controller.offset + 600) / 80)
+          .ceil()
+          .clamp(0, providers.length - 1);
+      final visibleLoaded = [
+        for (var i = firstVisible; i <= lastVisible; i++)
+          if (providers[i].loads > 0) providers[i],
+      ];
+      expect(visibleLoaded, isNotEmpty);
+
+      // Completing a visible cover renders its Image while thumb is still held.
+      if (!visibleLoaded.first.ready.isCompleted) {
+        await visibleLoaded.first.complete(tester);
+      }
+      await tester.pump();
+      await tester.pump();
+      expect(find.byType(Image), findsAtLeastNWidgets(1));
+
+      await gesture.up();
+      while (providers.any((p) => p.loads > 0 && !p.ready.isCompleted)) {
+        for (final provider in providers) {
+          if (provider.loads > 0 && !provider.ready.isCompleted) {
+            await provider.complete(tester);
+          }
+        }
+        await tester.pump(const Duration(milliseconds: 16));
+      }
+      await tester.pumpAndSettle();
       await tester.pumpWidget(const SizedBox());
     },
     variant: kBothPlatforms,

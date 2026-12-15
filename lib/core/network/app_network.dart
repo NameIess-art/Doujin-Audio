@@ -213,6 +213,32 @@ class AppNetwork extends HttpOverrides {
     return cached.routes.length == 1 && cached.routes.first.type == 'DIRECT';
   }
 
+  /// Returns true when [uri] can connect directly without routing media bytes
+  /// through the local Dart loopback TCP proxy (default system proxy resolving
+  /// to DIRECT and no custom DNS configured).
+  Future<bool> canBypassLoopbackProxyForMedia(Uri uri) async {
+    if (_settings.proxyMode != AppProxyMode.system ||
+        _settings.customDnsServer.isNotEmpty) {
+      return false;
+    }
+    if (_canBypassDirectFor(uri)) return true;
+    try {
+      final policy = await _resolveSystemProxy(uri);
+      final routes = _parsePolicy(policy);
+      final key = uri.scheme == 'https'
+          ? Uri(
+              scheme: 'https',
+              host: uri.host,
+              port: uri.hasPort ? uri.port : 443,
+            )
+          : uri;
+      _cacheSystemProxyRoute(key, routes);
+      return routes.length == 1 && routes.first.type == 'DIRECT';
+    } catch (_) {
+      return false;
+    }
+  }
+
   Future<void> install({bool startInBackground = false}) async {
     if (!_installed) {
       _previousOverrides = HttpOverrides.current;

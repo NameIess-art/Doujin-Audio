@@ -41,8 +41,78 @@ class AsmrPlaybackCacheService implements PlaybackTrackCache {
   final Map<String, _PlaybackCacheTransfer> _inFlight = {};
   final Map<String, _PlaybackCacheTransfer> _owners = {};
   final Queue<_PlaybackCacheTransfer> _waitingTransfers = Queue();
+  Set<String>? _knownCachedFiles;
+  Future<Set<String>>? _knownCachedFilesFuture;
+  int _knownCachedEvictionGen = -1;
   int _activeTransfers = 0;
   bool _disposed = false;
+
+  /// Fast O(1) lookup against the lazily scanned disk index for an already
+  /// cached local playback file (across mirror-independent canonical keys and
+  /// legacy v2 URL-hash keys).
+  Future<String?> findCachedTrackPath(
+    MusicTrack track, {
+    String? playedPath,
+  }) async {
+    if (_disposed) return null;
+    if (!const {'asmr.one', 'jp-asmr'}.contains(track.remoteMetadataKind)) {
+      return null;
+    }
+    final source = _cacheableSource(track, playedPath: playedPath);
+    if (source == null) return null;
+    final root = await _cacheRoot();
+    final known = await _ensureKnownCachedFiles(root);
+    final canonicalName = _fileNameFor(source, track);
+    final legacyName = _legacyV2FileNameFor(source, track);
+    final candidateName = known.contains(canonicalName)
+        ? canonicalName
+        : (legacyName != canonicalName && known.contains(legacyName))
+        ? legacyName
+        : null;
+    if (candidateName == null) return null;
+    final file = File(path.join(root.path, candidateName));
+    if (await file.exists() && await file.length() > 0) {
+      return file.path;
+    }
+    known.remove(candidateName);
+    return null;
+  }
+
+  Future<Set<String>> _ensureKnownCachedFiles(Directory root) {
+    final currentGen = AppCacheService.evictionGeneration;
+    if (_knownCachedFiles != null && _knownCachedEvictionGen == currentGen) {
+      return Future<Set<String>>.value(_knownCachedFiles!);
+    }
+    final pending = _knownCachedFilesFuture;
+    if (pending != null && _knownCachedEvictionGen == currentGen) {
+      return pending;
+    }
+    _knownCachedEvictionGen = currentGen;
+    final load = (() async {
+      final names = <String>{};
+      try {
+        if (await root.exists()) {
+          await for (final entity in root.list(followLinks: false)) {
+            if (entity is File && !entity.path.endsWith('.part')) {
+              names.add(path.basename(entity.path));
+            }
+          }
+        }
+      } on FileSystemException {
+        // Ignore transient directory listing failures.
+      }
+      if (_knownCachedEvictionGen == currentGen) {
+        _knownCachedFiles = names;
+      }
+      return names;
+    })();
+    _knownCachedFilesFuture = load;
+    return load.whenComplete(() {
+      if (identical(_knownCachedFilesFuture, load)) {
+        _knownCachedFilesFuture = null;
+      }
+    });
+  }
 
   @override
   Future<String?> cacheTrack(
@@ -62,6 +132,7 @@ class AsmrPlaybackCacheService implements PlaybackTrackCache {
         return null;
       }
       final key = _fileNameFor(source, track);
+      final legacyKey = _legacyV2FileNameFor(source, track);
       final previous = _inFlight[key];
       if (ownerId != null && !identical(_owners[ownerId], previous)) {
         releaseOwner(ownerId);
@@ -90,6 +161,9 @@ class AsmrPlaybackCacheService implements PlaybackTrackCache {
             transfer: transfer,
             root: root,
             target: File(path.join(root.path, key)),
+            legacyV2Target: legacyKey == key
+                ? null
+                : File(path.join(root.path, legacyKey)),
             source: source,
             expectedBytes: _expectedBytes(track, source),
           );
@@ -140,6 +214,7 @@ class AsmrPlaybackCacheService implements PlaybackTrackCache {
     required _PlaybackCacheTransfer transfer,
     required Directory root,
     required File target,
+    File? legacyV2Target,
     required String source,
     required int? expectedBytes,
   }) async {
@@ -147,27 +222,48 @@ class AsmrPlaybackCacheService implements PlaybackTrackCache {
     final lease = AppCacheService.protectPaths(<String>[
       temp.path,
       target.path,
+      if (legacyV2Target != null) legacyV2Target.path,
     ]);
     try {
       final reference = PlaybackMediaReference.parse(source);
       if (transfer.cancelled) return null;
       await root.create(recursive: true);
-      final legacy = File(
+      final legacyV1 = File(
         path.join(root.path, path.basename(target.path).substring(3)),
       );
-      if (await legacy.exists()) await legacy.delete();
+      if (await legacyV1.exists()) await legacyV1.delete();
       if (await target.exists()) {
         final length = await target.length();
         if (length > 0 && (expectedBytes == null || length == expectedBytes)) {
           try {
             await validateAsmrAudioFile(target);
             await target.setLastModified(DateTime.now());
+            _knownCachedFiles?.add(path.basename(target.path));
             return target.path;
           } on FormatException {
             // Older cache entries may contain a CDN error page.
           }
         }
         await target.delete();
+      }
+      if (legacyV2Target != null && await legacyV2Target.exists()) {
+        final length = await legacyV2Target.length();
+        if (length > 0 && (expectedBytes == null || length == expectedBytes)) {
+          try {
+            await validateAsmrAudioFile(legacyV2Target);
+            await legacyV2Target.rename(target.path);
+            await target.setLastModified(DateTime.now());
+            _knownCachedFiles?.remove(path.basename(legacyV2Target.path));
+            _knownCachedFiles?.add(path.basename(target.path));
+            return target.path;
+          } on FormatException {
+            await legacyV2Target.delete();
+          } on FileSystemException {
+            // Fall through to fresh download if rename races.
+          }
+        } else {
+          await legacyV2Target.delete();
+        }
       }
 
       if (await temp.exists()) {
@@ -197,6 +293,7 @@ class AsmrPlaybackCacheService implements PlaybackTrackCache {
       }
       if (transfer.cancelled) return null;
       await temp.rename(target.path);
+      _knownCachedFiles?.add(path.basename(target.path));
       AppCacheService.scheduleEnforce();
       return target.path;
     } catch (error, stackTrace) {
@@ -265,12 +362,55 @@ class AsmrPlaybackCacheService implements PlaybackTrackCache {
   }
 
   static String _fileNameFor(String source, MusicTrack track) {
+    final canonical = _canonicalCacheKey(source, track);
+    final hash = sha1.convert(utf8.encode(canonical)).toString();
+    final reference = PlaybackMediaReference.parse(source);
+    final extension = reference.isHls
+        ? '.m4a'
+        : _extensionFor(source, track.displayName);
+    return 'v3-$hash$extension';
+  }
+
+  static String _legacyV2FileNameFor(String source, MusicTrack track) {
     final hash = sha1.convert(utf8.encode(source)).toString();
     final reference = PlaybackMediaReference.parse(source);
     final extension = reference.isHls
         ? '.m4a'
         : _extensionFor(source, track.displayName);
     return 'v2-$hash$extension';
+  }
+
+  /// Builds a mirror-independent canonical cache key so switching between
+  /// ASMR.ONE mirrors (asmr.one / asmr-100 / asmr-200 / asmr-300) hits the
+  /// same local cached audio file instead of re-downloading.
+  static String _canonicalCacheKey(String source, MusicTrack track) {
+    final reference = PlaybackMediaReference.parse(source);
+    final fragmentSuffix = reference.isChapter
+        ? '#${reference.startMs}-${reference.endMs ?? ''}'
+        : '';
+    final uri = Uri.tryParse(reference.streamUrl);
+    if (uri != null && isAsmrApiHost(uri.host)) {
+      final normalizedPath = uri.path.trim();
+      if (normalizedPath.isNotEmpty) {
+        return 'asmr-mirror:$normalizedPath$fragmentSuffix';
+      }
+    }
+    final metadata = track.remoteMetadata;
+    if (metadata != null) {
+      final workId = (metadata['workId'] ?? metadata['id'])?.toString().trim();
+      final relPath =
+          (metadata['relativePath'] ?? metadata['hash'] ?? metadata['mediaPath'])
+              ?.toString()
+              .trim();
+      if (workId != null &&
+          workId.isNotEmpty &&
+          relPath != null &&
+          relPath.isNotEmpty) {
+        final qualityTag = reference.isHls ? 'hls' : 'direct';
+        return 'asmr-work:$workId/$qualityTag/${relPath.replaceAll('\\', '/')}$fragmentSuffix';
+      }
+    }
+    return source;
   }
 
   static String _extensionFor(String source, String displayName) {

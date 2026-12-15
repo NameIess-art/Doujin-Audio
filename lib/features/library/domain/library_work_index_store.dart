@@ -37,5 +37,9 @@ abstract interface class LibraryWorkIndexStore {
   });
   Future<List<LibraryWorkRecord>> loadWorkPreparationStates();
   Future<Map<AudioDetailTarget, List<String>>> loadWorkArtifactPaths();
+  Future<Set<AudioDetailTarget>?> searchWorkTargets({
+    required List<String> requiredTerms,
+    required List<String> optionalTerms,
+  });
   Future<void> clearWorkIndex();
 }

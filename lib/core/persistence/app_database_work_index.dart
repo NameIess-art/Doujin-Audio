@@ -21,7 +21,8 @@ extension AppDatabaseWorkIndex on AppDatabase {
         }
 
         void remove(String type, String path) {
-          final args = [type, PathMatcher.equivalenceKey(path)];
+          final key = PathMatcher.equivalenceKey(path);
+          final args = [type, key];
           for (final table in ['library_work_entries', 'library_work_index']) {
             batch.delete(
               table,
@@ -29,8 +30,14 @@ extension AppDatabaseWorkIndex on AppDatabase {
               whereArgs: args,
             );
           }
+          batch.rawDelete(
+            'DELETE FROM library_search_fts '
+            'WHERE target_type = ? AND target_match_key = ?',
+            args,
+          );
         }
 
+        final insertedKeys = <(String, String)>[];
         for (final (type, path) in removed) {
           remove(type, path);
           if (batch.length >= 400) await flush();
@@ -42,6 +49,8 @@ extension AppDatabaseWorkIndex on AppDatabase {
           }
           remove(work.targetType, work.targetPath);
           final key = PathMatcher.equivalenceKey(work.targetPath);
+          insertedKeys.add((work.targetType, key));
+          final firstTrackPath = _firstMediaEntryPath(work);
           batch.insert('library_work_index', {
             'target_type': work.targetType,
             'target_path': PathMatcher.normalize(work.targetPath),
@@ -56,6 +65,9 @@ extension AppDatabaseWorkIndex on AppDatabase {
             'source_fingerprint': work.sourceFingerprint,
             'preparation_version': work.preparationVersion,
             'generation': work.generation,
+            'first_track_path': firstTrackPath,
+            'added_at_ms': work.addedAtMs,
+            'last_played_at_ms': work.lastPlayedAtMs,
           });
           for (final entry in work.entries) {
             batch.insert('library_work_entries', {
@@ -80,6 +92,10 @@ extension AppDatabaseWorkIndex on AppDatabase {
           if (batch.length >= 400) await flush();
         }
         await flush();
+        if (insertedKeys.isNotEmpty) {
+          await _refreshMaterializedWorkDates(txn, insertedKeys);
+          await _refreshLibrarySearchFtsForKeys(txn, insertedKeys);
+        }
       }),
     );
   }
@@ -299,10 +315,55 @@ extension AppDatabaseWorkIndex on AppDatabase {
 
   Future<void> clearLibraryWorkIndex() => _runDatabaseWrite(
     (db) => db.transaction((txn) async {
+      await txn.delete('library_search_fts');
       await txn.delete('library_work_entries');
       await txn.delete('library_work_index');
     }),
   );
+
+  /// Queries the FTS5 trigram index for works matching all [requiredTerms] and
+  /// at least one of [optionalTerms] (when non-empty).
+  ///
+  /// Returns `null` when any term is shorter than 3 code points (the trigram
+  /// minimum) or no text terms are provided, signaling callers to fall back to
+  /// in-memory filtering.
+  Future<Set<(String, String)>?> searchLibraryWorkTargets({
+    required List<String> requiredTerms,
+    required List<String> optionalTerms,
+  }) async {
+    final normalizedAll = [
+      for (final term in requiredTerms)
+        if (term.trim().isNotEmpty) term.trim(),
+    ];
+    final normalizedAny = [
+      for (final term in optionalTerms)
+        if (term.trim().isNotEmpty) term.trim(),
+    ];
+    if (normalizedAll.isEmpty && normalizedAny.isEmpty) return null;
+    for (final term in [...normalizedAll, ...normalizedAny]) {
+      if (term.runes.length < 3) return null;
+    }
+    String quote(String term) => '"${term.replaceAll('"', '""')}"';
+    final parts = <String>[
+      for (final term in normalizedAll) quote(term),
+      if (normalizedAny.length == 1)
+        quote(normalizedAny.single)
+      else if (normalizedAny.length > 1)
+        '(${normalizedAny.map(quote).join(' OR ')})',
+    ];
+    final matchExpression = parts.join(' AND ');
+    return _runDatabaseReadSync((db) {
+      final rows = db.rawQuery(
+        'SELECT target_type, target_path FROM library_search_fts '
+        'WHERE library_search_fts MATCH ?',
+        [matchExpression],
+      );
+      return {
+        for (final row in rows)
+          (row['target_type']! as String, row['target_path']! as String),
+      };
+    });
+  }
 
   Future<Map<(String, String), List<String>>> loadLibraryWorkArtifactPaths() =>
       _runDatabaseRead((db) async {
@@ -407,13 +468,22 @@ Future<List<LibraryWorkIndexRecord>> _hydrateWorkIndexRows(
   final firstPathByTarget = <String, String>{};
   final addedAtByTarget = <String, int?>{};
   final lastPlayedByTarget = <String, int?>{};
-  final matchKeysByType = <String, List<String>>{};
+  final fallbackMatchKeysByType = <String, List<String>>{};
   for (final row in rows) {
-    matchKeysByType
-        .putIfAbsent(row['target_type']! as String, () => [])
-        .add(row['target_match_key']! as String);
+    final type = row['target_type']! as String;
+    final matchKey = row['target_match_key']! as String;
+    final key = '$type\x1f$matchKey';
+    final firstTrackPath = row['first_track_path'] as String?;
+    final trackCount = (row['track_count'] as num?)?.toInt() ?? 0;
+    if (firstTrackPath != null && firstTrackPath.isNotEmpty) {
+      firstPathByTarget[key] = firstTrackPath;
+      addedAtByTarget[key] = (row['added_at_ms'] as num?)?.toInt();
+      lastPlayedByTarget[key] = (row['last_played_at_ms'] as num?)?.toInt();
+    } else if (trackCount > 0) {
+      fallbackMatchKeysByType.putIfAbsent(type, () => []).add(matchKey);
+    }
   }
-  for (final entry in matchKeysByType.entries) {
+  for (final entry in fallbackMatchKeysByType.entries) {
     for (final chunk in _stringChunks(entry.value.toSet())) {
       final placeholders = List.filled(chunk.length, '?').join(',');
       final args = <Object?>[entry.key, ...chunk];
@@ -424,20 +494,23 @@ Future<List<LibraryWorkIndexRecord>> _hydrateWorkIndexRows(
              AND first.target_match_key = e.target_match_key
              AND first.kind IN ('audio','video')
            ORDER BY first.sort_order, first.relative_path LIMIT 1) AS first_path,
-          MIN(s.scanned_at_ms) AS added_at_ms,
+          MIN(t.scanned_at_ms) AS added_at_ms,
           MAX(p.last_played_at_ms) AS last_played_at_ms
         FROM library_work_entries e
-        LEFT JOIN track_scan_info s ON s.path = e.source_path
-        LEFT JOIN track_playback_state p ON p.path = e.source_path
+        LEFT JOIN tracks t ON t.path = e.source_path
+        LEFT JOIN track_playback_state p ON p.track_id = t.id
         WHERE e.target_type = ? AND e.target_match_key IN ($placeholders)
           AND e.kind IN ('audio','video')
         GROUP BY e.target_type, e.target_match_key
       ''', args);
       for (final row in aggRows) {
         final key = '${entry.key}\x1f${row['target_match_key']}';
-        addedAtByTarget[key] = row['added_at_ms'] as int?;
-        lastPlayedByTarget[key] = row['last_played_at_ms'] as int?;
-        firstPathByTarget[key] = row['first_path']! as String;
+        addedAtByTarget[key] = (row['added_at_ms'] as num?)?.toInt();
+        lastPlayedByTarget[key] = (row['last_played_at_ms'] as num?)?.toInt();
+        final firstPath = row['first_path'] as String?;
+        if (firstPath != null && firstPath.isNotEmpty) {
+          firstPathByTarget[key] = firstPath;
+        }
       }
     }
   }
@@ -468,3 +541,179 @@ Future<List<LibraryWorkIndexRecord>> _hydrateWorkIndexRows(
   }
   return result;
 }
+
+String? _firstMediaEntryPath(LibraryWorkIndexRecord work) {
+  LibraryWorkEntryRecord? first;
+  for (final entry in work.entries) {
+    if (entry.kind != 'audio' && entry.kind != 'video') continue;
+    if (first == null ||
+        entry.sortOrder < first.sortOrder ||
+        (entry.sortOrder == first.sortOrder &&
+            entry.relativePath.compareTo(first.relativePath) < 0)) {
+      first = entry;
+    }
+  }
+  if (first != null) return PathMatcher.normalize(first.sourcePath);
+  final trackPath = work.firstTrack?.path;
+  return trackPath == null || trackPath.isEmpty ? null : trackPath;
+}
+
+Future<void> _refreshMaterializedWorkDates(
+  DatabaseExecutor db,
+  Iterable<(String, String)> targetKeys,
+) async {
+  final byType = <String, Set<String>>{};
+  for (final (type, matchKey) in targetKeys) {
+    byType.putIfAbsent(type, () => <String>{}).add(matchKey);
+  }
+  for (final entry in byType.entries) {
+    for (final chunk in _stringChunks(entry.value)) {
+      final placeholders = _sqlPlaceholders(chunk.length);
+      final args = <Object?>[entry.key, ...chunk];
+      await db.rawUpdate('''
+        UPDATE library_work_index
+        SET
+          added_at_ms = (
+            SELECT MIN(t.scanned_at_ms)
+            FROM library_work_entries e
+            JOIN tracks t ON t.path = e.source_path
+            WHERE e.target_type = library_work_index.target_type
+              AND e.target_match_key = library_work_index.target_match_key
+              AND e.kind IN ('audio', 'video')
+          ),
+          last_played_at_ms = (
+            SELECT MAX(p.last_played_at_ms)
+            FROM library_work_entries e
+            JOIN tracks t ON t.path = e.source_path
+            JOIN track_playback_state p ON p.track_id = t.id
+            WHERE e.target_type = library_work_index.target_type
+              AND e.target_match_key = library_work_index.target_match_key
+              AND e.kind IN ('audio', 'video')
+          )
+        WHERE target_type = ? AND target_match_key IN ($placeholders)
+      ''', args);
+    }
+  }
+}
+
+Future<void> _rebuildLibrarySearchFts(DatabaseExecutor db) async {
+  await db.delete('library_search_fts');
+  await db.execute('''
+    INSERT INTO library_search_fts (
+      target_type, target_match_key, target_path,
+      title, work_title, rj_code, circle_name,
+      voice_actors, tags, entry_names
+    )
+    SELECT
+      w.target_type,
+      w.target_match_key,
+      w.target_path,
+      w.title || ' ' || w.target_path,
+      COALESCE(d.work_title, ''),
+      COALESCE(d.rj_code, ''),
+      COALESCE(d.circle_name, ''),
+      COALESCE((
+        SELECT GROUP_CONCAT(va.voice_actor, ' ')
+        FROM audio_detail_voice_actors va
+        WHERE va.target_type = w.target_type AND va.target_path = w.target_path
+      ), ''),
+      TRIM(
+        COALESCE((
+          SELECT GROUP_CONCAT(dt.tag, ' ')
+          FROM audio_detail_tags dt
+          WHERE dt.target_type = w.target_type AND dt.target_path = w.target_path
+        ), '') || ' ' || COALESCE((
+          SELECT GROUP_CONCAT(DISTINCT g.tag)
+          FROM library_work_entries e
+          JOIN tracks t ON t.path = e.source_path
+          JOIN track_tags g ON g.track_id = t.id
+          WHERE e.target_type = w.target_type
+            AND e.target_match_key = w.target_match_key
+        ), '')
+      ),
+      COALESCE((
+        SELECT GROUP_CONCAT(e.name || ' ' || e.relative_path, ' ')
+        FROM library_work_entries e
+        WHERE e.target_type = w.target_type
+          AND e.target_match_key = w.target_match_key
+          AND e.kind IN ('folder', 'audio', 'video')
+      ), '')
+    FROM library_work_index w
+    LEFT JOIN audio_details d
+      ON d.target_type = w.target_type AND d.target_path = w.target_path
+  ''');
+}
+
+Future<void> _refreshLibrarySearchFtsForKeys(
+  DatabaseExecutor db,
+  Iterable<(String, String)> targetKeys,
+) async {
+  final byType = <String, Set<String>>{};
+  for (final (type, matchKey) in targetKeys) {
+    byType.putIfAbsent(type, () => <String>{}).add(matchKey);
+  }
+  for (final entry in byType.entries) {
+    for (final chunk in _stringChunks(entry.value)) {
+      final placeholders = _sqlPlaceholders(chunk.length);
+      final args = <Object?>[entry.key, ...chunk];
+      await db.rawDelete(
+        'DELETE FROM library_search_fts '
+        'WHERE target_type = ? AND target_match_key IN ($placeholders)',
+        args,
+      );
+      await db.rawInsert('''
+        INSERT INTO library_search_fts (
+          target_type, target_match_key, target_path,
+          title, work_title, rj_code, circle_name,
+          voice_actors, tags, entry_names
+        )
+        SELECT
+          w.target_type,
+          w.target_match_key,
+          w.target_path,
+          w.title || ' ' || w.target_path,
+          COALESCE(d.work_title, ''),
+          COALESCE(d.rj_code, ''),
+          COALESCE(d.circle_name, ''),
+          COALESCE((
+            SELECT GROUP_CONCAT(va.voice_actor, ' ')
+            FROM audio_detail_voice_actors va
+            WHERE va.target_type = w.target_type AND va.target_path = w.target_path
+          ), ''),
+          TRIM(
+            COALESCE((
+              SELECT GROUP_CONCAT(dt.tag, ' ')
+              FROM audio_detail_tags dt
+              WHERE dt.target_type = w.target_type AND dt.target_path = w.target_path
+            ), '') || ' ' || COALESCE((
+              SELECT GROUP_CONCAT(DISTINCT g.tag)
+              FROM library_work_entries e
+              JOIN tracks t ON t.path = e.source_path
+              JOIN track_tags g ON g.track_id = t.id
+              WHERE e.target_type = w.target_type
+                AND e.target_match_key = w.target_match_key
+            ), '')
+          ),
+          COALESCE((
+            SELECT GROUP_CONCAT(e.name || ' ' || e.relative_path, ' ')
+            FROM library_work_entries e
+            WHERE e.target_type = w.target_type
+              AND e.target_match_key = w.target_match_key
+              AND e.kind IN ('folder', 'audio', 'video')
+          ), '')
+        FROM library_work_index w
+        LEFT JOIN audio_details d
+          ON d.target_type = w.target_type AND d.target_path = w.target_path
+        WHERE w.target_type = ? AND w.target_match_key IN ($placeholders)
+      ''', args);
+    }
+  }
+}
+
+Future<void> _refreshLibrarySearchFtsForTargets(
+  DatabaseExecutor db,
+  Iterable<(String, String)> targets,
+) => _refreshLibrarySearchFtsForKeys(
+  db,
+  targets.map((target) => (target.$1, PathMatcher.equivalenceKey(target.$2))),
+);

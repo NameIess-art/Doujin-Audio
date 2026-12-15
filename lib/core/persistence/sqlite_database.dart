@@ -883,7 +883,9 @@ class SqliteDatabase implements SqliteExecutor {
   bool _inLifecycleHook = false;
 
   // Serializes all write operations and explicit transactions on the writer.
-  Future<void> _writeTail = Future<void>.value();
+  bool _writerBusy = false;
+  final Queue<bool Function()> _writerQueue = Queue<bool Function()>();
+  Completer<void>? _writerDrained;
 
   // Lazily-grown pool of read-only WAL worker isolates.
   final List<_IsolateSqliteWorker> _readWorkers = <_IsolateSqliteWorker>[];
@@ -912,36 +914,53 @@ class SqliteDatabase implements SqliteExecutor {
       if (readOnly || version == null) return;
       final currentVersion = await _getVersionUnlocked();
       if (currentVersion == version) return;
-      await _execVoidUnlocked('BEGIN IMMEDIATE');
+      final fkRows = await _execRawQueryUnlocked('PRAGMA foreign_keys');
+      final restoreForeignKeys =
+          (fkRows.firstOrNull?.values.first as num?)?.toInt() == 1;
+      if (restoreForeignKeys) {
+        await _execVoidUnlocked('PRAGMA foreign_keys = OFF');
+      }
       try {
-        if (currentVersion == 0) {
-          if (onCreate != null) {
-            await onCreate(this, version);
-          }
-        } else if (currentVersion < version) {
-          if (onUpgrade != null) {
-            await onUpgrade(this, currentVersion, version);
-          }
-        }
-        await _setVersionUnlocked(version);
-        await _execVoidUnlocked('COMMIT');
-      } catch (_) {
+        await _execVoidUnlocked('BEGIN IMMEDIATE');
         try {
-          await _execVoidUnlocked('ROLLBACK');
+          if (currentVersion == 0) {
+            if (onCreate != null) {
+              await onCreate(this, version);
+            }
+          } else if (currentVersion < version) {
+            if (onUpgrade != null) {
+              await onUpgrade(this, currentVersion, version);
+            }
+          }
+          await _setVersionUnlocked(version);
+          await _execVoidUnlocked('COMMIT');
         } catch (_) {
-          // Ignore rollback failure when SQLite already aborted the transaction.
+          try {
+            await _execVoidUnlocked('ROLLBACK');
+          } catch (_) {
+            // Ignore rollback failure when SQLite already aborted the transaction.
+          }
+          rethrow;
         }
-        rethrow;
+      } finally {
+        if (restoreForeignKeys) {
+          await _execVoidUnlocked('PRAGMA foreign_keys = ON');
+        }
       }
     } finally {
       _inLifecycleHook = false;
     }
   }
 
-  Future<int> getVersion() => _runSerializedWriter(_getVersionUnlocked);
+  Future<int> getVersion() => _runLocalOrSerialized(
+    (local) => local.getVersion(),
+    (writer) => writer.getVersion(),
+  );
 
-  Future<void> setVersion(int version) =>
-      _runSerializedWriter(() => _setVersionUnlocked(version));
+  Future<void> setVersion(int version) => _runLocalOrSerialized(
+    (local) => local.setVersion(version),
+    (writer) => writer.setVersion(version),
+  );
 
   Future<T> transaction<T>(Future<T> Function(SqliteTransaction txn) action) {
     return _runSerializedWriter(() async {
@@ -987,13 +1006,10 @@ class SqliteDatabase implements SqliteExecutor {
   Future<T> runReadSync<T>(T Function(SyncSqliteDatabase db) action) async {
     _ensureOpen();
     if (!hasWalReadPool) {
-      return _runSerializedWriter(() {
-        final local = _localDb;
-        if (local != null) {
-          return Future<T>.value(action(local));
-        }
-        return _writer!.runSync<T>(action);
-      });
+      return _runLocalOrSerialized(
+        action,
+        (writer) => writer.runSync<T>(action),
+      );
     }
     _activeReads++;
     try {
@@ -1010,15 +1026,10 @@ class SqliteDatabase implements SqliteExecutor {
     T Function(SyncSqliteDatabase db) action, {
     bool transactional = false,
   }) {
-    return _runSerializedWriter(() {
-      final local = _localDb;
-      if (local != null) {
-        return Future<T>.value(
-          transactional ? local.transaction(action) : action(local),
-        );
-      }
-      return _writer!.runSync<T>(action, transactional: transactional);
-    });
+    return _runLocalOrSerialized(
+      (local) => transactional ? local.transaction(action) : action(local),
+      (writer) => writer.runSync<T>(action, transactional: transactional),
+    );
   }
 
   @override
@@ -1052,7 +1063,10 @@ class SqliteDatabase implements SqliteExecutor {
   Future<List<Map<String, Object?>>> rawQuery(
     String sql, [
     List<Object?>? arguments,
-  ]) => _runSerializedWriter(() => _execRawQueryUnlocked(sql, arguments));
+  ]) => _runLocalOrSerialized(
+    (local) => local.rawQuery(sql, arguments),
+    (writer) => writer.rawQuery(sql, arguments),
+  );
 
   @override
   Future<int> insert(
@@ -1070,7 +1084,10 @@ class SqliteDatabase implements SqliteExecutor {
 
   @override
   Future<int> rawInsert(String sql, [List<Object?>? arguments]) =>
-      _runSerializedWriter(() => _execRawInsertUnlocked(sql, arguments));
+      _runLocalOrSerialized(
+        (local) => local.rawInsert(sql, arguments),
+        (writer) => writer.rawInsert(sql, arguments),
+      );
 
   @override
   Future<int> update(
@@ -1092,7 +1109,10 @@ class SqliteDatabase implements SqliteExecutor {
 
   @override
   Future<int> rawUpdate(String sql, [List<Object?>? arguments]) =>
-      _runSerializedWriter(() => _execRawUpdateUnlocked(sql, arguments));
+      _runLocalOrSerialized(
+        (local) => local.rawUpdate(sql, arguments),
+        (writer) => writer.rawUpdate(sql, arguments),
+      );
 
   @override
   Future<int> delete(String table, {String? where, List<Object?>? whereArgs}) =>
@@ -1100,16 +1120,28 @@ class SqliteDatabase implements SqliteExecutor {
 
   @override
   Future<int> rawDelete(String sql, [List<Object?>? arguments]) =>
-      _runSerializedWriter(() => _execRawDeleteUnlocked(sql, arguments));
+      _runLocalOrSerialized(
+        (local) => local.rawDelete(sql, arguments),
+        (writer) => writer.rawDelete(sql, arguments),
+      );
 
   @override
   Future<void> execute(String sql, [List<Object?>? arguments]) =>
-      _runSerializedWriter(() => _execVoidUnlocked(sql, arguments));
+      _runLocalOrSerialized(
+        (local) => local.execute(sql, arguments),
+        (writer) => writer.execute(sql, arguments),
+      );
 
   @override
   SqliteBatch batch() => SqliteBatch._(
-    (ops, {exclusive, noResult, continueOnError}) => _runSerializedWriter(
-      () => _execBatchUnlocked(
+    (ops, {exclusive, noResult, continueOnError}) => _runLocalOrSerialized(
+      (local) => local._executeBatch(
+        ops,
+        transactional: exclusive ?? true,
+        noResult: noResult ?? false,
+        continueOnError: continueOnError ?? false,
+      ),
+      (writer) => writer.executeBatch(
         ops,
         transactional: exclusive ?? true,
         noResult: noResult ?? false,
@@ -1129,10 +1161,9 @@ class SqliteDatabase implements SqliteExecutor {
 
   Future<void> _closeInternal() async {
     // Wait for any in-flight write/transaction to complete cleanly.
-    try {
-      await _writeTail;
-    } catch (_) {
-      // Previous write errors were already delivered to their callers.
+    if (_writerBusy) {
+      final drained = _writerDrained ??= Completer<void>();
+      await drained.future;
     }
 
     // Wait for any in-flight pooled reads and in-progress worker spawns.
@@ -1219,6 +1250,33 @@ class SqliteDatabase implements SqliteExecutor {
     }
   }
 
+  Future<T> _runLocalOrSerialized<T>(
+    T Function(SyncSqliteDatabase local) localAction,
+    Future<T> Function(_IsolateSqliteWorker writer) writerAction,
+  ) {
+    final local = _localDb;
+    if (local != null) {
+      if (_inLifecycleHook || !_writerBusy) {
+        if (!_inLifecycleHook && _isClosed) {
+          return Future<T>.error(const DatabaseException('Database is closed'));
+        }
+        try {
+          return Future<T>.value(localAction(local));
+        } catch (error, stackTrace) {
+          return Future<T>.error(error, stackTrace);
+        }
+      }
+      return _runSerializedWriter(() {
+        try {
+          return Future<T>.value(localAction(local));
+        } catch (error, stackTrace) {
+          return Future<T>.error(error, stackTrace);
+        }
+      });
+    }
+    return _runSerializedWriter(() => writerAction(_writer!));
+  }
+
   Future<T> _runSerializedWriter<T>(Future<T> Function() action) {
     if (_inLifecycleHook) {
       return action();
@@ -1226,26 +1284,54 @@ class SqliteDatabase implements SqliteExecutor {
     if (_isClosed) {
       return Future<T>.error(const DatabaseException('Database is closed'));
     }
-    final previous = _writeTail;
     final completer = Completer<T>();
-    final nextTail = Completer<void>();
-    _writeTail = nextTail.future;
 
-    previous.whenComplete(() async {
+    bool runNow() {
+      if (_isClosed) {
+        completer.completeError(const DatabaseException('Database is closed'));
+        return true;
+      }
+      Future<T> future;
       try {
-        if (_isClosed) {
-          completer.completeError(const DatabaseException('Database is closed'));
-          return;
-        }
-        completer.complete(await action());
+        future = action();
       } catch (error, stackTrace) {
         completer.completeError(error, stackTrace);
-      } finally {
-        nextTail.complete();
+        return true;
       }
-    });
+      future.then(
+        (value) {
+          completer.complete(value);
+          _pumpWriterQueue();
+        },
+        onError: (Object error, StackTrace stackTrace) {
+          completer.completeError(error, stackTrace);
+          _pumpWriterQueue();
+        },
+      );
+      return false;
+    }
 
+    if (!_writerBusy) {
+      _writerBusy = true;
+      if (runNow()) {
+        _pumpWriterQueue();
+      }
+    } else {
+      _writerQueue.addLast(runNow);
+    }
     return completer.future;
+  }
+
+  void _pumpWriterQueue() {
+    while (_writerQueue.isNotEmpty) {
+      final next = _writerQueue.removeFirst();
+      if (!next()) {
+        return;
+      }
+    }
+    _writerBusy = false;
+    _writerDrained?.complete();
+    _writerDrained = null;
   }
 
   void _ensureOpen() {

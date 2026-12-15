@@ -17,24 +17,22 @@ String _buildTrackRowsSql({
         t.is_single,
         t.is_video,
         t.duration_ms,
-        scan.scanned_at_ms,
-        scan.file_size_bytes,
-        scan.modified_at_ms,
-        ${includeDeferredDetails ? 'scan.scan_generation,' : ''}
+        t.scanned_at_ms,
+        t.file_size_bytes,
+        t.modified_at_ms,
+        ${includeDeferredDetails ? 't.scan_generation,' : ''}
         playback.last_played_position_ms,
         playback.last_played_at_ms,
         playback.is_favorite,
-        assets.cover_cache_path,
-        assets.lyrics_path,
-        assets.manual_cover_path,
-        assets.remote_cover_url,
+        t.cover_cache_path,
+        t.lyrics_path,
+        t.manual_cover_path,
+        t.remote_cover_url,
         remote.remote_metadata_kind
         ${includeDeferredDetails ? ', remote.remote_metadata_json' : ''}
       FROM tracks t
-      LEFT JOIN track_scan_info scan ON scan.path = t.path
-      LEFT JOIN track_playback_state playback ON playback.path = t.path
-      LEFT JOIN track_assets assets ON assets.path = t.path
-      LEFT JOIN track_remote_metadata remote ON remote.path = t.path
+      LEFT JOIN track_playback_state playback ON playback.track_id = t.id
+      LEFT JOIN track_remote_metadata remote ON remote.track_id = t.id
       $where
     ''';
 }
@@ -74,9 +72,11 @@ Map<String, List<String>> _loadTrackTagsSync(
   final args = paths?.toList(growable: false);
   final where = args == null || args.isEmpty
       ? ''
-      : 'WHERE path IN (${_sqlPlaceholders(args.length)})';
+      : 'WHERE t.path IN (${_sqlPlaceholders(args.length)})';
   final rows = db.rawQuery(
-    'SELECT path, tag FROM track_tags $where ORDER BY path ASC, sort_order ASC',
+    'SELECT t.path, g.tag FROM track_tags g '
+    'JOIN tracks t ON t.id = g.track_id '
+    '$where ORDER BY g.track_id ASC, g.sort_order ASC',
     args,
   );
   return _trackTagsByPath(rows);
@@ -100,64 +100,120 @@ void _writeTrackToBatch(
   int? scanGeneration,
   bool writeDeferredDetails = true,
 }) {
-  batch.insert(
-    'tracks',
-    _trackCoreRow(track),
-    conflictAlgorithm: ConflictAlgorithm.replace,
-  );
-  batch.insert(
-    'track_scan_info',
-    _trackScanRow(track, scanGeneration: scanGeneration),
-    conflictAlgorithm: ConflictAlgorithm.replace,
+  // Use ON CONFLICT(path) DO UPDATE instead of INSERT OR REPLACE so existing
+  // tracks keep their surrogate `id` without triggering ON DELETE CASCADE.
+  batch.rawInsert(
+    '''
+    INSERT INTO tracks (
+      path, display_name, group_key, group_title, group_subtitle,
+      is_single, is_video, duration_ms,
+      scanned_at_ms, file_size_bytes, modified_at_ms, scan_generation,
+      cover_cache_path, lyrics_path, manual_cover_path, remote_cover_url
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    ON CONFLICT(path) DO UPDATE SET
+      display_name = excluded.display_name,
+      group_key = excluded.group_key,
+      group_title = excluded.group_title,
+      group_subtitle = excluded.group_subtitle,
+      is_single = excluded.is_single,
+      is_video = excluded.is_video,
+      duration_ms = excluded.duration_ms,
+      scanned_at_ms = excluded.scanned_at_ms,
+      file_size_bytes = excluded.file_size_bytes,
+      modified_at_ms = excluded.modified_at_ms,
+      scan_generation = excluded.scan_generation,
+      cover_cache_path = excluded.cover_cache_path,
+      lyrics_path = excluded.lyrics_path,
+      manual_cover_path = excluded.manual_cover_path,
+      remote_cover_url = excluded.remote_cover_url
+  ''',
+    [
+      track.path,
+      track.displayName,
+      track.groupKey,
+      track.groupTitle,
+      track.groupSubtitle,
+      track.isSingle ? 1 : 0,
+      track.isVideo ? 1 : 0,
+      track.duration.inMilliseconds,
+      track.scannedAt?.millisecondsSinceEpoch,
+      track.fileSizeBytes,
+      track.modifiedAt?.millisecondsSinceEpoch,
+      scanGeneration ?? 0,
+      track.coverCachePath,
+      track.lyricsPath,
+      track.manualCoverPath,
+      track.remoteCoverUrl,
+    ],
   );
   final playedAt = track.lastPlayedAt?.millisecondsSinceEpoch;
   final favorite = track.isFavorite ? 1 : 0;
+  final nowMs = DateTime.now().millisecondsSinceEpoch;
   batch.rawInsert(
     '''
-    INSERT OR REPLACE INTO track_playback_state (
-      path, last_played_position_ms, last_played_at_ms, is_favorite,
+    INSERT INTO track_playback_state (
+      track_id, last_played_position_ms, last_played_at_ms, is_favorite,
       progress_updated_at_ms, favorite_updated_at_ms
-    ) VALUES (?, ?, ?, ?, (
-      SELECT progress_updated_at_ms FROM track_playback_state
-      WHERE path = ? AND last_played_at_ms IS ? AND last_played_position_ms = ?
-    ), COALESCE((
-      SELECT CASE WHEN is_favorite = ? THEN favorite_updated_at_ms
-        ELSE MAX(?, favorite_updated_at_ms + 1) END
-      FROM track_playback_state WHERE path = ?
-    ), ?))
+    ) VALUES (
+      (SELECT id FROM tracks WHERE path = ?),
+      ?, ?, ?, NULL, ?
+    )
+    ON CONFLICT(track_id) DO UPDATE SET
+      progress_updated_at_ms = CASE
+        WHEN track_playback_state.last_played_at_ms IS excluded.last_played_at_ms
+         AND track_playback_state.last_played_position_ms = excluded.last_played_position_ms
+        THEN track_playback_state.progress_updated_at_ms
+        ELSE NULL END,
+      favorite_updated_at_ms = CASE
+        WHEN track_playback_state.is_favorite = excluded.is_favorite
+        THEN track_playback_state.favorite_updated_at_ms
+        ELSE MAX(?, track_playback_state.favorite_updated_at_ms + 1) END,
+      last_played_position_ms = excluded.last_played_position_ms,
+      last_played_at_ms = excluded.last_played_at_ms,
+      is_favorite = excluded.is_favorite
   ''',
     [
       track.path,
       track.lastPlayedPosition.inMilliseconds,
       playedAt,
       favorite,
-      track.path,
-      playedAt,
-      track.lastPlayedPosition.inMilliseconds,
-      favorite,
-      DateTime.now().millisecondsSinceEpoch,
-      track.path,
       track.isFavorite ? max(1, playedAt ?? 0) : 0,
+      nowMs,
     ],
   );
-  batch.insert(
-    'track_assets',
-    _trackAssetsRow(track),
-    conflictAlgorithm: ConflictAlgorithm.replace,
-  );
   if (!writeDeferredDetails) return;
-  batch.insert(
-    'track_remote_metadata',
-    _trackRemoteMetadataRow(track),
-    conflictAlgorithm: ConflictAlgorithm.replace,
+  final remoteJson = _encodeJsonMap(track.remoteMetadata);
+  if (track.remoteMetadataKind != null || remoteJson != null) {
+    batch.rawInsert(
+      '''
+      INSERT INTO track_remote_metadata (
+        track_id, remote_metadata_kind, remote_metadata_json
+      ) VALUES (
+        (SELECT id FROM tracks WHERE path = ?), ?, ?
+      )
+      ON CONFLICT(track_id) DO UPDATE SET
+        remote_metadata_kind = excluded.remote_metadata_kind,
+        remote_metadata_json = excluded.remote_metadata_json
+    ''',
+      [track.path, track.remoteMetadataKind, remoteJson],
+    );
+  } else {
+    batch.rawDelete(
+      'DELETE FROM track_remote_metadata '
+      'WHERE track_id = (SELECT id FROM tracks WHERE path = ?)',
+      [track.path],
+    );
+  }
+  batch.rawDelete(
+    'DELETE FROM track_tags WHERE track_id = (SELECT id FROM tracks WHERE path = ?)',
+    [track.path],
   );
-  batch.delete('track_tags', where: 'path = ?', whereArgs: [track.path]);
   for (var i = 0; i < track.tags.length; i++) {
-    batch.insert('track_tags', {
-      'path': track.path,
-      'tag': track.tags[i],
-      'sort_order': i,
-    }, conflictAlgorithm: ConflictAlgorithm.replace);
+    batch.rawInsert(
+      'INSERT OR REPLACE INTO track_tags (track_id, tag, sort_order) '
+      'VALUES ((SELECT id FROM tracks WHERE path = ?), ?, ?)',
+      [track.path, track.tags[i], i],
+    );
   }
 }
 
@@ -172,26 +228,11 @@ Map<String, dynamic> _trackCoreRow(MusicTrack t) => {
   'duration_ms': t.duration.inMilliseconds,
 };
 
-Map<String, dynamic> _trackScanRow(MusicTrack t, {int? scanGeneration}) => {
-  'path': t.path,
+Map<String, dynamic> _trackScanColumns(MusicTrack t, {int? scanGeneration}) => {
   'scanned_at_ms': t.scannedAt?.millisecondsSinceEpoch,
   'file_size_bytes': t.fileSizeBytes,
   'modified_at_ms': t.modifiedAt?.millisecondsSinceEpoch,
-  'scan_generation': scanGeneration ?? 0,
-};
-
-Map<String, dynamic> _trackAssetsRow(MusicTrack t) => {
-  'path': t.path,
-  'cover_cache_path': t.coverCachePath,
-  'lyrics_path': t.lyricsPath,
-  'manual_cover_path': t.manualCoverPath,
-  'remote_cover_url': t.remoteCoverUrl,
-};
-
-Map<String, dynamic> _trackRemoteMetadataRow(MusicTrack t) => {
-  'path': t.path,
-  'remote_metadata_kind': t.remoteMetadataKind,
-  'remote_metadata_json': _encodeJsonMap(t.remoteMetadata),
+  'scan_generation': ?scanGeneration,
 };
 
 MusicTrack _trackSummaryFromRow(Map<String, dynamic> row) => MusicTrack(

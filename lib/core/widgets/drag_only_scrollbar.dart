@@ -9,6 +9,7 @@ import 'package:flutter/services.dart';
 import '../../app/theme/app_styles.dart';
 import 'mobile_overlay_inset.dart';
 import 'page_header_inset.dart';
+import 'scroll_activity_gate.dart';
 import 'windows_smooth_scroll_controller.dart';
 
 class DragOnlyScrollbar extends RawScrollbar {
@@ -30,6 +31,8 @@ class _DragOnlyScrollbarState extends RawScrollbarState<DragOnlyScrollbar> {
   static const double _hoverStripWidth = 14.0;
   final _states = <WidgetState>{};
   AnimationController? _expandController;
+  ScrollPosition? _dragPosition;
+  bool _isDraggingThumb = false;
   Color? _cachedRestingColor;
   Color? _cachedActiveColor;
   double _cachedRestingThickness = 8.0;
@@ -81,9 +84,49 @@ class _DragOnlyScrollbarState extends RawScrollbarState<DragOnlyScrollbar> {
 
   @override
   void dispose() {
+    _detachDragPositionListener();
     _expandController?.dispose();
     _expandController = null;
     super.dispose();
+  }
+
+  ScrollPosition? _singleScrollPosition() {
+    final controller = widget.controller ?? PrimaryScrollController.maybeOf(context);
+    if (controller != null && controller.positions.length == 1) {
+      return controller.position;
+    }
+    return null;
+  }
+
+  void _detachDragPositionListener() {
+    _dragPosition?.isScrollingNotifier.removeListener(
+      _handleDragPositionActivityChanged,
+    );
+    _dragPosition = null;
+  }
+
+  void _handleDragPositionActivityChanged() {
+    if (_dragPosition?.isScrollingNotifier.value == false) {
+      _setThumbDragging(false);
+      if (_states.remove(WidgetState.dragged) && mounted) {
+        _syncExpandAnimation();
+      }
+    }
+  }
+
+  void _setThumbDragging(bool dragging, {ScrollPosition? position}) {
+    _detachDragPositionListener();
+    if (dragging && position != null && position.isScrollingNotifier.value) {
+      _dragPosition = position;
+      position.isScrollingNotifier.addListener(
+        _handleDragPositionActivityChanged,
+      );
+    }
+    if (_isDraggingThumb == dragging) return;
+    _isDraggingThumb = dragging;
+    if (mounted) {
+      ScrollbarDragNotification(isDragging: dragging).dispatch(context);
+    }
   }
 
   // The default handler pages toward the pointer. Desktop navigation here is
@@ -94,14 +137,12 @@ class _DragOnlyScrollbarState extends RawScrollbarState<DragOnlyScrollbar> {
 
   @override
   void handleThumbPressStart(Offset localPosition) {
-    final controller = widget.controller ?? PrimaryScrollController.maybeOf(context);
-    if (controller != null && controller.positions.length == 1) {
-      final position = controller.position;
-      if (position.isScrollingNotifier.value) {
-        position.jumpTo(position.pixels);
-      }
+    final position = _singleScrollPosition();
+    if (position != null && position.isScrollingNotifier.value) {
+      position.jumpTo(position.pixels);
     }
     super.handleThumbPressStart(localPosition);
+    _setThumbDragging(true, position: _singleScrollPosition());
     if (_states.add(WidgetState.dragged) && mounted) {
       _syncExpandAnimation();
     }
@@ -110,6 +151,7 @@ class _DragOnlyScrollbarState extends RawScrollbarState<DragOnlyScrollbar> {
   @override
   void handleThumbPressEnd(Offset localPosition, Velocity velocity) {
     super.handleThumbPressEnd(localPosition, velocity);
+    _setThumbDragging(false);
     if (_states.remove(WidgetState.dragged) && mounted) {
       _syncExpandAnimation();
     }

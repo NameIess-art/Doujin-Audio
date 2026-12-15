@@ -48,7 +48,7 @@ const int _sqliteInClauseBatchSize = 900;
 class AppDatabase {
   AppDatabase._({Future<Database> Function()? opener}) : _opener = opener;
 
-  static const int schemaVersion = 29;
+  static const int schemaVersion = 30;
   static const String fileName = 'audio_player.db';
 
   @visibleForTesting
@@ -130,6 +130,7 @@ class AppDatabase {
       Platform.isWindows ? 'PRAGMA mmap_size = 268435456' : 'PRAGMA mmap_size = 67108864',
     );
     await db.execute('PRAGMA temp_store = MEMORY');
+    await db.execute('PRAGMA foreign_keys = ON');
   }
 
   Future<Database> _openDatabase() async {
@@ -227,12 +228,34 @@ class AppDatabase {
   }
 
   @visibleForTesting
-  static Future<void> createSchemaForTest(Database db) => _onCreate(db, 1);
+  static Future<void> createSchemaForTest(Database db) async {
+    await db.execute('PRAGMA foreign_keys = OFF');
+    try {
+      await _onCreate(db, schemaVersion);
+      await db.setVersion(schemaVersion);
+    } finally {
+      await db.execute('PRAGMA foreign_keys = ON');
+    }
+  }
 
   @visibleForTesting
   static Future<void> upgradeSchemaForTest(
     Database db,
     int oldVersion,
     int newVersion,
-  ) => _onUpgrade(db, oldVersion, newVersion);
+  ) async {
+    final fkRows = await db.rawQuery('PRAGMA foreign_keys');
+    final restoreForeignKeys =
+        (fkRows.firstOrNull?.values.first as num?)?.toInt() == 1;
+    if (restoreForeignKeys) {
+      await db.execute('PRAGMA foreign_keys = OFF');
+    }
+    try {
+      await _onUpgrade(db, oldVersion, newVersion);
+    } finally {
+      if (restoreForeignKeys) {
+        await db.execute('PRAGMA foreign_keys = ON');
+      }
+    }
+  }
 }

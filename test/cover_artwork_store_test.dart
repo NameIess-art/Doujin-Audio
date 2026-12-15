@@ -6,6 +6,7 @@ import 'package:crypto/crypto.dart';
 import 'package:doujin_audio/features/library/application/cover_artwork_store.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as path;
+import 'package:sqlite3/sqlite3.dart' as sqlite;
 
 void main() {
   late Directory supportDirectory;
@@ -71,13 +72,19 @@ void main() {
               : artifacts['pinned']!,
         );
         await first.invalidate(artifacts.keys.where((name) => name != 'bound'));
-        final index = File(
-          path.join(first.rootPath!, coverArtworkStoreIndexFileName),
+        final dbPath = path.join(
+          first.rootPath!,
+          coverArtworkStoreDatabaseFileName,
         );
-        final payload =
-            jsonDecode(await index.readAsString()) as Map<String, dynamic>;
-        payload['legacyAliases'] = {'old-key': artifacts['alias']!};
-        await index.writeAsString(jsonEncode(payload));
+        final db = sqlite.sqlite3.open(dbPath);
+        try {
+          db.execute(
+            'INSERT OR REPLACE INTO cover_legacy_aliases (alias_key, stored_path) VALUES (?, ?)',
+            ['old-key', artifacts['alias']!],
+          );
+        } finally {
+          db.close();
+        }
         now = DateTime.now();
         await File(artifacts['recent']!).setLastModified(now);
         final restarted = store();
@@ -93,7 +100,10 @@ void main() {
         }
         expect(await old.exists(), isTrue);
         // Losing an index must never adopt existing files as reclaimable.
-        await index.delete();
+        for (final suffix in const ['', '-wal', '-shm', '-journal']) {
+          final file = File('$dbPath$suffix');
+          if (await file.exists()) await file.delete();
+        }
         expect(await store().collectOrphanedArtifacts(), 0);
         expect(await File(artifacts['live']!).exists(), isTrue);
       },
@@ -134,25 +144,27 @@ void main() {
       final store = createStore();
       final value = (await store.putBytes(logicalKey: 'selected', bytes: [1]))!;
       await store.invalidate(['selected']);
-      final blocker = Directory(
-        path.join(store.rootPath!, '$coverArtworkStoreIndexFileName.part'),
-      );
-      await blocker.create();
+      store.failNextIndexWriteForTest = true;
       await expectLater(
         store.preserveReference(value),
         throwsA(isA<FileSystemException>()),
       );
-      await blocker.delete();
       await store.preserveReference(value);
-      final index = File(
-        path.join(store.rootPath!, coverArtworkStoreIndexFileName),
+      final db = sqlite.sqlite3.open(
+        path.join(store.rootPath!, coverArtworkStoreDatabaseFileName),
       );
-      final payload =
-          jsonDecode(await index.readAsString()) as Map<String, dynamic>;
-      expect(
-        payload['managedArtifacts'][path.relative(value, from: store.rootPath)],
-        0,
-      );
+      try {
+        final rel = path.relative(value, from: store.rootPath);
+        final normalizedRel = Platform.isWindows ? rel.toLowerCase() : rel;
+        final row = db.select(
+          'SELECT created_at_ms, pinned FROM cover_artifacts WHERE relative_path = ?',
+          [normalizedRel],
+        ).single;
+        expect(row['created_at_ms'], 0);
+        expect(row['pinned'], 1);
+      } finally {
+        db.close();
+      }
       await File(value).delete();
       await expectLater(
         store.preserveReference(value),
@@ -397,7 +409,13 @@ void main() {
         restarted.resolvedPath('folder:c:/作品/cover folder'),
         'content://covers/windows',
       );
-      expect((jsonDecode(await index.readAsString()) as Map)['version'], 2);
+      expect(await index.exists(), isFalse);
+      expect(
+        await File(
+          path.join(root.path, coverArtworkStoreDatabaseFileName),
+        ).exists(),
+        isTrue,
+      );
     },
   );
 
@@ -409,15 +427,12 @@ void main() {
         logicalKey: 'folder:/work',
         bytes: [1, 2, 3],
       );
-      final index = File(
-        path.join(store.rootPath!, coverArtworkStoreIndexFileName),
-      );
+      final writesBefore = store.indexWriteCountForTest;
       final marker = DateTime(2000);
-      await index.setLastModified(marker);
       await File(saved!).setLastModified(marker);
       await store.bind('folder:/work', saved);
       await store.putBytes(logicalKey: 'folder:/work', bytes: [1, 2, 3]);
-      expect(await index.lastModified(), marker);
+      expect(store.indexWriteCountForTest, writesBefore);
       expect(await File(saved).lastModified(), marker);
     },
   );
@@ -474,10 +489,14 @@ void main() {
         path.join(store.rootPath!, coverArtworkStoreIndexFileName),
       );
       final legacyPath = path.join(temporaryDirectory.path, 'old-cover.image');
-      final original = jsonDecode(await index.readAsString()) as Map;
-      original['legacyAliases'] = {
-        sha256.convert(utf8.encode(path.normalize(legacyPath))).toString(): path
-            .relative(saved!, from: store.rootPath!),
+      final original = <String, Object>{
+        'version': 2,
+        'bindings': {key: path.relative(saved!, from: store.rootPath!)},
+        'legacyAliases': {
+          sha256.convert(utf8.encode(path.normalize(legacyPath))).toString():
+              path.relative(saved, from: store.rootPath!),
+        },
+        'managedArtifacts': const <String, int>{},
       };
       for (final validation in <Object>[
         {
@@ -500,11 +519,15 @@ void main() {
         expect(await restored.validatedPath(key), saved);
         expect(restored.resolveStoredPath(legacyPath), saved);
         await restored.bind('folder:additional', 'content://covers/additional');
-        final rewritten = jsonDecode(await index.readAsString()) as Map;
-        expect(rewritten['version'], 2);
-        expect(rewritten.containsKey('remoteValidation'), isFalse);
-        expect(rewritten['bindings'][key], original['bindings'][key]);
-        expect(rewritten['legacyAliases'], original['legacyAliases']);
+        expect(await index.exists(), isFalse);
+        final reopened = createStore();
+        await reopened.initialize();
+        expect(await reopened.validatedPath(key), saved);
+        expect(reopened.resolveStoredPath(legacyPath), saved);
+        expect(
+          reopened.resolvedPath('folder:additional'),
+          'content://covers/additional',
+        );
       }
     },
   );
@@ -734,8 +757,15 @@ void main() {
     );
     await store.initialize();
 
-    final healed = jsonDecode(await index.readAsString()) as Map<String, dynamic>;
-    expect(healed['version'], 2);
+    expect(await index.exists(), isFalse);
+    final db = sqlite.sqlite3.open(
+      path.join(store.rootPath!, coverArtworkStoreDatabaseFileName),
+    );
+    try {
+      expect(db.select('SELECT COUNT(*) AS c FROM cover_bindings').single['c'], 0);
+    } finally {
+      db.close();
+    }
   });
 
   test('video logical keys with fewer than two colons do not throw', () async {
@@ -748,6 +778,113 @@ void main() {
       'content://covers/video',
     );
   });
+
+  test(
+    'enforces LRU disk budget while protecting pinned, recently accessed, and retained artwork',
+    () async {
+      var now = DateTime(2026, 12, 15, 10);
+      final store = CoverArtworkStore(
+        persistentDirectory: () async => supportDirectory,
+        temporaryDirectory: () async => temporaryDirectory,
+        now: () => now,
+        maxDiskBytes: 3600,
+      );
+      await store.initialize();
+
+      // 3 non-pinned (first, second, third) + 1 pinned = 3000 managed bytes.
+      final first = (await store.putBytes(
+        logicalKey: 'remote-cover:https://a.test/1',
+        bytes: List<int>.filled(1000, 1),
+        namespace: CoverArtworkNamespace.remote,
+      ))!;
+      now = now.add(const Duration(minutes: 1));
+      final second = (await store.putBytes(
+        logicalKey: 'remote-cover:https://a.test/2',
+        bytes: List<int>.filled(1000, 2),
+        namespace: CoverArtworkNamespace.remote,
+      ))!;
+      now = now.add(const Duration(minutes: 1));
+      final pinned = (await store.putBytes(
+        logicalKey: 'remote-cover:https://a.test/3',
+        bytes: List<int>.filled(1000, 3),
+        namespace: CoverArtworkNamespace.remote,
+      ))!;
+      await store.preserveReference(pinned);
+
+      // Touch `first` so `second` becomes the least recently used artifact.
+      now = now.add(const Duration(minutes: 5));
+      expect(store.resolvedPath('remote-cover:https://a.test/1'), first);
+
+      now = now.add(const Duration(minutes: 1));
+      final fourth = (await store.putBytes(
+        logicalKey: 'remote-cover:https://a.test/4',
+        bytes: List<int>.filled(1000, 4),
+        namespace: CoverArtworkNamespace.remote,
+      ))!;
+      now = now.add(const Duration(minutes: 1));
+      final fifth = (await store.putBytes(
+        logicalKey: 'remote-cover:https://a.test/5',
+        bytes: List<int>.filled(1000, 5),
+        namespace: CoverArtworkNamespace.remote,
+      ))!;
+
+      // Wait for automatic or explicit budget enforcement (target 85% = 2975 B).
+      await store.enforceDiskBudget(retainedPaths: [fifth]);
+      expect(await File(second).exists(), isFalse);
+      expect(store.resolvedPath('remote-cover:https://a.test/2'), isNull);
+      expect(await File(first).exists(), isTrue);
+      expect(await File(pinned).exists(), isTrue);
+      expect(await File(fourth).exists(), isTrue);
+      expect(await File(fifth).exists(), isTrue);
+      expect(store.estimatedManagedBytes, lessThanOrEqualTo(3500));
+    },
+  );
+
+  test(
+    'migrateLegacyCaches deletes legacy remote_covers directory after migrating',
+    () async {
+      final legacyRemote = Directory(
+        path.join(supportDirectory.path, 'remote_covers'),
+      );
+      await legacyRemote.create(recursive: true);
+      final legacyFile = File(path.join(legacyRemote.path, 'abc123.image'));
+      await legacyFile.writeAsBytes([10, 20, 30]);
+
+      final store = createStore();
+      final count = await store.migrateLegacyCaches();
+      expect(count, 1);
+      expect(await legacyRemote.exists(), isFalse);
+      final resolved = store.resolveStoredPath(legacyFile.path);
+      expect(resolved, isNotNull);
+      expect(await File(resolved!).readAsBytes(), [10, 20, 30]);
+    },
+  );
+
+  test(
+    'putFile with moveSource renames ephemeral bridge cover and reuses prefixed SHA-256 stem',
+    () async {
+      final store = createStore();
+      await store.initialize();
+      final stem = 'a' * 64;
+      final bridgeDir = Directory(
+        path.join(temporaryDirectory.path, 'embedded_covers'),
+      );
+      await bridgeDir.create(recursive: true);
+      final bridgeFile = File(path.join(bridgeDir.path, 'cover_$stem.jpg'));
+      await bridgeFile.writeAsBytes([1, 2, 3, 4, 5]);
+
+      final stored = await store.putFile(
+        logicalKey: 'embedded:/audio/track.mp3',
+        sourcePath: bridgeFile.path,
+        namespace: CoverArtworkNamespace.embedded,
+        moveSource: true,
+      );
+      expect(stored, isNotNull);
+      expect(path.basename(stored!), '$stem.image');
+      expect(await File(stored).readAsBytes(), [1, 2, 3, 4, 5]);
+      expect(await bridgeFile.exists(), isFalse);
+    },
+  );
 }
 
 class _DelayedStatFile implements File {

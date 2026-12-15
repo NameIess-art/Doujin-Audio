@@ -176,12 +176,26 @@ open class MainActivity : FlutterFragmentActivity() {
     }
 
     private fun readStartupTheme(): Triple<String, String, Boolean> {
-        val preferences = getSharedPreferences("FlutterSharedPreferences", MODE_PRIVATE)
-        return Triple(
-            preferences.getString("flutter.appThemeColor", "rose") ?: "rose",
-            preferences.getString("flutter.themeMode", "system") ?: "system",
-            preferences.getBoolean("flutter.pureBlackTheme", false),
-        )
+        // Read from a dedicated <200 B SharedPreferences file so cold-start
+        // MainActivity.onCreate() never blocks on parsing FlutterSharedPreferences.xml.
+        val startupPrefs = getSharedPreferences(STARTUP_THEME_PREFS, MODE_PRIVATE)
+        if (startupPrefs.contains(KEY_STARTUP_PRESET)) {
+            return Triple(
+                startupPrefs.getString(KEY_STARTUP_PRESET, "rose") ?: "rose",
+                startupPrefs.getString(KEY_STARTUP_THEME_MODE, "system") ?: "system",
+                startupPrefs.getBoolean(KEY_STARTUP_PURE_BLACK, false),
+            )
+        }
+        val legacy = getSharedPreferences("FlutterSharedPreferences", MODE_PRIVATE)
+        val preset = legacy.getString("flutter.appThemeColor", "rose") ?: "rose"
+        val mode = legacy.getString("flutter.themeMode", "system") ?: "system"
+        val pureBlack = legacy.getBoolean("flutter.pureBlackTheme", false)
+        startupPrefs.edit()
+            .putString(KEY_STARTUP_PRESET, preset)
+            .putString(KEY_STARTUP_THEME_MODE, mode)
+            .putBoolean(KEY_STARTUP_PURE_BLACK, pureBlack)
+            .apply()
+        return Triple(preset, mode, pureBlack)
     }
 
     private fun applyStartupWindowTheme() {
@@ -251,6 +265,12 @@ open class MainActivity : FlutterFragmentActivity() {
     }
 
     private fun syncAppTheme(preset: String, themeMode: String, pureBlack: Boolean) {
+        getSharedPreferences(STARTUP_THEME_PREFS, MODE_PRIVATE)
+            .edit()
+            .putString(KEY_STARTUP_PRESET, preset)
+            .putString(KEY_STARTUP_THEME_MODE, themeMode)
+            .putBoolean(KEY_STARTUP_PURE_BLACK, pureBlack)
+            .apply()
         // Runtime theme updates keep edge-to-edge transparent system bars so
         // Flutter controls top/bottom bar layering without opaque color bands.
         applyWindowTheme(preset, themeMode, pureBlack, transparentSystemBars = true)
@@ -550,6 +570,12 @@ open class MainActivity : FlutterFragmentActivity() {
             },
             100L
         )
+    }
+    private companion object {
+        const val STARTUP_THEME_PREFS = "startup_theme"
+        const val KEY_STARTUP_PRESET = "preset"
+        const val KEY_STARTUP_THEME_MODE = "themeMode"
+        const val KEY_STARTUP_PURE_BLACK = "pureBlack"
     }
 }
 

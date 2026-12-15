@@ -6,6 +6,15 @@ import 'package:flutter/widgets.dart';
 
 import '../ui/ui_interaction_coordinator.dart';
 
+/// Dispatched by scrollbars while the user drags the thumb so scroll gates can
+/// keep visible cover decoding active instead of treating thumb jumps as flings.
+class ScrollbarDragNotification extends Notification
+    with ViewportNotificationMixin {
+  ScrollbarDragNotification({required this.isDragging});
+
+  final bool isDragging;
+}
+
 class ScrollActivityGate extends StatefulWidget {
   const ScrollActivityGate({
     super.key,
@@ -57,6 +66,7 @@ class _ScrollActivityGateState extends State<ScrollActivityGate> {
   Duration? _sampleTime;
   double? _samplePixels;
   bool _fastScrolling = false;
+  bool _scrollbarDragging = false;
   bool _tickerModeEnabled = true;
   bool _scrolling = false;
   bool _scrollingUpdateScheduled = false;
@@ -70,6 +80,7 @@ class _ScrollActivityGateState extends State<ScrollActivityGate> {
       _idleTimer?.cancel();
       _idleTimer = null;
       _scrolling = false;
+      _scrollbarDragging = false;
       _resetSpeed(deferNotification: true);
       _publishScrolling(defer: true);
       UiInteractionCoordinator.instance.cancelInteraction(_interactionSource);
@@ -100,6 +111,9 @@ class _ScrollActivityGateState extends State<ScrollActivityGate> {
       _setScrolling(true);
       _sampleSpeed(notification);
     } else if (notification is ScrollEndNotification) {
+      // A cancelled thumb drag ends the scroll position without calling
+      // handleThumbPressEnd, so clear scrollbar-drag mode on scroll end too.
+      _scrollbarDragging = false;
       // A held drag can pause between updates without ending the interaction.
       // Arm one quiet-window timer at the end, rather than on every frame.
       _scheduleIdle();
@@ -107,8 +121,25 @@ class _ScrollActivityGateState extends State<ScrollActivityGate> {
     return false;
   }
 
+  bool _handleScrollbarDragNotification(
+    ScrollbarDragNotification notification,
+  ) {
+    if (!_tickerModeEnabled ||
+        notification.depth > widget.maxNotificationDepth) {
+      return false;
+    }
+    _scrollbarDragging = notification.isDragging;
+    if (notification.isDragging) {
+      _resetSpeed();
+    } else {
+      _sampleTime = null;
+      _samplePixels = null;
+    }
+    return true;
+  }
+
   void _sampleSpeed(ScrollNotification notification) {
-    if (notification.metrics.axis != Axis.vertical) return;
+    if (_scrollbarDragging || notification.metrics.axis != Axis.vertical) return;
     final time = SchedulerBinding.instance.currentSystemFrameTimeStamp;
     final pixels = notification.metrics.pixels;
     final previousTime = _sampleTime;
@@ -209,19 +240,22 @@ class _ScrollActivityGateState extends State<ScrollActivityGate> {
     return _ScrollActivityScope(
       notifier: _isScrolling,
       fastScrolling: _isFastScrolling,
-      child: NotificationListener<ScrollNotification>(
-        onNotification: _handleScrollNotification,
-        child: widget.onMetricsChanged == null
-            ? widget.child
-            : NotificationListener<ScrollMetricsNotification>(
-                onNotification: (notification) {
-                  if (notification.depth <= widget.maxNotificationDepth) {
-                    widget.onMetricsChanged?.call();
-                  }
-                  return false;
-                },
-                child: widget.child,
-              ),
+      child: NotificationListener<ScrollbarDragNotification>(
+        onNotification: _handleScrollbarDragNotification,
+        child: NotificationListener<ScrollNotification>(
+          onNotification: _handleScrollNotification,
+          child: widget.onMetricsChanged == null
+              ? widget.child
+              : NotificationListener<ScrollMetricsNotification>(
+                  onNotification: (notification) {
+                    if (notification.depth <= widget.maxNotificationDepth) {
+                      widget.onMetricsChanged?.call();
+                    }
+                    return false;
+                  },
+                  child: widget.child,
+                ),
+        ),
       ),
     );
   }

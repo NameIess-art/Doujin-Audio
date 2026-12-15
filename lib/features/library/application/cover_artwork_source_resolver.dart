@@ -485,6 +485,50 @@ final class CoverArtworkSourceResolver {
       'doujin_audio_covers',
     });
     try {
+      // On Windows, `resolveTrackCover` spawns `ffmpeg.exe`. Try the in-process
+      // pure-Dart header extractor first and only fall back to ffmpeg when
+      // needed (e.g. exotic containers/codecs).
+      final preferPureDartFirst =
+          AppPlatform.isWindows && !PathMatcher.isContentUri(sourcePath);
+
+      Future<String?> tryPureDartEmbedded() async {
+        String? embeddedCover;
+        try {
+          embeddedCover = track != null
+              ? await EmbeddedCoverArtworkService.resolveForTrack(track)
+              : await EmbeddedCoverArtworkService.resolveForPath(sourcePath);
+          if (embeddedCover == null && PathMatcher.isContentUri(sourcePath)) {
+            final localPath = await _fileCacheGateway
+                .resolveDocumentFileSystemPath(sourcePath);
+            if (localPath != null && localPath.isNotEmpty) {
+              embeddedCover = await EmbeddedCoverArtworkService.resolveForPath(
+                localPath,
+              );
+            }
+          }
+        } catch (e, stackTrace) {
+          onFailure?.call();
+          AppLogService.warning(
+            embeddedErrorLabel,
+            error: e,
+            stackTrace: stackTrace,
+          );
+        }
+        if (embeddedCover != null) {
+          return await persistBridgeCover(
+            logicalKey: embeddedKey,
+            sourcePath: embeddedCover,
+            namespace: CoverArtworkNamespace.embedded,
+          );
+        }
+        return null;
+      }
+
+      if (preferPureDartFirst) {
+        final embedded = await tryPureDartEmbedded();
+        if (embedded != null) return embedded;
+      }
+
       try {
         final scope = rootFolder ?? track?.groupKey ?? '';
         final sharedSafFolder =
@@ -525,34 +569,9 @@ final class CoverArtworkSourceResolver {
         );
       }
 
-      String? embeddedCover;
-      try {
-        embeddedCover = track != null
-            ? await EmbeddedCoverArtworkService.resolveForTrack(track)
-            : await EmbeddedCoverArtworkService.resolveForPath(sourcePath);
-        if (embeddedCover == null && PathMatcher.isContentUri(sourcePath)) {
-          final localPath = await _fileCacheGateway
-              .resolveDocumentFileSystemPath(sourcePath);
-          if (localPath != null && localPath.isNotEmpty) {
-            embeddedCover = await EmbeddedCoverArtworkService.resolveForPath(
-              localPath,
-            );
-          }
-        }
-      } catch (e, stackTrace) {
-        onFailure?.call();
-        AppLogService.warning(
-          embeddedErrorLabel,
-          error: e,
-          stackTrace: stackTrace,
-        );
-      }
-      if (embeddedCover != null) {
-        return await persistBridgeCover(
-          logicalKey: embeddedKey,
-          sourcePath: embeddedCover,
-          namespace: CoverArtworkNamespace.embedded,
-        );
+      if (!preferPureDartFirst) {
+        final embedded = await tryPureDartEmbedded();
+        if (embedded != null) return embedded;
       }
       return null;
     } finally {
@@ -599,6 +618,7 @@ final class CoverArtworkSourceResolver {
         logicalKey: logicalKey,
         sourcePath: sourcePath,
         namespace: namespace,
+        moveSource: _isEphemeralBridgeCoverPath(sourcePath),
       );
       if (persisted != null) return persisted;
     } catch (error, stackTrace) {
@@ -615,6 +635,13 @@ final class CoverArtworkSourceResolver {
   Future<void> bindPersistentCover(String logicalKey, String path) async {
     if (_isClearingPersistentCache || !_artworkStore.isInitialized) return;
     await _artworkStore.bind(logicalKey, path);
+  }
+
+  static bool _isEphemeralBridgeCoverPath(String value) {
+    final parentName = path.basename(path.dirname(value)).toLowerCase();
+    return parentName == 'embedded_covers' ||
+        parentName == 'video_frames' ||
+        parentName == 'doujin_audio_covers';
   }
 
   Future<List<String>> resolveFolderCoverCandidates(

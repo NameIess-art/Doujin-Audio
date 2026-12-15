@@ -12,6 +12,8 @@
 #include <shellapi.h>
 #include <shlobj.h>
 #include <dwmapi.h>
+#include <wincodec.h>
+#include <wrl/client.h>
 #include <algorithm>
 #include <cmath>
 #include <cwchar>
@@ -43,6 +45,175 @@ constexpr UINT kTrayRegistrationComplete = WM_APP + 50;
 constexpr int kFloatingExpandedHeight = 148;
 constexpr int kFloatingMaxMenuHeight = 320;
 constexpr int kFloatingCollapsedHeight = 56;
+
+bool CreateImageThumbnailWic(const std::filesystem::path& source,
+                             const std::filesystem::path& destination,
+                             int max_edge,
+                             int quality) {
+  using Microsoft::WRL::ComPtr;
+  ComPtr<IWICImagingFactory> factory;
+  HRESULT hr = CoCreateInstance(
+      CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER,
+      IID_PPV_ARGS(&factory));
+  if (FAILED(hr)) return false;
+
+  ComPtr<IWICBitmapDecoder> decoder;
+  hr = factory->CreateDecoderFromFilename(
+      source.c_str(), nullptr, GENERIC_READ,
+      WICDecodeMetadataCacheOnDemand, &decoder);
+  if (FAILED(hr)) return false;
+
+  ComPtr<IWICBitmapFrameDecode> frame;
+  hr = decoder->GetFrame(0, &frame);
+  if (FAILED(hr)) return false;
+
+  // Respect EXIF orientation when present (JPEG / TIFF / WebP).
+  WICBitmapTransformOptions transform = WICBitmapTransformRotate0;
+  ComPtr<IWICMetadataQueryReader> metadata_reader;
+  if (SUCCEEDED(frame->GetMetadataQueryReader(&metadata_reader))) {
+    PROPVARIANT prop;
+    PropVariantInit(&prop);
+    const wchar_t* const kOrientationQueries[] = {
+        L"/app1/ifd/{ushort=274}",
+        L"/ifd/{ushort=274}",
+    };
+    for (const wchar_t* query : kOrientationQueries) {
+      if (SUCCEEDED(metadata_reader->GetMetadataByName(query, &prop))) {
+        if (prop.vt == VT_UI2) {
+          switch (prop.uiVal) {
+            case 2:
+              transform = WICBitmapTransformFlipHorizontal;
+              break;
+            case 3:
+              transform = WICBitmapTransformRotate180;
+              break;
+            case 4:
+              transform = WICBitmapTransformFlipVertical;
+              break;
+            case 5:
+              transform = static_cast<WICBitmapTransformOptions>(
+                  WICBitmapTransformRotate90 | WICBitmapTransformFlipHorizontal);
+              break;
+            case 6:
+              transform = WICBitmapTransformRotate90;
+              break;
+            case 7:
+              transform = static_cast<WICBitmapTransformOptions>(
+                  WICBitmapTransformRotate270 | WICBitmapTransformFlipHorizontal);
+              break;
+            case 8:
+              transform = WICBitmapTransformRotate270;
+              break;
+            default:
+              break;
+          }
+        }
+        PropVariantClear(&prop);
+        break;
+      }
+      PropVariantClear(&prop);
+    }
+  }
+
+  ComPtr<IWICBitmapSource> pipeline = frame;
+  if (transform != WICBitmapTransformRotate0) {
+    ComPtr<IWICBitmapFlipRotator> rotator;
+    hr = factory->CreateBitmapFlipRotator(&rotator);
+    if (SUCCEEDED(hr) && SUCCEEDED(rotator->Initialize(pipeline.Get(), transform))) {
+      pipeline = rotator;
+    }
+  }
+
+  UINT width = 0, height = 0;
+  hr = pipeline->GetSize(&width, &height);
+  if (FAILED(hr) || width == 0 || height == 0) return false;
+
+  const UINT max_side = (std::max)(width, height);
+  UINT target_w = width;
+  UINT target_h = height;
+  if (max_side > static_cast<UINT>(max_edge)) {
+    const double scale =
+        static_cast<double>(max_edge) / static_cast<double>(max_side);
+    target_w = (std::max)(1u, static_cast<UINT>(std::lround(width * scale)));
+    target_h = (std::max)(1u, static_cast<UINT>(std::lround(height * scale)));
+  }
+
+  if (target_w != width || target_h != height) {
+    ComPtr<IWICBitmapScaler> scaler;
+    hr = factory->CreateBitmapScaler(&scaler);
+    if (FAILED(hr)) return false;
+    hr = scaler->Initialize(
+        pipeline.Get(), target_w, target_h, WICBitmapInterpolationModeFant);
+    if (FAILED(hr)) return false;
+    pipeline = scaler;
+  }
+
+  ComPtr<IWICFormatConverter> converter;
+  hr = factory->CreateFormatConverter(&converter);
+  if (FAILED(hr)) return false;
+  hr = converter->Initialize(
+      pipeline.Get(), GUID_WICPixelFormat24bppBGR,
+      WICBitmapDitherTypeNone, nullptr, 0.0, WICBitmapPaletteTypeCustom);
+  if (FAILED(hr)) return false;
+
+  std::error_code ec;
+  if (destination.has_parent_path()) {
+    std::filesystem::create_directories(destination.parent_path(), ec);
+  }
+
+  bool committed = false;
+  {
+    ComPtr<IWICStream> stream;
+    hr = factory->CreateStream(&stream);
+    if (FAILED(hr)) return false;
+    hr = stream->InitializeFromFilename(destination.c_str(), GENERIC_WRITE);
+    if (FAILED(hr)) return false;
+
+    ComPtr<IWICBitmapEncoder> encoder;
+    hr = factory->CreateEncoder(GUID_ContainerFormatJpeg, nullptr, &encoder);
+    if (FAILED(hr)) return false;
+    hr = encoder->Initialize(stream.Get(), WICBitmapEncoderNoCache);
+    if (FAILED(hr)) return false;
+
+    ComPtr<IWICBitmapFrameEncode> encode_frame;
+    ComPtr<IPropertyBag2> props;
+    hr = encoder->CreateNewFrame(&encode_frame, &props);
+    if (FAILED(hr)) return false;
+    if (props) {
+      PROPBAG2 option{};
+      option.pstrName = const_cast<LPOLESTR>(L"ImageQuality");
+      VARIANT var;
+      VariantInit(&var);
+      var.vt = VT_R4;
+      var.fltVal = static_cast<float>(std::clamp(quality, 1, 100)) / 100.0f;
+      props->Write(1, &option, &var);
+    }
+    hr = encode_frame->Initialize(props.Get());
+    if (FAILED(hr)) return false;
+    hr = encode_frame->SetSize(target_w, target_h);
+    if (FAILED(hr)) return false;
+    WICPixelFormatGUID pixel_format = GUID_WICPixelFormat24bppBGR;
+    hr = encode_frame->SetPixelFormat(&pixel_format);
+    if (FAILED(hr)) return false;
+    hr = encode_frame->WriteSource(converter.Get(), nullptr);
+    if (FAILED(hr)) return false;
+    hr = encode_frame->Commit();
+    if (FAILED(hr)) return false;
+    hr = encoder->Commit();
+    committed = SUCCEEDED(hr);
+  }
+
+  if (!committed) {
+    std::filesystem::remove(destination, ec);
+    return false;
+  }
+  const auto size = std::filesystem::file_size(destination, ec);
+  if (ec || size == 0) {
+    std::filesystem::remove(destination, ec);
+    return false;
+  }
+  return true;
+}
 constexpr DWORD kFramelessWindowStyle = WS_POPUP | WS_CLIPCHILDREN;
 const UINT kTaskbarCreated = RegisterWindowMessageW(L"TaskbarCreated");
 #ifdef _DEBUG
@@ -158,6 +329,7 @@ struct DesktopIntegration::AsyncIoState {
     kOpenFolder,
     kGetStorageUsage,
     kHeadphoneOutput,
+    kCreateImageThumbnail,
     kOpenReleasePage,
     kInstallUpdate,
   };
@@ -166,6 +338,9 @@ struct DesktopIntegration::AsyncIoState {
     Op op = Op::kOpenFolder;
     std::unique_ptr<Result> result;
     std::filesystem::path path;
+    std::filesystem::path dest_path;
+    int max_edge = 0;
+    int quality = 88;
     std::wstring target;
     Value value;
     std::string error;
@@ -266,6 +441,11 @@ struct DesktopIntegration::AsyncIoState {
           }
           case Op::kHeadphoneOutput:
             value = Value(MediaControls::DefaultHeadphoneId());
+            break;
+          case Op::kCreateImageThumbnail:
+            value = Value(CreateImageThumbnailWic(
+                request->path, request->dest_path,
+                request->max_edge, request->quality));
             break;
           case Op::kGetStorageUsage: {
             PWSTR directory = nullptr;
@@ -504,6 +684,31 @@ DesktopIntegration::DesktopIntegration(HWND window, flutter::BinaryMessenger* me
       } else if (call.method_name() == "headphoneOutput") {
         auto request = std::make_shared<AsyncIoState::Request>();
         request->op = AsyncIoState::Op::kHeadphoneOutput;
+        request->result = std::move(result);
+        AsyncIoState::Submit(async_io_, std::move(request));
+      } else if (call.method_name() == "createImageThumbnail") {
+        const auto& args = Arguments(call);
+        const auto source = RequiredText(args, "source");
+        const auto destination = RequiredText(args, "destination");
+        const auto max_edge_val = Find(args, "maxEdge");
+        const auto max_edge =
+            max_edge_val ? std::get_if<int32_t>(max_edge_val) : nullptr;
+        if (!max_edge || *max_edge < 1 || *max_edge > 4096) {
+          throw std::invalid_argument("maxEdge");
+        }
+        int quality = 88;
+        if (const auto q_val = Find(args, "quality")) {
+          const auto q = std::get_if<int32_t>(q_val);
+          if (!q || *q < 1 || *q > 100) throw std::invalid_argument("quality");
+          quality = *q;
+        }
+        auto request = std::make_shared<AsyncIoState::Request>();
+        request->op = AsyncIoState::Op::kCreateImageThumbnail;
+        request->path = std::filesystem::path(winrt::to_hstring(source).c_str());
+        request->dest_path =
+            std::filesystem::path(winrt::to_hstring(destination).c_str());
+        request->max_edge = *max_edge;
+        request->quality = quality;
         request->result = std::move(result);
         AsyncIoState::Submit(async_io_, std::move(request));
       } else if (call.method_name() == "getHotkeyStatus") {

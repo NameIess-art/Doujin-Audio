@@ -509,28 +509,35 @@ extension AppDatabaseSync on AppDatabase {
         localDeviceId,
       );
 
-      // Refresh playback state for the small set of matched local paths inside
+      // Refresh playback state for the small set of matched local tracks inside
       // the transaction so concurrent playback writes are never overwritten.
       if (localIndex.tracks.isNotEmpty) {
-        final byPath = <String, _LocalTrackSyncCandidate>{
-          for (final item in localIndex.tracks) item.path: item,
+        final byId = <int, _LocalTrackSyncCandidate>{
+          for (final item in localIndex.tracks) item.trackId: item,
         };
-        for (final row in await _queryWhereIn(
-          txn,
-          'track_playback_state',
-          'path',
-          byPath.keys,
-        )) {
-          final candidate = byPath[row['path'] as String];
-          if (candidate == null) continue;
-          candidate
-            ..positionMs =
-                (row['last_played_position_ms'] as num?)?.toInt() ?? 0
-            ..lastPlayedAtMs = (row['last_played_at_ms'] as num?)?.toInt()
-            ..progressUpdatedAtMs = row['progress_updated_at_ms'] as int?
-            ..isFavorite = ((row['is_favorite'] as num?)?.toInt() ?? 0) != 0
-            ..favoriteUpdatedAtMs =
-                (row['favorite_updated_at_ms'] as num?)?.toInt() ?? 0;
+        final trackIds = byId.keys.toList(growable: false);
+        for (var i = 0; i < trackIds.length; i += _sqliteInClauseBatchSize) {
+          final chunk = trackIds.sublist(
+            i,
+            (i + _sqliteInClauseBatchSize).clamp(0, trackIds.length),
+          );
+          final placeholders = _sqlPlaceholders(chunk.length);
+          final rows = await txn.rawQuery(
+            'SELECT * FROM track_playback_state WHERE track_id IN ($placeholders)',
+            chunk,
+          );
+          for (final row in rows) {
+            final candidate = byId[(row['track_id'] as num).toInt()];
+            if (candidate == null) continue;
+            candidate
+              ..positionMs =
+                  (row['last_played_position_ms'] as num?)?.toInt() ?? 0
+              ..lastPlayedAtMs = (row['last_played_at_ms'] as num?)?.toInt()
+              ..progressUpdatedAtMs = row['progress_updated_at_ms'] as int?
+              ..isFavorite = ((row['is_favorite'] as num?)?.toInt() ?? 0) != 0
+              ..favoriteUpdatedAtMs =
+                  (row['favorite_updated_at_ms'] as num?)?.toInt() ?? 0;
+          }
         }
       }
 
@@ -860,7 +867,7 @@ bool _applyTrackState(
     local.favoriteUpdatedAtMs = merged.favoriteUpdatedAtMs;
   }
   batch.insert('track_playback_state', {
-    'path': local.path,
+    'track_id': local.trackId,
     'last_played_position_ms': local.positionMs,
     'last_played_at_ms': local.lastPlayedAtMs,
     'progress_updated_at_ms': local.progressUpdatedAtMs,
@@ -1038,12 +1045,15 @@ Future<bool> _mergeListeningHistory(
           isSingle: false,
           remoteCoverUrl: _portableHistoryCover(item.remoteCoverUrl),
         );
-        writer.batch.insert('listening_history', {
-          'work_key': workKey,
-          'track_json': jsonEncode(track.toJson()),
-          'last_played_at_ms': item.lastPlayedAtMs,
-          'legacy_order': 0,
-        });
+        writer.batch.insert(
+          'listening_history',
+          _listeningHistoryRowFromTrack(
+            workKey,
+            track,
+            lastPlayedAtMs: item.lastPlayedAtMs,
+            legacyOrder: 0,
+          ),
+        );
         changed = true;
       } else if (item.lastPlayedAtMs > playedAt) {
         writer.batch.update(
@@ -1175,13 +1185,13 @@ Future<PersistedCrossPlatformSyncSnapshot> _exportSyncSnapshotFromExecutor(
     final workKey = row['work_key'] as String? ?? '';
     final lastPlayedAtMs = (row['last_played_at_ms'] as num?)?.toInt() ?? 0;
     if (lastPlayedAtMs <= 0) continue;
-    final decodedTrack = _decodeJsonMap(row['track_json']);
-    final title =
-        decodedTrack?['groupTitle']?.toString().trim().isNotEmpty == true
-        ? decodedTrack!['groupTitle']!.toString().trim()
-        : (decodedTrack?['displayName']?.toString().trim() ?? workKey);
-    final subtitle = decodedTrack?['groupSubtitle']?.toString().trim() ?? '';
-    final remoteCoverUrl = decodedTrack?['remoteCoverUrl']?.toString();
+    final rawGroupTitle = (row['group_title'] as String? ?? '').trim();
+    final rawDisplayName = (row['display_name'] as String? ?? '').trim();
+    final title = rawGroupTitle.isNotEmpty
+        ? rawGroupTitle
+        : (rawDisplayName.isNotEmpty ? rawDisplayName : workKey);
+    final subtitle = (row['group_subtitle'] as String? ?? '').trim();
+    final remoteCoverUrl = row['remote_cover_url'] as String?;
     history.add(
       PersistedSyncHistoryRow(
         workKey: workKey,
@@ -1512,6 +1522,7 @@ bool _isNewerFavorite(
 
 class _LocalTrackSyncCandidate {
   _LocalTrackSyncCandidate({
+    required this.trackId,
     required this.path,
     required this.displayName,
     required this.groupKey,
@@ -1523,6 +1534,7 @@ class _LocalTrackSyncCandidate {
     required this.favoriteUpdatedAtMs,
   });
 
+  final int trackId;
   final String path;
   final String displayName;
   final String groupKey;
@@ -1593,10 +1605,11 @@ Future<_LocalTrackIdentityIndex> _loadLocalTrackIdentityIndex(
     null => '',
   };
   final tracksWithPlayback = onlyWithSyncState
-      ? 'track_playback_state p JOIN tracks t ON p.path = t.path'
-      : 'tracks t LEFT JOIN track_playback_state p ON p.path = t.path';
+      ? 'track_playback_state p JOIN tracks t ON p.track_id = t.id'
+      : 'tracks t LEFT JOIN track_playback_state p ON p.track_id = t.id';
   final rows = await db.rawQuery('''
     SELECT
+      t.id AS track_id,
       t.path,
       t.display_name,
       t.group_key,
@@ -1611,9 +1624,9 @@ Future<_LocalTrackIdentityIndex> _loadLocalTrackIdentityIndex(
       r.remote_metadata_kind,
       r.remote_metadata_json
     FROM $tracksWithPlayback
-    LEFT JOIN track_remote_metadata r ON r.path = t.path
+    LEFT JOIN track_remote_metadata r ON r.track_id = t.id
     $where
-    ${onlyWithSyncState ? '' : 'ORDER BY t.rowid'}
+    ${onlyWithSyncState ? '' : 'ORDER BY t.id'}
   ''', paths);
   final targetRj =
       rjByTargetKey ??
@@ -1684,6 +1697,7 @@ _LocalTrackIdentityIndex _indexLocalSyncTracks(
     );
     candidates.add(
       _LocalTrackSyncCandidate(
+        trackId: (row['track_id'] as num).toInt(),
         path: path,
         displayName: row['display_name'] as String? ?? '',
         groupKey: groupKey,

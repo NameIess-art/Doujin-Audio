@@ -3,7 +3,11 @@ part of 'app_database.dart';
 const _listeningRestoreColumns = {
   'listening_days': 'date, milliseconds',
   'listening_work_days': 'date, work_key, milliseconds',
-  'listening_history': 'work_key, track_json, last_played_at_ms, legacy_order',
+  'listening_history':
+      'work_key, track_path, display_name, group_key, group_title, '
+      'group_subtitle, is_single, is_video, duration_ms, remote_cover_url, '
+      'cover_cache_path, manual_cover_path, remote_metadata_kind, '
+      'extras_json, last_played_at_ms, legacy_order',
   'listening_imports': 'batch_id',
 };
 
@@ -98,28 +102,38 @@ extension AppDatabaseBackup on AppDatabase {
     }
     await output.parent.create(recursive: true);
     if (await output.exists()) await output.delete();
+    // Native SQLite VACUUM INTO atomically creates a compact, defragmented
+    // standalone snapshot from both file-backed WAL databases and in-memory
+    // databases, including FTS5 virtual tables and indexes. For file-backed
+    // databases, open a separate read-only connection so VACUUM INTO takes only
+    // a WAL read snapshot without blocking behind an active writer transaction.
+    if (p.isAbsolute(source.path)) {
+      // Open a separate read-write connection (SQLite requires read-write
+      // open mode for VACUUM INTO even though VACUUM INTO only takes a WAL
+      // read snapshot on the source and writes exclusively to [output.path]).
+      final reader = await SqliteDatabase.open(source.path);
+      try {
+        await reader.execute('VACUUM INTO ?', [output.path]);
+      } finally {
+        await reader.close();
+      }
+    } else {
+      await source.execute('VACUUM INTO ?', [output.path]);
+    }
     final target = await SqliteDatabase.open(
       output.path,
-      version: AppDatabase.schemaVersion,
       onConfigure: (db) async {
         // Use rawQuery for PRAGMAs that return a result row on Android SQLite.
         await db.rawQuery('PRAGMA busy_timeout = 5000');
         await db.rawQuery('PRAGMA secure_delete = ON');
         await db.execute('PRAGMA synchronous = NORMAL');
+        await db.execute('PRAGMA foreign_keys = ON');
       },
-      onCreate: _onCreate,
-      onUpgrade: _onUpgrade,
     );
     try {
-      final tables = (await target.rawQuery(
-        "SELECT name FROM sqlite_master "
-        "WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name",
-      )).map((row) => row['name'] as String).toList(growable: false);
-      if (p.isAbsolute(source.path)) {
-        await _copyAttachedSnapshot(source.path, target, tables);
-      } else {
-        await _copyInMemorySnapshot(source, target, tables);
-      }
+      await _dropNonAppSchemaTables(target);
+      await target.setVersion(AppDatabase.schemaVersion);
+      await target.rawQuery('PRAGMA journal_mode = DELETE');
       await _materializeSnapshotSyncLedgers(target);
       await _writePortableDatabaseFlags(target);
       final integrity = await target.rawQuery('PRAGMA integrity_check');
@@ -533,10 +547,37 @@ String _generateSnapshotLedgerUuidV4() {
   return '${hex(0, 4)}-${hex(4, 6)}-${hex(6, 8)}-${hex(8, 10)}-${hex(10, 16)}';
 }
 
+Future<void> _dropNonAppSchemaTables(Database target) async {
+  final reference = await SqliteDatabase.open(
+    inMemoryDatabasePath,
+    version: AppDatabase.schemaVersion,
+    onCreate: _onCreate,
+  );
+  late final Set<String> allowed;
+  try {
+    allowed = (await reference.rawQuery(
+      "SELECT name FROM sqlite_master "
+      "WHERE type = 'table' AND name NOT LIKE 'sqlite_%'",
+    )).map((row) => row['name']! as String).toSet();
+  } finally {
+    await reference.close();
+  }
+  final actual = (await target.rawQuery(
+    "SELECT name FROM sqlite_master "
+    "WHERE type = 'table' AND name NOT LIKE 'sqlite_%'",
+  )).map((row) => row['name']! as String).toList(growable: false);
+  for (final name in actual) {
+    if (!allowed.contains(name)) {
+      final escaped = name.replaceAll('"', '""');
+      await target.execute('DROP TABLE IF EXISTS "$escaped"');
+    }
+  }
+}
+
 Future<void> _writePortableDatabaseFlags(Database db) =>
     db.transaction((txn) async {
       final batch = txn.batch();
-      batch.update('track_assets', {
+      batch.update('tracks', {
         'cover_cache_path': null,
       }, where: 'cover_cache_path IS NOT NULL');
       batch.delete(
@@ -555,81 +596,6 @@ Future<void> _writePortableDatabaseFlags(Database db) =>
       }
       await batch.commit(noResult: true);
     });
-
-Future<void> _copyAttachedSnapshot(
-  String sourcePath,
-  Database target,
-  List<String> tables,
-) async {
-  final columnsByTable = <String, String>{};
-  for (final table in tables) {
-    final columns = await target.rawQuery('PRAGMA table_info("$table")');
-    columnsByTable[table] = columns.map((row) => '"${row['name']}"').join(', ');
-  }
-  await target.execute('ATTACH DATABASE ? AS snapshot_source', [sourcePath]);
-  var inTransaction = false;
-  try {
-    // Use BEGIN DEFERRED instead of target.transaction() (which emits BEGIN
-    // IMMEDIATE and would take a write lock on the attached live database).
-    // Reading from snapshot_source inside a deferred transaction only takes a
-    // WAL read snapshot while writing to main, keeping all tables consistent
-    // without blocking concurrent live writes.
-    await target.execute('BEGIN DEFERRED');
-    inTransaction = true;
-    final batch = target.batch();
-    for (final MapEntry(key: table, value: columns) in columnsByTable.entries) {
-      batch.execute(
-        'INSERT OR REPLACE INTO main."$table" ($columns) '
-        'SELECT $columns FROM snapshot_source."$table" ORDER BY rowid',
-      );
-    }
-    await batch.apply(noResult: true);
-    await target.execute('COMMIT');
-    inTransaction = false;
-  } catch (_) {
-    if (inTransaction) {
-      try {
-        await target.execute('ROLLBACK');
-      } catch (_) {
-        // SQLite may have already rolled back on certain errors.
-      }
-    }
-    rethrow;
-  } finally {
-    await target.execute('DETACH DATABASE snapshot_source');
-  }
-}
-
-Future<void> _copyInMemorySnapshot(
-  Database source,
-  Database target,
-  List<String> tables,
-) => source.transaction((sourceTxn) async {
-  await target.transaction((targetTxn) async {
-    for (final table in tables) {
-      int? lastRowId;
-      while (true) {
-        final values = await sourceTxn.rawQuery(
-          'SELECT rowid AS __snapshot_rowid, * FROM "$table" '
-          '${lastRowId == null ? '' : 'WHERE rowid > ? '}'
-          'ORDER BY rowid LIMIT 500',
-          lastRowId == null ? null : [lastRowId],
-        );
-        if (values.isEmpty) break;
-        final batch = targetTxn.batch();
-        for (final value in values) {
-          batch.insert(
-            table,
-            Map<String, Object?>.of(value)..remove('__snapshot_rowid'),
-            conflictAlgorithm: ConflictAlgorithm.replace,
-          );
-        }
-        await batch.commit(noResult: true);
-        lastRowId = values.last['__snapshot_rowid']! as int;
-      }
-    }
-  });
-});
 
 Future<bool> _attachReadableRestoreSource(
   Database candidate,
@@ -725,6 +691,15 @@ Future<void> _validateRestoreSchema(
     )).map((row) => row['name']).toSet();
     for (final table in requiredTables) {
       final name = table['name']! as String;
+      // FTS5 shadow tables are managed internally by SQLite.
+      if (name.startsWith('library_search_fts_')) continue;
+      if (name == 'library_search_fts') {
+        if (version < 30) continue;
+        if (!candidateTables.contains(name)) {
+          throw const FormatException('missing_database_tables');
+        }
+        continue;
+      }
       if (version < 28 && name.startsWith('work_collection_')) continue;
       if (version < 26 &&
           (name == 'library_work_index' || name == 'library_work_entries')) {
@@ -737,11 +712,80 @@ Future<void> _validateRestoreSchema(
       if (!candidateTables.contains(name)) {
         throw const FormatException('missing_database_tables');
       }
+      final actualColumns = await candidate.rawQuery(
+        'PRAGMA table_info("$name")',
+      );
+      final actualByName = {
+        for (final column in actualColumns) column['name']: column,
+      };
+      // Pre-v30 backups may carry the legacy v1-v29 track/listening layouts.
+      final legacyTracksLayout =
+          version < 30 && !actualByName.containsKey('id');
+      final legacyTrackChildLayout =
+          version < 30 && !actualByName.containsKey('track_id');
+      final legacyListeningLayout =
+          version < 30 && actualByName.containsKey('track_json');
+
       var requiredColumns = await reference.rawQuery(
         'PRAGMA table_info("$name")',
       );
+      if (name == 'tracks' && legacyTracksLayout) {
+        requiredColumns = requiredColumns
+            .where(
+              (column) => const {
+                'path',
+                'display_name',
+                'group_key',
+                'group_title',
+                'group_subtitle',
+                'is_single',
+                'is_video',
+                'duration_ms',
+              }.contains(column['name']),
+            )
+            .map(
+              (column) => column['name'] == 'path'
+                  ? {...column, 'notnull': 0, 'pk': 1}
+                  : column,
+            )
+            .toList();
+      } else if (legacyTrackChildLayout &&
+          const {
+            'track_playback_state',
+            'track_remote_metadata',
+            'track_tags',
+          }.contains(name)) {
+        requiredColumns = requiredColumns
+            .map(
+              (column) => column['name'] == 'track_id'
+                  ? {
+                      ...column,
+                      'name': 'path',
+                      'type': 'TEXT',
+                      'notnull': name == 'track_tags' ? 1 : 0,
+                    }
+                  : column,
+            )
+            .toList();
+      } else if (name == 'listening_history' && legacyListeningLayout) {
+        requiredColumns = const [
+          {'name': 'work_key', 'type': 'TEXT', 'notnull': 0, 'pk': 1},
+          {'name': 'track_json', 'type': 'TEXT', 'notnull': 1, 'pk': 0},
+          {'name': 'last_played_at_ms', 'type': 'INTEGER', 'notnull': 1, 'pk': 0},
+          {'name': 'legacy_order', 'type': 'INTEGER', 'notnull': 1, 'pk': 0},
+        ];
+      }
       requiredColumns = requiredColumns.where((column) {
         final columnName = column['name'];
+        if (version < 30 &&
+            name == 'library_work_index' &&
+            const {
+              'first_track_path',
+              'added_at_ms',
+              'last_played_at_ms',
+            }.contains(columnName)) {
+          return false;
+        }
         if (version < 29 &&
             columnName == 'progress_updated_at_ms' &&
             (name == 'track_playback_state' || name == 'sync_track_states')) {
@@ -828,12 +872,6 @@ Future<void> _validateRestoreSchema(
             )
             .toList();
       }
-      final actualColumns = await candidate.rawQuery(
-        'PRAGMA table_info("$name")',
-      );
-      final actualByName = {
-        for (final column in actualColumns) column['name']: column,
-      };
       for (final required in requiredColumns) {
         final actual = actualByName[required['name']];
         // Defaults can differ after ALTER TABLE migrations, but column types,
@@ -854,7 +892,15 @@ Future<void> _validateRestoreSchema(
       if (requiredPrimaryKey != actualPrimaryKey) {
         throw const FormatException('invalid_database_primary_key');
       }
-      final requiredUniqueKeys = version < 15 && name == 'asmr_works'
+      final requiredUniqueKeys =
+          (version < 15 && name == 'asmr_works') ||
+              (name == 'tracks' && legacyTracksLayout) ||
+              (legacyTrackChildLayout &&
+                  const {
+                    'track_playback_state',
+                    'track_remote_metadata',
+                    'track_tags',
+                  }.contains(name))
           ? <String>{}
           : await _restoreUniqueKeys(reference, name);
       final actualUniqueKeys = await _restoreUniqueKeys(candidate, name);

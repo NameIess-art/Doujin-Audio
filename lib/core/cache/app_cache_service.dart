@@ -15,11 +15,15 @@ const String legacyRemoteCoverCacheDirectoryName = 'remote_covers';
 
 class AppCacheService {
   static const int defaultMaxCacheBytes = 300 * 1024 * 1024;
+  static const int defaultAsmrPlaybackCacheBytesWindows = 512 * 1024 * 1024;
+  static const int defaultAsmrPlaybackCacheBytesAndroid = 200 * 1024 * 1024;
+  static const int defaultScratchCacheBytes = 150 * 1024 * 1024;
   static const _temporaryDirectoryNames = <String>[
     'updates',
     'asmr_downloads',
     'asmr_playback_cache',
     'asmr_subtitles',
+    'exoplayer_media_cache',
     'embedded_covers',
     'notification_covers',
     'video_frames',
@@ -30,6 +34,7 @@ class AppCacheService {
   ];
 
   static int _maxCacheBytes = defaultMaxCacheBytes;
+  static int _evictionGeneration = 0;
   static Future<void> _operations = Future<void>.value();
   static Future<void>? _enforceFuture;
   static Future<int>? _clearFuture;
@@ -72,6 +77,7 @@ class AppCacheService {
       _beforeDelete == null && IOOverrides.current == null;
 
   static int get maxCacheBytes => _maxCacheBytes;
+  static int get evictionGeneration => _evictionGeneration;
   static bool scheduledEnforceEnabled = true;
 
   static CachePathLease protectPaths(Iterable<String> paths) {
@@ -133,6 +139,7 @@ class AppCacheService {
           AppLogService.warning('cache_directory_clear_failed', error: error);
         }
         final deleted = await _deleteListedEntries(listed.files, listed.directories);
+        _evictionGeneration++;
         _notifyTemporaryCachesCleared();
         return deleted;
       }
@@ -140,6 +147,7 @@ class AppCacheService {
       for (final directory in roots) {
         deletedBytes += await _deleteDirectoryChildren(directory);
       }
+      _evictionGeneration++;
       _notifyTemporaryCachesCleared();
       return deletedBytes;
     }).whenComplete(() => _clearFuture = null);
@@ -493,7 +501,38 @@ class AppCacheService {
   static Future<void> _enforceLimitOnce() async {
     final rootPaths = [for (final root in await _cacheRoots()) root.path];
     if (rootPaths.isEmpty) return;
-    final maxBytes = _maxCacheBytes;
+    if (_maxCacheBytes != defaultMaxCacheBytes) {
+      await _enforceRootsBudget(rootPaths, maxBytes: _maxCacheBytes);
+      return;
+    }
+    // Keep large ASMR audio playback files in a dedicated budget so caching a
+    // few works does not evict small scratch caches (translations/subtitles).
+    final asmrRoots = <String>[];
+    final scratchRoots = <String>[];
+    for (final rootPath in rootPaths) {
+      if (path.basename(rootPath).toLowerCase() == 'asmr_playback_cache') {
+        asmrRoots.add(rootPath);
+      } else {
+        scratchRoots.add(rootPath);
+      }
+    }
+    if (asmrRoots.isNotEmpty) {
+      await _enforceRootsBudget(
+        asmrRoots,
+        maxBytes: Platform.isWindows
+            ? defaultAsmrPlaybackCacheBytesWindows
+            : defaultAsmrPlaybackCacheBytesAndroid,
+      );
+    }
+    if (scratchRoots.isNotEmpty) {
+      await _enforceRootsBudget(scratchRoots, maxBytes: defaultScratchCacheBytes);
+    }
+  }
+
+  static Future<void> _enforceRootsBudget(
+    List<String> rootPaths, {
+    required int maxBytes,
+  }) async {
     final target = applicationCacheTrimTargetBytes(maxBytes);
     final scan = IOOverrides.current == null
         ? await Isolate.run(
@@ -512,6 +551,7 @@ class AppCacheService {
     // A lease can end while another candidate is being deleted. Arrange its
     // retry before awaiting deletion so that the skipped files are revisited.
     _enforceAfterLeaseRelease = _protectedPaths.isNotEmpty;
+    var deletedBytes = 0;
     if (_beforeDelete == null && IOOverrides.current == null) {
       final candidates = <({String path, int size})>[];
       var plannedBytes = 0;
@@ -522,13 +562,21 @@ class AppCacheService {
         plannedBytes += entry.size;
       }
       if (candidates.isNotEmpty) {
-        totalBytes -= await Isolate.run(() => _deleteFilesChunkSync(candidates));
+        deletedBytes = await Isolate.run(
+          () => _deleteFilesChunkSync(candidates),
+        );
+        totalBytes -= deletedBytes;
       }
     } else {
       for (final entry in entries) {
         if (totalBytes <= target) break;
-        totalBytes -= await _deleteEntity(File(entry.path));
+        final removed = await _deleteEntity(File(entry.path));
+        deletedBytes += removed;
+        totalBytes -= removed;
       }
+    }
+    if (deletedBytes > 0) {
+      _evictionGeneration++;
     }
     if (totalBytes > target) {
       if (_protectedPaths.isNotEmpty) {

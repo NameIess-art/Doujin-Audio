@@ -33,6 +33,7 @@ class _CollectionPickerState extends ConsumerState<_CollectionPicker> {
   List<CollectionWork> _visible = const [];
   bool _busy = true, _failed = false, _more = false;
   int _request = 0;
+  int _layoutGeneration = 0;
   String _query = '';
   @override
   void initState() {
@@ -62,6 +63,7 @@ class _CollectionPickerState extends ConsumerState<_CollectionPicker> {
       _failed = false;
       if (!more && !retry) {
         _visible = const [];
+        _layoutGeneration++;
         _more = false;
       }
     });
@@ -111,9 +113,15 @@ class _CollectionPickerState extends ConsumerState<_CollectionPicker> {
           searchQuery: _query,
           searchSession: true,
         );
-        _visible = state.works
+        final next = state.works
             .map(CollectionWork.online)
             .toList(growable: false);
+        var preservesPrefix = more && next.length >= _visible.length;
+        for (var i = 0; preservesPrefix && i < _visible.length; i++) {
+          if (next[i].id != _visible[i].id) preservesPrefix = false;
+        }
+        if (!preservesPrefix) _layoutGeneration++;
+        _visible = next;
         _more = state.hasMore;
         _failed = state.lastError != null || state.needsLoadMoreRetry;
       }
@@ -136,6 +144,7 @@ class _CollectionPickerState extends ConsumerState<_CollectionPicker> {
         : _allLocal
               .where((work) => work.matchesNameOrCode(needle))
               .toList();
+    _layoutGeneration++;
   }
 
   void _search(String value) {
@@ -162,6 +171,8 @@ class _CollectionPickerState extends ConsumerState<_CollectionPicker> {
   Widget build(BuildContext context) {
     ref.watch(appLanguageStateProvider);
     final language = ref.read(appLanguageProviderInstanceProvider);
+    final displayMode = ref.watch(workLibraryDisplayModeProvider);
+    final isGridMode = displayMode == WorkLibraryDisplayMode.grid;
     final inset = AppSearchPageScaffold.resultsBottomInset(context);
     final showConfirm = _selected.isNotEmpty;
     final content = _visible.isEmpty
@@ -185,8 +196,22 @@ class _CollectionPickerState extends ConsumerState<_CollectionPicker> {
                 constraints.maxWidth -
                     LibraryLikeCardMetrics.listHorizontalPadding * 2,
               );
-              final columns = responsiveLibraryCardColumnCount(innerWidth);
-              final rowCount = columns <= 1
+              final columns = isGridMode
+                  ? responsiveLibraryGridColumnCount(innerWidth)
+                  : responsiveLibraryCardColumnCount(innerWidth);
+              final gridCardWidth = isGridMode
+                  ? responsiveLibraryGridCardWidth(
+                      constraints.maxWidth,
+                      columnCount: columns,
+                    )
+                  : 0.0;
+              final coverLogicalWidth = isGridMode
+                  ? math.max(
+                      1.0,
+                      gridCardWidth - LibraryLikeCardMetrics.coverDistance * 2,
+                    )
+                  : null;
+              final rowCount = isGridMode || columns <= 1
                   ? _visible.length
                   : (_visible.length / columns).ceil();
               Widget buildTile(CollectionWork work) {
@@ -194,6 +219,7 @@ class _CollectionPickerState extends ConsumerState<_CollectionPicker> {
                 return CollectionWorkTile(
                   key: ValueKey(work.id),
                   work: work,
+                  gridWidth: coverLogicalWidth,
                   onTap: () => _toggle(work),
                   selected: selected,
                   selectionMode: true,
@@ -203,10 +229,12 @@ class _CollectionPickerState extends ConsumerState<_CollectionPicker> {
 
               return WorkCardThemeScope.provide(
                 context,
-                listTagLineMaxWidth: LibraryLikeCardMetrics.listTagLineMaxWidth(
-                  constraints.maxWidth,
-                  columnCount: columns,
-                ),
+                listTagLineMaxWidth: isGridMode
+                    ? null
+                    : LibraryLikeCardMetrics.listTagLineMaxWidth(
+                        constraints.maxWidth,
+                        columnCount: columns,
+                      ),
                 child: CustomScrollView(
                   controller: _scroll,
                   slivers: [
@@ -222,36 +250,49 @@ class _CollectionPickerState extends ConsumerState<_CollectionPicker> {
                             ? 0
                             : inset + (showConfirm ? 64 : 0),
                       ),
-                      sliver: SliverFixedExtentList.builder(
-                        itemExtent: LibraryLikeCardMetrics.rootTileHeight,
-                        itemCount: rowCount,
-                        itemBuilder: (context, rowIndex) {
-                          if (columns <= 1) {
-                            return buildTile(_visible[rowIndex]);
-                          }
-                          final start = rowIndex * columns;
-                          return Row(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              for (var col = 0; col < columns; col++) ...[
-                                if (col > 0)
-                                  const SizedBox(
-                                    width: kResponsiveLibraryCardSpacing,
+                      sliver: isGridMode
+                          ? SliverMasonryGrid.builder(
+                              crossAxisCount: columns,
+                              layoutKey: _layoutGeneration,
+                              estimatedItemExtent:
+                                  LibraryLikeCardMetrics.estimatedGridTileExtent(
+                                    coverLogicalWidth!,
                                   ),
-                                Expanded(
-                                  child: start + col < _visible.length
-                                      ? RepaintBoundary(
-                                          child: buildTile(
-                                            _visible[start + col],
-                                          ),
-                                        )
-                                      : const SizedBox.shrink(),
-                                ),
-                              ],
-                            ],
-                          );
-                        },
-                      ),
+                              addAutomaticKeepAlives: false,
+                              itemCount: _visible.length,
+                              itemBuilder: (context, index) =>
+                                  buildTile(_visible[index]),
+                            )
+                          : SliverFixedExtentList.builder(
+                              itemExtent: LibraryLikeCardMetrics.rootTileHeight,
+                              itemCount: rowCount,
+                              itemBuilder: (context, rowIndex) {
+                                if (columns <= 1) {
+                                  return buildTile(_visible[rowIndex]);
+                                }
+                                final start = rowIndex * columns;
+                                return Row(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    for (var col = 0; col < columns; col++) ...[
+                                      if (col > 0)
+                                        const SizedBox(
+                                          width: kResponsiveLibraryCardSpacing,
+                                        ),
+                                      Expanded(
+                                        child: start + col < _visible.length
+                                            ? RepaintBoundary(
+                                                child: buildTile(
+                                                  _visible[start + col],
+                                                ),
+                                              )
+                                            : const SizedBox.shrink(),
+                                      ),
+                                    ],
+                                  ],
+                                );
+                              },
+                            ),
                     ),
                     if (_more || _failed || _busy)
                       SliverPadding(

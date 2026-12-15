@@ -674,9 +674,6 @@ void main() {
         'is_single': 0,
         'is_video': 0,
         'duration_ms': 1000,
-      });
-      await sourceDatabase.insert('track_assets', <String, Object?>{
-        'path': '/audio/test.mp3',
         'cover_cache_path': '/stale/cache.jpg',
       });
       final service = DataBackupService(
@@ -749,7 +746,11 @@ void main() {
         hasLength(1),
       );
       expect(
-        (await snapshot.query('track_assets')).single['cover_cache_path'],
+        (await snapshot.query(
+          'tracks',
+          where: 'path = ?',
+          whereArgs: <Object?>['/audio/test.mp3'],
+        )).single['cover_cache_path'],
         isNull,
       );
 
@@ -788,9 +789,22 @@ void main() {
             'id': rowIds[index],
             'title': 'Work $index',
           });
+          batch.insert('tracks', {
+            'id': index + 1,
+            'path': '/audio/$index.mp3',
+            'display_name': 'Track $index',
+            'group_key': '/audio',
+            'group_title': 'Audio',
+            'group_subtitle': '',
+            'is_single': 0,
+            'is_video': 0,
+            'duration_ms': 0,
+            if (index == 0) 'cover_cache_path': '/automatic/cover.jpg',
+            if (index == 0) 'manual_cover_path': '/user/cover.jpg',
+          });
           batch.insert('track_tags', {
             'rowid': rowIds[index],
-            'path': '/audio/$index.mp3',
+            'track_id': index + 1,
             'tag': 'Tag $index',
             'sort_order': index,
           });
@@ -804,15 +818,10 @@ void main() {
         }
         await batch.commit(noResult: true);
       });
-      await sourceDatabase.insert('track_assets', {
-        'path': '/audio/0.mp3',
-        'cover_cache_path': '/automatic/cover.jpg',
-        'manual_cover_path': '/user/cover.jpg',
-      });
       final expected = <String, List<Map<String, Object?>>>{
         for (final entry in {
           'asmr_works': 'id',
-          'track_tags': 'path, tag',
+          'track_tags': 'track_id, tag',
           'app_kv_settings': 'key',
         }.entries)
           entry.key: await sourceDatabase.query(
@@ -836,7 +845,7 @@ void main() {
       // Staging cannot rewrite live rows; applying at startup closes this DB.
       for (final entry in {
         'asmr_works': 'id',
-        'track_tags': 'path, tag',
+        'track_tags': 'track_id, tag',
         'app_kv_settings': 'key',
       }.entries) {
         expect(
@@ -854,7 +863,7 @@ void main() {
       addTearDown(restored.close);
       for (final entry in {
         'asmr_works': 'id',
-        'track_tags': 'path, tag',
+        'track_tags': 'track_id, tag',
       }.entries) {
         expect(
           await restored.query(entry.key, orderBy: entry.value),
@@ -871,9 +880,13 @@ void main() {
         ),
         expected['app_kv_settings'],
       );
-      final assets = (await restored.query('track_assets')).single;
-      expect(assets['cover_cache_path'], isNull);
-      expect(assets['manual_cover_path'], '/user/cover.jpg');
+      final track0 = (await restored.query(
+        'tracks',
+        where: 'path = ?',
+        whereArgs: ['/audio/0.mp3'],
+      )).single;
+      expect(track0['cover_cache_path'], isNull);
+      expect(track0['manual_cover_path'], '/user/cover.jpg');
       final restoredSettings = {
         for (final row in await restored.query('app_kv_settings'))
           row['key']: row['value'],
@@ -1176,7 +1189,7 @@ void main() {
           await legacyDatabase.setVersion(schemaVersion);
           final legacyIndexes = switch (schemaVersion) {
             8 => {
-              'idx_track_scan_generation': 'track_scan_info(scan_generation)',
+              'idx_track_scan_generation': 'tracks(scan_generation)',
               'idx_track_playback_last_played':
                   'track_playback_state(last_played_at_ms)',
               'idx_track_playback_favorite':

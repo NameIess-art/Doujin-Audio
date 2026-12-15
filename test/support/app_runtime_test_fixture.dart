@@ -1,6 +1,7 @@
 import 'package:doujin_audio/features/settings/presentation/settings_providers.dart';
 import 'package:doujin_audio/features/player/domain/playback_persistence_repository.dart';
 import 'dart:async';
+import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -605,7 +606,10 @@ final class AppRuntimeTestFixture {
 
   static void initialize() {
     final binding = TestWidgetsFlutterBinding.ensureInitialized();
+    Directory? testDbDir;
     setUp(() {
+      testDbDir = Directory.systemTemp.createTempSync('doujin_fixture_db_');
+      AppDatabase.setDatabasesPathForTest(testDbDir!.path);
       binding.defaultBinaryMessenger.setMockMethodCallHandler(
         notificationsChannel,
         (_) async => <String, Object?>{'ok': true, 'value': null},
@@ -614,6 +618,19 @@ final class AppRuntimeTestFixture {
         const EventChannel(FileCacheChannel.scanEvents),
         MockStreamHandler.inline(onListen: (_, _) {}),
       );
+    });
+    tearDown(() async {
+      await AppDatabase.instance.close();
+      AppDatabase.setDatabasesPathForTest(null);
+      final dir = testDbDir;
+      testDbDir = null;
+      if (dir != null && dir.existsSync()) {
+        try {
+          await dir.delete(recursive: true);
+        } on FileSystemException {
+          // Ignore transient lock cleanup failure in temp test directories.
+        }
+      }
     });
     binding.platformDispatcher.localesTestValue = const <Locale>[Locale('zh')];
     SharedPreferences.setMockInitialValues(const <String, Object>{});

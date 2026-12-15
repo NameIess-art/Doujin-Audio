@@ -2766,7 +2766,7 @@ final class _BackupProfileFixture {
     );
     if (payloadBytes > 0) {
       const profileTrackPath = '/performance/backup-payload.mp3';
-      await database.insert('tracks', <String, Object?>{
+      final trackId = await database.insert('tracks', <String, Object?>{
         'path': profileTrackPath,
         'display_name': 'Backup performance payload',
         'group_key': '/performance',
@@ -2778,9 +2778,9 @@ final class _BackupProfileFixture {
       });
       await database.rawInsert(
         'INSERT INTO track_remote_metadata('
-        'path, remote_metadata_kind, remote_metadata_json'
+        'track_id, remote_metadata_kind, remote_metadata_json'
         ') VALUES (?, ?, zeroblob(?))',
-        <Object?>[profileTrackPath, 'performance-payload', payloadBytes],
+        <Object?>[trackId, 'performance-payload', payloadBytes],
       );
     }
     final service = DataBackupService(

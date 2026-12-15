@@ -138,7 +138,7 @@ void main() {
       ).list().toList();
       expect(files.where((file) => file.path.endsWith('.part')), isEmpty);
       if (testCase.success) {
-        expect(result, contains('v2-'));
+        expect(result, contains('v3-'));
         expect(await File(result!).readAsBytes(), _mp3Header);
       } else {
         expect(files, isEmpty);
@@ -187,7 +187,8 @@ void main() {
       const url = 'https://example.test/full.mp3';
       final name = '${sha1.convert(utf8.encode(url))}.mp3';
       final legacy = await File('${root.path}/$name').writeAsBytes([8]);
-      final current = await File('${root.path}/v2-$name').writeAsBytes([9]);
+      final damagedV2 = await File('${root.path}/v2-$name').writeAsBytes([9]);
+      final current = File('${root.path}/v3-$name');
       var requests = 0;
       final service = AsmrPlaybackCacheService(
         temporaryDirectory: () async => directory,
@@ -209,8 +210,48 @@ void main() {
       );
       expect(await service.cacheTrack(track), path.normalize(current.path));
       expect(await legacy.exists(), isFalse);
+      expect(await damagedV2.exists(), isFalse);
       expect(await current.readAsBytes(), _mp3Header);
       expect(await service.cacheTrack(track), path.normalize(current.path));
+      expect(requests, 1);
+    },
+  );
+
+  test(
+    'mirror-independent canonical key reuses cached track across ASMR mirrors',
+    () async {
+      final directory = await Directory.systemTemp.createTemp('cache_mirror_');
+      var requests = 0;
+      final service = AsmrPlaybackCacheService(
+        temporaryDirectory: () async => directory,
+        httpClientFactory: () {
+          requests++;
+          return _StreamClient(Stream.value(_mp3Header), length: 4);
+        },
+      );
+      addTearDown(() async {
+        await service.dispose();
+        await directory.delete(recursive: true);
+      });
+
+      final mirror1Track = _track(
+        'https://api.asmr-200.com/api/media/stream/RJ123456/01.mp3?token=aaa',
+        fileSizeBytes: 4,
+      );
+      final mirror2Track = _track(
+        'https://api.asmr-300.com/api/media/stream/RJ123456/01.mp3?token=bbb',
+        fileSizeBytes: 4,
+      );
+
+      final first = await service.cacheTrack(mirror1Track);
+      expect(first, isNotNull);
+      expect(requests, 1);
+
+      final found = await service.findCachedTrackPath(mirror2Track);
+      expect(found, first);
+
+      final second = await service.cacheTrack(mirror2Track);
+      expect(second, first);
       expect(requests, 1);
     },
   );

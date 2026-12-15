@@ -1,20 +1,9 @@
 part of 'app_database.dart';
 
 Future<void> _onCreate(Database db, int version) async {
-  await db.execute('''
-      CREATE TABLE tracks (
-        path TEXT PRIMARY KEY,
-        display_name TEXT NOT NULL,
-        group_key TEXT NOT NULL,
-        group_title TEXT NOT NULL,
-        group_subtitle TEXT NOT NULL,
-        is_single INTEGER NOT NULL DEFAULT 0,
-        is_video INTEGER NOT NULL DEFAULT 0,
-        duration_ms INTEGER NOT NULL DEFAULT 0
-      )
-    ''');
-  await _createTrackDetailTables(db);
-  await _createTrackIndexes(db);
+  await _createTracksTableV30(db);
+  await _createTrackDetailTablesV30(db);
+  await _createTrackIndexesV30(db);
   await _createSessionsTable(db);
   await _createSessionDetailTables(db);
   await _createQueuePathIndexes(db);
@@ -24,6 +13,7 @@ Future<void> _onCreate(Database db, int version) async {
   await _createAudioDetailsTable(db);
   await _createLibraryEntriesTable(db);
   await _createLibraryWorkIndexTables(db);
+  await _createLibrarySearchFtsTable(db);
   await _createTimeSegmentLabelsTable(db);
   await _createTimeSegmentPortableKeys(db);
   await _createListeningTables(db);
@@ -88,8 +78,14 @@ Future<void> _onUpgrade(Database db, int oldVersion, int newVersion) async {
     await db.execute('DROP TABLE sessions');
     await db.execute('ALTER TABLE sessions_v8 RENAME TO sessions');
   }
-  await _createTrackDetailTables(db);
-  await _createTrackIndexes(db);
+  final tracksAreV30 = await _tableHasColumn(db, 'tracks', 'id');
+  if (tracksAreV30) {
+    await _createTrackDetailTablesV30(db);
+    await _createTrackIndexesV30(db);
+  } else {
+    await _createLegacyTrackDetailTables(db);
+    await _createLegacyTrackIndexes(db);
+  }
   await _createSessionDetailTables(db);
   if (oldVersion < 16 && newVersion >= 16) {
     await _createPlaybackQueueSummary(db);
@@ -272,6 +268,9 @@ Future<void> _onUpgrade(Database db, int oldVersion, int newVersion) async {
     await db.execute('DROP INDEX IF EXISTS idx_track_playback_sync_active');
     await _createPlaybackSyncIndex(db);
   }
+  if (oldVersion < 30 && newVersion >= 30) {
+    await _migrateToV30(db);
+  }
 }
 
 Future<void> _createCollectionTables(Database db) async {
@@ -316,10 +315,17 @@ Future<void> _createPerformanceIndexesV27(Database db) async {
     'CREATE INDEX IF NOT EXISTS idx_asmr_work_tags_order '
     'ON asmr_work_tags(work_id, sort_order)',
   );
-  await db.execute(
-    'CREATE INDEX IF NOT EXISTS idx_track_tags_path_order '
-    'ON track_tags(path, sort_order)',
-  );
+  if (await _tableHasColumn(db, 'track_tags', 'track_id')) {
+    await db.execute(
+      'CREATE INDEX IF NOT EXISTS idx_track_tags_track_order '
+      'ON track_tags(track_id, sort_order)',
+    );
+  } else {
+    await db.execute(
+      'CREATE INDEX IF NOT EXISTS idx_track_tags_path_order '
+      'ON track_tags(path, sort_order)',
+    );
+  }
   await db.execute(
     'CREATE INDEX IF NOT EXISTS idx_audio_details_rj_code '
     "ON audio_details(rj_code COLLATE NOCASE) WHERE rj_code != ''",
@@ -331,9 +337,12 @@ Future<void> _createPerformanceIndexesV27(Database db) async {
 }
 
 Future<void> _createPlaybackSyncIndex(Database db) async {
+  final keyColumn = await _tableHasColumn(db, 'track_playback_state', 'track_id')
+      ? 'track_id'
+      : 'path';
   await db.execute(
     'CREATE INDEX IF NOT EXISTS idx_track_playback_sync_active '
-    'ON track_playback_state(path) '
+    'ON track_playback_state($keyColumn) '
     'WHERE last_played_position_ms > 0 OR last_played_at_ms > 0 '
     'OR favorite_updated_at_ms > 0 OR progress_updated_at_ms > 0 OR is_favorite != 0',
   );
@@ -355,9 +364,20 @@ Future<void> _createLibraryWorkIndexTables(Database db) async {
       source_fingerprint TEXT NOT NULL,
       preparation_version INTEGER NOT NULL,
       generation INTEGER NOT NULL,
+      first_track_path TEXT,
+      added_at_ms INTEGER,
+      last_played_at_ms INTEGER,
       PRIMARY KEY(target_type, target_match_key)
     )
   ''');
+  await db.execute(
+    'CREATE INDEX IF NOT EXISTS idx_library_work_index_recent '
+    'ON library_work_index(last_played_at_ms DESC)',
+  );
+  await db.execute(
+    'CREATE INDEX IF NOT EXISTS idx_library_work_index_added '
+    'ON library_work_index(added_at_ms DESC)',
+  );
   await db.execute('''
     CREATE TABLE IF NOT EXISTS library_work_entries (
       target_type TEXT NOT NULL,
@@ -379,6 +399,24 @@ Future<void> _createLibraryWorkIndexTables(Database db) async {
   await db.execute('''
     CREATE INDEX IF NOT EXISTS idx_library_work_entries_parent
     ON library_work_entries(target_type, target_match_key, parent_path, sort_order)
+  ''');
+}
+
+Future<void> _createLibrarySearchFtsTable(Database db) async {
+  await db.execute('''
+    CREATE VIRTUAL TABLE IF NOT EXISTS library_search_fts USING fts5(
+      target_type UNINDEXED,
+      target_match_key UNINDEXED,
+      target_path UNINDEXED,
+      title,
+      work_title,
+      rj_code,
+      circle_name,
+      voice_actors,
+      tags,
+      entry_names,
+      tokenize = 'trigram'
+    )
   ''');
 }
 
@@ -518,21 +556,58 @@ Future<void> _createListeningTables(Database db) async {
     'date TEXT NOT NULL, work_key TEXT NOT NULL, milliseconds INTEGER NOT NULL, '
     'PRIMARY KEY(date, work_key))',
   );
-  await db.execute(
-    'CREATE TABLE IF NOT EXISTS listening_history ('
-    'work_key TEXT PRIMARY KEY, track_json TEXT NOT NULL, last_played_at_ms INTEGER NOT NULL, '
-    'legacy_order INTEGER NOT NULL DEFAULT 0)',
-  );
+  await _createListeningHistoryTableV30(db);
   await _createListeningHistoryIndex(db);
   await db.execute(
     'CREATE TABLE IF NOT EXISTS listening_imports (batch_id TEXT PRIMARY KEY)',
   );
 }
 
+Future<void> _createListeningHistoryTableV30(
+  Database db, {
+  String tableName = 'listening_history',
+}) => db.execute('''
+  CREATE TABLE IF NOT EXISTS $tableName (
+    work_key TEXT PRIMARY KEY,
+    track_path TEXT NOT NULL DEFAULT '',
+    display_name TEXT NOT NULL DEFAULT '',
+    group_key TEXT NOT NULL DEFAULT '',
+    group_title TEXT NOT NULL DEFAULT '',
+    group_subtitle TEXT NOT NULL DEFAULT '',
+    is_single INTEGER NOT NULL DEFAULT 0,
+    is_video INTEGER NOT NULL DEFAULT 0,
+    duration_ms INTEGER NOT NULL DEFAULT 0,
+    remote_cover_url TEXT,
+    cover_cache_path TEXT,
+    manual_cover_path TEXT,
+    remote_metadata_kind TEXT,
+    extras_json TEXT,
+    last_played_at_ms INTEGER NOT NULL,
+    legacy_order INTEGER NOT NULL DEFAULT 0
+  )
+''');
+
 Future<void> _createListeningHistoryIndex(Database db) => db.execute(
   'CREATE INDEX IF NOT EXISTS idx_listening_history_recent '
   'ON listening_history(last_played_at_ms DESC, legacy_order, work_key)',
 );
+
+Future<bool> _tableExists(DatabaseExecutor db, String table) async {
+  final rows = await db.rawQuery(
+    "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ? LIMIT 1",
+    [table],
+  );
+  return rows.isNotEmpty;
+}
+
+Future<bool> _tableHasColumn(
+  DatabaseExecutor db,
+  String table,
+  String column,
+) async {
+  final columns = await db.rawQuery('PRAGMA table_info($table)');
+  return columns.any((row) => row['name'] == column);
+}
 
 Future<void> _addColumnIfMissing(
   Database db,
@@ -540,8 +615,7 @@ Future<void> _addColumnIfMissing(
   String column,
   String definition,
 ) async {
-  final columns = await db.rawQuery('PRAGMA table_info($table)');
-  final exists = columns.any((row) => row['name'] == column);
+  final exists = await _tableHasColumn(db, table, column);
   if (exists) return;
   await db.execute('ALTER TABLE $table ADD COLUMN $column $definition');
 }
@@ -564,7 +638,77 @@ Future<void> _createSessionsTable(
     ''');
 }
 
-Future<void> _createTrackDetailTables(Database db) async {
+Future<void> _createTracksTableV30(
+  Database db, {
+  String tableName = 'tracks',
+}) => db.execute('''
+  CREATE TABLE IF NOT EXISTS $tableName (
+    id INTEGER PRIMARY KEY,
+    path TEXT NOT NULL UNIQUE,
+    display_name TEXT NOT NULL,
+    group_key TEXT NOT NULL,
+    group_title TEXT NOT NULL,
+    group_subtitle TEXT NOT NULL,
+    is_single INTEGER NOT NULL DEFAULT 0,
+    is_video INTEGER NOT NULL DEFAULT 0,
+    duration_ms INTEGER NOT NULL DEFAULT 0,
+    scanned_at_ms INTEGER,
+    file_size_bytes INTEGER,
+    modified_at_ms INTEGER,
+    scan_generation INTEGER NOT NULL DEFAULT 0,
+    cover_cache_path TEXT,
+    lyrics_path TEXT,
+    manual_cover_path TEXT,
+    remote_cover_url TEXT
+  )
+''');
+
+Future<void> _createTrackDetailTablesV30(
+  Database db, {
+  String tracksTable = 'tracks',
+  String playbackTable = 'track_playback_state',
+  String remoteTable = 'track_remote_metadata',
+  String tagsTable = 'track_tags',
+}) async {
+  await db.execute('''
+      CREATE TABLE IF NOT EXISTS $playbackTable (
+        track_id INTEGER PRIMARY KEY REFERENCES $tracksTable(id) ON DELETE CASCADE,
+        last_played_position_ms INTEGER NOT NULL DEFAULT 0,
+        last_played_at_ms INTEGER,
+        progress_updated_at_ms INTEGER,
+        is_favorite INTEGER NOT NULL DEFAULT 0,
+        favorite_updated_at_ms INTEGER NOT NULL DEFAULT 0
+      )
+    ''');
+  await db.execute('''
+      CREATE TABLE IF NOT EXISTS $remoteTable (
+        track_id INTEGER PRIMARY KEY REFERENCES $tracksTable(id) ON DELETE CASCADE,
+        remote_metadata_kind TEXT,
+        remote_metadata_json TEXT
+      )
+    ''');
+  await db.execute('''
+      CREATE TABLE IF NOT EXISTS $tagsTable (
+        track_id INTEGER NOT NULL REFERENCES $tracksTable(id) ON DELETE CASCADE,
+        tag TEXT NOT NULL,
+        sort_order INTEGER NOT NULL DEFAULT 0,
+        PRIMARY KEY(track_id, tag)
+      )
+    ''');
+}
+
+Future<void> _createTrackIndexesV30(Database db) async {
+  await db.execute(
+    'CREATE INDEX IF NOT EXISTS idx_tracks_scan_generation '
+    'ON tracks(scan_generation)',
+  );
+  await db.execute(
+    'CREATE INDEX IF NOT EXISTS idx_track_tags_track_order '
+    'ON track_tags(track_id, sort_order)',
+  );
+}
+
+Future<void> _createLegacyTrackDetailTables(Database db) async {
   await db.execute('''
       CREATE TABLE IF NOT EXISTS track_scan_info (
         path TEXT PRIMARY KEY,
@@ -733,7 +877,7 @@ Future<void> _createPlaybackQueueSummary(Database db) async {
   );
 }
 
-Future<void> _createTrackIndexes(Database db) => db.execute(
+Future<void> _createLegacyTrackIndexes(Database db) => db.execute(
   'CREATE INDEX IF NOT EXISTS idx_tracks_scan_generation '
   'ON track_scan_info(scan_generation)',
 );
@@ -1225,4 +1369,285 @@ Future<void> _repairLegacyJapaneseAsmrResources(Database db) async {
       );
     }
   }
+}
+
+Future<void> _migrateToV30(Database db) async {
+  // 1. Consolidate 1:1 track_scan_info + track_assets into `tracks` with an
+  // integer `id` surrogate key, and switch child tables to INTEGER FKs with
+  // ON DELETE CASCADE.
+  if (!await _tableHasColumn(db, 'tracks', 'id')) {
+    final hasScanInfo = await _tableExists(db, 'track_scan_info');
+    final hasAssets = await _tableExists(db, 'track_assets');
+    final hasPlayback = await _tableExists(db, 'track_playback_state');
+    final hasRemote = await _tableExists(db, 'track_remote_metadata');
+    final hasTags = await _tableExists(db, 'track_tags');
+
+    await _createTracksTableV30(db, tableName: 'tracks_v30');
+    await db.execute('''
+      INSERT INTO tracks_v30 (
+        path, display_name, group_key, group_title, group_subtitle,
+        is_single, is_video, duration_ms,
+        scanned_at_ms, file_size_bytes, modified_at_ms, scan_generation,
+        cover_cache_path, lyrics_path, manual_cover_path, remote_cover_url
+      )
+      SELECT
+        t.path,
+        t.display_name,
+        t.group_key,
+        t.group_title,
+        t.group_subtitle,
+        t.is_single,
+        t.is_video,
+        t.duration_ms,
+        ${hasScanInfo ? 's.scanned_at_ms' : 'NULL'},
+        ${hasScanInfo ? 's.file_size_bytes' : 'NULL'},
+        ${hasScanInfo ? 's.modified_at_ms' : 'NULL'},
+        ${hasScanInfo ? 'COALESCE(s.scan_generation, 0)' : '0'},
+        ${hasAssets ? 'a.cover_cache_path' : 'NULL'},
+        ${hasAssets ? 'a.lyrics_path' : 'NULL'},
+        ${hasAssets ? 'a.manual_cover_path' : 'NULL'},
+        ${hasAssets ? 'a.remote_cover_url' : 'NULL'}
+      FROM tracks t
+      ${hasScanInfo ? 'LEFT JOIN track_scan_info s ON s.path = t.path' : ''}
+      ${hasAssets ? 'LEFT JOIN track_assets a ON a.path = t.path' : ''}
+      ORDER BY t.rowid
+    ''');
+
+    await db.execute('DROP TABLE IF EXISTS track_scan_info');
+    await db.execute('DROP TABLE IF EXISTS track_assets');
+    await db.execute('DROP TABLE tracks');
+    await db.execute('ALTER TABLE tracks_v30 RENAME TO tracks');
+
+    if (hasPlayback) {
+      await db.execute(
+        'ALTER TABLE track_playback_state RENAME TO track_playback_state_legacy',
+      );
+    }
+    if (hasRemote) {
+      await db.execute(
+        'ALTER TABLE track_remote_metadata RENAME TO track_remote_metadata_legacy',
+      );
+    }
+    if (hasTags) {
+      await db.execute('ALTER TABLE track_tags RENAME TO track_tags_legacy');
+    }
+
+    await _createTrackDetailTablesV30(db);
+
+    if (hasPlayback) {
+      final hasFavTs = await _tableHasColumn(
+        db,
+        'track_playback_state_legacy',
+        'favorite_updated_at_ms',
+      );
+      final hasProgTs = await _tableHasColumn(
+        db,
+        'track_playback_state_legacy',
+        'progress_updated_at_ms',
+      );
+      await db.execute('''
+        INSERT INTO track_playback_state (
+          track_id, last_played_position_ms, last_played_at_ms,
+          progress_updated_at_ms, is_favorite, favorite_updated_at_ms
+        )
+        SELECT
+          t.id,
+          COALESCE(p.last_played_position_ms, 0),
+          p.last_played_at_ms,
+          ${hasProgTs ? 'p.progress_updated_at_ms' : 'NULL'},
+          COALESCE(p.is_favorite, 0),
+          ${hasFavTs ? 'COALESCE(p.favorite_updated_at_ms, 0)' : '0'}
+        FROM track_playback_state_legacy p
+        JOIN tracks t ON t.path = p.path
+      ''');
+      await db.execute('DROP TABLE track_playback_state_legacy');
+    }
+
+    if (hasRemote) {
+      await db.execute('''
+        INSERT INTO track_remote_metadata (
+          track_id, remote_metadata_kind, remote_metadata_json
+        )
+        SELECT
+          t.id,
+          r.remote_metadata_kind,
+          r.remote_metadata_json
+        FROM track_remote_metadata_legacy r
+        JOIN tracks t ON t.path = r.path
+        WHERE r.remote_metadata_kind IS NOT NULL
+           OR r.remote_metadata_json IS NOT NULL
+      ''');
+      await db.execute('DROP TABLE track_remote_metadata_legacy');
+    }
+
+    if (hasTags) {
+      await db.execute('''
+        INSERT INTO track_tags (track_id, tag, sort_order)
+        SELECT t.id, g.tag, COALESCE(g.sort_order, 0)
+        FROM track_tags_legacy g
+        JOIN tracks t ON t.path = g.path
+      ''');
+      await db.execute('DROP TABLE track_tags_legacy');
+    }
+
+    await db.execute('DROP INDEX IF EXISTS idx_track_tags_path_order');
+    await db.execute('DROP INDEX IF EXISTS idx_track_playback_sync_active');
+    await _createTrackIndexesV30(db);
+    await _createPlaybackSyncIndex(db);
+  }
+
+  // 2. Slim `listening_history` from full track_json blobs into structured
+  // columns with optional sparse extras_json.
+  if (await _tableHasColumn(db, 'listening_history', 'track_json')) {
+    final legacyRows = await db.query('listening_history');
+    await db.execute('DROP TABLE listening_history');
+    await _createListeningHistoryTableV30(db);
+    await _createListeningHistoryIndex(db);
+    if (legacyRows.isNotEmpty) {
+      const chunkSize = 400;
+      for (var i = 0; i < legacyRows.length; i += chunkSize) {
+        final batch = db.batch();
+        final end = (i + chunkSize).clamp(0, legacyRows.length);
+        for (var index = i; index < end; index++) {
+          batch.insert(
+            'listening_history',
+            _listeningHistoryRowFromLegacyJson(legacyRows[index]),
+            conflictAlgorithm: ConflictAlgorithm.replace,
+          );
+        }
+        await batch.commit(noResult: true);
+      }
+    }
+  }
+
+  // 3. Materialize first_track_path, added_at_ms, last_played_at_ms on
+  // `library_work_index` for O(1) cold-start paginated card loading.
+  await _addColumnIfMissing(
+    db,
+    'library_work_index',
+    'first_track_path',
+    'TEXT',
+  );
+  await _addColumnIfMissing(
+    db,
+    'library_work_index',
+    'added_at_ms',
+    'INTEGER',
+  );
+  await _addColumnIfMissing(
+    db,
+    'library_work_index',
+    'last_played_at_ms',
+    'INTEGER',
+  );
+  await db.execute(
+    'CREATE INDEX IF NOT EXISTS idx_library_work_index_recent '
+    'ON library_work_index(last_played_at_ms DESC)',
+  );
+  await db.execute(
+    'CREATE INDEX IF NOT EXISTS idx_library_work_index_added '
+    'ON library_work_index(added_at_ms DESC)',
+  );
+  await db.execute('''
+    UPDATE library_work_index
+    SET
+      first_track_path = (
+        SELECT e.source_path FROM library_work_entries e
+        WHERE e.target_type = library_work_index.target_type
+          AND e.target_match_key = library_work_index.target_match_key
+          AND e.kind IN ('audio', 'video')
+        ORDER BY e.sort_order, e.relative_path
+        LIMIT 1
+      ),
+      added_at_ms = (
+        SELECT MIN(t.scanned_at_ms)
+        FROM library_work_entries e
+        JOIN tracks t ON t.path = e.source_path
+        WHERE e.target_type = library_work_index.target_type
+          AND e.target_match_key = library_work_index.target_match_key
+          AND e.kind IN ('audio', 'video')
+      ),
+      last_played_at_ms = (
+        SELECT MAX(p.last_played_at_ms)
+        FROM library_work_entries e
+        JOIN tracks t ON t.path = e.source_path
+        JOIN track_playback_state p ON p.track_id = t.id
+        WHERE e.target_type = library_work_index.target_type
+          AND e.target_match_key = library_work_index.target_match_key
+          AND e.kind IN ('audio', 'video')
+      )
+  ''');
+
+  // 4. Create & populate FTS5 trigram full-text search index.
+  await _createLibrarySearchFtsTable(db);
+  await _rebuildLibrarySearchFts(db);
+}
+
+Map<String, Object?> _listeningHistoryRowFromLegacyJson(
+  Map<String, Object?> row,
+) {
+  final workKey = row['work_key'] as String? ?? '';
+  final lastPlayedAtMs = (row['last_played_at_ms'] as num?)?.toInt() ?? 0;
+  final legacyOrder = (row['legacy_order'] as num?)?.toInt() ?? 0;
+  final decoded = _decodeJsonMap(row['track_json']);
+  if (decoded == null) {
+    return <String, Object?>{
+      'work_key': workKey,
+      'track_path': '',
+      'display_name': '',
+      'group_key': '',
+      'group_title': '',
+      'group_subtitle': '',
+      'is_single': 0,
+      'is_video': 0,
+      'duration_ms': 0,
+      'remote_cover_url': null,
+      'cover_cache_path': null,
+      'manual_cover_path': null,
+      'remote_metadata_kind': null,
+      'extras_json': null,
+      'last_played_at_ms': lastPlayedAtMs,
+      'legacy_order': legacyOrder,
+    };
+  }
+  final tags = (decoded['tags'] as List?)?.whereType<String>().toList();
+  final remoteMetadata = decoded['remoteMetadata'] is Map
+      ? Map<String, dynamic>.from(decoded['remoteMetadata'] as Map)
+      : null;
+  final lyricsPath = decoded['lyricsPath'] as String?;
+  final isFavorite = decoded['isFavorite'] == true;
+  final lastPlayedPositionMs =
+      (decoded['lastPlayedPositionMs'] as num?)?.toInt() ?? 0;
+  final fileSizeBytes = (decoded['fileSizeBytes'] as num?)?.toInt();
+  final modifiedAt = decoded['modifiedAt'] as String?;
+  final scannedAt = decoded['scannedAt'] as String?;
+  final extras = <String, Object?>{
+    if (tags != null && tags.isNotEmpty) 'tags': tags,
+    if (remoteMetadata != null && remoteMetadata.isNotEmpty)
+      'remoteMetadata': remoteMetadata,
+    if (lyricsPath != null && lyricsPath.isNotEmpty) 'lyricsPath': lyricsPath,
+    if (isFavorite) 'isFavorite': true,
+    if (lastPlayedPositionMs > 0) 'lastPlayedPositionMs': lastPlayedPositionMs,
+    'fileSizeBytes': ?fileSizeBytes,
+    'modifiedAt': ?modifiedAt,
+    'scannedAt': ?scannedAt,
+  };
+  return <String, Object?>{
+    'work_key': workKey,
+    'track_path': decoded['path'] as String? ?? '',
+    'display_name': decoded['displayName'] as String? ?? '',
+    'group_key': decoded['groupKey'] as String? ?? '',
+    'group_title': decoded['groupTitle'] as String? ?? '',
+    'group_subtitle': decoded['groupSubtitle'] as String? ?? '',
+    'is_single': decoded['isSingle'] == true ? 1 : 0,
+    'is_video': decoded['isVideo'] == true ? 1 : 0,
+    'duration_ms': (decoded['durationMs'] as num?)?.toInt() ?? 0,
+    'remote_cover_url': decoded['remoteCoverUrl'] as String?,
+    'cover_cache_path': decoded['coverCachePath'] as String?,
+    'manual_cover_path': decoded['manualCoverPath'] as String?,
+    'remote_metadata_kind': decoded['remoteMetadataKind'] as String?,
+    'extras_json': extras.isEmpty ? null : jsonEncode(extras),
+    'last_played_at_ms': lastPlayedAtMs,
+    'legacy_order': legacyOrder,
+  };
 }

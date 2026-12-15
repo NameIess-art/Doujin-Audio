@@ -75,6 +75,27 @@ class WindowsDesktopService {
     return id == null || id.isEmpty ? null : 'wasapi/$id';
   }
 
+  /// Generates a bounded JPEG thumbnail in-process via Win32 WIC on the runner's
+  /// background thread pool. Returns `false` if WIC cannot decode the source.
+  Future<bool> createImageThumbnail({
+    required String source,
+    required String destination,
+    required int maxEdge,
+    int quality = 88,
+  }) async {
+    final result = await PlatformMethodClient(_channel).invoke<bool>(
+      'createImageThumbnail',
+      arguments: <String, Object>{
+        'source': source,
+        'destination': destination,
+        'maxEdge': maxEdge,
+        'quality': quality,
+      },
+      decode: (value) => value == true,
+    );
+    return result.valueOrNull == true;
+  }
+
   Future<Map<String, bool>> getHotkeyStatus() async {
     final status = await _channel.invokeMapMethod<String, bool>(
       'getHotkeyStatus',

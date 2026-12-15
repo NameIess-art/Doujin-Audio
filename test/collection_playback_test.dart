@@ -1,6 +1,7 @@
 import 'package:doujin_audio/features/player/presentation/queue_picker.dart';
 import 'dart:async';
 
+import 'package:doujin_audio/core/widgets/sliver_masonry_grid.dart';
 import 'package:doujin_audio/features/asmr/domain/asmr_models.dart';
 import 'package:doujin_audio/features/library/domain/remote_media_source.dart';
 import 'package:doujin_audio/features/work_collection/application/collection_playback.dart';
@@ -65,6 +66,80 @@ void main() {
     await tester.pumpAndSettle();
     expect(picked?.map((work) => work.code), ['RJ123456', 'RJ123457']);
   });
+
+  testWidgets(
+    'collection picker follows list and grid display mode setting',
+    (tester) async {
+      final fixture = AppRuntimeWidgetTestFixture();
+      addTearDown(fixture.dispose);
+      fixture.library.addTracks([
+        for (final code in ['RJ123456', 'RJ123457'])
+          testMusicTrack(
+            name: code,
+            path: '/library/$code.mp3',
+            groupKey: code,
+            groupTitle: code,
+            isSingle: true,
+          ),
+      ], persist: false);
+      await tester.runAsync(fixture.library.audioLibraryCategorySnapshot);
+      List<CollectionWork>? picked;
+      await tester.pumpWidget(
+        fixture.build(
+          Consumer(
+            builder: (context, ref, _) => TextButton(
+              onPressed: () async {
+                picked = await pickCollectionWorks(context, ref, local: true);
+              },
+              child: const Text('pick'),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.text('pick'));
+      await tester.pumpAndSettle();
+
+      expect(find.byType(SliverFixedExtentList), findsOneWidget);
+      expect(find.byType(SliverMasonryGrid), findsNothing);
+      for (final tile in tester.widgetList<CollectionWorkTile>(
+        find.byType(CollectionWorkTile),
+      )) {
+        expect(tile.gridWidth, isNull);
+      }
+
+      await tester.runAsync(
+        () => fixture.settings.setWorkLibraryDisplayMode(
+          WorkLibraryDisplayMode.grid,
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.byType(SliverMasonryGrid), findsOneWidget);
+      expect(find.byType(SliverFixedExtentList), findsNothing);
+      final gridTiles = tester
+          .widgetList<CollectionWorkTile>(find.byType(CollectionWorkTile))
+          .toList();
+      expect(gridTiles, hasLength(2));
+      for (final tile in gridTiles) {
+        expect(tile.gridWidth, isNotNull);
+        expect(tile.gridWidth!, greaterThan(0));
+      }
+
+      await tester.tap(find.byType(CollectionWorkTile).first);
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.text(
+          fixture.languageProvider.tr('collection_pick_count', {'count': 1}),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(picked, hasLength(1));
+    },
+    variant: const TargetPlatformVariant({
+      TargetPlatform.android,
+      TargetPlatform.windows,
+    }),
+  );
 
   CollectionWork local(String name) => CollectionWork.local(
     AudioDetailTarget.libraryRootFolder('/$name'),

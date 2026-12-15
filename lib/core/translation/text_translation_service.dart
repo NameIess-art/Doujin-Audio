@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:isolate';
 import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart'
@@ -8,6 +9,7 @@ import 'package:flutter/foundation.dart'
 import 'package:meta/meta.dart';
 import 'package:path/path.dart' as path;
 import 'package:path_provider/path_provider.dart';
+import 'package:sqlite3/sqlite3.dart' as sqlite;
 
 import '../app_language.dart';
 import '../cache/app_cache_service.dart';
@@ -996,10 +998,36 @@ class TextTranslationService {
   Future<Map<_TranslationKey, String>> _readDisk() =>
       _diskEntries ??= _loadDisk();
 
+  bool get _useSqliteDiskCache => _cacheStoreIdentity == null;
+
   Future<Map<_TranslationKey, String>> _loadDisk() async {
     try {
       final location = await _cacheLocation();
       if (location == null) return {};
+      if (_useSqliteDiskCache) {
+        final dbPath = path.join(location.basePath, 'cache.sqlite');
+        final legacyJsonPath = path.join(location.basePath, 'cache.json');
+        final capacity = _diskCapacity;
+        final nowMs = _now().millisecondsSinceEpoch;
+        final decoded = await _serializeDisk(() {
+          Map<_TranslationKey, String> run() => _loadTranslationCacheSqlite(
+            dbPath: dbPath,
+            legacyJsonPath: legacyJsonPath,
+            capacity: capacity,
+            nowMs: nowMs,
+          );
+          final shouldOffload =
+              IOOverrides.current == null &&
+              (_fileLengthExceeds(dbPath, 64 * 1024) ||
+                  _fileLengthExceeds(legacyJsonPath, 64 * 1024));
+          return shouldOffload
+              ? Isolate.run(run)
+              : Future<Map<_TranslationKey, String>>.value(run());
+        });
+        _loadedDiskEntries = decoded;
+        _diskRevision = null;
+        return decoded;
+      }
       final snapshot = await _serializeDisk(() => _store.read(location));
       final bytes = snapshot.snapshot?.bytes;
       final capacity = _diskCapacity;
@@ -1050,6 +1078,34 @@ class TextTranslationService {
           final location = await _cacheLocation();
           if (location == null || epoch != _cacheEpoch) return;
           final capacity = _diskCapacity;
+          if (_useSqliteDiskCache) {
+            final dbPath = path.join(location.basePath, 'cache.sqlite');
+            final nowMs = _now().millisecondsSinceEpoch;
+            void run() => _upsertTranslationCacheSqlite(
+              dbPath: dbPath,
+              changes: changes,
+              capacity: capacity,
+              nowMs: nowMs,
+            );
+            if (IOOverrides.current == null && changes.length > 64) {
+              await Isolate.run(run);
+            } else {
+              run();
+            }
+            if (epoch != _cacheEpoch) return;
+            final loaded = _loadedDiskEntries;
+            if (loaded != null) {
+              for (final entry in changes.entries) {
+                loaded.remove(entry.key);
+                loaded[entry.key] = entry.value;
+              }
+              while (loaded.length > capacity) {
+                loaded.remove(loaded.keys.first);
+              }
+            }
+            _syncPeerCaches(changes);
+            return;
+          }
           final loaded = _loadedDiskEntries;
           final expectedRevision = _diskRevision;
           final canEncodeDirectly =
@@ -1176,6 +1232,28 @@ class TextTranslationService {
       if (location == null) return;
       _invalidatePeerCaches(clearing: true);
       await _serializeDisk(() async {
+        if (_useSqliteDiskCache) {
+          final dbPath = path.join(location.basePath, 'cache.sqlite');
+          final legacyJson = File(path.join(location.basePath, 'cache.json'));
+          for (final suffix in const ['', '-wal', '-shm', '-journal']) {
+            final file = File('$dbPath$suffix');
+            if (await file.exists()) {
+              try {
+                await file.delete();
+              } on FileSystemException {
+                // Best-effort clear on temporary translation cache.
+              }
+            }
+          }
+          if (await legacyJson.exists()) {
+            try {
+              await legacyJson.delete();
+            } on FileSystemException {
+              // Ignore legacy file cleanup failure.
+            }
+          }
+          return;
+        }
         final snapshot = (await _store.read(location)).snapshot;
         if (snapshot != null) {
           await _store.delete(
@@ -1496,4 +1574,201 @@ class _TranslationCancelled implements Exception {
 class _TranslationError implements Exception {
   const _TranslationError(this.failure);
   final TextTranslationFailure failure;
+}
+
+sqlite.Database _openTranslationCacheDb(String dbPath) {
+  final parent = Directory(path.dirname(dbPath));
+  if (!parent.existsSync()) parent.createSync(recursive: true);
+  final db = sqlite.sqlite3.open(dbPath);
+  db.execute('PRAGMA busy_timeout = 5000');
+  db.execute('PRAGMA journal_mode = WAL');
+  db.execute('PRAGMA synchronous = NORMAL');
+  db.execute('PRAGMA temp_store = MEMORY');
+  db.execute('''
+    CREATE TABLE IF NOT EXISTS translation_cache (
+      provider TEXT NOT NULL,
+      model TEXT NOT NULL,
+      target_lang TEXT NOT NULL,
+      source_text TEXT NOT NULL,
+      translated_text TEXT NOT NULL,
+      updated_at_ms INTEGER NOT NULL,
+      PRIMARY KEY (provider, model, target_lang, source_text)
+    )
+  ''');
+  db.execute('''
+    CREATE INDEX IF NOT EXISTS idx_translation_cache_updated
+      ON translation_cache (updated_at_ms ASC)
+  ''');
+  return db;
+}
+
+void _deleteCorruptTranslationDb(String dbPath) {
+  for (final suffix in const ['', '-wal', '-shm', '-journal']) {
+    final file = File('$dbPath$suffix');
+    if (file.existsSync()) {
+      try {
+        file.deleteSync();
+      } on FileSystemException {
+        // Ignore cleanup failure for corrupted cache artifacts.
+      }
+    }
+  }
+}
+
+bool _fileLengthExceeds(String filePath, int thresholdBytes) {
+  try {
+    final stat = File(filePath).statSync();
+    return stat.type == FileSystemEntityType.file && stat.size > thresholdBytes;
+  } on FileSystemException {
+    return false;
+  }
+}
+
+Map<_TranslationKey, String> _loadTranslationCacheSqlite({
+  required String dbPath,
+  required String legacyJsonPath,
+  required int capacity,
+  required int nowMs,
+}) {
+  sqlite.Database db;
+  try {
+    db = _openTranslationCacheDb(dbPath);
+  } on sqlite.SqliteException {
+    _deleteCorruptTranslationDb(dbPath);
+    db = _openTranslationCacheDb(dbPath);
+  }
+  try {
+    final legacyFile = File(legacyJsonPath);
+    if (legacyFile.existsSync()) {
+      try {
+        final legacyBytes = legacyFile.readAsBytesSync();
+        final migrated = _decodeTranslationCache((legacyBytes, capacity));
+        if (migrated.isNotEmpty) {
+          db.execute('BEGIN IMMEDIATE');
+          try {
+            final stmt = db.prepare(
+              'INSERT OR REPLACE INTO translation_cache '
+              '(provider, model, target_lang, source_text, translated_text, updated_at_ms) '
+              'VALUES (?, ?, ?, ?, ?, ?)',
+            );
+            var order = nowMs - migrated.length;
+            try {
+              for (final entry in migrated.entries) {
+                stmt.execute([
+                  entry.key.$1,
+                  entry.key.$2,
+                  entry.key.$3,
+                  entry.key.$4,
+                  entry.value,
+                  order++,
+                ]);
+              }
+            } finally {
+              stmt.close();
+            }
+            db.execute('COMMIT');
+          } catch (_) {
+            try {
+              db.execute('ROLLBACK');
+            } catch (_) {
+              // SQLite may have already rolled back on certain errors.
+            }
+            rethrow;
+          }
+        }
+      } catch (_) {
+        // Corrupt legacy JSON is discarded safely during migration.
+      }
+      try {
+        legacyFile.deleteSync();
+      } on FileSystemException {
+        // Ignore cleanup failure for retired legacy JSON cache.
+      }
+    }
+
+    final rows = db.select(
+      'SELECT provider, model, target_lang, source_text, translated_text '
+      'FROM translation_cache ORDER BY updated_at_ms DESC LIMIT ?',
+      [capacity],
+    );
+    final entries = <_TranslationKey, String>{};
+    // Insert oldest-first so LinkedHashMap LRU order matches `_decodeTranslationCache`.
+    for (var i = rows.length - 1; i >= 0; i--) {
+      final row = rows[i];
+      entries[(
+        row['provider'] as String,
+        row['model'] as String,
+        row['target_lang'] as String,
+        row['source_text'] as String,
+      )] = row['translated_text'] as String;
+    }
+    return entries;
+  } finally {
+    db.close();
+  }
+}
+
+void _upsertTranslationCacheSqlite({
+  required String dbPath,
+  required Map<_TranslationKey, String> changes,
+  required int capacity,
+  required int nowMs,
+}) {
+  if (changes.isEmpty) return;
+  sqlite.Database db;
+  try {
+    db = _openTranslationCacheDb(dbPath);
+  } on sqlite.SqliteException {
+    _deleteCorruptTranslationDb(dbPath);
+    db = _openTranslationCacheDb(dbPath);
+  }
+  try {
+    db.execute('BEGIN IMMEDIATE');
+    try {
+      final stmt = db.prepare(
+        'INSERT OR REPLACE INTO translation_cache '
+        '(provider, model, target_lang, source_text, translated_text, updated_at_ms) '
+        'VALUES (?, ?, ?, ?, ?, ?)',
+      );
+      var seq = nowMs;
+      try {
+        for (final entry in changes.entries) {
+          stmt.execute([
+            entry.key.$1,
+            entry.key.$2,
+            entry.key.$3,
+            entry.key.$4,
+            entry.value,
+            seq++,
+          ]);
+        }
+      } finally {
+        stmt.close();
+      }
+      final count =
+          (db.select('SELECT COUNT(*) AS c FROM translation_cache').single['c']
+                  as num?)
+              ?.toInt() ??
+          0;
+      if (count > capacity) {
+        final overflow = count - capacity;
+        db.execute(
+          'DELETE FROM translation_cache WHERE rowid IN ('
+          '  SELECT rowid FROM translation_cache ORDER BY updated_at_ms ASC LIMIT ?'
+          ')',
+          [overflow],
+        );
+      }
+      db.execute('COMMIT');
+    } catch (_) {
+      try {
+        db.execute('ROLLBACK');
+      } catch (_) {
+        // SQLite may have already rolled back on certain errors.
+      }
+      rethrow;
+    }
+  } finally {
+    db.close();
+  }
 }

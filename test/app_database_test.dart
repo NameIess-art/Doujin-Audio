@@ -1,5 +1,6 @@
 import 'support/test_helpers.dart';
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:doujin_audio/features/player/domain/audio_effects.dart';
@@ -37,7 +38,7 @@ void main() {
   tearDown(() => db.close());
 
   test('schema starts from version 28', () {
-    expect(AppDatabase.schemaVersion, 29);
+    expect(AppDatabase.schemaVersion, 30);
   });
 
   test('v27 backups gain all collection tables without losing data', () async {
@@ -347,7 +348,7 @@ void main() {
       final seededA = await appDatabase.findListeningTrack('work-a');
       expect(seededA?['legacy_order'], 0);
       expect(seededA?['last_played_at_ms'], 200);
-      expect(seededA?['track_json'], contains('seed-a-newer'));
+      expect(seededA?['display_name'], 'seed-a-newer');
       expect(await appDatabase.findListeningTrack('work-c'), isNull);
 
       final firstImported = await appDatabase.importListeningBatch('batch-1', [
@@ -421,11 +422,11 @@ void main() {
       ]);
       final historyA = await appDatabase.findListeningTrack('work-a');
       expect(historyA?['last_played_at_ms'], 300);
-      expect(historyA?['track_json'], contains('batch-a-newest'));
+      expect(historyA?['display_name'], 'batch-a-newest');
       expect(historyA?['legacy_order'], 0);
       final historyB = await appDatabase.findListeningTrack('work-b');
       expect(historyB?['last_played_at_ms'], 600);
-      expect(historyB?['track_json'], contains('batch-b-newer'));
+      expect(historyB?['display_name'], 'batch-b-newer');
     },
   );
 
@@ -450,7 +451,11 @@ void main() {
       for (final (workKey, order) in [('b', 1), ('a', 2), ('c', 1)]) {
         await db.insert('listening_history', {
           'work_key': workKey,
-          'track_json': '{}',
+          'track_path': '/library/$workKey.mp3',
+          'display_name': workKey,
+          'group_key': '/library',
+          'group_title': 'Library',
+          'group_subtitle': '',
           'last_played_at_ms': 500,
           'legacy_order': order,
         });
@@ -811,7 +816,7 @@ void main() {
     await db.update(
       'track_remote_metadata',
       {'remote_metadata_json': originalJson},
-      where: 'path = ?',
+      where: 'track_id = (SELECT id FROM tracks WHERE path = ?)',
       whereArgs: [trackPath],
     );
     final startup = (await appDatabase.loadStartupTracks()).singleWhere(
@@ -827,7 +832,7 @@ void main() {
       await db.query(
         'track_tags',
         columns: ['tag', 'sort_order'],
-        where: 'path = ?',
+        where: 'track_id = (SELECT id FROM tracks WHERE path = ?)',
         whereArgs: [trackPath],
         orderBy: 'sort_order',
       ),
@@ -839,7 +844,7 @@ void main() {
     expect(
       (await db.query(
         'track_remote_metadata',
-        where: 'path = ?',
+        where: 'track_id = (SELECT id FROM tracks WHERE path = ?)',
         whereArgs: [trackPath],
       )).single['remote_metadata_json'],
       originalJson,
@@ -897,7 +902,7 @@ void main() {
       expect(complete.manualCoverPath, '/covers/portable.jpg');
       expect(complete.lastPlayedPosition, const Duration(seconds: 30));
       expect(complete.lastPlayedAt, DateTime.fromMillisecondsSinceEpoch(1000));
-      expect((await db.query('track_scan_info')).single['scan_generation'], 18);
+      expect((await db.query('tracks')).single['scan_generation'], 18);
     },
   );
 
@@ -911,12 +916,7 @@ void main() {
       expect(complete.tags, isEmpty);
       expect(complete.remoteMetadata, isNull);
       expect(complete.remoteMetadataKind, isNull);
-      expect(
-        (await db.query(
-          'track_remote_metadata',
-        )).single['remote_metadata_json'],
-        isNull,
-      );
+      expect(await db.query('track_remote_metadata'), isEmpty);
     },
   );
 
@@ -933,7 +933,6 @@ void main() {
     await repository.updateTrackPlaybackHistory([startup]);
     for (final table in [
       'tracks',
-      'track_assets',
       'track_playback_state',
       'track_tags',
       'track_remote_metadata',
@@ -968,7 +967,7 @@ void main() {
       expect(renamed.duration, const Duration(seconds: 40));
       expect(renamed.isFavorite, isTrue);
       expect(renamed.lastPlayedPosition, const Duration(seconds: 12));
-      expect((await db.query('track_scan_info')).single['scan_generation'], 17);
+      expect((await db.query('tracks')).single['scan_generation'], 17);
       final entry = (await repository.loadLibraryEntries('/library')).single;
       expect(entry.path, PathMatcher.normalize(newPath));
       expect(entry.displayName, 'New');
@@ -995,16 +994,14 @@ void main() {
     ]);
     final tables = [
       'tracks',
-      'track_scan_info',
       'track_playback_state',
-      'track_assets',
       'track_tags',
       'track_remote_metadata',
       'library_entries',
     ];
     final before = {for (final table in tables) table: await db.query(table)};
     await db.execute('''
-      CREATE TRIGGER reject_rename BEFORE INSERT ON tracks
+      CREATE TRIGGER reject_rename BEFORE UPDATE ON tracks
       WHEN NEW.path = '/library/rejected.mp3'
       BEGIN SELECT RAISE(ABORT, 'rename failed'); END;
     ''');
@@ -1210,7 +1207,6 @@ void main() {
       throwsA(isA<DatabaseException>()),
     );
     expect(await db.query('tracks'), isEmpty);
-    expect(await db.query('track_scan_info'), isEmpty);
     expect(await db.query('track_playback_state'), isEmpty);
   });
 
@@ -1252,20 +1248,17 @@ void main() {
           'id': 72,
           'title': 'Favorite work',
         });
-        await db.insert('tracks', {
+        final trackId = await db.insert('tracks', {
           'path': '/audio/one.mp3',
           'display_name': 'One',
           'group_key': '/audio',
           'group_title': 'Audio',
           'group_subtitle': '',
-        });
-        await db.insert('track_assets', {
-          'path': '/audio/one.mp3',
           'manual_cover_path': '/audio/selected.jpg',
           'cover_cache_path': '/support/durable.jpg',
         });
         await db.insert('track_playback_state', {
-          'path': '/audio/one.mp3',
+          'track_id': trackId,
           'last_played_at_ms': 42,
           'is_favorite': 1,
         });
@@ -1284,11 +1277,11 @@ void main() {
         expect(await db.query('sessions'), hasLength(1));
         expect(await db.query('asmr_works'), hasLength(1));
         expect(
-          (await db.query('track_assets')).single['manual_cover_path'],
+          (await db.query('tracks')).single['manual_cover_path'],
           '/audio/selected.jpg',
         );
         expect(
-          (await db.query('track_assets')).single['cover_cache_path'],
+          (await db.query('tracks')).single['cover_cache_path'],
           '/support/durable.jpg',
         );
         expect(
@@ -1303,19 +1296,16 @@ void main() {
     'version 9 drops only redundant indexes and preserves all table data',
     () async {
       await repository.seedSessions([_playbackSession('existing')]);
-      await db.insert('tracks', {
+      final trackId = await db.insert('tracks', {
         'path': '/audio/one.mp3',
         'display_name': 'One',
         'group_key': '/audio',
         'group_title': 'Audio',
         'group_subtitle': '',
-      });
-      await db.insert('track_scan_info', {
-        'path': '/audio/one.mp3',
         'scan_generation': 12,
       });
       await db.insert('track_playback_state', {
-        'path': '/audio/one.mp3',
+        'track_id': trackId,
         'last_played_at_ms': 42,
         'is_favorite': 1,
       });
@@ -1330,7 +1320,7 @@ void main() {
         'title': 'Remote work',
       });
       const redundant = {
-        'idx_track_scan_generation': 'track_scan_info(scan_generation)',
+        'idx_track_scan_generation': 'tracks(scan_generation)',
         'idx_track_playback_last_played':
             'track_playback_state(last_played_at_ms)',
         'idx_track_playback_favorite': 'track_playback_state(is_favorite)',
@@ -1344,6 +1334,7 @@ void main() {
       final before = <String, List<Map<String, Object?>>>{};
       for (final table in schemaBefore) {
         final name = table['name']! as String;
+        if (name.startsWith('library_search_fts')) continue;
         before[name] = await db.query(name);
       }
       final indexesBefore = (await db.rawQuery(
@@ -1366,7 +1357,7 @@ void main() {
       )).map((row) => row['name']).toSet();
       expect(indexesAfter, indexesBefore.difference(redundant.keys.toSet()));
       for (final query in {
-        'SELECT path FROM track_scan_info WHERE scan_generation = 12':
+        'SELECT path FROM tracks WHERE scan_generation = 12':
             'idx_tracks_scan_generation',
       }.entries) {
         final plan = await db.rawQuery('EXPLAIN QUERY PLAN ${query.key}');
@@ -1754,7 +1745,8 @@ void main() {
       expect(tableNames, contains('library_entries'));
       expect(tableNames, contains('playback_queues'));
       expect(tableNames, contains('time_segment_labels'));
-      expect(tableNames, contains('track_scan_info'));
+      expect(tableNames, contains('library_search_fts'));
+      expect(tableNames, contains('tracks'));
     },
   );
 
@@ -2593,17 +2585,15 @@ void main() {
         track('/local/invalid.mp3'),
         track('/local/non-map.mp3'),
       ]);
-      await db.update(
-        'track_remote_metadata',
-        {'remote_metadata_json': '{invalid'},
-        where: 'path = ?',
-        whereArgs: ['/local/invalid.mp3'],
+      await db.rawInsert(
+        'INSERT OR REPLACE INTO track_remote_metadata (track_id, remote_metadata_json) '
+        'VALUES ((SELECT id FROM tracks WHERE path = ?), ?)',
+        ['/local/invalid.mp3', '{invalid'],
       );
-      await db.update(
-        'track_remote_metadata',
-        {'remote_metadata_json': '["non-map"]'},
-        where: 'path = ?',
-        whereArgs: ['/local/non-map.mp3'],
+      await db.rawInsert(
+        'INSERT OR REPLACE INTO track_remote_metadata (track_id, remote_metadata_json) '
+        'VALUES ((SELECT id FROM tracks WHERE path = ?), ?)',
+        ['/local/non-map.mp3', '["non-map"]'],
       );
       final complete = await appDatabase.loadAllTracks();
       final slim = await SqliteAsmrRepository(
@@ -2806,9 +2796,7 @@ void main() {
       for (final table in <String>[
         'track_tags',
         'track_remote_metadata',
-        'track_assets',
         'track_playback_state',
-        'track_scan_info',
         'tracks',
       ]) {
         final rows = await db.rawQuery('SELECT COUNT(*) AS count FROM $table');
@@ -2855,6 +2843,8 @@ void main() {
         .whereType<String>()
         .toSet();
 
+    expect(indexNames, contains('idx_tracks_scan_generation'));
+    expect(indexNames, isNot(contains('idx_track_scan_generation')));
     expect(indexNames, isNot(contains('idx_tracks_group_key')));
     expect(indexNames, isNot(contains('idx_tracks_display_name')));
 
@@ -2873,39 +2863,32 @@ void main() {
     );
     expect(playbackIndexNames, isNot(contains('idx_track_playback_favorite')));
 
-    final scanIndexes = await db.rawQuery('PRAGMA index_list(track_scan_info)');
-    final scanIndexNames = scanIndexes
-        .map((row) => row['name'] as String?)
-        .whereType<String>()
-        .toSet();
-    expect(scanIndexNames, contains('idx_tracks_scan_generation'));
-    expect(scanIndexNames, isNot(contains('idx_track_scan_generation')));
-
     final columns = await db.rawQuery('PRAGMA table_info(tracks)');
     final columnNames = columns
         .map((row) => row['name'] as String?)
         .whereType<String>()
         .toSet();
 
-    expect(columnNames, isNot(contains('remote_cover_url')));
-    expect(columnNames, isNot(contains('remote_metadata_kind')));
-    expect(columnNames, isNot(contains('remote_metadata_json')));
-
-    final assetColumns = await db.rawQuery('PRAGMA table_info(track_assets)');
     expect(
-      assetColumns.map((row) => row['name']),
+      columnNames,
       containsAll([
+        'id',
+        'path',
+        'scan_generation',
         'cover_cache_path',
         'manual_cover_path',
         'remote_cover_url',
       ]),
     );
+    expect(columnNames, isNot(contains('remote_metadata_kind')));
+    expect(columnNames, isNot(contains('remote_metadata_json')));
+
     final remoteColumns = await db.rawQuery(
       'PRAGMA table_info(track_remote_metadata)',
     );
     expect(
       remoteColumns.map((row) => row['name']),
-      containsAll(['remote_metadata_kind', 'remote_metadata_json']),
+      containsAll(['track_id', 'remote_metadata_kind', 'remote_metadata_json']),
     );
   });
 
@@ -4126,7 +4109,7 @@ void main() {
       final history = (await appDatabase.loadListeningHistory()).single;
       expect(history['last_played_at_ms'], 300);
       expect(history['legacy_order'], 0);
-      expect(history['track_json'], contains('Newer'));
+      expect(history['display_name'], 'Newer');
     },
   );
 
@@ -4191,8 +4174,15 @@ void main() {
       await legacy.execute(
         'ALTER TABLE sync_track_states DROP COLUMN progress_updated_at_ms',
       );
-      await legacy.insert('track_playback_state', {
+      final trackId = await legacy.insert('tracks', {
         'path': '/legacy/fav.mp3',
+        'display_name': 'Fav',
+        'group_key': '/legacy',
+        'group_title': 'Legacy',
+        'group_subtitle': '',
+      });
+      await legacy.insert('track_playback_state', {
+        'track_id': trackId,
         'last_played_position_ms': 5000,
         'last_played_at_ms': 1700000000000,
         'is_favorite': 1,
@@ -4202,8 +4192,8 @@ void main() {
 
       final rows = await legacy.query(
         'track_playback_state',
-        where: 'path = ?',
-        whereArgs: ['/legacy/fav.mp3'],
+        where: 'track_id = ?',
+        whereArgs: [trackId],
       );
       expect(rows.single['favorite_updated_at_ms'], 1700000000000);
       final indexes = await legacy.rawQuery(
@@ -4226,7 +4216,7 @@ void main() {
 
       final syncPlan = await plan('''
         SELECT t.path FROM track_playback_state p
-        JOIN tracks t ON p.path = t.path
+        JOIN tracks t ON p.track_id = t.id
         WHERE p.last_played_position_ms > 0 OR p.last_played_at_ms > 0
           OR p.favorite_updated_at_ms > 0 OR p.progress_updated_at_ms > 0
           OR p.is_favorite != 0
@@ -4247,9 +4237,11 @@ void main() {
       expect(excludedPlan, contains('idx_library_entries_excluded'));
 
       final tagsPlan = await plan(
-        'SELECT path, tag FROM track_tags ORDER BY path ASC, sort_order ASC',
+        'SELECT t.path, g.tag FROM track_tags g '
+        'JOIN tracks t ON t.id = g.track_id '
+        'ORDER BY g.track_id ASC, g.sort_order ASC',
       );
-      expect(tagsPlan, contains('idx_track_tags_path_order'));
+      expect(tagsPlan, contains('idx_track_tags_track_order'));
       expect(tagsPlan, isNot(contains('TEMP B-TREE')));
 
       final queueSeekPlan = await plan(
@@ -4308,6 +4300,349 @@ void main() {
         expect(paths, hasLength(350));
         expect(paths.toSet(), hasLength(350));
       }
+    },
+  );
+
+  test(
+    'v29 to v30 upgrade and restore migrates tracks, listening_history, work cards, and FTS5 losslessly',
+    () async {
+      final directory = await createTempTestDir('v29_to_v30_upgrade_');
+      final legacyPath = '${directory.path}/v29.db';
+      final legacy = await SqliteDatabase.open(legacyPath);
+      await AppDatabase.createSchemaForTest(legacy);
+      // Rebuild tracks, track child tables, listening_history, and
+      // library_work_index in genuine Schema v29 layout.
+      await legacy.execute('PRAGMA foreign_keys = OFF');
+      for (final table in [
+        'library_search_fts',
+        'track_tags',
+        'track_remote_metadata',
+        'track_playback_state',
+        'tracks',
+        'listening_history',
+        'library_work_index',
+      ]) {
+        await legacy.execute('DROP TABLE IF EXISTS $table');
+      }
+      await legacy.execute('''
+        CREATE TABLE tracks (
+          path TEXT PRIMARY KEY,
+          display_name TEXT NOT NULL,
+          group_key TEXT NOT NULL,
+          group_title TEXT NOT NULL,
+          group_subtitle TEXT NOT NULL,
+          is_single INTEGER NOT NULL DEFAULT 0,
+          is_video INTEGER NOT NULL DEFAULT 0,
+          duration_ms INTEGER NOT NULL DEFAULT 0
+        )
+      ''');
+      await legacy.execute('''
+        CREATE TABLE track_scan_info (
+          path TEXT PRIMARY KEY,
+          scanned_at_ms INTEGER,
+          file_size_bytes INTEGER,
+          modified_at_ms INTEGER,
+          scan_generation INTEGER NOT NULL DEFAULT 0
+        )
+      ''');
+      await legacy.execute('''
+        CREATE TABLE track_assets (
+          path TEXT PRIMARY KEY,
+          cover_cache_path TEXT,
+          lyrics_path TEXT,
+          manual_cover_path TEXT,
+          remote_cover_url TEXT
+        )
+      ''');
+      await legacy.execute('''
+        CREATE TABLE track_playback_state (
+          path TEXT PRIMARY KEY,
+          last_played_position_ms INTEGER NOT NULL DEFAULT 0,
+          last_played_at_ms INTEGER,
+          progress_updated_at_ms INTEGER,
+          is_favorite INTEGER NOT NULL DEFAULT 0,
+          favorite_updated_at_ms INTEGER NOT NULL DEFAULT 0
+        )
+      ''');
+      await legacy.execute('''
+        CREATE TABLE track_remote_metadata (
+          path TEXT PRIMARY KEY,
+          remote_metadata_kind TEXT,
+          remote_metadata_json TEXT
+        )
+      ''');
+      await legacy.execute('''
+        CREATE TABLE track_tags (
+          path TEXT NOT NULL,
+          tag TEXT NOT NULL,
+          sort_order INTEGER NOT NULL DEFAULT 0,
+          PRIMARY KEY(path, tag)
+        )
+      ''');
+      await legacy.execute('''
+        CREATE TABLE listening_history (
+          work_key TEXT PRIMARY KEY,
+          track_json TEXT NOT NULL,
+          last_played_at_ms INTEGER NOT NULL,
+          legacy_order INTEGER NOT NULL DEFAULT 0
+        )
+      ''');
+      await legacy.execute('''
+        CREATE TABLE library_work_index (
+          target_type TEXT NOT NULL,
+          target_path TEXT NOT NULL,
+          target_match_key TEXT NOT NULL,
+          source_root TEXT NOT NULL,
+          title TEXT NOT NULL,
+          track_count INTEGER NOT NULL CHECK(track_count >= 0),
+          duration_ms INTEGER NOT NULL CHECK(duration_ms >= 0),
+          has_subtitle INTEGER NOT NULL,
+          cover_path TEXT,
+          thumbnail_path TEXT,
+          source_fingerprint TEXT NOT NULL,
+          preparation_version INTEGER NOT NULL,
+          generation INTEGER NOT NULL,
+          PRIMARY KEY(target_type, target_match_key)
+        )
+      ''');
+
+      const trackPath = '/library/work1/01.mp3';
+      await legacy.insert('tracks', {
+        'path': trackPath,
+        'display_name': '耳かきトラック',
+        'group_key': '/library/work1',
+        'group_title': 'Work 1',
+        'group_subtitle': 'RJ999001',
+        'is_single': 0,
+        'is_video': 0,
+        'duration_ms': 90000,
+      });
+      await legacy.insert('track_scan_info', {
+        'path': trackPath,
+        'scanned_at_ms': 1111,
+        'file_size_bytes': 2222,
+        'modified_at_ms': 3333,
+        'scan_generation': 9,
+      });
+      await legacy.insert('track_assets', {
+        'path': trackPath,
+        'cover_cache_path': '/stale/cache.jpg',
+        'lyrics_path': '/library/work1/01.lrc',
+        'manual_cover_path': '/library/work1/cover.jpg',
+        'remote_cover_url': 'https://example.com/cover.jpg',
+      });
+      await legacy.insert('track_playback_state', {
+        'path': trackPath,
+        'last_played_position_ms': 45000,
+        'last_played_at_ms': 8888,
+        'progress_updated_at_ms': 8889,
+        'is_favorite': 1,
+        'favorite_updated_at_ms': 8890,
+      });
+      await legacy.insert('track_remote_metadata', {
+        'path': trackPath,
+        'remote_metadata_kind': 'asmr.one',
+        'remote_metadata_json': '{"workId":999001}',
+      });
+      await legacy.insert('track_tags', {
+        'path': trackPath,
+        'tag': '耳かき',
+        'sort_order': 0,
+      });
+      await legacy.insert('audio_details', {
+        'target_type': 'library_root_folder',
+        'target_path': '/library/work1',
+        'rj_code': 'RJ999001',
+        'work_title': '癒しの耳かきASMR',
+        'circle_name': 'テストサークル',
+      });
+      await legacy.insert('audio_detail_voice_actors', {
+        'target_type': 'library_root_folder',
+        'target_path': '/library/work1',
+        'voice_actor': '花澤テスト',
+        'sort_order': 0,
+      });
+      await legacy.insert('library_work_index', {
+        'target_type': 'library_root_folder',
+        'target_path': '/library/work1',
+        'target_match_key': PathMatcher.equivalenceKey('/library/work1'),
+        'source_root': '/library',
+        'title': 'Work 1',
+        'track_count': 1,
+        'duration_ms': 90000,
+        'has_subtitle': 1,
+        'source_fingerprint': 'fp1',
+        'preparation_version': 1,
+        'generation': 1,
+      });
+      await legacy.insert('library_work_entries', {
+        'target_type': 'library_root_folder',
+        'target_match_key': PathMatcher.equivalenceKey('/library/work1'),
+        'source_path': trackPath,
+        'relative_path': '01.mp3',
+        'parent_path': '',
+        'name': '01.mp3',
+        'kind': 'audio',
+        'sort_order': 0,
+        'duration_ms': 90000,
+      });
+      await legacy.insert('listening_history', {
+        'work_key': 'rj:RJ999001',
+        'track_json': jsonEncode(
+          MusicTrack(
+            path: trackPath,
+            displayName: '耳かきトラック',
+            groupKey: '/library/work1',
+            groupTitle: 'Work 1',
+            groupSubtitle: 'RJ999001',
+            isSingle: false,
+            duration: const Duration(seconds: 90),
+            tags: const ['耳かき'],
+            remoteMetadataKind: 'asmr.one',
+            remoteMetadata: const {'workId': 999001},
+            remoteCoverUrl: 'https://example.com/cover.jpg',
+          ).toJson(),
+        ),
+        'last_played_at_ms': 8888,
+        'legacy_order': 0,
+      });
+      await legacy.setVersion(29);
+      await legacy.close();
+
+      expect(
+        await appDatabase.validateAndMigrateRestoreCandidate(legacyPath),
+        29,
+      );
+
+      final migrated = await SqliteDatabase.open(legacyPath);
+      addTearDown(migrated.close);
+      await migrated.execute('PRAGMA foreign_keys = ON');
+      final migratedDb = AppDatabase.test(migrated);
+
+      expect(await migrated.getVersion(), AppDatabase.schemaVersion);
+      final loadedTrack = (await migratedDb.loadAllTracks()).single;
+      expect(loadedTrack.path, trackPath);
+      expect(loadedTrack.scannedAt, DateTime.fromMillisecondsSinceEpoch(1111));
+      expect(loadedTrack.fileSizeBytes, 2222);
+      expect(loadedTrack.modifiedAt, DateTime.fromMillisecondsSinceEpoch(3333));
+      expect(loadedTrack.lyricsPath, '/library/work1/01.lrc');
+      expect(loadedTrack.manualCoverPath, '/library/work1/cover.jpg');
+      expect(loadedTrack.coverCachePath, isNull); // cleared by portable flags
+      expect(loadedTrack.lastPlayedPosition, const Duration(seconds: 45));
+      expect(loadedTrack.isFavorite, isTrue);
+      expect(loadedTrack.tags, const ['耳かき']);
+      expect(loadedTrack.remoteMetadata, const {'workId': 999001});
+
+      final card = (await migratedDb.loadLibraryWorkCards()).single;
+      expect(card.firstTrack?.path, trackPath);
+      expect(card.addedAtMs, 1111);
+      expect(card.lastPlayedAtMs, 8888);
+
+      final ftsMatches = await migratedDb.searchLibraryWorkTargets(
+        requiredTerms: const ['耳かき', 'RJ999001'],
+        optionalTerms: const ['花澤テスト'],
+      );
+      expect(ftsMatches, {('library_root_folder', '/library/work1')});
+
+      final historyRow = (await migratedDb.loadListeningHistory()).single;
+      expect(historyRow['display_name'], '耳かきトラック');
+      expect(historyRow['group_title'], 'Work 1');
+      expect(historyRow['remote_cover_url'], 'https://example.com/cover.jpg');
+      expect(historyRow.containsKey('track_json'), isFalse);
+
+      // Verify ON DELETE CASCADE removes child tables automatically.
+      await migratedDb.deleteTracks([trackPath]);
+      expect(await migrated.query('track_playback_state'), isEmpty);
+      expect(await migrated.query('track_remote_metadata'), isEmpty);
+      expect(await migrated.query('track_tags'), isEmpty);
+    },
+  );
+
+  test(
+    'FTS5 trigram search stays synced across work index and detail mutations',
+    () async {
+      await appDatabase.replaceLibraryWorkIndex([
+        LibraryWorkIndexRecord(
+          targetType: 'library_root_folder',
+          targetPath: '/library/whisper',
+          sourceRoot: '/library',
+          title: 'Midnight Whisper',
+          trackCount: 1,
+          durationMs: 1000,
+          hasSubtitle: false,
+          sourceFingerprint: 'fp',
+          generation: 1,
+          entries: const [
+            LibraryWorkEntryRecord(
+              sourcePath: '/library/whisper/01_binaural.wav',
+              relativePath: '01_binaural.wav',
+              parentPath: '',
+              name: '01_binaural.wav',
+              kind: 'audio',
+              durationMs: 1000,
+            ),
+          ],
+        ),
+      ]);
+
+      final expectedTarget = (
+        'library_root_folder',
+        PathMatcher.normalize('/library/whisper'),
+      );
+      expect(
+        await appDatabase.searchLibraryWorkTargets(
+          requiredTerms: const ['binaural'],
+          optionalTerms: const [],
+        ),
+        {expectedTarget},
+      );
+      // Terms shorter than 3 code points return null for full-tree fallback.
+      expect(
+        await appDatabase.searchLibraryWorkTargets(
+          requiredTerms: const ['bi'],
+          optionalTerms: const [],
+        ),
+        isNull,
+      );
+
+      await appDatabase.upsertAudioDetailRecord(
+        AudioDetailRecord(
+          targetType: 'library_root_folder',
+          targetPath: '/library/whisper',
+          rjCode: 'RJ010203',
+          workTitle: '深夜の囁き',
+          circleName: '静寂堂',
+          cardCoverSelected: false,
+          voiceActors: const ['佐倉テスト'],
+          tags: const ['囁き', 'バイノーラル'],
+        ),
+      );
+      expect(
+        await appDatabase.searchLibraryWorkTargets(
+          requiredTerms: const ['RJ010203', 'バイノーラル'],
+          optionalTerms: const [],
+        ),
+        {expectedTarget},
+      );
+
+      await appDatabase.deleteAudioDetailRecord(
+        targetType: 'library_root_folder',
+        targetPath: '/library/whisper',
+      );
+      expect(
+        await appDatabase.searchLibraryWorkTargets(
+          requiredTerms: const ['RJ010203'],
+          optionalTerms: const [],
+        ),
+        isEmpty,
+      );
+      expect(
+        await appDatabase.searchLibraryWorkTargets(
+          requiredTerms: const ['Midnight'],
+          optionalTerms: const [],
+        ),
+        {expectedTarget},
+      );
     },
   );
 }
@@ -4374,7 +4709,7 @@ Future<void> _setRestoreSchemaVersion(Database db, int version) async {
       'idx_asmr_work_lists_work_id',
       'idx_asmr_work_voice_actors_order',
       'idx_asmr_work_tags_order',
-      'idx_track_tags_path_order',
+      'idx_track_tags_track_order',
       'idx_audio_details_rj_code',
       'idx_audio_details_listen_status',
       'idx_track_playback_sync_active',

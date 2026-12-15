@@ -110,6 +110,25 @@ class SqliteLibraryRepository
           .toList(growable: false);
 
   @override
+  Future<Set<AudioDetailTarget>?> searchWorkTargets({
+    required List<String> requiredTerms,
+    required List<String> optionalTerms,
+  }) async {
+    final matches = await _database.searchLibraryWorkTargets(
+      requiredTerms: requiredTerms,
+      optionalTerms: optionalTerms,
+    );
+    if (matches == null) return null;
+    return {
+      for (final (type, path) in matches)
+        AudioDetailTarget(
+          targetType: AudioDetailTargetType.fromDbValue(type)!,
+          targetPath: path,
+        ),
+    };
+  }
+
+  @override
   Future<void> clearWorkIndex() => _database.clearLibraryWorkIndex();
 
   @override

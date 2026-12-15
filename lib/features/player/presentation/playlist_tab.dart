@@ -859,7 +859,7 @@ class _PlaylistTabState extends ConsumerState<PlaylistTab>
                 ),
                 // Match the library's small prefetch window. A wide viewport
                 // already lays out more cards without another screen of cache.
-                cacheExtent: 320,
+                cacheExtent: 160,
                 addAutomaticKeepAlives: false,
                 addRepaintBoundaries: false,
                 clipBehavior: Clip.none,

@@ -932,7 +932,7 @@ class _LibrarySearchPageState extends ConsumerState<LibrarySearchPage> {
                     'remote_library_search_results_all',
                   ),
                   controller: _resultsScrollController,
-                  cacheExtent: 320,
+                  cacheExtent: 160,
                   physics: _resultsScrollPhysics,
                   slivers: [
                     SliverPadding(

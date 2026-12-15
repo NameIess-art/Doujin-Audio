@@ -139,6 +139,7 @@ Widget _buildPreparedCoverThumbnail({
     borderColor: borderColor,
     child: LocalCoverImage(
       browseThumbnail: true,
+      loadDuringFastScroll: true,
       path: prepared.thumbnailPath,
       cacheWidth: coverThumbnailCacheWidth(
         logicalWidth: width,
@@ -148,10 +149,10 @@ Widget _buildPreparedCoverThumbnail({
       useDefaultCacheWidth: false,
       fit: BoxFit.cover,
       filterQuality: FilterQuality.low,
-      onImageError: (path) => ProviderScope.containerOf(
-        context,
-        listen: false,
-      ).read(libraryFacadeProvider).coverArtworkCacheService.reportArtworkReadFailure(path),
+      onImageError: (path) => ProviderScope.containerOf(context, listen: false)
+          .read(libraryFacadeProvider)
+          .coverArtworkCacheService
+          .reportArtworkReadFailure(path),
       fallbackBuilder: (_) => CoverFallbackArtwork(
         iconSize: math.min(width, height),
         primaryColor: primaryColor,
@@ -397,6 +398,7 @@ class _LibraryCoverThumbnailViewState
                 child: AsyncLocalCoverImage(
                   deferLoadDuringInteraction: true,
                   browseThumbnail: true,
+                  loadDuringFastScroll: true,
                   onImageError: cache.reportArtworkReadFailure,
                   future: coverPathFuture,
                   requestKey: widget.requestKey,

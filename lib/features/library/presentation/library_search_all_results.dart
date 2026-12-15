@@ -513,7 +513,7 @@ class _LibrarySearchAllResultsState
                   child: CustomScrollView(
                     key: const ValueKey<String>('library_search_results_all'),
                     controller: widget.scrollController,
-                    cacheExtent: 320,
+                    cacheExtent: 160,
                     physics: widget.physics,
                     slivers: [
                       SliverPadding(
@@ -593,7 +593,7 @@ class _LibrarySearchAllResultsState
                     LibraryLikeCardMetrics.listHorizontalPadding,
                     AppSearchPageScaffold.resultsBottomInset(context),
                   ),
-                  cacheExtent: 320,
+                  cacheExtent: 160,
                   physics: widget.physics,
                   addAutomaticKeepAlives: false,
                   addRepaintBoundaries: columnCount == 1,

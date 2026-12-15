@@ -982,7 +982,7 @@ class _RemoteLibraryBrowseViewState
                   child: CustomScrollView(
                     controller: widget.scrollController,
                     clipBehavior: Clip.none,
-                    cacheExtent: 320,
+                    cacheExtent: 160,
                     physics: physics,
                     keyboardDismissBehavior:
                         ScrollViewKeyboardDismissBehavior.onDrag,

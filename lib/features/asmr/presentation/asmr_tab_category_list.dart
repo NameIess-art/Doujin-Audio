@@ -1134,7 +1134,7 @@ class _AsmrCategoryListState extends ConsumerState<_AsmrCategoryList>
                     child: CustomScrollView(
                       key: PageStorageKey(widget.category),
                       controller: widget.scrollController,
-                      cacheExtent: widget.searchSession ? 120 : 320,
+                      cacheExtent: widget.searchSession ? 120 : 160,
                       physics: AlwaysScrollableScrollPhysics(
                         parent: GlassRefreshIndicatorScrollPhysics(
                           isIndicatorVisible: () =>

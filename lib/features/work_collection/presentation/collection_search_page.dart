@@ -908,7 +908,7 @@ class _CollectionSearchPageState extends ConsumerState<CollectionSearchPage> {
             child: CustomScrollView(
               key: const ValueKey<String>('collection_search_results'),
               controller: _resultsScrollController,
-              cacheExtent: 320,
+              cacheExtent: 160,
               slivers: [
                 SliverPadding(
                   padding: EdgeInsets.fromLTRB(

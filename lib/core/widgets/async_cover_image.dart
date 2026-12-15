@@ -115,7 +115,8 @@ class _BrowseThumbnailLoad {
   );
 
   bool get _canStart {
-    if (queuedPriority < _browsePrefetchPriority && _hasActiveVisibleRequester) {
+    if (queuedPriority < _browsePrefetchPriority &&
+        _hasActiveVisibleRequester) {
       return _visibleBrowseDecodeCount < _maxVisibleBrowseDecodes;
     }
     return _prefetchBrowseDecodeCount == 0 && _visibleBrowseDecodeCount == 0;
@@ -698,6 +699,7 @@ class AsyncLocalCoverImage extends StatelessWidget {
     this.cacheHeight,
     this.useDefaultCacheWidth = true,
     this.browseThumbnail = false,
+    this.loadDuringFastScroll = false,
     this.deferLoadDuringInteraction = false,
     this.fit,
     this.alignment = Alignment.center,
@@ -718,6 +720,7 @@ class AsyncLocalCoverImage extends StatelessWidget {
   final int? cacheHeight;
   final bool useDefaultCacheWidth;
   final bool browseThumbnail;
+  final bool loadDuringFastScroll;
   final bool deferLoadDuringInteraction;
   final BoxFit? fit;
   final AlignmentGeometry alignment;
@@ -737,6 +740,7 @@ class AsyncLocalCoverImage extends StatelessWidget {
       cacheHeight: cacheHeight,
       useDefaultCacheWidth: useDefaultCacheWidth,
       browseThumbnail: browseThumbnail,
+      loadDuringFastScroll: loadDuringFastScroll,
       deferLoadDuringInteraction: deferLoadDuringInteraction,
       fit: fit,
       alignment: alignment,
@@ -1065,12 +1069,16 @@ class _BrowseDecodeViewport {
   _BrowseDecodeViewport(this.position);
 
   static const double _scrollRecheckThreshold = 24.0;
+  // Bound viewport transforms so the first scroll does not process the full
+  // cache extent in one frame.
+  static const int _maxGeometryChecksPerFrame = 24;
 
   final ScrollPosition position;
   final _pending = <_RetryingImageState>{};
   bool _scheduled = false;
   bool _hasNewPending = false;
   double? _lastEvaluatedPixels;
+  int _scanCursor = 0;
 
   void add(_RetryingImageState state) {
     if (_pending.add(state) && _pending.length == 1) {
@@ -1087,6 +1095,7 @@ class _BrowseDecodeViewport {
       position.isScrollingNotifier.removeListener(_handleScrollActivity);
       _lastEvaluatedPixels = null;
       _hasNewPending = false;
+      _scanCursor = 0;
     }
   }
 
@@ -1121,12 +1130,18 @@ class _BrowseDecodeViewport {
       _scheduled = false;
       _hasNewPending = false;
       _lastEvaluatedPixels = position.hasPixels ? position.pixels : null;
+      final pending = _pending.toList(growable: false);
+      if (pending.isEmpty) return;
+      final count = math.min(_maxGeometryChecksPerFrame, pending.length);
+      final start = _scanCursor % pending.length;
       RenderBox? sharedViewport;
-      for (final state in _pending.toList(growable: false)) {
+      for (var offset = 0; offset < count; offset++) {
+        final state = pending[(start + offset) % pending.length];
         sharedViewport = state._startBrowseDecode(
           cachedViewport: sharedViewport,
         );
       }
+      _scanCursor = (start + count) % pending.length;
     });
     if (SchedulerBinding.instance.schedulerPhase == SchedulerPhase.idle) {
       WidgetsBinding.instance.ensureVisualUpdate();
@@ -1340,7 +1355,8 @@ class _RetryingImageState extends State<RetryingImage> {
     final viewportBounds = viewport.paintBounds;
     final priority = bounds.overlaps(viewportBounds)
         ? -2000 +
-              ((bounds.center - viewportBounds.center).distance * 1000 /
+              ((bounds.center - viewportBounds.center).distance *
+                      1000 /
                       viewportBounds.longestSide)
                   .round()
                   .clamp(0, 999)
@@ -1607,7 +1623,8 @@ class _RetryingImageState extends State<RetryingImage> {
     final imageProvider = provider ?? requested;
     final isResolvedProvider = _loadEnabled;
     if (isResolvedProvider) _resolvedProvider = imageProvider;
-    if (widget.retainInImageCache && !identical(_retainedProvider, imageProvider)) {
+    if (widget.retainInImageCache &&
+        !identical(_retainedProvider, imageProvider)) {
       restoreRetainedCoverImage(imageProvider);
     }
     final image = _image(

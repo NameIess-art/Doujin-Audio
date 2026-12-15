@@ -179,41 +179,99 @@ extension AppDatabaseWorkIndex on AppDatabase {
     });
   }
 
+  Future<List<LibraryWorkIndexRecord>> loadLibraryWorkIndexesForTargets(
+    Iterable<(String, String)> targets,
+  ) {
+    final ordered = targets
+        .map((target) => (target.$1, PathMatcher.equivalenceKey(target.$2)))
+        .toList(growable: false);
+    if (ordered.isEmpty) return Future.value(const []);
+    return _runDatabaseRead((db) async {
+      final rowsByKey = <String, Map<String, Object?>>{};
+      final entriesByKey = <String, List<LibraryWorkEntryRecord>>{};
+      final byType = <String, Set<String>>{};
+      for (final (type, matchKey) in ordered) {
+        byType.putIfAbsent(type, () => <String>{}).add(matchKey);
+      }
+      for (final entry in byType.entries) {
+        for (final chunk in _stringChunks(entry.value)) {
+          final placeholders = _sqlPlaceholders(chunk.length);
+          final args = <Object?>[entry.key, ...chunk];
+          final workRows = await db.query(
+            'library_work_index',
+            where: 'target_type = ? AND target_match_key IN ($placeholders)',
+            whereArgs: args,
+          );
+          for (final row in workRows) {
+            rowsByKey['${row['target_type']}\x1f${row['target_match_key']}'] =
+                row;
+          }
+          if (workRows.isEmpty) continue;
+          final entryRows = await db.query(
+            'library_work_entries',
+            where: 'target_type = ? AND target_match_key IN ($placeholders)',
+            whereArgs: args,
+            orderBy: 'target_type, target_match_key, sort_order, relative_path',
+          );
+          for (final row in entryRows) {
+            final key = '${row['target_type']}\x1f${row['target_match_key']}';
+            entriesByKey.putIfAbsent(key, () => []).add(_workEntryFromRow(row));
+          }
+        }
+      }
+      return [
+        for (final (type, matchKey) in ordered)
+          if (rowsByKey['$type\x1f$matchKey'] case final row?)
+            _workIndexFromRow(
+              row,
+              entries: entriesByKey['$type\x1f$matchKey'] ?? const [],
+            ),
+      ];
+    });
+  }
+
   Future<List<LibraryWorkIndexRecord>> loadLibraryWorkIndexes({
     bool forSearch = false,
-  }) => _runDatabaseRead((db) async {
-    final rows = await db.query(
-      'library_work_index',
-      orderBy: 'target_type, target_match_key',
-    );
-    final entries = await db.query(
-      'library_work_entries',
-      where: forSearch ? "kind IN ('folder','audio','video')" : null,
-      orderBy: 'target_type, target_match_key, sort_order, relative_path',
-    );
-    final byTarget = entries.length >= 256
-        ? await compute(
-            _groupWorkEntryRows,
-            entries,
-            debugLabel: 'group_work_entries',
-          )
-        : _groupWorkEntryRows(entries);
-    if (!forSearch) {
-      return _hydrateWorkIndexRows(db, rows, entriesByTarget: byTarget);
+  }) {
+    if (forSearch) {
+      return _runDatabaseReadSync((db) {
+        final rows = db.query(
+          'library_work_index',
+          orderBy: 'target_type, target_match_key',
+        );
+        final entries = db.query(
+          'library_work_entries',
+          where: "kind IN ('folder','audio','video')",
+          orderBy: 'target_type, target_match_key, sort_order, relative_path',
+        );
+        final byTarget = _groupWorkEntryRows(entries);
+        return [
+          for (final row in rows)
+            _workIndexFromRow(
+              row,
+              entries:
+                  byTarget['${row['target_type']}\x1f${row['target_match_key']}'] ??
+                  const [],
+            ),
+        ];
+      });
     }
-    return [
-      for (final row in rows)
-        _workIndexFromRow(
-          row,
-          entries:
-              byTarget['${row['target_type']}\x1f${row['target_match_key']}'] ??
-              const [],
-        ),
-    ];
-  });
+    return _runDatabaseRead((db) async {
+      final rows = await db.query(
+        'library_work_index',
+        orderBy: 'target_type, target_match_key',
+      );
+      final entries = await db.query(
+        'library_work_entries',
+        orderBy: 'target_type, target_match_key, sort_order, relative_path',
+      );
+      final byTarget = _groupWorkEntryRows(entries);
+      return _hydrateWorkIndexRows(db, rows, entriesByTarget: byTarget);
+    });
+  }
 
   Future<int> countLibraryWorkCards() => _runDatabaseRead(
-    (db) async => Sqflite.firstIntValue(
+    (db) async => sqliteFirstIntValue(
       await db.rawQuery('SELECT COUNT(*) FROM library_work_index'),
     )!,
   );

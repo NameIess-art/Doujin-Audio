@@ -13,18 +13,13 @@ import 'package:doujin_audio/features/player/domain/playback_usage.dart';
 import 'package:doujin_audio/infrastructure/sqlite/sqlite_listening_activity_repository.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter/services.dart';
-import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   late Database db;
   late SqliteListeningActivityRepository repository;
-  setUpAll(() {
-    sqfliteFfiInit();
-    databaseFactory = databaseFactoryFfi;
-  });
   setUp(() async {
-    db = await databaseFactoryFfi.openDatabase(inMemoryDatabasePath);
+    db = await SqliteDatabase.open(inMemoryDatabasePath);
     await AppDatabase.createSchemaForTest(db);
     repository = SqliteListeningActivityRepository(
       database: AppDatabase.test(db),
@@ -901,7 +896,7 @@ void main() {
     () async {
       final directory = await createTempTestDir('listening-restore-');
       final path = '${directory.path}/old.db';
-      final old = await databaseFactoryFfi.openDatabase(path);
+      final old = await SqliteDatabase.open(path);
       await AppDatabase.createSchemaForTest(old);
       for (final table in [
         'listening_days',
@@ -954,7 +949,7 @@ void main() {
         await AppDatabase.test(db).validateAndMigrateRestoreCandidate(path),
         13,
       );
-      final migrated = await databaseFactoryFfi.openDatabase(path);
+      final migrated = await SqliteDatabase.open(path);
       try {
         expect(
           (await migrated.rawQuery(

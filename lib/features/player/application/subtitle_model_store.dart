@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 import 'dart:isolate';
 
@@ -329,6 +330,10 @@ class SubtitleModelStore extends ChangeNotifier {
           deletedBytes += size;
         }
         _verifiedFiles.remove(file.path);
+      }
+      final receipt = _verificationReceiptFile(target.path);
+      if (await receipt.exists()) {
+        await receipt.delete();
       }
       _snapshots.remove(spec.name);
       _modelRevisions[spec.name] = ++_modelRevision;
@@ -662,14 +667,37 @@ class SubtitleModelStore extends ChangeNotifier {
     final client = _clientFactory();
     var cancelled = false;
     void Function()? cancelWait;
-    // Cancellation must wake connection/header/body waits even when the peer
-    // sends no more bytes.
+    DateTime? chunkDeadline;
+    Completer<bool>? streamAbort;
+    var lastReportedReceived = received;
+    final pollMs = (_idleTimeout.inMilliseconds ~/ 4).clamp(10, 100);
+    // Cancellation, chunk idle timeouts, and trailing progress flushes share
+    // one periodic watchdog instead of allocating a Timer per HTTP chunk.
     final cancellationTimer = Timer.periodic(
-      const Duration(milliseconds: 100),
+      Duration(milliseconds: pollMs),
       (_) {
         if (!cancelled && allCallersCancelled()) {
           cancelled = true;
           cancelWait?.call();
+          final abort = streamAbort;
+          if (abort != null && !abort.isCompleted) {
+            abort.completeError(const SubtitleModelDownloadCancelled());
+          }
+          return;
+        }
+        if (received != lastReportedReceived) {
+          lastReportedReceived = received;
+          reportProgress(received / spec.bytes, received, spec.bytes);
+        }
+        final deadline = chunkDeadline;
+        final abort = streamAbort;
+        if (deadline != null &&
+            abort != null &&
+            !abort.isCompleted &&
+            DateTime.now().isAfter(deadline)) {
+          abort.completeError(
+            TimeoutException('Subtitle model download stalled', _idleTimeout),
+          );
         }
       },
     );
@@ -736,8 +764,14 @@ class SubtitleModelStore extends ChangeNotifier {
         mode: received == 0 ? FileMode.write : FileMode.append,
       );
       final chunks = StreamIterator(response);
+      streamAbort = Completer<bool>();
+      final abortFuture = streamAbort.future..ignore();
+      final progressThrottle = Stopwatch()..start();
+      var reportedProgress = false;
       try {
-        while (await wait(chunks.moveNext(), _idleTimeout)) {
+        chunkDeadline = DateTime.now().add(_idleTimeout);
+        while (await Future.any<bool>([chunks.moveNext(), abortFuture])) {
+          chunkDeadline = DateTime.now().add(_idleTimeout);
           if (allCallersCancelled()) {
             throw const SubtitleModelDownloadCancelled();
           }
@@ -747,10 +781,19 @@ class SubtitleModelStore extends ChangeNotifier {
           if (received > spec.bytes) {
             throw const FormatException('Model exceeds expected size');
           }
-          reportProgress(received / spec.bytes, received, spec.bytes);
+          if (!reportedProgress ||
+              received == spec.bytes ||
+              progressThrottle.elapsedMilliseconds >= 50) {
+            reportedProgress = true;
+            lastReportedReceived = received;
+            progressThrottle.reset();
+            reportProgress(received / spec.bytes, received, spec.bytes);
+          }
         }
+        chunkDeadline = null;
         await sink.flush();
       } finally {
+        chunkDeadline = null;
         try {
           await chunks.cancel();
         } finally {
@@ -768,6 +811,16 @@ class SubtitleModelStore extends ChangeNotifier {
       if (await target.exists()) await target.delete();
       await partial.rename(target.path);
       _verifiedFiles.remove(partial.path);
+      final targetStat = await target.stat();
+      if (targetStat.type == FileSystemEntityType.file &&
+          targetStat.size == spec.bytes) {
+        _verifiedFiles[target.path] = (
+          modified: targetStat.modified,
+          changed: targetStat.changed,
+          sha256: spec.sha256,
+        );
+        await _writeVerificationReceipt(target.path, targetStat, spec.sha256);
+      }
       return target.path;
     } finally {
       cancellationTimer.cancel();
@@ -793,6 +846,20 @@ class SubtitleModelStore extends ChangeNotifier {
           active: false,
         );
       }
+      return true;
+    }
+    if (path.basename(file.path) == spec.name &&
+        await _matchesVerificationReceipt(file.path, stat, spec.sha256)) {
+      _verifiedFiles[file.path] = (
+        modified: stat.modified,
+        changed: stat.changed,
+        sha256: spec.sha256,
+      );
+      _snapshots[spec.name] ??= SubtitleModelDownloadSnapshot(
+        received: spec.bytes,
+        total: spec.bytes,
+        active: false,
+      );
       return true;
     }
     final key = (
@@ -835,6 +902,7 @@ class SubtitleModelStore extends ChangeNotifier {
       sha256: spec.sha256,
     );
     if (path.basename(file.path) == spec.name) {
+      await _writeVerificationReceipt(file.path, stat, spec.sha256);
       _snapshots[spec.name] ??= SubtitleModelDownloadSnapshot(
         received: spec.bytes,
         total: spec.bytes,
@@ -842,6 +910,48 @@ class SubtitleModelStore extends ChangeNotifier {
       );
     }
     return true;
+  }
+
+  File _verificationReceiptFile(String modelPath) =>
+      File('$modelPath.verified');
+
+  Future<bool> _matchesVerificationReceipt(
+    String modelPath,
+    FileStat stat,
+    String expectedSha256,
+  ) async {
+    try {
+      final receipt = _verificationReceiptFile(modelPath);
+      if (!await receipt.exists()) return false;
+      final decoded = jsonDecode(await receipt.readAsString());
+      if (decoded is! Map<String, Object?>) return false;
+      return decoded['size'] == stat.size &&
+          decoded['modified'] == stat.modified.microsecondsSinceEpoch &&
+          decoded['changed'] == stat.changed.microsecondsSinceEpoch &&
+          decoded['sha256'] == expectedSha256;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  Future<void> _writeVerificationReceipt(
+    String modelPath,
+    FileStat stat,
+    String digest,
+  ) async {
+    try {
+      final receipt = _verificationReceiptFile(modelPath);
+      await receipt.writeAsString(
+        jsonEncode(<String, Object?>{
+          'size': stat.size,
+          'modified': stat.modified.microsecondsSinceEpoch,
+          'changed': stat.changed.microsecondsSinceEpoch,
+          'sha256': digest,
+        }),
+      );
+    } catch (_) {
+      // Receipt is an optimization; verification falls back to SHA-256 hashing.
+    }
   }
 }
 

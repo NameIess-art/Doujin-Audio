@@ -19,7 +19,6 @@ String? _queuePathMatchKey(String? value) {
   return !Platform.isWindows && normalized.startsWith('/') ? key : null;
 }
 
-const int _queuePathFilterIsolateThreshold = 32;
 const int _queueEncodeIsolateThreshold = 32;
 
 typedef _SessionRestoreRows = ({
@@ -32,9 +31,11 @@ typedef _SessionRestoreRows = ({
 extension AppDatabaseSessions on AppDatabase {
   Future<List<PlaybackSessionRecord>> loadAllSessions({
     String? sessionId,
-  }) async {
-    final data = await _runDatabaseRead<_SessionRestoreRows?>((db) async {
-      final rows = await db.rawQuery(
+  }) {
+    // Query and decode queue JSON directly inside the read-only WAL worker
+    // isolate in a single IPC round-trip without spawning `compute()`.
+    return _runDatabaseReadSync((db) {
+      final rows = db.rawQuery(
         '''
       SELECT
         s.id,
@@ -69,28 +70,23 @@ extension AppDatabaseSessions on AppDatabase {
     ''',
         [?sessionId],
       );
-      if (rows.isEmpty) return null;
-      final sessionIds = rows.map((row) => row['id'] as String).toList();
-      final eqBandsBySession = await _loadSessionEqBandsBySession(
+      if (rows.isEmpty) return const <PlaybackSessionRecord>[];
+      final sessionIds = rows
+          .map((row) => row['id'] as String)
+          .toList(growable: false);
+      final eqBandsBySession = _loadSessionEqBandsBySessionSync(db, sessionIds);
+      final queueEntriesBySession = _loadPlaybackQueueEntriesBySessionSync(
         db,
         sessionIds,
       );
-      final queueEntriesBySession = await _loadPlaybackQueueEntriesBySession(
-        db,
-        sessionIds,
-      );
-      final queueTracksByEntry = await _loadQueueTracksByEntry(db, sessionIds);
-      return (
+      final queueTracksByEntry = _loadQueueTracksByEntrySync(db, sessionIds);
+      return _sessionsFromRows((
         sessions: rows,
         eqBands: eqBandsBySession,
         queueEntries: queueEntriesBySession,
         queueTracks: queueTracksByEntry,
-      );
+      ));
     });
-    if (data == null) return const <PlaybackSessionRecord>[];
-    // Queue JSON decoding and deep immutable copies can dominate large restores.
-    // Only detached query results cross the isolate boundary, never the database.
-    return compute(_sessionsFromRows, data, debugLabel: 'restore_sessions');
   }
 
   Future<
@@ -104,9 +100,9 @@ extension AppDatabaseSessions on AppDatabase {
       })
     >
   >
-  loadSessionSummaries() async {
-    final data = await _runDatabaseRead((db) async {
-      final rows = await db.rawQuery('''
+  loadSessionSummaries() {
+    return _runDatabaseReadSync((db) {
+      final rows = db.rawQuery('''
         SELECT s.*, p.volume, p.speed, p.position_ms, p.duration_ms,
           p.current_queue_index, p.channel_swap, e.skip_silence_enabled,
           e.noise_reduction_enabled, e.volume_normalization_enabled, e.eq_enabled,
@@ -134,15 +130,12 @@ extension AppDatabaseSessions on AppDatabase {
             WHERE a.session_id = s.id ORDER BY a.sort_order LIMIT 1))
         ORDER BY s.sort_order ASC
       ''');
-      final levels = await _loadSessionEqBandsBySession(
+      final levels = _loadSessionEqBandsBySessionSync(
         db,
         rows.map((row) => row['id'] as String).toList(growable: false),
       );
-      return (rows, levels);
-    });
-    return compute(
-      (data) => [
-        for (final row in data.$1)
+      return [
+        for (final row in rows)
           (
             session: _sessionFromRow(
               row,
@@ -155,7 +148,7 @@ extension AppDatabaseSessions on AppDatabase {
               ),
               audioEffects: _sessionAudioEffectsFromRow(
                 row,
-                data.$2[row['id']] ?? const {},
+                levels[row['id']] ?? const {},
               ),
             ),
             currentTrack: row['preview_path'] == null
@@ -169,18 +162,16 @@ extension AppDatabaseSessions on AppDatabase {
             trackCount: row['track_count'] as int?,
             hasCustomTracks: row['has_custom'] == 1,
           ),
-      ],
-      data,
-      debugLabel: 'restore_session_summaries',
-    );
+      ];
+    });
   }
 
   Future<PlaybackQueueEntryRecord?> loadQueueEntry(
     String sessionId,
     String entryId,
-  ) async {
-    final rows = await _runDatabaseRead(
-      (db) => db.rawQuery(
+  ) {
+    return _runDatabaseReadSync((db) {
+      final rows = db.rawQuery(
         '''
       SELECT e.entry_id, e.kind, e.title, e.work_root_path,
         t.track_path, t.display_name, t.group_key, t.group_title,
@@ -194,26 +185,22 @@ extension AppDatabaseSessions on AppDatabase {
       ORDER BY t.sort_order
     ''',
         [sessionId, entryId],
-      ),
-    );
-    if (rows.isEmpty) return null;
-    return compute(
-      (rows) => _queueEntryFromRows(
+      );
+      if (rows.isEmpty) return null;
+      return _queueEntryFromRows(
         rows.first,
         rows.first['track_path'] == null ? const [] : rows,
-      ),
-      rows,
-      debugLabel: 'read_queue_entry',
-    );
+      );
+    });
   }
 
   Future<List<PlaybackQueueEntryPreviewRecord>> loadQueueEntryPage(
     String sessionId, {
     required int start,
     required int limit,
-  }) async {
-    final rows = await _runDatabaseRead(
-      (db) => db.rawQuery(
+  }) {
+    return _runDatabaseReadSync((db) {
+      final rows = db.rawQuery(
         '''
       SELECT a.entry_id, a.kind, a.title, t.track_path, t.display_name,
         t.group_key, t.group_title, t.group_subtitle, t.is_single, t.is_video,
@@ -228,10 +215,8 @@ extension AppDatabaseSessions on AppDatabase {
       ORDER BY a.sort_order LIMIT ?
     ''',
         [sessionId, start, limit],
-      ),
-    );
-    return compute(
-      (rows) => [
+      );
+      return [
         for (final row in rows)
           (
             id: row['entry_id'] as String,
@@ -242,32 +227,25 @@ extension AppDatabaseSessions on AppDatabase {
                 ? null
                 : _queueTrackFromRow(row),
           ),
-      ],
-      rows,
-      debugLabel: 'read_queue_entry_previews',
-    );
+      ];
+    });
   }
 
-  Future<Set<String>> loadQueueContentUris() => _runDatabaseRead((db) async {
-    final rows = await db.rawQuery('''
+  Future<Set<String>> loadQueueContentUris() => _runDatabaseReadSync((db) {
+    final rows = db.rawQuery('''
       SELECT DISTINCT track_path FROM playback_queue_entry_tracks
       WHERE track_path >= 'content://' AND track_path < 'content:/0'
     ''');
     return {for (final row in rows) row['track_path'] as String};
   });
 
-  Future<Set<String>> findQueuesReferencingPath(String path) async {
+  Future<Set<String>> findQueuesReferencingPath(String path) {
     final (sql, args) = _queuePathReferenceQuery(path);
-    final rows = await _runDatabaseRead((db) => db.rawQuery(sql, args));
-    if (rows.isEmpty) return const <String>{};
-    if (rows.length < _queuePathFilterIsolateThreshold) {
+    return _runDatabaseReadSync((db) {
+      final rows = db.rawQuery(sql, args);
+      if (rows.isEmpty) return const <String>{};
       return _filterQueuePathReferences((rows, path));
-    }
-    return compute(
-      _filterQueuePathReferences,
-      (rows, path),
-      debugLabel: 'find_queue_path_references',
-    );
+    });
   }
 
   @visibleForTesting

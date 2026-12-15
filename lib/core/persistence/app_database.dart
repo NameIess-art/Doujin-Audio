@@ -5,13 +5,30 @@ import 'dart:math';
 
 import 'package:flutter/foundation.dart';
 import 'package:path/path.dart' as p;
-import 'package:sqflite/sqflite.dart';
+import 'package:path_provider/path_provider.dart';
 
 import '../logging/app_log_service.dart';
 import '../media/cross_platform_media_identity.dart';
 import '../media/music_track.dart';
 import '../media/path_matcher.dart';
 import 'persistence_records.dart';
+import 'sqlite_database.dart';
+
+export 'sqlite_database.dart'
+    show
+        Batch,
+        ConflictAlgorithm,
+        Database,
+        DatabaseException,
+        DatabaseExecutor,
+        SqliteBatch,
+        SqliteDatabase,
+        SqliteExecutor,
+        SqliteTransaction,
+        SyncSqliteDatabase,
+        Transaction,
+        inMemoryDatabasePath,
+        sqliteFirstIntValue;
 
 part 'app_database_tracks.dart';
 part 'app_database_backup.dart';
@@ -45,6 +62,26 @@ class AppDatabase {
   static AppDatabase? _instance;
   static AppDatabase get instance => _instance ??= AppDatabase._();
 
+  static String? _configuredDatabasesPath;
+
+  static Future<String> resolveDatabasesPath() async {
+    final configured = _configuredDatabasesPath;
+    if (configured != null) return configured;
+    final supportDir = await getApplicationSupportDirectory();
+    // Preserve Android's existing `<appDataDir>/databases` location so upgrades
+    // from sqflite open the user's database in place without migration.
+    final resolved = Platform.isAndroid
+        ? p.join(supportDir.parent.path, 'databases')
+        : p.join(supportDir.path, 'databases');
+    _configuredDatabasesPath = resolved;
+    return resolved;
+  }
+
+  @visibleForTesting
+  static void setDatabasesPathForTest(String? path) {
+    _configuredDatabasesPath = path;
+  }
+
   @visibleForTesting
   static void setInstanceForTest(AppDatabase? database) {
     _instance = database;
@@ -69,10 +106,11 @@ class AppDatabase {
 
   Future<Database> _open() async {
     if (_opener != null) return _opener();
-    final dbPath = await getDatabasesPath();
-    final db = await openDatabase(
+    final dbPath = await resolveDatabasesPath();
+    final db = await SqliteDatabase.open(
       p.join(dbPath, fileName),
       version: schemaVersion,
+      readPoolSize: Platform.isWindows ? 3 : 2,
       onConfigure: _onConfigure,
       onCreate: _onCreate,
       onUpgrade: _onUpgrade,
@@ -85,7 +123,12 @@ class AppDatabase {
     await db.rawQuery('PRAGMA busy_timeout = 5000');
     await db.rawQuery('PRAGMA journal_mode = WAL');
     await db.execute('PRAGMA synchronous = NORMAL');
-    await db.execute('PRAGMA cache_size = -8192');
+    await db.execute(
+      Platform.isWindows ? 'PRAGMA cache_size = -32768' : 'PRAGMA cache_size = -16384',
+    );
+    await db.rawQuery(
+      Platform.isWindows ? 'PRAGMA mmap_size = 268435456' : 'PRAGMA mmap_size = 67108864',
+    );
     await db.execute('PRAGMA temp_store = MEMORY');
   }
 
@@ -125,14 +168,22 @@ class AppDatabase {
     }
   }
 
-  Future<void> _runDatabaseWrite(
-    Future<void> Function(Database db) operation,
+  Future<T> _runDatabaseWrite<T>(
+    Future<T> Function(Database db) operation,
   ) async {
-    await operation(await _database);
+    return operation(await _database);
   }
 
-  Future<T> _runDatabaseRead<T>(Future<T> Function(Database db) operation) {
-    return _database.then(operation);
+  Future<T> _runDatabaseRead<T>(
+    Future<T> Function(DatabaseExecutor db) operation,
+  ) async {
+    return (await _database).runRead(operation);
+  }
+
+  Future<T> _runDatabaseReadSync<T>(
+    T Function(SyncSqliteDatabase db) operation,
+  ) async {
+    return (await _database).runReadSync(operation);
   }
 
   Future<void> close() async {

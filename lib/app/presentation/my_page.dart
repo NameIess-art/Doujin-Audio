@@ -23,6 +23,7 @@ import '../theme/app_design_tokens.dart';
 import '../../core/media/music_track.dart';
 import '../../core/logging/app_log_service.dart';
 import '../../core/ui/ui_interaction_coordinator.dart';
+import '../../core/ui/visual_settings_providers.dart';
 import '../../core/ui/undoable_removal_service.dart';
 import '../../core/widgets/app_edit_panel.dart';
 import '../../core/widgets/app_feedback.dart';
@@ -1364,14 +1365,20 @@ class _HistoryWorkRowState extends ConsumerState<_HistoryWorkRow> {
             future: coverFuture,
             initialPath: initialCoverPath,
             fit: BoxFit.cover,
+            browseThumbnail: true,
             deferLoadDuringInteraction: true,
+            onImageError: (path) => ref
+                .read(libraryFacadeProvider)
+                .coverArtworkCacheService
+                .reportArtworkReadFailure(path),
             fallbackBuilder: (_) => const CoverFallbackArtwork(
               iconSize: _HistoryWorkRow.coverHeight,
             ),
-            cacheWidth:
-                (_HistoryWorkRow._coverWidth *
-                        MediaQuery.devicePixelRatioOf(context))
-                    .ceil(),
+            cacheWidth: coverThumbnailCacheWidth(
+              logicalWidth: _HistoryWorkRow._coverWidth,
+              devicePixelRatio: MediaQuery.devicePixelRatioOf(context),
+              resolution: ref.watch(coverImageResolutionProvider),
+            ),
           ),
         ),
       ),

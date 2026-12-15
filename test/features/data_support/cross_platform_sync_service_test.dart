@@ -25,7 +25,6 @@ import 'package:doujin_audio/infrastructure/sqlite/sqlite_cross_platform_sync_re
 import 'package:doujin_audio/infrastructure/sqlite/sqlite_library_repository.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
 Map<String, int> _daysMap(List<Map<String, Object?>> rows) => <String, int>{
   for (final row in rows)
@@ -35,10 +34,6 @@ Map<String, int> _daysMap(List<Map<String, Object?>> rows) => <String, int>{
 void main() {
   late Directory tempDir;
 
-  setUpAll(() {
-    sqfliteFfiInit();
-    databaseFactory = databaseFactoryFfi;
-  });
 
   setUp(() async {
     tempDir = await Directory.systemTemp.createTemp('doujin_cross_sync_test_');
@@ -53,7 +48,7 @@ void main() {
   });
 
   Future<AppDatabase> makeDatabase(String name) async {
-    final raw = await databaseFactoryFfi.openDatabase(
+    final raw = await SqliteDatabase.open(
       '${tempDir.path}/$name.db',
     );
     addTearDown(raw.close);
@@ -296,7 +291,7 @@ void main() {
   );
 
   test('large sync writes roll back together if a later batch fails', () async {
-    final raw = await databaseFactoryFfi.openDatabase(
+    final raw = await SqliteDatabase.open(
       '${tempDir.path}/atomic.db',
     );
     addTearDown(raw.close);
@@ -432,7 +427,7 @@ void main() {
   );
 
   test('v28 upgrade retains old playback and accepts paused seeks', () async {
-    final raw = await databaseFactoryFfi.openDatabase('${tempDir.path}/old.db');
+    final raw = await SqliteDatabase.open('${tempDir.path}/old.db');
     addTearDown(raw.close);
     await AppDatabase.createSchemaForTest(raw);
     final db = AppDatabase.test(raw);
@@ -625,7 +620,7 @@ void main() {
         int additionalMs,
       ) async {
         final file = '${tempDir.path}/$label.db';
-        final raw = await databaseFactoryFfi.openDatabase(file);
+        final raw = await SqliteDatabase.open(file);
         await AppDatabase.createSchemaForTest(raw);
         final database = AppDatabase.test(raw);
         await database.importListeningBatch(firstBatch, [
@@ -737,7 +732,7 @@ void main() {
     'schema v20/v21 upgrades cleanly to v22 and pre-v22 backup DB remains valid',
     () async {
       final legacyDbPath = '${tempDir.path}/legacy_v20.db';
-      final rawDb = await databaseFactoryFfi.openDatabase(legacyDbPath);
+      final rawDb = await SqliteDatabase.open(legacyDbPath);
       await AppDatabase.createSchemaForTest(rawDb);
       for (final table in <String>[
         'sync_track_states',
@@ -753,7 +748,7 @@ void main() {
 
       // Backup validator must still accept pre-v22 .dabackup SQLite files without sync_* tables,
       // and migrate them cleanly to v22.
-      final inspectorDb = await databaseFactoryFfi.openDatabase(
+      final inspectorDb = await SqliteDatabase.open(
         '${tempDir.path}/inspector.db',
       );
       await AppDatabase.createSchemaForTest(inspectorDb);
@@ -765,7 +760,7 @@ void main() {
       expect(sourceVersion, 20);
 
       // Verify upgraded DB now has all sync_* tables.
-      final upgradedRaw = await databaseFactoryFfi.openDatabase(legacyDbPath);
+      final upgradedRaw = await SqliteDatabase.open(legacyDbPath);
       addTearDown(upgradedRaw.close);
       final tables = (await upgradedRaw.rawQuery(
         "SELECT name FROM sqlite_master WHERE type = 'table'",
@@ -786,10 +781,10 @@ void main() {
   test(
     'merges progress, favorites, G-Counter listening duration idempotently, timeline tombstones, and interests',
     () async {
-      final winRawDb = await databaseFactoryFfi.openDatabase(
+      final winRawDb = await SqliteDatabase.open(
         '${tempDir.path}/windows.db',
       );
-      final andRawDb = await databaseFactoryFfi.openDatabase(
+      final andRawDb = await SqliteDatabase.open(
         '${tempDir.path}/android.db',
       );
       addTearDown(() async {
@@ -1380,10 +1375,10 @@ void main() {
         }
       });
 
-      final rawA = await databaseFactoryFfi.openDatabase(
+      final rawA = await SqliteDatabase.open(
         '${tempDir.path}/devA.db',
       );
-      final rawB = await databaseFactoryFfi.openDatabase(
+      final rawB = await SqliteDatabase.open(
         '${tempDir.path}/devB.db',
       );
       addTearDown(() async {
@@ -1531,10 +1526,10 @@ void main() {
   test(
     'merges work-level reviews, listenStatus (including status clear), and metadata across platforms via .dasync v23',
     () async {
-      final winRawDb = await databaseFactoryFfi.openDatabase(
+      final winRawDb = await SqliteDatabase.open(
         '${tempDir.path}/win_work_sync.db',
       );
-      final andRawDb = await databaseFactoryFfi.openDatabase(
+      final andRawDb = await SqliteDatabase.open(
         '${tempDir.path}/and_work_sync.db',
       );
       addTearDown(() async {
@@ -1641,14 +1636,8 @@ void main() {
   test(
     'cross-platform .dabackup merge optionally syncs account and portable settings while preserving local paths, and full restore rotates sync deviceId',
     () async {
-      final winRawDb = await databaseFactoryFfi.openDatabase(
-        '${tempDir.path}/win_portable_src.db',
-        options: OpenDatabaseOptions(singleInstance: false),
-      );
-      final andRawDb = await databaseFactoryFfi.openDatabase(
-        '${tempDir.path}/and_portable_dst.db',
-        options: OpenDatabaseOptions(singleInstance: false),
-      );
+      final winRawDb = await SqliteDatabase.open('${tempDir.path}/win_portable_src.db');
+      final andRawDb = await SqliteDatabase.open('${tempDir.path}/and_portable_dst.db');
       addTearDown(() async {
         await winRawDb.close();
         await andRawDb.close();
@@ -1845,7 +1834,7 @@ void main() {
       openedCloneRaw = null;
       final winCloneDb = AppDatabase.forTest(
         opener: () async {
-          openedCloneRaw = await databaseFactoryFfi.openDatabase(
+          openedCloneRaw = await SqliteDatabase.open(
             '${winCloneDbDir.path}/${AppDatabase.fileName}',
           );
           return openedCloneRaw!;

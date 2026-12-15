@@ -70,7 +70,7 @@ import 'package:doujin_audio/features/asmr/application/asmr_library_controller.d
 import 'package:doujin_audio/features/asmr/application/japanese_asmr_api_service.dart';
 import 'package:doujin_audio/features/asmr/presentation/asmr_download_page.dart';
 import 'package:doujin_audio/features/asmr/presentation/asmr_providers.dart';
-import 'package:sqflite_common_ffi/sqflite_ffi.dart';
+import 'package:doujin_audio/core/persistence/sqlite_database.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'support/app_runtime_test_fixture.dart';

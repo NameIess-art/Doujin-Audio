@@ -20,7 +20,6 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:path/path.dart' as path;
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
 import '../test/support/app_runtime_test_fixture.dart';
 import '../test/support/test_persistence_repository.dart';
@@ -35,9 +34,7 @@ void main() {
     final resources = await tester.runAsync(() async {
       // Keep stress-test sources, database and preferences isolated from user data.
       SharedPreferences.setMockInitialValues({});
-      if (Platform.isWindows) sqfliteFfiInit();
-      final factory = Platform.isWindows ? databaseFactoryFfi : databaseFactory;
-      final db = await factory.openDatabase(inMemoryDatabasePath);
+      final db = SqliteDatabase.inMemory();
       await AppDatabase.createSchemaForTest(db);
       final repository = TestPersistenceRepository(
         database: AppDatabase.test(db),

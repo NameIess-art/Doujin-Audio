@@ -46,7 +46,7 @@ import 'package:doujin_audio/app/presentation/app_settings_group_card.dart';
 import 'package:doujin_audio/core/widgets/app_feedback.dart';
 import 'package:doujin_audio/core/persistence/app_preferences.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:sqflite_common_ffi/sqflite_ffi.dart';
+import 'package:doujin_audio/core/persistence/sqlite_database.dart';
 
 import 'support/app_runtime_test_fixture.dart';
 

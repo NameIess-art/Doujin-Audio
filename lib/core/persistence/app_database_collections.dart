@@ -19,11 +19,11 @@ extension AppDatabaseCollections on AppDatabase {
   Stream<void> get collectionChanges => _collectionChanges.stream;
 
   Future<List<PersistedCollectionRow>> readCollections() => _runDatabaseRead(
-    (db) => db.transaction((txn) async {
-      final rows = await _portableCollections(txn, visibleOnly: true);
+    (db) async {
+      final rows = await _portableCollections(db, visibleOnly: true);
       // Older clients inferred bindings by RJ code, including for foreign works.
       // Keep those rows intact but never publish them as local library targets.
-      final device = await txn.query(
+      final device = await db.query(
         'app_kv_settings',
         columns: ['value'],
         where: 'key = ?',
@@ -38,7 +38,7 @@ extension AppDatabaseCollections on AppDatabase {
         final origin = data!.putIfAbsent('origin', () => row.author);
         origins[data['work']!] = origin;
       }
-      for (final binding in await txn.query('work_collection_bindings')) {
+      for (final binding in await db.query('work_collection_bindings')) {
         final data = _collectionData(binding['data'] as String);
         final origin = origins[binding['id']];
         // A full restore rotates the sync ID but keeps local media bindings.
@@ -52,65 +52,69 @@ extension AppDatabaseCollections on AppDatabase {
         ));
       }
       return rows;
-    }),
+    },
   );
 
   Future<void> writeCollections(
     List<({String kind, String id, Map<String, String>? data})> changes,
   ) async {
     if (changes.isEmpty) return;
-    final db = await _database;
-    await db.transaction((txn) async {
-      final author = await _ensureSyncDeviceIdInTxn(
-        txn,
-        _generateSnapshotLedgerUuidV4,
-      );
-      // A local edit after observing a newer peer must win even with clock skew.
-      final latest =
-          Sqflite.firstIntValue(
-            await txn.rawQuery('''
+    await _runDatabaseWrite(
+      (db) => db.transaction((txn) async {
+        final author = await _ensureSyncDeviceIdInTxn(
+          txn,
+          _generateSnapshotLedgerUuidV4,
+        );
+        // A local edit after observing a newer peer must win even with clock skew.
+        final latest =
+            sqliteFirstIntValue(
+              await txn.rawQuery('''
         SELECT MAX(modified) FROM (
           SELECT MAX(modified) AS modified FROM work_collection_groups
           UNION ALL SELECT MAX(modified) FROM work_collection_items
         )
       '''),
-          ) ??
-          0;
-      final modified = max(DateTime.now().millisecondsSinceEpoch, latest + 1);
-      final batch = txn.batch();
-      for (final change in changes) {
-        final data = change.data;
-        if (change.kind == 'binding') {
-          if (data == null) {
-            batch.delete(
-              'work_collection_bindings',
-              where: 'id = ?',
-              whereArgs: [change.id],
-            );
-          } else {
-            batch.insert(
-              'work_collection_bindings',
-              {
-                'id': change.id,
-                'data': jsonEncode({...data, 'owner': author}),
-              },
-              conflictAlgorithm: ConflictAlgorithm.replace,
-            );
+            ) ??
+            0;
+        final modified = max(
+          DateTime.now().millisecondsSinceEpoch,
+          latest + 1,
+        );
+        final batch = txn.batch();
+        for (final change in changes) {
+          final data = change.data;
+          if (change.kind == 'binding') {
+            if (data == null) {
+              batch.delete(
+                'work_collection_bindings',
+                where: 'id = ?',
+                whereArgs: [change.id],
+              );
+            } else {
+              batch.insert(
+                'work_collection_bindings',
+                {
+                  'id': change.id,
+                  'data': jsonEncode({...data, 'owner': author}),
+                },
+                conflictAlgorithm: ConflictAlgorithm.replace,
+              );
+            }
+            continue;
           }
-          continue;
+          _writeCollection(batch, (
+            kind: change.kind,
+            id: change.id,
+            data: change.kind == 'item' && data?['source'] == 'local'
+                ? {...data!, 'origin': data['origin'] ?? author}
+                : data,
+            modified: modified,
+            author: author,
+          ));
         }
-        _writeCollection(batch, (
-          kind: change.kind,
-          id: change.id,
-          data: change.kind == 'item' && data?['source'] == 'local'
-              ? {...data!, 'origin': data['origin'] ?? author}
-              : data,
-          modified: modified,
-          author: author,
-        ));
-      }
-      await batch.commit(noResult: true);
-    });
+        await batch.commit(noResult: true);
+      }),
+    );
     _collectionChanges.add(null);
   }
 }

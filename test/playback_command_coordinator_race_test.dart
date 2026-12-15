@@ -17,7 +17,6 @@ import 'package:doujin_audio/core/platform/platform_channels.dart';
 import 'package:doujin_audio/core/ui/ui_interaction_coordinator.dart';
 import 'package:doujin_audio/features/library/presentation/library_cover_ui_controller.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
 import 'package:doujin_audio/infrastructure/sqlite/sqlite_playback_repository.dart';
 import 'package:doujin_audio/features/player/application/playback_facade.dart';

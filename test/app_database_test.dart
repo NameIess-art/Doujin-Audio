@@ -18,7 +18,6 @@ import 'package:doujin_audio/core/media/path_matcher.dart';
 import 'package:doujin_audio/infrastructure/sqlite/sqlite_asmr_repository.dart';
 import 'package:doujin_audio/infrastructure/sqlite/sqlite_playback_repository.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import 'support/test_persistence_repository.dart';
 
 void main() {
@@ -27,13 +26,9 @@ void main() {
   late AppDatabase appDatabase;
   late TestPersistenceRepository repository;
 
-  setUpAll(() {
-    sqfliteFfiInit();
-    databaseFactory = databaseFactoryFfi;
-  });
 
   setUp(() async {
-    db = await databaseFactoryFfi.openDatabase(inMemoryDatabasePath);
+    db = await SqliteDatabase.open(inMemoryDatabasePath);
     await AppDatabase.createSchemaForTest(db);
     appDatabase = AppDatabase.test(db);
     repository = TestPersistenceRepository(database: appDatabase);
@@ -50,14 +45,14 @@ void main() {
     final file = await appDatabase.createPortableSnapshot(
       '${directory.path}/candidate.db',
     );
-    final legacy = await databaseFactoryFfi.openDatabase(file.path);
+    final legacy = await SqliteDatabase.open(file.path);
     for (final name in ['groups', 'items', 'bindings']) {
       await legacy.execute('DROP TABLE work_collection_$name');
     }
     await legacy.setVersion(27);
     await legacy.close();
     expect(await appDatabase.validateAndMigrateRestoreCandidate(file.path), 27);
-    final migrated = await databaseFactoryFfi.openDatabase(file.path);
+    final migrated = await SqliteDatabase.open(file.path);
     addTearDown(migrated.close);
     expect(await migrated.getVersion(), AppDatabase.schemaVersion);
     expect(await AppDatabase.test(migrated).readCollections(), isEmpty);
@@ -65,10 +60,7 @@ void main() {
 
   test('v24 ASMR outbox restores without claiming legacy operations', () async {
     final directory = await createTempTestDir('asmr_v24_backup_');
-    final legacy = await databaseFactoryFfi.openDatabase(
-      '${directory.path}/candidate.db',
-      options: OpenDatabaseOptions(singleInstance: false),
-    );
+    final legacy = await SqliteDatabase.open('${directory.path}/candidate.db');
     await AppDatabase.createSchemaForTest(legacy);
     await legacy.execute('DROP INDEX idx_asmr_outbox_account_order');
     await legacy.execute(
@@ -86,10 +78,7 @@ void main() {
       await appDatabase.validateAndMigrateRestoreCandidate(legacy.path),
       24,
     );
-    final upgraded = await databaseFactoryFfi.openDatabase(
-      legacy.path,
-      options: OpenDatabaseOptions(singleInstance: false),
-    );
+    final upgraded = await SqliteDatabase.open(legacy.path);
     addTearDown(upgraded.close);
     final restored = SqliteAsmrRepository(database: AppDatabase.test(upgraded));
     expect(await upgraded.getVersion(), AppDatabase.schemaVersion);
@@ -1393,7 +1382,7 @@ void main() {
       final candidate = await appDatabase.createPortableSnapshot(
         '${directory.path}/candidate.db',
       );
-      final newer = await databaseFactoryFfi.openDatabase(candidate.path);
+      final newer = await SqliteDatabase.open(candidate.path);
       await newer.setVersion(AppDatabase.schemaVersion + 1);
       await newer.close();
       final before = await candidate.readAsBytes();
@@ -1421,10 +1410,7 @@ void main() {
       final candidate = await appDatabase.createPortableSnapshot(
         '${directory.path}/candidate.db',
       );
-      final portable = await databaseFactoryFfi.openDatabase(
-        candidate.path,
-        options: OpenDatabaseOptions(singleInstance: false),
-      );
+      final portable = await SqliteDatabase.open(candidate.path);
       final portableAppDatabase = AppDatabase.test(portable);
       expect(await portableAppDatabase.loadAppSetting(durationSyncKey), isNull);
       await portableAppDatabase.saveAppSetting(
@@ -1433,10 +1419,7 @@ void main() {
       );
       await portable.close();
       await appDatabase.validateAndMigrateRestoreCandidate(candidate.path);
-      final restored = await databaseFactoryFfi.openDatabase(
-        candidate.path,
-        options: OpenDatabaseOptions(singleInstance: false),
-      );
+      final restored = await SqliteDatabase.open(candidate.path);
       expect(
         await AppDatabase.test(restored).loadAppSetting(durationSyncKey),
         isNull,
@@ -1490,7 +1473,7 @@ void main() {
         final candidate = await appDatabase.createPortableSnapshot(
           '${directory.path}/candidate.db',
         );
-        final legacy = await databaseFactoryFfi.openDatabase(candidate.path);
+        final legacy = await SqliteDatabase.open(candidate.path);
         await _setRestoreSchemaVersion(legacy, version);
         await legacy.close();
 
@@ -1498,7 +1481,7 @@ void main() {
           await appDatabase.validateAndMigrateRestoreCandidate(candidate.path),
           version,
         );
-        final migrated = await databaseFactoryFfi.openDatabase(candidate.path);
+        final migrated = await SqliteDatabase.open(candidate.path);
         try {
           expect(await migrated.getVersion(), AppDatabase.schemaVersion);
           if (version == 17) await _expectV18Indexes(migrated);
@@ -1542,7 +1525,7 @@ void main() {
         final candidate = await appDatabase.createPortableSnapshot(
           '${directory.path}/candidate.db',
         );
-        final damaged = await databaseFactoryFfi.openDatabase(candidate.path);
+        final damaged = await SqliteDatabase.open(candidate.path);
         await _setRestoreSchemaVersion(damaged, version);
         switch (defect) {
           case 'missing EQ table':
@@ -4161,9 +4144,8 @@ void main() {
             firstOpenStarted.complete();
             return firstOpenGate.future;
           }
-          secondDb = await openDatabase(
-            inMemoryDatabasePath,
-            singleInstance: false,
+          secondDb = await SqliteDatabase.open(
+            inMemoryDatabasePath
           );
           await AppDatabase.createSchemaForTest(secondDb);
           return secondDb;
@@ -4176,9 +4158,8 @@ void main() {
       await firstOpenStarted.future;
       final closing = racingDb.close();
 
-      final abortedDb = await openDatabase(
-        inMemoryDatabasePath,
-        singleInstance: false,
+      final abortedDb = await SqliteDatabase.open(
+        inMemoryDatabasePath
       );
       await AppDatabase.createSchemaForTest(abortedDb);
       firstOpenGate.complete(abortedDb);
@@ -4189,6 +4170,144 @@ void main() {
       expect(results[0], same(secondDb));
       expect(results[1], same(secondDb));
       expect(results[0].isOpen, isTrue);
+    },
+  );
+
+  test(
+    'schema upgrade from v23 to v29 succeeds when favorite_updated_at_ms is absent',
+    () async {
+      final legacy = await SqliteDatabase.open(
+        inMemoryDatabasePath
+      );
+      addTearDown(legacy.close);
+      await AppDatabase.createSchemaForTest(legacy);
+      await legacy.execute('DROP INDEX IF EXISTS idx_track_playback_sync_active');
+      await legacy.execute(
+        'ALTER TABLE track_playback_state DROP COLUMN favorite_updated_at_ms',
+      );
+      await legacy.execute(
+        'ALTER TABLE track_playback_state DROP COLUMN progress_updated_at_ms',
+      );
+      await legacy.execute(
+        'ALTER TABLE sync_track_states DROP COLUMN progress_updated_at_ms',
+      );
+      await legacy.insert('track_playback_state', {
+        'path': '/legacy/fav.mp3',
+        'last_played_position_ms': 5000,
+        'last_played_at_ms': 1700000000000,
+        'is_favorite': 1,
+      });
+
+      await AppDatabase.upgradeSchemaForTest(legacy, 23, 29);
+
+      final rows = await legacy.query(
+        'track_playback_state',
+        where: 'path = ?',
+        whereArgs: ['/legacy/fav.mp3'],
+      );
+      expect(rows.single['favorite_updated_at_ms'], 1700000000000);
+      final indexes = await legacy.rawQuery(
+        'PRAGMA index_list(track_playback_state)',
+      );
+      expect(
+        indexes.map((row) => row['name']),
+        contains('idx_track_playback_sync_active'),
+      );
+    },
+  );
+
+  test(
+    'EXPLAIN QUERY PLAN uses partial indexes and avoids temp B-tree on tags and sync queries',
+    () async {
+      Future<String> plan(String sql, [List<Object?>? args]) async {
+        final rows = await db.rawQuery('EXPLAIN QUERY PLAN $sql', args);
+        return rows.map((row) => row['detail']).join(' | ');
+      }
+
+      final syncPlan = await plan('''
+        SELECT t.path FROM track_playback_state p
+        JOIN tracks t ON p.path = t.path
+        WHERE p.last_played_position_ms > 0 OR p.last_played_at_ms > 0
+          OR p.favorite_updated_at_ms > 0 OR p.progress_updated_at_ms > 0
+          OR p.is_favorite != 0
+      ''');
+      expect(syncPlan, contains('idx_track_playback_sync_active'));
+      expect(syncPlan, isNot(contains('TEMP B-TREE')));
+
+      final rjPlan = await plan(
+        "SELECT target_type, target_path, rj_code FROM audio_details "
+        "WHERE rj_code != '' AND rj_code COLLATE NOCASE IN (?, ?)",
+        ['RJ123456', 'RJ654321'],
+      );
+      expect(rjPlan, contains('idx_audio_details_rj_code'));
+
+      final excludedPlan = await plan(
+        "SELECT path FROM library_entries WHERE state = 'excluded' LIMIT 1",
+      );
+      expect(excludedPlan, contains('idx_library_entries_excluded'));
+
+      final tagsPlan = await plan(
+        'SELECT path, tag FROM track_tags ORDER BY path ASC, sort_order ASC',
+      );
+      expect(tagsPlan, contains('idx_track_tags_path_order'));
+      expect(tagsPlan, isNot(contains('TEMP B-TREE')));
+
+      final queueSeekPlan = await plan(
+        'SELECT session_id, entry_id, sort_order FROM playback_queue_entry_tracks '
+        'WHERE session_id IN (?) AND entry_id >= ? AND (entry_id > ? OR sort_order > ?) '
+        'ORDER BY session_id ASC, entry_id ASC, sort_order ASC LIMIT 512',
+        ['s1', 'e1', 'e1', 10],
+      );
+      expect(queueSeekPlan, contains('entry_id>?'));
+    },
+  );
+
+  test(
+    'loadAllSessions paginates multi-session queues past 512 rows without loss or duplication',
+    () async {
+      PlaybackSessionRecord largeSession(String id, int sortOrder) =>
+          PlaybackSessionRecord(
+            id: id,
+            trackPath: '/$id/track_0.mp3',
+            loopModeIndex: 0,
+            volume: 1.0,
+            positionMs: 0,
+            durationMs: 1000,
+            channelSwapEnabled: false,
+            customQueueTracks: null,
+            sortOrder: sortOrder,
+            playbackQueue: PlaybackQueueRecord(
+              name: 'Queue $id',
+              entries: [
+                for (var e = 0; e < 7; e++)
+                  PlaybackQueueEntryRecord(
+                    id: 'entry_${e.toString().padLeft(2, '0')}',
+                    kind: 'folder',
+                    title: 'Work $e',
+                    tracks: [
+                      for (var t = 0; t < 50; t++)
+                        _playbackTrack('${id}_${e}_$t'),
+                    ],
+                  ),
+              ],
+            ),
+          );
+
+      await appDatabase.upsertSession(largeSession('session_a', 0));
+      await appDatabase.upsertSession(largeSession('session_b', 1));
+
+      final loaded = await appDatabase.loadAllSessions();
+      expect(loaded.map((s) => s.id), ['session_a', 'session_b']);
+      for (final session in loaded) {
+        final entries = session.playbackQueue!.entries;
+        expect(entries, hasLength(7));
+        final paths = [
+          for (final entry in entries)
+            for (final track in entry.tracks) track.path,
+        ];
+        expect(paths, hasLength(350));
+        expect(paths.toSet(), hasLength(350));
+      }
     },
   );
 }

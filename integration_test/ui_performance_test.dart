@@ -60,9 +60,6 @@ import 'package:doujin_audio/features/player/presentation/playlist_view_models.d
 import 'package:doujin_audio/core/persistence/app_preferences.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:sqflite/sqflite.dart';
-import 'package:sqflite_common_ffi/sqflite_ffi.dart'
-    show databaseFactoryFfi, sqfliteFfiInit;
 import 'package:media_kit/media_kit.dart' show MediaKit;
 import 'package:doujin_audio/main.dart' as app;
 import 'package:doujin_audio/app/state/app_runtime_providers.dart';
@@ -233,10 +230,7 @@ void main() {
       return;
     }
     debugPrint('PERF_STAGE fixture_start scenario=$_scenario');
-    if (!Platform.isAndroid) sqfliteFfiInit();
-    final fixtureDatabase = await AppRuntimeTestFixture.installSharedDatabase(
-      factory: Platform.isAndroid ? databaseFactory : databaseFactoryFfi,
-    );
+    final fixtureDatabase = await AppRuntimeTestFixture.installSharedDatabase();
     addTearDown(
       () => AppRuntimeTestFixture.disposeSharedDatabase(fixtureDatabase),
     );
@@ -755,13 +749,11 @@ Future<void> _measureRealPlayback(
   );
   if (Platform.isWindows) {
     MediaKit.ensureInitialized();
-    sqfliteFfiInit();
-    databaseFactory = databaseFactoryFfi;
   }
   final directory = await Directory.systemTemp.createTemp(
     'doujin_playback_profile_',
   );
-  final database = await openDatabase(
+  final database = await SqliteDatabase.open(
     '${directory.path}${Platform.pathSeparator}playback.sqlite',
   );
   await AppDatabase.createSchemaForTest(database);
@@ -2765,7 +2757,7 @@ final class _BackupProfileFixture {
       '${temporaryDirectory.path}${Platform.pathSeparator}'
       'doujin-ui-performance-${DateTime.now().microsecondsSinceEpoch}',
     ).create(recursive: true);
-    final database = await openDatabase(
+    final database = await SqliteDatabase.open(
       '${directory.path}${Platform.pathSeparator}profile.sqlite',
     );
     await AppDatabase.createSchemaForTest(database);

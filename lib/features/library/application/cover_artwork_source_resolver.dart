@@ -1370,8 +1370,43 @@ Future<List<String>> _scanFilesystemFiles(
     }
     files.add(entity.path);
   }
-  files.sort();
+  files.sort(_compareLocalImagePaths);
   return files;
+}
+
+int _compareLocalImagePaths(String left, String right) {
+  final leftPriority = _preferredLocalCoverPriority(left);
+  final rightPriority = _preferredLocalCoverPriority(right);
+  if (leftPriority != rightPriority) {
+    return leftPriority.compareTo(rightPriority);
+  }
+  return left.compareTo(right);
+}
+
+int _preferredLocalCoverPriority(String filePath) {
+  final stem = path.basenameWithoutExtension(filePath).toLowerCase();
+  const preferred = <String>[
+    'cover',
+    'folder',
+    'front',
+    'album',
+    'artwork',
+    'poster',
+  ];
+  for (var i = 0; i < preferred.length; i++) {
+    final token = preferred[i];
+    if (stem == token) return i;
+  }
+  for (var i = 0; i < preferred.length; i++) {
+    final token = preferred[i];
+    if (stem.startsWith('$token.') ||
+        stem.startsWith('${token}_') ||
+        stem.startsWith('$token-') ||
+        stem.startsWith('$token ')) {
+      return preferred.length + i;
+    }
+  }
+  return preferred.length * 2;
 }
 
 Future<String?> _computeLocalCoverContentKey(String coverPath) async {

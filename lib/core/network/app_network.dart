@@ -213,12 +213,25 @@ class AppNetwork extends HttpOverrides {
     return cached.routes.length == 1 && cached.routes.first.type == 'DIRECT';
   }
 
-  Future<void> install() async {
+  Future<void> install({bool startInBackground = false}) async {
+    if (!_installed) {
+      _previousOverrides = HttpOverrides.current;
+      HttpOverrides.global = this;
+      _installed = true;
+    }
+    if (startInBackground) {
+      unawaited(
+        ensureStarted().catchError((Object error, StackTrace stackTrace) {
+          AppLogService.warning(
+            'app_network_background_start_failed',
+            error: error,
+            stackTrace: stackTrace,
+          );
+        }),
+      );
+      return;
+    }
     await ensureStarted();
-    if (_installed) return;
-    _previousOverrides = HttpOverrides.current;
-    HttpOverrides.global = this;
-    _installed = true;
   }
 
   Future<void> configure(
@@ -292,11 +305,14 @@ class AppNetwork extends HttpOverrides {
     final client =
         _previousOverrides?.createHttpClient(context) ??
         super.createHttpClient(context);
-    final proxy = Uri.parse(proxyUrl);
     client.findProxy = (uri) {
       if (isLocalOrPrivateNetworkHost(uri.host)) return 'DIRECT';
       if (_canBypassDirectFor(uri)) return 'DIRECT';
-      return 'PROXY ${proxy.host}:${proxy.port}';
+      final port = _workerProxyPort ?? _server?.port;
+      if (port == null) {
+        return HttpClient.findProxyFromEnvironment(uri);
+      }
+      return 'PROXY 127.0.0.1:$port';
     };
     return client;
   }

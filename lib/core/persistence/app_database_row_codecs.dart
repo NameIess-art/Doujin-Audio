@@ -1,14 +1,13 @@
 part of 'app_database.dart';
 
-Future<List<Map<String, dynamic>>> _queryTrackRows(
-  DatabaseExecutor db, {
+String _buildTrackRowsSql({
   List<String>? paths,
   bool includeDeferredDetails = true,
 }) {
   final where = paths == null
       ? ''
       : 'WHERE t.path IN (${_sqlPlaceholders(paths.length)})';
-  return db.rawQuery('''
+  return '''
       SELECT
         t.path,
         t.display_name,
@@ -37,19 +36,47 @@ Future<List<Map<String, dynamic>>> _queryTrackRows(
       LEFT JOIN track_assets assets ON assets.path = t.path
       LEFT JOIN track_remote_metadata remote ON remote.path = t.path
       $where
-    ''', paths);
+    ''';
 }
 
-Future<Map<String, List<String>>> _loadTrackTags(
+Future<List<Map<String, dynamic>>> _queryTrackRows(
   DatabaseExecutor db, {
+  List<String>? paths,
+  bool includeDeferredDetails = true,
+}) {
+  return db.rawQuery(
+    _buildTrackRowsSql(
+      paths: paths,
+      includeDeferredDetails: includeDeferredDetails,
+    ),
+    paths,
+  );
+}
+
+List<Map<String, Object?>> _queryTrackRowsSync(
+  SyncSqliteDatabase db, {
+  List<String>? paths,
+  bool includeDeferredDetails = true,
+}) {
+  return db.rawQuery(
+    _buildTrackRowsSql(
+      paths: paths,
+      includeDeferredDetails: includeDeferredDetails,
+    ),
+    paths,
+  );
+}
+
+Map<String, List<String>> _loadTrackTagsSync(
+  SyncSqliteDatabase db, {
   Iterable<String>? paths,
-}) async {
+}) {
   final args = paths?.toList(growable: false);
   final where = args == null || args.isEmpty
       ? ''
       : 'WHERE path IN (${_sqlPlaceholders(args.length)})';
-  final rows = await db.rawQuery(
-    'SELECT path, tag FROM track_tags $where ORDER BY sort_order ASC',
+  final rows = db.rawQuery(
+    'SELECT path, tag FROM track_tags $where ORDER BY path ASC, sort_order ASC',
     args,
   );
   return _trackTagsByPath(rows);
@@ -267,7 +294,7 @@ Future<Map<String, List<String>>> _loadAsmrWorkTextValues(
     final placeholders = List.filled(chunk.length, '?').join(', ');
     final rows = await db.rawQuery(
       'SELECT $idColumn, $valueColumn FROM $table '
-      'WHERE $idColumn IN ($placeholders) ORDER BY sort_order ASC',
+      'WHERE $idColumn IN ($placeholders) ORDER BY $idColumn ASC, sort_order ASC',
       chunk,
     );
     for (final row in rows) {
@@ -850,14 +877,14 @@ PlaybackSessionRecord _sessionFromRow(
   sortOrder: (row['sort_order'] as num?)?.toInt() ?? 0,
 );
 
-Future<Map<String, Map<int, double>>> _loadSessionEqBandsBySession(
-  DatabaseExecutor db,
+Map<String, Map<int, double>> _loadSessionEqBandsBySessionSync(
+  SyncSqliteDatabase db,
   List<String> sessionIds,
-) async {
+) {
   final levelsBySession = <String, Map<int, double>>{};
   for (final ids in _stringChunks(sessionIds)) {
-    final placeholders = List.filled(ids.length, '?').join(', ');
-    final rows = await db.rawQuery('''
+    final placeholders = _sqlPlaceholders(ids.length);
+    final rows = db.rawQuery('''
         SELECT session_id, frequency_hz, gain_db
         FROM session_eq_bands
         WHERE session_id IN ($placeholders)
@@ -875,59 +902,37 @@ Future<Map<String, Map<int, double>>> _loadSessionEqBandsBySession(
   return levelsBySession;
 }
 
-Future<Map<String, List<Map<String, dynamic>>>>
-_loadPlaybackQueueEntriesBySession(
-  DatabaseExecutor db,
+Map<String, List<Map<String, dynamic>>> _loadPlaybackQueueEntriesBySessionSync(
+  SyncSqliteDatabase db,
   List<String> sessionIds,
-) async {
+) {
   final entriesBySession = <String, List<Map<String, dynamic>>>{};
-  for (final ids in _stringChunks(sessionIds)) {
-    final placeholders = List.filled(ids.length, '?').join(', ');
-    final paged = sessionIds.length == 1;
-    Map<String, dynamic>? last;
-    do {
-      final cursor = last;
-      final rows = await db.rawQuery(
-        '''
+  final sortedSessionIds = sessionIds.toSet().toList(growable: false)..sort();
+  for (final chunkIds in _stringChunks(sortedSessionIds)) {
+    final placeholders = _sqlPlaceholders(chunkIds.length);
+    final rows = db.rawQuery('''
         SELECT session_id, entry_id, kind, title, work_root_path, sort_order
         FROM playback_queue_entries
         WHERE session_id IN ($placeholders)
-          ${cursor == null ? '' : 'AND (sort_order > ? OR (sort_order = ? AND entry_id > ?))'}
         ORDER BY session_id ASC, sort_order ASC, entry_id ASC
-        ${paged ? 'LIMIT 512' : ''}
-      ''',
-        [
-          ...ids,
-          if (cursor != null) ...[
-            cursor['sort_order'],
-            cursor['sort_order'],
-            cursor['entry_id'],
-          ],
-        ],
-      );
-      for (final row in rows) {
-        final sessionId = row['session_id'] as String;
-        entriesBySession.putIfAbsent(sessionId, () => []).add(row);
-      }
-      last = paged && rows.length == 512 ? rows.last : null;
-    } while (last != null);
+      ''', chunkIds);
+    for (final row in rows) {
+      final sessionId = row['session_id'] as String;
+      entriesBySession.putIfAbsent(sessionId, () => []).add(row);
+    }
   }
   return entriesBySession;
 }
 
-Future<Map<String, List<Map<String, dynamic>>>> _loadQueueTracksByEntry(
-  DatabaseExecutor db,
+Map<String, List<Map<String, dynamic>>> _loadQueueTracksByEntrySync(
+  SyncSqliteDatabase db,
   List<String> sessionIds,
-) async {
+) {
   final tracksByEntry = <String, List<Map<String, dynamic>>>{};
-  for (final ids in _stringChunks(sessionIds)) {
-    final placeholders = List.filled(ids.length, '?').join(', ');
-    final paged = sessionIds.length == 1;
-    Map<String, dynamic>? last;
-    do {
-      final cursor = last;
-      final rows = await db.rawQuery(
-        '''
+  final sortedSessionIds = sessionIds.toSet().toList(growable: false)..sort();
+  for (final chunkIds in _stringChunks(sortedSessionIds)) {
+    final placeholders = _sqlPlaceholders(chunkIds.length);
+    final rows = db.rawQuery('''
         SELECT
           session_id,
           entry_id,
@@ -947,28 +952,15 @@ Future<Map<String, List<Map<String, dynamic>>>> _loadQueueTracksByEntry(
           sort_order
         FROM playback_queue_entry_tracks
         WHERE session_id IN ($placeholders)
-          ${cursor == null ? '' : 'AND (entry_id > ? OR (entry_id = ? AND sort_order > ?))'}
         ORDER BY session_id ASC, entry_id ASC, sort_order ASC
-        ${paged ? 'LIMIT 512' : ''}
-      ''',
-        [
-          ...ids,
-          if (cursor != null) ...[
-            cursor['entry_id'],
-            cursor['entry_id'],
-            cursor['sort_order'],
-          ],
-        ],
-      );
-      for (final row in rows) {
-        final sessionId = row['session_id'] as String;
-        final entryId = row['entry_id'] as String;
-        tracksByEntry
-            .putIfAbsent(_queueEntryKey(sessionId, entryId), () => [])
-            .add(row);
-      }
-      last = paged && rows.length == 512 ? rows.last : null;
-    } while (last != null);
+      ''', chunkIds);
+    for (final row in rows) {
+      final sessionId = row['session_id'] as String;
+      final entryId = row['entry_id'] as String;
+      tracksByEntry
+          .putIfAbsent(_queueEntryKey(sessionId, entryId), () => [])
+          .add(row);
+    }
   }
   return tracksByEntry;
 }

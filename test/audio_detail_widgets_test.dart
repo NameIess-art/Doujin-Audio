@@ -34,7 +34,7 @@ import 'package:doujin_audio/features/asmr/domain/asmr_models.dart';
 import 'package:doujin_audio/features/library/application/cover_artwork_cache_service.dart';
 import 'package:doujin_audio/features/library/application/dlsite_metadata_service.dart';
 import 'package:doujin_audio/features/library/application/library_service.dart';
-import 'package:sqflite_common_ffi/sqflite_ffi.dart';
+import 'package:doujin_audio/core/persistence/sqlite_database.dart';
 
 import 'support/app_runtime_test_fixture.dart';
 

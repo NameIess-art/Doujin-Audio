@@ -87,6 +87,13 @@ class SqliteLibraryRepository
   )).map(_workFromRecord).toList(growable: false);
 
   @override
+  Future<List<LibraryWorkRecord>> loadWorkIndexesForTargets(
+    Iterable<AudioDetailTarget> targets,
+  ) async => (await _database.loadLibraryWorkIndexesForTargets(
+    targets.map((target) => (target.targetType.dbValue, target.targetPath)),
+  )).map(_workFromRecord).toList(growable: false);
+
+  @override
   Future<List<LibraryWorkEntry>> loadWorkDirectory(
     AudioDetailTarget target, {
     String parentPath = '',

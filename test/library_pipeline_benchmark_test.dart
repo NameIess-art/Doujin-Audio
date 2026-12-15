@@ -14,7 +14,6 @@ import 'package:doujin_audio/infrastructure/sqlite/sqlite_library_repository.dar
 import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
 const _enabled = bool.fromEnvironment('LIBRARY_OFFLINE_BENCHMARK');
 const _root = 'C:/Music Library';
@@ -26,7 +25,6 @@ void main() {
   test(
     'catalog startup and derived snapshots at 10k and 50k tracks',
     () async {
-      sqfliteFfiInit();
       SharedPreferences.setMockInitialValues({});
       for (final trackCount in [10000, 50000]) {
         final tracks = _makeTracks(trackCount);
@@ -34,7 +32,7 @@ void main() {
             .map((track) => track.groupKey)
             .toSet()
             .toList();
-        final db = await databaseFactoryFfi.openDatabase(inMemoryDatabasePath);
+        final db = await SqliteDatabase.open(inMemoryDatabasePath);
         try {
           await AppDatabase.createSchemaForTest(db);
           final appDatabase = AppDatabase.test(db);

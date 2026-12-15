@@ -100,11 +100,10 @@ Future<void> main() async {
 
       Future<void> initialize() async {
         try {
-          await Future.wait<void>([
-            loadStartupState(),
-            // Production HTTP clients adopt the installed override at creation.
-            AppNetwork.instance.install(),
-          ]);
+          // Install HTTP overrides synchronously without blocking the first
+          // frame on proxy isolate spawn and loopback socket binding.
+          await AppNetwork.instance.install(startInBackground: true);
+          await loadStartupState();
         } catch (_) {
           // Ensure buffered startup logs reach disk before failure recovery
           // offers diagnostic export.

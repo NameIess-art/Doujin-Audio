@@ -387,6 +387,7 @@ final class DefaultJsonDocumentStore implements JsonDocumentStore {
         error: 'expected_revision_required',
       );
     }
+    final targetRevision = _revision(bytes);
     final target = _localTarget(location);
     final parent = target.parent;
     await parent.create(recursive: true);
@@ -401,12 +402,14 @@ final class DefaultJsonDocumentStore implements JsonDocumentStore {
       );
     }
     final existing = recovered.target;
+    final existingBytes = recovered.bytes;
     if (mode == JsonDocumentWriteMode.createIfAbsent && existing != null) {
       return JsonDocumentWriteResult(
         status: JsonDocumentWriteStatus.preserved,
-        revision: _revision(recovered.bytes!),
+        revision: _revision(existingBytes!),
       );
     }
+    FileStat? existingStatBeforeStaging;
     if (mode == JsonDocumentWriteMode.replaceIfRevision) {
       if (existing == null) {
         return const JsonDocumentWriteResult(
@@ -414,7 +417,7 @@ final class DefaultJsonDocumentStore implements JsonDocumentStore {
           error: 'document_missing',
         );
       }
-      final currentRevision = _revision(recovered.bytes!);
+      final currentRevision = _revision(existingBytes!);
       if (currentRevision != expectedRevision) {
         return JsonDocumentWriteResult(
           status: JsonDocumentWriteStatus.conflict,
@@ -422,6 +425,7 @@ final class DefaultJsonDocumentStore implements JsonDocumentStore {
           error: 'revision_mismatch',
         );
       }
+      existingStatBeforeStaging = await existing.stat();
     }
 
     final temporary = _transactionFile(target, '.doujin.part');
@@ -435,12 +439,13 @@ final class DefaultJsonDocumentStore implements JsonDocumentStore {
       } finally {
         await stagedFile.close();
       }
-      final staged = await temporary.readAsBytes();
-      if (_validate(staged) != null || _revision(staged) != _revision(bytes)) {
+      if (await temporary.length() != bytes.length) {
         throw const FormatException('staging_validation_failed');
       }
 
-      // Recheck the current file after staging; never reuse its earlier revision.
+      // Recheck the current file after staging; only re-hash if an external
+      // writer modified its stat since recovery (intra-process writes are
+      // serialized by _JsonDocumentOperationCoordinator).
       File? latest;
       if (existing != null && await existing.exists()) {
         latest = existing;
@@ -455,8 +460,20 @@ final class DefaultJsonDocumentStore implements JsonDocumentStore {
         );
       }
       if (mode == JsonDocumentWriteMode.replaceIfRevision) {
-        if (latest == null ||
-            _revision(await latest.readAsBytes()) != expectedRevision) {
+        if (latest == null) {
+          await temporary.delete();
+          return const JsonDocumentWriteResult(
+            status: JsonDocumentWriteStatus.conflict,
+            error: 'revision_mismatch',
+          );
+        }
+        final latestStat = await latest.stat();
+        final statChanged =
+            existingStatBeforeStaging == null ||
+            latest.path != existing?.path ||
+            latestStat.size != existingStatBeforeStaging.size ||
+            latestStat.modified != existingStatBeforeStaging.modified;
+        if (statChanged && _revision(await latest.readAsBytes()) != expectedRevision) {
           await temporary.delete();
           return const JsonDocumentWriteResult(
             status: JsonDocumentWriteStatus.conflict,
@@ -467,9 +484,7 @@ final class DefaultJsonDocumentStore implements JsonDocumentStore {
       }
 
       await temporary.rename(target.path);
-      final committed = await target.readAsBytes();
-      if (_validate(committed) != null ||
-          _revision(committed) != _revision(bytes)) {
+      if (await target.length() != bytes.length) {
         throw const FormatException('commit_validation_failed');
       }
       if (movedExisting != null) {
@@ -486,7 +501,7 @@ final class DefaultJsonDocumentStore implements JsonDocumentStore {
         status: mode == JsonDocumentWriteMode.createIfAbsent
             ? JsonDocumentWriteStatus.created
             : JsonDocumentWriteStatus.replaced,
-        revision: _revision(bytes),
+        revision: targetRevision,
         bytesWritten: bytes.length,
       );
     } on Object catch (error) {

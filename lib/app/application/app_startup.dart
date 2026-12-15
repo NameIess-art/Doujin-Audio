@@ -1,25 +1,18 @@
 import 'dart:io';
 
 import 'package:audio_session/audio_session.dart';
-import 'package:sqflite_common_ffi/sqflite_ffi.dart';
-import 'package:path_provider/path_provider.dart';
-import 'package:path/path.dart' as path;
 
 import '../../core/cache/app_cache_service.dart';
 import '../../core/logging/app_log_service.dart';
+import '../../core/persistence/app_database.dart';
 import '../../features/data_support/application/data_backup_service.dart';
 import '../../features/library/application/cover_artwork_store.dart';
 import '../../features/player/application/native_playback_repository.dart';
 
 Future<void> initializePlatformRuntime() async {
-  if (Platform.isWindows) {
-    sqfliteFfiInit();
-    databaseFactory = databaseFactoryFfi;
-    final directory = await getApplicationSupportDirectory();
-    await databaseFactory.setDatabasesPath(
-      path.join(directory.path, 'databases'),
-    );
-  }
+  // Pre-resolve the platform database directory so AppDatabase opens without
+  // extra path_provider lookups during parallel startup reads.
+  await AppDatabase.resolveDatabasesPath();
 }
 
 Future<StartupRestoreOutcome?> initializeAudioPlayerStartup({

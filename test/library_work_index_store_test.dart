@@ -4,7 +4,6 @@ import 'package:doujin_audio/core/persistence/app_database.dart';
 import 'package:doujin_audio/features/library/domain/library_work_index.dart';
 import 'package:doujin_audio/infrastructure/sqlite/sqlite_library_repository.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
 import 'support/test_helpers.dart';
 
@@ -14,12 +13,8 @@ void main() {
   late AppDatabase database;
   late SqliteLibraryRepository store;
 
-  setUpAll(() {
-    sqfliteFfiInit();
-    databaseFactory = databaseFactoryFfi;
-  });
   setUp(() async {
-    db = await databaseFactoryFfi.openDatabase(inMemoryDatabasePath);
+    db = await SqliteDatabase.open(inMemoryDatabasePath);
     await AppDatabase.createSchemaForTest(db);
     database = AppDatabase.test(db);
     store = SqliteLibraryRepository(database: database);
@@ -259,7 +254,7 @@ void main() {
       final snapshot = await database.createPortableSnapshot(
         '${directory.path}/candidate.db',
       );
-      final legacy = await databaseFactoryFfi.openDatabase(snapshot.path);
+      final legacy = await SqliteDatabase.open(snapshot.path);
       await legacy.execute('DROP TABLE library_work_entries');
       await legacy.execute('DROP TABLE library_work_index');
       await legacy.setVersion(25);
@@ -268,7 +263,7 @@ void main() {
         await database.validateAndMigrateRestoreCandidate(snapshot.path),
         25,
       );
-      final migrated = await databaseFactoryFfi.openDatabase(snapshot.path);
+      final migrated = await SqliteDatabase.open(snapshot.path);
       try {
         final restored = SqliteLibraryRepository(
           database: AppDatabase.test(migrated),

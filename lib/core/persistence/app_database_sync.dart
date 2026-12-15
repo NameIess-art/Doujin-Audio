@@ -158,7 +158,7 @@ class PersistedCrossPlatformSyncApplyResult {
 extension AppDatabaseSync on AppDatabase {
   Future<String> ensureCrossPlatformSyncDeviceId(
     String Function() generateDeviceId,
-  ) => _runDatabaseRead((db) async {
+  ) => _runDatabaseWrite((db) async {
     return db.transaction(
       (txn) => _ensureSyncDeviceIdInTxn(txn, generateDeviceId),
     );
@@ -185,12 +185,11 @@ extension AppDatabaseSync on AppDatabase {
         ),
     };
     if (keys.isEmpty) return Future.value(const {});
-    return _runDatabaseRead((db) async {
-      if (legacyWorkKey != null && legacyWorkKey != workKey) {
-        await db.transaction(
-          (txn) => _migrateRemoteWorkKeys(txn, legacyWorkKey, workKey),
-        );
-      }
+    final needsLegacyMigration =
+        legacyWorkKey != null && legacyWorkKey != workKey;
+    Future<Map<String, PersistedSyncTrackRow>> loadFrom(
+      DatabaseExecutor db,
+    ) async {
       final rows = await db.query(
         'sync_track_states',
         where: 'work_key = ?',
@@ -209,7 +208,17 @@ extension AppDatabaseSync on AppDatabase {
         for (final MapEntry(key: path, value: identity) in keys.entries)
           path: ?(exact[identity.syncKey] ?? byStem[identity.stemSyncKey]),
       };
-    });
+    }
+
+    if (needsLegacyMigration) {
+      return _runDatabaseWrite((db) async {
+        await db.transaction(
+          (txn) => _migrateRemoteWorkKeys(txn, legacyWorkKey, workKey),
+        );
+        return loadFrom(db);
+      });
+    }
+    return _runDatabaseRead(loadFrom);
   }
 
   Future<Map<String, int>> loadLatestWorkPlaybackTimes(
@@ -375,7 +384,7 @@ extension AppDatabaseSync on AppDatabase {
 
   Future<Set<(String, String)>> upsertSyncedWorkState(
     PersistedSyncWorkRow incoming,
-  ) => _runDatabaseRead((db) async {
+  ) => _runDatabaseWrite((db) async {
     return db.transaction((txn) async {
       final writer = _SyncWriteBatch(txn);
       final res = await _mergeIncomingWorkStatesInTxn(
@@ -393,14 +402,14 @@ extension AppDatabaseSync on AppDatabase {
     required String Function() generateDeviceId,
     required Iterable<String> interestSettingKeys,
     Object? skipIfRevision,
-  }) => _runDatabaseRead((db) async {
+  }) => _runDatabaseWrite((db) async {
     // total_changes covers local writes on this connection and data_version
     // covers writes by other connections. Checking outside a write transaction
     // avoids blocking unrelated reads/writes while preparing the snapshot.
     Future<Object> revision() async => (
       db,
-      Sqflite.firstIntValue(await db.rawQuery('SELECT total_changes()')),
-      Sqflite.firstIntValue(await db.rawQuery('PRAGMA data_version')),
+      sqliteFirstIntValue(await db.rawQuery('SELECT total_changes()')),
+      sqliteFirstIntValue(await db.rawQuery('PRAGMA data_version')),
     );
 
     if (skipIfRevision != null) {
@@ -446,7 +455,7 @@ extension AppDatabaseSync on AppDatabase {
     List<PersistedCollectionRow> incomingCollections = const [],
     List<PersistedSyncWorkRow> incomingWorkStates =
         const <PersistedSyncWorkRow>[],
-  }) => _runDatabaseRead((db) async {
+  }) => _runDatabaseWrite((db) async {
     final incomingTrackIdentities = incomingTracks.length < 256
         ? _prepareIncomingTrackIdentities(incomingTracks)
         : await compute(
@@ -494,8 +503,11 @@ extension AppDatabaseSync on AppDatabase {
         txn,
         generateDeviceId,
       );
-      await _snapshotDayLedgerInTxn(txn, localDeviceId);
-      await _snapshotWorkDayLedgerInTxn(txn, localDeviceId);
+      final localDayLedger = await _snapshotDayLedgerInTxn(txn, localDeviceId);
+      final localWorkLedger = await _snapshotWorkDayLedgerInTxn(
+        txn,
+        localDeviceId,
+      );
 
       // Refresh playback state for the small set of matched local paths inside
       // the transaction so concurrent playback writes are never overwritten.
@@ -558,19 +570,8 @@ extension AppDatabaseSync on AppDatabase {
         }
       }
 
-      // Merge per-device G-Counter listening ledgers without double-counting.
-      final existingDayLedgerRows = await txn.query(
-        'sync_listening_day_ledger',
-      );
-      final localDayLedger = <String, Map<String, int>>{};
-      for (final row in existingDayLedgerRows) {
-        if (writer.checkpoint() case final pause?) await pause;
-        final dev = row['device_id'] as String;
-        final date = row['date'] as String;
-        final ms = (row['milliseconds'] as num).toInt();
-        localDayLedger.putIfAbsent(dev, () => <String, int>{})[date] = ms;
-      }
-
+      // Merge per-device G-Counter listening ledgers without double-counting,
+      // reusing the ledger snapshots already materialized above.
       final dayDeltas = <String, int>{};
       for (final entry in incomingDeviceDayLedger.entries) {
         final peerId = entry.key;
@@ -616,22 +617,6 @@ extension AppDatabaseSync on AppDatabase {
             'milliseconds': entry.value,
           });
         }
-      }
-
-      final existingWorkLedgerRows = await txn.query(
-        'sync_listening_work_ledger',
-      );
-      final localWorkLedger = <String, Map<String, Map<String, int>>>{};
-      for (final row in existingWorkLedgerRows) {
-        if (writer.checkpoint() case final pause?) await pause;
-        final dev = row['device_id'] as String;
-        final date = row['date'] as String;
-        final wk = row['work_key'] as String;
-        final ms = (row['milliseconds'] as num).toInt();
-        localWorkLedger
-                .putIfAbsent(dev, () => <String, Map<String, int>>{})
-                .putIfAbsent(date, () => <String, int>{})[wk] =
-            ms;
       }
 
       final workDeltasByDate = <String, Map<String, int>>{};
@@ -960,19 +945,17 @@ _prepareIncomingTrackIdentities(List<PersistedSyncTrackRow> tracks) => [
       (row, identity),
 ];
 
-// Each flush executes inside the same SQLite transaction. Bounded batches
-// also limit how much sqflite has to encode on the calling isolate at once.
+// Each flush executes inside the same SQLite transaction on the writer worker
+// isolate. Bounded batches limit per-IPC payload size without stalling UI.
 final class _SyncWriteBatch {
   _SyncWriteBatch(this._txn) : batch = _txn.batch();
 
   final Transaction _txn;
-  final Stopwatch _slice = Stopwatch()..start();
   Batch batch;
 
   Future<void>? checkpoint() {
     if (batch.length >= 256) return flush();
-    if (_slice.elapsedMicroseconds < 2000) return null;
-    return Future<void>.delayed(Duration.zero, _slice.reset);
+    return null;
   }
 
   Future<void> flush() async {
@@ -980,7 +963,6 @@ final class _SyncWriteBatch {
       await batch.commit(noResult: true);
       batch = _txn.batch();
     }
-    _slice.reset();
   }
 }
 
@@ -1606,7 +1588,7 @@ Future<_LocalTrackIdentityIndex> _loadLocalTrackIdentityIndex(
     null when onlyWithSyncState =>
       '''
       WHERE p.last_played_position_ms > 0 OR p.last_played_at_ms > 0
-        OR p.favorite_updated_at_ms > 0 OR p.is_favorite != 0 OR p.progress_updated_at_ms > 0
+        OR p.favorite_updated_at_ms > 0 OR p.progress_updated_at_ms > 0 OR p.is_favorite != 0
     ''',
     null => '',
   };
@@ -1631,7 +1613,7 @@ Future<_LocalTrackIdentityIndex> _loadLocalTrackIdentityIndex(
     FROM $tracksWithPlayback
     LEFT JOIN track_remote_metadata r ON r.path = t.path
     $where
-    ORDER BY t.rowid
+    ${onlyWithSyncState ? '' : 'ORDER BY t.rowid'}
   ''', paths);
   final targetRj =
       rjByTargetKey ??
@@ -2124,7 +2106,8 @@ _mergeIncomingWorkStatesInTxn(
       final detailTargetRows = await txn.query(
         'audio_details',
         columns: const ['target_type', 'target_path', 'rj_code'],
-        where: 'rj_code COLLATE NOCASE IN (${_sqlPlaceholders(chunk.length)})',
+        where:
+            "rj_code != '' AND rj_code COLLATE NOCASE IN (${_sqlPlaceholders(chunk.length)})",
         whereArgs: chunk,
       );
       for (final r in detailTargetRows) {

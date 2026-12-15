@@ -22,7 +22,6 @@ import 'package:doujin_audio/infrastructure/sqlite/sqlite_asmr_repository.dart';
 import 'package:doujin_audio/infrastructure/sqlite/sqlite_library_repository.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
 import 'support/app_runtime_test_fixture.dart';
 import 'support/test_persistence_repository.dart';
@@ -210,10 +209,6 @@ final class _FakeReviewApiService extends AsmrApiService {
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
-  setUpAll(() {
-    sqfliteFfiInit();
-    databaseFactory = databaseFactoryFfi;
-  });
 
   testWidgets('ASMR detail discards the old note after its review is cleared', (
     tester,
@@ -224,7 +219,7 @@ void main() {
     addTearDown(api.close);
     final work = _asmrWork(100001);
     final controller = (await tester.runAsync(() async {
-      final db = await databaseFactoryFfi.openDatabase(inMemoryDatabasePath);
+      final db = await SqliteDatabase.open(inMemoryDatabasePath);
       addTearDown(db.close);
       await AppDatabase.createSchemaForTest(db);
       final repository = SqliteAsmrRepository(database: AppDatabase.test(db));
@@ -298,7 +293,7 @@ void main() {
     late AppDatabase appDatabase;
 
     setUp(() async {
-      db = await databaseFactoryFfi.openDatabase(inMemoryDatabasePath);
+      db = await SqliteDatabase.open(inMemoryDatabasePath);
       await AppDatabase.createSchemaForTest(db);
       appDatabase = AppDatabase.test(db);
     });
@@ -408,7 +403,7 @@ void main() {
     late AsmrAccountSyncService sync;
 
     setUp(() async {
-      db = await databaseFactoryFfi.openDatabase(inMemoryDatabasePath);
+      db = await SqliteDatabase.open(inMemoryDatabasePath);
       await AppDatabase.createSchemaForTest(db);
       appDatabase = AppDatabase.test(db);
       asmrRepo = SqliteAsmrRepository(database: appDatabase);
@@ -651,7 +646,7 @@ void main() {
 
     setUp(() async {
       tempDir = await Directory.systemTemp.createTemp('rj_review_sync_');
-      db = await databaseFactoryFfi.openDatabase(inMemoryDatabasePath);
+      db = await SqliteDatabase.open(inMemoryDatabasePath);
       await AppDatabase.createSchemaForTest(db);
       appDatabase = AppDatabase.test(db);
 

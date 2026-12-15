@@ -34,7 +34,6 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as path;
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
 const _scanLabels = LibraryScanLabels(
   chooseMusicFolder: 'music',
@@ -64,7 +63,7 @@ MusicTrack _track(
 
 Future<({Database db, SqliteLibraryRepository repo, LibraryFacade library})>
 _createLibraryFixture() async {
-  final db = await databaseFactoryFfi.openDatabase(inMemoryDatabasePath);
+  final db = await SqliteDatabase.open(inMemoryDatabasePath);
   await AppDatabase.createSchemaForTest(db);
   final repo = SqliteLibraryRepository(database: AppDatabase.test(db));
   final library = LibraryFacade.create(databaseRepository: repo)
@@ -77,8 +76,6 @@ _createLibraryFixture() async {
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
-  sqfliteFfiInit();
-  databaseFactory = databaseFactoryFfi;
 
   late Database db;
   late SqliteLibraryRepository repo;

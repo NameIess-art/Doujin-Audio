@@ -68,7 +68,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
 import '../../support/app_runtime_test_fixture.dart';
 
@@ -270,10 +269,6 @@ class _BrowsableWebDav extends RemoteLibraryController {
 void main() {
   late Directory tempDir;
 
-  setUpAll(() {
-    sqfliteFfiInit();
-    databaseFactory = databaseFactoryFfi;
-  });
 
   setUp(() async {
     tempDir = await Directory.systemTemp.createTemp('doujin_remote_ui_test_');
@@ -444,7 +439,7 @@ void main() {
   test(
     'remote browse and search reorder after remote playback progress is saved',
     () async {
-      final raw = await databaseFactoryFfi.openDatabase(inMemoryDatabasePath);
+      final raw = await SqliteDatabase.open(inMemoryDatabasePath);
       addTearDown(raw.close);
       await AppDatabase.createSchemaForTest(raw);
       final sync = CrossPlatformSyncService(
@@ -1066,7 +1061,7 @@ void main() {
         final previousHttpOverrides = HttpOverrides.current;
         HttpOverrides.global = null;
         try {
-          final openedDb = await databaseFactoryFfi.openDatabase(
+          final openedDb = await SqliteDatabase.open(
             p.join(tempDir.path, 'ui_test.db'),
           );
           rawDb = openedDb;
@@ -1583,7 +1578,7 @@ void main() {
       await tester.runAsync(() async {
         settings = SettingsRepository();
         addTearDown(settings.dispose);
-        final openedDb = await databaseFactoryFfi.openDatabase(
+        final openedDb = await SqliteDatabase.open(
           p.join(tempDir.path, 'detail_ui_test.db'),
         );
         rawDb = openedDb;
@@ -1775,7 +1770,7 @@ void main() {
       });
 
       await tester.runAsync(() async {
-        final openedDb = await databaseFactoryFfi.openDatabase(
+        final openedDb = await SqliteDatabase.open(
           p.join(tempDir.path, 'err_banner_test.db'),
         );
         rawDb = openedDb;
@@ -1964,7 +1959,7 @@ void main() {
             await request.response.close();
           });
 
-          final openedDb = await databaseFactoryFfi.openDatabase(
+          final openedDb = await SqliteDatabase.open(
             p.join(tempDir.path, 'refresh_feedback_test.db'),
           );
           rawDb = openedDb;
@@ -2212,7 +2207,7 @@ void main() {
           await request.response.close();
         });
 
-        final openedDb = await databaseFactoryFfi.openDatabase(
+        final openedDb = await SqliteDatabase.open(
           p.join(tempDir.path, 'session_detail_remote_work_nav.db'),
         );
         rawDb = openedDb;
@@ -2429,7 +2424,7 @@ void main() {
           ]),
         );
 
-        final openedDb = await databaseFactoryFfi.openDatabase(
+        final openedDb = await SqliteDatabase.open(
           inMemoryDatabasePath,
         );
         rawDb = openedDb;

@@ -14,15 +14,13 @@ Future<void> _measureLargePlaylists(
   expect(Platform.isWindows || Platform.isAndroid, isTrue);
   if (Platform.isWindows) {
     MediaKit.ensureInitialized();
-    sqfliteFfiInit();
-    databaseFactory = databaseFactoryFfi;
   }
   final directory = await Directory.systemTemp.createTemp(
     'doujin_playlist_profile_',
   );
   final separator = Platform.pathSeparator;
   final path = '${directory.path}${separator}playlist.sqlite';
-  final seedDatabase = await openDatabase(path);
+  final seedDatabase = await SqliteDatabase.open(path);
   await AppDatabase.createSchemaForTest(seedDatabase);
   final seed = TestPersistenceRepository(
     database: AppDatabase.test(seedDatabase),
@@ -86,7 +84,7 @@ Future<void> _measureLargePlaylists(
     );
   }
   await seedDatabase.close();
-  final database = await openDatabase(path);
+  final database = await SqliteDatabase.open(path);
   final appDatabase = AppDatabase.test(database);
   AppDatabase.setInstanceForTest(appDatabase);
   final fixture = AppRuntimeWidgetTestFixture(

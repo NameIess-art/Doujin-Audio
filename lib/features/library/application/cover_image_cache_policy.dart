@@ -62,9 +62,11 @@ void applyCoverImageCachePolicy(
       ? 256 * 1024 * 1024
       : budget.maximumSizeBytes;
   cache.maximumSize = useDesktopBudget ? 1200 : budget.maximumSize;
+  // Partition retained completers below ImageCache's byte cap so combined live
+  // GPU textures do not double the configured memory budget.
   configureRetainedCoverBudget(
-    maximumSize: cache.maximumSize,
-    maximumSizeBytes: cache.maximumSizeBytes,
+    maximumSize: (cache.maximumSize * 3) ~/ 4,
+    maximumSizeBytes: (cache.maximumSizeBytes * 65) ~/ 100,
   );
   if (clear) {
     releaseRetainedCoverImages();

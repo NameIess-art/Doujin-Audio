@@ -52,6 +52,10 @@ internal class NetworkRouteRuntime private constructor(context: Context) : Call.
 
     @Synchronized
     fun apply(value: NetworkRoute) {
+        val current = route ?: load().also { route = it }
+        if (current == value && (mirror.baseFile.exists() || value == NetworkRoute())) {
+            return
+        }
         val json = JSONObject().apply {
             put("mode", value.mode); put("host", value.host); put("port", value.port)
             put("authentication", value.authentication); put("username", value.username)

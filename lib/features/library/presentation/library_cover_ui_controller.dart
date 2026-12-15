@@ -424,12 +424,36 @@ final class LibraryCoverUiController {
     });
   }
 
+  final Map<_DeferredCoverLookup, int> _priorityPassCache =
+      Map<_DeferredCoverLookup, int>.identity();
+  bool _priorityPassCacheScheduledClear = false;
+
+  void _invalidatePriorityPassCache() {
+    _priorityPassCache.clear();
+  }
+
+  int _cachedPriorityForRequest(_DeferredCoverLookup request) {
+    final cached = _priorityPassCache[request];
+    if (cached != null) return cached;
+    final computed = _priorityForRequest(request);
+    _priorityPassCache[request] = computed;
+    if (!_priorityPassCacheScheduledClear) {
+      _priorityPassCacheScheduledClear = true;
+      scheduleMicrotask(() {
+        _priorityPassCacheScheduledClear = false;
+        _priorityPassCache.clear();
+      });
+    }
+    return computed;
+  }
+
   void _schedulePendingLookups() {
     if (_disposed || _interactionPaused || _scheduleBatchPending) return;
     _scheduleBatchPending = true;
     scheduleMicrotask(() {
       _scheduleBatchPending = false;
       if (_disposed || _interactionPaused) return;
+      _invalidatePriorityPassCache();
       // A fling can recycle many rows while slow artwork occupies every slot.
       // Retire unsubmitted requests before sorting the next viewport's candidates.
       _deferredLookups.removeWhere((_, request) {
@@ -466,7 +490,7 @@ final class LibraryCoverUiController {
                 (entry) => (
                   key: entry.key,
                   request: entry.value,
-                  priority: _priorityForRequest(entry.value),
+                  priority: _cachedPriorityForRequest(entry.value),
                 ),
               )
               .where((entry) => entry.priority < 0)
@@ -476,8 +500,8 @@ final class LibraryCoverUiController {
         final request = entry.request;
         request.submitted = _scheduler.schedule(
           key: 'visible_library_cover:${entry.key}',
-          priority: -1,
-          priorityResolver: () => _priorityForRequest(request),
+          priority: entry.priority,
+          priorityResolver: () => _cachedPriorityForRequest(request),
           generation: _scheduler.currentGeneration,
           onDiscard: () => request.submitted = false,
           task: () => _runLookup(entry.key, request),

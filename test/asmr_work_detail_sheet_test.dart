@@ -41,15 +41,10 @@ import 'package:doujin_audio/features/player/presentation/playlist_tab.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
 import 'support/app_runtime_test_fixture.dart';
 
 void main() {
-  setUpAll(() {
-    sqfliteFfiInit();
-    databaseFactory = databaseFactoryFfi;
-  });
   for (final reduceMotion in [false, true]) {
     testWidgets(
       'ASMR appended page fades once from its data commit, reduce motion $reduceMotion',

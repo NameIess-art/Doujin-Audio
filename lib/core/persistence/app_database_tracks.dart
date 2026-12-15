@@ -3,19 +3,21 @@ part of 'app_database.dart';
 extension AppDatabaseTracks on AppDatabase {
   // ---- Tracks ----
 
-  Future<List<MusicTrack>> loadAllTracks() async {
-    return _runDatabaseRead((db) async {
-      final rows = await _queryTrackRows(db);
-      final tagsByPath = await _loadTrackTags(db);
+  Future<List<MusicTrack>> loadAllTracks() {
+    return _runDatabaseReadSync((db) {
+      final rows = _queryTrackRowsSync(db);
+      final tagsByPath = _loadTrackTagsSync(db);
       return rows
           .map((row) => _trackFromRow(row, tagsByPath[row['path'] as String]))
           .toList();
     });
   }
 
-  Future<List<MusicTrack>> loadTracksForRecommendations() async {
-    final rows = await _runDatabaseRead((db) async {
-      final tracks = await db.rawQuery('''
+  Future<List<MusicTrack>> loadTracksForRecommendations() {
+    // Decode and freeze ranking inputs directly inside the read-only WAL
+    // worker isolate to avoid copying raw remote metadata JSON twice.
+    return _runDatabaseReadSync((db) {
+      final tracks = db.rawQuery('''
         SELECT
           t.path,
           t.display_name,
@@ -27,19 +29,16 @@ extension AppDatabaseTracks on AppDatabase {
         FROM tracks t
         LEFT JOIN track_remote_metadata remote ON remote.path = t.path
       ''');
-      final tags = await db.rawQuery(
-        'SELECT path, tag FROM track_tags ORDER BY sort_order ASC',
+      final tags = db.rawQuery(
+        'SELECT path, tag FROM track_tags ORDER BY path ASC, sort_order ASC',
       );
-      return (tracks, tags);
+      return _recommendationTracksFromRows((tracks, tags));
     });
-    // Recommendation metadata can contain large remote track trees. Decode and
-    // freeze only the ranking inputs away from the UI isolate.
-    return compute(_recommendationTracksFromRows, rows);
   }
 
-  Future<List<MusicTrack>> loadTrackSummaries() async {
-    return _runDatabaseRead((db) async {
-      final rows = await db.query(
+  Future<List<MusicTrack>> loadTrackSummaries() {
+    return _runDatabaseReadSync((db) {
+      final rows = db.query(
         'tracks',
         columns: [
           'path',
@@ -56,35 +55,35 @@ extension AppDatabaseTracks on AppDatabase {
     });
   }
 
-  Future<List<MusicTrack>> loadStartupTracks() async {
-    final rows = await _runDatabaseRead(
-      (db) => _queryTrackRows(db, includeDeferredDetails: false),
-    );
-    return compute(_startupTracksFromRows, rows);
+  Future<List<MusicTrack>> loadStartupTracks() {
+    return _runDatabaseReadSync((db) {
+      final rows = _queryTrackRowsSync(db, includeDeferredDetails: false);
+      return _startupTracksFromRows(rows);
+    });
   }
 
   Future<List<MusicTrack>> loadStartupTracksByPath(Set<String> paths) async {
     if (paths.isEmpty) return const [];
-    final rows = await _runDatabaseRead((db) async {
+    final pathList = paths.toList(growable: false);
+    return _runDatabaseReadSync((db) {
       // The full catalog loader reconciles current and legacy exclusions.
-      final excluded = await db.query(
+      final excluded = db.query(
         'library_entries',
         columns: ['path'],
-        where: 'state = ?',
-        whereArgs: ['excluded'],
+        where: "state = 'excluded'",
         limit: 1,
       );
-      if (excluded.isNotEmpty) return const <Map<String, Object?>>[];
-      return [
-        for (final chunk in _stringChunks(paths.toList(growable: false)))
-          ...await _queryTrackRows(
+      if (excluded.isNotEmpty) return const <MusicTrack>[];
+      final rows = <Map<String, Object?>>[
+        for (final chunk in _stringChunks(pathList))
+          ..._queryTrackRowsSync(
             db,
             paths: chunk,
             includeDeferredDetails: false,
           ),
       ];
+      return _startupTracksFromRows(rows);
     });
-    return _startupTracksFromRows(rows);
   }
 
   Future<MusicTrack?> loadTrackDetail(String path) async {
@@ -96,29 +95,18 @@ extension AppDatabaseTracks on AppDatabase {
   ) async {
     final uniquePaths = paths.toSet().toList(growable: false);
     if (uniquePaths.isEmpty) return const <String, MusicTrack>{};
-    final collected =
-        <(List<Map<String, Object?>>, Map<String, List<String>>)>[];
-    await _runDatabaseRead((db) async {
+    return _runDatabaseReadSync((db) {
+      final collected =
+          <(List<Map<String, Object?>>, Map<String, List<String>>)>[];
       for (final chunk in _stringChunks(uniquePaths)) {
-        final rows = await _queryTrackRows(db, paths: chunk);
+        final rows = _queryTrackRowsSync(db, paths: chunk);
         if (rows.isEmpty) continue;
-        final tags = await _loadTrackTags(db, paths: chunk);
+        final tags = _loadTrackTagsSync(db, paths: chunk);
         collected.add((rows, tags));
       }
+      if (collected.isEmpty) return const <String, MusicTrack>{};
+      return _decodeTrackDetailChunks(collected);
     });
-    if (collected.isEmpty) return const <String, MusicTrack>{};
-    final totalRows = collected.fold<int>(
-      0,
-      (sum, pair) => sum + pair.$1.length,
-    );
-    if (totalRows >= 32) {
-      return compute(
-        _decodeTrackDetailChunks,
-        collected,
-        debugLabel: 'decode_track_details',
-      );
-    }
-    return _decodeTrackDetailChunks(collected);
   }
 
   Future<void> saveAllTracks(List<MusicTrack> tracks) async {
@@ -165,12 +153,13 @@ extension AppDatabaseTracks on AppDatabase {
     int? scanGeneration,
   }) async {
     if (tracks.isEmpty) return;
-    final db = await _database;
-    final restored = await db.transaction(
-      (txn) => _upsertCatalogTrackChunks(
-        txn,
-        tracks,
-        scanGeneration: scanGeneration,
+    final restored = await _runDatabaseWrite<Set<String>>(
+      (db) => db.transaction(
+        (txn) => _upsertCatalogTrackChunks(
+          txn,
+          tracks,
+          scanGeneration: scanGeneration,
+        ),
       ),
     );
     if (restored.isNotEmpty) _restoredPlayback.add(restored);
@@ -370,15 +359,17 @@ extension AppDatabaseTracks on AppDatabase {
 
   Future<void> deleteTracksMissingFromGeneration(int generation) async {
     await _runDatabaseWrite((db) async {
-      final rows = await db.query(
-        'track_scan_info',
-        columns: ['path'],
-        where: 'scan_generation != ?',
-        whereArgs: [generation],
-      );
-      final paths = rows.map((row) => row['path'] as String).toList();
-      if (paths.isEmpty) return;
       await db.transaction((txn) async {
+        // Range predicates allow SQLite to use idx_tracks_scan_generation
+        // instead of scanning the full table via !=.
+        final rows = await txn.query(
+          'track_scan_info',
+          columns: ['path'],
+          where: 'scan_generation < ? OR scan_generation > ?',
+          whereArgs: [generation, generation],
+        );
+        final paths = rows.map((row) => row['path'] as String).toList();
+        if (paths.isEmpty) return;
         await AppDatabaseTracks._deleteTrackPaths(txn, paths);
       });
     });
@@ -434,7 +425,6 @@ Future<Set<String>> _upsertCatalogTrackChunks(
   const chunkSize = 120;
   final added = <String>[];
   for (var start = 0; start < tracks.length; start += chunkSize) {
-    await Future<void>.delayed(Duration.zero);
     final chunk = tracks.sublist(
       start,
       (start + chunkSize).clamp(0, tracks.length),
@@ -530,7 +520,6 @@ Future<void> _upsertTrackChunks(
 }) async {
   const chunkSize = 120;
   for (var start = 0; start < tracks.length; start += chunkSize) {
-    await Future<void>.delayed(Duration.zero);
     final batch = database.batch();
     final end = (start + chunkSize).clamp(0, tracks.length);
     for (var index = start; index < end; index++) {

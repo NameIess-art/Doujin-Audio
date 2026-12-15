@@ -18,6 +18,9 @@ abstract interface class LibraryWorkIndexStore {
 
   Future<List<LibraryWorkRecord>> loadWorkCards({int offset = 0, int? limit});
   Future<List<LibraryWorkRecord>> loadWorkIndexes({bool forSearch = false});
+  Future<List<LibraryWorkRecord>> loadWorkIndexesForTargets(
+    Iterable<AudioDetailTarget> targets,
+  );
   Future<List<LibraryWorkRecord>> loadWorkCardsForTargets(
     Iterable<AudioDetailTarget> targets,
   );

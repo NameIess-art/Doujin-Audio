@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:collection';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
@@ -32,30 +31,64 @@ final class RemoteCoverDownloader {
   final Duration _requestTimeout;
   final Duration _downloadIdleTimeout;
   final int _maxFileBytes;
-  final Queue<Completer<void>> _remoteDownloadWaiters = Queue();
+  final List<({Completer<void> completer, int Function()? priority, bool Function()? isCurrent})>
+      _remoteDownloadWaiters = [];
   HttpClient? _remoteHttpClient;
   int _activeRemoteDownloads = 0;
   bool _disposed = false;
 
-  Future<String?> run(Future<String?> Function() download) async {
-    if (_disposed) return null;
+  Future<String?> run(
+    Future<String?> Function() download, {
+    int Function()? priority,
+    bool Function()? isCurrent,
+  }) async {
+    if (_disposed || isCurrent?.call() == false) return null;
     if (_activeRemoteDownloads >= 4) {
       final waiter = Completer<void>();
-      _remoteDownloadWaiters.add(waiter);
+      _remoteDownloadWaiters.add((
+        completer: waiter,
+        priority: priority,
+        isCurrent: isCurrent,
+      ));
       await waiter.future;
-      if (_disposed) return null;
+      if (_disposed || isCurrent?.call() == false) {
+        _releaseDownloadSlot();
+        return null;
+      }
     } else {
       _activeRemoteDownloads++;
     }
     try {
       return await download();
     } finally {
-      if (_remoteDownloadWaiters.isNotEmpty) {
-        _remoteDownloadWaiters.removeFirst().complete();
-      } else {
-        _activeRemoteDownloads--;
+      _releaseDownloadSlot();
+    }
+  }
+
+  void _releaseDownloadSlot() {
+    while (_remoteDownloadWaiters.isNotEmpty) {
+      // Pick the highest-priority (lowest integer) waiter; on ties prefer LIFO
+      // so the newest visible cards preempt scrolled-past covers.
+      var bestIndex = _remoteDownloadWaiters.length - 1;
+      var bestPriority = _remoteDownloadWaiters[bestIndex].priority?.call() ?? 0;
+      for (var i = _remoteDownloadWaiters.length - 2; i >= 0; i--) {
+        final p = _remoteDownloadWaiters[i].priority?.call() ?? 0;
+        if (p < bestPriority) {
+          bestPriority = p;
+          bestIndex = i;
+        }
+      }
+      final next = _remoteDownloadWaiters.removeAt(bestIndex);
+      if (next.isCurrent?.call() == false) {
+        if (!next.completer.isCompleted) next.completer.complete();
+        continue;
+      }
+      if (!next.completer.isCompleted) {
+        next.completer.complete();
+        return;
       }
     }
+    if (_activeRemoteDownloads > 0) _activeRemoteDownloads--;
   }
 
   Future<HttpClientResponse?> _openResponseFollowingRedirects(
@@ -321,7 +354,8 @@ final class RemoteCoverDownloader {
     _remoteHttpClient?.close(force: true);
     _remoteHttpClient = null;
     while (_remoteDownloadWaiters.isNotEmpty) {
-      _remoteDownloadWaiters.removeFirst().complete();
+      final waiter = _remoteDownloadWaiters.removeLast();
+      if (!waiter.completer.isCompleted) waiter.completer.complete();
     }
   }
 }

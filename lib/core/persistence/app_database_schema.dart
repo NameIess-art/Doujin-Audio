@@ -227,13 +227,6 @@ Future<void> _onUpgrade(Database db, int oldVersion, int newVersion) async {
   if (oldVersion < 23 && newVersion >= 23) {
     await _createSyncWorkStatesTable(db);
   }
-  if (oldVersion < 29 && newVersion >= 29) {
-    for (final table in ['track_playback_state', 'sync_track_states']) {
-      await _addColumnIfMissing(db, table, 'progress_updated_at_ms', 'INTEGER');
-    }
-    await db.execute('DROP INDEX IF EXISTS idx_track_playback_sync_active');
-    await _createPlaybackSyncIndex(db);
-  }
   if (oldVersion < 24 && newVersion >= 24) {
     await _createListeningHistoryEditsTable(db);
     await _createListeningWorkKeyIndex(db);
@@ -271,6 +264,13 @@ Future<void> _onUpgrade(Database db, int oldVersion, int newVersion) async {
   }
   if (oldVersion < 28 && newVersion >= 28) {
     await _createCollectionTables(db);
+  }
+  if (oldVersion < 29 && newVersion >= 29) {
+    for (final table in ['track_playback_state', 'sync_track_states']) {
+      await _addColumnIfMissing(db, table, 'progress_updated_at_ms', 'INTEGER');
+    }
+    await db.execute('DROP INDEX IF EXISTS idx_track_playback_sync_active');
+    await _createPlaybackSyncIndex(db);
   }
 }
 

@@ -135,6 +135,14 @@ class SettingsRepository {
   Future<void> loadPersistedState({bool enforceCacheLimit = true}) =>
       _enqueue(() => _loadPersistedState(enforceCacheLimit: enforceCacheLimit));
 
+  /// Applies async runtime side effects (cache cap, network route, translation
+  /// credentials) for settings already parsed by [loadPersistedPresentationStateSync]
+  /// without re-reading or re-decoding SharedPreferences JSON.
+  Future<void> applyLoadedRuntimeSettings({bool enforceCacheLimit = true}) =>
+      _enqueue(
+        () => _applyRuntimeSettings(enforceCacheLimit: enforceCacheLimit),
+      );
+
   Future<void> _loadPersistedState({bool enforceCacheLimit = true}) async {
     _resetValues();
     final playback = await AppPreferences.readJson<Map<String, dynamic>>(
@@ -144,7 +152,11 @@ class SettingsRepository {
       ),
     );
     _applyPlaybackSettings(playback);
+    await _applyRuntimeSettings(enforceCacheLimit: enforceCacheLimit);
+    syncSlice(isInitialized: true);
+  }
 
+  Future<void> _applyRuntimeSettings({required bool enforceCacheLimit}) async {
     await Future.wait<void>([
       AppCacheService.setMaxCacheBytes(
         maxCacheBytes,

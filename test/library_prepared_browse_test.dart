@@ -14,7 +14,6 @@ import 'package:doujin_audio/features/library/presentation/library_providers.dar
 import 'package:doujin_audio/features/library/presentation/library_tree_list.dart';
 import 'package:doujin_audio/infrastructure/sqlite/sqlite_library_repository.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
 import 'support/app_runtime_test_fixture.dart';
 
@@ -43,8 +42,7 @@ void main() {
         late _CountingWorkRepository store;
         late LibraryFacade library;
         await tester.runAsync(() async {
-          sqfliteFfiInit();
-          db = await databaseFactoryFfi.openDatabase(inMemoryDatabasePath);
+          db = await SqliteDatabase.open(inMemoryDatabasePath);
           await AppDatabase.createSchemaForTest(db);
           store = _CountingWorkRepository(database: AppDatabase.test(db));
           await store.replaceWorkIndex(List.generate(200, work));

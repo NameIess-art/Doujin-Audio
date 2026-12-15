@@ -58,12 +58,12 @@ extension AppDatabaseAsmr on AppDatabase {
   Future<Map<String, String?>> loadAppSettings(List<String> keys) async {
     if (keys.isEmpty) return const {};
     return _runDatabaseRead((db) async {
-      final placeholders = List.filled(keys.length, '?').join(', ');
-      final rows = await db.query(
+      final rows = await _queryWhereIn(
+        db,
         'app_kv_settings',
-        columns: ['key', 'value'],
-        where: 'key IN ($placeholders)',
-        whereArgs: keys,
+        'key',
+        keys.toSet(),
+        columns: const ['key', 'value'],
       );
       return {
         for (final row in rows) row['key'] as String: row['value'] as String?,

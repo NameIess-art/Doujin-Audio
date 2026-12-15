@@ -17,7 +17,6 @@ import 'package:doujin_audio/core/platform/platform_channels.dart';
 import 'package:doujin_audio/infrastructure/sqlite/sqlite_playback_repository.dart';
 import 'package:path/path.dart' as path;
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
 import 'support/app_runtime_test_fixture.dart';
 
@@ -951,7 +950,7 @@ void main() {
         expect(secondSession.channelSwapEnabled, isFalse);
 
         final restartDbDir = await createTempTestDir('remembered_console_restart_');
-        final restartDb = await databaseFactoryFfi.openDatabase(
+        final restartDb = await SqliteDatabase.open(
           path.join(restartDbDir.path, 'restart.db'),
         );
         addTearDown(() => restartDb.close());

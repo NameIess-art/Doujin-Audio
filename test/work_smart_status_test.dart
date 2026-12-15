@@ -27,7 +27,6 @@ import 'package:doujin_audio/infrastructure/sqlite/sqlite_listening_activity_rep
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
 import 'support/test_persistence_repository.dart';
 
@@ -54,10 +53,6 @@ final class _NoopTokenStore implements AsmrTokenStore {
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
-  setUpAll(() {
-    sqfliteFfiInit();
-    databaseFactory = databaseFactoryFfi;
-  });
 
   test(
     'computeWorkMainlineCoverage collapses SEあり/SEなし and WAV/MP3 dual folders',
@@ -165,7 +160,7 @@ void main() {
       SharedPreferences.setMockInitialValues(const <String, Object>{});
       await AppPreferences.init();
       tempDir = await Directory.systemTemp.createTemp('smart_status_test_');
-      db = await databaseFactoryFfi.openDatabase(inMemoryDatabasePath);
+      db = await SqliteDatabase.open(inMemoryDatabasePath);
       await AppDatabase.createSchemaForTest(db);
       appDatabase = AppDatabase.test(db);
 

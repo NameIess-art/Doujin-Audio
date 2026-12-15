@@ -18,7 +18,6 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as path;
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
 import 'support/app_runtime_test_fixture.dart' show TestJsonDocumentStore;
 
@@ -30,7 +29,6 @@ void main() {
     () async {
       debugDefaultTargetPlatformOverride = TargetPlatform.windows;
       addTearDown(() => debugDefaultTargetPlatformOverride = null);
-      sqfliteFfiInit();
       SharedPreferences.setMockInitialValues({});
       final temp = await Directory.systemTemp.createTemp('prepared-work-test-');
       addTearDown(() => temp.delete(recursive: true));
@@ -45,7 +43,7 @@ void main() {
       final wav = await File(
         path.join(work.path, '01.wav'),
       ).writeAsBytes(_pcmWav());
-      final db = await databaseFactoryFfi.openDatabase(inMemoryDatabasePath);
+      final db = await SqliteDatabase.open(inMemoryDatabasePath);
       addTearDown(db.close);
       await AppDatabase.createSchemaForTest(db);
       final store = _WorkIndexRepository(database: AppDatabase.test(db));
@@ -209,9 +207,8 @@ void main() {
   test(
     'opaque SAF child can be renamed while keeping the document URI',
     () async {
-      sqfliteFfiInit();
       SharedPreferences.setMockInitialValues({});
-      final db = await databaseFactoryFfi.openDatabase(inMemoryDatabasePath);
+      final db = await SqliteDatabase.open(inMemoryDatabasePath);
       addTearDown(db.close);
       await AppDatabase.createSchemaForTest(db);
       final store = SqliteLibraryRepository(database: AppDatabase.test(db));

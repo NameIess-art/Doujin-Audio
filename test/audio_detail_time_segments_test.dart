@@ -10,7 +10,6 @@ import 'package:doujin_audio/core/media/time_segment_label.dart';
 import 'package:doujin_audio/infrastructure/sqlite/sqlite_library_repository.dart';
 import 'package:doujin_audio/infrastructure/sqlite/sqlite_playback_repository.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
 void main() {
   late Database db;
@@ -32,9 +31,8 @@ void main() {
     updatedAt: DateTime.utc(2026, 1, 2),
   );
 
-  setUpAll(sqfliteFfiInit);
   setUp(() async {
-    db = await databaseFactoryFfi.openDatabase(inMemoryDatabasePath);
+    db = await SqliteDatabase.open(inMemoryDatabasePath);
     await AppDatabase.createSchemaForTest(db);
     final database = AppDatabase.test(db);
     library = SqliteLibraryRepository(database: database);

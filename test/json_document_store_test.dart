@@ -420,6 +420,12 @@ final class _FailingDeleteFile implements File {
   Future<bool> exists() => _delegate.exists();
 
   @override
+  Future<int> length() => _delegate.length();
+
+  @override
+  Future<FileStat> stat() => _delegate.stat();
+
+  @override
   Future<Uint8List> readAsBytes() => _delegate.readAsBytes();
 
   @override

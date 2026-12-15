@@ -25,7 +25,6 @@ import 'package:doujin_audio/features/asmr/application/asmr_category_catalog.dar
 import 'package:doujin_audio/features/asmr/application/asmr_preferences.dart';
 import 'package:doujin_audio/core/ui/ui_interaction_coordinator.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
 part 'asmr_account_sync_tests.part.dart';
 part 'asmr_controller_state_tests.part.dart';
@@ -48,9 +47,7 @@ void main() {
   }
 
   setUpAll(() async {
-    sqfliteFfiInit();
-    databaseFactory = databaseFactoryFfi;
-    db = await databaseFactoryFfi.openDatabase(inMemoryDatabasePath);
+    db = await SqliteDatabase.open(inMemoryDatabasePath);
     await AppDatabase.createSchemaForTest(db);
     final appDatabase = AppDatabase.test(db);
     AppDatabase.setInstanceForTest(appDatabase);

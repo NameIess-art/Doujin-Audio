@@ -23,7 +23,6 @@ import 'package:doujin_audio/infrastructure/sqlite/sqlite_library_repository.dar
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
 typedef _Device = ({
   LanMediaServerService server,
@@ -37,10 +36,6 @@ void main() {
   late DateTime now;
   final nearby = <LanDiscoveredServer>[];
 
-  setUpAll(() {
-    sqfliteFfiInit();
-    databaseFactory = databaseFactoryFfi;
-  });
   setUp(() async {
     temp = await Directory.systemTemp.createTemp('lan_pairing_');
     now = DateTime.now();
@@ -57,7 +52,7 @@ void main() {
     SharedPreferences.setMockInitialValues({});
     await AppPreferences.init();
     final dir = await Directory(p.join(temp.path, name)).create();
-    final raw = await databaseFactoryFfi.openDatabase(
+    final raw = await SqliteDatabase.open(
       p.join(dir.path, 'library.db'),
     );
     addTearDown(raw.close);

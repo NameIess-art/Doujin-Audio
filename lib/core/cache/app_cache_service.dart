@@ -40,9 +40,33 @@ class AppCacheService {
   static Timer? _scheduledEnforceTimer;
   static DateTime? _scheduledEnforceStartedAt;
   static final Map<String, ({String path, int count})> _protectedPaths = {};
+  static final Set<void Function()> _temporaryCacheClearListeners =
+      <void Function()>{};
   static Future<List<Directory>> Function() _temporaryDirectories =
       _platformTemporaryDirectories;
   static Future<void> Function(String)? _beforeDelete;
+
+  static void addTemporaryCacheClearListener(void Function() listener) {
+    _temporaryCacheClearListeners.add(listener);
+  }
+
+  static void removeTemporaryCacheClearListener(void Function() listener) {
+    _temporaryCacheClearListeners.remove(listener);
+  }
+
+  static void _notifyTemporaryCachesCleared() {
+    for (final listener in _temporaryCacheClearListeners.toList(growable: false)) {
+      try {
+        listener();
+      } catch (error, stackTrace) {
+        AppLogService.warning(
+          'temporary_cache_clear_listener_failed',
+          error: error,
+          stackTrace: stackTrace,
+        );
+      }
+    }
+  }
 
   static bool get _useBackgroundIsolate =>
       _beforeDelete == null && IOOverrides.current == null;
@@ -100,17 +124,23 @@ class AppCacheService {
       final roots = await _cacheRoots();
       if (_useBackgroundIsolate) {
         final rootPaths = [for (final directory in roots) directory.path];
-        if (rootPaths.isEmpty) return 0;
+        if (rootPaths.isEmpty) {
+          _notifyTemporaryCachesCleared();
+          return 0;
+        }
         final listed = await _listCacheRootsInBackground(rootPaths);
         for (final error in listed.errors) {
           AppLogService.warning('cache_directory_clear_failed', error: error);
         }
-        return _deleteListedEntries(listed.files, listed.directories);
+        final deleted = await _deleteListedEntries(listed.files, listed.directories);
+        _notifyTemporaryCachesCleared();
+        return deleted;
       }
       var deletedBytes = 0;
       for (final directory in roots) {
         deletedBytes += await _deleteDirectoryChildren(directory);
       }
+      _notifyTemporaryCachesCleared();
       return deletedBytes;
     }).whenComplete(() => _clearFuture = null);
   }
@@ -400,33 +430,24 @@ class AppCacheService {
     bool Function(String path)? canDelete,
   }) async {
     var deletedBytes = 0;
-    const chunkSize = 64;
     if (_beforeDelete == null && IOOverrides.current == null && canDelete == null) {
-      for (var i = 0; i < files.length; i += chunkSize) {
-        final end = i + chunkSize < files.length ? i + chunkSize : files.length;
-        final chunk = <({String path, int size})>[];
-        for (var j = i; j < end; j++) {
-          final file = files[j];
-          if (!_isProtected(file.path)) {
-            chunk.add(file);
-          }
-        }
-        if (chunk.isEmpty) continue;
-        deletedBytes += await Isolate.run(() => _deleteFilesChunkSync(chunk));
+      final candidateFiles = [
+        for (final file in files)
+          if (!_isProtected(file.path)) file,
+      ];
+      if (candidateFiles.isNotEmpty) {
+        deletedBytes += await Isolate.run(
+          () => _deleteFilesChunkSync(candidateFiles),
+        );
       }
-      for (var i = 0; i < directories.length; i += chunkSize) {
-        final end = i + chunkSize < directories.length
-            ? i + chunkSize
-            : directories.length;
-        final chunk = <String>[];
-        for (var j = i; j < end; j++) {
-          final dirPath = directories[j];
-          if (!_isProtected(dirPath) && !_containsProtectedPath(dirPath)) {
-            chunk.add(dirPath);
-          }
-        }
-        if (chunk.isEmpty) continue;
-        await Isolate.run(() => _deleteEmptyDirectoriesChunkSync(chunk));
+      final candidateDirs = [
+        for (final dirPath in directories)
+          if (!_isProtected(dirPath) && !_containsProtectedPath(dirPath)) dirPath,
+      ];
+      if (candidateDirs.isNotEmpty) {
+        await Isolate.run(
+          () => _deleteEmptyDirectoriesChunkSync(candidateDirs),
+        );
       }
       return deletedBytes;
     }
@@ -492,21 +513,16 @@ class AppCacheService {
     // retry before awaiting deletion so that the skipped files are revisited.
     _enforceAfterLeaseRelease = _protectedPaths.isNotEmpty;
     if (_beforeDelete == null && IOOverrides.current == null) {
-      const chunkSize = 64;
-      var index = 0;
-      while (totalBytes > target && index < entries.length) {
-        final chunk = <({String path, int size})>[];
-        var plannedBytes = 0;
-        while (index < entries.length &&
-            chunk.length < chunkSize &&
-            totalBytes - plannedBytes > target) {
-          final entry = entries[index++];
-          if (_isProtected(entry.path)) continue;
-          chunk.add((path: entry.path, size: entry.size));
-          plannedBytes += entry.size;
-        }
-        if (chunk.isEmpty) break;
-        totalBytes -= await Isolate.run(() => _deleteFilesChunkSync(chunk));
+      final candidates = <({String path, int size})>[];
+      var plannedBytes = 0;
+      for (final entry in entries) {
+        if (totalBytes - plannedBytes <= target) break;
+        if (_isProtected(entry.path)) continue;
+        candidates.add((path: entry.path, size: entry.size));
+        plannedBytes += entry.size;
+      }
+      if (candidates.isNotEmpty) {
+        totalBytes -= await Isolate.run(() => _deleteFilesChunkSync(candidates));
       }
     } else {
       for (final entry in entries) {

@@ -5,7 +5,6 @@ import 'package:doujin_audio/core/persistence/app_database.dart';
 import 'package:doujin_audio/features/asmr/domain/asmr_models.dart';
 import 'package:doujin_audio/infrastructure/sqlite/sqlite_asmr_repository.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
 AsmrWork work(
   int id,
@@ -26,10 +25,6 @@ AsmrWork work(
 });
 
 void main() {
-  setUpAll(() {
-    sqfliteFfiInit();
-    databaseFactory = databaseFactoryFfi;
-  });
 
   test(
     'work identity normalizes codes without pretending other codes are RJ',
@@ -143,7 +138,7 @@ void main() {
   );
 
   test('SQLite preserves equal numeric IDs from different sources', () async {
-    final db = await databaseFactoryFfi.openDatabase(inMemoryDatabasePath);
+    final db = await SqliteDatabase.open(inMemoryDatabasePath);
     addTearDown(db.close);
     await AppDatabase.createSchemaForTest(db);
     final repository = SqliteAsmrRepository(database: AppDatabase.test(db));
@@ -170,7 +165,7 @@ void main() {
   test(
     'version 14 migration keeps list order, metadata and sync outbox',
     () async {
-      final db = await databaseFactoryFfi.openDatabase(inMemoryDatabasePath);
+      final db = await SqliteDatabase.open(inMemoryDatabasePath);
       addTearDown(db.close);
       await AppDatabase.createSchemaForTest(db);
       await createLegacyAsmrTables(db);
@@ -232,7 +227,7 @@ void main() {
     () async {
       final directory = await createTempTestDir('asmr_source_restore_');
       final path = '${directory.path}/legacy.db';
-      final legacy = await databaseFactoryFfi.openDatabase(path);
+      final legacy = await SqliteDatabase.open(path);
       await AppDatabase.createSchemaForTest(legacy);
       const code = 'RJ01741028';
       const workId = 151961;
@@ -277,7 +272,7 @@ void main() {
         await AppDatabase.instance.validateAndMigrateRestoreCandidate(path),
         19,
       );
-      final migrated = await databaseFactoryFfi.openDatabase(path);
+      final migrated = await SqliteDatabase.open(path);
       addTearDown(migrated.close);
       final repository = SqliteAsmrRepository(
         database: AppDatabase.test(migrated),
@@ -309,7 +304,7 @@ void main() {
     () async {
       final directory = await createTempTestDir('online_library_restore_');
       final path = '${directory.path}/legacy.db';
-      final legacy = await databaseFactoryFfi.openDatabase(path);
+      final legacy = await SqliteDatabase.open(path);
       await AppDatabase.createSchemaForTest(legacy);
       await createLegacyAsmrTables(legacy);
       await legacy.insert('asmr_works', {
@@ -342,13 +337,13 @@ void main() {
       });
       await legacy.setVersion(14);
       await legacy.close();
-      final unused = await databaseFactoryFfi.openDatabase(
+      final unused = await SqliteDatabase.open(
         inMemoryDatabasePath,
       );
       addTearDown(unused.close);
       final validator = AppDatabase.test(unused);
       expect(await validator.validateAndMigrateRestoreCandidate(path), 14);
-      final migrated = await databaseFactoryFfi.openDatabase(path);
+      final migrated = await SqliteDatabase.open(path);
       addTearDown(migrated.close);
       final repository = SqliteAsmrRepository(
         database: AppDatabase.test(migrated),

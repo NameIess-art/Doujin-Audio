@@ -809,12 +809,17 @@ final class CoverArtworkStore {
           // Do not traverse a namespace/version replaced by a link or junction.
           var plain = true;
           var parent = path.dirname(absolute);
-          while (parent != _root.path) {
+          while (!PathMatcher.equalsNormalized(parent, _root.path)) {
             if (!await _isPlainDirectory(parent)) {
               plain = false;
               break;
             }
-            parent = path.dirname(parent);
+            final next = path.dirname(parent);
+            if (next == parent) {
+              plain = false;
+              break;
+            }
+            parent = next;
           }
           if (!plain || cancelled()) continue;
           if (await FileSystemEntity.type(absolute, followLinks: false) !=

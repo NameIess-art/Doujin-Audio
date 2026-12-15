@@ -110,6 +110,8 @@ final class RemoteCoverCache {
           _resolved.remove(key);
           coverPath = await _downloader.run(
             () => _fetchCover(remoteUrl, key, isCurrent: isCurrent),
+            priority: () => (_isActiveCoverKey?.call(key) ?? false) ? -1 : 0,
+            isCurrent: isCurrent,
           );
         }
         if (!isCurrent()) return null;
@@ -245,7 +247,17 @@ String? remoteCoverSearchKey(String url) {
 String? normalizeRemoteCoverUrl(String url) {
   final trimmed = url.trim();
   if (trimmed.isEmpty || !PathMatcher.isRemoteUri(trimmed)) return null;
-  return PathMatcher.normalize(trimmed);
+  final normalized = PathMatcher.normalize(trimmed);
+  final parsed = Uri.tryParse(normalized);
+  if (parsed == null || !parsed.hasScheme || parsed.host.isEmpty) {
+    return normalized;
+  }
+  final lowerScheme = parsed.scheme.toLowerCase();
+  final lowerHost = parsed.host.toLowerCase();
+  if (parsed.scheme == lowerScheme && parsed.host == lowerHost) {
+    return normalized;
+  }
+  return parsed.replace(scheme: lowerScheme, host: lowerHost).toString();
 }
 
 String normalizedRemoteUrlFromKey(String remoteKey) {

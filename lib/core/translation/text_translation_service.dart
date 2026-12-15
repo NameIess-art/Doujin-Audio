@@ -10,6 +10,7 @@ import 'package:path/path.dart' as path;
 import 'package:path_provider/path_provider.dart';
 
 import '../app_language.dart';
+import '../cache/app_cache_service.dart';
 import '../logging/app_log_service.dart';
 import '../persistence/json_document_store.dart';
 import 'translation_service_settings.dart';
@@ -176,6 +177,19 @@ class TextTranslationService {
   // service instances. Serialize read/modify/write and clearing as one operation.
   static Future<void> _diskTail = Future<void>.value();
   static final _cacheUsers = <TextTranslationService>{};
+  static bool _cacheClearHookRegistered = false;
+
+  static void _ensureCacheClearHookRegistered() {
+    if (_cacheClearHookRegistered) return;
+    _cacheClearHookRegistered = true;
+    AppCacheService.addTemporaryCacheClearListener(() {
+      for (final user in _cacheUsers.toList(growable: false)) {
+        if (identical(user._temporaryDirectory, getTemporaryDirectory)) {
+          user._cancelCacheRequests();
+        }
+      }
+    });
+  }
   HttpClient? _httpClient;
   Timer? _diskSaveTimer;
   ({String path, JsonDocumentStore? store})? _cacheKey;
@@ -962,7 +976,10 @@ class TextTranslationService {
         name: 'cache.json',
       );
       _cacheKey = (path: location.lockKey, store: _cacheStoreIdentity);
-      if (!_disposed) _cacheUsers.add(this);
+      if (!_disposed) {
+        _ensureCacheClearHookRegistered();
+        _cacheUsers.add(this);
+      }
       return location;
     } on Object {
       AppLogService.warning('page_translation_cache_directory_unavailable');

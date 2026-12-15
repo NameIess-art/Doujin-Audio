@@ -283,12 +283,20 @@ class RemoteLibraryController extends ChangeNotifier {
       }
     }
 
-    for (final source in _sources) {
-      if (source.secretConfigured &&
-          !_secretsBySourceId.containsKey(source.id)) {
-        final secret = await _readSecret(_remoteSourceSecretKey(source.id));
+    final sourcesNeedingSecrets = [
+      for (final source in _sources)
+        if (source.secretConfigured && !_secretsBySourceId.containsKey(source.id))
+          source,
+    ];
+    if (sourcesNeedingSecrets.isNotEmpty) {
+      final secrets = await Future.wait([
+        for (final source in sourcesNeedingSecrets)
+          _readSecret(_remoteSourceSecretKey(source.id)),
+      ]);
+      for (var i = 0; i < sourcesNeedingSecrets.length; i++) {
+        final secret = secrets[i];
         if (secret != null && secret.isNotEmpty) {
-          _secretsBySourceId[source.id] = secret;
+          _secretsBySourceId[sourcesNeedingSecrets[i].id] = secret;
         }
       }
     }

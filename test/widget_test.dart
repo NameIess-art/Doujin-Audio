@@ -87,7 +87,6 @@ import 'package:doujin_audio/app/theme/app_styles.dart';
 import 'package:doujin_audio/app/theme/theme_provider.dart';
 import 'package:doujin_audio/features/player/presentation/active_session_carousel.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import 'support/app_runtime_test_fixture.dart';
 
 List<Override> _testRuntimeOverrides(
@@ -112,10 +111,6 @@ List<Override> _testRuntimeOverrides(
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
-  setUpAll(() {
-    sqfliteFfiInit();
-    databaseFactory = databaseFactoryFfi;
-  });
 
   setUp(() {
     UiInteractionCoordinator.instance.resetForTest();

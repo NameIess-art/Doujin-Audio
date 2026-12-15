@@ -359,7 +359,15 @@ final class LibraryWorkIndexCoordinator {
     final next = <String, LibraryWorkRecord>{};
     final dirtyCandidates = <({int index, LibraryNode work})>[];
     var completed = 0;
+    final fingerprintSlice = Stopwatch()..start();
     for (var i = 0; i < candidates.length; i++) {
+      if (i > 0 && fingerprintSlice.elapsedMilliseconds >= 4) {
+        await Future<void>.delayed(Duration.zero);
+        if (!current() || sourceRevision != catalogRevision()) {
+          throw const AudioDetailOperationCancelled();
+        }
+        fingerprintSlice.reset();
+      }
       final (:key, :card, target: _) = candidates[i];
       final previousHeader = _headers[key];
       final detail = loaded[i].detail;
@@ -378,9 +386,16 @@ final class LibraryWorkIndexCoordinator {
       dirtyCandidates.add((index: i, work: work));
     }
     final previousByKey = <String, LibraryWorkRecord>{};
-    if ((refreshFiles && dirtyCandidates.isNotEmpty) ||
-        dirtyCandidates.length > 16) {
-      for (final record in await store.loadWorkIndexes()) {
+    final dirtyTargetsWithPrevious = [
+      for (final item in dirtyCandidates)
+        if (_headers[candidates[item.index].key] != null)
+          candidates[item.index].target,
+    ];
+    if (dirtyTargetsWithPrevious.length > 1 ||
+        (refreshFiles && dirtyTargetsWithPrevious.isNotEmpty)) {
+      for (final record in await store.loadWorkIndexesForTargets(
+        dirtyTargetsWithPrevious,
+      )) {
         previousByKey[_key(record.target)] = record;
       }
       if (!current() || sourceRevision != catalogRevision()) {

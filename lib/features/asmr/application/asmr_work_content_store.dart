@@ -20,20 +20,23 @@ final class AsmrWorkContentStore {
     : _onChanged = onChanged;
 
   static const int _trackCacheLimit = 32;
+  static const int _playableTrackCacheLimit = 32;
+  static const int _trackTreeErrorLimit = 64;
   final VoidCallback _onChanged;
   final LinkedHashMap<String, List<AsmrTrackFile>> _trackCache =
       LinkedHashMap();
   final LinkedHashMap<String, List<AsmrTrackFile>> _visibleTrackCache =
       LinkedHashMap();
-  final Map<String, ({AsmrWork work, List<MusicTrack> tracks})>
-  _playableTrackCache = {};
+  final LinkedHashMap<String, ({AsmrWork work, List<MusicTrack> tracks})>
+  _playableTrackCache = LinkedHashMap();
   final Map<
-    (AsmrWorkRequestKey, AsmrWork, List<AsmrTrackFile>),
+    (AsmrWorkRequestKey, String, List<AsmrTrackFile>),
     Future<List<MusicTrack>>
   >
   _playableTrackTasks = {};
   final Set<String> _loadingTrackWorkIds = <String>{};
-  final Map<String, Object> _trackTreeErrors = <String, Object>{};
+  final LinkedHashMap<String, Object> _trackTreeErrors =
+      LinkedHashMap<String, Object>();
   final Map<
     AsmrWorkRequestKey,
     ({
@@ -44,16 +47,39 @@ final class AsmrWorkContentStore {
   _trackTreeTasks = {};
   final Map<String, int> _trackRevisions = <String, int>{};
 
+  static bool _playableWorkMetadataMatches(AsmrWork a, AsmrWork b) {
+    if (identical(a, b)) return true;
+    return a.id == b.id &&
+        a.workKey == b.workKey &&
+        a.title == b.title &&
+        a.circleName == b.circleName &&
+        a.sourceId == b.sourceId &&
+        a.sourceType == b.sourceType &&
+        a.coverUrl == b.coverUrl &&
+        a.mainCoverUrl == b.mainCoverUrl &&
+        a.thumbnailUrl == b.thumbnailUrl &&
+        a.hasSubtitle == b.hasSubtitle &&
+        listEquals(a.tags, b.tags) &&
+        listEquals(a.voiceActors, b.voiceActors);
+  }
+
   List<MusicTrack>? cachedPlayableTracks(AsmrWork work) {
     final cached = _playableTrackCache[work.workKey];
-    return cached != null && identical(cached.work, work)
-        ? cached.tracks
-        : null;
+    if (cached == null || !_playableWorkMetadataMatches(cached.work, work)) {
+      return null;
+    }
+    _playableTrackCache.remove(work.workKey);
+    _playableTrackCache[work.workKey] = cached;
+    return cached.tracks;
   }
 
   List<MusicTrack> storePlayableTracks(AsmrWork work, List<MusicTrack> tracks) {
     final frozen = List<MusicTrack>.unmodifiable(tracks);
+    _playableTrackCache.remove(work.workKey);
     _playableTrackCache[work.workKey] = (work: work, tracks: frozen);
+    while (_playableTrackCache.length > _playableTrackCacheLimit) {
+      _playableTrackCache.remove(_playableTrackCache.keys.first);
+    }
     return frozen;
   }
 
@@ -63,7 +89,7 @@ final class AsmrWorkContentStore {
     List<AsmrTrackFile> tree,
     Future<List<MusicTrack>> Function() load,
   ) {
-    final request = (key, work, tree);
+    final request = (key, work.workKey, tree);
     final existing = _playableTrackTasks[request];
     if (existing != null) return existing;
     late final Future<List<MusicTrack>> task;
@@ -82,7 +108,10 @@ final class AsmrWorkContentStore {
     _visibleTrackCache.clear();
     _playableTrackCache.clear();
     _playableTrackTasks.clear();
-    if (clearErrors) _trackTreeErrors.clear();
+    if (clearErrors) {
+      _trackTreeErrors.clear();
+      _trackRevisions.clear();
+    }
   }
 
   void cancelRequests() {
@@ -92,8 +121,13 @@ final class AsmrWorkContentStore {
   }
 
   void clearTrackTreeError(String workKey) => _trackTreeErrors.remove(workKey);
-  void setTrackTreeError(String workKey, Object error) =>
-      _trackTreeErrors[workKey] = error;
+  void setTrackTreeError(String workKey, Object error) {
+    _trackTreeErrors.remove(workKey);
+    _trackTreeErrors[workKey] = error;
+    while (_trackTreeErrors.length > _trackTreeErrorLimit) {
+      _trackTreeErrors.remove(_trackTreeErrors.keys.first);
+    }
+  }
 
   AsmrTrackTreeViewState trackTreeViewState(String workKey) {
     final tree = cachedTrackTree(workKey);

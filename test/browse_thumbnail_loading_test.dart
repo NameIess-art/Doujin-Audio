@@ -57,11 +57,12 @@ void main() {
     (tester) async {
       final first = _SlowImage();
       final second = _SlowImage();
+      final third = _SlowImage();
       await tester.pumpWidget(
         MaterialApp(
           home: ListView(
             children: [
-              for (final provider in [first, second])
+              for (final provider in [first, second, third])
                 SizedBox(
                   height: 50,
                   child: RetryingImage(
@@ -75,20 +76,28 @@ void main() {
           ),
         ),
       );
-      expect(first.loads + second.loads, 1);
-      final started = first.loads == 1 ? first : second;
-      final queued = identical(started, first) ? second : first;
-      await started.complete(tester);
+      // Up to 2 visible decodes start concurrently on mobile.
+      expect(first.loads + second.loads + third.loads, 2);
+      final started = [
+        for (final provider in [first, second, third])
+          if (provider.loads == 1) provider,
+      ];
+      final queued = [
+        for (final provider in [first, second, third])
+          if (provider.loads == 0) provider,
+      ].single;
+      await started.first.complete(tester);
       for (var i = 0; i < 4; i++) {
         await tester.pump(const Duration(milliseconds: 16));
       }
       expect(queued.loads, 1);
-      final placeholder = find.byKey(ValueKey(started));
+      final placeholder = find.byKey(ValueKey(started.first));
       expect(placeholder, findsOneWidget);
       await tester.pump(const Duration(milliseconds: 120));
       expect(placeholder, findsOneWidget);
       await tester.pump(const Duration(milliseconds: 180));
       expect(placeholder, findsNothing);
+      await started.last.complete(tester);
       await queued.complete(tester);
       await tester.pumpAndSettle();
     },
@@ -163,7 +172,10 @@ void main() {
   testWidgets(
     'browse cover retains its 300ms fade while scrolling without blocking the next decode',
     (tester) async {
+      final maxVisible =
+          defaultTargetPlatform == TargetPlatform.windows ? 4 : 2;
       final first = _SlowImage();
+      final fillers = List.generate(maxVisible - 1, (_) => _SlowImage());
       final second = _SlowImage();
       late BuildContext scope;
       Widget cover(_SlowImage provider) => SizedBox.square(
@@ -182,7 +194,12 @@ void main() {
           child: Builder(
             builder: (context) {
               scope = context;
-              return Column(children: [cover(first), if (both) cover(second)]);
+              return Column(
+                children: [
+                  cover(first),
+                  if (both) ...[for (final filler in fillers) cover(filler), cover(second)],
+                ],
+              );
             },
           ),
         ),
@@ -192,6 +209,9 @@ void main() {
         await tester.pump();
       }
       expect(first.loads, 1);
+      for (final filler in fillers) {
+        expect(filler.loads, 1);
+      }
       expect(second.loads, 0);
       FixedScrollMetrics metrics(double pixels) => FixedScrollMetrics(
         minScrollExtent: 0,
@@ -248,6 +268,9 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(placeholder, findsNothing);
+      for (final filler in fillers) {
+        await filler.complete(tester);
+      }
       await second.complete(tester);
       ScrollEndNotification(
         metrics: metrics(100),
@@ -353,10 +376,12 @@ void main() {
           'coldDecodesInFlight': started.length,
           'testElapsedUs': stopwatch.elapsedMicroseconds,
         });
+        final maxBudgeted =
+            defaultTargetPlatform == TargetPlatform.windows ? 4 : 2;
         if (budgeted) {
-          expect(started.length, lessThanOrEqualTo(1));
+          expect(started.length, lessThanOrEqualTo(maxBudgeted));
         } else {
-          expect(started.length, greaterThan(1));
+          expect(started.length, greaterThan(maxBudgeted));
         }
         await gesture.cancel();
         await tester.pumpWidget(const SizedBox());
@@ -385,11 +410,17 @@ void main() {
     'browse decodes wait for the first frame, skip retired requests and deduplicate',
     (tester) async {
       final first = _SlowImage();
+      final second = _SlowImage();
       final retired = _SlowImage();
       final visible = _SlowImage();
       var retiredActive = true;
       final firstLoad = warmBrowseThumbnail(
         first,
+        ImageConfiguration.empty,
+        isActive: () => true,
+      );
+      final secondLoad = warmBrowseThumbnail(
+        second,
         ImageConfiguration.empty,
         isActive: () => true,
       );
@@ -413,6 +444,7 @@ void main() {
       expect(identical(visibleLoad, duplicate), isTrue);
       await tester.pump();
       expect(first.loads, 1);
+      expect(second.loads, 1);
       for (var frame = 0; frame < 5; frame++) {
         await tester.pump(const Duration(milliseconds: 16));
         expect(visible.loads, 0);
@@ -424,8 +456,10 @@ void main() {
       await tester.pump();
       expect(visible.loads, 1);
       expect(retired.loads, 0);
+      await second.complete(tester);
       await visible.complete(tester);
       await tester.pump();
+      await secondLoad;
       await visibleLoad;
       await obsolete;
       expect(visible.loads, 1);
@@ -438,7 +472,8 @@ void main() {
   ) async {
     final runningPrefetch = _SlowImage();
     final promoted = _SlowImage();
-    final nextVisible = _SlowImage();
+    final secondVisible = _SlowImage();
+    final thirdVisible = _SlowImage();
     final oldViewport = warmBrowseThumbnail(
       runningPrefetch,
       ImageConfiguration.empty,
@@ -461,25 +496,34 @@ void main() {
       isActive: () => true,
     );
     final following = warmBrowseThumbnail(
-      nextVisible,
+      secondVisible,
+      ImageConfiguration.empty,
+      isActive: () => true,
+    );
+    final queued = warmBrowseThumbnail(
+      thirdVisible,
       ImageConfiguration.empty,
       isActive: () => true,
     );
     expect(identical(queuedPrefetch, currentViewport), isTrue);
-    expect(promoted.loads, 0);
-    await tester.pump(const Duration(milliseconds: 16));
+    // Frame 0 had 1 prefetch start, leaving 1 visible start slot on mobile;
+    // the second visible cover starts on the next frame while the third queues.
     expect(promoted.loads, 1);
-    expect(nextVisible.loads, 0);
+    expect(secondVisible.loads, 0);
+    await tester.pump(const Duration(milliseconds: 16));
+    expect(secondVisible.loads, 1);
+    expect(thirdVisible.loads, 0);
     expect(runningPrefetch.ready.isCompleted, isFalse);
 
     await promoted.complete(tester);
     await tester.pump(const Duration(milliseconds: 16));
-    expect(nextVisible.loads, 1);
+    expect(thirdVisible.loads, 1);
     expect(runningPrefetch.ready.isCompleted, isFalse);
-    await nextVisible.complete(tester);
+    await secondVisible.complete(tester);
+    await thirdVisible.complete(tester);
     await runningPrefetch.complete(tester);
     await tester.pumpAndSettle();
-    await Future.wait([oldViewport, currentViewport, following]);
+    await Future.wait([oldViewport, currentViewport, following, queued]);
     expect(promoted.loads, 1);
   });
 

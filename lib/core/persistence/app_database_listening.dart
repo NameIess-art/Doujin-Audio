@@ -7,14 +7,14 @@ extension AppDatabaseListening on AppDatabase {
   Future<bool> importListeningBatch(
     String batchId,
     List<ListeningDayRecord> days,
-  ) => _runDatabaseRead(
+  ) => _runDatabaseWrite<bool>(
     (db) => db.transaction((txn) async {
       await txn.rawInsert(
         'INSERT OR IGNORE INTO listening_imports(batch_id) VALUES (?)',
         [batchId],
       );
       // SQLite's last_insert_rowid survives INSERT OR IGNORE; changes() does not.
-      final changes = Sqflite.firstIntValue(
+      final changes = sqliteFirstIntValue(
         await txn.rawQuery('SELECT changes()'),
       );
       if (changes == 0) return false;
@@ -152,7 +152,7 @@ extension AppDatabaseListening on AppDatabase {
   });
 
   Future<int> countListeningHistory() => _runDatabaseRead(
-    (db) async => Sqflite.firstIntValue(
+    (db) async => sqliteFirstIntValue(
       await db.rawQuery('SELECT COUNT(*) FROM listening_history'),
     )!,
   );
@@ -170,7 +170,7 @@ extension AppDatabaseListening on AppDatabase {
   );
 
   Future<Map<String, Object?>?> removeListeningHistoryEntry(String workKey) =>
-      _runDatabaseRead(
+      _runDatabaseWrite<Map<String, Object?>?>(
         (db) => db.transaction((txn) async {
           final entry = await _findListeningHistoryEntry(txn, workKey);
           if (entry == null) return null;
@@ -212,7 +212,7 @@ extension AppDatabaseListening on AppDatabase {
         'last_played_at_ms': work.lastPlayedAtMs,
         'legacy_order': legacyOrder,
       }, conflictAlgorithm: ConflictAlgorithm.ignore);
-      if (Sqflite.firstIntValue(await txn.rawQuery('SELECT changes()')) != 0) {
+      if (sqliteFirstIntValue(await txn.rawQuery('SELECT changes()')) != 0) {
         await _recordListeningHistoryEdit(
           txn,
           work.workKey,
@@ -234,7 +234,7 @@ extension AppDatabaseListening on AppDatabase {
         'INSERT OR IGNORE INTO listening_imports(batch_id) VALUES (?)',
         ['legacy-history'],
       );
-      if (Sqflite.firstIntValue(await txn.rawQuery('SELECT changes()')) == 0) {
+      if (sqliteFirstIntValue(await txn.rawQuery('SELECT changes()')) == 0) {
         return;
       }
       if (works.isEmpty) return;

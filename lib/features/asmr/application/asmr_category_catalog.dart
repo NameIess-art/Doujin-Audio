@@ -105,6 +105,7 @@ final class AsmrCategoryCatalog {
   final Map<String, AsmrWork> Function() _reviewedByWorkKey;
   final bool Function(AsmrWork) _isWorkAllowed;
   final bool Function() _hasExclusions;
+  static const int _maxCachedCategoryStates = 32;
   Expando<_VisibleCategoryWorks> _visibleCache = Expando();
   final Map<_CategoryKey, _CategoryState> _categories = {};
   int _activeSearchSessionCount = 0;
@@ -145,10 +146,40 @@ final class AsmrCategoryCatalog {
         effectiveQuery != _searchQuery) {
       return _CategoryState();
     }
-    return _categories.putIfAbsent(
-      _key(category, effectiveQuery, null, searchSession),
-      _CategoryState.new,
-    );
+    final key = _key(category, effectiveQuery, null, searchSession);
+    final existing = _categories.remove(key);
+    if (existing != null) {
+      _categories[key] = existing;
+      return existing;
+    }
+    final created = _CategoryState();
+    _categories[key] = created;
+    _trimInactiveCategories(protectedKey: key);
+    return created;
+  }
+
+  void _trimInactiveCategories({required _CategoryKey protectedKey}) {
+    if (_categories.length <= _maxCachedCategoryStates) return;
+    final evictable = <_CategoryKey>[];
+    for (final entry in _categories.entries) {
+      if (_categories.length - evictable.length <= _maxCachedCategoryStates) {
+        break;
+      }
+      final key = entry.key;
+      final state = entry.value;
+      // Never evict root (empty-query) tabs, actively loading states, or the
+      // current search session.
+      if (key == protectedKey ||
+          key.query.isEmpty ||
+          state.isLoading ||
+          (key.searchEpoch != 0 && key.searchEpoch == _searchEpoch)) {
+        continue;
+      }
+      evictable.add(key);
+    }
+    for (final key in evictable) {
+      _categories.remove(key);
+    }
   }
 
   static bool isRemote(AsmrCategoryType category) =>

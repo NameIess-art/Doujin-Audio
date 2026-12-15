@@ -20,7 +20,7 @@ extension AppDatabaseBackup on AppDatabase {
     Future<String> Function()? databasesPathProvider,
   }) async {
     final directory = Directory(
-      await (databasesPathProvider ?? getDatabasesPath)(),
+      await (databasesPathProvider ?? AppDatabase.resolveDatabasesPath)(),
     );
     await directory.create(recursive: true);
     return File(p.join(directory.path, AppDatabase.fileName));
@@ -98,10 +98,9 @@ extension AppDatabaseBackup on AppDatabase {
     }
     await output.parent.create(recursive: true);
     if (await output.exists()) await output.delete();
-    final target = await openDatabase(
+    final target = await SqliteDatabase.open(
       output.path,
       version: AppDatabase.schemaVersion,
-      singleInstance: false,
       onConfigure: (db) async {
         // Use rawQuery for PRAGMAs that return a result row on Android SQLite.
         await db.rawQuery('PRAGMA busy_timeout = 5000');
@@ -134,10 +133,9 @@ extension AppDatabaseBackup on AppDatabase {
   }
 
   Future<int> validateAndMigrateRestoreCandidate(String path) async {
-    final inspection = await openDatabase(
+    final inspection = await SqliteDatabase.open(
       path,
       readOnly: true,
-      singleInstance: false,
     );
     late final int sourceVersion;
     try {
@@ -153,10 +151,9 @@ extension AppDatabaseBackup on AppDatabase {
     } finally {
       await inspection.close();
     }
-    final db = await openDatabase(
+    final db = await SqliteDatabase.open(
       path,
       version: AppDatabase.schemaVersion,
-      singleInstance: false,
       onCreate: _onCreate,
       onUpgrade: _onUpgrade,
     );
@@ -181,7 +178,7 @@ extension AppDatabaseBackup on AppDatabase {
     required Map<String, String> interestCatalogKeys,
     required bool Function(String local, String? backup) keepLocalInterest,
   }) async {
-    final candidate = await openDatabase(candidatePath, singleInstance: false);
+    final candidate = await SqliteDatabase.open(candidatePath);
     try {
       await candidate.delete(
         'app_kv_settings',
@@ -319,7 +316,7 @@ extension AppDatabaseBackup on AppDatabase {
   /// keeping `sync_listening_*_ledger` historical totals intact so the restored
   /// installation mints a distinct device ID without double-counting past hours.
   Future<void> clearActiveSyncDeviceIdInCandidate(String candidatePath) async {
-    final candidate = await openDatabase(candidatePath, singleInstance: false);
+    final candidate = await SqliteDatabase.open(candidatePath);
     try {
       await candidate.delete(
         'app_kv_settings',
@@ -345,7 +342,7 @@ extension AppDatabaseBackup on AppDatabase {
     required String fallbackDeviceId,
     required Iterable<String> interestSettingKeys,
   }) async {
-    final candidate = await openDatabase(candidatePath, singleInstance: false);
+    final candidate = await SqliteDatabase.open(candidatePath);
     try {
       return await candidate.transaction((txn) async {
         // Native batch identifiers survive in snapshots and remain stable as
@@ -432,7 +429,7 @@ extension AppDatabaseBackup on AppDatabase {
   }
 
   Future<void> ensureSyncDeviceIdWhenListeningPresent() =>
-      _runDatabaseRead((db) async {
+      _runDatabaseWrite((db) async {
         await db.transaction((txn) async {
           final idRows = await txn.query(
             'app_kv_settings',
@@ -713,10 +710,9 @@ Future<void> _validateRestoreSchema(
 }) async {
   // Derive requirements from the production schema so new persistence tables
   // and constraints cannot silently be omitted from restore validation.
-  final reference = await openDatabase(
+  final reference = await SqliteDatabase.open(
     inMemoryDatabasePath,
     version: AppDatabase.schemaVersion,
-    singleInstance: false,
     onCreate: _onCreate,
   );
   try {

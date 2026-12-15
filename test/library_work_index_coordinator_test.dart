@@ -486,6 +486,14 @@ final class _Store implements LibraryWorkIndexStore {
   }
 
   @override
+  Future<List<LibraryWorkRecord>> loadWorkIndexesForTargets(
+    Iterable<AudioDetailTarget> targets,
+  ) async {
+    allLoads++;
+    return [for (final target in targets) ?records[target.targetPath]];
+  }
+
+  @override
   Future<List<LibraryWorkRecord>> loadWorkCards({
     int offset = 0,
     int? limit,

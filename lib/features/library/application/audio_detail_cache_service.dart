@@ -87,11 +87,14 @@ class AudioDetailCacheService {
   Stream<AudioDetailCacheChange> get changes => _changes.stream;
 
   AudioDetail? resolvedDetail(AudioDetailTarget target) {
-    return _resolved[AudioLibraryDetailKey.forTarget(target)]?.detail;
+    return resolvedDetailByKey(AudioLibraryDetailKey.forTarget(target));
   }
 
   AudioDetail? resolvedDetailByKey(String targetKey) {
-    return _resolved[targetKey]?.detail;
+    final cached = _resolved.remove(targetKey);
+    if (cached == null) return null;
+    _resolved[targetKey] = cached;
+    return cached.detail;
   }
 
   Future<AudioDetailLoadResult> load(

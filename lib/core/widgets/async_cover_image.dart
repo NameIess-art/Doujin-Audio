@@ -10,6 +10,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../media/music_track.dart' show MusicTrack;
 import '../media/cover_image_resolution.dart';
+import '../media/path_matcher.dart';
 import '../ui/visual_settings_providers.dart';
 import '../ui/cover_image_retention.dart';
 import '../ui/ui_interaction_coordinator.dart';
@@ -24,12 +25,20 @@ const double kStandardCoverAspectRatio = 4 / 3;
 
 const _browsePrefetchPriority = 1 << 29;
 const _inactiveBrowsePriority = 1 << 30;
-final _browseDecodes = WarmupScheduler(maxConcurrent: 2, maxQueueSize: 64);
+final _browseDecodes = WarmupScheduler(maxConcurrent: 5, maxQueueSize: 64);
 final _browseLoads = <ImageProvider<Object>, _BrowseThumbnailLoad>{};
 int _browseLoadId = 0;
-bool _visibleBrowseDecodeActive = false;
-Duration? _lastBrowseDecodeFrame;
+int _visibleBrowseDecodeCount = 0;
+int _prefetchBrowseDecodeCount = 0;
+Duration? _browseDecodeFrameStamp;
+Zone? _browseDecodeZone;
+int _browseDecodeStartsThisFrame = 0;
 Future<void>? _nextBrowseDecodeFrame;
+
+int get _maxVisibleBrowseDecodes =>
+    defaultTargetPlatform == TargetPlatform.windows ? 4 : 2;
+int get _maxBrowseDecodeStartsPerFrame =>
+    defaultTargetPlatform == TargetPlatform.windows ? 4 : 2;
 
 @visibleForTesting
 Future<void> get browseThumbnailDecodesIdle => _browseDecodes.idle;
@@ -69,7 +78,8 @@ Future<void> _waitForNextBrowseDecodeFrame(SchedulerBinding scheduler) {
   _nextBrowseDecodeFrame = next.future;
   scheduler.scheduleFrameCallback((_) {
     _nextBrowseDecodeFrame = null;
-    _lastBrowseDecodeFrame = null;
+    _browseDecodeFrameStamp = null;
+    _browseDecodeStartsThisFrame = 0;
     next.complete();
   });
   return next.future;
@@ -104,11 +114,12 @@ class _BrowseThumbnailLoad {
     (entry) => entry.value.priority < _browsePrefetchPriority && entry.key(),
   );
 
-  bool get _canStart =>
-      _browseDecodes.activeCount == 0 ||
-      (!_visibleBrowseDecodeActive &&
-          queuedPriority < _browsePrefetchPriority &&
-          _hasActiveVisibleRequester);
+  bool get _canStart {
+    if (queuedPriority < _browsePrefetchPriority && _hasActiveVisibleRequester) {
+      return _visibleBrowseDecodeCount < _maxVisibleBrowseDecodes;
+    }
+    return _prefetchBrowseDecodeCount == 0 && _visibleBrowseDecodeCount == 0;
+  }
 
   Future<void> enqueue() async {
     while (active) {
@@ -135,20 +146,39 @@ class _BrowseThumbnailLoad {
   Future<void> decode() async {
     final scheduler = SchedulerBinding.instance;
     final usesVisibleSlot = _hasActiveVisibleRequester;
-    if (usesVisibleSlot) _visibleBrowseDecodeActive = true;
+    if (usesVisibleSlot) {
+      _visibleBrowseDecodeCount++;
+    } else {
+      _prefetchBrowseDecodeCount++;
+    }
     ImageStream? stream;
     ImageStreamListener? listener;
     try {
       if (!usesVisibleSlot && !active) return;
-      if (_lastBrowseDecodeFrame == null &&
+      if (!identical(_browseDecodeZone, Zone.current)) {
+        _browseDecodeZone = Zone.current;
+        _browseDecodeFrameStamp = null;
+        _browseDecodeStartsThisFrame = 0;
+      }
+      if (_browseDecodeFrameStamp == null &&
           scheduler.schedulerPhase != SchedulerPhase.postFrameCallbacks) {
         await _waitForNextBrowseDecodeFrame(scheduler);
       }
-      // Both slots may wake in the same frame. Recheck the shared start budget
-      // after waking so only the first active request starts decoding.
-      while (_nextBrowseDecodeFrame != null ||
-          _lastBrowseDecodeFrame == scheduler.currentSystemFrameTimeStamp) {
+      // Allow a bounded batch of visible decodes to start per vsync frame
+      // (2 on mobile, 4 on Windows) so grids populate smoothly without stalling
+      // one-by-one across 20+ frames.
+      while (true) {
         if (!active) return;
+        final currentStamp = scheduler.currentSystemFrameTimeStamp;
+        if (_browseDecodeFrameStamp != currentStamp) {
+          _browseDecodeFrameStamp = currentStamp;
+          _browseDecodeStartsThisFrame = 0;
+        }
+        final frameLimit = usesVisibleSlot ? _maxBrowseDecodeStartsPerFrame : 1;
+        if (_nextBrowseDecodeFrame == null &&
+            _browseDecodeStartsThisFrame < frameLimit) {
+          break;
+        }
         await _waitForNextBrowseDecodeFrame(scheduler);
       }
       if (usesVisibleSlot && _browseDecodes.activeCount > 1
@@ -156,7 +186,7 @@ class _BrowseThumbnailLoad {
           : !active) {
         return;
       }
-      _lastBrowseDecodeFrame = scheduler.currentSystemFrameTimeStamp;
+      _browseDecodeStartsThisFrame++;
       final ready = Completer<void>();
       restoreRetainedCoverImage(provider);
       stream = provider.resolve(configuration);
@@ -176,7 +206,11 @@ class _BrowseThumbnailLoad {
       if (!result.isCompleted) result.completeError(error, stack);
     } finally {
       if (stream != null && listener != null) stream.removeListener(listener);
-      if (usesVisibleSlot) _visibleBrowseDecodeActive = false;
+      if (usesVisibleSlot) {
+        _visibleBrowseDecodeCount--;
+      } else {
+        _prefetchBrowseDecodeCount--;
+      }
       finish();
     }
   }
@@ -916,7 +950,13 @@ class RetryingFileImage extends StatelessWidget {
   final ValueChanged<String>? onImageError;
 
   Widget _buildRetrying(int? effectiveCacheWidth) => RetryingImage(
-    retryKey: (path, effectiveCacheWidth, cacheHeight, resizePolicy),
+    retryKey: (
+      path,
+      effectiveCacheWidth,
+      cacheHeight,
+      resizePolicy,
+      coverPathRevision(path),
+    ),
     onImageError: () => onImageError?.call(path),
     imageProviderBuilder: () => resizeFileImageIfNeeded(
       path: path,
@@ -1532,17 +1572,19 @@ class _RetryingImageState extends State<RetryingImage> {
       if (!_loadEnabled) {
         provider = _cachedProviderForBuild(context, requested);
       }
-      final retained = widget.retainInImageCache && _retryAttempt == 0
-          ? retainedCoverImageFor(requested)
-          : null;
-      if (retained != null) {
-        if (retained.isAdequate) {
-          provider = retained.provider;
-          if (provider != requested) _previewProvider ??= provider;
-          _loadEnabled = true;
-        } else if (_previewProvider == null && !_hasDisplayedFrame) {
-          _previewProvider = retained.provider;
-          _loadEnabled = false;
+      if (provider == null) {
+        final retained = widget.retainInImageCache && _retryAttempt == 0
+            ? retainedCoverImageFor(requested)
+            : null;
+        if (retained != null) {
+          if (retained.isAdequate) {
+            provider = retained.provider;
+            if (provider != requested) _previewProvider ??= provider;
+            _loadEnabled = true;
+          } else if (_previewProvider == null && !_hasDisplayedFrame) {
+            _previewProvider = retained.provider;
+            _loadEnabled = false;
+          }
         }
       }
     }
@@ -1652,14 +1694,37 @@ ImageProvider<Object> resizeFileImageIfNeeded({
   int? cacheHeight,
   ResizeImagePolicy resizePolicy = ResizeImagePolicy.exact,
   bool useDefaultCacheWidth = true,
+  bool allowUnboundedOriginal = false,
 }) {
-  final provider = FileImage(File(path));
+  final provider = FileImage(File(PathMatcher.normalize(path)));
   final width =
       cacheWidth ??
       (useDefaultCacheWidth
           ? coverCacheWidthForResolution(CoverImageResolution.balanced)
           : null);
-  if (width == null && cacheHeight == null) return provider;
+  if (width == null && cacheHeight == null) {
+    if (allowUnboundedOriginal) return provider;
+    // Cap non-zoomable original artwork at 2048px per edge so 8K-12K files do
+    // not allocate 100-300 MB RGBA textures and OOM cards or headers.
+    return ResizeImage(
+      provider,
+      width: 2048,
+      height: 2048,
+      policy: ResizeImagePolicy.fit,
+    );
+  }
+  // When only width is specified, bound tall vertical-strip images with fit
+  // policy so extreme aspect ratios cannot blow past GPU memory budgets.
+  if (width != null &&
+      cacheHeight == null &&
+      resizePolicy == ResizeImagePolicy.exact) {
+    return ResizeImage(
+      provider,
+      width: width,
+      height: (width * 2).clamp(256, 2048),
+      policy: ResizeImagePolicy.fit,
+    );
+  }
   return ResizeImage(
     provider,
     width: width,

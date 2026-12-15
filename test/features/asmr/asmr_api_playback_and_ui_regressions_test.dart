@@ -18,7 +18,6 @@ import 'package:doujin_audio/features/player/domain/playback_mode.dart';
 import 'package:doujin_audio/infrastructure/sqlite/sqlite_asmr_repository.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
 import '../../support/app_runtime_test_fixture.dart';
 import '../../support/asmr_controller_test_fixture.dart';
@@ -351,8 +350,7 @@ void main() {
   test(
     'ensureTrackTree caps repeated epoch-change retries instead of recursing forever',
     () async {
-      sqfliteFfiInit();
-      final db = await databaseFactoryFfi.openDatabase(inMemoryDatabasePath);
+      final db = await SqliteDatabase.open(inMemoryDatabasePath);
       await AppDatabase.createSchemaForTest(db);
       addTearDown(db.close);
       late AsmrLibraryController controller;

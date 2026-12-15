@@ -17,7 +17,6 @@ import 'package:doujin_audio/features/data_support/application/data_backup_servi
 import 'package:doujin_audio/core/persistence/app_preferences.dart';
 import 'package:doujin_audio/features/settings/application/app_update_service.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
 void main() {
   late Directory temporaryDirectory;
@@ -26,17 +25,13 @@ void main() {
   late AppDatabase appDatabase;
   late SecureAsmrTokenStore accountStore;
 
-  setUpAll(() {
-    sqfliteFfiInit();
-    databaseFactory = databaseFactoryFfi;
-  });
 
   setUp(() async {
     temporaryDirectory = await Directory.systemTemp.createTemp(
       'doujin_backup_test_',
     );
     databaseDirectory = Directory('${temporaryDirectory.path}/databases');
-    sourceDatabase = await databaseFactoryFfi.openDatabase(
+    sourceDatabase = await SqliteDatabase.open(
       '${temporaryDirectory.path}/source.db',
     );
     await AppDatabase.createSchemaForTest(sourceDatabase);
@@ -81,7 +76,7 @@ void main() {
         await databaseDirectory.create();
         final currentPath = '${databaseDirectory.path}/${AppDatabase.fileName}';
         await appDatabase.createPortableSnapshot(currentPath);
-        final current = await databaseFactoryFfi.openDatabase(currentPath);
+        final current = await SqliteDatabase.open(currentPath);
         final retryStore = _FailFirstRestoreAccountStore();
         final restorer = DataBackupService(
           database: AppDatabase.test(current),
@@ -94,7 +89,7 @@ void main() {
 
         final restorePath = '${temporaryDirectory.path}/backup_restore';
         final rollback = await Directory('$restorePath/rollback').create();
-        final original = await databaseFactoryFfi.openDatabase(
+        final original = await SqliteDatabase.open(
           '${rollback.path}/${AppDatabase.fileName}',
         );
         await AppDatabase.createSchemaForTest(original);
@@ -113,7 +108,7 @@ void main() {
         await current.close();
 
         final outcome = await restorer.applyAtStartup();
-        final restored = await databaseFactoryFfi.openDatabase(currentPath);
+        final restored = await SqliteDatabase.open(currentPath);
         addTearDown(restored.close);
         final actualMarker = await AppDatabase.test(
           restored,
@@ -142,7 +137,7 @@ void main() {
       () async {
         await databaseDirectory.create();
         final currentPath = '${databaseDirectory.path}/${AppDatabase.fileName}';
-        final current = await databaseFactoryFfi.openDatabase(currentPath);
+        final current = await SqliteDatabase.open(currentPath);
         await AppDatabase.createSchemaForTest(current);
         final currentDatabase = AppDatabase.test(current);
         final played = ListeningWorkRecord(
@@ -207,7 +202,7 @@ void main() {
 
         await backup.inspectAndStageRestore(exported.path);
         expect((await backup.applyAtStartup())?.succeeded, isTrue);
-        final restored = await databaseFactoryFfi.openDatabase(currentPath);
+        final restored = await SqliteDatabase.open(currentPath);
         addTearDown(() async {
           if (restored.isOpen) await restored.close();
         });
@@ -239,7 +234,7 @@ void main() {
           final secondRestore = backupFor(restoredDatabase);
           await secondRestore.inspectAndStageRestore(earlier.path);
           expect((await secondRestore.applyAtStartup())?.succeeded, isTrue);
-          final reopened = await databaseFactoryFfi.openDatabase(currentPath);
+          final reopened = await SqliteDatabase.open(currentPath);
           addTearDown(reopened.close);
           final afterSecondRestore = AppDatabase.test(reopened);
           expect(await afterSecondRestore.countListeningHistory(), 0);
@@ -267,7 +262,7 @@ void main() {
       final file = await appDatabase.createPortableSnapshot(
         '${temporaryDirectory.path}/portable.db',
       );
-      final portable = await openDatabase(file.path, readOnly: true);
+      final portable = await SqliteDatabase.open(file.path, readOnly: true);
       try {
         expect(await portable.getVersion(), AppDatabase.schemaVersion);
         expect(
@@ -329,10 +324,9 @@ void main() {
         await writerDone;
       }
 
-      final portable = await openDatabase(
+      final portable = await SqliteDatabase.open(
         snapshot.path,
-        readOnly: true,
-        singleInstance: false,
+        readOnly: true
       );
       try {
         expect(
@@ -653,6 +647,7 @@ void main() {
     }
     try {
       final service = DataBackupService(
+        database: AppDatabase.test(sourceDatabase),
         supportDirectoryProvider: () async => temporaryDirectory,
       );
       expect(await service.applyAtStartup(), isNull);
@@ -743,7 +738,7 @@ void main() {
       await File(
         snapshotPath,
       ).writeAsBytes(files['database.sqlite']!.content as List<int>);
-      final snapshot = await databaseFactoryFfi.openDatabase(snapshotPath);
+      final snapshot = await SqliteDatabase.open(snapshotPath);
       addTearDown(snapshot.close);
       expect(
         await snapshot.query(
@@ -853,7 +848,7 @@ void main() {
       final outcome = await service.applyAtStartup();
 
       expect(outcome?.succeeded, isTrue);
-      final restored = await databaseFactoryFfi.openDatabase(
+      final restored = await SqliteDatabase.open(
         '${databaseDirectory.path}/${AppDatabase.fileName}',
       );
       addTearDown(restored.close);
@@ -977,7 +972,7 @@ void main() {
 
         await databaseDirectory.create();
         final localPath = '${databaseDirectory.path}/${AppDatabase.fileName}';
-        final local = await databaseFactoryFfi.openDatabase(localPath);
+        final local = await SqliteDatabase.open(localPath);
         addTearDown(() async {
           if (local.isOpen) await local.close();
         });
@@ -1035,7 +1030,7 @@ void main() {
         }
         expect((await restorer.applyAtStartup())?.succeeded, isTrue);
 
-        final restored = await databaseFactoryFfi.openDatabase(localPath);
+        final restored = await SqliteDatabase.open(localPath);
         addTearDown(restored.close);
         final restoredAppDatabase = AppDatabase.test(restored);
         final expectedWork = keepLocalActivity ? 'local' : 'backup';
@@ -1124,7 +1119,7 @@ void main() {
           await legacyDatabaseFile.writeAsBytes(
             exported.find('database.sqlite')!.content as List<int>,
           );
-          final legacyDatabase = await databaseFactoryFfi.openDatabase(
+          final legacyDatabase = await SqliteDatabase.open(
             legacyDatabaseFile.path,
           );
           await legacyDatabase.execute('DROP INDEX idx_queue_work_path_match');
@@ -1280,7 +1275,7 @@ void main() {
           isFalse,
         );
 
-        final restoredDatabase = await databaseFactoryFfi.openDatabase(
+        final restoredDatabase = await SqliteDatabase.open(
           '${databaseDirectory.path}/${AppDatabase.fileName}',
         );
         addTearDown(restoredDatabase.close);
@@ -1349,7 +1344,7 @@ void main() {
       await damagedFile.writeAsBytes(
         archive.find('database.sqlite')!.content as List<int>,
       );
-      final damaged = await databaseFactoryFfi.openDatabase(damagedFile.path);
+      final damaged = await SqliteDatabase.open(damagedFile.path);
       switch (defect) {
         case 'table':
           await damaged.execute('DROP TABLE session_eq_bands');
@@ -1452,7 +1447,7 @@ void main() {
         await databaseDirectory.create(recursive: true);
         final localPath = '${databaseDirectory.path}/${AppDatabase.fileName}';
         if (missingTable) {
-          final local = await openDatabase(localPath, singleInstance: false);
+          final local = await SqliteDatabase.open(localPath);
           try {
             await AppDatabase.createSchemaForTest(local);
             await local.execute('DROP TABLE listening_history');
@@ -1465,7 +1460,7 @@ void main() {
         }
 
         final damagedAppDatabase = AppDatabase.forTest(
-          opener: () => databaseFactoryFfi.openDatabase(localPath),
+          opener: () => SqliteDatabase.open(localPath),
         );
         addTearDown(damagedAppDatabase.close);
         final restorer = DataBackupService(
@@ -1485,7 +1480,7 @@ void main() {
           isFalse,
         );
         expect(File('$localPath-wal').existsSync(), isFalse);
-        final restored = await databaseFactoryFfi.openDatabase(localPath);
+        final restored = await SqliteDatabase.open(localPath);
         addTearDown(restored.close);
         expect(
           await restored.query(

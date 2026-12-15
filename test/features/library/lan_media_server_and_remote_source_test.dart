@@ -40,7 +40,6 @@ import '../../support/test_collection_store.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
 class _CountingLibraryService extends LibraryService {
   int groupKeyReads = 0;
@@ -187,10 +186,6 @@ void main() {
   HttpOverrides.global = null;
   late Directory tempDir;
 
-  setUpAll(() {
-    sqfliteFfiInit();
-    databaseFactory = databaseFactoryFfi;
-  });
 
   setUp(() async {
     tempDir = await Directory.systemTemp.createTemp('doujin_lan_server_test_');
@@ -237,7 +232,7 @@ void main() {
       }
       await response.close();
     });
-    final raw = await databaseFactoryFfi.openDatabase(p.join(tempDir.path, 'local.db'));
+    final raw = await SqliteDatabase.open(p.join(tempDir.path, 'local.db'));
     addTearDown(raw.close);
     await AppDatabase.createSchemaForTest(raw);
     final sync = CrossPlatformSyncService(
@@ -985,7 +980,7 @@ void main() {
   );
 
   test('WebDAV restores non-RJ progress and markers across device-local source IDs', () async {
-    final raw = await databaseFactoryFfi.openDatabase(p.join(tempDir.path, 'identity.db'));
+    final raw = await SqliteDatabase.open(p.join(tempDir.path, 'identity.db'));
     addTearDown(raw.close);
     await AppDatabase.createSchemaForTest(raw);
     final db = AppDatabase.test(raw);
@@ -1094,7 +1089,7 @@ void main() {
       return {'ok': true, 'value': value};
     });
     addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
-    final db = await databaseFactoryFfi.openDatabase(p.join(tempDir.path, 'saf.db'));
+    final db = await SqliteDatabase.open(p.join(tempDir.path, 'saf.db'));
     addTearDown(db.close);
     await AppDatabase.createSchemaForTest(db);
     final database = AppDatabase.test(db);
@@ -1332,10 +1327,10 @@ void main() {
     final excludedFile = File(p.join(excludedSubDir.path, 'secret_bonus.mp3'));
     await excludedFile.writeAsBytes(<int>[1, 2, 3]);
 
-    final serverRawDb = await databaseFactoryFfi.openDatabase(
+    final serverRawDb = await SqliteDatabase.open(
       p.join(tempDir.path, 'server.db'),
     );
-    final clientRawDb = await databaseFactoryFfi.openDatabase(
+    final clientRawDb = await SqliteDatabase.open(
       p.join(tempDir.path, 'client.db'),
     );
     addTearDown(() async {

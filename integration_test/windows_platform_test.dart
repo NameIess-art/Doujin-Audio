@@ -10,7 +10,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:media_kit/media_kit.dart';
-import 'package:sqflite_common_ffi/sqflite_ffi.dart';
+import 'package:doujin_audio/core/persistence/sqlite_database.dart';
 import 'package:doujin_audio/core/platform/update_platform_service.dart';
 import 'package:doujin_audio/core/platform/app_lifecycle_platform_service.dart';
 import 'package:doujin_audio/core/platform/file_cache_platform_gateway.dart';
@@ -404,10 +404,7 @@ void main() {
           expect(proxy?['ok'], isTrue);
           expect(proxy?['value'], isA<String>());
         }
-        sqfliteFfiInit();
-        final database = await databaseFactoryFfi.openDatabase(
-          inMemoryDatabasePath,
-        );
+        final database = SqliteDatabase.inMemory();
         try {
           await database.execute('CREATE TABLE smoke (name TEXT NOT NULL)');
           await database.insert('smoke', {'name': '音声 Windows'});

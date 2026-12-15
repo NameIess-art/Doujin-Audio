@@ -10,6 +10,7 @@ import 'package:path/path.dart' as path;
 import '../../../core/media/cover_image_format.dart';
 import '../../../core/media/music_track.dart';
 import '../../../core/cache/app_cache_service.dart';
+import '../../../core/ui/cover_image_retention.dart';
 import '../../../core/state/audio_state_slice.dart';
 import '../../../core/media/audio_detail.dart';
 import '../../../core/logging/app_log_service.dart';
@@ -798,6 +799,7 @@ class CoverArtworkCacheService {
                   coverPath,
                   keys: keys,
                 );
+                releaseRetainedCoverImagesForPath(coverPath);
                 if (_disposed ||
                     epoch != _cacheEpoch ||
                     _isClearingPersistentCache) {

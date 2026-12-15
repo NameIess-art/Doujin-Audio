@@ -216,18 +216,16 @@ class AudioLibraryCategorySnapshot {
   }
 
   static List<String> sortTermsByFrequency(Map<String, int> frequencies) {
-    final terms = frequencies.keys.toList(growable: false)
-      ..sort((a, b) {
-        final frequencyResult = (frequencies[b] ?? 0).compareTo(
-          frequencies[a] ?? 0,
-        );
+    final entries = [
+      for (final entry in frequencies.entries)
+        (term: entry.key, lower: entry.key.toLowerCase(), count: entry.value),
+    ]..sort((a, b) {
+        final frequencyResult = b.count.compareTo(a.count);
         if (frequencyResult != 0) return frequencyResult;
-        final caseInsensitiveResult = a.toLowerCase().compareTo(
-          b.toLowerCase(),
-        );
+        final caseInsensitiveResult = a.lower.compareTo(b.lower);
         if (caseInsensitiveResult != 0) return caseInsensitiveResult;
-        return a.compareTo(b);
+        return a.term.compareTo(b.term);
       });
-    return List<String>.unmodifiable(terms);
+    return List<String>.unmodifiable([for (final entry in entries) entry.term]);
   }
 }

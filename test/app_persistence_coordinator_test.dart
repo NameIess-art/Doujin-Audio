@@ -31,15 +31,12 @@ import 'package:doujin_audio/features/player/domain/playback_persistence_reposit
 import 'package:doujin_audio/features/player/domain/playback_queue.dart';
 import 'package:doujin_audio/features/settings/application/settings_repository.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
 import 'support/app_runtime_test_fixture.dart'
     show createTestRuntimeGraph, nativePlaybackChannel;
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
-  sqfliteFfiInit();
-  databaseFactory = databaseFactoryFfi;
 
   for (final (name, playing, processingState) in [
     ('playing', true, 'ready'),
@@ -51,7 +48,7 @@ void main() {
       'startup preserves $name playback without transport commands',
       () async {
         SharedPreferences.setMockInitialValues(const <String, Object>{});
-        final database = await databaseFactoryFfi.openDatabase(
+        final database = await SqliteDatabase.open(
           inMemoryDatabasePath,
         );
         await AppDatabase.createSchemaForTest(database);
@@ -141,7 +138,7 @@ void main() {
 
   test('loads owners and resets them before a runtime reload', () async {
     SharedPreferences.setMockInitialValues(const <String, Object>{});
-    final database = await databaseFactoryFfi.openDatabase(
+    final database = await SqliteDatabase.open(
       inMemoryDatabasePath,
     );
     await AppDatabase.createSchemaForTest(database);
@@ -282,7 +279,7 @@ void main() {
     'dispose invalidates a load blocked on the final card snapshot',
     () async {
       SharedPreferences.setMockInitialValues(const <String, Object>{});
-      final database = await databaseFactoryFfi.openDatabase(
+      final database = await SqliteDatabase.open(
         inMemoryDatabasePath,
       );
       await AppDatabase.createSchemaForTest(database);
@@ -838,7 +835,7 @@ void main() {
     'concurrent reloads are serialized and awaited by dispose',
     () async {
       SharedPreferences.setMockInitialValues(const <String, Object>{});
-      final database = await databaseFactoryFfi.openDatabase(
+      final database = await SqliteDatabase.open(
         inMemoryDatabasePath,
       );
       await AppDatabase.createSchemaForTest(database);

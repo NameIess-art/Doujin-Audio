@@ -172,9 +172,24 @@ final class LibraryWorkPreparationService {
         ? await _covers.futureForFolder(work.path)
         : await _covers.futureForTrack(tracks.firstOrNull);
     check();
+    LibraryWorkEntry? coverEntry;
+    if (cover != null && !PathMatcher.isRemoteUri(cover)) {
+      for (final entry in entries) {
+        if (entry.kind == LibraryWorkEntryKind.image &&
+            PathMatcher.equalsNormalized(entry.sourcePath, cover)) {
+          coverEntry = entry;
+          break;
+        }
+      }
+    }
     final thumbnail = cover == null || PathMatcher.isRemoteUri(cover)
         ? null
-        : await _covers.prepareLibraryThumbnail(cover, maxEdge: 640);
+        : await _covers.prepareLibraryThumbnail(
+            cover,
+            maxEdge: 640,
+            sizeBytes: coverEntry?.sizeBytes,
+            modifiedAtMs: coverEntry?.modifiedAtMs,
+          );
     check();
     return _record(
       work,

@@ -7,8 +7,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:sqflite/sqflite.dart' as mobile_sqlite;
-import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
 import 'package:doujin_audio/app/presentation/app_presentation_providers.dart';
 import 'package:doujin_audio/app/presentation/main_screen.dart';
@@ -53,12 +51,7 @@ void main() {
     tester,
   ) async {
     SharedPreferences.setMockInitialValues({});
-    final database = Platform.isAndroid
-        ? await mobile_sqlite.openDatabase(mobile_sqlite.inMemoryDatabasePath)
-        : await (() async {
-            sqfliteFfiInit();
-            return databaseFactoryFfi.openDatabase(inMemoryDatabasePath);
-          })();
+    final database = SqliteDatabase.inMemory();
     await AppDatabase.createSchemaForTest(database);
     AppDatabase.setInstanceForTest(AppDatabase.test(database));
 

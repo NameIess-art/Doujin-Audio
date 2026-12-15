@@ -74,7 +74,7 @@ import 'package:doujin_audio/core/widgets/top_page_header.dart';
 import 'package:doujin_audio/app/theme/app_styles.dart';
 import 'package:doujin_audio/app/theme/theme_provider.dart';
 import 'package:doujin_audio/app/presentation/windows_window_title_bar.dart';
-import 'package:sqflite_common_ffi/sqflite_ffi.dart';
+import 'package:doujin_audio/core/persistence/sqlite_database.dart';
 
 import 'support/app_runtime_test_fixture.dart';
 import 'support/asmr_controller_test_fixture.dart';
@@ -498,9 +498,7 @@ void main() {
   });
 
   setUpAll(() async {
-    testDatabase = await AppRuntimeTestFixture.installSharedDatabase(
-      factory: databaseFactoryFfiNoIsolate,
-    );
+    testDatabase = await AppRuntimeTestFixture.installSharedDatabase();
   });
 
   tearDownAll(() async {

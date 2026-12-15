@@ -63,7 +63,6 @@ export 'package:doujin_audio/features/player/application/timer_facade.dart'
     show TimerPersistenceExtension;
 import 'package:doujin_audio/features/settings/application/settings_repository.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
 import 'runtime_test_models.dart';
 
@@ -618,14 +617,10 @@ final class AppRuntimeTestFixture {
     });
     binding.platformDispatcher.localesTestValue = const <Locale>[Locale('zh')];
     SharedPreferences.setMockInitialValues(const <String, Object>{});
-    sqfliteFfiInit();
-    databaseFactory = databaseFactoryFfi;
   }
 
   static Future<AppRuntimeTestFixture> create() async {
-    final database = await databaseFactoryFfi.openDatabase(
-      inMemoryDatabasePath,
-    );
+    final database = SqliteDatabase.inMemory();
     await AppDatabase.createSchemaForTest(database);
     final notificationService = PlaybackNotificationService();
     final repository = TestPersistenceRepository(
@@ -675,12 +670,8 @@ final class AppRuntimeTestFixture {
     );
   }
 
-  static Future<Database> installSharedDatabase({
-    DatabaseFactory? factory,
-  }) async {
-    final database = await (factory ?? databaseFactoryFfi).openDatabase(
-      inMemoryDatabasePath,
-    );
+  static Future<Database> installSharedDatabase() async {
+    final database = SqliteDatabase.inMemory();
     await AppDatabase.createSchemaForTest(database);
     AppDatabase.setInstanceForTest(AppDatabase.test(database));
     return database;

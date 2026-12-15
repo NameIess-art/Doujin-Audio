@@ -49,6 +49,7 @@ final class AppPersistenceCoordinator implements PersistedStateReloader {
   bool _presentationInitialized = false;
   Future<void>? _presentationInitialization;
   Future<void>? _reloadFuture;
+  bool _presentationLoadedSync = false;
 
   bool get hasLoadedState => _hasLoadedState;
 
@@ -58,11 +59,12 @@ final class AppPersistenceCoordinator implements PersistedStateReloader {
 
   bool initializePresentationSync() {
     if (_disposed) return false;
-    if (_presentationInitialized) return true;
+    if (_presentationInitialized || _presentationLoadedSync) return true;
     if (!_settings.loadPersistedPresentationStateSync()) return false;
     AppInteractionFeedbackSettings.hapticFeedbackEnabled =
         _settings.hapticFeedbackEnabled;
     applyCoverImageCachePolicy(_settings.coverImageResolution);
+    _presentationLoadedSync = true;
     return true;
   }
 
@@ -80,6 +82,12 @@ final class AppPersistenceCoordinator implements PersistedStateReloader {
   }
 
   Future<void> _initializePresentation() async {
+    if (_presentationLoadedSync) {
+      await _settings.applyLoadedRuntimeSettings(enforceCacheLimit: false);
+      if (_disposed) return;
+      _presentationInitialized = true;
+      return;
+    }
     await _settings.loadPersistedState(enforceCacheLimit: false);
     if (_disposed) return;
     AppInteractionFeedbackSettings.hapticFeedbackEnabled =
@@ -99,8 +107,17 @@ final class AppPersistenceCoordinator implements PersistedStateReloader {
         await _resetRuntimeState(resetSettings: false);
         if (!isCurrent()) return;
       }
-      await initializePresentation();
-      if (!isCurrent()) return;
+      // When presentation settings were already decoded synchronously before
+      // first frame, run async network/translation secret sync in parallel with
+      // database, library, and playback loading instead of blocking them.
+      final Future<void> presentationReady;
+      if (_presentationLoadedSync) {
+        presentationReady = initializePresentation();
+      } else {
+        await initializePresentation();
+        if (!isCurrent()) return;
+        presentationReady = Future<void>.value();
+      }
       // A rebuilt Flutter engine reconnects to playback that may still be live.
       // Session restore below reconciles its native snapshot without pausing it.
       final behaviorReady = SettingsCommandController(
@@ -117,6 +134,7 @@ final class AppPersistenceCoordinator implements PersistedStateReloader {
       });
       final catalogReady = _library.loadPersistedState();
       await Future.wait<void>([
+        presentationReady,
         _library.coverArtworkCacheService.initialize(),
         _timer.loadPersistedState(),
         behaviorReady.then<void>((_) async {
@@ -235,6 +253,7 @@ final class AppPersistenceCoordinator implements PersistedStateReloader {
     await _timer.resetPersistedState();
     if (resetSettings) {
       _presentationInitialized = false;
+      _presentationLoadedSync = false;
       await _settings.resetPersistedState();
     }
     _subtitles.clear();

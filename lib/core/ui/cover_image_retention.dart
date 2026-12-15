@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:collection';
+import 'dart:io';
 
 import 'package:flutter/painting.dart';
 
@@ -12,7 +13,11 @@ int _maximumRetainedCovers = 200;
 final LinkedHashMap<ImageProvider<Object>, _RetainedCover> _retainedCovers =
     LinkedHashMap<ImageProvider<Object>, _RetainedCover>();
 final _providersBySource = <(String, double), Set<ImageProvider<Object>>>{};
+final Map<String, int> _coverPathRevisions = <String, int>{};
 int _retainedCoverBytes = 0;
+
+int coverPathRevision(String path) =>
+    path.isEmpty ? 0 : (_coverPathRevisions[PathMatcher.equivalenceKey(path)] ?? 0);
 
 void configureRetainedCoverBudget({
   required int maximumSize,
@@ -40,7 +45,12 @@ void retainCoverImage(
     return;
   }
 
-  final cover = _RetainedCover(sourceKey: _fileSourceKey(provider));
+  final cover = _RetainedCover(
+    sourceKey: _fileSourceKey(provider),
+    requestedWidth: provider is ResizeImage ? provider.width : null,
+    requestedHeight: provider is ResizeImage ? provider.height : null,
+    requestedPolicy: provider is ResizeImage ? provider.policy : null,
+  );
   _retainedCovers[provider] = cover;
   if (cover.sourceKey case final source?) {
     _providersBySource.putIfAbsent(source, () => {}).add(provider);
@@ -140,11 +150,11 @@ void restoreRetainedCoverImage(ImageProvider<Object> provider) {
   for (final provider in candidates) {
     final cover = _retainedCovers[provider]!;
     if (cover.handle == null) continue;
-    final adequate =
-        provider is FileImage ||
-        (requested is ResizeImage &&
-            (requested.width == null || cover.width >= requested.width!) &&
-            (requested.height == null || cover.height >= requested.height!));
+    final adequate = _isRetainedCoverAdequate(
+      provider: provider,
+      cover: cover,
+      requested: requested,
+    );
     // Prefer the smallest adequate decode; otherwise show the best preview.
     if (selectedCover == null ||
         (adequate && !selectedIsAdequate) ||
@@ -187,6 +197,85 @@ void releaseRetainedCoverImage(ImageProvider<Object> provider) {
   _removeRetainedCover(provider);
 }
 
+/// Evicts every retained and ImageCache entry referencing [path] across all
+/// decode sizes and bumps its revision token so mounted widgets reload in-place
+/// repairs.
+void releaseRetainedCoverImagesForPath(String path) {
+  if (path.isEmpty) return;
+  final normalizedKey = PathMatcher.equivalenceKey(path);
+  _coverPathRevisions[normalizedKey] =
+      (_coverPathRevisions[normalizedKey] ?? 0) + 1;
+  final matchingSources = _providersBySource.keys
+      .where((key) => key.$1 == normalizedKey)
+      .toList(growable: false);
+  ImageCache? imageCache;
+  try {
+    imageCache = PaintingBinding.instance.imageCache;
+  } catch (_) {
+    // Pure Dart unit tests without an initialized Flutter binding have no ImageCache.
+  }
+  for (final source in matchingSources) {
+    final providers = _providersBySource[source]?.toList(growable: false);
+    if (providers == null) continue;
+    for (final provider in providers) {
+      final key = _retainedCovers[provider]?.key;
+      _removeRetainedCover(provider);
+      if (imageCache != null) {
+        if (key != null) {
+          imageCache.evict(key);
+        } else {
+          unawaited(provider.evict(cache: imageCache));
+        }
+      }
+    }
+  }
+  // Evict a bare FileImage entry if it was cached without retention metadata.
+  if (imageCache != null) {
+    unawaited(
+      FileImage(File(PathMatcher.normalize(path))).evict(cache: imageCache),
+    );
+  }
+}
+
+bool _isRetainedCoverAdequate({
+  required ImageProvider<Object> provider,
+  required _RetainedCover cover,
+  required ImageProvider<Object> requested,
+}) {
+  if (provider is FileImage) return true;
+  if (requested is! ResizeImage) return false;
+  final reqWidth = requested.width;
+  final reqHeight = requested.height;
+  // If the retained ResizeImage was decoded with bounds >= requested bounds
+  // under a compatible policy, it is already at native max even when the
+  // source image's natural pixels are smaller than requested.width/height.
+  if (provider is ResizeImage) {
+    final widthOk =
+        reqWidth == null ||
+        cover.requestedWidth == null ||
+        cover.requestedWidth! >= reqWidth;
+    final heightOk =
+        reqHeight == null ||
+        cover.requestedHeight == null ||
+        cover.requestedHeight! >= reqHeight;
+    final policyCompatible =
+        requested.policy == ResizeImagePolicy.fit ||
+        cover.requestedPolicy == requested.policy;
+    if (widthOk && heightOk && policyCompatible) return true;
+  }
+  if (requested.policy == ResizeImagePolicy.fit &&
+      reqWidth != null &&
+      reqHeight != null) {
+    // Under ResizeImagePolicy.fit, the image fills at least one bounding edge
+    // (or is already at full native resolution when smaller than both).
+    return (cover.width >= reqWidth && cover.height <= reqHeight) ||
+        (cover.height >= reqHeight && cover.width <= reqWidth) ||
+        (cover.width >= reqWidth && cover.height >= reqHeight);
+  }
+  return (reqWidth == null || cover.width >= reqWidth) &&
+      (reqHeight == null || cover.height >= reqHeight);
+}
+
 void _trimRetainedCovers() {
   while (_retainedCovers.length > _maximumRetainedCovers ||
       _retainedCoverBytes > _maximumRetainedCoverBytes) {
@@ -208,10 +297,18 @@ void _removeRetainedCover(ImageProvider<Object> provider) {
 }
 
 final class _RetainedCover {
-  _RetainedCover({required this.sourceKey});
+  _RetainedCover({
+    required this.sourceKey,
+    this.requestedWidth,
+    this.requestedHeight,
+    this.requestedPolicy,
+  });
 
   // Normalize once on retention, rather than for every candidate during scroll.
   final (String, double)? sourceKey;
+  final int? requestedWidth;
+  final int? requestedHeight;
+  final ResizeImagePolicy? requestedPolicy;
   Object? key;
   ImageStream? stream;
   ImageStreamListener? listener;

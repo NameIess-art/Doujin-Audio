@@ -43,29 +43,30 @@ extension AppDatabaseLibraryEntries on AppDatabase {
     Map<String, List<String>> removedEntryPaths =
         const <String, List<String>>{},
   }) async {
-    final db = await _database;
-    final restored = await db.transaction((txn) async {
-      await AppDatabaseTracks._deleteTrackPaths(txn, removedTrackPaths);
-      if (removedEntryPaths.isNotEmpty) {
+    final restored = await _runDatabaseWrite<Set<String>>(
+      (db) => db.transaction((txn) async {
+        await AppDatabaseTracks._deleteTrackPaths(txn, removedTrackPaths);
+        if (removedEntryPaths.isNotEmpty) {
+          final batch = txn.batch();
+          for (final entry in removedEntryPaths.entries) {
+            _changeLibraryEntryPaths(batch, entry.key, entry.value);
+          }
+          await batch.commit(noResult: true);
+        }
+        final restored = await _upsertCatalogTrackChunks(txn, tracks);
+        await _upsertEntryChunks(txn, entries);
+        if (catalogSettings.isEmpty) return restored;
         final batch = txn.batch();
-        for (final entry in removedEntryPaths.entries) {
-          _changeLibraryEntryPaths(batch, entry.key, entry.value);
+        for (final setting in catalogSettings.entries) {
+          batch.insert('app_kv_settings', {
+            'key': setting.key,
+            'value': setting.value,
+          }, conflictAlgorithm: ConflictAlgorithm.replace);
         }
         await batch.commit(noResult: true);
-      }
-      final restored = await _upsertCatalogTrackChunks(txn, tracks);
-      await _upsertEntryChunks(txn, entries);
-      if (catalogSettings.isEmpty) return restored;
-      final batch = txn.batch();
-      for (final setting in catalogSettings.entries) {
-        batch.insert('app_kv_settings', {
-          'key': setting.key,
-          'value': setting.value,
-        }, conflictAlgorithm: ConflictAlgorithm.replace);
-      }
-      await batch.commit(noResult: true);
-      return restored;
-    });
+        return restored;
+      }),
+    );
     if (restored.isNotEmpty) _restoredPlayback.add(restored);
   }
 
@@ -149,7 +150,6 @@ Future<void> _upsertEntryChunks(
 }) async {
   final iterator = entries.iterator;
   while (iterator.moveNext()) {
-    await Future<void>.delayed(Duration.zero);
     final batch = database.batch();
     var count = 0;
     do {

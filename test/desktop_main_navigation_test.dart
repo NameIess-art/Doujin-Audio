@@ -303,7 +303,19 @@ void main() {
 
         final target = find.byKey(iconKeys[MainDestinationType.library.index]);
         final toggle = find.widgetWithIcon(IconButton, Icons.menu_open_rounded);
-        expect(tester.getSize(target), tester.getSize(toggle));
+        if (platform == TargetPlatform.windows) {
+          expect(tester.getSize(target), const Size(48, 40));
+          expect(
+            tester.getSize(find.byType(DesktopMainNavigation)).width,
+            DesktopMainNavigation.windowsExpandedWidth,
+          );
+        } else {
+          expect(tester.getSize(target), tester.getSize(toggle));
+          expect(
+            tester.getSize(find.byType(DesktopMainNavigation)).width,
+            DesktopMainNavigation.landscapeExpandedWidth,
+          );
+        }
         Future<void> expectSidebarBackgroundAtEdges() async {
           final colors = (await tester.runAsync(() async {
             final boundary = tester.renderObject<RenderRepaintBoundary>(
@@ -536,27 +548,38 @@ void main() {
           return shape.outerRect.shift(tester.getTopLeft(selectedIndicator));
         }
 
+        final isWindows = platform == TargetPlatform.windows;
+        final expandedWidth = isWindows ? 224.0 : 260.0;
+        final expandedIndicatorWidth = expandedWidth - 32;
+        final indicatorHeight = isWindows ? 40.0 : 48.0;
+        final expandedContentWidth = 1280.0 - expandedWidth;
         for (final icon in [Icons.menu_open_rounded, Icons.menu_rounded]) {
           await tester.tap(find.byIcon(icon));
           await tester.pump();
           expect(destinationIcons.map(tester.getCenter), iconCenters);
-          expect(selectedShape().width, collapsed ? 228 : 48);
+          expect(
+            selectedShape().width,
+            collapsed ? expandedIndicatorWidth : 48,
+          );
           final initialSidebarRect = tester.getRect(
             find.byType(DesktopMainNavigation),
           );
           final initialContentRect = tester.getRect(
             find.byKey(const ValueKey('content')),
           );
-          expect(initialSidebarRect.width, closeTo(collapsed ? 260 : 80, 0.01));
+          expect(
+            initialSidebarRect.width,
+            closeTo(collapsed ? expandedWidth : 80, 0.01),
+          );
           expect(initialContentRect.left, closeTo(initialSidebarRect.right, 0.01));
           expect(
             initialContentRect.width,
-            closeTo(collapsed ? 1020 : 1200, 0.01),
+            closeTo(collapsed ? expandedContentWidth : 1200, 0.01),
           );
           expect(UiInteractionCoordinator.instance.isInteracting, isTrue);
           var previousWidth = selectedShape().width;
           var previousContentWidth = initialContentRect.width;
-          for (final step in [1, 15, 30, 30, 30, 30, 30]) {
+          for (final step in [1, 15, 25, 25, 25, 25, 25]) {
             await tester.pump(Duration(milliseconds: step));
             expect(destinationIcons.map(tester.getCenter), iconCenters);
             final indicator = selectedShape();
@@ -567,7 +590,7 @@ void main() {
               find.byKey(const ValueKey('content')),
             );
             expect(indicator.left, center.dx - 24);
-            expect(indicator.height, 48);
+            expect(indicator.height, indicatorHeight);
             expect(
               indicator.width,
               collapsed ? lessThan(previousWidth) : greaterThan(previousWidth),
@@ -597,14 +620,17 @@ void main() {
             );
           }
           await tester.pumpAndSettle();
-          expect(selectedShape().size, Size(collapsed ? 48 : 228, 48));
+          expect(
+            selectedShape().size,
+            Size(collapsed ? 48 : expandedIndicatorWidth, indicatorHeight),
+          );
           expect(
             tester.getSize(find.byType(DesktopMainNavigation)).width,
-            closeTo(collapsed ? 80 : 260, 0.01),
+            closeTo(collapsed ? 80 : expandedWidth, 0.01),
           );
           expect(
             tester.getSize(find.byKey(const ValueKey('content'))).width,
-            closeTo(collapsed ? 1200 : 1020, 0.01),
+            closeTo(collapsed ? 1200 : expandedContentWidth, 0.01),
           );
           await expectSidebarBackgroundAtEdges();
           final otherTarget = find.byKey(
@@ -637,7 +663,10 @@ void main() {
           );
           expect(destinationIcons.map(tester.getCenter), iconCenters);
           expect(tester.getCenter(nextToggle), toggleCenter);
-          expect(tester.getSize(target), tester.getSize(nextToggle));
+          expect(
+            tester.getSize(target),
+            Size(tester.getSize(nextToggle).width, indicatorHeight),
+          );
           expect(tester.takeException(), isNull);
         }
         tester.view.physicalSize = const Size(1280, 320);

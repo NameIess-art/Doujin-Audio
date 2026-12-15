@@ -77,7 +77,7 @@ class SettingsState {
     this.startupPage = StartupPage.library,
     this.coverImageResolution = CoverImageResolution.balanced,
     this.preferEmbeddedCover = false,
-    this.audioWaveformEnabled = true,
+    this.audioWaveformEnabled = false,
     this.asmrDownloadDestinationRoot,
     this.asmrDownloadConflictPolicy = AsmrDownloadConflictPolicy.overwrite,
     this.asmrDownloadRetryCount = kDefaultAsmrDownloadRetryCount,

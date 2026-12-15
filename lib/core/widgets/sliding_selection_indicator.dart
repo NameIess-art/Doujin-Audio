@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 import 'app_transitions.dart';
+import 'interaction_effects.dart';
 
 class SlidingSelectionIndicator extends StatelessWidget {
   const SlidingSelectionIndicator({
@@ -43,13 +44,17 @@ class SlidingSelectionIndicator extends StatelessWidget {
     final reduceMotion =
         MediaQuery.disableAnimationsOf(context) ||
         !TickerMode.valuesOf(context).enabled;
+    final isWindows = Theme.of(context).platform == TargetPlatform.windows;
+    final effects = AppInteractionEffects.of(context);
     final dragging = overridePosition != null;
     final target = overridePosition ?? (index < 0 ? 0.0 : index.toDouble());
     return TweenAnimationBuilder<double>(
       key: ValueKey((layoutKey, reduceMotion)),
       tween: Tween(end: target),
-      duration: dragging || reduceMotion ? Duration.zero : kAppMotionFast,
-      curve: kAppSpringCurve,
+      duration: dragging || reduceMotion
+          ? Duration.zero
+          : (isWindows ? effects.tabSwitchDuration : kAppMotionFast),
+      curve: isWindows ? effects.overlayCurve : kAppSpringCurve,
       builder: builder,
       child: child,
     );

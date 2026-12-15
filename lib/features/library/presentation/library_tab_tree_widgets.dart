@@ -724,6 +724,7 @@ class _FolderNodeWidgetState extends ConsumerState<LibraryFolderNodeWidget> {
       );
     }
 
+    final isWindows = Theme.of(context).platform == TargetPlatform.windows;
     final folderShape = isRootFolder
         ? cardShape
         : RoundedRectangleBorder(borderRadius: folderRadius);
@@ -734,7 +735,7 @@ class _FolderNodeWidgetState extends ConsumerState<LibraryFolderNodeWidget> {
         excludeMarkedRegions: isRootFolder,
         lightweight: true,
         hoverWhileScrolling: true,
-        canRequestFocus: widget.isSelectionMode,
+        canRequestFocus: widget.isSelectionMode || (isWindows && isRootFolder),
         onLongPress: widget.onLongPress,
         onTap: widget.isSelectionMode
             ? widget.onToggleSelect
@@ -968,7 +969,9 @@ class _TrackNodeWidget extends ConsumerWidget {
           surfaceTintColor: Colors.transparent,
           child: AppEntryInkWell(
             customBorder: cardShape,
-            canRequestFocus: isSelectionMode,
+            canRequestFocus:
+                isSelectionMode ||
+                Theme.of(context).platform == TargetPlatform.windows,
             onLongPress: onLongPress,
             onTap: isSelectionMode
                 ? onToggleSelect
@@ -1049,7 +1052,9 @@ class _TrackNodeWidget extends ConsumerWidget {
           surfaceTintColor: Colors.transparent,
           child: AppEntryInkWell(
             customBorder: cardShape,
-            canRequestFocus: isSelectionMode,
+            canRequestFocus:
+                isSelectionMode ||
+                Theme.of(context).platform == TargetPlatform.windows,
             lightweight: true,
             hoverWhileScrolling: true,
             onLongPress: onLongPress,

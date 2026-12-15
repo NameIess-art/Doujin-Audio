@@ -280,7 +280,7 @@ List<Widget> _buildSettingsAppearanceSection({
           title: i18n.tr('audio_waveform_progress'),
           icon: Icons.graphic_eq_rounded,
           iconColor: cs.primary,
-          select: (s) => s?.audioWaveformEnabled ?? true,
+          select: (s) => s?.audioWaveformEnabled ?? false,
           onSave: settingsController.setAudioWaveformEnabled,
         ),
         AppSettingsActionTile(

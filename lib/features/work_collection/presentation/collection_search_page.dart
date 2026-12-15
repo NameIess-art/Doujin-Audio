@@ -156,9 +156,9 @@ class _CollectionSearchPageState extends ConsumerState<CollectionSearchPage> {
   bool _handleHardwareKey(KeyEvent event) {
     if (!mounted ||
         !_isSelectionMode ||
-        ModalRoute.of(context)?.isCurrent == false ||
         event is! KeyDownEvent ||
-        event.logicalKey != LogicalKeyboardKey.escape) {
+        event.logicalKey != LogicalKeyboardKey.escape ||
+        !shouldHandleSelectionEscape(context)) {
       return false;
     }
     _exitSelectionMode();
@@ -529,6 +529,7 @@ class _CollectionSearchPageState extends ConsumerState<CollectionSearchPage> {
           : library.trackByPath(target.targetPath);
       texts = [
         work.title,
+        work.folderName,
         work.code,
         if (detail != null) ...[
           detail.workTitle,
@@ -587,7 +588,12 @@ class _CollectionSearchPageState extends ConsumerState<CollectionSearchPage> {
                 : null,
             onPlay: canPlay
                 ? () => unawaited(
-                    playCollection(context, ref, [work], name: work.title),
+                    playCollection(
+                      context,
+                      ref,
+                      [work],
+                      name: work.displayTitle(ref.read(workNameDisplayProvider)),
+                    ),
                   )
                 : null,
           )

@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:math';
 
+import '../../../core/logging/app_log_service.dart';
 import '../../../core/media/music_track.dart';
 import '../../../core/media/path_matcher.dart';
 import '../../../core/media/time_segment_label.dart';
@@ -14,6 +15,7 @@ final class PlaybackTimeSegmentService {
     required PlaybackFacade playback,
     required PlaybackTrackResolver paths,
     Future<bool> Function(String trackKey)? exportLabels,
+    Stream<void>? syncedLabels,
     DateTime Function()? now,
     Random? random,
   }) : _database = database,
@@ -25,6 +27,9 @@ final class PlaybackTimeSegmentService {
     _playbackSubscription = _playback.catalogStates.listen(
       (_) => _pruneSessions(),
     );
+    _syncSubscription = syncedLabels
+        ?.asyncMap((_) => _refreshSyncedLabels())
+        .listen(null);
   }
 
   final PlaybackPersistenceRepository _database;
@@ -39,7 +44,45 @@ final class PlaybackTimeSegmentService {
       <String, StreamSubscription<Duration>>{};
   final Set<String> _pendingSeeks = <String>{};
   late final StreamSubscription<Object?> _playbackSubscription;
+  final _labelsChanged = StreamController<void>.broadcast();
+  late final StreamSubscription<void>? _syncSubscription;
   bool _disposed = false;
+
+  Stream<void> get labelsChanged => _labelsChanged.stream;
+
+  Future<void> _refreshSyncedLabels() async {
+    final active = Map.of(_loops);
+    for (final key in active.values.map((loop) => loop.trackKey).toSet()) {
+      if (_disposed) return;
+      final List<TimeSegmentLabel> labels;
+      try {
+        labels = await loadLabels(key);
+      } catch (error, stack) {
+        AppLogService.warning(
+          'Time segment loops failed to refresh',
+          error: error,
+          stackTrace: stack,
+        );
+        continue;
+      }
+      if (_disposed) return;
+      for (final MapEntry(key: sessionId, value: loop) in active.entries) {
+        // A manual seek or a new loop may have replaced this one during I/O.
+        if (loop.trackKey != key || !identical(_loops[sessionId], loop)) {
+          continue;
+        }
+        final label = labels
+            .where((label) => label.id == loop.labelId)
+            .firstOrNull;
+        if (label == null) {
+          _clearLoop(sessionId);
+        } else {
+          _loops[sessionId] = _TimeSegmentLoopRuntime.fromLabel(label);
+        }
+      }
+    }
+    if (!_disposed) _labelsChanged.add(null);
+  }
 
   ({String trackKey, bool cacheable}) _resolveSessionTrackKey(
     String sessionId,
@@ -170,6 +213,8 @@ final class PlaybackTimeSegmentService {
   Future<void> dispose() async {
     if (_disposed) return;
     _disposed = true;
+    await _syncSubscription?.cancel();
+    await _labelsChanged.close();
     await _playbackSubscription.cancel();
     await _clearAll();
   }
@@ -183,10 +228,7 @@ final class PlaybackTimeSegmentService {
     );
   }
 
-  bool _matchesLoopTrackKey(
-    String sessionId,
-    _TimeSegmentLoopRuntime loop,
-  ) {
+  bool _matchesLoopTrackKey(String sessionId, _TimeSegmentLoopRuntime loop) {
     final session = _playback.sessionById(sessionId);
     final trackPath = session?.currentTrackPath;
     if (session == null || trackPath == null || trackPath.isEmpty) return false;

@@ -95,7 +95,7 @@ class SettingsRepository {
   StartupPage startupPage = StartupPage.library;
   CoverImageResolution coverImageResolution = CoverImageResolution.balanced;
   bool preferEmbeddedCover = false;
-  bool audioWaveformEnabled = true;
+  bool audioWaveformEnabled = false;
   String? asmrDownloadDestinationRoot;
   AsmrDownloadConflictPolicy asmrDownloadConflictPolicy =
       AsmrDownloadConflictPolicy.overwrite;
@@ -216,7 +216,8 @@ class SettingsRepository {
         (value) => value.name == playback['coverImageResolution'],
         orElse: () => CoverImageResolution.balanced,
       );
-      audioWaveformEnabled = playback['audioWaveformEnabled'] as bool? ?? true;
+      audioWaveformEnabled =
+          playback['audioWaveformEnabled'] as bool? ?? false;
       // Older builds stored this preference under the audio-only key.
       preferEmbeddedCover =
           playback['preferEmbeddedCover'] as bool? ??

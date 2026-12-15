@@ -18,6 +18,9 @@ class MediaControls {
   static std::string DefaultHeadphoneId();
   void Update(const flutter::EncodableMap& payload);
   void Clear();
+  bool CanToggle() const { return active_; }
+  bool CanSkipPrevious() const { return active_ && has_previous_; }
+  bool CanSkipNext() const { return active_ && has_next_; }
   std::optional<std::string> HandleMessage(UINT message, WPARAM wparam,
                                            LPARAM lparam);
   flutter::EncodableMap HotkeyStatus();

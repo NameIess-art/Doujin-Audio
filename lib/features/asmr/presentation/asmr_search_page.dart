@@ -76,6 +76,7 @@ class _AsmrSearchPageState extends ConsumerState<AsmrSearchPage>
     _languageProvider = ref.read(appLanguageProviderInstanceProvider);
     _languageProvider.addListener(_handleLanguageChanged);
     _controller.addListener(_handleControllerChanged);
+    HardwareKeyboard.instance.addHandler(_handleHardwareKey);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       UiInteractionCoordinator.instance.scheduleCommit(
@@ -527,8 +528,12 @@ class _AsmrSearchPageState extends ConsumerState<AsmrSearchPage>
     );
   }
 
+  bool _handleHardwareKey(KeyEvent event) =>
+      _handleSelectionEscapeKey(event, active: true);
+
   @override
   void dispose() {
+    HardwareKeyboard.instance.removeHandler(_handleHardwareKey);
     UiInteractionCoordinator.instance.cancelCommit(_refreshCommitKey);
     UiInteractionCoordinator.instance.cancelCommit(_suggestionsLoadKey);
     UiInteractionCoordinator.instance.cancelCommit(_suggestionsCommitKey);
@@ -696,7 +701,15 @@ class _AsmrSearchPageState extends ConsumerState<AsmrSearchPage>
             }
           });
         }
-        return page;
+        return PopScope<void>(
+          canPop: !_isSelectionMode,
+          onPopInvokedWithResult: (didPop, _) {
+            if (!didPop && _isSelectionMode) {
+              _exitSelectionMode();
+            }
+          },
+          child: page,
+        );
       },
     );
   }

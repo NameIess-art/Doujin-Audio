@@ -134,11 +134,7 @@ class _CollectionPickerState extends ConsumerState<_CollectionPicker> {
     _visible = needle.isEmpty
         ? _allLocal
         : _allLocal
-              .where(
-                (work) =>
-                    work.title.toLowerCase().contains(needle) ||
-                    work.code.toLowerCase().contains(needle),
-              )
+              .where((work) => work.matchesNameOrCode(needle))
               .toList();
   }
 

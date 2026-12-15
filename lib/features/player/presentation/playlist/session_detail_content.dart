@@ -126,6 +126,7 @@ class SessionDetailContentState extends ConsumerState<SessionDetailContent> {
   PlaybackFacade get _playback => ref.read(playbackFacadeProvider);
   AudioPathCoordinator get _paths => ref.read(audioPathCoordinatorProvider);
   late final PlaybackTimeSegmentService _timeSegments;
+  late final StreamSubscription<void> _segmentSyncSubscription;
 
   void expandSegmentPanel() {
     if (_segmentPanelExpanded) return;
@@ -165,6 +166,14 @@ class SessionDetailContentState extends ConsumerState<SessionDetailContent> {
   void initState() {
     super.initState();
     _timeSegments = ref.read(playbackTimeSegmentServiceProvider);
+    _segmentSyncSubscription = _timeSegments.labelsChanged.listen((_) {
+      if (!mounted) return;
+      _segmentLoadGeneration++;
+      _pendingSegmentResult = null;
+      _segmentLabelsLoaded = false;
+      _segmentLoading = false;
+      _scheduleSegmentLoad();
+    });
     widget.transitionActive?.addListener(_scheduleSegmentResult);
     widget.transitionActive?.addListener(_scheduleSiblingQuery);
     widget.segmentPanelExpandedNotifier?.addListener(
@@ -214,6 +223,7 @@ class SessionDetailContentState extends ConsumerState<SessionDetailContent> {
 
   @override
   void dispose() {
+    unawaited(_segmentSyncSubscription.cancel());
     _flushSegmentNameDraft();
     _segmentLoadGeneration++;
     widget.transitionActive?.removeListener(_scheduleSegmentResult);
@@ -296,11 +306,20 @@ class SessionDetailContentState extends ConsumerState<SessionDetailContent> {
         final selected = labels
             .where((label) => label.id == _selectedSegmentId)
             .firstOrNull;
+        final previous = _selectedSegment;
         setState(() {
           _segmentLabels = labels;
           _segmentLabelsLoaded = true;
           _segmentLoading = false;
-          if (selected != null) _applySelectedSegment(selected);
+          if (_selectedSegmentId == null) return;
+          if (selected == null) {
+            _segmentNameDebounce?.cancel();
+            _clearSegmentDraft();
+          } else if (selected.updatedAt != previous?.updatedAt) {
+            _segmentNameDebounce?.cancel();
+            _segmentDraftGeneration++;
+            _applySelectedSegment(selected);
+          }
         });
       };
       _scheduleSegmentResult();

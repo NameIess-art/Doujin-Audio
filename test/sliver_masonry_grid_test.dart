@@ -443,4 +443,428 @@ void main() {
     expect(tester.getTopLeft(find.byKey(const ValueKey(0))), Offset.zero);
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets(
+    'scrolling from bottom to top after a cold jump keeps visible cards in their columns without gaps or overlaps',
+    (tester) async {
+      final controller = ScrollController();
+      addTearDown(controller.dispose);
+      const cols = 3;
+      const spacing = 8.0;
+      const itemCount = 150;
+      double heightAt(int index) => 110.0 + ((index * 37) % 7) * 28.0;
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: SizedBox(
+              width: 616,
+              height: 600,
+              child: CustomScrollView(
+                controller: controller,
+                cacheExtent: 200,
+                slivers: [
+                  SliverMasonryGrid.builder(
+                    crossAxisCount: cols,
+                    mainAxisSpacing: spacing,
+                    crossAxisSpacing: spacing,
+                    estimatedItemExtent: 200,
+                    itemCount: itemCount,
+                    itemBuilder: (_, index) => SizedBox(
+                      key: ValueKey<int>(index),
+                      height: heightAt(index),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+
+      // Cold jump straight to the bottom (simulating scrollbar drag or fast jump).
+      controller.jumpTo(controller.position.maxScrollExtent);
+      await tester.pump();
+      controller.jumpTo(controller.position.maxScrollExtent);
+      await tester.pump();
+
+      Map<int, Rect> visibleRects() {
+        final result = <int, Rect>{};
+        for (var i = 0; i < itemCount; i++) {
+          final finder = find.byKey(ValueKey<int>(i));
+          if (finder.evaluate().isEmpty) continue;
+          final rect = tester.getRect(finder);
+          if (rect.bottom > 0 && rect.top < 600) {
+            result[i] = rect;
+          }
+        }
+        return result;
+      }
+
+      void expectNoColumnOverlapOrGap(Map<int, Rect> rects) {
+        final byColumn = <int, List<Rect>>{};
+        for (final rect in rects.values) {
+          final col = (rect.left / 208).round();
+          byColumn.putIfAbsent(col, () => <Rect>[]).add(rect);
+        }
+        for (final columnRects in byColumn.values) {
+          columnRects.sort((a, b) => a.top.compareTo(b.top));
+          for (var i = 1; i < columnRects.length; i++) {
+            expect(
+              columnRects[i].top - columnRects[i - 1].bottom,
+              closeTo(spacing, 0.5),
+            );
+          }
+        }
+      }
+
+      var previous = visibleRects();
+      expect(previous, isNotEmpty);
+      expectNoColumnOverlapOrGap(previous);
+
+      // Scroll smoothly from bottom to top all the way to 0.
+      var steps = 0;
+      while (controller.offset > 0 && steps < 200) {
+        steps++;
+        final next = (controller.offset - 120).clamp(0.0, double.infinity);
+        controller.jumpTo(next);
+        await tester.pump();
+        final current = visibleRects();
+        expect(current, isNotEmpty);
+        expectNoColumnOverlapOrGap(current);
+        for (final entry in previous.entries) {
+          final now = current[entry.key];
+          if (now == null) continue;
+          expect(
+            now.left,
+            closeTo(entry.value.left, 0.01),
+            reason:
+                'Card ${entry.key} swapped columns while scrolling up at step $steps (offset=${controller.offset})',
+          );
+        }
+        previous = current;
+      }
+
+      expect(controller.offset, 0);
+      final atTop = visibleRects();
+      final byCol = <int, double>{};
+      for (final rect in atTop.values) {
+        final col = (rect.left / 208).round();
+        final prevMin = byCol[col];
+        if (prevMin == null || rect.top < prevMin) byCol[col] = rect.top;
+      }
+      expect(byCol.length, cols);
+      for (final top in byCol.values) {
+        expect(top, closeTo(0.0, 0.01));
+      }
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'scrolling from bottom to top after same-column width change keeps visible cards in their columns',
+    (tester) async {
+      final controller = ScrollController();
+      final width = ValueNotifier<double>(616);
+      addTearDown(controller.dispose);
+      addTearDown(width.dispose);
+      const cols = 3;
+      const spacing = 8.0;
+      const itemCount = 90;
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: Align(
+              alignment: Alignment.topLeft,
+              child: ValueListenableBuilder<double>(
+                valueListenable: width,
+                builder: (_, currentWidth, _) => SizedBox(
+                  width: currentWidth,
+                  height: 600,
+                  child: CustomScrollView(
+                    controller: controller,
+                    cacheExtent: 150,
+                    slivers: [
+                      SliverMasonryGrid.builder(
+                        crossAxisCount: cols,
+                        mainAxisSpacing: spacing,
+                        crossAxisSpacing: spacing,
+                        estimatedItemExtent: 200,
+                        itemCount: itemCount,
+                        itemBuilder: (_, index) => AspectRatio(
+                          key: ValueKey<int>(index),
+                          aspectRatio: 0.75 + (index % 4) * 0.2,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+
+      // Scroll down sequentially so all items are measured at the initial width.
+      for (var i = 0; i < 40; i++) {
+        final next = (controller.offset + 250).clamp(
+          0.0,
+          controller.position.maxScrollExtent,
+        );
+        controller.jumpTo(next);
+        await tester.pump();
+        if (next >= controller.position.maxScrollExtent) break;
+      }
+
+      // Change width within the same column count (e.g. toggling sidebar).
+      width.value = 676;
+      await tester.pump();
+
+      Map<int, double> visibleLefts() {
+        final result = <int, double>{};
+        for (var i = 0; i < itemCount; i++) {
+          final finder = find.byKey(ValueKey<int>(i));
+          if (finder.evaluate().isEmpty) continue;
+          final rect = tester.getRect(finder);
+          if (rect.bottom > 0 && rect.top < 600) {
+            result[i] = rect.left;
+          }
+        }
+        return result;
+      }
+
+      var previous = visibleLefts();
+      expect(previous, isNotEmpty);
+
+      // Scroll back up to top: cards must not swap columns on upward scroll.
+      var steps = 0;
+      while (controller.offset > 0 && steps < 120) {
+        steps++;
+        controller.jumpTo((controller.offset - 120).clamp(0.0, double.infinity));
+        await tester.pump();
+        final current = visibleLefts();
+        for (final entry in previous.entries) {
+          final now = current[entry.key];
+          if (now == null) continue;
+          expect(
+            now,
+            closeTo(entry.value, 0.01),
+            reason:
+                'Card ${entry.key} swapped columns after width change at step $steps',
+          );
+        }
+        previous = current;
+      }
+      expect(controller.offset, 0);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'scrolling back down after upward-anchored scroll keeps all columns filled without gaps',
+    (tester) async {
+      final controller = ScrollController();
+      addTearDown(controller.dispose);
+      const cols = 3;
+      const spacing = 8.0;
+      const itemCount = 120;
+      // Highly varied heights provoke non-monotonic offsets when packing upward.
+      double heightAt(int i) => const [60.0, 310.0, 95.0, 270.0, 75.0][i % 5];
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: Align(
+              alignment: Alignment.topLeft,
+              child: SizedBox(
+                width: 616,
+                height: 600,
+                child: CustomScrollView(
+                  controller: controller,
+                  cacheExtent: 120,
+                  slivers: [
+                    SliverMasonryGrid.builder(
+                      crossAxisCount: cols,
+                      mainAxisSpacing: spacing,
+                      crossAxisSpacing: spacing,
+                      estimatedItemExtent: 180,
+                      itemCount: itemCount,
+                      itemBuilder: (_, index) => SizedBox(
+                        key: ValueKey<int>(index),
+                        height: heightAt(index),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+
+      controller.jumpTo(controller.position.maxScrollExtent);
+      await tester.pump();
+      controller.jumpTo(controller.position.maxScrollExtent);
+      await tester.pump();
+
+      Map<int, Rect> visibleRects() {
+        final result = <int, Rect>{};
+        for (var i = 0; i < itemCount; i++) {
+          final finder = find.byKey(ValueKey<int>(i));
+          if (finder.evaluate().isEmpty) continue;
+          final rect = tester.getRect(finder);
+          if (rect.bottom > 0 && rect.top < 600) result[i] = rect;
+        }
+        return result;
+      }
+
+      void expectEveryColumnCovered(Map<int, Rect> rects) {
+        final byCol = <int, List<Rect>>{};
+        for (final rect in rects.values) {
+          final col = (rect.left / 208).round();
+          byCol.putIfAbsent(col, () => <Rect>[]).add(rect);
+        }
+        expect(byCol.length, cols);
+        for (final columnRects in byCol.values) {
+          columnRects.sort((a, b) => a.top.compareTo(b.top));
+          expect(columnRects.first.top, lessThanOrEqualTo(spacing + 0.5));
+          for (var i = 1; i < columnRects.length; i++) {
+            expect(
+              columnRects[i].top - columnRects[i - 1].bottom,
+              closeTo(spacing, 0.5),
+            );
+          }
+          expect(columnRects.last.bottom, greaterThanOrEqualTo(600 - spacing));
+        }
+      }
+
+      // Scroll up partway, then reverse and scroll back down through the
+      // upward-anchored placements.
+      for (var step = 0; step < 25 && controller.offset > 0; step++) {
+        controller.jumpTo((controller.offset - 130).clamp(0.0, double.infinity));
+        await tester.pump();
+      }
+      var previous = visibleRects();
+      expectEveryColumnCovered(previous);
+
+      for (var step = 0; step < 20; step++) {
+        final next = (controller.offset + 130).clamp(
+          0.0,
+          controller.position.maxScrollExtent,
+        );
+        if ((next - controller.offset).abs() < 1) break;
+        controller.jumpTo(next);
+        await tester.pump();
+        final current = visibleRects();
+        if (controller.offset < controller.position.maxScrollExtent - 50) {
+          expectEveryColumnCovered(current);
+        }
+        for (final entry in previous.entries) {
+          final now = current[entry.key];
+          if (now == null) continue;
+          expect(now.left, closeTo(entry.value.left, 0.01));
+        }
+        previous = current;
+      }
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'scrolling upward when an offscreen card changed height keeps visible cards stable',
+    (tester) async {
+      final controller = ScrollController();
+      addTearDown(controller.dispose);
+      const cols = 3;
+      const spacing = 8.0;
+      const itemCount = 60;
+      var expandOffscreen = false;
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: Align(
+              alignment: Alignment.topLeft,
+              child: SizedBox(
+                width: 616,
+                height: 600,
+                child: CustomScrollView(
+                  controller: controller,
+                  cacheExtent: 120,
+                  slivers: [
+                    SliverMasonryGrid.builder(
+                      crossAxisCount: cols,
+                      mainAxisSpacing: spacing,
+                      crossAxisSpacing: spacing,
+                      estimatedItemExtent: 180,
+                      itemCount: itemCount,
+                      itemBuilder: (_, index) {
+                        final base = 130.0 + (index % 4) * 35.0;
+                        final extra = expandOffscreen && index < 30 ? 48.0 : 0.0;
+                        return SizedBox(
+                          key: ValueKey<int>(index),
+                          height: base + extra,
+                        );
+                      },
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+
+      // Scroll sequentially to the bottom so all heights are measured.
+      for (var i = 0; i < 40; i++) {
+        final next = (controller.offset + 220).clamp(
+          0.0,
+          controller.position.maxScrollExtent,
+        );
+        controller.jumpTo(next);
+        await tester.pump();
+        if (next >= controller.position.maxScrollExtent) break;
+      }
+
+      // Offscreen cards above the viewport finish loading taller content.
+      expandOffscreen = true;
+
+      Map<int, double> visibleLefts() {
+        final result = <int, double>{};
+        for (var i = 0; i < itemCount; i++) {
+          final finder = find.byKey(ValueKey<int>(i));
+          if (finder.evaluate().isEmpty) continue;
+          final rect = tester.getRect(finder);
+          if (rect.bottom > 0 && rect.top < 600) result[i] = rect.left;
+        }
+        return result;
+      }
+
+      var previous = visibleLefts();
+      expect(previous, isNotEmpty);
+
+      for (var step = 0; step < 60 && controller.offset > 0; step++) {
+        controller.jumpTo((controller.offset - 120).clamp(0.0, double.infinity));
+        await tester.pump();
+        final current = visibleLefts();
+        for (final entry in previous.entries) {
+          final now = current[entry.key];
+          if (now == null) continue;
+          expect(
+            now,
+            closeTo(entry.value, 0.01),
+            reason: 'Card ${entry.key} swapped columns at upward step $step',
+          );
+        }
+        previous = current;
+      }
+      expect(controller.offset, 0);
+      expect(tester.takeException(), isNull);
+    },
+  );
 }

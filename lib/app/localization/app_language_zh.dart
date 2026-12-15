@@ -579,8 +579,6 @@ const Map<String, String> appLanguageZh = {
   'interruption_resume_resume': '自动恢复',
   'asmr_playback_cache': '缓存在线作品库音频',
   'headphones_only': '仅耳机播放',
-  'headphones_only_android_desc': '断开时始终暂停。部分蓝牙音箱也会被识别为耳机',
-  'headphones_only_desc': '仅在系统识别到耳机输出时播放，断开时始终暂停',
   'headphones_required': '请连接耳机并将其设为音频输出后重试',
   'private_playback': '隐私播放模式',
   'private_playback_desc': '在系统媒体控件中隐藏标题、字幕和封面',
@@ -1078,6 +1076,9 @@ const Map<String, String> appLanguageZh = {
   'remote_source_edit_disabled': '当前远程源未开启编辑权限',
   'lan_server_addresses': '本机局域网连接地址（点击复制）',
   'cross_platform_sync_lan': '与局域网设备双向同步',
+  'webdav_sync_targets': '仅向勾选的目录同步播放记录、收藏、评价和兴趣偏好等数据。',
+  'remote_sync_failed': '目录已刷新，数据同步失败，请重试。',
+  'remote_sync_partial': '目录已刷新，部分数据未能同步，请重试。',
   'cross_platform_sync_webdav': 'WebDAV跨平台同步',
   'cross_platform_sync_completed':
       '已合并 {tracks} 条音轨状态、{days} 天收听统计、{segments} 个时间轴标记',

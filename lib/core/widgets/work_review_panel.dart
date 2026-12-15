@@ -119,37 +119,20 @@ class WorkUserReviewSection extends StatelessWidget {
         ),
       ),
     );
-    final ratingRow = Row(
+    final ratingControls = OverflowBar(
+      alignment: MainAxisAlignment.spaceBetween,
+      overflowAlignment: OverflowBarAlignment.end,
       children: [
-        ratingStars,
-        const SizedBox(width: 6),
-        Expanded(child: ratingLabel),
-        const SizedBox(width: 8),
+        Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ratingStars,
+            const SizedBox(width: 6),
+            Flexible(child: ratingLabel),
+          ],
+        ),
         noteButton,
       ],
-    );
-    final ratingControls = LayoutBuilder(
-      builder: (context, constraints) {
-        final starWidth =
-            MediaQuery.textScalerOf(context).scale(20) * 5 + 3 + 4 * 6;
-        final minimumInlineWidth = starWidth + 6 + 24 + 8 + 156;
-        // A narrow resized pane must retain clickable stars and the note
-        // action instead of laying both fixed-width controls off-screen.
-        if (constraints.maxWidth >= minimumInlineWidth) return ratingRow;
-        return Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                ratingStars,
-                const SizedBox(width: 6),
-                Expanded(child: ratingLabel),
-              ],
-            ),
-            Align(alignment: AlignmentDirectional.centerEnd, child: noteButton),
-          ],
-        );
-      },
     );
 
     return Column(

@@ -96,7 +96,8 @@ extension AppDatabaseTracks on AppDatabase {
   ) async {
     final uniquePaths = paths.toSet().toList(growable: false);
     if (uniquePaths.isEmpty) return const <String, MusicTrack>{};
-    final collected = <(List<Map<String, Object?>>, Map<String, List<String>>)>[];
+    final collected =
+        <(List<Map<String, Object?>>, Map<String, List<String>>)>[];
     await _runDatabaseRead((db) async {
       for (final chunk in _stringChunks(uniquePaths)) {
         final rows = await _queryTrackRows(db, paths: chunk);
@@ -106,7 +107,10 @@ extension AppDatabaseTracks on AppDatabase {
       }
     });
     if (collected.isEmpty) return const <String, MusicTrack>{};
-    final totalRows = collected.fold<int>(0, (sum, pair) => sum + pair.$1.length);
+    final totalRows = collected.fold<int>(
+      0,
+      (sum, pair) => sum + pair.$1.length,
+    );
     if (totalRows >= 32) {
       return compute(
         _decodeTrackDetailChunks,
@@ -161,15 +165,15 @@ extension AppDatabaseTracks on AppDatabase {
     int? scanGeneration,
   }) async {
     if (tracks.isEmpty) return;
-    await _runDatabaseWrite(
-      (db) => db.transaction((txn) async {
-        await _upsertCatalogTrackChunks(
-          txn,
-          tracks,
-          scanGeneration: scanGeneration,
-        );
-      }),
+    final db = await _database;
+    final restored = await db.transaction(
+      (txn) => _upsertCatalogTrackChunks(
+        txn,
+        tracks,
+        scanGeneration: scanGeneration,
+      ),
     );
+    if (restored.isNotEmpty) _restoredPlayback.add(restored);
   }
 
   /// Duration probes and native snapshots only fill an unknown duration.
@@ -216,16 +220,31 @@ extension AppDatabaseTracks on AppDatabase {
       (db) => db.transaction((txn) async {
         final batch = txn.batch();
         for (final track in tracks) {
-          batch.update(
-            'track_playback_state',
-            {
-              'last_played_position_ms':
-                  track.lastPlayedPosition.inMilliseconds,
-              'last_played_at_ms': track.lastPlayedAt?.millisecondsSinceEpoch,
-            },
-            where:
-                'path = ? AND EXISTS (SELECT 1 FROM tracks WHERE tracks.path = track_playback_state.path)',
-            whereArgs: [track.path],
+          final played = track.lastPlayedAt?.millisecondsSinceEpoch;
+          final position = track.lastPlayedPosition.inMilliseconds;
+          // Seeking while paused edits progress without changing recency.
+          batch.rawUpdate(
+            '''
+            UPDATE track_playback_state SET
+              progress_updated_at_ms = CASE
+                WHEN last_played_at_ms IS NOT ? THEN ?
+                WHEN last_played_position_ms != ?
+                  THEN MAX(?, COALESCE(progress_updated_at_ms, last_played_at_ms, 0) + 1)
+                ELSE progress_updated_at_ms END,
+              last_played_position_ms = ?, last_played_at_ms = ?
+            WHERE path = ? AND EXISTS (
+              SELECT 1 FROM tracks WHERE tracks.path = track_playback_state.path
+            )
+          ''',
+            [
+              played,
+              played,
+              position,
+              DateTime.now().millisecondsSinceEpoch,
+              position,
+              played,
+              track.path,
+            ],
           );
         }
         await batch.commit(noResult: true);
@@ -407,12 +426,13 @@ Future<List<Map<String, Object?>>> _queryTrackRowsForPaths(
   List<String> paths,
 ) => _queryWhereIn(database, table, 'path', paths);
 
-Future<void> _upsertCatalogTrackChunks(
+Future<Set<String>> _upsertCatalogTrackChunks(
   DatabaseExecutor database,
   List<MusicTrack> tracks, {
   int? scanGeneration,
 }) async {
   const chunkSize = 120;
+  final added = <String>[];
   for (var start = 0; start < tracks.length; start += chunkSize) {
     await Future<void>.delayed(Duration.zero);
     final chunk = tracks.sublist(
@@ -440,6 +460,7 @@ Future<void> _upsertCatalogTrackChunks(
     for (final track in chunk) {
       final previous = existingByPath[track.path];
       if (previous == null) {
+        added.add(track.path);
         existingByPath[track.path] = const {};
         _writeTrackToBatch(batch, track, scanGeneration: scanGeneration);
         continue;
@@ -455,7 +476,12 @@ Future<void> _upsertCatalogTrackChunks(
           previous['is_single'] != core['is_single'] ||
           previous['is_video'] != core['is_video'];
       if (coreChanged) {
-        batch.update('tracks', core, where: 'path = ?', whereArgs: [track.path]);
+        batch.update(
+          'tracks',
+          core,
+          where: 'path = ?',
+          whereArgs: [track.path],
+        );
       }
       final scan = _trackScanRow(track, scanGeneration: scanGeneration);
       if (scanGeneration != null) {
@@ -481,6 +507,7 @@ Future<void> _upsertCatalogTrackChunks(
     }
     await batch.commit(noResult: true);
   }
+  return _restoreScannedPlayback(database, added);
 }
 
 Map<String, MusicTrack> _decodeTrackDetailChunks(

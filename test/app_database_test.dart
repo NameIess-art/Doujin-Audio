@@ -42,7 +42,7 @@ void main() {
   tearDown(() => db.close());
 
   test('schema starts from version 28', () {
-    expect(AppDatabase.schemaVersion, 28);
+    expect(AppDatabase.schemaVersion, 29);
   });
 
   test('v27 backups gain all collection tables without losing data', () async {

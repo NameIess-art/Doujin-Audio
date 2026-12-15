@@ -31,7 +31,7 @@ const int _sqliteInClauseBatchSize = 900;
 class AppDatabase {
   AppDatabase._({Future<Database> Function()? opener}) : _opener = opener;
 
-  static const int schemaVersion = 28;
+  static const int schemaVersion = 29;
   static const String fileName = 'audio_player.db';
 
   @visibleForTesting
@@ -56,6 +56,8 @@ class AppDatabase {
   Future<void>? _closeFuture;
   int _generation = 0;
   final _collectionChanges = StreamController<void>.broadcast();
+  final _restoredPlayback = StreamController<Set<String>>.broadcast();
+  Stream<Set<String>> get restoredPlayback => _restoredPlayback.stream;
   bool? _hasPortableTimeSegmentLabels;
 
   Future<Database> get _database async {

@@ -138,11 +138,16 @@ void main() {
       expect(summary.collectionsMerged, 3);
       // Simulate an old client having inferred a local copy from the RJ code.
       await target.write(const [
-        CollectionRow(kind: 'binding', id: 'local:1', data: {
-          'path': 'C:/copy', 'type': 'libraryRootFolder',
-        }),
+        CollectionRow(
+          kind: 'binding',
+          id: 'local:1',
+          data: {'path': 'C:/copy', 'type': 'libraryRootFolder'},
+        ),
       ], []);
-      expect((await source.read()).where((r) => r.kind == 'binding'), hasLength(1));
+      expect(
+        (await source.read()).where((r) => r.kind == 'binding'),
+        hasLength(1),
+      );
       expect(summary.hasChanges, isTrue);
       expect(
         (await target.read()).map((row) => row.kind),
@@ -239,50 +244,56 @@ void main() {
     },
   );
 
-  test('WebDAV preserves an interest edit saved while a peer file is downloading', () async {
-    final peerDatabase = await makeDatabase('peer-interests');
-    final localDatabase = await makeDatabase('local-interests');
-    final peerStore = AsmrPreferencesStore(
-      repository: SqliteAsmrRepository(database: peerDatabase),
-    );
-    final localStore = AsmrPreferencesStore(
-      repository: SqliteAsmrRepository(database: localDatabase),
-    );
-    final peerPrefs = AsmrTagPreferences();
-    final peerKey = peerPrefs.resolve('Peer selection');
-    peerPrefs.setInterested(peerKey, true);
-    await peerStore.saveTagPreferences(peerPrefs);
+  test(
+    'WebDAV preserves an interest edit saved while a peer file is downloading',
+    () async {
+      final peerDatabase = await makeDatabase('peer-interests');
+      final localDatabase = await makeDatabase('local-interests');
+      final peerStore = AsmrPreferencesStore(
+        repository: SqliteAsmrRepository(database: peerDatabase),
+      );
+      final localStore = AsmrPreferencesStore(
+        repository: SqliteAsmrRepository(database: localDatabase),
+      );
+      final peerPrefs = AsmrTagPreferences();
+      final peerKey = peerPrefs.resolve('Peer selection');
+      peerPrefs.setInterested(peerKey, true);
+      await peerStore.saveTagPreferences(peerPrefs);
 
-    final baseUri = Uri.parse('https://dav.example.test/audio/');
-    final client = _PausedPeerWebDav(
-      baseUri,
-      await syncService(peerDatabase).exportSyncBytes(),
-    );
-    final service = CrossPlatformSyncService(
-      repository: SqliteCrossPlatformSyncRepository(database: localDatabase),
-      webDavClientFactory: ({required baseUri, username, password}) => client,
-    );
-    addTearDown(service.dispose);
-    await service.setWebDavSyncEnabled(true);
-    final syncing = service.syncWithWebDav(
-      resolveSources: () => [
-        (id: 'dav', baseUri: baseUri, username: 'reader', password: null),
-      ],
-    );
+      final baseUri = Uri.parse('https://dav.example.test/audio/');
+      final client = _PausedPeerWebDav(
+        baseUri,
+        await syncService(peerDatabase).exportSyncBytes(),
+      );
+      final service = CrossPlatformSyncService(
+        repository: SqliteCrossPlatformSyncRepository(database: localDatabase),
+        webDavClientFactory: ({required baseUri, username, password}) => client,
+      );
+      addTearDown(service.dispose);
+      await service.setWebDavSyncEnabled(true);
+      final syncing = service.syncWithWebDav(
+        resolveSources: () => [
+          (id: 'dav', baseUri: baseUri, username: 'reader', password: null),
+        ],
+      );
 
-    await client.getStarted.future.timeout(const Duration(seconds: 5));
-    final localPrefs = (await localStore.loadAllInterestPreferences()).tags;
-    final localKey = localPrefs.resolve('Local exclusion');
-    localPrefs.setExcluded(localKey, true);
-    await localStore.saveTagPreferences(localPrefs);
-    expect((await localStore.loadAllInterestPreferences()).tags.excluded, contains(localKey));
-    client.finishGet.complete();
+      await client.getStarted.future.timeout(const Duration(seconds: 5));
+      final localPrefs = (await localStore.loadAllInterestPreferences()).tags;
+      final localKey = localPrefs.resolve('Local exclusion');
+      localPrefs.setExcluded(localKey, true);
+      await localStore.saveTagPreferences(localPrefs);
+      expect(
+        (await localStore.loadAllInterestPreferences()).tags.excluded,
+        contains(localKey),
+      );
+      client.finishGet.complete();
 
-    await syncing;
-    final merged = (await localStore.loadAllInterestPreferences()).tags;
-    expect(merged.manualInterests, contains(peerKey));
-    expect(merged.excluded, contains(localKey));
-  });
+      await syncing;
+      final merged = (await localStore.loadAllInterestPreferences()).tags;
+      expect(merged.manualInterests, contains(peerKey));
+      expect(merged.excluded, contains(localKey));
+    },
+  );
 
   test('large sync writes roll back together if a later batch fails', () async {
     final raw = await databaseFactoryFfi.openDatabase(
@@ -370,6 +381,136 @@ void main() {
       expect(bundle.timeSegments.single.relativePath, '01.wav');
     },
   );
+
+  test(
+    'late catalog scan restores paused seeks without changing recency',
+    () async {
+      final source = await makeDatabase('paused');
+      final target = await makeDatabase('late-scan');
+      final a = syncService(source);
+      final b = syncService(target);
+      final original = track.copyWith(
+        lastPlayedAt: DateTime.fromMillisecondsSinceEpoch(5000),
+        lastPlayedPosition: const Duration(seconds: 10),
+        isFavorite: true,
+      );
+      await source.insertTracks([original]);
+      final beforeSeek = await a.exportSyncBytes();
+      await b.importSyncBytes(beforeSeek);
+      final moved = original.copyWith(
+        lastPlayedPosition: const Duration(milliseconds: 10500),
+      );
+      await source.updateTrackPlaybackHistory([moved]);
+      final afterSeek = await a.exportSyncBytes();
+      expect((await b.importSyncBytes(afterSeek)).trackStatesMerged, 1);
+      final restored = target.restoredPlayback.first;
+      await target.commitLibraryBatch(
+        tracks: [track],
+        entries: [],
+        catalogSettings: {},
+      );
+      expect(await restored, {track.path});
+      final actual = (await target.loadTrackDetail(track.path))!;
+      expect(actual.lastPlayedAt, original.lastPlayedAt);
+      expect(actual.lastPlayedPosition, moved.lastPlayedPosition);
+      expect(actual.isFavorite, isTrue);
+      await b.importSyncBytes(beforeSeek);
+      await target.upsertCatalogTracks([track]);
+      expect(
+        (await target.loadTrackDetail(track.path))!.lastPlayedPosition,
+        moved.lastPlayedPosition,
+      );
+      await source.updateTrackPlaybackHistory([
+        original.copyWith(lastPlayedPosition: Duration.zero),
+      ]);
+      await b.importSyncBytes(await a.exportSyncBytes());
+      expect(
+        (await target.loadTrackDetail(track.path))!.lastPlayedPosition,
+        Duration.zero,
+      );
+    },
+  );
+
+  test('v28 upgrade retains old playback and accepts paused seeks', () async {
+    final raw = await databaseFactoryFfi.openDatabase('${tempDir.path}/old.db');
+    addTearDown(raw.close);
+    await AppDatabase.createSchemaForTest(raw);
+    final db = AppDatabase.test(raw);
+    await db.insertTracks([
+      track.copyWith(
+        lastPlayedAt: DateTime.fromMillisecondsSinceEpoch(5000),
+        lastPlayedPosition: const Duration(seconds: 12),
+      ),
+    ]);
+    await raw.execute('DROP INDEX idx_track_playback_sync_active');
+    for (final table in ['track_playback_state', 'sync_track_states']) {
+      await raw.execute(
+        'ALTER TABLE $table DROP COLUMN progress_updated_at_ms',
+      );
+    }
+    await AppDatabase.upgradeSchemaForTest(raw, 28, AppDatabase.schemaVersion);
+    final service = syncService(db);
+    final entry = CrossPlatformSyncService.decodeSyncBytes(
+      await service.exportSyncBytes(),
+    ).tracks.single;
+    expect(entry.progressVersion, 5000);
+    expect(entry.positionMs, 12000);
+    await db.updateTrackPlaybackHistory([
+      (await db.loadTrackDetail(
+        track.path,
+      ))!.copyWith(lastPlayedPosition: Duration.zero),
+    ]);
+    expect(
+      CrossPlatformSyncService.decodeSyncBytes(
+        await service.exportSyncBytes(),
+      ).tracks.single.progressVersion,
+      greaterThan(5000),
+    );
+  });
+
+  test('history omits device paths and reports history-only changes', () async {
+    final source = await makeDatabase('history-privacy');
+    final target = await makeDatabase('history-status');
+    final a = syncService(source);
+    final b = syncService(target);
+    final subtitles = [
+      r'C:\Users\Listener\Audio',
+      r'\\nas\private',
+      'file:///private',
+      'content://docs/tree/1',
+      '/sdcard/private',
+      'Circle',
+    ];
+    for (final (i, subtitle) in subtitles.indexed) {
+      await source.restoreListeningHistoryEntry(
+        ListeningWorkRecord(
+          workKey: 'rj:RJ12345$i',
+          track: MusicTrack(
+            path: track.path,
+            displayName: track.displayName,
+            groupKey: track.groupKey,
+            groupTitle: track.groupTitle,
+            groupSubtitle: subtitle,
+            isSingle: false,
+          ),
+          milliseconds: 50,
+          lastPlayedAtMs: 100 + i,
+        ),
+        legacyOrder: i,
+      );
+    }
+    final bytes = await a.exportSyncBytes();
+    final history = CrossPlatformSyncService.decodeSyncBytes(bytes).history;
+    expect(history, hasLength(subtitles.length));
+    expect(
+      history.where((row) => row.subtitle.isNotEmpty).single.subtitle,
+      'Circle',
+    );
+    final result = await b.importSyncBytes(bytes);
+    expect(result.historyChanged, isTrue);
+    expect(result.hasChanges, isTrue);
+    expect((await b.importSyncBytes(bytes)).hasChanges, isFalse);
+  });
 
   test('history deletion, undo, and replay converge across devices', () async {
     final source = await makeDatabase('history-source');
@@ -555,380 +696,404 @@ void main() {
     },
   );
 
-  test('CrossPlatformMediaIdentity matches Windows filesystem paths and Android SAF content URIs', () {
-    final windowsTrack = MusicTrack(
-      path: r'E:\ASMR\[Circle] RJ123456 Title\SEなし\01_耳かき.wav',
-      displayName: '01_耳かき.wav',
-      groupKey: r'E:\ASMR\[Circle] RJ123456 Title',
-      groupTitle: '[Circle] RJ123456 Title',
-      groupSubtitle: r'E:\ASMR\[Circle] RJ123456 Title',
-      isSingle: false,
-    );
-    final androidSafTrack = MusicTrack(
-      path:
-          'content://com.android.externalstorage.documents/tree/primary%3AASMR/document/'
-          'primary%3AASMR%2FRJ123456%2FSE%E3%81%AA%E3%81%97%2F01_%E8%80%B3%E3%81%8B%E3%81%8D.mp3',
-      displayName: '01_耳かき.mp3',
-      groupKey:
-          'content://com.android.externalstorage.documents/tree/primary%3AASMR/document/'
-          'primary%3AASMR%2FRJ123456',
-      groupTitle: 'RJ123456',
-      groupSubtitle: 'primary:ASMR/RJ123456',
-      isSingle: false,
-    );
+  test(
+    'CrossPlatformMediaIdentity matches Windows filesystem paths and Android SAF content URIs',
+    () {
+      final windowsTrack = MusicTrack(
+        path: r'E:\ASMR\[Circle] RJ123456 Title\SEなし\01_耳かき.wav',
+        displayName: '01_耳かき.wav',
+        groupKey: r'E:\ASMR\[Circle] RJ123456 Title',
+        groupTitle: '[Circle] RJ123456 Title',
+        groupSubtitle: r'E:\ASMR\[Circle] RJ123456 Title',
+        isSingle: false,
+      );
+      final androidSafTrack = MusicTrack(
+        path:
+            'content://com.android.externalstorage.documents/tree/primary%3AASMR/document/'
+            'primary%3AASMR%2FRJ123456%2FSE%E3%81%AA%E3%81%97%2F01_%E8%80%B3%E3%81%8B%E3%81%8D.mp3',
+        displayName: '01_耳かき.mp3',
+        groupKey:
+            'content://com.android.externalstorage.documents/tree/primary%3AASMR/document/'
+            'primary%3AASMR%2FRJ123456',
+        groupTitle: 'RJ123456',
+        groupSubtitle: 'primary:ASMR/RJ123456',
+        isSingle: false,
+      );
 
-    final winId = CrossPlatformMediaIdentity.fromTrack(windowsTrack)!;
-    final safId = CrossPlatformMediaIdentity.fromTrack(androidSafTrack)!;
+      final winId = CrossPlatformMediaIdentity.fromTrack(windowsTrack)!;
+      final safId = CrossPlatformMediaIdentity.fromTrack(androidSafTrack)!;
 
-    expect(winId.workKey, 'rj:RJ123456');
-    expect(safId.workKey, 'rj:RJ123456');
-    expect(winId.relativePath, 'SEなし/01_耳かき.wav');
-    expect(safId.relativePath, 'SEなし/01_耳かき.mp3');
-    // Stem sync keys match across container conversions (.wav <-> .mp3)!
-    expect(winId.stemSyncKey, safId.stemSyncKey);
-    expect(winId.stemSyncKey, 'rj:RJ123456::seなし/01_耳かき');
-  });
+      expect(winId.workKey, 'rj:RJ123456');
+      expect(safId.workKey, 'rj:RJ123456');
+      expect(winId.relativePath, 'SEなし/01_耳かき.wav');
+      expect(safId.relativePath, 'SEなし/01_耳かき.mp3');
+      // Stem sync keys match across container conversions (.wav <-> .mp3)!
+      expect(winId.stemSyncKey, safId.stemSyncKey);
+      expect(winId.stemSyncKey, 'rj:RJ123456::seなし/01_耳かき');
+    },
+  );
 
-  test('schema v20/v21 upgrades cleanly to v22 and pre-v22 backup DB remains valid', () async {
-    final legacyDbPath = '${tempDir.path}/legacy_v20.db';
-    final rawDb = await databaseFactoryFfi.openDatabase(legacyDbPath);
-    await AppDatabase.createSchemaForTest(rawDb);
-    for (final table in <String>[
-      'sync_track_states',
-      'sync_work_states',
-      'sync_listening_day_ledger',
-      'sync_listening_work_ledger',
-      'sync_deleted_time_segments',
-    ]) {
-      await rawDb.execute('DROP TABLE IF EXISTS $table');
-    }
-    await rawDb.execute('PRAGMA user_version = 20');
-    await rawDb.close();
-
-    // Backup validator must still accept pre-v22 .dabackup SQLite files without sync_* tables,
-    // and migrate them cleanly to v22.
-    final inspectorDb = await databaseFactoryFfi.openDatabase(
-      '${tempDir.path}/inspector.db',
-    );
-    await AppDatabase.createSchemaForTest(inspectorDb);
-    final inspector = AppDatabase.test(inspectorDb);
-    addTearDown(inspectorDb.close);
-    final sourceVersion = await inspector.validateAndMigrateRestoreCandidate(
-      legacyDbPath,
-    );
-    expect(sourceVersion, 20);
-
-    // Verify upgraded DB now has all sync_* tables.
-    final upgradedRaw = await databaseFactoryFfi.openDatabase(legacyDbPath);
-    addTearDown(upgradedRaw.close);
-    final tables = (await upgradedRaw.rawQuery(
-      "SELECT name FROM sqlite_master WHERE type = 'table'",
-    )).map((r) => r['name'] as String).toSet();
-    expect(
-      tables,
-      containsAll(<String>[
+  test(
+    'schema v20/v21 upgrades cleanly to v22 and pre-v22 backup DB remains valid',
+    () async {
+      final legacyDbPath = '${tempDir.path}/legacy_v20.db';
+      final rawDb = await databaseFactoryFfi.openDatabase(legacyDbPath);
+      await AppDatabase.createSchemaForTest(rawDb);
+      for (final table in <String>[
         'sync_track_states',
         'sync_work_states',
         'sync_listening_day_ledger',
         'sync_listening_work_ledger',
         'sync_deleted_time_segments',
-      ]),
-    );
-  });
+      ]) {
+        await rawDb.execute('DROP TABLE IF EXISTS $table');
+      }
+      await rawDb.execute('PRAGMA user_version = 20');
+      await rawDb.close();
 
-  test('merges progress, favorites, G-Counter listening duration idempotently, timeline tombstones, and interests', () async {
-    final winRawDb = await databaseFactoryFfi.openDatabase('${tempDir.path}/windows.db');
-    final andRawDb = await databaseFactoryFfi.openDatabase('${tempDir.path}/android.db');
-    addTearDown(() async {
-      await winRawDb.close();
-      await andRawDb.close();
-    });
-    await AppDatabase.createSchemaForTest(winRawDb);
-    await AppDatabase.createSchemaForTest(andRawDb);
-    final winDb = AppDatabase.test(winRawDb);
-    final andDb = AppDatabase.test(andRawDb);
+      // Backup validator must still accept pre-v22 .dabackup SQLite files without sync_* tables,
+      // and migrate them cleanly to v22.
+      final inspectorDb = await databaseFactoryFfi.openDatabase(
+        '${tempDir.path}/inspector.db',
+      );
+      await AppDatabase.createSchemaForTest(inspectorDb);
+      final inspector = AppDatabase.test(inspectorDb);
+      addTearDown(inspectorDb.close);
+      final sourceVersion = await inspector.validateAndMigrateRestoreCandidate(
+        legacyDbPath,
+      );
+      expect(sourceVersion, 20);
 
-    final winLibRepo = SqliteLibraryRepository(database: winDb);
-    final andLibRepo = SqliteLibraryRepository(database: andDb);
+      // Verify upgraded DB now has all sync_* tables.
+      final upgradedRaw = await databaseFactoryFfi.openDatabase(legacyDbPath);
+      addTearDown(upgradedRaw.close);
+      final tables = (await upgradedRaw.rawQuery(
+        "SELECT name FROM sqlite_master WHERE type = 'table'",
+      )).map((r) => r['name'] as String).toSet();
+      expect(
+        tables,
+        containsAll(<String>[
+          'sync_track_states',
+          'sync_work_states',
+          'sync_listening_day_ledger',
+          'sync_listening_work_ledger',
+          'sync_deleted_time_segments',
+        ]),
+      );
+    },
+  );
 
-    // Windows holds WAV files; Android holds MP3 files in SAF URI tree for the same RJ123456 work.
-    final winTrack = MusicTrack(
-      path: r'D:\Voice\[Circle] RJ123456 Sleep\SEなし\01.wav',
-      displayName: '01.wav',
-      groupKey: r'D:\Voice\[Circle] RJ123456 Sleep',
-      groupTitle: '[Circle] RJ123456 Sleep',
-      groupSubtitle: r'D:\Voice\[Circle] RJ123456 Sleep',
-      isSingle: false,
-      duration: const Duration(minutes: 40),
-      isFavorite: true,
-      lastPlayedPosition: const Duration(minutes: 5),
-      lastPlayedAt: DateTime.fromMillisecondsSinceEpoch(1000000),
-    );
-    const safGroup =
-        'content://com.android.externalstorage.documents/tree/primary%3AVoice/document/primary%3AVoice%2FRJ123456';
-    const safTrackPath = '$safGroup%2FSE%E3%81%AA%E3%81%97%2F01.mp3';
-    final andTrack = MusicTrack(
-      path: safTrackPath,
-      displayName: '01.mp3',
-      groupKey: safGroup,
-      groupTitle: 'RJ123456',
-      groupSubtitle: 'primary:Voice/RJ123456',
-      isSingle: false,
-      duration: const Duration(minutes: 40),
-      lastPlayedPosition: const Duration(minutes: 18),
-      lastPlayedAt: DateTime.fromMillisecondsSinceEpoch(2000000),
-    );
+  test(
+    'merges progress, favorites, G-Counter listening duration idempotently, timeline tombstones, and interests',
+    () async {
+      final winRawDb = await databaseFactoryFfi.openDatabase(
+        '${tempDir.path}/windows.db',
+      );
+      final andRawDb = await databaseFactoryFfi.openDatabase(
+        '${tempDir.path}/android.db',
+      );
+      addTearDown(() async {
+        await winRawDb.close();
+        await andRawDb.close();
+      });
+      await AppDatabase.createSchemaForTest(winRawDb);
+      await AppDatabase.createSchemaForTest(andRawDb);
+      final winDb = AppDatabase.test(winRawDb);
+      final andDb = AppDatabase.test(andRawDb);
 
-    await winLibRepo.saveAllTracks(<MusicTrack>[winTrack]);
-    await andLibRepo.saveAllTracks(<MusicTrack>[andTrack]);
+      final winLibRepo = SqliteLibraryRepository(database: winDb);
+      final andLibRepo = SqliteLibraryRepository(database: andDb);
 
-    // Listening durations: Windows = 30 min on 2026-11-24; Android = 45 min on 2026-11-24.
-    await winDb.importListeningBatch('win-b1', <ListeningDayRecord>[
-      ListeningDayRecord(
-        date: '2026-11-24',
-        totalMs: 1800000,
-        works: <ListeningWorkRecord>[
-          ListeningWorkRecord(
-            workKey: 'rj:RJ123456',
-            track: winTrack,
-            milliseconds: 1800000,
-            lastPlayedAtMs: 1000000,
-          ),
-        ],
-      ),
-    ]);
-    await andDb.importListeningBatch('and-b1', <ListeningDayRecord>[
-      ListeningDayRecord(
-        date: '2026-11-24',
-        totalMs: 2700000,
-        works: <ListeningWorkRecord>[
-          ListeningWorkRecord(
-            workKey: 'rj:RJ123456',
-            track: andTrack,
-            milliseconds: 2700000,
-            lastPlayedAtMs: 2000000,
-          ),
-        ],
-      ),
-    ]);
+      // Windows holds WAV files; Android holds MP3 files in SAF URI tree for the same RJ123456 work.
+      final winTrack = MusicTrack(
+        path: r'D:\Voice\[Circle] RJ123456 Sleep\SEなし\01.wav',
+        displayName: '01.wav',
+        groupKey: r'D:\Voice\[Circle] RJ123456 Sleep',
+        groupTitle: '[Circle] RJ123456 Sleep',
+        groupSubtitle: r'D:\Voice\[Circle] RJ123456 Sleep',
+        isSingle: false,
+        duration: const Duration(minutes: 40),
+        isFavorite: true,
+        lastPlayedPosition: const Duration(minutes: 5),
+        lastPlayedAt: DateTime.fromMillisecondsSinceEpoch(1000000),
+      );
+      const safGroup =
+          'content://com.android.externalstorage.documents/tree/primary%3AVoice/document/primary%3AVoice%2FRJ123456';
+      const safTrackPath = '$safGroup%2FSE%E3%81%AA%E3%81%97%2F01.mp3';
+      final andTrack = MusicTrack(
+        path: safTrackPath,
+        displayName: '01.mp3',
+        groupKey: safGroup,
+        groupTitle: 'RJ123456',
+        groupSubtitle: 'primary:Voice/RJ123456',
+        isSingle: false,
+        duration: const Duration(minutes: 40),
+        lastPlayedPosition: const Duration(minutes: 18),
+        lastPlayedAt: DateTime.fromMillisecondsSinceEpoch(2000000),
+      );
 
-    // Windows saves two timeline labels on 01.wav.
-    final winSegKey = TimeSegmentLabel.trackKeyFor(winTrack);
-    await winDb.upsertTimeSegmentLabel(
-      TimeSegmentLabelRecord(
-        id: 'seg-keep',
-        trackKey: winSegKey,
-        name: 'Whispering',
-        startMs: 10000,
-        endMs: 60000,
-        colorValue: 0xFF42A5F5,
-        createdAtMs: 1500000,
-        updatedAtMs: 1500000,
-      ),
-    );
-    await winDb.upsertTimeSegmentLabel(
-      TimeSegmentLabelRecord(
-        id: 'seg-delete',
-        trackKey: winSegKey,
-        name: 'Old Marker',
-        startMs: 70000,
-        endMs: 90000,
-        colorValue: 0xFFEF5350,
-        createdAtMs: 1500000,
-        updatedAtMs: 1500000,
-      ),
-    );
+      await winLibRepo.saveAllTracks(<MusicTrack>[winTrack]);
+      await andLibRepo.saveAllTracks(<MusicTrack>[andTrack]);
 
-    // Interest preferences: Windows likes 耳かき & learned 3.0 weight; Android excludes ホラー & learned 2.0 weight.
-    final tagPrefKey = AsmrPreferencesStore.interestCatalogKeys.keys.first;
-    final tagCatKey = AsmrPreferencesStore.interestCatalogKeys[tagPrefKey]!;
-    final winInitialTags = AsmrTagPreferences();
-    final earKey = winInitialTags.resolve('耳かき');
-    final whisperKey = winInitialTags.resolve('ささやき');
-    winInitialTags.manualInterests.add(earKey);
-    winInitialTags.selectionUpdatedAt[earKey] = 1000;
-    winInitialTags.learned[whisperKey] = 3.0;
-    await winDb.saveAppSetting(
-      tagPrefKey,
-      jsonEncode(winInitialTags.toPreferenceJson()),
-    );
-    await winDb.saveAppSetting(
-      tagCatKey,
-      jsonEncode(winInitialTags.toCatalogJson()),
-    );
+      // Listening durations: Windows = 30 min on 2026-11-24; Android = 45 min on 2026-11-24.
+      await winDb.importListeningBatch('win-b1', <ListeningDayRecord>[
+        ListeningDayRecord(
+          date: '2026-11-24',
+          totalMs: 1800000,
+          works: <ListeningWorkRecord>[
+            ListeningWorkRecord(
+              workKey: 'rj:RJ123456',
+              track: winTrack,
+              milliseconds: 1800000,
+              lastPlayedAtMs: 1000000,
+            ),
+          ],
+        ),
+      ]);
+      await andDb.importListeningBatch('and-b1', <ListeningDayRecord>[
+        ListeningDayRecord(
+          date: '2026-11-24',
+          totalMs: 2700000,
+          works: <ListeningWorkRecord>[
+            ListeningWorkRecord(
+              workKey: 'rj:RJ123456',
+              track: andTrack,
+              milliseconds: 2700000,
+              lastPlayedAtMs: 2000000,
+            ),
+          ],
+        ),
+      ]);
 
-    final andInitialTags = AsmrTagPreferences();
-    final horrorKey = andInitialTags.resolve('ホラー');
-    final andWhisperKey = andInitialTags.resolve('ささやき');
-    andInitialTags.excluded.add(horrorKey);
-    andInitialTags.selectionUpdatedAt[horrorKey] = 2000;
-    andInitialTags.learned[andWhisperKey] = 2.0;
-    await andDb.saveAppSetting(
-      tagPrefKey,
-      jsonEncode(andInitialTags.toPreferenceJson()),
-    );
-    await andDb.saveAppSetting(
-      tagCatKey,
-      jsonEncode(andInitialTags.toCatalogJson()),
-    );
+      // Windows saves two timeline labels on 01.wav.
+      final winSegKey = TimeSegmentLabel.trackKeyFor(winTrack);
+      await winDb.upsertTimeSegmentLabel(
+        TimeSegmentLabelRecord(
+          id: 'seg-keep',
+          trackKey: winSegKey,
+          name: 'Whispering',
+          startMs: 10000,
+          endMs: 60000,
+          colorValue: 0xFF42A5F5,
+          createdAtMs: 1500000,
+          updatedAtMs: 1500000,
+        ),
+      );
+      await winDb.upsertTimeSegmentLabel(
+        TimeSegmentLabelRecord(
+          id: 'seg-delete',
+          trackKey: winSegKey,
+          name: 'Old Marker',
+          startMs: 70000,
+          endMs: 90000,
+          colorValue: 0xFFEF5350,
+          createdAtMs: 1500000,
+          updatedAtMs: 1500000,
+        ),
+      );
 
-    final winUpdatedPaths = <String>{};
-    final andUpdatedPaths = <String>{};
-    final winService = CrossPlatformSyncService(
-      repository: SqliteCrossPlatformSyncRepository(database: winDb),
-      platformName: 'windows',
-      deviceName: 'Desktop-PC',
-      onSyncApplied: (paths, _, {updatedDetailTargets = const {}}) async =>
-          winUpdatedPaths.addAll(paths),
-    );
-    final andService = CrossPlatformSyncService(
-      repository: SqliteCrossPlatformSyncRepository(database: andDb),
-      platformName: 'android',
-      deviceName: 'Pixel-Bedside',
-      onSyncApplied: (paths, _, {updatedDetailTargets = const {}}) async =>
-          andUpdatedPaths.addAll(paths),
-    );
-    addTearDown(() {
-      winService.dispose();
-      andService.dispose();
-    });
+      // Interest preferences: Windows likes 耳かき & learned 3.0 weight; Android excludes ホラー & learned 2.0 weight.
+      final tagPrefKey = AsmrPreferencesStore.interestCatalogKeys.keys.first;
+      final tagCatKey = AsmrPreferencesStore.interestCatalogKeys[tagPrefKey]!;
+      final winInitialTags = AsmrTagPreferences();
+      final earKey = winInitialTags.resolve('耳かき');
+      final whisperKey = winInitialTags.resolve('ささやき');
+      winInitialTags.manualInterests.add(earKey);
+      winInitialTags.selectionUpdatedAt[earKey] = 1000;
+      winInitialTags.learned[whisperKey] = 3.0;
+      await winDb.saveAppSetting(
+        tagPrefKey,
+        jsonEncode(winInitialTags.toPreferenceJson()),
+      );
+      await winDb.saveAppSetting(
+        tagCatKey,
+        jsonEncode(winInitialTags.toCatalogJson()),
+      );
 
-    // Step 1: Export unified .dabackup from Windows -> mergeBackup on Android,
-    // then export .dabackup from Android -> mergeBackup on Windows.
-    final winSupportDir = Directory('${tempDir.path}/win_support');
-    final andSupportDir = Directory('${tempDir.path}/and_support');
-    final winBackupService = DataBackupService(
-      database: winDb,
-      accountStore: _MemoryAsmrTokenStore(),
-      appUpdateService: _TestAppUpdateService(),
-      supportDirectoryProvider: () async => winSupportDir,
-      platformName: 'windows',
-    );
-    final andBackupService = DataBackupService(
-      database: andDb,
-      accountStore: _MemoryAsmrTokenStore(),
-      appUpdateService: _TestAppUpdateService(),
-      supportDirectoryProvider: () async => andSupportDir,
-      platformName: 'android',
-    );
+      final andInitialTags = AsmrTagPreferences();
+      final horrorKey = andInitialTags.resolve('ホラー');
+      final andWhisperKey = andInitialTags.resolve('ささやき');
+      andInitialTags.excluded.add(horrorKey);
+      andInitialTags.selectionUpdatedAt[horrorKey] = 2000;
+      andInitialTags.learned[andWhisperKey] = 2.0;
+      await andDb.saveAppSetting(
+        tagPrefKey,
+        jsonEncode(andInitialTags.toPreferenceJson()),
+      );
+      await andDb.saveAppSetting(
+        tagCatKey,
+        jsonEncode(andInitialTags.toCatalogJson()),
+      );
 
-    await SqliteCollectionStore(winDb).write(const [
-      CollectionRow(
-        kind: 'group',
-        id: 'g',
-        data: {'name': 'Sleep', 'created': '1'},
-      ),
-      CollectionRow(
-        kind: 'item',
-        id: 'g:local:1',
-        data: {
-          'source': 'local',
-          'work': 'local:1',
-          'group': 'g',
-          'title': 'Local',
-          'created': '2',
-          'code': 'RJ123456',
-        },
-      ),
-      CollectionRow(
-        kind: 'binding',
-        id: 'local:1',
-        data: {'path': 'D:/private'},
-      ),
-    ], []);
-    final winBackupFile = await winBackupService.exportBackup(
-      '${tempDir.path}/win.dabackup',
-    );
-    final andInspection = await andBackupService.prepareBackup(
-      winBackupFile.path,
-    );
-    addTearDown(andInspection.dispose);
-    expect(andInspection.isSamePlatform, isFalse);
-    expect(andInspection.manifest.platform, 'windows');
-    await andBackupService.mergeBackup(
-      winBackupFile.path,
-      syncService: andService,
-      inspection: andInspection,
-    );
+      final winUpdatedPaths = <String>{};
+      final andUpdatedPaths = <String>{};
+      final winService = CrossPlatformSyncService(
+        repository: SqliteCrossPlatformSyncRepository(database: winDb),
+        platformName: 'windows',
+        deviceName: 'Desktop-PC',
+        onSyncApplied: (paths, _, {updatedDetailTargets = const {}}) async =>
+            winUpdatedPaths.addAll(paths),
+      );
+      final andService = CrossPlatformSyncService(
+        repository: SqliteCrossPlatformSyncRepository(database: andDb),
+        platformName: 'android',
+        deviceName: 'Pixel-Bedside',
+        onSyncApplied: (paths, _, {updatedDetailTargets = const {}}) async =>
+            andUpdatedPaths.addAll(paths),
+      );
+      addTearDown(() {
+        winService.dispose();
+        andService.dispose();
+      });
 
-    final portableRows = await SqliteCollectionStore(andDb).read();
-    expect(
-      portableRows.map((r) => r.kind),
-      unorderedEquals(['group', 'item']),
-    );
-    expect(
-      portableRows.singleWhere((r) => r.kind == 'item').data['code'],
-      'RJ123456',
-    );
+      // Step 1: Export unified .dabackup from Windows -> mergeBackup on Android,
+      // then export .dabackup from Android -> mergeBackup on Windows.
+      final winSupportDir = Directory('${tempDir.path}/win_support');
+      final andSupportDir = Directory('${tempDir.path}/and_support');
+      final winBackupService = DataBackupService(
+        database: winDb,
+        accountStore: _MemoryAsmrTokenStore(),
+        appUpdateService: _TestAppUpdateService(),
+        supportDirectoryProvider: () async => winSupportDir,
+        platformName: 'windows',
+      );
+      final andBackupService = DataBackupService(
+        database: andDb,
+        accountStore: _MemoryAsmrTokenStore(),
+        appUpdateService: _TestAppUpdateService(),
+        supportDirectoryProvider: () async => andSupportDir,
+        platformName: 'android',
+      );
 
-    final andBackupFile = await andBackupService.exportBackup(
-      '${tempDir.path}/and.dabackup',
-    );
-    await winBackupService.mergeBackup(
-      andBackupFile.path,
-      syncService: winService,
-    );
+      await SqliteCollectionStore(winDb).write(const [
+        CollectionRow(
+          kind: 'group',
+          id: 'g',
+          data: {'name': 'Sleep', 'created': '1'},
+        ),
+        CollectionRow(
+          kind: 'item',
+          id: 'g:local:1',
+          data: {
+            'source': 'local',
+            'work': 'local:1',
+            'group': 'g',
+            'title': 'Local',
+            'created': '2',
+            'code': 'RJ123456',
+          },
+        ),
+        CollectionRow(
+          kind: 'binding',
+          id: 'local:1',
+          data: {'path': 'D:/private'},
+        ),
+      ], []);
+      final winBackupFile = await winBackupService.exportBackup(
+        '${tempDir.path}/win.dabackup',
+      );
+      final andInspection = await andBackupService.prepareBackup(
+        winBackupFile.path,
+      );
+      addTearDown(andInspection.dispose);
+      expect(andInspection.isSamePlatform, isFalse);
+      expect(andInspection.manifest.platform, 'windows');
+      await andBackupService.mergeBackup(
+        winBackupFile.path,
+        syncService: andService,
+        inspection: andInspection,
+      );
 
-    // Verify LWW progress: Android's newer 18m position wins on Windows; Windows' favorite=true wins on Android!
-    final winLoadedTrack = (await winLibRepo.loadTrackDetails(<String>{winTrack.path}))[winTrack.path]!;
-    final andLoadedTrack = (await andLibRepo.loadTrackDetails(<String>{andTrack.path}))[andTrack.path]!;
-    expect(winUpdatedPaths, contains(winTrack.path));
-    expect(andUpdatedPaths, contains(andTrack.path));
-    expect(winLoadedTrack.lastPlayedPosition, const Duration(minutes: 18));
-    expect(andLoadedTrack.isFavorite, isTrue);
+      final portableRows = await SqliteCollectionStore(andDb).read();
+      expect(
+        portableRows.map((r) => r.kind),
+        unorderedEquals(['group', 'item']),
+      );
+      expect(
+        portableRows.singleWhere((r) => r.kind == 'item').data['code'],
+        'RJ123456',
+      );
 
-    // Verify G-Counter additive listening duration (30m + 45m = 75m = 4,500,000 ms) on BOTH devices!
-    expect(_daysMap(await winDb.loadListeningDays())['2026-11-24'], 4500000);
-    expect(_daysMap(await andDb.loadListeningDays())['2026-11-24'], 4500000);
+      final andBackupFile = await andBackupService.exportBackup(
+        '${tempDir.path}/and.dabackup',
+      );
+      await winBackupService.mergeBackup(
+        andBackupFile.path,
+        syncService: winService,
+      );
 
-    // Repeat bidirectional sync twice more with NO new playback -> zero double-counting!
-    for (var i = 0; i < 2; i++) {
-      final wBytes = await winService.exportSyncBytes();
-      await andService.importSyncBytes(wBytes);
-      final aBytes = await andService.exportSyncBytes();
-      await winService.importSyncBytes(aBytes);
-    }
-    expect(_daysMap(await winDb.loadListeningDays())['2026-11-24'], 4500000);
-    expect(_daysMap(await andDb.loadListeningDays())['2026-11-24'], 4500000);
+      // Verify LWW progress: Android's newer 18m position wins on Windows; Windows' favorite=true wins on Android!
+      final winLoadedTrack = (await winLibRepo.loadTrackDetails(<String>{
+        winTrack.path,
+      }))[winTrack.path]!;
+      final andLoadedTrack = (await andLibRepo.loadTrackDetails(<String>{
+        andTrack.path,
+      }))[andTrack.path]!;
+      expect(winUpdatedPaths, contains(winTrack.path));
+      expect(andUpdatedPaths, contains(andTrack.path));
+      expect(winLoadedTrack.lastPlayedPosition, const Duration(minutes: 18));
+      expect(andLoadedTrack.isFavorite, isTrue);
 
-    // Verify timeline segments can be loaded on Android (even with .mp3 stem!) and tombstone deletion propagates!
-    final andSegKey = TimeSegmentLabel.trackKeyFor(andTrack);
-    final andSegmentsBeforeDelete = await andDb.loadTimeSegmentLabels(andSegKey);
-    expect(
-      andSegmentsBeforeDelete.map((s) => s.id),
-      containsAll(<String>['seg-keep', 'seg-delete']),
-    );
+      // Verify G-Counter additive listening duration (30m + 45m = 75m = 4,500,000 ms) on BOTH devices!
+      expect(_daysMap(await winDb.loadListeningDays())['2026-11-24'], 4500000);
+      expect(_daysMap(await andDb.loadListeningDays())['2026-11-24'], 4500000);
 
-    await andDb.deleteTimeSegmentLabel('seg-delete');
-    final afterDeleteBytes = await andService.exportSyncBytes();
-    await winService.importSyncBytes(afterDeleteBytes);
+      // Repeat bidirectional sync twice more with NO new playback -> zero double-counting!
+      for (var i = 0; i < 2; i++) {
+        final wBytes = await winService.exportSyncBytes();
+        await andService.importSyncBytes(wBytes);
+        final aBytes = await andService.exportSyncBytes();
+        await winService.importSyncBytes(aBytes);
+      }
+      expect(_daysMap(await winDb.loadListeningDays())['2026-11-24'], 4500000);
+      expect(_daysMap(await andDb.loadListeningDays())['2026-11-24'], 4500000);
 
-    final winSegmentsAfterDelete = await winDb.loadTimeSegmentLabels(winSegKey);
-    expect(winSegmentsAfterDelete.map((s) => s.id), <String>['seg-keep']);
+      // Verify timeline segments can be loaded on Android (even with .mp3 stem!) and tombstone deletion propagates!
+      final andSegKey = TimeSegmentLabel.trackKeyFor(andTrack);
+      final andSegmentsBeforeDelete = await andDb.loadTimeSegmentLabels(
+        andSegKey,
+      );
+      expect(
+        andSegmentsBeforeDelete.map((s) => s.id),
+        containsAll(<String>['seg-keep', 'seg-delete']),
+      );
 
-    // Verify merged ASMR tag interests (both manual states + summed 3+2=5 learned weights without inflation).
-    final mergedWinTags = AsmrTagPreferences.fromJson(
-      jsonDecode((await winDb.loadAppSetting(tagPrefKey))!) as Map<String, dynamic>,
-      catalog: jsonDecode((await winDb.loadAppSetting(tagCatKey))!) as Map<String, dynamic>,
-    );
-    expect(mergedWinTags.manualInterests, contains(earKey));
-    expect(mergedWinTags.excluded, contains(horrorKey));
-    expect(mergedWinTags.learned[whisperKey], 5.0);
+      await andDb.deleteTimeSegmentLabel('seg-delete');
+      final afterDeleteBytes = await andService.exportSyncBytes();
+      await winService.importSyncBytes(afterDeleteBytes);
 
-    // Verify corrupted .dasync bytes are rejected by SHA-256 verification.
-    final validBytes = await winService.exportSyncBytes();
-    final unzipped = Map<String, Object?>.from(
-      jsonDecode(utf8.decode(gzip.decode(validBytes))) as Map,
-    );
-    unzipped['sha256'] = '0' * 64;
-    final tamperedBytes = Uint8List.fromList(
-      gzip.encode(utf8.encode(jsonEncode(unzipped))),
-    );
-    expect(
-      () => CrossPlatformSyncService.decodeSyncBytes(tamperedBytes),
-      throwsA(isA<FormatException>()),
-    );
-  });
+      final winSegmentsAfterDelete = await winDb.loadTimeSegmentLabels(
+        winSegKey,
+      );
+      expect(winSegmentsAfterDelete.map((s) => s.id), <String>['seg-keep']);
+
+      // Verify merged ASMR tag interests (both manual states + summed 3+2=5 learned weights without inflation).
+      final mergedWinTags = AsmrTagPreferences.fromJson(
+        jsonDecode((await winDb.loadAppSetting(tagPrefKey))!)
+            as Map<String, dynamic>,
+        catalog:
+            jsonDecode((await winDb.loadAppSetting(tagCatKey))!)
+                as Map<String, dynamic>,
+      );
+      expect(mergedWinTags.manualInterests, contains(earKey));
+      expect(mergedWinTags.excluded, contains(horrorKey));
+      expect(mergedWinTags.learned[whisperKey], 5.0);
+
+      // Verify corrupted .dasync bytes are rejected by SHA-256 verification.
+      final validBytes = await winService.exportSyncBytes();
+      final unzipped = Map<String, Object?>.from(
+        jsonDecode(utf8.decode(gzip.decode(validBytes))) as Map,
+      );
+      unzipped['sha256'] = '0' * 64;
+      final tamperedBytes = Uint8List.fromList(
+        gzip.encode(utf8.encode(jsonEncode(unzipped))),
+      );
+      expect(
+        () => CrossPlatformSyncService.decodeSyncBytes(tamperedBytes),
+        throwsA(isA<FormatException>()),
+      );
+    },
+  );
 
   test(
     'a valid 73 MiB sync payload round-trips through its Base64 envelope',
@@ -1061,7 +1226,10 @@ void main() {
         ],
       );
 
-      expect((await sync())?.peersMerged, 1);
+      final partial = await sync();
+      expect(partial?.peersMerged, 1);
+      expect(partial?.failures, 2);
+      expect(service.webDavSettings.lastSyncedAtMs, isNull);
       expect(
         _daysMap(await localDatabase.loadListeningDays())['2026-11-25'],
         1500,
@@ -1138,298 +1306,337 @@ void main() {
       var peerDownloads = 0;
       String? failedMethod;
 
-    final webDavServer = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
-    addTearDown(() => webDavServer.close(force: true));
-    webDavServer.listen((req) async {
-      final path = Uri.decodeFull(req.uri.path);
-      if (path.startsWith('/sync/') && req.method == failedMethod) {
-        req.response.statusCode = HttpStatus.serviceUnavailable;
-        await req.response.close();
-        return;
-      }
-      switch (req.method) {
-        case 'MKCOL':
-          final parent = req.uri.resolve('..').path;
-          if (directories.contains(parent)) {
-            directories.add(path);
-            req.response.statusCode = HttpStatus.created;
-          } else {
-            req.response.statusCode = HttpStatus.conflict;
-          }
+      final webDavServer = await HttpServer.bind(
+        InternetAddress.loopbackIPv4,
+        0,
+      );
+      addTearDown(() => webDavServer.close(force: true));
+      webDavServer.listen((req) async {
+        final path = Uri.decodeFull(req.uri.path);
+        if (path.startsWith('/sync/') && req.method == failedMethod) {
+          req.response.statusCode = HttpStatus.serviceUnavailable;
           await req.response.close();
-        case 'PUT':
-          final b = BytesBuilder();
-          await for (final c in req) {
-            b.add(c);
-          }
-          shards[path] = b.takeBytes();
-          req.response.statusCode = HttpStatus.created;
-          await req.response.close();
-        case 'MOVE':
-          final dest = Uri.decodeFull(Uri.parse(req.headers.value('Destination')!).path);
-          shards[dest] = shards.remove(path)!;
-          req.response.statusCode = HttpStatus.noContent;
-          await req.response.close();
-        case 'GET':
-          peerDownloads++;
-          req.response.statusCode = HttpStatus.ok;
-          req.response.add(shards[path]!);
-          await req.response.close();
-        case 'PROPFIND':
-          if (!directories.contains(path)) {
-            req.response.statusCode = HttpStatus.notFound;
-            await req.response.close();
-            return;
-          }
-          final buf = StringBuffer('<?xml version="1.0"?><d:multistatus xmlns:d="DAV:">');
-          buf.write(
-            '<d:response><d:href>${req.uri.path}</d:href>'
-            '<d:propstat><d:prop><d:resourcetype><d:collection/></d:resourcetype></d:prop>'
-            '<d:status>HTTP/1.1 200 OK</d:status></d:propstat></d:response>',
-          );
-          for (final entry in shards.entries) {
-            if (entry.key.startsWith(path) && entry.key.endsWith('.dasync')) {
-              buf.write(
-                '<d:response><d:href>${entry.key}</d:href>'
-                '<d:propstat><d:prop><d:resourcetype/>'
-                '<d:getcontentlength>${entry.value.length}</d:getcontentlength>'
-                '<d:getetag>"v1"</d:getetag></d:prop>'
-                '<d:status>HTTP/1.1 200 OK</d:status></d:propstat></d:response>',
-              );
+          return;
+        }
+        switch (req.method) {
+          case 'MKCOL':
+            final parent = req.uri.resolve('..').path;
+            if (directories.contains(parent)) {
+              directories.add(path);
+              req.response.statusCode = HttpStatus.created;
+            } else {
+              req.response.statusCode = HttpStatus.conflict;
             }
-          }
-          buf.write('</d:multistatus>');
-          req.response.statusCode = HttpStatus.multiStatus;
-          req.response.write(buf.toString());
-          await req.response.close();
-      }
-    });
+            await req.response.close();
+          case 'PUT':
+            final b = BytesBuilder();
+            await for (final c in req) {
+              b.add(c);
+            }
+            shards[path] = b.takeBytes();
+            req.response.statusCode = HttpStatus.created;
+            await req.response.close();
+          case 'MOVE':
+            final dest = Uri.decodeFull(
+              Uri.parse(req.headers.value('Destination')!).path,
+            );
+            shards[dest] = shards.remove(path)!;
+            req.response.statusCode = HttpStatus.noContent;
+            await req.response.close();
+          case 'GET':
+            peerDownloads++;
+            req.response.statusCode = HttpStatus.ok;
+            req.response.add(shards[path]!);
+            await req.response.close();
+          case 'PROPFIND':
+            if (!directories.contains(path)) {
+              req.response.statusCode = HttpStatus.notFound;
+              await req.response.close();
+              return;
+            }
+            final buf = StringBuffer(
+              '<?xml version="1.0"?><d:multistatus xmlns:d="DAV:">',
+            );
+            buf.write(
+              '<d:response><d:href>${req.uri.path}</d:href>'
+              '<d:propstat><d:prop><d:resourcetype><d:collection/></d:resourcetype></d:prop>'
+              '<d:status>HTTP/1.1 200 OK</d:status></d:propstat></d:response>',
+            );
+            for (final entry in shards.entries) {
+              if (entry.key.startsWith(path) && entry.key.endsWith('.dasync')) {
+                buf.write(
+                  '<d:response><d:href>${entry.key}</d:href>'
+                  '<d:propstat><d:prop><d:resourcetype/>'
+                  '<d:getcontentlength>${entry.value.length}</d:getcontentlength>'
+                  '<d:getetag>"v1"</d:getetag></d:prop>'
+                  '<d:status>HTTP/1.1 200 OK</d:status></d:propstat></d:response>',
+                );
+              }
+            }
+            buf.write('</d:multistatus>');
+            req.response.statusCode = HttpStatus.multiStatus;
+            req.response.write(buf.toString());
+            await req.response.close();
+        }
+      });
 
-    final rawA = await databaseFactoryFfi.openDatabase('${tempDir.path}/devA.db');
-    final rawB = await databaseFactoryFfi.openDatabase('${tempDir.path}/devB.db');
-    addTearDown(() async {
-      await rawA.close();
-      await rawB.close();
-    });
-    await AppDatabase.createSchemaForTest(rawA);
-    await AppDatabase.createSchemaForTest(rawB);
-    final dbA = AppDatabase.test(rawA);
-    final dbB = AppDatabase.test(rawB);
+      final rawA = await databaseFactoryFfi.openDatabase(
+        '${tempDir.path}/devA.db',
+      );
+      final rawB = await databaseFactoryFfi.openDatabase(
+        '${tempDir.path}/devB.db',
+      );
+      addTearDown(() async {
+        await rawA.close();
+        await rawB.close();
+      });
+      await AppDatabase.createSchemaForTest(rawA);
+      await AppDatabase.createSchemaForTest(rawB);
+      final dbA = AppDatabase.test(rawA);
+      final dbB = AppDatabase.test(rawB);
 
-    await dbA.importListeningBatch('a1', const <ListeningDayRecord>[
-      ListeningDayRecord(date: '2026-11-24', totalMs: 600000, works: []),
-    ]);
+      await dbA.importListeningBatch('a1', const <ListeningDayRecord>[
+        ListeningDayRecord(date: '2026-11-24', totalMs: 600000, works: []),
+      ]);
 
-    CrossPlatformSyncService buildService(AppDatabase db) => CrossPlatformSyncService(
-      repository: SqliteCrossPlatformSyncRepository(database: db),
-      readSecret: (_) async => 'p',
-      webDavClientFactory: ({required baseUri, username, password}) =>
-          WebDavClient(baseUri: baseUri, username: username, password: password),
-    );
+      CrossPlatformSyncService buildService(AppDatabase db) =>
+          CrossPlatformSyncService(
+            repository: SqliteCrossPlatformSyncRepository(database: db),
+            readSecret: (_) async => 'p',
+            webDavClientFactory: ({required baseUri, username, password}) =>
+                WebDavClient(
+                  baseUri: baseUri,
+                  username: username,
+                  password: password,
+                ),
+          );
 
-    final serviceA = buildService(dbA);
-    final serviceB = buildService(dbB);
-    addTearDown(() {
-      serviceA.dispose();
-      serviceB.dispose();
-    });
+      final serviceA = buildService(dbA);
+      final serviceB = buildService(dbB);
+      addTearDown(() {
+        serviceA.dispose();
+        serviceB.dispose();
+      });
 
-    final serverUrl = 'http://127.0.0.1:${webDavServer.port}';
-    final syncUrl = '$serverUrl/sync/.dasync/';
-    const configKey = 'cross_platform_webdav_sync_v1';
-    final legacySettings = jsonEncode(
-      WebDavSyncSettings(
-        url: syncUrl,
+      final serverUrl = 'http://127.0.0.1:${webDavServer.port}';
+      final syncUrl = '$serverUrl/sync/.dasync/';
+      const configKey = 'cross_platform_webdav_sync_v1';
+      final legacySettings = jsonEncode(
+        WebDavSyncSettings(
+          url: syncUrl,
+          username: 'u',
+          passwordConfigured: true,
+          autoSyncEnabled: true,
+        ).toJson(),
+      );
+      await AppPreferences.setString(configKey, legacySettings);
+      await serviceA.syncWithWebDav();
+      final firstDeviceFile = shards.keys.single.split('/').last;
+
+      // Clear peer marker prefs to simulate Device B's own SharedPreferences store.
+      SharedPreferences.setMockInitialValues(<String, Object>{});
+      await AppPreferences.init();
+      await AppPreferences.setString(configKey, legacySettings);
+
+      final firstPull = await serviceB.syncWithWebDav();
+      expect(firstPull?.peersMerged, 1);
+      expect(_daysMap(await dbB.loadListeningDays())['2026-11-24'], 600000);
+      expect(peerDownloads, 1);
+
+      // Second WebDAV sync sees identical ETag for Device A's shard -> skips GET download!
+      final secondPull = await serviceB.syncWithWebDav();
+      expect(secondPull?.peersMerged, 0);
+      expect(peerDownloads, 1);
+
+      await serviceB.setWebDavSyncEnabled(false);
+      expect(await serviceB.syncWithWebDav(), isNull);
+      expect(serviceB.webDavSettings.url, syncUrl);
+      expect(serviceB.webDavSettings.passwordConfigured, isTrue);
+      await AppPreferences.setString(
+        configKey,
+        jsonEncode({
+          ...serviceB.webDavSettings.toJson(),
+          'sourceId': 'previous-binding',
+          'autoSyncEnabled': true,
+        }),
+      );
+      final restarted = buildService(dbB);
+      addTearDown(restarted.dispose);
+      await restarted.initialize();
+      expect(restarted.webDavSettings.autoSyncEnabled, isTrue);
+      expect(await restarted.syncWithWebDav(), isNull);
+
+      final first = (
+        id: 'first',
+        baseUri: Uri.parse('$serverUrl/sync/'),
         username: 'u',
-        passwordConfigured: true,
-        autoSyncEnabled: true,
-      ).toJson(),
-    );
-    await AppPreferences.setString(configKey, legacySettings);
-    await serviceA.syncWithWebDav();
-    final firstDeviceFile = shards.keys.single.split('/').last;
+        password: 'p',
+      );
+      final second = (
+        id: 'second',
+        baseUri: Uri.parse('$serverUrl/other/'),
+        username: 'u',
+        password: 'p',
+      );
+      final initialMediaSync = await restarted.syncWithWebDav(
+        resolveSources: () => [first, second],
+      );
+      expect(initialMediaSync?.peersMerged, 1);
+      expect(peerDownloads, 2);
+      expect(directories, contains('/other/.dasync/devices/'));
 
-    // Clear peer marker prefs to simulate Device B's own SharedPreferences store.
-    SharedPreferences.setMockInitialValues(<String, Object>{});
-    await AppPreferences.init();
-    await AppPreferences.setString(configKey, legacySettings);
+      await dbA.importListeningBatch('a2', const <ListeningDayRecord>[
+        ListeningDayRecord(date: '2026-11-25', totalMs: 300000, works: []),
+      ]);
+      shards['/other/.dasync/devices/$firstDeviceFile'] = await serviceA
+          .exportSyncBytes();
 
-    final firstPull = await serviceB.syncWithWebDav();
-    expect(firstPull?.peersMerged, 1);
-    expect(_daysMap(await dbB.loadListeningDays())['2026-11-24'], 600000);
-    expect(peerDownloads, 1);
+      // Two sources may expose the same device file name and ETag independently.
+      final both = await restarted.syncWithWebDav(
+        resolveSources: () => [first, second],
+      );
+      expect(both?.peersMerged, 1);
+      expect(peerDownloads, 3);
+      expect(_daysMap(await dbB.loadListeningDays())['2026-11-25'], 300000);
+      final localPath = shards.keys.singleWhere(
+        (path) =>
+            path.startsWith('/sync/') && !path.endsWith('/$firstDeviceFile'),
+      );
+      final secondLocalPath = localPath.replaceFirst('/sync/', '/other/');
+      expect(shards[secondLocalPath], orderedEquals(shards[localPath]!));
+      final exported = CrossPlatformSyncService.decodeSyncBytes(
+        shards[localPath]!,
+      );
+      final firstDeviceId = firstDeviceFile.split('.').first;
+      expect(exported.deviceDayLedger[firstDeviceId]?['2026-11-25'], 300000);
 
-    // Second WebDAV sync sees identical ETag for Device A's shard -> skips GET download!
-    final secondPull = await serviceB.syncWithWebDav();
-    expect(secondPull?.peersMerged, 0);
-    expect(peerDownloads, 1);
+      final unchanged = await restarted.syncWithWebDav(
+        resolveSources: () => [first, second],
+      );
+      expect(unchanged?.peersMerged, 0);
+      expect(peerDownloads, 3);
 
-    await serviceB.setWebDavSyncEnabled(false);
-    expect(await serviceB.syncWithWebDav(), isNull);
-    expect(serviceB.webDavSettings.url, syncUrl);
-    expect(serviceB.webDavSettings.passwordConfigured, isTrue);
-    await AppPreferences.setString(configKey, jsonEncode({
-      ...serviceB.webDavSettings.toJson(),
-      'sourceId': 'previous-binding',
-      'autoSyncEnabled': true,
-    }));
-    final restarted = buildService(dbB);
-    addTearDown(restarted.dispose);
-    await restarted.initialize();
-    expect(restarted.webDavSettings.autoSyncEnabled, isTrue);
-    expect(await restarted.syncWithWebDav(), isNull);
+      for (final method in ['PROPFIND', 'PUT']) {
+        failedMethod = method;
+        shards.remove(secondLocalPath);
+        expect(
+          await restarted.syncWithWebDav(resolveSources: () => [first, second]),
+          isNotNull,
+        );
+        expect(shards, contains(secondLocalPath));
+      }
+    },
+  );
 
-    final first = (
-      id: 'first',
-      baseUri: Uri.parse('$serverUrl/sync/'),
-      username: 'u',
-      password: 'p',
-    );
-    final second = (
-      id: 'second',
-      baseUri: Uri.parse('$serverUrl/other/'),
-      username: 'u',
-      password: 'p',
-    );
-    final initialMediaSync = await restarted.syncWithWebDav(
-      resolveSources: () => [first, second],
-    );
-    expect(initialMediaSync?.peersMerged, 1);
-    expect(peerDownloads, 2);
-    expect(directories, contains('/other/.dasync/devices/'));
+  test(
+    'merges work-level reviews, listenStatus (including status clear), and metadata across platforms via .dasync v23',
+    () async {
+      final winRawDb = await databaseFactoryFfi.openDatabase(
+        '${tempDir.path}/win_work_sync.db',
+      );
+      final andRawDb = await databaseFactoryFfi.openDatabase(
+        '${tempDir.path}/and_work_sync.db',
+      );
+      addTearDown(() async {
+        await winRawDb.close();
+        await andRawDb.close();
+      });
+      await AppDatabase.createSchemaForTest(winRawDb);
+      await AppDatabase.createSchemaForTest(andRawDb);
+      final winDb = AppDatabase.test(winRawDb);
+      final andDb = AppDatabase.test(andRawDb);
+      final winLibRepo = SqliteLibraryRepository(database: winDb);
 
-    await dbA.importListeningBatch('a2', const <ListeningDayRecord>[
-      ListeningDayRecord(date: '2026-11-25', totalMs: 300000, works: []),
-    ]);
-    shards['/other/.dasync/devices/$firstDeviceFile'] = await serviceA.exportSyncBytes();
+      const winFolder = r'E:\Voice\[Circle] RJ246810 Cozy Rain';
+      final winTarget = AudioDetailTarget.libraryRootFolder(winFolder);
+      await winLibRepo.upsert(
+        AudioDetail(
+          target: winTarget,
+          rjCode: 'RJ246810',
+          workTitle: 'Old Title',
+          circleName: 'OldCircle',
+          voiceActors: const <String>['CV-1'],
+          tags: const <String>['雨音'],
+          listenStatus: WorkListenStatus.marked,
+          userRating: 3,
+          reviewText: 'Initial note',
+          reviewUpdatedAt: DateTime.fromMillisecondsSinceEpoch(1000),
+          updatedAt: DateTime.fromMillisecondsSinceEpoch(1000),
+        ),
+      );
 
-    // Two sources may expose the same device file name and ETag independently.
-    final both = await restarted.syncWithWebDav(resolveSources: () => [first, second]);
-    expect(both?.peersMerged, 1);
-    expect(peerDownloads, 3);
-    expect(_daysMap(await dbB.loadListeningDays())['2026-11-25'], 300000);
-    final localPath = shards.keys.singleWhere((path) =>
-        path.startsWith('/sync/') && !path.endsWith('/$firstDeviceFile'));
-    final secondLocalPath = localPath.replaceFirst('/sync/', '/other/');
-    expect(shards[secondLocalPath], orderedEquals(shards[localPath]!));
-    final exported = CrossPlatformSyncService.decodeSyncBytes(shards[localPath]!);
-    final firstDeviceId = firstDeviceFile.split('.').first;
-    expect(exported.deviceDayLedger[firstDeviceId]?['2026-11-25'], 300000);
+      final updatedTargets = <(String, String)>{};
+      final winService = CrossPlatformSyncService(
+        repository: SqliteCrossPlatformSyncRepository(database: winDb),
+        platformName: 'windows',
+        deviceName: 'PC',
+        onSyncApplied: (_, _, {updatedDetailTargets = const {}}) async =>
+            updatedTargets.addAll(updatedDetailTargets),
+      );
+      final andService = CrossPlatformSyncService(
+        repository: SqliteCrossPlatformSyncRepository(database: andDb),
+        platformName: 'android',
+        deviceName: 'Phone',
+      );
+      addTearDown(() {
+        winService.dispose();
+        andService.dispose();
+      });
 
-    final unchanged = await restarted.syncWithWebDav(resolveSources: () => [first, second]);
-    expect(unchanged?.peersMerged, 0);
-    expect(peerDownloads, 3);
+      // Phone edits remote work metadata + review and records it into sync_work_states.
+      await andService.upsertSyncedWorkState(
+        const SyncWorkStateEntry(
+          workKey: 'rj:RJ246810',
+          rjCode: 'RJ246810',
+          listenStatus: 'listened',
+          userRating: 5,
+          reviewText: 'Finished listening on phone',
+          reviewUpdatedAtMs: 5000,
+          workTitle: 'Cozy Rain Deluxe',
+          circleName: 'RainStudio',
+          voiceActors: <String>['CV-1', 'CV-2'],
+          tags: <String>['雨音', '耳かき'],
+          rating: 4.9,
+          detailUpdatedAtMs: 5000,
+        ),
+      );
 
-    for (final method in ['PROPFIND', 'PUT']) {
-      failedMethod = method;
-      shards.remove(secondLocalPath);
-      expect(await restarted.syncWithWebDav(resolveSources: () => [first, second]), isNotNull);
-      expect(shards, contains(secondLocalPath));
-    }
-  });
+      final andBytes = await andService.exportSyncBytes();
+      final summary = await winService.importSyncBytes(andBytes);
+      expect(summary.workStatesMerged, 1);
+      expect(
+        updatedTargets,
+        contains((winTarget.targetType.dbValue, winTarget.targetPath)),
+      );
 
-  test('merges work-level reviews, listenStatus (including status clear), and metadata across platforms via .dasync v23', () async {
-    final winRawDb = await databaseFactoryFfi.openDatabase('${tempDir.path}/win_work_sync.db');
-    final andRawDb = await databaseFactoryFfi.openDatabase('${tempDir.path}/and_work_sync.db');
-    addTearDown(() async {
-      await winRawDb.close();
-      await andRawDb.close();
-    });
-    await AppDatabase.createSchemaForTest(winRawDb);
-    await AppDatabase.createSchemaForTest(andRawDb);
-    final winDb = AppDatabase.test(winRawDb);
-    final andDb = AppDatabase.test(andRawDb);
-    final winLibRepo = SqliteLibraryRepository(database: winDb);
+      final mergedWinDetail = await winLibRepo.load(winTarget);
+      expect(mergedWinDetail, isNotNull);
+      expect(mergedWinDetail!.workTitle, 'Cozy Rain Deluxe');
+      expect(mergedWinDetail.circleName, 'RainStudio');
+      expect(mergedWinDetail.voiceActors, <String>['CV-1', 'CV-2']);
+      expect(mergedWinDetail.tags, <String>['雨音', '耳かき']);
+      expect(mergedWinDetail.listenStatus, WorkListenStatus.listened);
+      expect(mergedWinDetail.userRating, 5);
+      expect(mergedWinDetail.reviewText, 'Finished listening on phone');
 
-    const winFolder = r'E:\Voice\[Circle] RJ246810 Cozy Rain';
-    final winTarget = AudioDetailTarget.libraryRootFolder(winFolder);
-    await winLibRepo.upsert(
-      AudioDetail(
-        target: winTarget,
-        rjCode: 'RJ246810',
-        workTitle: 'Old Title',
-        circleName: 'OldCircle',
-        voiceActors: const <String>['CV-1'],
-        tags: const <String>['雨音'],
-        listenStatus: WorkListenStatus.marked,
-        userRating: 3,
-        reviewText: 'Initial note',
-        reviewUpdatedAt: DateTime.fromMillisecondsSinceEpoch(1000),
-        updatedAt: DateTime.fromMillisecondsSinceEpoch(1000),
-      ),
-    );
-
-    final updatedTargets = <(String, String)>{};
-    final winService = CrossPlatformSyncService(
-      repository: SqliteCrossPlatformSyncRepository(database: winDb),
-      platformName: 'windows',
-      deviceName: 'PC',
-      onSyncApplied: (_, _, {updatedDetailTargets = const {}}) async =>
-          updatedTargets.addAll(updatedDetailTargets),
-    );
-    final andService = CrossPlatformSyncService(
-      repository: SqliteCrossPlatformSyncRepository(database: andDb),
-      platformName: 'android',
-      deviceName: 'Phone',
-    );
-    addTearDown(() {
-      winService.dispose();
-      andService.dispose();
-    });
-
-    // Phone edits remote work metadata + review and records it into sync_work_states.
-    await andService.upsertSyncedWorkState(
-      const SyncWorkStateEntry(
-        workKey: 'rj:RJ246810',
-        rjCode: 'RJ246810',
-        listenStatus: 'listened',
-        userRating: 5,
-        reviewText: 'Finished listening on phone',
-        reviewUpdatedAtMs: 5000,
-        workTitle: 'Cozy Rain Deluxe',
-        circleName: 'RainStudio',
-        voiceActors: <String>['CV-1', 'CV-2'],
-        tags: <String>['雨音', '耳かき'],
-        rating: 4.9,
-        detailUpdatedAtMs: 5000,
-      ),
-    );
-
-    final andBytes = await andService.exportSyncBytes();
-    final summary = await winService.importSyncBytes(andBytes);
-    expect(summary.workStatesMerged, 1);
-    expect(
-      updatedTargets,
-      contains((winTarget.targetType.dbValue, winTarget.targetPath)),
-    );
-
-    final mergedWinDetail = await winLibRepo.load(winTarget);
-    expect(mergedWinDetail, isNotNull);
-    expect(mergedWinDetail!.workTitle, 'Cozy Rain Deluxe');
-    expect(mergedWinDetail.circleName, 'RainStudio');
-    expect(mergedWinDetail.voiceActors, <String>['CV-1', 'CV-2']);
-    expect(mergedWinDetail.tags, <String>['雨音', '耳かき']);
-    expect(mergedWinDetail.listenStatus, WorkListenStatus.listened);
-    expect(mergedWinDetail.userRating, 5);
-    expect(mergedWinDetail.reviewText, 'Finished listening on phone');
-
-    // Clearing listenStatus with a newer reviewUpdatedAtMs propagates cleanly.
-    await andService.upsertSyncedWorkState(
-      const SyncWorkStateEntry(
-        workKey: 'rj:RJ246810',
-        rjCode: 'RJ246810',
-        userRating: 4,
-        reviewUpdatedAtMs: 9000,
-      ),
-    );
-    await winService.importSyncBytes(await andService.exportSyncBytes());
-    final clearedDetail = await winLibRepo.load(winTarget);
-    expect(clearedDetail!.listenStatus, isNull);
-    expect(clearedDetail.userRating, 4);
-    expect(clearedDetail.reviewText, isEmpty);
-    // Detail metadata stays intact when only review was updated!
-    expect(clearedDetail.workTitle, 'Cozy Rain Deluxe');
-  });
+      // Clearing listenStatus with a newer reviewUpdatedAtMs propagates cleanly.
+      await andService.upsertSyncedWorkState(
+        const SyncWorkStateEntry(
+          workKey: 'rj:RJ246810',
+          rjCode: 'RJ246810',
+          userRating: 4,
+          reviewUpdatedAtMs: 9000,
+        ),
+      );
+      await winService.importSyncBytes(await andService.exportSyncBytes());
+      final clearedDetail = await winLibRepo.load(winTarget);
+      expect(clearedDetail!.listenStatus, isNull);
+      expect(clearedDetail.userRating, 4);
+      expect(clearedDetail.reviewText, isEmpty);
+      // Detail metadata stays intact when only review was updated!
+      expect(clearedDetail.workTitle, 'Cozy Rain Deluxe');
+    },
+  );
 
   test(
     'cross-platform .dabackup merge optionally syncs account and portable settings while preserving local paths, and full restore rotates sync deviceId',
@@ -1602,7 +1809,9 @@ void main() {
         andPlayback['asmrDownloadDestinationRoot'],
         'content://com.android.externalstorage.documents/tree/primary%3ADownload',
       );
-      expect(andPlayback['pinnedLibraryPaths'], <String>['content://saf/pinned']);
+      expect(andPlayback['pinnedLibraryPaths'], <String>[
+        'content://saf/pinned',
+      ]);
       expect(andPlayback['maxCacheBytes'], 300 * 1024 * 1024);
       expect(
         (andPlayback['networkRouteSettings'] as Map)['proxyMode'],
@@ -1621,10 +1830,10 @@ void main() {
           .toSet();
       expect(presetIds, <String>{'eq-and', 'eq-win'});
       expect(await andDb.loadAppSetting('asmr_content_language_v1'), 'ja');
-      expect(
-        await andDb.loadAsmrVisibleCategoryNames(),
-        <String>['popular', 'latest'],
-      );
+      expect(await andDb.loadAsmrVisibleCategoryNames(), <String>[
+        'popular',
+        'latest',
+      ]);
       expect(await andAccountStore.readToken(), 'win-jwt-token');
       expect((await andAccountStore.readCredentials())?['name'], 'alice_pc');
 
@@ -1679,7 +1888,9 @@ void main() {
           works: <ListeningWorkRecord>[],
         ),
       ]);
-      final origId = await winDb.loadAppSetting('cross_platform_sync_device_id_v1');
+      final origId = await winDb.loadAppSetting(
+        'cross_platform_sync_device_id_v1',
+      );
       final cloneBytes = await winCloneSync.exportSyncBytes();
       final cloneId = await winCloneDb.loadAppSetting(
         'cross_platform_sync_device_id_v1',

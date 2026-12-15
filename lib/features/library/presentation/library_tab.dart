@@ -441,9 +441,9 @@ class _LibraryTabState extends ConsumerState<LibraryTab>
   bool _handleHardwareKey(KeyEvent event) {
     if (!mounted ||
         !_isSelectionMode ||
-        !_isActive ||
         event is! KeyDownEvent ||
-        event.logicalKey != LogicalKeyboardKey.escape) {
+        event.logicalKey != LogicalKeyboardKey.escape ||
+        !shouldHandleSelectionEscape(context, active: _isActive)) {
       return false;
     }
     _exitSelectionMode();
@@ -1172,94 +1172,112 @@ class _LibraryTabState extends ConsumerState<LibraryTab>
                                         !selectedRemoteSource.canEditMetadata
                                   : libraryRefreshBusy,
                             ),
-                            trailing: SizedBox(
-                              height: 38,
-                              child: Row(
-                                mainAxisSize: MainAxisSize.min,
-                                mainAxisAlignment: MainAxisAlignment.end,
-                                children: [
-                                  if (isLandscape) ...[
-                                    HeaderFloatingButton(
-                                      child: IconButton(
-                                        key: const ValueKey(
-                                          'library_refresh_button',
+                            trailing: () {
+                              final isWindows =
+                                  Theme.of(context).platform ==
+                                  TargetPlatform.windows;
+                              final refreshButton = IconButton(
+                                key: const ValueKey('library_refresh_button'),
+                                onPressed: selectedRemoteSource != null
+                                    ? (remoteSourceBusy
+                                          ? null
+                                          : () => unawaited(
+                                              refreshRemoteSourceWithFeedback(
+                                                context,
+                                                ref,
+                                                selectedRemoteSource.id,
+                                                syncProgress: true,
+                                                showLoadingSnackbar: true,
+                                              ),
+                                            ))
+                                    : (canPullRefresh && !libraryRefreshBusy
+                                          ? () => unawaited(
+                                              _runLibraryPullRefresh(
+                                                showSnackbar: true,
+                                              ),
+                                            )
+                                          : null),
+                                icon:
+                                    (selectedRemoteSource != null
+                                        ? remoteSourceBusy
+                                        : libraryRefreshBusy)
+                                    ? const SizedBox.square(
+                                        dimension: 18,
+                                        child: CircularProgressIndicator(
+                                          strokeWidth: 2.2,
                                         ),
-                                        onPressed: selectedRemoteSource != null
-                                            ? (remoteSourceBusy
-                                                  ? null
-                                                  : () => unawaited(
-                                                      refreshRemoteSourceWithFeedback(
-                                                        context,
-                                                        ref,
-                                                        selectedRemoteSource.id,
-                                                        syncProgress: true,
-                                                        showLoadingSnackbar:
-                                                            true,
-                                                      ),
-                                                    ))
-                                            : (canPullRefresh &&
-                                                      !libraryRefreshBusy
-                                                  ? () => unawaited(
-                                                      _runLibraryPullRefresh(
-                                                        showSnackbar: true,
-                                                      ),
-                                                    )
-                                                  : null),
-                                        icon:
-                                            (selectedRemoteSource != null
-                                                ? remoteSourceBusy
-                                                : libraryRefreshBusy)
-                                            ? const SizedBox.square(
-                                                dimension: 18,
-                                                child:
-                                                    CircularProgressIndicator(
-                                                      strokeWidth: 2.2,
-                                                    ),
-                                              )
-                                            : const Icon(Icons.refresh_rounded),
-                                        tooltip: i18n.tr(
-                                          selectedRemoteSource != null
-                                              ? 'refresh'
-                                              : 'refresh_watched_folder',
-                                        ),
+                                      )
+                                    : const Icon(Icons.refresh_rounded),
+                                tooltip: i18n.tr(
+                                  selectedRemoteSource != null
+                                      ? 'refresh'
+                                      : 'refresh_watched_folder',
+                                ),
+                              );
+                              final searchButton = IconButton(
+                                key: const ValueKey<String>(
+                                  'library_search_button',
+                                ),
+                                onPressed: _openSearchPage,
+                                icon: const Icon(Icons.search_rounded),
+                                tooltip: i18n.tr('search'),
+                              );
+                              final sortButton = IconButton(
+                                key: const ValueKey<String>(
+                                  'library_sort_button',
+                                ),
+                                onPressed:
+                                    (selectedRemoteSource != null
+                                        ? remoteSourceBusy
+                                        : libraryRefreshBusy)
+                                    ? null
+                                    : _openSortOptions,
+                                icon: const Icon(Icons.sort_rounded),
+                                tooltip: i18n.tr('sort_by'),
+                              );
+                              if (isWindows) {
+                                return HeaderActionPill(
+                                  shrinkSpacingToFit: true,
+                                  forceStandardButtons: true,
+                                  dividerBefore: isLandscape
+                                      ? const {1, 3}
+                                      : const {2},
+                                  children: [
+                                    if (isLandscape) refreshButton,
+                                    searchButton,
+                                    const WorkPageTranslationButton(
+                                      buttonKey: 'library_translation',
+                                      compact: true,
+                                      grouped: true,
+                                    ),
+                                    sortButton,
+                                  ],
+                                );
+                              }
+                              return SizedBox(
+                                height: 38,
+                                child: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  mainAxisAlignment: MainAxisAlignment.end,
+                                  children: [
+                                    if (isLandscape) ...[
+                                      HeaderFloatingButton(
+                                        child: refreshButton,
                                       ),
+                                      const SizedBox(width: 8),
+                                    ],
+                                    HeaderFloatingButton(child: searchButton),
+                                    const SizedBox(width: 8),
+                                    const WorkPageTranslationButton(
+                                      buttonKey: 'library_translation',
+                                      compact: true,
                                     ),
                                     const SizedBox(width: 8),
+                                    HeaderFloatingButton(child: sortButton),
                                   ],
-                                  HeaderFloatingButton(
-                                    child: IconButton(
-                                      key: const ValueKey<String>(
-                                        'library_search_button',
-                                      ),
-                                      onPressed: _openSearchPage,
-                                      icon: const Icon(Icons.search_rounded),
-                                      tooltip: i18n.tr('search'),
-                                    ),
-                                  ),
-                                  const SizedBox(width: 8),
-                                  const WorkPageTranslationButton(
-                                    buttonKey: 'library_translation',
-                                    compact: true,
-                                  ),
-                                  const SizedBox(width: 8),
-                                  HeaderFloatingButton(
-                                    child: IconButton(
-                                      key: const ValueKey<String>(
-                                        'library_sort_button',
-                                      ),
-                                      onPressed:
-                                          (selectedRemoteSource != null
-                                              ? remoteSourceBusy
-                                              : libraryRefreshBusy)
-                                          ? null
-                                          : _openSortOptions,
-                                      icon: const Icon(Icons.sort_rounded),
-                                      tooltip: i18n.tr('sort_by'),
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
+                                ),
+                              );
+                            }(),
                           );
                         },
                       ),

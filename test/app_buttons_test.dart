@@ -13,7 +13,7 @@ import 'support/test_helpers.dart';
 
 void main() {
   testWidgets(
-    'playback buttons hide Windows hover names and retain accessible actions',
+    'playback buttons show delayed Windows hover tooltips with shortcuts and retain accessible actions',
     (tester) async {
       final provider = ThemeProvider(loadPersistedState: false);
       addTearDown(provider.dispose);
@@ -26,6 +26,7 @@ void main() {
             body: Center(
               child: AppPlaybackTooltip(
                 message: 'Play',
+                shortcut: 'Space',
                 child: IconButton(
                   tooltip: 'Play',
                   icon: const Icon(Icons.play_arrow_rounded),
@@ -36,15 +37,23 @@ void main() {
           ),
         ),
       );
-      final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
-      await mouse.addPointer(location: Offset.zero);
-      await mouse.moveTo(tester.getCenter(find.byType(IconButton)));
-      await tester.pump(const Duration(seconds: 1));
-      await tester.pumpAndSettle();
       final isWindows = Theme.of(
         tester.element(find.byType(IconButton)),
       ).platform == TargetPlatform.windows;
-      expect(find.text('Play'), isWindows ? findsNothing : findsOneWidget);
+      final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+      await mouse.addPointer(location: Offset.zero);
+      await mouse.moveTo(tester.getCenter(find.byType(IconButton)));
+      if (isWindows) {
+        await tester.pump(const Duration(milliseconds: 300));
+        expect(find.text('Play (Space)'), findsNothing);
+        await tester.pump(const Duration(milliseconds: 250));
+        await tester.pumpAndSettle();
+        expect(find.text('Play (Space)'), findsOneWidget);
+      } else {
+        await tester.pump(const Duration(seconds: 1));
+        await tester.pumpAndSettle();
+        expect(find.text('Play'), findsOneWidget);
+      }
       final node = tester.getSemantics(find.byType(AppPlaybackTooltip));
       final semanticsData = node.getSemanticsData();
       semantics.dispose();

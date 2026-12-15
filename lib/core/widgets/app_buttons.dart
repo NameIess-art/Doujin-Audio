@@ -296,17 +296,36 @@ ButtonStyle appSurfaceButtonStyle({
   required ColorScheme colorScheme,
   required TargetPlatform platform,
   Color defaultBackgroundColor = Colors.transparent,
-  Duration animationDuration = const Duration(milliseconds: 130),
+  Duration? animationDuration,
 }) {
   final base = _buttonStyleWithoutPointerInk(style);
   final android = platform == TargetPlatform.android;
+  final resolvedDuration =
+      animationDuration ??
+      AppInteractionEffects.forPlatform(
+        platform,
+      ).buttonDuration(AppButtonFeedbackKind.surface, pressed: false);
   Color? restingBackground(Set<WidgetState> states) =>
       style?.backgroundColor?.resolve(_restingStates(states));
 
   return base.copyWith(
-    animationDuration: android ? Duration.zero : animationDuration,
+    animationDuration: android ? Duration.zero : resolvedDuration,
     foregroundBuilder: _identityForegroundBuilder,
     splashFactory: android ? AppTapHighlightFactory.button : null,
+    side: platform == TargetPlatform.windows
+        ? WidgetStateProperty.resolveWith((states) {
+            final baseSide = style?.side?.resolve(states);
+            if (!states.contains(WidgetState.focused) ||
+                states.contains(WidgetState.disabled)) {
+              return baseSide;
+            }
+            final bg = restingBackground(states) ?? defaultBackgroundColor;
+            final ringColor = _hasReadableContrast(colorScheme.primary, bg)
+                ? colorScheme.primary
+                : colorScheme.onSurface;
+            return BorderSide(color: ringColor, width: 2);
+          })
+        : base.side,
     overlayColor: android
         ? WidgetStateProperty.resolveWith(
             (states) =>
@@ -467,6 +486,10 @@ ChipThemeData appChipTheme({
                 width: 0.8,
               )
             : BorderSide.none;
+      }
+      if (platform == TargetPlatform.windows &&
+          states.contains(WidgetState.focused)) {
+        return BorderSide(color: colorScheme.primary, width: 2);
       }
       if (states.contains(WidgetState.selected)) {
         return BorderSide(
@@ -759,6 +782,7 @@ class AppTextLink extends StatefulWidget {
 
 class _AppTextLinkState extends State<AppTextLink> {
   final _states = WidgetStatesController();
+  bool _focused = false;
 
   @override
   void dispose() {
@@ -767,30 +791,50 @@ class _AppTextLinkState extends State<AppTextLink> {
   }
 
   @override
-  Widget build(BuildContext context) => InkWell(
-    mouseCursor: WidgetStateMouseCursor.clickable,
-    onTap: widget.onTap,
-    statesController: _states,
-    borderRadius: AppRadius.borderSmall,
-    hoverColor: appHoverTint(Theme.of(context).colorScheme),
-    splashColor: appPressedTint(Theme.of(context).colorScheme),
-    highlightColor: Colors.transparent,
-    splashFactory: AppTapHighlightFactory.button,
-    child: AppTouchFeedback(
-      enabled: widget.onTap != null,
-      child: Padding(
-        padding: widget.padding,
-        child: AppButtonText(
-          states: _states,
-          label: widget.label,
-          labelSpan: widget.labelSpan,
-          style: widget.style,
-          maxLines: widget.maxLines,
-          overflow: widget.overflow,
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final isWindows = theme.platform == TargetPlatform.windows;
+    final showFocusRing = isWindows && widget.onTap != null && _focused;
+    return DecoratedBox(
+      position: DecorationPosition.foreground,
+      decoration: showFocusRing
+          ? BoxDecoration(
+              borderRadius: AppRadius.borderSmall,
+              border: Border.all(color: colors.primary, width: 2),
+            )
+          : const BoxDecoration(),
+      child: InkWell(
+        mouseCursor: WidgetStateMouseCursor.clickable,
+        onTap: widget.onTap,
+        onFocusChange: (focused) {
+          if (_focused == focused) return;
+          setState(() => _focused = focused);
+        },
+        statesController: _states,
+        borderRadius: AppRadius.borderSmall,
+        hoverColor: appHoverTint(colors),
+        focusColor: isWindows ? Colors.transparent : null,
+        splashColor: appPressedTint(colors),
+        highlightColor: Colors.transparent,
+        splashFactory: AppTapHighlightFactory.button,
+        child: AppTouchFeedback(
+          enabled: widget.onTap != null,
+          child: Padding(
+            padding: widget.padding,
+            child: AppButtonText(
+              states: _states,
+              label: widget.label,
+              labelSpan: widget.labelSpan,
+              style: widget.style,
+              maxLines: widget.maxLines,
+              overflow: widget.overflow,
+            ),
+          ),
         ),
       ),
-    ),
-  );
+    );
+  }
 }
 
 /// Publishes Android touch feedback inside controls whose gesture stays native.
@@ -866,6 +910,7 @@ class AppButtonPointerRegion extends StatefulWidget {
     this.statesController,
     this.cursor = MouseCursor.defer,
     this.touchOnly = false,
+    this.opaque = true,
     required this.builder,
   });
 
@@ -873,6 +918,7 @@ class AppButtonPointerRegion extends StatefulWidget {
   final WidgetStatesController? statesController;
   final MouseCursor cursor;
   final bool touchOnly;
+  final bool opaque;
   final Widget Function(BuildContext, WidgetStatesController) builder;
 
   @override
@@ -991,6 +1037,7 @@ class _AppButtonPointerRegionState extends State<AppButtonPointerRegion> {
     if (widget.touchOnly) return listener;
     return MouseRegion(
       cursor: widget.enabled ? widget.cursor : MouseCursor.defer,
+      opaque: widget.opaque,
       hitTestBehavior: HitTestBehavior.translucent,
       onEnter: widget.enabled
           ? (_) => _states.update(WidgetState.hovered, true)
@@ -1127,7 +1174,9 @@ class AppLabelledButton extends StatelessWidget {
       defaultBackgroundColor: defaultBg,
       animationDuration: MediaQuery.disableAnimationsOf(context)
           ? Duration.zero
-          : const Duration(milliseconds: 130),
+          : AppInteractionEffects.of(
+              context,
+            ).buttonDuration(AppButtonFeedbackKind.surface, pressed: false),
     );
     if (!showFeedback) {
       surfaceStyle = _buttonStyleWithoutPointerInk(style).copyWith(
@@ -1190,17 +1239,31 @@ class AppPlaybackTooltip extends StatelessWidget {
     super.key,
     required this.message,
     required this.child,
+    this.shortcut,
   });
 
+  static const Duration windowsWaitDuration = Duration(milliseconds: 500);
+
   final String? message;
+  final String? shortcut;
   final Widget child;
 
   @override
   Widget build(BuildContext context) {
     if (Theme.of(context).platform != TargetPlatform.windows) return child;
+    final label = message;
+    if (label == null || label.isEmpty) return child;
+    final tooltipText = shortcut == null || shortcut!.isEmpty
+        ? label
+        : '$label ($shortcut)';
     return Semantics(
-      label: message,
-      child: TooltipVisibility(visible: false, child: child),
+      label: label,
+      child: Tooltip(
+        message: tooltipText,
+        waitDuration: windowsWaitDuration,
+        excludeFromSemantics: true,
+        child: TooltipVisibility(visible: false, child: child),
+      ),
     );
   }
 }
@@ -1251,7 +1314,9 @@ class AppOverlayIconButton extends StatelessWidget {
         ).copyWith(
           animationDuration: reduceMotion
               ? Duration.zero
-              : const Duration(milliseconds: 130),
+              : AppInteractionEffects.of(
+                  context,
+                ).buttonDuration(AppButtonFeedbackKind.icon, pressed: false),
           backgroundColor: WidgetStateProperty.resolveWith((states) {
             if (states.contains(WidgetState.disabled)) {
               return Colors.transparent;
@@ -1351,7 +1416,9 @@ class AppPillButton extends StatelessWidget {
           : theme.colorScheme.primary,
       animationDuration: MediaQuery.disableAnimationsOf(context)
           ? Duration.zero
-          : const Duration(milliseconds: 130),
+          : AppInteractionEffects.of(
+              context,
+            ).buttonDuration(AppButtonFeedbackKind.surface, pressed: false),
     );
     return _outlined
         ? OutlinedButton(

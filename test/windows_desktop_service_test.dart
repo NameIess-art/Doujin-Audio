@@ -1,3 +1,4 @@
+import 'package:doujin_audio/core/platform/platform_channels.dart';
 import 'package:doujin_audio/core/platform/windows_desktop_service.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -55,6 +56,61 @@ void main() {
         throwsA(isA<PlatformException>()),
       );
       expect(desktop.floatingPlayer.value, isFalse);
+    },
+  );
+
+  test(
+    'syncs caption visibility, system menu command, and native maximize button state',
+    () async {
+      final calls = <MethodCall>[];
+      final desktop = WindowsDesktopService(channel: channel);
+      messenger.setMockMethodCallHandler(channel, (call) async {
+        calls.add(call);
+        return null;
+      });
+      await desktop.attach((_) async {});
+      await desktop.setCaptionVisible(true);
+      await desktop.runWindowCommand(WindowsWindowCommand.systemMenu);
+      expect(
+        calls.any(
+          (c) =>
+              c.method == 'setCaptionVisible' &&
+              (c.arguments as Map)['visible'] == true,
+        ),
+        isTrue,
+      );
+      expect(
+        calls.any(
+          (c) =>
+              c.method == 'windowCommand' &&
+              (c.arguments as Map)['command'] == 'systemMenu',
+        ),
+        isTrue,
+      );
+
+      const codec = StandardMethodCodec();
+      await messenger.handlePlatformMessage(
+        channel.name,
+        codec.encodeMethodCall(
+          const MethodCall('captionButtonState', 'hovered'),
+        ),
+        (_) {},
+      );
+      expect(desktop.maximizeButtonState.value, 'hovered');
+      await messenger.handlePlatformMessage(
+        channel.name,
+        codec.encodeMethodCall(
+          const MethodCall('captionButtonState', 'pressed'),
+        ),
+        (_) {},
+      );
+      expect(desktop.maximizeButtonState.value, 'pressed');
+      await messenger.handlePlatformMessage(
+        channel.name,
+        codec.encodeMethodCall(const MethodCall('floatingPlayer', true)),
+        (_) {},
+      );
+      expect(desktop.maximizeButtonState.value, 'normal');
     },
   );
 }

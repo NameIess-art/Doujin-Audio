@@ -17,20 +17,61 @@ class _DockHover extends StatefulWidget {
 
 class _DockHoverState extends State<_DockHover>
     with SingleTickerProviderStateMixin {
+  static const _enterDelay = Duration(milliseconds: 180);
+  static const _leaveDelay = Duration(milliseconds: 280);
+
   final _portal = OverlayPortalController();
   final _link = LayerLink();
+  final _cardFocusNode = FocusNode(canRequestFocus: false);
+  final _controlsFocusNode = FocusNode(canRequestFocus: false);
   late final _animation = AnimationController(vsync: this)
     ..addStatusListener((status) {
       if (status == AnimationStatus.dismissed) {
         HardwareKeyboard.instance.removeHandler(_handleKey);
+        _setPortalOpenCount(false);
         _portal.hide();
       }
     });
+  late final _sizeAnimation = CurvedAnimation(
+    parent: _animation,
+    curve: Curves.easeOutCubic,
+    reverseCurve: Curves.easeInCubic,
+  );
   Timer? _delay;
   bool _overCard = false;
   bool _overControls = false;
-  bool _focused = false;
+  bool _cardFocused = false;
+  bool _controlsFocused = false;
   bool _seeking = false;
+  bool _dismissedByEscape = false;
+  bool _suppressReopenOnCardFocus = false;
+  bool _countedOpen = false;
+
+  bool get _hasFocus => _cardFocused || _controlsFocused;
+
+  @override
+  void initState() {
+    super.initState();
+    AppTransientOverlayState.openMenuCount.addListener(_handleMenuCountChanged);
+  }
+
+  void _setPortalOpenCount(bool open) {
+    if (_countedOpen == open) return;
+    _countedOpen = open;
+    final current = AppTransientOverlayState.openDockPanelCount.value;
+    AppTransientOverlayState.openDockPanelCount.value = open
+        ? current + 1
+        : (current > 0 ? current - 1 : 0);
+  }
+
+  void _handleMenuCountChanged() {
+    if (!mounted) return;
+    if (AppTransientOverlayState.hasOpenMenu) {
+      if (_portal.isShowing) _delay?.cancel();
+      return;
+    }
+    _update();
+  }
 
   @override
   void didChangeDependencies() {
@@ -43,53 +84,105 @@ class _DockHoverState extends State<_DockHover>
     _animation.reverseDuration = reduced
         ? Duration.zero
         : effects.overlayExitDuration;
+    _sizeAnimation
+      ..curve = effects.overlayCurve
+      ..reverseCurve = effects.overlayReverseCurve;
     if (!TickerMode.valuesOf(context).enabled) _delay?.cancel();
   }
 
   void _update() {
     _delay?.cancel();
-    if (_overCard || _overControls || _focused) {
+    final keepOpen =
+        _overControls ||
+        _controlsFocused ||
+        ((_overCard || _cardFocused) && !_dismissedByEscape) ||
+        (_portal.isShowing && AppTransientOverlayState.hasOpenMenu);
+    if (keepOpen) {
       if (_portal.isShowing) {
         _animation.forward();
       } else {
-        _delay = Timer(const Duration(milliseconds: 250), () {
-          if (!TickerMode.valuesOf(context).enabled) return;
+        _delay = Timer(_enterDelay, () {
+          if (!mounted || !TickerMode.valuesOf(context).enabled) return;
+          if (!_overControls &&
+              !_controlsFocused &&
+              ((!_overCard && !_cardFocused) || _dismissedByEscape)) {
+            return;
+          }
           _portal.show();
+          _setPortalOpenCount(true);
           HardwareKeyboard.instance.addHandler(_handleKey);
           _animation.forward();
         });
       }
     } else if (!_seeking && _portal.isShowing) {
-      _delay = Timer(const Duration(milliseconds: 350), _close);
+      _delay = Timer(_leaveDelay, _close);
+    }
+  }
+
+  bool _hasModalAbove() {
+    if (AppTransientOverlayState.hasOpenMenu) return true;
+    final focusContext = FocusManager.instance.primaryFocus?.context;
+    if (focusContext != null) {
+      final focusRoute = ModalRoute.of(focusContext);
+      if (focusRoute != null && focusRoute is! PageRoute<dynamic>) {
+        return true;
+      }
+    }
+    final route = ModalRoute.of(context);
+    if (route?.isCurrent == false) return true;
+    return false;
+  }
+
+  void _restoreCardFocus() {
+    final target = _cardFocusNode.traversalDescendants.firstWhere(
+      (node) => node.canRequestFocus,
+      orElse: () => _cardFocusNode,
+    );
+    if (target.canRequestFocus) {
+      target.requestFocus();
     }
   }
 
   bool _handleKey(KeyEvent event) {
-    if (event is! KeyDownEvent ||
+    if (!mounted ||
+        !_portal.isShowing ||
+        event is! KeyDownEvent ||
         event.logicalKey != LogicalKeyboardKey.escape ||
-        _seeking) {
+        _seeking ||
+        _hasModalAbove()) {
       return false;
     }
+    final restoreFocus = _controlsFocused || _controlsFocusNode.hasFocus;
+    _dismissedByEscape = _overCard || _cardFocused || restoreFocus;
+    if (restoreFocus) _suppressReopenOnCardFocus = true;
     _close();
+    if (restoreFocus) _restoreCardFocus();
     return true;
   }
 
   void _close() {
     _delay?.cancel();
     _overControls = false;
-    _focused = false;
+    _controlsFocused = false;
     _animation.reverse();
   }
 
   void _endSeek() {
     _seeking = false;
-    if (!_overCard && !_overControls && !_focused) _update();
+    if (!_overCard && !_overControls && !_hasFocus) _update();
   }
 
   @override
   void dispose() {
     _delay?.cancel();
+    AppTransientOverlayState.openMenuCount.removeListener(
+      _handleMenuCountChanged,
+    );
     HardwareKeyboard.instance.removeHandler(_handleKey);
+    _setPortalOpenCount(false);
+    _cardFocusNode.dispose();
+    _controlsFocusNode.dispose();
+    _sizeAnimation.dispose();
     _animation.dispose();
     super.dispose();
   }
@@ -182,20 +275,24 @@ class _DockHoverState extends State<_DockHover>
                 axis: narrow ? Axis.horizontal : Axis.vertical,
                 axisAlignment: narrow ? -1 : 1,
                 fixedCrossAxisSizeFactor: 1,
-                sizeFactor: _animation.drive(
-                  CurveTween(curve: kAppSpringCurve),
-                ),
+                sizeFactor: _sizeAnimation,
                 child: ClipPath(
                   clipper: _DockExtensionClipper(width),
                   child: Focus(
+                    focusNode: _controlsFocusNode,
                     canRequestFocus: false,
                     onFocusChange: (hasFocus) {
-                      if (_focused == hasFocus) return;
-                      _focused = hasFocus;
+                      if (_controlsFocused == hasFocus) return;
+                      _controlsFocused = hasFocus;
+                      if (hasFocus) {
+                        _dismissedByEscape = false;
+                        _suppressReopenOnCardFocus = false;
+                      }
                       _update();
                     },
                     child: MouseRegion(
                       onEnter: (_) {
+                        _dismissedByEscape = false;
                         _overControls = true;
                         _update();
                       },
@@ -242,10 +339,21 @@ class _DockHoverState extends State<_DockHover>
           child: CompositedTransformTarget(
             link: _link,
             child: Focus(
+              focusNode: _cardFocusNode,
               canRequestFocus: false,
               onFocusChange: (hasFocus) {
-                if (_focused == hasFocus) return;
-                _focused = hasFocus;
+                if (_cardFocused == hasFocus) return;
+                _cardFocused = hasFocus;
+                if (hasFocus) {
+                  if (_suppressReopenOnCardFocus) {
+                    _suppressReopenOnCardFocus = false;
+                  } else {
+                    _dismissedByEscape = false;
+                  }
+                } else {
+                  _dismissedByEscape = false;
+                  _suppressReopenOnCardFocus = false;
+                }
                 _update();
               },
               child: MouseRegion(
@@ -254,15 +362,24 @@ class _DockHoverState extends State<_DockHover>
                       event.buttons != 0) {
                     return;
                   }
+                  _dismissedByEscape = false;
+                  _suppressReopenOnCardFocus = false;
                   _overCard = true;
                   _update();
                 },
                 onExit: (_) {
                   _overCard = false;
+                  _dismissedByEscape = false;
                   _update();
                 },
                 child: Listener(
-                  onPointerDown: (_) => _close(),
+                  onPointerDown: (event) {
+                    if (event.kind == PointerDeviceKind.mouse &&
+                        event.buttons != kPrimaryMouseButton) {
+                      return;
+                    }
+                    _close();
+                  },
                   child: widget.child,
                 ),
               ),

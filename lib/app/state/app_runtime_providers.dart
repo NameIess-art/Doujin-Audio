@@ -211,6 +211,9 @@ final playbackTimeSegmentServiceProvider = Provider<PlaybackTimeSegmentService>(
       playback: ref.watch(playbackFacadeProvider),
       paths: ref.watch(audioPathCoordinatorProvider),
       exportLabels: ref.watch(libraryFacadeProvider).exportTimeSegmentLabels,
+      syncedLabels: ref
+          .watch(crossPlatformSyncServiceProvider.notifier)
+          .timeSegmentsChanged,
     );
     ref.onDispose(service.dispose);
     return service;
@@ -293,10 +296,18 @@ final windowsHotkeyStatusProvider = FutureProvider<Map<String, bool>>((ref) {
 
 ({
   Future<void> Function(WindowsWindowCommand) runCommand,
+  Future<void> Function(bool visible) setCaptionVisible,
   ValueListenable<bool> maximized,
-}) defaultWindowsWindowControls() {
+  ValueListenable<String> maximizeButtonState,
+})
+defaultWindowsWindowControls() {
   final desktop = WindowsDesktopService.instance;
-  return (runCommand: desktop.runWindowCommand, maximized: desktop.maximized);
+  return (
+    runCommand: desktop.runWindowCommand,
+    setCaptionVisible: desktop.setCaptionVisible,
+    maximized: desktop.maximized,
+    maximizeButtonState: desktop.maximizeButtonState,
+  );
 }
 
 final windowsWindowControlsProvider = Provider(
@@ -339,7 +350,9 @@ List<Override> createAppRuntimeOverrides({
     libraryFacadeProvider.overrideWithValue(library),
     playbackFacadeProvider.overrideWithValue(playback),
     playbackSubtitleServiceProvider.overrideWithValue(subtitles),
-    textTranslationServiceProvider.overrideWithValue(subtitles.translationService),
+    textTranslationServiceProvider.overrideWithValue(
+      subtitles.translationService,
+    ),
     timerFacadeProvider.overrideWithValue(timer),
     notificationFacadeProvider.overrideWithValue(notifications),
     settingsRepositoryProvider.overrideWithValue(settings),

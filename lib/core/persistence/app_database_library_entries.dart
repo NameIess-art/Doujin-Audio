@@ -42,8 +42,9 @@ extension AppDatabaseLibraryEntries on AppDatabase {
     List<String> removedTrackPaths = const <String>[],
     Map<String, List<String>> removedEntryPaths =
         const <String, List<String>>{},
-  }) => _runDatabaseWrite(
-    (db) => db.transaction((txn) async {
+  }) async {
+    final db = await _database;
+    final restored = await db.transaction((txn) async {
       await AppDatabaseTracks._deleteTrackPaths(txn, removedTrackPaths);
       if (removedEntryPaths.isNotEmpty) {
         final batch = txn.batch();
@@ -52,9 +53,9 @@ extension AppDatabaseLibraryEntries on AppDatabase {
         }
         await batch.commit(noResult: true);
       }
-      await _upsertCatalogTrackChunks(txn, tracks);
+      final restored = await _upsertCatalogTrackChunks(txn, tracks);
       await _upsertEntryChunks(txn, entries);
-      if (catalogSettings.isEmpty) return;
+      if (catalogSettings.isEmpty) return restored;
       final batch = txn.batch();
       for (final setting in catalogSettings.entries) {
         batch.insert('app_kv_settings', {
@@ -63,8 +64,10 @@ extension AppDatabaseLibraryEntries on AppDatabase {
         }, conflictAlgorithm: ConflictAlgorithm.replace);
       }
       await batch.commit(noResult: true);
-    }),
-  );
+      return restored;
+    });
+    if (restored.isNotEmpty) _restoredPlayback.add(restored);
+  }
 
   Future<int> nextLibraryEntryScanGeneration(String libraryPath) async {
     return _runDatabaseRead((db) async {
@@ -123,7 +126,8 @@ void _changeLibraryEntryPaths(
   final root = PathMatcher.normalize(libraryPath);
   final paths = entryPaths.map(PathMatcher.normalize).toSet().toList();
   for (final chunk in _stringChunks(paths)) {
-    final where = 'library_path = ? AND path IN (${_sqlPlaceholders(chunk.length)})';
+    final where =
+        'library_path = ? AND path IN (${_sqlPlaceholders(chunk.length)})';
     final args = [root, ...chunk];
     if (state == null) {
       batch.delete('library_entries', where: where, whereArgs: args);

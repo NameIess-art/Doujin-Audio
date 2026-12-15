@@ -37,7 +37,23 @@ abstract final class CrossPlatformMediaIdentity {
     String? groupTitle,
     String? groupKey,
     String? trackPath,
+    bool isSingle = false,
   }) {
+    if (remoteMetadataKind == MusicTrack.remoteMetadataKindRemoteSource) {
+      final override = normalizeRjCode(rjCode);
+      if (override != null) return 'rj:$override';
+      final saved = remoteMetadata?['syncWorkKey']?.toString().trim() ?? '';
+      if (saved.isNotEmpty) return saved;
+      return resolveRemoteWorkKey(
+        rjCode:
+            remoteMetadata?['rjCode']?.toString() ??
+            remoteMetadata?['sourceId']?.toString(),
+        folderName: remoteMetadata?['folderName']?.toString() ?? '',
+        title: groupTitle ?? '',
+        workId: remoteMetadata?['remoteWorkId']?.toString() ?? '',
+        isWebDav: remoteMetadata?['directoryUri'] != null,
+      );
+    }
     for (final candidate in <String?>[
       rjCode,
       remoteMetadata?['rjCode']?.toString(),
@@ -62,7 +78,9 @@ abstract final class CrossPlatformMediaIdentity {
       return 'asmr-key:$remoteWorkKey';
     }
 
-    final titleCandidate = (groupTitle ?? '').trim();
+    final titleCandidate = isSingle
+        ? _lastSegmentName(trackPath ?? '')
+        : _safWorkRoot(groupKey)?.name ?? (groupTitle ?? '').trim();
     if (titleCandidate.isNotEmpty) {
       return 'work:${_normalizeWorkFolderTitle(titleCandidate)}';
     }
@@ -71,6 +89,42 @@ abstract final class CrossPlatformMediaIdentity {
       return 'work:${_normalizeWorkFolderTitle(folderFromGroup)}';
     }
     return '';
+  }
+
+  static String resolveRemoteWorkKey({
+    required String? rjCode,
+    required String folderName,
+    required String title,
+    required String workId,
+    required bool isWebDav,
+  }) {
+    final rj =
+        normalizeRjCode(rjCode) ??
+        normalizeRjCode(folderName) ??
+        normalizeRjCode(title);
+    if (rj != null) return 'rj:$rj';
+    // WebDAV work IDs hash the directory URI. Source IDs are device-local.
+    if (isWebDav && workId.isNotEmpty) return 'work:dav:$workId';
+    final folder = folderName.trim().isEmpty ? title : folderName;
+    if (folder.trim().isEmpty) return workId.isEmpty ? '' : 'work:lan:$workId';
+    return 'work:${_normalizeWorkFolderTitle(folder)}';
+  }
+
+  // Android groups tracks by the containing disc, while the LAN catalogue and
+  // Windows scanner group by the first directory below the library root.
+  static ({String name, String path})? _safWorkRoot(String? groupKey) {
+    if (groupKey == null || !PathMatcher.isContentUri(groupKey)) return null;
+    final marker = groupKey.indexOf('::');
+    final document = groupKey.indexOf('/document/');
+    if (marker < 0 && document < 0) return null;
+    final base = groupKey.substring(0, marker >= 0 ? marker : document);
+    final relative = marker >= 0
+        ? groupKey.substring(marker + 2)
+        : PathMatcher.relativeWithin(groupKey, base);
+    if (relative == null || !relative.contains('/')) return null;
+    final name = relative.split('/').first;
+    if (name.isEmpty) return null;
+    return (name: name, path: '$base::$name');
   }
 
   static String resolveRelativeTrackPath({
@@ -87,7 +141,10 @@ abstract final class CrossPlatformMediaIdentity {
     }
 
     if (!isSingle && groupKey != null && groupKey.trim().isNotEmpty) {
-      final relative = PathMatcher.relativeWithin(trackPath, groupKey);
+      final relative = PathMatcher.relativeWithin(
+        trackPath,
+        _safWorkRoot(groupKey)?.path ?? groupKey,
+      );
       if (relative != null && relative.trim().isNotEmpty) {
         final normalized = _normalizePosixRelative(relative);
         if (normalized.isNotEmpty) return normalized;
@@ -109,6 +166,7 @@ abstract final class CrossPlatformMediaIdentity {
       groupTitle: track.groupTitle,
       groupKey: track.groupKey,
       trackPath: track.path,
+      isSingle: track.isSingle,
     );
     if (workKey.isEmpty) return null;
     final relativePath = resolveRelativeTrackPath(
@@ -163,7 +221,7 @@ abstract final class CrossPlatformMediaIdentity {
   }
 
   static String _normalizeWorkFolderTitle(String value) =>
-      value.replaceAll('\\', '/').trim().toLowerCase();
+      _lastSegmentName(value).trim().toLowerCase().replaceAll('::', '%3A%3A');
 
   static String _lastSegmentName(String rawPath) {
     final trimmed = PathMatcher.trimRightSlash(rawPath.trim());
@@ -179,8 +237,9 @@ abstract final class CrossPlatformMediaIdentity {
       }
       final seg = PathMatcher.lastContentPathSegment(trimmed);
       if (seg != null && seg.isNotEmpty) {
-        final decoded = PathMatcher.safeDecodeComponent(seg)
-            .replaceAll('\\', '/');
+        final decoded = PathMatcher.safeDecodeComponent(
+          seg,
+        ).replaceAll('\\', '/');
         final parts = decoded.split('/').where((s) => s.isNotEmpty);
         if (parts.isNotEmpty) return parts.last;
       }

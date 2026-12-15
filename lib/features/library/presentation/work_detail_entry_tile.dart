@@ -67,9 +67,7 @@ class _WorkDetailEntryTileState extends State<WorkDetailEntryTile> {
     try {
       final dismissal = _menuDismissal ??= ValueNotifier(false);
       final result = await _showAnchoredMenu(context, dismissal);
-      if (context.mounted && result != null) {
-        widget.onAction(result);
-      }
+      if (context.mounted) result?.call();
     } finally {
       if (mounted) {
         _highlightOpacity.value = 0;
@@ -78,7 +76,7 @@ class _WorkDetailEntryTileState extends State<WorkDetailEntryTile> {
     }
   }
 
-  Future<WorkEntryAction?> _showAnchoredMenu(
+  Future<VoidCallback?> _showAnchoredMenu(
     BuildContext context,
     ValueNotifier<bool> dismissal,
   ) async {
@@ -90,30 +88,33 @@ class _WorkDetailEntryTileState extends State<WorkDetailEntryTile> {
       return null;
     }
     final rect = anchor.localToGlobal(Offset.zero, ancestor: box) & anchor.size;
-    return showDockAwareMenu<WorkEntryAction>(
+    return showDockAwareMenu<VoidCallback>(
       context: context,
       position: RelativeRect.fromRect(rect, Offset.zero & box.size),
-      entries: availableMenuEntries(widget.menuEntries),
+      entries: availableMenuEntries(_buildMenuEntries()),
       dismissOn: dismissal,
       highlightedItem: _highlightedItem,
     );
   }
 
-  List<UnifiedMenuEntry<VoidCallback>> _buildContextMenuEntries() => [
+  List<UnifiedMenuEntry<VoidCallback>> _buildMenuEntries() => [
     for (final entry in widget.menuEntries)
       if (entry.divider)
         const UnifiedMenuEntry<VoidCallback>.divider()
-      else
+      else if (entry.enabled && entry.value != null)
         UnifiedMenuEntry<VoidCallback>.action(
-          value: entry.value == null
-              ? () {}
-              : () => widget.onAction(entry.value!),
+          group: entry.group,
+          value: () => widget.onAction(entry.value!),
           icon: entry.icon,
           iconWidget: entry.iconWidget,
           label: entry.label,
           trailing: entry.trailing,
+          trailingValue: entry.trailingValue == null
+              ? null
+              : () => widget.onAction(entry.trailingValue!),
+          trailingTooltip: entry.trailingTooltip,
+          selected: entry.selected,
           destructive: entry.destructive,
-          enabled: entry.enabled && entry.value != null,
         ),
   ];
 
@@ -287,7 +288,7 @@ class _WorkDetailEntryTileState extends State<WorkDetailEntryTile> {
       shape: _shape,
       skipTraversal: true,
       openOnAndroidLongPress: true,
-      buildEntries: _buildContextMenuEntries,
+      buildEntries: _buildMenuEntries,
       child: identical(Theme.of(context), entryTheme)
           ? tileContent
           : Theme(data: entryTheme, child: tileContent),

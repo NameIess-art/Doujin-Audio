@@ -601,9 +601,10 @@ extension PlaybackSessionPersistenceCoordinator on PlaybackFacade {
         );
       }
     } else if (track != null &&
-        (track.lastPlayedPosition.inSeconds ~/ positionBucketSeconds !=
-                position.inSeconds ~/ positionBucketSeconds ||
-            session.state.playing)) {
+        (session.state.playing ||
+            (track.lastPlayedPosition != position &&
+                (previous?.trackPath != track.path ||
+                    previous?.positionMs != positionMs)))) {
       final updated = _updatePlaybackHistory?.call(
         trackPath: track.path,
         position: position,

@@ -433,14 +433,30 @@ class LibrarySelectionHeader extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final selectAll = onSelectAll;
-    final closeButton = HeaderFloatingButton(
-      child: IconButton(
-        key: ValueKey<String>('${keyPrefix}_exit_selection_button'),
-        onPressed: onExit,
-        icon: const Icon(Icons.close_rounded),
-        tooltip: i18n.tr('cancel'),
-      ),
+    final isWindows = Theme.of(context).platform == TargetPlatform.windows;
+    final closeIcon = IconButton(
+      key: ValueKey<String>('${keyPrefix}_exit_selection_button'),
+      onPressed: onExit,
+      icon: const Icon(Icons.close_rounded),
+      tooltip: i18n.tr('cancel'),
     );
+    final selectAllIcon = selectAll == null
+        ? null
+        : IconButton(
+            key: ValueKey<String>('${keyPrefix}_batch_select_all_button'),
+            onPressed: () {
+              unawaited(
+                AppInteractionFeedback.trigger(
+                  AppInteractionFeedbackType.selection,
+                ),
+              );
+              (allSelected ? onExit : selectAll)();
+            },
+            icon: Icon(
+              allSelected ? Icons.deselect_rounded : Icons.select_all_rounded,
+            ),
+            tooltip: i18n.tr(allSelected ? 'deselect_all' : 'select_all'),
+          );
     return TopPageHeader(
       key: ValueKey<String>('${keyPrefix}_batch_selection_header'),
       icon: Icons.library_music_rounded,
@@ -449,36 +465,20 @@ class LibrarySelectionHeader extends StatelessWidget {
       topCapsuleDataCount: selectedCount,
       titleWidget: const SizedBox.shrink(),
       leading: leading,
-      trailing: selectAll == null
-          ? closeButton
+      trailing: selectAllIcon == null
+          ? HeaderFloatingButton(child: closeIcon)
+          : isWindows
+          ? HeaderActionPill(
+              shrinkSpacingToFit: true,
+              dividerBefore: const {1},
+              children: [selectAllIcon, closeIcon],
+            )
           : Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                HeaderFloatingButton(
-                  child: IconButton(
-                    key: ValueKey<String>(
-                      '${keyPrefix}_batch_select_all_button',
-                    ),
-                    onPressed: () {
-                      unawaited(
-                        AppInteractionFeedback.trigger(
-                          AppInteractionFeedbackType.selection,
-                        ),
-                      );
-                      (allSelected ? onExit : selectAll)();
-                    },
-                    icon: Icon(
-                      allSelected
-                          ? Icons.deselect_rounded
-                          : Icons.select_all_rounded,
-                    ),
-                    tooltip: i18n.tr(
-                      allSelected ? 'deselect_all' : 'select_all',
-                    ),
-                  ),
-                ),
+                HeaderFloatingButton(child: selectAllIcon),
                 const SizedBox(width: 8),
-                closeButton,
+                HeaderFloatingButton(child: closeIcon),
               ],
             ),
     );

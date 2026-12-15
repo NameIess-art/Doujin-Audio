@@ -112,7 +112,9 @@ class _AsmrWorkTreeCardState extends ConsumerState<_AsmrWorkTreeCard> {
       child: AppEntryInkWell(
         customBorder: cardShape,
         excludeMarkedRegions: true,
-        canRequestFocus: widget.isSelectionMode,
+        canRequestFocus:
+            widget.isSelectionMode ||
+            Theme.of(context).platform == TargetPlatform.windows,
         onLongPress: widget.onLongPress,
         onTap: widget.isSelectionMode
             ? widget.onToggleSelect

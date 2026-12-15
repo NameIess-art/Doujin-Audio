@@ -13,6 +13,7 @@ import '../../../core/widgets/selection_checkmark.dart';
 import '../../library/presentation/remote_source_sheets.dart'
     show RemoteWorkCardCover;
 import '../../library/presentation/library_providers.dart';
+import '../../settings/presentation/settings_providers.dart';
 import '../domain/collection_work.dart';
 
 Widget collectionCover(CollectionWork work, double width) {
@@ -73,7 +74,10 @@ class CollectionCardSurface extends StatelessWidget {
       child: AppEntryInkWell(
         customBorder: shape,
         excludeMarkedRegions: true,
-        canRequestFocus: selectionMode,
+        canRequestFocus:
+            selectionMode ||
+            (onTap != null &&
+                Theme.of(context).platform == TargetPlatform.windows),
         lightweight: local,
         hoverWhileScrolling: local,
         onTap: onTap,
@@ -121,12 +125,13 @@ class CollectionWorkTile extends ConsumerWidget {
         trailingActions: trailingActions,
       );
     } else if (work.target case final target?) {
+      final title = work.displayTitle(ref.watch(workNameDisplayProvider));
       final library = ref.read(libraryFacadeProvider);
       final prepared = library.resolvedPreparedWork(target);
       final detail = prepared?.detail ?? library.resolvedAudioDetail(target);
       if (target.isLibraryRootFolder) {
         content = RootFolderCardContent(
-          folderName: work.title,
+          folderName: title,
           folderPath: target.targetPath,
           folderDuration: Duration(milliseconds: prepared?.durationMs ?? 0),
           detail: detail,
@@ -150,7 +155,7 @@ class CollectionWorkTile extends ConsumerWidget {
         content = useFeatured
             ? SingleMediaFileCardContent(
                 track: track,
-                title: work.title,
+                title: title,
                 detail: detail,
                 detailTarget: target,
                 isSelected: selected,
@@ -159,7 +164,7 @@ class CollectionWorkTile extends ConsumerWidget {
                 trailingActions: trailingActions,
               )
             : SingleAudioFileCardContent(
-                title: work.title,
+                title: title,
                 path: target.targetPath,
                 duration:
                     track?.duration ??
@@ -177,6 +182,7 @@ class CollectionWorkTile extends ConsumerWidget {
     } else {
       final lang = ref.watch(appLanguageProviderInstanceProvider);
       final peer = work.lan;
+      final title = work.displayTitle(ref.watch(workNameDisplayProvider));
       final source = peer == null
           ? null
           : ref.watch(
@@ -188,15 +194,17 @@ class CollectionWorkTile extends ConsumerWidget {
           ? lang.tr('collection_remote_offline')
           : source ?? lang.tr('collection_remote');
       content = LibraryLikeMetadataWorkCardContent(
-        title: work.isRemote ? '[$label] ${work.title}' : work.title,
+        title: work.isRemote ? '[$label] $title' : title,
         metadata: LibraryLikeInfoMetadata(
           workCode: work.code,
           circleName:
-              work.lan?.circleName ??
+              peer?.circleName ??
               (work.isRemote ? '' : lang.tr('collection_missing')),
-          voiceActors: work.lan?.voiceActors ?? const [],
-          tags: work.lan?.tags ?? const [],
-          rating: work.lan?.rating,
+          voiceActors: peer?.voiceActors ?? const [],
+          tags: peer?.tags ?? const [],
+          rating: peer?.rating,
+          userRating: peer?.userRating,
+          hasReviewNote: peer?.hasReviewNote ?? false,
         ),
         voiceActorLabel: lang.tr('card_info_voice_actors'),
         circleLabel: lang.tr(
@@ -205,6 +213,8 @@ class CollectionWorkTile extends ConsumerWidget {
         tagsLabel: lang.tr('library_category_tags'),
         releaseDateLabel: lang.tr('card_info_release_date'),
         ratingLabel: lang.tr('card_info_rating'),
+        userRatingLabel: lang.tr('work_user_rating'),
+        reviewNoteLabel: lang.tr('work_review_note'),
         displayMode: mode,
         gridContentWidth: gridWidth,
         trailingActions: trailingActions,

@@ -728,10 +728,8 @@ HICON MediaControls::CachedButtonIcon(int button, bool playing, bool dark) {
 
 void MediaControls::UpdateThumbnailButtons() {
   if (!taskbar_) return;
-  const bool enabled = active_;
-  const bool playing = enabled && thumbnail_playing_;
-  const bool available[] = {enabled && has_previous_, enabled,
-      enabled && has_next_};
+  const bool playing = CanToggle() && thumbnail_playing_;
+  const bool available[] = {CanSkipPrevious(), CanToggle(), CanSkipNext()};
   const std::array<bool, 5> next_state{
       playing, available[0], available[1], available[2], taskbar_dark_};
   if (thumbnail_added_ && thumbnail_state_ == next_state) return;

@@ -408,17 +408,12 @@ extension AppDatabaseBackup on AppDatabase {
       await db.transaction((txn) async {
         final batch = txn.batch();
         if (asmrContentLanguage != null) {
-          batch.insert(
-            'app_kv_settings',
-            <String, Object?>{
-              'key': 'asmr_content_language_v1',
-              'value': asmrContentLanguage,
-            },
-            conflictAlgorithm: ConflictAlgorithm.replace,
-          );
+          batch.insert('app_kv_settings', <String, Object?>{
+            'key': 'asmr_content_language_v1',
+            'value': asmrContentLanguage,
+          }, conflictAlgorithm: ConflictAlgorithm.replace);
         }
-        if (asmrVisibleCategories != null &&
-            asmrVisibleCategories.isNotEmpty) {
+        if (asmrVisibleCategories != null && asmrVisibleCategories.isNotEmpty) {
           batch.delete('asmr_visible_categories');
           for (var i = 0; i < asmrVisibleCategories.length; i++) {
             batch.insert(
@@ -452,14 +447,10 @@ extension AppDatabaseBackup on AppDatabase {
               (await txn.query('listening_days', limit: 1)).isNotEmpty ||
               (await txn.query('listening_work_days', limit: 1)).isNotEmpty;
           if (!hasListening) return;
-          await txn.insert(
-            'app_kv_settings',
-            <String, Object?>{
-              'key': _crossPlatformSyncDeviceIdKey,
-              'value': _generateSnapshotLedgerUuidV4(),
-            },
-            conflictAlgorithm: ConflictAlgorithm.replace,
-          );
+          await txn.insert('app_kv_settings', <String, Object?>{
+            'key': _crossPlatformSyncDeviceIdKey,
+            'value': _generateSnapshotLedgerUuidV4(),
+          }, conflictAlgorithm: ConflictAlgorithm.replace);
         });
       });
 }
@@ -524,14 +515,10 @@ Future<void> _materializeSnapshotSyncLedgers(Database target) =>
             (await txn.query('listening_work_days', limit: 1)).isNotEmpty;
         if (!hasDays) return;
         deviceId = _generateSnapshotLedgerUuidV4();
-        await txn.insert(
-          'app_kv_settings',
-          <String, Object?>{
-            'key': _crossPlatformSyncDeviceIdKey,
-            'value': deviceId,
-          },
-          conflictAlgorithm: ConflictAlgorithm.replace,
-        );
+        await txn.insert('app_kv_settings', <String, Object?>{
+          'key': _crossPlatformSyncDeviceIdKey,
+          'value': deviceId,
+        }, conflictAlgorithm: ConflictAlgorithm.replace);
       }
       await _snapshotDayLedgerInTxn(txn, deviceId);
       await _snapshotWorkDayLedgerInTxn(txn, deviceId);
@@ -552,11 +539,9 @@ String _generateSnapshotLedgerUuidV4() {
 Future<void> _writePortableDatabaseFlags(Database db) =>
     db.transaction((txn) async {
       final batch = txn.batch();
-      batch.update(
-        'track_assets',
-        {'cover_cache_path': null},
-        where: 'cover_cache_path IS NOT NULL',
-      );
+      batch.update('track_assets', {
+        'cover_cache_path': null,
+      }, where: 'cover_cache_path IS NOT NULL');
       batch.delete(
         'app_kv_settings',
         where: 'key = ?',
@@ -595,8 +580,7 @@ Future<void> _copyAttachedSnapshot(
     await target.execute('BEGIN DEFERRED');
     inTransaction = true;
     final batch = target.batch();
-    for (final MapEntry(key: table, value: columns)
-        in columnsByTable.entries) {
+    for (final MapEntry(key: table, value: columns) in columnsByTable.entries) {
       batch.execute(
         'INSERT OR REPLACE INTO main."$table" ($columns) '
         'SELECT $columns FROM snapshot_source."$table" ORDER BY rowid',
@@ -762,6 +746,11 @@ Future<void> _validateRestoreSchema(
       );
       requiredColumns = requiredColumns.where((column) {
         final columnName = column['name'];
+        if (version < 29 &&
+            columnName == 'progress_updated_at_ms' &&
+            (name == 'track_playback_state' || name == 'sync_track_states')) {
+          return false;
+        }
         return switch (name) {
           'track_playback_state' =>
             version >= 24 || columnName != 'favorite_updated_at_ms',

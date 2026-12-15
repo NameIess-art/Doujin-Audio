@@ -6150,7 +6150,7 @@ void main() {
 
     for (final type in WorkEntryType.values) {
       _detailTestWidgets(
-        'WorkDetailEntryTile opens the same menu by long press and More for ${type.name}',
+        'WorkDetailEntryTile matches More on right click and long press for ${type.name}',
         (tester) async {
           final actions = <WorkEntryAction>[];
           final tapAction = type == WorkEntryType.audio
@@ -6168,10 +6168,17 @@ void main() {
                   accentColor: Colors.blue,
                   menuEntries: const [
                     UnifiedMenuEntry.action(
+                      group: WorkEntryAction.open,
+                      value: WorkEntryAction.open,
+                      label: 'Open',
+                    ),
+                    UnifiedMenuEntry.action(
+                      group: WorkEntryAction.copy,
                       value: WorkEntryAction.copy,
                       label: 'Copy name',
                     ),
                     UnifiedMenuEntry.action(
+                      group: WorkEntryAction.rename,
                       value: WorkEntryAction.rename,
                       label: 'Rename',
                       enabled: false,
@@ -6194,14 +6201,31 @@ void main() {
           final copy = find.text('Copy name');
           final rename = find.text('Rename');
           for (final openMenu in [
-            () => tester.longPress(row),
             () => tester.tap(find.byTooltip('More')),
+            if (defaultTargetPlatform == TargetPlatform.windows)
+              () => tester.tap(
+                row,
+                kind: PointerDeviceKind.mouse,
+                buttons: kSecondaryMouseButton,
+              )
+            else
+              () => tester.longPress(row),
           ]) {
             await openMenu();
             await tester.pumpAndSettle();
             expect(actions, isEmpty);
             expect(copy, findsOneWidget);
             expect(rename, findsNothing);
+            final divider = find.byType(Divider);
+            expect(divider, findsOneWidget);
+            expect(
+              tester.getCenter(find.text('Open')).dy,
+              lessThan(tester.getCenter(divider).dy),
+            );
+            expect(
+              tester.getCenter(divider).dy,
+              lessThan(tester.getCenter(copy).dy),
+            );
             await tester.tap(copy);
             await tester.pumpAndSettle();
             expect(actions, [WorkEntryAction.copy]);
@@ -6209,7 +6233,7 @@ void main() {
             actions.clear();
           }
         },
-        variant: kAndroidPlatform,
+        variant: kBothPlatforms,
       );
     }
 

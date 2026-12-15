@@ -945,7 +945,7 @@ void main() {
           expect(
             mainStack.duration,
             Duration(
-              milliseconds: platform == TargetPlatform.android ? 280 : 200,
+              milliseconds: platform == TargetPlatform.android ? 280 : 160,
             ),
           );
           if (split) await _open(tester, navigation, 'A');
@@ -1315,7 +1315,12 @@ void main() {
         );
         expect(local.localTarget, target);
         expect(navigation.rootNavigatorKey.currentState!.canPop(), isFalse);
-        expect(tester.getSize(_pane).width, closeTo(1019 * 3 / 8, 0.01));
+        final splitAvailable =
+            platform == TargetPlatform.windows ? 1055.0 : 1019.0;
+        expect(
+          tester.getSize(_pane).width,
+          closeTo(splitAvailable * 3 / 8, 0.01),
+        );
         final localState = tester.state(find.byType(WorkDetailPage));
         unawaited(showAudioDetailSheet(context, target));
         await _finishRouteAnimation(tester);
@@ -1366,10 +1371,19 @@ void main() {
           home: RepaintBoundary(key: surface, child: const MainScreen()),
           theme: platform == TargetPlatform.windows ? ThemeData.dark() : null,
         );
-        expect(tester.getSize(_main).width, 1020);
+        final contentWidth =
+            platform == TargetPlatform.windows ? 1056.0 : 1020.0;
+        final splitAvailable = contentWidth - 1;
+        expect(tester.getSize(_main).width, contentWidth);
         await _open(tester, navigation, 'A');
-        expect(tester.getSize(_main).width, closeTo(1019 * 5 / 8, 0.01));
-        expect(tester.getSize(_pane).width, closeTo(1019 * 3 / 8, 0.01));
+        expect(
+          tester.getSize(_main).width,
+          closeTo(splitAvailable * 5 / 8, 0.01),
+        );
+        expect(
+          tester.getSize(_pane).width,
+          closeTo(splitAvailable * 3 / 8, 0.01),
+        );
         expect(
           tester.getRect(_main).right + 1,
           closeTo(tester.getRect(_pane).left, 0.01),
@@ -1548,7 +1562,7 @@ void main() {
         await tester.tap(find.byTooltip('Back'));
         await _settle(tester);
         expect(navigation.isOpen, isFalse);
-        expect(tester.getSize(_main).width, 1020);
+        expect(tester.getSize(_main).width, contentWidth);
         if (platform == TargetPlatform.windows) {
           tester.view.physicalSize = const Size(960, 600);
           await _settle(tester);
@@ -1618,7 +1632,9 @@ void main() {
           expect(tester.state(find.byType(LibraryTab)), same(libraryState));
         }
 
-        expectWidths(1019, 1019 * 3 / 8);
+        final splitAvailable =
+            platform == TargetPlatform.windows ? 1055.0 : 1019.0;
+        expectWidths(splitAvailable, splitAvailable * 3 / 8);
         final gesture = await tester.startGesture(
           tester.getCenter(divider),
           kind: pointerKind,
@@ -1626,15 +1642,15 @@ void main() {
         await gesture.moveBy(const Offset(-24, 0));
         await gesture.moveBy(const Offset(-16, 0));
         await tester.pump();
-        expectWidths(1019, 1019 * 3 / 8 + 40);
+        expectWidths(splitAvailable, splitAvailable * 3 / 8 + 40);
         await gesture.moveBy(const Offset(420, 0));
         await gesture.up();
         await tester.pump();
-        expectWidths(1019, 1019 * 0.30);
+        expectWidths(splitAvailable, splitAvailable * 0.30);
 
         await tester.drag(divider, const Offset(-500, 0), kind: pointerKind);
         await tester.pump();
-        expectWidths(1019, 1019 * 0.55);
+        expectWidths(splitAvailable, splitAvailable * 0.55);
 
         tester.view.physicalSize = const Size(820, 390);
         await _finishRouteAnimation(tester);
@@ -1647,7 +1663,7 @@ void main() {
         }
         tester.view.physicalSize = const Size(1280, 800);
         await _finishRouteAnimation(tester);
-        expectWidths(1019, 1019 * 0.55);
+        expectWidths(splitAvailable, splitAvailable * 0.55);
       },
       variant: TargetPlatformVariant({platform}),
     );

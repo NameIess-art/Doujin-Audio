@@ -23,6 +23,7 @@ import '../../../core/widgets/sliver_masonry_grid.dart';
 import '../../../core/widgets/operation_feedback.dart';
 import '../../../core/widgets/page_header_inset.dart';
 import '../../../core/widgets/search_highlight.dart';
+import '../../../core/widgets/unified_popup_menu.dart';
 import '../../../core/widgets/windows_smooth_scroll_controller.dart';
 import '../../player/application/playback_subtitle_service.dart';
 import '../../player/presentation/playback_providers.dart';
@@ -261,9 +262,9 @@ class _LibrarySearchPageState extends ConsumerState<LibrarySearchPage> {
   bool _handleHardwareKey(KeyEvent event) {
     if (!mounted ||
         !_isSelectionMode ||
-        ModalRoute.of(context)?.isCurrent == false ||
         event is! KeyDownEvent ||
-        event.logicalKey != LogicalKeyboardKey.escape) {
+        event.logicalKey != LogicalKeyboardKey.escape ||
+        !shouldHandleSelectionEscape(context)) {
       return false;
     }
     _exitSelectionMode();

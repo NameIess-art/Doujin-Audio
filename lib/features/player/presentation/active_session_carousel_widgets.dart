@@ -680,18 +680,24 @@ class _ActiveSessionTitleSubtitle extends ConsumerWidget {
               child: Opacity(
                 opacity: showSecondary ? 1 : 0,
                 child: showCue && !isAndroid
-                    ? MarqueeText(
-                        text: secondaryText,
-                        style: secondaryStyle,
-                        pauseDuration: const Duration(milliseconds: 450),
-                        scrollSpeed: 26,
-                        edgePadding: 0,
+                    ? SizedBox(
+                        width: double.infinity,
+                        child: MarqueeText(
+                          text: secondaryText,
+                          style: secondaryStyle,
+                          pauseDuration: const Duration(milliseconds: 450),
+                          scrollSpeed: 26,
+                          edgePadding: 0,
+                        ),
                       )
-                    : Text(
-                        showSecondary ? secondaryText : ' ',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: secondaryStyle,
+                    : SizedBox(
+                        width: double.infinity,
+                        child: Text(
+                          showSecondary ? secondaryText : ' ',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: secondaryStyle,
+                        ),
                       ),
               ),
             ),

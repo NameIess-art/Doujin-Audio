@@ -133,9 +133,9 @@ class _PlaylistTabState extends ConsumerState<PlaylistTab>
     if (!mounted ||
         _addingToQueue ||
         _selectedSessionIds.isEmpty ||
-        !_isActive ||
         event is! KeyDownEvent ||
-        event.logicalKey != LogicalKeyboardKey.escape) {
+        event.logicalKey != LogicalKeyboardKey.escape ||
+        !shouldHandleSelectionEscape(context, active: _isActive)) {
       return false;
     }
     _exitSelectionMode();
@@ -467,16 +467,31 @@ class _PlaylistTabState extends ConsumerState<PlaylistTab>
                                       (entry) => selectedIds.contains(entry.id),
                                     );
 
-                                final closeButton = HeaderFloatingButton(
-                                  child: IconButton(
-                                    key: const ValueKey(
-                                      'exit_selection_button',
-                                    ),
-                                    onPressed: _addingToQueue
-                                        ? null
-                                        : _exitSelectionMode,
-                                    icon: const Icon(Icons.close_rounded),
-                                    tooltip: i18n.tr('cancel'),
+                                final isWindows =
+                                    Theme.of(context).platform ==
+                                    TargetPlatform.windows;
+                                final closeIcon = IconButton(
+                                  key: const ValueKey('exit_selection_button'),
+                                  onPressed: _addingToQueue
+                                      ? null
+                                      : _exitSelectionMode,
+                                  icon: const Icon(Icons.close_rounded),
+                                  tooltip: i18n.tr('cancel'),
+                                );
+                                final selectAllIcon = IconButton(
+                                  key: const ValueKey(
+                                    'batch_select_all_button',
+                                  ),
+                                  onPressed: entries.isEmpty || _addingToQueue
+                                      ? null
+                                      : () => _toggleSelectAll(entries),
+                                  icon: Icon(
+                                    allSelected
+                                        ? Icons.deselect_rounded
+                                        : Icons.select_all_rounded,
+                                  ),
+                                  tooltip: i18n.tr(
+                                    allSelected ? 'deselect_all' : 'select_all',
                                   ),
                                 );
 
@@ -493,34 +508,24 @@ class _PlaylistTabState extends ConsumerState<PlaylistTab>
                                     prefix: '',
                                     actions: commands,
                                   ),
-                                  trailing: Row(
-                                    mainAxisSize: MainAxisSize.min,
-                                    children: [
-                                      HeaderFloatingButton(
-                                        child: IconButton(
-                                          key: const ValueKey(
-                                            'batch_select_all_button',
-                                          ),
-                                          onPressed:
-                                              entries.isEmpty || _addingToQueue
-                                              ? null
-                                              : () => _toggleSelectAll(entries),
-                                          icon: Icon(
-                                            allSelected
-                                                ? Icons.deselect_rounded
-                                                : Icons.select_all_rounded,
-                                          ),
-                                          tooltip: i18n.tr(
-                                            allSelected
-                                                ? 'deselect_all'
-                                                : 'select_all',
-                                          ),
+                                  trailing: isWindows
+                                      ? HeaderActionPill(
+                                          shrinkSpacingToFit: true,
+                                          dividerBefore: const {1},
+                                          children: [selectAllIcon, closeIcon],
+                                        )
+                                      : Row(
+                                          mainAxisSize: MainAxisSize.min,
+                                          children: [
+                                            HeaderFloatingButton(
+                                              child: selectAllIcon,
+                                            ),
+                                            const SizedBox(width: 8),
+                                            HeaderFloatingButton(
+                                              child: closeIcon,
+                                            ),
+                                          ],
                                         ),
-                                      ),
-                                      const SizedBox(width: 8),
-                                      closeButton,
-                                    ],
-                                  ),
                                 );
                               },
                             )

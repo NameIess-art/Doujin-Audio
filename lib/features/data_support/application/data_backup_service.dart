@@ -983,7 +983,8 @@ class DataBackupService {
           final mergedById = <String, Map<String, Object?>>{};
           final localPresets = localPlayback['customEqPresets'];
           if (localPresets is List) {
-            for (final item in localPresets.whereType<Map<Object?, Object?>>()) {
+            for (final item
+                in localPresets.whereType<Map<Object?, Object?>>()) {
               final map = Map<String, Object?>.from(item);
               final id = map['id']?.toString() ?? '';
               if (id.isNotEmpty) mergedById[id] = map;
@@ -1488,6 +1489,7 @@ CrossPlatformSyncBundle _buildBackupSyncBundle({
         positionMs: row.positionMs,
         lastPlayedAtMs: row.lastPlayedAtMs,
         isFavorite: row.isFavorite,
+        progressUpdatedAtMs: row.progressUpdatedAtMs,
         favoriteUpdatedAtMs: row.favoriteUpdatedAtMs,
         updatedAtMs: row.updatedAtMs,
       ),

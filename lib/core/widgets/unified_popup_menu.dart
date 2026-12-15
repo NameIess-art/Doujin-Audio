@@ -144,6 +144,39 @@ List<UnifiedMenuEntry<T>> availableMenuEntries<T>(
   return visible;
 }
 
+/// Tracks open transient popup overlays (menus and dock control panels) so
+/// Escape always dismisses the topmost transient layer before exiting selection
+/// mode or navigating back.
+abstract final class AppTransientOverlayState {
+  static final ValueNotifier<int> openMenuCount = ValueNotifier<int>(0);
+  static final ValueNotifier<int> openDockPanelCount = ValueNotifier<int>(0);
+
+  static bool get hasOpenMenu => openMenuCount.value > 0;
+  static bool get hasOpenDockPanel => openDockPanelCount.value > 0;
+  static bool get hasOpenOverlay => hasOpenMenu || hasOpenDockPanel;
+}
+
+/// Returns true only when no popup menu, dock hover panel, dialog, or route
+/// above [context] should consume Escape first.
+bool shouldHandleSelectionEscape(BuildContext context, {bool active = true}) {
+  if (!active || AppTransientOverlayState.hasOpenOverlay) return false;
+  final route = ModalRoute.of(context);
+  if (route?.isCurrent == false) return false;
+  final ownNav = Navigator.maybeOf(context);
+  final rootNav = Navigator.maybeOf(context, rootNavigator: true);
+  if (rootNav != null && !identical(rootNav, ownNav) && rootNav.canPop()) {
+    return false;
+  }
+  final focusContext = FocusManager.instance.primaryFocus?.context;
+  if (focusContext != null) {
+    final focusRoute = ModalRoute.of(focusContext);
+    if (focusRoute != null && focusRoute is! PageRoute<dynamic>) {
+      return false;
+    }
+  }
+  return true;
+}
+
 class UnifiedMenuEntry<T> {
   const UnifiedMenuEntry.action({
     required this.value,
@@ -378,6 +411,7 @@ class _UnifiedPopupMenuButtonState<T> extends State<UnifiedPopupMenuButton<T>>
     _menuDismiss?.value?.call();
     _dismissCallback = () => unawaited(_removeOverlay());
     _menuDismiss?.value = _dismissCallback;
+    AppTransientOverlayState.openMenuCount.value++;
     overlay.insert(entry);
     widget.onOpened?.call();
     if (MediaQuery.maybeOf(context)?.disableAnimations ?? false) {
@@ -426,6 +460,10 @@ class _UnifiedPopupMenuButtonState<T> extends State<UnifiedPopupMenuButton<T>>
     _menuDismiss = null;
     _dismissCallback = null;
     _entry = null;
+    AppTransientOverlayState.openMenuCount.value = math.max(
+      0,
+      AppTransientOverlayState.openMenuCount.value - 1,
+    );
     entry.remove();
     entry.dispose();
     // Matches showDockAwareMenu: release immediately when the menu is gone so
@@ -1330,6 +1368,7 @@ Future<T?> _showDockAwareMenu<T>({
     hoverEnabled = true;
     entry.markNeedsBuild();
   });
+  AppTransientOverlayState.openMenuCount.value++;
   overlayState.insert(entry);
   // A root overlay outlives its launching page. Remove its menu when that
   // route completes, including a pop before the menu's first layout.
@@ -1339,6 +1378,10 @@ Future<T?> _showDockAwareMenu<T>({
   } finally {
     stopTrackingHover();
     if (identical(menuDismiss?.value, cancelMenu)) menuDismiss?.value = null;
+    AppTransientOverlayState.openMenuCount.value = math.max(
+      0,
+      AppTransientOverlayState.openMenuCount.value - 1,
+    );
     tickerMode.removeListener(cancelWhenHidden);
     dismissOn?.removeListener(removeImmediately);
     entry.remove();

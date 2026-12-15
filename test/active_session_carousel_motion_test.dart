@@ -9,6 +9,7 @@ import 'package:doujin_audio/core/ui/visual_settings_providers.dart';
 import 'package:doujin_audio/core/widgets/async_cover_image.dart';
 import 'package:doujin_audio/core/widgets/marquee_text.dart';
 import 'package:doujin_audio/core/widgets/scroll_activity_gate.dart';
+import 'package:doujin_audio/core/widgets/unified_popup_menu.dart';
 import 'package:doujin_audio/features/player/application/playback_session.dart';
 import 'package:doujin_audio/features/player/application/playback_session_snapshot.dart';
 import 'package:doujin_audio/features/player/application/playback_subtitle_service.dart';
@@ -20,6 +21,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart' show PointerDeviceKind;
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -74,9 +76,9 @@ void main() {
       addTearDown(mouse.removePointer);
       expect(find.byIcon(Icons.play_arrow_rounded), findsNothing);
       await mouse.moveTo(bounds.center);
-      await tester.pump(const Duration(milliseconds: 200));
+      await tester.pump(const Duration(milliseconds: 150));
       expect(find.byType(Slider), findsNothing);
-      await tester.pump(const Duration(milliseconds: 100));
+      await tester.pump(const Duration(milliseconds: 50));
       await tester.pumpAndSettle();
       final slider = find.byType(Slider);
       final center = tester.getCenter(slider);
@@ -102,7 +104,9 @@ void main() {
       await mouse.up();
       expect(session.position, greaterThan(Duration.zero));
       await mouse.moveTo(Offset.zero);
-      await tester.pump(const Duration(milliseconds: 400));
+      await tester.pump(const Duration(milliseconds: 220));
+      expect(slider, findsOneWidget);
+      await tester.pump(const Duration(milliseconds: 100));
       await tester.pumpAndSettle();
       expect(slider, findsNothing);
       expect(opened, isEmpty);
@@ -111,6 +115,102 @@ void main() {
       debugDefaultTargetPlatformOverride = null;
     });
   }
+
+  testWidgets(
+    'Windows dock hover stays open for menus and focus and restores card focus on Escape',
+    (tester) async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.windows;
+      addTearDown(() {
+        AppTransientOverlayState.openMenuCount.value = 0;
+        debugDefaultTargetPlatformOverride = null;
+      });
+      final fixture = AppRuntimeWidgetTestFixture();
+      addTearDown(fixture.dispose);
+      final track = testMusicTrack(
+        name: 'Track',
+        path: '/music/song.mp3',
+        groupKey: '/music',
+        groupTitle: 'Music',
+      );
+      fixture.library.addTracks([track], persist: false);
+      final session = fixture.playback.createTrackSession(track)
+        ..duration = const Duration(minutes: 4);
+      fixture.playback.publishSessionState(session.id);
+
+      await tester.pumpWidget(
+        fixture.build(
+          Center(
+            child: SizedBox(
+              width: 200,
+              child: ActiveSessionCarousel(
+                sessions: [PlaybackSessionSnapshot.fromRuntime(session)],
+                presentation: ActiveSessionCarouselPresentation.embedded,
+                retainDockPages: true,
+                expandedDockWidth: 200,
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final card = find.byType(ActiveSessionCarousel);
+      final cardBounds = tester.getRect(card);
+      final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+      await mouse.addPointer(location: Offset.zero);
+      addTearDown(mouse.removePointer);
+
+      // Hover opens extended controls after 180ms.
+      await mouse.moveTo(cardBounds.center);
+      await tester.pump(const Duration(milliseconds: 200));
+      await tester.pumpAndSettle();
+      expect(find.byType(Slider), findsOneWidget);
+
+      // Open menu lock prevents auto-collapse even after leaving the card.
+      AppTransientOverlayState.openMenuCount.value = 1;
+      await mouse.moveTo(Offset.zero);
+      await tester.pump(const Duration(milliseconds: 400));
+      await tester.pumpAndSettle();
+      expect(find.byType(Slider), findsOneWidget);
+
+      // Releasing menu lock allows collapse after 280ms.
+      AppTransientOverlayState.openMenuCount.value = 0;
+      await tester.pump(const Duration(milliseconds: 350));
+      await tester.pumpAndSettle();
+      expect(find.byType(Slider), findsNothing);
+
+      // Keyboard focus inside extended controls keeps them open, and Escape
+      // collapses them while restoring focus to the playback card.
+      await mouse.moveTo(cardBounds.center);
+      await tester.pump(const Duration(milliseconds: 200));
+      await tester.pumpAndSettle();
+      final playButton = find.byIcon(Icons.play_arrow_rounded);
+      expect(playButton, findsOneWidget);
+      final playFocus = Focus.of(tester.element(playButton));
+      playFocus.requestFocus();
+      await tester.pump();
+      await mouse.moveTo(Offset.zero);
+      await tester.pump(const Duration(milliseconds: 400));
+      await tester.pumpAndSettle();
+      expect(find.byType(Slider), findsOneWidget);
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pump(const Duration(milliseconds: 400));
+      await tester.pumpAndSettle();
+      expect(find.byType(Slider), findsNothing);
+
+      final primaryFocus = FocusManager.instance.primaryFocus;
+      expect(primaryFocus, isNotNull);
+      expect(
+        find.ancestor(
+          of: find.byElementPredicate((e) => e == primaryFocus!.context),
+          matching: card,
+        ),
+        findsOneWidget,
+      );
+      debugDefaultTargetPlatformOverride = null;
+    },
+  );
 
   testWidgets(
     'expanded playback card opens on tap and ignores upward swipes',
@@ -327,7 +427,7 @@ void main() {
           if (desktop) {
             expect(
               tester.getSize(find.byType(DesktopMainNavigation)).width,
-              closeTo(260, 0.001),
+              closeTo(platform == TargetPlatform.windows ? 224 : 260, 0.001),
             );
           }
         }

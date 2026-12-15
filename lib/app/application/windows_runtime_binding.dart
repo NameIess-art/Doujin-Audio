@@ -185,7 +185,7 @@ class WindowsRuntimeBinding {
           if (!_taskbarPauseIncomplete) _pausedByTaskbar.clear();
           await playback.pauseAllSessions(onPaused: _pausedByTaskbar.addAll);
           _taskbarPauseIncomplete = playback.hasActivePlayback;
-        } else if (_pausedByTaskbar.isNotEmpty) {
+        } else {
           _taskbarPauseIncomplete = false;
           final resumeIds = _pausedByTaskbar.toList();
           _pausedByTaskbar.clear();
@@ -195,9 +195,11 @@ class WindowsRuntimeBinding {
                   when !session.playbackRequested)
                 playback.toggleSessionPlayPause(id),
           ];
-          if (toResume.isNotEmpty) await Future.wait<void>(toResume);
-        } else {
-          await notifications.playPrimarySession();
+          if (toResume.isEmpty) {
+            await notifications.playPrimarySession();
+          } else {
+            await Future.wait<void>(toResume);
+          }
         }
       case 'next':
         await notifications.skipPrimarySessionToNext();

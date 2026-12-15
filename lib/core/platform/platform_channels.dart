@@ -4,7 +4,7 @@
 /// Keep them in sync with the Kotlin side (MainActivity.kt and NativePlaybackBridge.kt).
 library;
 
-enum WindowsWindowCommand { drag, minimize, toggleMaximized, close }
+enum WindowsWindowCommand { drag, minimize, toggleMaximized, close, systemMenu }
 
 abstract final class NetworkChannel {
   static const String name = 'doujin_audio/network';

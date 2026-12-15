@@ -30,9 +30,11 @@ class SqliteCrossPlatformSyncRepository implements CrossPlatformSyncRepository {
   Future<Map<String, SyncTrackStateEntry>> findSyncedTrackStates({
     required String workKey,
     required Iterable<String> relativePaths,
+    String? legacyWorkKey,
   }) async => (await _database.findSyncedTrackStates(
     workKey: workKey,
     relativePaths: relativePaths,
+    legacyWorkKey: legacyWorkKey,
   )).map((key, row) => MapEntry(key, _trackEntryFromRow(row)));
 
   @override
@@ -223,6 +225,7 @@ class SqliteCrossPlatformSyncRepository implements CrossPlatformSyncRepository {
           stemKey: '',
           positionMs: t.positionMs,
           lastPlayedAtMs: t.lastPlayedAtMs,
+          progressUpdatedAtMs: t.progressUpdatedAtMs,
           isFavorite: t.isFavorite,
           favoriteUpdatedAtMs: t.favoriteUpdatedAtMs,
           updatedAtMs: t.updatedAtMs,
@@ -263,6 +266,7 @@ class SqliteCrossPlatformSyncRepository implements CrossPlatformSyncRepository {
         positionMs: row.positionMs,
         lastPlayedAtMs: row.lastPlayedAtMs,
         isFavorite: row.isFavorite,
+        progressUpdatedAtMs: row.progressUpdatedAtMs,
         favoriteUpdatedAtMs: row.favoriteUpdatedAtMs,
         updatedAtMs: row.updatedAtMs,
       );

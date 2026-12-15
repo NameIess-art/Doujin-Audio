@@ -868,6 +868,11 @@ class WebDavMediaSourceAdapter {
     return images.first.uri.toString();
   }
 
+  static String syncWorkId(String workId, String username) =>
+      username.trim().isEmpty
+          ? workId
+          : _stableWorkId('${username.trim()}\u0000$workId');
+
   static String _stableWorkId(String raw) =>
       sha256.convert(utf8.encode(raw)).toString().substring(0, 24);
 }

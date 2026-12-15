@@ -146,6 +146,24 @@ void main() {
     await _sendDesktopAction(channel, 'taskbarToggle');
     expect(resumed, ['second']);
     expect(playback.sessionById('first')!.state.playing, isFalse);
+
+    await _sendDesktopAction(channel, 'taskbarToggle');
+    await playback.removeSession('second');
+    notifications.attachActions(
+      playback: playback,
+      resolveSession: notifications.resolveNotificationSession,
+      resolveActionSession: () => notifications.notificationActionSession,
+      resumeSession: (session) async {
+        await playback.resumeSession(session.id);
+      },
+      setFocusSessionId: (_) {},
+      notify: () {},
+      syncKeepAlive: () {},
+      notifyNotificationChanged: () {},
+    );
+    resumed.clear();
+    await _sendDesktopAction(channel, 'taskbarToggle');
+    expect(resumed, ['first'], reason: 'The last paused session was removed');
   });
 }
 

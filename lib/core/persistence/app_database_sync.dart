@@ -10,6 +10,7 @@ class PersistedSyncTrackRow {
     required this.stemKey,
     required this.positionMs,
     this.lastPlayedAtMs,
+    this.progressUpdatedAtMs,
     required this.isFavorite,
     required this.favoriteUpdatedAtMs,
     required this.updatedAtMs,
@@ -21,6 +22,8 @@ class PersistedSyncTrackRow {
   final String stemKey;
   final int positionMs;
   final int? lastPlayedAtMs;
+  final int? progressUpdatedAtMs;
+  int get progressVersion => progressUpdatedAtMs ?? lastPlayedAtMs ?? 0;
   final bool isFavorite;
   final int favoriteUpdatedAtMs;
   final int updatedAtMs;
@@ -172,6 +175,7 @@ extension AppDatabaseSync on AppDatabase {
   Future<Map<String, PersistedSyncTrackRow>> findSyncedTrackStates({
     required String workKey,
     required Iterable<String> relativePaths,
+    String? legacyWorkKey,
   }) {
     final keys = {
       for (final relativePath in relativePaths)
@@ -182,6 +186,11 @@ extension AppDatabaseSync on AppDatabase {
     };
     if (keys.isEmpty) return Future.value(const {});
     return _runDatabaseRead((db) async {
+      if (legacyWorkKey != null && legacyWorkKey != workKey) {
+        await db.transaction(
+          (txn) => _migrateRemoteWorkKeys(txn, legacyWorkKey, workKey),
+        );
+      }
       final rows = await db.query(
         'sync_track_states',
         where: 'work_key = ?',
@@ -250,7 +259,11 @@ extension AppDatabaseSync on AppDatabase {
     final latestBySyncKey =
         <
           String,
-          ({CrossPlatformTrackIdentity identity, int positionMs, int playedAtMs})
+          ({
+            CrossPlatformTrackIdentity identity,
+            int positionMs,
+            int playedAtMs,
+          })
         >{};
     for (final entry in entries) {
       final identity = CrossPlatformMediaIdentity.fromWorkAndRelativePath(
@@ -304,7 +317,7 @@ extension AppDatabaseSync on AppDatabase {
               (stemMatches != null && stemMatches.length == 1
                   ? stemMatches.first
                   : null);
-          if (item.playedAtMs < (existing?.lastPlayedAtMs ?? 0)) continue;
+          if (item.playedAtMs < (existing?.progressVersion ?? 0)) continue;
           batch.insert(
             'sync_track_states',
             _syncTrackRowToDb(
@@ -343,15 +356,17 @@ extension AppDatabaseSync on AppDatabase {
         .toSet()
         .toList(growable: false);
     if (keys.isEmpty) return Future.value(const {});
-    return _runDatabaseRead((db) async => {
-      for (final row in await _queryWhereIn(
-        db,
-        'sync_work_states',
-        'work_key',
-        keys,
-      ))
-        row['work_key']! as String: _syncWorkRowFromDb(row),
-    });
+    return _runDatabaseRead(
+      (db) async => {
+        for (final row in await _queryWhereIn(
+          db,
+          'sync_work_states',
+          'work_key',
+          keys,
+        ))
+          row['work_key']! as String: _syncWorkRowFromDb(row),
+      },
+    );
   }
 
   Future<Map<String, String?>> loadSyncInterestSettings(
@@ -395,14 +410,14 @@ extension AppDatabaseSync on AppDatabase {
 
     // Keep the write transaction minimal: only ensure the local device ID and
     // checkpoint the local listening ledgers before reading snapshot tables.
-    final (deviceId, dayLedgers, workDayLedgers) = await db.transaction(
-      (txn) async {
-        final id = await _ensureSyncDeviceIdInTxn(txn, generateDeviceId);
-        final days = await _snapshotDayLedgerInTxn(txn, id);
-        final workDays = await _snapshotWorkDayLedgerInTxn(txn, id);
-        return (id, days, workDays);
-      },
-    );
+    final (deviceId, dayLedgers, workDayLedgers) = await db.transaction((
+      txn,
+    ) async {
+      final id = await _ensureSyncDeviceIdInTxn(txn, generateDeviceId);
+      final days = await _snapshotDayLedgerInTxn(txn, id);
+      final workDays = await _snapshotWorkDayLedgerInTxn(txn, id);
+      return (id, days, workDays);
+    });
 
     // Concurrent writes during export must force a new snapshot on the next pass.
     final snapshotRevision = await revision();
@@ -497,8 +512,10 @@ extension AppDatabaseSync on AppDatabase {
           final candidate = byPath[row['path'] as String];
           if (candidate == null) continue;
           candidate
-            ..positionMs = (row['last_played_position_ms'] as num?)?.toInt() ?? 0
+            ..positionMs =
+                (row['last_played_position_ms'] as num?)?.toInt() ?? 0
             ..lastPlayedAtMs = (row['last_played_at_ms'] as num?)?.toInt()
+            ..progressUpdatedAtMs = row['progress_updated_at_ms'] as int?
             ..isFavorite = ((row['is_favorite'] as num?)?.toInt() ?? 0) != 0
             ..favoriteUpdatedAtMs =
                 (row['favorite_updated_at_ms'] as num?)?.toInt() ?? 0;
@@ -520,39 +537,8 @@ extension AppDatabaseSync on AppDatabase {
       for (final (incoming, identity) in incomingTrackIdentities) {
         if (writer.checkpoint() case final pause?) await pause;
         final currentSync = existingSyncByKey[identity.syncKey];
-        final incomingPlayedAt = incoming.lastPlayedAtMs ?? 0;
-        final currentSyncPlayedAt = currentSync?.lastPlayedAtMs ?? 0;
-        final newerProgress =
-            currentSync == null || incomingPlayedAt > currentSyncPlayedAt;
-        final newerFav =
-            currentSync == null ||
-            _isNewerFavorite(
-              incoming.favoriteUpdatedAtMs,
-              incoming.isFavorite,
-              currentSync.favoriteUpdatedAtMs,
-              currentSync.isFavorite,
-            );
-
-        if (newerProgress || newerFav) {
-          final mergedRow = PersistedSyncTrackRow(
-            syncKey: identity.syncKey,
-            workKey: identity.workKey,
-            relativePath: identity.relativePath,
-            stemKey: identity.stemSyncKey,
-            positionMs: newerProgress
-                ? incoming.positionMs
-                : currentSync.positionMs,
-            lastPlayedAtMs: newerProgress
-                ? incoming.lastPlayedAtMs
-                : currentSync.lastPlayedAtMs,
-            isFavorite: newerFav ? incoming.isFavorite : currentSync.isFavorite,
-            favoriteUpdatedAtMs: newerFav
-                ? incoming.favoriteUpdatedAtMs
-                : currentSync.favoriteUpdatedAtMs,
-            updatedAtMs: incoming.updatedAtMs > (currentSync?.updatedAtMs ?? 0)
-                ? incoming.updatedAtMs
-                : (currentSync?.updatedAtMs ?? 0),
-          );
+        final mergedRow = _mergeSyncTrack(identity, incoming, currentSync);
+        if (!identical(currentSync, mergedRow)) {
           existingSyncByKey[identity.syncKey] = mergedRow;
           writer.batch.insert(
             'sync_track_states',
@@ -566,32 +552,9 @@ extension AppDatabaseSync on AppDatabase {
         final matchedLocalTracks = localIndex.findMatches(identity);
         for (final local in matchedLocalTracks) {
           if (writer.checkpoint() case final pause?) await pause;
-          final localPlayedAt = local.lastPlayedAtMs ?? 0;
-          final applyProgress = (merged.lastPlayedAtMs ?? 0) > localPlayedAt;
-          final applyFavorite = _isNewerFavorite(
-            merged.favoriteUpdatedAtMs,
-            merged.isFavorite,
-            local.favoriteUpdatedAtMs,
-            local.isFavorite,
-          );
-          if (!applyProgress && !applyFavorite) continue;
-
-          if (applyProgress) {
-            local.positionMs = merged.positionMs;
-            local.lastPlayedAtMs = merged.lastPlayedAtMs;
+          if (_applyTrackState(writer.batch, local, merged)) {
+            updatedTrackPaths.add(local.path);
           }
-          if (applyFavorite) {
-            local.isFavorite = merged.isFavorite;
-            local.favoriteUpdatedAtMs = merged.favoriteUpdatedAtMs;
-          }
-          writer.batch.insert('track_playback_state', <String, Object?>{
-            'path': local.path,
-            'last_played_position_ms': local.positionMs,
-            'last_played_at_ms': local.lastPlayedAtMs,
-            'is_favorite': local.isFavorite ? 1 : 0,
-            'favorite_updated_at_ms': local.favoriteUpdatedAtMs,
-          }, conflictAlgorithm: ConflictAlgorithm.replace);
-          updatedTrackPaths.add(local.path);
         }
       }
 
@@ -887,6 +850,102 @@ extension AppDatabaseSync on AppDatabase {
   });
 }
 
+bool _applyTrackState(
+  Batch batch,
+  _LocalTrackSyncCandidate local,
+  PersistedSyncTrackRow merged,
+) {
+  final applyProgress = merged.progressVersion > local.progressVersion;
+  final applyRecency =
+      (merged.lastPlayedAtMs ?? 0) > (local.lastPlayedAtMs ?? 0);
+  final applyFavorite = _isNewerFavorite(
+    merged.favoriteUpdatedAtMs,
+    merged.isFavorite,
+    local.favoriteUpdatedAtMs,
+    local.isFavorite,
+  );
+  if (!applyProgress && !applyRecency && !applyFavorite) return false;
+  if (applyProgress) {
+    local.positionMs = merged.positionMs;
+    local.progressUpdatedAtMs = merged.progressUpdatedAtMs;
+  }
+  if (applyRecency) local.lastPlayedAtMs = merged.lastPlayedAtMs;
+  if (applyFavorite) {
+    local.isFavorite = merged.isFavorite;
+    local.favoriteUpdatedAtMs = merged.favoriteUpdatedAtMs;
+  }
+  batch.insert('track_playback_state', {
+    'path': local.path,
+    'last_played_position_ms': local.positionMs,
+    'last_played_at_ms': local.lastPlayedAtMs,
+    'progress_updated_at_ms': local.progressUpdatedAtMs,
+    'is_favorite': local.isFavorite ? 1 : 0,
+    'favorite_updated_at_ms': local.favoriteUpdatedAtMs,
+  }, conflictAlgorithm: ConflictAlgorithm.replace);
+  return true;
+}
+
+// A peer shard may already be checkpointed before its files are first scanned.
+Future<Set<String>> _restoreScannedPlayback(
+  DatabaseExecutor db,
+  List<String> paths,
+) async {
+  if (paths.isEmpty ||
+      (await db.rawQuery('SELECT 1 FROM sync_track_states LIMIT 1')).isEmpty) {
+    return const {};
+  }
+  final updated = <String>{};
+  for (final chunk in _stringChunks(paths)) {
+    final index = await _loadLocalTrackIdentityIndex(db, null, paths: chunk);
+    final states = await _queryWhereIn(
+      db,
+      'sync_track_states',
+      'work_key',
+      index.byWorkKey.keys,
+    );
+    final exact = <String, PersistedSyncTrackRow>{};
+    final byStem = <String, PersistedSyncTrackRow?>{};
+    for (final row in states) {
+      final state = _syncTrackRowFromDb(row);
+      exact[state.syncKey] = state;
+      byStem[state.stemKey] = byStem.containsKey(state.stemKey) ? null : state;
+    }
+    final batch = db.batch();
+    for (final item in index.tracks) {
+      final key = item.identity;
+      final state =
+          exact[key.syncKey] ??
+          (index.byStemKey[key.stemSyncKey]?.length == 1
+              ? byStem[key.stemSyncKey]
+              : null);
+      if (state != null && _applyTrackState(batch, item, state)) {
+        updated.add(item.path);
+      }
+    }
+    if (batch.length > 0) await batch.commit(noResult: true);
+  }
+  return updated;
+}
+
+final _localHistoryPath = RegExp(
+  r'(^[/\\]|[a-z]:[/\\]|(?:content|file):[/\\]|\\\\)',
+  caseSensitive: false,
+);
+
+String _portableHistoryText(String value) =>
+    _localHistoryPath.hasMatch(value.trim()) ? '' : value.trim();
+
+String? _portableHistoryCover(String? value) {
+  final uri = Uri.tryParse(value ?? '');
+  if (uri == null ||
+      uri.host.isEmpty ||
+      uri.userInfo.isNotEmpty ||
+      (uri.scheme != 'https' && uri.scheme != 'http')) {
+    return null;
+  }
+  return value;
+}
+
 bool _isPortableListeningWork(String key) =>
     key.startsWith('rj:') || key.startsWith('asmr:');
 
@@ -990,12 +1049,12 @@ Future<bool> _mergeListeningHistory(
         final local = localIndex.firstForWorkKey(workKey);
         final track = MusicTrack(
           path: local?.path ?? workKey,
-          displayName: local?.displayName ?? item.title,
+          displayName: local?.displayName ?? _portableHistoryText(item.title),
           groupKey: local?.groupKey ?? workKey,
-          groupTitle: item.title,
-          groupSubtitle: item.subtitle,
+          groupTitle: _portableHistoryText(item.title),
+          groupSubtitle: _portableHistoryText(item.subtitle),
           isSingle: false,
-          remoteCoverUrl: item.remoteCoverUrl,
+          remoteCoverUrl: _portableHistoryCover(item.remoteCoverUrl),
         );
         writer.batch.insert('listening_history', {
           'work_key': workKey,
@@ -1078,15 +1137,14 @@ Future<PersistedCrossPlatformSyncSnapshot> _exportSyncSnapshotFromExecutor(
   for (final item in localTrackIndex.tracks) {
     if (item.positionMs <= 0 &&
         (item.lastPlayedAtMs == null || item.lastPlayedAtMs! <= 0) &&
+        item.progressVersion <= 0 &&
         item.favoriteUpdatedAtMs <= 0 &&
         !item.isFavorite) {
       continue;
     }
     final existing = trackStatesBySyncKey[item.identity.syncKey];
-    final itemPlayedAt = item.lastPlayedAtMs ?? 0;
-    final existingPlayedAt = existing?.lastPlayedAtMs ?? 0;
     final preferLocalProgress =
-        existing == null || itemPlayedAt >= existingPlayedAt;
+        existing == null || item.progressVersion >= existing.progressVersion;
     final preferLocalFavorite =
         existing == null ||
         _isNewerFavorite(
@@ -1099,7 +1157,10 @@ Future<PersistedCrossPlatformSyncSnapshot> _exportSyncSnapshotFromExecutor(
       item.favoriteUpdatedAtMs,
       existing?.favoriteUpdatedAtMs ?? 0,
     );
-    final updatedAt = max(max(itemPlayedAt, favTs), existing?.updatedAtMs ?? 0);
+    final updatedAt = max(
+      max(item.progressVersion, favTs),
+      existing?.updatedAtMs ?? 0,
+    );
 
     trackStatesBySyncKey[item.identity.syncKey] = PersistedSyncTrackRow(
       syncKey: item.identity.syncKey,
@@ -1107,9 +1168,13 @@ Future<PersistedCrossPlatformSyncSnapshot> _exportSyncSnapshotFromExecutor(
       relativePath: item.identity.relativePath,
       stemKey: item.identity.stemSyncKey,
       positionMs: preferLocalProgress ? item.positionMs : existing.positionMs,
-      lastPlayedAtMs: preferLocalProgress
+      lastPlayedAtMs:
+          (item.lastPlayedAtMs ?? 0) > (existing?.lastPlayedAtMs ?? 0)
           ? item.lastPlayedAtMs
-          : existing.lastPlayedAtMs,
+          : existing?.lastPlayedAtMs,
+      progressUpdatedAtMs: preferLocalProgress
+          ? item.progressUpdatedAtMs
+          : existing.progressUpdatedAtMs,
       isFavorite: preferLocalFavorite ? item.isFavorite : existing.isFavorite,
       favoriteUpdatedAtMs: favTs,
       updatedAtMs: updatedAt,
@@ -1138,9 +1203,9 @@ Future<PersistedCrossPlatformSyncSnapshot> _exportSyncSnapshotFromExecutor(
     history.add(
       PersistedSyncHistoryRow(
         workKey: workKey,
-        title: title,
-        subtitle: subtitle,
-        remoteCoverUrl: remoteCoverUrl?.isEmpty == true ? null : remoteCoverUrl,
+        title: _portableHistoryText(title).isEmpty ? workKey : title,
+        subtitle: _portableHistoryText(subtitle),
+        remoteCoverUrl: _portableHistoryCover(remoteCoverUrl),
         lastPlayedAtMs: lastPlayedAtMs,
         updatedAtMs: switch (row['edit_updated_at_ms']) {
           final int editedAt when editedAt > lastPlayedAtMs => editedAt,
@@ -1334,6 +1399,124 @@ Future<Map<String, String>> _loadTargetRjMap(
   return map;
 }
 
+// A legacy key embeds the local source ID. Only a known catalogue entry can
+// map it to a portable identity, so re-key it on first playback of that work.
+Future<void> _migrateRemoteWorkKeys(
+  Transaction txn,
+  String legacy,
+  String workKey,
+) async {
+  final previous = await txn.query(
+    'sync_track_states',
+    where: 'work_key = ?',
+    whereArgs: [legacy],
+  );
+  final labels = await txn.query(
+    'time_segment_labels',
+    columns: ['id', 'track_key'],
+    where: 'track_key >= ? AND track_key < ?',
+    whereArgs: ['$legacy::', '$legacy:;'],
+  );
+  if (previous.isEmpty && labels.isEmpty) return;
+  final batch = txn.batch();
+  if (previous.isNotEmpty) {
+    final existing = {
+      for (final row in await txn.query(
+        'sync_track_states',
+        where: 'work_key = ?',
+        whereArgs: [workKey],
+      ))
+        row['sync_key']! as String: _syncTrackRowFromDb(row),
+    };
+    for (final old in previous.map(_syncTrackRowFromDb)) {
+      final identity = CrossPlatformMediaIdentity.fromWorkAndRelativePath(
+        workKey: workKey,
+        relativePath: old.relativePath,
+      );
+      if (identity == null) continue;
+      final current = existing[identity.syncKey];
+      final merged = _mergeSyncTrack(identity, old, current);
+      if (!identical(merged, current)) {
+        batch.insert(
+          'sync_track_states',
+          _syncTrackRowToDb(merged),
+          conflictAlgorithm: ConflictAlgorithm.replace,
+        );
+        existing[identity.syncKey] = merged;
+      }
+      batch.delete(
+        'sync_track_states',
+        where: 'sync_key = ?',
+        whereArgs: [old.syncKey],
+      );
+    }
+  }
+  for (final row in labels) {
+    final key = row['track_key']! as String;
+    final identity = CrossPlatformMediaIdentity.fromWorkAndRelativePath(
+      workKey: workKey,
+      relativePath: key.substring(legacy.length + 2),
+    );
+    if (identity == null) continue;
+    batch.update(
+      'time_segment_labels',
+      {
+        'track_key': identity.timeSegmentTrackKey,
+        'track_match_key': PathMatcher.equivalenceKey(
+          identity.timeSegmentTrackKey,
+        ),
+        ..._timeSegmentPortableKeyFields(identity),
+      },
+      where: 'id = ?',
+      whereArgs: [row['id']],
+    );
+  }
+  await batch.commit(noResult: true);
+}
+
+PersistedSyncTrackRow _mergeSyncTrack(
+  CrossPlatformTrackIdentity identity,
+  PersistedSyncTrackRow incoming,
+  PersistedSyncTrackRow? current,
+) {
+  final progress =
+      current == null || incoming.progressVersion > current.progressVersion
+      ? incoming
+      : current;
+  final favorite =
+      current == null ||
+          _isNewerFavorite(
+            incoming.favoriteUpdatedAtMs,
+            incoming.isFavorite,
+            current.favoriteUpdatedAtMs,
+            current.isFavorite,
+          )
+      ? incoming
+      : current;
+  final playedAt =
+      (incoming.lastPlayedAtMs ?? 0) > (current?.lastPlayedAtMs ?? 0)
+      ? incoming.lastPlayedAtMs
+      : current?.lastPlayedAtMs;
+  if (current != null &&
+      identical(progress, current) &&
+      identical(favorite, current) &&
+      current.lastPlayedAtMs == playedAt) {
+    return current;
+  }
+  return PersistedSyncTrackRow(
+    syncKey: identity.syncKey,
+    workKey: identity.workKey,
+    relativePath: identity.relativePath,
+    stemKey: identity.stemSyncKey,
+    positionMs: progress.positionMs,
+    lastPlayedAtMs: playedAt,
+    progressUpdatedAtMs: progress.progressUpdatedAtMs,
+    isFavorite: favorite.isFavorite,
+    favoriteUpdatedAtMs: favorite.favoriteUpdatedAtMs,
+    updatedAtMs: max(incoming.updatedAtMs, current?.updatedAtMs ?? 0),
+  );
+}
+
 bool _isNewerFavorite(
   int incomingMs,
   bool incomingValue,
@@ -1353,6 +1536,7 @@ class _LocalTrackSyncCandidate {
     required this.identity,
     required this.positionMs,
     required this.lastPlayedAtMs,
+    required this.progressUpdatedAtMs,
     required this.isFavorite,
     required this.favoriteUpdatedAtMs,
   });
@@ -1363,6 +1547,8 @@ class _LocalTrackSyncCandidate {
   final CrossPlatformTrackIdentity identity;
   int positionMs;
   int? lastPlayedAtMs;
+  int? progressUpdatedAtMs;
+  int get progressVersion => progressUpdatedAtMs ?? lastPlayedAtMs ?? 0;
   bool isFavorite;
   int favoriteUpdatedAtMs;
 }
@@ -1420,7 +1606,7 @@ Future<_LocalTrackIdentityIndex> _loadLocalTrackIdentityIndex(
     null when onlyWithSyncState =>
       '''
       WHERE p.last_played_position_ms > 0 OR p.last_played_at_ms > 0
-        OR p.favorite_updated_at_ms > 0 OR p.is_favorite != 0
+        OR p.favorite_updated_at_ms > 0 OR p.is_favorite != 0 OR p.progress_updated_at_ms > 0
     ''',
     null => '',
   };
@@ -1439,6 +1625,7 @@ Future<_LocalTrackIdentityIndex> _loadLocalTrackIdentityIndex(
       p.last_played_at_ms,
       p.is_favorite,
       p.favorite_updated_at_ms,
+      p.progress_updated_at_ms,
       r.remote_metadata_kind,
       r.remote_metadata_json
     FROM $tracksWithPlayback
@@ -1490,6 +1677,7 @@ _LocalTrackIdentityIndex _indexLocalSyncTracks(
     final workKey = CrossPlatformMediaIdentity.resolveWorkKey(
       rjCode: rjOverride,
       remoteMetadataKind: row['remote_metadata_kind'] as String?,
+      isSingle: isSingle,
       remoteMetadata: remoteMetadata,
       groupSubtitle: row['group_subtitle'] as String?,
       groupTitle: row['group_title'] as String?,
@@ -1520,6 +1708,7 @@ _LocalTrackIdentityIndex _indexLocalSyncTracks(
         identity: identity,
         positionMs: (row['last_played_position_ms'] as num?)?.toInt() ?? 0,
         lastPlayedAtMs: (row['last_played_at_ms'] as num?)?.toInt(),
+        progressUpdatedAtMs: row['progress_updated_at_ms'] as int?,
         isFavorite: ((row['is_favorite'] as num?)?.toInt() ?? 0) != 0,
         favoriteUpdatedAtMs:
             (row['favorite_updated_at_ms'] as num?)?.toInt() ?? 0,
@@ -1721,6 +1910,7 @@ PersistedSyncTrackRow _syncTrackRowFromDb(Map<String, Object?> row) =>
       stemKey: row['stem_key'] as String,
       positionMs: (row['position_ms'] as num?)?.toInt() ?? 0,
       lastPlayedAtMs: (row['last_played_at_ms'] as num?)?.toInt(),
+      progressUpdatedAtMs: row['progress_updated_at_ms'] as int?,
       isFavorite: ((row['is_favorite'] as num?)?.toInt() ?? 0) != 0,
       favoriteUpdatedAtMs:
           (row['favorite_updated_at_ms'] as num?)?.toInt() ?? 0,
@@ -1734,6 +1924,7 @@ Map<String, Object?> _syncTrackRowToDb(PersistedSyncTrackRow row) =>
       'relative_path': row.relativePath,
       'stem_key': row.stemKey,
       'position_ms': row.positionMs,
+      'progress_updated_at_ms': row.progressUpdatedAtMs,
       'last_played_at_ms': row.lastPlayedAtMs,
       'is_favorite': row.isFavorite ? 1 : 0,
       'favorite_updated_at_ms': row.favoriteUpdatedAtMs,
@@ -1933,8 +2124,7 @@ _mergeIncomingWorkStatesInTxn(
       final detailTargetRows = await txn.query(
         'audio_details',
         columns: const ['target_type', 'target_path', 'rj_code'],
-        where:
-            'rj_code COLLATE NOCASE IN (${_sqlPlaceholders(chunk.length)})',
+        where: 'rj_code COLLATE NOCASE IN (${_sqlPlaceholders(chunk.length)})',
         whereArgs: chunk,
       );
       for (final r in detailTargetRows) {

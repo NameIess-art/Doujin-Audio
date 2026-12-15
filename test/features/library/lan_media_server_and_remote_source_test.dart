@@ -4,6 +4,8 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:doujin_audio/core/media/audio_detail.dart';
+import 'package:doujin_audio/core/media/cross_platform_media_identity.dart';
+import 'package:doujin_audio/core/media/time_segment_label.dart';
 import 'package:doujin_audio/core/media/dlsite_metadata.dart';
 import 'package:doujin_audio/core/media/media_file_support.dart';
 import 'package:doujin_audio/core/media/music_track.dart';
@@ -982,6 +984,65 @@ void main() {
     },
   );
 
+  test('WebDAV restores non-RJ progress and markers across device-local source IDs', () async {
+    final raw = await databaseFactoryFfi.openDatabase(p.join(tempDir.path, 'identity.db'));
+    addTearDown(raw.close);
+    await AppDatabase.createSchemaForTest(raw);
+    final db = AppDatabase.test(raw);
+    final sync = CrossPlatformSyncService(
+      repository: SqliteCrossPlatformSyncRepository(database: db),
+    );
+    addTearDown(sync.dispose);
+    final client = _CatalogWebDav()
+      ..count = 1
+      ..folderName = 'Bedtime';
+    final controller = RemoteLibraryController(
+      syncService: sync,
+      supportDirectoryProvider: () async => tempDir,
+      readSecret: (_) async => null,
+      writeSecret: (_, _) async {},
+      webDavClientFactory: ({required baseUri, username, password}) => client,
+    );
+    addTearDown(controller.dispose);
+    Future<RemoteLibraryWork> add(String id, String account) async {
+      final source = await controller.addOrUpdateSource(
+        id: id, type: RemoteMediaSourceType.webDav, name: id,
+        baseUrl: client.baseUri.toString(), username: account,
+      );
+      return (await controller.refreshSource(source.id)).single;
+    }
+
+    final first = await add('phone', 'alice');
+    final legacy = 'asmr-key:${first.uniqueKey}';
+    await db.saveRemoteTrackProgress(
+      workKey: legacy, relativePath: 'track.mp3', positionMs: 3000, playedAtMs: 4500,
+    );
+    await db.upsertTimeSegmentLabel(TimeSegmentLabelRecord(
+      id: 'old', trackKey: '$legacy::track.mp3', name: 'A',
+      startMs: 200, endMs: 900, colorValue: 123, createdAtMs: 1, updatedAtMs: 2,
+    ));
+    expect((await controller.loadLatestPlaybackTimes([first]))[first.uniqueKey], 4500);
+    final old = (await controller.loadPlayableTracks(first)).single;
+    expect(old.lastPlayedPosition.inMilliseconds, 3000);
+    final key = TimeSegmentLabel.trackKeyFor(old);
+    expect(key, isNot(contains('phone')));
+    expect(key, isNot(contains('alice')));
+    expect((await db.loadTimeSegmentLabels(key)).single.id, 'old');
+    await sync.saveRemoteTrackProgress(old, position: const Duration(seconds: 5),
+      playedAt: DateTime.fromMillisecondsSinceEpoch(9000));
+    await controller.removeSource(first.sourceId);
+    final second = await add('desktop', 'alice');
+    final remote = (await controller.loadPlayableTracks(second)).single;
+    expect(remote.lastPlayedPosition.inMilliseconds, 5000);
+    expect(TimeSegmentLabel.trackKeyFor(remote), key);
+    expect(controller.resolveWorkForTrack(remote)?.uniqueKey, second.uniqueKey);
+    expect((await controller.loadLatestPlaybackTimes([second]))[second.uniqueKey], 9000);
+    final other = await add('other', 'bob');
+    final unrelated = (await controller.loadPlayableTracks(other)).single;
+    expect(unrelated.lastPlayedPosition, Duration.zero);
+    expect(TimeSegmentLabel.trackKeyFor(unrelated), isNot(key));
+  });
+
   test('WebDAV file rename preserves the original extension', () async {
     final client = _CatalogWebDav();
     addTearDown(client.close);
@@ -1112,6 +1173,10 @@ void main() {
     expect(tracks.map((t) => t.remoteMetadata!['trackRelativePath']),
         unorderedEquals(['Disc/01.mp3', 'Bonus/02.mp3']));
     final disc = tracks.singleWhere((t) => t.remoteMetadata!['trackRelativePath'] == 'Disc/01.mp3');
+    final localIdentity = CrossPlatformMediaIdentity.fromTrack(track)!;
+    expect(localIdentity.syncKey, 'work:work::disc/01.mp3');
+    expect(CrossPlatformMediaIdentity.fromTrack(disc)!.syncKey, localIdentity.syncKey);
+    expect(TimeSegmentLabel.trackKeyFor(disc), localIdentity.timeSegmentTrackKey);
     expect(disc.remoteMetadata!['subtitleUrl'], isNotNull);
     expect(disc.path, isNot(contains('content:')));
     final http = HttpClient();

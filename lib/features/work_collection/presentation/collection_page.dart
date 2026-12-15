@@ -92,10 +92,6 @@ Widget _menu(
   onSelected: (action) => action(),
 );
 
-bool _matches(CollectionWork work, String query) =>
-    work.title.toLowerCase().contains(query) ||
-    work.code.toLowerCase().contains(query);
-
 const _collectionGroupRemovalNamespace = 'collection_group';
 const _collectionMemberRemovalNamespace = 'collection_member';
 
@@ -277,9 +273,9 @@ class _CollectionPageState extends ConsumerState<CollectionPage> {
   bool _handleHardwareKey(KeyEvent event) {
     if (!mounted ||
         _activeExitOverlay == null ||
-        ModalRoute.of(context)?.isCurrent == false ||
         event is! KeyDownEvent ||
-        event.logicalKey != LogicalKeyboardKey.escape) {
+        event.logicalKey != LogicalKeyboardKey.escape ||
+        !shouldHandleSelectionEscape(context)) {
       return false;
     }
     _activeExitOverlay?.call();
@@ -686,7 +682,7 @@ class _CollectionPageState extends ConsumerState<CollectionPage> {
             .where(
               (g) =>
                   g.name.toLowerCase().contains(_query) ||
-                  g.items.any((m) => _matches(m.work, _query)),
+                  g.items.any((m) => m.work.matchesNameOrCode(_query)),
             )
             .toList() ??
         [];

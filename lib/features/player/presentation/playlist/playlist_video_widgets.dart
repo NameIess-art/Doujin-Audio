@@ -1743,6 +1743,7 @@ class _SessionVideoFullscreenPageState
                                           ),
                                       child: AppPlaybackTooltip(
                                         message: i18n.tr(playing ? 'pause' : 'play'),
+                                        shortcut: 'Space',
                                         child: IconButton(
                                           key: const ValueKey<String>(
                                             'fullscreen_video_play_pause',

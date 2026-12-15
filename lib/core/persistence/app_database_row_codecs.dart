@@ -89,8 +89,11 @@ void _writeTrackToBatch(
     '''
     INSERT OR REPLACE INTO track_playback_state (
       path, last_played_position_ms, last_played_at_ms, is_favorite,
-      favorite_updated_at_ms
-    ) VALUES (?, ?, ?, ?, COALESCE((
+      progress_updated_at_ms, favorite_updated_at_ms
+    ) VALUES (?, ?, ?, ?, (
+      SELECT progress_updated_at_ms FROM track_playback_state
+      WHERE path = ? AND last_played_at_ms IS ? AND last_played_position_ms = ?
+    ), COALESCE((
       SELECT CASE WHEN is_favorite = ? THEN favorite_updated_at_ms
         ELSE MAX(?, favorite_updated_at_ms + 1) END
       FROM track_playback_state WHERE path = ?
@@ -101,6 +104,9 @@ void _writeTrackToBatch(
       track.lastPlayedPosition.inMilliseconds,
       playedAt,
       favorite,
+      track.path,
+      playedAt,
+      track.lastPlayedPosition.inMilliseconds,
       favorite,
       DateTime.now().millisecondsSinceEpoch,
       track.path,
@@ -881,7 +887,8 @@ _loadPlaybackQueueEntriesBySession(
     Map<String, dynamic>? last;
     do {
       final cursor = last;
-      final rows = await db.rawQuery('''
+      final rows = await db.rawQuery(
+        '''
         SELECT session_id, entry_id, kind, title, work_root_path, sort_order
         FROM playback_queue_entries
         WHERE session_id IN ($placeholders)
@@ -919,7 +926,8 @@ Future<Map<String, List<Map<String, dynamic>>>> _loadQueueTracksByEntry(
     Map<String, dynamic>? last;
     do {
       final cursor = last;
-      final rows = await db.rawQuery('''
+      final rows = await db.rawQuery(
+        '''
         SELECT
           session_id,
           entry_id,
@@ -955,7 +963,9 @@ Future<Map<String, List<Map<String, dynamic>>>> _loadQueueTracksByEntry(
       for (final row in rows) {
         final sessionId = row['session_id'] as String;
         final entryId = row['entry_id'] as String;
-        tracksByEntry.putIfAbsent(_queueEntryKey(sessionId, entryId), () => []).add(row);
+        tracksByEntry
+            .putIfAbsent(_queueEntryKey(sessionId, entryId), () => [])
+            .add(row);
       }
       last = paged && rows.length == 512 ? rows.last : null;
     } while (last != null);

@@ -239,7 +239,12 @@ class _MembersState extends ConsumerState<_Members> {
                 : null,
             onPlay: canPlay
                 ? () => unawaited(
-                    playCollection(context, ref, [work], name: work.title),
+                    playCollection(
+                      context,
+                      ref,
+                      [work],
+                      name: work.displayTitle(ref.read(workNameDisplayProvider)),
+                    ),
                   )
                 : null,
           )
@@ -326,9 +331,18 @@ class _MembersState extends ConsumerState<_Members> {
               (_filter == 'online' && item.work.online != null),
         )
         .toList();
+    final display = _sort.criterion == 'collection_by_name'
+        ? ref.watch(workNameDisplayProvider)
+        : null;
+    final names = display == null
+        ? null
+        : {
+            for (final item in items)
+              item.id: item.work.displayTitle(display).toLowerCase(),
+          };
     items.sort((a, b) {
-      final cmp = _sort.criterion == 'collection_by_name'
-          ? a.work.title.toLowerCase().compareTo(b.work.title.toLowerCase())
+      final cmp = names != null
+          ? names[a.id]!.compareTo(names[b.id]!)
           : a.created.compareTo(b.created);
       final resolved = _sort.ascending ? cmp : -cmp;
       return resolved == 0 ? a.id.compareTo(b.id) : resolved;

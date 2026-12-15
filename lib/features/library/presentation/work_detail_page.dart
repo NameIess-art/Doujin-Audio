@@ -1785,131 +1785,215 @@ class _WorkDetailPageState extends ConsumerState<WorkDetailPage>
               localCollectionWork(local!, displayTitle, coverPath, _localDetail);
     final downloadEnabled = libraryWork == null ||
         (remote!.playable && ref.watch(asmrDownloadManagerProvider) != null);
-    return WorkDetailActionBar(
-      key: const ValueKey('work_detail_action_bar'),
-      actions: [
-        WorkDetailActionButton(
-          key: ValueKey(
-            remote == null
-                ? 'work_detail_download'
-                : 'asmr_work_detail_download',
-          ),
-          label: i18n.tr('download'),
-          icon: Icons.download_rounded,
-          onPressed: _switchingEdition || !downloadEnabled
-              ? null
-              : remote == null
-              ? _handleLocalDownload
-              : () => remote.download(context),
-        ),
-        Consumer(
-          builder: (context, ref, _) {
-            final collected = isWorkCollected(ref, work);
-            final canCollect = libraryWork == null ||
-                (canCollectWorks(ref, watch: true) &&
-                    ref.watch(remoteLibraryControllerProvider.select(
-                      (controller) => controller.canCollectRemoteWork(libraryWork),
-                    )));
-            return WorkDetailActionButton(
-              key: const ValueKey('work_detail_collect'),
-              label: i18n.tr(
-                collected ? 'collection_collected' : 'collection_collect',
-              ),
-              icon: collected ? Icons.star_rounded : Icons.star_border_rounded,
-              emphasized: collected,
-              onPressed: _switchingEdition || !canCollect
-                  ? null
-                  : () => chooseWorkGroups(context, ref, [work]),
+    final downloadCallback = _switchingEdition || !downloadEnabled
+        ? null
+        : remote == null
+        ? _handleLocalDownload
+        : () => remote.download(context);
+    final editCallback = remote == null
+        ? (_localDetail == null ? null : _handleLocalEdit)
+        : remote.supportsEditInfo
+        ? () => unawaited(_handleRemoteEdit(remote))
+        : null;
+    Future<List<WorkDetailEdition>> loadEditions() async {
+      final editions = await (origin as OnlineCatalogWorkDetail).loadEditions(
+        ref,
+      );
+      final counts = <String, int>{};
+      for (final edition in editions) {
+        counts.update(
+          edition.label,
+          (count) => count + 1,
+          ifAbsent: () => 1,
+        );
+      }
+      return [
+        for (final edition in editions)
+          if (counts[edition.label] == 1)
+            edition
+          else
+            (
+              code: edition.code,
+              label: '${edition.label} · ${edition.code}',
+              resolve: edition.resolve,
+            ),
+      ];
+    }
+
+    UnifiedMenuEntry<VoidCallback> buildEditionEntry(WorkDetailEdition edition) {
+      final selected = edition.code == online?.workCode;
+      return UnifiedMenuEntry.action(
+        value: () => unawaited(_selectEdition(edition)),
+        icon: selected ? Icons.check_rounded : null,
+        label: edition.label,
+        selected: selected,
+      );
+    }
+
+    final websiteEnabled =
+        !_switchingEdition && (libraryWork == null || localRj != null);
+    final initialWebsites =
+        online?.websites ??
+        [
+          (label: 'DLsite', uri: workDlsiteUri(localRj)),
+          if (localRj == null)
+            (label: i18n.tr('work_detail_website_unavailable'), uri: null),
+        ];
+    final loadWebsites = localRj == null
+        ? null
+        : () async {
+            final site = await ref.read(localCatalogWebsiteLoaderProvider)(
+              localRj,
             );
-          },
-        ),
-        if (origin is OnlineCatalogWorkDetail)
-          WorkDetailActionMenu<WorkDetailEdition>(
-            key: ValueKey(origin.navigationKey),
-            triggerKey: const ValueKey('work_detail_language'),
-            label: i18n.tr('language'),
-            icon: Icons.translate_rounded,
-            enabled: !_switchingEdition,
-            emptyLabel: i18n.tr('work_detail_language_unavailable'),
-            loadItems: () async {
-              final editions = await origin.loadEditions(ref);
-              final counts = <String, int>{};
-              for (final edition in editions) {
-                counts.update(
-                  edition.label,
-                  (count) => count + 1,
-                  ifAbsent: () => 1,
-                );
-              }
-              return [
-                for (final edition in editions)
-                  if (counts[edition.label] == 1)
-                    edition
-                  else
-                    (
-                      code: edition.code,
-                      label: '${edition.label} · ${edition.code}',
-                      resolve: edition.resolve,
-                    ),
-              ];
-            },
-            itemBuilder: (edition) {
-              final selected = edition.code == online?.workCode;
-              return UnifiedMenuEntry.action(
-                value: () => unawaited(_selectEdition(edition)),
-                icon: selected ? Icons.check_rounded : null,
-                label: edition.label,
-                selected: selected,
-              );
-            },
-          )
-        else
-          WorkDetailActionButton(
-            key: const ValueKey('work_detail_edit'),
-            label: i18n.tr('edit'),
-            icon: Icons.edit_rounded,
-            onPressed: remote == null
-                ? (_localDetail == null ? null : _handleLocalEdit)
-                : remote.supportsEditInfo
-                ? () => unawaited(_handleRemoteEdit(remote))
-                : null,
-          ),
-        WorkDetailActionMenu<WorkWebsite>(
-          key: ValueKey((online?.navigationKey, localRj)),
-          triggerKey: const ValueKey('work_detail_open_website'),
-          label: i18n.tr('work_detail_open_website'),
-          icon: Icons.open_in_new_rounded,
-          enabled: !_switchingEdition && (libraryWork == null || localRj != null),
-          initialItems:
-              online?.websites ??
-              [
-                (label: 'DLsite', uri: workDlsiteUri(localRj)),
-                if (localRj == null)
-                  (
-                    label: i18n.tr('work_detail_website_unavailable'),
-                    uri: null,
+            return [?site];
+          };
+    UnifiedMenuEntry<VoidCallback> buildWebsiteEntry(WorkWebsite site) {
+      final uri = site.uri;
+      return UnifiedMenuEntry.action(
+        value: uri == null ? null : () => openWorkWebsite(context, uri),
+        enabled: uri != null,
+        icon: uri == null ? null : Icons.language_rounded,
+        label: site.label,
+      );
+    }
+
+    return Consumer(
+      builder: (context, ref, _) {
+        final collected = isWorkCollected(ref, work);
+        final canCollect =
+            libraryWork == null ||
+            (canCollectWorks(ref, watch: true) &&
+                ref.watch(
+                  remoteLibraryControllerProvider.select(
+                    (controller) => controller.canCollectRemoteWork(libraryWork),
                   ),
-              ],
-          loadItems: localRj == null
-              ? null
-              : () async {
-                  final site = await ref.read(
-                    localCatalogWebsiteLoaderProvider,
-                  )(localRj);
-                  return [?site];
-                },
-          emptyLabel: i18n.tr('work_detail_website_unavailable'),
-          itemBuilder: (site) {
-            final uri = site.uri;
-            return UnifiedMenuEntry.action(
-              value: uri == null ? null : () => openWorkWebsite(context, uri),
-              enabled: uri != null,
-              icon: uri == null ? null : Icons.language_rounded,
-              label: site.label,
-            );
-          },
-        ),
-      ],
+                ));
+        final collectCallback = _switchingEdition || !canCollect
+            ? null
+            : () => chooseWorkGroups(context, ref, [work]);
+        final collectLabel = i18n.tr(
+          collected ? 'collection_collected' : 'collection_collect',
+        );
+        final collectIcon = collected
+            ? Icons.star_rounded
+            : Icons.star_border_rounded;
+        return WorkDetailActionBar(
+          key: const ValueKey('work_detail_action_bar'),
+          items: [
+            WorkDetailBarAction(
+              label: i18n.tr('download'),
+              icon: Icons.download_rounded,
+              enabled: downloadCallback != null,
+              onOverflowSelected: downloadCallback == null
+                  ? null
+                  : (_) => downloadCallback(),
+              builder: (_, {required showLabel}) => WorkDetailActionButton(
+                key: ValueKey(
+                  remote == null
+                      ? 'work_detail_download'
+                      : 'asmr_work_detail_download',
+                ),
+                label: i18n.tr('download'),
+                icon: Icons.download_rounded,
+                showLabel: showLabel,
+                onPressed: downloadCallback,
+              ),
+            ),
+            WorkDetailBarAction(
+              label: collectLabel,
+              icon: collectIcon,
+              enabled: collectCallback != null,
+              onOverflowSelected: collectCallback == null
+                  ? null
+                  : (_) => collectCallback(),
+              builder: (_, {required showLabel}) => WorkDetailActionButton(
+                key: const ValueKey('work_detail_collect'),
+                label: collectLabel,
+                icon: collectIcon,
+                emphasized: collected,
+                showLabel: showLabel,
+                onPressed: collectCallback,
+              ),
+            ),
+            if (origin is OnlineCatalogWorkDetail)
+              WorkDetailBarAction(
+                label: i18n.tr('language'),
+                icon: Icons.translate_rounded,
+                secondary: true,
+                dropdown: true,
+                enabled: !_switchingEdition,
+                onOverflowSelected: _switchingEdition
+                    ? null
+                    : (anchor) => showWorkDetailActionMenuPopup<
+                        WorkDetailEdition
+                      >(
+                        anchorContext: anchor,
+                        loadItems: loadEditions,
+                        emptyLabel: i18n.tr('work_detail_language_unavailable'),
+                        itemBuilder: buildEditionEntry,
+                      ),
+                builder: (_, {required showLabel}) =>
+                    WorkDetailActionMenu<WorkDetailEdition>(
+                      key: ValueKey(origin.navigationKey),
+                      triggerKey: const ValueKey('work_detail_language'),
+                      label: i18n.tr('language'),
+                      icon: Icons.translate_rounded,
+                      enabled: !_switchingEdition,
+                      showLabel: showLabel,
+                      emptyLabel: i18n.tr('work_detail_language_unavailable'),
+                      loadItems: loadEditions,
+                      itemBuilder: buildEditionEntry,
+                    ),
+              )
+            else
+              WorkDetailBarAction(
+                label: i18n.tr('edit'),
+                icon: Icons.edit_rounded,
+                secondary: true,
+                enabled: editCallback != null,
+                onOverflowSelected: editCallback == null
+                    ? null
+                    : (_) => editCallback(),
+                builder: (_, {required showLabel}) => WorkDetailActionButton(
+                  key: const ValueKey('work_detail_edit'),
+                  label: i18n.tr('edit'),
+                  icon: Icons.edit_rounded,
+                  showLabel: showLabel,
+                  onPressed: editCallback,
+                ),
+              ),
+            WorkDetailBarAction(
+              label: i18n.tr('work_detail_open_website'),
+              icon: Icons.open_in_new_rounded,
+              secondary: true,
+              dropdown: true,
+              enabled: websiteEnabled,
+              onOverflowSelected: !websiteEnabled
+                  ? null
+                  : (anchor) => showWorkDetailActionMenuPopup<WorkWebsite>(
+                      anchorContext: anchor,
+                      initialItems: initialWebsites,
+                      loadItems: loadWebsites,
+                      emptyLabel: i18n.tr('work_detail_website_unavailable'),
+                      itemBuilder: buildWebsiteEntry,
+                    ),
+              builder: (_, {required showLabel}) =>
+                  WorkDetailActionMenu<WorkWebsite>(
+                    key: ValueKey((online?.navigationKey, localRj)),
+                    triggerKey: const ValueKey('work_detail_open_website'),
+                    label: i18n.tr('work_detail_open_website'),
+                    icon: Icons.open_in_new_rounded,
+                    enabled: websiteEnabled,
+                    showLabel: showLabel,
+                    initialItems: initialWebsites,
+                    loadItems: loadWebsites,
+                    emptyLabel: i18n.tr('work_detail_website_unavailable'),
+                    itemBuilder: buildWebsiteEntry,
+                  ),
+            ),
+          ],
+        );
+      },
     );
   }
 

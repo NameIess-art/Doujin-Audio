@@ -2527,6 +2527,7 @@ class _LibraryLikeCardActionState extends State<_LibraryLikeCardAction>
             : _enabled && (motion?.hovered ?? false)
             ? appHoverTint(colorScheme)
             : null,
+        focusOutlineColor: _enabled && isWindows ? colorScheme.primary : null,
         child: scaledGlyph,
       ),
     );
@@ -2549,6 +2550,7 @@ class _CompactActionInkResponse extends InkResponse {
     required super.onHover,
     required super.onHighlightChanged,
     required this.highlight,
+    required this.focusOutlineColor,
     required super.child,
   }) : super(
          mouseCursor: WidgetStateMouseCursor.clickable,
@@ -2564,9 +2566,17 @@ class _CompactActionInkResponse extends InkResponse {
   final double height;
   final TextDirection textDirection;
   final Color? highlight;
+  final Color? focusOutlineColor;
 
   KeyEventResult _handleKeyEvent(FocusNode _, KeyEvent event) {
     if (onTap == null || event is! KeyDownEvent) {
+      return KeyEventResult.ignored;
+    }
+    final keyboard = HardwareKeyboard.instance;
+    if (keyboard.isControlPressed ||
+        keyboard.isAltPressed ||
+        keyboard.isMetaPressed ||
+        keyboard.isShiftPressed) {
       return KeyEventResult.ignored;
     }
     final key = event.logicalKey;
@@ -2581,7 +2591,7 @@ class _CompactActionInkResponse extends InkResponse {
 
   @override
   Widget build(BuildContext context) {
-    final hitRegion = _CompactActionHitRegion(
+    Widget buildHitRegion(bool focused) => _CompactActionHitRegion(
       label: label,
       width: width,
       height: height,
@@ -2591,14 +2601,45 @@ class _CompactActionInkResponse extends InkResponse {
       onHover: onHover,
       onHighlightChanged: onHighlightChanged,
       highlight: highlight,
+      focusOutlineColor: focused ? focusOutlineColor : null,
       child: child,
     );
-    if (!canRequestFocus) return hitRegion;
+    if (!canRequestFocus) return buildHitRegion(false);
+    return _CompactActionFocusHost(
+      onKeyEvent: _handleKeyEvent,
+      builder: buildHitRegion,
+    );
+  }
+}
+
+class _CompactActionFocusHost extends StatefulWidget {
+  const _CompactActionFocusHost({
+    required this.onKeyEvent,
+    required this.builder,
+  });
+
+  final FocusOnKeyEventCallback onKeyEvent;
+  final Widget Function(bool focused) builder;
+
+  @override
+  State<_CompactActionFocusHost> createState() =>
+      _CompactActionFocusHostState();
+}
+
+class _CompactActionFocusHostState extends State<_CompactActionFocusHost> {
+  bool _focused = false;
+
+  @override
+  Widget build(BuildContext context) {
     return Focus(
       canRequestFocus: true,
       includeSemantics: false,
-      onKeyEvent: _handleKeyEvent,
-      child: hitRegion,
+      onFocusChange: (focused) {
+        if (_focused == focused) return;
+        setState(() => _focused = focused);
+      },
+      onKeyEvent: widget.onKeyEvent,
+      child: widget.builder(_focused),
     );
   }
 }
@@ -2614,6 +2655,7 @@ class _CompactActionHitRegion extends SingleChildRenderObjectWidget {
     required this.onHover,
     required this.onHighlightChanged,
     required this.highlight,
+    required this.focusOutlineColor,
     super.child,
   });
 
@@ -2626,6 +2668,7 @@ class _CompactActionHitRegion extends SingleChildRenderObjectWidget {
   final ValueChanged<bool>? onHover;
   final ValueChanged<bool>? onHighlightChanged;
   final Color? highlight;
+  final Color? focusOutlineColor;
 
   @override
   _RenderCompactActionHitRegion createRenderObject(BuildContext context) =>
@@ -2639,6 +2682,7 @@ class _CompactActionHitRegion extends SingleChildRenderObjectWidget {
         onHover: onHover,
         onHighlightChanged: onHighlightChanged,
         highlight: highlight,
+        focusOutlineColor: focusOutlineColor,
       );
 
   @override
@@ -2656,6 +2700,7 @@ class _CompactActionHitRegion extends SingleChildRenderObjectWidget {
       onHover: onHover,
       onHighlightChanged: onHighlightChanged,
       highlight: highlight,
+      focusOutlineColor: focusOutlineColor,
     );
   }
 }
@@ -2672,6 +2717,7 @@ class _RenderCompactActionHitRegion extends RenderShiftedBox
     required ValueChanged<bool>? onHover,
     required ValueChanged<bool>? onHighlightChanged,
     required Color? highlight,
+    required Color? focusOutlineColor,
   }) : _label = label,
        _width = width,
        _height = height,
@@ -2681,6 +2727,7 @@ class _RenderCompactActionHitRegion extends RenderShiftedBox
        _onHover = onHover,
        _onHighlightChanged = onHighlightChanged,
        _highlight = highlight,
+       _focusOutlineColor = focusOutlineColor,
        super(null);
 
   String _label;
@@ -2692,6 +2739,7 @@ class _RenderCompactActionHitRegion extends RenderShiftedBox
   ValueChanged<bool>? _onHover;
   ValueChanged<bool>? _onHighlightChanged;
   Color? _highlight;
+  Color? _focusOutlineColor;
   TapGestureRecognizer? _tapRecognizer;
   Timer? _releaseHighlight;
 
@@ -2705,9 +2753,11 @@ class _RenderCompactActionHitRegion extends RenderShiftedBox
     required ValueChanged<bool>? onHover,
     required ValueChanged<bool>? onHighlightChanged,
     required Color? highlight,
+    required Color? focusOutlineColor,
   }) {
-    if (_highlight != highlight) {
+    if (_highlight != highlight || _focusOutlineColor != focusOutlineColor) {
       _highlight = highlight;
+      _focusOutlineColor = focusOutlineColor;
       markNeedsPaint();
     }
     final sizeChanged = _width != width || _height != height;
@@ -2787,6 +2837,20 @@ class _RenderCompactActionHitRegion extends RenderShiftedBox
       );
     }
     super.paint(context, offset);
+    final outline = _focusOutlineColor;
+    if (outline != null && !size.isEmpty) {
+      final inset = (offset & size).deflate(0.9);
+      context.canvas.drawRRect(
+        RRect.fromRectAndRadius(
+          inset,
+          Radius.circular(inset.shortestSide / 2),
+        ),
+        Paint()
+          ..color = outline
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 1.8,
+      );
+    }
   }
 
   @override

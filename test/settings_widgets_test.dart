@@ -538,6 +538,7 @@ void main() {
       const ValueKey<String>('headphones_only_switch'),
     );
     expect(tester.widget<SwitchListTile>(headphones).value, isFalse);
+    expect(tester.widget<SwitchListTile>(headphones).subtitle, isNull);
     await Scrollable.ensureVisible(tester.element(headphones), alignment: 0.5);
     await tester.pumpAndSettle();
     await tester.tap(headphones);
@@ -826,7 +827,7 @@ void main() {
   );
 
   testWidgets(
-    'WebDAV sync switch uses multiple connected sources and stops when disabled',
+    'WebDAV sync only publishes to checked sources and stops when disabled',
     (tester) async {
       tester.view.devicePixelRatio = 1;
       tester.view.physicalSize = defaultTargetPlatform == TargetPlatform.windows
@@ -924,7 +925,16 @@ void main() {
         await remoteLibrary.refreshSource(second.id);
       });
       await tester.pumpAndSettle();
+      expect(syncTile().onChanged, isNull);
+      final permission = find.byKey(ValueKey('webdav-sync-source-${source.id}'));
+      await tester.ensureVisible(permission);
+      expect(tester.widget<CheckboxListTile>(permission).value, isFalse);
+      await tester.tap(permission);
+      await pumpAndSettleWithAsync(tester);
+      expect(tester.widget<CheckboxListTile>(permission).value, isTrue);
+      expect(syncAttempts, isEmpty);
       expect(syncTile().onChanged, isNotNull);
+      await tester.ensureVisible(toggle);
       await tester.tap(toggle);
       await pumpAndSettleWithAsync(tester);
       expect(syncTile().value, isTrue);
@@ -938,20 +948,12 @@ void main() {
             'listener',
             'media-source-password',
           ),
-          (
-            Uri.parse('https://other.example.test/shared/'),
-            'second-user',
-            'second-source-password',
-          ),
         ]),
       );
       final firstUpload = Uri.parse(
         'https://dav.example.test/library/.dasync/devices/noop-device.dasync',
       );
-      final secondUpload = Uri.parse(
-        'https://other.example.test/shared/.dasync/devices/noop-device.dasync',
-      );
-      expect(uploaded, unorderedEquals([firstUpload, secondUpload]));
+      expect(uploaded, [firstUpload]);
 
       await tester.tap(toggle);
       await pumpAndSettleWithAsync(tester);
@@ -2539,11 +2541,11 @@ void main() {
       await Scrollable.ensureVisible(tester.element(toggle), alignment: 0.5);
       await tester.pumpAndSettle();
       expect(find.text(i18n.tr('audio_waveform_progress')), findsOneWidget);
-      expect(tester.widget<SwitchListTile>(toggle).value, isTrue);
+      expect(tester.widget<SwitchListTile>(toggle).value, isFalse);
       await tester.tap(toggle);
       await tester.pumpAndSettle();
-      expect(harness.settingsRepository.audioWaveformEnabled, isFalse);
-      expect(tester.widget<SwitchListTile>(toggle).value, isFalse);
+      expect(harness.settingsRepository.audioWaveformEnabled, isTrue);
+      expect(tester.widget<SwitchListTile>(toggle).value, isTrue);
     },
     variant: kBothPlatforms,
   );

@@ -66,9 +66,6 @@ List<Widget> _buildSettingsPlaybackSection({
         _settingsSwitchTile(
           key: const ValueKey<String>('headphones_only_switch'),
           title: i18n.tr('headphones_only'),
-          subtitle: i18n.tr(
-            isNotWindows ? 'headphones_only_android_desc' : 'headphones_only_desc',
-          ),
           icon: Icons.headphones_rounded,
           iconColor: cs.primary,
           select: (s) => s?.headphonesOnly ?? false,

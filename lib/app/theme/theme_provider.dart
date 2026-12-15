@@ -1394,7 +1394,7 @@ class ThemeProvider with ChangeNotifier implements PersistedStateReloader {
         useIndicator: true,
         indicatorShape: const CircleBorder(),
         minWidth: 88,
-        minExtendedWidth: 250,
+        minExtendedWidth: isWindows ? 208 : 250,
         selectedIconTheme: IconThemeData(color: scheme.primary, size: 22),
         unselectedIconTheme: IconThemeData(
           color: scheme.onSurfaceVariant,
@@ -1410,7 +1410,21 @@ class ThemeProvider with ChangeNotifier implements PersistedStateReloader {
         ),
         indicatorColor: scheme.primaryContainer,
       ),
-      elevatedButtonTheme: ElevatedButtonThemeData(style: appButtonStyle()),
+      elevatedButtonTheme: ElevatedButtonThemeData(
+        style: appButtonStyle(
+          isWindows
+              ? ButtonStyle(
+                  side: WidgetStateProperty.resolveWith(
+                    (states) =>
+                        states.contains(WidgetState.focused) &&
+                            !states.contains(WidgetState.disabled)
+                        ? BorderSide(color: scheme.primary, width: 2)
+                        : null,
+                  ),
+                )
+              : null,
+        ),
+      ),
       filledButtonTheme: FilledButtonThemeData(
         style: appSurfaceButtonStyle(
           style: FilledButton.styleFrom(
@@ -1444,6 +1458,16 @@ class ThemeProvider with ChangeNotifier implements PersistedStateReloader {
           style: TextButton.styleFrom(
             minimumSize: Size(tokens.minimumTapTarget, tokens.minimumTapTarget),
             shape: buttonShape,
+          ).copyWith(
+            side: isWindows
+                ? WidgetStateProperty.resolveWith(
+                    (states) =>
+                        states.contains(WidgetState.focused) &&
+                            !states.contains(WidgetState.disabled)
+                        ? BorderSide(color: scheme.primary, width: 2)
+                        : null,
+                  )
+                : null,
           ),
         ),
       ),
@@ -1453,6 +1477,16 @@ class ThemeProvider with ChangeNotifier implements PersistedStateReloader {
             minimumSize: Size(tokens.minimumTapTarget, tokens.minimumTapTarget),
             visualDensity: VisualDensity.standard,
             shape: const CircleBorder(),
+          ).copyWith(
+            side: isWindows
+                ? WidgetStateProperty.resolveWith(
+                    (states) =>
+                        states.contains(WidgetState.focused) &&
+                            !states.contains(WidgetState.disabled)
+                        ? BorderSide(color: scheme.primary, width: 2)
+                        : null,
+                  )
+                : null,
           ),
         ),
       ),

@@ -140,6 +140,53 @@ void main() {
     },
   );
 
+  testWidgets(
+    'Windows selection bar moves overflowing batch actions into a More menu',
+    (tester) async {
+      final language = AppLanguageProvider();
+      addTearDown(language.dispose);
+      final invoked = <ItemAction>[];
+      final actions = resolveItemActions(language, {
+        ItemAction.play: () => invoked.add(ItemAction.play),
+        ItemAction.playlist: () => invoked.add(ItemAction.playlist),
+        ItemAction.queue: () => invoked.add(ItemAction.queue),
+        ItemAction.collect: () => invoked.add(ItemAction.collect),
+        ItemAction.remove: () => invoked.add(ItemAction.remove),
+      }, selecting: true);
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: ThemeData(platform: TargetPlatform.windows),
+          home: Scaffold(
+            body: SizedBox(
+              width: 144,
+              child: ItemActionBar(actions: actions, prefix: 'win_'),
+            ),
+          ),
+        ),
+      );
+      final moreButton = find.byKey(const ValueKey('win_batch_more_button'));
+      expect(moreButton, findsOneWidget);
+      // 3 slots = 2 direct priority actions (playlist, remove) + More menu.
+      expect(
+        find.byKey(const ValueKey('win_batch_add_button')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const ValueKey('win_batch_remove_button')),
+        findsOneWidget,
+      );
+      await tester.tap(moreButton);
+      await tester.pumpAndSettle();
+      // All overflowing commands are accessible in the More menu.
+      expect(find.text(language.tr(ItemAction.play.label)), findsOneWidget);
+      expect(find.text(language.tr(ItemAction.queue.label)), findsOneWidget);
+      expect(find.text(language.tr(ItemAction.collect.label)), findsOneWidget);
+      await tester.tap(find.text(language.tr(ItemAction.collect.label)));
+      await tester.pumpAndSettle();
+      expect(invoked, [ItemAction.collect]);
+    },
+  );
+
   test(
     'item commands share ordering and hide unavailable and single-only actions',
     () {

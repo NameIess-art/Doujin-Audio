@@ -89,6 +89,8 @@ class CrossPlatformSyncService extends ChangeNotifier {
 
   final CrossPlatformSyncRepository _repository;
   final _playbackTimesChanged = StreamController<void>.broadcast();
+  final _timeSegmentsChanged = StreamController<void>.broadcast();
+  final _workStatesChanged = StreamController<void>.broadcast();
   final Future<void> Function()? _beforeExport;
   final SyncAppliedCallback? _onSyncApplied;
   final SyncSecretRead _readSecret;
@@ -114,10 +116,14 @@ class CrossPlatformSyncService extends ChangeNotifier {
   WebDavSyncSettings get webDavSettings => _webDavSettings;
   bool get isSyncing => _syncing || _lanRequests > 0;
   Stream<void> get playbackTimesChanged => _playbackTimesChanged.stream;
+  Stream<void> get timeSegmentsChanged => _timeSegmentsChanged.stream;
+  Stream<void> get workStatesChanged => _workStatesChanged.stream;
 
   @override
   void dispose() {
     unawaited(_playbackTimesChanged.close());
+    unawaited(_timeSegmentsChanged.close());
+    unawaited(_workStatesChanged.close());
     super.dispose();
   }
 
@@ -155,7 +161,8 @@ class CrossPlatformSyncService extends ChangeNotifier {
     _webDavSettings = next;
   });
 
-  Future<Uint8List> exportSyncBytes() => _runSerialized(() => _exportBytesUnlocked());
+  Future<Uint8List> exportSyncBytes() =>
+      _runSerialized(() => _exportBytesUnlocked());
 
   Future<CrossPlatformSyncSummary> importSyncBytes(Uint8List bytes) =>
       _runSerialized(() => _applyBundleUnlocked(bytes: bytes));
@@ -185,7 +192,9 @@ class CrossPlatformSyncService extends ChangeNotifier {
         bearerToken,
         localBytes,
       );
-      if (_playbackTimesChanged.isClosed) throw StateError('Sync service closed');
+      if (_playbackTimesChanged.isClosed) {
+        throw StateError('Sync service closed');
+      }
       return await importSyncBytes(incoming);
     } finally {
       _lanRequests--;
@@ -199,7 +208,8 @@ class CrossPlatformSyncService extends ChangeNotifier {
     Uint8List localBytes,
   ) async {
     final endpoint = serverBaseUri.replace(
-      path: '${serverBaseUri.path.endsWith('/') ? serverBaseUri.path.substring(0, serverBaseUri.path.length - 1) : serverBaseUri.path}/api/v1/sync/exchange',
+      path:
+          '${serverBaseUri.path.endsWith('/') ? serverBaseUri.path.substring(0, serverBaseUri.path.length - 1) : serverBaseUri.path}/api/v1/sync/exchange',
     );
     final client = _httpClientFactory()
       ..connectionTimeout = const Duration(seconds: 15);
@@ -254,7 +264,7 @@ class CrossPlatformSyncService extends ChangeNotifier {
     final settings = _webDavSettings;
     if (!settings.autoSyncEnabled) return null;
     final sources = <WebDavSyncSource>[...?resolveSources?.call()];
-    if (sources.isEmpty && settings.hasLegacyEndpoint) {
+    if (resolveSources == null && settings.hasLegacyEndpoint) {
       sources.add((
         id: '',
         baseUri: _parseWebDavUri(settings.url),
@@ -296,6 +306,7 @@ class CrossPlatformSyncService extends ChangeNotifier {
             await client.ensureDirectory(devicesDir);
             entries = await client.listDirectory(devicesDir);
           } on Exception catch (error, stack) {
+            changes.failures++;
             AppLogService.warning(
               'webdav_sync_source_read_failed',
               error: error,
@@ -358,6 +369,7 @@ class CrossPlatformSyncService extends ChangeNotifier {
             } catch (error, stack) {
               // Malformed payload fields can throw TypeError during preparation.
               if (error is! Exception && error is! TypeError) rethrow;
+              changes.failures++;
               AppLogService.warning(
                 'webdav_sync_peer_read_failed',
                 error: error,
@@ -368,10 +380,8 @@ class CrossPlatformSyncService extends ChangeNotifier {
             await _commitIncoming(
               prepared,
               changes,
-              reprepare: () => _prepareIncoming(
-                localDeviceId: localDeviceId,
-                bytes: bytes,
-              ),
+              reprepare: () =>
+                  _prepareIncoming(localDeviceId: localDeviceId, bytes: bytes),
             );
             if (marker != null) updatedMarkers[markerKey] = marker;
           }
@@ -388,7 +398,7 @@ class CrossPlatformSyncService extends ChangeNotifier {
           );
         }
       }
-      if (ready.isEmpty) return null;
+      if (ready.isEmpty) throw const HttpException('webdav_sync_failed');
 
       await _beforeExport?.call();
       final lastSnapshot = _lastWebDavSnapshot;
@@ -429,6 +439,7 @@ class CrossPlatformSyncService extends ChangeNotifier {
             await remote.client.putBytesAtomic(remote.fileUri, bytes!);
             uploaded = true;
           } on Exception catch (error, stack) {
+            changes.failures++;
             AppLogService.warning(
               'webdav_sync_source_write_failed',
               error: error,
@@ -454,7 +465,10 @@ class CrossPlatformSyncService extends ChangeNotifier {
         }
       }
 
-      if (!publishedOrCurrent && changes.peersMerged == 0) return null;
+      if (!publishedOrCurrent && changes.peersMerged == 0) {
+        throw const HttpException('webdav_sync_failed');
+      }
+      if (changes.failures > 0) return changes.summary;
       _webDavSettings = settings.copyWith(
         lastSyncedAtMs: _clock().millisecondsSinceEpoch,
       );
@@ -514,9 +528,11 @@ class CrossPlatformSyncService extends ChangeNotifier {
   Future<Map<String, SyncTrackStateEntry>> findSyncedTrackStates({
     required String workKey,
     required Iterable<String> relativePaths,
+    String? legacyWorkKey,
   }) => _repository.findSyncedTrackStates(
     workKey: workKey,
     relativePaths: relativePaths,
+    legacyWorkKey: legacyWorkKey,
   );
 
   Future<Map<String, SyncWorkStateEntry>> findSyncedWorkStates(
@@ -540,7 +556,14 @@ class CrossPlatformSyncService extends ChangeNotifier {
     entries,
   ) async {
     final batch =
-        <({String workKey, String relativePath, int positionMs, int playedAtMs})>[];
+        <
+          ({
+            String workKey,
+            String relativePath,
+            int positionMs,
+            int playedAtMs,
+          })
+        >[];
     for (final entry in entries) {
       if (!entry.track.isRemoteMedia) continue;
       final identity = CrossPlatformMediaIdentity.fromTrack(entry.track);
@@ -559,6 +582,7 @@ class CrossPlatformSyncService extends ChangeNotifier {
 
   Future<void> upsertSyncedWorkState(SyncWorkStateEntry entry) async {
     final updatedTargets = await _repository.upsertSyncedWorkState(entry);
+    if (!_workStatesChanged.isClosed) _workStatesChanged.add(null);
     if (_onSyncApplied != null && updatedTargets.isNotEmpty) {
       await _onSyncApplied(
         const <String>{},
@@ -912,7 +936,7 @@ class CrossPlatformSyncService extends ChangeNotifier {
         tracksByKey[key] = t;
         continue;
       }
-      final takeProgress = (t.lastPlayedAtMs ?? 0) > (prev.lastPlayedAtMs ?? 0);
+      final takeProgress = t.progressVersion > prev.progressVersion;
       final takeFavorite =
           t.favoriteUpdatedAtMs > prev.favoriteUpdatedAtMs ||
           (t.favoriteUpdatedAtMs == prev.favoriteUpdatedAtMs &&
@@ -922,7 +946,12 @@ class CrossPlatformSyncService extends ChangeNotifier {
         workKey: identity.workKey,
         relativePath: identity.relativePath,
         positionMs: takeProgress ? t.positionMs : prev.positionMs,
-        lastPlayedAtMs: takeProgress ? t.lastPlayedAtMs : prev.lastPlayedAtMs,
+        progressUpdatedAtMs: takeProgress
+            ? t.progressUpdatedAtMs
+            : prev.progressUpdatedAtMs,
+        lastPlayedAtMs: (t.lastPlayedAtMs ?? 0) > (prev.lastPlayedAtMs ?? 0)
+            ? t.lastPlayedAtMs
+            : prev.lastPlayedAtMs,
         isFavorite: takeFavorite ? t.isFavorite : prev.isFavorite,
         favoriteUpdatedAtMs: max(
           t.favoriteUpdatedAtMs,
@@ -1009,6 +1038,12 @@ class CrossPlatformSyncService extends ChangeNotifier {
   }
 
   Future<void> _notifySyncApplied(_SyncChanges changes) async {
+    if (changes.timeSegmentsMerged > 0 && !_timeSegmentsChanged.isClosed) {
+      _timeSegmentsChanged.add(null);
+    }
+    if (changes.workStatesMerged > 0 && !_workStatesChanged.isClosed) {
+      _workStatesChanged.add(null);
+    }
     if (changes.trackStatesMerged > 0) _notifyPlaybackTimesChanged();
     if (_onSyncApplied != null && changes.needsNotification) {
       await _onSyncApplied(
@@ -1120,6 +1155,7 @@ class _SyncChanges {
   var workStatesMerged = 0;
   var interestsChanged = false;
   var historyChanged = false;
+  var failures = 0;
 
   void add(
     CrossPlatformSyncApplyOutcome outcome, {
@@ -1152,6 +1188,8 @@ class _SyncChanges {
     timeSegmentsMerged: timeSegmentsMerged,
     interestsChanged: interestsChanged,
     peersMerged: peersMerged,
+    historyChanged: historyChanged,
+    failures: failures,
     collectionsMerged: collectionsMerged,
     workStatesMerged: workStatesMerged,
   );

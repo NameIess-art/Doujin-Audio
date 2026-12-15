@@ -143,6 +143,7 @@ class _MainScreenState extends ConsumerState<MainScreen>
   ValueListenable<bool>? _observedDetailOpenListenable;
   late final AnimationController _sidebarExpandController;
   late final CurvedAnimation _sidebarExpandCurve;
+  late final Tween<double> _landscapeSidebarWidthTween;
   late final Animation<double> _landscapeSidebarWidth;
   final _detailWidthPreference = ValueNotifier<double?>(null);
   final List<LayerLink> _menuIconLinks = List<LayerLink>.generate(
@@ -314,22 +315,31 @@ class _MainScreenState extends ConsumerState<MainScreen>
     );
     _activePageIndex = ValueNotifier<int>(0);
     _pageDragPosition = ValueNotifier<double?>(null);
+    final initialEffects = AppInteractionEffects.forPlatform(
+      defaultTargetPlatform,
+    );
     _sidebarExpandController = AnimationController(
       vsync: this,
-      duration: AppInteractionEffects.forPlatform(
-        defaultTargetPlatform,
-      ).navigationExpandDuration,
+      duration: initialEffects.navigationExpandDuration,
+      reverseDuration: initialEffects.navigationCollapseDuration,
       value: _isMenuCollapsed ? 0.0 : 1.0,
     );
     _sidebarExpandCurve = CurvedAnimation(
       parent: _sidebarExpandController,
-      curve: kAppSpringCurve,
-      reverseCurve: Curves.easeInCubic,
+      curve: defaultTargetPlatform == TargetPlatform.windows
+          ? initialEffects.overlayCurve
+          : kAppSpringCurve,
+      reverseCurve: initialEffects.overlayReverseCurve,
     );
-    _landscapeSidebarWidth = Tween<double>(
+    _landscapeSidebarWidthTween = Tween<double>(
       begin: DesktopMainNavigation.landscapeCollapsedWidth,
-      end: DesktopMainNavigation.landscapeExpandedWidth,
-    ).animate(_sidebarExpandCurve);
+      end: DesktopMainNavigation.landscapeExpandedWidthFor(
+        defaultTargetPlatform,
+      ),
+    );
+    _landscapeSidebarWidth = _landscapeSidebarWidthTween.animate(
+      _sidebarExpandCurve,
+    );
     ref.listenManual(_mainDestinationsProvider, (previous, next) {
       if (!_isDataReady || previous == null) return;
       final active = previous[_activePageIndex.value].type;
@@ -497,8 +507,18 @@ class _MainScreenState extends ConsumerState<MainScreen>
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    _sidebarExpandController.duration =
-        AppInteractionEffects.of(context).navigationExpandDuration;
+    final platform = Theme.of(context).platform;
+    final effects = AppInteractionEffects.of(context);
+    _sidebarExpandController
+      ..duration = effects.navigationExpandDuration
+      ..reverseDuration = effects.navigationCollapseDuration;
+    _sidebarExpandCurve
+      ..curve = platform == TargetPlatform.windows
+          ? effects.overlayCurve
+          : kAppSpringCurve
+      ..reverseCurve = effects.overlayReverseCurve;
+    _landscapeSidebarWidthTween.end =
+        DesktopMainNavigation.landscapeExpandedWidthFor(platform);
     _observedView = View.maybeOf(context);
     final detailOpenListenable = WorkDetailNavigationScope.maybeOf(
       context,
@@ -1213,7 +1233,9 @@ class _MainScreenState extends ConsumerState<MainScreen>
             ? (isLandscape
                   ? (menuCollapsed
                         ? DesktopMainNavigation.landscapeCollapsedWidth
-                        : DesktopMainNavigation.landscapeExpandedWidth)
+                        : DesktopMainNavigation.landscapeExpandedWidthFor(
+                            Theme.of(context).platform,
+                          ))
                   : (menuCollapsed ? 92.0 : 292.0))
             : 0.0;
         final navigatorContent = _wrapMobileOverlayInset(

@@ -2,6 +2,7 @@ import 'package:doujin_audio/features/player/presentation/queue_picker.dart';
 import 'dart:async';
 
 import 'package:doujin_audio/features/asmr/domain/asmr_models.dart';
+import 'package:doujin_audio/features/library/domain/remote_media_source.dart';
 import 'package:doujin_audio/features/work_collection/application/collection_playback.dart';
 import 'package:doujin_audio/features/work_collection/domain/collection_work.dart';
 import 'package:doujin_audio/features/work_collection/presentation/collection_play_actions.dart';
@@ -74,6 +75,75 @@ void main() {
     path: '/$name/track.mp3',
     groupKey: '/$name',
     groupTitle: name,
+  );
+
+  final localWork = CollectionWork.local(
+    AudioDetailTarget.libraryRootFolder(r'C:\Music\Local Folder'),
+    title: 'Local Title',
+  );
+  final peerWork = CollectionWork.remote(
+    RemoteLibraryWork(
+      sourceId: 'phone',
+      workId: 'peer',
+      rjCode: '',
+      title: 'Peer Title',
+      folderName: 'Peer Folder',
+      circleName: '',
+    ),
+  );
+
+  testWidgets(
+    'collection tiles follow live work name settings',
+    (tester) async {
+      final fixture = AppRuntimeWidgetTestFixture();
+      addTearDown(fixture.dispose);
+      await tester.pumpWidget(
+        fixture.build(
+          ListView(
+            children: [
+              for (final work in [localWork, peerWork])
+                CollectionWorkTile(work: work, onTap: () {}),
+            ],
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      for (final name in ['Local Title', 'Peer Title']) {
+        expect(find.textContaining(name, findRichText: true), findsOneWidget);
+      }
+      await tester.runAsync(
+        () => fixture.settings.setWorkNameDisplay(WorkNameDisplay.folderName),
+      );
+      await tester.pumpAndSettle();
+      for (final name in ['Local Folder', 'Peer Folder']) {
+        expect(find.textContaining(name, findRichText: true), findsOneWidget);
+      }
+    },
+    variant: const TargetPlatformVariant({
+      TargetPlatform.android,
+      TargetPlatform.windows,
+    }),
+  );
+
+  test(
+    'folder names are searchable and used in queues without changing sync data',
+    () async {
+      final works = [localWork, peerWork];
+      final entries = await resolveCollectionEntries(
+        works,
+        display: WorkNameDisplay.folderName,
+        load: (work) async => [track(work.title)],
+        cancelled: () => false,
+        report: (_) {},
+      );
+      expect(entries.map((e) => e.title), ['Local Folder', 'Peer Folder']);
+      for (final work in works) {
+        expect(work.matchesNameOrCode('folder'), isTrue);
+        expect(work.matchesNameOrCode('title'), isTrue);
+        expect(work.toItem()['title'], work.title);
+        expect(work.toItem().values, isNot(contains(work.folderName)));
+      }
+    },
   );
 
   test('mixed sources keep a selected audio separate from its work', () async {

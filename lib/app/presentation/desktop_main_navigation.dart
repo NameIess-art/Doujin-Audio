@@ -38,6 +38,14 @@ class DesktopMainNavigation extends StatefulWidget {
 
   static const double landscapeCollapsedWidth = 80.0;
   static const double landscapeExpandedWidth = 260.0;
+  static const double windowsExpandedWidth = 224.0;
+  static const double windowsDestinationHeight = 56.0;
+  static const double defaultDestinationHeight = 64.0;
+
+  static double landscapeExpandedWidthFor(TargetPlatform platform) =>
+      platform == TargetPlatform.windows
+      ? windowsExpandedWidth
+      : landscapeExpandedWidth;
 
   final AppLanguageProvider i18n;
   final List<PlaybackSessionSnapshot> overlaySessions;
@@ -68,9 +76,15 @@ class DesktopMainNavigation extends StatefulWidget {
 class _DesktopMainNavigationState extends State<DesktopMainNavigation>
     with TickerProviderStateMixin {
   static const double _landscapeCollapsedRailWidth = 64.0;
-  static const double _landscapeExpandedRailWidth = 244.0;
   static const double _portraitCollapsedWidth = 92.0;
   static const double _portraitExpandedWidth = 292.0;
+  static const double _landscapeHorizontalPadding = 16.0;
+
+  TargetPlatform _platform = defaultTargetPlatform;
+  double get _landscapeExpandedWidth =>
+      DesktopMainNavigation.landscapeExpandedWidthFor(_platform);
+  double get _landscapeExpandedRailWidth =>
+      _landscapeExpandedWidth - _landscapeHorizontalPadding;
 
   final Object _motionInteraction = Object();
   final GlobalKey _menuToggleKey = GlobalKey();
@@ -122,33 +136,14 @@ class _DesktopMainNavigationState extends State<DesktopMainNavigation>
     );
   }
 
-  void _attachWidthAnimation(Animation<double>? externalAnimation) {
-    if (externalAnimation != null) {
-      _widthCurve = externalAnimation;
-    } else {
-      final controller = AnimationController(
-        vsync: this,
-        duration: AppInteractionEffects.forPlatform(
-          defaultTargetPlatform,
-        ).navigationExpandDuration,
-        value: widget.isMenuCollapsed ? 0.0 : 1.0,
-      );
-      final curve = CurvedAnimation(
-        parent: controller,
-        curve: kAppSpringCurve,
-        reverseCurve: Curves.easeInCubic,
-      );
-      _ownedWidthController = controller;
-      _ownedWidthCurve = curve;
-      _widthCurve = curve;
-    }
+  void _rebuildWidthTweens() {
     _landscapeWidthAnimation = Tween<double>(
       begin: _landscapeCollapsedRailWidth,
       end: _landscapeExpandedRailWidth,
     ).animate(_widthCurve);
     _landscapeContainerWidthAnimation = Tween<double>(
       begin: DesktopMainNavigation.landscapeCollapsedWidth,
-      end: DesktopMainNavigation.landscapeExpandedWidth,
+      end: _landscapeExpandedWidth,
     ).animate(_widthCurve);
     _portraitContainerWidthAnimation = Tween<double>(
       begin: _portraitCollapsedWidth,
@@ -157,6 +152,31 @@ class _DesktopMainNavigationState extends State<DesktopMainNavigation>
     _landscapeLabelOpacity = _widthCurve.drive(
       CurveTween(curve: const Interval(0.35, 1.0)),
     );
+  }
+
+  void _attachWidthAnimation(Animation<double>? externalAnimation) {
+    if (externalAnimation != null) {
+      _widthCurve = externalAnimation;
+    } else {
+      final effects = AppInteractionEffects.forPlatform(_platform);
+      final controller = AnimationController(
+        vsync: this,
+        duration: effects.navigationExpandDuration,
+        reverseDuration: effects.navigationCollapseDuration,
+        value: widget.isMenuCollapsed ? 0.0 : 1.0,
+      );
+      final curve = CurvedAnimation(
+        parent: controller,
+        curve: _platform == TargetPlatform.windows
+            ? effects.overlayCurve
+            : kAppSpringCurve,
+        reverseCurve: effects.overlayReverseCurve,
+      );
+      _ownedWidthController = controller;
+      _ownedWidthCurve = curve;
+      _widthCurve = curve;
+    }
+    _rebuildWidthTweens();
     _widthCurve.addStatusListener(_handleWidthStatusChanged);
   }
 
@@ -258,9 +278,22 @@ class _DesktopMainNavigationState extends State<DesktopMainNavigation>
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
+    final platform = Theme.of(context).platform;
+    final platformChanged = _platform != platform;
+    _platform = platform;
     final effects = AppInteractionEffects.of(context);
     _collapseController.duration = effects.navigationCollapseDuration;
-    _ownedWidthController?.duration = effects.navigationExpandDuration;
+    _ownedWidthController
+      ?..duration = effects.navigationExpandDuration
+      ..reverseDuration = effects.navigationCollapseDuration;
+    _ownedWidthCurve
+      ?..curve = platform == TargetPlatform.windows
+          ? effects.overlayCurve
+          : kAppSpringCurve
+      ..reverseCurve = effects.overlayReverseCurve;
+    if (platformChanged) {
+      _rebuildWidthTweens();
+    }
     _tickerModeEnabled = TickerMode.valuesOf(context).enabled;
     _disableAnimations = MediaQuery.disableAnimationsOf(context);
     final landscape =
@@ -322,11 +355,15 @@ class _DesktopMainNavigationState extends State<DesktopMainNavigation>
         defaultTargetPlatform == TargetPlatform.windows ||
         MediaQuery.orientationOf(context) == Orientation.landscape;
     final double expandedWidth = isLandscapeLayout
-        ? DesktopMainNavigation.landscapeExpandedWidth
+        ? DesktopMainNavigation.landscapeExpandedWidthFor(theme.platform)
         : _portraitExpandedWidth;
     final double collapsedWidth = isLandscapeLayout
         ? DesktopMainNavigation.landscapeCollapsedWidth
         : _portraitCollapsedWidth;
+    final double destinationHeight = isWindows
+        ? DesktopMainNavigation.windowsDestinationHeight
+        : DesktopMainNavigation.defaultDestinationHeight;
+    final double slotHeight = isWindows ? 40.0 : 48.0;
     final double containerWidth = isMenuCollapsed
         ? collapsedWidth
         : expandedWidth;
@@ -454,6 +491,9 @@ class _DesktopMainNavigationState extends State<DesktopMainNavigation>
                       final iconButton = _buildDestinationIcon(
                         landscapeWidthListenable: landscapeWidthListenable,
                         railMinWidth: railMinWidth,
+                        destinationHeight: destinationHeight,
+                        slotHeight: slotHeight,
+                        isWindows: isWindows,
                         onPressed: () => onSwitchPage(index),
                         colorScheme: cs,
                         pointerStates: _destinationStates[item.type]!,
@@ -710,13 +750,16 @@ class _DesktopMainNavigationState extends State<DesktopMainNavigation>
                                   final target = CompositedTransformTarget(
                                     key: menuIconKeys[item.type.index],
                                     link: menuIconLinks[item.type.index],
-                                    child: SizedBox.square(
-                                      dimension: isLandscapeLayout
+                                    child: SizedBox(
+                                      width: isLandscapeLayout
                                           ? 48
+                                          : (selected ? 22 : 21),
+                                      height: isLandscapeLayout
+                                          ? slotHeight
                                           : (selected ? 22 : 21),
                                     ),
                                   );
-                                  return isMenuCollapsed && !isLandscapeLayout
+                                  return isMenuCollapsed
                                       ? Tooltip(message: label, child: target)
                                       : target;
                                 }
@@ -735,7 +778,7 @@ class _DesktopMainNavigationState extends State<DesktopMainNavigation>
                                   selectedIcon: iconTarget(true),
                                   label: landscapeWidthListenable != null
                                       ? SizedBox(
-                                          height: 48,
+                                          height: slotHeight,
                                           child: Align(
                                             alignment: AlignmentDirectional
                                                 .centerStart,
@@ -1002,6 +1045,9 @@ class _DesktopMainNavigationState extends State<DesktopMainNavigation>
   Widget _buildDestinationIcon({
     required ValueListenable<double>? landscapeWidthListenable,
     required double railMinWidth,
+    required double destinationHeight,
+    required double slotHeight,
+    required bool isWindows,
     required ColorScheme colorScheme,
     required WidgetStatesController pointerStates,
     required bool showPointerFill,
@@ -1012,8 +1058,8 @@ class _DesktopMainNavigationState extends State<DesktopMainNavigation>
   }) {
     if (landscapeWidthListenable == null) return icon;
     final style = IconButton.styleFrom(
-      fixedSize: const Size.square(48),
-      shape: const CircleBorder(),
+      fixedSize: Size(48, slotHeight),
+      shape: isWindows ? const StadiumBorder() : const CircleBorder(),
       foregroundColor: foregroundColor,
     );
     return Theme(
@@ -1021,6 +1067,7 @@ class _DesktopMainNavigationState extends State<DesktopMainNavigation>
       child: _DestinationPointerRow(
         landscapeWidthListenable: landscapeWidthListenable,
         railMinWidth: railMinWidth,
+        rowHeight: destinationHeight,
         pointerStates: pointerStates,
         showPointerFill: showPointerFill,
         tooltip: tooltip,
@@ -1041,6 +1088,7 @@ class _DestinationPointerRow extends StatelessWidget {
   const _DestinationPointerRow({
     required this.landscapeWidthListenable,
     required this.railMinWidth,
+    required this.rowHeight,
     required this.pointerStates,
     required this.showPointerFill,
     required this.onPressed,
@@ -1050,6 +1098,7 @@ class _DestinationPointerRow extends StatelessWidget {
 
   final ValueListenable<double> landscapeWidthListenable;
   final double railMinWidth;
+  final double rowHeight;
   final WidgetStatesController pointerStates;
   final bool showPointerFill;
   final VoidCallback onPressed;
@@ -1068,6 +1117,7 @@ class _DestinationPointerRow extends StatelessWidget {
         final interactiveRow = AppButtonPointerRegion(
           statesController: pointerStates,
           cursor: SystemMouseCursors.click,
+          opaque: false,
           builder: (context, states) => GestureDetector(
             behavior: HitTestBehavior.translucent,
             onTap: onPressed,
@@ -1097,7 +1147,7 @@ class _DestinationPointerRow extends StatelessWidget {
         );
         return SizedBox(
           width: landscapeWidth,
-          height: 64,
+          height: rowHeight,
           child: MouseRegion(
             cursor: SystemMouseCursors.basic,
             opaque: false,
@@ -1114,9 +1164,7 @@ class _DestinationPointerRow extends StatelessWidget {
                       ? const ShapeBorderClipper(shape: capsule)
                       : null,
                   clipBehavior: Clip.none,
-                  child: tooltip != null
-                      ? Tooltip(message: tooltip!, child: interactiveRow)
-                      : interactiveRow,
+                  child: interactiveRow,
                 ),
               ),
             ),

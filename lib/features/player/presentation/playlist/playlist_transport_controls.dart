@@ -395,6 +395,7 @@ class _PrimaryPlaybackControlsState
             children: [
               _PreviousTrackButton(
                 tooltip: i18n.tr('previous_track'),
+                shortcut: 'Ctrl + ←',
                 constraints: sideBox,
                 session: session,
                 enabled: enabled,
@@ -410,6 +411,7 @@ class _PrimaryPlaybackControlsState
               if (!widget.dock)
                 PrimaryTransportButton(
                   tooltip: i18n.tr('rewind_5s'),
+                  shortcut: '←',
                   constraints: sideBox,
                   enabled: enabled,
                   icon: Icons.replay_5_rounded,
@@ -428,6 +430,7 @@ class _PrimaryPlaybackControlsState
                 ),
                 child: AppPlaybackTooltip(
                   message: playPauseLabel,
+                  shortcut: 'Space',
                   child: IconButton(
                     key: const ValueKey('session_detail_play_pause_button'),
                     tooltip: playPauseLabel,
@@ -486,6 +489,7 @@ class _PrimaryPlaybackControlsState
               if (!widget.dock)
                 PrimaryTransportButton(
                   tooltip: i18n.tr('forward_5s'),
+                  shortcut: '→',
                   constraints: sideBox,
                   enabled: enabled,
                   icon: Icons.forward_5_rounded,
@@ -497,6 +501,7 @@ class _PrimaryPlaybackControlsState
                 ),
               PrimaryTransportButton(
                 tooltip: i18n.tr('next_track'),
+                shortcut: 'Ctrl + →',
                 constraints: sideBox,
                 enabled: canNext,
                 icon: Icons.skip_next_rounded,
@@ -1262,6 +1267,7 @@ class PrimaryTransportButton extends StatefulWidget {
     this.onHold,
     this.onHoldEnd,
     this.tooltip,
+    this.shortcut,
     this.nudgeX = 0,
   });
 
@@ -1273,6 +1279,7 @@ class PrimaryTransportButton extends StatefulWidget {
   final VoidCallback? onHold;
   final VoidCallback? onHoldEnd;
   final String? tooltip;
+  final String? shortcut;
   final double nudgeX;
 
   @override
@@ -1372,6 +1379,7 @@ class _PrimaryTransportButtonState extends State<PrimaryTransportButton>
 
     final button = AppPlaybackTooltip(
       message: widget.tooltip,
+      shortcut: widget.shortcut,
       child: Container(
         constraints: widget.constraints,
         decoration: BoxDecoration(shape: BoxShape.circle, color: plateColor),
@@ -1526,6 +1534,7 @@ class _SecondaryControlButton extends StatelessWidget {
 class _PreviousTrackButton extends StatefulWidget {
   const _PreviousTrackButton({
     required this.tooltip,
+    this.shortcut,
     required this.constraints,
     required this.session,
     required this.enabled,
@@ -1535,6 +1544,7 @@ class _PreviousTrackButton extends StatefulWidget {
   });
 
   final String tooltip;
+  final String? shortcut;
   final BoxConstraints constraints;
   final PlaybackSessionSnapshot session;
   final bool enabled;
@@ -1598,6 +1608,7 @@ class _PreviousTrackButtonState extends State<_PreviousTrackButton> {
   Widget build(BuildContext context) {
     return PrimaryTransportButton(
       tooltip: widget.tooltip,
+      shortcut: widget.shortcut,
       constraints: widget.constraints,
       enabled: widget.enabled && (widget.hasPrevious || _pastRestartThreshold),
       icon: Icons.skip_previous_rounded,

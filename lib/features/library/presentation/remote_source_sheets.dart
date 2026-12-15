@@ -552,12 +552,16 @@ Future<void> refreshRemoteSourceWithFeedback(
     );
   }
   var syncChanged = false;
+  var syncFailed = false;
+  var partialSync = false;
   try {
     final List<RemoteLibraryWork> afterWorks;
     if (syncProgress) {
       afterWorks = await controller.pullRefreshAndSync(
         sourceId,
+        onSyncFailed: () => syncFailed = true,
         onSyncSummary: (summary) {
+          partialSync = summary.failures > 0;
           if (summary.hasChanges) syncChanged = true;
         },
       );
@@ -565,6 +569,14 @@ Future<void> refreshRemoteSourceWithFeedback(
       afterWorks = await controller.refreshSource(sourceId);
     }
     if (!showSuccessFeedback || !context.mounted) return;
+    if (syncFailed || partialSync) {
+      showAppSnackBar(
+        context,
+        i18n.tr(syncFailed ? 'remote_sync_failed' : 'remote_sync_partial'),
+        tone: AppFeedbackTone.warning,
+      );
+      return;
+    }
     final beforeById = <String, RemoteLibraryWork>{
       for (final work in beforeWorks) work.workId: work,
     };
@@ -1146,9 +1158,12 @@ List<ItemCommand> remoteItemActions(
   final selecting = exit != null;
   final done = exit ?? () {};
   final ids = works.map((w) => w.workId).toList();
-  final canCollect = works.every(controller.canCollectRemoteWork) &&
+  final canCollect =
+      works.every(controller.canCollectRemoteWork) &&
       canCollectWorks(ref, watch: selecting);
-  final collected = canCollect && works.length == 1 &&
+  final collected =
+      canCollect &&
+      works.length == 1 &&
       isWorkCollected(ref, CollectionWork.remote(first), watch: selecting);
   final ready = selecting
       ? ref.watch(coreRuntimeReadyProvider)
@@ -1174,7 +1189,11 @@ List<ItemCommand> remoteItemActions(
       },
       if (canCollect)
         (collected ? ItemAction.collected : ItemAction.collect): () async {
-          if (await chooseWorkGroups(context, ref, works.map(CollectionWork.remote).toList()) &&
+          if (await chooseWorkGroups(
+                context,
+                ref,
+                works.map(CollectionWork.remote).toList(),
+              ) &&
               context.mounted) {
             done();
           }
@@ -1407,7 +1426,10 @@ class RemoteWorkCardTile extends ConsumerWidget {
         excludeMarkedRegions: true,
         lightweight: true,
         hoverWhileScrolling: true,
-        canRequestFocus: isSelectionMode && !isOffline,
+        canRequestFocus:
+            !isOffline &&
+            (isSelectionMode ||
+                Theme.of(context).platform == TargetPlatform.windows),
         onLongPress: isOffline ? null : onLongPress,
         onTap: isOffline
             ? null

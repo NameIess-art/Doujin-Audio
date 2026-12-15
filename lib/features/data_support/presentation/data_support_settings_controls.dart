@@ -2,6 +2,7 @@ import 'dart:async';
 
 import '../../asmr/presentation/asmr_providers.dart';
 import '../../library/presentation/library_providers.dart';
+import '../../library/domain/remote_media_source.dart';
 import '../../player/presentation/playback_providers.dart';
 import '../../settings/presentation/settings_providers.dart';
 import '../../settings/presentation/settings_tile_theme.dart';
@@ -74,17 +75,29 @@ class _DataSupportSettingsControlsState
     );
   }
 
-  Future<void> _setSync(bool enabled, {required bool lan}) async {
+  String _syncDestination(String url, String username) {
+    final uri = Uri.tryParse(url);
+    if (uri == null) return '';
+    final account = username.isEmpty ? '' : '$username · ';
+    return '$account${uri.scheme}://${uri.host}${uri.hasPort ? ':${uri.port}' : ''}${uri.path}';
+  }
+
+  Future<void> _setSync(
+    bool enabled, {
+    bool lan = false,
+    RemoteMediaSource? source,
+  }) async {
     if (_changingSync) return;
     final remoteLibrary = ref.read(remoteLibraryControllerProvider);
     setState(() => _changingSync = true);
     try {
-      await saveSettingsWithFeedback(
-        context,
-        () => lan
-            ? remoteLibrary.setLanSyncEnabled(enabled)
-            : remoteLibrary.setWebDavSyncEnabled(enabled),
-      );
+      await saveSettingsWithFeedback(context, () {
+        if (source != null) {
+          return remoteLibrary.setWebDavSourceSync(source, enabled);
+        }
+        if (lan) return remoteLibrary.setLanSyncEnabled(enabled);
+        return remoteLibrary.setWebDavSyncEnabled(enabled);
+      });
     } finally {
       if (mounted) setState(() => _changingSync = false);
     }
@@ -178,7 +191,9 @@ class _DataSupportSettingsControlsState
             progressVisible = true;
 
             if (decision.mode == _BackupImportMode.fullRestore) {
-              final playback = ref.read(playbackFacadeProvider).nativeRepository;
+              final playback = ref
+                  .read(playbackFacadeProvider)
+                  .nativeRepository;
               final listeningActivity = ref.read(
                 listeningActivityServiceProvider,
               );
@@ -390,16 +405,20 @@ class _DataSupportSettingsControlsState
     final isSyncing = ref.watch(
       crossPlatformSyncServiceProvider.select((s) => s.isSyncing),
     );
+    final sources = ref.watch(
+      remoteLibraryControllerProvider.select((c) => c.sources),
+    );
+    final webDav = ref.watch(
+      crossPlatformSyncServiceProvider.select((s) => s.webDavSettings),
+    );
+    final webDavSources = sources.where((s) => s.isWebDav);
     final (lanSyncEnabled, webDavSyncEnabled, canEnableWebDavSync) = ref.watch(
       remoteLibraryControllerProvider.select(
         (c) => (c.lanSyncEnabled, c.webDavSyncEnabled, c.canEnableWebDavSync),
       ),
     );
     final dataOperationBusy =
-        diagnosticsBusy ||
-        backupExportBusy ||
-        backupRestoreBusy ||
-        isSyncing;
+        diagnosticsBusy || backupExportBusy || backupRestoreBusy || isSyncing;
     final cs = Theme.of(context).colorScheme;
     final disabledColor = cs.onSurface.withValues(alpha: 0.38);
     final canChangeLanSync = !dataOperationBusy && !_changingSync;
@@ -466,12 +485,29 @@ class _DataSupportSettingsControlsState
                   ),
                 ),
                 title: Text(i18n.tr('cross_platform_sync_webdav')),
+                subtitle: webDavSources.isNotEmpty
+                    ? Text(i18n.tr('webdav_sync_targets'))
+                    : webDav.hasLegacyEndpoint
+                    ? Text(_syncDestination(webDav.url, webDav.username))
+                    : null,
                 contentPadding: const EdgeInsets.symmetric(horizontal: 8),
                 value: webDavSyncEnabled,
                 onChanged: canChangeWebDavSync
-                    ? (value) => _setSync(value, lan: false)
+                    ? (value) => _setSync(value)
                     : null,
               ),
+              for (final source in webDavSources)
+                CheckboxListTile(
+                  key: ValueKey('webdav-sync-source-${source.id}'),
+                  title: Text(source.name),
+                  subtitle: Text(
+                    _syncDestination(source.baseUrl, source.username),
+                  ),
+                  value: source.allowSync,
+                  onChanged: dataOperationBusy || _changingSync
+                      ? null
+                      : (value) => _setSync(value!, source: source),
+                ),
               AppSettingsActionTile(
                 key: const ValueKey('data-support-export-diagnostics'),
                 title: i18n.tr('export_diagnostics'),
@@ -570,92 +606,87 @@ class _BackupImportConfirmDialogState
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-              Text(
-                i18n.tr('backup_import_source_info', {
-                  'platform': _displayPlatform(
-                    widget.inspection.manifest.platform,
+          Text(
+            i18n.tr('backup_import_source_info', {
+              'platform': _displayPlatform(widget.inspection.manifest.platform),
+              'time': _formatTimestamp(widget.inspection.manifest.createdAt),
+            }),
+            style: theme.textTheme.bodySmall?.copyWith(
+              color: cs.onSurfaceVariant,
+            ),
+          ),
+          const SizedBox(height: 12),
+          if (isSamePlatform) ...[
+            RadioGroup<_BackupImportMode>(
+              groupValue: _mode,
+              onChanged: (next) {
+                if (next != null) setState(() => _mode = next);
+              },
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  RadioListTile<_BackupImportMode>(
+                    key: const ValueKey('backup-import-mode-full'),
+                    contentPadding: EdgeInsets.zero,
+                    dense: true,
+                    value: _BackupImportMode.fullRestore,
+                    title: Text(i18n.tr('backup_import_mode_full')),
                   ),
-                  'time': _formatTimestamp(
-                    widget.inspection.manifest.createdAt,
+                  RadioListTile<_BackupImportMode>(
+                    key: const ValueKey('backup-import-mode-merge'),
+                    contentPadding: EdgeInsets.zero,
+                    dense: true,
+                    value: _BackupImportMode.mergeSync,
+                    title: Text(i18n.tr('backup_import_mode_merge')),
                   ),
-                }),
+                ],
+              ),
+            ),
+            const SizedBox(height: 8),
+          ] else ...[
+            Container(
+              padding: const EdgeInsets.all(10),
+              decoration: BoxDecoration(
+                color: hintBackground,
+                borderRadius: BorderRadius.circular(tokens.radiusControl),
+              ),
+              child: Text(
+                i18n.tr('backup_import_cross_platform_hint'),
                 style: theme.textTheme.bodySmall?.copyWith(
-                  color: cs.onSurfaceVariant,
+                  color: appReadableOnColor(hintBackground),
                 ),
               ),
-              const SizedBox(height: 12),
-              if (isSamePlatform) ...[
-                RadioGroup<_BackupImportMode>(
-                  groupValue: _mode,
-                  onChanged: (next) {
-                    if (next != null) setState(() => _mode = next);
-                  },
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      RadioListTile<_BackupImportMode>(
-                        key: const ValueKey('backup-import-mode-full'),
-                        contentPadding: EdgeInsets.zero,
-                        dense: true,
-                        value: _BackupImportMode.fullRestore,
-                        title: Text(i18n.tr('backup_import_mode_full')),
-                      ),
-                      RadioListTile<_BackupImportMode>(
-                        key: const ValueKey('backup-import-mode-merge'),
-                        contentPadding: EdgeInsets.zero,
-                        dense: true,
-                        value: _BackupImportMode.mergeSync,
-                        title: Text(i18n.tr('backup_import_mode_merge')),
-                      ),
-                    ],
-                  ),
-                ),
-                const SizedBox(height: 8),
-              ] else ...[
-                Container(
-                  padding: const EdgeInsets.all(10),
-                  decoration: BoxDecoration(
-                    color: hintBackground,
-                    borderRadius: BorderRadius.circular(tokens.radiusControl),
-                  ),
-                  child: Text(
-                    i18n.tr('backup_import_cross_platform_hint'),
-                    style: theme.textTheme.bodySmall?.copyWith(
-                      color: appReadableOnColor(hintBackground),
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 10),
-              ],
-              Text(
-                i18n.tr(
-                  isMerge
-                      ? 'backup_import_merge_description'
-                      : 'restore_backup_warning',
-                ),
-                style: theme.textTheme.bodyMedium,
-              ),
-              if (isMerge) ...[
-                const SizedBox(height: 8),
-                CheckboxListTile(
-                  key: const ValueKey('backup-import-sync-portable-settings'),
-                  contentPadding: EdgeInsets.zero,
-                  controlAffinity: ListTileControlAffinity.leading,
-                  dense: true,
-                  value: _syncAccountAndPortableSettings,
-                  onChanged: (v) => setState(
-                    () => _syncAccountAndPortableSettings = v ?? false,
-                  ),
-                  title: Text(i18n.tr('backup_import_sync_account_settings')),
-                  subtitle: accountName != null
-                      ? Text(
-                          i18n.tr('backup_import_account_included', {
-                            'account': accountName,
-                          }),
-                        )
-                      : null,
-                ),
-              ],
+            ),
+            const SizedBox(height: 10),
+          ],
+          Text(
+            i18n.tr(
+              isMerge
+                  ? 'backup_import_merge_description'
+                  : 'restore_backup_warning',
+            ),
+            style: theme.textTheme.bodyMedium,
+          ),
+          if (isMerge) ...[
+            const SizedBox(height: 8),
+            CheckboxListTile(
+              key: const ValueKey('backup-import-sync-portable-settings'),
+              contentPadding: EdgeInsets.zero,
+              controlAffinity: ListTileControlAffinity.leading,
+              dense: true,
+              value: _syncAccountAndPortableSettings,
+              onChanged: (v) =>
+                  setState(() => _syncAccountAndPortableSettings = v ?? false),
+              title: Text(i18n.tr('backup_import_sync_account_settings')),
+              subtitle: accountName != null
+                  ? Text(
+                      i18n.tr('backup_import_account_included', {
+                        'account': accountName,
+                      }),
+                    )
+                  : null,
+            ),
+          ],
         ],
       ),
       actions: AppDialogActions(

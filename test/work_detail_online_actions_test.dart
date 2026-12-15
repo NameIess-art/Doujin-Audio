@@ -506,21 +506,32 @@ void main() {
       expect(find.text('Original disc'), findsOneWidget);
       final actionBar = find.byKey(const ValueKey('work_detail_action_bar'));
       final bar = tester.getRect(actionBar);
+      final isWindows =
+          Theme.of(tester.element(actionBar)).platform ==
+          TargetPlatform.windows;
+      final segments = [download, collect, language, websites];
       var nextLeft = bar.left;
-      for (final segment in [download, collect, language, websites]) {
+      for (var i = 0; i < segments.length; i++) {
+        final segment = segments[i];
         final rect = tester.getRect(segment.hitTestable());
         final label = find.descendant(of: segment, matching: find.byType(Text));
-        final paragraph = tester.renderObject<RenderParagraph>(label);
-        final labelRect = tester.getRect(label);
-        expect(rect.left, closeTo(nextLeft, 0.01));
+        expect(rect.left, closeTo(nextLeft + (isWindows && i > 0 ? 1.0 : 0.0), 0.01));
         expect(rect.top, bar.top);
         expect(rect.bottom, bar.bottom);
-        expect(paragraph.maxLines, 1);
-        expect(paragraph.didExceedMaxLines, isFalse);
-        expect(labelRect.left, greaterThan(rect.left));
-        expect(labelRect.right, lessThan(rect.right));
-        if (segment == websites) {
-          expect(labelRect.width, lessThan(paragraph.size.width));
+        if (isWindows && (segment == language || segment == websites)) {
+          // Windows hides secondary action labels before overflowing rather than
+          // shrinking button typography independently.
+          expect(label, findsNothing);
+        } else {
+          final paragraph = tester.renderObject<RenderParagraph>(label);
+          final labelRect = tester.getRect(label);
+          expect(paragraph.maxLines, 1);
+          expect(paragraph.didExceedMaxLines, isFalse);
+          expect(labelRect.left, greaterThan(rect.left));
+          expect(labelRect.right, lessThan(rect.right));
+          if (segment == websites) {
+            expect(labelRect.width, lessThan(paragraph.size.width));
+          }
         }
         nextLeft = rect.right;
       }
@@ -562,11 +573,10 @@ void main() {
         ['original'],
       ]);
 
-      final languageLabel = find.descendant(
-        of: language,
-        matching: find.text(fixture.languageProvider.tr('language')),
-      );
-      Focus.of(tester.element(languageLabel)).requestFocus();
+      final languageIcon = find
+          .descendant(of: language, matching: find.byType(Icon))
+          .first;
+      Focus.of(tester.element(languageIcon)).requestFocus();
       await tester.pump();
       await tester.sendKeyEvent(LogicalKeyboardKey.enter);
       await tester.pumpAndSettle();

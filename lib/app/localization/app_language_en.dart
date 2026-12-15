@@ -609,11 +609,11 @@ const Map<String, String> appLanguageEn = {
   'interruption_resume_resume': 'Auto-resume',
   'asmr_playback_cache': 'Cache Online Library audio',
   'headphones_only': 'Headphones only',
-  'headphones_only_android_desc': 'Always pause on disconnect. Some Bluetooth speakers may be detected as headphones.',
-  'headphones_only_desc': 'Play only through recognized headphone outputs. Always pause on disconnect.',
-  'headphones_required': 'Connect headphones and select them as audio output to retry.',
+  'headphones_required':
+      'Connect headphones and select them as audio output to retry.',
   'private_playback': 'Private playback',
-  'private_playback_desc': 'Hide titles, subtitles and artwork in system media controls',
+  'private_playback_desc':
+      'Hide titles, subtitles and artwork in system media controls',
   'record_playback_progress': 'Remember playback position',
   'section_language': 'Language',
   'section_common': 'General',
@@ -1034,7 +1034,8 @@ const Map<String, String> appLanguageEn = {
   'asmr_download_folder_preview': 'Preview: {preview}',
   'asmr_logging_in': 'Signing in…',
   'asmr_logout_confirm_title': 'Sign out of ASMR.ONE?',
-  'asmr_logout_confirm_message': 'Signing out stops listening status and account sync.',
+  'asmr_logout_confirm_message':
+      'Signing out stops listening status and account sync.',
   'asmr_logout_pending_warning':
       'Signing out discards {count} unsynced local changes. Continue?',
   'asmr_download_view_tasks': 'View downloads',
@@ -1120,8 +1121,10 @@ const Map<String, String> appLanguageEn = {
   'remote_source_add_title': 'Add remote source',
   'remote_source_edit_title': 'Edit remote source',
   'remote_source_manage': 'Manage remote sources',
-  'lan_pair_hint': 'Enable sharing on both devices. Add the other device with its six-digit code, or leave it blank if both have code protection off. Enable sync separately on both devices.',
-  'lan_pair_failed': 'Pairing failed. Check sharing and LAN access on both devices.',
+  'lan_pair_hint':
+      'Enable sharing on both devices. Add the other device with its six-digit code, or leave it blank if both have code protection off. Enable sync separately on both devices.',
+  'lan_pair_failed':
+      'Pairing failed. Check sharing and LAN access on both devices.',
   'lan_paired': 'Paired',
   'remote_source_type_lan': 'LAN device',
   'remote_source_discover': 'Discover',
@@ -1144,16 +1147,23 @@ const Map<String, String> appLanguageEn = {
   'remote_lan_sync_now': 'Sync progress',
   'lan_server_title': 'LAN streaming server',
   'lan_server_enable': 'Enable LAN sharing',
-  'lan_server_subtitle': 'Browse and stream this library from other devices on the same LAN',
+  'lan_server_subtitle':
+      'Browse and stream this library from other devices on the same LAN',
   'lan_server_port': 'Server port',
   'lan_server_require_pin': 'Require 6-digit code',
   'lan_server_regenerate_pin': 'Regenerate access code',
-  'lan_server_allow_sync': 'Allow two-way LAN sync of progress, statistics and work collections',
+  'lan_server_allow_sync':
+      'Allow two-way LAN sync of progress, statistics and work collections',
   'lan_server_allow_edit': 'Allow remote work info & folder edits',
   'lan_server_allow_metadata_edit': 'Allow remote work info edits',
   'remote_source_edit_disabled': 'Remote source editing disabled',
   'lan_server_addresses': 'Device LAN URLs (tap to copy)',
   'cross_platform_sync_lan': 'Two-way sync with LAN devices',
+  'webdav_sync_targets':
+      'Sync listening history, favorites, reviews, preferences and other data only with selected folders.',
+  'remote_sync_failed': 'Catalog refreshed. Sync failed. Please retry.',
+  'remote_sync_partial':
+      'Catalog refreshed. Some data failed to sync. Please retry.',
   'cross_platform_sync_webdav': 'Cross-platform WebDAV sync',
   'cross_platform_sync_completed':
       'Merged {tracks} track states, {days} days of stats and {segments} timeline markers',

@@ -31,6 +31,7 @@ Future<void> _onCreate(Database db, int version) async {
   await _createSyncTables(db);
   await _createListeningHistoryEditsTable(db);
   await _createPerformanceIndexesV27(db);
+  await _createPlaybackSyncIndex(db);
   await _createCollectionTables(db);
 }
 
@@ -226,6 +227,13 @@ Future<void> _onUpgrade(Database db, int oldVersion, int newVersion) async {
   if (oldVersion < 23 && newVersion >= 23) {
     await _createSyncWorkStatesTable(db);
   }
+  if (oldVersion < 29 && newVersion >= 29) {
+    for (final table in ['track_playback_state', 'sync_track_states']) {
+      await _addColumnIfMissing(db, table, 'progress_updated_at_ms', 'INTEGER');
+    }
+    await db.execute('DROP INDEX IF EXISTS idx_track_playback_sync_active');
+    await _createPlaybackSyncIndex(db);
+  }
   if (oldVersion < 24 && newVersion >= 24) {
     await _createListeningHistoryEditsTable(db);
     await _createListeningWorkKeyIndex(db);
@@ -320,11 +328,14 @@ Future<void> _createPerformanceIndexesV27(Database db) async {
     'CREATE INDEX IF NOT EXISTS idx_audio_details_listen_status '
     'ON audio_details(listen_status) WHERE listen_status IS NOT NULL',
   );
+}
+
+Future<void> _createPlaybackSyncIndex(Database db) async {
   await db.execute(
     'CREATE INDEX IF NOT EXISTS idx_track_playback_sync_active '
     'ON track_playback_state(path) '
     'WHERE last_played_position_ms > 0 OR last_played_at_ms > 0 '
-    'OR favorite_updated_at_ms > 0 OR is_favorite != 0',
+    'OR favorite_updated_at_ms > 0 OR progress_updated_at_ms > 0 OR is_favorite != 0',
   );
 }
 
@@ -440,6 +451,7 @@ Future<void> _createSyncTables(Database db) async {
       stem_key TEXT NOT NULL,
       position_ms INTEGER NOT NULL DEFAULT 0,
       last_played_at_ms INTEGER,
+      progress_updated_at_ms INTEGER,
       is_favorite INTEGER NOT NULL DEFAULT 0,
       favorite_updated_at_ms INTEGER NOT NULL DEFAULT 0,
       updated_at_ms INTEGER NOT NULL DEFAULT 0
@@ -567,6 +579,7 @@ Future<void> _createTrackDetailTables(Database db) async {
         path TEXT PRIMARY KEY,
         last_played_position_ms INTEGER NOT NULL DEFAULT 0,
         last_played_at_ms INTEGER,
+        progress_updated_at_ms INTEGER,
         is_favorite INTEGER NOT NULL DEFAULT 0,
         favorite_updated_at_ms INTEGER NOT NULL DEFAULT 0
       )

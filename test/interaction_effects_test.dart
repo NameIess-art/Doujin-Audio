@@ -73,13 +73,18 @@ void main() {
     final windows = AppInteractionEffects.forPlatform(TargetPlatform.windows);
     expect(windows, isNot(same(android)));
     expect(windows.animateDecorativeScale, isFalse);
-    expect(windows.menuEnterDuration, const Duration(milliseconds: 160));
-    expect(windows.menuExitDuration, const Duration(milliseconds: 120));
-    expect(windows.overlayEnterDuration, const Duration(milliseconds: 160));
-    expect(windows.overlayExitDuration, const Duration(milliseconds: 120));
-    expect(windows.pagePushDuration, const Duration(milliseconds: 240));
-    expect(windows.pagePopDuration, const Duration(milliseconds: 200));
-    expect(windows.tabSwitchDuration, const Duration(milliseconds: 200));
+    expect(windows.menuEnterDuration, const Duration(milliseconds: 140));
+    expect(windows.menuExitDuration, const Duration(milliseconds: 100));
+    expect(windows.overlayEnterDuration, const Duration(milliseconds: 150));
+    expect(windows.overlayExitDuration, const Duration(milliseconds: 110));
+    expect(windows.pagePushDuration, const Duration(milliseconds: 200));
+    expect(windows.pagePopDuration, const Duration(milliseconds: 170));
+    expect(windows.tabSwitchDuration, const Duration(milliseconds: 160));
+    expect(windows.navigationExpandDuration, const Duration(milliseconds: 180));
+    expect(
+      windows.navigationCollapseDuration,
+      const Duration(milliseconds: 160),
+    );
     expect(windows.menuBeginScale, 1);
     expect(windows.selectionMenuBeginScale, 1);
     expect(windows.iconPressScale(transport: false), 1);
@@ -89,11 +94,11 @@ void main() {
     for (final kind in AppButtonFeedbackKind.values) {
       expect(
         windows.buttonDuration(kind, pressed: true),
-        const Duration(milliseconds: 85),
+        const Duration(milliseconds: 70),
       );
       expect(
         windows.buttonDuration(kind, pressed: false),
-        const Duration(milliseconds: 130),
+        const Duration(milliseconds: 110),
       );
     }
     // Resolving and using desktop effects must not rewrite the touch profile.

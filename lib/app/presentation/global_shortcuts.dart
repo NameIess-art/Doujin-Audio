@@ -112,16 +112,16 @@ class GlobalShortcuts extends ConsumerWidget {
     BuildContext routeContext,
     BuildContext? focusContext,
   ) {
-    final navigator =
-        navigatorKey?.currentState ?? Navigator.maybeOf(routeContext);
-    if (navigator != null && navigator.canPop()) {
-      unawaited(navigator.maybePop());
-      return KeyEventResult.handled;
-    }
     final detail = WorkDetailNavigationScope.maybeOf(context);
     final dismissMenu = detail?.menuDismiss.value;
     if (dismissMenu != null) {
       dismissMenu();
+      return KeyEventResult.handled;
+    }
+    final navigator =
+        navigatorKey?.currentState ?? Navigator.maybeOf(routeContext);
+    if (navigator != null && navigator.canPop()) {
+      unawaited(navigator.maybePop());
       return KeyEventResult.handled;
     }
     final preferred = detail?.preferredBackNavigator(focusContext);

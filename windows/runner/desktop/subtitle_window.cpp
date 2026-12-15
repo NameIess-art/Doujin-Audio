@@ -278,7 +278,16 @@ void SubtitleWindow::FitText() {
   if (!window_ || fitting_text_ || resizing_) return;
   fitting_text_ = true;
   RECT bounds{}; GetWindowRect(window_, &bounds);
-  RECT client{}; GetClientRect(window_, &client);
+  MONITORINFO monitor{sizeof(MONITORINFO)};
+  const HMONITOR target_monitor =
+      MonitorFromWindow(window_, MONITOR_DEFAULTTONEAREST);
+  if (!target_monitor || !GetMonitorInfo(target_monitor, &monitor) ||
+      monitor.rcWork.bottom <= monitor.rcWork.top ||
+      monitor.rcWork.right <= monitor.rcWork.left) {
+    fitting_text_ = false;
+    return;
+  }
+  const auto& area = monitor.rcWork;
   const UINT dpi = SafeWindowDpi(window_);
   const double scale = dpi / 96.0;
   const int pad_x = HorizontalPadding(scale);
@@ -287,7 +296,19 @@ void SubtitleWindow::FitText() {
     fitting_text_ = false;
     return;
   }
-  const int text_width = std::max(1L, client.right - 2 * pad_x);
+  const LONG work_width = std::max<LONG>(1, area.right - area.left);
+  const LONG min_width = std::min<LONG>(
+      work_width, static_cast<LONG>(std::lround(160.0 * scale)));
+  const LONG current_width = bounds.right - bounds.left;
+  const LONG clamped_width = std::clamp<LONG>(current_width, min_width, work_width);
+  if (clamped_width != current_width) {
+    has_fitted_cue_ = false;
+    measured_text_width_ = 0;
+    measured_source_width_ = 0;
+    background_dirty_ = true;
+    content_dirty_ = true;
+  }
+  const int text_width = std::max(1L, clamped_width - 2 * pad_x);
   const int source_inset = SourceHorizontalInset(scale);
   const int source_width = std::max(1, text_width - 2 * source_inset);
   int text_height = 0;
@@ -308,15 +329,6 @@ void SubtitleWindow::FitText() {
     measured_text_width_ = text_width;
     measured_source_width_ = source_width;
   }
-  MONITORINFO monitor{sizeof(MONITORINFO)};
-  const HMONITOR target_monitor =
-      MonitorFromWindow(window_, MONITOR_DEFAULTTONEAREST);
-  if (!target_monitor || !GetMonitorInfo(target_monitor, &monitor) ||
-      monitor.rcWork.bottom <= monitor.rcWork.top) {
-    fitting_text_ = false;
-    return;
-  }
-  const auto& area = monitor.rcWork;
   const LONG baseline_height = BaselineHeight(dpi);
   // Between cues (after at least one real cue has laid out at the current style
   // and width), keep the previous cue height unless source labels need more room.
@@ -326,10 +338,14 @@ void SubtitleWindow::FitText() {
   const LONG desired_height = text_height > 0
       ? std::max<LONG>(minimum_height, text_height + 2 * pad_y)
       : minimum_height;
-  const int height = std::min<LONG>(area.bottom - area.top, desired_height);
-  const int top = std::clamp<LONG>(bounds.top, area.top, area.bottom - height);
-  if (height != bounds.bottom - bounds.top || top != bounds.top) {
-    SetWindowPos(window_, nullptr, bounds.left, top, bounds.right - bounds.left,
+  const LONG height = std::min<LONG>(area.bottom - area.top, desired_height);
+  const LONG max_left = std::max<LONG>(area.left, area.right - clamped_width);
+  const LONG max_top = std::max<LONG>(area.top, area.bottom - height);
+  const LONG left = std::clamp<LONG>(bounds.left, area.left, max_left);
+  const LONG top = std::clamp<LONG>(bounds.top, area.top, max_top);
+  if (left != bounds.left || top != bounds.top ||
+      clamped_width != current_width || height != bounds.bottom - bounds.top) {
+    SetWindowPos(window_, nullptr, left, top, clamped_width,
         height, SWP_NOACTIVATE | SWP_NOZORDER);
   }
   if (has_cues_) has_fitted_cue_ = true;
@@ -1013,6 +1029,19 @@ LRESULT CALLBACK SubtitleWindow::WndProc(HWND hwnd, UINT message, WPARAM wp, LPA
       }
     }
     self->SyncHoverState();
+  }
+  if (message == WM_DISPLAYCHANGE ||
+      (message == WM_SETTINGCHANGE && (wp == SPI_SETWORKAREA || wp == 0))) {
+    self->has_fitted_cue_ = false;
+    self->background_dirty_ = true;
+    self->content_dirty_ = true;
+    self->measured_text_width_ = 0;
+    self->measured_source_width_ = 0;
+    if (IsWindowVisible(hwnd)) {
+      self->FitText();
+      InvalidateRect(hwnd, nullptr, FALSE);
+    }
+    return 0;
   }
   if (message == WM_DPICHANGED) {
     self->has_fitted_cue_ = false;

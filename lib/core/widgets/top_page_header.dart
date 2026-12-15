@@ -14,6 +14,7 @@ import '../../app/theme/app_styles.dart';
 import 'app_edge_fade_mask.dart';
 import 'app_glass_surface.dart';
 import 'app_transitions.dart';
+import 'interaction_effects.dart';
 import 'horizontal_edge_fade_scroll.dart';
 import 'marquee_text.dart';
 import 'scroll_activity_gate.dart';
@@ -623,7 +624,10 @@ class HeaderFloatingSurface extends StatelessWidget {
         ? AnimatedContainer(
             duration: reduceMotion
                 ? Duration.zero
-                : Duration(milliseconds: isPressed ? 85 : 130),
+                : AppInteractionEffects.of(context).buttonDuration(
+                    AppButtonFeedbackKind.surface,
+                    pressed: isPressed,
+                  ),
             curve: Curves.easeOutQuad,
             decoration: decoration,
             child: innerChild,
@@ -893,6 +897,7 @@ class HeaderActionPill extends StatelessWidget {
     this.padding = EdgeInsets.zero,
     this.shrinkSpacingToFit = false,
     this.dividerBefore = const {},
+    this.forceStandardButtons = false,
   });
 
   static const double _buttonWidth = 48;
@@ -908,6 +913,7 @@ class HeaderActionPill extends StatelessWidget {
   final EdgeInsetsGeometry padding;
   final bool shrinkSpacingToFit;
   final Set<int> dividerBefore;
+  final bool forceStandardButtons;
 
   static bool _isStandardButton(Widget child) =>
       child is IconButton ||
@@ -918,7 +924,8 @@ class HeaderActionPill extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final allStandardButtons = children.every(_isStandardButton);
+    final allStandardButtons =
+        forceStandardButtons || children.every(_isStandardButton);
     return LayoutBuilder(
       builder: (context, constraints) {
         final horizontalPadding = padding
@@ -955,28 +962,34 @@ class HeaderActionPill extends StatelessWidget {
                 minimumSize: Size(buttonWidth, _buttonHeight),
                 maximumSize: Size(buttonWidth, _buttonHeight),
                 padding: EdgeInsets.zero,
+                iconSize: 20,
                 visualDensity: VisualDensity.standard,
                 tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                 shape: HeaderFloatingButton.highlightShape,
               ),
             ),
           ),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              for (final child in children)
-                if (_isStandardButton(child))
-                  SizedBox(
-                    width: buttonWidth,
-                    height: _buttonHeight,
-                    child: ClipPath(
-                      clipper: const ShapeBorderClipper(shape: StadiumBorder()),
-                      child: child,
-                    ),
-                  )
-                else
-                  child,
-            ],
+          child: IconTheme.merge(
+            data: const IconThemeData(size: 20),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                for (final child in children)
+                  if (forceStandardButtons || _isStandardButton(child))
+                    SizedBox(
+                      width: buttonWidth,
+                      height: _buttonHeight,
+                      child: ClipPath(
+                        clipper: const ShapeBorderClipper(
+                          shape: StadiumBorder(),
+                        ),
+                        child: child,
+                      ),
+                    )
+                  else
+                    child,
+              ],
+            ),
           ),
         );
         final actions = dividerBefore.isEmpty
@@ -1211,7 +1224,11 @@ class _SegmentedCategoryPillStripState<T>
     final reduceMotion =
         MediaQuery.disableAnimationsOf(context) ||
         !TickerMode.valuesOf(context).enabled;
-    final motionDuration = reduceMotion ? Duration.zero : kAppMotionFast;
+    final motionDuration = reduceMotion
+        ? Duration.zero
+        : (isWindows
+              ? AppInteractionEffects.of(context).tabSwitchDuration
+              : kAppMotionFast);
     final selectedItem = widget.selected;
     final activeIndex = selectedItem == null
         ? -1
@@ -1313,6 +1330,7 @@ class _HeaderCategorySegmentItem extends StatefulWidget {
 class _HeaderCategorySegmentItemState
     extends State<_HeaderCategorySegmentItem> {
   final WidgetStatesController _states = WidgetStatesController();
+  bool _focused = false;
 
   @override
   void dispose() {
@@ -1329,55 +1347,70 @@ class _HeaderCategorySegmentItemState
       fontWeight: fontWeight,
       fontSize: widget.isWindows ? null : 12.5,
     );
+    final showFocusRing = widget.isWindows && widget.onTap != null && _focused;
 
     return Semantics(
       button: true,
       selected: widget.selected,
-      child: Material(
-        key: widget.slotKey,
-        type: MaterialType.transparency,
-        borderRadius: BorderRadius.circular(16),
-        child: InkWell(
-          mouseCursor: WidgetStateMouseCursor.clickable,
-          key: widget.itemKey,
-          borderRadius: BorderRadius.circular(16),
-          hoverColor: widget.selected
-              ? appHoverTint(Theme.of(context).colorScheme)
-              : Colors.transparent,
-          highlightColor: Colors.transparent,
-          splashColor: appPressedTint(Theme.of(context).colorScheme),
-          splashFactory: widget.selected
-              ? AppTapHighlightFactory.button
-              : NoSplash.splashFactory,
-          statesController: _states,
-          onTap: widget.onTap,
-          child: AppTouchFeedback(
-            enabled: widget.onTap != null,
-            child: SizedBox(
-              height: 32,
-              child: Center(
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 12),
-                  child: TweenAnimationBuilder<double>(
-                    tween: Tween<double>(end: widget.selected ? 1.0 : 0.0),
-                    duration: widget.motionDuration,
-                    curve: Curves.easeOutCubic,
-                    builder: (context, selection, _) => AppButtonText(
-                      hoverOnAndroid: true,
-                      states: _states,
-                      label: widget.label,
-                      accentColor: widget.activeColor,
-                      // Animate color only; interpolating fontWeight steps
-                      // glyph widths mid-transition and shifts sibling tabs.
-                      style: labelStyle?.copyWith(
-                        color: Color.lerp(
-                          widget.inactiveColor,
-                          widget.activeColor,
-                          selection,
+      child: DecoratedBox(
+        position: DecorationPosition.foreground,
+        decoration: showFocusRing
+            ? BoxDecoration(
+                borderRadius: BorderRadius.circular(15),
+                border: Border.all(color: widget.activeColor, width: 2),
+              )
+            : const BoxDecoration(),
+        child: Material(
+          key: widget.slotKey,
+          type: MaterialType.transparency,
+          borderRadius: BorderRadius.circular(15),
+          child: InkWell(
+            mouseCursor: WidgetStateMouseCursor.clickable,
+            key: widget.itemKey,
+            borderRadius: BorderRadius.circular(15),
+            hoverColor: widget.selected
+                ? appHoverTint(Theme.of(context).colorScheme)
+                : Colors.transparent,
+            focusColor: widget.isWindows ? Colors.transparent : null,
+            highlightColor: Colors.transparent,
+            splashColor: appPressedTint(Theme.of(context).colorScheme),
+            splashFactory: widget.selected
+                ? AppTapHighlightFactory.button
+                : NoSplash.splashFactory,
+            statesController: _states,
+            onFocusChange: (focused) {
+              if (_focused == focused) return;
+              setState(() => _focused = focused);
+            },
+            onTap: widget.onTap,
+            child: AppTouchFeedback(
+              enabled: widget.onTap != null,
+              child: SizedBox(
+                height: 32,
+                child: Center(
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 12),
+                    child: TweenAnimationBuilder<double>(
+                      tween: Tween<double>(end: widget.selected ? 1.0 : 0.0),
+                      duration: widget.motionDuration,
+                      curve: Curves.easeOutCubic,
+                      builder: (context, selection, _) => AppButtonText(
+                        hoverOnAndroid: true,
+                        states: _states,
+                        label: widget.label,
+                        accentColor: widget.activeColor,
+                        // Animate color only; interpolating fontWeight steps
+                        // glyph widths mid-transition and shifts sibling tabs.
+                        style: labelStyle?.copyWith(
+                          color: Color.lerp(
+                            widget.inactiveColor,
+                            widget.activeColor,
+                            selection,
+                          ),
                         ),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
                       ),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
                     ),
                   ),
                 ),

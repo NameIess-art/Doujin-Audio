@@ -14,10 +14,12 @@ class WindowsDesktopService {
   static final instance = WindowsDesktopService();
   final MethodChannel _channel;
   final _maximized = ValueNotifier(false);
+  final _maximizeButtonState = ValueNotifier('normal');
   final _dragging = ValueNotifier(false);
   ValueListenable<bool> get floatingPlayerDragging => _dragging;
   final _floatingPlayer = ValueNotifier(false);
   ValueListenable<bool> get maximized => _maximized;
+  ValueListenable<String> get maximizeButtonState => _maximizeButtonState;
   ValueListenable<bool> get floatingPlayer => _floatingPlayer;
 
   Future<void> attach(Future<void> Function(String action) onAction) async {
@@ -26,9 +28,13 @@ class WindowsDesktopService {
         await onAction(call.arguments as String);
       } else if (call.method == 'windowMaximized' && call.arguments is bool) {
         _maximized.value = call.arguments as bool;
+      } else if (call.method == 'captionButtonState' &&
+          call.arguments is String) {
+        _maximizeButtonState.value = call.arguments as String;
       } else if (call.method == 'floatingPlayer' && call.arguments is bool) {
         _floatingPlayer.value = call.arguments as bool;
         if (!_floatingPlayer.value) _dragging.value = false;
+        if (_floatingPlayer.value) _maximizeButtonState.value = 'normal';
       } else if (call.method == 'floatingPlayerDragging' &&
           call.arguments is bool) {
         _dragging.value = call.arguments as bool;
@@ -54,6 +60,9 @@ class WindowsDesktopService {
 
   Future<void> setFloatingPlayerHeight(int height) => _channel
       .invokeMethod<void>('setFloatingPlayerHeight', {'height': height});
+
+  Future<void> setCaptionVisible(bool visible) =>
+      _channel.invokeMethod<void>('setCaptionVisible', {'visible': visible});
 
   Future<void> runWindowCommand(WindowsWindowCommand command) =>
       _channel.invokeMethod<void>('windowCommand', {'command': command.name});

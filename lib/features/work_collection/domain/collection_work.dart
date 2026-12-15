@@ -1,7 +1,9 @@
 import 'dart:convert';
 
 import '../../../core/media/audio_detail.dart';
+import '../../../core/media/path_display.dart';
 import '../../../core/media/path_matcher.dart';
+import '../../library/domain/library_node.dart';
 import '../../library/domain/remote_media_source.dart';
 import '../../asmr/domain/asmr_models.dart';
 
@@ -66,6 +68,18 @@ final class CollectionWork {
   bool get remoteOffline => isRemote && lan == null;
   final RemoteLibraryWork? lan;
   bool get available => online != null || target != null || lan != null;
+
+  String get folderName => target == null
+      ? lan?.folderName ?? ''
+      : PathDisplay.folderName(target!.targetPath);
+
+  String displayTitle(WorkNameDisplay display) =>
+      display.resolve(workTitle: title, folderName: folderName);
+
+  bool matchesNameOrCode(String lowerQuery) =>
+      title.toLowerCase().contains(lowerQuery) ||
+      code.toLowerCase().contains(lowerQuery) ||
+      folderName.toLowerCase().contains(lowerQuery);
 
   CollectionWork onLan(RemoteLibraryWork? work) => CollectionWork._(
     id,

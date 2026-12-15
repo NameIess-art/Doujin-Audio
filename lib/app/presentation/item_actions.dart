@@ -251,6 +251,7 @@ class ItemActionBar extends StatelessWidget {
         if (width < HeaderActionPill.minCompactButtonWidth) {
           return const SizedBox.shrink();
         }
+        final isWindows = Theme.of(context).platform == TargetPlatform.windows;
         // Only a single remaining action can use a compact touch target.
         final capacity = constraints.hasBoundedWidth
             ? (width / HeaderActionPill.buttonConstraints.maxWidth)
@@ -258,24 +259,41 @@ class ItemActionBar extends StatelessWidget {
                   .clamp(1, actions.length)
             : actions.length;
         var visible = actions;
+        var overflow = const <ItemCommand>[];
         if (capacity < actions.length) {
-          // Rank by priority, then restore the original menu order for display.
-          final ranked = actions.indexed.toList()
-            ..sort((a, b) {
-              final priority = a.$2.action.selectionPriority.compareTo(
-                b.$2.action.selectionPriority,
-              );
-              return priority != 0 ? priority : a.$1.compareTo(b.$1);
-            });
-          final kept = ranked.take(capacity).map((entry) => entry.$2).toSet();
-          visible = actions.where(kept.contains).toList(growable: false);
+          final visibleSlots = isWindows ? capacity - 1 : capacity;
+          if (visibleSlots <= 0) {
+            visible = const <ItemCommand>[];
+            overflow = actions;
+          } else {
+            // Rank by priority, then restore the original menu order for display.
+            final ranked = actions.indexed.toList()
+              ..sort((a, b) {
+                final priority = a.$2.action.selectionPriority.compareTo(
+                  b.$2.action.selectionPriority,
+                );
+                return priority != 0 ? priority : a.$1.compareTo(b.$1);
+              });
+            final kept = ranked
+                .take(visibleSlots)
+                .map((entry) => entry.$2)
+                .toSet();
+            visible = actions.where(kept.contains).toList(growable: false);
+            if (isWindows) {
+              overflow = actions
+                  .where((action) => !kept.contains(action))
+                  .toList(growable: false);
+            }
+          }
         }
+        final dividers = <int>{
+          for (var i = 1; i < visible.length; i++)
+            if (visible[i - 1].group != visible[i].group) i,
+          if (visible.isNotEmpty && overflow.isNotEmpty) visible.length,
+        };
         return HeaderActionPill(
           shrinkSpacingToFit: true,
-          dividerBefore: {
-            for (var i = 1; i < visible.length; i++)
-              if (visible[i - 1].group != visible[i].group) i,
-          },
+          dividerBefore: dividers,
           children: [
             for (final item in visible)
               IconButton(
@@ -293,6 +311,17 @@ class ItemActionBar extends StatelessWidget {
                 iconSize: 20,
                 padding: EdgeInsets.zero,
                 constraints: HeaderActionPill.buttonConstraints,
+              ),
+            if (overflow.isNotEmpty)
+              UnifiedPopupMenuButton<VoidCallback>(
+                key: ValueKey('${prefix}batch_more_button'),
+                icon: Icons.more_horiz_rounded,
+                tooltip: MaterialLocalizations.of(context).moreButtonTooltip,
+                iconSize: 20,
+                padding: EdgeInsets.zero,
+                constraints: HeaderActionPill.buttonConstraints,
+                entries: overflow,
+                onSelected: (action) => action(),
               ),
           ],
         );

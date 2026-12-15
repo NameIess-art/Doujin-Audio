@@ -12,13 +12,13 @@ class _WindowsInteractionEffects extends AppInteractionEffects {
   @override
   bool get animateThemeReveal => false;
   @override
-  Duration get menuEnterDuration => const Duration(milliseconds: 160);
+  Duration get menuEnterDuration => const Duration(milliseconds: 140);
   @override
-  Duration get menuExitDuration => const Duration(milliseconds: 120);
+  Duration get menuExitDuration => const Duration(milliseconds: 100);
   @override
-  Duration get overlayEnterDuration => const Duration(milliseconds: 160);
+  Duration get overlayEnterDuration => const Duration(milliseconds: 150);
   @override
-  Duration get overlayExitDuration => const Duration(milliseconds: 120);
+  Duration get overlayExitDuration => const Duration(milliseconds: 110);
   @override
   Duration get sheetEnterDuration => overlayEnterDuration;
   @override
@@ -28,19 +28,19 @@ class _WindowsInteractionEffects extends AppInteractionEffects {
   @override
   Duration get feedbackExitDuration => overlayExitDuration;
   @override
-  Duration get pagePushDuration => const Duration(milliseconds: 240);
+  Duration get pagePushDuration => const Duration(milliseconds: 200);
   @override
-  Duration get pagePopDuration => const Duration(milliseconds: 200);
+  Duration get pagePopDuration => const Duration(milliseconds: 170);
   @override
-  Duration get tabSwitchDuration => const Duration(milliseconds: 200);
+  Duration get tabSwitchDuration => const Duration(milliseconds: 160);
   @override
   Duration get sessionDetailPushDuration => pagePushDuration;
   @override
   Duration get sessionDetailPopDuration => pagePopDuration;
   @override
-  Duration get navigationCollapseDuration => tabSwitchDuration;
+  Duration get navigationCollapseDuration => const Duration(milliseconds: 160);
   @override
-  Duration get navigationExpandDuration => tabSwitchDuration;
+  Duration get navigationExpandDuration => const Duration(milliseconds: 180);
   @override
   Curve get overlayCurve => Curves.easeOutCubic;
   @override
@@ -56,9 +56,9 @@ class _WindowsInteractionEffects extends AppInteractionEffects {
   Curve get dropdownReverseCurve =>
       const Interval(0.75, 1.0, curve: Curves.easeInOut);
   @override
-  Curve get iconTintCurve => Curves.easeInOut;
+  Curve get iconTintCurve => Curves.easeOutCubic;
   @override
-  Curve get cardFeedbackCurve => Curves.easeInOut;
+  Curve get cardFeedbackCurve => Curves.easeOutCubic;
   @override
   double get menuBeginScale => 1;
   @override
@@ -82,7 +82,7 @@ class _WindowsInteractionEffects extends AppInteractionEffects {
     AppButtonFeedbackKind kind, {
     required bool pressed,
     bool transport = false,
-  }) => Duration(milliseconds: pressed ? 85 : 130);
+  }) => Duration(milliseconds: pressed ? 70 : 110);
 
   // The volume panel shares stationary button slots with the function bar.
   // Replace it directly: an opacity transition changes glyph compositing even
@@ -96,10 +96,10 @@ class _WindowsInteractionEffects extends AppInteractionEffects {
   @override
   Widget buildPlaybackIconTransition(Widget child, double beginScale) =>
       AnimatedSwitcher(
-        duration: const Duration(milliseconds: 160),
-        reverseDuration: const Duration(milliseconds: 120),
-        switchInCurve: Curves.easeInOutCubic,
-        switchOutCurve: Curves.easeInOutCubic,
+        duration: const Duration(milliseconds: 140),
+        reverseDuration: const Duration(milliseconds: 100),
+        switchInCurve: Curves.easeOutCubic,
+        switchOutCurve: Curves.easeInCubic,
         child: child,
       );
 }

@@ -116,6 +116,7 @@ Future<List<MusicTrack>> collectionTracks(
 /// Each worker fills the original position, regardless of network completion order.
 Future<List<PlaybackQueueEntry>> resolveCollectionEntries(
   List<CollectionWork> works, {
+  WorkNameDisplay display = WorkNameDisplay.workTitle,
   required Future<List<MusicTrack>> Function(CollectionWork) load,
   required bool Function() cancelled,
   required void Function(int completed) report,
@@ -137,7 +138,7 @@ Future<List<PlaybackQueueEntry>> resolveCollectionEntries(
               : PlaybackQueueEntry(
                   id: '',
                   kind: PlaybackQueueEntryKind.work,
-                  title: work.title,
+                  title: work.displayTitle(display),
                   tracks: tracks,
                   workRootPath:
                       work.target?.targetType ==

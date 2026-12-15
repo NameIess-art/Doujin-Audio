@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/widgets/app_buttons.dart';
+import '../../core/widgets/interaction_effects.dart';
 import '../../core/logging/app_log_service.dart';
 import '../../core/platform/platform_channels.dart';
 import '../state/app_runtime_providers.dart';
@@ -31,6 +32,21 @@ Future<void> _runWindowCommand(
   }
 }
 
+Future<void> _syncCaptionVisible(
+  Future<void> Function(bool visible) setCaptionVisible,
+  bool visible,
+) async {
+  try {
+    await setCaptionVisible(visible);
+  } catch (error, stackTrace) {
+    AppLogService.warning(
+      'windows_caption_visible_sync_failed',
+      error: error,
+      stackTrace: stackTrace,
+    );
+  }
+}
+
 /// Moves the window like the caption when its area is dragged. Place it behind
 /// interactive content so only otherwise unhandled space receives the input.
 class WindowsWindowDragArea extends StatefulWidget {
@@ -39,11 +55,13 @@ class WindowsWindowDragArea extends StatefulWidget {
     required this.child,
     this.runCommand,
     this.allowMaximize = true,
+    this.allowSystemMenu = false,
   });
 
   final Widget child;
   final Future<void> Function(WindowsWindowCommand)? runCommand;
   final bool allowMaximize;
+  final bool allowSystemMenu;
 
   @override
   State<WindowsWindowDragArea> createState() => _WindowsWindowDragAreaState();
@@ -129,7 +147,7 @@ class _WindowsWindowDragAreaState extends State<WindowsWindowDragArea> {
   Widget _buildListener(
     Future<void> Function(WindowsWindowCommand) commandRunner,
   ) {
-    return Listener(
+    final listener = Listener(
       behavior: HitTestBehavior.opaque,
       onPointerDown: (event) => _handlePointerDown(event, commandRunner),
       onPointerMove: (event) => _handlePointerMove(event, commandRunner),
@@ -137,10 +155,17 @@ class _WindowsWindowDragAreaState extends State<WindowsWindowDragArea> {
       onPointerCancel: (event) => _handlePointerEnd(event.pointer),
       child: widget.child,
     );
+    if (!widget.allowSystemMenu) return listener;
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onSecondaryTapUp: (_) =>
+          unawaited(_runWindowCommand(commandRunner, WindowsWindowCommand.systemMenu)),
+      child: listener,
+    );
   }
 }
 
-class WindowsWindowTitleBar extends StatelessWidget {
+class WindowsWindowTitleBar extends StatefulWidget {
   const WindowsWindowTitleBar({super.key, this.language});
 
   static const double height = 32.0;
@@ -148,34 +173,78 @@ class WindowsWindowTitleBar extends StatelessWidget {
   final AppLanguageProvider? language;
 
   @override
+  State<WindowsWindowTitleBar> createState() => _WindowsWindowTitleBarState();
+}
+
+class _WindowsWindowTitleBarState extends State<WindowsWindowTitleBar> {
+  static int _mountedCount = 0;
+  Future<void> Function(bool visible)? _setCaptionVisible;
+  bool _registered = false;
+
+  void _syncCaptionRegistration(
+    BuildContext context,
+    Future<void> Function(bool visible) setCaptionVisible,
+  ) {
+    _setCaptionVisible = setCaptionVisible;
+    final active = ModalRoute.isCurrentOf(context) != false;
+    if (active == _registered) return;
+    _registered = active;
+    if (active) {
+      _mountedCount++;
+      if (_mountedCount == 1) {
+        unawaited(_syncCaptionVisible(setCaptionVisible, true));
+      }
+    } else {
+      _mountedCount = _mountedCount > 0 ? _mountedCount - 1 : 0;
+      if (_mountedCount == 0) {
+        unawaited(_syncCaptionVisible(setCaptionVisible, false));
+      }
+    }
+  }
+
+  @override
+  void dispose() {
+    if (_registered) {
+      _registered = false;
+      _mountedCount = _mountedCount > 0 ? _mountedCount - 1 : 0;
+      if (_mountedCount == 0 && _setCaptionVisible != null) {
+        unawaited(_syncCaptionVisible(_setCaptionVisible!, false));
+      }
+    }
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
-    final lang = language;
-    if (lang != null) {
-      return Consumer(
-        builder: (context, ref, _) {
+    final lang = widget.language;
+    return Consumer(
+      builder: (context, ref, _) {
+        final controls = ref.watch(windowsWindowControlsProvider);
+        _syncCaptionRegistration(context, controls.setCaptionVisible);
+        if (lang != null) {
           ref.watch(appLanguageStateProvider);
-          final controls = ref.watch(windowsWindowControlsProvider);
           return _buildBar(
             context,
             translate: lang.tr,
             runCommand: controls.runCommand,
             maximized: controls.maximized,
+            maximizeButtonState: controls.maximizeButtonState,
           );
-        },
-      );
-    }
-    final controls = defaultWindowsWindowControls();
-    final languageCode = Localizations.maybeLocaleOf(context)?.languageCode;
-    final strings = switch (languageCode) {
-      'zh' => appLanguageZh,
-      'ja' => appLanguageJa,
-      _ => appLanguageEn,
-    };
-    return _buildBar(
-      context,
-      translate: (key) => strings[key] ?? appLanguageEn[key] ?? key,
-      runCommand: controls.runCommand,
-      maximized: controls.maximized,
+        }
+        final languageCode = Localizations.maybeLocaleOf(context)?.languageCode;
+        final strings = switch (languageCode) {
+          'zh' => appLanguageZh,
+          'ja' => appLanguageJa,
+          _ => appLanguageEn,
+        };
+        return _buildBar(
+          context,
+          translate: (key) => strings[key] ?? appLanguageEn[key] ?? key,
+          runCommand: controls.runCommand,
+          maximized: controls.maximized,
+          maximizeButtonState: controls.maximizeButtonState,
+        );
+      },
     );
   }
 
@@ -184,12 +253,23 @@ class WindowsWindowTitleBar extends StatelessWidget {
     required String Function(String key) translate,
     required Future<void> Function(WindowsWindowCommand) runCommand,
     required ValueListenable<bool> maximized,
+    required ValueListenable<String> maximizeButtonState,
   }) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
     final isDark = theme.brightness == Brightness.dark;
     final reduceMotion = MediaQuery.disableAnimationsOf(context);
-    Widget button(WindowsWindowCommand command, String label, IconData icon) {
+    final hoverDuration = reduceMotion
+        ? Duration.zero
+        : AppInteractionEffects.of(
+            context,
+          ).buttonDuration(AppButtonFeedbackKind.icon, pressed: false);
+    Widget button(
+      WindowsWindowCommand command,
+      String label,
+      IconData icon, {
+      String? nativeState,
+    }) {
       final isClose = command == WindowsWindowCommand.close;
       const closeHoverColor = Color(0xFFC42B1C);
       const closePressColor = Color(0xFFB3261E);
@@ -199,29 +279,29 @@ class WindowsWindowTitleBar extends StatelessWidget {
       final captionPressColor = colors.onSurface.withValues(
         alpha: isDark ? 0.16 : 0.12,
       );
+      final nativePressed = nativeState == 'pressed';
+      final nativeHovered = nativeState == 'hovered';
       return IconButton(
         onPressed: () => unawaited(_runWindowCommand(runCommand, command)),
         icon: Icon(icon, size: 16, semanticLabel: translate(label)),
         style: appIconButtonStyle(
           IconButton.styleFrom(
             padding: EdgeInsets.zero,
-            fixedSize: const Size(46, height),
-            minimumSize: const Size(46, height),
+            fixedSize: const Size(46, WindowsWindowTitleBar.height),
+            minimumSize: const Size(46, WindowsWindowTitleBar.height),
             tapTargetSize: MaterialTapTargetSize.shrinkWrap,
             visualDensity: VisualDensity.standard,
             shape: const RoundedRectangleBorder(),
           ).copyWith(
-            animationDuration: reduceMotion
-                ? Duration.zero
-                : const Duration(milliseconds: 130),
+            animationDuration: hoverDuration,
             backgroundColor: WidgetStateProperty.resolveWith((states) {
               if (states.contains(WidgetState.disabled)) {
                 return Colors.transparent;
               }
-              if (states.contains(WidgetState.pressed)) {
+              if (nativePressed || states.contains(WidgetState.pressed)) {
                 return isClose ? closePressColor : captionPressColor;
               }
-              if (states.contains(WidgetState.hovered)) {
+              if (nativeHovered || states.contains(WidgetState.hovered)) {
                 return isClose ? closeHoverColor : captionHoverColor;
               }
               return Colors.transparent;
@@ -247,7 +327,7 @@ class WindowsWindowTitleBar extends StatelessWidget {
     final titleBarColor = landscapeNavigationBackground(colors);
     final showPureBlackDivider = isDark && titleBarColor == colors.surface;
     return SizedBox(
-      height: height,
+      height: WindowsWindowTitleBar.height,
       child: Material(
         color: titleBarColor,
         child: DecoratedBox(
@@ -265,12 +345,13 @@ class WindowsWindowTitleBar extends StatelessWidget {
               Expanded(
                 child: WindowsWindowDragArea(
                   runCommand: runCommand,
+                  allowSystemMenu: true,
                   child: Padding(
                     padding: const EdgeInsets.symmetric(horizontal: 8),
                     child: Row(
                       children: [
                         // The asset's transparent margins halve its visible size.
-                        const AppBrandIcon(size: height),
+                        const AppBrandIcon(size: WindowsWindowTitleBar.height),
                         const SizedBox(width: 6),
                         Flexible(
                           child: Text(
@@ -298,11 +379,20 @@ class WindowsWindowTitleBar extends StatelessWidget {
                     ),
                     ValueListenableBuilder<bool>(
                       valueListenable: maximized,
-                      builder: (context, isMaximized, _) => button(
-                        WindowsWindowCommand.toggleMaximized,
-                        isMaximized ? 'window_restore' : 'window_maximize',
-                        isMaximized ? Icons.filter_none : Icons.crop_square,
-                      ),
+                      builder: (context, isMaximized, _) =>
+                          ValueListenableBuilder<String>(
+                            valueListenable: maximizeButtonState,
+                            builder: (context, nativeState, _) => button(
+                              WindowsWindowCommand.toggleMaximized,
+                              isMaximized
+                                  ? 'window_restore'
+                                  : 'window_maximize',
+                              isMaximized
+                                  ? Icons.filter_none
+                                  : Icons.crop_square,
+                              nativeState: nativeState,
+                            ),
+                          ),
                     ),
                     button(WindowsWindowCommand.close, 'close', Icons.close),
                   ],

@@ -353,12 +353,14 @@ class WorkPageTranslationButton extends StatelessWidget {
     this.enabled = true,
     this.compact = false,
     this.overlay = false,
+    this.grouped = false,
   });
 
   final String buttonKey;
   final bool enabled;
   final bool compact;
   final bool overlay;
+  final bool grouped;
 
   @override
   Widget build(BuildContext context) {
@@ -397,19 +399,21 @@ class WorkPageTranslationButton extends StatelessWidget {
             icon: icon,
           );
         }
-        return HeaderFloatingButton(
-          child: IconButton(
-            key: key,
-            onPressed: onPressed,
-            iconSize: compact ? 20 : null,
-            padding: compact ? EdgeInsets.zero : null,
-            constraints: compact
-                ? const BoxConstraints.tightFor(width: 38, height: 38)
-                : null,
-            tooltip: tooltip,
-            icon: icon,
-          ),
+        final button = IconButton(
+          key: key,
+          onPressed: onPressed,
+          iconSize: compact || grouped ? 20 : null,
+          padding: compact || grouped ? EdgeInsets.zero : null,
+          constraints: grouped
+              ? HeaderActionPill.buttonConstraints
+              : compact
+              ? const BoxConstraints.tightFor(width: 38, height: 38)
+              : null,
+          tooltip: tooltip,
+          icon: icon,
         );
+        if (grouped) return button;
+        return HeaderFloatingButton(child: button);
       },
     );
   }

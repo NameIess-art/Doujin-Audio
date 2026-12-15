@@ -4,11 +4,13 @@ import 'dart:math' as math;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../theme/app_styles.dart';
 import '../../core/ui/ui_interaction_coordinator.dart';
 import '../../core/widgets/app_search_page.dart';
 import '../../core/widgets/app_transitions.dart';
+import '../../core/widgets/interaction_effects.dart';
 import '../../features/library/presentation/work_detail_page.dart';
 import '../../features/player/presentation/playlist/session_detail_route.dart';
 import 'main_screen.dart';
@@ -689,35 +691,53 @@ class WorkDetailPane extends StatelessWidget {
                             if (paneWidth <= 0) return const SizedBox.shrink();
                             final colors = Theme.of(context).colorScheme;
                             final coverAnim = navigation._coveringAnimation;
-                            final handleWidth =
+                            final isWindows =
                                 Theme.of(context).platform ==
-                                    TargetPlatform.windows
+                                TargetPlatform.windows;
+                            final handleWidth = isWindows
                                 ? _WorkDetailResizeHandle.desktopWidth
                                 : _WorkDetailResizeHandle.touchWidth;
+                            void adjustByDelta(double dx) {
+                              final contentWidth = contentWidthFor(
+                                currentSidebarWidth,
+                              );
+                              final available = contentWidth - _dividerWidth;
+                              final (min, max) = _detailWidthBoundsFor(
+                                available,
+                              );
+                              final currentWidth = paneWidthFor(
+                                currentSidebarWidth,
+                              );
+                              preference.value =
+                                  (currentWidth - dx).clamp(min, max) /
+                                  available;
+                            }
+
                             final handle = _WorkDetailResizeHandle(
                               width: handleWidth,
+                              fullHeight: isWindows,
                               color: colors.outline,
                               activeColor: colors.primary,
                               onDoubleTap: () => preference.value = null,
-                              onDragUpdate: (details) {
-                                final contentWidth = contentWidthFor(
-                                  currentSidebarWidth,
-                                );
-                                final available = contentWidth - _dividerWidth;
-                                final (min, max) = _detailWidthBoundsFor(
-                                  available,
-                                );
-                                // Several updates can arrive before the next frame.
-                                final currentWidth = paneWidthFor(
-                                  currentSidebarWidth,
-                                );
-                                preference.value =
-                                    (currentWidth - details.delta.dx).clamp(
-                                      min,
-                                      max,
-                                    ) /
-                                    available;
-                              },
+                              onStep: adjustByDelta,
+                              onDragUpdate: (details) =>
+                                  adjustByDelta(details.delta.dx),
+                            );
+                            final animatedHandle = RepaintBoundary(
+                              child: coverAnim == null
+                                  ? handle
+                                  : FadeTransition(
+                                      opacity: coverAnim.drive(
+                                        CurveTween(
+                                          curve: isWindows
+                                              ? AppInteractionEffects.of(
+                                                  context,
+                                                ).overlayCurve
+                                              : kAppSpringCurve,
+                                        ),
+                                      ),
+                                      child: handle,
+                                    ),
                             );
                             return Positioned(
                               right:
@@ -725,18 +745,9 @@ class WorkDetailPane extends StatelessWidget {
                               width: handleWidth,
                               top: 0,
                               bottom: 0,
-                              child: Center(
-                                child: RepaintBoundary(
-                                  child: coverAnim == null
-                                      ? handle
-                                      : FadeTransition(
-                                          opacity: coverAnim.drive(
-                                            CurveTween(curve: kAppSpringCurve),
-                                          ),
-                                          child: handle,
-                                        ),
-                                ),
-                              ),
+                              child: isWindows
+                                  ? animatedHandle
+                                  : Center(child: animatedHandle),
                             );
                           },
                         ),
@@ -777,20 +788,24 @@ class WorkDetailPane extends StatelessWidget {
 class _WorkDetailResizeHandle extends StatefulWidget {
   const _WorkDetailResizeHandle({
     required this.width,
+    required this.fullHeight,
     required this.color,
     required this.activeColor,
     required this.onDragUpdate,
+    this.onStep,
     this.onDoubleTap,
   });
 
   // Desktop uses a narrower hit strip so it stays inside the 4px scrollbar
   // margin and never blocks dragging the main pane's scrollbar thumb.
-  static const desktopWidth = 10.0;
+  static const desktopWidth = 8.0;
   static const touchWidth = 24.0;
   final double width;
+  final bool fullHeight;
   final Color color;
   final Color activeColor;
   final GestureDragUpdateCallback onDragUpdate;
+  final ValueChanged<double>? onStep;
   final VoidCallback? onDoubleTap;
 
   @override
@@ -801,42 +816,108 @@ class _WorkDetailResizeHandle extends StatefulWidget {
 class _WorkDetailResizeHandleState extends State<_WorkDetailResizeHandle> {
   bool _hovered = false;
   bool _dragging = false;
+  bool _focused = false;
+
+  KeyEventResult _handleKeyEvent(FocusNode _, KeyEvent event) {
+    if (!widget.fullHeight ||
+        (event is! KeyDownEvent && event is! KeyRepeatEvent)) {
+      return KeyEventResult.ignored;
+    }
+    final keyboard = HardwareKeyboard.instance;
+    if (keyboard.isControlPressed ||
+        keyboard.isAltPressed ||
+        keyboard.isMetaPressed) {
+      return KeyEventResult.ignored;
+    }
+    final key = event.logicalKey;
+    final step = keyboard.isShiftPressed ? 48.0 : 24.0;
+    if (key == LogicalKeyboardKey.arrowLeft) {
+      widget.onStep?.call(-step);
+      return KeyEventResult.handled;
+    }
+    if (key == LogicalKeyboardKey.arrowRight) {
+      widget.onStep?.call(step);
+      return KeyEventResult.handled;
+    }
+    if (event is KeyDownEvent &&
+        (key == LogicalKeyboardKey.home ||
+            key == LogicalKeyboardKey.enter ||
+            key == LogicalKeyboardKey.numpadEnter ||
+            key == LogicalKeyboardKey.space ||
+            key == LogicalKeyboardKey.digit0 ||
+            key == LogicalKeyboardKey.numpad0)) {
+      widget.onDoubleTap?.call();
+      return KeyEventResult.handled;
+    }
+    return KeyEventResult.ignored;
+  }
 
   @override
   Widget build(BuildContext context) {
-    final active = _hovered || _dragging;
+    final active = _hovered || _dragging || _focused;
     final reducedMotion = MediaQuery.disableAnimationsOf(context);
+    final duration = reducedMotion
+        ? Duration.zero
+        : AppInteractionEffects.of(
+            context,
+          ).buttonDuration(AppButtonFeedbackKind.icon, pressed: _dragging);
+    final grip = AnimatedContainer(
+      duration: duration,
+      width: active ? 5 : 4,
+      height: active ? 38 : 32,
+      decoration: BoxDecoration(
+        color: active ? widget.activeColor : widget.color,
+        borderRadius: BorderRadius.circular(AppRadius.pill),
+        border: _focused
+            ? Border.all(color: Theme.of(context).colorScheme.onPrimary)
+            : null,
+      ),
+    );
+    final content = widget.fullHeight
+        ? SizedBox(
+            width: widget.width,
+            height: double.infinity,
+            child: Stack(
+              alignment: Alignment.center,
+              children: [
+                AnimatedContainer(
+                  duration: duration,
+                  width: _dragging || _focused ? 2.5 : (_hovered ? 2 : 0),
+                  height: double.infinity,
+                  color: active
+                      ? widget.activeColor.withValues(
+                          alpha: _dragging || _focused ? 0.9 : 0.65,
+                        )
+                      : Colors.transparent,
+                ),
+                grip,
+              ],
+            ),
+          )
+        : SizedBox(width: widget.width, height: 48, child: Center(child: grip));
     return Semantics(
       slider: true,
-      child: MouseRegion(
-        cursor: SystemMouseCursors.resizeColumn,
-        onEnter: (_) => setState(() => _hovered = true),
-        onExit: (_) => setState(() => _hovered = false),
-        child: GestureDetector(
-          key: const ValueKey('work_detail_divider'),
-          behavior: HitTestBehavior.opaque,
-          dragStartBehavior: DragStartBehavior.down,
-          onDoubleTap: widget.onDoubleTap,
-          onHorizontalDragStart: (_) => setState(() => _dragging = true),
-          onHorizontalDragUpdate: widget.onDragUpdate,
-          onHorizontalDragEnd: (_) => setState(() => _dragging = false),
-          onHorizontalDragCancel: () => setState(() => _dragging = false),
-          child: SizedBox(
-            width: widget.width,
-            height: 48,
-            child: Center(
-              child: AnimatedContainer(
-                duration: reducedMotion
-                    ? Duration.zero
-                    : const Duration(milliseconds: 140),
-                width: active ? 5 : 4,
-                height: active ? 38 : 32,
-                decoration: BoxDecoration(
-                  color: active ? widget.activeColor : widget.color,
-                  borderRadius: BorderRadius.circular(AppRadius.pill),
-                ),
-              ),
-            ),
+      child: Focus(
+        canRequestFocus: widget.fullHeight,
+        onFocusChange: (focused) {
+          if (_focused == focused) return;
+          setState(() => _focused = focused);
+        },
+        onKeyEvent: _handleKeyEvent,
+        child: MouseRegion(
+          cursor: SystemMouseCursors.resizeColumn,
+          onEnter: (_) => setState(() => _hovered = true),
+          onExit: (_) => setState(() => _hovered = false),
+          child: GestureDetector(
+            key: const ValueKey('work_detail_divider'),
+            behavior: HitTestBehavior.opaque,
+            dragStartBehavior: DragStartBehavior.down,
+            onDoubleTap: widget.onDoubleTap,
+            onHorizontalDragStart: (_) => setState(() => _dragging = true),
+            onHorizontalDragUpdate: widget.onDragUpdate,
+            onHorizontalDragEnd: (_) => setState(() => _dragging = false),
+            onHorizontalDragCancel: () => setState(() => _dragging = false),
+            child: content,
           ),
         ),
       ),
@@ -894,7 +975,7 @@ class _ContentPaneOutlinePainter extends CustomPainter {
         paint,
       );
       if (detailWidth > 0 && dividerOpacity > 0) {
-        final divider = right - detailWidth;
+        final divider = (right - detailWidth).floorToDouble() + 0.5;
         final dividerPaint = Paint()
           ..color = color.withValues(alpha: color.a * dividerOpacity)
           ..style = PaintingStyle.stroke

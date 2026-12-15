@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:doujin_audio/core/app_language.dart';
 import 'package:doujin_audio/core/ui/ui_interaction_coordinator.dart';
 import 'package:doujin_audio/core/widgets/library_like_cards.dart';
+import 'package:doujin_audio/core/widgets/swipe_reveal_card.dart';
 import 'package:doujin_audio/core/widgets/app_search_suggestions.dart';
 import 'package:doujin_audio/core/widgets/app_transitions.dart';
 import 'package:doujin_audio/core/widgets/app_feedback.dart';
@@ -14,6 +15,7 @@ import 'package:doujin_audio/features/asmr/presentation/asmr_tab.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/gestures.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -808,4 +810,70 @@ void main() {
     },
     variant: platforms,
   );
+
+  for (final (name, keyPrefix, buildPage) in [
+    ('catalog', 'asmr', () => const AsmrTab()),
+    (
+      'search results',
+      'asmr_search',
+      () => const AsmrSearchPage(initialQuery: 'Cached'),
+    ),
+  ]) {
+    testWidgets(
+      'Escape exits online $name multi-select without losing query or scroll position on Windows',
+      (tester) async {
+        debugDefaultTargetPlatformOverride = TargetPlatform.windows;
+        addTearDown(() => debugDefaultTargetPlatformOverride = null);
+        final fixture = AppRuntimeWidgetTestFixture();
+        final controller = _SearchSuggestionsController(createTestAsmrServices())
+          ..hasCachedWork = true
+          ..cachedWorkCount = 40;
+        addTearDown(fixture.dispose);
+        addTearDown(controller.dispose);
+        await tester.pumpWidget(
+          fixture.build(
+            buildPage(),
+            overrides: [
+              asmrLibraryControllerProvider.overrideWithValue(controller),
+            ],
+          ),
+        );
+        await _pumpFrames(tester);
+
+        final scrollable = tester.state<ScrollableState>(
+          find
+              .byWidgetPredicate(
+                (widget) =>
+                    widget is Scrollable &&
+                    widget.axisDirection == AxisDirection.down,
+              )
+              .first,
+        );
+        scrollable.position.jumpTo(300);
+        await tester.pumpAndSettle();
+        final scrollBefore = scrollable.position.pixels;
+        expect(scrollBefore, greaterThan(100));
+
+        final firstVisibleCard = find.byType(SwipeRevealCard).hitTestable().first;
+        await tester.longPress(firstVisibleCard);
+        await tester.pumpAndSettle();
+        final batchHeader = find.byKey(
+          ValueKey<String>('${keyPrefix}_batch_selection_header'),
+        );
+        expect(batchHeader, findsOneWidget);
+
+        await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+        await tester.pumpAndSettle();
+        expect(batchHeader, findsNothing);
+        expect(scrollable.position.pixels, closeTo(scrollBefore, 1));
+        if (keyPrefix == 'asmr_search') {
+          expect(find.byType(AsmrSearchPage), findsOneWidget);
+          expect(find.text('Cached'), findsWidgets);
+        }
+        expect(tester.takeException(), isNull);
+        await tester.pumpWidget(const SizedBox.shrink());
+        debugDefaultTargetPlatformOverride = null;
+      },
+    );
+  }
 }

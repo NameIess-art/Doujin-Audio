@@ -34,11 +34,12 @@ void Success(Result& result, const Value& value = Value()) {
   result.Success(Value(Map{{Value("ok"),Value(true)},{Value("value"),value}}));
 }
 constexpr UINT kRelayoutPlayer = WM_APP + 51;
+constexpr UINT kShowSystemMenu = WM_APP + 52;
 constexpr UINT kTray = WM_APP + 42;
 constexpr UINT kAsyncIoReply = WM_APP + 46;
 constexpr UINT kDeferredInit = WM_APP + 48;
 constexpr UINT kDeferredMediaInit = WM_APP + 49;
-constexpr UINT kTrayRegistrationFailed = WM_APP + 50;
+constexpr UINT kTrayRegistrationComplete = WM_APP + 50;
 constexpr int kFloatingExpandedHeight = 148;
 constexpr int kFloatingMaxMenuHeight = 320;
 constexpr int kFloatingCollapsedHeight = 56;
@@ -405,12 +406,12 @@ struct DesktopIntegration::TrayState {
       {
         std::lock_guard<std::mutex> lock(mutex);
         should_delete = removed && ok;
-        added = !removed && ok;
+        added = !removed && !pending && ok;
         if (removed || !pending) {
           worker_running = false;
           if (!should_delete) {
-            if (!removed && !ok) {
-              PostMessage(target, kTrayRegistrationFailed, 0, 0);
+            if (!removed) {
+              PostMessage(target, kTrayRegistrationComplete, 0, 0);
             }
             return;
           }
@@ -491,6 +492,11 @@ DesktopIntegration::DesktopIntegration(HWND window, flutter::BinaryMessenger* me
         if (!height || *height < kFloatingCollapsedHeight || *height > kFloatingMaxMenuHeight)
           throw std::invalid_argument("height");
         if (floating_player_ && *height != floating_height_) ResizeFloatingPlayer(*height, false);
+        result->Success();
+      } else if (call.method_name() == "setCaptionVisible") {
+        caption_visible_ = RequiredBool(Arguments(call), "visible");
+        last_hit_valid_ = false;
+        if (!caption_visible_) CancelCaptionPress();
         result->Success();
       } else if (call.method_name() == "windowCommand") {
         RunWindowCommand(RequiredText(Arguments(call), "command"));
@@ -670,8 +676,8 @@ DesktopIntegration::~DesktopIntegration() {
     if (channel) channel->SetMethodCallHandler(nullptr);
   }
   *alive_ = false;
-  if (tray_menu_open_) {
-    tray_menu_open_ = false;
+  if (native_menu_open_) {
+    native_menu_open_ = false;
     EndMenu();
   }
   if (content_) RemoveWindowSubclass(content_, ContentProc, 0);
@@ -768,12 +774,14 @@ void DesktopIntegration::CompleteDeferredMediaInit() {
   deferred_media_init_done_ = true;
   if (media_) media_->Initialize();
 }
-void DesktopIntegration::AddTray() {
+void DesktopIntegration::AddTray(bool explorer_restarted) {
   if (quitting_ || ending_session_ || !tray_state_) return;
   bool fallback_sync = false;
   {
     std::lock_guard<std::mutex> lock(tray_state_->mutex);
     if (tray_state_->removed) return;
+    if (explorer_restarted) tray_state_->added = false;
+    else if (tray_state_->added || tray_state_->worker_running) return;
     tray_state_->pending = true;
     if (tray_state_->worker_running) return;
     auto owner = std::make_unique<std::shared_ptr<TrayState>>(tray_state_);
@@ -830,8 +838,8 @@ void DesktopIntegration::Action(const std::string& action) {
 void DesktopIntegration::EndSession() {
   if (ending_session_) return;
   ending_session_ = true;
-  if (tray_menu_open_) {
-    tray_menu_open_ = false;
+  if (native_menu_open_) {
+    native_menu_open_ = false;
     EndMenu();
   }
   if (!quitting_) SavePlacement();
@@ -870,8 +878,8 @@ void DesktopIntegration::EndSession() {
         QS_ALLINPUT,MWMO_INPUTAVAILABLE);
     }
   }
-  if (tray_menu_open_) {
-    tray_menu_open_ = false;
+  if (native_menu_open_) {
+    native_menu_open_ = false;
     EndMenu();
   }
   if (subtitles_) subtitles_->SavePlacement();
@@ -912,21 +920,24 @@ void DesktopIntegration::UpdateTheme() {
 }
 
 void DesktopIntegration::ShowTrayMenu() {
-  if (tray_menu_open_ || ending_session_ || quitting_) return;
+  if (native_menu_open_ || ending_session_ || quitting_) return;
   const HMENU menu = CreatePopupMenu();
   if (!menu) return;
 
+  const bool enabled[] = {true, media_->CanToggle(), media_->CanSkipPrevious(),
+                          media_->CanSkipNext(), true};
   for (size_t index = 0; index < tray_labels_.size(); ++index) {
     if (index + 1 == tray_labels_.size()) {
       AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
     }
-    AppendMenuW(menu, MF_STRING, index + 1, tray_labels_[index].c_str());
+    AppendMenuW(menu, MF_STRING | (enabled[index] ? MF_ENABLED : MF_GRAYED),
+                index + 1, tray_labels_[index].c_str());
   }
 
   POINT point{};
   GetCursorPos(&point);
   const auto alive = alive_;
-  tray_menu_open_ = true;
+  native_menu_open_ = true;
   SetForegroundWindow(window_);
   int command;
   {
@@ -936,14 +947,35 @@ void DesktopIntegration::ShowTrayMenu() {
   }
   DestroyMenu(menu);
   if (!*alive) return;
-  tray_menu_open_ = false;
+  native_menu_open_ = false;
   PostMessage(window_, WM_NULL, 0, 0);
   switch (command) {
     case 1: Show(); break;
-    case 2: Action("toggle"); break;
-    case 3: Action("previous"); break;
-    case 4: Action("next"); break;
+    case 2: if (media_->CanToggle()) Action("toggle"); break;
+    case 3: if (media_->CanSkipPrevious()) Action("previous"); break;
+    case 4: if (media_->CanSkipNext()) Action("next"); break;
     case 5: Action("exit"); break;
+  }
+}
+
+void DesktopIntegration::ShowSystemMenu(POINT point) {
+  if (!caption_visible_ || fullscreen_ || floating_player_ ||
+      native_menu_open_ || quitting_ || ending_session_) return;
+  const HMENU menu = GetSystemMenu(window_, FALSE);
+  if (!menu) return;
+  const bool maximized = IsZoomed(window_) != FALSE;
+  for (const auto command : {SC_MOVE, SC_SIZE, SC_MAXIMIZE, SC_RESTORE}) {
+    const bool enabled = (command == SC_RESTORE) == maximized;
+    EnableMenuItem(menu, command, MF_BYCOMMAND | (enabled ? MF_ENABLED : MF_GRAYED));
+  }
+  const auto alive = alive_;
+  native_menu_open_ = true;
+  const auto selected = TrackPopupMenu(menu, TPM_RETURNCMD | TPM_RIGHTBUTTON,
+      point.x, point.y, 0, window_, nullptr);
+  if (!*alive) return;
+  native_menu_open_ = false;
+  if (selected && !ending_session_ && !quitting_) {
+    PostMessage(window_, WM_SYSCOMMAND, selected, MAKELPARAM(point.x, point.y));
   }
 }
 
@@ -953,10 +985,9 @@ void DesktopIntegration::Show() {
     Activate(true);
     return;
   }
-  if (!initial_shown_) ShowInitial();
-  else if (floating_player_ && !IsWindowVisible(window_)) {
-    SetFloatingPlayer(false);
-  }
+  hide_when_tray_ready_ = false;
+  if (floating_player_) SetFloatingPlayer(false);
+  else if (!initial_shown_) ShowInitial();
   else ShowWindow(window_, IsIconic(window_) ? SW_RESTORE : SW_SHOW);
   SetForegroundWindow(window_); Action("resume");
 }
@@ -1050,14 +1081,17 @@ void DesktopIntegration::UpdateHitTestMetrics() {
   resize_border_y_ = GetSystemMetricsForDpi(SM_CYFRAME, dpi) + padding;
   resize_border_x_ = GetSystemMetricsForDpi(SM_CXFRAME, dpi) + padding;
   caption_buttons_width_ = MulDiv(138, dpi, 96);
+  caption_height_ = MulDiv(32, dpi, 96);
+  maximize_left_inset_ = MulDiv(92, dpi, 96);
+  maximize_right_inset_ = MulDiv(46, dpi, 96);
   caption_resize_border_y_ =
       std::min(resize_border_y_, std::max(2, MulDiv(4, dpi, 96)));
   window_zoomed_ = IsZoomed(window_) != FALSE;
   hit_test_metrics_valid_ = true;
   last_hit_valid_ = false;
 }
-LRESULT DesktopIntegration::TopResizeHit(POINT screen) const {
-  if (fullscreen_ || floating_player_ || window_zoomed_ || !hit_test_metrics_valid_) {
+LRESULT DesktopIntegration::CaptionHit(POINT screen) const {
+  if (fullscreen_ || floating_player_ || !hit_test_metrics_valid_) {
     return HTNOWHERE;
   }
   if (last_hit_valid_ && last_hit_point_.x == screen.x &&
@@ -1074,7 +1108,7 @@ LRESULT DesktopIntegration::TopResizeHit(POINT screen) const {
         screen.x < client_screen_rect_.right - resize_border_x_;
     const int effective_top_border =
         over_caption_buttons ? caption_resize_border_y_ : resize_border_y_;
-    if (screen.y < client_screen_rect_.top + effective_top_border) {
+    if (!window_zoomed_ && screen.y < client_screen_rect_.top + effective_top_border) {
       if (screen.x < client_screen_rect_.left + resize_border_x_) {
         hit = HTTOPLEFT;
       } else if (screen.x >= client_screen_rect_.right - resize_border_x_) {
@@ -1082,6 +1116,10 @@ LRESULT DesktopIntegration::TopResizeHit(POINT screen) const {
       } else {
         hit = HTTOP;
       }
+    } else if (caption_visible_ && screen.y < client_screen_rect_.top + caption_height_ &&
+               screen.x >= client_screen_rect_.right - maximize_left_inset_ &&
+               screen.x < client_screen_rect_.right - maximize_right_inset_) {
+      hit = HTMAXBUTTON;
     }
   }
   last_hit_point_ = screen;
@@ -1091,10 +1129,9 @@ LRESULT DesktopIntegration::TopResizeHit(POINT screen) const {
 }
 LRESULT CALLBACK DesktopIntegration::ContentProc(HWND content, UINT message, WPARAM wp,
                                                  LPARAM lp, UINT_PTR, DWORD_PTR data) {
-  // The Flutter view covers the former caption. Let its top strip fall through
-  // to the top-level window so native top-edge resizing keeps working.
+  // Windows needs the top-level hit for resizing and the Snap Layout flyout.
   if (message == WM_NCHITTEST &&
-      reinterpret_cast<const DesktopIntegration*>(data)->TopResizeHit(
+      reinterpret_cast<const DesktopIntegration*>(data)->CaptionHit(
           {GET_X_LPARAM(lp), GET_Y_LPARAM(lp)}) != HTNOWHERE) {
     return HTTRANSPARENT;
   }
@@ -1120,6 +1157,7 @@ void DesktopIntegration::SavePlacement() {
 }
 void DesktopIntegration::SetFullscreen(bool enabled) {
   if (floating_player_ || fullscreen_ == enabled) return;
+  CancelCaptionPress();
   const LONG_PTR visible = GetWindowLongPtr(window_, GWL_STYLE) & WS_VISIBLE;
   const UINT hidden_flags = visible ? 0 : (SWP_NOZORDER | SWP_NOACTIVATE);
   if (enabled) {
@@ -1210,6 +1248,7 @@ void DesktopIntegration::ResizeFloatingPlayer(int logical_height, bool entering)
 
 void DesktopIntegration::SetFloatingPlayer(bool enabled) {
   if (floating_player_ == enabled) return;
+  CancelCaptionPress();
   if (enabled) {
     if (fullscreen_ || quitting_ || ending_session_ || !IsWindowVisible(window_)) {
       throw std::runtime_error("The main window is unavailable");
@@ -1255,7 +1294,13 @@ void DesktopIntegration::RunWindowCommand(const std::string& command) {
   UINT message = WM_SYSCOMMAND;
   WPARAM param;
   LPARAM position = 0;
-  if (command == "drag") {
+  if (command == "systemMenu") {
+    POINT cursor{};
+    if (!GetCursorPos(&cursor)) winrt::throw_last_error();
+    message = kShowSystemMenu;
+    param = 0;
+    position = MAKELPARAM(cursor.x, cursor.y);
+  } else if (command == "drag") {
     POINT cursor{};
     if (!GetCursorPos(&cursor)) winrt::throw_last_error();
     ReleaseCapture();
@@ -1272,6 +1317,22 @@ void DesktopIntegration::RunWindowCommand(const std::string& command) {
     throw std::invalid_argument("command");
   }
   if (!PostMessage(window_, message, param, position)) winrt::throw_last_error();
+}
+
+void DesktopIntegration::SetCaptionButtonState(const char* state) {
+  if (caption_button_state_ == state) return;
+  caption_button_state_ = state;
+  if (ready_) {
+    desktop_->InvokeMethod("captionButtonState", std::make_unique<Value>(caption_button_state_));
+  }
+}
+
+void DesktopIntegration::CancelCaptionPress() {
+  if (caption_pressed_) {
+    caption_pressed_ = false;
+    if (GetCapture() == window_) ReleaseCapture();
+  }
+  SetCaptionButtonState("normal");
 }
 
 void DesktopIntegration::PublishWindowMaximized() {
@@ -1326,10 +1387,55 @@ std::optional<LRESULT> DesktopIntegration::HandleMessage(UINT message, WPARAM wp
     return 0;
   }
   if (message == WM_NCHITTEST) {
-    const LRESULT hit = TopResizeHit({GET_X_LPARAM(lp), GET_Y_LPARAM(lp)});
+    const LRESULT hit = CaptionHit({GET_X_LPARAM(lp), GET_Y_LPARAM(lp)});
     if (hit != HTNOWHERE) return hit;
   }
+  if (message == kShowSystemMenu) {
+    ShowSystemMenu({GET_X_LPARAM(lp), GET_Y_LPARAM(lp)});
+    return 0;
+  }
+  if (message == WM_NCMOUSEMOVE && !caption_pressed_) {
+    if (wp == HTMAXBUTTON && caption_visible_ && !fullscreen_ && !floating_player_) {
+      if (caption_button_state_ != "hovered") {
+        TRACKMOUSEEVENT track{sizeof(track), TME_LEAVE | TME_NONCLIENT, window_, 0};
+        TrackMouseEvent(&track);
+        SetCaptionButtonState("hovered");
+      }
+    } else {
+      SetCaptionButtonState("normal");
+    }
+    // Leave non-client hover handling to Windows for Snap Layouts.
+  }
+  if (message == WM_NCMOUSELEAVE && !caption_pressed_) SetCaptionButtonState("normal");
+  if (message == WM_NCRBUTTONUP &&
+      wp == HTMAXBUTTON && caption_visible_ && !fullscreen_ && !floating_player_) {
+    ShowSystemMenu({GET_X_LPARAM(lp), GET_Y_LPARAM(lp)});
+    return 0;
+  }
+  if ((message == WM_NCLBUTTONDOWN || message == WM_NCLBUTTONDBLCLK) &&
+      wp == HTMAXBUTTON && caption_visible_ && !fullscreen_ && !floating_player_) {
+    SetCapture(window_);
+    caption_pressed_ = GetCapture() == window_;
+    if (caption_pressed_) SetCaptionButtonState("pressed");
+    return 0;
+  }
+  if (caption_pressed_ && (message == WM_MOUSEMOVE || message == WM_LBUTTONUP)) {
+    POINT point{GET_X_LPARAM(lp), GET_Y_LPARAM(lp)};
+    const bool inside = ClientToScreen(window_, &point) && CaptionHit(point) == HTMAXBUTTON;
+    if (message == WM_LBUTTONUP) {
+      CancelCaptionPress();
+      if (inside) PostMessage(window_, WM_SYSCOMMAND, IsZoomed(window_) ? SC_RESTORE : SC_MAXIMIZE, 0);
+    } else {
+      SetCaptionButtonState(inside ? "pressed" : "normal");
+    }
+    return 0;
+  }
+  if ((message == WM_CAPTURECHANGED && caption_pressed_) || message == WM_CANCELMODE ||
+      (message == WM_ACTIVATE && LOWORD(wp) == WA_INACTIVE) || message == WM_CLOSE) {
+    CancelCaptionPress();
+  }
   if (message == WM_SIZE) {
+    if (wp != SIZE_MINIMIZED) hide_when_tray_ready_ = false;
     UpdateHitTestBounds();
     PublishWindowMaximized();
   }
@@ -1359,19 +1465,25 @@ std::optional<LRESULT> DesktopIntegration::HandleMessage(UINT message, WPARAM wp
     return 0;
   }
   if (message == kTaskbarCreated) {
-    {
-      std::lock_guard<std::mutex> lock(tray_state_->mutex);
-      tray_state_->added = false;
-    }
-    AddTray();
+    AddTray(true);
     return 0;
   }
-  if (message == kTrayRegistrationFailed) {
-    if (first_frame_ready_ && !quitting_ && !ending_session_ &&
-        !tray_state_->IsAdded() && !IsWindowVisible(window_)) {
+  if (message == kTrayRegistrationComplete) {
+    if (!first_frame_ready_ || quitting_ || ending_session_) return 0;
+    bool added;
+    {
+      std::lock_guard<std::mutex> lock(tray_state_->mutex);
+      if (tray_state_->worker_running || tray_state_->pending) return 0;
+      added = tray_state_->added;
+    }
+    if (added && hide_when_tray_ready_ && IsIconic(window_)) {
+      ShowWindow(window_, SW_HIDE);
+      Action("background");
+    } else if (!added && !IsWindowVisible(window_)) {
       // Keep a taskbar entry when Explorer could not create a tray entry.
       ShowWindow(window_, SW_SHOWMINNOACTIVE);
     }
+    hide_when_tray_ready_ = false;
     return 0;
   }
   if (message == kActivate) {
@@ -1388,16 +1500,16 @@ std::optional<LRESULT> DesktopIntegration::HandleMessage(UINT message, WPARAM wp
   if (message == WM_CLOSE) {
     if (quitting_) return std::nullopt;
     SavePlacement();
-    if (!ready_) {
+    if (!first_frame_ready_ && !ready_) {
       quitting_ = true;
       return std::nullopt;
     }
     if (!tray_state_->IsAdded()) {
-      if (floating_player_) {
-        SetFloatingPlayer(false);
-        return 0;
-      }
-      Action("exit");
+      // Keep the taskbar entry reachable until Explorer owns the tray icon.
+      if (floating_player_) SetFloatingPlayer(false);
+      hide_when_tray_ready_ = true;
+      ShowWindow(window_, SW_MINIMIZE);
+      AddTray();
       return 0;
     }
     ShowWindow(window_, SW_HIDE);

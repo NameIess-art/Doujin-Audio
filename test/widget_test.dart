@@ -1130,7 +1130,16 @@ void main() {
     expect(tester.getRect(main), mainRect);
     expect(tester.getRect(titleBar), titleRect);
     expect(titleBar.hitTestable(), findsOneWidget);
-    expect(windowCalls, isEmpty);
+    expect(
+      windowCalls.where((call) => call.method == 'windowCommand'),
+      isEmpty,
+    );
+    expect(
+      windowCalls
+          .where((call) => call.method == 'setCaptionVisible')
+          .map((call) => (call.arguments as Map)['visible']),
+      [true, false, true],
+    );
     UiInteractionCoordinator.instance.finishInteractionsForTest();
     await tester.pump(const Duration(milliseconds: 200));
   }, variant: kWindowsPlatform);
@@ -3547,13 +3556,21 @@ void main() {
         expect(tester.getRect(target).contains(tipCenter), isFalse);
         final hitWhileVisible = tester
             .hitTestOnBinding(tipCenter)
-            .path.first.target;
+            .path
+            .whereType<HitTestEntry<RenderBox>>()
+            .first
+            .target;
         await gesture.moveTo(tipCenter);
         await tester.pump(const Duration(milliseconds: 300));
         await tester.pumpAndSettle();
         expect(tooltip, findsNothing);
         expect(
-          tester.hitTestOnBinding(tipCenter).path.first.target,
+          tester
+              .hitTestOnBinding(tipCenter)
+              .path
+              .whereType<HitTestEntry<RenderBox>>()
+              .first
+              .target,
           same(hitWhileVisible),
         );
       }
@@ -8732,7 +8749,12 @@ void main() {
           final viewport = find.byKey(
             const ValueKey('landscape_navigation_viewport'),
           );
-          expect(tester.getSize(viewport).width, collapsed ? 64 : 244);
+          expect(
+            tester.getSize(viewport).width,
+            collapsed
+                ? 64
+                : (defaultTargetPlatform == TargetPlatform.windows ? 208 : 244),
+          );
           expect(menuFocus.hasPrimaryFocus, isTrue);
           expect(tester.takeException(), isNull);
         }

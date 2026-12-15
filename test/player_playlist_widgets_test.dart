@@ -1981,6 +1981,95 @@ void main() {
     },
   );
 
+  testWidgets(
+    'segment sync refreshes the open editor and active loop after edits and deletion',
+    (tester) async {
+      final changes = StreamController<void>.broadcast();
+      addTearDown(changes.close);
+      late PlaybackTimeSegmentService service;
+      final track = testMusicTrack(
+        name: 'Sync',
+        path: '/library/segments/sync.mp3',
+        groupKey: '/library/segments',
+        groupTitle: 'Segments',
+      );
+      final key = TimeSegmentLabel.trackKeyFor(track);
+      final original = TimeSegmentLabel(
+        id: 'sync-loop',
+        trackKey: key,
+        name: 'Original',
+        start: Duration.zero,
+        end: const Duration(seconds: 5),
+        colorValue: kTimeSegmentLabelPalette.first,
+        createdAt: DateTime(2026),
+        updatedAt: DateTime(2026),
+      );
+      var labels = [original];
+      final harness = await _pumpSubtitleDetail(
+        tester: tester,
+        initialTrack: track,
+        subtitleTrack: SubtitleTrack(sourcePath: 'empty.srt', cues: const []),
+        initialPosition: Duration.zero,
+        configureFixture: (fixture) {
+          fixture.persistenceRepository.timeSegmentLabelLoader = (_) async =>
+              labels;
+        },
+        overrides: [
+          playbackTimeSegmentServiceProvider.overrideWith((ref) {
+            final playback = ref.watch(playbackFacadeProvider);
+            service = PlaybackTimeSegmentService(
+              database: playback.databaseRepository,
+              playback: playback,
+              paths: ref.watch(audioPathCoordinatorProvider),
+              syncedLabels: changes.stream,
+            );
+            ref.onDispose(service.dispose);
+            return service;
+          }),
+        ],
+        detailBuilder: (session) => SessionDetailContent(
+          session: session,
+          artworkWidget: const SizedBox.shrink(),
+        ),
+      );
+      tester
+          .state<SessionDetailContentState>(find.byType(SessionDetailContent))
+          .expandSegmentPanel();
+      await tester.pumpAndSettle();
+      TimeSegmentPanel panel() =>
+          tester.widget<TimeSegmentPanel>(find.byType(TimeSegmentPanel));
+      panel().onSelect(original);
+      panel().onToggleLoop(original);
+      await tester.pumpAndSettle();
+      expect(panel().loopSegmentId, original.id);
+      labels = [
+        original.copyWith(
+          name: 'Extended',
+          end: const Duration(seconds: 20),
+          updatedAt: DateTime(2026, 2),
+        ),
+      ];
+      changes.add(null);
+      await tester.pumpAndSettle();
+      expect(panel().nameController.text, 'Extended');
+      expect(panel().draftEnd, const Duration(seconds: 20));
+      final sessionId = harness.session.id;
+      service.handleManualSeek(sessionId, const Duration(seconds: 15));
+      expect(
+        service.loopLabelIdForSession(sessionId, trackKey: key),
+        original.id,
+      );
+      labels = [];
+      changes.add(null);
+      await tester.pumpAndSettle();
+      expect(panel().labels, isEmpty);
+      expect(panel().showEditor, isFalse);
+      expect(panel().loopSegmentId, isNull);
+      expect(service.loopLabelIdForSession(sessionId, trackKey: key), isNull);
+    },
+    variant: kBothPlatforms,
+  );
+
   for (final disposeBeforeResult in [false, true]) {
     testWidgets(
       'segment loading is shared and invalidated, disposed=$disposeBeforeResult',
@@ -16078,7 +16167,7 @@ void main() {
   );
 
   testWidgets(
-    'Windows detail and playlist playback buttons do not show hover names',
+    'Windows detail and playlist playback buttons show delayed hover tooltips',
     (tester) async {
       await _pumpSubtitleDetail(
         tester: tester,
@@ -16090,12 +16179,18 @@ void main() {
       await mouse.addPointer(location: Offset.zero);
       addTearDown(mouse.removePointer);
 
-      Future<void> expectNoHoverName(Finder button) async {
+      Future<void> expectDelayedHoverTooltip(
+        Finder button, {
+        String? shortcut,
+      }) async {
         final label = tester.widget<IconButton>(button).tooltip!;
+        final expected = shortcut == null ? label : '$label ($shortcut)';
         await mouse.moveTo(tester.getCenter(button));
-        await tester.pump(const Duration(seconds: 1));
+        await tester.pump(const Duration(milliseconds: 300));
+        expect(find.text(expected), findsNothing);
+        await tester.pump(const Duration(milliseconds: 250));
         await tester.pumpAndSettle();
-        expect(find.text(label), findsNothing);
+        expect(find.text(expected), findsOneWidget);
         expect(TooltipVisibility.of(tester.element(button)), isFalse);
         await mouse.moveTo(Offset.zero);
         await tester.pumpAndSettle();
@@ -16106,8 +16201,12 @@ void main() {
         matching: find.byType(IconButton),
       );
       expect(transportButtons, findsNWidgets(5));
+      const shortcuts = ['Ctrl + ←', '←', 'Space', '→', 'Ctrl + →'];
       for (var index = 0; index < 5; index++) {
-        await expectNoHoverName(transportButtons.at(index));
+        await expectDelayedHoverTooltip(
+          transportButtons.at(index),
+          shortcut: shortcuts[index],
+        );
       }
       await tester.tap(find.byKey(const ValueKey('session_detail_close_button')));
       await tester.pumpAndSettle();
@@ -16116,7 +16215,7 @@ void main() {
         matching: find.byType(AppPlaybackTooltip),
       );
       expect(rowPlayback, findsOneWidget);
-      await expectNoHoverName(
+      await expectDelayedHoverTooltip(
         find.descendant(of: rowPlayback, matching: find.byType(IconButton)),
       );
       expect(tester.takeException(), isNull);

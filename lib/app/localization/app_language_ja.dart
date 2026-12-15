@@ -579,8 +579,6 @@ const Map<String, String> appLanguageJa = {
   'interruption_resume_resume': '自動再開',
   'asmr_playback_cache': 'オンラインライブラリの音声をキャッシュ',
   'headphones_only': 'イヤホン・ヘッドホン限定',
-  'headphones_only_android_desc': '切断時は必ず一時停止します。一部のBluetoothスピーカーもヘッドホンと判定されます',
-  'headphones_only_desc': 'イヤホン・ヘッドホン出力時のみ再生し、切断時は必ず一時停止します',
   'headphones_required': 'イヤホンまたはヘッドホンを接続し、出力先に選んでください',
   'private_playback': 'プライベート再生',
   'private_playback_desc': 'システムのメディア操作画面でタイトル・字幕・カバーを非表示にします',
@@ -1052,7 +1050,8 @@ const Map<String, String> appLanguageJa = {
   'remote_source_add_title': 'リモートソースを追加',
   'remote_source_edit_title': 'リモートソースを編集',
   'remote_source_manage': 'リモートソース管理',
-  'lan_pair_hint': '両端末で共有を有効にし、相手の 6 桁のコードで追加すると相互接続できます。両方でコード保護がオフなら入力不要です。同期は両端末で個別に有効にしてください。',
+  'lan_pair_hint':
+      '両端末で共有を有効にし、相手の 6 桁のコードで追加すると相互接続できます。両方でコード保護がオフなら入力不要です。同期は両端末で個別に有効にしてください。',
   'lan_pair_failed': 'ペアリング失敗。両端末の共有と LAN 接続を確認してください。',
   'lan_paired': 'ペアリング済み',
   'remote_source_type_lan': 'LAN デバイス',
@@ -1084,6 +1083,9 @@ const Map<String, String> appLanguageJa = {
   'remote_source_edit_disabled': 'リモートソースの編集権限なし',
   'lan_server_addresses': 'この端末のLANアドレス（押してコピー）',
   'cross_platform_sync_lan': 'LAN デバイスと双方向同期',
+  'webdav_sync_targets': '選択したフォルダーにのみ再生履歴、お気に入り、評価、興味設定などを同期します。',
+  'remote_sync_failed': '一覧を更新しました。同期に失敗しました。再試行してください。',
+  'remote_sync_partial': '一覧を更新しました。一部のデータを同期できませんでした。再試行してください。',
   'cross_platform_sync_webdav': 'WebDAVクロスプラットフォーム同期',
   'cross_platform_sync_completed':
       'トラック状態{tracks}件・再生統計{days}日分・マーカー{segments}件を統合',

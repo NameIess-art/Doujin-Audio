@@ -20,6 +20,7 @@ class SqliteLibraryRepository
     : _database = database;
 
   final AppDatabase _database;
+  Stream<Set<String>> get restoredPlayback => _database.restoredPlayback;
 
   @override
   Future<void> replaceWorkIndex(

@@ -5,6 +5,7 @@ import '../../features/library/application/lan_media_server_service.dart';
 import '../../features/library/application/remote_library_controller.dart';
 import '../../features/data_support/application/cross_platform_sync_service.dart';
 import '../../infrastructure/sqlite/sqlite_cross_platform_sync_repository.dart';
+import '../../core/logging/app_log_service.dart';
 import '../../core/media/audio_detail.dart';
 import '../../core/media/music_track.dart';
 import '../localization/app_language_provider.dart';
@@ -167,9 +168,8 @@ AppRuntimeGraph createAppRuntimeGraph({
     trackResolver: audioPaths.trackByPath,
     onTrackLoaded: notifications.handleSubtitleTrackLoaded,
     aiEngine: SubtitleAiEngine(
-      activeAsrModel: () => SubtitleModelStore.resolveAsrModel(
-        settings.selectedAsrModelId,
-      ),
+      activeAsrModel: () =>
+          SubtitleModelStore.resolveAsrModel(settings.selectedAsrModelId),
     ),
   );
   final translations = subtitles.translationService;
@@ -545,6 +545,18 @@ ProductionAppRuntime createProductionAppRuntime({
       apiService: japaneseAsmrApiService,
     ),
   );
+  final restoredPlayback = libraryRepository.restoredPlayback
+      .asyncMap(libraryFacade.reloadSyncedTracks)
+      .listen(
+        null,
+        onError: (Object error, StackTrace stack) {
+          AppLogService.warning(
+            'restored_playback_refresh_failed',
+            error: error,
+            stackTrace: stack,
+          );
+        },
+      );
   final asmrDownloadManager = AsmrDownloadManager(
     jsonDocumentStore: jsonDocumentStore,
     metadataLookup: (rjCode) => libraryFacade.fetchPreferredMetadata(
@@ -592,29 +604,30 @@ ProductionAppRuntime createProductionAppRuntime({
       await libraryFacade.flushPendingPersistence();
       await playbackFacade.flushSessionStatePersistence();
     },
-    onSyncApplied: (
-      updatedTrackPaths,
-      interestsChanged, {
-      updatedDetailTargets = const <(String, String)>{},
-    }) async {
-      if (updatedTrackPaths.isNotEmpty) {
-        await libraryFacade.reloadSyncedTracks(updatedTrackPaths);
-      }
-      if (updatedDetailTargets.isNotEmpty) {
-        final targets = <AudioDetailTarget>[
-          for (final (typeRaw, targetPath) in updatedDetailTargets)
-            if (AudioDetailTargetType.fromDbValue(typeRaw) case final type?)
-              AudioDetailTarget(targetType: type, targetPath: targetPath),
-        ];
-        if (targets.isNotEmpty) {
-          await libraryFacade.refreshSyncedAudioDetails(targets);
-        }
-      }
-      await listeningActivity.refresh();
-      if (interestsChanged) {
-        await asmrLibraryController.reloadInterestPreferences();
-      }
-    },
+    onSyncApplied:
+        (
+          updatedTrackPaths,
+          interestsChanged, {
+          updatedDetailTargets = const <(String, String)>{},
+        }) async {
+          if (updatedTrackPaths.isNotEmpty) {
+            await libraryFacade.reloadSyncedTracks(updatedTrackPaths);
+          }
+          if (updatedDetailTargets.isNotEmpty) {
+            final targets = <AudioDetailTarget>[
+              for (final (typeRaw, targetPath) in updatedDetailTargets)
+                if (AudioDetailTargetType.fromDbValue(typeRaw) case final type?)
+                  AudioDetailTarget(targetType: type, targetPath: targetPath),
+            ];
+            if (targets.isNotEmpty) {
+              await libraryFacade.refreshSyncedAudioDetails(targets);
+            }
+          }
+          await listeningActivity.refresh();
+          if (interestsChanged) {
+            await asmrLibraryController.reloadInterestPreferences();
+          }
+        },
   );
   final collectionStore = SqliteCollectionStore(database);
   final lanMediaServerService = LanMediaServerService(
@@ -762,6 +775,7 @@ ProductionAppRuntime createProductionAppRuntime({
     stopLanServer: (fastShutdown) =>
         lanMediaServerService.stopForShutdown(fastShutdown: fastShutdown),
     disposeSecondaryData: () {
+      unawaited(restoredPlayback.cancel());
       remoteLibraryController.dispose();
       lanMediaServerService.dispose();
       crossPlatformSyncService.dispose();

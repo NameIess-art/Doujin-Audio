@@ -829,6 +829,14 @@ void main() {
           final section = tester.getRect(find.byType(WorkUserReviewSection));
           expect(section.contains(tester.getCenter(star)), isTrue);
           expect(section.contains(tester.getCenter(noteButton)), isTrue);
+          final noteRect = tester.getRect(noteButton);
+          final starRect = tester.getRect(star);
+          if (width == 274 && textScale == 2) {
+            expect(noteRect.top, greaterThanOrEqualTo(starRect.bottom));
+          } else if (textScale == 1 || width == 528) {
+            expect(noteRect.center.dy, starRect.center.dy);
+            expect(noteRect.right, section.right);
+          }
           await tester.tap(star);
           await tester.pumpAndSettle();
           expect(rating, 4);

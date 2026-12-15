@@ -35,9 +35,10 @@ class DesktopIntegration {
   void Action(const std::string& action);
   void CompleteDeferredInit();
   void CompleteDeferredMediaInit();
-  void AddTray();
+  void AddTray(bool explorer_restarted = false);
   void RemoveTray();
   void ShowTrayMenu();
+  void ShowSystemMenu(POINT point);
   void SetFullscreen(bool enabled);
   void SetFloatingPlayer(bool enabled);
   void ResizeFloatingPlayer(int height, bool entering);
@@ -45,7 +46,9 @@ class DesktopIntegration {
   void PublishWindowMaximized();
   void UpdateHitTestBounds();
   void UpdateHitTestMetrics();
-  LRESULT TopResizeHit(POINT screen) const;
+  LRESULT CaptionHit(POINT screen) const;
+  void SetCaptionButtonState(const char* state);
+  void CancelCaptionPress();
   static LRESULT CALLBACK ContentProc(HWND content, UINT message, WPARAM wparam,
       LPARAM lparam, UINT_PTR id, DWORD_PTR data);
   void SavePlacement();
@@ -74,6 +77,7 @@ class DesktopIntegration {
   bool deferred_init_done_ = false;
   bool deferred_media_init_done_ = false;
   bool initial_shown_ = false;
+  bool hide_when_tray_ready_ = false;
   bool pending_activate_ = false;
   bool pending_activate_show_ = false;
   bool quitting_ = false;
@@ -86,6 +90,12 @@ class DesktopIntegration {
   int resize_border_x_ = 0;
   int resize_border_y_ = 0;
   int caption_buttons_width_ = 0;
+  int caption_height_ = 0;
+  int maximize_left_inset_ = 0;
+  int maximize_right_inset_ = 0;
+  bool caption_visible_ = false;
+  bool caption_pressed_ = false;
+  std::string caption_button_state_ = "normal";
   int caption_resize_border_y_ = 0;
   bool hit_test_metrics_valid_ = false;
   bool window_zoomed_ = false;
@@ -96,7 +106,7 @@ class DesktopIntegration {
   bool screen_on_ = false;
   bool playback_active_ = false;
   std::string theme_mode_ = "system";
-  bool tray_menu_open_ = false;
+  bool native_menu_open_ = false;
   std::array<std::wstring, 5> tray_labels_ = {
       L"Open", L"Play / pause", L"Previous", L"Next", L"Exit"};
   std::optional<COLORREF> light_window_border_color_;

@@ -30,6 +30,7 @@ import '../../library/presentation/remote_library_work_detail.dart';
 import '../../library/presentation/library_providers.dart';
 import '../../player/domain/playback_queue.dart';
 import '../../player/presentation/playback_providers.dart';
+import '../../settings/presentation/settings_providers.dart';
 import '../application/collection_playback.dart';
 import '../domain/collection_work.dart';
 import 'collection_tile.dart';
@@ -280,6 +281,7 @@ Future<List<PlaybackQueueEntry>?> _prepareWorks(
 ) {
   final language = ref.read(appLanguageProviderInstanceProvider);
   final selected = List.of(works);
+  final display = ref.read(workNameDisplayProvider);
   final remote = ref.read(remoteLibraryControllerProvider);
   final library = ref.read(libraryFacadeProvider);
   final online = ref.read(asmrLibraryControllerProvider);
@@ -292,6 +294,7 @@ Future<List<PlaybackQueueEntry>?> _prepareWorks(
       total: selected.length,
       prepare: (cancelled, report) => resolveCollectionEntries(
         selected,
+        display: display,
         cancelled: cancelled,
         report: report,
         load: (work) => work.lan != null

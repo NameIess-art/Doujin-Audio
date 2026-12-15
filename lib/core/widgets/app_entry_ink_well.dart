@@ -90,7 +90,10 @@ class AppEntryInkWell extends InkWell {
         (onTap != null || onLongPress != null) &&
         resolvedHoverColor.a > 0;
 
-    Widget buildInkWell(ValueChanged<bool>? onHoverCallback) => InkWell(
+    Widget buildInkWell(
+      ValueChanged<bool>? onHoverCallback, {
+      ValueChanged<bool>? onFocusChange,
+    }) => InkWell(
       mouseCursor: mouseCursor,
       splashFactory: excludeMarkedRegions
           ? AppTapHighlightFactory.forEntry(theme.platform, animate: animate)
@@ -102,10 +105,14 @@ class AppEntryInkWell extends InkWell {
       hoverDuration: Duration.zero,
       splashColor: splashColor ?? appPressedTint(theme.colorScheme),
       hoverColor: resolvedHoverColor,
+      focusColor: theme.platform == TargetPlatform.windows
+          ? Colors.transparent
+          : null,
       autofocus: autofocus,
       enableFeedback: false,
       onTap: onTap,
       onLongPress: onLongPress,
+      onFocusChange: onFocusChange,
       onHover: onHoverCallback == null && onHover == null
           ? null
           : (hovered) {
@@ -119,10 +126,22 @@ class AppEntryInkWell extends InkWell {
       child: child,
     );
 
-    if (!tracksHover) return buildInkWell(null);
+    final showWindowsFocusRing =
+        theme.platform == TargetPlatform.windows && canRequestFocus;
+    Widget buildTracked(ValueChanged<bool>? onHoverCallback) {
+      if (!showWindowsFocusRing) return buildInkWell(onHoverCallback);
+      return _WindowsEntryFocusRing(
+        borderRadius: borderRadius,
+        customBorder: customBorder,
+        builder: (onFocusChange) =>
+            buildInkWell(onHoverCallback, onFocusChange: onFocusChange),
+      );
+    }
+
+    if (!tracksHover) return buildTracked(null);
     return _AppEntryHoverReporter(
       onHoverChanged: hoverObserver,
-      builder: buildInkWell,
+      builder: buildTracked,
     );
   }
 
@@ -148,6 +167,58 @@ class AppEntryInkWell extends InkWell {
     cache[theme] = resolved;
     cache[resolved] = resolved;
     return resolved;
+  }
+}
+
+class _WindowsEntryFocusRing extends StatefulWidget {
+  const _WindowsEntryFocusRing({
+    required this.borderRadius,
+    required this.customBorder,
+    required this.builder,
+  });
+
+  final BorderRadius? borderRadius;
+  final ShapeBorder? customBorder;
+  final Widget Function(ValueChanged<bool> onFocusChange) builder;
+
+  @override
+  State<_WindowsEntryFocusRing> createState() => _WindowsEntryFocusRingState();
+}
+
+class _WindowsEntryFocusRingState extends State<_WindowsEntryFocusRing> {
+  bool _focused = false;
+
+  void _handleFocusChange(bool focused) {
+    if (_focused == focused) return;
+    setState(() => _focused = focused);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final child = widget.builder(_handleFocusChange);
+    final Decoration decoration;
+    if (!_focused) {
+      decoration = const BoxDecoration();
+    } else {
+      final side = BorderSide(
+        color: Theme.of(context).colorScheme.primary,
+        width: 2,
+      );
+      final shape = widget.customBorder;
+      if (shape is OutlinedBorder) {
+        decoration = ShapeDecoration(shape: shape.copyWith(side: side));
+      } else {
+        decoration = BoxDecoration(
+          borderRadius: widget.borderRadius,
+          border: Border.fromBorderSide(side),
+        );
+      }
+    }
+    return DecoratedBox(
+      position: DecorationPosition.foreground,
+      decoration: decoration,
+      child: child,
+    );
   }
 }
 
@@ -244,22 +315,31 @@ class _CompactEntryInkWellState extends State<_CompactEntryInkWell> {
   FocusNode? _focusNode;
   FocusAttachment? _focusAttachment;
   bool _didAutoFocus = false;
+  bool _focused = false;
 
   bool get _enabled => widget.onTap != null || widget.onLongPress != null;
   bool get _needsFocus => widget.canRequestFocus || widget.autofocus;
 
+  void _handleFocusChanged() {
+    final focused = _focusNode?.hasPrimaryFocus ?? false;
+    if (_focused == focused || !mounted) return;
+    setState(() => _focused = focused);
+  }
+
   void _syncFocusNode() {
     if (!_needsFocus) {
+      _focusNode?.removeListener(_handleFocusChanged);
       _focusAttachment?.detach();
       _focusAttachment = null;
       _focusNode?.dispose();
       _focusNode = null;
       _didAutoFocus = false;
+      _focused = false;
       return;
     }
-    final node = _focusNode ??= FocusNode(
+    final node = _focusNode ??= (FocusNode(
       canRequestFocus: widget.canRequestFocus,
-    );
+    )..addListener(_handleFocusChanged));
     node.canRequestFocus = widget.canRequestFocus;
     _focusAttachment ??= node.attach(context, onKeyEvent: _handleKeyEvent);
     _focusAttachment!.reparent();
@@ -403,6 +483,13 @@ class _CompactEntryInkWellState extends State<_CompactEntryInkWell> {
     if (widget.onTap == null || event is! KeyDownEvent) {
       return KeyEventResult.ignored;
     }
+    final keyboard = HardwareKeyboard.instance;
+    if (keyboard.isControlPressed ||
+        keyboard.isAltPressed ||
+        keyboard.isMetaPressed ||
+        keyboard.isShiftPressed) {
+      return KeyEventResult.ignored;
+    }
     final key = event.logicalKey;
     if (key == LogicalKeyboardKey.enter ||
         key == LogicalKeyboardKey.numpadEnter ||
@@ -439,6 +526,7 @@ class _CompactEntryInkWellState extends State<_CompactEntryInkWell> {
   void dispose() {
     _clearHover(notifyCallbacks: false);
     _clearSplashes();
+    _focusNode?.removeListener(_handleFocusChanged);
     _focusAttachment?.detach();
     _focusAttachment = null;
     _focusNode?.dispose();
@@ -470,6 +558,12 @@ class _CompactEntryInkWellState extends State<_CompactEntryInkWell> {
 
     _syncFocusNode();
 
+    final theme = Theme.of(context);
+    final focusOutlineColor =
+        _focused && _enabled && theme.platform == TargetPlatform.windows
+        ? theme.colorScheme.primary
+        : null;
+
     return _CompactEntryInkSurface(
       enabled: _enabled,
       cursor: _resolveMouseCursor(),
@@ -477,6 +571,9 @@ class _CompactEntryInkWellState extends State<_CompactEntryInkWell> {
       textDirection: widget.excludeFromSemantics
           ? TextDirection.ltr
           : (Directionality.maybeOf(context) ?? TextDirection.ltr),
+      focusOutlineColor: focusOutlineColor,
+      borderRadius: widget.borderRadius,
+      customBorder: widget.customBorder,
       onHoverChanged: _handleHoverChanged,
       onTapDown: _enabled ? _startSplash : null,
       onTapUp: _enabled ? _confirmSplash : null,
@@ -494,6 +591,9 @@ class _CompactEntryInkSurface extends SingleChildRenderObjectWidget {
     required this.cursor,
     required this.excludeFromSemantics,
     required this.textDirection,
+    required this.focusOutlineColor,
+    required this.borderRadius,
+    required this.customBorder,
     required this.onHoverChanged,
     required this.onTapDown,
     required this.onTapUp,
@@ -507,6 +607,9 @@ class _CompactEntryInkSurface extends SingleChildRenderObjectWidget {
   final MouseCursor cursor;
   final bool excludeFromSemantics;
   final TextDirection textDirection;
+  final Color? focusOutlineColor;
+  final BorderRadius? borderRadius;
+  final ShapeBorder? customBorder;
   final ValueChanged<bool> onHoverChanged;
   final ValueChanged<Offset>? onTapDown;
   final VoidCallback? onTapUp;
@@ -521,6 +624,9 @@ class _CompactEntryInkSurface extends SingleChildRenderObjectWidget {
         cursor: cursor,
         excludeFromSemantics: excludeFromSemantics,
         textDirection: textDirection,
+        focusOutlineColor: focusOutlineColor,
+        borderRadius: borderRadius,
+        customBorder: customBorder,
         onHoverChanged: onHoverChanged,
         onTapDown: onTapDown,
         onTapUp: onTapUp,
@@ -539,6 +645,9 @@ class _CompactEntryInkSurface extends SingleChildRenderObjectWidget {
       cursor: cursor,
       excludeFromSemantics: excludeFromSemantics,
       textDirection: textDirection,
+      focusOutlineColor: focusOutlineColor,
+      borderRadius: borderRadius,
+      customBorder: customBorder,
       onHoverChanged: onHoverChanged,
       onTapDown: onTapDown,
       onTapUp: onTapUp,
@@ -556,6 +665,9 @@ class _RenderCompactEntryInkSurface extends RenderProxyBox
     required MouseCursor cursor,
     required bool excludeFromSemantics,
     required TextDirection textDirection,
+    required Color? focusOutlineColor,
+    required BorderRadius? borderRadius,
+    required ShapeBorder? customBorder,
     required ValueChanged<bool> onHoverChanged,
     required ValueChanged<Offset>? onTapDown,
     required VoidCallback? onTapUp,
@@ -566,6 +678,9 @@ class _RenderCompactEntryInkSurface extends RenderProxyBox
        _cursor = cursor,
        _excludeFromSemantics = excludeFromSemantics,
        _textDirection = textDirection,
+       _focusOutlineColor = focusOutlineColor,
+       _borderRadius = borderRadius,
+       _customBorder = customBorder,
        _onHoverChanged = onHoverChanged,
        _onTapDown = onTapDown,
        _onTapUp = onTapUp,
@@ -577,6 +692,9 @@ class _RenderCompactEntryInkSurface extends RenderProxyBox
   MouseCursor _cursor;
   bool _excludeFromSemantics;
   TextDirection _textDirection;
+  Color? _focusOutlineColor;
+  BorderRadius? _borderRadius;
+  ShapeBorder? _customBorder;
   ValueChanged<bool> _onHoverChanged;
   ValueChanged<Offset>? _onTapDown;
   VoidCallback? _onTapUp;
@@ -591,6 +709,9 @@ class _RenderCompactEntryInkSurface extends RenderProxyBox
     required MouseCursor cursor,
     required bool excludeFromSemantics,
     required TextDirection textDirection,
+    required Color? focusOutlineColor,
+    required BorderRadius? borderRadius,
+    required ShapeBorder? customBorder,
     required ValueChanged<bool> onHoverChanged,
     required ValueChanged<Offset>? onTapDown,
     required VoidCallback? onTapUp,
@@ -598,6 +719,10 @@ class _RenderCompactEntryInkSurface extends RenderProxyBox
     required VoidCallback? onTap,
     required VoidCallback? onLongPress,
   }) {
+    final paintChanged =
+        _focusOutlineColor != focusOutlineColor ||
+        _borderRadius != borderRadius ||
+        _customBorder != customBorder;
     final semanticsChanged =
         _excludeFromSemantics != excludeFromSemantics ||
         _textDirection != textDirection ||
@@ -608,6 +733,9 @@ class _RenderCompactEntryInkSurface extends RenderProxyBox
     _cursor = cursor;
     _excludeFromSemantics = excludeFromSemantics;
     _textDirection = textDirection;
+    _focusOutlineColor = focusOutlineColor;
+    _borderRadius = borderRadius;
+    _customBorder = customBorder;
     _onHoverChanged = onHoverChanged;
     _onTapDown = onTapDown;
     _onTapUp = onTapUp;
@@ -625,6 +753,9 @@ class _RenderCompactEntryInkSurface extends RenderProxyBox
         _longPressRecognizer?.dispose();
         _longPressRecognizer = null;
       }
+    }
+    if (paintChanged) {
+      markNeedsPaint();
     }
     if (semanticsChanged) {
       markNeedsSemanticsUpdate();
@@ -648,6 +779,37 @@ class _RenderCompactEntryInkSurface extends RenderProxyBox
   void dispose() {
     _disposeRecognizers();
     super.dispose();
+  }
+
+  @override
+  void paint(PaintingContext context, Offset offset) {
+    super.paint(context, offset);
+    final outlineColor = _focusOutlineColor;
+    if (outlineColor == null || size.isEmpty) return;
+    final rect = offset & size;
+    final side = BorderSide(color: outlineColor, width: 2);
+    final shape = _customBorder;
+    if (shape is OutlinedBorder) {
+      shape.copyWith(side: side).paint(
+        context.canvas,
+        rect,
+        textDirection: _textDirection,
+      );
+      return;
+    }
+    final paint = Paint()
+      ..color = outlineColor
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 2;
+    final insetRect = rect.deflate(1);
+    if (_borderRadius case final radius?) {
+      context.canvas.drawRRect(
+        radius.toRRect(insetRect),
+        paint,
+      );
+    } else {
+      context.canvas.drawRect(insetRect, paint);
+    }
   }
 
   @override

@@ -99,7 +99,6 @@ void main() {
         SliderTheme.of(element).trackShape,
         isNot(isA<AudioWaveformTrack>()),
       );
-      await fixture.settingsRepository.setAudioWaveformEnabled(false);
       session.setOptimisticDuration(const Duration(seconds: 10));
       await tester.pumpAndSettle();
       expect(loads, 0);

@@ -4,6 +4,7 @@ class SyncTrackStateEntry {
     required this.relativePath,
     required this.positionMs,
     this.lastPlayedAtMs,
+    this.progressUpdatedAtMs,
     required this.isFavorite,
     required this.favoriteUpdatedAtMs,
     required this.updatedAtMs,
@@ -13,6 +14,8 @@ class SyncTrackStateEntry {
   final String relativePath;
   final int positionMs;
   final int? lastPlayedAtMs;
+  final int? progressUpdatedAtMs;
+  int get progressVersion => progressUpdatedAtMs ?? lastPlayedAtMs ?? 0;
   final bool isFavorite;
   final int favoriteUpdatedAtMs;
   final int updatedAtMs;
@@ -21,6 +24,7 @@ class SyncTrackStateEntry {
     'workKey': workKey,
     'relativePath': relativePath,
     'positionMs': positionMs,
+    if (progressUpdatedAtMs != null) 'progressUpdatedAtMs': progressUpdatedAtMs,
     if (lastPlayedAtMs != null) 'lastPlayedAtMs': lastPlayedAtMs,
     'isFavorite': isFavorite,
     'favoriteUpdatedAtMs': favoriteUpdatedAtMs,
@@ -37,6 +41,7 @@ class SyncTrackStateEntry {
       workKey: workKey,
       relativePath: relativePath,
       positionMs: (json['positionMs'] as num?)?.toInt() ?? 0,
+      progressUpdatedAtMs: (json['progressUpdatedAtMs'] as num?)?.toInt(),
       lastPlayedAtMs: (json['lastPlayedAtMs'] as num?)?.toInt(),
       isFavorite: json['isFavorite'] == true,
       favoriteUpdatedAtMs: (json['favoriteUpdatedAtMs'] as num?)?.toInt() ?? 0,
@@ -492,6 +497,8 @@ class CrossPlatformSyncSummary {
     required this.timeSegmentsMerged,
     required this.interestsChanged,
     required this.peersMerged,
+    this.historyChanged = false,
+    this.failures = 0,
     this.collectionsMerged = 0,
     this.workStatesMerged = 0,
   });
@@ -501,10 +508,13 @@ class CrossPlatformSyncSummary {
   final int timeSegmentsMerged;
   final bool interestsChanged;
   final int peersMerged;
+  final bool historyChanged;
+  final int failures;
   final int collectionsMerged;
   final int workStatesMerged;
 
   bool get hasChanges =>
+      historyChanged ||
       trackStatesMerged > 0 ||
       listeningDaysUpdated > 0 ||
       timeSegmentsMerged > 0 ||
@@ -555,6 +565,7 @@ abstract interface class CrossPlatformSyncRepository {
   Future<Map<String, SyncTrackStateEntry>> findSyncedTrackStates({
     required String workKey,
     required Iterable<String> relativePaths,
+    String? legacyWorkKey,
   });
 
   Future<Map<String, SyncWorkStateEntry>> findSyncedWorkStates(
@@ -626,6 +637,7 @@ class NoopCrossPlatformSyncRepository implements CrossPlatformSyncRepository {
   Future<Map<String, SyncTrackStateEntry>> findSyncedTrackStates({
     required String workKey,
     required Iterable<String> relativePaths,
+    String? legacyWorkKey,
   }) async => const {};
 
   @override

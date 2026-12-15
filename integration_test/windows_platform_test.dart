@@ -164,6 +164,48 @@ if ($cornerRadius) {
   );
 }
 
+Future<int> _queryMaximizeButtonHitTest() async {
+  final result = await Process.run('powershell', [
+    '-NoProfile',
+    '-NonInteractive',
+    '-Command',
+    "\$testProcessId = $pid\n"
+        r'''
+$ErrorActionPreference = 'Stop'
+Add-Type @'
+using System;
+using System.Runtime.InteropServices;
+public static class HitTestHelper {
+  [StructLayout(LayoutKind.Sequential)]
+  public struct Rect { public int Left, Top, Right, Bottom; }
+  [StructLayout(LayoutKind.Sequential)]
+  public struct Point { public int X, Y; }
+  [DllImport("user32.dll")] public static extern IntPtr SetThreadDpiAwarenessContext(IntPtr context);
+  [DllImport("user32.dll")] public static extern uint GetDpiForWindow(IntPtr window);
+  [DllImport("user32.dll")] public static extern bool GetClientRect(IntPtr window, out Rect rect);
+  [DllImport("user32.dll")] public static extern bool ClientToScreen(IntPtr window, ref Point pt);
+  [DllImport("user32.dll")] public static extern IntPtr SendMessageW(IntPtr window, uint message, IntPtr wp, IntPtr lp);
+}
+'@
+[void][HitTestHelper]::SetThreadDpiAwarenessContext([IntPtr](-4))
+$window = (Get-Process -Id $testProcessId).MainWindowHandle
+if ($window -eq [IntPtr]::Zero) { throw 'Test window missing' }
+$dpi = [HitTestHelper]::GetDpiForWindow($window)
+$client = New-Object HitTestHelper+Rect
+if (-not [HitTestHelper]::GetClientRect($window, [ref]$client)) { throw 'GetClientRect failed' }
+$pt = New-Object HitTestHelper+Point
+$pt.X = $client.Right - [int][Math]::Round(69 * $dpi / 96.0)
+$pt.Y = [int][Math]::Round(16 * $dpi / 96.0)
+if (-not [HitTestHelper]::ClientToScreen($window, [ref]$pt)) { throw 'ClientToScreen failed' }
+$lp = [IntPtr]((($pt.Y -band 0xFFFF) -shl 16) -bor ($pt.X -band 0xFFFF))
+$hit = [HitTestHelper]::SendMessageW($window, 0x0084, [IntPtr]::Zero, $lp)
+$hit.ToInt32()
+''',
+  ]);
+  expect(result.exitCode, 0, reason: '${result.stdout}\n${result.stderr}');
+  return int.parse((result.stdout as String).trim());
+}
+
 void main() {
   final binding = IntegrationTestWidgetsFlutterBinding.ensureInitialized();
   testWidgets('Windows caption command maximizes and restores the window', (
@@ -198,6 +240,10 @@ void main() {
       await tester.runAsync(
         () => _readCaptionlessWindow(checkActivation: true),
       );
+      await desktop.setCaptionVisible(true);
+      expect(await tester.runAsync(_queryMaximizeButtonHitTest), 9);
+      await desktop.setCaptionVisible(false);
+      expect(await tester.runAsync(_queryMaximizeButtonHitTest), isNot(9));
       await toggleMaximized();
       expect(desktop.maximized.value, !initial);
       await tester.runAsync(_readCaptionlessWindow);
@@ -295,8 +341,20 @@ void main() {
           await waitForSize(const Size(320, 148));
           await desktop.setFloatingPlayerHeight(56);
           await tester.runAsync(() => _readCaptionlessWindow(cornerRadius: 28));
+          // Normal second-instance activation restores the main window from
+          // floating player mode with its original size and maximized state.
+          final activate = await tester.runAsync(
+            () => Process.run(Platform.resolvedExecutable, const []),
+          );
+          expect(activate?.exitCode, 0);
+          for (var attempt = 0; attempt < 60; attempt++) {
+            await tester.pump(const Duration(milliseconds: 16));
+            if (!desktop.floatingPlayer.value) break;
+          }
+          expect(desktop.floatingPlayer.value, isFalse);
+        } else {
+          await desktop.setFloatingPlayer(false);
         }
-        await desktop.setFloatingPlayer(false);
         await waitForSize(original);
         await tester.pumpAndSettle();
         expect(desktop.floatingPlayer.value, isFalse);

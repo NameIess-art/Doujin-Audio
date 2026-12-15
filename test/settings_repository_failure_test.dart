@@ -48,17 +48,17 @@ void main() {
   });
 
   test('waveform preference persists and rolls back failed changes', () async {
-    expect(settings.slice.state.audioWaveformEnabled, isTrue);
-    await settings.setAudioWaveformEnabled(false);
+    expect(settings.slice.state.audioWaveformEnabled, isFalse);
+    await settings.setAudioWaveformEnabled(true);
     final restored = SettingsRepository();
     addTearDown(restored.dispose);
     await restored.loadPersistedState(enforceCacheLimit: false);
-    expect(restored.slice.state.audioWaveformEnabled, isFalse);
+    expect(restored.slice.state.audioWaveformEnabled, isTrue);
 
     preferences.beforeSave = () async => false;
-    await expectLater(restored.setAudioWaveformEnabled(true), throwsA(anything));
-    expect(restored.slice.state.audioWaveformEnabled, isFalse);
-    expect(restored.audioWaveformEnabled, isFalse);
+    await expectLater(restored.setAudioWaveformEnabled(false), throwsA(anything));
+    expect(restored.slice.state.audioWaveformEnabled, isTrue);
+    expect(restored.audioWaveformEnabled, isTrue);
   });
 
   test('headphones only persists without changing disconnect preference', () async {

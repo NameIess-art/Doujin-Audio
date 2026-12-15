@@ -76,6 +76,11 @@ class _MembersState extends ConsumerState<_Members> {
   final _scroll = WindowsSmoothScrollController();
   String _filter = 'all';
   var _sort = _defaultMemberSort;
+  List<Member>? _sortedSourceItems;
+  String? _sortedFilter;
+  SortSelection<String>? _sortedSort;
+  Object? _sortedDisplay;
+  List<Member> _cachedItems = const <Member>[];
 
   WorkGroup get group => widget.group;
   AppLanguageProvider get lang => ref.read(appLanguageProviderInstanceProvider);
@@ -322,31 +327,45 @@ class _MembersState extends ConsumerState<_Members> {
     _knownMemberIds = Set<String>.of(allWorkIds);
     _appearingMemberIds.retainWhere(allWorkIds.contains);
     if (disableAnimations) _appearingMemberIds.clear();
-    final items = all
-        .where(
-          (item) =>
-              _filter == 'all' ||
-              (_filter == 'local' && item.work.isLocal) ||
-              (_filter == 'remote' && item.work.isRemote) ||
-              (_filter == 'online' && item.work.online != null),
-        )
-        .toList();
     final display = _sort.criterion == 'collection_by_name'
         ? ref.watch(workNameDisplayProvider)
         : null;
-    final names = display == null
-        ? null
-        : {
-            for (final item in items)
-              item.id: item.work.displayTitle(display).toLowerCase(),
-          };
-    items.sort((a, b) {
-      final cmp = names != null
-          ? names[a.id]!.compareTo(names[b.id]!)
-          : a.created.compareTo(b.created);
-      final resolved = _sort.ascending ? cmp : -cmp;
-      return resolved == 0 ? a.id.compareTo(b.id) : resolved;
-    });
+    final List<Member> items;
+    if (identical(_sortedSourceItems, all) &&
+        _sortedFilter == _filter &&
+        _sortedSort == _sort &&
+        _sortedDisplay == display) {
+      items = _cachedItems;
+    } else {
+      final next = all
+          .where(
+            (item) =>
+                _filter == 'all' ||
+                (_filter == 'local' && item.work.isLocal) ||
+                (_filter == 'remote' && item.work.isRemote) ||
+                (_filter == 'online' && item.work.online != null),
+          )
+          .toList();
+      final names = display == null
+          ? null
+          : {
+              for (final item in next)
+                item.id: item.work.displayTitle(display).toLowerCase(),
+            };
+      next.sort((a, b) {
+        final cmp = names != null
+            ? names[a.id]!.compareTo(names[b.id]!)
+            : a.created.compareTo(b.created);
+        final resolved = _sort.ascending ? cmp : -cmp;
+        return resolved == 0 ? a.id.compareTo(b.id) : resolved;
+      });
+      _sortedSourceItems = all;
+      _sortedFilter = _filter;
+      _sortedSort = _sort;
+      _sortedDisplay = display;
+      _cachedItems = next;
+      items = next;
+    }
     final activeItems = [
       for (final item in items)
         if (!_removingMemberIds.contains(item.work.id)) item,
@@ -568,6 +587,7 @@ class _MembersState extends ConsumerState<_Members> {
                     sliver: grid
                         ? SliverMasonryGrid.builder(
                             crossAxisCount: columns,
+                            addAutomaticKeepAlives: false,
                             estimatedItemExtent:
                                 LibraryLikeCardMetrics.estimatedGridTileExtent(
                                   coverLogicalWidth!,
@@ -617,11 +637,13 @@ class _MembersState extends ConsumerState<_Members> {
                                       child:
                                           rowIndex * columns + col <
                                               items.length
-                                          ? _tile(
-                                              items[rowIndex * columns + col]
-                                                  .work,
-                                              null,
-                                              animateSize: false,
+                                          ? RepaintBoundary(
+                                              child: _tile(
+                                                items[rowIndex * columns + col]
+                                                    .work,
+                                                null,
+                                                animateSize: false,
+                                              ),
                                             )
                                           : const SizedBox.shrink(),
                                     ),

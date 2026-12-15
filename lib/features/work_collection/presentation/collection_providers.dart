@@ -43,7 +43,7 @@ final collectionControllerProvider =
         final current = catalogs();
         if (listEquals(previous, current)) return;
         previous = current;
-        controller.retry();
+        controller.rebind();
       });
       return controller;
     });

@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:collection';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
@@ -106,11 +107,20 @@ class LanMediaServerService extends ChangeNotifier {
   bool _initialized = false;
   bool _disposed = false;
 
+  static const int _maxRegisteredFileIds = 50000;
+  static const int _maxMissingFileIdEntries = 256;
+  static const Duration _missingFileIdTtl = Duration(seconds: 30);
+
   final _tracksByWork = <String, List<MusicTrack>>{};
   (int, int)? _indexedRevision;
   final Map<String, String> _groupKeyByWorkId = <String, String>{};
-  final Map<String, String> _filePathByFileId = <String, String>{};
+  final LinkedHashMap<String, String> _filePathByFileId =
+      LinkedHashMap<String, String>();
   final Map<String, Duration> _trackDurationByPath = <String, Duration>{};
+  final LinkedHashMap<String, DateTime> _missingFileIdLookups =
+      LinkedHashMap<String, DateTime>();
+  final Map<String, Future<String?>> _inFlightFileRecoveries =
+      <String, Future<String?>>{};
   final Set<String> _fallbackPinnedNormalizedPaths = <String>{};
   ({
     (int, int, int, int) revision,
@@ -328,6 +338,10 @@ class LanMediaServerService extends ChangeNotifier {
     _discoveryResponder = null;
     _tracksByWork.clear();
     _groupKeyByWorkId.clear();
+    _filePathByFileId.clear();
+    _trackDurationByPath.clear();
+    _missingFileIdLookups.clear();
+    _inFlightFileRecoveries.clear();
     _indexedRevision = null;
     final server = _httpServer;
     _httpServer = null;
@@ -641,18 +655,33 @@ class LanMediaServerService extends ChangeNotifier {
     const batchSize = 32;
     for (var start = 0; start < worksById.length; start += batchSize) {
       final end = min(start + batchSize, worksById.length);
+      final slice = worksById.getRange(start, end).toList(growable: false);
+      final coldTargets = <AudioDetailTarget>[];
+      for (final entry in slice) {
+        final tracks = _workTracks(entry.value);
+        if (tracks.isEmpty || tracks.first.isRemoteMedia) continue;
+        final target = _detailTargetForTrack(tracks.first, entry.value);
+        if (_library.resolvedAudioDetail(target) == null) {
+          coldTargets.add(target);
+        }
+      }
+      if (coldTargets.length > 1) {
+        try {
+          await _library.detailCacheService.loadMany(coldTargets);
+        } on Object {
+          // Individual work serialization still falls back gracefully.
+        }
+      }
       final batch = await Future.wait(
-        worksById
-            .getRange(start, end)
-            .map(
-              (entry) => _serializeWork(
-                entry.value,
-                workId: entry.key,
-                pinnedPaths: pinned,
-                bindings: bindings,
-                onDetailUnavailable: onDetailUnavailable,
-              ),
-            ),
+        slice.map(
+          (entry) => _serializeWork(
+            entry.value,
+            workId: entry.key,
+            pinnedPaths: pinned,
+            bindings: bindings,
+            onDetailUnavailable: onDetailUnavailable,
+          ),
+        ),
       );
       works.addAll(batch.nonNulls);
       if (end < worksById.length) await Future<void>.delayed(Duration.zero);
@@ -1455,7 +1484,28 @@ class LanMediaServerService extends ChangeNotifier {
     await _serveFileWithRange(request, file);
   }
 
-  Future<String?> _recoverAllowedFileById(String fileId) async {
+  Future<String?> _recoverAllowedFileById(String fileId) {
+    final now = DateTime.now();
+    final missedAt = _missingFileIdLookups[fileId];
+    if (missedAt != null) {
+      if (now.difference(missedAt) < _missingFileIdTtl) {
+        return Future<String?>.value();
+      }
+      _missingFileIdLookups.remove(fileId);
+    }
+    final existing = _inFlightFileRecoveries[fileId];
+    if (existing != null) return existing;
+    late final Future<String?> recovery;
+    recovery = _runRecoverAllowedFileById(fileId).whenComplete(() {
+      if (identical(_inFlightFileRecoveries[fileId], recovery)) {
+        _inFlightFileRecoveries.remove(fileId);
+      }
+    });
+    _inFlightFileRecoveries[fileId] = recovery;
+    return recovery;
+  }
+
+  Future<String?> _runRecoverAllowedFileById(String fileId) async {
     for (final track in _library.library) {
       if (track.isRemoteMedia) continue;
       final normalizedTrackPath = PathMatcher.normalize(track.path);
@@ -1490,7 +1540,15 @@ class LanMediaServerService extends ChangeNotifier {
       final hit = _filePathByFileId[fileId];
       if (hit != null) return hit;
     }
-    return _filePathByFileId[fileId];
+    final hit = _filePathByFileId[fileId];
+    if (hit == null) {
+      _missingFileIdLookups.remove(fileId);
+      _missingFileIdLookups[fileId] = DateTime.now();
+      while (_missingFileIdLookups.length > _maxMissingFileIdEntries) {
+        _missingFileIdLookups.remove(_missingFileIdLookups.keys.first);
+      }
+    }
+    return hit;
   }
 
   Future<void> _serveDocument(HttpRequest request, String uri) =>
@@ -1630,6 +1688,8 @@ class LanMediaServerService extends ChangeNotifier {
   void _populateWorkIndex() {
     _tracksByWork.clear();
     _groupKeyByWorkId.clear();
+    _missingFileIdLookups.clear();
+    _trackDurationByPath.clear();
     // Scanner groups describe audio directories. One local work can span
     // multiple discs, formats and bonus folders under the same root.
     for (final group in _library.activeGroupKeys) {
@@ -1652,7 +1712,12 @@ class LanMediaServerService extends ChangeNotifier {
 
   String _registerAllowedFile(String normalizedFilePath) {
     final fileId = _idForPath('file', normalizedFilePath);
+    _filePathByFileId.remove(fileId);
     _filePathByFileId[fileId] = normalizedFilePath;
+    _missingFileIdLookups.remove(fileId);
+    while (_filePathByFileId.length > _maxRegisteredFileIds) {
+      _filePathByFileId.remove(_filePathByFileId.keys.first);
+    }
     return fileId;
   }
 

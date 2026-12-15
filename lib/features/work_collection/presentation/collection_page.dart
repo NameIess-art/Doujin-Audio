@@ -232,6 +232,10 @@ class _CollectionPageState extends ConsumerState<CollectionPage> {
   final _focus = FocusNode();
   String _query = '';
   var _sort = _defaultGroupSort;
+  List<WorkGroup>? _sortedSourceGroups;
+  String? _sortedQuery;
+  SortSelection<String>? _sortedGroupSort;
+  List<WorkGroup> _cachedGroups = const <WorkGroup>[];
 
   CollectionController get controller =>
       ref.read(collectionControllerProvider)!;
@@ -549,9 +553,11 @@ class _CollectionPageState extends ConsumerState<CollectionPage> {
                               Expanded(
                                 child:
                                     rowIndex * columnCount + col < groups.length
-                                    ? _groupCard(
-                                        groups[rowIndex * columnCount + col],
-                                        animateSize: false,
+                                    ? RepaintBoundary(
+                                        child: _groupCard(
+                                          groups[rowIndex * columnCount + col],
+                                          animateSize: false,
+                                        ),
                                       )
                                     : const SizedBox.shrink(),
                               ),
@@ -677,22 +683,35 @@ class _CollectionPageState extends ConsumerState<CollectionPage> {
           MobileOverlayInset.of(context),
         ) +
         AppSpacing.md;
-    final groups =
-        state?.groups
-            .where(
-              (g) =>
-                  g.name.toLowerCase().contains(_query) ||
-                  g.items.any((m) => m.work.matchesNameOrCode(_query)),
-            )
-            .toList() ??
-        [];
-    groups.sort((a, b) {
-      final cmp = _sort.criterion == 'collection_by_name'
-          ? a.name.toLowerCase().compareTo(b.name.toLowerCase())
-          : a.updated.compareTo(b.updated);
-      final resolved = _sort.ascending ? cmp : -cmp;
-      return resolved == 0 ? a.id.compareTo(b.id) : resolved;
-    });
+    final sourceGroups = state?.groups;
+    final List<WorkGroup> groups;
+    if (sourceGroups == null) {
+      groups = const <WorkGroup>[];
+    } else if (identical(_sortedSourceGroups, sourceGroups) &&
+        _sortedQuery == _query &&
+        _sortedGroupSort == _sort) {
+      groups = _cachedGroups;
+    } else {
+      final next = sourceGroups
+          .where(
+            (g) =>
+                g.name.toLowerCase().contains(_query) ||
+                g.items.any((m) => m.work.matchesNameOrCode(_query)),
+          )
+          .toList();
+      next.sort((a, b) {
+        final cmp = _sort.criterion == 'collection_by_name'
+            ? a.name.toLowerCase().compareTo(b.name.toLowerCase())
+            : a.updated.compareTo(b.updated);
+        final resolved = _sort.ascending ? cmp : -cmp;
+        return resolved == 0 ? a.id.compareTo(b.id) : resolved;
+      });
+      _sortedSourceGroups = sourceGroups;
+      _sortedQuery = _query;
+      _sortedGroupSort = _sort;
+      _cachedGroups = next;
+      groups = next;
+    }
     final activeGroups = [
       for (final g in groups)
         if (!_removingGroupIds.contains(g.id)) g,

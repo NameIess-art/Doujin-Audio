@@ -66,8 +66,16 @@ internal class NativePlaybackNotificationHost(
             else -> state
         }
         if (previous == visible) return
+        val controlsOnly = previous != null &&
+            visible != null &&
+            sameTrack &&
+            previous.title == visible.title &&
+            previous.subtitle == visible.subtitle &&
+            previous.workSubtitle == visible.workSubtitle &&
+            previous.artwork === visible.artwork &&
+            previous.coverColors == visible.coverColors
         widgetState = visible
-        PlaybackWidget.refresh(context, visible)
+        PlaybackWidget.refresh(context, visible, controlsOnly = controlsOnly)
         if (previous?.sessionId != visible?.sessionId || previous?.path != visible?.path) onSubtitleTargetChanged()
     }
 

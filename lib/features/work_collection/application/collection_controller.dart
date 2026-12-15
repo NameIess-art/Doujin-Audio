@@ -46,10 +46,14 @@ class CollectionController extends ChangeNotifier {
       if (!_writing) _scheduleReload();
     });
     _catalogChanges = catalogChanges?.listen((_) {
-      if (_bound.values.any((work) => work.online == null)) _scheduleReload();
+      if (_bound.values.any((work) => work.online == null)) {
+        _scheduleCatalogRebind();
+      }
     });
     _scheduleReload();
   }
+
+  static const Duration _catalogRebindDebounce = Duration(milliseconds: 250);
 
   final CollectionStore _store;
   final List<CollectionWork> Function() catalog;
@@ -58,11 +62,14 @@ class CollectionController extends ChangeNotifier {
   final VoidCallback? onMembershipChanged;
   late final StreamSubscription<void> _changes;
   StreamSubscription<int>? _catalogChanges;
+  Timer? _catalogRebindTimer;
   Future<void> _pending = Future.value();
   bool _closed = false, _queued = false;
+  bool _queuedNeedsStoreRead = false;
   bool _writing = false;
   bool ready = false;
   Object? error;
+  List<CollectionRow>? _cachedRows;
   List<WorkGroup> groups = const [];
   Map<String, String> _localIds = {};
   Map<String, CollectionWork> _bound = {};
@@ -71,19 +78,39 @@ class CollectionController extends ChangeNotifier {
   @override
   void dispose() {
     _closed = true;
+    _catalogRebindTimer?.cancel();
+    _catalogRebindTimer = null;
     unawaited(_changes.cancel());
     unawaited(_catalogChanges?.cancel());
     super.dispose();
   }
 
-  void _scheduleReload() {
-    if (_closed || _queued) return;
+  void _scheduleCatalogRebind() {
+    if (_closed) return;
+    _catalogRebindTimer?.cancel();
+    _catalogRebindTimer = Timer(_catalogRebindDebounce, () {
+      _catalogRebindTimer = null;
+      if (_closed) return;
+      _scheduleReload(readStore: false);
+    });
+  }
+
+  void _scheduleReload({bool readStore = true}) {
+    if (_closed) return;
+    if (readStore) {
+      _catalogRebindTimer?.cancel();
+      _catalogRebindTimer = null;
+      _queuedNeedsStoreRead = true;
+    }
+    if (_queued) return;
     _queued = true;
     _pending = _pending.then((_) async {
+      final shouldReadStore = _queuedNeedsStoreRead || _cachedRows == null;
       _queued = false;
+      _queuedNeedsStoreRead = false;
       if (_closed) return;
       try {
-        await _reload();
+        await _reload(readStore: shouldReadStore);
       } catch (e) {
         error = e;
         if (!_closed) notifyListeners();
@@ -93,13 +120,18 @@ class CollectionController extends ChangeNotifier {
 
   void retry() => _scheduleReload();
 
+  void rebind() => _scheduleReload(readStore: false);
+
   String identity(CollectionWork work) => _localIds[work.id] ?? work.id;
   bool contains(CollectionWork work) => _bound.containsKey(identity(work));
   WorkGroup? group(String id) => groups.where((g) => g.id == id).firstOrNull;
 
-  Future<void> _reload() async {
-    final rows = await _store.read();
+  Future<void> _reload({bool readStore = true}) async {
+    final rows = readStore || _cachedRows == null
+        ? await _store.read()
+        : _cachedRows!;
     if (_closed) return;
+    _cachedRows = rows;
     final bindings = <String, String>{};
     final members = <String, List<Member>>{};
     final names = <String, String>{};

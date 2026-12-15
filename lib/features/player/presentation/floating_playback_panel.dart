@@ -180,6 +180,7 @@ class _FloatingPlaybackPanelState extends ConsumerState<FloatingPlaybackPanel>
     vsync: this,
     duration: const Duration(milliseconds: 220),
   )..addListener(_resize);
+  late final _reverseMotion = ReverseAnimation(_motion);
 
   @override
   void initState() {
@@ -252,9 +253,17 @@ class _FloatingPlaybackPanelState extends ConsumerState<FloatingPlaybackPanel>
     }
   }
 
-  // At most one native resize is in flight. Intermediate frames can be dropped.
+  // At most one native resize is in flight, and intermediate animation steps
+  // are quantized to reduce Win32 SetWindowPos/SetWindowRgn churn while
+  // always landing on the exact collapsed, expanded, or menu target height.
   Future<void> _resize() async {
-    _requestedHeight = _targetHeight();
+    final target = _targetHeight();
+    final isEndpoint =
+        target == 56 || target == 148 || target == _menuHeight || !_motion.isAnimating;
+    if (!isEndpoint && (target - _appliedHeight.value).abs() < 4) {
+      return;
+    }
+    _requestedHeight = target;
     if (_resizing) return;
     _resizing = true;
     try {
@@ -285,11 +294,16 @@ class _FloatingPlaybackPanelState extends ConsumerState<FloatingPlaybackPanel>
     final i18n = ref.read(appLanguageProviderInstanceProvider);
     final paths = ref.read(audioPathCoordinatorProvider);
     final playback = ref.read(playbackFacadeProvider);
-    final catalog =
-        ref.watch(playbackCatalogProvider).value ?? playback.catalogState;
+    final nowPlaying =
+        ref.watch(
+          playbackCatalogProvider.select(
+            (state) => state.value?.nowPlayingSessions,
+          ),
+        ) ??
+        playback.catalogState.nowPlayingSessions;
     final sessions = ref.watch(floatingPlaybackSessionsProvider);
     final playingIds = {
-      for (final session in catalog.nowPlayingSessions)
+      for (final session in nowPlaying)
         if (session.playbackRequested) session.id,
     };
     final focused = ref.watch(activeVisibleSessionCardIdProvider);
@@ -561,49 +575,31 @@ class _FloatingPlaybackPanelState extends ConsumerState<FloatingPlaybackPanel>
                                   .available ==
                               true;
                       if (session == null) {
-                        return AnimatedBuilder(
-                          animation: _motion,
-                          builder: (_, _) {
-                            final t = _motion.value;
-                            return Align(
-                              alignment: Alignment.topCenter,
-                              child: SizedBox(
-                                height: 56,
-                                child: Stack(
-                                  fit: StackFit.expand,
-                                  children: [
-                                    if (t < 1)
-                                      Opacity(
-                                        opacity: 1 - t,
-                                        child: IgnorePointer(
-                                          child: Center(
-                                            child: Text(
-                                              title,
-                                              maxLines: 1,
-                                              overflow: TextOverflow.ellipsis,
-                                              style: titleStyle,
-                                            ),
-                                          ),
-                                        ),
-                                      ),
-                                    if (t > 0)
-                                      Opacity(
-                                        opacity: t,
-                                        child: IgnorePointer(
-                                          ignoring: t < .95,
-                                          child: Padding(
-                                            padding: const EdgeInsets.symmetric(
-                                              horizontal: 10,
-                                            ),
-                                            child: Center(child: header),
-                                          ),
-                                        ),
-                                      ),
-                                  ],
+                        return Align(
+                          alignment: Alignment.topCenter,
+                          child: SizedBox(
+                            height: 56,
+                            child: _FloatingMotionCrossfade(
+                              motion: _motion,
+                              reverseMotion: _reverseMotion,
+                              compact: IgnorePointer(
+                                child: Center(
+                                  child: Text(
+                                    title,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: titleStyle,
+                                  ),
                                 ),
                               ),
-                            );
-                          },
+                              expanded: Padding(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 10,
+                                ),
+                                child: Center(child: header),
+                              ),
+                            ),
+                          ),
                         );
                       }
                       return _FloatingTrack(
@@ -659,20 +655,22 @@ class _FloatingPlaybackPanelState extends ConsumerState<FloatingPlaybackPanel>
                     fit: StackFit.expand,
                     children: [
                       if (showArtworkGlow)
-                        IgnorePointer(
-                          child: ShaderMask(
-                            blendMode: BlendMode.dstIn,
-                            shaderCallback: (rect) => RadialGradient(
-                              center: const Alignment(-.8, -.4),
-                              radius: 1.8,
-                              colors: [
-                                Colors.white.withValues(alpha: glowAlpha),
-                                Colors.transparent,
-                              ],
-                            ).createShader(rect),
-                            child: Stack(
-                              fit: StackFit.expand,
-                              children: [artwork],
+                        RepaintBoundary(
+                          child: IgnorePointer(
+                            child: ShaderMask(
+                              blendMode: BlendMode.dstIn,
+                              shaderCallback: (rect) => RadialGradient(
+                                center: const Alignment(-.8, -.4),
+                                radius: 1.8,
+                                colors: [
+                                  Colors.white.withValues(alpha: glowAlpha),
+                                  Colors.transparent,
+                                ],
+                              ).createShader(rect),
+                              child: Stack(
+                                fit: StackFit.expand,
+                                children: [artwork],
+                              ),
                             ),
                           ),
                         ),
@@ -1190,24 +1188,11 @@ class _FloatingTrackState extends ConsumerState<_FloatingTrack> {
         child: Stack(
           children: [
             Positioned.fill(
-              child: AnimatedBuilder(
-                animation: widget.motion,
-                child: expanded,
-                builder: (context, child) {
-                  final t = widget.motion.value;
-                  return Stack(
-                    children: [
-                      if (t < 1) Opacity(opacity: 1 - t, child: compact),
-                      if (t > 0)
-                        Positioned.fill(
-                          child: IgnorePointer(
-                            ignoring: t < .95,
-                            child: Opacity(opacity: t, child: child),
-                          ),
-                        ),
-                    ],
-                  );
-                },
+              child: _FloatingMotionCrossfade(
+                motion: widget.motion,
+                compact: compact,
+                expanded: expanded,
+                expandFill: true,
               ),
             ),
             if (_volumeOpen)
@@ -1468,6 +1453,101 @@ class _FloatingTrackState extends ConsumerState<_FloatingTrack> {
                 ),
         );
       },
+    );
+  }
+}
+
+class _FloatingMotionCrossfade extends StatefulWidget {
+  const _FloatingMotionCrossfade({
+    required this.motion,
+    this.reverseMotion,
+    required this.compact,
+    required this.expanded,
+    this.expandFill = false,
+  });
+
+  final Animation<double> motion;
+  final Animation<double>? reverseMotion;
+  final Widget compact;
+  final Widget expanded;
+  final bool expandFill;
+
+  @override
+  State<_FloatingMotionCrossfade> createState() =>
+      _FloatingMotionCrossfadeState();
+}
+
+class _FloatingMotionCrossfadeState extends State<_FloatingMotionCrossfade> {
+  late Animation<double> _reverseMotion;
+  bool _showCompact = true;
+  bool _showExpanded = false;
+  bool _expandedInteractive = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _reverseMotion = widget.reverseMotion ?? ReverseAnimation(widget.motion);
+    _syncState(notify: false);
+    widget.motion.addListener(_handleMotion);
+  }
+
+  @override
+  void didUpdateWidget(covariant _FloatingMotionCrossfade oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.motion != widget.motion ||
+        oldWidget.reverseMotion != widget.reverseMotion) {
+      oldWidget.motion.removeListener(_handleMotion);
+      _reverseMotion = widget.reverseMotion ?? ReverseAnimation(widget.motion);
+      widget.motion.addListener(_handleMotion);
+      _syncState(notify: false);
+    }
+  }
+
+  @override
+  void dispose() {
+    widget.motion.removeListener(_handleMotion);
+    super.dispose();
+  }
+
+  void _handleMotion() => _syncState(notify: true);
+
+  void _syncState({required bool notify}) {
+    final t = widget.motion.value;
+    final nextCompact = t < 1.0;
+    final nextExpanded = t > 0.0;
+    final nextInteractive = t >= 0.95;
+    if (nextCompact == _showCompact &&
+        nextExpanded == _showExpanded &&
+        nextInteractive == _expandedInteractive) {
+      return;
+    }
+    void apply() {
+      _showCompact = nextCompact;
+      _showExpanded = nextExpanded;
+      _expandedInteractive = nextInteractive;
+    }
+
+    if (notify && mounted) {
+      setState(apply);
+    } else {
+      apply();
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final expandedLayer = IgnorePointer(
+      ignoring: !_expandedInteractive,
+      child: FadeTransition(opacity: widget.motion, child: widget.expanded),
+    );
+    return Stack(
+      fit: widget.expandFill ? StackFit.loose : StackFit.expand,
+      children: [
+        if (_showCompact)
+          FadeTransition(opacity: _reverseMotion, child: widget.compact),
+        if (_showExpanded)
+          widget.expandFill ? Positioned.fill(child: expandedLayer) : expandedLayer,
+      ],
     );
   }
 }

@@ -295,7 +295,12 @@ class WorkDetailActionBar extends StatelessWidget {
     required List<({Widget widget, double flex, double? fixedWidth})> entries,
   }) {
     final hasFlex = entries.any((e) => e.fixedWidth == null);
-    return IntrinsicHeight(
+    final rowHeight = math.max(
+      42.0,
+      MediaQuery.textScalerOf(context).scale(_windowsFontSize) * 1.4 + 16.0,
+    );
+    return SizedBox(
+      height: rowHeight,
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [

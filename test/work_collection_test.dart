@@ -227,8 +227,7 @@ void main() {
           matching: find.byWidgetPredicate(
             (w) =>
                 w is ColorFiltered &&
-                w.colorFilter ==
-                    const ColorFilter.mode(Colors.grey, BlendMode.saturation),
+                w.colorFilter == unavailableCollectionWorkColorFilter,
           ),
         ),
         findsOneWidget,

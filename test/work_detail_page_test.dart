@@ -2,6 +2,7 @@ import 'package:doujin_audio/core/widgets/app_tap_highlight.dart';
 import 'package:doujin_audio/core/widgets/file_tree_row.dart';
 import 'package:doujin_audio/core/widgets/shimmer_loading.dart';
 import 'package:doujin_audio/app/application/browse_page_state_store.dart';
+import 'package:doujin_audio/app/presentation/windows_window_title_bar.dart';
 import 'package:doujin_audio/app/state/app_runtime_providers.dart';
 import 'package:doujin_audio/app/theme/app_design_tokens.dart';
 import 'package:doujin_audio/app/theme/theme_provider.dart';
@@ -4526,6 +4527,32 @@ void main() {
           expect(viewerRect(), originalRect);
           await finishFullscreenFade();
           expect(viewerRect(), const Rect.fromLTWH(0, 0, 1280, 800));
+          final header = find.byKey(const ValueKey<String>('work_image_header'));
+          final headerRect = tester.getRect(header);
+          final fadeMaskRect = tester.getRect(
+            find.descendant(of: header, matching: find.byType(AppEdgeFadeMask)),
+          );
+          expect(fadeMaskRect.top, 0);
+          expect(fadeMaskRect.left, 0);
+          expect(fadeMaskRect.right, 1280);
+          expect(fadeMaskRect.bottom, headerRect.bottom);
+          expect(
+            tester.getTopLeft(viewport).dy,
+            closeTo(
+              headerRect.bottom + AppPageHeaderMetrics.firstContentSpacing,
+              0.01,
+            ),
+          );
+          if (platform == TargetPlatform.windows) {
+            expect(
+              tester.getTopLeft(find.byType(AppHeaderBackButton)).dy,
+              WindowsWindowTitleBar.height + AppPageHeaderMetrics.padding.top,
+            );
+            expect(
+              find.byType(WindowsWindowDragArea).hitTestable(),
+              findsOneWidget,
+            );
+          }
           expect(find.byIcon(Icons.fullscreen_exit_rounded), findsOneWidget);
           expect(tester.element(viewport), same(viewportElement));
           expect(tester.state(image), same(imageState));

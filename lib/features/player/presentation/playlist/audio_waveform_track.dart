@@ -1,5 +1,6 @@
 import 'dart:math';
 import 'dart:typed_data';
+import 'dart:ui' as ui show Gradient;
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -53,16 +54,21 @@ class AudioWaveformProgress extends StatelessWidget {
             final enabled = ref.watch(
               settingsStateProvider.select((s) => s.value?.audioWaveformEnabled),
             );
+            // Quantize duration to 250ms buckets so minor VBR duration
+            // refinements do not cancel and restart full-track decoding.
+            final bucketedDurationMs = duration > Duration.zero
+                ? max(250, ((duration.inMilliseconds + 125) ~/ 250) * 250)
+                : 0;
             final shape =
                 enabled != true ||
-                    duration <= Duration.zero ||
+                    bucketedDurationMs <= 0 ||
                     PathMatcher.isRemoteUri(path)
                 ? null
                 : ref
                       .watch(
                         audioWaveformProvider((
                           path: path,
-                          durationMs: duration.inMilliseconds,
+                          durationMs: bucketedDurationMs,
                           modifiedMs: track?.modifiedAt?.millisecondsSinceEpoch,
                           size: track?.fileSizeBytes,
                         )),
@@ -149,24 +155,57 @@ class AudioWaveformTrack extends RoundedRectSliderTrackShape {
     final played = distance(thumbCenter);
     final buffered = max(played, distance(secondaryOffset ?? thumbCenter));
     final color = sliderTheme.activeTrackColor!;
+    final activeColor = isEnabled
+        ? color
+        : sliderTheme.disabledActiveTrackColor!;
+    final bufferedColor = color.withValues(alpha: .48);
+    final inactiveColor = sliderTheme.inactiveTrackColor!;
+    final playedStop = (played / rect.width).clamp(0.0, 1.0);
+    final bufferedStop = (buffered / rect.width).clamp(playedStop, 1.0);
+    final paint = Paint();
+    if (playedStop >= 1.0) {
+      paint.color = activeColor;
+    } else if (bufferedStop <= 0.0) {
+      paint.color = inactiveColor;
+    } else {
+      final colors = <Color>[];
+      final stops = <double>[];
+      if (playedStop > 0.0) {
+        colors
+          ..add(activeColor)
+          ..add(activeColor);
+        stops
+          ..add(0.0)
+          ..add(playedStop);
+      }
+      if (bufferedStop > playedStop) {
+        colors
+          ..add(bufferedColor)
+          ..add(bufferedColor);
+        stops
+          ..add(playedStop)
+          ..add(bufferedStop);
+      }
+      if (bufferedStop < 1.0) {
+        colors
+          ..add(inactiveColor)
+          ..add(inactiveColor);
+        stops
+          ..add(bufferedStop)
+          ..add(1.0);
+      }
+      paint.shader = ui.Gradient.linear(
+        Offset.zero,
+        Offset(rect.width, 0),
+        colors,
+        stops,
+      );
+    }
     final canvas = context.canvas;
     canvas.save();
     canvas.translate(rtl ? rect.right : rect.left, rect.center.dy);
     if (rtl) canvas.scale(-1, 1);
-    void draw(double from, double to, Color tint) {
-      if (to <= from) return;
-      canvas.save();
-      canvas.clipRect(
-        Rect.fromLTRB(from, -height, to, height),
-        doAntiAlias: false,
-      );
-      canvas.drawPath(_bars, Paint()..color = tint);
-      canvas.restore();
-    }
-
-    draw(0, played, isEnabled ? color : sliderTheme.disabledActiveTrackColor!);
-    draw(played, buffered, color.withValues(alpha: .48));
-    draw(buffered, rect.width, sliderTheme.inactiveTrackColor!);
+    canvas.drawPath(_bars, paint);
     canvas.restore();
   }
 }

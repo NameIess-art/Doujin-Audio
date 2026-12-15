@@ -545,7 +545,12 @@ class _WorkImageViewerPageState extends ConsumerState<WorkImageViewerPage>
       var updatedSwitcherHeight = _switcherHeight;
       final box = _headerKey.currentContext?.findRenderObject() as RenderBox?;
       if (box != null) {
-        final height = box.size.height;
+        final topOffset =
+            defaultTargetPlatform == TargetPlatform.windows &&
+                _fullscreenController.isShowing
+            ? WindowsWindowTitleBar.height
+            : 0.0;
+        final height = math.max(0.0, box.size.height - topOffset);
         if (height > 0 &&
             (_headerHeight == 0 || (height - _headerHeight).abs() > 0.5)) {
           updatedHeaderHeight = height;
@@ -719,6 +724,13 @@ class _WorkImageViewerPageState extends ConsumerState<WorkImageViewerPage>
     final headerTopOffset = isWindowsFullscreen
         ? WindowsWindowTitleBar.height
         : 0.0;
+    final headerPadding =
+        AppPageHeaderMetrics.padding +
+        EdgeInsets.only(
+          top: headerTopOffset,
+          left: mediaPadding.left,
+          right: mediaPadding.right,
+        );
     final compactHeight = mediaSize.height < 480.0;
     final imageTop = compactHeight
         ? mediaPadding.top
@@ -883,24 +895,17 @@ class _WorkImageViewerPageState extends ConsumerState<WorkImageViewerPage>
                 },
               ),
             ),
-            if (isWindowsFullscreen)
-              const Positioned(
-                top: 0,
-                left: 0,
-                right: 0,
-                height: WindowsWindowTitleBar.height,
-                child: WindowsWindowDragArea(child: SizedBox.expand()),
-              ),
             // Floating Top Page Header
             Positioned(
               key: _headerKey,
-              top: headerTopOffset,
-              left: mediaPadding.left,
-              right: mediaPadding.right,
+              top: 0,
+              left: 0,
+              right: 0,
               child: wrapChrome(
                 slideOffsetY: -16,
                 TopPageHeader(
                   key: const ValueKey<String>('work_image_header'),
+                  padding: headerPadding,
                   icon: AppDesignTokens.imageFileIcon,
                   iconColor: AppDesignTokens.of(context).imageFileColor,
                   title: currentImage.name,
@@ -963,6 +968,14 @@ class _WorkImageViewerPageState extends ConsumerState<WorkImageViewerPage>
                 ),
               ),
             ),
+            if (isWindowsFullscreen)
+              const Positioned(
+                top: 0,
+                left: 0,
+                right: 0,
+                height: WindowsWindowTitleBar.height,
+                child: WindowsWindowDragArea(child: SizedBox.expand()),
+              ),
             if (View.of(context).physicalSize.aspectRatio > 1)
               Positioned(
                 left: MediaQuery.paddingOf(context).left + 16,

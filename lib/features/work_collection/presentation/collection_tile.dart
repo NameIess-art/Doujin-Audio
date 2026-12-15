@@ -16,6 +16,17 @@ import '../../library/presentation/library_providers.dart';
 import '../../settings/presentation/settings_providers.dart';
 import '../domain/collection_work.dart';
 
+// Combine grayscale desaturation and 0.45 opacity into one ColorFilter pass
+// so unavailable cards pay a single saveLayer instead of two nested layers.
+const ColorFilter unavailableCollectionWorkColorFilter = ColorFilter.matrix(
+  <double>[
+    0.2126, 0.7152, 0.0722, 0, 0,
+    0.2126, 0.7152, 0.0722, 0, 0,
+    0.2126, 0.7152, 0.0722, 0, 0,
+    0, 0, 0, 0.45, 0,
+  ],
+);
+
 Widget collectionCover(CollectionWork work, double width) {
   if (work.online case final online?) {
     return AsmrWorkCover(
@@ -39,14 +50,38 @@ Widget collectionCover(CollectionWork work, double width) {
     height: width / kStandardCoverAspectRatio,
     child: CoverArtworkFrame(
       showShadow: false,
-      child: LocalCoverImage(
-        path: work.cover,
-        browseThumbnail: true,
-        fit: BoxFit.cover,
-        fallbackBuilder: (_) => const CoverFallbackArtwork(),
-      ),
+      child: _LocalCollectionCover(path: work.cover, logicalWidth: width),
     ),
   );
+}
+
+class _LocalCollectionCover extends ConsumerWidget {
+  const _LocalCollectionCover({
+    required this.path,
+    required this.logicalWidth,
+  });
+
+  final String? path;
+  final double logicalWidth;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final resolution = ref.watch(coverImageResolutionProvider);
+    final cacheWidth = logicalWidth > 0 && logicalWidth.isFinite
+        ? coverThumbnailCacheWidth(
+            logicalWidth: logicalWidth,
+            devicePixelRatio: MediaQuery.devicePixelRatioOf(context),
+            resolution: resolution,
+          )
+        : null;
+    return LocalCoverImage(
+      path: path,
+      cacheWidth: cacheWidth,
+      browseThumbnail: true,
+      fit: BoxFit.cover,
+      fallbackBuilder: (_) => const CoverFallbackArtwork(),
+    );
+  }
 }
 
 class CollectionCardSurface extends StatelessWidget {
@@ -233,15 +268,9 @@ class CollectionWorkTile extends ConsumerWidget {
       grid: gridWidth != null,
       child: work.available
           ? content
-          : Opacity(
-              opacity: 0.45,
-              child: ColorFiltered(
-                colorFilter: const ColorFilter.mode(
-                  Colors.grey,
-                  BlendMode.saturation,
-                ),
-                child: content,
-              ),
+          : ColorFiltered(
+              colorFilter: unavailableCollectionWorkColorFilter,
+              child: content,
             ),
     );
   }

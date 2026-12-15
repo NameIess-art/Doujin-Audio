@@ -31,11 +31,19 @@ internal class LanDocumentStreams(private val documents: DocumentStorageOperatio
         require(skip >= 0 && count in 1..262144)
         val stream = synchronized(this) { checkNotNull(streams[id]) }
         var remaining = skip
+        var discardBuffer: ByteArray? = null
         while (remaining > 0) {
             val skipped = stream.skip(remaining)
-            if (skipped > 0) remaining -= skipped else {
-                check(stream.read() >= 0)
-                remaining--
+            if (skipped > 0) {
+                remaining -= skipped
+            } else {
+                val buffer = discardBuffer ?: ByteArray(minOf(remaining, 16384L).toInt()).also {
+                    discardBuffer = it
+                }
+                val toRead = minOf(remaining, buffer.size.toLong()).toInt()
+                val drained = stream.read(buffer, 0, toRead)
+                check(drained > 0) { "Unexpected end of document" }
+                remaining -= drained.toLong()
             }
         }
         val bytes = ByteArray(count)

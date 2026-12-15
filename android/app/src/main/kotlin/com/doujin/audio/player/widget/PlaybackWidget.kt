@@ -24,6 +24,7 @@ import com.doujin.audio.player.service.NATIVE_PLAYBACK_TRANSPORT_PAUSE
 import com.doujin.audio.player.service.NATIVE_PLAYBACK_TRANSPORT_PLAY
 import com.doujin.audio.player.service.NATIVE_PLAYBACK_TRANSPORT_PREVIOUS
 import com.doujin.audio.player.service.NativePlaybackService
+import java.lang.ref.WeakReference
 import java.util.UUID
 
 internal data class PlaybackWidgetState(
@@ -123,7 +124,17 @@ abstract class PlaybackWidget(private val layout: Int) : AppWidgetProvider() {
         }
         views.setViewVisibility(R.id.widget_controls, if (state == null) View.GONE else View.VISIBLE)
         if (state == null) return views
+        bindControls(context, views, state)
+        return views
+    }
 
+    internal fun renderControlsOnly(context: Context, state: PlaybackWidgetState): RemoteViews {
+        val views = RemoteViews(context.packageName, layout)
+        bindControls(context, views, state)
+        return views
+    }
+
+    private fun bindControls(context: Context, views: RemoteViews, state: PlaybackWidgetState) {
         fun bind(id: Int, command: String) {
             val enabled = state.accepts(command)
             views.setBoolean(id, "setEnabled", enabled)
@@ -142,16 +153,51 @@ abstract class PlaybackWidget(private val layout: Int) : AppWidgetProvider() {
         bind(R.id.widget_previous, NATIVE_PLAYBACK_TRANSPORT_PREVIOUS)
         bind(R.id.widget_toggle, state.toggle)
         bind(R.id.widget_next, NATIVE_PLAYBACK_TRANSPORT_NEXT)
-        return views
     }
 
     internal companion object {
+        private data class RoundedCoverKey(
+            val sourceIdentity: Int,
+            val sourceWidth: Int,
+            val sourceHeight: Int,
+            val limit: Int,
+            val cornerRatioBits: Int
+        )
+
+        private data class CachedRoundedCover(
+            val source: WeakReference<Bitmap>,
+            val rounded: Bitmap
+        )
+
+        private const val MAX_ROUNDED_COVER_CACHE = 6
+        private val roundedCoverCache = object : LinkedHashMap<RoundedCoverKey, CachedRoundedCover>(8, 0.75f, true) {
+            override fun removeEldestEntry(eldest: MutableMap.MutableEntry<RoundedCoverKey, CachedRoundedCover>?): Boolean =
+                size > MAX_ROUNDED_COVER_CACHE
+        }
+
         private fun RemoteViews.bindSubtitle(text: String?) {
             setTextViewText(R.id.widget_subtitle, text)
             setViewVisibility(R.id.widget_subtitle, if (text.isNullOrBlank()) View.GONE else View.VISIBLE)
         }
 
         internal fun roundedCover(source: Bitmap, limit: Int, cornerRatio: Float = 1f / 6f): Bitmap {
+            val cacheKey = RoundedCoverKey(
+                sourceIdentity = System.identityHashCode(source),
+                sourceWidth = source.width,
+                sourceHeight = source.height,
+                limit = limit,
+                cornerRatioBits = cornerRatio.toBits()
+            )
+            synchronized(roundedCoverCache) {
+                val cached = roundedCoverCache[cacheKey]
+                if (cached != null) {
+                    val cachedSource = cached.source.get()
+                    if (cachedSource === source && !cachedSource.isRecycled && !cached.rounded.isRecycled) {
+                        return cached.rounded
+                    }
+                    roundedCoverCache.remove(cacheKey)
+                }
+            }
             val unit = minOf(source.width / 4, source.height / 3, limit / 4).coerceAtLeast(1)
             val width = unit * 4f
             val height = unit * 3f
@@ -165,9 +211,13 @@ abstract class PlaybackWidget(private val layout: Int) : AppWidgetProvider() {
                     })
                 }
             }
-            return Bitmap.createBitmap(unit * 4, unit * 3, Bitmap.Config.ARGB_8888).also {
+            val result = Bitmap.createBitmap(unit * 4, unit * 3, Bitmap.Config.ARGB_8888).also {
                 Canvas(it).drawRoundRect(0f, 0f, width, height, radius, radius, paint)
             }
+            synchronized(roundedCoverCache) {
+                roundedCoverCache[cacheKey] = CachedRoundedCover(WeakReference(source), result)
+            }
+            return result
         }
 
         private const val CONTROL = "com.doujin.audio.widget.CONTROL"
@@ -183,7 +233,12 @@ abstract class PlaybackWidget(private val layout: Int) : AppWidgetProvider() {
             false
         }
 
-        fun refresh(context: Context, state: PlaybackWidgetState?, subtitleOnly: Boolean = false) {
+        fun refresh(
+            context: Context,
+            state: PlaybackWidgetState?,
+            subtitleOnly: Boolean = false,
+            controlsOnly: Boolean = false
+        ) {
             val manager = AppWidgetManager.getInstance(context) ?: return
             for (provider in providers) {
                 try {
@@ -193,6 +248,8 @@ abstract class PlaybackWidget(private val layout: Int) : AppWidgetProvider() {
                         val partial = RemoteViews(context.packageName, provider.layout)
                         partial.bindSubtitle(state?.displaySubtitle)
                         manager.partiallyUpdateAppWidget(ids, partial)
+                    } else if (controlsOnly && state != null) {
+                        manager.partiallyUpdateAppWidget(ids, provider.renderControlsOnly(context, state))
                     } else {
                         for (id in ids) provider.update(context, manager, id, manager.getAppWidgetOptions(id), state)
                     }

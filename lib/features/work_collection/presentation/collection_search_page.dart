@@ -64,6 +64,25 @@ class _CollectionSearchPageState extends ConsumerState<CollectionSearchPage> {
   Object? _subtitleProbeKey;
   Map<String, bool>? _subtitleResults;
 
+  WorkGroup? _suggestionsGroup;
+  Set<String> _suggestionsHiddenIds = const <String>{};
+  int? _suggestionsStructureRevision;
+  int? _suggestionsDetailRevision;
+  ({List<String> voices, List<String> tags}) _cachedSuggestions = (
+    voices: const <String>[],
+    tags: const <String>[],
+  );
+
+  WorkGroup? _filteredGroup;
+  Set<String> _filteredHiddenIds = const <String>{};
+  String? _filteredQuery;
+  SearchFilters? _filteredFilters;
+  int? _filteredStructureRevision;
+  int? _filteredDetailRevision;
+  int? _filteredSubtitleRevision;
+  List<CollectionWork> _cachedFiltered = const <CollectionWork>[];
+  int _filteredRevision = 0;
+
   AppLanguageProvider get _i18n =>
       ref.read(appLanguageProviderInstanceProvider);
   CollectionController? get _collectionController =>
@@ -667,6 +686,8 @@ class _CollectionSearchPageState extends ConsumerState<CollectionSearchPage> {
   }
 
   Widget _buildSuggestions(
+    WorkGroup? group,
+    Set<String> hiddenIds,
     List<CollectionWork> scopedWorks,
     LibraryFacade library,
     double topInset,
@@ -677,7 +698,19 @@ class _CollectionSearchPageState extends ConsumerState<CollectionSearchPage> {
         (state) => state.value?.librarySearchHistory ?? const <String>[],
       ),
     );
-    final (:voices, :tags) = _rankSuggestions(scopedWorks, library);
+    final structureRevision = library.structureRevision;
+    final detailRevision = library.detailCacheService.revision;
+    if (!identical(_suggestionsGroup, group) ||
+        !setEquals(_suggestionsHiddenIds, hiddenIds) ||
+        _suggestionsStructureRevision != structureRevision ||
+        _suggestionsDetailRevision != detailRevision) {
+      _suggestionsGroup = group;
+      _suggestionsHiddenIds = hiddenIds;
+      _suggestionsStructureRevision = structureRevision;
+      _suggestionsDetailRevision = detailRevision;
+      _cachedSuggestions = _rankSuggestions(scopedWorks, library);
+    }
+    final (:voices, :tags) = _cachedSuggestions;
     return CustomScrollView(
       key: const ValueKey('collection_search_suggestions'),
       controller: _suggestionsScrollController,
@@ -887,7 +920,7 @@ class _CollectionSearchPageState extends ConsumerState<CollectionSearchPage> {
                   sliver: isGridMode
                       ? SliverMasonryGrid.builder(
                           crossAxisCount: columns,
-                          layoutKey: (group.id, query, _filters, filtered),
+                          layoutKey: (group.id, _filteredRevision),
                           estimatedItemExtent:
                               LibraryLikeCardMetrics.estimatedGridTileExtent(
                                 coverLogicalWidth!,
@@ -975,18 +1008,41 @@ class _CollectionSearchPageState extends ConsumerState<CollectionSearchPage> {
     if (query != null && _filters.hasSubtitle != null) {
       _ensureSubtitleProbe(scopedWorks, library, subtitles);
     }
-    final filtered = <CollectionWork>[];
-    if (query != null) {
+    final structureRevision = library.structureRevision;
+    final detailRevision = library.detailCacheService.revision;
+    final List<CollectionWork> filtered;
+    if (query == null) {
+      filtered = const <CollectionWork>[];
+    } else if (identical(_filteredGroup, group) &&
+        setEquals(_filteredHiddenIds, hiddenIds) &&
+        _filteredQuery == query &&
+        _filteredFilters == _filters &&
+        _filteredStructureRevision == structureRevision &&
+        _filteredDetailRevision == detailRevision &&
+        _filteredSubtitleRevision == _subtitleRevision) {
+      filtered = _cachedFiltered;
+    } else {
       final parsed = _parsedSubmittedElements ?? emptySearchElements;
       final lowerTerms = (
         all: [for (final term in parsed.all) term.toLowerCase()],
         any: [for (final term in parsed.any) term.toLowerCase()],
       );
-      for (final work in scopedWorks) {
-        if (_matchesWork(work, lowerTerms, library)) {
-          filtered.add(work);
-        }
+      final nextFiltered = <CollectionWork>[
+        for (final work in scopedWorks)
+          if (_matchesWork(work, lowerTerms, library)) work,
+      ];
+      if (!listEquals(_cachedFiltered, nextFiltered)) {
+        _filteredRevision++;
       }
+      _filteredGroup = group;
+      _filteredHiddenIds = hiddenIds;
+      _filteredQuery = query;
+      _filteredFilters = _filters;
+      _filteredStructureRevision = structureRevision;
+      _filteredDetailRevision = detailRevision;
+      _filteredSubtitleRevision = _subtitleRevision;
+      _cachedFiltered = nextFiltered;
+      filtered = nextFiltered;
     }
     final visibleResultIds = {
       for (final work in filtered)
@@ -1018,7 +1074,13 @@ class _CollectionSearchPageState extends ConsumerState<CollectionSearchPage> {
           : null,
       body: PageHeaderInset(
         topInset: topInset,
-        child: _buildSuggestions(scopedWorks, library, topInset),
+        child: _buildSuggestions(
+          group,
+          hiddenIds,
+          scopedWorks,
+          library,
+          topInset,
+        ),
       ),
       resultsBody: query == null || group == null
           ? null

@@ -90,7 +90,8 @@ abstract final class PlaylistBatchActions {
           },
         },
         if (pinnable) (isPinned ? ItemAction.unpin : ItemAction.pin): pin,
-        ItemAction.edit: edit,
+        if (sessions.length == 1 && sessions.single.isPlaybackQueue)
+          ItemAction.edit: edit,
         ItemAction.select: select,
         ItemAction.remove: remove,
       },

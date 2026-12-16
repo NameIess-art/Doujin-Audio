@@ -27,6 +27,7 @@ import '../../core/ui/visual_settings_providers.dart';
 import '../../core/ui/undoable_removal_service.dart';
 import '../../core/widgets/app_edit_panel.dart';
 import '../../core/widgets/app_feedback.dart';
+import '../../core/widgets/app_search_suggestions.dart';
 import '../../core/widgets/app_transitions.dart';
 import '../../core/widgets/async_cover_image.dart';
 import '../../core/widgets/file_tree_row.dart';
@@ -532,34 +533,16 @@ class _MyPageState extends ConsumerState<MyPage>
                                   value: interest.tag.name,
                                   onCopy: () =>
                                       _copyInterest(interest.tag.name),
-                                  child: appNoPointerInkTheme(
-                                    context: context,
-                                    androidPressHighlight: true,
-                                    child: InputChip(
-                                      mouseCursor:
-                                          WidgetStateMouseCursor.clickable,
-                                      key: ValueKey(
-                                        'my-${interestKeyPrefix}interest-${interest.tag.key}',
-                                      ),
-                                      padding: const EdgeInsets.symmetric(
-                                        horizontal: 4,
-                                        vertical: 8,
-                                      ),
-                                      labelPadding: const EdgeInsets.symmetric(
-                                        horizontal: 4,
-                                      ),
-                                      visualDensity: VisualDensity.compact,
-                                      materialTapTargetSize:
-                                          MaterialTapTargetSize.shrinkWrap,
-                                      showCheckmark: false,
-                                      label: Text(
-                                        interest.tag.name,
-                                        maxLines: 1,
-                                        overflow: TextOverflow.ellipsis,
-                                      ),
-                                      onPressed: () =>
-                                          _copyInterest(interest.tag.name),
+                                  child: AppElementChip(
+                                    key: ValueKey(
+                                      'my-${interestKeyPrefix}interest-${interest.tag.key}',
                                     ),
+                                    label: interest.tag.name,
+                                    maxWidth: double.infinity,
+                                    accentColor: theme.colorScheme.primary,
+                                    selected: false,
+                                    onPressed: () =>
+                                        _copyInterest(interest.tag.name),
                                   ),
                                 ),
                             ],
@@ -1362,6 +1345,8 @@ class _HistoryWorkRowState extends ConsumerState<_HistoryWorkRow> {
     final theme = Theme.of(context);
     final row = FileTreeRow(
       key: ValueKey('my-history-card-${entry.workKey}'),
+      // Avoid starting hover animations for every row passing the mouse.
+      lightweightInk: theme.platform == TargetPlatform.windows,
       title: title,
       minHeight: _HistoryWorkRow._minHeight,
       titleMaxLines: 2,

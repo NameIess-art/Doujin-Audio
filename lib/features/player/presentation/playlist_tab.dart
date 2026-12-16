@@ -458,6 +458,9 @@ class _PlaylistTabState extends ConsumerState<PlaylistTab>
                                         pinned:
                                             pinnedPlaylistSessionIds.contains,
                                         exit: _exitSelectionMode,
+                                        edit: () => _openQueueEditor(
+                                          selectedIds.single,
+                                        ),
                                         pin: _handleBatchPin,
                                         remove: _handleBatchRemove,
                                         queue: _handleAddToQueue,

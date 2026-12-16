@@ -6053,7 +6053,7 @@ void main() {
 
   for (final dismissal in ['outside', 'back', 'nested editor']) {
     testWidgets(
-      'queue edit from a left swipe or context menu closes via $dismissal',
+      'queue edit from selection or context menu closes via $dismissal',
       (tester) async {
         final fixture = AppRuntimeWidgetTestFixture();
         addTearDown(fixture.dispose);
@@ -6076,7 +6076,7 @@ void main() {
         final editAction = find.byTooltip(
           fixture.languageProvider.tr('edit_playback_queue'),
         );
-        if (isWindows) {
+        if (isWindows && dismissal != 'outside') {
           await tester.tap(
             find.byType(PlaybackQueueCard),
             buttons: kSecondaryMouseButton,
@@ -6108,15 +6108,17 @@ void main() {
 
           await tester.dragFrom(tester.getCenter(row), const Offset(-180, 0));
           await tester.pumpAndSettle();
-          expect(tester.getTopLeft(row).dx, lessThan(initialLeft));
+          expect(tester.getTopLeft(row).dx, closeTo(initialLeft, 0.1));
+          expect(editAction, findsNothing);
+          expect(find.byType(PlaybackQueueEditPage), findsNothing);
+          await tester.longPressAt(tester.getCenter(row));
+          await tester.pumpAndSettle();
+          final edit = find.byKey(const ValueKey('batch_edit_button'));
           expect(
-            find.descendant(
-              of: editAction,
-              matching: find.byIcon(Icons.edit_rounded),
-            ),
-            findsOneWidget,
+            tester.widget<IconButton>(edit).tooltip,
+            fixture.languageProvider.tr('edit'),
           );
-          await tester.tap(editAction);
+          await tester.tap(edit);
         }
         await tester.pumpAndSettle();
         expect(find.byType(PlaybackQueueEditPage), findsOneWidget);
@@ -6160,9 +6162,7 @@ void main() {
         await tester.pumpAndSettle();
         expect(find.byType(PlaybackQueueEditPage), findsNothing);
         expect(tester.getTopLeft(row).dx, closeTo(initialLeft, 0.1));
-        if (!isWindows && dismissal == 'outside') {
-          await tester.longPressAt(tester.getCenter(row));
-          await tester.pumpAndSettle();
+        if (dismissal == 'outside') {
           expect(
             find.byKey(const ValueKey('playlist_batch_selection_header')),
             findsOneWidget,

@@ -1498,28 +1498,20 @@ void main() {
         await pumpUntilUiIdle(tester);
         await pumpAndSettleWithAsync(tester);
         final chips = tester
-            .widgetList<InputChip>(find.byType(InputChip))
+            .widgetList<AppElementChip>(find.byType(AppElementChip))
             .toList();
         expect(chips, hasLength(20));
-        expect((chips.first.label as Text).data, 'Tag 24');
-        expect((chips.last.label as Text).data, 'Tag 5');
-        expect(chips.every((chip) => chip.onDeleted == null), isTrue);
+        expect(chips.first.label, 'Tag 24');
+        expect(chips.last.label, 'Tag 5');
+        expect(chips.every((chip) => chip.onPressed != null), isTrue);
         final chip = find.byKey(const ValueKey('my-interest-local:tag 24'));
-        expect(chips.first.backgroundColor, isNull);
-        expect(chips.first.labelStyle, isNull);
         expect(
-          chips.first.padding,
-          const EdgeInsets.symmetric(horizontal: 4, vertical: 8),
+          find.descendant(
+            of: find.byKey(const ValueKey('interest-loaded')),
+            matching: find.byType(RawChip),
+          ),
+          findsNothing,
         );
-        expect(
-          chips.first.labelPadding,
-          const EdgeInsets.symmetric(horizontal: 4),
-        );
-        expect(
-          chips.first.materialTapTargetSize,
-          MaterialTapTargetSize.shrinkWrap,
-        );
-        expect(chips.first.side, isNull);
         final wrap = tester.widget<Wrap>(
           find.ancestor(of: chip, matching: find.byType(Wrap)).first,
         );
@@ -1659,7 +1651,7 @@ void main() {
         await pumpAndSettleWithAsync(tester);
         final chips = find.byWidgetPredicate(
           (widget) =>
-              widget is InputChip &&
+              widget is AppElementChip &&
               (widget.key as ValueKey?)?.value.toString().startsWith(
                     'my-voice-interest-',
                   ) ==
@@ -1739,15 +1731,9 @@ void main() {
           await pumpAndSettleWithAsync(tester);
         }
         expect(chips, findsNWidgets(20));
-        final chip = tester.widget<InputChip>(first);
-        expect(chip.backgroundColor, isNull);
-        expect(chip.labelStyle, isNull);
-        expect(
-          chip.padding,
-          const EdgeInsets.symmetric(horizontal: 4, vertical: 8),
-        );
-        expect(chip.labelPadding, const EdgeInsets.symmetric(horizontal: 4));
-        expect(chip.materialTapTargetSize, MaterialTapTargetSize.shrinkWrap);
+        final chip = tester.widget<AppElementChip>(first);
+        expect(chip.label, 'Voice 24');
+        expect(chip.selected, isFalse);
         final wrap = tester.widget<Wrap>(
           find.ancestor(of: first, matching: find.byType(Wrap)).first,
         );
@@ -1809,7 +1795,7 @@ void main() {
         expect(
           find.byWidgetPredicate(
             (widget) =>
-                widget is InputChip &&
+                widget is AppElementChip &&
                 (widget.key as ValueKey?)?.value.toString().startsWith(
                       'my-circle-interest-',
                     ) ==
@@ -2352,7 +2338,10 @@ void main() {
             );
             late final dynamic controller = Material.of(
               tester.element(
-                find.descendant(of: material, matching: find.byType(InkWell)),
+                find.descendant(
+                  of: material,
+                  matching: find.byType(AppEntryInkWell),
+                ),
               ),
             );
             return (controller.debugInkFeatures as List<InkFeature>? ?? [])
@@ -2374,6 +2363,14 @@ void main() {
           await tester.pumpAndSettle();
           expect(visibleInk(card).single.color, appHoverTint(colors));
           expect(tester.getRect(card), bounds);
+          final position = Scrollable.of(tester.element(card)).position;
+          final start = position.pixels;
+          position.jumpTo(start + bounds.height);
+          await tester.pump();
+          expect(tester.getRect(nextCard).contains(bounds.center), isTrue);
+          expect(visibleInk(nextCard), isEmpty);
+          position.jumpTo(start);
+          await pumpUntilUiIdle(tester);
           await mouse.moveTo(tester.getCenter(nextCard));
           await tester.pumpAndSettle();
           expect(visibleInk(card), isEmpty);

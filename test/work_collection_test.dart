@@ -980,7 +980,7 @@ void main() {
 
   for (final platform in [TargetPlatform.android, TargetPlatform.windows]) {
     testWidgets(
-      'collection groups support multi-select deletion with undo prompt and no confirm dialog on ${platform.name}',
+      'collection groups support single rename and multi-select deletion with undo on ${platform.name}',
       (tester) async {
         final desktop = platform == TargetPlatform.windows;
         debugDefaultTargetPlatformOverride = platform;
@@ -1056,11 +1056,30 @@ void main() {
           );
         }
 
-        // Enter selection mode and select two groups, including one with no works.
+        final rename = find.byKey(
+          const ValueKey('collection_groups_batch_rename_button'),
+        );
         await tester.longPress(finderA);
         await tester.pumpAndSettle();
+        await tester.tap(rename);
+        await tester.pumpAndSettle();
+        final input = find.byType(TextField);
+        expect(tester.widget<TextField>(input).controller!.text, 'Alpha');
+        await tester.enterText(input, 'Draft');
+        await tester.tap(find.text(tr('cancel')));
+        await tester.pumpAndSettle();
+        expect(controller.group(groupA)!.name, 'Alpha');
+        await tester.tap(rename);
+        await tester.pumpAndSettle();
+        await tester.enterText(input, 'Renamed');
+        await tester.tap(find.text(tr('confirm')));
+        await tester.pumpAndSettle();
+        expect(controller.group(groupA)!.name, 'Renamed');
+        expect(find.text('Renamed'), findsOneWidget);
+
         await tester.tap(finderC);
         await tester.pumpAndSettle();
+        expect(rename, findsNothing);
         expect(find.byType(LibrarySelectionHeader), findsOneWidget);
         final batchDeleteButton = find.byKey(
           const ValueKey('collection_groups_batch_deleteGroup_button'),

@@ -576,10 +576,9 @@ class PlaylistSessionCardFrame extends StatelessWidget {
     this.isEmptyQueue = false,
     this.onLongPress,
     this.onToggleSelect,
-    this.onRemove,
-    this.onEdit,
+    required this.onRemove,
     this.buildItemMenu,
-  }) : assert(onRemove != null || onEdit != null);
+  });
 
   final String sessionId;
   final PlaybackSessionSnapshot? session;
@@ -601,8 +600,7 @@ class PlaylistSessionCardFrame extends StatelessWidget {
   final bool isEmptyQueue;
   final VoidCallback? onLongPress;
   final VoidCallback? onToggleSelect;
-  final FutureOr<void> Function()? onRemove;
-  final FutureOr<void> Function()? onEdit;
+  final FutureOr<void> Function() onRemove;
   final List<ItemCommand> Function(bool pinned)? buildItemMenu;
 
   @override
@@ -622,7 +620,7 @@ class PlaylistSessionCardFrame extends StatelessWidget {
           ? 'pause'
           : 'play',
     );
-    final isQueue = onEdit != null;
+    final isQueue = queueTrackCount != null;
     final labelsContent = PlaylistAudioLabels(
       workTitle: workTitle,
       workTitleKey: ValueKey<String>(
@@ -870,11 +868,6 @@ class PlaylistSessionCardFrame extends StatelessWidget {
       ),
     );
 
-    final useWindowsQueueContextActions =
-        isQueue &&
-        defaultTargetPlatform == TargetPlatform.windows &&
-        onRemove != null;
-
     return UndoableRemovalTransition(
       hidden: isHidden,
       child: Builder(
@@ -892,28 +885,13 @@ class PlaylistSessionCardFrame extends StatelessWidget {
                 ? null
                 : () => buildItemMenu!(pinned),
             shape: playlistRowShape,
-            swipeEnabled: isQueue && !selectionMode,
+            swipeEnabled: false,
             leadingSwipeEnabled: false,
-            color: isQueue ? resolvedActiveColor : null,
             closedColor: closedColor ?? cs.surface,
             enabled: !selectionMode,
-            destructive: !isQueue || useWindowsQueueContextActions,
-            primaryActionIcon: isQueue && !useWindowsQueueContextActions
-                ? Icons.edit_rounded
-                : Icons.delete_outline_rounded,
-            actionLabel: i18n.tr(
-              isQueue && !useWindowsQueueContextActions ? 'edit' : 'remove',
-            ),
-            removeTooltip: i18n.tr(
-              isQueue
-                  ? (useWindowsQueueContextActions
-                        ? 'remove_queue'
-                        : 'edit_playback_queue')
-                  : 'remove_audio',
-            ),
-            onRemove: useWindowsQueueContextActions
-                ? onRemove!
-                : (onEdit ?? onRemove!),
+            actionLabel: i18n.tr('remove'),
+            removeTooltip: i18n.tr(isQueue ? 'remove_queue' : 'remove_audio'),
+            onRemove: onRemove,
             child: cardBody,
           );
         },

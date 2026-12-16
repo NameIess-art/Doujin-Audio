@@ -58,8 +58,8 @@ enum ItemAction {
     Icons.cloud_download_rounded,
     keyName: 'metadata_action',
   ),
-  edit('edit', Icons.edit_rounded, contextOnly: true),
-  rename('rename', Icons.edit_rounded, contextOnly: true),
+  edit('edit', Icons.edit_rounded, single: true),
+  rename('rename', Icons.edit_rounded, single: true),
   select('select_multiple', Icons.checklist_rounded, contextOnly: true),
   remove('remove', Icons.delete_outline_rounded, destructive: true),
   removeLibrary(
@@ -149,7 +149,7 @@ enum ItemAction {
     deleteCue ||
     deleteGroup ||
     removeMember => 1,
-    collected || link => 2,
+    collected || link || edit || rename => 2,
     lookup => 3,
     pin || unpin => 4,
     playlist => 5,
@@ -172,8 +172,6 @@ enum ItemAction {
     insertAbove ||
     renameFile ||
     editInfo ||
-    edit ||
-    rename ||
     select => 14,
   };
 

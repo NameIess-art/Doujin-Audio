@@ -235,6 +235,8 @@ void main() {
       expect(actions(1), [
         ItemAction.playlist,
         ItemAction.review,
+        ItemAction.edit,
+        ItemAction.rename,
         ItemAction.remove,
       ]);
       expect(actions(2), [ItemAction.playlist, ItemAction.remove]);
@@ -281,6 +283,7 @@ void main() {
                   ids,
                   pinned: (id) => id == first.id,
                   pin: () {},
+                  edit: () {},
                   exit: () {},
                 ).map((entry) => entry.action).toList();
                 return const SizedBox.shrink();
@@ -292,6 +295,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(visible, contains(ItemAction.queue));
       expect(visible, contains(ItemAction.unpin));
+      expect(visible, contains(ItemAction.edit));
       final second = playback.createPlaybackQueue('Second');
       await tester.pumpAndSettle();
       expect(visible, contains(ItemAction.queue));
@@ -301,6 +305,7 @@ void main() {
       expect(visible, contains(ItemAction.queue));
       expect(visible, isNot(contains(ItemAction.pin)));
       expect(visible, isNot(contains(ItemAction.unpin)));
+      expect(visible, isNot(contains(ItemAction.edit)));
     },
   );
 
@@ -649,6 +654,7 @@ void main() {
           // Enter selection mode by long-pressing the large queue card.
           await tester.longPress(find.text('Large Queue'));
           await tester.pumpAndSettle();
+          expect(find.byKey(const ValueKey('batch_edit_button')), findsOneWidget);
           expect(cardLabelRebuilds, 0);
           expect(cardRebuilds, 0);
           expect(headerTransitionRebuilds, 0);
@@ -678,6 +684,7 @@ void main() {
           // Selecting another item must not rebuild card labels or AppHeaderTransition.
           await tester.tap(find.text('Session 002'));
           await tester.pumpAndSettle();
+          expect(find.byKey(const ValueKey('batch_edit_button')), findsNothing);
           expect(cardLabelRebuilds, 0);
           expect(cardRebuilds, 0);
           expect(headerTransitionRebuilds, 0);
@@ -769,6 +776,7 @@ void main() {
         // Enter multi-select via long press on Item 1.
         await tester.longPress(find.text('Item 1'));
         await tester.pumpAndSettle();
+        expect(find.byKey(const ValueKey('batch_edit_button')), findsNothing);
         expect(
           find.byKey(const ValueKey('playlist_batch_selection_header')),
           findsOneWidget,

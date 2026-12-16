@@ -521,7 +521,6 @@ class _PlaybackQueueCardState extends ConsumerState<PlaybackQueueCard> {
       onTogglePlayPause: !hasTracks && !isPlaying
           ? null
           : () => playback.toggleSessionPlayPause(sessionId),
-      onEdit: onEdit,
       onRemove: () => stagePlaybackSessionRemovals(context, ref, [sessionId]),
       coverChild: _QueueCoverGrid(
         items: coverItems,

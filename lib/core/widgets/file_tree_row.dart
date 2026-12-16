@@ -48,6 +48,7 @@ class FileTreeRow extends StatelessWidget {
     this.backgroundColor,
     this.surfaceKey,
     this.availableWidth,
+    this.lightweightInk = false,
   }) : assert(subtitle == null || subtitleWidget == null);
 
   static const borderRadius = BorderRadius.all(Radius.circular(12));
@@ -75,6 +76,7 @@ class FileTreeRow extends StatelessWidget {
   final Color? backgroundColor;
   final Key? surfaceKey;
   final double? availableWidth;
+  final bool lightweightInk;
 
   // Use the same text capacity for every row, regardless of the actual name
   // length or whether this particular row has a count below its name.
@@ -167,6 +169,7 @@ class FileTreeRow extends StatelessWidget {
         borderRadius: borderRadius,
         clipBehavior: Clip.antiAlias,
         child: AppEntryInkWell(
+          lightweight: lightweightInk,
           borderRadius: borderRadius,
           onTap: onTap,
           child: SizedBox(

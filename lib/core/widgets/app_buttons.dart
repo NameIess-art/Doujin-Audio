@@ -427,31 +427,6 @@ ButtonStyle appSegmentedButtonStyle({
   );
 }
 
-ButtonStyle appSelectablePillButtonStyle({
-  required ButtonStyle style,
-  required bool selected,
-  required ColorScheme colorScheme,
-}) => appTextButtonStyle(
-  style: style.copyWith(
-    backgroundColor: WidgetStateProperty.resolveWith(
-      (states) =>
-          style.backgroundColor?.resolve(states) ??
-          (selected && !states.contains(WidgetState.disabled)
-              ? colorScheme.secondaryContainer
-              : null),
-    ),
-    foregroundColor: WidgetStateProperty.resolveWith(
-      (states) =>
-          style.foregroundColor?.resolve(states) ??
-          (states.contains(WidgetState.disabled)
-              ? null
-              : selected
-              ? colorScheme.primary
-              : colorScheme.onSurfaceVariant),
-    ),
-  ),
-);
-
 Color appChipUnselectedFill(ColorScheme colorScheme) {
   final isDark = colorScheme.brightness == Brightness.dark;
   return colorScheme.surfaceContainerHighest.withValues(

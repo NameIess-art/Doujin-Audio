@@ -41,12 +41,6 @@ class DatabaseException implements Exception {
   final int? extendedResultCode;
   final String? causingStatement;
 
-  bool isUniqueConstraintError() =>
-      resultCode == 19 &&
-      (extendedResultCode == 2067 ||
-          extendedResultCode == 1555 ||
-          message.contains('UNIQUE constraint failed'));
-
   bool isReadOnlyError() => resultCode == 8;
 
   bool isDatabaseClosedError() => message == 'Database is closed';
@@ -362,7 +356,20 @@ abstract class SqliteExecutor {
     String? orderBy,
     int? limit,
     int? offset,
-  });
+  }) => rawQuery(
+    _buildSelectSql(
+      table,
+      distinct: distinct,
+      columns: columns,
+      where: where,
+      groupBy: groupBy,
+      having: having,
+      orderBy: orderBy,
+      limit: limit,
+      offset: offset,
+    ),
+    whereArgs,
+  );
 
   Future<List<Map<String, Object?>>> rawQuery(
     String sql, [
@@ -373,7 +380,14 @@ abstract class SqliteExecutor {
     String table,
     Map<String, Object?> values, {
     ConflictAlgorithm? conflictAlgorithm,
-  });
+  }) {
+    final built = _buildInsertSql(
+      table,
+      values,
+      conflictAlgorithm: conflictAlgorithm,
+    );
+    return rawInsert(built.sql, built.args);
+  }
 
   Future<int> rawInsert(String sql, [List<Object?>? arguments]);
 
@@ -383,11 +397,21 @@ abstract class SqliteExecutor {
     String? where,
     List<Object?>? whereArgs,
     ConflictAlgorithm? conflictAlgorithm,
-  });
+  }) {
+    final built = _buildUpdateSql(
+      table,
+      values,
+      where: where,
+      whereArgs: whereArgs,
+      conflictAlgorithm: conflictAlgorithm,
+    );
+    return rawUpdate(built.sql, built.args);
+  }
 
   Future<int> rawUpdate(String sql, [List<Object?>? arguments]);
 
-  Future<int> delete(String table, {String? where, List<Object?>? whereArgs});
+  Future<int> delete(String table, {String? where, List<Object?>? whereArgs}) =>
+      rawDelete(_buildDeleteSql(table, where: where), whereArgs);
 
   Future<int> rawDelete(String sql, [List<Object?>? arguments]);
 
@@ -532,37 +556,10 @@ class SqliteBatch {
   }
 }
 
-class SqliteTransaction implements SqliteExecutor {
+class SqliteTransaction extends SqliteExecutor {
   SqliteTransaction._(this._owner);
 
   final SqliteDatabase _owner;
-
-  @override
-  Future<List<Map<String, Object?>>> query(
-    String table, {
-    bool? distinct,
-    List<String>? columns,
-    String? where,
-    List<Object?>? whereArgs,
-    String? groupBy,
-    String? having,
-    String? orderBy,
-    int? limit,
-    int? offset,
-  }) => _owner._execRawQueryUnlocked(
-    _buildSelectSql(
-      table,
-      distinct: distinct,
-      columns: columns,
-      where: where,
-      groupBy: groupBy,
-      having: having,
-      orderBy: orderBy,
-      limit: limit,
-      offset: offset,
-    ),
-    whereArgs,
-  );
 
   @override
   Future<List<Map<String, Object?>>> rawQuery(
@@ -571,51 +568,12 @@ class SqliteTransaction implements SqliteExecutor {
   ]) => _owner._execRawQueryUnlocked(sql, arguments);
 
   @override
-  Future<int> insert(
-    String table,
-    Map<String, Object?> values, {
-    ConflictAlgorithm? conflictAlgorithm,
-  }) {
-    final built = _buildInsertSql(
-      table,
-      values,
-      conflictAlgorithm: conflictAlgorithm,
-    );
-    return _owner._execRawInsertUnlocked(built.sql, built.args);
-  }
-
-  @override
   Future<int> rawInsert(String sql, [List<Object?>? arguments]) =>
       _owner._execRawInsertUnlocked(sql, arguments);
 
   @override
-  Future<int> update(
-    String table,
-    Map<String, Object?> values, {
-    String? where,
-    List<Object?>? whereArgs,
-    ConflictAlgorithm? conflictAlgorithm,
-  }) {
-    final built = _buildUpdateSql(
-      table,
-      values,
-      where: where,
-      whereArgs: whereArgs,
-      conflictAlgorithm: conflictAlgorithm,
-    );
-    return _owner._execRawUpdateUnlocked(built.sql, built.args);
-  }
-
-  @override
   Future<int> rawUpdate(String sql, [List<Object?>? arguments]) =>
       _owner._execRawUpdateUnlocked(sql, arguments);
-
-  @override
-  Future<int> delete(String table, {String? where, List<Object?>? whereArgs}) =>
-      _owner._execRawDeleteUnlocked(
-        _buildDeleteSql(table, where: where),
-        whereArgs,
-      );
 
   @override
   Future<int> rawDelete(String sql, [List<Object?>? arguments]) =>
@@ -637,38 +595,16 @@ class SqliteTransaction implements SqliteExecutor {
   );
 }
 
-class _ReadPoolExecutor implements SqliteExecutor {
+class _ReadPoolExecutor extends SqliteExecutor {
   _ReadPoolExecutor(this._database, this._worker);
+
+  static const _readOnlyError = DatabaseException(
+    'Attempted write on a read-only WAL worker connection',
+    resultCode: 8,
+  );
 
   final SqliteDatabase _database;
   final _IsolateSqliteWorker _worker;
-
-  @override
-  Future<List<Map<String, Object?>>> query(
-    String table, {
-    bool? distinct,
-    List<String>? columns,
-    String? where,
-    List<Object?>? whereArgs,
-    String? groupBy,
-    String? having,
-    String? orderBy,
-    int? limit,
-    int? offset,
-  }) => rawQuery(
-    _buildSelectSql(
-      table,
-      distinct: distinct,
-      columns: columns,
-      where: where,
-      groupBy: groupBy,
-      having: having,
-      orderBy: orderBy,
-      limit: limit,
-      offset: offset,
-    ),
-    whereArgs,
-  );
 
   @override
   Future<List<Map<String, Object?>>> rawQuery(
@@ -688,21 +624,11 @@ class _ReadPoolExecutor implements SqliteExecutor {
     String table,
     Map<String, Object?> values, {
     ConflictAlgorithm? conflictAlgorithm,
-  }) => Future<int>.error(
-    const DatabaseException(
-      'Attempted write on a read-only WAL worker connection',
-      resultCode: 8,
-    ),
-  );
+  }) => Future<int>.error(_readOnlyError);
 
   @override
   Future<int> rawInsert(String sql, [List<Object?>? arguments]) =>
-      Future<int>.error(
-        const DatabaseException(
-          'Attempted write on a read-only WAL worker connection',
-          resultCode: 8,
-        ),
-      );
+      Future<int>.error(_readOnlyError);
 
   @override
   Future<int> update(
@@ -711,48 +637,23 @@ class _ReadPoolExecutor implements SqliteExecutor {
     String? where,
     List<Object?>? whereArgs,
     ConflictAlgorithm? conflictAlgorithm,
-  }) => Future<int>.error(
-    const DatabaseException(
-      'Attempted write on a read-only WAL worker connection',
-      resultCode: 8,
-    ),
-  );
+  }) => Future<int>.error(_readOnlyError);
 
   @override
   Future<int> rawUpdate(String sql, [List<Object?>? arguments]) =>
-      Future<int>.error(
-        const DatabaseException(
-          'Attempted write on a read-only WAL worker connection',
-          resultCode: 8,
-        ),
-      );
+      Future<int>.error(_readOnlyError);
 
   @override
   Future<int> delete(String table, {String? where, List<Object?>? whereArgs}) =>
-      Future<int>.error(
-        const DatabaseException(
-          'Attempted write on a read-only WAL worker connection',
-          resultCode: 8,
-        ),
-      );
+      Future<int>.error(_readOnlyError);
 
   @override
   Future<int> rawDelete(String sql, [List<Object?>? arguments]) =>
-      Future<int>.error(
-        const DatabaseException(
-          'Attempted write on a read-only WAL worker connection',
-          resultCode: 8,
-        ),
-      );
+      Future<int>.error(_readOnlyError);
 
   @override
   Future<void> execute(String sql, [List<Object?>? arguments]) =>
-      Future<void>.error(
-        const DatabaseException(
-          'Attempted write on a read-only WAL worker connection',
-          resultCode: 8,
-        ),
-      );
+      Future<void>.error(_readOnlyError);
 
   @override
   SqliteBatch batch() => SqliteBatch._(
@@ -770,7 +671,7 @@ class _ReadPoolExecutor implements SqliteExecutor {
 ///
 /// In-memory databases (`:memory:`) execute locally without spawning isolates
 /// so unit tests stay fast and deterministic.
-class SqliteDatabase implements SqliteExecutor {
+class SqliteDatabase extends SqliteExecutor {
   SqliteDatabase._local({
     required this.path,
     required SyncSqliteDatabase localDb,
@@ -1033,33 +934,6 @@ class SqliteDatabase implements SqliteExecutor {
   }
 
   @override
-  Future<List<Map<String, Object?>>> query(
-    String table, {
-    bool? distinct,
-    List<String>? columns,
-    String? where,
-    List<Object?>? whereArgs,
-    String? groupBy,
-    String? having,
-    String? orderBy,
-    int? limit,
-    int? offset,
-  }) => rawQuery(
-    _buildSelectSql(
-      table,
-      distinct: distinct,
-      columns: columns,
-      where: where,
-      groupBy: groupBy,
-      having: having,
-      orderBy: orderBy,
-      limit: limit,
-      offset: offset,
-    ),
-    whereArgs,
-  );
-
-  @override
   Future<List<Map<String, Object?>>> rawQuery(
     String sql, [
     List<Object?>? arguments,
@@ -1069,20 +943,6 @@ class SqliteDatabase implements SqliteExecutor {
   );
 
   @override
-  Future<int> insert(
-    String table,
-    Map<String, Object?> values, {
-    ConflictAlgorithm? conflictAlgorithm,
-  }) {
-    final built = _buildInsertSql(
-      table,
-      values,
-      conflictAlgorithm: conflictAlgorithm,
-    );
-    return rawInsert(built.sql, built.args);
-  }
-
-  @override
   Future<int> rawInsert(String sql, [List<Object?>? arguments]) =>
       _runLocalOrSerialized(
         (local) => local.rawInsert(sql, arguments),
@@ -1090,33 +950,11 @@ class SqliteDatabase implements SqliteExecutor {
       );
 
   @override
-  Future<int> update(
-    String table,
-    Map<String, Object?> values, {
-    String? where,
-    List<Object?>? whereArgs,
-    ConflictAlgorithm? conflictAlgorithm,
-  }) {
-    final built = _buildUpdateSql(
-      table,
-      values,
-      where: where,
-      whereArgs: whereArgs,
-      conflictAlgorithm: conflictAlgorithm,
-    );
-    return rawUpdate(built.sql, built.args);
-  }
-
-  @override
   Future<int> rawUpdate(String sql, [List<Object?>? arguments]) =>
       _runLocalOrSerialized(
         (local) => local.rawUpdate(sql, arguments),
         (writer) => writer.rawUpdate(sql, arguments),
       );
-
-  @override
-  Future<int> delete(String table, {String? where, List<Object?>? whereArgs}) =>
-      rawDelete(_buildDeleteSql(table, where: where), whereArgs);
 
   @override
   Future<int> rawDelete(String sql, [List<Object?>? arguments]) =>

@@ -596,9 +596,7 @@ Future<void> _refreshMaterializedWorkDates(
   }
 }
 
-Future<void> _rebuildLibrarySearchFts(DatabaseExecutor db) async {
-  await db.delete('library_search_fts');
-  await db.execute('''
+const _insertLibrarySearchFts = '''
     INSERT INTO library_search_fts (
       target_type, target_match_key, target_path,
       title, work_title, rj_code, circle_name,
@@ -641,7 +639,11 @@ Future<void> _rebuildLibrarySearchFts(DatabaseExecutor db) async {
     FROM library_work_index w
     LEFT JOIN audio_details d
       ON d.target_type = w.target_type AND d.target_path = w.target_path
-  ''');
+  ''';
+
+Future<void> _rebuildLibrarySearchFts(DatabaseExecutor db) async {
+  await db.delete('library_search_fts');
+  await db.execute(_insertLibrarySearchFts);
 }
 
 Future<void> _refreshLibrarySearchFtsForKeys(
@@ -662,48 +664,7 @@ Future<void> _refreshLibrarySearchFtsForKeys(
         args,
       );
       await db.rawInsert('''
-        INSERT INTO library_search_fts (
-          target_type, target_match_key, target_path,
-          title, work_title, rj_code, circle_name,
-          voice_actors, tags, entry_names
-        )
-        SELECT
-          w.target_type,
-          w.target_match_key,
-          w.target_path,
-          w.title || ' ' || w.target_path,
-          COALESCE(d.work_title, ''),
-          COALESCE(d.rj_code, ''),
-          COALESCE(d.circle_name, ''),
-          COALESCE((
-            SELECT GROUP_CONCAT(va.voice_actor, ' ')
-            FROM audio_detail_voice_actors va
-            WHERE va.target_type = w.target_type AND va.target_path = w.target_path
-          ), ''),
-          TRIM(
-            COALESCE((
-              SELECT GROUP_CONCAT(dt.tag, ' ')
-              FROM audio_detail_tags dt
-              WHERE dt.target_type = w.target_type AND dt.target_path = w.target_path
-            ), '') || ' ' || COALESCE((
-              SELECT GROUP_CONCAT(DISTINCT g.tag)
-              FROM library_work_entries e
-              JOIN tracks t ON t.path = e.source_path
-              JOIN track_tags g ON g.track_id = t.id
-              WHERE e.target_type = w.target_type
-                AND e.target_match_key = w.target_match_key
-            ), '')
-          ),
-          COALESCE((
-            SELECT GROUP_CONCAT(e.name || ' ' || e.relative_path, ' ')
-            FROM library_work_entries e
-            WHERE e.target_type = w.target_type
-              AND e.target_match_key = w.target_match_key
-              AND e.kind IN ('folder', 'audio', 'video')
-          ), '')
-        FROM library_work_index w
-        LEFT JOIN audio_details d
-          ON d.target_type = w.target_type AND d.target_path = w.target_path
+        $_insertLibrarySearchFts
         WHERE w.target_type = ? AND w.target_match_key IN ($placeholders)
       ''', args);
     }

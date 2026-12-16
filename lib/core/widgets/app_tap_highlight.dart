@@ -3,25 +3,12 @@ import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
-import 'package:flutter/rendering.dart' show BoxHitTestResult, RenderMetaData;
+import 'package:flutter/rendering.dart' show BoxHitTestResult;
 import 'package:flutter/scheduler.dart';
 
 const kAppQuickTapFeedback = Duration(milliseconds: 80);
 
-enum _EntrySplashRegion { excluded }
-
-/// Render objects implementing this marker exclude their hit bounds from an
-/// ancestor [AppEntryInkWell] ripple without mounting a separate [MetaData].
 abstract interface class EntrySplashExclusionTarget {}
-
-/// Excludes this part of an entry from its parent ripple without taking its taps.
-class ExcludeParentEntrySplash extends MetaData {
-  const ExcludeParentEntrySplash({super.key, required super.child})
-    : super(
-        metaData: _EntrySplashRegion.excluded,
-        behavior: HitTestBehavior.translucent,
-      );
-}
 
 class AppTapHighlightFactory extends InteractiveInkFeatureFactory {
   const AppTapHighlightFactory({
@@ -139,12 +126,7 @@ class AppTapHighlightFactory extends InteractiveInkFeatureFactory {
   static bool _excludesSplash(RenderBox referenceBox, Offset position) {
     final hit = BoxHitTestResult();
     referenceBox.hitTest(hit, position: position);
-    return hit.path.any((entry) {
-      final target = entry.target;
-      return target is EntrySplashExclusionTarget ||
-          (target is RenderMetaData &&
-              target.metaData == _EntrySplashRegion.excluded);
-    });
+    return hit.path.any((entry) => entry.target is EntrySplashExclusionTarget);
   }
 }
 

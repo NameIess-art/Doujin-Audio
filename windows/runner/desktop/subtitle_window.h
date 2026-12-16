@@ -36,6 +36,7 @@ class SubtitleWindow {
   void ReleaseSurface();
   void ClearStripCache();
   void SyncHoverState();
+  void SyncHitTesting();
   void PaintBackground(DWORD* target, size_t stride, int width, int rows, double scale);
   void Paint(HDC screen);
   void CancelResizePaintTimer();

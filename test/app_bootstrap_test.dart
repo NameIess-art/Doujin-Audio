@@ -643,6 +643,9 @@ void main() {
     testWidgets(
       'MusicPlayerApp populates system accent color after presentation settles under default settings',
       (tester) async {
+        // Keep SQLite work inside the widget test's fake clock.
+        final database = await AppRuntimeTestFixture.installSharedDatabase();
+        addTearDown(() => AppRuntimeTestFixture.disposeSharedDatabase(database));
         SharedPreferences.setMockInitialValues(const <String, Object>{});
         await AppPreferences.init();
         const systemTeal = Color(0xFF00897B);
@@ -709,6 +712,9 @@ void main() {
     testWidgets(
       'MusicPlayerApp delays startup restore outcome feedback until presentation is ready',
       (tester) async {
+        // Keep SQLite work inside the widget test's fake clock.
+        final database = await AppRuntimeTestFixture.installSharedDatabase();
+        addTearDown(() => AppRuntimeTestFixture.disposeSharedDatabase(database));
         SharedPreferences.setMockInitialValues(const <String, Object>{});
         await AppPreferences.init();
         final presentationGate = Completer<void>();
@@ -791,6 +797,8 @@ class _FakeSystemAccentLifecycleService extends AppLifecyclePlatformService {
   Future<bool> syncTrayMenu({
     required String open,
     required String toggle,
+    required String play,
+    required String pause,
     required String previous,
     required String next,
     required String exit,

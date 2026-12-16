@@ -1018,8 +1018,7 @@ class TextTranslationService {
           );
           final shouldOffload =
               IOOverrides.current == null &&
-              (_fileLengthExceeds(dbPath, 64 * 1024) ||
-                  _fileLengthExceeds(legacyJsonPath, 64 * 1024));
+              !Platform.environment.containsKey('FLUTTER_TEST');
           return shouldOffload
               ? Isolate.run(run)
               : Future<Map<_TranslationKey, String>>.value(run());
@@ -1612,15 +1611,6 @@ void _deleteCorruptTranslationDb(String dbPath) {
         // Ignore cleanup failure for corrupted cache artifacts.
       }
     }
-  }
-}
-
-bool _fileLengthExceeds(String filePath, int thresholdBytes) {
-  try {
-    final stat = File(filePath).statSync();
-    return stat.type == FileSystemEntityType.file && stat.size > thresholdBytes;
-  } on FileSystemException {
-    return false;
   }
 }
 

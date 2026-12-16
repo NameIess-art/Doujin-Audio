@@ -186,10 +186,16 @@ class _WindowsSmoothScrollPosition extends ScrollPositionWithSingleContext {
       current.retarget(pixels, target);
       return;
     }
+    final refreshRate = View.of(context.storageContext).display.refreshRate;
     beginActivity(
       _WheelScrollActivity(
         this,
-        _WheelScrollSimulation(pixels, target, maxVelocity: _maxWheelVelocity),
+        _WheelScrollSimulation(
+          pixels,
+          target,
+          maxVelocity: _maxWheelVelocity,
+          frameSeconds: 1 / math.max(60.0, refreshRate),
+        ),
         vsync: context.vsync,
       ),
     );
@@ -228,7 +234,12 @@ class _WheelScrollActivity extends DrivenScrollActivity {
 }
 
 class _WheelScrollSimulation extends Simulation {
-  _WheelScrollSimulation(this._from, this.target, {required this.maxVelocity}) {
+  _WheelScrollSimulation(
+    this._from,
+    this.target, {
+    required this.maxVelocity,
+    required double frameSeconds,
+  }) : _startTime = -frameSeconds {
     _restartCurve();
   }
 
@@ -240,18 +251,16 @@ class _WheelScrollSimulation extends Simulation {
   double target;
   late double _duration;
   late double _initialSlope;
-  double _startTime = 0;
+  // An idle ticker first samples at zero. Advance one display interval at
+  // that sample, keeping the position untouched until the first vsync.
+  double _startTime;
   double _lastSampleTime = 0;
-  bool _hasMoved = false;
   double? _sameFrameVelocity;
 
   void retarget(double from, double nextTarget, double velocity) {
     final distance = nextTarget - from;
-    // Anchor at the last rendered sample so the next tick advances immediately.
-    _startTime = _lastSampleTime;
-    _from = from;
     target = nextTarget;
-    if (!_hasMoved) {
+    if (from == _from && _startTime < 0) {
       // Multiple wheel ticks arriving before the first motion frame accumulate
       // into the same launch from rest; keep full starting slope instead of
       // diluting it by the larger combined distance.
@@ -259,6 +268,8 @@ class _WheelScrollSimulation extends Simulation {
       _sameFrameVelocity = null;
       return;
     }
+    _startTime = _lastSampleTime;
+    _from = from;
     final incomingVelocity = _sameFrameVelocity ?? velocity;
     _sameFrameVelocity = incomingVelocity;
     if (incomingVelocity * distance > 0) {
@@ -297,7 +308,6 @@ class _WheelScrollSimulation extends Simulation {
   @override
   double x(double time) {
     if (time > _lastSampleTime) {
-      _hasMoved = true;
       _sameFrameVelocity = null;
     }
     _lastSampleTime = time;

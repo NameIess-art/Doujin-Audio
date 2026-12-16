@@ -1,10 +1,12 @@
 import '../../../app/presentation/item_actions.dart';
 import '../../work_collection/presentation/collection_play_actions.dart';
 import '../../work_collection/presentation/collection_actions.dart';
-import '../../work_collection/presentation/collection_menu.dart';
 import 'asmr_providers.dart';
+import '../../library/presentation/library_card_artwork.dart'
+    show LibraryCardRenderScope;
 import '../../library/presentation/library_providers.dart';
 import '../../library/presentation/library_cover_ui_controller.dart';
+import '../../settings/application/settings_state.dart' show WorkNameDisplay;
 import '../../settings/presentation/settings_providers.dart';
 import 'dart:async';
 import 'dart:io';
@@ -1035,9 +1037,13 @@ class _AsmrTabState extends ConsumerState<AsmrTab>
     final headerContentHeight =
         effectiveHeaderHeight + AppPageHeaderMetrics.firstContentSpacing;
 
-    final page = PageHeaderInset(
-      topInset: headerContentHeight,
-      child: Stack(
+    final page = ScrollActivityGate(
+      onMetricsChanged: ref
+          .read(libraryCoverUiControllerProvider)
+          .viewportChanged,
+      child: PageHeaderInset(
+        topInset: headerContentHeight,
+        child: Stack(
         clipBehavior: Clip.none,
         children: [
           buildScrollToTopTransition(
@@ -1321,6 +1327,7 @@ class _AsmrTabState extends ConsumerState<AsmrTab>
           ),
         ],
       ),
+    ),
     );
     final content = WorkPageTranslationHost(child: page);
     return Builder(

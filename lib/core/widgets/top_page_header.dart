@@ -648,7 +648,7 @@ class HeaderFloatingSurface extends StatelessWidget {
               : BlendMode.src,
           child: child,
         );
-    final fastScroll = useGlass && headerSurface != null
+    final fastScroll = useGlass && (headerSurface != null || followBarGlass)
         ? ScrollActivityGate.fastScrollingListenableOf(context)
         : null;
     final content = useGlass

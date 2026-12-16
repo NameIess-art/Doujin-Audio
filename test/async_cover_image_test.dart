@@ -2353,4 +2353,85 @@ void main() {
     },
     variant: kBothPlatforms,
   );
+
+  testWidgets(
+    'browse decode viewport drains more than 24 visible cold thumbnails without extra scroll',
+    (tester) async {
+      final image = await _createTestImage();
+      addTearDown(image.dispose);
+      final providers = List.generate(30, (_) => _CloningImageProvider(image));
+      addTearDown(() async {
+        for (final provider in providers) {
+          releaseRetainedCoverImage(provider);
+          await provider.evict();
+        }
+      });
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: SizedBox(
+            width: 600,
+            height: 500,
+            child: ScrollActivityGate(
+              child: GridView.builder(
+                gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                  crossAxisCount: 6,
+                  mainAxisExtent: 80,
+                ),
+                itemCount: providers.length,
+                itemBuilder: (context, index) => RetryingImage(
+                  retryKey: 'browse-drain-$index',
+                  browseThumbnail: true,
+                  retainInImageCache: true,
+                  imageProviderBuilder: () => providers[index],
+                  fallbackBuilder: (_) => const SizedBox.shrink(),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+
+      for (var frame = 0; frame < 40; frame++) {
+        await tester.pump();
+        if (providers.every((provider) => provider.loadCount > 0)) break;
+      }
+
+      expect(
+        providers.where((provider) => provider.loadCount > 0).length,
+        providers.length,
+      );
+      await tester.pumpAndSettle();
+      await tester.pumpWidget(const SizedBox.shrink());
+      for (final provider in providers) {
+        releaseRetainedCoverImage(provider);
+        await provider.evict();
+      }
+      await _flushImageCacheDisposals(tester);
+    },
+    variant: kBothPlatforms,
+  );
+}
+
+final class _CloningImageProvider extends ImageProvider<_CloningImageProvider> {
+  _CloningImageProvider(this._image);
+
+  final ui.Image _image;
+  int loadCount = 0;
+
+  @override
+  ImageStreamCompleter loadImage(
+    _CloningImageProvider key,
+    ImageDecoderCallback decode,
+  ) {
+    loadCount += 1;
+    return OneFrameImageStreamCompleter(
+      Future<ImageInfo>.value(ImageInfo(image: _image.clone())),
+    );
+  }
+
+  @override
+  Future<_CloningImageProvider> obtainKey(ImageConfiguration configuration) {
+    return SynchronousFuture<_CloningImageProvider>(this);
+  }
 }

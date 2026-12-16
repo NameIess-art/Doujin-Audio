@@ -41,6 +41,8 @@ final class AudioPathCoordinator implements PlaybackTrackResolver {
   final Map<String, _WorkTracksCache> _workTracksCache = {};
   int _cachedStructureRevision = -1;
   ({int revision, Future<Map<String, String>> paths})? _listeningWorkIndex;
+  int _equivalenceIndexRevision = -1;
+  Map<String, MusicTrack>? _equivalenceTrackIndex;
 
   LibraryFacade get library => _library;
 
@@ -106,33 +108,29 @@ final class AudioPathCoordinator implements PlaybackTrackResolver {
         (resolvedPath == trackPath ? null : _remoteTrackResolver?.call(trackPath));
     if (remoteTrack != null) return remoteTrack;
     if (!includeLibraryFallback) return null;
+    final equivalenceIndex = _resolvedEquivalenceTrackIndex();
     final sameTarget = resolvedPath == trackPath;
-    if (PathMatcher.isContentUri(trackPath) ||
-        PathMatcher.isRemoteUri(trackPath) ||
-        (!sameTarget &&
-            (PathMatcher.isContentUri(resolvedPath) ||
-                PathMatcher.isRemoteUri(resolvedPath)))) {
-      final trackKey = PathMatcher.equivalenceKey(trackPath);
-      final resolvedKey = sameTarget
-          ? null
-          : PathMatcher.equivalenceKey(resolvedPath);
-      for (final track in _library.library) {
-        final candidateKey = PathMatcher.equivalenceKey(track.path);
-        if (candidateKey == trackKey ||
-            (resolvedKey != null && candidateKey == resolvedKey)) {
-          return track;
-        }
-      }
-      return null;
-    }
-    for (final track in _library.library) {
-      if (PathMatcher.equivalenceEquals(track.path, trackPath) ||
-          (!sameTarget &&
-              PathMatcher.equivalenceEquals(track.path, resolvedPath))) {
-        return track;
-      }
+    final directMatch = equivalenceIndex[PathMatcher.equivalenceKey(trackPath)];
+    if (directMatch != null) return directMatch;
+    if (!sameTarget) {
+      return equivalenceIndex[PathMatcher.equivalenceKey(resolvedPath)];
     }
     return null;
+  }
+
+  Map<String, MusicTrack> _resolvedEquivalenceTrackIndex() {
+    final revision = _library.trackLookupRevision;
+    final cached = _equivalenceTrackIndex;
+    if (cached != null && _equivalenceIndexRevision == revision) {
+      return cached;
+    }
+    final next = <String, MusicTrack>{};
+    for (final track in _library.library) {
+      next.putIfAbsent(PathMatcher.equivalenceKey(track.path), () => track);
+    }
+    _equivalenceIndexRevision = revision;
+    _equivalenceTrackIndex = next;
+    return next;
   }
 
   @override

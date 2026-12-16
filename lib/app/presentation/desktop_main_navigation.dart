@@ -248,7 +248,7 @@ class _DesktopMainNavigationState extends State<DesktopMainNavigation>
     } else if (_motionActive) {
       coordinator.beginInteraction(_motionInteraction);
     } else {
-      coordinator.endInteraction(_motionInteraction);
+      coordinator.cancelInteraction(_motionInteraction);
     }
   }
 

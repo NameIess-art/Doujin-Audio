@@ -13,6 +13,7 @@ import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.Shader
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.util.Log
 import android.view.View
@@ -26,6 +27,7 @@ import com.doujin.audio.player.service.NATIVE_PLAYBACK_TRANSPORT_PREVIOUS
 import com.doujin.audio.player.service.NativePlaybackService
 import java.lang.ref.WeakReference
 import java.util.UUID
+import java.util.concurrent.Executors
 
 internal data class PlaybackWidgetState(
     val sessionId: String,
@@ -100,13 +102,16 @@ abstract class PlaybackWidget(private val layout: Int) : AppWidgetProvider() {
         val views = RemoteViews(context.packageName, layout)
         PlaybackWidgetTheme.apply(context, views, state?.coverColors)
         views.setOnClickPendingIntent(R.id.widget_root, PlaybackDetailIntent.create(context, state?.sessionId))
-        val scale = context.resources.configuration.fontScale
         val compact = layout == R.layout.widget_compact
         val subtitle = if (state == null) context.getString(R.string.widget_open) else state.displaySubtitle
-        val enoughSpace = scale <= 1.25f || height >= 10 + 36 * scale
         val title = state?.title?.takeIf { it.isNotBlank() } ?: context.getString(R.string.app_name)
         views.setTextViewText(R.id.widget_title, title)
-        views.setViewVisibility(R.id.widget_title, if (state == null && compact && !enoughSpace) View.GONE else View.VISIBLE)
+        if (compact) {
+            val scale = context.resources.configuration.fontScale
+            val bothFit = (height.takeIf { it > 0 } ?: 48) >= 10 + 36 * scale
+            views.setViewVisibility(R.id.widget_title, if (state != null || bothFit) View.VISIBLE else View.GONE)
+            views.setViewVisibility(R.id.widget_subtitle_slot, if (state == null || bothFit) View.VISIBLE else View.GONE)
+        }
         views.bindSubtitle(subtitle)
         val art = state?.artwork
         val cornerRatio = when (layout) {
@@ -225,6 +230,20 @@ abstract class PlaybackWidget(private val layout: Int) : AppWidgetProvider() {
         private val processId = UUID.randomUUID().toString()
         private val providers by lazy { listOf(StandardPlaybackWidget(), CompactPlaybackWidget(), SquarePlaybackWidget()) }
 
+        private data class PendingRefresh(
+            val context: Context,
+            val state: PlaybackWidgetState?,
+            val subtitleOnly: Boolean,
+            val controlsOnly: Boolean
+        )
+
+        private val refreshLock = Any()
+        private var pendingRefresh: PendingRefresh? = null
+        private var refreshScheduled = false
+        private val refreshExecutor = Executors.newSingleThreadExecutor { runnable ->
+            Thread(runnable, "playback-widget-refresh").apply { isDaemon = true }
+        }
+
         fun hasInstances(context: Context): Boolean = try {
             val manager = AppWidgetManager.getInstance(context)
             manager != null && providers.any { manager.getAppWidgetIds(ComponentName(context, it.javaClass)).isNotEmpty() }
@@ -238,6 +257,50 @@ abstract class PlaybackWidget(private val layout: Int) : AppWidgetProvider() {
             state: PlaybackWidgetState?,
             subtitleOnly: Boolean = false,
             controlsOnly: Boolean = false
+        ) {
+            val appContext = context.applicationContext ?: context
+            if (Build.FINGERPRINT == "robolectric") {
+                applyRefresh(appContext, state, subtitleOnly, controlsOnly)
+                return
+            }
+            val shouldSubmit: Boolean
+            synchronized(refreshLock) {
+                val previous = pendingRefresh
+                val mergedSubtitleOnly = subtitleOnly && (previous == null || previous.subtitleOnly)
+                val mergedControlsOnly = controlsOnly && (previous == null || previous.controlsOnly)
+                pendingRefresh = PendingRefresh(
+                    context = appContext,
+                    state = state,
+                    subtitleOnly = mergedSubtitleOnly,
+                    controlsOnly = mergedControlsOnly
+                )
+                shouldSubmit = !refreshScheduled
+                refreshScheduled = true
+            }
+            if (shouldSubmit) {
+                refreshExecutor.execute(::drainPendingRefreshes)
+            }
+        }
+
+        private fun drainPendingRefreshes() {
+            while (true) {
+                val next = synchronized(refreshLock) {
+                    val pending = pendingRefresh
+                    pendingRefresh = null
+                    if (pending == null) {
+                        refreshScheduled = false
+                    }
+                    pending
+                } ?: return
+                applyRefresh(next.context, next.state, next.subtitleOnly, next.controlsOnly)
+            }
+        }
+
+        private fun applyRefresh(
+            context: Context,
+            state: PlaybackWidgetState?,
+            subtitleOnly: Boolean,
+            controlsOnly: Boolean
         ) {
             val manager = AppWidgetManager.getInstance(context) ?: return
             for (provider in providers) {

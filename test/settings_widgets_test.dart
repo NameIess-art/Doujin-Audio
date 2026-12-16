@@ -26,6 +26,7 @@ import 'package:doujin_audio/features/asmr/presentation/asmr_providers.dart';
 import 'package:doujin_audio/features/settings/presentation/settings_tab.dart';
 import 'package:doujin_audio/features/settings/presentation/settings_tile_theme.dart';
 import 'package:doujin_audio/features/settings/presentation/subtitle_rgb_controls.dart';
+import 'package:doujin_audio/features/settings/presentation/subtitle_window_preview_card.dart';
 import 'package:doujin_audio/features/settings/presentation/subtitle_window_settings_sheet.dart';
 import 'package:doujin_audio/features/settings/presentation/asmr_download_folder_name_settings_sheet.dart';
 import 'package:doujin_audio/features/data_support/application/storage_usage_service.dart';
@@ -1778,6 +1779,19 @@ void main() {
       ).first;
       await tester.ensureVisible(field);
       await tester.pumpAndSettle();
+      final group = find.byType(SubtitleRgbControls).first;
+      final controls = tester.widget<SubtitleRgbControls>(group);
+      final slider = find.descendant(
+        of: group,
+        matching: find.byType(Slider),
+      ).first;
+      final sliderData = tester.getSemantics(slider).getSemanticsData();
+      expect(sliderData.label, '${controls.label} R');
+      expect(sliderData.value, '255');
+      expect(
+        tester.getSemantics(field).getSemanticsData().label,
+        '${controls.label} R',
+      );
       final fieldContext = tester.element(field);
       final fieldTheme = Theme.of(fieldContext).inputDecorationTheme;
       final decoration = tester.widget<InputDecorator>(
@@ -1877,6 +1891,35 @@ void main() {
       variant: kBothPlatforms,
     );
   }
+
+  testWidgets(
+    'subtitle preview fits a short card with large text',
+    (tester) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: MediaQuery(
+            data: const MediaQueryData(textScaler: TextScaler.linear(2)),
+            child: Center(
+              child: SizedBox(
+                width: 220,
+                child: SubtitleWindowPreviewCard(
+                  settings: SubtitleSettingsState(fontSize: 32),
+                  height: 136,
+                  maxHeight: 136,
+                  title: 'Live preview',
+                  sampleText: 'A long subtitle in a small window',
+                  animateChanges: false,
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      expect(tester.takeException(), isNull);
+      expect(tester.getSize(find.byType(SubtitleWindowPreviewCard)).height, 136);
+    },
+    variant: kBothPlatforms,
+  );
 
   testWidgets('subtitle window preview omits the explanatory hint', (
     tester,

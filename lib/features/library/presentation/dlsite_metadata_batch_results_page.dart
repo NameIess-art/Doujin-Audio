@@ -19,6 +19,7 @@ import '../domain/audio_library_category.dart';
 import '../../../core/widgets/app_transitions.dart';
 import '../../../core/widgets/mobile_overlay_inset.dart';
 import '../../../core/widgets/page_header_inset.dart';
+import '../../../core/widgets/scroll_activity_gate.dart';
 import '../../../core/widgets/swipe_reveal_card.dart';
 import '../../../core/widgets/top_page_header.dart';
 import '../../../core/widgets/unified_popup_menu.dart';
@@ -581,10 +582,40 @@ class _RotatingBatchMetadataStatusIconState
   late final AnimationController _controller = AnimationController(
     vsync: this,
     duration: const Duration(milliseconds: 900),
-  )..repeat();
+  );
+  ValueListenable<bool>? _scrolling;
+  bool _tickerEnabled = true;
+  bool _disableAnimations = false;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _tickerEnabled = TickerMode.valuesOf(context).enabled;
+    _disableAnimations = MediaQuery.disableAnimationsOf(context);
+    final scrolling = ScrollActivityGate.scrollingListenableOf(context);
+    if (!identical(_scrolling, scrolling)) {
+      _scrolling?.removeListener(_syncAnimation);
+      _scrolling = scrolling;
+      _scrolling?.addListener(_syncAnimation);
+    }
+    _syncAnimation();
+  }
+
+  void _syncAnimation() {
+    final shouldRun =
+        _tickerEnabled &&
+        !_disableAnimations &&
+        !(_scrolling?.value ?? false);
+    if (shouldRun) {
+      if (!_controller.isAnimating) _controller.repeat();
+    } else if (_controller.isAnimating) {
+      _controller.stop(canceled: false);
+    }
+  }
 
   @override
   void dispose() {
+    _scrolling?.removeListener(_syncAnimation);
     _controller.dispose();
     super.dispose();
   }

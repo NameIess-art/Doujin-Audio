@@ -8977,6 +8977,8 @@ void main() {
     expect(labels.last, {
       'open': '開く',
       'toggle': '再生 / 一時停止',
+      'play': '再生',
+      'pause': '一時停止',
       'previous': '前の曲',
       'next': '次の曲',
       'exit': '終了',
@@ -8986,6 +8988,8 @@ void main() {
     expect(labels.last, {
       'open': '打开',
       'toggle': '播放或暂停',
+      'play': '播放',
+      'pause': '暂停',
       'previous': '上一首',
       'next': '下一首',
       'exit': '退出',

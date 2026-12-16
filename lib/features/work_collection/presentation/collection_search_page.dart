@@ -897,15 +897,21 @@ class _CollectionSearchPageState extends ConsumerState<CollectionSearchPage> {
           final rowCount = isGridMode || columns <= 1
               ? filtered.length
               : (filtered.length / columns).ceil();
-          return WorkCardThemeScope.provide(
-            context,
-            listTagLineMaxWidth: isGridMode
-                ? null
-                : LibraryLikeCardMetrics.listTagLineMaxWidth(
-                    constraints.maxWidth,
-                    columnCount: columns,
-                  ),
-            child: CustomScrollView(
+          return LibraryCardRenderScope(
+            i18n: _i18n,
+            language: _i18n.language,
+            workNameDisplay: ref.watch(workNameDisplayProvider),
+            coverResolution: ref.watch(coverImageResolutionProvider),
+            devicePixelRatio: MediaQuery.devicePixelRatioOf(context),
+            child: WorkCardThemeScope.provide(
+              context,
+              listTagLineMaxWidth: isGridMode
+                  ? null
+                  : LibraryLikeCardMetrics.listTagLineMaxWidth(
+                      constraints.maxWidth,
+                      columnCount: columns,
+                    ),
+              child: CustomScrollView(
               key: const ValueKey<String>('collection_search_results'),
               controller: _resultsScrollController,
               cacheExtent: 160,
@@ -972,6 +978,7 @@ class _CollectionSearchPageState extends ConsumerState<CollectionSearchPage> {
                 ),
               ],
             ),
+          ),
           );
         },
       ),
@@ -987,13 +994,17 @@ class _CollectionSearchPageState extends ConsumerState<CollectionSearchPage> {
     _observeSubtitleService(subtitles);
     ref.watch(libraryListUiProvider.select((state) => state.structureRevision));
     ref.watch(libraryDetailRevisionProvider);
-    final collectionState = ref.watch(collectionControllerProvider);
-    final removals = ref.watch(undoableRemovalStateProvider);
-    final group = collectionState?.group(widget.groupId);
-    final hiddenIds = {
-      for (final key in removals.hiddenKeys)
-        ?_memberWorkIdFromKey(key, widget.groupId),
-    };
+    final group = ref.watch(
+      collectionControllerProvider.select((c) => c?.group(widget.groupId)),
+    );
+    final hiddenIds = ref.watch(
+      undoableRemovalStateProvider.select(
+        (removals) => _CollectionHiddenIds({
+          for (final key in removals.hiddenKeys)
+            ?_memberWorkIdFromKey(key, widget.groupId),
+        }),
+      ),
+    ).ids;
     final scopedWorks = group == null
         ? const <CollectionWork>[]
         : [
@@ -1060,6 +1071,9 @@ class _CollectionSearchPageState extends ConsumerState<CollectionSearchPage> {
       focusNode: _focusNode,
       requestInitialFocus: widget.initialQuery.isEmpty,
       hintText: i18n.tr('search_audio_placeholder'),
+      onScrollMetricsChanged: ref
+          .read(libraryCoverUiControllerProvider)
+          .viewportChanged,
       onChanged: _onChanged,
       onSubmitted: _onSubmitted,
       committedElements: _parsedSubmittedElements,
@@ -1103,4 +1117,17 @@ class _CollectionSearchPageState extends ConsumerState<CollectionSearchPage> {
       child: scaffold,
     );
   }
+}
+
+final class _CollectionHiddenIds {
+  const _CollectionHiddenIds(this.ids);
+
+  final Set<String> ids;
+
+  @override
+  bool operator ==(Object other) =>
+      other is _CollectionHiddenIds && setEquals(ids, other.ids);
+
+  @override
+  int get hashCode => Object.hashAllUnordered(ids);
 }

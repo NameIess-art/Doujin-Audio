@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:isolate';
 import 'dart:math' as math;
 
 import '../../core/logging/app_log_service.dart';
@@ -1081,7 +1082,9 @@ final class WorkSmartStatusCoordinator implements RuntimeBinding {
     try {
       final raw = await reader();
       if (raw == null || raw.trim().isEmpty) return;
-      final decoded = jsonDecode(raw);
+      final decoded = raw.length > 32 * 1024
+          ? await Isolate.run(() => jsonDecode(raw))
+          : jsonDecode(raw);
       if (decoded is! Map) return;
       for (final entry in decoded.entries) {
         final key = entry.key?.toString();
@@ -1108,7 +1111,10 @@ final class WorkSmartStatusCoordinator implements RuntimeBinding {
       final payload = <String, Object?>{
         for (final entry in _records.entries) entry.key: entry.value.toJson(),
       };
-      await writer(jsonEncode(payload));
+      final encoded = payload.length > 64
+          ? await Isolate.run(() => jsonEncode(payload))
+          : jsonEncode(payload);
+      await writer(encoded);
     } catch (error, stackTrace) {
       AppLogService.warning(
         'work_smart_status_state_save_failed',

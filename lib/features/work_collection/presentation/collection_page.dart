@@ -27,6 +27,7 @@ import '../../../core/widgets/library_like_cards.dart';
 import '../../../core/widgets/mobile_overlay_inset.dart';
 import '../../../core/widgets/operation_feedback.dart';
 import '../../../core/widgets/page_header_inset.dart';
+import '../../../core/widgets/scroll_activity_gate.dart';
 import '../../../core/widgets/search_highlight.dart';
 import '../../../core/widgets/sliver_masonry_grid.dart';
 import '../../../core/widgets/sort_options_bottom_sheet.dart';
@@ -34,6 +35,8 @@ import '../../../core/widgets/top_page_header.dart';
 import '../../../core/widgets/unified_popup_menu.dart';
 import '../../../core/widgets/windows_smooth_scroll_controller.dart';
 import '../../library/application/library_facade.dart';
+import '../../library/presentation/library_card_artwork.dart'
+    show LibraryCardRenderScope;
 import '../../library/presentation/library_providers.dart';
 import '../../library/presentation/library_tab_ui_helpers.dart';
 import '../../player/application/playback_subtitle_service.dart';
@@ -220,6 +223,7 @@ class CollectionPage extends ConsumerStatefulWidget {
 
 class _CollectionPageState extends ConsumerState<CollectionPage> {
   Timer? _lanProbe;
+  Timer? _queryDebounce;
   final _selectedGroups = <String>{};
   final _appearingGroupIds = <String>{};
   final _removingGroupIds = <String>{};
@@ -266,6 +270,7 @@ class _CollectionPageState extends ConsumerState<CollectionPage> {
   @override
   void dispose() {
     _lanProbe?.cancel();
+    _queryDebounce?.cancel();
     HardwareKeyboard.instance.removeHandler(_handleHardwareKey);
     _groupsScroll.dispose();
     _search.dispose();
@@ -538,68 +543,79 @@ class _CollectionPageState extends ConsumerState<CollectionPage> {
           );
           final columnCount = responsiveLibraryCardColumnCount(innerWidth);
           final rowCount = (groups.length / columnCount).ceil();
-          return WorkCardThemeScope.provide(
-            context,
-            listTagLineMaxWidth: LibraryLikeCardMetrics.listTagLineMaxWidth(
-              constraints.maxWidth,
-              columnCount: columnCount,
-            ),
-            child: AnimatedReorder(
-              order: groupOrder,
-              child: CustomScrollView(
-                controller: _groupsScroll,
-                primary: false,
-                slivers: [
-                  SliverPadding(
-                    padding: EdgeInsets.fromLTRB(
-                      LibraryLikeCardMetrics.listHorizontalPadding,
-                      topInset,
-                      LibraryLikeCardMetrics.listHorizontalPadding,
-                      bottomInset,
-                    ),
-                    sliver: SliverList.builder(
-                      itemCount: rowCount,
-                      findChildIndexCallback: columnCount == 1
-                          ? (key) => key is ValueKey<String>
-                                ? groupIndices[key.value]
-                                : null
-                          : null,
-                      itemBuilder: (_, rowIndex) {
-                        if (columnCount == 1) {
-                          return _groupCard(
-                            groups[rowIndex],
-                            animateSize: true,
-                          );
-                        }
-                        return Row(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            for (var col = 0; col < columnCount; col++) ...[
-                              if (col > 0)
-                                const SizedBox(
-                                  width: kResponsiveLibraryCardSpacing,
+          final renderScope = LibraryCardRenderScope(
+            i18n: lang,
+            language: lang.language,
+            workNameDisplay: ref.watch(workNameDisplayProvider),
+            coverResolution: ref.watch(coverImageResolutionProvider),
+            devicePixelRatio: MediaQuery.devicePixelRatioOf(context),
+            child: WorkCardThemeScope.provide(
+              context,
+              listTagLineMaxWidth: LibraryLikeCardMetrics.listTagLineMaxWidth(
+                constraints.maxWidth,
+                columnCount: columnCount,
+              ),
+              child: AnimatedReorder(
+                order: groupOrder,
+                child: CustomScrollView(
+                  controller: _groupsScroll,
+                  primary: false,
+                  cacheExtent: 160,
+                  slivers: [
+                    SliverPadding(
+                      padding: EdgeInsets.fromLTRB(
+                        LibraryLikeCardMetrics.listHorizontalPadding,
+                        topInset,
+                        LibraryLikeCardMetrics.listHorizontalPadding,
+                        bottomInset,
+                      ),
+                      sliver: SliverList.builder(
+                        addAutomaticKeepAlives: false,
+                        itemCount: rowCount,
+                        findChildIndexCallback: columnCount == 1
+                            ? (key) => key is ValueKey<String>
+                                  ? groupIndices[key.value]
+                                  : null
+                            : null,
+                        itemBuilder: (_, rowIndex) {
+                          if (columnCount == 1) {
+                            return _groupCard(
+                              groups[rowIndex],
+                              animateSize: true,
+                            );
+                          }
+                          return Row(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              for (var col = 0; col < columnCount; col++) ...[
+                                if (col > 0)
+                                  const SizedBox(
+                                    width: kResponsiveLibraryCardSpacing,
+                                  ),
+                                Expanded(
+                                  child:
+                                      rowIndex * columnCount + col <
+                                          groups.length
+                                      ? RepaintBoundary(
+                                          child: _groupCard(
+                                            groups[rowIndex * columnCount + col],
+                                            animateSize: false,
+                                          ),
+                                        )
+                                      : const SizedBox.shrink(),
                                 ),
-                              Expanded(
-                                child:
-                                    rowIndex * columnCount + col < groups.length
-                                    ? RepaintBoundary(
-                                        child: _groupCard(
-                                          groups[rowIndex * columnCount + col],
-                                          animateSize: false,
-                                        ),
-                                      )
-                                    : const SizedBox.shrink(),
-                              ),
+                              ],
                             ],
-                          ],
-                        );
-                      },
+                          );
+                        },
+                      ),
                     ),
-                  ),
-                ],
+                  ],
+                ),
               ),
             ),
           );
+          return renderScope;
         },
       ),
     );
@@ -609,18 +625,39 @@ class _CollectionPageState extends ConsumerState<CollectionPage> {
     controller: _search,
     focusNode: _focus,
     hintText: lang.tr('search'),
-    onChanged: (value) => setState(() => _query = value.trim().toLowerCase()),
-    onSubmitted: (_) => _focus.unfocus(),
-    suffixIcon: _search.text.isEmpty
-        ? null
-        : IconButton(
-            tooltip: lang.tr('clear'),
-            icon: const Icon(Icons.close_rounded, size: 18),
-            onPressed: () {
-              _search.clear();
-              setState(() => _query = '');
-            },
-          ),
+    onChanged: (value) {
+      final normalized = value.trim().toLowerCase();
+      _queryDebounce?.cancel();
+      if (normalized.isEmpty) {
+        if (_query.isNotEmpty) setState(() => _query = '');
+        return;
+      }
+      _queryDebounce = Timer(const Duration(milliseconds: 120), () {
+        if (mounted && _query != normalized) {
+          setState(() => _query = normalized);
+        }
+      });
+    },
+    onSubmitted: (value) {
+      _queryDebounce?.cancel();
+      final normalized = value.trim().toLowerCase();
+      if (_query != normalized) setState(() => _query = normalized);
+      _focus.unfocus();
+    },
+    suffixIcon: ValueListenableBuilder<TextEditingValue>(
+      valueListenable: _search,
+      builder: (_, value, _) => value.text.isEmpty
+          ? const SizedBox.shrink()
+          : IconButton(
+              tooltip: lang.tr('clear'),
+              icon: const Icon(Icons.close_rounded, size: 18),
+              onPressed: () {
+                _queryDebounce?.cancel();
+                _search.clear();
+                if (_query.isNotEmpty) setState(() => _query = '');
+              },
+            ),
+    ),
   );
 
   Widget _buildGroupsHeader(
@@ -766,13 +803,18 @@ class _CollectionPageState extends ConsumerState<CollectionPage> {
           body: SafeArea(
             top: false,
             bottom: false,
-            child: PageHeaderInset(
-              topInset: topInset,
-              child: Stack(
-                children: [
-                  Positioned.fill(child: AppPageContentTransition(child: body)),
-                  Positioned(top: 0, left: 0, right: 0, child: resolvedHeader),
-                ],
+            child: ScrollActivityGate(
+              onMetricsChanged: ref
+                  .read(libraryCoverUiControllerProvider)
+                  .viewportChanged,
+              child: PageHeaderInset(
+                topInset: topInset,
+                child: Stack(
+                  children: [
+                    Positioned.fill(child: AppPageContentTransition(child: body)),
+                    Positioned(top: 0, left: 0, right: 0, child: resolvedHeader),
+                  ],
+                ),
               ),
             ),
           ),

@@ -708,7 +708,7 @@ class AppElementChip extends StatelessWidget {
       enabled: onPressed != null,
       child: AppEntryInkWell(
         lightweight: true,
-        canRequestFocus: false,
+        canRequestFocus: onPressed != null,
         onTap: onPressed,
         borderRadius: style.borderRadius,
         child: _ElementChipContent(

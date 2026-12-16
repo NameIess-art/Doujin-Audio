@@ -995,6 +995,9 @@ class _HistoryListState extends ConsumerState<_HistoryList> {
     }
   }
 
+  Object? _timelineWidthCacheKey;
+  double _cachedTimelineWidth = 0;
+
   @override
   Widget build(BuildContext context) {
     final i18n = ref.watch(appLanguageProviderInstanceProvider);
@@ -1011,20 +1014,32 @@ class _HistoryListState extends ConsumerState<_HistoryList> {
     );
     var timelineWidth = 0.0;
     if (playedAt.any((date) => date != null)) {
-      final timePainter = TextPainter(
-        text: TextSpan(
-          text: localizations.formatTimeOfDay(
-            const TimeOfDay(hour: 0, minute: 0),
-            alwaysUse24HourFormat: true,
-          ),
-          style: timeStyle,
-        ),
-        textDirection: Directionality.of(context),
-        textScaler: MediaQuery.textScalerOf(context),
-        locale: Localizations.localeOf(context),
-      )..layout();
-      timelineWidth = timePainter.width.ceilToDouble() + 16;
-      timePainter.dispose();
+      final sampleText = localizations.formatTimeOfDay(
+        const TimeOfDay(hour: 0, minute: 0),
+        alwaysUse24HourFormat: true,
+      );
+      final textDirection = Directionality.of(context);
+      final textScaler = MediaQuery.textScalerOf(context);
+      final locale = Localizations.localeOf(context);
+      final cacheKey = (
+        sampleText,
+        timeStyle,
+        textDirection,
+        textScaler,
+        locale,
+      );
+      if (_timelineWidthCacheKey != cacheKey) {
+        final timePainter = TextPainter(
+          text: TextSpan(text: sampleText, style: timeStyle),
+          textDirection: textDirection,
+          textScaler: textScaler,
+          locale: locale,
+        )..layout();
+        _cachedTimelineWidth = timePainter.width.ceilToDouble() + 16;
+        timePainter.dispose();
+        _timelineWidthCacheKey = cacheKey;
+      }
+      timelineWidth = _cachedTimelineWidth;
     }
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,

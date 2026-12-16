@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:ui';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -142,12 +141,6 @@ Duration sessionVideoSkipTarget({
 class SessionVideoBlurredBackdrop extends StatelessWidget {
   const SessionVideoBlurredBackdrop({super.key, required this.child});
 
-  static final _blur = ImageFilter.blur(
-    sigmaX: 20,
-    sigmaY: 20,
-    tileMode: TileMode.clamp,
-  );
-
   final Widget child;
 
   @override
@@ -160,10 +153,7 @@ class SessionVideoBlurredBackdrop extends StatelessWidget {
           SessionDetailBlurredCoverSurface(
             sigma: 20,
             scale: 1.08,
-            child: Transform.scale(
-              scale: 1.08,
-              child: ImageFiltered(imageFilter: _blur, child: child),
-            ),
+            child: Transform.scale(scale: 1.08, child: child),
           ),
           ColoredBox(color: Colors.black.withValues(alpha: 0.26)),
         ],

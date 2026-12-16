@@ -170,22 +170,31 @@ class AsmrDownloadSummaryCard extends ConsumerWidget {
                       )
                     : null,
               ),
-              child: Row(
+              width: double.infinity,
+              child: Wrap(
+                alignment: WrapAlignment.spaceBetween,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                spacing: 8,
                 children: [
-                  Icon(
-                    Icons.downloading_rounded,
-                    size: 16,
-                    color: noticeForeground,
-                  ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: Text(
-                      i18n.tr('asmr_download_active_notice'),
-                      style: theme.textTheme.bodySmall?.copyWith(
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(
+                        Icons.downloading_rounded,
+                        size: 16,
                         color: noticeForeground,
-                        fontWeight: FontWeight.w600,
                       ),
-                    ),
+                      const SizedBox(width: 8),
+                      Flexible(
+                        child: Text(
+                          i18n.tr('asmr_download_active_notice'),
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            color: noticeForeground,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ),
+                    ],
                   ),
                   if (onViewTasks != null)
                     TextButton(

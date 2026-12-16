@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/widgets/drag_only_scrollbar.dart';
 import '../application/app_bootstrap_controller.dart';
@@ -61,7 +62,8 @@ class AppBootstrapHost extends StatelessWidget {
           builder: (context, child) {
             final app = child ?? const SizedBox();
             if (defaultTargetPlatform == TargetPlatform.windows) {
-              return WindowsTitleBarShell(child: app);
+              // Startup can fail before the runtime ProviderScope is mounted.
+              return ProviderScope(child: WindowsTitleBarShell(child: app));
             }
             return app;
           },

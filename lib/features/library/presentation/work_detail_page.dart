@@ -275,7 +275,7 @@ class _WorkDetailPageState extends ConsumerState<WorkDetailPage>
       vsync: this,
       duration: kAppFadeDuration,
       value: 1,
-    );
+    )..addStatusListener(_handleDirectoryFadeStatus);
     _directoryOpacity = CurvedAnimation(
       parent: _directoryFade,
       curve: kAppFadeCurve,
@@ -842,6 +842,14 @@ class _WorkDetailPageState extends ConsumerState<WorkDetailPage>
     }
     _pendingDisposeEntryLoadControllers.clear();
     super.dispose();
+  }
+
+  void _handleDirectoryFadeStatus(AnimationStatus status) {
+    if (status == AnimationStatus.completed &&
+        _departingSkeletonRect != null &&
+        mounted) {
+      setState(() => _departingSkeletonRect = null);
+    }
   }
 
   void _handleDirectorySlideStatus(AnimationStatus status) {
@@ -2747,32 +2755,29 @@ class _WorkDetailPageState extends ConsumerState<WorkDetailPage>
           ),
           if (!isLoading &&
               _departingSkeletonRect != null &&
+              !_directoryFade.isCompleted &&
               !MediaQuery.disableAnimationsOf(context))
-            AnimatedBuilder(
-              animation: _directoryFade,
-              child: IgnorePointer(
-                child: ExcludeSemantics(
-                  child: FadeTransition(
-                    opacity: ReverseAnimation(_directoryOpacity),
-                    child: _directorySkeleton(_departingSkeletonRect!.height),
-                  ),
-                ),
-              ),
-              builder: (context, child) => _directoryFade.isCompleted
-                  ? const SizedBox.shrink()
-                  : Positioned.fromRect(
-                      rect: _departingSkeletonRect!,
-                      child: ClipRect(
-                        child: OverflowBox(
-                          alignment: Alignment.topLeft,
-                          minWidth: 0,
-                          maxWidth: _departingSkeletonRect!.width,
-                          minHeight: 0,
-                          maxHeight: double.infinity,
-                          child: child!,
+            Positioned.fromRect(
+              rect: _departingSkeletonRect!,
+              child: ClipRect(
+                child: OverflowBox(
+                  alignment: Alignment.topLeft,
+                  minWidth: 0,
+                  maxWidth: _departingSkeletonRect!.width,
+                  minHeight: 0,
+                  maxHeight: double.infinity,
+                  child: IgnorePointer(
+                    child: ExcludeSemantics(
+                      child: FadeTransition(
+                        opacity: ReverseAnimation(_directoryOpacity),
+                        child: _directorySkeleton(
+                          _departingSkeletonRect!.height,
                         ),
                       ),
                     ),
+                  ),
+                ),
+              ),
             ),
         ],
       );
@@ -2797,16 +2802,16 @@ class _WorkDetailPageState extends ConsumerState<WorkDetailPage>
       },
       child: Scaffold(
         backgroundColor: Colors.transparent,
-        body: PageHeaderInset(
-          topInset: AppPageHeaderMetrics.contentTopInset(context),
-          child: Stack(
-            children: [
-              AppPageContentTransition(
-                backgroundColor: cs.surface,
-                child: ScrollActivityGate(
-                  onMetricsChanged: ref
-                      .read(libraryCoverUiControllerProvider)
-                      .viewportChanged,
+        body: ScrollActivityGate(
+          onMetricsChanged: ref
+              .read(libraryCoverUiControllerProvider)
+              .viewportChanged,
+          child: PageHeaderInset(
+            topInset: AppPageHeaderMetrics.contentTopInset(context),
+            child: Stack(
+              children: [
+                AppPageContentTransition(
+                  backgroundColor: cs.surface,
                   child: LayoutBuilder(
                     builder: (context, constraints) => Consumer(
                       builder: (context, ref, _) => buildBody(
@@ -2818,7 +2823,6 @@ class _WorkDetailPageState extends ConsumerState<WorkDetailPage>
                     ),
                   ),
                 ),
-              ),
               if (_remoteLoadError case final error?)
                 AppOperationFeedback(
                   key: const ValueKey('work_detail_directory_error'),
@@ -2933,6 +2937,7 @@ class _WorkDetailPageState extends ConsumerState<WorkDetailPage>
               ),
             ],
           ),
+        ),
         ),
       ),
     );

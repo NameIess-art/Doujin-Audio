@@ -828,16 +828,18 @@ class AsmrLibraryController extends ChangeNotifier
   bool get supportsVersionedSnapshots => runtimeType == AsmrLibraryController;
 
   int get globalRevision => _globalRevision;
-  Object get authViewVersion => (_globalRevision, _authRestoreTask != null);
+  Object get authViewVersion => (
+    isAsmrAccountLoggedIn,
+    !_initialized || _authRestoreTask != null,
+    asmrAccountName,
+  );
   Object get syncViewVersion => (
-    _globalRevision,
     _syncPhase,
     _lastSyncAt,
     _syncOperations.length,
     _lastSyncError,
   );
   Object get interestViewVersion => (
-    _globalRevision,
     _tagPreferences,
     _voiceActorPreferences,
     _circlePreferences,

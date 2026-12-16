@@ -39,6 +39,52 @@ void main() {
     expect(manager.pickerCalls, 0);
   });
 
+  testWidgets('active task action wraps on a narrow Japanese screen', (
+    tester,
+  ) async {
+    tester.platformDispatcher.localesTestValue = const [Locale('ja')];
+    addTearDown(tester.platformDispatcher.clearLocalesTestValue);
+    final fixture = AppRuntimeWidgetTestFixture();
+    addTearDown(fixture.dispose);
+    expect(fixture.languageProvider.locale.languageCode, 'ja');
+    var opened = false;
+    await tester.pumpWidget(
+      fixture.build(
+        Scaffold(
+          body: MediaQuery(
+            data: const MediaQueryData(textScaler: TextScaler.linear(2)),
+            child: SizedBox(
+              width: 288,
+              child: SingleChildScrollView(
+                child: AsmrDownloadSummaryCard(
+                  work: AsmrWork.fromJson(const {'id': 1, 'title': 'Test'}),
+                  selectedLeafCount: 0,
+                  selectedTotalSizeBytes: 0,
+                  hasActiveTask: true,
+                  onViewTasks: () => opened = true,
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final notice = find.text(
+      fixture.languageProvider.tr('asmr_download_active_notice'),
+    );
+    final action = find.byKey(
+      const ValueKey('asmr_download_active_notice_view_tasks'),
+    );
+    expect(
+      tester.getTopLeft(action).dy,
+      greaterThanOrEqualTo(tester.getBottomLeft(notice).dy),
+    );
+    await tester.tap(action);
+    expect(opened, isTrue);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('active download notice and action have readable text', (
     tester,
   ) async {

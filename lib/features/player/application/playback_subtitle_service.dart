@@ -1659,9 +1659,38 @@ class PlaybackSubtitleService extends ChangeNotifier {
     return _tracks[key];
   }
 
+  String? _lastSourceKey;
+  MusicTrack? _lastSourceTrack;
+  Map<String, dynamic>? _lastSourceRemoteMetadata;
+  String? _lastSourceCustomPath;
+  _SubtitleSource? _lastSourceValue;
+
   _SubtitleSource _refreshSubtitleSource(String trackPath, {String? key}) {
     final trackKey = key ?? _trackKey(trackPath);
-    final source = _subtitleSource(trackPath, key: trackKey);
+    final resolvedTrack = _trackResolver(trackPath);
+    final metadata = resolvedTrack?.remoteMetadata;
+    final customPath = _customPaths[trackKey];
+    final _SubtitleSource source;
+    if (_lastSourceValue != null &&
+        _lastSourceKey == trackKey &&
+        identical(_lastSourceTrack, resolvedTrack) &&
+        identical(_lastSourceRemoteMetadata, metadata) &&
+        _lastSourceCustomPath == customPath) {
+      source = _lastSourceValue!;
+    } else {
+      source = (
+        metadata?['subtitleUrl']?.toString(),
+        metadata?['subtitleExtension']?.toString(),
+        metadata?['subtitleSourcePath']?.toString(),
+        metadata?['subtitleTitle']?.toString(),
+        customPath,
+      );
+      _lastSourceKey = trackKey;
+      _lastSourceTrack = resolvedTrack;
+      _lastSourceRemoteMetadata = metadata;
+      _lastSourceCustomPath = customPath;
+      _lastSourceValue = source;
+    }
     if (_resultSources.containsKey(trackKey) &&
         _resultSources[trackKey] != source) {
       _tracks.remove(trackKey);

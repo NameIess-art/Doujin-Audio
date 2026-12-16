@@ -754,6 +754,7 @@ class PlaylistSessionCardFrame extends StatelessWidget {
           child: AppEntryInkWell(
             customBorder: playlistRowShape,
             excludeFromSemantics: true,
+            lightweight: true,
             onTap: () {
               final selectionActive =
                   PlaylistSelectionScope.maybeReadIsSelectionMode(context) ??

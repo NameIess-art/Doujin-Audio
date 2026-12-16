@@ -1063,6 +1063,9 @@ const Map<String, String> appLanguageEn = {
   'subtitle_overlap_error': 'Invalid range or overlap with adjacent cues',
   'subtitle_cancel_task': 'Cancel task',
   'timer_presets_label': 'Quick timers',
+  'bedtime_exit': 'Exit sleep mode',
+  'bedtime_exit_confirm':
+      'Exit sleep mode? Playback and timers will stay unchanged.',
   'bedtime_controls_hint': 'Double-tap to play/pause · Hold to exit',
   'bedtime_back_blocked_hint': 'Press and hold for 2 s to exit bedtime mode',
   'select_all': 'Select all',

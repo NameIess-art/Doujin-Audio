@@ -112,7 +112,18 @@ class GlobalSubtitleOverlayNotifier
 
     if (hasEnabledSessions) {
       final invalidate = ref.invalidateSelf;
-      subtitles.addListener(invalidate);
+      final lastAvailabilityRevision = subtitles.availabilityRevision;
+      void onSubtitlesChanged() {
+        if (subtitles.availabilityRevision != lastAvailabilityRevision ||
+            pendingPaths.any(
+              (path) =>
+                  subtitles.overlaySubtitleAvailability(path).available != null,
+            )) {
+          invalidate();
+        }
+      }
+
+      subtitles.addListener(onSubtitlesChanged);
       // Remote subtitles can recover during playback even with the window hidden.
       final retryTimer = nextRetry == null
           ? null
@@ -121,7 +132,7 @@ class GlobalSubtitleOverlayNotifier
       ref.onDispose(() {
         disposed = true;
         retryTimer?.cancel();
-        subtitles.removeListener(invalidate);
+        subtitles.removeListener(onSubtitlesChanged);
       });
       if (pendingPaths.isNotEmpty) {
         unawaited(

@@ -13,6 +13,38 @@ import 'package:doujin_audio/core/media/audio_detail.dart';
 import 'package:doujin_audio/core/media/search_query_utils.dart';
 
 void main() {
+  testWidgets(
+    'enabled suggestions support keyboard traversal and activation',
+    (tester) async {
+      final toggled = <String>[];
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: CustomScrollView(
+              slivers: [
+                AppElementChipSliver(
+                  items: const ['disabled', 'a', 'b'],
+                  isSelected: (_) => false,
+                  isEnabled: (item) => item != 'disabled',
+                  onToggle: toggled.add,
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      for (final key in [LogicalKeyboardKey.enter, LogicalKeyboardKey.space]) {
+        await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+        await tester.pump();
+        await tester.sendKeyEvent(key);
+        await tester.pump();
+      }
+      expect(toggled, ['a', 'b']);
+    },
+    variant: kBothPlatforms,
+  );
+
   testWidgets('search tabs use their full labels when the row fits', (
     tester,
   ) async {

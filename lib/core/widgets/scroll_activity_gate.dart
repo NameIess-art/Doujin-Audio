@@ -99,7 +99,8 @@ class _ScrollActivityGateState extends State<ScrollActivityGate> {
 
   bool _handleScrollNotification(ScrollNotification notification) {
     if (!_tickerModeEnabled ||
-        notification.depth > widget.maxNotificationDepth) {
+        notification.depth > widget.maxNotificationDepth ||
+        notification.metrics.axis != Axis.vertical) {
       return false;
     }
 

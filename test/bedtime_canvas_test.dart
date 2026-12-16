@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:ui' show SemanticsAction;
 
 import 'package:flutter/material.dart';
 import 'package:doujin_audio/app/localization/app_language_provider.dart';
@@ -233,6 +234,87 @@ void main() {
       expect(resumedClock, isNot(same(visibleClock)));
       await tester.pump(const Duration(minutes: 1, seconds: 1));
       expect(tester.widget<Text>(clock), isNot(same(resumedClock)));
+    });
+
+    testWidgets('keyboard and accessibility exits require confirmation', (
+      tester,
+    ) async {
+      final i18n = fixture.languageProvider;
+      await tester.pumpWidget(
+        fixture.build(
+          Builder(
+            builder: (context) => TextButton(
+              onPressed: () => BedtimeCanvasPage.open(context),
+              child: const Text('Open'),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.text('Open'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 600));
+      await tester.pump(const Duration(milliseconds: 600));
+      await tester.pump();
+      expect(find.byType(BedtimeCanvasPage), findsOneWidget);
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 600));
+      expect(find.text(i18n.tr('bedtime_exit_confirm')), findsOneWidget);
+      await tester.tap(find.text(i18n.tr('cancel')));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 600));
+      expect(find.byType(BedtimeCanvasPage), findsOneWidget);
+      final exit = tester.getSemantics(
+        find.bySemanticsLabel(RegExp(RegExp.escape(i18n.tr('bedtime_exit')))),
+      );
+      exit.owner!.performAction(
+        exit.id,
+        SemanticsAction.tap,
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 600));
+      await tester.tap(find.text(i18n.tr('bedtime_exit')));
+      await tester.pumpAndSettle();
+      expect(find.byType(BedtimeCanvasPage), findsNothing);
+      expect(powerService.keepScreenOnCalls, [true, false]);
+    });
+
+    testWidgets('large countdown and back hints fit short screens', (
+      tester,
+    ) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(320, 240);
+      tester.platformDispatcher.textScaleFactorTestValue = 2;
+      addTearDown(() {
+        tester.view.resetPhysicalSize();
+        tester.view.resetDevicePixelRatio();
+        tester.platformDispatcher.clearTextScaleFactorTestValue();
+      });
+      await fixture.languageProvider.setLanguage(AppLanguage.en);
+      fixture.timerService
+        ..timerActive = true
+        ..timerRemaining = const Duration(hours: 10);
+      fixture.timer.syncPresentationState();
+      await tester.pumpWidget(fixture.build(const BedtimeCanvasPage()));
+      await tester.binding.handlePopRoute();
+      await tester.pump();
+      final timer = find.textContaining(
+        fixture.languageProvider.tr('sleep_countdown'),
+      );
+      final hint = find.byKey(const ValueKey('bedtime_back_blocked_hint'));
+      expect(
+        tester.getBottomLeft(timer).dy,
+        lessThan(tester.getTopLeft(hint).dy),
+      );
+      expect(
+        tester
+            .getBottomLeft(
+              find.text(fixture.languageProvider.tr('bedtime_controls_hint')),
+            )
+            .dy,
+        lessThanOrEqualTo(240),
+      );
+      expect(tester.takeException(), isNull);
     });
 
     testWidgets('opens above a nested navigator and manages keepScreenOn', (
@@ -1109,6 +1191,9 @@ void main() {
     testWidgets('video playback does not enable automatic sleep mode', (
       tester,
     ) async {
+      // Keep SQLite work inside the widget test's fake clock.
+      final database = await AppRuntimeTestFixture.installSharedDatabase();
+      addTearDown(() => AppRuntimeTestFixture.disposeSharedDatabase(database));
       await tester.runAsync(
         () => fixture.settings.setSleepModeAutoTrigger(
           SleepModeAutoTrigger.afterCountdown5min,
@@ -1160,6 +1245,8 @@ void main() {
       expect(find.byType(BedtimeCanvasPage), findsNothing);
       fixture.timer.cancelTimer();
       await tester.pump();
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump(const Duration(seconds: 1));
     });
 
     testWidgets(

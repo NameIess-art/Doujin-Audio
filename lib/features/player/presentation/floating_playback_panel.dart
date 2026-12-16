@@ -37,47 +37,62 @@ import 'playlist/playlist_subtitle_panel.dart';
 import 'playlist/session_detail_background.dart';
 import 'playlist/session_detail_theme.dart';
 
-final floatingPlaybackSessionsProvider =
-    Provider.autoDispose<List<PlaybackDirectoryEntry>>((ref) {
-      final playback = ref.watch(playbackFacadeProvider);
-      final paths = ref.watch(audioPathCoordinatorProvider);
-      final sessions =
-          ref.watch(
-            playbackCatalogProvider.select((state) => state.value?.sessions),
-          ) ??
-          playback.catalogState.sessions;
-      return sessions
-          .where((session) {
-            final path = session.currentTrackPath;
-            if (path.isNotEmpty &&
-                (session.isTemporary ||
-                    (!isVideoMediaFile(path) &&
-                        paths.sessionTrackForPath(session.id, path)?.isVideo !=
-                            true))) {
-              return true;
-            }
-            final queue = ref.watch(
-              playbackSessionProvider(session.id).select(
-                (snapshot) => (
-                  definition: snapshot?.playbackQueue,
-                  tracks: snapshot?.customQueueTracks,
-                  loadingRequired: snapshot?.queueLoadingRequired ?? false,
-                ),
+class _FloatingPlaybackSessionsNotifier
+    extends Notifier<List<PlaybackDirectoryEntry>> {
+  @override
+  bool updateShouldNotify(
+    List<PlaybackDirectoryEntry> previous,
+    List<PlaybackDirectoryEntry> next,
+  ) => !listEquals(previous, next);
+
+  @override
+  List<PlaybackDirectoryEntry> build() {
+    final playback = ref.watch(playbackFacadeProvider);
+    final paths = ref.watch(audioPathCoordinatorProvider);
+    final sessions =
+        ref.watch(
+          playbackCatalogProvider.select((state) => state.value?.sessions),
+        ) ??
+        playback.catalogState.sessions;
+    return sessions
+        .where((session) {
+          final path = session.currentTrackPath;
+          if (path.isNotEmpty &&
+              (session.isTemporary ||
+                  (!isVideoMediaFile(path) &&
+                      paths.sessionTrackForPath(session.id, path)?.isVideo !=
+                          true))) {
+            return true;
+          }
+          final queue = ref.watch(
+            playbackSessionProvider(session.id).select(
+              (snapshot) => (
+                definition: snapshot?.playbackQueue,
+                tracks: snapshot?.customQueueTracks,
+                loadingRequired: snapshot?.queueLoadingRequired ?? false,
               ),
-            );
-            bool isAudio(MusicTrack track) =>
-                !track.isVideo && !isVideoMediaFile(track.path);
-            // Restored queue headers can list tracks before their entries load.
-            return (queue.loadingRequired &&
-                    queue.definition?.hasTracks == true) ||
-                (queue.definition?.entries.any(
-                      (entry) => entry.tracks.any(isAudio),
-                    ) ??
-                    queue.tracks?.any(isAudio) ??
-                    false);
-          })
-          .toList(growable: false);
-    });
+            ),
+          );
+          bool isAudio(MusicTrack track) =>
+              !track.isVideo && !isVideoMediaFile(track.path);
+          // Restored queue headers can list tracks before their entries load.
+          return (queue.loadingRequired &&
+                  queue.definition?.hasTracks == true) ||
+              (queue.definition?.entries.any(
+                    (entry) => entry.tracks.any(isAudio),
+                  ) ??
+                  queue.tracks?.any(isAudio) ??
+                  false);
+        })
+        .toList(growable: false);
+  }
+}
+
+final floatingPlaybackSessionsProvider =
+    NotifierProvider.autoDispose<
+      _FloatingPlaybackSessionsNotifier,
+      List<PlaybackDirectoryEntry>
+    >(_FloatingPlaybackSessionsNotifier.new);
 
 Future<T?> _showFloatingMenu<T>(
   BuildContext anchor,
@@ -260,7 +275,7 @@ class _FloatingPlaybackPanelState extends ConsumerState<FloatingPlaybackPanel>
     final target = _targetHeight();
     final isEndpoint =
         target == 56 || target == 148 || target == _menuHeight || !_motion.isAnimating;
-    if (!isEndpoint && (target - _appliedHeight.value).abs() < 4) {
+    if (!isEndpoint && (target - _appliedHeight.value).abs() < 8) {
       return;
     }
     _requestedHeight = target;

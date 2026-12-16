@@ -807,6 +807,8 @@ DesktopIntegration::DesktopIntegration(HWND window, flutter::BinaryMessenger* me
       }
     } else if (call.method_name() == "syncTrayMenu") {
       const auto& args = Arguments(call);
+      const std::wstring play(winrt::to_hstring(RequiredText(args, "play")));
+      const std::wstring pause(winrt::to_hstring(RequiredText(args, "pause")));
       tray_labels_ = {
           std::wstring(winrt::to_hstring(RequiredText(args, "open"))),
           std::wstring(winrt::to_hstring(RequiredText(args, "toggle"))),
@@ -814,6 +816,7 @@ DesktopIntegration::DesktopIntegration(HWND window, flutter::BinaryMessenger* me
           std::wstring(winrt::to_hstring(RequiredText(args, "next"))),
           std::wstring(winrt::to_hstring(RequiredText(args, "exit"))),
       };
+      media_->SetThumbnailLabels({tray_labels_[2], play, pause, tray_labels_[3]});
       Success(result);
     } else result.NotImplemented();
   });

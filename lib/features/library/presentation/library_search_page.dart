@@ -536,6 +536,9 @@ class _LibrarySearchPageState extends ConsumerState<LibrarySearchPage> {
       focusNode: _focusNode,
       requestInitialFocus: widget.initialQuery.isEmpty,
       hintText: i18n.tr('search_audio_placeholder'),
+      onScrollMetricsChanged: ref
+          .read(libraryCoverUiControllerProvider)
+          .viewportChanged,
       onChanged: _onChanged,
       onSubmitted: _onSubmitted,
       committedElements: _parsedSubmittedElements,

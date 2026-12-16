@@ -994,6 +994,8 @@ const Map<String, String> appLanguageJa = {
   'subtitle_overlap_error': '時刻範囲が無効か、前後の字幕と重複',
   'subtitle_cancel_task': 'タスクをキャンセル',
   'timer_presets_label': 'クイックタイマー',
+  'bedtime_exit': 'おやすみモードを終了',
+  'bedtime_exit_confirm': 'おやすみモードを終了しますか？再生とタイマーはそのままです。',
   'bedtime_controls_hint': 'ダブルタップで再生/一時停止・長押しで終了',
   'bedtime_back_blocked_hint': '画面を2秒長押ししておやすみモード終了',
   'select_all': 'すべて選択',

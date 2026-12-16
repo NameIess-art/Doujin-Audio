@@ -1075,40 +1075,39 @@ class _BrowseDecodeViewport {
 
   final ScrollPosition position;
   final _pending = <_RetryingImageState>{};
+  final _sweepPending = <_RetryingImageState>{};
   bool _scheduled = false;
-  bool _hasNewPending = false;
   double? _lastEvaluatedPixels;
-  int _scanCursor = 0;
 
   void add(_RetryingImageState state) {
     if (_pending.add(state) && _pending.length == 1) {
       position.addListener(_handleScroll);
       position.isScrollingNotifier.addListener(_handleScrollActivity);
     }
-    _hasNewPending = true;
+    _sweepPending.add(state);
     schedule();
   }
 
   void remove(_RetryingImageState state) {
+    _sweepPending.remove(state);
     if (_pending.remove(state) && _pending.isEmpty) {
       position.removeListener(_handleScroll);
       position.isScrollingNotifier.removeListener(_handleScrollActivity);
       _lastEvaluatedPixels = null;
-      _hasNewPending = false;
-      _scanCursor = 0;
     }
   }
 
   void _handleScroll() {
-    if (_scheduled || _pending.isEmpty) return;
+    if (_pending.isEmpty) return;
     final currentPixels = position.hasPixels ? position.pixels : null;
     final lastPixels = _lastEvaluatedPixels;
-    if (!_hasNewPending &&
+    if (_sweepPending.isEmpty &&
         currentPixels != null &&
         lastPixels != null &&
         (currentPixels - lastPixels).abs() < _scrollRecheckThreshold) {
       return;
     }
+    _sweepPending.addAll(_pending);
     schedule();
   }
 
@@ -1117,33 +1116,43 @@ class _BrowseDecodeViewport {
     // the normal distance threshold.
     if (!position.isScrollingNotifier.value &&
         position.hasPixels &&
-        position.pixels != _lastEvaluatedPixels) {
+        (position.pixels != _lastEvaluatedPixels || _sweepPending.isNotEmpty)) {
+      _sweepPending.addAll(_pending);
       schedule();
     }
   }
 
-  void schedule() {
-    if (_scheduled || _pending.isEmpty) return;
-    if (!_pending.any((state) => state._canStartLoad)) return;
+  void schedule({bool requestFrame = false}) {
+    if (_scheduled || _sweepPending.isEmpty) return;
+    if (!_sweepPending.any((state) => state._canStartLoad)) return;
     _scheduled = true;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _scheduled = false;
-      _hasNewPending = false;
       _lastEvaluatedPixels = position.hasPixels ? position.pixels : null;
-      final pending = _pending.toList(growable: false);
-      if (pending.isEmpty) return;
-      final count = math.min(_maxGeometryChecksPerFrame, pending.length);
-      final start = _scanCursor % pending.length;
+      if (_sweepPending.isEmpty) return;
+      final batch = <_RetryingImageState>[];
+      for (final state in _sweepPending) {
+        if (!state._canStartLoad) continue;
+        batch.add(state);
+        if (batch.length >= _maxGeometryChecksPerFrame) break;
+      }
+      if (batch.isEmpty) return;
+      for (final state in batch) {
+        _sweepPending.remove(state);
+      }
       RenderBox? sharedViewport;
-      for (var offset = 0; offset < count; offset++) {
-        final state = pending[(start + offset) % pending.length];
+      for (final state in batch) {
+        if (!_pending.contains(state)) continue;
         sharedViewport = state._startBrowseDecode(
           cachedViewport: sharedViewport,
         );
       }
-      _scanCursor = (start + count) % pending.length;
+      if (_sweepPending.isNotEmpty) {
+        schedule(requestFrame: true);
+      }
     });
-    if (SchedulerBinding.instance.schedulerPhase == SchedulerPhase.idle) {
+    if (requestFrame ||
+        SchedulerBinding.instance.schedulerPhase == SchedulerPhase.idle) {
       WidgetsBinding.instance.ensureVisualUpdate();
     }
   }

@@ -211,7 +211,7 @@ class _QueueSheetPlaceholder extends ConsumerWidget {
     return _QueueSheetLayout(
       child: Center(
         child: messageKey == null
-            ? CircularProgressIndicator(semanticsLabel: i18n.tr('loading'))
+            ? CircularProgressIndicator(semanticsLabel: i18n.tr('loading_dot'))
             : Text(i18n.tr(messageKey)),
       ),
     );

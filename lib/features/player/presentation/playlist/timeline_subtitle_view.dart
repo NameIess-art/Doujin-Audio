@@ -129,6 +129,7 @@ class _TimelineSubtitleViewState extends State<TimelineSubtitleView> {
   Rect? _cachedEdgeFadeBounds;
   bool? _cachedEdgeFadeTop;
   ui.Shader? _cachedEdgeFadeShader;
+  final Map<int, double> _measuredCueExtents = <int, double>{};
 
   int get _lastIndex => max(0, widget.cues.length - 1);
   int get _windowLength => _windowEnd - _windowStart;
@@ -810,6 +811,9 @@ class _TimelineSubtitleViewState extends State<TimelineSubtitleView> {
               previous.$6 == textScaler &&
               previous.$7 == textDirection &&
               previous.$8 == metricsStyle;
+          if (!canReuse) {
+            _measuredCueExtents.clear();
+          }
           final previousCenter =
               canReuse &&
                   _focusedIndex >= previous.$2 &&
@@ -822,19 +826,16 @@ class _TimelineSubtitleViewState extends State<TimelineSubtitleView> {
           try {
             itemExtents = <double>[
               for (var index = _windowStart; index < _windowEnd; index++)
-                if (canReuse && index >= previous.$2 && index < previous.$3)
-                  _itemExtents[index - previous.$2]
-                else
-                  _measureCueExtent(
-                    widget.cues[index],
-                    painter: sharedPainter ??= TextPainter(
-                      textAlign: TextAlign.center,
-                      textDirection: textDirection,
-                      textScaler: textScaler,
-                    ),
-                    textWidth: textWidth,
-                    textStyle: metricsStyle,
+                _measuredCueExtents[index] ??= _measureCueExtent(
+                  widget.cues[index],
+                  painter: sharedPainter ??= TextPainter(
+                    textAlign: TextAlign.center,
+                    textDirection: textDirection,
+                    textScaler: textScaler,
                   ),
+                  textWidth: textWidth,
+                  textStyle: metricsStyle,
+                ),
             ];
           } finally {
             sharedPainter?.dispose();

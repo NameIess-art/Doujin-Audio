@@ -803,18 +803,13 @@ void main() {
             await tester.pump();
             await tester.pump();
             expect(previewFinder, findsOneWidget);
-            expect(tester.widget<Opacity>(upgradeFinder).opacity, 0);
-            for (
-              var frame = 0;
-              frame < 6 && tester.widget<Opacity>(upgradeFinder).opacity == 0;
-              frame++
-            ) {
+            double upgradeOpacity() =>
+                tester.widget<FadeTransition>(upgradeFinder).opacity.value;
+            expect(upgradeOpacity(), 0);
+            for (var frame = 0; frame < 6 && upgradeOpacity() == 0; frame++) {
               await tester.pump(const Duration(milliseconds: 16));
             }
-            expect(
-              tester.widget<Opacity>(upgradeFinder).opacity,
-              inExclusiveRange(0, 1),
-            );
+            expect(upgradeOpacity(), inExclusiveRange(0, 1));
             await tester.pumpAndSettle();
             expect(previewFinder, findsNothing);
             expect(tester.widget<RawImage>(detailImage).image!.width, 192);

@@ -214,8 +214,7 @@ final class CoverArtworkStore {
 
     final shouldOffload =
         IOOverrides.current == null &&
-        (_fileSizeOver(_databaseFile, 64 * 1024) ||
-            _fileSizeOver(_legacyIndex, 64 * 1024));
+        !Platform.environment.containsKey('FLUTTER_TEST');
     final loaded = shouldOffload ? await Isolate.run(runLoad) : runLoad();
 
     _bindings = loaded.bindings;
@@ -1992,9 +1991,6 @@ int _safeFileSizeSync(String filePath) {
     return 0;
   }
 }
-
-bool _fileSizeOver(File file, int thresholdBytes) =>
-    _safeFileSizeSync(file.path) > thresholdBytes;
 
 Future<int> _safeFileSize(String filePath) async {
   try {

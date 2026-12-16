@@ -562,98 +562,108 @@ class _MembersState extends ConsumerState<_Members> {
                 )
               : null;
           final rowCount = (items.length / columns).ceil();
-          return WorkCardThemeScope.provide(
-            context,
-            listTagLineMaxWidth: grid
-                ? null
-                : LibraryLikeCardMetrics.listTagLineMaxWidth(
-                    box.maxWidth,
-                    columnCount: columns,
-                  ),
-            child: AnimatedReorder(
-              order: itemOrder,
-              child: CustomScrollView(
-                key: PageStorageKey('collection-${group.id}-$_filter'),
-                controller: _scroll,
-                primary: false,
-                slivers: [
-                  SliverPadding(
-                    padding: EdgeInsets.fromLTRB(
-                      LibraryLikeCardMetrics.listHorizontalPadding,
-                      widget.topInset,
-                      LibraryLikeCardMetrics.listHorizontalPadding,
-                      widget.bottomInset,
+          return LibraryCardRenderScope(
+            i18n: lang,
+            language: lang.language,
+            workNameDisplay: ref.watch(workNameDisplayProvider),
+            coverResolution: ref.watch(coverImageResolutionProvider),
+            devicePixelRatio: MediaQuery.devicePixelRatioOf(context),
+            child: WorkCardThemeScope.provide(
+              context,
+              listTagLineMaxWidth: grid
+                  ? null
+                  : LibraryLikeCardMetrics.listTagLineMaxWidth(
+                      box.maxWidth,
+                      columnCount: columns,
                     ),
-                    sliver: grid
-                        ? SliverMasonryGrid.builder(
-                            crossAxisCount: columns,
-                            addAutomaticKeepAlives: false,
-                            estimatedItemExtent:
-                                LibraryLikeCardMetrics.estimatedGridTileExtent(
-                                  coverLogicalWidth!,
-                                ),
-                            itemCount: items.length,
-                            findChildIndexCallback: (key) =>
-                                key is ValueKey<String>
-                                ? itemIndices[key.value]
-                                : null,
-                            layoutKey: (
-                              group.id,
-                              grid,
-                              _filter,
-                              _sort,
-                              items.length,
-                            ),
-                            itemBuilder: (_, index) => _tile(
-                              items[index].work,
-                              coverLogicalWidth,
-                              animateSize: true,
-                            ),
-                          )
-                        : SliverList.builder(
-                            itemCount: rowCount,
-                            findChildIndexCallback: columns == 1
-                                ? (key) => key is ValueKey<String>
-                                      ? itemIndices[key.value]
-                                      : null
-                                : null,
-                            itemBuilder: (_, rowIndex) {
-                              if (columns == 1) {
-                                return _tile(
-                                  items[rowIndex].work,
-                                  null,
-                                  animateSize: true,
-                                );
-                              }
-                              return Row(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  for (var col = 0; col < columns; col++) ...[
-                                    if (col > 0)
-                                      const SizedBox(
-                                        width: kResponsiveLibraryCardSpacing,
+              child: AnimatedReorder(
+                order: itemOrder,
+                child: CustomScrollView(
+                  key: PageStorageKey('collection-${group.id}-$_filter'),
+                  controller: _scroll,
+                  primary: false,
+                  cacheExtent: 160,
+                  slivers: [
+                    SliverPadding(
+                      padding: EdgeInsets.fromLTRB(
+                        LibraryLikeCardMetrics.listHorizontalPadding,
+                        widget.topInset,
+                        LibraryLikeCardMetrics.listHorizontalPadding,
+                        widget.bottomInset,
+                      ),
+                      sliver: grid
+                          ? SliverMasonryGrid.builder(
+                              crossAxisCount: columns,
+                              addAutomaticKeepAlives: false,
+                              estimatedItemExtent:
+                                  LibraryLikeCardMetrics.estimatedGridTileExtent(
+                                    coverLogicalWidth!,
+                                  ),
+                              itemCount: items.length,
+                              findChildIndexCallback: (key) =>
+                                  key is ValueKey<String>
+                                  ? itemIndices[key.value]
+                                  : null,
+                              layoutKey: (
+                                group.id,
+                                grid,
+                                _filter,
+                                _sort,
+                                items.length,
+                              ),
+                              itemBuilder: (_, index) => _tile(
+                                items[index].work,
+                                coverLogicalWidth,
+                                animateSize: true,
+                              ),
+                            )
+                          : SliverList.builder(
+                              addAutomaticKeepAlives: false,
+                              itemCount: rowCount,
+                              findChildIndexCallback: columns == 1
+                                  ? (key) => key is ValueKey<String>
+                                        ? itemIndices[key.value]
+                                        : null
+                                  : null,
+                              itemBuilder: (_, rowIndex) {
+                                if (columns == 1) {
+                                  return _tile(
+                                    items[rowIndex].work,
+                                    null,
+                                    animateSize: true,
+                                  );
+                                }
+                                return Row(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    for (var col = 0; col < columns; col++) ...[
+                                      if (col > 0)
+                                        const SizedBox(
+                                          width: kResponsiveLibraryCardSpacing,
+                                        ),
+                                      Expanded(
+                                        child:
+                                            rowIndex * columns + col <
+                                                items.length
+                                            ? RepaintBoundary(
+                                                child: _tile(
+                                                  items[rowIndex * columns +
+                                                          col]
+                                                      .work,
+                                                  null,
+                                                  animateSize: false,
+                                                ),
+                                              )
+                                            : const SizedBox.shrink(),
                                       ),
-                                    Expanded(
-                                      child:
-                                          rowIndex * columns + col <
-                                              items.length
-                                          ? RepaintBoundary(
-                                              child: _tile(
-                                                items[rowIndex * columns + col]
-                                                    .work,
-                                                null,
-                                                animateSize: false,
-                                              ),
-                                            )
-                                          : const SizedBox.shrink(),
-                                    ),
+                                    ],
                                   ],
-                                ],
-                              );
-                            },
-                          ),
-                  ),
-                ],
+                                );
+                              },
+                            ),
+                    ),
+                  ],
+                ),
               ),
             ),
           );

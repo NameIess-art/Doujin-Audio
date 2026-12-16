@@ -181,9 +181,19 @@ void SubtitleWindow::LoadPlacement(LONG& x, LONG& y, LONG& width, LONG& height) 
   x = std::clamp<LONG>(saved.x, area.left, max_x);
   y = std::clamp<LONG>(saved.y, area.top, max_y);
 }
+void SubtitleWindow::SyncHitTesting() {
+  // A layered window needs WS_EX_TRANSPARENT to pass input to other processes.
+  const bool empty = !has_cues_ && std::none_of(entries_.begin(), entries_.end(),
+      [](const Entry& entry) { return !entry.source.empty(); });
+  const LONG_PTR style = GetWindowLongPtrW(window_, GWL_EXSTYLE);
+  const LONG_PTR next = empty ? style | WS_EX_TRANSPARENT : style & ~WS_EX_TRANSPARENT;
+  if (next != style) SetWindowLongPtrW(window_, GWL_EXSTYLE, next);
+}
+
 void SubtitleWindow::Show(bool visible) {
   if (visible) {
     if (!EnsureWindow()) return;
+    SyncHitTesting();
     if (!IsWindowVisible(window_)) FitText();
     ShowWindow(window_, SW_SHOWNOACTIVATE);
     InvalidateRect(window_, nullptr, FALSE);
@@ -221,6 +231,7 @@ void SubtitleWindow::Update(std::vector<Entry> entries) {
   measured_source_width_ = 0;
   content_dirty_ = true;
   if (!window_ || !IsWindowVisible(window_)) return;
+  SyncHitTesting();
   FitText();
   InvalidateRect(window_, nullptr, FALSE);
 }
@@ -822,10 +833,10 @@ void SubtitleWindow::Paint(HDC screen) {
           const LONG sy_min = std::max<LONG>(0, (by0 - text_rect.top) - shadow_dy - blur_spread);
           const LONG sy_max = std::min<LONG>(text_h - 1, (by1 - 1 - text_rect.top) - shadow_dy + blur_spread);
           const LONG h_rows = sy_max >= sy_min ? (sy_max - sy_min + 1) : 0;
-          // 2-iteration separable sliding box blur (H->H->V->V) approximates a
-          // continuous Gaussian blur with total spread 2*blur_r (~4dp) without
-          // sparse-tap ghosting at any DPI.
-          if (h_rows > 0) {
+          // During live horizontal drag-resize, use a direct offset shadow so
+          // the main UI thread skips the 4-pass CPU blur until WM_EXITSIZEMOVE.
+          const bool fast_resize_shadow = resizing_;
+          if (!fast_resize_shadow && h_rows > 0) {
             const LONG mid_w = bw + blur_r * 2;
             const LONG lx_base = (bx0 - text_rect.left) - blur_r;
             shadow_blur_h1_.resize(static_cast<size_t>(mid_w));
@@ -862,7 +873,7 @@ void SubtitleWindow::Paint(HDC screen) {
           }
           const LONG vy0 = (by0 - text_rect.top) - shadow_dy - blur_r;
           const LONG v1_rows = bh + blur_r * 2;
-          if (h_rows > 0) {
+          if (!fast_resize_shadow && h_rows > 0) {
             shadow_blur_b_.resize(static_cast<size_t>(v1_rows) * bw);
             shadow_col_sums_.assign(static_cast<size_t>(bw), 0);
             const auto a_row = [&](LONG sy) -> const uint8_t* {
@@ -903,15 +914,22 @@ void SubtitleWindow::Paint(HDC screen) {
             const auto* glyph_row = (local_y >= 0 && local_y < text_h)
                 ? (coverage_ + static_cast<size_t>(local_y) * mask_stride)
                 : nullptr;
+            const LONG shadow_y = local_y - shadow_dy;
+            const auto* fast_shadow_row =
+                (fast_resize_shadow && shadow_y >= 0 && shadow_y < text_h)
+                    ? (coverage_ + static_cast<size_t>(shadow_y) * mask_stride)
+                    : nullptr;
             for (LONG col = 0; col < bw; ++col) {
               const LONG x = bx0 + col;
               const LONG local_x = x - text_rect.left;
               const DWORD a = (glyph_row && local_x >= 0 && local_x < text_w)
                   ? (glyph_row[local_x] & 255)
                   : 0;
-              const DWORD blurred_shadow = h_rows > 0
-                  ? ((shadow_col_sums_[col] + blur_r) / win)
-                  : 0u;
+              const DWORD blurred_shadow = fast_resize_shadow
+                  ? ((fast_shadow_row && local_x >= 0 && local_x < text_w)
+                         ? (fast_shadow_row[local_x] & 255u)
+                         : 0u)
+                  : (h_rows > 0 ? ((shadow_col_sums_[col] + blur_r) / win) : 0u);
               const DWORD alpha_s = Div255(blurred_shadow * 128);
               if (a == 0 && alpha_s == 0) continue;
               DWORD destination = output_row[x];
@@ -933,7 +951,7 @@ void SubtitleWindow::Paint(HDC screen) {
                 | (Div255(green * a + ((destination >> 8) & 255) * inverse) << 8)
                 | (Div255(blue * a + (destination & 255) * inverse));
             }
-            if (h_rows > 0 && r_out + 1 < bh) {
+            if (!fast_resize_shadow && h_rows > 0 && r_out + 1 < bh) {
               const auto* add_row =
                   shadow_blur_b_.data() + static_cast<size_t>(r_out + win) * bw;
               const auto* sub_row =

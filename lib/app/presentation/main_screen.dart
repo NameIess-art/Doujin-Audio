@@ -1103,20 +1103,23 @@ class _MainScreenState extends ConsumerState<MainScreen>
     final coordinator = UiInteractionCoordinator.instance;
     final generation = _pageSwitchCoordinatorGeneration;
     final isPlaybackPage = _isPlaybackPage;
-    coordinator.endNavigation(_pageSwitchInteraction);
-    coordinator.scheduleAfterIdle(
-      key: 'main_page_warmup_$index',
-      generation: generation,
-      priority: 0,
-      task: () async {
-        if (!mounted ||
-            generation != _pageSwitchCoordinatorGeneration ||
-            _activePageIndex.value != index) {
-          return;
-        }
-        warmup.schedule(isPlaybackPage: isPlaybackPage, immediate: true);
-      },
-    );
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || generation != _pageSwitchCoordinatorGeneration) return;
+      coordinator.cancelNavigation(_pageSwitchInteraction);
+      coordinator.scheduleAfterIdle(
+        key: 'main_page_warmup_$index',
+        generation: generation,
+        priority: 0,
+        task: () async {
+          if (!mounted ||
+              generation != _pageSwitchCoordinatorGeneration ||
+              _activePageIndex.value != index) {
+            return;
+          }
+          warmup.schedule(isPlaybackPage: isPlaybackPage, immediate: true);
+        },
+      );
+    });
   }
 
   bool get _isPlaybackPage {

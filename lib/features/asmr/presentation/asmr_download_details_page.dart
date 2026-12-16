@@ -26,6 +26,7 @@ import '../../../core/widgets/file_tree_row.dart';
 import '../../../core/widgets/mobile_overlay_inset.dart';
 import '../../../core/widgets/operation_feedback.dart';
 import '../../../core/widgets/page_header_inset.dart';
+import '../../../core/widgets/scroll_activity_gate.dart';
 import '../../../core/widgets/top_page_header.dart';
 import '../../../core/widgets/windows_smooth_scroll_controller.dart';
 
@@ -345,9 +346,10 @@ class _AsmrDownloadDetailsPageState
 
     return Scaffold(
       backgroundColor: Theme.of(context).colorScheme.surface,
-      body: PageHeaderInset(
-        topInset: listTopPadding,
-        child: Stack(
+      body: ScrollActivityGate(
+        child: PageHeaderInset(
+          topInset: listTopPadding,
+          child: Stack(
           children: [
             Positioned.fill(
               child: LayoutBuilder(
@@ -432,6 +434,12 @@ class _AsmrDownloadDetailsPageState
                                 itemBuilder: (context, index) {
                                   final row = rows[index];
                                   final node = row.node;
+                                  final rowAvailableWidth = math.max(
+                                    0.0,
+                                    constraints.maxWidth -
+                                        insets.left -
+                                        insets.right,
+                                  );
                                   final Widget tile;
                                   if (row.emptyFolder) {
                                     tile = FileTreeRow(
@@ -440,6 +448,7 @@ class _AsmrDownloadDetailsPageState
                                       ),
                                       depth: row.depth,
                                       minHeight: 28,
+                                      availableWidth: rowAvailableWidth,
                                       leading: const SizedBox(
                                         width:
                                             AppDesignTokens.fileEntryIconSize,
@@ -460,6 +469,7 @@ class _AsmrDownloadDetailsPageState
                                         titleMaxLines: 2,
                                         depth: row.depth,
                                         isFolder: true,
+                                        availableWidth: rowAvailableWidth,
                                         onTap: () =>
                                             _toggleFolder(node.relativePath),
                                         leading: asmrDownloadFileLeading(
@@ -479,6 +489,7 @@ class _AsmrDownloadDetailsPageState
                                     tile = _AsmrDownloadDetailsFileTile(
                                       node: node,
                                       depth: row.depth,
+                                      availableWidth: rowAvailableWidth,
                                       workId: widget.workId,
                                       i18n: i18n,
                                       onRetryFile:
@@ -545,6 +556,7 @@ class _AsmrDownloadDetailsPageState
             ),
           ],
         ),
+      ),
       ),
     );
   }
@@ -827,6 +839,7 @@ class _AsmrDownloadDetailsFileTile extends ConsumerWidget {
   const _AsmrDownloadDetailsFileTile({
     required this.node,
     required this.depth,
+    required this.availableWidth,
     required this.workId,
     required this.i18n,
     required this.onRetryFile,
@@ -836,6 +849,7 @@ class _AsmrDownloadDetailsFileTile extends ConsumerWidget {
 
   final AsmrTrackFile node;
   final int depth;
+  final double availableWidth;
   final String workId;
   final AppLanguageProvider i18n;
   final Future<bool> Function(String relativePath)? onRetryFile;
@@ -908,6 +922,7 @@ class _AsmrDownloadDetailsFileTile extends ConsumerWidget {
       titleColor: isFileFailed && !isManualRetrying ? cs.error : null,
       minHeight: 52,
       depth: depth,
+      availableWidth: availableWidth,
       horizontalPadding: thumbnailInset,
       leading: SizedBox(
         width: WorkImageEntryThumbnail.size,

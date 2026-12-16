@@ -559,14 +559,14 @@ class LibraryEditTreeSkeleton extends StatelessWidget {
       reserveSubtitleSpace: true,
     );
     final itemCount = (viewportHeight / rowHeight).ceil();
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        for (var i = 0; i < itemCount; i++)
-          SizedBox(
-            height: rowHeight,
-            child: ShimmerLoader(
+    return ShimmerLoader(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          for (var i = 0; i < itemCount; i++)
+            SizedBox(
+              height: rowHeight,
               child: Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
                 child: Row(
@@ -620,8 +620,8 @@ class LibraryEditTreeSkeleton extends StatelessWidget {
                 ),
               ),
             ),
-          ),
-      ],
+        ],
+      ),
     );
   }
 }

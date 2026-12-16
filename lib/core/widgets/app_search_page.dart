@@ -66,6 +66,7 @@ class AppSearchPageScaffold<T> extends StatefulWidget {
     this.committedElements,
     this.onRemoveElement,
     this.translate,
+    this.onScrollMetricsChanged,
   });
 
   final TextEditingController controller;
@@ -88,6 +89,7 @@ class AppSearchPageScaffold<T> extends StatefulWidget {
   final SearchElements? committedElements;
   final ValueChanged<String>? onRemoveElement;
   final String Function(String)? translate;
+  final VoidCallback? onScrollMetricsChanged;
 
   static double contentBottomInset(BuildContext context) => math.max(
     MediaQuery.paddingOf(context).bottom,
@@ -292,41 +294,73 @@ class _AppSearchPageScaffoldState<T> extends State<AppSearchPageScaffold<T>>
     final confirmForeground = confirmEnabled
         ? cs.onPrimary
         : cs.onSurface.withValues(alpha: 0.38);
-    final confirmButton = AppDeferredFade(
-      visible: widget.showConfirmButton || _editingElements,
-      child: Padding(
-        padding: const EdgeInsets.only(left: 8),
-        child: SizedBox.square(
-          dimension: 38,
-          child: Material(
-            color: confirmEnabled ? accent : cs.surfaceContainerHighest,
-            shape: const CircleBorder(),
-            clipBehavior: Clip.antiAlias,
-            child: IconButton(
-              key: const ValueKey<String>('app_search_confirm'),
-              tooltip: widget.confirmLabel,
-              onPressed: _editingElements
-                  ? () {
-                      widget.onSubmitted(widget.controller.text);
-                      setState(() => _editingElements = false);
-                    }
-                  : widget.onConfirm,
-              icon: const Icon(Icons.search_rounded),
-              color: confirmForeground,
-              disabledColor: confirmForeground,
-              iconSize: 20,
-              padding: EdgeInsets.zero,
-              visualDensity: VisualDensity.compact,
-              style: appIconButtonStyle(
-                IconButton.styleFrom(
-                  minimumSize: const Size(38, 38),
-                  maximumSize: const Size(38, 38),
-                  padding: EdgeInsets.zero,
-                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+    final mobile = theme.platform == TargetPlatform.android;
+    final inset = mobile ? 5.0 : 0.0;
+    Widget action({
+      required String key,
+      required String tooltip,
+      required IconData icon,
+      required VoidCallback? onPressed,
+      required Color foreground,
+      Color? fill,
+    }) {
+      const size = AppPageHeaderMetrics.buttonSize;
+      return SizedBox.square(
+        dimension: size + inset * 2,
+        child: Stack(
+          alignment: Alignment.center,
+          children: [
+            SizedBox.square(
+              dimension: size,
+              child: fill == null
+                  ? const _SearchFloatingCapsule(
+                      radius: size / 2,
+                      child: SizedBox.expand(),
+                    )
+                  : Material(color: fill, shape: const CircleBorder()),
+            ),
+            Positioned.fill(
+              child: Material(
+                type: MaterialType.transparency,
+                child: IconButton(
+                  key: ValueKey<String>(key),
+                  tooltip: tooltip,
+                  onPressed: onPressed,
+                  icon: Icon(icon, size: 20),
+                  color: foreground,
+                  disabledColor: foreground,
+                  style: appIconButtonStyle(
+                    IconButton.styleFrom(
+                      padding: EdgeInsets.zero,
+                      minimumSize: Size.zero,
+                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      shape: HeaderFloatingButton.highlightShape,
+                    ),
+                  ),
                 ),
               ),
             ),
-          ),
+          ],
+        ),
+      );
+    }
+
+    final confirmButton = AppDeferredFade(
+      visible: widget.showConfirmButton || _editingElements,
+      child: Padding(
+        padding: EdgeInsets.only(left: 8 - inset),
+        child: action(
+          key: 'app_search_confirm',
+          tooltip: widget.confirmLabel,
+          icon: Icons.search_rounded,
+          foreground: confirmForeground,
+          fill: confirmEnabled ? accent : cs.surfaceContainerHighest,
+          onPressed: _editingElements
+              ? () {
+                  widget.onSubmitted(widget.controller.text);
+                  setState(() => _editingElements = false);
+                }
+              : widget.onConfirm,
         ),
       ),
     );
@@ -442,156 +476,147 @@ class _AppSearchPageScaffoldState<T> extends State<AppSearchPageScaffold<T>>
             alignment: Alignment.centerRight,
             child: confirmButton,
           ),
-        const SizedBox(width: 8),
-        SizedBox.square(
-          dimension: 38,
-          child: _SearchFloatingCapsule(
-            radius: 19,
-            child: IconButton(
-              key: const ValueKey<String>('app_search_close'),
-              tooltip:
-                  widget.resultsBody == null &&
-                      widget.controller.text.isEmpty &&
-                      (widget.committedElements == null ||
-                          (widget.committedElements!.all.isEmpty &&
-                              widget.committedElements!.any.isEmpty))
-                  ? MaterialLocalizations.of(context).closeButtonTooltip
-                  : (widget.translate?.call('clear') ??
-                        MaterialLocalizations.of(context).closeButtonTooltip),
-              onPressed: widget.onCloseOrClear,
-              icon: const Icon(Icons.close_rounded, size: 20),
-              color: cs.onSurface,
-              padding: EdgeInsets.zero,
-              visualDensity: VisualDensity.compact,
-              style: appIconButtonStyle(
-                IconButton.styleFrom(
-                  minimumSize: const Size(38, 38),
-                  maximumSize: const Size(38, 38),
-                  padding: EdgeInsets.zero,
-                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                  shape: HeaderFloatingButton.highlightShape,
-                ),
-              ),
-            ),
-          ),
+        SizedBox(width: mobile ? 0 : 8),
+        if (mobile && !widget.showConfirmButton && !_editingElements)
+          const SizedBox(width: 3),
+        action(
+          key: 'app_search_close',
+          tooltip:
+              widget.resultsBody == null &&
+                  widget.controller.text.isEmpty &&
+                  (widget.committedElements == null ||
+                      (widget.committedElements!.all.isEmpty &&
+                          widget.committedElements!.any.isEmpty))
+              ? MaterialLocalizations.of(context).closeButtonTooltip
+              : (widget.translate?.call('clear') ??
+                    MaterialLocalizations.of(context).closeButtonTooltip),
+          onPressed: widget.onCloseOrClear,
+          icon: Icons.close_rounded,
+          foreground: cs.onSurface,
         ),
       ],
     );
     final content = Scaffold(
       backgroundColor: Colors.transparent,
       resizeToAvoidBottomInset: false,
-      body: Stack(
-        key: const ValueKey<String>('app_search_stack'),
-        fit: StackFit.expand,
-        children: [
-          Builder(
-            key: const ValueKey<String>('app_search_body_layer'),
-            builder: (context) {
-              final mediaQuery = MediaQuery.of(context);
-              return Positioned(
-                top: 0,
-                left: 0,
-                right: 0,
-                bottom: mediaQuery.viewInsets.bottom,
-                // Keep keyboard dependencies local to the viewport so neither
-                // the controls nor result cards rebuild on every IME tick.
-                child: MediaQuery(
-                  data: mediaQuery.copyWith(
-                    viewInsets: mediaQuery.viewInsets.copyWith(bottom: 0),
+      body: ScrollActivityGate(
+        onMetricsChanged: widget.onScrollMetricsChanged,
+        child: Stack(
+          key: const ValueKey<String>('app_search_stack'),
+          fit: StackFit.expand,
+          children: [
+            Builder(
+              key: const ValueKey<String>('app_search_body_layer'),
+              builder: (context) {
+                final mediaQuery = MediaQuery.of(context);
+                return Positioned(
+                  top: 0,
+                  left: 0,
+                  right: 0,
+                  bottom: mediaQuery.viewInsets.bottom,
+                  // Keep keyboard dependencies local to the viewport so neither
+                  // the controls nor result cards rebuild on every IME tick.
+                  child: MediaQuery(
+                    data: mediaQuery.copyWith(
+                      viewInsets: mediaQuery.viewInsets.copyWith(bottom: 0),
+                    ),
+                    child: bodyLayerChild,
                   ),
-                  child: ScrollActivityGate(child: bodyLayerChild),
-                ),
-              );
-            },
-          ),
-          Positioned(
-            top: 0,
-            left: 0,
-            right: 0,
-            height: controlsTopInset + 12,
-            child: const IgnorePointer(
-              child: AppPageHeaderTransition(
-                child: AppEdgeFadeMask(
-                  key: ValueKey<String>('app_search_top_fade_mask'),
-                  direction: AppEdgeFadeDirection.towardTop,
+                );
+              },
+            ),
+            Positioned(
+              top: 0,
+              left: 0,
+              right: 0,
+              height: controlsTopInset + 12,
+              child: const IgnorePointer(
+                child: AppPageHeaderTransition(
+                  child: AppEdgeFadeMask(
+                    key: ValueKey<String>('app_search_top_fade_mask'),
+                    direction: AppEdgeFadeDirection.towardTop,
+                  ),
                 ),
               ),
             ),
-          ),
-          Positioned(
-            key: const ValueKey<String>('app_search_controls_overlay'),
-            top: 0,
-            left: 0,
-            right: 0,
-            child: AppHeaderTransition(
-              showBackground: false,
-              child: widget.controlsOverlay != null
-                  ? KeyedSubtree(
-                      key: const ValueKey('search_selection_controls'),
-                      child: widget.controlsOverlay!,
-                    )
-                  : Padding(
-                      key: const ValueKey('search_normal_controls'),
-                      padding: EdgeInsets.fromLTRB(
-                        16 + MediaQuery.paddingOf(context).left,
-                        MediaQuery.paddingOf(context).top + 6,
-                        16 + MediaQuery.paddingOf(context).right,
-                        0,
-                      ),
-                      // The mask paints in a separate header layer. Keep these
-                      // samples independent so they respect the controls' fade.
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          buildControlsRow(),
-                          if (widget.categories.isNotEmpty) ...[
-                            const SizedBox(height: 6),
-                            Align(
-                              alignment: Alignment.centerLeft,
-                              child: SizedBox(
-                                key: const ValueKey<String>(
-                                  'app_search_category_shell',
-                                ),
-                                height: 38,
-                                child: _SearchFloatingCapsule(
-                                  radius: 19,
-                                  child: SegmentedCategoryPillStrip<T>(
-                                    scrollViewKey: const ValueKey<String>(
-                                      'app_search_categories',
-                                    ),
-                                    indicatorKey: const ValueKey<String>(
-                                      'app_search_category_indicator',
-                                    ),
-                                    items: [
-                                      for (final category in widget.categories)
-                                        category.value,
-                                    ],
-                                    selected: widget.selectedCategory,
-                                    onSelected: widget.onCategorySelected,
-                                    labelBuilder: (value) {
-                                      for (final category in widget.categories) {
-                                        if (category.value == value) {
-                                          return category.label;
+            Positioned(
+              key: const ValueKey<String>('app_search_controls_overlay'),
+              top: 0,
+              left: 0,
+              right: 0,
+              child: AppHeaderTransition(
+                showBackground: false,
+                child: widget.controlsOverlay != null
+                    ? KeyedSubtree(
+                        key: const ValueKey('search_selection_controls'),
+                        child: widget.controlsOverlay!,
+                      )
+                    : Padding(
+                        key: const ValueKey('search_normal_controls'),
+                        padding: EdgeInsets.fromLTRB(
+                          16 + MediaQuery.paddingOf(context).left,
+                          MediaQuery.paddingOf(context).top + 6 - inset,
+                          16 + MediaQuery.paddingOf(context).right - inset,
+                          0,
+                        ),
+                        // The mask paints in a separate header layer. Keep these
+                        // samples independent so they respect the controls' fade.
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            buildControlsRow(),
+                            if (widget.categories.isNotEmpty) ...[
+                              SizedBox(height: 6 - inset),
+                              Align(
+                                alignment: Alignment.centerLeft,
+                                child: SizedBox(
+                                  key: const ValueKey<String>(
+                                    'app_search_category_shell',
+                                  ),
+                                  height: 38,
+                                  child: _SearchFloatingCapsule(
+                                    radius: 19,
+                                    child: SegmentedCategoryPillStrip<T>(
+                                      scrollViewKey: const ValueKey<String>(
+                                        'app_search_categories',
+                                      ),
+                                      indicatorKey: const ValueKey<String>(
+                                        'app_search_category_indicator',
+                                      ),
+                                      items: [
+                                        for (final category
+                                            in widget.categories)
+                                          category.value,
+                                      ],
+                                      selected: widget.selectedCategory,
+                                      onSelected: widget.onCategorySelected,
+                                      labelBuilder: (value) {
+                                        for (final category
+                                            in widget.categories) {
+                                          if (category.value == value) {
+                                            return category.label;
+                                          }
                                         }
-                                      }
-                                      return '$value';
-                                    },
-                                    itemKeyBuilder: (value) => ValueKey<String>(
-                                      'app_search_category_$value',
+                                        return '$value';
+                                      },
+                                      itemKeyBuilder: (value) =>
+                                          ValueKey<String>(
+                                            'app_search_category_$value',
+                                          ),
+                                      accentColor: accent,
                                     ),
-                                    accentColor: accent,
                                   ),
                                 ),
                               ),
-                            ),
+                            ],
                           ],
-                        ],
+                        ),
                       ),
-                    ),
+              ),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
     return content;

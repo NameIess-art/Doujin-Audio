@@ -74,11 +74,15 @@ HBITMAP RenderPreviewBitmap(int width, int height, bool reject_blank, Paint pain
   if (painted) {
     auto colors = static_cast<DWORD*>(pixels);
     const size_t pixel_count = static_cast<size_t>(width) * height;
-    if (!reject_blank ||
-        std::any_of(colors, colors + pixel_count,
-                    [](DWORD pixel) { return (pixel & 0x00ffffff) != 0; })) {
-      // DWM uses the alpha channel, which GDI capture and scaling may clear.
-      for (size_t i = 0; i < pixel_count; ++i) colors[i] |= 0xff000000;
+    bool has_color = !reject_blank;
+    // DWM uses the alpha channel, which GDI capture and scaling may clear.
+    // Merge the non-blank check and opaque alpha fill into a single scan.
+    for (size_t i = 0; i < pixel_count; ++i) {
+      const DWORD pixel = colors[i];
+      if (!has_color && (pixel & 0x00ffffff) != 0) has_color = true;
+      colors[i] = pixel | 0xff000000;
+    }
+    if (has_color) {
       return bitmap;
     }
   }
@@ -512,7 +516,7 @@ LRESULT CALLBACK MediaControls::BeforeWindowMinMax(int code, WPARAM wp, LPARAM l
               GetPropW(window, kPreviewOwner))) {
         if (owner->thumbnail_cover_.empty()) return CallNextHookEx(nullptr, code, wp, lp);
         // Once minimized, even full-content capture can return a blank surface.
-        owner->CaptureWindowPreview();
+        owner->CaptureWindowPreview(true);
       }
     }
   }
@@ -726,6 +730,13 @@ HICON MediaControls::CachedButtonIcon(int button, bool playing, bool dark) {
   return button_icons_[slot];
 }
 
+void MediaControls::SetThumbnailLabels(const std::array<std::wstring, 4>& labels) {
+  if (thumbnail_labels_ == labels) return;
+  thumbnail_labels_ = labels;
+  thumbnail_state_.reset();
+  UpdateThumbnailButtons();
+}
+
 void MediaControls::UpdateThumbnailButtons() {
   if (!taskbar_) return;
   const bool playing = CanToggle() && thumbnail_playing_;
@@ -733,14 +744,15 @@ void MediaControls::UpdateThumbnailButtons() {
   const std::array<bool, 5> next_state{
       playing, available[0], available[1], available[2], taskbar_dark_};
   if (thumbnail_added_ && thumbnail_state_ == next_state) return;
-  const wchar_t* tips[] = {L"Previous / 上一曲", playing ? L"Pause / 暂停" : L"Play / 播放", L"Next / 下一曲"};
+  const wchar_t* tips[] = {thumbnail_labels_[0].c_str(),
+      thumbnail_labels_[playing ? 2 : 1].c_str(), thumbnail_labels_[3].c_str()};
   const UINT ids[] = {kControlId + 1, kControlId, kControlId + 2};
   THUMBBUTTON buttons[3]{};
   for (int i = 0; i < 3; ++i) {
     buttons[i].dwMask = THB_ICON | THB_TOOLTIP | THB_FLAGS;
     buttons[i].iId = ids[i];
     buttons[i].hIcon = CachedButtonIcon(i, playing, taskbar_dark_);
-    wcscpy_s(buttons[i].szTip, tips[i]);
+    wcsncpy_s(buttons[i].szTip, tips[i], _TRUNCATE);
     // Keep the requested glyph color even when there is no adjacent track.
     buttons[i].dwFlags = available[i] ? THBF_ENABLED : THBF_NONINTERACTIVE;
   }
@@ -765,6 +777,9 @@ void MediaControls::SetThumbnailCover(const flutter::EncodableValue* cover,
     if (window_preview_) {
       DeleteObject(window_preview_);
       window_preview_ = nullptr;
+      window_preview_width_ = 0;
+      window_preview_height_ = 0;
+      window_preview_tick_ = 0;
     }
   } else if (bytes && bytes->size() == kCoverWidth * kCoverHeight * 4) {
     if (!cover_key || cover_key->empty()) {
@@ -789,6 +804,9 @@ void MediaControls::SetThumbnailCover(const flutter::EncodableValue* cover,
     if (window_preview_) {
       DeleteObject(window_preview_);
       window_preview_ = nullptr;
+      window_preview_width_ = 0;
+      window_preview_height_ = 0;
+      window_preview_tick_ = 0;
     }
   }
   const BOOL has_cover = !thumbnail_cover_.empty();
@@ -819,12 +837,20 @@ void MediaControls::SupplyThumbnail(int max_width, int max_height) {
   }
 }
 
-void MediaControls::CaptureWindowPreview() {
+void MediaControls::CaptureWindowPreview(bool force) {
   if (private_playback_ || capturing_window_preview_ || IsIconic(window_) ||
       !IsWindowVisible(window_)) return;
   RECT client{};
   if (!GetClientRect(window_, &client)) return;
   if (client.right <= 0 || client.bottom <= 0) return;
+  constexpr ULONGLONG kPreviewReuseMs = 500;
+  const ULONGLONG now = GetTickCount64();
+  if (!force && window_preview_ &&
+      window_preview_width_ == client.right &&
+      window_preview_height_ == client.bottom &&
+      now - window_preview_tick_ < kPreviewReuseMs) {
+    return;
+  }
   capturing_window_preview_ = true;
   const auto bitmap = RenderPreviewBitmap(client.right, client.bottom, true,
       [&](HDC dc) {
@@ -835,6 +861,9 @@ void MediaControls::CaptureWindowPreview() {
   if (bitmap) {
     if (window_preview_) DeleteObject(window_preview_);
     window_preview_ = bitmap;
+    window_preview_width_ = client.right;
+    window_preview_height_ = client.bottom;
+    window_preview_tick_ = now;
   }
 }
 

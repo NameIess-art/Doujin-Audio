@@ -113,6 +113,26 @@ void main() {
     expect(controller.offset, closeTo(99.75, 0.001));
   }, variant: windows);
 
+  testWidgets('Windows wheel moves on the first vsync after idle', (
+    tester,
+  ) async {
+    final controller = await pumpList(tester);
+    for (final delta in [80.0, -80.0]) {
+      await tester.pump(const Duration(seconds: 2));
+      final start = controller.offset;
+      await wheel(tester, delta);
+      expect(controller.offset, start);
+      await tester.pump(const Duration(microseconds: 16667));
+      final first = controller.offset - start;
+      expect(first * delta.sign, inExclusiveRange(0, delta.abs()));
+      await tester.pump(const Duration(microseconds: 16667));
+      final second = controller.offset - start - first;
+      expect(second * delta.sign, greaterThan(0));
+      await tester.pumpAndSettle();
+      expect(controller.offset, start + delta);
+    }
+  }, variant: windows);
+
   testWidgets('one wheel step is still easing at 120 ms', (tester) async {
     final controller = await pumpList(tester);
     await wheel(tester, 80);

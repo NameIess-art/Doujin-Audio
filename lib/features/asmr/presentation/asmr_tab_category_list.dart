@@ -639,6 +639,9 @@ class _AsmrCategoryListState extends ConsumerState<_AsmrCategoryList>
     // Keep each delegate's indices with the projection it renders.
     final workIndexById = _workIndexById;
     final workKeyIndices = _workKeyIndices;
+    final playbackAvailable = ref.watch(
+      asmrPlaybackCoordinatorProvider.select((c) => c != null),
+    );
 
     Widget buildWorkCard(AsmrWork work, {double? gridContentWidth}) {
       var card = _workCardCache[work.workKey];
@@ -647,6 +650,7 @@ class _AsmrCategoryListState extends ConsumerState<_AsmrCategoryList>
           card.displayMode != displayMode ||
           card.gridContentWidth != gridContentWidth ||
           card.searchQuery != widget.searchQuery ||
+          card.actionsAvailable != playbackAvailable ||
           !identical(card.selectionListenable, widget.selectionListenable)) {
         if (_workCardCache.length >= 128) {
           _workCardCache.removeWhere(
@@ -660,6 +664,7 @@ class _AsmrCategoryListState extends ConsumerState<_AsmrCategoryList>
           displayMode: displayMode,
           gridContentWidth: gridContentWidth,
           searchQuery: widget.searchQuery,
+          actionsAvailable: playbackAvailable,
           selectionListenable: widget.selectionListenable,
           onLongPress: () => widget.onEnterSelectionMode(work),
           onToggleSelect: () => widget.onToggleSelection(work),
@@ -1128,10 +1133,7 @@ class _AsmrCategoryListState extends ConsumerState<_AsmrCategoryList>
                           ),
                           columnCount: columnCount,
                         );
-                  return workList = WorkCardThemeScope.provide(
-                    context,
-                    listTagLineMaxWidth: listTagLineMaxWidth,
-                    child: CustomScrollView(
+                  Widget scrollView = CustomScrollView(
                       key: PageStorageKey(widget.category),
                       controller: widget.scrollController,
                       cacheExtent: widget.searchSession ? 120 : 160,
@@ -1223,6 +1225,23 @@ class _AsmrCategoryListState extends ConsumerState<_AsmrCategoryList>
                           ),
                         ),
                       ],
+                    );
+                  if (widget.searchQuery.isNotEmpty) {
+                    scrollView = SearchHighlightScope(
+                      query: searchElementHighlight(widget.searchQuery),
+                      child: scrollView,
+                    );
+                  }
+                  return workList = LibraryCardRenderScope(
+                    i18n: i18n,
+                    language: i18n.language,
+                    workNameDisplay: WorkNameDisplay.workTitle,
+                    coverResolution: coverResolution,
+                    devicePixelRatio: MediaQuery.devicePixelRatioOf(context),
+                    child: WorkCardThemeScope.provide(
+                      context,
+                      listTagLineMaxWidth: listTagLineMaxWidth,
+                      child: scrollView,
                     ),
                   );
                 },
@@ -1230,20 +1249,14 @@ class _AsmrCategoryListState extends ConsumerState<_AsmrCategoryList>
             ),
           ),
         );
-    final content = ScrollActivityGate(
-      onMetricsChanged: ref
-          .read(libraryCoverUiControllerProvider)
-          .viewportChanged,
-      child: scrollable,
-    );
     final page = widget.searchSession
-        ? content
+        ? scrollable
         : BrowsePageScroll(
             pageKey:
                 'asmr_list:${ref.read(asmrLibraryControllerProvider)?.browseCacheScope ?? ''}:${widget.category.name}',
             controller: widget.scrollController,
             anchorIndices: workIndexById,
-            child: content,
+            child: scrollable,
           );
     return Builder(
       builder: (context) {
@@ -1334,6 +1347,7 @@ class _SelectableAsmrWorkCard extends StatefulWidget {
     required this.displayMode,
     this.gridContentWidth,
     required this.searchQuery,
+    required this.actionsAvailable,
     required this.selectionListenable,
     required this.onLongPress,
     required this.onToggleSelect,
@@ -1343,6 +1357,7 @@ class _SelectableAsmrWorkCard extends StatefulWidget {
   final WorkLibraryDisplayMode displayMode;
   final double? gridContentWidth;
   final String searchQuery;
+  final bool actionsAvailable;
   final ValueListenable<({bool active, Set<String> ids})> selectionListenable;
   final VoidCallback onLongPress;
   final VoidCallback onToggleSelect;
@@ -1408,6 +1423,7 @@ class _SelectableAsmrWorkCardState extends State<_SelectableAsmrWorkCard> {
     searchQuery: widget.searchQuery,
     isSelectionMode: _selectionMode,
     isSelected: _selected,
+    actionsAvailable: widget.actionsAvailable,
     onLongPress: widget.onLongPress,
     onToggleSelect: widget.onToggleSelect,
   );

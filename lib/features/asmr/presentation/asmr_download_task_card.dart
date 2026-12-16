@@ -58,11 +58,14 @@ class AsmrDownloadTaskCard extends StatelessWidget {
         color: cs.outlineVariant.withValues(alpha: tokens.standardBorderAlpha),
       ),
     );
+    final actionSize = defaultTargetPlatform == TargetPlatform.windows
+        ? 36.0
+        : tokens.minimumTapTarget;
     ButtonStyle actionStyle(Color foregroundColor) => appIconButtonStyle(
       IconButton.styleFrom(
         foregroundColor: foregroundColor,
-        fixedSize: const Size.square(36),
-        minimumSize: const Size.square(36),
+        fixedSize: Size.square(actionSize),
+        minimumSize: Size.square(actionSize),
         padding: EdgeInsets.zero,
         tapTargetSize: MaterialTapTargetSize.shrinkWrap,
       ),

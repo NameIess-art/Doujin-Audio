@@ -36,6 +36,8 @@ class WorkDetailNavigation extends ChangeNotifier {
   final Set<Route<dynamic>> _contentClosing = {};
   final _detailCoversContent = ValueNotifier(false);
   final _isOpenNotifier = ValueNotifier(false);
+  final _canPopNotifier = ValueNotifier(true);
+  final _paneState = ValueNotifier<(bool, Animation<double>?)>((false, null));
   Animation<double>? _coveringAnimation;
   Object? _identity;
   Future<void>? _completion;
@@ -102,8 +104,8 @@ class WorkDetailNavigation extends ChangeNotifier {
       // Restore the phone layout while playback detail still covers the main
       // page, so the incoming work page can slide in at its final size.
       await origin.prepareForExit();
+      await WidgetsBinding.instance.endOfFrame;
     }
-    await WidgetsBinding.instance.endOfFrame;
     if (!navigator.mounted ||
         origin?.isCurrent == false ||
         (!openingOverPlayback && !context.mounted)) {
@@ -237,9 +239,13 @@ class WorkDetailNavigation extends ChangeNotifier {
   }) async {
     final request = ++_request;
     if (returnToMain) {
-      rootNavigatorKey.currentState!.popUntil((route) => route.isFirst);
+      final rootNav = rootNavigatorKey.currentState!;
+      final hadPoppedRoutes = rootNav.canPop() || isContentOpen;
+      rootNav.popUntil((route) => route.isFirst);
       resetContent();
-      await WidgetsBinding.instance.endOfFrame;
+      if (hadPoppedRoutes) {
+        await WidgetsBinding.instance.endOfFrame;
+      }
     }
     if (_disposed || request != _request) return null;
     if (_identity == identity && _routes.length > 1) {
@@ -270,7 +276,9 @@ class WorkDetailNavigation extends ChangeNotifier {
         _completion = null;
       }
       _isOpenNotifier.value = isOpen;
+      _canPopNotifier.value = !isOpen && !isContentOpen;
       _syncDetailCoverage();
+      _paneState.value = (isOpen, _coveringAnimation);
       notifyListeners();
     });
   }
@@ -307,6 +315,8 @@ class WorkDetailNavigation extends ChangeNotifier {
     _coveringAnimation?.removeStatusListener(_onCoverStatusChanged);
     _detailCoversContent.dispose();
     _isOpenNotifier.dispose();
+    _canPopNotifier.dispose();
+    _paneState.dispose();
     menuDismiss.value?.call();
     menuDismiss.value = null;
     menuDismiss.dispose();
@@ -521,11 +531,12 @@ class WorkDetailPane extends StatelessWidget {
     if (navigation == null) return child;
     final roundCorners =
         isLandscape && defaultTargetPlatform != TargetPlatform.windows;
-    return ListenableBuilder(
-      listenable: navigation,
+    final paneContent = ValueListenableBuilder<(bool, Animation<double>?)>(
+      valueListenable: navigation._paneState,
       child: child,
-      builder: (context, child) {
-        final isOpen = navigation.isOpen;
+      builder: (context, paneState, child) {
+        final isOpen = paneState.$1;
+        final coveringAnimation = paneState.$2;
         // The main body fills this MediaQuery. Update route metrics before
         // layout, so resizing cannot rebuild navigator overlays during layout.
         final size = isOpen || isLandscape
@@ -558,15 +569,13 @@ class WorkDetailPane extends StatelessWidget {
             : kAlwaysDismissedAnimation;
         final outlineAnimation = Listenable.merge([
           isOpen ? detailWidthAnimation : sidebarWidthListenable,
-          navigation._coveringAnimation ??
-              (navigation.isOpen
-                  ? kAlwaysCompleteAnimation
-                  : kAlwaysDismissedAnimation),
+          coveringAnimation ??
+              (isOpen ? kAlwaysCompleteAnimation : kAlwaysDismissedAnimation),
         ]);
         // This PopScope owns both nested stacks. A child returning to its
         // first route must not tell Android to exit while the other stack
         // still has a page; only the owning route should publish back state.
-        final stack = NotificationListener<NavigationNotification>(
+        return NotificationListener<NavigationNotification>(
           onNotification: (_) => true,
           child: Stack(
             fit: StackFit.expand,
@@ -757,30 +766,35 @@ class WorkDetailPane extends StatelessWidget {
             ],
           ),
         );
-        return ValueListenableBuilder<VoidCallback?>(
-          valueListenable: navigation.menuDismiss,
-          child: stack,
-          builder: (context, dismissMenu, stackChild) => PopScope<Object?>(
-            canPop:
-                !navigation.isOpen &&
-                !navigation.isContentOpen &&
-                dismissMenu == null,
-            onPopInvokedWithResult: (didPop, _) {
-              if (didPop ||
-                  !UiInteractionCoordinator.instance.navigationAllowed.value) {
-                return;
-              }
-              if (dismissMenu != null) {
-                dismissMenu();
-              } else {
-                final navigator = navigation.preferredBackNavigator();
-                unawaited(navigator?.maybePop());
-              }
-            },
-            child: stackChild!,
-          ),
-        );
       },
+    );
+    return ValueListenableBuilder<bool>(
+      valueListenable: navigation._canPopNotifier,
+      child: paneContent,
+      builder: (context, canPopNavigation, stackChild) =>
+          ValueListenableBuilder<VoidCallback?>(
+            valueListenable: navigation.menuDismiss,
+            child: stackChild,
+            builder: (context, dismissMenu, child) => PopScope<Object?>(
+              canPop: canPopNavigation && dismissMenu == null,
+              onPopInvokedWithResult: (didPop, _) {
+                if (didPop ||
+                    !UiInteractionCoordinator
+                        .instance
+                        .navigationAllowed
+                        .value) {
+                  return;
+                }
+                if (dismissMenu != null) {
+                  dismissMenu();
+                } else {
+                  final navigator = navigation.preferredBackNavigator();
+                  unawaited(navigator?.maybePop());
+                }
+              },
+              child: child!,
+            ),
+          ),
     );
   }
 }

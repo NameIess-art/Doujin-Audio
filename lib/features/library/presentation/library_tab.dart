@@ -1311,7 +1311,7 @@ class _LibraryTabState extends ConsumerState<LibraryTab>
     required double topPadding,
     required double bottomPadding,
   }) {
-    const listCacheExtent = 320.0;
+    const listCacheExtent = 160.0;
     return BrowsePageScroll(
       pageKey: 'library',
       controller: _localScrollController,

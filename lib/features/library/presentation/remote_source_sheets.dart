@@ -7,7 +7,7 @@ import 'dart:io';
 import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart'
-    show SynchronousFuture, ValueListenable, compute;
+    show SynchronousFuture, ValueListenable, compute, listEquals, setEquals;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -102,6 +102,32 @@ final class _ManageRemoteSourcesAction extends _SourceMenuAction {
 /// Circular 38x38 popup menu button placed at the top-right of [TopPageHeader]
 /// Row 1 so switching between Local Library and any Remote Source (plus
 /// editing/managing remote sources) works like the Add menu with zero extra bars.
+class _SourceMenuViewState {
+  const _SourceMenuViewState({
+    required this.sources,
+    required this.selected,
+    required this.offlineIds,
+  });
+
+  final List<RemoteMediaSource> sources;
+  final RemoteMediaSource? selected;
+  final Set<String> offlineIds;
+
+  @override
+  bool operator ==(Object other) =>
+      other is _SourceMenuViewState &&
+      selected == other.selected &&
+      listEquals(sources, other.sources) &&
+      setEquals(offlineIds, other.offlineIds);
+
+  @override
+  int get hashCode => Object.hash(
+    selected,
+    Object.hashAll(sources),
+    Object.hashAllUnordered(offlineIds),
+  );
+}
+
 class LibrarySourceMenuButton extends ConsumerWidget {
   const LibrarySourceMenuButton({super.key});
 
@@ -109,9 +135,22 @@ class LibrarySourceMenuButton extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     ref.watch(appLanguageStateProvider);
     final i18n = ref.read(appLanguageProviderInstanceProvider);
-    final controller = ref.watch(remoteLibraryControllerProvider);
-    final sources = controller.sources;
-    final selected = controller.selectedSource;
+    final controller = ref.read(remoteLibraryControllerProvider);
+    final menuState = ref.watch(
+      remoteLibraryControllerProvider.select(
+        (c) => _SourceMenuViewState(
+          sources: List<RemoteMediaSource>.of(c.sources),
+          selected: c.selectedSource,
+          offlineIds: {
+            for (final source in c.sources)
+              if (c.isSourceOffline(source.id)) source.id,
+          },
+        ),
+      ),
+    );
+    final sources = menuState.sources;
+    final selected = menuState.selected;
+    final offlineIds = menuState.offlineIds;
     final cs = Theme.of(context).colorScheme;
 
     final IconData buttonIcon = selected == null
@@ -124,7 +163,7 @@ class LibrarySourceMenuButton extends ConsumerWidget {
         Icon(Icons.check_rounded, size: 18, color: cs.primary);
 
     Widget? trailingForSource(RemoteMediaSource source) {
-      if (controller.isSourceOffline(source.id)) {
+      if (offlineIds.contains(source.id)) {
         return Icon(
           Icons.cloud_off_rounded,
           size: 16,
@@ -1884,7 +1923,7 @@ class _ManageRemoteSourcesDialog extends ConsumerWidget {
                             onPressed: editSource,
                           ),
                           IconButton(
-                            tooltip: i18n.tr('delete'),
+                            tooltip: i18n.tr('remove'),
                             icon: Icon(
                               Icons.delete_outline_rounded,
                               size: 19,

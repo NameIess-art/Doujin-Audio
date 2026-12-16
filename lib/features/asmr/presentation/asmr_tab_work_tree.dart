@@ -8,6 +8,7 @@ class _AsmrWorkTreeCard extends ConsumerStatefulWidget {
     required this.searchQuery,
     required this.isSelectionMode,
     required this.isSelected,
+    this.actionsAvailable,
     required this.onLongPress,
     required this.onToggleSelect,
   });
@@ -18,6 +19,7 @@ class _AsmrWorkTreeCard extends ConsumerStatefulWidget {
   final String searchQuery;
   final bool isSelectionMode;
   final bool isSelected;
+  final bool? actionsAvailable;
   final VoidCallback onLongPress;
   final VoidCallback onToggleSelect;
 
@@ -68,15 +70,24 @@ class _AsmrWorkTreeCardState extends ConsumerState<_AsmrWorkTreeCard> {
     }
   }
 
+  static void _noopSwipeAction() {}
+
   @override
   Widget build(BuildContext context) {
-    ref.watch(appLanguageStateProvider);
-    final i18n = ref.read(appLanguageProviderInstanceProvider);
+    final renderScope = LibraryCardRenderScope.maybeOf(context);
+    final AppLanguageProvider i18n;
+    if (renderScope != null) {
+      i18n = renderScope.i18n;
+    } else {
+      ref.watch(appLanguageStateProvider);
+      i18n = ref.read(appLanguageProviderInstanceProvider);
+    }
     final cs = Theme.of(context).colorScheme;
+    final playbackAvailable = widget.actionsAvailable != null
+        ? widget.actionsAvailable!
+        : ref.watch(asmrPlaybackCoordinatorProvider.select((c) => c != null));
     final actionsEnabled =
-        !widget.isSelectionMode &&
-        !_runningAction &&
-        ref.watch(asmrPlaybackCoordinatorProvider) != null;
+        !widget.isSelectionMode && !_runningAction && playbackAvailable;
     const cardShape = LibraryLikeCardMetrics.cardShape;
     final isGrid = widget.displayMode == WorkLibraryDisplayMode.grid;
     final actions = LibraryLikeCardActions(
@@ -95,12 +106,7 @@ class _AsmrWorkTreeCardState extends ConsumerState<_AsmrWorkTreeCard> {
     );
     final cardBody = Padding(
       padding: const EdgeInsets.all(AppSpacing.xs),
-      child: widget.searchQuery.isEmpty
-          ? metadataCard
-          : SearchHighlightScope(
-              query: searchElementHighlight(widget.searchQuery),
-              child: metadataCard,
-            ),
+      child: metadataCard,
     );
 
     final cardContent = Material(
@@ -112,6 +118,7 @@ class _AsmrWorkTreeCardState extends ConsumerState<_AsmrWorkTreeCard> {
       child: AppEntryInkWell(
         customBorder: cardShape,
         excludeMarkedRegions: true,
+        lightweight: true,
         canRequestFocus:
             widget.isSelectionMode ||
             Theme.of(context).platform == TargetPlatform.windows,
@@ -128,12 +135,6 @@ class _AsmrWorkTreeCardState extends ConsumerState<_AsmrWorkTreeCard> {
       ),
     );
 
-    final collection = collectionCommand(
-      context,
-      ref,
-      i18n,
-      CollectionWork.online(widget.work),
-    );
     return SwipeRevealCard(
       buildMenu: () => asmrWorkActions(
         context,
@@ -147,10 +148,10 @@ class _AsmrWorkTreeCardState extends ConsumerState<_AsmrWorkTreeCard> {
       closedColor: cs.surface,
       destructive: false,
       swipeEnabled: false,
-      actionLabel: collection.label,
-      removeTooltip: collection.label,
-      primaryActionIcon: collection.icon!,
-      onRemove: collection.value!,
+      actionLabel: '',
+      removeTooltip: '',
+      primaryActionIcon: Icons.star_border_rounded,
+      onRemove: _noopSwipeAction,
       child: cardContent,
     );
   }

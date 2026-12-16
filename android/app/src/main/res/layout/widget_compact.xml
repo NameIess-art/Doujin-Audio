@@ -53,9 +53,15 @@
             <TextView
                 android:id="@+id/widget_title"
                 style="@style/WidgetText" />
-            <TextView
-                android:id="@+id/widget_subtitle"
-                style="@style/WidgetSubtitle" />
+            <!-- Subtitle-only updates must not override the host's height constraint. -->
+            <FrameLayout
+                android:id="@+id/widget_subtitle_slot"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content">
+                <TextView
+                    android:id="@+id/widget_subtitle"
+                    style="@style/WidgetSubtitle" />
+            </FrameLayout>
         </LinearLayout>
         <include
             layout="@layout/widget_controls"

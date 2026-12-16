@@ -116,6 +116,8 @@ class AppLifecyclePlatformService {
   Future<bool> syncTrayMenu({
     required String open,
     required String toggle,
+    required String play,
+    required String pause,
     required String previous,
     required String next,
     required String exit,
@@ -126,6 +128,8 @@ class AppLifecyclePlatformService {
       arguments: <String, String>{
         'open': open,
         'toggle': toggle,
+        'play': play,
+        'pause': pause,
         'previous': previous,
         'next': next,
         'exit': exit,

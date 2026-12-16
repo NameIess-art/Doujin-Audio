@@ -154,7 +154,7 @@ void main() {
       ),
     );
     await tester.pump();
-    expect(vertical.offset, 0);
+    expect(vertical.offset, inExclusiveRange(0, 120));
 
     // A wheel animation on the outer list must leave the inner region hit-testable.
     horizontal.jumpTo(0);

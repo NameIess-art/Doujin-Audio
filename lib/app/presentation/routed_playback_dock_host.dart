@@ -1,5 +1,6 @@
 import '../../core/widgets/app_search_page.dart';
 import '../../core/widgets/app_transitions.dart';
+import '../../core/widgets/interaction_effects.dart';
 import '../../core/widgets/mobile_overlay_inset.dart';
 import 'package:flutter/foundation.dart';
 import 'dart:async';
@@ -281,37 +282,51 @@ class _RoutedPlaybackDockHostState
                     ),
                   )
                 : false;
-            final double routeDockInset;
-            if (hasOverlaySessions) {
-              final hasInlineKeyboard = _keyboardDockRouteNames.contains(
-                wrapState.dockRouteName,
+            if (!hasOverlaySessions) {
+              return MobileOverlayInset(
+                bottomInset: 0.0,
+                menuOverlayKey: _menuOverlayKey,
+                menuDismiss: widget.menuDismiss,
+                child: stackChild!,
               );
-              final padding = hasInlineKeyboard
-                  ? MediaQuery.viewPaddingOf(context)
-                  : MediaQuery.paddingOf(context);
-              final dockBottom = math.max(
-                padding.bottom,
-                kMobileDockBottomMargin,
-              );
-              final keyboardInset = hasInlineKeyboard
-                  ? MediaQuery.viewInsetsOf(context).bottom
-                  : 0.0;
-              // Routes with inline search inputs already end at the keyboard's top edge.
-              routeDockInset = math.max(
-                0.0,
-                kActiveSessionCarouselDockHeight +
-                    dockBottom +
-                    6 -
-                    keyboardInset,
-              );
-            } else {
-              routeDockInset = 0.0;
             }
-            return MobileOverlayInset(
-              bottomInset: routeDockInset,
-              menuOverlayKey: _menuOverlayKey,
-              menuDismiss: widget.menuDismiss,
-              child: stackChild!,
+            final hasInlineKeyboard = _keyboardDockRouteNames.contains(
+              wrapState.dockRouteName,
+            );
+            final padding = hasInlineKeyboard
+                ? MediaQuery.viewPaddingOf(context)
+                : MediaQuery.paddingOf(context);
+            final dockBottom = math.max(
+              padding.bottom,
+              kMobileDockBottomMargin,
+            );
+            final baseDockInset =
+                kActiveSessionCarouselDockHeight + dockBottom + 6;
+            if (!hasInlineKeyboard) {
+              return MobileOverlayInset(
+                bottomInset: baseDockInset,
+                menuOverlayKey: _menuOverlayKey,
+                menuDismiss: widget.menuDismiss,
+                child: stackChild!,
+              );
+            }
+            // Isolate viewInsets reads from the outer Consumer so IME frames do
+            // not re-evaluate Riverpod watches, and clamp to zero once the
+            // keyboard covers the dock height.
+            return Builder(
+              builder: (context) {
+                final keyboardInset = MediaQuery.viewInsetsOf(context).bottom;
+                final routeDockInset = math.max(
+                  0.0,
+                  baseDockInset - keyboardInset,
+                );
+                return MobileOverlayInset(
+                  bottomInset: routeDockInset,
+                  menuOverlayKey: _menuOverlayKey,
+                  menuDismiss: widget.menuDismiss,
+                  child: stackChild!,
+                );
+              },
             );
           },
         );
@@ -581,7 +596,6 @@ class _RoutedPlaybackDock extends ConsumerStatefulWidget {
 }
 
 class _RoutedPlaybackDockState extends ConsumerState<_RoutedPlaybackDock> {
-  static const _duration = kAppFadeDuration;
   bool _expanded = false;
   bool _expansionScheduled = false;
   bool _lastIsLandscapeDock = false;
@@ -697,7 +711,10 @@ class _RoutedPlaybackDockState extends ConsumerState<_RoutedPlaybackDock> {
       return const SizedBox.shrink();
     }
     final disableAnimations = MediaQuery.disableAnimationsOf(context);
-    final duration = disableAnimations ? Duration.zero : _duration;
+    final transitionDuration = AppInteractionEffects.of(
+      context,
+    ).pagePushDuration;
+    final duration = disableAnimations ? Duration.zero : transitionDuration;
     final hasFixedEntrance = widget.fixedDockVisible != null;
     final openedFromPlayback = hasFixedEntrance && !widget.departing;
     final stationary = widget.sharesDock || openedFromPlayback;
@@ -719,7 +736,7 @@ class _RoutedPlaybackDockState extends ConsumerState<_RoutedPlaybackDock> {
     );
     Widget reveal(Widget dock) => AppDeferredFade(
       visible: !hasFixedEntrance || _fixedDockShown,
-      fadeInDuration: openedFromPlayback ? _duration : Duration.zero,
+      fadeInDuration: openedFromPlayback ? transitionDuration : Duration.zero,
       child: dock,
     );
 

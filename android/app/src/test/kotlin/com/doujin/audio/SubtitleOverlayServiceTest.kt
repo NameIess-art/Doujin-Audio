@@ -28,7 +28,7 @@ import org.robolectric.shadow.api.Shadow
 @Config(sdk = [33], manifest = Config.NONE)
 class SubtitleOverlayServiceTest {
     @Test
-    fun `empty subtitle keeps the visible overlay at the last cue size`() {
+    fun `empty subtitle preserves bounds and passes touches through until content returns`() {
         ShadowSettings.setCanDrawOverlays(true)
         val controller = Robolectric.buildService(SubtitleOverlayService::class.java).create()
         try {
@@ -37,7 +37,15 @@ class SubtitleOverlayServiceTest {
             val window = Shadow.extract<ShadowWindowManagerImpl>(manager).views.single() as TextView
             val looper = shadowOf(Looper.getMainLooper())
 
+            fun checkTouchable(expected: Boolean) {
+                val params = window.layoutParams as WindowManager.LayoutParams
+                assertEquals(expected, params.flags and WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE == 0)
+                assertEquals(if (expected) 1f else 0f, params.alpha, 0f)
+            }
+
+            service.setStyle(16f, "#00000000", "#FFFFFFFF", "", 0f)
             looper.idle()
+            checkTouchable(false)
             assertEquals(View.VISIBLE, window.visibility)
             assertTrue(window.text.isEmpty())
             val initialHeight = window.height
@@ -47,6 +55,7 @@ class SubtitleOverlayServiceTest {
             service.updateSubtitle(listOf(SubtitleOverlayEntry(multiline, null)))
             looper.idle()
             assertEquals(multiline, window.text.toString())
+            checkTouchable(true)
             val cueWidth = window.width
             val cueHeight = window.height
             assertTrue(cueHeight > initialHeight)
@@ -57,12 +66,21 @@ class SubtitleOverlayServiceTest {
             assertTrue(window.text.isEmpty())
             assertEquals(cueWidth, window.width)
             assertEquals(cueHeight, window.height)
+            checkTouchable(false)
 
             service.updateSubtitle(listOf(SubtitleOverlayEntry("Short cue", null)))
             looper.idle()
             assertEquals("Short cue", window.text.toString())
             assertTrue(window.width < cueWidth)
             assertTrue(window.height < cueHeight)
+            checkTouchable(true)
+
+            service.updateSubtitle(emptyList())
+            looper.idle()
+            checkTouchable(false)
+            service.updateSubtitle(listOf(SubtitleOverlayEntry("", "Audio A")))
+            looper.idle()
+            checkTouchable(true)
         } finally {
             controller.destroy()
             ShadowSettings.setCanDrawOverlays(false)

@@ -186,7 +186,7 @@ class MobileDockCapsuleContentState extends State<MobileDockCapsuleContent>
         deferVisualUpdates: true,
       );
     } else {
-      coordinator.endInteraction(_motionInteraction);
+      coordinator.cancelInteraction(_motionInteraction);
     }
   }
 

@@ -18,6 +18,7 @@ class MediaControls {
   static std::string DefaultHeadphoneId();
   void Update(const flutter::EncodableMap& payload);
   void Clear();
+  void SetThumbnailLabels(const std::array<std::wstring, 4>& labels);
   bool CanToggle() const { return active_; }
   bool CanSkipPrevious() const { return active_ && has_previous_; }
   bool CanSkipNext() const { return active_ && has_next_; }
@@ -31,17 +32,21 @@ class MediaControls {
   void SetThumbnailCover(const flutter::EncodableValue* cover,
                          const std::string* cover_key);
   void SupplyThumbnail(int max_width, int max_height);
-  void CaptureWindowPreview();
+  void CaptureWindowPreview(bool force = false);
   static LRESULT CALLBACK BeforeWindowMinMax(int code, WPARAM wp, LPARAM lp);
   HWND window_;
   HHOOK window_minmax_hook_ = nullptr;
   HBITMAP window_preview_ = nullptr;
+  int window_preview_width_ = 0;
+  int window_preview_height_ = 0;
+  ULONGLONG window_preview_tick_ = 0;
   bool capturing_window_preview_ = false;
   bool private_playback_ = false;
   bool initialized_ = false;
   bool hotkeys_registered_ = false;
   std::optional<flutter::EncodableMap> pending_update_;
   Microsoft::WRL::ComPtr<ITaskbarList3> taskbar_;
+  std::array<std::wstring, 4> thumbnail_labels_;
   bool thumbnail_added_ = false;
   bool thumbnail_playing_ = false;
   std::optional<std::array<bool, 5>> thumbnail_state_;

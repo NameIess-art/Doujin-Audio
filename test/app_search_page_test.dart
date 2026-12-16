@@ -121,20 +121,40 @@ void main() {
         tester.view.devicePixelRatio = 1;
         tester.view.physicalSize = Size(width, 800);
         await tester.pumpAndSettle();
-        expect(tester.getSize(confirm), const Size(38, 38));
-        expect(tester.getRect(field).right + 8, tester.getRect(confirm).left);
-        expect(tester.getRect(confirm).right + 8, tester.getRect(clear).left);
+        final mobile =
+            Theme.of(tester.element(confirm)).platform ==
+            TargetPlatform.android;
+        final target = Size.square(mobile ? 48 : 38);
+        expect(tester.getSize(confirm), target);
+        expect(tester.getSize(clear), target);
+        expect(
+          tester.getRect(field).right + (mobile ? 3 : 8),
+          tester.getRect(confirm).left,
+        );
+        expect(
+          tester.getRect(confirm).right + (mobile ? 0 : 8),
+          tester.getRect(clear).left,
+        );
         expect(tester.getCenter(confirm).dy, tester.getCenter(field).dy);
         expect(tester.getCenter(clear).dy, tester.getCenter(field).dy);
         expect(find.byTooltip('Confirm search'), findsOneWidget);
-        final material = tester.widget<Material>(
-          find.ancestor(of: confirm, matching: find.byType(Material)).first,
-        );
-        expect(material.shape, const CircleBorder());
+        final surface = find
+            .descendant(
+              of: find
+                  .ancestor(of: confirm, matching: find.byType(Stack))
+                  .first,
+              matching: find.byWidgetPredicate(
+                (w) => w is Material && w.shape is CircleBorder,
+              ),
+            )
+            .first;
+        expect(tester.getSize(surface), const Size.square(38));
         expect(tester.takeException(), isNull);
       }
-      await tester.tap(confirm);
-      await tester.tap(clear);
+      await tester.tapAt(
+        tester.getRect(confirm).centerRight - const Offset(1, 0),
+      );
+      await tester.tapAt(tester.getRect(clear).centerLeft + const Offset(1, 0));
       expect(confirms, 1);
       expect(clears, 1);
       update(() => enabled = false);

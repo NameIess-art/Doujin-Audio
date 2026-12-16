@@ -11,6 +11,7 @@ import '../../../core/platform/power_platform_gateway.dart';
 import '../../../core/platform/video_display_platform_gateway.dart';
 import '../../../core/widgets/app_feedback.dart';
 import '../../../core/widgets/app_transitions.dart';
+import '../../../core/widgets/confirm_action_dialog.dart';
 import '../../../core/widgets/target_countdown_builder.dart';
 import '../application/playback_session.dart';
 import '../domain/playback_mode.dart';
@@ -67,6 +68,7 @@ class _BedtimeCanvasPageState extends ConsumerState<BedtimeCanvasPage>
   void initState() {
     super.initState();
     BedtimeCanvasPage.isCanvasActive = true;
+    FocusManager.instance.addEarlyKeyEventHandler(_handleExitKey);
     _powerGateway = ref.read(powerPlatformGatewayProvider);
     _displayGateway = ref.read(videoDisplayPlatformGatewayProvider);
     unawaited(_powerGateway.setKeepScreenOn(true));
@@ -153,6 +155,7 @@ class _BedtimeCanvasPageState extends ConsumerState<BedtimeCanvasPage>
   void dispose() {
     _disposed = true;
     BedtimeCanvasPage.isCanvasActive = false;
+    FocusManager.instance.removeEarlyKeyEventHandler(_handleExitKey);
     _idleDimTimer?.cancel();
     _feedbackTimer?.cancel();
     _backHintTimer?.cancel();
@@ -218,6 +221,35 @@ class _BedtimeCanvasPageState extends ConsumerState<BedtimeCanvasPage>
         }
       }
     });
+  }
+
+  KeyEventResult _handleExitKey(KeyEvent event) {
+    if (event is! KeyDownEvent ||
+        event.logicalKey != LogicalKeyboardKey.escape ||
+        ModalRoute.of(context)?.isCurrent != true) {
+      return KeyEventResult.ignored;
+    }
+    unawaited(_confirmExit());
+    return KeyEventResult.handled;
+  }
+
+  Future<void> _confirmExit() async {
+    if (ModalRoute.isCurrentOf(context) != true) return;
+    _cancelHoldExit();
+    _onUserInteraction();
+    final i18n = ref.read(appLanguageProviderInstanceProvider);
+    final confirmed = await showConfirmActionDialog(
+      context: context,
+      title: i18n.tr('sleep_mode'),
+      message: i18n.tr('bedtime_exit_confirm'),
+      cancelLabel: i18n.tr('cancel'),
+      confirmLabel: i18n.tr('bedtime_exit'),
+      icon: Icons.bedtime_outlined,
+      isDestructive: false,
+    );
+    if (confirmed && mounted && ModalRoute.isCurrentOf(context) == true) {
+      Navigator.of(context).pop();
+    }
   }
 
   void _handleBlockedBack() {
@@ -366,10 +398,90 @@ class _BedtimeCanvasPageState extends ConsumerState<BedtimeCanvasPage>
     _cancelHoldExit();
   }
 
+  Widget _buildContent(double clockFontSize, bool compactHeight) {
+    final i18n = ref.read(appLanguageProviderInstanceProvider);
+    final hint = Semantics(
+      container: true,
+      button: true,
+      label: i18n.tr('bedtime_exit'),
+      onTap: _confirmExit,
+      child: AnimatedOpacity(
+        key: const ValueKey<String>('bedtime_bottom_hint_fade'),
+        opacity: _showBackBlockedHint ? 1.0 : (_isIdleDimmed ? 0.25 : 1.0),
+        duration: _disableAnimations == true
+            ? Duration.zero
+            : const Duration(milliseconds: 900),
+        curve: Curves.easeOut,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (_showBackBlockedHint) ...[
+              Text(
+                i18n.tr('bedtime_back_blocked_hint'),
+                key: const ValueKey<String>('bedtime_back_blocked_hint'),
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  color: _bedtimeWarmForeground.withValues(alpha: 0.36),
+                  fontSize: 12,
+                  letterSpacing: 0.4,
+                ),
+              ),
+              const SizedBox(height: 6),
+            ],
+            Text(
+              i18n.tr('bedtime_controls_hint'),
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                color: _bedtimeWarmForeground.withValues(alpha: 0.18),
+                fontSize: 12,
+                letterSpacing: 0.5,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+    final clock = FadeTransition(
+      opacity: _breathingAnimation,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          FittedBox(
+            fit: BoxFit.scaleDown,
+            child: _BedtimeClock(fontSize: clockFontSize),
+          ),
+          SizedBox(height: compactHeight ? 8 : 12),
+          _BedtimeTimerStatus(showCountdown: !_isIdleDimmed),
+        ],
+      ),
+    );
+    // Lay out wrapped text before scaling the group on very short screens.
+    return LayoutBuilder(
+      builder: (context, bounds) => FittedBox(
+        fit: BoxFit.scaleDown,
+        child: ConstrainedBox(
+          constraints: BoxConstraints(
+            minWidth: bounds.maxWidth,
+            maxWidth: bounds.maxWidth,
+            minHeight: bounds.maxHeight,
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              const SizedBox.shrink(),
+              Padding(padding: const EdgeInsets.only(bottom: 12), child: clock),
+              hint,
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     ref.watch(appLanguageStateProvider);
-    final i18n = ref.read(appLanguageProviderInstanceProvider);
     final safePadding = MediaQuery.paddingOf(context);
     return PopScope<void>(
       canPop: false,
@@ -413,192 +525,129 @@ class _BedtimeCanvasPageState extends ConsumerState<BedtimeCanvasPage>
                   return Stack(
                     fit: StackFit.expand,
                     children: [
-                      // Main content with gentle breathing animation
-                      FadeTransition(
-                        opacity: _breathingAnimation,
-                        child: Padding(
-                          padding: EdgeInsets.fromLTRB(
-                            20 + safePadding.left,
-                            16 + safePadding.top,
-                            20 + safePadding.right,
-                            bottomHintMargin + 40,
-                          ),
-                          child: Center(
-                            child: Column(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                _BedtimeClock(fontSize: clockFontSize),
-                                SizedBox(height: compactHeight ? 8 : 12),
-                                _BedtimeTimerStatus(
-                                  showCountdown: !_isIdleDimmed,
-                                ),
-                              ],
+                      Padding(
+                        padding: EdgeInsets.fromLTRB(
+                          20 + safePadding.left,
+                          16 + safePadding.top,
+                          20 + safePadding.right,
+                          bottomHintMargin,
+                        ),
+                        child: _buildContent(clockFontSize, compactHeight),
+                      ),
+                      // Faint gesture feedback badge
+                      IgnorePointer(
+                        child: Center(
+                          child: ValueListenableBuilder<IconData?>(
+                            valueListenable: _feedbackIcon,
+                            builder: (context, icon, _) => AnimatedSwitcher(
+                              duration: _disableAnimations == true
+                                  ? Duration.zero
+                                  : const Duration(milliseconds: 180),
+                              switchInCurve: kAppFadeCurve,
+                              switchOutCurve: kAppFadeCurve,
+                              child: icon == null
+                                  ? const SizedBox.shrink(
+                                      key: ValueKey<String>(
+                                        'bedtime_feedback_empty',
+                                      ),
+                                    )
+                                  : RepaintBoundary(
+                                      key: ValueKey<IconData>(icon),
+                                      child: Container(
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 20,
+                                          vertical: 14,
+                                        ),
+                                        decoration: BoxDecoration(
+                                          color: _bedtimeWarmForeground
+                                              .withValues(alpha: 0.08),
+                                          borderRadius: BorderRadius.circular(
+                                            20,
+                                          ),
+                                        ),
+                                        child: Icon(
+                                          icon,
+                                          color: _bedtimeWarmForeground
+                                              .withValues(alpha: 0.35),
+                                          size: 26,
+                                        ),
+                                      ),
+                                    ),
                             ),
                           ),
                         ),
                       ),
 
-                      // Bottom subtle hint (dims along with idle timer)
-                      Positioned(
-                        bottom: bottomHintMargin,
-                        left: 20 + safePadding.left,
-                        right: 20 + safePadding.right,
-                        child: AnimatedOpacity(
-                      key: const ValueKey<String>('bedtime_bottom_hint_fade'),
-                      opacity: _showBackBlockedHint
-                          ? 1.0
-                          : (_isIdleDimmed ? 0.25 : 1.0),
-                      duration: _disableAnimations == true
-                          ? Duration.zero
-                          : const Duration(milliseconds: 900),
-                      curve: Curves.easeOut,
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          if (_showBackBlockedHint) ...[
-                            Text(
-                              i18n.tr('bedtime_back_blocked_hint'),
-                              key: const ValueKey<String>(
-                                'bedtime_back_blocked_hint',
-                              ),
-                              textAlign: TextAlign.center,
-                              style: TextStyle(
-                                color: _bedtimeWarmForeground.withValues(
-                                  alpha: 0.36,
-                                ),
-                                fontSize: 12,
-                                letterSpacing: 0.4,
-                              ),
-                            ),
-                            const SizedBox(height: 6),
-                          ],
-                          Text(
-                            i18n.tr('bedtime_controls_hint'),
-                            textAlign: TextAlign.center,
-                            style: TextStyle(
-                              color: _bedtimeWarmForeground.withValues(
-                                alpha: 0.18,
-                              ),
-                              fontSize: 12,
-                              letterSpacing: 0.5,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
+                      // Long-press hold indicator
+                      AnimatedBuilder(
+                        animation: _holdExitController,
+                        builder: (context, _) {
+                          final rawProgress = _holdExitController.value;
+                          if (rawProgress <= _holdVisibleThreshold) {
+                            return const SizedBox.shrink();
+                          }
+                          final progress =
+                              ((rawProgress - _holdVisibleThreshold) /
+                                      (1.0 - _holdVisibleThreshold))
+                                  .clamp(0.0, 1.0);
+                          final fadeOpacity = (progress / 0.18).clamp(0.0, 1.0);
 
-                  // Faint gesture feedback badge
-                  IgnorePointer(
-                    child: Center(
-                      child: ValueListenableBuilder<IconData?>(
-                        valueListenable: _feedbackIcon,
-                        builder: (context, icon, _) => AnimatedSwitcher(
-                          duration: _disableAnimations == true
-                              ? Duration.zero
-                              : const Duration(milliseconds: 180),
-                          switchInCurve: kAppFadeCurve,
-                          switchOutCurve: kAppFadeCurve,
-                          child: icon == null
-                              ? const SizedBox.shrink(
-                                  key: ValueKey<String>(
-                                    'bedtime_feedback_empty',
-                                  ),
-                                )
-                              : RepaintBoundary(
-                                  key: ValueKey<IconData>(icon),
-                                  child: Container(
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 20,
-                                      vertical: 14,
-                                    ),
-                                    decoration: BoxDecoration(
-                                      color: _bedtimeWarmForeground.withValues(
-                                        alpha: 0.08,
-                                      ),
-                                      borderRadius: BorderRadius.circular(20),
-                                    ),
-                                    child: Icon(
-                                      icon,
-                                      color: _bedtimeWarmForeground.withValues(
-                                        alpha: 0.35,
-                                      ),
-                                      size: 26,
+                          final pos =
+                              _touchPosition ??
+                              _touchStartPosition ??
+                              Offset(
+                                MediaQuery.sizeOf(context).width / 2,
+                                MediaQuery.sizeOf(context).height / 2,
+                              );
+
+                          return Positioned(
+                            left: pos.dx - 40,
+                            top: pos.dy - 40,
+                            child: IgnorePointer(
+                              child: RepaintBoundary(
+                                child: Opacity(
+                                  opacity: fadeOpacity,
+                                  child: SizedBox(
+                                    width: 80,
+                                    height: 80,
+                                    child: Stack(
+                                      alignment: Alignment.center,
+                                      children: [
+                                        CircularProgressIndicator(
+                                          value: progress,
+                                          strokeWidth: 3,
+                                          valueColor:
+                                              AlwaysStoppedAnimation<Color>(
+                                                _bedtimeWarmForeground
+                                                    .withValues(alpha: 0.4),
+                                              ),
+                                          backgroundColor:
+                                              _bedtimeWarmForeground.withValues(
+                                                alpha: 0.1,
+                                              ),
+                                        ),
+                                        Icon(
+                                          Icons.lock_open_rounded,
+                                          size: 20,
+                                          color: _bedtimeWarmForeground
+                                              .withValues(
+                                                alpha: math.min(
+                                                  0.4,
+                                                  0.15 + progress * 0.25,
+                                                ),
+                                              ),
+                                        ),
+                                      ],
                                     ),
                                   ),
                                 ),
-                        ),
-                      ),
-                    ),
-                  ),
-
-                  // Long-press hold indicator
-                  AnimatedBuilder(
-                    animation: _holdExitController,
-                    builder: (context, _) {
-                      final rawProgress = _holdExitController.value;
-                      if (rawProgress <= _holdVisibleThreshold) {
-                        return const SizedBox.shrink();
-                      }
-                      final progress =
-                          ((rawProgress - _holdVisibleThreshold) /
-                                  (1.0 - _holdVisibleThreshold))
-                              .clamp(0.0, 1.0);
-                      final fadeOpacity = (progress / 0.18).clamp(0.0, 1.0);
-
-                      final pos =
-                          _touchPosition ??
-                          _touchStartPosition ??
-                          Offset(
-                            MediaQuery.sizeOf(context).width / 2,
-                            MediaQuery.sizeOf(context).height / 2,
+                              ),
+                            ),
                           );
-
-                      return Positioned(
-                        left: pos.dx - 40,
-                        top: pos.dy - 40,
-                        child: IgnorePointer(
-                          child: RepaintBoundary(
-                            child: Opacity(
-                              opacity: fadeOpacity,
-                              child: SizedBox(
-                                width: 80,
-                                height: 80,
-                                child: Stack(
-                                  alignment: Alignment.center,
-                                  children: [
-                                    CircularProgressIndicator(
-                                      value: progress,
-                                      strokeWidth: 3,
-                                      valueColor: AlwaysStoppedAnimation<Color>(
-                                        _bedtimeWarmForeground.withValues(
-                                          alpha: 0.4,
-                                        ),
-                                      ),
-                                      backgroundColor: _bedtimeWarmForeground
-                                          .withValues(alpha: 0.1),
-                                    ),
-                                    Icon(
-                                      Icons.lock_open_rounded,
-                                      size: 20,
-                                      color: _bedtimeWarmForeground.withValues(
-                                        alpha: math.min(
-                                          0.4,
-                                          0.15 + progress * 0.25,
-                                        ),
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                            ),
-                          ),
-                        ),
-                      );
-                    },
-                  ),
-                ],
-              );
+                        },
+                      ),
+                    ],
+                  );
                 },
               ),
             ),
@@ -747,14 +796,17 @@ class _BedtimeTimerStatus extends ConsumerWidget {
             color: _bedtimeWarmForeground.withValues(alpha: 0.85),
           ),
           const SizedBox(width: 6),
-          Text(
-            timerText,
-            style: TextStyle(
-              color: _bedtimeWarmForeground.withValues(alpha: 0.85),
-              fontSize: 13,
-              fontWeight: FontWeight.w400,
-              letterSpacing: 0.5,
-              fontFeatures: const [FontFeature.tabularFigures()],
+          Flexible(
+            child: Text(
+              timerText,
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                color: _bedtimeWarmForeground.withValues(alpha: 0.85),
+                fontSize: 13,
+                fontWeight: FontWeight.w400,
+                letterSpacing: 0.5,
+                fontFeatures: const [FontFeature.tabularFigures()],
+              ),
             ),
           ),
         ],

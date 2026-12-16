@@ -1,11 +1,13 @@
 package com.doujin.audio
 
 import android.content.Context
+import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.graphics.PorterDuffColorFilter
 import android.view.View
 import android.widget.FrameLayout
 import android.widget.ImageView
+import android.widget.RemoteViews
 import android.widget.TextView
 import com.doujin.audio.player.widget.CompactPlaybackWidget
 import com.doujin.audio.player.widget.PlaybackWidget
@@ -28,6 +30,48 @@ import org.robolectric.annotation.Config
 @Config(sdk = [33], qualifiers = "en-rUS-mdpi")
 class PlaybackWidgetTest {
     private val context: Context get() = RuntimeEnvironment.getApplication()
+
+    @Test
+    fun `standard keeps readable transport icons at minimum width and grows the cover with space`() {
+        val state = PlaybackWidgetState("s", "Track", "Cue", null, true, true, true)
+        val root = StandardPlaybackWidget().render(context, state, 110).apply(context, FrameLayout(context))
+        for (width in listOf(230, 320)) {
+            root.measure(
+                View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(110, View.MeasureSpec.EXACTLY)
+            )
+            root.layout(0, 0, width, 110)
+            for (id in listOf(R.id.widget_previous, R.id.widget_next)) {
+                val button = root.findViewById<View>(id)
+                assertTrue(button.width - button.paddingLeft - button.paddingRight >= 20)
+            }
+            val cover = root.findViewById<View>(R.id.widget_art_placeholder)
+            assertTrue(cover.width >= if (width == 230) 76 else 108)
+        }
+    }
+
+    @Test
+    fun `compact prioritizes title at large fonts through partial updates and restores both lines on resize`() {
+        val large = context.createConfigurationContext(Configuration().apply { fontScale = 2f })
+        val provider = CompactPlaybackWidget()
+        val state = PlaybackWidgetState("s", "Track", null, null, true, true, true)
+        val root = provider.render(large, state, 48).apply(large, FrameLayout(large))
+        val title = root.findViewById<TextView>(R.id.widget_title)
+        val slot = root.findViewById<View>(R.id.widget_subtitle_slot)
+        assertEquals(View.VISIBLE, title.visibility)
+        assertEquals(View.GONE, slot.visibility)
+        RemoteViews(large.packageName, R.layout.widget_compact).apply {
+            setTextViewText(R.id.widget_subtitle, "Cue")
+            setViewVisibility(R.id.widget_subtitle, View.VISIBLE)
+        }.reapply(large, root)
+        assertEquals(View.GONE, slot.visibility)
+        provider.render(large, state.copy(subtitle = "Cue"), 90).reapply(large, root)
+        assertEquals(View.VISIBLE, title.visibility)
+        assertEquals(View.VISIBLE, slot.visibility)
+        provider.render(large, null, 48).reapply(large, root)
+        assertEquals(View.GONE, title.visibility)
+        assertEquals(View.VISIBLE, slot.visibility)
+    }
 
     @Test
     fun `widget body targets its own session while idle opens the app`() {

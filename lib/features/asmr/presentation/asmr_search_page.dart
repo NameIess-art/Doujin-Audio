@@ -621,6 +621,9 @@ class _AsmrSearchPageState extends ConsumerState<AsmrSearchPage>
           focusNode: _focusNode,
           requestInitialFocus: widget.initialQuery.isEmpty,
           hintText: i18n.tr('asmr_search_hint'),
+          onScrollMetricsChanged: ref
+              .read(libraryCoverUiControllerProvider)
+              .viewportChanged,
           categories: categories,
           selectedCategory: _category,
           onCategorySelected: _selectCategory,

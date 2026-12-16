@@ -31,20 +31,12 @@ class SubtitleWindowPreviewCard extends StatelessWidget {
       AppDesignTokens.of(context).radiusOverlay,
     );
 
-    final contentMinHeight = (height - 46).clamp(40.0, double.infinity);
-    final effectiveMaxHeight = maxHeight == null
-        ? double.infinity
-        : (maxHeight! < height ? height : maxHeight!);
-    final contentMaxHeight = maxHeight == null
-        ? double.infinity
-        : (effectiveMaxHeight - 46).clamp(contentMinHeight, double.infinity);
-
     return RepaintBoundary(
       child: ConstrainedBox(
         key: const ValueKey<String>('subtitle_window_preview_card'),
         constraints: BoxConstraints(
           minHeight: height,
-          maxHeight: effectiveMaxHeight,
+          maxHeight: maxHeight ?? double.infinity,
         ),
         child: DecoratedBox(
           decoration: BoxDecoration(
@@ -94,6 +86,8 @@ class SubtitleWindowPreviewCard extends StatelessWidget {
                     children: [
                       Text(
                         title,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
                         style: Theme.of(context).textTheme.titleSmall?.copyWith(
                           fontWeight:
                               Theme.of(context).platform ==
@@ -104,12 +98,9 @@ class SubtitleWindowPreviewCard extends StatelessWidget {
                         ),
                       ),
                       const SizedBox(height: 6),
-                      ConstrainedBox(
-                        constraints: BoxConstraints(
-                          minHeight: contentMinHeight,
-                          maxHeight: contentMaxHeight,
-                        ),
+                      Flexible(
                         child: Center(
+                          heightFactor: 1,
                           child: LayoutBuilder(
                             builder: (context, constraints) {
                               final horizontalChrome =

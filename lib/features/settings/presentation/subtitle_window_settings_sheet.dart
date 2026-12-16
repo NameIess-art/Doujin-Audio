@@ -355,7 +355,8 @@ class _SubtitleWindowSettingsSheetState
         final pinPreview =
             !constraints.hasBoundedHeight || constraints.maxHeight >= 480;
         if (!pinPreview) {
-          if (constraints.maxWidth >= 560) {
+          if (constraints.maxWidth >= 560 &&
+              constraints.maxHeight >= _previewHeight + 20) {
             final sidePreviewMaxHeight = (constraints.maxHeight - 20).clamp(
               _previewHeight,
               double.infinity,

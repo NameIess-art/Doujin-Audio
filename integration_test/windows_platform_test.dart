@@ -164,6 +164,38 @@ if ($cornerRadius) {
   );
 }
 
+Future<bool> _subtitlePassesClicks() async {
+  final result = await Process.run('powershell', [
+    '-NoProfile',
+    '-NonInteractive',
+    '-Command',
+    "\$ownerId = $pid\n"
+        r'''
+$ErrorActionPreference = 'Stop'
+Add-Type @'
+using System;
+using System.Runtime.InteropServices;
+public static class SubtitleTest {
+  [DllImport("user32.dll", CharSet=CharSet.Unicode)]
+  public static extern IntPtr FindWindowEx(IntPtr parent, IntPtr after, string windowClass, string title);
+  [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr hwnd, out uint owner);
+  [DllImport("user32.dll")] public static extern int GetWindowLongW(IntPtr hwnd, int index);
+}
+'@
+$hwnd = [IntPtr]::Zero
+do {
+  $hwnd = [SubtitleTest]::FindWindowEx([IntPtr]::Zero, $hwnd, 'DoujinAudioSubtitle', 'Doujin Audio subtitles')
+  if ($hwnd -eq [IntPtr]::Zero) { throw 'Subtitle window missing' }
+  [uint32]$owner = 0
+  [void][SubtitleTest]::GetWindowThreadProcessId($hwnd, [ref]$owner)
+} until ($owner -eq $ownerId)
+[SubtitleTest]::GetWindowLongW($hwnd, -20) -band 0x20
+''',
+  ]);
+  expect(result.exitCode, 0, reason: result.stderr.toString());
+  return int.parse(result.stdout.toString().trim()) != 0;
+}
+
 Future<int> _queryMaximizeButtonHitTest() async {
   final result = await Process.run('powershell', [
     '-NoProfile',
@@ -458,7 +490,10 @@ void main() {
             );
           }
         }
+        await overlay.updateSubtitle([(text: '', source: null)]);
+        expect(await _subtitlePassesClicks(), isTrue);
         await overlay.updateSubtitle([(text: '', source: 'Audio B')]);
+        expect(await _subtitlePassesClicks(), isFalse);
         await overlay.updateSubtitle([(text: 'Short subtitle', source: null)]);
         await overlay.stopOverlay();
         await WindowsDesktopService.instance.setFullscreen(true);
@@ -474,6 +509,8 @@ void main() {
           await AppLifecyclePlatformService().syncTrayMenu(
             open: '開く',
             toggle: '再生 / 一時停止',
+            play: '再生',
+            pause: '一時停止',
             previous: '前の曲',
             next: '次の曲',
             exit: '終了',

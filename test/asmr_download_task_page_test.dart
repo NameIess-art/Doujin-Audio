@@ -412,10 +412,13 @@ void main() {
         await gesture.up();
         await tester.pumpAndSettle();
         expect(find.byType(AsmrDownloadDetailsPage), findsOneWidget);
+        final detailsRoute = ModalRoute.of(
+          tester.element(find.byType(AsmrDownloadDetailsPage)),
+        )!;
         navigator.currentState!.pop();
         await tester.pump();
         expect(tester.element(find.byType(AsmrDownloadTaskCard)), same(card));
-        await tester.pump(const Duration(milliseconds: 150));
+        await tester.pump(detailsRoute.reverseTransitionDuration ~/ 2);
         final duringPop = await sample();
         expect(duringPop, isNot(pressed));
         expect(duringPop.r, lessThan(before.r));
@@ -643,6 +646,17 @@ void main() {
         expect(size, findsOneWidget);
         final statusRect = tester.getRect(status);
         final sizeRect = tester.getRect(size);
+        final actions = find.descendant(
+          of: find.byType(AsmrDownloadTaskCard),
+          matching: find.byType(IconButton),
+        );
+        expect(actions, findsNWidgets(2));
+        for (final action in [actions.first, actions.last]) {
+          expect(
+            tester.getSize(action),
+            Size.square(scenario.platform == TargetPlatform.windows ? 36 : 48),
+          );
+        }
         final cardRect = tester.getRect(find.byType(AsmrDownloadTaskCard));
         for (final textRect in [statusRect, sizeRect]) {
           expect(textRect.left, greaterThanOrEqualTo(cardRect.left + 16));

@@ -25,14 +25,14 @@ final lanMediaServerServiceProvider =
     ChangeNotifierProvider<LanMediaServerService>((ref) {
       return LanMediaServerService(
         library: ref.watch(libraryFacadeProvider),
-        syncService: ref.watch(crossPlatformSyncServiceProvider),
+        syncService: ref.watch(crossPlatformSyncServiceProvider.notifier),
       );
     });
 
 final remoteLibraryControllerProvider =
     ChangeNotifierProvider<RemoteLibraryController>((ref) {
       return RemoteLibraryController(
-        syncService: ref.watch(crossPlatformSyncServiceProvider),
+        syncService: ref.watch(crossPlatformSyncServiceProvider.notifier),
         playbackLauncher: ref.watch(playbackFacadeProvider),
       );
     });

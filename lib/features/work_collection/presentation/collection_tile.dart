@@ -41,7 +41,8 @@ Widget collectionCover(CollectionWork work, double width) {
       height: width / kStandardCoverAspectRatio,
       child: CoverArtworkFrame(
         showShadow: false,
-        child: RemoteWorkCardCover(url: url, cacheWidth: (width * 2).ceil()),
+        clipBehavior: Clip.hardEdge,
+        child: _LanCollectionCover(url: url, logicalWidth: width),
       ),
     );
   }
@@ -50,9 +51,35 @@ Widget collectionCover(CollectionWork work, double width) {
     height: width / kStandardCoverAspectRatio,
     child: CoverArtworkFrame(
       showShadow: false,
+      clipBehavior: Clip.hardEdge,
       child: _LocalCollectionCover(path: work.cover, logicalWidth: width),
     ),
   );
+}
+
+class _LanCollectionCover extends ConsumerWidget {
+  const _LanCollectionCover({required this.url, required this.logicalWidth});
+
+  final String url;
+  final double logicalWidth;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final renderScope = LibraryCardRenderScope.maybeOf(context);
+    final resolution = renderScope != null
+        ? renderScope.coverResolution
+        : ref.watch(coverImageResolutionProvider);
+    final cacheWidth = logicalWidth > 0 && logicalWidth.isFinite
+        ? coverThumbnailCacheWidth(
+            logicalWidth: logicalWidth,
+            devicePixelRatio: renderScope != null
+                ? renderScope.devicePixelRatio
+                : MediaQuery.devicePixelRatioOf(context),
+            resolution: resolution,
+          )
+        : null;
+    return RemoteWorkCardCover(url: url, cacheWidth: cacheWidth);
+  }
 }
 
 class _LocalCollectionCover extends ConsumerWidget {
@@ -66,11 +93,16 @@ class _LocalCollectionCover extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final resolution = ref.watch(coverImageResolutionProvider);
+    final renderScope = LibraryCardRenderScope.maybeOf(context);
+    final resolution = renderScope != null
+        ? renderScope.coverResolution
+        : ref.watch(coverImageResolutionProvider);
     final cacheWidth = logicalWidth > 0 && logicalWidth.isFinite
         ? coverThumbnailCacheWidth(
             logicalWidth: logicalWidth,
-            devicePixelRatio: MediaQuery.devicePixelRatioOf(context),
+            devicePixelRatio: renderScope != null
+                ? renderScope.devicePixelRatio
+                : MediaQuery.devicePixelRatioOf(context),
             resolution: resolution,
           )
         : null;
@@ -113,7 +145,7 @@ class CollectionCardSurface extends StatelessWidget {
             selectionMode ||
             (onTap != null &&
                 Theme.of(context).platform == TargetPlatform.windows),
-        lightweight: local,
+        lightweight: true,
         hoverWhileScrolling: local,
         onTap: onTap,
         onLongPress: onLongPress,
@@ -160,7 +192,12 @@ class CollectionWorkTile extends ConsumerWidget {
         trailingActions: trailingActions,
       );
     } else if (work.target case final target?) {
-      final title = work.displayTitle(ref.watch(workNameDisplayProvider));
+      final renderScope = LibraryCardRenderScope.maybeOf(context);
+      final title = work.displayTitle(
+        renderScope != null
+            ? renderScope.workNameDisplay
+            : ref.watch(workNameDisplayProvider),
+      );
       final library = ref.read(libraryFacadeProvider);
       final prepared = library.resolvedPreparedWork(target);
       final detail = prepared?.detail ?? library.resolvedAudioDetail(target);
@@ -215,9 +252,16 @@ class CollectionWorkTile extends ConsumerWidget {
               );
       }
     } else {
-      final lang = ref.watch(appLanguageProviderInstanceProvider);
+      final renderScope = LibraryCardRenderScope.maybeOf(context);
+      final lang = renderScope != null
+          ? renderScope.i18n
+          : ref.watch(appLanguageProviderInstanceProvider);
       final peer = work.lan;
-      final title = work.displayTitle(ref.watch(workNameDisplayProvider));
+      final title = work.displayTitle(
+        renderScope != null
+            ? renderScope.workNameDisplay
+            : ref.watch(workNameDisplayProvider),
+      );
       final source = peer == null
           ? null
           : ref.watch(

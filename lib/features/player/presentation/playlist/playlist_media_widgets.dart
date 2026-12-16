@@ -76,28 +76,10 @@ class SessionHeroArtwork extends ConsumerWidget {
     ) {
       final ready = coverLanded && (synchronous || frame != null);
       if (ready && coverPreviewHighRes) return child;
-      return TweenAnimationBuilder<double>(
-        tween: Tween(begin: 0, end: ready ? 1 : 0),
-        duration: MediaQuery.disableAnimationsOf(context)
-            ? Duration.zero
-            : kAppMotionFast,
-        curve: kAppFadeCurve,
+      return _SessionCoverUpgradeFade(
+        ready: ready,
+        preview: preview!,
         child: child,
-        builder: (context, opacity, child) {
-          if (opacity >= 1) return child!;
-          return Stack(
-            fit: StackFit.expand,
-            children: [
-              // Keep the thumbnail opaque under the upgrade.
-              preview!,
-              Opacity(
-                key: const ValueKey('session_detail_cover_upgrade'),
-                opacity: opacity,
-                child: child,
-              ),
-            ],
-          );
-        },
       );
     }
 
@@ -647,5 +629,96 @@ class _CoverProgressRingPainter extends CustomPainter {
         oldDelegate.trackColor != trackColor ||
         oldDelegate.strokeWidth != strokeWidth ||
         oldDelegate.borderRadius != borderRadius;
+  }
+}
+
+class _SessionCoverUpgradeFade extends StatefulWidget {
+  const _SessionCoverUpgradeFade({
+    required this.ready,
+    required this.preview,
+    required this.child,
+  });
+
+  final bool ready;
+  final Widget preview;
+  final Widget child;
+
+  @override
+  State<_SessionCoverUpgradeFade> createState() =>
+      _SessionCoverUpgradeFadeState();
+}
+
+class _SessionCoverUpgradeFadeState extends State<_SessionCoverUpgradeFade>
+    with SingleTickerProviderStateMixin {
+  AnimationController? _controller;
+  Animation<double>? _opacity;
+  bool _completed = false;
+
+  void _syncAnimation({required bool disableAnimations}) {
+    if (!widget.ready) {
+      _completed = false;
+      _controller?.value = 0;
+      return;
+    }
+    if (disableAnimations) {
+      _completed = true;
+      _controller?.value = 1;
+      return;
+    }
+    if (_completed) return;
+    final controller = _controller ??= AnimationController(
+      vsync: this,
+      duration: kAppMotionFast,
+      value: 0,
+    )..addStatusListener(_handleStatusChanged);
+    _opacity ??= CurvedAnimation(parent: controller, curve: kAppFadeCurve);
+    if (!controller.isAnimating && controller.value < 1) {
+      controller.forward();
+    }
+  }
+
+  void _handleStatusChanged(AnimationStatus status) {
+    if (status == AnimationStatus.completed && !_completed && mounted) {
+      setState(() => _completed = true);
+    }
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _syncAnimation(disableAnimations: MediaQuery.disableAnimationsOf(context));
+  }
+
+  @override
+  void didUpdateWidget(covariant _SessionCoverUpgradeFade oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.ready != widget.ready) {
+      _syncAnimation(
+        disableAnimations: MediaQuery.disableAnimationsOf(context),
+      );
+    }
+  }
+
+  @override
+  void dispose() {
+    _controller?.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (_completed) return widget.child;
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        // Keep the thumbnail opaque under the upgrade.
+        widget.preview,
+        FadeTransition(
+          key: const ValueKey('session_detail_cover_upgrade'),
+          opacity: _opacity ?? kAlwaysDismissedAnimation,
+          child: widget.child,
+        ),
+      ],
+    );
   }
 }

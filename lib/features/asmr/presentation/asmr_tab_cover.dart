@@ -91,10 +91,15 @@ class _AsmrWorkCoverState extends ConsumerState<AsmrWorkCover> {
     final fallbackIconSize = math.min(width, height);
     final urls = widget.urls;
     final url = urls.firstOrNull ?? '';
-    final coverResolution = ref.watch(coverImageResolutionProvider);
+    final renderScope = LibraryCardRenderScope.maybeOf(context);
+    final coverResolution = renderScope != null
+        ? renderScope.coverResolution
+        : ref.watch(coverImageResolutionProvider);
     final coverCacheWidth = coverThumbnailCacheWidth(
       logicalWidth: width,
-      devicePixelRatio: MediaQuery.devicePixelRatioOf(context),
+      devicePixelRatio: renderScope != null
+          ? renderScope.devicePixelRatio
+          : MediaQuery.devicePixelRatioOf(context),
       resolution: coverResolution,
     );
     final library = ref.read(libraryFacadeProvider);

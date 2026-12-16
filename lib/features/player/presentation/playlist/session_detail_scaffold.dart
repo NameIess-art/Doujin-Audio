@@ -76,7 +76,7 @@ class _SessionDetailScaffoldState extends ConsumerState<SessionDetailScaffold>
       PermissionActionController();
   late final PlaybackSubtitleService _subtitles;
   late bool _hasSubtitle;
-  late bool _coverOverlaysVisible;
+  late final ValueNotifier<bool> _coverOverlaysVisible;
   late final String _subtitlePresenceCommitKey =
       'detail_subtitle_presence_${identityHashCode(this)}';
   late final AnimationController _dragResetController;
@@ -118,7 +118,7 @@ class _SessionDetailScaffoldState extends ConsumerState<SessionDetailScaffold>
       ..addListener(_handleSubtitlePresenceChanged);
     _hasSubtitle = _subtitles.hasKnownSubtitle(widget.session.currentTrackPath);
     // Offstage route measurement temporarily reports a completed animation.
-    _coverOverlaysVisible = !widget.deferCoverOverlays;
+    _coverOverlaysVisible = ValueNotifier<bool>(!widget.deferCoverOverlays);
     widget.transitionActive.addListener(_handleTransitionChanged);
   }
 
@@ -137,8 +137,8 @@ class _SessionDetailScaffoldState extends ConsumerState<SessionDetailScaffold>
   void _handleTransitionChanged() {
     // The flying cover paints above these overlays. Reveal them after landing,
     // then retain them so the route owns their fade on exit.
-    if (!_coverOverlaysVisible && !widget.transitionActive.value) {
-      setState(() => _coverOverlaysVisible = true);
+    if (!_coverOverlaysVisible.value && !widget.transitionActive.value) {
+      _coverOverlaysVisible.value = true;
     }
     _handleSubtitlePresenceChanged();
   }
@@ -170,6 +170,7 @@ class _SessionDetailScaffoldState extends ConsumerState<SessionDetailScaffold>
     UiInteractionCoordinator.instance.cancelInteraction(_dragDismissInteraction);
     _dragResetController.dispose();
     _dragOffset.dispose();
+    _coverOverlaysVisible.dispose();
     WidgetsBinding.instance.removeObserver(this);
     _subtitles.removeListener(_handleSubtitlePresenceChanged);
     widget.transitionActive.removeListener(_handleTransitionChanged);
@@ -537,90 +538,93 @@ class _SessionDetailScaffoldState extends ConsumerState<SessionDetailScaffold>
                       Positioned.fill(
                         key: const ValueKey('session_detail_content_layer'),
                         top: isLandscape ? 0 : portraitCoverTop,
-                        child: Consumer(
-                          builder: (context, ref, child) {
-                            final effectiveCoverPreview =
-                                _detailRoute?.coverPreviewFor(
-                                  session.currentTrackPath,
-                                ) ??
-                                widget.coverPreview;
-                            final coverPreviewHighRes =
-                                _detailRoute?.hasHighResCoverPreview(
-                                  session.currentTrackPath,
-                                ) ??
-                                false;
-                            final artworkWidget = SessionHeroArtwork(
-                              key: ValueKey('artwork_${session.id}'),
-                              session: session,
-                              height: constraints.maxHeight,
-                              track: track,
-                              coverPathFuture: coverPathFuture,
-                              initialCoverPath: widget.initialCoverPath,
-                              coverAnchorKey: widget.detailCoverKey,
-                              coverPreview: effectiveCoverPreview,
-                              coverPreviewHighRes: coverPreviewHighRes,
-                              coverLanded: _coverOverlaysVisible,
-                              // Keep the poster through entry while the native
-                              // surface is still unmounted. Retain it for exit.
-                              mountVideoSurface: _coverOverlaysVisible,
-                            );
+                        child: ValueListenableBuilder<bool>(
+                          valueListenable: _coverOverlaysVisible,
+                          builder: (context, coverOverlaysVisible, _) => Consumer(
+                            builder: (context, ref, child) {
+                              final effectiveCoverPreview =
+                                  _detailRoute?.coverPreviewFor(
+                                    session.currentTrackPath,
+                                  ) ??
+                                  widget.coverPreview;
+                              final coverPreviewHighRes =
+                                  _detailRoute?.hasHighResCoverPreview(
+                                    session.currentTrackPath,
+                                  ) ??
+                                  false;
+                              final artworkWidget = SessionHeroArtwork(
+                                key: ValueKey('artwork_${session.id}'),
+                                session: session,
+                                height: constraints.maxHeight,
+                                track: track,
+                                coverPathFuture: coverPathFuture,
+                                initialCoverPath: widget.initialCoverPath,
+                                coverAnchorKey: widget.detailCoverKey,
+                                coverPreview: effectiveCoverPreview,
+                                coverPreviewHighRes: coverPreviewHighRes,
+                                coverLanded: coverOverlaysVisible,
+                                // Keep the poster through entry while the native
+                                // surface is still unmounted. Retain it for exit.
+                                mountVideoSurface: coverOverlaysVisible,
+                              );
 
-                            final landscapeHorizontalPadding = compactLandscape
-                                ? 16.0
-                                : isWindows
-                                ? 36.0
-                                : 28.0;
-                            final detailPadding = EdgeInsets.fromLTRB(
-                              isLandscape ? landscapeHorizontalPadding : 20,
-                              isLandscape ? landscapeContentTop : 0,
-                              isLandscape ? landscapeHorizontalPadding : 20,
-                              isLandscape ? (compactLandscape ? 12 : 24) : 16,
-                            );
-                            final subtitleSettings = ref.watch(
-                              subtitleSettingsProvider.select(
-                                (state) => (
-                                  state.isShowEnabled(session.id),
-                                  state.isGlobalEnabled(session.id),
-                                ),
-                              ),
-                            );
-                            return SessionDetailContent(
-                              transitionActive: widget.transitionActive,
-                              showCoverOverlays: _coverOverlaysVisible,
-                              session: session,
-                              segmentPanelExpandedNotifier:
-                                  widget.segmentPanelExpandedNotifier,
-                              isLandscape: isLandscape,
-                              compactLandscape: compactLandscape,
-                              artworkWidget: artworkWidget,
-                              statusIndicators: statusIndicators,
-                              detailPadding: detailPadding,
-                              hasSubtitle: _hasSubtitle,
-                              subtitleEnabled: subtitleSettings.$1,
-                              subtitleGlobalEnabled: subtitleSettings.$2,
-                              onToggleSubtitle: _hasSubtitle
-                                  ? () {
-                                      ref
-                                          .read(
-                                            subtitleSettingsProvider.notifier,
-                                          )
-                                          .toggleShowSubtitles(session.id);
-                                    }
-                                  : null,
-                              onToggleGlobalSubtitle: () {
-                                final notifier = ref.read(
-                                  subtitleSettingsProvider.notifier,
-                                );
-                                unawaited(
-                                  _toggleGlobalSubtitleDisplay(
-                                    notifier,
-                                    ref.read(subtitleSettingsProvider),
-                                    session.id,
+                              final landscapeHorizontalPadding = compactLandscape
+                                  ? 16.0
+                                  : isWindows
+                                  ? 36.0
+                                  : 28.0;
+                              final detailPadding = EdgeInsets.fromLTRB(
+                                isLandscape ? landscapeHorizontalPadding : 20,
+                                isLandscape ? landscapeContentTop : 0,
+                                isLandscape ? landscapeHorizontalPadding : 20,
+                                isLandscape ? (compactLandscape ? 12 : 24) : 16,
+                              );
+                              final subtitleSettings = ref.watch(
+                                subtitleSettingsProvider.select(
+                                  (state) => (
+                                    state.isShowEnabled(session.id),
+                                    state.isGlobalEnabled(session.id),
                                   ),
-                                );
-                              },
-                            );
-                          },
+                                ),
+                              );
+                              return SessionDetailContent(
+                                transitionActive: widget.transitionActive,
+                                showCoverOverlays: coverOverlaysVisible,
+                                session: session,
+                                segmentPanelExpandedNotifier:
+                                    widget.segmentPanelExpandedNotifier,
+                                isLandscape: isLandscape,
+                                compactLandscape: compactLandscape,
+                                artworkWidget: artworkWidget,
+                                statusIndicators: statusIndicators,
+                                detailPadding: detailPadding,
+                                hasSubtitle: _hasSubtitle,
+                                subtitleEnabled: subtitleSettings.$1,
+                                subtitleGlobalEnabled: subtitleSettings.$2,
+                                onToggleSubtitle: _hasSubtitle
+                                    ? () {
+                                        ref
+                                            .read(
+                                              subtitleSettingsProvider.notifier,
+                                            )
+                                            .toggleShowSubtitles(session.id);
+                                      }
+                                    : null,
+                                onToggleGlobalSubtitle: () {
+                                  final notifier = ref.read(
+                                    subtitleSettingsProvider.notifier,
+                                  );
+                                  unawaited(
+                                    _toggleGlobalSubtitleDisplay(
+                                      notifier,
+                                      ref.read(subtitleSettingsProvider),
+                                      session.id,
+                                    ),
+                                  );
+                                },
+                              );
+                            },
+                          ),
                         ),
                       ),
                     ],
@@ -633,29 +637,35 @@ class _SessionDetailScaffoldState extends ConsumerState<SessionDetailScaffold>
             top: closeButtonTop,
             left: closeButtonLeft,
             child: ValueListenableBuilder<bool>(
-              valueListenable: widget.segmentPanelExpandedNotifier,
-              builder: (context, expanded, child) {
-                final visible = _coverOverlaysVisible && !(isLandscape && expanded);
-                return IgnorePointer(
-                  ignoring: !visible,
-                  child: ExcludeFocus(
-                    excluding: !visible,
-                    child: ExcludeSemantics(
-                      excluding: !visible,
-                      child: AppAnimatedOpacity(
-                        key: const ValueKey('session_detail_close_fade'),
-                        opacity: visible ? 1 : 0,
-                        duration: MediaQuery.disableAnimationsOf(context)
-                            ? Duration.zero
-                            : kAppMotionSlow,
-                        curve: Curves.easeOutQuad,
-                        child: child,
-                      ),
-                    ),
-                  ),
-                );
-              },
+              valueListenable: _coverOverlaysVisible,
               child: closeButton,
+              builder: (context, coverOverlaysVisible, child) =>
+                  ValueListenableBuilder<bool>(
+                    valueListenable: widget.segmentPanelExpandedNotifier,
+                    child: child,
+                    builder: (context, expanded, child) {
+                      final visible =
+                          coverOverlaysVisible && !(isLandscape && expanded);
+                      return IgnorePointer(
+                        ignoring: !visible,
+                        child: ExcludeFocus(
+                          excluding: !visible,
+                          child: ExcludeSemantics(
+                            excluding: !visible,
+                            child: AppAnimatedOpacity(
+                              key: const ValueKey('session_detail_close_fade'),
+                              opacity: visible ? 1 : 0,
+                              duration: MediaQuery.disableAnimationsOf(context)
+                                  ? Duration.zero
+                                  : kAppMotionSlow,
+                              curve: Curves.easeOutQuad,
+                              child: child,
+                            ),
+                          ),
+                        ),
+                      );
+                    },
+                  ),
             ),
           ),
         ],

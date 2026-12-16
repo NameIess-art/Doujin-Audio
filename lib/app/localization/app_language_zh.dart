@@ -988,6 +988,8 @@ const Map<String, String> appLanguageZh = {
   'subtitle_overlap_error': '时间范围无效或与相邻字幕重叠',
   'subtitle_cancel_task': '取消任务',
   'timer_presets_label': '快捷定时',
+  'bedtime_exit': '退出睡前模式',
+  'bedtime_exit_confirm': '要退出睡前模式吗？播放和定时设置会保持不变。',
   'bedtime_controls_hint': '双击暂停/播放 · 长按退出',
   'bedtime_back_blocked_hint': '请长按屏幕 2 秒以退出睡前模式',
   'select_all': '全选',

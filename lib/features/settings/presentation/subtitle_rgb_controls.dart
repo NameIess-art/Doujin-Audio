@@ -55,7 +55,10 @@ class SubtitleRgbControls extends StatelessWidget {
                   color: cs.onSurfaceVariant,
                   icon: const Icon(Icons.restart_alt_rounded, size: 18),
                   padding: EdgeInsets.zero,
-                  constraints: const BoxConstraints(minWidth: 40, minHeight: 40),
+                  constraints: const BoxConstraints(
+                    minWidth: 40,
+                    minHeight: 40,
+                  ),
                   onPressed: onReset,
                   tooltip: resetTooltip,
                 ),
@@ -64,6 +67,7 @@ class SubtitleRgbControls extends StatelessWidget {
         ),
         const SizedBox(height: 4),
         _RgbSliderRow(
+          group: label,
           label: 'R',
           onChangeStart: onChangeStart,
           onChangeEnd: onChangeEnd,
@@ -74,6 +78,7 @@ class SubtitleRgbControls extends StatelessWidget {
           },
         ),
         _RgbSliderRow(
+          group: label,
           label: 'G',
           onChangeStart: onChangeStart,
           onChangeEnd: onChangeEnd,
@@ -84,6 +89,7 @@ class SubtitleRgbControls extends StatelessWidget {
           },
         ),
         _RgbSliderRow(
+          group: label,
           label: 'B',
           onChangeStart: onChangeStart,
           onChangeEnd: onChangeEnd,
@@ -100,6 +106,7 @@ class SubtitleRgbControls extends StatelessWidget {
 
 class _RgbSliderRow extends StatefulWidget {
   const _RgbSliderRow({
+    required this.group,
     required this.label,
     required this.value,
     required this.cs,
@@ -109,6 +116,7 @@ class _RgbSliderRow extends StatefulWidget {
   });
 
   final String label;
+  final String group;
   final int value;
   final ColorScheme cs;
   final ValueChanged<double> onChanged;
@@ -181,64 +189,81 @@ class _RgbSliderRowState extends State<_RgbSliderRow> {
   void _handleTextChanged(String text) {
     _editing = true;
     final parsed = int.tryParse(text.trim());
-    if (parsed != null && parsed >= 0 && parsed <= 255 && parsed != widget.value) {
+    if (parsed != null &&
+        parsed >= 0 &&
+        parsed <= 255 &&
+        parsed != widget.value) {
       widget.onChanged(parsed.toDouble());
     }
   }
 
   @override
   Widget build(BuildContext context) {
+    final channel = '${widget.group} ${widget.label}';
     return Row(
       children: [
         SizedBox(
           width: 20,
-          child: Text(
-            widget.label,
-            style: TextStyle(
-              fontSize: 12,
-              fontWeight: FontWeight.w700,
-              color: widget.cs.onSurfaceVariant,
+          child: ExcludeSemantics(
+            child: Text(
+              widget.label,
+              style: TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w700,
+                color: widget.cs.onSurfaceVariant,
+              ),
             ),
           ),
         ),
         Expanded(
-          child: Slider(
-            value: widget.value.toDouble(),
-            max: 255,
-            divisions: 255,
-            onChangeStart: (_) => widget.onChangeStart(),
-            onChanged: widget.onChanged,
-            onChangeEnd: (_) => widget.onChangeEnd(),
+          child: MergeSemantics(
+            child: Semantics(
+              label: channel,
+              child: Slider(
+                semanticFormatterCallback: (value) => value.round().toString(),
+                value: widget.value.toDouble(),
+                max: 255,
+                divisions: 255,
+                onChangeStart: (_) => widget.onChangeStart(),
+                onChanged: widget.onChanged,
+                onChangeEnd: (_) => widget.onChangeEnd(),
+              ),
+            ),
           ),
         ),
         SizedBox(
           width: 54,
-          child: TextField(
-            contextMenuBuilder: buildAppEditableTextMenu,
-            controller: _controller,
-            focusNode: _focusNode,
-            keyboardType: TextInputType.number,
-            inputFormatters: [
-              FilteringTextInputFormatter.digitsOnly,
-              LengthLimitingTextInputFormatter(3),
-            ],
-            textAlign: TextAlign.center,
-            style: Theme.of(
-              context,
-            ).textTheme.labelSmall?.copyWith(color: widget.cs.onSurface),
-            decoration: const InputDecoration(
-              isDense: true,
-              // Keep these inline values compact beside the sliders.
-              constraints: BoxConstraints(),
-              contentPadding: EdgeInsets.symmetric(
-                horizontal: 4,
-                vertical: 4,
+          child: MergeSemantics(
+            child: Semantics(
+              label: channel,
+              child: TextField(
+                contextMenuBuilder: buildAppEditableTextMenu,
+                controller: _controller,
+                focusNode: _focusNode,
+                keyboardType: TextInputType.number,
+                inputFormatters: [
+                  FilteringTextInputFormatter.digitsOnly,
+                  LengthLimitingTextInputFormatter(3),
+                ],
+                textAlign: TextAlign.center,
+                style: Theme.of(
+                  context,
+                ).textTheme.labelSmall?.copyWith(color: widget.cs.onSurface),
+                decoration: const InputDecoration(
+                  isDense: true,
+                  // Keep these inline values compact beside the sliders.
+                  constraints: BoxConstraints(),
+                  contentPadding: EdgeInsets.symmetric(
+                    horizontal: 4,
+                    vertical: 4,
+                  ),
+                ),
+                onChanged: _handleTextChanged,
+                onSubmitted: (_) => _submit(),
+                onEditingComplete: _submit,
+                onTapOutside: (_) => _submit(),
               ),
             ),
-            onChanged: _handleTextChanged,
-            onSubmitted: (_) => _submit(),
-            onEditingComplete: _submit,
-            onTapOutside: (_) => _submit(),
           ),
         ),
       ],

@@ -201,6 +201,8 @@ class _MusicPlayerAppState extends ConsumerState<MusicPlayerApp>
           ref.read(appLifecyclePlatformServiceProvider).syncTrayMenu(
             open: language.tr('open'),
             toggle: language.tr('keyboard_shortcuts_toggle'),
+            play: language.tr('play'),
+            pause: language.tr('pause'),
             previous: language.tr('previous_track'),
             next: language.tr('next_track'),
             exit: language.tr('tray_exit'),
@@ -681,8 +683,9 @@ class _MusicPlayerAppState extends ConsumerState<MusicPlayerApp>
                             _runtimeBootstrapController.state.phase ==
                                 AppBootstrapPhase.ready,
                         navigatorKey: _navigatorKey,
-                        navigationAllowed:
-                            UiInteractionCoordinator.instance.navigationAllowed,
+                        navigationAllowed: UiInteractionCoordinator
+                            .instance
+                            .navigationInputAllowed,
                         child: shortcutsChild!,
                       );
                     },

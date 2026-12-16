@@ -115,10 +115,12 @@ class SubtitleOverlayService : Service() {
             dpInt(INITIAL_WIDTH_DP),
             WindowManager.LayoutParams.WRAP_CONTENT,
             layoutType,
-            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+                WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE,
             PixelFormat.TRANSLUCENT
         )
 
+        params.alpha = 0f
         params.gravity = Gravity.CENTER_HORIZONTAL or Gravity.BOTTOM
         params.y = 100 
         params.x = 0
@@ -207,12 +209,21 @@ class SubtitleOverlayService : Service() {
             if (subtitleTextView !== view || appliedContent == content) return@post
             val previous = appliedContent
             appliedContent = content
-            val noCues = content.none { it.text.isNotEmpty() }
+            val noCues = content.none { it.text.isNotBlank() }
             val keepBounds = noCues && (
                 content.none { it.source != null } || previous?.map { it.source } == content.map { it.source }
             )
             val previousWidth = params.width
             val previousHeight = params.height
+            val previousFlags = params.flags
+            // Android 12+ can block touches through an overlay even with a transparent drawable.
+            val blank = noCues && content.none { !it.source.isNullOrBlank() }
+            params.alpha = if (blank) 0f else 1f
+            params.flags = if (blank) {
+                params.flags or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
+            } else {
+                params.flags and WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE.inv()
+            }
             if (keepBounds) {
                 // Subtitle gaps keep the previous cue's bounds.
                 params.width = view.width.takeIf { it > 0 } ?: dpInt(INITIAL_WIDTH_DP)
@@ -223,7 +234,9 @@ class SubtitleOverlayService : Service() {
                 params.height = WindowManager.LayoutParams.WRAP_CONTENT
             }
             renderContent(view, content)
-            if (params.width != previousWidth || params.height != previousHeight) updateOverlayLayout(view)
+            if (params.width != previousWidth || params.height != previousHeight || params.flags != previousFlags) {
+                updateOverlayLayout(view)
+            }
         }
     }
 

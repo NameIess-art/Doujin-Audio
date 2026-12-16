@@ -911,6 +911,21 @@ class RemoteLibraryController extends ChangeNotifier {
       } else {
         final client = _createWebDavClient(source);
         _webDavCatalogClients[sourceId] = client;
+        Timer? progressNotifyTimer;
+        var hasPendingNotify = false;
+        void scheduleProgressNotify() {
+          hasPendingNotify = true;
+          progressNotifyTimer ??= Timer(
+            const Duration(milliseconds: 180),
+            () {
+              progressNotifyTimer = null;
+              if (!hasPendingNotify || !isCurrent()) return;
+              hasPendingNotify = false;
+              notifyListeners();
+            },
+          );
+        }
+
         try {
           works = await _webDavAdapter.fetchWorks(
             source: source,
@@ -935,12 +950,17 @@ class RemoteLibraryController extends ChangeNotifier {
                   !_sameWorks(current, merged)) {
                 _worksBySourceId[sourceId] = merged;
                 _reachabilityBySourceId[sourceId] = true;
-                notifyListeners();
+                scheduleProgressNotify();
               }
             },
           );
           if (!isCurrent()) return worksFor(sourceId);
         } finally {
+          progressNotifyTimer?.cancel();
+          if (hasPendingNotify && isCurrent()) {
+            hasPendingNotify = false;
+            notifyListeners();
+          }
           if (identical(_webDavCatalogClients[sourceId], client)) {
             _webDavCatalogClients.remove(sourceId);
           }

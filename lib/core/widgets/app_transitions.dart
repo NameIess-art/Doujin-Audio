@@ -3348,7 +3348,7 @@ class _AppFadeThroughIndexedStackState extends State<AppFadeThroughIndexedStack>
       setState(applyState);
     }
     _notifyTransitionCompleted(index, deferIfBuilding: inBuild);
-    UiInteractionCoordinator.instance.endNavigation(_transitionInteraction);
+    UiInteractionCoordinator.instance.cancelNavigation(_transitionInteraction);
   }
 
   void _resetLazyChildren(AppFadeThroughIndexedStack oldWidget) {
@@ -3572,7 +3572,7 @@ class _AppFadeThroughIndexedStackState extends State<AppFadeThroughIndexedStack>
       if (next != _currentIndex) {
         widget.onIndexSelected?.call(next);
       }
-      UiInteractionCoordinator.instance.endNavigation(_transitionInteraction);
+      UiInteractionCoordinator.instance.cancelNavigation(_transitionInteraction);
       return;
     }
 
@@ -3585,7 +3585,7 @@ class _AppFadeThroughIndexedStackState extends State<AppFadeThroughIndexedStack>
           _rubberBandOffset.value = Offset.zero;
           _controller.value = 1;
         });
-        UiInteractionCoordinator.instance.endNavigation(_transitionInteraction);
+        UiInteractionCoordinator.instance.cancelNavigation(_transitionInteraction);
         _scheduleIdlePagePreparation();
         return;
       }
@@ -3771,7 +3771,7 @@ class _AppFadeThroughIndexedStackState extends State<AppFadeThroughIndexedStack>
         _controller.value = 1;
       });
       _notifyTransitionCompleted(_currentIndex, deferIfBuilding: inBuild);
-      UiInteractionCoordinator.instance.endNavigation(_transitionInteraction);
+      UiInteractionCoordinator.instance.cancelNavigation(_transitionInteraction);
       return;
     }
 
@@ -3807,8 +3807,14 @@ class _AppFadeThroughIndexedStackState extends State<AppFadeThroughIndexedStack>
       return;
     }
     _notifyTransitionCompleted(index);
-    UiInteractionCoordinator.instance.endNavigation(_transitionInteraction);
-    _scheduleIdlePagePreparation();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!_isAnimating && !_isDragging) {
+        UiInteractionCoordinator.instance.cancelNavigation(
+          _transitionInteraction,
+        );
+        if (mounted) _scheduleIdlePagePreparation();
+      }
+    });
   }
 
   Widget _childAt(int index) {
@@ -4097,6 +4103,8 @@ class _AppFadeThroughIndexedStackState extends State<AppFadeThroughIndexedStack>
         : interactivePages;
   }
 
+  bool _layoutPrepareScheduled = false;
+
   void _handleVisiblePageLayout(BoxConstraints constraints) {
     // Hidden pages retain their old layout. After a resize, prepare them at
     // the new size before consuming their visible animation time.
@@ -4108,8 +4116,10 @@ class _AppFadeThroughIndexedStackState extends State<AppFadeThroughIndexedStack>
             index != _targetIndex &&
             index != _pendingIndex,
       );
-      if (widget.prepareAdjacentPages) {
+      if (widget.prepareAdjacentPages && !_layoutPrepareScheduled) {
+        _layoutPrepareScheduled = true;
         WidgetsBinding.instance.addPostFrameCallback((_) {
+          _layoutPrepareScheduled = false;
           if (mounted) _scheduleIdlePagePreparation();
         });
       }

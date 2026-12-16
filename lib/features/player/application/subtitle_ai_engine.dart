@@ -838,48 +838,56 @@ Future<_Checkpoint> _readCheckpoint(File file) async {
     return (nextChunk: 0, cues: <SubtitleCue>[]);
   }
   try {
-    final data = jsonDecode(await file.readAsString()) as Map<String, dynamic>;
-    if (data['version'] != 3) {
-      return (nextChunk: 0, cues: <SubtitleCue>[]);
-    }
-    final cues = (data['cues'] as List).map((item) {
-      final cue = item as List;
-      return SubtitleCue(
-        start: Duration(milliseconds: cue[0] as int),
-        end: Duration(milliseconds: cue[1] as int),
-        text: cue[2] as String,
-        originalText: cue[3] as String,
-      );
-    }).toList();
-    return (nextChunk: data['nextChunk'] as int, cues: cues);
+    final raw = await file.readAsString();
+    return await Isolate.run(() => _decodeCheckpointJson(raw));
   } catch (_) {
     return (nextChunk: 0, cues: <SubtitleCue>[]);
   }
 }
+
+_Checkpoint _decodeCheckpointJson(String raw) {
+  final data = jsonDecode(raw) as Map<String, dynamic>;
+  if (data['version'] != 3) {
+    return (nextChunk: 0, cues: <SubtitleCue>[]);
+  }
+  final cues = (data['cues'] as List).map((item) {
+    final cue = item as List;
+    return SubtitleCue(
+      start: Duration(milliseconds: cue[0] as int),
+      end: Duration(milliseconds: cue[1] as int),
+      text: cue[2] as String,
+      originalText: cue[3] as String,
+    );
+  }).toList();
+  return (nextChunk: data['nextChunk'] as int, cues: cues);
+}
+
+String _encodeCheckpointJson(int nextChunk, List<List<Object?>> cues) =>
+    jsonEncode({
+      'version': 3,
+      'nextChunk': nextChunk,
+      'cues': cues,
+    });
 
 Future<void> _writeCheckpoint(
   File file,
   int nextChunk,
   List<SubtitleCue> cues,
 ) async {
-  final temporary = File('${file.path}.tmp');
-  await temporary.writeAsString(
-    jsonEncode({
-      'version': 3,
-      'nextChunk': nextChunk,
-      'cues': cues
-          .map(
-            (cue) => [
-              cue.start.inMilliseconds,
-              cue.end.inMilliseconds,
-              cue.text,
-              cue.originalText,
-            ],
-          )
-          .toList(),
-    }),
-    flush: true,
+  final serializedCues = <List<Object?>>[
+    for (final cue in cues)
+      [
+        cue.start.inMilliseconds,
+        cue.end.inMilliseconds,
+        cue.text,
+        cue.originalText,
+      ],
+  ];
+  final encoded = await Isolate.run(
+    () => _encodeCheckpointJson(nextChunk, serializedCues),
   );
+  final temporary = File('${file.path}.tmp');
+  await temporary.writeAsString(encoded, flush: true);
   if (await file.exists()) await file.delete();
   await temporary.rename(file.path);
 }

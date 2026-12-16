@@ -312,6 +312,16 @@ class AsmrAuthViewState {
   final bool isRestoring;
   final String userName;
   final int revision;
+
+  @override
+  bool operator ==(Object other) =>
+      other is AsmrAuthViewState &&
+      isLoggedIn == other.isLoggedIn &&
+      isRestoring == other.isRestoring &&
+      userName == other.userName;
+
+  @override
+  int get hashCode => Object.hash(isLoggedIn, isRestoring, userName);
 }
 
 class AsmrSyncViewState {
@@ -328,4 +338,15 @@ class AsmrSyncViewState {
   final int pendingCount;
   final Object? lastError;
   final int revision;
+
+  @override
+  bool operator ==(Object other) =>
+      other is AsmrSyncViewState &&
+      phase == other.phase &&
+      lastSyncAt == other.lastSyncAt &&
+      pendingCount == other.pendingCount &&
+      lastError == other.lastError;
+
+  @override
+  int get hashCode => Object.hash(phase, lastSyncAt, pendingCount, lastError);
 }

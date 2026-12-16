@@ -6,7 +6,7 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
-import '../../app/theme/app_styles.dart';
+import '../ui/app_styles.dart';
 import 'mobile_overlay_inset.dart';
 import 'page_header_inset.dart';
 import 'scroll_activity_gate.dart';

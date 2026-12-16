@@ -12,7 +12,7 @@ import 'package:flutter/services.dart';
 
 import '../ui/ui_interaction_coordinator.dart';
 import 'app_edge_fade_mask.dart';
-import 'app_feedback.dart';
+import 'app_interaction_feedback.dart';
 import 'interaction_effects.dart';
 
 export 'interaction_effects.dart' show kAppMotionFast, kAppPlaybackIconDuration;
@@ -738,11 +738,12 @@ class _RenderPageHeader extends RenderProxyBox {
 // Animation ownership stays with the route/tab; regions only choose which
 // transition to display, without moving header state out of its page.
 class _AppPageMotionScope extends InheritedWidget {
-  const _AppPageMotionScope({
+  _AppPageMotionScope({
     super.key,
     required this.contentBuilder,
     required this.headerBuilder,
     required this.headerAnimation,
+    required this.slidingHeaderOpacity,
     required this.headerViewport,
     required this.isTransitioning,
     this.configuration,
@@ -752,6 +753,12 @@ class _AppPageMotionScope extends InheritedWidget {
   final _PageTransitionBuilder contentBuilder;
   final _PageTransitionBuilder headerBuilder;
   final Listenable headerAnimation;
+  final Animation<double> slidingHeaderOpacity;
+  // A translucent incoming backdrop would blur the outgoing title as well
+  // as the moving page. Only the dominant header samples the backdrop.
+  late final glassProgress = slidingHeaderOpacity.drive(
+    CurveTween(curve: const Interval(0.5, 1)),
+  );
   final GlobalKey headerViewport;
   final bool Function() isTransitioning;
   final Object? configuration;
@@ -988,6 +995,10 @@ class _AppDeferredContentState extends State<AppDeferredContent> {
 class AppPageHeaderTransition extends StatelessWidget {
   const AppPageHeaderTransition({super.key, required this.child});
   final Widget child;
+
+  static Animation<double>? glassProgressOf(BuildContext context) => context
+      .dependOnInheritedWidgetOfExactType<_AppPageMotionScope>()
+      ?.glassProgress;
 
   @override
   Widget build(BuildContext context) {
@@ -1847,7 +1858,7 @@ class _CoveringPageTransitionState extends State<_CoveringPageTransition> {
     );
   }
 
-  Widget _buildTransition() => _buildPageActivity(
+  Widget _buildTransition() => buildAppPageActivity(
     ClipRect(
       key: _headerViewport,
       child: LayoutBuilder(builder: _buildPage),
@@ -1862,6 +1873,9 @@ class _CoveringPageTransitionState extends State<_CoveringPageTransition> {
     final page = _AppPageMotionScope(
       key: widget.contentKey,
       headerAnimation: _headerAnimation,
+      slidingHeaderOpacity: animatePage && widget.slide
+          ? _combinedHeaderOpacity
+          : _coveredOpacity,
       headerViewport: _headerViewport,
       isTransitioning: _isHeaderTransitioning,
       configuration: (
@@ -1951,7 +1965,7 @@ class _CoveringPageTransitionState extends State<_CoveringPageTransition> {
   }
 }
 
-Widget _buildPageActivity(Widget child, {required bool interactive}) {
+Widget buildAppPageActivity(Widget child, {required bool interactive}) {
   return TickerMode(
     enabled: interactive,
     child: ExcludeFocus(
@@ -2036,12 +2050,12 @@ class _AppMenuContentTransitionState extends State<AppMenuContentTransition>
     return Stack(
       alignment: Alignment.topLeft,
       children: [
-        _buildPageActivity(widget.primary, interactive: _secondary == null),
+        buildAppPageActivity(widget.primary, interactive: _secondary == null),
         if (_secondary != null)
           Positioned.fill(
             child: AppFadeTransition(
               opacity: _opacity,
-              child: _buildPageActivity(
+              child: buildAppPageActivity(
                 _secondary!,
                 interactive: widget.secondary != null,
               ),
@@ -2177,14 +2191,17 @@ class _AppHeaderTransitionState extends State<AppHeaderTransition>
         if (widget.showBackground)
           const Positioned.fill(
             child: AppPageHeaderTransition(
-              child: AppEdgeFadeMask(
-                direction: AppEdgeFadeDirection.towardTop,
+              child: RepaintBoundary(
+                child: AppEdgeFadeMask(
+                  direction: AppEdgeFadeDirection.towardTop,
+                ),
               ),
             ),
           ),
         _HeaderSwitchHeightBox(
           fromHeight: duration == Duration.zero ? null : _fromHeight,
           progress: progress,
+          devicePixelRatio: MediaQuery.devicePixelRatioOf(context),
           onAttach: (box) => _heightBox = box,
           child: controls,
         ),
@@ -2197,12 +2214,14 @@ class _HeaderSwitchHeightBox extends SingleChildRenderObjectWidget {
   const _HeaderSwitchHeightBox({
     required this.fromHeight,
     required this.progress,
+    required this.devicePixelRatio,
     required this.onAttach,
     required super.child,
   });
 
   final double? fromHeight;
   final double progress;
+  final double devicePixelRatio;
   final ValueChanged<_RenderHeaderSwitchHeightBox> onAttach;
 
   @override
@@ -2210,6 +2229,7 @@ class _HeaderSwitchHeightBox extends SingleChildRenderObjectWidget {
     final box = _RenderHeaderSwitchHeightBox(
       fromHeight: fromHeight,
       progress: progress,
+      devicePixelRatio: devicePixelRatio,
     );
     onAttach(box);
     return box;
@@ -2221,7 +2241,11 @@ class _HeaderSwitchHeightBox extends SingleChildRenderObjectWidget {
     _RenderHeaderSwitchHeightBox renderObject,
   ) {
     onAttach(renderObject);
-    renderObject.updateTransition(fromHeight: fromHeight, progress: progress);
+    renderObject.updateTransition(
+      fromHeight: fromHeight,
+      progress: progress,
+      devicePixelRatio: devicePixelRatio,
+    );
   }
 }
 
@@ -2229,22 +2253,35 @@ class _RenderHeaderSwitchHeightBox extends RenderShiftedBox {
   _RenderHeaderSwitchHeightBox({
     required double? fromHeight,
     required double progress,
+    required double devicePixelRatio,
   }) : _fromHeight = fromHeight,
        _progress = progress,
+       _devicePixelRatio = devicePixelRatio,
        super(null);
 
   double? _fromHeight;
   double _progress;
+  double _devicePixelRatio;
   bool _heightChanges = false;
 
   void updateTransition({
     required double? fromHeight,
     required double progress,
+    double? devicePixelRatio,
   }) {
-    if (_fromHeight == fromHeight && _progress == progress) return;
-    final needsLayout = _heightChanges || _fromHeight != fromHeight;
+    final nextDpr = devicePixelRatio ?? _devicePixelRatio;
+    if (_fromHeight == fromHeight &&
+        _progress == progress &&
+        _devicePixelRatio == nextDpr) {
+      return;
+    }
+    final needsLayout =
+        _heightChanges ||
+        _fromHeight != fromHeight ||
+        _devicePixelRatio != nextDpr;
     _fromHeight = fromHeight;
     _progress = progress;
+    _devicePixelRatio = nextDpr;
     if (needsLayout) markNeedsLayout();
   }
 
@@ -2264,7 +2301,9 @@ class _RenderHeaderSwitchHeightBox extends RenderShiftedBox {
       size = target.size;
       return;
     }
-    final height = fromHeight + (target.size.height - fromHeight) * _progress;
+    final rawHeight = fromHeight + (target.size.height - fromHeight) * _progress;
+    final dpr = _devicePixelRatio > 0 ? _devicePixelRatio : 1.0;
+    final height = (rawHeight * dpr).roundToDouble() / dpr;
     size = constraints.constrain(Size(target.size.width, height));
   }
 }
@@ -3989,10 +4028,18 @@ class _AppFadeThroughIndexedStackState extends State<AppFadeThroughIndexedStack>
             _cachedParentHeaderAnimation = parentHeaderAnimation,
           ]));
     final pageTransitioning = outgoing || incoming || preparing;
+    final parentOpacity = parentMotion?.slidingHeaderOpacity;
+    var slidingHeaderOpacity = opacity;
+    if (visible && parentOpacity != null) {
+      slidingHeaderOpacity = pageTransitioning
+          ? _MultiplyAnimation(opacity, parentOpacity)
+          : parentOpacity;
+    }
     return KeyedSubtree(
       key: key,
       child: _AppPageMotionScope(
         headerAnimation: headerAnimation,
+        slidingHeaderOpacity: slidingHeaderOpacity,
         headerViewport: parentMotion?.headerViewport ?? _headerViewport,
         isTransitioning: () =>
             pageTransitioning || (parentMotion?.isTransitioning() ?? false),
@@ -4002,6 +4049,7 @@ class _AppFadeThroughIndexedStackState extends State<AppFadeThroughIndexedStack>
           incoming,
           preparing,
           opacity,
+          visible,
           pageTransitioning ? _transitionDirection : 0,
           parentMotion?.configuration,
         ),

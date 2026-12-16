@@ -28,7 +28,98 @@ import '../../../core/widgets/work_listen_status_badge.dart';
 import '../../../core/widgets/page_translation_scope.dart';
 import '../../../core/translation/text_translation_service.dart';
 
-import 'library_tab_tree_widgets.dart';
+import '../../../core/widgets/animated_reorder.dart';
+import '../../../core/widgets/selection_checkmark.dart';
+import '../../../core/media/path_matcher.dart';
+
+class LibrarySelectionIndicator extends StatelessWidget {
+  const LibrarySelectionIndicator({
+    super.key,
+    this.path,
+    this.isSelected = true,
+  });
+
+  final String? path;
+  final bool isSelected;
+
+  @override
+  Widget build(BuildContext context) {
+    final path = this.path;
+    return SelectionCheckmark(
+      indicatorKey: path == null
+          ? const ValueKey<String>('library_selection_indicator')
+          : ValueKey<String>(
+              'library_selection_indicator_${PathMatcher.normalize(path)}',
+            ),
+      isSelected: isSelected,
+    );
+  }
+}
+
+class LibraryPinnedIndicator extends StatefulWidget {
+  const LibraryPinnedIndicator({super.key, this.path, this.isPinned = true});
+
+  final String? path;
+  final bool isPinned;
+
+  @override
+  State<LibraryPinnedIndicator> createState() => _LibraryPinnedIndicatorState();
+}
+
+class _LibraryPinnedIndicatorState extends State<LibraryPinnedIndicator> {
+  bool _wasEverPinned = false;
+  bool _animateInitialMount = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _wasEverPinned = widget.isPinned;
+  }
+
+  @override
+  void didUpdateWidget(covariant LibraryPinnedIndicator oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.isPinned && !_wasEverPinned) {
+      _wasEverPinned = true;
+      _animateInitialMount = true;
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (!widget.isPinned && !_wasEverPinned) {
+      return const SizedBox.shrink();
+    }
+    final cs =
+        WorkCardThemeScope.readOf(context)?.colorScheme ??
+        Theme.of(context).colorScheme;
+    final path = widget.path;
+    final normalizedPath = path == null ? null : PathMatcher.normalize(path);
+    return IgnorePointer(
+      child: ExcludeSemantics(
+        child: AppDeferredFade(
+          visible: widget.isPinned,
+          animateInitial: _animateInitialMount,
+          fadeInDuration: kAppMotionFast,
+          waitFor: AnimatedReorder.animationOf(context),
+          child: Container(
+            key: normalizedPath == null
+                ? const ValueKey<String>('library_pinned')
+                : ValueKey<String>('library_pinned_$normalizedPath'),
+            width: 22,
+            height: 22,
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              color: cs.primary,
+              border: Border.all(color: cs.surface, width: 2),
+            ),
+            child: Icon(Icons.push_pin_rounded, size: 13, color: cs.onPrimary),
+          ),
+        ),
+      ),
+    );
+  }
+}
 
 /// Shares list-level display settings so scrolling cards avoid per-card
 /// Riverpod subscriptions and redundant [MediaQuery] lookups.

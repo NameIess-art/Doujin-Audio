@@ -30,7 +30,7 @@ import '../../../library/presentation/library_providers.dart';
 import 'playlist_shared_helpers.dart';
 import 'session_detail_background.dart';
 import 'session_detail_content.dart';
-import 'session_detail_route.dart';
+import 'session_detail_controls.dart';
 import 'session_cover_transition.dart';
 
 export 'session_detail_background.dart'
@@ -91,9 +91,9 @@ class _SessionDetailScaffoldState extends ConsumerState<SessionDetailScaffold>
   bool _dragDismissCanStart = false;
   bool _dragDismissInteractionActive = false;
   final Set<IconData> _mountedStatusBadges = <IconData>{};
-  SessionDetailRoute? get _detailRoute {
+  SessionDetailControls? get _detailRoute {
     final route = readAppRoute(context);
-    return route is SessionDetailRoute ? route : null;
+    return route is SessionDetailControls ? route : null;
   }
 
   @override

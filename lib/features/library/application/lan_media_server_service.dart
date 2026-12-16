@@ -25,7 +25,6 @@ import '../../../core/media/subtitle_parser.dart'
 import '../../../core/persistence/app_preferences.dart';
 import '../../data_support/application/cross_platform_sync_service.dart';
 import '../../work_collection/domain/collection_store.dart';
-import '../../work_collection/domain/collection_work.dart';
 import '../domain/remote_media_source.dart';
 import 'cover_artwork_source_resolver.dart' show folderCoverImageExtensions;
 import 'lan_discovery_service.dart';
@@ -565,7 +564,8 @@ class LanMediaServerService extends ChangeNotifier {
     return <String, Object?>{
       'workId': workId,
       if (_settings.allowSync)
-        'collectionId': bindings[CollectionWork.targetKey(target)] ?? 'local:lan:$workId',
+        'collectionId':
+            bindings[collectionTargetKey(target)] ?? 'local:lan:$workId',
       'rjCode': rjCode,
       'title': title,
       'folderName': PathDisplay.folderName(checkPath),
@@ -694,18 +694,8 @@ class LanMediaServerService extends ChangeNotifier {
   }
 
   Future<Map<String, String>> _collectionBindings() async {
-    final bindings = <String, String>{};
-    if (_settings.allowSync && _collectionStore != null) {
-      for (final row in await _collectionStore.read()) {
-        if (row.kind != 'binding') continue;
-        final target = AudioDetailTarget(
-          targetType: AudioDetailTargetType.values.byName(row.data['type']!),
-          targetPath: row.data['path']!,
-        );
-        bindings[CollectionWork.targetKey(target)] = row.id;
-      }
-    }
-    return bindings;
+    if (!_settings.allowSync || _collectionStore == null) return const {};
+    return _collectionStore.readBindingIds();
   }
 
   static AudioDetailTarget _detailTargetForTrack(

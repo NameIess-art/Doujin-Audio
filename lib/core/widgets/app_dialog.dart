@@ -1,10 +1,11 @@
+import 'dart:async';
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 
-import '../../app/theme/app_design_tokens.dart';
-import '../../app/theme/app_styles.dart';
+import '../ui/app_design_tokens.dart';
+import '../ui/app_styles.dart';
 import 'app_buttons.dart';
 import 'app_glass_surface.dart';
 import 'app_transitions.dart';
@@ -212,6 +213,29 @@ class _AppModalBackgroundState extends State<AppModalBackground> {
   }
 }
 
+class _MenuPage {
+  _MenuPage({
+    required this.content,
+    required this.dismissible,
+    required this.maxWidth,
+    required this.padding,
+    this.maxHeight,
+    this.desktopMaxWidth,
+    this.alignment = Alignment.center,
+    this.avoidViewInsets = true,
+  });
+
+  final Widget content;
+  final bool dismissible;
+  final double maxWidth;
+  final double? maxHeight;
+  final double? desktopMaxWidth;
+  final EdgeInsets padding;
+  final Alignment alignment;
+  final bool avoidViewInsets;
+  late final result = Completer<Object?>();
+}
+
 class _AppDialogRoute<T> extends RawDialogRoute<T> {
   _AppDialogRoute({
     required super.pageBuilder,
@@ -225,38 +249,99 @@ class _AppDialogRoute<T> extends RawDialogRoute<T> {
 
   @override
   final Duration reverseTransitionDuration;
+
+  final menus = ValueNotifier<List<_MenuPage>>(const []);
+  Object? _localResult;
+
+  Future<R?> openMenu<R>(_MenuPage page) async {
+    addLocalHistoryEntry(
+      LocalHistoryEntry(
+        onRemove: () {
+          menus.value = menus.value.sublist(0, menus.value.length - 1);
+          page.result.complete(_localResult);
+        },
+      ),
+    );
+    menus.value = [...menus.value, page];
+    return await page.result.future as R?;
+  }
+
+  // A child picker can return a different type from the owning dialog.
+  @override
+  bool didPop(Object? result) {
+    if (menus.value.isEmpty) return super.didPop(result as T?);
+    _localResult = result;
+    try {
+      return super.didPop(null);
+    } finally {
+      _localResult = null;
+    }
+  }
+
+  @override
+  RoutePopDisposition get popDisposition =>
+      menus.value.isNotEmpty ? RoutePopDisposition.pop : super.popDisposition;
+
+  @override
+  bool get barrierDismissible =>
+      menus.value.lastOrNull?.dismissible ?? super.barrierDismissible;
+
+  @override
+  void dispose() {
+    for (final page in menus.value) {
+      page.result.complete(null);
+    }
+    menus.dispose();
+    super.dispose();
+  }
 }
 
 class _AppModalLayout extends StatelessWidget {
   const _AppModalLayout({
     required this.outerPadding,
+    required this.avoidViewInsets,
     this.alignment = Alignment.center,
     required this.child,
   });
 
   final EdgeInsets outerPadding;
+  final bool avoidViewInsets;
   final Alignment alignment;
   final Widget child;
 
   @override
   Widget build(BuildContext context) {
     return TweenAnimationBuilder<EdgeInsets>(
-      tween: EdgeInsetsTween(end: MediaQuery.viewInsetsOf(context)),
+      tween: EdgeInsetsTween(
+        end: avoidViewInsets
+            ? MediaQuery.viewInsetsOf(context)
+            : EdgeInsets.zero,
+      ),
       duration: MediaQuery.disableAnimationsOf(context)
           ? Duration.zero
           : const Duration(milliseconds: 140),
       curve: Curves.decelerate,
-      child: MediaQuery.removeViewInsets(
-        context: context,
-        removeLeft: true,
-        removeTop: true,
-        removeRight: true,
-        removeBottom: true,
+      child: MediaQuery(
+        data: avoidViewInsets
+            ? MediaQuery.of(context).removeViewInsets(
+                removeLeft: true,
+                removeTop: true,
+                removeRight: true,
+                removeBottom: true,
+              )
+            : MediaQuery.of(context).removePadding(
+                removeLeft: true,
+                removeTop: true,
+                removeRight: true,
+                removeBottom: true,
+              ),
         child: child,
       ),
       builder: (context, insets, child) => CustomSingleChildLayout(
         delegate: _AppModalLayoutDelegate(
-          safePadding: MediaQuery.viewPaddingOf(context),
+          safePadding: avoidViewInsets
+              ? MediaQuery.viewPaddingOf(context)
+              : MediaQuery.paddingOf(context),
           outerPadding: outerPadding,
           insets: insets,
           alignment: alignment,
@@ -345,153 +430,25 @@ Future<T?> showAppOverlayPanel<T>({
   bool captureLocalThemes = false,
   bool avoidViewInsets = true,
 }) {
-  final navigatorContext = Navigator.of(context, rootNavigator: true).context;
-  final capturedThemes = InheritedTheme.capture(
-    from: captureLocalThemes ? context : navigatorContext,
-    to: navigatorContext,
-  );
-  final effects = AppInteractionEffects.of(context);
-  final reducedMotion = MediaQuery.disableAnimationsOf(context);
-  final route = _AppDialogRoute<T>(
-    barrierLabel:
-        barrierLabel ??
-        MaterialLocalizations.of(context).modalBarrierDismissLabel,
+  return _showMenu<T>(
+    context: context,
+    builder: builder,
+    barrierLabel: barrierLabel,
     barrierDismissible: barrierDismissible,
-    barrierColor: Colors.transparent,
-    transitionDuration: reducedMotion
-        ? Duration.zero
-        : effects.overlayEnterDuration,
-    reverseTransitionDuration: reducedMotion
-        ? Duration.zero
-        : effects.overlayExitDuration,
-    pageBuilder: (_, animation, secondaryAnimation) {
-      return capturedThemes.wrap(
-        Builder(
-          builder: (dialogContext) {
-            final mediaSize = MediaQuery.sizeOf(dialogContext);
-            final isDesktop =
-                Theme.of(dialogContext).platform == TargetPlatform.windows ||
-                mediaSize.width >= 760 ||
-                MediaQuery.orientationOf(dialogContext) ==
-                    Orientation.landscape;
-            final outerPadding = isDesktop
-                ? const EdgeInsets.all(28)
-                : mobileOuterPadding ??
-                      const EdgeInsets.symmetric(
-                        horizontal: AppSpacing.md,
-                        vertical: AppSpacing.xl,
-                      );
-            return _AppOverlayPanelShell(
-              animation: animation,
-              outerPadding: outerPadding,
-              maxWidth: isDesktop ? desktopMaxWidth : mobileMaxWidth,
-              maxHeight: maxHeight,
-              isDesktop: isDesktop,
-              mobileAlignment: mobileAlignment,
-              barrierDismissible: barrierDismissible,
-              avoidViewInsets: avoidViewInsets,
-              child: Builder(builder: builder),
-            );
-          },
+    captureLocalThemes: captureLocalThemes,
+    useRootNavigator: true,
+    maxWidth: mobileMaxWidth,
+    desktopMaxWidth: desktopMaxWidth,
+    maxHeight: maxHeight,
+    alignment: mobileAlignment,
+    padding:
+        mobileOuterPadding ??
+        const EdgeInsets.symmetric(
+          horizontal: AppSpacing.md,
+          vertical: AppSpacing.xl,
         ),
-      );
-    },
-    transitionBuilder: (context, animation, secondaryAnimation, child) => child,
+    avoidViewInsets: avoidViewInsets,
   );
-  return Navigator.of(context, rootNavigator: true).push<T>(route);
-}
-
-class _AppOverlayPanelShell extends StatelessWidget {
-  const _AppOverlayPanelShell({
-    required this.animation,
-    required this.outerPadding,
-    required this.maxWidth,
-    required this.maxHeight,
-    required this.isDesktop,
-    required this.mobileAlignment,
-    required this.barrierDismissible,
-    required this.avoidViewInsets,
-    required this.child,
-  });
-
-  final Animation<double> animation;
-  final EdgeInsets outerPadding;
-  final double maxWidth;
-  final double? maxHeight;
-  final bool isDesktop;
-  final Alignment mobileAlignment;
-  final bool barrierDismissible;
-  final bool avoidViewInsets;
-  final Widget child;
-
-  @override
-  Widget build(BuildContext context) {
-    final constraints = maxHeight == null
-        ? BoxConstraints(maxWidth: maxWidth)
-        : BoxConstraints(maxWidth: maxWidth, maxHeight: maxHeight!);
-    final panelContent = ConstrainedBox(
-      constraints: constraints,
-      child: buildAppScaleFadeTransition(
-        context: context,
-        animation: animation,
-        beginScale: 0.88,
-        alignment: isDesktop ? Alignment.center : mobileAlignment,
-        curve: AppInteractionEffects.of(context).overlayCurve,
-        reverseCurve: AppInteractionEffects.of(context).overlayReverseCurve,
-        // Ink must paint inside the transition so tile backgrounds
-        // and splashes fade and scale with the panel content.
-        child: AppSolidSurfaceScope(
-          child: Material(
-            type: MaterialType.transparency,
-            child: ScrollConfiguration(
-              behavior: ScrollConfiguration.of(
-                context,
-              ).copyWith(scrollbars: false),
-              child: child,
-            ),
-          ),
-        ),
-      ),
-    );
-    final alignment = isDesktop ? Alignment.center : mobileAlignment;
-    final panelBody = avoidViewInsets
-        ? _AppModalLayout(
-            outerPadding: outerPadding,
-            alignment: alignment,
-            child: panelContent,
-          )
-        : SafeArea(
-            child: Padding(
-              padding: outerPadding,
-              child: Align(alignment: alignment, child: panelContent),
-            ),
-          );
-    return Material(
-      color: Colors.transparent,
-      child: Stack(
-        fit: StackFit.expand,
-        children: [
-          Positioned.fill(
-            child: GestureDetector(
-              behavior: HitTestBehavior.opaque,
-              onTap: barrierDismissible
-                  ? () => Navigator.of(context).maybePop()
-                  : null,
-              child: AppModalBackground(
-                animation: animation,
-                scrimKey: const ValueKey('app_overlay_panel_scrim'),
-                curve: AppInteractionEffects.of(context).overlayCurve,
-                reverseCurve: AppInteractionEffects.of(
-                  context,
-                ).overlayReverseCurve,
-              ),
-            ),
-          ),
-          panelBody,
-        ],
-      ),
-    );
-  }
 }
 
 Future<T?> showAppDialog<T>({
@@ -503,16 +460,74 @@ Future<T?> showAppDialog<T>({
   EdgeInsets outerPadding = const EdgeInsets.all(AppSpacing.xl),
   bool captureLocalThemes = true,
 }) {
-  final navigator = Navigator.of(context, rootNavigator: useRootNavigator);
-  final navigatorContext = navigator.context;
-  final capturedThemes = InheritedTheme.capture(
-    from: captureLocalThemes ? context : navigatorContext,
-    to: navigatorContext,
+  return _showMenu<T>(
+    context: context,
+    builder: builder,
+    barrierDismissible: barrierDismissible,
+    captureLocalThemes: captureLocalThemes,
+    useRootNavigator: useRootNavigator,
+    maxWidth: maxWidth,
+    padding: outerPadding,
   );
+}
+
+Future<T?> _showMenu<T>({
+  required BuildContext context,
+  required WidgetBuilder builder,
+  required bool barrierDismissible,
+  required bool captureLocalThemes,
+  required bool useRootNavigator,
+  required double maxWidth,
+  required EdgeInsets padding,
+  String? barrierLabel,
+  double? desktopMaxWidth,
+  double? maxHeight,
+  Alignment alignment = Alignment.center,
+  bool avoidViewInsets = true,
+}) {
+  final navigator = Navigator.of(context, rootNavigator: useRootNavigator);
+  final themes = InheritedTheme.capture(
+    from: captureLocalThemes ? context : navigator.context,
+    to: navigator.context,
+  );
+  final panel = desktopMaxWidth != null;
+  final parent = ModalRoute.of(context);
+  final nested =
+      parent is _AppDialogRoute &&
+      parent.isCurrent &&
+      parent.navigator == navigator;
+  final content = Builder(
+    builder: (context) {
+      final widget = builder(context);
+      // Material dialogs fill the available height with an Align.
+      return !panel &&
+              (widget is Dialog ||
+                  widget is AlertDialog ||
+                  widget is SimpleDialog)
+          ? IntrinsicHeight(child: widget)
+          : widget;
+    },
+  );
+  final page = _MenuPage(
+    desktopMaxWidth: desktopMaxWidth,
+    maxWidth: maxWidth,
+    maxHeight: maxHeight,
+    padding: padding,
+    alignment: alignment,
+    avoidViewInsets: avoidViewInsets,
+    dismissible: barrierDismissible,
+    content: nested ? themes.wrap(content) : content,
+  );
+  if (nested) {
+    return parent.openMenu<T>(page);
+  }
   final effects = AppInteractionEffects.of(context);
   final reducedMotion = MediaQuery.disableAnimationsOf(context);
-  final route = _AppDialogRoute<T>(
-    barrierLabel: MaterialLocalizations.of(context).modalBarrierDismissLabel,
+  late final _AppDialogRoute<T> route;
+  route = _AppDialogRoute<T>(
+    barrierLabel:
+        barrierLabel ??
+        MaterialLocalizations.of(context).modalBarrierDismissLabel,
     barrierDismissible: barrierDismissible,
     barrierColor: Colors.transparent,
     transitionDuration: reducedMotion
@@ -521,21 +536,61 @@ Future<T?> showAppDialog<T>({
     reverseTransitionDuration: reducedMotion
         ? Duration.zero
         : effects.overlayExitDuration,
-    pageBuilder: (_, animation, secondaryAnimation) {
-      return capturedThemes.wrap(
-        Builder(
-          builder: (dialogContext) => Stack(
+    pageBuilder: (_, animation, secondaryAnimation) => themes.wrap(
+      ValueListenableBuilder<List<_MenuPage>>(
+        valueListenable: route.menus,
+        builder: (context, menus, _) {
+          final current = menus.lastOrNull ?? page;
+          final desktop =
+              Theme.of(context).platform == TargetPlatform.windows ||
+              MediaQuery.sizeOf(context).width >= 760 ||
+              MediaQuery.orientationOf(context) == Orientation.landscape;
+          final outerPadding = current.desktopMaxWidth != null && desktop
+              ? const EdgeInsets.all(28)
+              : current.padding;
+          final anchor = current.desktopMaxWidth != null && desktop
+              ? Alignment.center
+              : current.alignment;
+          final duration = MediaQuery.disableAnimationsOf(context)
+              ? Duration.zero
+              : kAppFadeDuration;
+          final body = buildAppScaleFadeTransition(
+            context: context,
+            animation: animation,
+            beginScale: 0.88,
+            alignment: anchor,
+            curve: effects.overlayCurve,
+            reverseCurve: effects.overlayReverseCurve,
+            child: AppSolidSurfaceScope(
+              child: Material(
+                type: MaterialType.transparency,
+                child: ScrollConfiguration(
+                  behavior: ScrollConfiguration.of(
+                    context,
+                  ).copyWith(scrollbars: false),
+                  child: _MenuStack(
+                    pages: [page, ...menus],
+                    desktop: desktop,
+                    duration: duration,
+                  ),
+                ),
+              ),
+            ),
+          );
+          return Stack(
             fit: StackFit.expand,
             children: [
               Positioned.fill(
                 child: GestureDetector(
                   behavior: HitTestBehavior.opaque,
-                  onTap: barrierDismissible
-                      ? () => Navigator.of(dialogContext).maybePop()
+                  onTap: current.dismissible
+                      ? () => navigator.maybePop()
                       : null,
                   child: AppModalBackground(
                     animation: animation,
-                    scrimKey: const ValueKey('app_dialog_scrim'),
+                    scrimKey: panel
+                        ? const ValueKey('app_overlay_panel_scrim')
+                        : const ValueKey('app_dialog_scrim'),
                     curve: effects.overlayCurve,
                     reverseCurve: effects.overlayReverseCurve,
                   ),
@@ -543,47 +598,107 @@ Future<T?> showAppDialog<T>({
               ),
               _AppModalLayout(
                 outerPadding: outerPadding,
-                child: ConstrainedBox(
-                  constraints: BoxConstraints(maxWidth: maxWidth),
-                  child: buildAppScaleFadeTransition(
-                    context: dialogContext,
-                    animation: animation,
-                    beginScale: 0.88,
-                    curve: effects.overlayCurve,
-                    reverseCurve: effects.overlayReverseCurve,
-                    child: AppSolidSurfaceScope(
-                      child: Material(
-                        color: Colors.transparent,
-                        child: ScrollConfiguration(
-                          behavior: ScrollConfiguration.of(
-                            dialogContext,
-                          ).copyWith(scrollbars: false),
-                          child: Builder(
-                            builder: (context) {
-                              final content = builder(context);
-                              // Material dialogs fill the available height with
-                              // an Align; measure their surface before avoiding IME.
-                              return content is Dialog ||
-                                      content is AlertDialog ||
-                                      content is SimpleDialog
-                                  ? IntrinsicHeight(child: content)
-                                  : content;
-                            },
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
+                alignment: anchor,
+                avoidViewInsets: current.avoidViewInsets,
+                child: body,
               ),
             ],
-          ),
-        ),
-      );
-    },
+          );
+        },
+      ),
+    ),
     transitionBuilder: (context, animation, secondaryAnimation, child) => child,
   );
   return navigator.push<T>(route);
+}
+
+class _MenuStack extends StatefulWidget {
+  const _MenuStack({
+    required this.pages,
+    required this.desktop,
+    required this.duration,
+  });
+
+  final List<_MenuPage> pages;
+  final bool desktop;
+  final Duration duration;
+
+  @override
+  State<_MenuStack> createState() => _MenuStackState();
+}
+
+class _MenuStackState extends State<_MenuStack> {
+  _MenuPage? _outgoing;
+
+  @override
+  void didUpdateWidget(_MenuStack oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.duration == Duration.zero) {
+      _outgoing = null;
+    } else if (oldWidget.pages.last != widget.pages.last) {
+      _outgoing = oldWidget.pages.last;
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final pages = widget.pages;
+    final outgoing = _outgoing;
+    final stack = Stack(
+      alignment: Alignment.topCenter,
+      clipBehavior: Clip.none,
+      children: [
+        for (final page in pages) _buildPage(page),
+        if (outgoing != null && !pages.contains(outgoing)) _buildPage(outgoing),
+      ],
+    );
+    // Panels that own keyboard avoidance already animate their surface size.
+    if (!pages.first.avoidViewInsets || widget.duration == Duration.zero) {
+      return stack;
+    }
+    return AnimatedSize(
+      duration: widget.duration,
+      alignment: Alignment.topCenter,
+      curve: kAppFadeCurve,
+      child: stack,
+    );
+  }
+
+  Widget _buildPage(_MenuPage page) {
+    final active = widget.pages.last == page;
+    final leaving = page == _outgoing;
+    return TweenAnimationBuilder<double>(
+      key: ObjectKey(page),
+      tween: Tween(begin: _outgoing == null ? 1 : 0, end: active ? 1 : 0),
+      duration: widget.duration,
+      curve: kAppFadeCurve,
+      onEnd: active && _outgoing != null
+          ? () => setState(() => _outgoing = null)
+          : null,
+      builder: (_, opacity, child) => Offstage(
+        offstage: !active && !leaving,
+        // Only the current page determines the shared menu's target size.
+        child: Align(
+          alignment: Alignment.topCenter,
+          widthFactor: active ? 1 : 0,
+          heightFactor: active ? 1 : 0,
+          child: Opacity(opacity: opacity, child: child),
+        ),
+      ),
+      child: buildAppPageActivity(
+        ConstrainedBox(
+          constraints: BoxConstraints(
+            maxWidth: widget.desktop
+                ? page.desktopMaxWidth ?? page.maxWidth
+                : page.maxWidth,
+            maxHeight: page.maxHeight ?? double.infinity,
+          ),
+          child: page.content,
+        ),
+        interactive: active,
+      ),
+    );
+  }
 }
 
 class AppDialog extends StatelessWidget {

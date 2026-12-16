@@ -4,8 +4,8 @@ import 'dart:math' as math;
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 
-import '../../app/theme/app_design_tokens.dart';
-import '../../app/theme/app_styles.dart';
+import '../ui/app_design_tokens.dart';
+import '../ui/app_styles.dart';
 import 'app_tap_highlight.dart';
 import 'app_transitions.dart';
 import 'interaction_effects.dart';

@@ -1,3 +1,4 @@
+import 'package:doujin_audio/app/presentation/work_detail_navigation.dart';
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
@@ -15,7 +16,6 @@ import 'package:doujin_audio/core/widgets/app_bottom_sheet.dart';
 import 'package:doujin_audio/core/widgets/app_search_page.dart';
 import 'package:doujin_audio/core/widgets/app_transitions.dart';
 import 'package:doujin_audio/core/widgets/mobile_overlay_inset.dart';
-import 'package:doujin_audio/features/library/presentation/work_detail_page.dart';
 import 'package:doujin_audio/features/work_collection/presentation/collection_actions.dart';
 import 'package:doujin_audio/features/player/application/playback_session_snapshot.dart';
 import 'package:doujin_audio/features/player/presentation/active_session_carousel.dart';
@@ -518,8 +518,9 @@ void main() {
         navigator.currentState!.pop();
         revision.value++;
         coveredFrames = 0;
-        for (var frame = 0; frame < 12; frame++) {
-          await tester.pump(const Duration(milliseconds: 16));
+        for (var frame = 0; frame < 24; frame++) {
+          await tester.pump(const Duration(milliseconds: 8));
+          if (page.evaluate().isEmpty) break;
           if (await expectCoveredPixel('exiting', frame)) coveredFrames++;
         }
         expect(coveredFrames, greaterThan(2));

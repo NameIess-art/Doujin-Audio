@@ -5,7 +5,7 @@ import 'package:flutter/services.dart';
 
 import '../../../core/widgets/app_transitions.dart';
 import '../../../core/widgets/app_buttons.dart';
-import 'playlist/session_detail_scaffold.dart'
+import 'playlist/session_detail_background.dart'
     show SessionDetailBlurredCoverSurface;
 
 typedef SessionVideoSurfaceBuilder = Widget Function(BuildContext context);

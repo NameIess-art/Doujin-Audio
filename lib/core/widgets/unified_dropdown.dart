@@ -6,7 +6,7 @@ import 'app_tap_highlight.dart';
 import 'app_transitions.dart';
 import 'interaction_effects.dart';
 
-import '../../app/theme/app_styles.dart';
+import '../ui/app_styles.dart';
 
 List<DropdownMenuItem<T>> _alignItems<T>(
   List<DropdownMenuItem<T>> items,

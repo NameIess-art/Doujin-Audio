@@ -56,6 +56,17 @@ class NativePlaybackService : MediaSessionService() {
         @Volatile
         private var instance: NativePlaybackService? = null
 
+        init {
+            PlaybackWidget.controller = { controller()?.notificationHost }
+        }
+
+        internal val videoOutputSource = object : NativeVideoOutputSource {
+            override fun current() = controller()?.videoHost
+            override fun observe(ownerId: String, onChanged: () -> Unit) =
+                addControllerListener(ownerId) { onChanged() }
+            override fun removeObserver(ownerId: String) = removeControllerListener(ownerId)
+        }
+
         fun controller(): NativePlaybackService? = instance?.takeIf {
             isPlaybackServiceControllerAvailable(
                 instancePresent = true,
@@ -250,7 +261,8 @@ class NativePlaybackService : MediaSessionService() {
             onIdle = { stopIdleServiceAfterRestore(restoreCoordinator.latestStartId, "idle_no_playback") },
             onActive = ::onActiveForegroundSync,
             syncWakeLocks = ::syncWakeLocks,
-            onSubtitleTargetChanged = ::syncSubtitleTarget,
+            publishSubtitleTarget = { id, path, installed -> statePublisher.publishSubtitleTarget(id, path, installed) },
+            hasOtherActiveSession = { id -> sessionManager.activePlaybackSessionIds().any { it != id } },
             info = ::logInfo,
             warn = ::logWarn,
             seek = { sessionId, positionMs ->
@@ -282,7 +294,6 @@ class NativePlaybackService : MediaSessionService() {
             clearPlaybackIntent = ::clearPlaybackIntent,
             retireCompletedSession = { retireSession(it, "completed") },
             updateMediaSession = ::updateMediaSessionPlayer,
-            capturePausedNotification = ::capturePausedNotificationIfIdle,
             syncForeground = ::syncForegroundState,
             logInfo = ::logInfo
         )
@@ -373,7 +384,7 @@ class NativePlaybackService : MediaSessionService() {
                 statePersistence.ensureTicker()
                 statePersistence.persistNow()
                 syncForegroundState()
-                syncWidgetForDesktop()
+                notificationHost.syncWidgetForDesktop()
             },
             sessionExists = sessionManager::contains,
             hasSessions = { sessionManager.isNotEmpty },
@@ -384,7 +395,7 @@ class NativePlaybackService : MediaSessionService() {
                 restoredSessionIds.forEach { statePublisher.publishSessionState(it, includePositionChange = true) }
                 evictPlayersIfNeeded()
                 statePersistence.persistNow()
-                syncWidgetForDesktop()
+                notificationHost.syncWidgetForDesktop()
             },
             resumeRestartSession = ::resumeAfterServiceRestart,
             logInfo = ::logInfo,
@@ -555,8 +566,7 @@ class NativePlaybackService : MediaSessionService() {
         audioDeviceDisconnectMonitor.watchHeadphones(playbackBehavior.headphonesOnly)
         progressHeartbeat.start()
         videoOutputs.setScreenInteractive(progressHeartbeat.isScreenInteractive())
-        notificationHost.ensureChannel()
-        PlaybackWidget.refresh(applicationContext, null)
+        notificationHost.initialize()
         instance = this
         publishController(this)
         logInfo("on_create")
@@ -608,21 +618,8 @@ class NativePlaybackService : MediaSessionService() {
 
     internal val widgetState get() = notificationHost.widgetState
 
-    internal fun syncWidgetForDesktop() {
-        if (foregroundCoordinator.isStarted || notificationHost.pausedSession != null) return
-        if (!PlaybackWidget.hasInstances(this)) return
-        val session = foregroundSession()?.takeIf { !it.path.isNullOrBlank() } ?: return
-        notificationHost.publishIdleSessionWidget(session)
-    }
-
     internal fun updateWidgetCover(id: String, path: String, colors: Map<*, *>?) =
         notificationHost.updateWidgetCover(id, path, colors)
-
-    internal fun syncSubtitleTarget() {
-        if (!statePublisher.hasListeners) return
-        val target = widgetState?.takeIf { it.path != null }
-        statePublisher.publishSubtitleTarget(target?.sessionId, target?.path, target != null && PlaybackWidget.hasInstances(this))
-    }
 
     internal fun updatePlaybackSubtitle(sessionId: String, path: String, text: String?): Map<String, Any?> {
         if (notificationHost.updatePlaybackSubtitle(sessionId, path, text)) {
@@ -634,16 +631,6 @@ class NativePlaybackService : MediaSessionService() {
             }
         }
         return okResult(null)
-    }
-
-    internal fun handleWidgetTransport(command: String, sessionId: String) {
-        if (command == NATIVE_PLAYBACK_TRANSPORT_PAUSE) {
-            // Player.pause() can synchronously publish idle before a temporary session is retired.
-            val session = sessionManager.get(sessionId) ?: return
-            if (foregroundSession() !== session) return
-            capturePausedNotificationIfIdle(session, fromWidget = true)
-        }
-        notificationHost.handleTransport(command, sessionId)
     }
 
     private fun pauseFromMediaControls(sessionId: String) {
@@ -676,8 +663,8 @@ class NativePlaybackService : MediaSessionService() {
         if (notificationHost.pausedSession?.sessionId == session.sessionId) {
             notificationHost.updatePausedSession(session)
             foregroundCoordinator.refreshPausedNotification()
-        } else if (!foregroundCoordinator.isStarted && notificationHost.widgetState?.sessionId == session.sessionId) {
-            notificationHost.publishIdleSessionWidget(session)
+        } else if (!foregroundCoordinator.isStarted) {
+            notificationHost.refreshIdleWidget(session)
         }
     }
 
@@ -687,23 +674,8 @@ class NativePlaybackService : MediaSessionService() {
         } else if (notificationHost.pausedSession?.artUri?.trim() == artUri) {
             foregroundCoordinator.refreshPausedNotification()
         } else {
-            val activeWidgetSessionId = notificationHost.widgetState?.sessionId ?: return
-            val session = sessionManager.get(activeWidgetSessionId) ?: return
-            if (session.artUri?.trim() == artUri) {
-                notificationHost.publishIdleSessionWidget(session)
-            }
+            notificationHost.refreshWidgetArtwork(artUri)
         }
-    }
-
-    private fun capturePausedNotificationIfIdle(session: NativePlaybackSession?, fromWidget: Boolean = false) {
-        if (session == null) return
-        if (session.isTemporary && !fromWidget && !PlaybackWidget.hasInstances(this)) return
-        if (!foregroundCoordinator.isStarted && notificationHost.pausedSession == null) {
-            return
-        }
-        val otherActive = sessionManager.activePlaybackSessionIds().any { it != session.sessionId }
-        if (otherActive) return
-        notificationHost.pausedSession = session.pausedNotificationSnapshot()
     }
 
     private fun finishStartWithoutRestore(startId: Int): Int {
@@ -787,7 +759,7 @@ class NativePlaybackService : MediaSessionService() {
 
     fun addStateListener(ownerId: String, listener: (Map<String, Any?>) -> Unit) {
         statePublisher.addListener(ownerId, listener)
-        syncSubtitleTarget()
+        notificationHost.syncSubtitleTarget()
         progressHeartbeat.ensure()
     }
 
@@ -803,10 +775,29 @@ class NativePlaybackService : MediaSessionService() {
         output: NativeVideoOutputBinding<Player>
     ) = videoOutputs.register(sessionId, ownerId, output)
 
-    internal fun refreshVideoOutput(
-        sessionId: String,
-        ownerId: String
-    ): Boolean = videoOutputs.refresh(sessionId, ownerId)
+    private val videoHost = object : NativeVideoOutputHost {
+        override fun attach(
+            sessionId: String,
+            ownerId: String,
+            output: NativeVideoOutputBinding<Player>,
+            onChanged: () -> Unit
+        ) {
+            registerVideoOutput(sessionId, ownerId, output)
+            // A visible video counts as a UI observer for heartbeat and idle retirement.
+            addStateListener("$ownerId-state") { snapshot ->
+                if (snapshot["sessionId"] == sessionId) onChanged()
+            }
+        }
+
+        override fun refresh(sessionId: String, ownerId: String) {
+            videoOutputs.refresh(sessionId, ownerId)
+        }
+
+        override fun detach(sessionId: String, ownerId: String) {
+            removeStateListener("$ownerId-state")
+            unregisterVideoOutput(sessionId, ownerId)
+        }
+    }
 
     internal fun unregisterVideoOutput(sessionId: String, ownerId: String) {
         videoOutputs.unregister(sessionId, ownerId)
@@ -869,7 +860,7 @@ class NativePlaybackService : MediaSessionService() {
             statePersistence.persistNow()
             statePersistence.ensureTicker()
             syncForegroundState()
-            if (!args.autoPlay) syncWidgetForDesktop()
+            if (!args.autoPlay) notificationHost.syncWidgetForDesktop()
             okResult(snapshot)
         } catch (e: Exception) {
             if (args.reuseExistingQueue) {
@@ -977,10 +968,8 @@ class NativePlaybackService : MediaSessionService() {
                 }
                 if (hasPlaybackToKeepAlive()) {
                     foregroundCoordinator.startOrUpdate()
-                } else if (notificationHost.pausedSession == null &&
-                    notificationHost.widgetState?.sessionId == sessionId
-                ) {
-                    notificationHost.publishIdleSessionWidget(session)
+                } else if (notificationHost.pausedSession == null) {
+                    notificationHost.refreshIdleWidget(session)
                 }
             }
         }
@@ -1094,7 +1083,7 @@ class NativePlaybackService : MediaSessionService() {
         clearPlaybackIntent(sessionId)
         session.playerOrNull()?.pause()
         if (wasActiveOrNotified) {
-            capturePausedNotificationIfIdle(session)
+            notificationHost.capturePausedNotificationIfIdle(session)
         }
         val snapshot = retirePausedSession(session, allowWarmAudioRetention = true)
         evictPlayersIfNeeded()
@@ -1264,10 +1253,7 @@ class NativePlaybackService : MediaSessionService() {
         val hadActiveOrNotified = foregroundCoordinator.isStarted ||
             notificationHost.pausedSession != null
         val pausedCandidate = if (hadActiveOrNotified) {
-            foregroundSession()
-                ?.takeIf { !it.isTemporary || PlaybackWidget.hasInstances(this) }
-                ?.pausedNotificationSnapshot()
-                ?: notificationHost.pausedSession
+            notificationHost.pausedCandidate()
         } else {
             null
         }
@@ -1366,7 +1352,7 @@ class NativePlaybackService : MediaSessionService() {
         if (privacyChanged) {
             mediaSessionHost.refreshPrivacy(notificationHost.pausedSession)
             foregroundCoordinator.sync()
-            syncWidgetForDesktop()
+            notificationHost.syncWidgetForDesktop()
         }
         if (!requestAudioFocus) {
             focusRecovery.abandon(reason = "mix_with_others_enabled")

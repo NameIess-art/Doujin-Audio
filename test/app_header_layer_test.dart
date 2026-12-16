@@ -205,6 +205,14 @@ void main() {
             navigatorKey: navigator,
             theme: ThemeData(
               platform: defaultTargetPlatform,
+              pageTransitionsTheme: const PageTransitionsTheme(
+                builders: {
+                  TargetPlatform.android: AppPageTransitionsBuilder(),
+                  TargetPlatform.windows: AppPageTransitionsBuilder(
+                    platform: TargetPlatform.windows,
+                  ),
+                },
+              ),
               extensions: [
                 AppDesignTokens.light.copyWith(barGlassEnabled: true),
               ],
@@ -255,7 +263,23 @@ void main() {
 
       await tester.pumpAndSettle();
       await expectBlur(titleKey);
+      int activeTitleFilters() => tester
+          .renderObjectList<RenderBackdropFilter>(
+            find.descendant(
+              of: find.byKey(titleKey),
+              matching: find.byType(BackdropFilter),
+            ),
+          )
+          .where((filter) => filter.enabled)
+          .length;
+
+      expect(activeTitleFilters(), 1);
       index.value = 1;
+      await tester.pump();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 40));
+      expect(find.byKey(titleKey), findsNWidgets(2));
+      expect(activeTitleFilters(), lessThanOrEqualTo(1));
       await tester.pumpAndSettle();
       await expectBlur(titleKey);
       unawaited(
@@ -266,9 +290,21 @@ void main() {
           ),
         ),
       );
+      await tester.pump();
+      await tester.pump();
+      final route = ModalRoute.of(tester.element(find.byKey(searchKey)))!;
+      await tester.pump(route.transitionDuration ~/ 2);
+      expect(find.byKey(titleKey), findsNWidgets(2));
+      expect(activeTitleFilters(), lessThanOrEqualTo(1));
       await tester.pumpAndSettle();
       await expectBlur(titleKey);
       await expectBlur(searchKey);
+      navigator.currentState!.pop();
+      await tester.pump();
+      await tester.pump(route.reverseTransitionDuration ~/ 2);
+      expect(activeTitleFilters(), lessThanOrEqualTo(1));
+      await tester.pumpAndSettle();
+      await expectBlur(titleKey);
       await tester.pumpWidget(const SizedBox.shrink());
     },
     variant: kBothPlatforms,

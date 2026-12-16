@@ -26,6 +26,7 @@ import '../../features/player/presentation/global_subtitle_overlay_provider.dart
 import '../../core/ui/permission_action_controller.dart';
 import '../../core/ui/ui_interaction_coordinator.dart';
 import '../../core/ui/ui_operation_service.dart';
+import '../../core/ui/windows_shader_warmup.dart';
 import '../theme/app_design_tokens.dart';
 import '../theme/app_styles.dart';
 import '../../features/player/presentation/playlist_tab.dart';
@@ -50,6 +51,10 @@ import 'my_page.dart';
 import 'desktop_main_navigation.dart';
 import 'windows_floating_player_host.dart';
 import 'work_detail_navigation.dart';
+import 'playback_dock_geometry.dart';
+import 'work_detail_pane.dart';
+
+export 'playback_dock_geometry.dart';
 export 'main_destination.dart' show MainDestinationType;
 export 'app_dock_panel.dart';
 
@@ -60,60 +65,6 @@ part 'main_screen_widgets.dart';
 @visibleForTesting
 bool shouldRunGlobalSubtitleOverlay({required bool appInForeground}) {
   return defaultTargetPlatform == TargetPlatform.windows || !appInForeground;
-}
-
-class PlaybackDockGeometryController extends ChangeNotifier {
-  Rect? get mainCoverRect => _mainCoverRect;
-  Rect? get mainDockRect => _mainDockRect;
-  Rect? get mainExpandedDockRect => _mainExpandedDockRect;
-  bool get mainDockCollapsed => _mainDockCollapsed;
-  bool get mainDockRaised => _mainDockRaised;
-  ValueListenable<bool> get routedDockActive => _routedDockActive;
-  Rect? _mainCoverRect;
-  Rect? _mainDockRect;
-  Rect? _mainExpandedDockRect;
-  bool _mainDockCollapsed = false;
-  bool _mainDockRaised = false;
-  final Set<Object> _activeRoutedDockHosts = {};
-  final _routedDockActive = ValueNotifier(false);
-
-  void setRoutedDockActive(Object host, bool active) {
-    if (active) {
-      _activeRoutedDockHosts.add(host);
-    } else {
-      _activeRoutedDockHosts.remove(host);
-    }
-    _routedDockActive.value = _activeRoutedDockHosts.isNotEmpty;
-  }
-
-  @override
-  void dispose() {
-    _routedDockActive.dispose();
-    super.dispose();
-  }
-
-  void updateMainGeometry({
-    required Rect coverRect,
-    required Rect dockRect,
-    Rect? expandedDockRect,
-    bool dockCollapsed = false,
-    bool dockRaised = false,
-  }) {
-    final resolvedExpandedDockRect = expandedDockRect ?? dockRect;
-    if (_mainCoverRect == coverRect &&
-        _mainDockRect == dockRect &&
-        _mainExpandedDockRect == resolvedExpandedDockRect &&
-        _mainDockCollapsed == dockCollapsed &&
-        _mainDockRaised == dockRaised) {
-      return;
-    }
-    _mainCoverRect = coverRect;
-    _mainDockRect = dockRect;
-    _mainExpandedDockRect = resolvedExpandedDockRect;
-    _mainDockCollapsed = dockCollapsed;
-    _mainDockRaised = dockRaised;
-    notifyListeners();
-  }
 }
 
 class MainScreen extends ConsumerStatefulWidget {
@@ -1394,7 +1345,12 @@ class _MainScreenState extends ConsumerState<MainScreen>
             ),
           ),
         );
-        if (isWindows) return shell;
+        if (isWindows) {
+          return WindowsScrollShaderWarmUpHost(
+            glassEnabled: AppDesignTokens.of(context).barGlassEnabled,
+            child: shell,
+          );
+        }
         // Forward live IME metrics without rebuilding the main shell.
         return Builder(
           builder: (context) => MediaQuery(

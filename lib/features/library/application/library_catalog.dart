@@ -1,8 +1,9 @@
-import '../domain/library_entry.dart';
 import '../../../core/media/music_track.dart';
-import 'library_scan_models.dart';
-import 'library_state_models.dart';
+import '../../../core/platform/library_scan_wire_models.dart'
+    show FolderScanStage;
+import '../domain/library_entry.dart';
 import 'audio_detail_repository.dart';
+import 'library_state_models.dart';
 
 abstract interface class LibraryCatalogReader {
   List<MusicTrack> get library;

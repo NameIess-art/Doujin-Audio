@@ -1,3 +1,4 @@
+import '../../../app/presentation/work_page_translation_host.dart';
 import '../../../app/presentation/item_actions.dart';
 import '../../player/presentation/queue_picker.dart';
 import '../../work_collection/application/collection_playback.dart';
@@ -6,7 +7,6 @@ import '../../../core/widgets/interaction_effects.dart';
 import 'work_detail_breadcrumbs.dart';
 import 'work_detail_actions.dart';
 import '../domain/remote_media_source.dart' show RemoteLibraryWork;
-import '../../asmr/presentation/asmr_providers.dart' show asmrDownloadManagerProvider;
 import 'library_download_actions.dart';
 import 'work_detail_entry_tile.dart';
 import 'work_detail_metadata.dart';
@@ -60,7 +60,7 @@ import '../application/work_text_service.dart';
 import '../application/dlsite_metadata_service.dart';
 import '../domain/library_node.dart' show FolderNode, TrackNode;
 import '../domain/library_work_index.dart';
-import 'audio_detail_sheet.dart' show showAudioDetailEditor;
+import 'audio_detail_editor.dart' show showAudioDetailEditor;
 import 'library_providers.dart';
 import 'library_removal_feedback.dart';
 import '../../../core/widgets/page_translation_scope.dart';
@@ -71,7 +71,6 @@ import 'work_detail_review_actions.dart';
 import 'work_image_viewer_page.dart';
 import 'work_text_viewer_page.dart';
 
-const String workDetailRouteName = '/work-detail';
 
 abstract interface class RemoteWorkDetail {
   String get title;
@@ -131,6 +130,7 @@ typedef WorkDetailEdition = ({
 
 abstract interface class LibrarySourceWorkDetail implements RemoteWorkDetail {
   RemoteLibraryWork get work;
+  bool canDownload(WidgetRef ref);
 }
 
 abstract interface class OnlineCatalogWorkDetail implements RemoteWorkDetail {
@@ -879,8 +879,8 @@ class _WorkDetailPageState extends ConsumerState<WorkDetailPage>
 
   void _updateDirectoryMotion(bool isLoading) {
     if (MediaQuery.disableAnimationsOf(context) || _route?.isCurrent == false) {
-      _directoryFade.value = 1;
       _departingSkeletonRect = null;
+      _directoryFade.value = 1;
       _cancelDirectorySlide();
       _retireEntryLoadBatches();
       _directoryWasLoading = isLoading;
@@ -897,8 +897,8 @@ class _WorkDetailPageState extends ConsumerState<WorkDetailPage>
           : null;
       _directoryFade.forward(from: 0);
     } else if (isLoading && _directoryWasLoading != true) {
-      _directoryFade.value = 1;
       _departingSkeletonRect = null;
+      _directoryFade.value = 1;
       _cancelDirectorySlide();
     }
     _directoryWasLoading = isLoading;
@@ -1708,11 +1708,7 @@ class _WorkDetailPageState extends ConsumerState<WorkDetailPage>
   }
 
   Future<void> _handleLocalDownload() async {
-    await downloadAudioTargetFromAsmr(
-      context: context,
-      ref: ref,
-      target: _localTarget!,
-    );
+    await downloadAudioTargetFromAsmr(context: context, ref: ref, target: _localTarget!);
   }
 
   void _showWorkActionFailed() {
@@ -1790,14 +1786,12 @@ class _WorkDetailPageState extends ConsumerState<WorkDetailPage>
     final work = libraryWork != null
         ? CollectionWork.remote(libraryWork)
         : online?.collectionWork ??
-              localCollectionWork(local!, displayTitle, coverPath, _localDetail);
-    final downloadEnabled = libraryWork == null ||
-        (remote!.playable && ref.watch(asmrDownloadManagerProvider) != null);
-    final downloadCallback = _switchingEdition || !downloadEnabled
-        ? null
-        : remote == null
-        ? _handleLocalDownload
-        : () => remote.download(context);
+              localCollectionWork(
+                local!,
+                displayTitle,
+                coverPath,
+                _localDetail,
+              );
     final editCallback = remote == null
         ? (_localDetail == null ? null : _handleLocalEdit)
         : remote.supportsEditInfo
@@ -1809,11 +1803,7 @@ class _WorkDetailPageState extends ConsumerState<WorkDetailPage>
       );
       final counts = <String, int>{};
       for (final edition in editions) {
-        counts.update(
-          edition.label,
-          (count) => count + 1,
-          ifAbsent: () => 1,
-        );
+        counts.update(edition.label, (count) => count + 1, ifAbsent: () => 1);
       }
       return [
         for (final edition in editions)
@@ -1828,7 +1818,9 @@ class _WorkDetailPageState extends ConsumerState<WorkDetailPage>
       ];
     }
 
-    UnifiedMenuEntry<VoidCallback> buildEditionEntry(WorkDetailEdition edition) {
+    UnifiedMenuEntry<VoidCallback> buildEditionEntry(
+      WorkDetailEdition edition,
+    ) {
       final selected = edition.code == online?.workCode;
       return UnifiedMenuEntry.action(
         value: () => unawaited(_selectEdition(edition)),
@@ -1867,13 +1859,21 @@ class _WorkDetailPageState extends ConsumerState<WorkDetailPage>
 
     return Consumer(
       builder: (context, ref, _) {
+        final downloadEnabled =
+            remote is! LibrarySourceWorkDetail || remote.canDownload(ref);
+        final downloadCallback = _switchingEdition || !downloadEnabled
+            ? null
+            : remote == null
+            ? _handleLocalDownload
+            : () => remote.download(context);
         final collected = isWorkCollected(ref, work);
         final canCollect =
             libraryWork == null ||
             (canCollectWorks(ref, watch: true) &&
                 ref.watch(
                   remoteLibraryControllerProvider.select(
-                    (controller) => controller.canCollectRemoteWork(libraryWork),
+                    (controller) =>
+                        controller.canCollectRemoteWork(libraryWork),
                   ),
                 ));
         final collectCallback = _switchingEdition || !canCollect
@@ -1932,14 +1932,15 @@ class _WorkDetailPageState extends ConsumerState<WorkDetailPage>
                 enabled: !_switchingEdition,
                 onOverflowSelected: _switchingEdition
                     ? null
-                    : (anchor) => showWorkDetailActionMenuPopup<
-                        WorkDetailEdition
-                      >(
-                        anchorContext: anchor,
-                        loadItems: loadEditions,
-                        emptyLabel: i18n.tr('work_detail_language_unavailable'),
-                        itemBuilder: buildEditionEntry,
-                      ),
+                    : (anchor) =>
+                          showWorkDetailActionMenuPopup<WorkDetailEdition>(
+                            anchorContext: anchor,
+                            loadItems: loadEditions,
+                            emptyLabel: i18n.tr(
+                              'work_detail_language_unavailable',
+                            ),
+                            itemBuilder: buildEditionEntry,
+                          ),
                 builder: (_, {required showLabel}) =>
                     WorkDetailActionMenu<WorkDetailEdition>(
                       key: ValueKey(origin.navigationKey),
@@ -2466,7 +2467,10 @@ class _WorkDetailPageState extends ConsumerState<WorkDetailPage>
       final contentRightInset = math.max(rightSafeArea, centeredInset);
       final coverLeftInset = wideFullscreen ? centeredInset : 0.0;
       final coverRightInset = wideFullscreen ? centeredInset : 0.0;
-      final coverWidth = math.max(0.0, width - coverLeftInset - coverRightInset);
+      final coverWidth = math.max(
+        0.0,
+        width - coverLeftInset - coverRightInset,
+      );
 
       // Include the safe area in the 4:3 cover and cap its height to keep the
       // metadata and directory accessible in wide or compact-height panes.
@@ -2823,121 +2827,126 @@ class _WorkDetailPageState extends ConsumerState<WorkDetailPage>
                     ),
                   ),
                 ),
-              if (_remoteLoadError case final error?)
-                AppOperationFeedback(
-                  key: const ValueKey('work_detail_directory_error'),
-                  message: widget.isLocal
-                      ? i18n.tr('operation_failed_retry')
-                      : (remote ?? _activeRemoteWork!).directoryErrorLabel(
-                          i18n,
-                          error,
-                        ),
-                  actionLabel: i18n.tr('retry'),
-                  onAction: () {
-                    if (widget.isLocal) {
-                      unawaited(_loadLocalData(refresh: true));
-                    } else if (_remoteDirectory is BrowsableWorkDirectory &&
-                        _currentPathSegments.isNotEmpty) {
-                      setState(() => _remoteLoadError = null);
-                      unawaited(_prepareDirectory());
-                    } else {
-                      unawaited(_loadRemoteData(forceRefresh: true));
-                    }
-                  },
-                ),
-              Positioned(
-                top: 0,
-                left: leftSafeArea,
-                right: rightSafeArea,
-                child: TopPageHeader(
-                  key: const ValueKey('work_detail_page_header'),
-                  showFadeMask: false,
-                  titleWidget: const SizedBox.shrink(),
-                  leading: AppOverlayIconButton(
-                    buttonKey: const ValueKey<String>(
-                      'work_detail_back_button',
+                if (_remoteLoadError case final error?)
+                  AppOperationFeedback(
+                    key: const ValueKey('work_detail_directory_error'),
+                    message: widget.isLocal
+                        ? i18n.tr('operation_failed_retry')
+                        : (remote ?? _activeRemoteWork!).directoryErrorLabel(
+                            i18n,
+                            error,
+                          ),
+                    actionLabel: i18n.tr('retry'),
+                    onAction: () {
+                      if (widget.isLocal) {
+                        unawaited(_loadLocalData(refresh: true));
+                      } else if (_remoteDirectory is BrowsableWorkDirectory &&
+                          _currentPathSegments.isNotEmpty) {
+                        setState(() => _remoteLoadError = null);
+                        unawaited(_prepareDirectory());
+                      } else {
+                        unawaited(_loadRemoteData(forceRefresh: true));
+                      }
+                    },
+                  ),
+                Positioned(
+                  top: 0,
+                  left: leftSafeArea,
+                  right: rightSafeArea,
+                  child: TopPageHeader(
+                    key: const ValueKey('work_detail_page_header'),
+                    showFadeMask: false,
+                    titleWidget: const SizedBox.shrink(),
+                    leading: AppOverlayIconButton(
+                      buttonKey: const ValueKey<String>(
+                        'work_detail_back_button',
+                      ),
+                      icon: const Icon(Icons.chevron_left_rounded),
+                      onPressed: () => Navigator.of(context).maybePop(),
+                      tooltip: MaterialLocalizations.of(
+                        context,
+                      ).backButtonTooltip,
                     ),
-                    icon: const Icon(Icons.chevron_left_rounded),
-                    onPressed: () => Navigator.of(context).maybePop(),
-                    tooltip: MaterialLocalizations.of(
-                      context,
-                    ).backButtonTooltip,
-                  ),
-                  trailing: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      if (remote != null &&
-                          remote is! OnlineCatalogWorkDetail &&
-                          remote is! LibrarySourceWorkDetail) ...[
-                        AppOverlayIconButton(
-                          buttonKey: const ValueKey<String>(
-                            'asmr_work_detail_download',
+                    trailing: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        if (remote != null &&
+                            remote is! OnlineCatalogWorkDetail &&
+                            remote is! LibrarySourceWorkDetail) ...[
+                          AppOverlayIconButton(
+                            buttonKey: const ValueKey<String>(
+                              'asmr_work_detail_download',
+                            ),
+                            onPressed: () => remote.download(context),
+                            tooltip: i18n.tr('download'),
+                            icon: const Icon(Icons.download_rounded, size: 20),
                           ),
-                          onPressed: () => remote.download(context),
-                          tooltip: i18n.tr('download'),
-                          icon: const Icon(Icons.download_rounded, size: 20),
-                        ),
-                        const SizedBox(width: 6),
-                      ],
-                      if (remote is! LibrarySourceWorkDetail &&
-                          (remote?.supportsEditInfo ?? false)) ...[
-                        AppOverlayIconButton(
-                          buttonKey: const ValueKey<String>('work_detail_edit'),
-                          onPressed: () =>
-                              unawaited(_handleRemoteEdit(remote!)),
-                          tooltip: i18n.tr('edit'),
-                          icon: const Icon(Icons.edit_rounded, size: 20),
-                        ),
-                        const SizedBox(width: 6),
-                      ] else if (remote != null && remote is! LibrarySourceWorkDetail) ...[
-                        Semantics(
-                          toggled: _showDlsiteMetadata,
-                          child: AppOverlayIconButton(
-                            buttonKey: const ValueKey('work_detail_dlsite'),
-                            onPressed: _loadingDlsiteMetadata || !hasDlsiteRj
-                                ? null
-                                : _toggleDlsiteMetadata,
-                            tooltip: i18n.tr(dlsiteTooltip),
-                            icon: _loadingDlsiteMetadata
-                                ? const SizedBox.square(
-                                    dimension: 20,
-                                    child: CircularProgressIndicator(
+                          const SizedBox(width: 6),
+                        ],
+                        if (remote is! LibrarySourceWorkDetail &&
+                            (remote?.supportsEditInfo ?? false)) ...[
+                          AppOverlayIconButton(
+                            buttonKey: const ValueKey<String>(
+                              'work_detail_edit',
+                            ),
+                            onPressed: () =>
+                                unawaited(_handleRemoteEdit(remote!)),
+                            tooltip: i18n.tr('edit'),
+                            icon: const Icon(Icons.edit_rounded, size: 20),
+                          ),
+                          const SizedBox(width: 6),
+                        ] else if (remote != null &&
+                            remote is! LibrarySourceWorkDetail) ...[
+                          Semantics(
+                            toggled: _showDlsiteMetadata,
+                            child: AppOverlayIconButton(
+                              buttonKey: const ValueKey('work_detail_dlsite'),
+                              onPressed: _loadingDlsiteMetadata || !hasDlsiteRj
+                                  ? null
+                                  : _toggleDlsiteMetadata,
+                              tooltip: i18n.tr(dlsiteTooltip),
+                              icon: _loadingDlsiteMetadata
+                                  ? const SizedBox.square(
+                                      dimension: 20,
+                                      child: CircularProgressIndicator(
+                                        key: ValueKey(
+                                          'work_detail_dlsite_loading',
+                                        ),
+                                        strokeWidth: 2,
+                                      ),
+                                    )
+                                  : _showDlsiteMetadata
+                                  ? const Icon(
+                                      Icons.undo_rounded,
                                       key: ValueKey(
-                                        'work_detail_dlsite_loading',
+                                        'work_detail_dlsite_revert',
                                       ),
-                                      strokeWidth: 2,
-                                    ),
-                                  )
-                                : _showDlsiteMetadata
-                                ? const Icon(
-                                    Icons.undo_rounded,
-                                    key: ValueKey('work_detail_dlsite_revert'),
-                                    size: 20,
-                                  )
-                                : Builder(
-                                    builder: (context) => Text(
-                                      'DL',
-                                      style: TextStyle(
-                                        color: IconTheme.of(context).color,
-                                        fontSize: 15,
-                                        fontWeight: FontWeight.bold,
-                                        shadows:
-                                            AppOverlayIconButton.iconShadows,
+                                      size: 20,
+                                    )
+                                  : Builder(
+                                      builder: (context) => Text(
+                                        'DL',
+                                        style: TextStyle(
+                                          color: IconTheme.of(context).color,
+                                          fontSize: 15,
+                                          fontWeight: FontWeight.bold,
+                                          shadows:
+                                              AppOverlayIconButton.iconShadows,
+                                        ),
                                       ),
                                     ),
-                                  ),
+                            ),
                           ),
-                        ),
-                        const SizedBox(width: 6),
+                          const SizedBox(width: 6),
+                        ],
+                        const WorkPageTranslationButton(overlay: true),
                       ],
-                      const WorkPageTranslationButton(overlay: true),
-                    ],
+                    ),
                   ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
-        ),
         ),
       ),
     );

@@ -727,7 +727,26 @@ void main() {
         find.text(languageProvider.tr('batch_results_leave_title')),
         findsOneWidget,
       );
-      await tester.tap(find.text(languageProvider.tr('cancel')));
+      final cancel = find.widgetWithText(
+        TextButton,
+        languageProvider.tr('cancel'),
+      );
+      final leave = find.widgetWithText(
+        FilledButton,
+        languageProvider.tr('confirm'),
+      );
+      expect(
+        Focus.of(
+          tester.element(find.text(languageProvider.tr('cancel'))),
+        ).hasFocus,
+        isFalse,
+      );
+      final colors = Theme.of(tester.element(leave)).colorScheme;
+      expect(
+        tester.widget<FilledButton>(leave).style?.backgroundColor?.resolve({}),
+        colors.primary,
+      );
+      await tester.tap(cancel);
       await tester.pumpAndSettle();
       expect(
         find.byKey(const ValueKey<String>('batch_metadata_results_header')),

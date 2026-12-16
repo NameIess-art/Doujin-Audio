@@ -1,6 +1,5 @@
 import '../../player/presentation/queue_picker.dart';
 import 'dart:async';
-import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -8,23 +7,12 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../app/localization/app_language_provider.dart';
 import '../../../app/presentation/app_presentation_providers.dart';
 import '../../../app/state/app_runtime_providers.dart';
-import '../../../app/theme/app_styles.dart';
 import '../../../core/logging/app_log_service.dart';
 import '../../../core/media/audio_detail.dart';
-import '../../../core/ui/visual_settings_providers.dart';
 import '../../../core/widgets/app_dialog.dart';
 import '../../../core/widgets/app_edit_panel.dart';
 import '../../../core/widgets/app_feedback.dart';
-import '../../../core/widgets/app_search_page.dart';
-import '../../../core/widgets/app_transitions.dart';
-import '../../../core/widgets/operation_feedback.dart';
-import '../../../core/widgets/library_like_cards.dart';
-import '../../../core/widgets/sliver_masonry_grid.dart';
-import '../../../core/widgets/top_page_header.dart';
 import '../../../core/widgets/unified_popup_menu.dart';
-import '../../../core/widgets/windows_smooth_scroll_controller.dart';
-import '../../asmr/application/asmr_library_controller.dart';
-import '../../asmr/domain/asmr_models.dart';
 import '../../asmr/presentation/asmr_providers.dart';
 import '../../asmr/presentation/asmr_work_detail_sheet.dart';
 import '../../library/presentation/audio_detail_sheet.dart';
@@ -35,9 +23,7 @@ import '../../player/presentation/playback_providers.dart';
 import '../../settings/presentation/settings_providers.dart';
 import '../application/collection_playback.dart';
 import '../domain/collection_work.dart';
-import 'collection_tile.dart';
 
-part 'collection_picker.dart';
 
 Future<void> openCollectionWork(
   BuildContext context,

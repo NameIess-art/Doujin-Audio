@@ -15,7 +15,7 @@ import 'package:doujin_audio/features/asmr/application/asmr_download_manager.dar
 import 'package:doujin_audio/features/asmr/application/asmr_download_internal_models.dart';
 import 'package:doujin_audio/features/asmr/application/asmr_download_serialization.dart';
 import 'package:doujin_audio/features/asmr/application/asmr_work_content_mapping.dart';
-import 'package:doujin_audio/features/library/data/audio_detail_json_codec.dart';
+import 'package:doujin_audio/core/media/audio_detail_json_codec.dart';
 import 'package:doujin_audio/core/persistence/app_preferences.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:path/path.dart' as path;

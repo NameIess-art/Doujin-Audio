@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../core/logging/app_log_service.dart';
 import '../../core/platform/platform_channels.dart';
-import '../../core/platform/windows_desktop_service.dart';
+import '../state/app_runtime_providers.dart';
 import '../../core/widgets/app_feedback.dart';
 import '../../features/player/presentation/floating_playback_panel.dart';
 import '../localization/app_language_provider.dart';
@@ -27,7 +27,7 @@ Future<void> openWindowsFloatingPlayer(
   AppLanguageProvider i18n,
 ) async {
   final opened = await _runFloatingWindowAction(
-    () => WindowsDesktopService.instance.setFloatingPlayer(true),
+    () => windowsFloatingPlayerControls.setFloatingPlayer(true),
   );
   if (!opened && context.mounted) {
     showAppSnackBar(context, i18n.tr('operation_failed'));
@@ -41,7 +41,7 @@ class WindowsFloatingPlayerHost extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final desktop = WindowsDesktopService.instance;
+    final desktop = windowsFloatingPlayerControls;
     return ValueListenableBuilder<bool>(
       valueListenable: desktop.floatingPlayer,
       child: child,

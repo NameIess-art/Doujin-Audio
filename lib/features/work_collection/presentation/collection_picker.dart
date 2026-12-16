@@ -1,4 +1,27 @@
-part of 'collection_play_actions.dart';
+import '../../../core/ui/visual_settings_providers.dart';
+import 'dart:async';
+import 'dart:math' as math;
+
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../../app/state/app_runtime_providers.dart';
+import '../../../app/theme/app_styles.dart';
+import '../../../core/logging/app_log_service.dart';
+import '../../../core/widgets/app_search_page.dart';
+import '../../../core/widgets/app_transitions.dart';
+import '../../../core/widgets/operation_feedback.dart';
+import '../../../core/widgets/library_like_cards.dart';
+import '../../../core/widgets/sliver_masonry_grid.dart';
+import '../../../core/widgets/top_page_header.dart';
+import '../../../core/widgets/windows_smooth_scroll_controller.dart';
+import '../../asmr/application/asmr_library_controller.dart';
+import '../../asmr/domain/asmr_models.dart';
+import '../../asmr/presentation/asmr_providers.dart';
+import '../../library/presentation/library_providers.dart';
+import '../application/collection_playback.dart';
+import '../domain/collection_work.dart';
+import 'collection_tile.dart';
 
 Future<List<CollectionWork>> pickCollectionWorks(
   BuildContext context,

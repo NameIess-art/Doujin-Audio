@@ -9,22 +9,40 @@ import 'package:flutter/services.dart';
 
 import '../../core/widgets/app_buttons.dart' show appHoverTint, appPressedTint;
 import '../../core/widgets/app_feedback.dart';
-import '../../core/widgets/app_search_page.dart';
 import '../../core/widgets/app_tap_highlight.dart';
-import '../../core/widgets/app_transitions.dart';
 import '../../core/widgets/library_like_cards.dart' show WorkCardThemeScope;
 import '../../core/widgets/marquee_text.dart' show MarqueePauseScope;
 import '../../core/widgets/scroll_activity_gate.dart';
 import '../../core/widgets/unified_popup_menu.dart';
-import '../../features/asmr/presentation/asmr_tab.dart';
-import '../../features/library/presentation/library_search_page.dart';
-import '../../features/player/presentation/playlist/session_detail_route.dart';
 import '../localization/app_language_en.dart';
 import '../localization/app_language_ja.dart';
 import '../localization/app_language_zh.dart';
 import '../theme/app_design_tokens.dart';
 import '../theme/app_styles.dart';
-import 'work_detail_navigation.dart';
+
+typedef ElementSearch =
+    Future<void> Function(
+      BuildContext context,
+      String query, {
+      required bool online,
+    });
+
+class ElementSearchScope extends InheritedWidget {
+  const ElementSearchScope({
+    super.key,
+    required this.open,
+    required super.child,
+  });
+
+  final ElementSearch open;
+
+  static ElementSearch of(BuildContext context) =>
+      context.getInheritedWidgetOfExactType<ElementSearchScope>()!.open;
+
+  @override
+  bool updateShouldNotify(ElementSearchScope oldWidget) =>
+      open != oldWidget.open;
+}
 
 enum _ElementAction {
   onlineSearch('element_online_search', Icons.travel_explore_rounded),
@@ -61,12 +79,7 @@ class ElementActionMenu extends StatelessWidget {
     _ElementAction action,
     String copiedLabel,
   ) async {
-    final searchPage = switch (action) {
-      _ElementAction.onlineSearch => AsmrSearchPage(initialQuery: value),
-      _ElementAction.localSearch => LibrarySearchPage(initialQuery: value),
-      _ElementAction.copy => null,
-    };
-    if (searchPage == null) {
+    if (action == _ElementAction.copy) {
       if (onCopy case final copy?) {
         copy();
       } else {
@@ -79,32 +92,10 @@ class ElementActionMenu extends StatelessWidget {
       }
       return;
     }
-    final origin = readAppRoute(context);
-    final navigator = Navigator.of(context, rootNavigator: true);
-    final navigation = WorkDetailNavigationScope.maybeOf(context);
-    final keepDetailPane =
-        !(origin is SessionDetailRoute && origin.requiresPortraitRestore) &&
-        WorkDetailNavigationScope.isLandscapeOf(context);
-    // Rotating back can dispose this inline element while its route stays alive.
-    if (origin is SessionDetailRoute) await origin.prepareForExit();
-    if (!navigator.mounted ||
-        (origin is SessionDetailRoute && !origin.isCurrent)) {
-      return;
-    }
-    PageRoute<void> buildSearchRoute(BuildContext routeContext) =>
-        buildAppSearchPageRoute(context: routeContext, child: searchPage);
-
-    if (navigation != null) {
-      await navigation.openFromMain(
-        buildSearchRoute,
-        keepDetailPane: keepDetailPane,
-        origin: origin,
-      );
-      return;
-    }
-    await navigator.pushAndRemoveUntil<void>(
-      buildSearchRoute(navigator.context),
-      (route) => route.isFirst,
+    await ElementSearchScope.of(context)(
+      context,
+      value,
+      online: action == _ElementAction.onlineSearch,
     );
   }
 

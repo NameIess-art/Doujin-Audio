@@ -1,8 +1,8 @@
+import '../../../core/media/audio_detail_json_codec.dart';
 import '../../../core/media/playback_media_reference.dart';
 import 'dart:io';
 import 'package:path/path.dart' as path;
 import 'package:flutter/foundation.dart';
-import '../../library/data/audio_detail_json_codec.dart';
 import '../domain/asmr_download.dart';
 import '../../../core/media/audio_detail.dart';
 import '../../../core/media/dlsite_metadata.dart';
@@ -389,11 +389,11 @@ class AsmrDownloadPlanner {
       kinds[output] = directory;
     }
 
-    if (saveMetadata) register('doujin-audio.json', generated: true);
+    if (saveMetadata) register(audioDetailDocumentName, generated: true);
     for (final file in files) {
       final original = validatedDownloadRelativePath(file.relativePath);
       // The generated metadata already owns this remote document name.
-      if (saveMetadata && original.toLowerCase() == 'doujin-audio.json') {
+      if (saveMetadata && original.toLowerCase() == audioDetailDocumentName) {
         continue;
       }
       if (file.isCover && hasRemoteCoverFile(files, file)) {

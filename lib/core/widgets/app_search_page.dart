@@ -4,7 +4,7 @@ import 'dart:ui' show FlutterView;
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 
-import '../../app/theme/app_styles.dart';
+import '../ui/app_styles.dart';
 import '../ui/ui_interaction_coordinator.dart';
 import '../media/search_query_utils.dart';
 import 'app_buttons.dart';

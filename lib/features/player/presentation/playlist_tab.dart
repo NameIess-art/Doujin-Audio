@@ -40,7 +40,7 @@ import 'playlist/playlist_list_view.dart';
 import 'playlist/playlist_queue_widgets.dart';
 import 'playlist/playlist_shared_helpers.dart';
 import 'playlist/playlist_volume_timer_widgets.dart';
-import 'playlist/session_detail_page.dart';
+import 'playlist/session_detail_route.dart';
 import 'playlist_view_models.dart';
 
 export 'playlist/playlist_audio_features.dart';
@@ -59,6 +59,7 @@ export 'playlist/playlist_video_widgets.dart';
 export 'playlist/playlist_volume_timer_widgets.dart';
 export 'playlist/session_detail_content.dart';
 export 'playlist/session_detail_page.dart';
+export 'playlist/session_detail_route.dart';
 
 class PlaylistTab extends ConsumerStatefulWidget {
   const PlaylistTab({

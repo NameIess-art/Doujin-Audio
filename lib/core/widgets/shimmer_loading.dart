@@ -2,7 +2,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 
-import '../../app/theme/app_design_tokens.dart';
+import '../ui/app_design_tokens.dart';
 import 'scroll_activity_gate.dart';
 
 class ShimmerLoader extends StatefulWidget {

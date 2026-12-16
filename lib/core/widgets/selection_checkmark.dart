@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 
-import '../../app/theme/app_design_tokens.dart';
+import '../ui/app_design_tokens.dart';
 import 'app_transitions.dart';
 
 class SelectionCheckmark extends StatefulWidget {

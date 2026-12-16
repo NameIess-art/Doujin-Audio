@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 
-import '../../app/theme/theme_provider.dart';
+import '../ui/color_contrast.dart';
 import 'app_buttons.dart';
 
 import 'app_feedback.dart';

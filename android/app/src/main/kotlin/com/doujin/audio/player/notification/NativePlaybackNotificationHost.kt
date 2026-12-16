@@ -15,6 +15,7 @@ import com.doujin.audio.player.service.NATIVE_PLAYBACK_TRANSPORT_PREVIOUS
 import com.doujin.audio.player.session.NativeMediaSessionHost
 import com.doujin.audio.player.session.NativePlaybackSession
 import com.doujin.audio.player.widget.PlaybackWidget
+import com.doujin.audio.player.widget.PlaybackWidgetController
 import com.doujin.audio.player.widget.PlaybackWidgetState
 import com.doujin.audio.player.widget.PlaybackWidgetTheme
 
@@ -40,16 +41,52 @@ internal class NativePlaybackNotificationHost(
     private val onIdle: () -> Unit,
     private val onActive: () -> Unit,
     private val syncWakeLocks: () -> Unit,
-    private val onSubtitleTargetChanged: () -> Unit,
+    private val publishSubtitleTarget: (String?, String?, Boolean) -> Unit,
+    private val hasOtherActiveSession: (String) -> Boolean,
     private val info: (String, NativePlaybackSession?) -> Unit,
     private val warn: (String, NativePlaybackSession?, Throwable) -> Unit
-) : NativePlaybackForegroundHost {
+) : NativePlaybackForegroundHost, PlaybackWidgetController {
     private val notification = NativeForegroundPlaybackNotification(service, privatePlayback, ::subtitleFor, transportIntent)
     val artworkLoader = NativeNotificationArtworkLoader(service.applicationContext, onArtworkLoaded)
     var pausedSession: PausedNotificationSession? = null
     private val context = service.applicationContext
-    var widgetState: PlaybackWidgetState? = null
+    override var widgetState: PlaybackWidgetState? = null
         private set
+
+    override fun syncWidgetForDesktop() {
+        if (isForegroundStarted() || pausedSession != null || !PlaybackWidget.hasInstances(context)) return
+        val session = foregroundSession()?.takeIf { !it.path.isNullOrBlank() } ?: return
+        publishIdleSessionWidget(session)
+    }
+
+    override fun syncSubtitleTarget() {
+        if (!hasUiListeners()) return
+        val target = widgetState?.takeIf { it.path != null }
+        publishSubtitleTarget(target?.sessionId, target?.path, target != null && PlaybackWidget.hasInstances(context))
+    }
+
+    override fun handleWidgetTransport(command: String, sessionId: String) {
+        if (command == NATIVE_PLAYBACK_TRANSPORT_PAUSE) {
+            // Player.pause() can synchronously publish idle before a temporary session is retired.
+            val session = lookupSession(sessionId) ?: return
+            if (foregroundSession() !== session) return
+            capturePausedNotificationIfIdle(session, fromWidget = true)
+        }
+        handleTransport(command, sessionId)
+    }
+
+    private fun canShowPaused(session: NativePlaybackSession) =
+        !session.isTemporary || PlaybackWidget.hasInstances(context)
+
+    fun pausedCandidate(): PausedNotificationSession? =
+        foregroundSession()?.takeIf(::canShowPaused)?.pausedNotificationSnapshot() ?: pausedSession
+
+    fun capturePausedNotificationIfIdle(session: NativePlaybackSession?, fromWidget: Boolean = false) {
+        if (session == null || (!fromWidget && !canShowPaused(session))) return
+        if (!isForegroundStarted() && pausedSession == null) return
+        if (hasOtherActiveSession(session.sessionId)) return
+        pausedSession = session.pausedNotificationSnapshot()
+    }
 
     private fun publishWidget(state: PlaybackWidgetState?) {
         val previous = widgetState
@@ -76,14 +113,19 @@ internal class NativePlaybackNotificationHost(
             previous.coverColors == visible.coverColors
         widgetState = visible
         PlaybackWidget.refresh(context, visible, controlsOnly = controlsOnly)
-        if (previous?.sessionId != visible?.sessionId || previous?.path != visible?.path) onSubtitleTargetChanged()
+        if (previous?.sessionId != visible?.sessionId || previous?.path != visible?.path) syncSubtitleTarget()
     }
 
-    fun publishIdleSessionWidget(session: NativePlaybackSession?) {
-        if (session == null) {
-            publishWidget(null)
-            return
-        }
+    fun refreshIdleWidget(session: NativePlaybackSession) {
+        if (widgetState?.sessionId == session.sessionId) publishIdleSessionWidget(session)
+    }
+
+    fun refreshWidgetArtwork(artUri: String) {
+        val session = widgetState?.sessionId?.let(lookupSession) ?: return
+        if (session.artUri?.trim() == artUri) publishIdleSessionWidget(session)
+    }
+
+    private fun publishIdleSessionWidget(session: NativePlaybackSession) {
         val artwork = artworkFor(session.artUri)
         publishWidget(
             PlaybackWidgetState(
@@ -123,7 +165,10 @@ internal class NativePlaybackNotificationHost(
         return true
     }
 
-    fun ensureChannel() = notification.ensureChannel()
+    fun initialize() {
+        notification.ensureChannel()
+        PlaybackWidget.refresh(context, null)
+    }
 
     private fun artworkFor(uri: String?): Bitmap? {
         if (privatePlayback()) return null

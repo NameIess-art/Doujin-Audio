@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 
-import '../../app/theme/app_design_tokens.dart';
-import '../../app/theme/app_styles.dart';
+import '../ui/app_design_tokens.dart';
+import '../ui/app_styles.dart';
 import 'app_entry_ink_well.dart';
 
 class AppSettingsActionTile extends StatelessWidget {

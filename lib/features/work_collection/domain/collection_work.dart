@@ -2,10 +2,10 @@ import 'dart:convert';
 
 import '../../../core/media/audio_detail.dart';
 import '../../../core/media/path_display.dart';
-import '../../../core/media/path_matcher.dart';
 import '../../library/domain/library_node.dart';
 import '../../library/domain/remote_media_source.dart';
 import '../../asmr/domain/asmr_models.dart';
+import 'collection_store.dart';
 
 /// A portable work reference and the optional, device-only library target.
 final class CollectionWork {
@@ -27,7 +27,7 @@ final class CollectionWork {
     String code = '',
     String? cover,
   }) => CollectionWork._(
-    targetKey(target),
+    collectionTargetKey(target),
     title,
     code.trim().toUpperCase(),
     cover,
@@ -54,9 +54,6 @@ final class CollectionWork {
     null,
     work,
   );
-
-  static String targetKey(AudioDetailTarget target) =>
-      '${target.targetType.name}:${PathMatcher.equivalenceKey(target.targetPath)}';
 
   final String id, title, code;
   final String? cover;

@@ -1,7 +1,7 @@
 import 'app_buttons.dart';
 import 'package:flutter/material.dart';
 
-import '../../app/theme/app_design_tokens.dart';
+import '../ui/app_design_tokens.dart';
 import 'windows_smooth_scroll_controller.dart';
 
 export 'app_feedback.dart' show AppOperationFeedback, AppFeedbackTone;

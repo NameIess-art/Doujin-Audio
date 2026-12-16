@@ -1,3 +1,4 @@
+import 'package:doujin_audio/app/presentation/work_detail_pane.dart';
 import 'dart:async';
 
 import 'package:doujin_audio/app/presentation/app_orientation_controller.dart';
@@ -8,6 +9,7 @@ import 'package:doujin_audio/features/library/presentation/work_detail_page.dart
 import 'package:doujin_audio/features/library/presentation/library_search_page.dart';
 import 'package:doujin_audio/features/asmr/presentation/asmr_tab.dart';
 import 'package:doujin_audio/features/player/presentation/playlist/session_detail_page.dart';
+import 'package:doujin_audio/features/player/presentation/playlist/session_detail_route.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -17,17 +19,17 @@ import 'support/app_runtime_test_fixture.dart';
 void main() {
   for (final platform in [TargetPlatform.android, TargetPlatform.windows]) {
     testWidgets(
-      'detail route keeps independent ${platform.name} timing',
+      'detail route follows ${platform.name} navigation timing',
       (tester) async {
         final route = SessionDetailRoute(sessionId: 'timing');
         addTearDown(route.dispose);
         expect(
           route.transitionDuration,
-          Duration(milliseconds: platform == TargetPlatform.android ? 380 : 240),
+          Duration(milliseconds: platform == TargetPlatform.android ? 380 : 200),
         );
         expect(
           route.reverseTransitionDuration,
-          Duration(milliseconds: platform == TargetPlatform.android ? 320 : 200),
+          Duration(milliseconds: platform == TargetPlatform.android ? 320 : 170),
         );
       },
       variant: TargetPlatformVariant({platform}),

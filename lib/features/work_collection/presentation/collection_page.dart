@@ -1,3 +1,4 @@
+import 'collection_picker.dart';
 import '../../../app/presentation/item_actions.dart';
 import 'dart:async';
 import 'dart:math' as math;
@@ -213,6 +214,15 @@ class _CollectionEntryMotionState extends State<_CollectionEntryMotion>
     );
   }
 }
+
+Future<void> openWorkCollections(BuildContext context) =>
+    Navigator.of(context).push(
+      buildAppPageRoute<void>(
+        context: context,
+        settings: const RouteSettings(name: workCollectionRouteName),
+        child: const CollectionPage(),
+      ),
+    );
 
 class CollectionPage extends ConsumerStatefulWidget {
   const CollectionPage({super.key, this.groupId});

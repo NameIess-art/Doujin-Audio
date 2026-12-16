@@ -1,3 +1,5 @@
+import 'element_search.dart';
+import 'element_action_menu.dart';
 import '../../features/work_collection/presentation/collection_providers.dart';
 import '../../core/widgets/drag_only_scrollbar.dart';
 import 'package:flutter/foundation.dart';
@@ -39,7 +41,6 @@ import '../../core/persistence/app_preferences.dart';
 import '../../features/settings/application/settings_state.dart';
 import '../../features/player/presentation/playlist/session_detail_route.dart';
 import '../../features/player/presentation/playback_providers.dart';
-import '../../core/platform/app_lifecycle_platform_service.dart';
 import 'android_playback_widget.dart';
 import '../../features/data_support/application/data_backup_service.dart';
 
@@ -161,7 +162,7 @@ class _MusicPlayerAppState extends ConsumerState<MusicPlayerApp>
   late final AppRuntimeLifecycle _runtime;
   late final bool _shouldShowOnboarding;
   final _navigatorKey = GlobalKey<NavigatorState>();
-  AppLifecyclePlatformService? _androidLifecycle;
+  VoidCallback? _detachPlaybackDetail;
   String? _pendingPlaybackDetail;
   SessionDetailRoute? _topDetail;
   late final _workDetailNavigation = WorkDetailNavigation(
@@ -178,8 +179,8 @@ class _MusicPlayerAppState extends ConsumerState<MusicPlayerApp>
   late final AppLanguageProvider _languageProvider;
   late final ValueNotifier<bool> _appTickersEnabled;
   StreamSubscription<WorkAutoListenedPrompt>? _autoListenedSubscription;
-  late final Widget Function(BuildContext, Widget) _windowsRootPageFrameBuilder =
-      _buildWindowsRootPageFrame;
+  late final Widget Function(BuildContext, Widget)
+  _windowsRootPageFrameBuilder = _buildWindowsRootPageFrame;
 
   @override
   void initState() {
@@ -198,15 +199,17 @@ class _MusicPlayerAppState extends ConsumerState<MusicPlayerApp>
           (state) => state.value?.language ?? language.language,
         ),
         (_, _) => unawaited(
-          ref.read(appLifecyclePlatformServiceProvider).syncTrayMenu(
-            open: language.tr('open'),
-            toggle: language.tr('keyboard_shortcuts_toggle'),
-            play: language.tr('play'),
-            pause: language.tr('pause'),
-            previous: language.tr('previous_track'),
-            next: language.tr('next_track'),
-            exit: language.tr('tray_exit'),
-          ),
+          ref
+              .read(appLifecyclePlatformServiceProvider)
+              .syncTrayMenu(
+                open: language.tr('open'),
+                toggle: language.tr('keyboard_shortcuts_toggle'),
+                play: language.tr('play'),
+                pause: language.tr('pause'),
+                previous: language.tr('previous_track'),
+                next: language.tr('next_track'),
+                exit: language.tr('tray_exit'),
+              ),
         ),
         fireImmediately: true,
       );
@@ -226,7 +229,9 @@ class _MusicPlayerAppState extends ConsumerState<MusicPlayerApp>
       fireImmediately: defaultTargetPlatform == TargetPlatform.windows,
     );
     ref.listenManual(
-      themeProviderInstanceProvider.select((theme) => theme.useSystemAccentColor),
+      themeProviderInstanceProvider.select(
+        (theme) => theme.useSystemAccentColor,
+      ),
       (_, enabled) {
         if (enabled) unawaited(_refreshSystemAccentColor());
       },
@@ -243,8 +248,12 @@ class _MusicPlayerAppState extends ConsumerState<MusicPlayerApp>
     );
     final presentationReadySynchronously =
         widget.presentationInitializer == null &&
-        ref.read(appLanguageProviderInstanceProvider).isSynchronouslyInitialized &&
-        ref.read(appPersistenceCoordinatorProvider).initializePresentationSync();
+        ref
+            .read(appLanguageProviderInstanceProvider)
+            .isSynchronouslyInitialized &&
+        ref
+            .read(appPersistenceCoordinatorProvider)
+            .initializePresentationSync();
     _presentationBootstrapController = AppBootstrapController(
       initialState: presentationReadySynchronously
           ? const AppBootstrapState.ready()
@@ -272,8 +281,9 @@ class _MusicPlayerAppState extends ConsumerState<MusicPlayerApp>
     _runtimeBootstrapController.addListener(_scheduleSecondaryInitialization);
     if (defaultTargetPlatform == TargetPlatform.android) {
       ref.listenManual(androidPlaybackWidgetColors, (_, _) {});
-      _androidLifecycle = ref.read(appLifecyclePlatformServiceProvider);
-      _androidLifecycle!.setPlaybackDetailListener(_takePlaybackDetail);
+      final lifecycle = ref.read(appLifecyclePlatformServiceProvider);
+      lifecycle.setPlaybackDetailListener(_takePlaybackDetail);
+      _detachPlaybackDetail = () => lifecycle.setPlaybackDetailListener(null);
       _runtimeBootstrapController.addListener(_openPendingPlaybackDetail);
       unawaited(_takePlaybackDetail());
     }
@@ -283,7 +293,9 @@ class _MusicPlayerAppState extends ConsumerState<MusicPlayerApp>
   }
 
   Future<void> _takePlaybackDetail() async {
-    final id = await _androidLifecycle?.takePlaybackDetail();
+    final id = await ref
+        .read(appLifecyclePlatformServiceProvider)
+        .takePlaybackDetail();
     if (!mounted || id == null || id.isEmpty) return;
     _pendingPlaybackDetail = id;
     _openPendingPlaybackDetail();
@@ -348,23 +360,28 @@ class _MusicPlayerAppState extends ConsumerState<MusicPlayerApp>
     final theme = ref.read(themeProviderInstanceProvider);
     final windows = defaultTargetPlatform == TargetPlatform.windows;
     unawaited(
-      ref.read(appLifecyclePlatformServiceProvider).syncAppTheme(
-        preset: theme.effectiveStartupPreset.name,
-        themeMode: theme.themeMode.name,
-        pureBlack: theme.pureBlackTheme,
-        widgetColors: defaultTargetPlatform == TargetPlatform.android
-            ? theme.playbackWidgetColors(
-                highContrast: WidgetsBinding.instance.platformDispatcher
-                    .accessibilityFeatures.highContrast,
-              )
-            : null,
-        lightWindowBorderColor: windows
-            ? theme.windowBorderColorFor(Brightness.light)
-            : null,
-        darkWindowBorderColor: windows
-            ? theme.windowBorderColorFor(Brightness.dark)
-            : null,
-      ),
+      ref
+          .read(appLifecyclePlatformServiceProvider)
+          .syncAppTheme(
+            preset: theme.effectiveStartupPreset.name,
+            themeMode: theme.themeMode.name,
+            pureBlack: theme.pureBlackTheme,
+            widgetColors: defaultTargetPlatform == TargetPlatform.android
+                ? theme.playbackWidgetColors(
+                    highContrast: WidgetsBinding
+                        .instance
+                        .platformDispatcher
+                        .accessibilityFeatures
+                        .highContrast,
+                  )
+                : null,
+            lightWindowBorderColor: windows
+                ? theme.windowBorderColorFor(Brightness.light)
+                : null,
+            darkWindowBorderColor: windows
+                ? theme.windowBorderColorFor(Brightness.dark)
+                : null,
+          ),
     );
   }
 
@@ -395,9 +412,11 @@ class _MusicPlayerAppState extends ConsumerState<MusicPlayerApp>
       _handlePresentationStateChanged,
     );
     _presentationBootstrapController.dispose();
-    _runtimeBootstrapController.removeListener(_scheduleSecondaryInitialization);
+    _runtimeBootstrapController.removeListener(
+      _scheduleSecondaryInitialization,
+    );
     _runtimeBootstrapController.removeListener(_openPendingPlaybackDetail);
-    _androidLifecycle?.setPlaybackDetailListener(null);
+    _detachPlaybackDetail?.call();
     _runtimeBootstrapController.dispose();
     _workDetailNavigation.dispose();
     unawaited(_autoListenedSubscription?.cancel());
@@ -462,7 +481,8 @@ class _MusicPlayerAppState extends ConsumerState<MusicPlayerApp>
       priority: 200,
       task: () async {
         if (!mounted ||
-            _runtimeBootstrapController.state.phase != AppBootstrapPhase.ready ||
+            _runtimeBootstrapController.state.phase !=
+                AppBootstrapPhase.ready ||
             _secondaryInitializationRequested) {
           return;
         }
@@ -534,219 +554,208 @@ class _MusicPlayerAppState extends ConsumerState<MusicPlayerApp>
       highContrast: MediaQuery.maybeHighContrastOf(context) ?? false,
       locale: languageState.locale,
     );
-    return WorkDetailNavigationScope(
+    final navigation = WorkDetailNavigationScope(
       navigation: _workDetailNavigation,
       child: RoutedPlaybackDockHost(
         navigatorKey: _navigatorKey,
         onTopPageChanged: (route) {
           _topDetail = route is SessionDetailRoute ? route : null;
-          unawaited(_orientationController.updateTopRoute(
-            playbackDetailVisible: route is SessionDetailRoute,
-            bedtimeCanvasOrientation:
-                route is BedtimeCanvasRoute ? route.orientation : null,
-          ));
+          unawaited(
+            _orientationController.updateTopRoute(
+              playbackDetailVisible: route is SessionDetailRoute,
+              bedtimeCanvasOrientation: route is BedtimeCanvasRoute
+                  ? route.orientation
+                  : null,
+            ),
+          );
         },
-        builder:
-            (
+        builder: (context, routeObserver, playbackDockGeometry, wrapNavigator) => MaterialApp(
+          navigatorKey: _navigatorKey,
+          title: languageProvider.tr('app_title'),
+          debugShowCheckedModeBanner: false,
+          navigatorObservers: [
+            UiInteractionNavigatorObserver.instance,
+            routeObserver,
+          ],
+          color: theme.colorScheme.surface,
+          locale: languageState.locale,
+          supportedLocales: AppLanguageProvider.supportedLocales,
+          localizationsDelegates: const [
+            GlobalMaterialLocalizations.delegate,
+            GlobalCupertinoLocalizations.delegate,
+            GlobalWidgetsLocalizations.delegate,
+          ],
+          theme: theme,
+          // AnimatedTheme interpolates the entire multi-tab widget tree via
+          // ThemeData.lerp across every frame; snap theme changes cleanly
+          // in one frame so appearance toggles do not drop frames.
+          themeAnimationStyle: AnimationStyle.noAnimation,
+          scrollBehavior: const AppScrollBehavior().copyWith(
+            scrollbars: true,
+            physics: AppScrollBehavior.defaultScrollPhysics,
+          ),
+          builder: (context, child) {
+            final routedContent = wrapNavigator(
               context,
-              routeObserver,
-              playbackDockGeometry,
-              wrapNavigator,
-            ) => MaterialApp(
-              navigatorKey: _navigatorKey,
-              title: languageProvider.tr('app_title'),
-              debugShowCheckedModeBanner: false,
-              navigatorObservers: [
-                UiInteractionNavigatorObserver.instance,
-                routeObserver,
-              ],
-              color: theme.colorScheme.surface,
-              locale: languageState.locale,
-              supportedLocales: AppLanguageProvider.supportedLocales,
-              localizationsDelegates: const [
-                GlobalMaterialLocalizations.delegate,
-                GlobalCupertinoLocalizations.delegate,
-                GlobalWidgetsLocalizations.delegate,
-              ],
-              theme: theme,
-              // AnimatedTheme interpolates the entire multi-tab widget tree via
-              // ThemeData.lerp across every frame; snap theme changes cleanly
-              // in one frame so appearance toggles do not drop frames.
-              themeAnimationStyle: AnimationStyle.noAnimation,
-              scrollBehavior: const AppScrollBehavior().copyWith(
-                scrollbars: true,
-                physics: AppScrollBehavior.defaultScrollPhysics,
-              ),
-              builder: (context, child) {
-                final routedContent = wrapNavigator(
-                  context,
-                  child ?? const SizedBox(),
-                );
-                final isWindows =
-                    defaultTargetPlatform == TargetPlatform.windows;
-                final navigatorContent = isWindows
-                    ? Builder(
-                        builder: (context) {
-                          final mediaQuery = MediaQuery.of(context);
-                          return MediaQuery(
-                            data: mediaQuery.copyWith(
-                              disableAnimations:
-                                  disableAnimations ||
-                                  mediaQuery.disableAnimations,
-                            ),
-                            child: _WindowsTooltipPassThrough(
-                              child: routedContent,
-                            ),
-                          );
-                        },
-                      )
-                    : Builder(
-                        builder: (context) {
-                          final mediaQuery = MediaQuery.of(context);
-                          final rawTop = mediaQuery.padding.top;
-                          final isLandscape =
-                              mediaQuery.orientation == Orientation.landscape;
-
-                          if (!isLandscape &&
-                              rawTop > _stablePortraitTopPadding) {
-                            _stablePortraitTopPadding = rawTop;
-                          }
-
-                          final isAndroidLandscape =
-                              defaultTargetPlatform == TargetPlatform.android &&
-                              mediaQuery.orientation == Orientation.landscape;
-                          if (isAndroidLandscape) {
-                            // Playback hides the status bar; retain the same header inset
-                            // for the main page and every route in the navigator.
-                            _stableLandscapeTopPadding = math.max(
-                              _stableLandscapeTopPadding,
-                              math.max(rawTop, mediaQuery.viewPadding.top),
-                            );
-                          }
-                          final stableTop = isAndroidLandscape
-                              // The first landscape frame can arrive after immersive
-                              // mode has hidden both inset values. Retain the known
-                              // portrait height until Android reports a landscape inset.
-                              ? (_stableLandscapeTopPadding > 0
-                                    ? _stableLandscapeTopPadding
-                                    : _stablePortraitTopPadding)
-                              : !isLandscape
-                              ? _stablePortraitTopPadding
-                              : 0.0;
-                          final effectiveTop = math.max(rawTop, stableTop);
-                          final effectivePadding = effectiveTop != rawTop
-                              ? mediaQuery.padding.copyWith(top: effectiveTop)
-                              : mediaQuery.padding;
-                          final effectiveViewPadding = stableTop > 0
-                              ? mediaQuery.viewPadding.copyWith(
-                                  top: math.max(
-                                    mediaQuery.viewPadding.top,
-                                    stableTop,
-                                  ),
-                                )
-                              : mediaQuery.viewPadding;
-
-                          final effectiveMediaQuery = mediaQuery.copyWith(
-                            padding: effectivePadding,
-                            viewPadding: effectiveViewPadding,
-                            disableAnimations:
-                                disableAnimations ||
-                                mediaQuery.disableAnimations,
-                          );
-
-                          return MediaQuery(
-                            data: effectiveMediaQuery,
-                            child: routedContent,
-                          );
-                        },
-                      );
-                final lockedContent = isWindows
-                    ? navigatorContent
-                    : AppNavigationInputLock(
-                        navigationAllowed: UiInteractionCoordinator
-                            .instance
-                            .navigationInputAllowed,
-                        child: navigatorContent,
-                      );
-                final content = ListenableBuilder(
-                  listenable: _runtimeBootstrapController,
-                  child: lockedContent,
-                  builder: (context, child) => Consumer(
-                    child: child,
-                    builder: (context, ref, shortcutsChild) {
-                      final coreRuntimeReady = ref.watch(
-                        coreRuntimeReadyProvider,
-                      );
-                      return GlobalShortcuts(
-                        enabled:
-                            coreRuntimeReady &&
-                            _runtimeBootstrapController.state.phase ==
-                                AppBootstrapPhase.ready,
-                        navigatorKey: _navigatorKey,
-                        navigationAllowed: UiInteractionCoordinator
-                            .instance
-                            .navigationInputAllowed,
-                        child: shortcutsChild!,
+              child ?? const SizedBox(),
+            );
+            final isWindows = defaultTargetPlatform == TargetPlatform.windows;
+            final navigatorContent = isWindows
+                ? Builder(
+                    builder: (context) {
+                      final mediaQuery = MediaQuery.of(context);
+                      return MediaQuery(
+                        data: mediaQuery.copyWith(
+                          disableAnimations:
+                              disableAnimations || mediaQuery.disableAnimations,
+                        ),
+                        child: _WindowsTooltipPassThrough(child: routedContent),
                       );
                     },
-                  ),
-                );
-                final platformContent = isWindows && widget.showWindowsTitleBar
-                    ? AppRootPageFrame(
-                        navigatorKey: _navigatorKey,
-                        builder: _windowsRootPageFrameBuilder,
-                        child: content,
-                      )
-                    : content;
-                return ValueListenableBuilder<bool>(
-                  valueListenable: _appTickersEnabled,
-                  child: AppThemeRevealHost(
-                    child: isWindows
-                        ? WindowsFloatingPlayerHost(child: platformContent)
-                        : platformContent,
-                  ),
-                  builder: (context, enabled, child) =>
-                      TickerMode(enabled: enabled, child: child!),
-                );
-              },
-              home: AppBootstrapGate(
-                controller: _presentationBootstrapController,
+                  )
+                : Builder(
+                    builder: (context) {
+                      final mediaQuery = MediaQuery.of(context);
+                      final rawTop = mediaQuery.padding.top;
+                      final isLandscape =
+                          mediaQuery.orientation == Orientation.landscape;
+
+                      if (!isLandscape && rawTop > _stablePortraitTopPadding) {
+                        _stablePortraitTopPadding = rawTop;
+                      }
+
+                      final isAndroidLandscape =
+                          defaultTargetPlatform == TargetPlatform.android &&
+                          mediaQuery.orientation == Orientation.landscape;
+                      if (isAndroidLandscape) {
+                        // Playback hides the status bar; retain the same header inset
+                        // for the main page and every route in the navigator.
+                        _stableLandscapeTopPadding = math.max(
+                          _stableLandscapeTopPadding,
+                          math.max(rawTop, mediaQuery.viewPadding.top),
+                        );
+                      }
+                      final stableTop = isAndroidLandscape
+                          // The first landscape frame can arrive after immersive
+                          // mode has hidden both inset values. Retain the known
+                          // portrait height until Android reports a landscape inset.
+                          ? (_stableLandscapeTopPadding > 0
+                                ? _stableLandscapeTopPadding
+                                : _stablePortraitTopPadding)
+                          : !isLandscape
+                          ? _stablePortraitTopPadding
+                          : 0.0;
+                      final effectiveTop = math.max(rawTop, stableTop);
+                      final effectivePadding = effectiveTop != rawTop
+                          ? mediaQuery.padding.copyWith(top: effectiveTop)
+                          : mediaQuery.padding;
+                      final effectiveViewPadding = stableTop > 0
+                          ? mediaQuery.viewPadding.copyWith(
+                              top: math.max(
+                                mediaQuery.viewPadding.top,
+                                stableTop,
+                              ),
+                            )
+                          : mediaQuery.viewPadding;
+
+                      final effectiveMediaQuery = mediaQuery.copyWith(
+                        padding: effectivePadding,
+                        viewPadding: effectiveViewPadding,
+                        disableAnimations:
+                            disableAnimations || mediaQuery.disableAnimations,
+                      );
+
+                      return MediaQuery(
+                        data: effectiveMediaQuery,
+                        child: routedContent,
+                      );
+                    },
+                  );
+            final lockedContent = isWindows
+                ? navigatorContent
+                : AppNavigationInputLock(
+                    navigationAllowed: UiInteractionCoordinator
+                        .instance
+                        .navigationInputAllowed,
+                    child: navigatorContent,
+                  );
+            final content = ListenableBuilder(
+              listenable: _runtimeBootstrapController,
+              child: lockedContent,
+              builder: (context, child) => Consumer(
+                child: child,
+                builder: (context, ref, shortcutsChild) {
+                  final coreRuntimeReady = ref.watch(coreRuntimeReadyProvider);
+                  return GlobalShortcuts(
+                    enabled:
+                        coreRuntimeReady &&
+                        _runtimeBootstrapController.state.phase ==
+                            AppBootstrapPhase.ready,
+                    navigatorKey: _navigatorKey,
+                    navigationAllowed: UiInteractionCoordinator
+                        .instance
+                        .navigationInputAllowed,
+                    child: shortcutsChild!,
+                  );
+                },
+              ),
+            );
+            final platformContent = isWindows && widget.showWindowsTitleBar
+                ? AppRootPageFrame(
+                    navigatorKey: _navigatorKey,
+                    builder: _windowsRootPageFrameBuilder,
+                    child: content,
+                  )
+                : content;
+            return ValueListenableBuilder<bool>(
+              valueListenable: _appTickersEnabled,
+              child: AppThemeRevealHost(
+                child: isWindows
+                    ? WindowsFloatingPlayerHost(child: platformContent)
+                    : platformContent,
+              ),
+              builder: (context, enabled, child) =>
+                  TickerMode(enabled: enabled, child: child!),
+            );
+          },
+          home: AppBootstrapGate(
+            controller: _presentationBootstrapController,
+            disposeController: false,
+            onBootstrapSettled: _handlePresentationSettled,
+            readyBuilder: (_) => OnboardingRuntimeGate(
+              showOnboarding: _shouldShowOnboarding,
+              runtimeController: _runtimeBootstrapController,
+              child: AppBootstrapGate(
+                controller: _runtimeBootstrapController,
                 disposeController: false,
-                onBootstrapSettled: _handlePresentationSettled,
-                readyBuilder: (_) => OnboardingRuntimeGate(
-                  showOnboarding: _shouldShowOnboarding,
-                  runtimeController: _runtimeBootstrapController,
-                  child: AppBootstrapGate(
-                    controller: _runtimeBootstrapController,
-                    disposeController: false,
-                    showReadyWhileInitializing: true,
-                    initializeAfterFirstFrame: true,
-                    readyBuilder: (_) =>
-                        MainScreen(playbackDockGeometry: playbackDockGeometry),
-                    loadingBuilder: (_) => const AppBootstrapLoadingView(),
-                    failureBuilder: (_, state) => AppErrorView(
-                      error:
-                          state.error ??
-                          StateError('Unknown runtime startup failure'),
-                      stackTrace: state.stackTrace,
-                      onRetry: () =>
-                          unawaited(_runtimeBootstrapController.retry()),
-                    ),
-                  ),
-                ),
+                showReadyWhileInitializing: true,
+                initializeAfterFirstFrame: true,
+                readyBuilder: (_) =>
+                    MainScreen(playbackDockGeometry: playbackDockGeometry),
                 loadingBuilder: (_) => const AppBootstrapLoadingView(),
                 failureBuilder: (_, state) => AppErrorView(
                   error:
                       state.error ??
-                      StateError('Unknown presentation startup failure'),
+                      StateError('Unknown runtime startup failure'),
                   stackTrace: state.stackTrace,
-                  onRetry: () =>
-                      unawaited(_presentationBootstrapController.retry()),
+                  onRetry: () => unawaited(_runtimeBootstrapController.retry()),
                 ),
               ),
             ),
+            loadingBuilder: (_) => const AppBootstrapLoadingView(),
+            failureBuilder: (_, state) => AppErrorView(
+              error:
+                  state.error ??
+                  StateError('Unknown presentation startup failure'),
+              stackTrace: state.stackTrace,
+              onRetry: () =>
+                  unawaited(_presentationBootstrapController.retry()),
+            ),
+          ),
+        ),
       ),
     );
+    return ElementSearchScope(open: openElementSearch, child: navigation);
   }
 
   void _scheduleRestoreOutcomeFeedback(AppLanguageProvider languageProvider) {
@@ -855,7 +864,10 @@ class _TooltipHitTestResult extends BoxHitTestResult {
     if (target case RenderMouseRegion(
       behavior: HitTestBehavior.opaque,
       parent: RenderCustomSingleChildLayoutBox(),
-      child: RenderIgnorePointer(ignoring: true, child: RenderAnimatedOpacity()),
+      child: RenderIgnorePointer(
+        ignoring: true,
+        child: RenderAnimatedOpacity(),
+      ),
     )) {
       target.behavior = HitTestBehavior.deferToChild;
       skippedTooltip = true;

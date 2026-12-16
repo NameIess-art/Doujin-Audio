@@ -1,3 +1,4 @@
+import 'package:doujin_audio/app/presentation/work_detail_pane.dart';
 import 'dart:async';
 import 'dart:ui' as ui;
 
@@ -79,7 +80,8 @@ Future<WorkDetailNavigation> _pumpApp(
   Widget? home,
   ThemeData? theme,
   AppOrientationController? orientationController,
-  NotificationListenerCallback<NavigationNotification>? onNavigationNotification,
+  NotificationListenerCallback<NavigationNotification>?
+  onNavigationNotification,
 }) async {
   setTestViewport(tester, size);
   final fixture = AppRuntimeWidgetTestFixture(
@@ -213,8 +215,7 @@ Future<WorkDetailNavigation> _pumpApp(
         ),
       ),
       overrides: [
-        if (asmr != null)
-          asmrLibraryControllerProvider.overrideWithValue(asmr),
+        if (asmr != null) asmrLibraryControllerProvider.overrideWithValue(asmr),
         if (orientationController != null)
           appOrientationControllerProvider.overrideWithValue(
             orientationController,
@@ -338,7 +339,8 @@ void main() {
       addTearDown(tester.view.display.reset);
       final calls = <List<DeviceOrientation>>[];
       final orientation = AppOrientationController(
-        setPreferredOrientations: (orientations) async => calls.add(orientations),
+        setPreferredOrientations: (orientations) async =>
+            calls.add(orientations),
         setSystemUiMode: (_) async {},
       );
       await orientation.setPlaybackDetailVisible(true);
@@ -586,21 +588,8 @@ void main() {
           final retainedMenu = portrait
               ? find.byType(MobileDockCapsuleContent, skipOffstage: false)
               : find.byType(DesktopMainNavigation, skipOffstage: false);
-          Future<void> selectDestination(int index, String key) async {
-            if (portrait) {
-              await tester.tap(
-                find.byKey(ValueKey('main_destination_ink_$key')),
-              );
-            } else {
-              final rail = tester.widget<NavigationRail>(
-                find.byType(NavigationRail),
-              );
-              await tester.tap(find.byWidget(rail.destinations[index].label));
-            }
-            await _settle(tester);
-          }
-
-          await selectDestination(0, 'show_asmr_one');
+          await tapMainDestination(tester, 'show_asmr_one');
+          await _settle(tester);
           if (portrait && withSession) {
             tester
                 .widget<MobileDockCapsuleContent>(retainedMenu)
@@ -671,7 +660,9 @@ void main() {
                 .onShowDestinations();
             await _settle(tester);
           }
-          await selectDestination(3, 'nav_settings');
+          await tapMainDestination(tester, 'nav_settings');
+          await _settle(tester);
+          expect(find.byType(SettingsTab), findsOneWidget);
           expect(menu.hitTestable(), findsOneWidget);
           expect(tester.takeException(), isNull);
         },
@@ -1269,7 +1260,10 @@ void main() {
           );
           expect(find.ancestor(of: work, matching: _pane), findsOneWidget);
           expect(tester.getRect(work).left, greaterThan(640));
-          expect(tester.widget<WorkDetailPage>(work).remoteWork != null, remote);
+          expect(
+            tester.widget<WorkDetailPage>(work).remoteWork != null,
+            remote,
+          );
 
           navigation.navigatorKey.currentState!.pop();
           await _settle(tester, withAsync: true);
@@ -1302,12 +1296,19 @@ void main() {
         await tester.pump(const Duration(milliseconds: 100));
         await tester.pump(const Duration(milliseconds: 75));
         final header = find.byKey(const ValueKey('work_detail_page_header'));
-        double headerOpacity() => tester.widget<FadeTransition>(
-          find.descendant(
-            of: header,
-            matching: find.byWidgetPredicate((widget) => widget is FadeTransition),
-          ).first,
-        ).opacity.value;
+        double headerOpacity() => tester
+            .widget<FadeTransition>(
+              find
+                  .descendant(
+                    of: header,
+                    matching: find.byWidgetPredicate(
+                      (widget) => widget is FadeTransition,
+                    ),
+                  )
+                  .first,
+            )
+            .opacity
+            .value;
         expect(headerOpacity(), inExclusiveRange(0, 1));
         await _finishRouteAnimation(tester);
         final local = tester.widget<WorkDetailPage>(
@@ -1315,8 +1316,9 @@ void main() {
         );
         expect(local.localTarget, target);
         expect(navigation.rootNavigatorKey.currentState!.canPop(), isFalse);
-        final splitAvailable =
-            platform == TargetPlatform.windows ? 1055.0 : 1019.0;
+        final splitAvailable = platform == TargetPlatform.windows
+            ? 1055.0
+            : 1019.0;
         expect(
           tester.getSize(_pane).width,
           closeTo(splitAvailable * 3 / 8, 0.01),
@@ -1339,7 +1341,10 @@ void main() {
         await _finishRouteAnimation(tester);
         expect(localFinished, isTrue);
         expect(
-          tester.widget<WorkDetailPage>(find.byType(WorkDetailPage)).remoteWork?.title,
+          tester
+              .widget<WorkDetailPage>(find.byType(WorkDetailPage))
+              .remoteWork
+              ?.title,
           work.title,
         );
         final asmrState = tester.state(find.byType(WorkDetailPage));
@@ -1371,8 +1376,9 @@ void main() {
           home: RepaintBoundary(key: surface, child: const MainScreen()),
           theme: platform == TargetPlatform.windows ? ThemeData.dark() : null,
         );
-        final contentWidth =
-            platform == TargetPlatform.windows ? 1056.0 : 1020.0;
+        final contentWidth = platform == TargetPlatform.windows
+            ? 1056.0
+            : 1020.0;
         final splitAvailable = contentWidth - 1;
         expect(tester.getSize(_main).width, contentWidth);
         await _open(tester, navigation, 'A');
@@ -1427,22 +1433,23 @@ void main() {
               .renderObject<RenderRepaintBoundary>(find.byKey(surface))
               .toImage();
           final bytes = (await image.toByteData())!;
-          final colors = [
-            ...corners,
-            ...edges,
-            ...outerEdges,
-            ...dividerPixels,
-            sidebar.topLeft + const Offset(2, 2) - captureOrigin,
-          ].map((point) {
-            final offset =
-                (point.dy.floor() * image.width + point.dx.floor()) * 4;
-            return Color.fromARGB(
-              bytes.getUint8(offset + 3),
-              bytes.getUint8(offset),
-              bytes.getUint8(offset + 1),
-              bytes.getUint8(offset + 2),
-            );
-          }).toList();
+          final colors =
+              [
+                ...corners,
+                ...edges,
+                ...outerEdges,
+                ...dividerPixels,
+                sidebar.topLeft + const Offset(2, 2) - captureOrigin,
+              ].map((point) {
+                final offset =
+                    (point.dy.floor() * image.width + point.dx.floor()) * 4;
+                return Color.fromARGB(
+                  bytes.getUint8(offset + 3),
+                  bytes.getUint8(offset),
+                  bytes.getUint8(offset + 1),
+                  bytes.getUint8(offset + 2),
+                );
+              }).toList();
           image.dispose();
           return colors;
         });
@@ -1500,12 +1507,16 @@ void main() {
             .toList();
         expect(dividerColors.first, scheme.surface);
         expect(dividerColors.last, scheme.surface);
-        final coverage = dividerColors.skip(1).take(2).fold<double>(
-          0,
-          (total, color) => total +
-              (color.r - scheme.surface.r) /
-                  (scheme.outlineVariant.r - scheme.surface.r),
-        );
+        final coverage = dividerColors
+            .skip(1)
+            .take(2)
+            .fold<double>(
+              0,
+              (total, color) =>
+                  total +
+                  (color.r - scheme.surface.r) /
+                      (scheme.outlineVariant.r - scheme.surface.r),
+            );
         expect(coverage, closeTo(1, 0.1));
         final sidebarWidth = tester
             .getSize(find.byType(DesktopMainNavigation))
@@ -1632,8 +1643,9 @@ void main() {
           expect(tester.state(find.byType(LibraryTab)), same(libraryState));
         }
 
-        final splitAvailable =
-            platform == TargetPlatform.windows ? 1055.0 : 1019.0;
+        final splitAvailable = platform == TargetPlatform.windows
+            ? 1055.0
+            : 1019.0;
         expectWidths(splitAvailable, splitAvailable * 3 / 8);
         final gesture = await tester.startGesture(
           tester.getCenter(divider),
@@ -2080,12 +2092,14 @@ void main() {
           TickerMode.getValuesNotifier(tester.element(library)).value.enabled;
       expect(libraryEnabled(), isTrue);
 
-      unawaited(navigation.open(
-        'cover',
-        (_) => MaterialPageRoute<void>(
-          builder: (_) => const _Detail(identity: 'cover'),
+      unawaited(
+        navigation.open(
+          'cover',
+          (_) => MaterialPageRoute<void>(
+            builder: (_) => const _Detail(identity: 'cover'),
+          ),
         ),
-      ));
+      );
       await tester.pump();
       expect(libraryEnabled(), isTrue);
       await _settle(tester);
@@ -2120,10 +2134,7 @@ void main() {
       void expectPageCorners(BorderRadius radius) {
         for (final key in ['main_content_clip', 'work_detail_pane_clip']) {
           final clip = find.byKey(ValueKey(key));
-          expect(
-            tester.widget<ClipRRect>(clip).borderRadius,
-            radius,
-          );
+          expect(tester.widget<ClipRRect>(clip).borderRadius, radius);
         }
         expect(
           find.byKey(const ValueKey('content_pane_outline')),

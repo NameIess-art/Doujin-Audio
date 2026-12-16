@@ -18,6 +18,7 @@ import '../../../library/presentation/library_providers.dart';
 import '../../../settings/presentation/settings_providers.dart';
 import '../playback_providers.dart';
 import 'session_cover_transition.dart';
+import 'session_detail_controls.dart';
 import 'session_detail_page.dart';
 
 PageRoute<void> buildSessionDetailRoute({
@@ -63,11 +64,13 @@ PageRoute<void> buildSessionDetailRoute({
   );
 }
 
-class SessionDetailRoute extends AppPreparedPageRoute<void> {
+class SessionDetailRoute extends AppPreparedPageRoute<void>
+    implements SessionDetailControls {
   static const _portraitRestoreTimeout = Duration(milliseconds: 500);
   static const double _sheetEntranceLiftFraction = 0.038;
   static const double _minMidFlightUpgradeSpan = 0.12;
-  static const double interactiveReadyThreshold = 0.9;
+  static const double interactiveReadyThreshold =
+      SessionDetailControls.interactiveReadyThreshold;
 
   SessionDetailRoute({
     required this.sessionId,
@@ -107,11 +110,13 @@ class SessionDetailRoute extends AppPreparedPageRoute<void> {
   ImageStream? _detailCoverStream;
   ImageStreamListener? _detailCoverListener;
   bool _disposed = false;
+  @override
   final detailCoverKey = GlobalKey<SessionCoverAnchorState>();
   final _viewportKey = GlobalKey();
   final _fadeKey = GlobalKey();
   final _flight = ValueNotifier<SessionCoverFlight?>(null);
   final _dismissBackdrop = ProxyAnimation();
+  @override
   ValueNotifier<bool>? segmentPanelExpandedNotifier;
   SessionCoverAnchorState? _flightStart;
   SessionCoverAnchorState? _flightEnd;
@@ -143,10 +148,12 @@ class SessionDetailRoute extends AppPreparedPageRoute<void> {
   bool _portraitRestoreTimedOut = false;
   bool _popPending = false;
 
+  @override
   ui.Image? coverPreviewFor(String trackPath) => _sourceTrackPath == trackPath
       ? (_detailHighResImage ?? _sourceImage)
       : null;
 
+  @override
   bool hasHighResCoverPreview(String trackPath) =>
       _sourceTrackPath == trackPath && _detailHighResImage != null;
 
@@ -256,6 +263,7 @@ class SessionDetailRoute extends AppPreparedPageRoute<void> {
 
   bool get preparingForExit => _exitPreparation != null;
 
+  @override
   bool get requiresPortraitRestore {
     final view = _view;
     if (defaultTargetPlatform != TargetPlatform.android || view == null) {
@@ -264,6 +272,7 @@ class SessionDetailRoute extends AppPreparedPageRoute<void> {
     return view.physicalSize.width > view.physicalSize.height;
   }
 
+  @override
   Future<void> prepareForExit() {
     final pending = _exitPreparation;
     if (pending != null) return pending;
@@ -315,6 +324,7 @@ class SessionDetailRoute extends AppPreparedPageRoute<void> {
     return WidgetsBinding.instance.endOfFrame;
   }
 
+  @override
   Future<void> requestClose() async {
     if (_closing || !isCurrent || !_canRequestClose) {
       return;
@@ -346,6 +356,7 @@ class SessionDetailRoute extends AppPreparedPageRoute<void> {
     }
   }
 
+  @override
   void didChangeMetrics() {
     final view = _view;
     if (view != null) {
@@ -624,12 +635,14 @@ class SessionDetailRoute extends AppPreparedPageRoute<void> {
     flight.upgradedImage?.dispose();
   }
 
+  @override
   void beginInteractiveDismiss(Animation<double> dragProgress) {
     if (!isCurrent || _closing || requiresPortraitRestore) return;
     _setRevealBehind(true);
     _dismissBackdrop.parent = dragProgress;
   }
 
+  @override
   void endInteractiveDismiss() {
     if (_closing) return;
     _setRevealBehind(false);

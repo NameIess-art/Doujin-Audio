@@ -19,6 +19,7 @@ import 'package:doujin_audio/features/library/presentation/dlsite_metadata_revie
 import 'package:doujin_audio/features/library/presentation/work_detail_page.dart';
 import 'package:doujin_audio/features/player/presentation/playlist_view_models.dart';
 import 'package:doujin_audio/features/player/presentation/playlist/session_detail_page.dart';
+import 'package:doujin_audio/features/player/presentation/playlist/session_detail_route.dart';
 import 'package:doujin_audio/features/settings/presentation/settings_providers.dart';
 
 import '../test/support/app_runtime_test_fixture.dart';

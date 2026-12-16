@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:doujin_audio/features/player/presentation/playlist/session_detail_background.dart';
 import 'package:doujin_audio/features/player/presentation/session_video_viewport.dart';
 
 void main() {
@@ -191,12 +192,18 @@ void main() {
   testWidgets('blurred backdrop remains visible before video is ready', (
     tester,
   ) async {
+    final recorder = PictureRecorder();
+    Canvas(recorder).drawColor(Colors.blue, BlendMode.src);
+    final picture = recorder.endRecording();
+    final cover = picture.toImageSync(320, 240);
+    picture.dispose();
+    addTearDown(cover.dispose);
     await tester.pumpWidget(
-      const MaterialApp(
+      MaterialApp(
         home: SizedBox.square(
           dimension: 320,
           child: SessionVideoBlurredBackdrop(
-            child: ColoredBox(color: Colors.blue),
+            child: RawImage(image: cover),
           ),
         ),
       ),
@@ -206,9 +213,15 @@ void main() {
       const ValueKey<String>('session_video_blurred_backdrop'),
     );
     expect(tester.widget(backdrop), isA<RepaintBoundary>());
+    final surface = find.descendant(
+      of: backdrop,
+      matching: find.byType(SessionDetailBlurredCoverSurface),
+    );
+    final blur = tester.renderObject<RenderSessionDetailBlurredCover>(surface);
+    expect(blur.sigma, 20);
     expect(
-      find.descendant(of: backdrop, matching: find.byType(ImageFiltered)),
-      findsOneWidget,
+      blur.debugBlurredTextureSize!.longestSide,
+      lessThanOrEqualTo(SessionDetailBlurredCoverSurface.maxTextureExtent),
     );
   });
 

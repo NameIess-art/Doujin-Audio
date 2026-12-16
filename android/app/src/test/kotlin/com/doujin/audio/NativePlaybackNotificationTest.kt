@@ -13,6 +13,8 @@ import android.os.Looper
 import android.view.View
 import android.widget.FrameLayout
 import com.doujin.audio.player.widget.StandardPlaybackWidget
+import com.doujin.audio.player.widget.PlaybackWidget
+import com.doujin.audio.player.video.NativeVideoOutputBinding
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.Player
@@ -34,6 +36,7 @@ import com.doujin.audio.player.recovery.isHeadphoneRoute
 import com.doujin.audio.player.recovery.hasBluetoothMediaOutput
 import com.doujin.audio.player.service.NativePlaybackForegroundCoordinator
 import com.doujin.audio.player.service.NativePlaybackService
+import com.doujin.audio.player.notification.NativePlaybackNotificationHost
 import com.doujin.audio.player.service.nativePlaybackTransportAction
 import com.doujin.audio.player.session.MediaSessionPlayer
 import com.doujin.audio.player.session.NativeAudioEffects
@@ -69,6 +72,44 @@ import java.util.concurrent.TimeUnit
 @Config(sdk = [33], manifest = Config.NONE)
 class NativePlaybackNotificationTest {
     private val context: Context get() = RuntimeEnvironment.getApplication()
+
+    @Test
+    fun `widget and video access follow the live controller across service restarts`() {
+        val source = NativePlaybackService.videoOutputSource
+        val available = mutableListOf<Boolean>()
+        source.observe("test-video") { available += source.current() != null }
+        try {
+            assertNull(source.current())
+            assertNull(PlaybackWidget.controller())
+            repeat(2) {
+                val service = Robolectric.buildService(NativePlaybackService::class.java).create().get()
+                try {
+                    assertNotNull(PlaybackWidget.controller())
+                    val host = checkNotNull(source.current())
+                    val output = object : NativeVideoOutputBinding<Player> {
+                        override fun bindPlayer(player: Player?) = Unit
+                        override fun setKeepScreenOn(keepScreenOn: Boolean) = Unit
+                    }
+                    val notifications = ReflectionHelpers.callInstanceMethod<NativePlaybackNotificationHost>(
+                        service, "getNotificationHost"
+                    )
+                    assertSame(notifications, PlaybackWidget.controller())
+                    assertFalse(notifications.hasActiveUiListeners)
+                    host.attach("test-session", "test-video", output) {}
+                    assertTrue(notifications.hasActiveUiListeners)
+                    host.detach("test-session", "test-video")
+                    assertFalse(notifications.hasActiveUiListeners)
+                } finally {
+                    service.onDestroy()
+                }
+                assertNull(PlaybackWidget.controller())
+                assertNull(source.current())
+            }
+        } finally {
+            source.removeObserver("test-video")
+        }
+        assertEquals(listOf(true, false, true, false), available)
+    }
 
     @Test
     fun `artwork loader caches deduplicates enforces failure cooldown and scales local files`() {

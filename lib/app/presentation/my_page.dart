@@ -6,7 +6,7 @@ import '../../features/library/presentation/library_removal_feedback.dart';
 import '../../features/library/presentation/library_tab_ui_helpers.dart';
 import '../../features/library/presentation/remote_source_sheets.dart'
     show remoteItemActions;
-import '../../features/work_collection/presentation/collection_actions.dart';
+import '../../features/work_collection/presentation/collection_page.dart';
 import '../../core/widgets/app_settings_action_tile.dart';
 import 'dart:async';
 

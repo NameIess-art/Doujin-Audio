@@ -11,7 +11,7 @@ import 'package:doujin_audio/features/library/application/library_facade.dart';
 import 'package:doujin_audio/features/library/application/library_scan_data_source.dart';
 import 'package:doujin_audio/features/library/application/library_scanner_service.dart';
 import 'package:doujin_audio/features/library/application/library_service.dart';
-import 'package:doujin_audio/features/library/data/audio_detail_json_codec.dart';
+import 'package:doujin_audio/core/media/audio_detail_json_codec.dart';
 import 'package:doujin_audio/features/library/presentation/library_tab.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';

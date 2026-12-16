@@ -1,3 +1,4 @@
+import 'package:doujin_audio/app/presentation/work_page_translation_host.dart';
 import 'dart:async';
 
 import 'package:doujin_audio/core/app_language.dart';
@@ -12,13 +13,13 @@ import 'package:doujin_audio/features/library/presentation/work_detail_breadcrum
 import 'package:doujin_audio/features/library/presentation/work_detail_entries.dart';
 import 'package:doujin_audio/features/library/presentation/work_detail_entry_tile.dart';
 import 'package:doujin_audio/features/library/presentation/work_detail_page.dart';
+import 'package:doujin_audio/core/ui/app_design_tokens.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:doujin_audio/core/persistence/sqlite_database.dart';
 
 import 'support/app_runtime_test_fixture.dart';
 import 'support/test_playback_commands.dart';
@@ -99,12 +100,7 @@ Widget _scope({Widget? child}) => WorkPageTranslationHost(
 );
 
 void main() {
-  AppRuntimeTestFixture.initialize();
-  late Database database;
-  setUpAll(
-    () async => database = await AppRuntimeTestFixture.installSharedDatabase(),
-  );
-  tearDownAll(() => AppRuntimeTestFixture.disposeSharedDatabase(database));
+  AppRuntimeTestFixture.initialize(inMemoryDatabase: true);
   setUp(() => SharedPreferences.setMockInitialValues({}));
 
   for (final hosted in [false, true]) {
@@ -411,7 +407,12 @@ void main() {
           subtitle.center.dy,
           tester.getRect(find.text('RJ123456')).center.dy,
         );
-        expect(subtitle.right, tester.view.physicalSize.width - 16);
+        final width = tester.view.physicalSize.width;
+        final maxWidth = AppDesignTokens.of(
+          tester.element(find.byKey(_button)),
+        ).readableContentMaxWidth;
+        final inset = width > maxWidth ? (width - maxWidth) / 2 : 0.0;
+        expect(subtitle.right, width - inset - 16);
         expect(button.top, lessThan(80));
         await tester.tap(find.byKey(_button));
         await _batch(tester);

@@ -1918,13 +1918,13 @@ void main() {
         expect(
           route.transitionDuration,
           platform == TargetPlatform.windows
-              ? const Duration(milliseconds: 240)
+              ? const Duration(milliseconds: 200)
               : kAppPagePushDuration,
         );
         expect(
           route.reverseTransitionDuration,
           platform == TargetPlatform.windows
-              ? const Duration(milliseconds: 200)
+              ? const Duration(milliseconds: 170)
               : kAppPagePopDuration,
         );
         String? popResult;
@@ -2199,13 +2199,13 @@ void main() {
         expect(
           route.transitionDuration,
           platform == TargetPlatform.windows
-              ? const Duration(milliseconds: 240)
+              ? const Duration(milliseconds: 200)
               : kAppPagePushDuration,
         );
         expect(
           route.reverseTransitionDuration,
           platform == TargetPlatform.windows
-              ? const Duration(milliseconds: 200)
+              ? const Duration(milliseconds: 170)
               : kAppPagePopDuration,
         );
         unawaited(navigatorKey.currentState!.push(route));

@@ -9,8 +9,8 @@ import 'package:flutter/scheduler.dart';
 import 'app_buttons.dart';
 import 'app_tap_highlight.dart';
 
-import '../../app/theme/app_design_tokens.dart';
-import '../../app/theme/app_styles.dart';
+import '../ui/app_design_tokens.dart';
+import '../ui/app_styles.dart';
 import 'app_edge_fade_mask.dart';
 import 'app_glass_surface.dart';
 import 'app_transitions.dart';
@@ -373,15 +373,23 @@ class _TopPageHeaderState extends State<TopPageHeader> {
           )
         : baseTopCapsuleWidget;
 
+    final topCapsuleLayer = topCapsuleWidget == null
+        ? null
+        : RepaintBoundary(child: topCapsuleWidget);
+    final secondaryCapsuleLayer = RepaintBoundary(child: secondaryCapsuleRow);
+
     Widget buildHeaderContent(double collapseT) {
       if (hasTopCapsule &&
           !hasSecondaryContent &&
           widget.collapseController == null) {
         return Padding(
           padding: widget.padding,
-          child: topCapsuleWidget ?? const SizedBox.shrink(),
+          child: topCapsuleLayer ?? const SizedBox.shrink(),
         );
       }
+
+      final dpr = MediaQuery.devicePixelRatioOf(context);
+      double snapToPixel(double value) => (value * dpr).roundToDouble() / dpr;
 
       if (!hasTopCapsule) {
         final titleCollapseT = Curves.easeOutCubic.transform(collapseT);
@@ -389,12 +397,19 @@ class _TopPageHeaderState extends State<TopPageHeader> {
           widget.padding,
           widget.collapsedPadding,
           titleCollapseT,
-        )!;
-        return Padding(padding: resolvedPadding, child: secondaryCapsuleRow);
+        )!.resolve(Directionality.of(context));
+        final snappedPadding = EdgeInsets.fromLTRB(
+          snapToPixel(resolvedPadding.left),
+          snapToPixel(resolvedPadding.top),
+          snapToPixel(resolvedPadding.right),
+          snapToPixel(resolvedPadding.bottom),
+        );
+        return Padding(padding: snappedPadding, child: secondaryCapsuleLayer);
       }
 
       final topCapsuleOpacity = (1.0 - Curves.easeIn.transform(collapseT))
           .clamp(0.0, 1.0);
+      final useGlassHeader = AppDesignTokens.of(context).barGlassEnabled;
 
       const topCapsuleHeight = AppPageHeaderMetrics.contentHeight;
       const secondRowHeight = AppPageHeaderMetrics.contentHeight;
@@ -403,17 +418,47 @@ class _TopPageHeaderState extends State<TopPageHeader> {
           : topCapsuleHeight;
       final collapsedHeight = hasSecondaryContent ? secondRowHeight : 0.0;
 
-      final currentHeight = dart_ui.lerpDouble(
-        expandedHeight,
-        collapsedHeight,
-        collapseT,
-      )!;
-      final secondRowTop = dart_ui.lerpDouble(
-        AppPageHeaderMetrics.secondRowOffset,
-        0.0,
-        collapseT,
-      )!;
-      final topCapsuleTop = dart_ui.lerpDouble(0.0, -12.0, collapseT)!;
+      final currentHeight = snapToPixel(
+        dart_ui.lerpDouble(expandedHeight, collapsedHeight, collapseT)!,
+      );
+      final secondRowTop = snapToPixel(
+        dart_ui.lerpDouble(
+          AppPageHeaderMetrics.secondRowOffset,
+          0.0,
+          collapseT,
+        )!,
+      );
+      final topCapsuleTop = snapToPixel(
+        dart_ui.lerpDouble(0.0, -12.0, collapseT)!,
+      );
+
+      Widget? topRowChild;
+      if (topCapsuleLayer != null) {
+        final interactiveTopRow = IgnorePointer(
+          ignoring: collapseT > 0.8,
+          child: ExcludeFocus(
+            excluding: collapseT > 0.8,
+            child: ExcludeSemantics(
+              excluding: collapseT > 0.8,
+              child: topCapsuleLayer,
+            ),
+          ),
+        );
+        topRowChild = widget.collapseController == null
+            ? topCapsuleLayer
+            : Transform.translate(
+                offset: Offset(0, topCapsuleTop),
+                child: useGlassHeader
+                    ? _ModulateOpacity(
+                        opacity: topCapsuleOpacity,
+                        child: interactiveTopRow,
+                      )
+                    : Opacity(
+                        opacity: topCapsuleOpacity,
+                        child: interactiveTopRow,
+                      ),
+              );
+      }
 
       return Padding(
         padding: widget.padding,
@@ -422,37 +467,24 @@ class _TopPageHeaderState extends State<TopPageHeader> {
           child: Stack(
             clipBehavior: Clip.none,
             children: [
-              if (topCapsuleWidget != null)
+              if (topRowChild != null)
                 Positioned(
-                  top: topCapsuleTop,
+                  top: 0,
                   left: 0,
                   right: 0,
                   height: topCapsuleHeight,
-                  // Skip offscreen ColorFilterLayer at full opacity so child
-                  // BackdropFilter blurs underlying content directly.
-                  child: widget.collapseController == null
-                      ? topCapsuleWidget
-                      : _ModulateOpacity(
-                          opacity: topCapsuleOpacity,
-                          child: IgnorePointer(
-                            ignoring: collapseT > 0.8,
-                            child: ExcludeFocus(
-                              excluding: collapseT > 0.8,
-                              child: ExcludeSemantics(
-                                excluding: collapseT > 0.8,
-                                child: topCapsuleWidget,
-                              ),
-                            ),
-                          ),
-                        ),
+                  child: topRowChild,
                 ),
               if (hasSecondaryContent)
                 Positioned(
-                  top: secondRowTop,
+                  top: 0,
                   left: 0,
                   right: 0,
                   height: secondRowHeight,
-                  child: secondaryCapsuleRow,
+                  child: Transform.translate(
+                    offset: Offset(0, secondRowTop),
+                    child: secondaryCapsuleLayer,
+                  ),
                 ),
             ],
           ),
@@ -514,7 +546,9 @@ class _AppHeaderSurface extends StatelessWidget {
       fit: StackFit.passthrough,
       children: [
         const Positioned.fill(
-          child: AppEdgeFadeMask(direction: AppEdgeFadeDirection.towardTop),
+          child: RepaintBoundary(
+            child: AppEdgeFadeMask(direction: AppEdgeFadeDirection.towardTop),
+          ),
         ),
         child,
       ],
@@ -594,12 +628,14 @@ class HeaderFloatingSurface extends StatelessWidget {
     // Content capsules opt in explicitly; full-width glass bars own their filter.
     final headerSurface = context
         .findAncestorWidgetOfExactType<_AppHeaderSurface>();
-    final useGlass =
-        backgroundOpacity > 0 &&
-        tokens.barGlassEnabled &&
-        (followBarGlass ||
-            context.findAncestorWidgetOfExactType<AppPageHeaderTransition>() !=
-                null);
+    final glassEnabled = backgroundOpacity > 0 && tokens.barGlassEnabled;
+    final inHeader =
+        glassEnabled &&
+        context.findAncestorWidgetOfExactType<AppPageHeaderTransition>() != null;
+    final useGlass = glassEnabled && (inHeader || followBarGlass);
+    final glassProgress = inHeader
+        ? AppPageHeaderTransition.glassProgressOf(context)
+        : null;
     final restBackground = background.withValues(
       alpha: background.a * backgroundOpacity,
     );
@@ -634,20 +670,28 @@ class HeaderFloatingSurface extends StatelessWidget {
           )
         : DecoratedBox(decoration: decoration, child: innerChild);
 
-    Widget buildGlass(Widget child, {bool fastScrolling = false}) =>
-        AppGlassSurface(
-          backgroundColor: backgroundColor,
-          borderRadius: borderRadius,
-          clipper: clipper,
-          // Keep sampling the live page with a smaller kernel at high speed.
-          blurSigma: fastScrolling ? 8 : AppGlassSurface.defaultBlurSigma,
-          // Only masked headers need to replace the gradient's filtered
-          // pixels; unmasked capsules keep normal backdrop compositing.
-          blendMode: followBarGlass || headerSurface?.showFadeMask == false
-              ? BlendMode.srcOver
-              : BlendMode.src,
-          child: child,
-        );
+    Widget buildGlass(Widget child, {bool fastScrolling = false}) {
+      Widget buildSurface(double progress, Widget content) => AppGlassSurface(
+        backgroundColor: backgroundColor,
+        borderRadius: borderRadius,
+        clipper: clipper,
+        // Only fade the backdrop sample. The tint and controls already follow
+        // the page's opacity and must not fade a second time.
+        blurProgress: progress,
+        blurSigma: fastScrolling ? 8 : AppGlassSurface.defaultBlurSigma,
+        blendMode: followBarGlass || headerSurface?.showFadeMask == false
+            ? BlendMode.srcOver
+            : BlendMode.src,
+        child: content,
+      );
+      if (glassProgress == null) return buildSurface(1, child);
+      return ValueListenableBuilder<double>(
+        valueListenable: glassProgress,
+        child: child,
+        builder: (_, progress, child) => buildSurface(progress, child!),
+      );
+    }
+
     final fastScroll = useGlass && (headerSurface != null || followBarGlass)
         ? ScrollActivityGate.fastScrollingListenableOf(context)
         : null;

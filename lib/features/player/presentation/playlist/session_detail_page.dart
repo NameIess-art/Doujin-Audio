@@ -15,11 +15,9 @@ import '../../../../core/widgets/marquee_text.dart';
 import '../../../../core/widgets/top_page_header.dart';
 import '../../application/playback_session_snapshot.dart';
 
+import 'session_detail_controls.dart';
 import 'session_detail_scaffold.dart';
-import 'session_detail_route.dart';
 import 'session_detail_theme.dart';
-export 'session_detail_route.dart'
-    show SessionDetailRoute, buildSessionDetailRoute;
 
 class SessionDetailPage extends ConsumerStatefulWidget {
   const SessionDetailPage({
@@ -95,11 +93,11 @@ class _SessionDetailPageState extends ConsumerState<SessionDetailPage>
       'session_detail_${identityHashCode(this)}_focus';
   late final ActiveSessionDetailIdsNotifier _activeSessionDetailIdsNotifier;
 
-  SessionDetailRoute? _boundDetailRoute;
+  SessionDetailControls? _boundDetailRoute;
 
   void _bindDetailRoute() {
     final appRoute = readAppRoute(context);
-    final route = appRoute is SessionDetailRoute ? appRoute : null;
+    final route = appRoute is SessionDetailControls ? appRoute : null;
     if (identical(_boundDetailRoute, route)) return;
     if (_boundDetailRoute?.segmentPanelExpandedNotifier ==
         _segmentPanelExpandedNotifier) {
@@ -174,7 +172,7 @@ class _SessionDetailPageState extends ConsumerState<SessionDetailPage>
         isTransitioning &&
         !(status == AnimationStatus.forward &&
             (animation?.value ?? 0.0) >=
-                SessionDetailRoute.interactiveReadyThreshold);
+                SessionDetailControls.interactiveReadyThreshold);
     if (_transitionActive.value != isTransitioning) {
       _transitionActive.value = isTransitioning;
       if (!isTransitioning) {

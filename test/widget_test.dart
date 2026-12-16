@@ -1,3 +1,4 @@
+import 'package:doujin_audio/app/presentation/work_detail_pane.dart';
 import 'package:doujin_audio/app/application/browse_page_state_store.dart';
 import 'package:doujin_audio/app/presentation/my_page.dart';
 import 'package:doujin_audio/features/settings/presentation/settings_tab.dart';

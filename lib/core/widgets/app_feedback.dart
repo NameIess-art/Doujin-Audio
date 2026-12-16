@@ -1,13 +1,11 @@
 import 'dart:async';
 import 'dart:math' as math;
 
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 
-import '../../app/theme/app_design_tokens.dart';
-import '../../app/theme/app_styles.dart';
-import '../ui/app_interaction_feedback_settings.dart';
+import '../ui/app_design_tokens.dart';
+import '../ui/app_styles.dart';
+import 'app_interaction_feedback.dart';
 import '../ui/undoable_removal_service.dart';
 import '../ui/ui_operation_service.dart';
 import '../ui/ui_interaction_coordinator.dart';
@@ -18,9 +16,9 @@ import 'app_transitions.dart';
 import 'interaction_effects.dart';
 import 'mobile_overlay_inset.dart';
 
-enum AppFeedbackTone { info, success, warning, destructive }
+export 'app_interaction_feedback.dart';
 
-enum AppInteractionFeedbackType { tap, selection, confirmation, destructive }
+enum AppFeedbackTone { info, success, warning, destructive }
 
 enum AppFeedbackDismissReason { timeout, action, swipe, replaced, updated }
 
@@ -180,59 +178,6 @@ void Function(String message)? get _activeFeedbackUpdateMessage {
       );
     }
   };
-}
-
-abstract final class AppInteractionFeedback {
-  static bool get hapticFeedbackEnabled =>
-      AppInteractionFeedbackSettings.hapticFeedbackEnabled;
-
-  static set hapticFeedbackEnabled(bool value) {
-    AppInteractionFeedbackSettings.hapticFeedbackEnabled = value;
-  }
-
-  static DateTime? _lastContinuousFeedbackAt;
-  static Object? _lastContinuousValue;
-
-  static Future<void> trigger(AppInteractionFeedbackType type) {
-    if (defaultTargetPlatform == TargetPlatform.windows ||
-        !hapticFeedbackEnabled) {
-      return Future<void>.value();
-    }
-    switch (type) {
-      case AppInteractionFeedbackType.tap:
-        return HapticFeedback.lightImpact();
-      case AppInteractionFeedbackType.selection:
-        return HapticFeedback.selectionClick();
-      case AppInteractionFeedbackType.confirmation:
-        return HapticFeedback.mediumImpact();
-      case AppInteractionFeedbackType.destructive:
-        return HapticFeedback.heavyImpact();
-    }
-  }
-
-  static Future<void> continuous(
-    Object value, {
-    Duration interval = const Duration(milliseconds: 72),
-  }) {
-    if (defaultTargetPlatform == TargetPlatform.windows ||
-        !hapticFeedbackEnabled) {
-      return Future<void>.value();
-    }
-    final now = DateTime.now();
-    final previousAt = _lastContinuousFeedbackAt;
-    if (_lastContinuousValue == value ||
-        (previousAt != null && now.difference(previousAt) < interval)) {
-      return Future<void>.value();
-    }
-    _lastContinuousValue = value;
-    _lastContinuousFeedbackAt = now;
-    return HapticFeedback.selectionClick();
-  }
-
-  static void resetContinuous() {
-    _lastContinuousFeedbackAt = null;
-    _lastContinuousValue = null;
-  }
 }
 
 void showAppSnackBar(
@@ -1725,44 +1670,64 @@ class AppFeedbackSurface extends StatelessWidget {
       ),
     );
 
-    Widget buildSurface(double opacity, Widget foreground) => DecoratedBox(
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(resolvedBorderRadius),
-        boxShadow: [
-          BoxShadow(
-            color: cs.shadow.withValues(alpha: 0.14 * opacity),
-            blurRadius: 18,
-            spreadRadius: -5,
-            offset: const Offset(0, 8),
-          ),
-        ],
-      ),
-      child: AppGlassSurface(
-        enabled: tokens.barGlassEnabled,
-        backgroundColor: surfaceColor.withValues(
-          alpha: surfaceColor.a * opacity,
+    final resolvedRadius = BorderRadius.circular(resolvedBorderRadius);
+    final shadow = BoxDecoration(
+      borderRadius: resolvedRadius,
+      boxShadow: [
+        BoxShadow(
+          color: cs.shadow.withValues(alpha: 0.14),
+          blurRadius: 18,
+          spreadRadius: -5,
+          offset: const Offset(0, 8),
         ),
-        borderRadius: BorderRadius.circular(resolvedBorderRadius),
-        blurProgress: opacity,
-        child: foreground,
+      ],
+    );
+
+    Widget buildGlass(double opacity, Widget foreground) => AppGlassSurface(
+      enabled: tokens.barGlassEnabled,
+      backgroundColor: surfaceColor.withValues(
+        alpha: surfaceColor.a * opacity,
       ),
+      borderRadius: resolvedRadius,
+      blurProgress: opacity,
+      child: foreground,
     );
 
     final animation = appearance;
     final Widget result;
     if (animation == null) {
-      result = buildSurface(1, surface);
+      result = DecoratedBox(
+        decoration: shadow,
+        child: buildGlass(1, surface),
+      );
     } else if (!tokens.barGlassEnabled) {
       result = FadeTransition(
         opacity: animation,
-        child: buildSurface(1, surface),
+        child: DecoratedBox(
+          decoration: shadow,
+          child: buildGlass(1, surface),
+        ),
       );
     } else {
-      // A fade around the backdrop can isolate it from the page behind it.
-      result = AnimatedBuilder(
-        animation: animation,
-        child: FadeTransition(opacity: animation, child: surface),
-        builder: (_, child) => buildSurface(animation.value, child!),
+      // Keep the animated shadow in its own cached layer so fade frames do not
+      // re-rasterize the Gaussian blur shadow or isolate the glass backdrop.
+      result = Stack(
+        fit: StackFit.passthrough,
+        clipBehavior: Clip.none,
+        children: [
+          Positioned.fill(
+            child: FadeTransition(
+              opacity: animation,
+              child: RepaintBoundary(child: DecoratedBox(decoration: shadow)),
+            ),
+          ),
+          AnimatedBuilder(
+            animation: animation,
+            child: FadeTransition(opacity: animation, child: surface),
+            builder: (_, child) =>
+                buildGlass(animation.value.clamp(0.0, 1.0), child!),
+          ),
+        ],
       );
     }
     return Semantics(liveRegion: true, child: result);

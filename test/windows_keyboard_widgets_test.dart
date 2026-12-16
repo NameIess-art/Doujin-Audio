@@ -1,3 +1,4 @@
+import 'package:doujin_audio/app/presentation/work_detail_pane.dart';
 import 'dart:async';
 
 import 'package:doujin_audio/app/presentation/windows_window_title_bar.dart';

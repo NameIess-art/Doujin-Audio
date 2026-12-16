@@ -1,35 +1,38 @@
+import '../ui/page_translation_language.dart';
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
-import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../app/localization/app_language_provider.dart';
-import '../../app/state/app_runtime_providers.dart';
+import '../app_language.dart';
 import 'app_feedback.dart';
 import 'app_buttons.dart';
 import 'top_page_header.dart';
 import '../translation/text_translation_service.dart';
 import '../ui/ui_interaction_coordinator.dart';
 
-class WorkPageTranslationHost extends ConsumerStatefulWidget {
-  const WorkPageTranslationHost({
+class PageTranslationScope extends StatefulWidget {
+  const PageTranslationScope({
     super.key,
     required this.child,
-    this.scene = TextTranslationScene.browse,
+    required this.translator,
+    required this.language,
+    required this.scene,
   });
 
   final Widget child;
   final TextTranslationScene scene;
+  final PageTranslationLanguage language;
+  final TextTranslationService translator;
 
   @override
-  ConsumerState<WorkPageTranslationHost> createState() =>
-      _WorkPageTranslationHostState();
+  State<PageTranslationScope> createState() =>
+      _PageTranslationScopeState();
 }
 
-class _WorkPageTranslationHostState
-    extends ConsumerState<WorkPageTranslationHost>
+class _PageTranslationScopeState
+    extends State<PageTranslationScope>
     with WidgetsBindingObserver {
   final _listeners = <String, Set<VoidCallback>>{};
   final _translations = <String, String>{};
@@ -37,10 +40,9 @@ class _WorkPageTranslationHostState
   final _enabled = ValueNotifier(false);
   final _pendingTranslations = <String, String>{};
   late final _textCommitKey = 'page_translation_${identityHashCode(this)}';
-  late final AppLanguageProvider _i18n;
+  PageTranslationLanguage get _i18n => widget.language;
   late String _target;
   String? _backendSignature;
-  ValueListenable<int>? _serviceRevisionNotifier;
   Timer? _timer;
   TextTranslationRequest? _request;
   ValueListenable<TickerModeData>? _tickerModeNotifier;
@@ -66,9 +68,10 @@ class _WorkPageTranslationHostState
   @override
   void initState() {
     super.initState();
-    _i18n = ref.read(appLanguageProviderInstanceProvider);
     _target = _languageTarget;
     _i18n.addListener(_languageChanged);
+    _backendSignature = widget.translator.backendSignatureFor(widget.scene);
+    widget.translator.configurationRevision.addListener(_serviceConfigurationChanged);
     WidgetsBinding.instance.addObserver(this);
     final lifecycle = WidgetsBinding.instance.lifecycleState;
     _foreground = lifecycle == null || lifecycle == AppLifecycleState.resumed;
@@ -77,14 +80,6 @@ class _WorkPageTranslationHostState
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    final service = ref.read(textTranslationServiceProvider);
-    final revisionNotifier = service.configurationRevision;
-    if (!identical(revisionNotifier, _serviceRevisionNotifier)) {
-      _serviceRevisionNotifier?.removeListener(_serviceConfigurationChanged);
-      _serviceRevisionNotifier = revisionNotifier;
-      revisionNotifier.addListener(_serviceConfigurationChanged);
-    }
-    _backendSignature ??= service.backendSignatureFor(widget.scene);
     final notifier = TickerMode.getValuesNotifier(context);
     if (!identical(notifier, _tickerModeNotifier)) {
       _tickerModeNotifier?.removeListener(_handleActivityChanged);
@@ -96,17 +91,26 @@ class _WorkPageTranslationHostState
   }
 
   @override
-  void didUpdateWidget(WorkPageTranslationHost oldWidget) {
+  void didUpdateWidget(PageTranslationScope oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.scene != widget.scene) {
+    if (oldWidget.language != widget.language) {
+      oldWidget.language.removeListener(_languageChanged);
+      _i18n.addListener(_languageChanged);
+      _languageChanged();
+    }
+    if (oldWidget.translator != widget.translator) {
+      oldWidget.translator.configurationRevision.removeListener(_serviceConfigurationChanged);
+      widget.translator.configurationRevision.addListener(_serviceConfigurationChanged);
+      _backendSignature = null;
+    }
+    if (oldWidget.scene != widget.scene || oldWidget.translator != widget.translator) {
       _serviceConfigurationChanged();
     }
   }
 
   void _serviceConfigurationChanged() {
     if (!mounted) return;
-    final signature = ref
-        .read(textTranslationServiceProvider)
+    final signature = widget.translator
         .backendSignatureFor(widget.scene);
     if (signature == _backendSignature) return;
     _stop();
@@ -150,7 +154,7 @@ class _WorkPageTranslationHostState
 
   void _updateActivity({bool deferStatusNotification = false}) {
     if (_active && !_failed) {
-      _request ??= ref.read(textTranslationServiceProvider).newRequest();
+      _request ??= widget.translator.newRequest();
       _schedule();
     } else {
       _stop();
@@ -253,7 +257,7 @@ class _WorkPageTranslationHostState
   Future<void> _translate() async {
     final request = _request;
     if (!_active || _failed || request == null || request.cancelled) return;
-    final service = ref.read(textTranslationServiceProvider);
+    final service = widget.translator;
     final missing = <String>[];
     final cached = <String, String>{};
     for (final text in _listeners.keys) {
@@ -314,7 +318,7 @@ class _WorkPageTranslationHostState
   @override
   void dispose() {
     _stop();
-    _serviceRevisionNotifier?.removeListener(_serviceConfigurationChanged);
+    widget.translator.configurationRevision.removeListener(_serviceConfigurationChanged);
     _tickerModeNotifier?.removeListener(_handleActivityChanged);
     WidgetsBinding.instance.removeObserver(this);
     _i18n.removeListener(_languageChanged);
@@ -338,7 +342,7 @@ class _WorkTranslationScope extends InheritedWidget {
     required super.child,
   });
 
-  final _WorkPageTranslationHostState state;
+  final _PageTranslationScopeState state;
   final bool enabled;
 
   @override
@@ -486,7 +490,7 @@ class _ActiveWorkPageTranslationBuilder extends StatefulWidget {
     required this.builder,
   });
 
-  final _WorkPageTranslationHostState host;
+  final _PageTranslationScopeState host;
   final List<String> texts;
   final Widget Function(BuildContext, String Function(String), bool) builder;
 
@@ -497,7 +501,7 @@ class _ActiveWorkPageTranslationBuilder extends StatefulWidget {
 
 class _ActiveWorkPageTranslationBuilderState
     extends State<_ActiveWorkPageTranslationBuilder> {
-  _WorkPageTranslationHostState? _host;
+  _PageTranslationScopeState? _host;
   ValueListenable<TickerModeData>? _tickerModeNotifier;
   Map<String, List<String>>? _parts;
   Set<String>? _sources;

@@ -675,23 +675,25 @@ class _ActiveSessionPageTransform extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final animateScale =
+        enabled && AppInteractionEffects.of(context).animateDecorativeScale;
+    final padding = enabled
+        ? const EdgeInsets.symmetric(horizontal: 2)
+        : EdgeInsets.zero;
+    if (!animateScale) {
+      return Padding(padding: padding, child: child);
+    }
     return AnimatedBuilder(
-      animation: enabled ? pageListenable : kAlwaysDismissedAnimation,
+      animation: pageListenable,
       child: child,
       builder: (context, child) {
         final pageDelta = index - pageListenable.value;
-        final selectedness = enabled
-            ? (1 - pageDelta.abs()).clamp(0.0, 1.0)
-            : 1.0;
-        final animateScale =
-            AppInteractionEffects.of(context).animateDecorativeScale;
-        final scale = animateScale ? lerpDouble(0.972, 1.0, selectedness)! : 1.0;
-        final translateY = animateScale ? lerpDouble(2.5, 0, selectedness)! : 0.0;
+        final selectedness = (1 - pageDelta.abs()).clamp(0.0, 1.0);
+        final scale = lerpDouble(0.972, 1.0, selectedness)!;
+        final translateY = lerpDouble(2.5, 0, selectedness)!;
 
         return Padding(
-          padding: enabled
-              ? const EdgeInsets.symmetric(horizontal: 2)
-              : EdgeInsets.zero,
+          padding: padding,
           child: Transform.translate(
             offset: Offset(0, translateY),
             child: Transform.scale(scale: scale, child: child),

@@ -20,7 +20,6 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:doujin_audio/core/persistence/sqlite_database.dart';
 
 import 'package:doujin_audio/core/app_language.dart';
 import 'package:doujin_audio/core/media/audio_detail.dart';
@@ -361,17 +360,7 @@ class _FailingWorkDetailCoverService extends _ControlledWorkDetailCoverService {
 }
 
 void main() {
-  AppRuntimeTestFixture.initialize();
-  late Database testDatabase;
-
-  setUpAll(() async {
-    testDatabase = await AppRuntimeTestFixture.installSharedDatabase();
-  });
-
-  tearDownAll(() async {
-    await AppRuntimeTestFixture.disposeSharedDatabase(testDatabase);
-  });
-
+  AppRuntimeTestFixture.initialize(inMemoryDatabase: true);
   _detailTestWidgets(
     'covered work detail holds late directory results until return',
     (tester) async {
@@ -1672,7 +1661,9 @@ void main() {
           final detailRoute = readAppRoute(
             tester.element(find.byType(WorkDetailPage)),
           )!;
-          final frameStep = detailRoute.transitionDuration ~/ 16;
+          final remaining = detailRoute.transitionDuration *
+              (1 - detailRoute.animation!.value);
+          final frameStep = remaining ~/ 10;
           for (var frame = 0; frame < 8; frame++) {
             await tester.pump(frameStep);
             expect(detailRoute.animation!.value, inExclusiveRange(0, 1));

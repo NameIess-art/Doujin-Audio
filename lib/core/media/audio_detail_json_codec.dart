@@ -1,9 +1,11 @@
 import 'dart:convert';
 import 'dart:typed_data';
 
-import '../../../core/media/audio_detail.dart';
-import '../../../core/media/path_matcher.dart';
-import '../../../core/media/time_segment_label.dart';
+import 'audio_detail.dart';
+import 'path_matcher.dart';
+import 'time_segment_label.dart';
+
+const String audioDetailDocumentName = 'doujin-audio.json';
 
 final class AudioDetailJsonDocument {
   const AudioDetailJsonDocument({

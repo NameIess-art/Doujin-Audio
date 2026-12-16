@@ -373,32 +373,50 @@ void main() {
     expect(violations, isEmpty, reason: violations.join('\n'));
   });
 
-  test('core does not depend on feature code', () {
+  test('project libraries are acyclic and core stays independent', () {
+    final graph = <String, Set<String>>{};
     final violations = <String>[];
-    for (final file in _dartFiles(Directory('lib/core'))) {
-      final path = _normalizedPath(file);
-      for (final import in _imports(file.readAsStringSync())) {
-        if (import.contains('/features/') || import.contains('../features/')) {
-          violations.add('$path imports $import');
-        }
-      }
-    }
-
-    expect(violations, isEmpty, reason: violations.join('\n'));
-  });
-
-  test('core does not depend on app presentation', () {
-    final violations = <String>[];
-    for (final file in _dartFiles(Directory('lib/core'))) {
+    for (final file in _dartFiles(libDirectory)) {
       final source = _normalizedPath(file);
-      for (final import in _imports(file.readAsStringSync())) {
-        final resolved = _resolvedProjectImport(file, import);
-        if (resolved?.startsWith('lib/app/presentation/') ?? false) {
-          violations.add('$source imports $import');
+      final dependencies = graph[source] = <String>{};
+      for (final uri in _imports(file.readAsStringSync())) {
+        final target = _resolvedProjectImport(file, uri);
+        if (target == null) continue;
+        dependencies.add(target);
+        if (source.startsWith('lib/core/') && !target.startsWith('lib/core/')) {
+          violations.add('$source -> $target');
+        }
+        if (source.contains('/features/') &&
+            source.contains('/application/') &&
+            target.contains('/features/') &&
+            target.contains('/data/') &&
+            source.split('/')[2] != target.split('/')[2]) {
+          violations.add('$source -> $target');
         }
       }
     }
 
+    final visited = <String>{};
+    final stack = <String>[];
+    final active = <String>{};
+    void visit(String source) {
+      if (active.contains(source)) {
+        violations.add(
+          [...stack.skip(stack.indexOf(source)), source].join(' -> '),
+        );
+        return;
+      }
+      if (!visited.add(source)) return;
+      active.add(source);
+      stack.add(source);
+      for (final target in graph[source] ?? const <String>{}) {
+        visit(target);
+      }
+      stack.removeLast();
+      active.remove(source);
+    }
+
+    graph.keys.forEach(visit);
     expect(violations, isEmpty, reason: violations.join('\n'));
   });
 
@@ -459,7 +477,10 @@ Iterable<File> _dartFiles(Directory root) sync* {
 String _normalizedPath(File file) => file.path.replaceAll('\\', '/');
 
 Iterable<String> _imports(String content) sync* {
-  final pattern = RegExp(r'''^\s*import\s+['"]([^'"]+)['"]''', multiLine: true);
+  final pattern = RegExp(
+    r'''^\s*(?:import|export)\s+['"]([^'"]+)['"]''',
+    multiLine: true,
+  );
   for (final match in pattern.allMatches(content)) {
     yield match.group(1)!;
   }

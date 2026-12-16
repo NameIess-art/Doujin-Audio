@@ -1,7 +1,7 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
-import '../../app/theme/app_styles.dart';
+import '../ui/app_styles.dart';
 import 'app_bottom_sheet.dart';
 import 'app_dialog.dart';
 

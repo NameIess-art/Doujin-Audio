@@ -6,7 +6,7 @@ import '../localization/app_language_provider.dart';
 import 'app_dock_panel.dart';
 import '../../features/player/application/playback_session_snapshot.dart';
 import '../../features/player/presentation/active_session_carousel.dart';
-import '../../features/player/presentation/playlist/session_detail_page.dart';
+import '../../features/player/presentation/playlist/session_detail_route.dart';
 
 class MobileDockCapsuleContent extends StatefulWidget {
   const MobileDockCapsuleContent({

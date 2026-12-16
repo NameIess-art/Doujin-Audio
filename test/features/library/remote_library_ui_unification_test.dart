@@ -20,6 +20,7 @@ import 'package:doujin_audio/core/ui/undoable_removal_service.dart';
 import 'package:doujin_audio/core/ui/visual_settings_providers.dart';
 import 'package:doujin_audio/core/widgets/app_buttons.dart';
 import 'package:doujin_audio/core/widgets/app_dialog.dart';
+import 'package:doujin_audio/core/widgets/app_transitions.dart';
 import 'package:doujin_audio/core/widgets/app_entry_ink_well.dart';
 import 'package:doujin_audio/core/widgets/app_feedback.dart';
 import 'package:doujin_audio/core/widgets/async_cover_image.dart';
@@ -70,6 +71,7 @@ import 'package:path/path.dart' as p;
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../support/app_runtime_test_fixture.dart';
+import '../../support/test_persistence_repository.dart';
 
 class _CancelledDownload extends Fake implements AsmrDownloadManager {
   int picks = 0;
@@ -958,7 +960,7 @@ void main() {
       );
       final delete = find.descendant(
         of: sourceRow,
-        matching: find.byTooltip(i18n.tr('delete')),
+        matching: find.byTooltip(i18n.tr('remove')),
       );
       await tester.tap(delete);
       await tester.pumpAndSettle();
@@ -1418,15 +1420,20 @@ void main() {
         );
       }
 
-      // Open the source menu while 'pc' is selected: verify there is NO standalone
-      // "同步进度" item, and verify the edit dialog opens cleanly without layout errors.
+      // Editing is available only through management, even for the active source.
       await tester.tap(
         find.byKey(const ValueKey<String>('library_source_menu_button')),
       );
       await tester.pumpAndSettle();
       expect(find.text(i18n.tr('remote_lan_sync_now')), findsNothing);
-      await tester.tap(find.text(i18n.tr('remote_source_edit_title')));
+      expect(find.text(i18n.tr('remote_source_edit_title')), findsNothing);
+      expect(find.text(i18n.tr('remote_source_add')), findsOneWidget);
+      await tester.tap(find.text(i18n.tr('remote_source_manage')));
       await tester.pumpAndSettle();
+      final management = tester.state(find.byType(AppModalBackground));
+      await tester.tap(find.byTooltip(i18n.tr('edit')));
+      await tester.pumpAndSettle();
+      expect(tester.state(find.byType(AppModalBackground)), same(management));
       expect(tester.takeException(), isNull);
       expect(find.byType(TextField), findsWidgets);
       final testButton = find.widgetWithIcon(
@@ -1447,12 +1454,7 @@ void main() {
       await tester.tap(find.text(i18n.tr('cancel')));
       await tester.pumpAndSettle();
 
-      await tester.tap(
-        find.byKey(const ValueKey<String>('library_source_menu_button')),
-      );
-      await tester.pumpAndSettle();
-      await tester.tap(find.text(i18n.tr('remote_source_manage')));
-      await tester.pumpAndSettle();
+      expect(find.text(i18n.tr('remote_source_manage')), findsOneWidget);
       final sourceRow = find.widgetWithText(ListTile, source.name);
       final sourceName = find.descendant(
         of: sourceRow,
@@ -1484,6 +1486,16 @@ void main() {
       expect(find.text(i18n.tr('remote_source_edit_title')), findsOneWidget);
       expect(find.text(i18n.tr('remote_source_manage')), findsNothing);
       await tester.tap(find.text(i18n.tr('cancel')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(i18n.tr('add')));
+      // LAN discovery keeps its progress indicator running while the form opens.
+      await tester.pump();
+      await tester.pump(kAppFadeDuration);
+      expect(find.text(i18n.tr('remote_source_add_title')), findsOneWidget);
+      expect(tester.state(find.byType(AppModalBackground)), same(management));
+      await tester.tap(find.text(i18n.tr('cancel')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(i18n.tr('close')));
       await tester.pumpAndSettle();
 
       displayMode.value = WorkLibraryDisplayMode.grid;
@@ -2430,7 +2442,9 @@ void main() {
         rawDb = openedDb;
         await AppDatabase.createSchemaForTest(openedDb);
         final db = AppDatabase.test(openedDb);
-        fixture = AppRuntimeWidgetTestFixture();
+        fixture = AppRuntimeWidgetTestFixture(
+          providedPersistenceRepository: TestPersistenceRepository(database: db),
+        );
         fixture!.library.addTracks([
           for (var i = 1; i <= 25; i++)
             MusicTrack(
@@ -2475,7 +2489,7 @@ void main() {
           ],
         ),
       );
-      await pumpUntilFound(tester, find.text('Local Work 01'));
+      await pumpUntilFound(tester, find.text('Local Work 01', findRichText: true));
       await tester.pumpAndSettle();
 
       final initialTreeListState = tester.state(find.byType(LibraryTreeList));

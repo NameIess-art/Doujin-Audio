@@ -1,3 +1,4 @@
+import 'package:doujin_audio/app/presentation/work_page_translation_host.dart';
 import 'dart:async';
 import 'dart:collection';
 
@@ -185,21 +186,43 @@ void _screen(WidgetTester tester, TargetPlatform platform) {
 }
 
 void _expectHeader(WidgetTester tester, String page) {
-  Rect surface(String key) => tester.getRect(
-    find.ancestor(
-      of: find.byKey(ValueKey(key)),
-      matching: find.byType(HeaderFloatingButton),
-    ),
-  );
+  final grouped =
+      Theme.of(
+        tester.element(find.byKey(ValueKey('${page}_search_button'))),
+      ).platform ==
+      TargetPlatform.windows;
+  Rect surface(String key) => grouped
+      ? tester.getRect(find.byKey(ValueKey(key)))
+      : tester.getRect(
+          find.ancestor(
+            of: find.byKey(ValueKey(key)),
+            matching: find.byType(HeaderFloatingButton),
+          ),
+        );
   final search = surface('${page}_search_button');
   final translation = surface('${page}_translation');
-  expect(translation.left - search.right, 8);
-  expect(translation.size, const Size(38, 38));
+  if (grouped) {
+    Element pill(String key) => tester.element(
+      find.ancestor(
+        of: find.byKey(ValueKey(key)),
+        matching: find.byType(HeaderActionPill),
+      ),
+    );
+    expect(pill('${page}_translation'), same(pill('${page}_search_button')));
+    expect(translation.left, search.right);
+    expect(translation.size, const Size(48, 38));
+  } else {
+    expect(translation.left - search.right, 8);
+    expect(translation.size, const Size(38, 38));
+  }
   expect(translation.center.dy, search.center.dy);
   expect(translation.right, lessThanOrEqualTo(tester.view.physicalSize.width));
   final left = page == 'asmr'
       ? find.byType(HeaderSegmentedCategoryBar<AsmrCategoryType>)
-      : find.byType(HeaderActionPill);
+      : find.ancestor(
+          of: find.byKey(const ValueKey('library_edit_button')),
+          matching: find.byType(HeaderActionPill),
+        );
   final leftRect = tester.getRect(left);
   expect(leftRect.center.dy, search.center.dy);
   expect(leftRect.right, lessThanOrEqualTo(search.left - 8));

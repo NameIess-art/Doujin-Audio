@@ -17,6 +17,7 @@ class MediaControls {
   void Initialize();
   static std::string DefaultHeadphoneId();
   void Update(const flutter::EncodableMap& payload);
+  bool IsPlaying() const { return any_playing_; }
   void Clear();
   void SetThumbnailLabels(const std::array<std::wstring, 4>& labels);
   bool CanToggle() const { return active_; }
@@ -26,6 +27,7 @@ class MediaControls {
                                            LPARAM lparam);
   flutter::EncodableMap HotkeyStatus();
  private:
+  void ApplySession(const flutter::EncodableMap& selected, bool playing);
   void EnsureHotkeysRegistered();
   void UpdateThumbnailButtons();
   HICON CachedButtonIcon(int button, bool playing, bool dark);
@@ -44,11 +46,15 @@ class MediaControls {
   bool private_playback_ = false;
   bool initialized_ = false;
   bool hotkeys_registered_ = false;
-  std::optional<flutter::EncodableMap> pending_update_;
+  struct PendingSession {
+    flutter::EncodableMap selected;
+    bool playing;
+  };
+  std::optional<PendingSession> pending_session_;
   Microsoft::WRL::ComPtr<ITaskbarList3> taskbar_;
   std::array<std::wstring, 4> thumbnail_labels_;
   bool thumbnail_added_ = false;
-  bool thumbnail_playing_ = false;
+  bool any_playing_ = false;
   std::optional<std::array<bool, 5>> thumbnail_state_;
   bool taskbar_dark_ = false;
   std::vector<DWORD> thumbnail_cover_;

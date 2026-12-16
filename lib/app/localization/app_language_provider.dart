@@ -1,3 +1,4 @@
+import '../../core/ui/page_translation_language.dart';
 import 'package:flutter/material.dart';
 
 import '../../core/persistence/persisted_state_reloader.dart';
@@ -63,7 +64,7 @@ class AppLanguageState {
 
 class AppLanguageProvider
     with ChangeNotifier, WidgetsBindingObserver
-    implements PersistedStateReloader, AppTextTranslator {
+    implements PersistedStateReloader, PageTranslationLanguage {
   static const _prefsKey = 'app_language';
 
   static const zhLocale = Locale.fromSubtags(
@@ -98,6 +99,7 @@ class AppLanguageProvider
 
   AppLanguagePreference get preference => _preference;
 
+  @override
   AppLanguage get language => _language;
 
   bool get isSynchronouslyInitialized => _synchronouslyInitialized;

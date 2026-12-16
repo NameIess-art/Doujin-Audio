@@ -42,7 +42,6 @@ Future<bool> showConfirmActionDialog({
         actions: AppDialogActions(
           children: [
             AppSecondaryButton(
-              autofocus: isDestructive,
               onPressed: () => Navigator.of(ctx).pop(false),
               label: cancelLabel,
             ),
@@ -56,7 +55,6 @@ Future<bool> showConfirmActionDialog({
                 Navigator.of(ctx).pop(true);
               },
               label: confirmLabel,
-              isDestructive: isDestructive,
               icon: confirmIcon,
             ),
           ],

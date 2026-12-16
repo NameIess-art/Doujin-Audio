@@ -16,7 +16,7 @@ import 'package:doujin_audio/features/player/application/playback_session_snapsh
 import 'package:doujin_audio/features/player/application/playback_subtitle_service.dart';
 import 'package:doujin_audio/features/player/domain/playback_mode.dart';
 import 'package:doujin_audio/features/player/presentation/playlist/playlist_progress_widgets.dart';
-import 'package:doujin_audio/features/player/presentation/playlist/session_detail_page.dart';
+import 'package:doujin_audio/features/player/presentation/playlist/session_detail_route.dart';
 import 'package:doujin_audio/features/player/presentation/playlist/timeline_subtitle_view.dart';
 import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'package:flutter/material.dart';
@@ -26,7 +26,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'support/app_runtime_test_fixture.dart';
 
 void main() {
-  AppRuntimeTestFixture.initialize();
+  AppRuntimeTestFixture.initialize(inMemoryDatabase: true);
   final coordinator = UiInteractionCoordinator.instance;
   setUp(coordinator.resetForTest);
   tearDown(coordinator.resetForTest);
@@ -100,8 +100,9 @@ void main() {
         await tester.tap(viewport);
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 60));
-        final controller =
-            tester.widget<InteractiveViewer>(viewerFinder).transformationController!;
+        final controller = tester
+            .widget<InteractiveViewer>(viewerFinder)
+            .transformationController!;
         final midScale = controller.value.getMaxScaleOnAxis();
         expect(midScale, greaterThan(1.0));
         expect(midScale, lessThan(2.5));
@@ -135,7 +136,7 @@ void main() {
     );
 
     testWidgets(
-      'Session detail keeps the background blur constant until drag dismissal',
+      'Session detail keeps the scrim stable during drag and fades it on exit',
       (tester) async {
         tester.view.devicePixelRatio = 1;
         tester.view.physicalSize = const Size(390, 820);
@@ -272,16 +273,27 @@ void main() {
         await pull.moveBy(const Offset(0, 12));
         await tester.pump(const Duration(milliseconds: 16));
         final smallPull = await backgroundRed();
-        expect(smallPull.first, greaterThan(40));
-        expect(smallPull.last - smallPull.first, lessThan(65));
-        final dragFilter = tester.widget<BackdropFilter>(blur).filter;
+        final scrim = kSecondaryOverlayConfig.scrimColor(
+          tester.element(timeline),
+          1,
+        );
+        for (final (index, color) in [Colors.black, Colors.white].indexed) {
+          final expected =
+              Color.alphaBlend(
+                Colors.black.withValues(alpha: 0.28),
+                Color.alphaBlend(scrim, color),
+              ).r *
+              255;
+          expect(smallPull[index], closeTo(expected, 2));
+        }
+        expect(blur, findsNothing);
 
         await pull.moveBy(const Offset(0, 40));
         await tester.pump(const Duration(milliseconds: 16));
         expect(tester.getTopLeft(timeline).dy, greaterThan(originalTop));
         expectStableSubtitle();
         expect(await backgroundRed(), smallPull);
-        expect(tester.widget<BackdropFilter>(blur).filter, same(dragFilter));
+        expect(blur, findsNothing);
         await pull.up();
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 32));
@@ -302,7 +314,7 @@ void main() {
         await tester.pump(const Duration(milliseconds: 16));
         expectStableSubtitle();
         expect(await backgroundRed(), smallPull);
-        expect(tester.widget<BackdropFilter>(blur).filter, same(dragFilter));
+        expect(blur, findsNothing);
         final releaseTop = tester.getTopLeft(timeline).dy;
         await dismiss.up();
         await tester.pump();
@@ -310,10 +322,10 @@ void main() {
         expectStableSubtitle();
         expect(tester.getTopLeft(timeline).dy, closeTo(releaseTop, 0.1));
         final closing = await backgroundRed();
-        expect(closing.first, greaterThan(5));
+        expect(closing.last, lessThan(255));
         await tester.pump(const Duration(milliseconds: 100));
-        expect(tester.widget<BackdropFilter>(blur).filter, isNot(dragFilter));
-        expect((await backgroundRed()).first, greaterThan(5));
+        expect(blur, findsNothing);
+        expect((await backgroundRed()).last, greaterThan(closing.last));
         await tester.pumpAndSettle();
         expect(
           find.byKey(const ValueKey('session_detail_close_button')),
@@ -642,15 +654,17 @@ void main() {
         await tester.pump();
 
         expect(find.byType(SwipeRevealActionPane), findsOneWidget);
-        final afterFirstDragLeft =
-            tester.getTopLeft(find.text('Track swipe')).dx;
+        final afterFirstDragLeft = tester
+            .getTopLeft(find.text('Track swipe'))
+            .dx;
         expect(afterFirstDragLeft, lessThan(initialLeft));
 
         await gesture.moveBy(const Offset(-52, 0));
         await tester.pump(const Duration(milliseconds: 60));
 
-        final afterSecondDragLeft =
-            tester.getTopLeft(find.text('Track swipe')).dx;
+        final afterSecondDragLeft = tester
+            .getTopLeft(find.text('Track swipe'))
+            .dx;
         expect(afterSecondDragLeft, lessThan(afterFirstDragLeft));
         expect(
           find.descendant(
@@ -834,9 +848,14 @@ void main() {
         expect(searchRoute.settings.name, appSearchRouteName);
         expect(searchRoute.transitionDuration, kAppMotionStandard);
         expect(searchRoute.reverseTransitionDuration, kAppMotionFast);
-        final searchBody = find.byKey(const ValueKey<String>('search_polish_body'));
+        final searchBody = find.byKey(
+          const ValueKey<String>('search_polish_body'),
+        );
         expect(
-          find.ancestor(of: searchBody, matching: find.byType(AppSlideTransition)),
+          find.ancestor(
+            of: searchBody,
+            matching: find.byType(AppSlideTransition),
+          ),
           findsNothing,
         );
         expect(

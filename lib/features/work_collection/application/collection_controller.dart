@@ -138,17 +138,11 @@ class CollectionController extends ChangeNotifier {
     final updated = <String, int>{};
     for (final row in rows) {
       final d = row.data;
-      switch (row.kind) {
-        case 'group':
-          names[row.id] = d['name']!;
-          updated[row.id] = int.parse(d['created']!);
-        case 'binding':
-          bindings[row.id] = CollectionWork.targetKey(
-            AudioDetailTarget(
-              targetType: AudioDetailTargetType.values.byName(d['type']!),
-              targetPath: d['path']!,
-            ),
-          );
+      if (row.kind == 'group') {
+        names[row.id] = d['name']!;
+        updated[row.id] = int.parse(d['created']!);
+      } else if (row.bindingKey case final key?) {
+        bindings[row.id] = key;
       }
     }
     final activeIds = {
@@ -268,14 +262,6 @@ class CollectionController extends ChangeNotifier {
     return task;
   }
 
-  static CollectionRow _binding(CollectionWork work) => CollectionRow(
-    kind: 'binding',
-    id: work.id,
-    data: {
-      'path': work.target!.targetPath,
-      'type': work.target!.targetType.name,
-    },
-  );
   bool nameAvailable(String name, {String? except}) =>
       name.trim().isNotEmpty &&
       !groups.any(
@@ -327,7 +313,7 @@ class CollectionController extends ChangeNotifier {
     if (used != null && used != placeholder.id && _bound.containsKey(used)) {
       throw StateError('Already bound');
     }
-    rows.add(_binding(local.withId(placeholder.id)));
+    rows.add(CollectionRow.binding(placeholder.id, local.target!));
   });
 
   Future<void> setMembership(
@@ -345,7 +331,7 @@ class CollectionController extends ChangeNotifier {
       if (work.isLocal && !work.id.startsWith('local:')) {
         if (!changes.containsValue(true)) continue;
         work = work.withId(localCollectionId?.call(work.target!) ?? 'local:${_uuid()}');
-        rows.add(_binding(work));
+        rows.add(CollectionRow.binding(work.id, work.target!));
       }
       for (final change in changes.entries) {
         final current = group(change.key);

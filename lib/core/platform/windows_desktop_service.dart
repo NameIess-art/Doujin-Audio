@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 
 import 'platform_channels.dart';
 import 'platform_method_client.dart';
+import 'windows_floating_player_geometry.dart';
 
 /// Windows shell events enter the existing application runtime through this gateway.
 class WindowsDesktopService {
@@ -51,6 +52,13 @@ class WindowsDesktopService {
     try {
       await _channel.invokeMethod<void>('setFloatingPlayer', {
         'enabled': enabled,
+        if (enabled) ...{
+          'width': FloatingPlayerGeometry.width,
+          'collapsedHeight': FloatingPlayerGeometry.collapsedHeight,
+          'expandedHeight': FloatingPlayerGeometry.expandedHeight,
+          'maxHeight': FloatingPlayerGeometry.maxHeight,
+          'expandedRadius': FloatingPlayerGeometry.expandedRadius,
+        },
       });
     } catch (_) {
       if (enabled) _floatingPlayer.value = false;

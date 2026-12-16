@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:doujin_audio/app/theme/app_design_tokens.dart';
 import 'package:doujin_audio/app/theme/app_styles.dart';
 import 'package:doujin_audio/core/widgets/app_edit_panel.dart';
+import 'package:doujin_audio/core/widgets/app_dialog.dart';
 import 'package:doujin_audio/features/asmr/presentation/asmr_providers.dart';
 import 'support/asmr_controller_test_fixture.dart';
 import 'package:flutter/gestures.dart';
@@ -190,7 +191,10 @@ void main() {
       tester,
       find.text(i18n.tr('asmr_logout_confirm_title')),
     );
-    await tester.tap(find.text(i18n.tr('asmr_logout_action')).last);
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(find.byType(AppModalBackground), findsOneWidget);
+    expect(panelSurface, findsNothing);
+    await tester.tap(find.text(i18n.tr('asmr_logout_action')));
     await pumpUntilFound(
       tester,
       find.textContaining(i18n.tr('operation_failed_retry')),

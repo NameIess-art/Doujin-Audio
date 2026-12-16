@@ -11,11 +11,11 @@ import '../domain/asmr_models.dart';
 import '../../../core/cache/app_cache_service.dart';
 import '../../../core/logging/app_log_service.dart';
 import '../../../core/platform/file_cache_platform_gateway.dart';
+import '../../../core/media/audio_detail_json_codec.dart';
 import '../../../core/media/path_matcher.dart';
 import '../../../core/media/dlsite_metadata.dart';
 import '../../library/application/dlsite_metadata_service.dart'
     show DlsiteRequestCancellation;
-import '../../library/data/audio_detail_json_codec.dart';
 import 'asmr_download_models.dart';
 import 'asmr_download_task_store.dart';
 
@@ -657,7 +657,7 @@ class AsmrDownloadManager {
       // Save before media becomes visible to library scans or playback.
       if (backup != null) {
         _store[workId] = _store[workId]!.copyWith(
-          currentItemPath: 'doujin-audio.json',
+          currentItemPath: audioDetailDocumentName,
           message: 'downloading_work_detail',
         );
         _store.notifyTaskChanged();

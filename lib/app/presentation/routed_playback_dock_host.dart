@@ -12,8 +12,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/ui/ui_interaction_coordinator.dart';
 import '../state/app_runtime_providers.dart';
 import '../presentation/app_presentation_providers.dart';
-import '../presentation/main_screen.dart';
-import '../../features/library/presentation/work_detail_page.dart';
+import 'app_dock_panel.dart';
+import 'playback_dock_geometry.dart';
+import 'work_detail_navigation.dart';
 import '../../features/player/presentation/active_session_carousel.dart';
 import '../../features/player/presentation/playlist_tab.dart';
 import '../../features/work_collection/presentation/collection_actions.dart'

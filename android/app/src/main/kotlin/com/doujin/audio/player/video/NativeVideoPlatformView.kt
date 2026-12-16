@@ -3,7 +3,6 @@
 package com.doujin.audio.player.video
 
 import com.doujin.audio.R
-import com.doujin.audio.player.service.NativePlaybackService
 
 import android.content.Context
 import android.os.Handler
@@ -18,7 +17,21 @@ import io.flutter.plugin.common.StandardMessageCodec
 import io.flutter.plugin.platform.PlatformView
 import io.flutter.plugin.platform.PlatformViewFactory
 
-class NativeVideoPlatformViewFactory : PlatformViewFactory(StandardMessageCodec.INSTANCE) {
+internal interface NativeVideoOutputHost {
+    fun attach(sessionId: String, ownerId: String, output: NativeVideoOutputBinding<Player>, onChanged: () -> Unit)
+    fun refresh(sessionId: String, ownerId: String)
+    fun detach(sessionId: String, ownerId: String)
+}
+
+internal interface NativeVideoOutputSource {
+    fun current(): NativeVideoOutputHost?
+    fun observe(ownerId: String, onChanged: () -> Unit)
+    fun removeObserver(ownerId: String)
+}
+
+internal class NativeVideoPlatformViewFactory(
+    private val source: NativeVideoOutputSource
+) : PlatformViewFactory(StandardMessageCodec.INSTANCE) {
     companion object {
         const val viewType = "com.doujin.audio/native_video_surface"
     }
@@ -29,7 +42,7 @@ class NativeVideoPlatformViewFactory : PlatformViewFactory(StandardMessageCodec.
             ?.toString()
             ?.trim()
             .orEmpty()
-        return NativeVideoPlatformView(context, viewId, sessionId)
+        return NativeVideoPlatformView(context, viewId, sessionId, source)
     }
 }
 
@@ -59,15 +72,15 @@ private class VideoSurfaceContainer(
 private class NativeVideoPlatformView(
     context: Context,
     viewId: Int,
-    private val sessionId: String
+    private val sessionId: String,
+    private val source: NativeVideoOutputSource
 ) : PlatformView, NativeVideoOutputBinding<Player> {
     private val ownerId = "native-video-$viewId-${System.identityHashCode(this)}"
-    private val stateListenerId = "$ownerId-state"
-    private var boundService: NativePlaybackService? = null
+    private var boundHost: NativeVideoOutputHost? = null
     private var disposed = false
     private val mainHandler = Handler(Looper.getMainLooper())
     private val refreshVisibility = Runnable {
-        if (!disposed) boundService?.refreshVideoOutput(sessionId, ownerId)
+        if (!disposed) boundHost?.refresh(sessionId, ownerId)
     }
     private val playerView = LayoutInflater.from(context)
         .inflate(R.layout.native_video_player_view, null, false) as PlayerView
@@ -85,10 +98,11 @@ private class NativeVideoPlatformView(
 
     init {
         if (sessionId.isNotEmpty()) {
-            NativePlaybackService.addControllerListener(ownerId) { service ->
-                container.post { if (!disposed) connectToPlaybackService(service) }
+            source.observe(ownerId) {
+                // A delayed view callback must not reconnect a retired service.
+                container.post { if (!disposed) connect(source.current()) }
             }
-            connectToPlaybackService(NativePlaybackService.controller())
+            connect(source.current())
         }
     }
 
@@ -98,12 +112,9 @@ private class NativeVideoPlatformView(
         if (disposed) return
         disposed = true
         mainHandler.removeCallbacks(refreshVisibility)
-        NativePlaybackService.removeControllerListener(ownerId)
-        boundService?.let { service ->
-            service.removeStateListener(stateListenerId)
-            service.unregisterVideoOutput(sessionId, ownerId)
-        }
-        boundService = null
+        source.removeObserver(ownerId)
+        boundHost?.detach(sessionId, ownerId)
+        boundHost = null
         setKeepScreenOn(false)
         bindPlayer(null)
     }
@@ -116,24 +127,19 @@ private class NativeVideoPlatformView(
         playerView.keepScreenOn = keepScreenOn
     }
 
-    private fun connectToPlaybackService(service: NativePlaybackService?) {
-        if (disposed || boundService === service) return
-        boundService?.let { previous ->
-            previous.removeStateListener(stateListenerId)
-            previous.unregisterVideoOutput(sessionId, ownerId)
-        }
-        boundService = service
-        if (service == null) {
+    private fun connect(host: NativeVideoOutputHost?) {
+        if (disposed || boundHost === host) return
+        boundHost?.detach(sessionId, ownerId)
+        boundHost = host
+        if (host == null) {
             setKeepScreenOn(false)
             bindPlayer(null)
             return
         }
-        service.registerVideoOutput(sessionId, ownerId, this)
-        service.addStateListener(stateListenerId) { snapshot ->
-            if (snapshot["sessionId"] != sessionId) return@addStateListener
+        host.attach(sessionId, ownerId, this) {
             container.post {
-                if (!disposed && boundService === service) {
-                    service.refreshVideoOutput(sessionId, ownerId)
+                if (!disposed && boundHost === host) {
+                    host.refresh(sessionId, ownerId)
                 }
             }
         }

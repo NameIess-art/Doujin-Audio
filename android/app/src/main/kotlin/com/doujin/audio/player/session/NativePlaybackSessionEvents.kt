@@ -30,7 +30,6 @@ internal class NativePlaybackSessionEvents(
     private val clearPlaybackIntent: (String) -> Unit,
     private val retireCompletedSession: (NativePlaybackSession) -> Unit,
     private val updateMediaSession: () -> Unit,
-    private val capturePausedNotification: (NativePlaybackSession?) -> Unit,
     private val syncForeground: () -> Unit,
     private val logInfo: (String, NativePlaybackSession?) -> Unit
 ) : NativePlayerEventCallbacks {
@@ -100,7 +99,7 @@ internal class NativePlaybackSessionEvents(
             !hasPlaybackToKeepAlive() &&
             notificationHost.pausedSession == null
         ) {
-            capturePausedNotification(sessions.get(sessionId))
+            notificationHost.capturePausedNotificationIfIdle(sessions.get(sessionId))
         }
         if (!isScreenInteractive()) {
             playbackRecovery.rescheduleHealthCheckIfNeeded()

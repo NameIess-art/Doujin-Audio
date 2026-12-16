@@ -10,7 +10,7 @@ import 'package:doujin_audio/core/persistence/json_document_store.dart';
 import 'package:doujin_audio/features/library/application/audio_detail_document_repository.dart';
 import 'package:doujin_audio/features/library/application/audio_detail_repository.dart';
 import 'package:doujin_audio/features/library/application/audio_detail_cache_service.dart';
-import 'package:doujin_audio/features/library/data/audio_detail_json_codec.dart';
+import 'package:doujin_audio/core/media/audio_detail_json_codec.dart';
 import 'package:doujin_audio/features/library/domain/audio_detail_store.dart';
 import 'package:doujin_audio/core/media/time_segment_label.dart';
 

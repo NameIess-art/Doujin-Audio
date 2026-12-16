@@ -1,3 +1,4 @@
+import '../../asmr/presentation/asmr_providers.dart';
 import '../../../core/media/music_track.dart';
 import 'dart:async';
 import 'dart:io';
@@ -288,6 +289,10 @@ class RemoteLibraryWorkDetail implements LibrarySourceWorkDetail {
 
   @override
   final bool playable;
+
+  @override
+  bool canDownload(WidgetRef ref) =>
+      playable && ref.watch(asmrDownloadManagerProvider) != null;
 
   @override
   final RemoteLibraryWork work;

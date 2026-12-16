@@ -7,24 +7,13 @@ import '../../../core/widgets/app_bottom_sheet.dart';
 import '../../../core/widgets/destination_picker.dart';
 import '../../../core/widgets/app_edit_panel.dart';
 import '../../../core/widgets/app_feedback.dart';
-import '../../../core/widgets/app_transitions.dart';
 import '../application/collection_controller.dart';
 import '../domain/collection_work.dart';
 import 'collection_providers.dart';
-import 'collection_page.dart';
 
 export '../domain/collection_work.dart';
 
 const workCollectionRouteName = '/work-collections';
-
-Future<void> openWorkCollections(BuildContext context) =>
-    Navigator.of(context).push(
-      buildAppPageRoute<void>(
-        context: context,
-        settings: const RouteSettings(name: workCollectionRouteName),
-        child: const CollectionPage(),
-      ),
-    );
 
 bool canCollectWorks(WidgetRef ref, {required bool watch}) {
   final available = collectionControllerProvider.select(

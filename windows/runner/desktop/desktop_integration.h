@@ -27,7 +27,6 @@ class DesktopIntegration {
   void Activate(bool show_window);
   static constexpr UINT kActivate = WM_APP + 40;
   static constexpr LRESULT kActivateAccepted = 1;
-  static constexpr UINT kMediaAction = WM_APP + 41;
   static constexpr UINT kExit = WM_APP + 43;
 
  private:
@@ -85,6 +84,14 @@ class DesktopIntegration {
   bool fullscreen_ = false;
   bool floating_player_ = false;
   bool floating_moving_ = false;
+  struct FloatingGeometry {
+    int width;
+    int collapsed_height;
+    int expanded_height;
+    int max_height;
+    int expanded_radius;
+  };
+  FloatingGeometry floating_geometry_{};
   int floating_height_ = 0;
   RECT client_screen_rect_{};
   int resize_border_x_ = 0;
@@ -104,7 +111,6 @@ class DesktopIntegration {
   mutable bool last_hit_valid_ = false;
   std::optional<bool> window_maximized_;
   bool screen_on_ = false;
-  bool playback_active_ = false;
   std::string theme_mode_ = "system";
   bool native_menu_open_ = false;
   std::array<std::wstring, 5> tray_labels_ = {

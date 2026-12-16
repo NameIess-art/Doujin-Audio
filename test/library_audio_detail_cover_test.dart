@@ -11,7 +11,7 @@ import 'package:doujin_audio/core/app_language.dart';
 import 'package:doujin_audio/core/persistence/app_database.dart';
 import 'package:doujin_audio/core/media/path_matcher.dart';
 import 'support/test_persistence_repository.dart';
-import 'package:doujin_audio/features/library/application/audio_detail_document_repository.dart';
+import 'package:doujin_audio/core/media/audio_detail_json_codec.dart';
 import 'package:doujin_audio/features/library/application/cover_artwork_cache_service.dart';
 import 'package:doujin_audio/features/library/application/library_service.dart';
 import 'package:doujin_audio/features/library/presentation/library_cover_ui_controller.dart';

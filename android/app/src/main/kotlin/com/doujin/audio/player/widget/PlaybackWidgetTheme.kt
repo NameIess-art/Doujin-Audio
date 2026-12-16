@@ -5,7 +5,6 @@ import android.content.res.Configuration
 import android.os.Build
 import android.widget.RemoteViews
 import com.doujin.audio.R
-import com.doujin.audio.player.service.NativePlaybackService
 
 internal object PlaybackWidgetTheme {
     private const val PREFERENCES = "playback_widget_theme"
@@ -42,7 +41,7 @@ internal object PlaybackWidgetTheme {
             if (value != null) editor.putInt(key, value) else editor.remove(key)
         }
         editor.apply()
-        PlaybackWidget.refresh(context, NativePlaybackService.controller()?.widgetState)
+        PlaybackWidget.refresh(context, PlaybackWidget.controller()?.widgetState)
     }
 
     fun apply(context: Context, views: RemoteViews, cover: Map<String, Int>?) {

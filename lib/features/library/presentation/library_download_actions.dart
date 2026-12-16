@@ -8,7 +8,60 @@ import '../../../core/widgets/app_feedback.dart';
 import '../../../core/widgets/app_transitions.dart';
 import '../../asmr/presentation/asmr_download_page.dart';
 import 'library_providers.dart';
-import 'audio_detail_sheet.dart';
+import 'package:path/path.dart' as path;
+import '../../../core/media/path_matcher.dart';
+
+({String destinationRoot, String workFolderName}) resolveWorkFolderDestination(
+  AudioDetailTarget target,
+) {
+  final isWindows =
+      RegExp(r'^(?:[A-Za-z]:[\\/]|\\\\)').hasMatch(target.targetPath) ||
+      target.targetPath.contains(r'\');
+  final pContext = isWindows ? path.windows : path.context;
+  final folderPath = target.isLibraryRootFolder
+      ? target.targetPath
+      : (PathMatcher.parentPath(target.targetPath) ??
+            pContext.dirname(target.targetPath));
+
+  if (PathMatcher.isContentUri(folderPath)) {
+    if (folderPath.contains('::')) {
+      final marker = folderPath.indexOf('::');
+      final base = folderPath.substring(0, marker);
+      final rel = folderPath
+          .substring(marker + 2)
+          .replaceAll(r'\', '/')
+          .replaceAll(RegExp(r'/+$'), '');
+      if (rel.contains('/')) {
+        final lastSlash = rel.lastIndexOf('/');
+        final parentRel = rel.substring(0, lastSlash);
+        final folderName = rel.substring(lastSlash + 1);
+        return (
+          destinationRoot: parentRel.isEmpty ? base : '$base::$parentRel',
+          workFolderName: folderName,
+        );
+      }
+      return (destinationRoot: base, workFolderName: rel);
+    }
+    final parent = PathMatcher.parentPath(folderPath) ?? folderPath;
+    final folderName = PathDisplay.folderName(folderPath);
+    return (destinationRoot: parent, workFolderName: folderName);
+  }
+
+  var sanitized = folderPath.trim();
+  while (sanitized.length > 1 &&
+      (sanitized.endsWith('/') || sanitized.endsWith(r'\')) &&
+      !sanitized.endsWith(':/') &&
+      !sanitized.endsWith(r':\')) {
+    sanitized = sanitized.substring(0, sanitized.length - 1);
+  }
+  final normalized = pContext.normalize(sanitized);
+  final destinationRoot = pContext.dirname(normalized);
+  final workFolderName = pContext.basename(normalized);
+  return (
+    destinationRoot: destinationRoot,
+    workFolderName: workFolderName.isEmpty ? normalized : workFolderName,
+  );
+}
 
 String? resolveAudioTargetRjCode(
   AudioDetailTarget target,

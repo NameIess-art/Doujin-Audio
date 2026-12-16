@@ -6,7 +6,7 @@ import 'package:doujin_audio/features/asmr/domain/asmr_models.dart';
 import 'package:doujin_audio/features/library/domain/remote_media_source.dart';
 import 'package:doujin_audio/features/work_collection/application/collection_playback.dart';
 import 'package:doujin_audio/features/work_collection/domain/collection_work.dart';
-import 'package:doujin_audio/features/work_collection/presentation/collection_play_actions.dart';
+import 'package:doujin_audio/features/work_collection/presentation/collection_picker.dart';
 import 'package:doujin_audio/features/work_collection/presentation/collection_tile.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -16,7 +16,7 @@ import 'support/app_runtime_test_fixture.dart';
 import 'support/runtime_test_models.dart';
 
 void main() {
-  AppRuntimeTestFixture.initialize();
+  AppRuntimeTestFixture.initialize(inMemoryDatabase: true);
 
   testWidgets('local picker keeps selections across searches', (tester) async {
     final fixture = AppRuntimeWidgetTestFixture();
@@ -182,14 +182,12 @@ void main() {
           ),
         ),
       );
-      await tester.pumpAndSettle();
+      await pumpAndSettleWithAsync(tester);
       for (final name in ['Local Title', 'Peer Title']) {
         expect(find.textContaining(name, findRichText: true), findsOneWidget);
       }
-      await tester.runAsync(
-        () => fixture.settings.setWorkNameDisplay(WorkNameDisplay.folderName),
-      );
-      await tester.pumpAndSettle();
+      await fixture.settings.setWorkNameDisplay(WorkNameDisplay.folderName);
+      await pumpAndSettleWithAsync(tester);
       for (final name in ['Local Folder', 'Peer Folder']) {
         expect(find.textContaining(name, findRichText: true), findsOneWidget);
       }

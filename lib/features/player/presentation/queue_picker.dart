@@ -6,6 +6,7 @@ import '../../../app/state/app_runtime_providers.dart';
 import '../../../core/logging/app_log_service.dart';
 import '../../../core/media/music_track.dart';
 import '../../../core/widgets/app_bottom_sheet.dart';
+import '../../../core/widgets/app_buttons.dart';
 import '../../../core/widgets/app_dialog.dart';
 import '../../../core/widgets/destination_picker.dart';
 import '../../../core/widgets/app_feedback.dart';
@@ -209,12 +210,12 @@ class _QueuePreparationState<T> extends State<QueuePreparation<T>> {
     content: LinearProgressIndicator(value: _done / widget.total),
     actions: AppDialogActions(
       children: [
-        TextButton(
+        AppSecondaryButton(
           onPressed: () {
             _cancelled = true;
             Navigator.pop(context);
           },
-          child: Text(widget.language.tr('cancel')),
+          label: widget.language.tr('cancel'),
         ),
       ],
     ),

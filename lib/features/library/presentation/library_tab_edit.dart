@@ -12,7 +12,6 @@ import '../application/library_entry_editor_service.dart';
 import 'library_removal_feedback.dart';
 
 import 'library_edit_tree.dart';
-export 'library_management_page.dart' show LibraryManagementPage;
 
 class LibraryEditPage extends ConsumerWidget {
   const LibraryEditPage({

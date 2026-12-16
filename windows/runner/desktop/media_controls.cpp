@@ -1,5 +1,4 @@
 #include "media_controls.h"
-#include "desktop_integration.h"
 #include <SystemMediaTransportControlsInterop.h>
 #include <combaseapi.h>
 #include <dwmapi.h>
@@ -17,11 +16,13 @@
 #include <functional>
 #include <iostream>
 #include <mutex>
+#include <stdexcept>
 #include <utility>
 
 using namespace winrt::Windows::Media;
 namespace {
 constexpr int kControlId = 0x4100;
+constexpr UINT kMediaAction = WM_APP + 41;
 constexpr UINT kAudioEndpointChanged = WM_APP + 44;
 const UINT kTaskbarButtonCreated = RegisterWindowMessageW(L"TaskbarButtonCreated");
 constexpr UINT kHotkeyKeys[] = {VK_SPACE, VK_LEFT, VK_RIGHT, VK_UP};
@@ -541,7 +542,7 @@ void MediaControls::Initialize() {
     controls_.IsPlayEnabled(true); controls_.IsPauseEnabled(true);
     const HWND window = window_;
     button_token_ = controls_.ButtonPressed([window](auto const&, auto const& args) {
-      PostMessage(window, DesktopIntegration::kMediaAction, static_cast<WPARAM>(args.Button()), 0);
+      PostMessage(window, kMediaAction, static_cast<WPARAM>(args.Button()), 0);
     });
   } catch (const winrt::hresult_error& e) {
     controls_ = nullptr;
@@ -559,10 +560,10 @@ void MediaControls::Initialize() {
     endpoint_state_->InitializeInBackground(/*allow_changed_mode=*/true);
   }
   EnsureHotkeysRegistered();
-  if (pending_update_) {
-    auto payload = std::move(*pending_update_);
-    pending_update_.reset();
-    Update(payload);
+  if (pending_session_) {
+    auto pending = std::move(*pending_session_);
+    pending_session_.reset();
+    ApplySession(pending.selected, pending.playing);
   }
 }
 MediaControls::~MediaControls() {
@@ -611,10 +612,8 @@ MediaControls::~MediaControls() {
   }
 }
 void MediaControls::Clear() {
-  if (!initialized_) {
-    pending_update_.reset();
-    return;
-  }
+  pending_session_.reset();
+  any_playing_ = false;
   private_playback_ = false;
   SetThumbnailCover(nullptr, nullptr);
   if (!active_ && !metadata_ready_ && (!controls_ || !smtc_enabled_)) return;
@@ -637,7 +636,6 @@ void MediaControls::Clear() {
   }
   metadata_ready_ = false;
   title_.clear(); subtitle_.clear(); art_path_.clear();
-  thumbnail_playing_ = false;
   UpdateThumbnailButtons();
 }
 flutter::EncodableMap MediaControls::HotkeyStatus() {
@@ -650,6 +648,16 @@ flutter::EncodableMap MediaControls::HotkeyStatus() {
 }
 std::optional<std::string> MediaControls::HandleMessage(UINT message, WPARAM wp,
                                                         LPARAM lp) {
+  if (message == kMediaAction) {
+    using Button = SystemMediaTransportControlsButton;
+    switch (static_cast<Button>(wp)) {
+      case Button::Play: return "play";
+      case Button::Pause: case Button::Stop: return "pause";
+      case Button::Next: return "next";
+      case Button::Previous: return "previous";
+      default: return std::string();
+    }
+  }
   if (message == kAudioEndpointChanged) {
     if (wp == 1) return "audioOutputChanged";
     Microsoft::WRL::ComPtr<EndpointNotifications> listener;
@@ -739,7 +747,7 @@ void MediaControls::SetThumbnailLabels(const std::array<std::wstring, 4>& labels
 
 void MediaControls::UpdateThumbnailButtons() {
   if (!taskbar_) return;
-  const bool playing = CanToggle() && thumbnail_playing_;
+  const bool playing = CanToggle() && any_playing_;
   const bool available[] = {CanSkipPrevious(), CanToggle(), CanSkipNext()};
   const std::array<bool, 5> next_state{
       playing, available[0], available[1], available[2], taskbar_dark_};
@@ -868,36 +876,33 @@ void MediaControls::CaptureWindowPreview(bool force) {
 }
 
 void MediaControls::Update(const flutter::EncodableMap& payload) {
-  if (!initialized_) {
-    flutter::EncodableValue preserved_cover;
-    bool has_preserved_cover = false;
-    if (pending_update_ && !Find(payload, "taskbarCover")) {
-      const auto it =
-          pending_update_->find(flutter::EncodableValue("taskbarCover"));
-      if (it != pending_update_->end()) {
-        preserved_cover = std::move(it->second);
-        has_preserved_cover = true;
+  const auto raw = Find(payload, "items");
+  const auto items = raw ? std::get_if<flutter::EncodableList>(raw) : nullptr;
+  if (!items) throw std::invalid_argument("items");
+  const flutter::EncodableMap* selected = nullptr;
+  const auto main_id = Text(payload, "mainSessionId");
+  bool any_playing = false;
+  bool selected_playing = false;
+  bool matched = false;
+  // SMTC follows one session. Power and the taskbar reflect all sessions,
+  // including those after the selected one in the payload.
+  for (const auto& item : *items) {
+    const auto map = std::get_if<flutter::EncodableMap>(&item);
+    if (!map) throw std::invalid_argument("items");
+    const auto value = Find(*map, "playing");
+    const auto playing = value ? std::get_if<bool>(value) : nullptr;
+    if (!playing) throw std::invalid_argument("playing");
+    any_playing |= *playing;
+    if (!matched) {
+      matched = Text(*map, "id") == main_id;
+      if (!selected || matched) {
+        selected = map;
+        selected_playing = *playing;
       }
     }
-    pending_update_ = payload;
-    if (has_preserved_cover) {
-      pending_update_->emplace(flutter::EncodableValue("taskbarCover"),
-                               std::move(preserved_cover));
-    }
-    return;
-  }
-  auto raw = Find(payload,"items");
-  auto items = raw ? std::get_if<flutter::EncodableList>(raw) : nullptr;
-  if (!items || items->empty()) { Clear(); return; }
-  const flutter::EncodableMap* selected = nullptr;
-  const auto main_id = Text(payload,"mainSessionId");
-  for (const auto& item : *items) {
-    auto map = std::get_if<flutter::EncodableMap>(&item);
-    if (!map) continue;
-    if (!selected || Text(*map,"id") == main_id) selected = map;
-    if (Text(*map,"id") == main_id) break;
   }
   if (!selected) { Clear(); return; }
+  any_playing_ = any_playing;
   const bool privacy = Flag(payload, "privatePlayback");
   if (privacy != private_playback_) {
     private_playback_ = privacy;
@@ -908,17 +913,17 @@ void MediaControls::Update(const flutter::EncodableMap& payload) {
     const auto key = key_val ? std::get_if<std::string>(key_val) : nullptr;
     SetThumbnailCover(cover, key);
   }
-  thumbnail_playing_ = false;
-  for (const auto& item : *items) {
-    const auto map = std::get_if<flutter::EncodableMap>(&item);
-    if (map && Flag(*map,"playing")) {
-      thumbnail_playing_ = true;
-      break;
-    }
+  if (!initialized_) {
+    pending_session_ = PendingSession{*selected, selected_playing};
+    return;
   }
+  ApplySession(*selected, selected_playing);
+}
+
+void MediaControls::ApplySession(const flutter::EncodableMap& selected, bool playing) {
   active_ = true;
-  has_next_ = Flag(*selected,"hasNext");
-  has_previous_ = Flag(*selected,"hasPrevious");
+  has_next_ = Flag(selected, "hasNext");
+  has_previous_ = Flag(selected, "hasPrevious");
   UpdateThumbnailButtons();
   if (!controls_) return;
   try {
@@ -934,14 +939,14 @@ void MediaControls::Update(const flutter::EncodableMap& payload) {
       controls_.IsPreviousEnabled(has_previous_);
       smtc_previous_enabled_ = has_previous_;
     }
-    const auto status = Flag(*selected,"playing") ? MediaPlaybackStatus::Playing : MediaPlaybackStatus::Paused;
+    const auto status = playing ? MediaPlaybackStatus::Playing : MediaPlaybackStatus::Paused;
     if (smtc_status_ != status) {
       controls_.PlaybackStatus(status);
       smtc_status_ = status;
     }
-    const auto title = Text(*selected,"title");
-    const auto subtitle = Text(*selected,"subtitle");
-    const auto art = Text(*selected,"artPath");
+    const auto title = Text(selected, "title");
+    const auto subtitle = Text(selected, "subtitle");
+    const auto art = Text(selected, "artPath");
     if (metadata_ready_ && title_ == title && subtitle_ == subtitle && art_path_ == art) return;
     auto updater = controls_.DisplayUpdater();
     if (!metadata_ready_) {

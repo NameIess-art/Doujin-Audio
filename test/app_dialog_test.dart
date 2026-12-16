@@ -20,6 +20,91 @@ double _effectiveScrimOpacity(WidgetTester tester, Finder scrim) =>
     tester.widget<ColoredBox>(scrim).color.a;
 
 void main() {
+  testWidgets('nested menus share a route and restore the previous input', (
+    tester,
+  ) async {
+    int? picked;
+    String? result;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: Builder(
+            builder: (context) => TextButton(
+              onPressed: () async {
+                result = await showAppOverlayPanel<String>(
+                  context: context,
+                  avoidViewInsets: defaultTargetPlatform == TargetPlatform.windows,
+                  builder: (parent) => Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const TextField(),
+                      TextButton(
+                        onPressed: () async {
+                          picked = await showAppDialog<int>(
+                            context: parent,
+                            builder: (child) => TextButton(
+                              onPressed: () => Navigator.pop(child, 7),
+                              child: const Text('Choose'),
+                            ),
+                          );
+                        },
+                        child: const Text('Edit'),
+                      ),
+                      TextButton(
+                        onPressed: () => Navigator.pop(parent, 'saved'),
+                        child: const Text('Save'),
+                      ),
+                    ],
+                  ),
+                );
+              },
+              child: const Text('Open'),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('Open'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), 'draft');
+    final route = ModalRoute.of(tester.element(find.text('Edit')));
+    final background = tester.state(find.byType(AppModalBackground));
+    for (final action in ['immediate', 'back', 'outside', 'choose']) {
+      await tester.tap(find.text('Edit'));
+      await tester.pump();
+      if (action == 'immediate') {
+        await tester.binding.handlePopRoute();
+        await tester.pumpAndSettle();
+        expect(find.text('Choose'), findsNothing);
+        expect(find.text('draft'), findsOneWidget);
+        continue;
+      }
+      await tester.pump(kAppFadeDuration ~/ 2);
+      expect(tester.state(find.byType(AppModalBackground)), same(background));
+      expect(find.text('Edit').hitTestable(), findsNothing);
+      await tester.pumpAndSettle();
+      expect(find.text('draft'), findsNothing);
+      expect(ModalRoute.of(tester.element(find.text('Choose'))), same(route));
+      switch (action) {
+        case 'back':
+          await tester.binding.handlePopRoute();
+        case 'outside':
+          await tester.tapAt(const Offset(5, 5));
+        case 'choose':
+          await tester.tap(find.text('Choose'));
+      }
+      await tester.pumpAndSettle();
+      expect(picked, action == 'choose' ? 7 : null);
+      expect(find.text('draft'), findsOneWidget);
+      expect(find.text('Choose'), findsNothing);
+      expect(result, isNull);
+    }
+    await tester.tap(find.text('Save'));
+    await tester.pumpAndSettle();
+    expect(result, 'saved');
+    expect(find.byType(AppModalBackground), findsNothing);
+  }, variant: kBothPlatforms);
+
   for (final platform in [TargetPlatform.android, TargetPlatform.windows]) {
     for (final usePanel in [false, true]) {
       for (final interrupted in [false, true]) {
@@ -29,8 +114,8 @@ void main() {
           (tester) async {
             setTestViewport(tester, const Size(960, 600));
             final windows = platform == TargetPlatform.windows;
-            final enter = Duration(milliseconds: windows ? 160 : 260);
-            final exit = Duration(milliseconds: windows ? 120 : 260);
+            final enter = Duration(milliseconds: windows ? 150 : 260);
+            final exit = Duration(milliseconds: windows ? 110 : 260);
             late BuildContext hostContext;
             late BuildContext overlayContext;
             late ModalRoute<dynamic> route;

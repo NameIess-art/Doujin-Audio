@@ -12,7 +12,7 @@ import '../theme/app_design_tokens.dart';
 import '../theme/app_styles.dart';
 import '../../features/player/application/playback_session_snapshot.dart';
 import '../../features/player/presentation/active_session_carousel.dart';
-import '../../features/player/presentation/playlist/session_detail_page.dart';
+import '../../features/player/presentation/playlist/session_detail_route.dart';
 import 'main_destination.dart';
 import 'app_dock_panel.dart';
 

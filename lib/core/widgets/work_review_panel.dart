@@ -2,7 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
-import '../../app/theme/app_design_tokens.dart';
+import '../ui/app_design_tokens.dart';
 import '../media/audio_detail.dart';
 import 'app_buttons.dart';
 import 'app_dialog.dart';

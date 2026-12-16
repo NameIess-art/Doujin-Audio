@@ -7,10 +7,10 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:path/path.dart' as path;
 import '../../../core/media/audio_detail.dart';
+import '../../../core/media/audio_detail_json_codec.dart';
 import '../../../core/media/path_matcher.dart';
 import '../../../core/persistence/json_document_store.dart';
 import '../../../core/platform/file_cache_platform_gateway.dart';
-import '../../library/data/audio_detail_json_codec.dart';
 import 'asmr_download_io.dart';
 import 'asmr_download_models.dart';
 import 'asmr_download_internal_models.dart';
@@ -83,11 +83,11 @@ class AsmrDownloadOutputStore {
   ) async {
     final backupPath = _planner.joinFolderPath(
       task.workRootPath,
-      'doujin-audio.json',
+      audioDetailDocumentName,
     );
     final location = JsonDocumentLocation.folderChild(
       folder: task.workRootPath,
-      name: 'doujin-audio.json',
+      name: audioDetailDocumentName,
     );
     final write = await writeWorkDetailBackup(backup, location);
     final metadataCreated = write.status == JsonDocumentWriteStatus.created;

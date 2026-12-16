@@ -953,6 +953,10 @@ void main() {
         ),
       );
       // Precache only the small dock thumbnail; let idle prewarm decode 192px.
+      final detailProvider = detailCoverImageProvider(
+        coverPath: cover.path,
+        resolution: CoverImageResolution.original,
+      );
       await tester.runAsync(() async {
         final context = tester.element(find.byType(ActiveSessionCarousel));
         await precacheImage(
@@ -962,7 +966,7 @@ void main() {
       });
       await pumpAndSettleWithAsync(tester);
       for (var i = 0; i < 20; i++) {
-        if (retainedCoverImageFor(FileImage(cover))?.isAdequate == true) {
+        if (retainedCoverImageFor(detailProvider)?.isAdequate == true) {
           break;
         }
         await tester.runAsync(
@@ -971,7 +975,7 @@ void main() {
         await tester.pump(const Duration(milliseconds: 20));
       }
       expect(
-        retainedCoverImageFor(FileImage(cover))?.isAdequate,
+        retainedCoverImageFor(detailProvider)?.isAdequate,
         isTrue,
       );
 
@@ -1092,17 +1096,21 @@ void main() {
         ),
       );
       // Precache only the small list thumbnail; keep the 192px detail cold.
+      final detailProvider = detailCoverImageProvider(
+        coverPath: cover.path,
+        resolution: CoverImageResolution.original,
+      );
       await tester.runAsync(() async {
         final context = tester.element(find.byType(PlaylistTab));
         await precacheImage(
           resizeFileImageIfNeeded(path: cover.path, cacheWidth: 64),
           context,
         );
-        await FileImage(cover).evict();
+        await detailProvider.evict();
       });
       await pumpAndSettleWithAsync(tester);
       expect(
-        retainedCoverImageFor(FileImage(cover))?.isAdequate,
+        retainedCoverImageFor(detailProvider)?.isAdequate,
         isNot(isTrue),
       );
 

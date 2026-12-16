@@ -90,18 +90,10 @@ final class _AddRemoteSourceAction extends _SourceMenuAction {
   const _AddRemoteSourceAction();
 }
 
-final class _EditActiveRemoteAction extends _SourceMenuAction {
-  const _EditActiveRemoteAction(this.source);
-  final RemoteMediaSource source;
-}
-
 final class _ManageRemoteSourcesAction extends _SourceMenuAction {
   const _ManageRemoteSourcesAction();
 }
 
-/// Circular 38x38 popup menu button placed at the top-right of [TopPageHeader]
-/// Row 1 so switching between Local Library and any Remote Source (plus
-/// editing/managing remote sources) works like the Add menu with zero extra bars.
 class _SourceMenuViewState {
   const _SourceMenuViewState({
     required this.sources,
@@ -205,12 +197,6 @@ class LibrarySourceMenuButton extends ConsumerWidget {
           icon: Icons.add_rounded,
           label: i18n.tr('remote_source_add'),
         ),
-        if (selected != null)
-          UnifiedMenuEntry<_SourceMenuAction>.action(
-            value: _EditActiveRemoteAction(selected),
-            icon: Icons.edit_outlined,
-            label: i18n.tr('remote_source_edit_title'),
-          ),
         if (sources.isNotEmpty)
           UnifiedMenuEntry<_SourceMenuAction>.action(
             value: const _ManageRemoteSourcesAction(),
@@ -226,10 +212,6 @@ class LibrarySourceMenuButton extends ConsumerWidget {
             controller.selectSource(sourceId);
           case _AddRemoteSourceAction():
             unawaited(showAddOrEditRemoteSourceDialog(context));
-          case _EditActiveRemoteAction(:final source):
-            unawaited(
-              showAddOrEditRemoteSourceDialog(context, existing: source),
-            );
           case _ManageRemoteSourcesAction():
             unawaited(showManageRemoteSourcesDialog(context));
         }
@@ -1881,7 +1863,6 @@ class _ManageRemoteSourcesDialog extends ConsumerWidget {
                     final source = sources[index];
 
                     void editSource() {
-                      Navigator.of(context).pop();
                       unawaited(
                         showAddOrEditRemoteSourceDialog(
                           context,
@@ -1972,10 +1953,7 @@ class _ManageRemoteSourcesDialog extends ConsumerWidget {
             label: i18n.tr('close'),
           ),
           AppPrimaryButton(
-            onPressed: () {
-              Navigator.of(context).pop();
-              unawaited(showAddOrEditRemoteSourceDialog(context));
-            },
+            onPressed: () => showAddOrEditRemoteSourceDialog(context),
             label: i18n.tr('add'),
           ),
         ],

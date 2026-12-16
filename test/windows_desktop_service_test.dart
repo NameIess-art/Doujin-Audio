@@ -47,7 +47,14 @@ void main() {
       final desktop = WindowsDesktopService(channel: channel);
       messenger.setMockMethodCallHandler(channel, (call) async {
         expect(call.method, 'setFloatingPlayer');
-        expect(call.arguments, {'enabled': true});
+        expect(call.arguments, {
+          'enabled': true,
+          'width': 320,
+          'collapsedHeight': 56,
+          'expandedHeight': 148,
+          'maxHeight': 320,
+          'expandedRadius': 18,
+        });
         expect(desktop.floatingPlayer.value, isTrue);
         throw PlatformException(code: 'desktop_error');
       });

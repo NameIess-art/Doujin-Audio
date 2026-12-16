@@ -6,7 +6,6 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:doujin_audio/core/persistence/sqlite_database.dart';
 import 'package:doujin_audio/core/app_language.dart';
 import 'package:doujin_audio/core/ui/ui_interaction_coordinator.dart';
 import 'package:doujin_audio/core/media/audio_detail.dart';
@@ -29,13 +28,7 @@ import 'support/app_runtime_test_fixture.dart';
 import 'support/asmr_controller_test_fixture.dart';
 
 void main() {
-  AppRuntimeTestFixture.initialize();
-  late Database database;
-  setUpAll(() async {
-    database = await AppRuntimeTestFixture.installSharedDatabase();
-  });
-  tearDownAll(() => AppRuntimeTestFixture.disposeSharedDatabase(database));
-
+  AppRuntimeTestFixture.initialize(inMemoryDatabase: true);
   Future<void> setActionViewport(WidgetTester tester) async {
     final binding = tester.binding;
     // These action tests inspect metadata and file rows in the same viewport.

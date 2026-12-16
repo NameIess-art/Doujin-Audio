@@ -5,12 +5,12 @@ import 'package:crypto/crypto.dart';
 import 'package:path/path.dart' as path;
 
 import '../../../core/media/audio_detail.dart';
+import '../../../core/media/audio_detail_json_codec.dart';
 import '../../../core/media/dlsite_metadata.dart';
 import '../../../core/media/media_file_support.dart';
 import '../../../core/media/natural_sort.dart';
 import '../../../core/network/webdav_client.dart';
 import '../../asmr/domain/asmr_models.dart';
-import '../data/audio_detail_json_codec.dart';
 import '../domain/remote_media_source.dart';
 import 'library_facade.dart' show AudioDetailRenameException;
 
@@ -87,7 +87,7 @@ class WebDavMediaSourceAdapter {
     final listedSidecars = <String, WebDavEntry?>{};
     void recordListing(String id, List<WebDavEntry> entries) {
       listedSidecars[id] = entries
-          .where((entry) => !entry.isDirectory && entry.name == 'doujin-audio.json')
+          .where((entry) => !entry.isDirectory && entry.name == audioDetailDocumentName)
           .firstOrNull;
     }
 
@@ -274,7 +274,7 @@ class WebDavMediaSourceAdapter {
         detail = previous.detail;
       } else {
         final response = await client.getFile(
-          dirUri.resolve('doujin-audio.json'),
+          dirUri.resolve(audioDetailDocumentName),
           maxBytes: 2 * 1024 * 1024,
           ifNoneMatch: previous?.etag,
         );
@@ -360,7 +360,7 @@ class WebDavMediaSourceAdapter {
     }
     final originalDir = WebDavClient.normalizeDirectoryUri(Uri.parse(rawDir));
     final existingBytes = await client.getBytesOrNull(
-      originalDir.resolve('doujin-audio.json'),
+      originalDir.resolve(audioDetailDocumentName),
       maxBytes: 2 * 1024 * 1024,
     );
     var currentDirUri = originalDir;
@@ -392,7 +392,7 @@ class WebDavMediaSourceAdapter {
       nextCoverUrl = coverUri.toString();
     }
 
-    final jsonUri = currentDirUri.resolve('doujin-audio.json');
+    final jsonUri = currentDirUri.resolve(audioDetailDocumentName);
     final target = AudioDetailTarget.libraryRootFolder(currentDirUri.path);
     final baseDetail = existingBytes == null
         ? _detailFromRemoteWork(currentWork, target)
@@ -470,7 +470,7 @@ class WebDavMediaSourceAdapter {
       throw StateError('Missing WebDAV directory URI');
     }
     final dirUri = WebDavClient.normalizeDirectoryUri(Uri.parse(rawDir));
-    final jsonUri = dirUri.resolve('doujin-audio.json');
+    final jsonUri = dirUri.resolve(audioDetailDocumentName);
     final existingBytes = await client.getBytesOrNull(
       jsonUri,
       maxBytes: 2 * 1024 * 1024,
@@ -573,7 +573,7 @@ class WebDavMediaSourceAdapter {
       relSegments.map(Uri.encodeComponent).join('/'),
     );
 
-    final jsonUri = dirUri.resolve('doujin-audio.json');
+    final jsonUri = dirUri.resolve(audioDetailDocumentName);
     final existingBytes = await client.getBytesOrNull(
       jsonUri,
       maxBytes: 2 * 1024 * 1024,
@@ -695,7 +695,7 @@ class WebDavMediaSourceAdapter {
     final nodes = <AsmrTrackFile>[];
     var hasSubtitle = false;
     for (final entry in sorted) {
-      if (entry.name == 'doujin-audio.json') continue;
+      if (entry.name == audioDetailDocumentName) continue;
       final ext = path.posix.extension(entry.name).toLowerCase();
       final String? type;
       if (entry.isDirectory) {

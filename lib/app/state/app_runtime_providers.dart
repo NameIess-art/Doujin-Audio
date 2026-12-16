@@ -310,6 +310,14 @@ defaultWindowsWindowControls() {
   );
 }
 
+final windowsFloatingPlayerControls = (
+  floatingPlayer: WindowsDesktopService.instance.floatingPlayer,
+  floatingPlayerDragging: WindowsDesktopService.instance.floatingPlayerDragging,
+  setFloatingPlayer: WindowsDesktopService.instance.setFloatingPlayer,
+  setFloatingPlayerHeight: WindowsDesktopService.instance.setFloatingPlayerHeight,
+  runWindowCommand: WindowsDesktopService.instance.runWindowCommand,
+);
+
 final windowsWindowControlsProvider = Provider(
   (ref) => defaultWindowsWindowControls(),
 );

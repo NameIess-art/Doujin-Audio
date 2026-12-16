@@ -3,7 +3,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
-import '../../app/theme/app_design_tokens.dart';
+import '../ui/app_design_tokens.dart';
 import '../media/audio_detail.dart';
 import '../media/search_query_utils.dart';
 import 'app_buttons.dart';

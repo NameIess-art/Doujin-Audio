@@ -1,3 +1,4 @@
+import 'package:doujin_audio/app/presentation/work_detail_pane.dart';
 import 'dart:convert';
 import 'dart:io';
 
@@ -153,9 +154,7 @@ void main() {
       );
       await tester.pumpAndSettle();
       await tester.pump(const Duration(seconds: 1));
-      await tester.tap(
-        find.byKey(const ValueKey('main_destination_nav_settings')),
-      );
+      await tapMainDestination(tester, 'nav_settings');
       await tester.pumpAndSettle();
       final dock = find.byType(
         platform == TargetPlatform.windows
@@ -183,10 +182,12 @@ void main() {
       final fileImage = find.descendant(
         of: cover.first,
         matching: find.byWidgetPredicate(
-          (widget) => widget is Image && switch (widget.image) {
-            FileImage() || ResizeImage(imageProvider: FileImage()) => true,
-            _ => false,
-          },
+          (widget) =>
+              widget is Image &&
+              switch (widget.image) {
+                FileImage() || ResizeImage(imageProvider: FileImage()) => true,
+                _ => false,
+              },
         ),
       );
       final coverImage = find.descendant(
@@ -263,9 +264,13 @@ void main() {
       addTearDown(() => debugOnRebuildDirtyWidget = previous);
       var previousLeft = tester.getTopLeft(page).dx;
       var previousProgress = route.animation!.value;
+      final interval =
+          (route.reverseTransitionDuration -
+              const Duration(milliseconds: 16)) ~/
+          11;
       for (var frame = 0; frame < 10; frame++) {
         session.setOptimisticPosition(Duration(milliseconds: frame * 100));
-        await tester.pump(const Duration(milliseconds: 16));
+        await tester.pump(interval);
         expect(tester.state(carousel), same(carouselState));
         expect(tester.getSize(cover.first), initialCoverSize);
         expect(route.animation!.status, AnimationStatus.reverse);
@@ -316,99 +321,105 @@ void main() {
     }, variant: TargetPlatformVariant.only(platform));
   }
 
-  testWidgets('mobile navigation paints only its selected capsule', (
-    tester,
-  ) async {
-    setTestViewport(tester, const Size(400, 800));
-    final fixture = AppRuntimeWidgetTestFixture(
-      configureSettingsRepository: (settings) {
-        settings.showAsmrOne = false;
-        settings.showLocalLibrary = true;
-      },
-    );
-    addTearDown(fixture.dispose);
-    fixture.settings.syncSlice(isInitialized: true);
-    fixture.libraryService.syncSlice(
-      isInitialized: true,
-      detailRevision: 0,
-      treeSnapshotRevision:
-          fixture.library.snapshotCacheService.cardSnapshotRevision,
-    );
-    fixture.playbackService.syncSlice(
-      activeSessions: [],
-      playingSessionCount: 0,
-      focusedSessionId: null,
-      coverGeneration: 0,
-      isInitialized: true,
-    );
-    await tester.pumpWidget(fixture.build(const MainScreen()));
-    await tester.pumpAndSettle();
-    final indicator = find.byKey(const ValueKey('mobile_navigation_indicator'));
-    final leftmostIcon = find.descendant(
-      of: find.byKey(const ValueKey('main_destination_music_library')),
-      matching: find.byType(Icon),
-    );
-    final leftmostIndicator = tester.getRect(indicator);
-    expect(
-      tester.getCenter(leftmostIcon).dx,
-      closeTo(leftmostIndicator.center.dx, 0.01),
-    );
-    final playlist = find.byKey(
-      const ValueKey('main_destination_ink_nav_sessions'),
-    );
-    final start = leftmostIndicator.center.dx;
-    final end = tester.getCenter(playlist).dx;
-    void expectNoPointerCapsule(Finder destination) {
-      final dynamic material = Material.of(tester.element(destination));
-      final ink = material.debugInkFeatures as List<InkFeature>? ?? [];
-      expect(
-        ink.whereType<InteractiveInkFeature>().where(
-          (feature) => feature.color.a > 0,
-        ),
-        isEmpty,
+  testWidgets(
+    'mobile navigation paints only its selected capsule',
+    (tester) async {
+      setTestViewport(tester, const Size(400, 800));
+      final fixture = AppRuntimeWidgetTestFixture(
+        configureSettingsRepository: (settings) {
+          settings.showAsmrOne = false;
+          settings.showLocalLibrary = true;
+        },
       );
-    }
+      addTearDown(fixture.dispose);
+      fixture.settings.syncSlice(isInitialized: true);
+      fixture.libraryService.syncSlice(
+        isInitialized: true,
+        detailRevision: 0,
+        treeSnapshotRevision:
+            fixture.library.snapshotCacheService.cardSnapshotRevision,
+      );
+      fixture.playbackService.syncSlice(
+        activeSessions: [],
+        playingSessionCount: 0,
+        focusedSessionId: null,
+        coverGeneration: 0,
+        isInitialized: true,
+      );
+      await tester.pumpWidget(fixture.build(const MainScreen()));
+      await tester.pumpAndSettle();
+      final indicator = find.byKey(
+        const ValueKey('mobile_navigation_indicator'),
+      );
+      final leftmostIcon = find.descendant(
+        of: find.byKey(const ValueKey('main_destination_music_library')),
+        matching: find.byType(Icon),
+      );
+      final leftmostIndicator = tester.getRect(indicator);
+      expect(
+        tester.getCenter(leftmostIcon).dx,
+        closeTo(leftmostIndicator.center.dx, 0.01),
+      );
+      final playlist = find.byKey(
+        const ValueKey('main_destination_ink_nav_sessions'),
+      );
+      final start = leftmostIndicator.center.dx;
+      final end = tester.getCenter(playlist).dx;
+      void expectNoPointerCapsule(Finder destination) {
+        final dynamic material = Material.of(tester.element(destination));
+        final ink = material.debugInkFeatures as List<InkFeature>? ?? [];
+        expect(
+          ink.whereType<InteractiveInkFeature>().where(
+            (feature) => feature.color.a > 0,
+          ),
+          isEmpty,
+        );
+      }
 
-    final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
-    await mouse.addPointer(location: Offset.zero);
-    await mouse.moveTo(tester.getCenter(playlist));
-    await tester.pump(const Duration(milliseconds: 120));
-    expectNoPointerCapsule(playlist);
-    expect(tester.getRect(indicator), leftmostIndicator);
+      final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+      await mouse.addPointer(location: Offset.zero);
+      await mouse.moveTo(tester.getCenter(playlist));
+      await tester.pump(const Duration(milliseconds: 120));
+      expectNoPointerCapsule(playlist);
+      expect(tester.getRect(indicator), leftmostIndicator);
 
-    final touch = await tester.startGesture(tester.getCenter(playlist));
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 120));
-    expectNoPointerCapsule(playlist);
-    expect(tester.getRect(indicator), leftmostIndicator);
-    await touch.up();
-    await tester.pump();
-    expect(tester.getCenter(indicator).dx, closeTo(start, 0.01));
-    await tester.pump(const Duration(milliseconds: 60));
-    expect(tester.getCenter(indicator).dx, inExclusiveRange(start, end));
-    await tester.pump(const Duration(milliseconds: 220));
-    final middleIndicator = tester.getRect(indicator);
-    expect(middleIndicator.center.dx, closeTo(end, 0.01));
-    expect(middleIndicator.width, closeTo(leftmostIndicator.width, 0.01));
-    expectNoPointerCapsule(playlist);
-    await mouse.removePointer();
+      final touch = await tester.startGesture(tester.getCenter(playlist));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 120));
+      expectNoPointerCapsule(playlist);
+      expect(tester.getRect(indicator), leftmostIndicator);
+      await touch.up();
+      await tester.pump();
+      expect(tester.getCenter(indicator).dx, closeTo(start, 0.01));
+      await tester.pump(const Duration(milliseconds: 60));
+      expect(tester.getCenter(indicator).dx, inExclusiveRange(start, end));
+      await tester.pump(const Duration(milliseconds: 220));
+      final middleIndicator = tester.getRect(indicator);
+      expect(middleIndicator.center.dx, closeTo(end, 0.01));
+      expect(middleIndicator.width, closeTo(leftmostIndicator.width, 0.01));
+      expectNoPointerCapsule(playlist);
+      await mouse.removePointer();
 
-    await tester.tap(find.byKey(const ValueKey('main_destination_ink_nav_settings')));
-    await tester.pumpAndSettle();
-    final rightmostIcon = find.descendant(
-      of: find.byKey(const ValueKey('main_destination_nav_settings')),
-      matching: find.byType(Icon),
-    );
-    final rightmostIndicator = tester.getRect(indicator);
-    expect(
-      tester.getCenter(rightmostIcon).dx,
-      closeTo(rightmostIndicator.center.dx, 0.01),
-    );
-    expect(rightmostIndicator.width, closeTo(leftmostIndicator.width, 0.01));
-    expect(tester.takeException(), isNull);
-    await tester.pumpWidget(const SizedBox.shrink());
-    await tester.pump(const Duration(seconds: 1));
-  }, variant: kAndroidPlatform);
+      await tester.tap(
+        find.byKey(const ValueKey('main_destination_ink_nav_settings')),
+      );
+      await tester.pumpAndSettle();
+      final rightmostIcon = find.descendant(
+        of: find.byKey(const ValueKey('main_destination_nav_settings')),
+        matching: find.byType(Icon),
+      );
+      final rightmostIndicator = tester.getRect(indicator);
+      expect(
+        tester.getCenter(rightmostIcon).dx,
+        closeTo(rightmostIndicator.center.dx, 0.01),
+      );
+      expect(rightmostIndicator.width, closeTo(leftmostIndicator.width, 0.01));
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump(const Duration(seconds: 1));
+    },
+    variant: kAndroidPlatform,
+  );
 
   testWidgets(
     'sidebar animation reuses main navigation while content keeps resizing',
@@ -456,11 +467,17 @@ void main() {
       final navigation = tester.element(find.byType(DesktopMainNavigation));
       final sidebar = find.byType(DesktopMainNavigation);
       final content = find.byKey(const ValueKey('main_content_region'));
-      expect(tester.getSize(content).width, 1020);
+      final expandedWidth = DesktopMainNavigation.landscapeExpandedWidthFor(
+        Theme.of(navigation).platform,
+      );
+      expect(tester.getSize(content).width, 1280 - expandedWidth);
       await tester.tap(find.byIcon(Icons.menu_open_rounded));
       await tester.pump();
-      expect(tester.getSize(sidebar).width, closeTo(260, 0.01));
-      expect(tester.getSize(content).width, closeTo(1020, 0.01));
+      expect(tester.getSize(sidebar).width, closeTo(expandedWidth, 0.01));
+      expect(
+        tester.getSize(content).width,
+        closeTo(1280 - expandedWidth, 0.01),
+      );
 
       var navigationBuilds = 0;
       final previous = debugOnRebuildDirtyWidget;
@@ -479,7 +496,10 @@ void main() {
         expect(contentRect.width, greaterThan(previousContentWidth));
         previousContentWidth = contentRect.width;
       }
-      expect(previousContentWidth, inExclusiveRange(1020, 1200));
+      expect(
+        previousContentWidth,
+        inExclusiveRange(1280 - expandedWidth, 1200),
+      );
       expect(navigationBuilds, 0);
       debugOnRebuildDirtyWidget = previous;
       await tester.pumpAndSettle();

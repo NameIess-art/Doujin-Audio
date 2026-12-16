@@ -1,3 +1,6 @@
+import 'package:doujin_audio/app/presentation/desktop_main_navigation.dart';
+import 'package:doujin_audio/app/presentation/element_action_menu.dart';
+import 'package:doujin_audio/app/presentation/element_search.dart';
 import 'package:doujin_audio/features/settings/presentation/settings_providers.dart';
 import 'package:doujin_audio/features/player/domain/playback_persistence_repository.dart';
 import 'dart:async';
@@ -246,6 +249,19 @@ Future<void> pumpUntilUiIdle(
   fail('Timed out waiting for UI interactions and commits to become idle');
 }
 
+Future<void> tapMainDestination(WidgetTester tester, String labelKey) async {
+  final desktop = find.byType(DesktopMainNavigation);
+  if (desktop.evaluate().isEmpty) {
+    await tester.tap(find.byKey(ValueKey('main_destination_ink_$labelKey')));
+    return;
+  }
+  final items = tester.widget<DesktopMainNavigation>(desktop).destinations;
+  final index = items.indexWhere((item) => item.labelKey == labelKey);
+  expect(index, isNonNegative, reason: 'Missing destination $labelKey');
+  final rail = tester.widget<NavigationRail>(find.byType(NavigationRail));
+  await tester.tap(find.byWidget(rail.destinations[index].label));
+}
+
 Future<void> pumpAndSettleWithAsync(
   WidgetTester tester, {
   Duration timeout = const Duration(seconds: 10),
@@ -333,7 +349,7 @@ Widget buildAppRuntimeTestApp({
     child: Consumer(
       builder: (context, ref, _) {
         final theme = ref.watch(themeProviderInstanceProvider);
-        return MaterialApp(
+        final app = MaterialApp(
           navigatorObservers: navigatorObservers,
           theme: theme.lightTheme,
           darkTheme: theme.darkTheme,
@@ -351,6 +367,7 @@ Widget buildAppRuntimeTestApp({
             ),
           ),
         );
+        return ElementSearchScope(open: openElementSearch, child: app);
       },
     ),
   );
@@ -604,12 +621,16 @@ final class AppRuntimeTestFixture {
   ProviderContainer? _providerContainer;
   bool _disposed = false;
 
-  static void initialize() {
+  static void initialize({bool inMemoryDatabase = false}) {
     final binding = TestWidgetsFlutterBinding.ensureInitialized();
     Directory? testDbDir;
-    setUp(() {
-      testDbDir = Directory.systemTemp.createTempSync('doujin_fixture_db_');
-      AppDatabase.setDatabasesPathForTest(testDbDir!.path);
+    setUp(() async {
+      if (inMemoryDatabase) {
+        await installSharedDatabase();
+      } else {
+        testDbDir = Directory.systemTemp.createTempSync('doujin_fixture_db_');
+        AppDatabase.setDatabasesPathForTest(testDbDir!.path);
+      }
       binding.defaultBinaryMessenger.setMockMethodCallHandler(
         notificationsChannel,
         (_) async => <String, Object?>{'ok': true, 'value': null},
@@ -621,6 +642,7 @@ final class AppRuntimeTestFixture {
     });
     tearDown(() async {
       await AppDatabase.instance.close();
+      if (inMemoryDatabase) AppDatabase.setInstanceForTest(null);
       AppDatabase.setDatabasesPathForTest(null);
       final dir = testDbDir;
       testDbDir = null;

@@ -3,8 +3,9 @@ import 'dart:collection';
 import 'package:flutter/foundation.dart';
 
 import '../../../core/media/path_matcher.dart';
+import '../../../core/platform/library_scan_wire_models.dart'
+    show FolderScanStage;
 import '../domain/library_entry.dart';
-import 'library_scan_models.dart';
 
 @immutable
 class LibraryState {

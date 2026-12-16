@@ -24,7 +24,6 @@ import com.doujin.audio.player.service.NATIVE_PLAYBACK_TRANSPORT_NEXT
 import com.doujin.audio.player.service.NATIVE_PLAYBACK_TRANSPORT_PAUSE
 import com.doujin.audio.player.service.NATIVE_PLAYBACK_TRANSPORT_PLAY
 import com.doujin.audio.player.service.NATIVE_PLAYBACK_TRANSPORT_PREVIOUS
-import com.doujin.audio.player.service.NativePlaybackService
 import java.lang.ref.WeakReference
 import java.util.UUID
 import java.util.concurrent.Executors
@@ -52,25 +51,32 @@ internal data class PlaybackWidgetState(
     }
 }
 
+internal interface PlaybackWidgetController {
+    val widgetState: PlaybackWidgetState?
+    fun syncWidgetForDesktop()
+    fun syncSubtitleTarget()
+    fun handleWidgetTransport(command: String, sessionId: String)
+}
+
 class StandardPlaybackWidget : PlaybackWidget(R.layout.widget_standard)
 class CompactPlaybackWidget : PlaybackWidget(R.layout.widget_compact)
 class SquarePlaybackWidget : PlaybackWidget(R.layout.widget_square)
 
 abstract class PlaybackWidget(private val layout: Int) : AppWidgetProvider() {
     override fun onDisabled(context: Context) {
-        NativePlaybackService.controller()?.syncSubtitleTarget()
+        controller()?.syncSubtitleTarget()
     }
 
     override fun onUpdate(context: Context, manager: AppWidgetManager, ids: IntArray) {
-        val service = NativePlaybackService.controller()
-        service?.syncWidgetForDesktop()
-        service?.syncSubtitleTarget()
-        val state = service?.widgetState
+        val playback = controller()
+        playback?.syncWidgetForDesktop()
+        playback?.syncSubtitleTarget()
+        val state = playback?.widgetState
         for (id in ids) update(context, manager, id, manager.getAppWidgetOptions(id), state)
     }
 
     override fun onAppWidgetOptionsChanged(context: Context, manager: AppWidgetManager, id: Int, options: Bundle) {
-        update(context, manager, id, options, NativePlaybackService.controller()?.widgetState)
+        update(context, manager, id, options, controller()?.widgetState)
     }
 
     override fun onReceive(context: Context, intent: Intent) {
@@ -78,15 +84,15 @@ abstract class PlaybackWidget(private val layout: Int) : AppWidgetProvider() {
             super.onReceive(context, intent)
             return
         }
-        val service = NativePlaybackService.controller()
-        val state = service?.widgetState
+        val playback = controller()
+        val state = playback?.widgetState
         val data = intent.data
         val command = data?.lastPathSegment
         // A launcher can keep an old RemoteViews after the playback process was killed.
         if (state != null && data?.authority == processId && data.pathSegments.firstOrNull() == state.sessionId &&
             command != null && state.accepts(command)
         ) {
-            service.handleWidgetTransport(command, state.sessionId)
+            playback.handleWidgetTransport(command, state.sessionId)
         } else {
             refresh(context, state)
         }
@@ -161,6 +167,10 @@ abstract class PlaybackWidget(private val layout: Int) : AppWidgetProvider() {
     }
 
     internal companion object {
+        // The launcher can instantiate this receiver before any playback service has started.
+        @Volatile
+        var controller: () -> PlaybackWidgetController? = { null }
+
         private data class RoundedCoverKey(
             val sourceIdentity: Int,
             val sourceWidth: Int,

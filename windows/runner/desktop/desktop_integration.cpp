@@ -15,6 +15,7 @@
 #include <wincodec.h>
 #include <wrl/client.h>
 #include <algorithm>
+#include <climits>
 #include <cmath>
 #include <cwchar>
 #include <deque>
@@ -42,9 +43,6 @@ constexpr UINT kAsyncIoReply = WM_APP + 46;
 constexpr UINT kDeferredInit = WM_APP + 48;
 constexpr UINT kDeferredMediaInit = WM_APP + 49;
 constexpr UINT kTrayRegistrationComplete = WM_APP + 50;
-constexpr int kFloatingExpandedHeight = 148;
-constexpr int kFloatingMaxMenuHeight = 320;
-constexpr int kFloatingCollapsedHeight = 56;
 
 bool CreateImageThumbnailWic(const std::filesystem::path& source,
                              const std::filesystem::path& destination,
@@ -235,6 +233,13 @@ bool RequiredBool(const Map& map, const char* key) {
   const auto flag = value ? std::get_if<bool>(value) : nullptr;
   if (!flag) throw std::invalid_argument(key);
   return *flag;
+}
+int RequiredDimension(const Map& map, const char* key) {
+  const auto value = Find(map, key);
+  const auto dimension = value ? std::get_if<int32_t>(value) : nullptr;
+  if (!dimension || *dimension <= 0 || *dimension > SHRT_MAX)
+    throw std::invalid_argument(key);
+  return *dimension;
 }
 UINT SafeWindowDpi(HWND window) {
   const UINT dpi = window ? GetDpiForWindow(window) : 0;
@@ -665,13 +670,28 @@ DesktopIntegration::DesktopIntegration(HWND window, flutter::BinaryMessenger* me
       } else if (call.method_name() == "setFullscreen") {
         SetFullscreen(RequiredBool(Arguments(call),"enabled")); result->Success();
       } else if (call.method_name() == "setFloatingPlayer") {
-        SetFloatingPlayer(RequiredBool(Arguments(call), "enabled")); result->Success();
+        const auto& args = Arguments(call);
+        const bool enabled = RequiredBool(args, "enabled");
+        if (enabled) {
+          const FloatingGeometry geometry{
+              RequiredDimension(args, "width"), RequiredDimension(args, "collapsedHeight"),
+              RequiredDimension(args, "expandedHeight"), RequiredDimension(args, "maxHeight"),
+              RequiredDimension(args, "expandedRadius")};
+          if (geometry.collapsed_height > geometry.width ||
+              geometry.collapsed_height >= geometry.expanded_height ||
+              geometry.expanded_height > geometry.max_height ||
+              2 * geometry.expanded_radius > std::min(geometry.width, geometry.expanded_height))
+            throw std::invalid_argument("floating geometry");
+          if (!floating_player_) floating_geometry_ = geometry;
+        }
+        SetFloatingPlayer(enabled);
+        result->Success();
       } else if (call.method_name() == "setFloatingPlayerHeight") {
-        const auto value = Find(Arguments(call), "height");
-        const auto height = value ? std::get_if<int32_t>(value) : nullptr;
-        if (!height || *height < kFloatingCollapsedHeight || *height > kFloatingMaxMenuHeight)
+        const int height = RequiredDimension(Arguments(call), "height");
+        if (floating_player_ && (height < floating_geometry_.collapsed_height ||
+                                 height > floating_geometry_.max_height))
           throw std::invalid_argument("height");
-        if (floating_player_ && *height != floating_height_) ResizeFloatingPlayer(*height, false);
+        if (floating_player_ && height != floating_height_) ResizeFloatingPlayer(height, false);
         result->Success();
       } else if (call.method_name() == "setCaptionVisible") {
         caption_visible_ = RequiredBool(Arguments(call), "visible");
@@ -760,21 +780,15 @@ DesktopIntegration::DesktopIntegration(HWND window, flutter::BinaryMessenger* me
   add("doujin_audio/notifications",[this](const auto& call, Result& result) {
     const auto& name = call.method_name();
     if (name == "syncUnifiedPlaybackNotifications") {
-      const auto& args = Arguments(call);
-      const auto raw = Find(args,"items");
-      const auto items = raw ? std::get_if<flutter::EncodableList>(raw) : nullptr;
-      if (!items) throw std::invalid_argument("items");
-      bool playing = false;
-      for (const auto& item : *items) {
-        const auto map = std::get_if<Map>(&item);
-        if (!map) throw std::invalid_argument("items");
-        playing = RequiredBool(*map,"playing") || playing;
-      }
-      playback_active_ = playing;
-      RefreshPower(); media_->Update(args); Success(result);
+      media_->Update(Arguments(call));
+    } else if (name == "clearUnifiedPlaybackNotifications") {
+      media_->Clear();
+    } else {
+      result.NotImplemented();
+      return;
     }
-    else if (name == "clearUnifiedPlaybackNotifications") { media_->Clear(); playback_active_ = false; RefreshPower(); Success(result); }
-    else result.NotImplemented();
+    RefreshPower();
+    Success(result);
   });
   add("doujin_audio/app_lifecycle",[this](const auto& call, Result& result) {
     if (call.method_name() == "terminateForPendingRestore") {
@@ -1250,7 +1264,7 @@ bool DesktopIntegration::LayoutFloatingContent() {
   // Keep the Flutter surface at least at expanded height while letting
   // menu-expanded windows grow smoothly without clipping the popup overlay.
   const int height = std::max<int>(
-      client.bottom, MulDiv(kFloatingExpandedHeight, SafeWindowDpi(window_), 96));
+      client.bottom, MulDiv(floating_geometry_.expanded_height, SafeWindowDpi(window_), 96));
   RECT content_client{};
   GetClientRect(content_, &content_client);
   if (content_client.right != client.right || content_client.bottom != height) {
@@ -1346,7 +1360,8 @@ LRESULT CALLBACK DesktopIntegration::ContentProc(HWND content, UINT message, WPA
   return DefSubclassProc(content, message, wp, lp);
 }
 void DesktopIntegration::RefreshPower() {
-  const auto flags = ES_CONTINUOUS | (playback_active_ ? ES_SYSTEM_REQUIRED : 0) | (screen_on_ ? ES_DISPLAY_REQUIRED : 0);
+  const auto flags = ES_CONTINUOUS | (media_->IsPlaying() ? ES_SYSTEM_REQUIRED : 0) |
+                     (screen_on_ ? ES_DISPLAY_REQUIRED : 0);
   if (power_flags_ == flags) return;
   if (SetThreadExecutionState(flags) == 0) winrt::throw_last_error();
   power_flags_ = flags;
@@ -1411,9 +1426,10 @@ void DesktopIntegration::ResizeFloatingPlayer(int logical_height, bool entering)
     winrt::throw_last_error();
   const auto dpi = SafeWindowDpi(window_);
   const int height = MulDiv(logical_height, dpi, 96);
-  const int width = MulDiv(320, dpi, 96);
+  const auto& geometry = floating_geometry_;
+  const int width = MulDiv(geometry.width, dpi, 96);
   const int expanded = MulDiv(
-      std::max(kFloatingExpandedHeight, logical_height), dpi, 96);
+      std::max(geometry.expanded_height, logical_height), dpi, 96);
   const int margin = MulDiv(16, dpi, 96);
   const RECT& work = monitor.rcWork;
   const LONG x = std::clamp<LONG>(entering ? work.right - width - margin : rect.left,
@@ -1427,11 +1443,12 @@ void DesktopIntegration::ResizeFloatingPlayer(int logical_height, bool entering)
   // Clip the actual HWND so neither the hidden Flutter surface nor the
   // rounded corners intercept clicks intended for the desktop.
   const double progress = std::clamp(
-      static_cast<double>(logical_height - kFloatingCollapsedHeight) /
-          static_cast<double>(kFloatingExpandedHeight - kFloatingCollapsedHeight),
+      static_cast<double>(logical_height - geometry.collapsed_height) /
+          static_cast<double>(geometry.expanded_height - geometry.collapsed_height),
       0.0, 1.0);
-  const int diameter = static_cast<int>(
-      std::lround((56.0 - 20.0 * progress) * static_cast<double>(dpi) / 96.0));
+  const double logical_diameter = geometry.collapsed_height * (1.0 - progress) +
+                                  2.0 * geometry.expanded_radius * progress;
+  const int diameter = static_cast<int>(std::lround(logical_diameter * dpi / 96.0));
   HRGN region = CreateRoundRectRgn(0, 0, width + 1, height + 1, diameter, diameter);
   if (!region) winrt::throw_last_error();
   const bool shrinking_vertically =
@@ -1472,7 +1489,7 @@ void DesktopIntegration::SetFloatingPlayer(bool enabled) {
     const auto corners = DWMWCP_DONOTROUND;
     DwmSetWindowAttribute(window_, DWMWA_WINDOW_CORNER_PREFERENCE, &corners, sizeof(corners));
     try {
-      ResizeFloatingPlayer(kFloatingCollapsedHeight, true);
+      ResizeFloatingPlayer(floating_geometry_.collapsed_height, true);
     } catch (...) {
       SetFloatingPlayer(false);
       throw;
@@ -1736,17 +1753,6 @@ std::optional<LRESULT> DesktopIntegration::HandleMessage(UINT message, WPARAM wp
     Win32Window::AdjustFrameRect(rect, dpi);
     auto info = reinterpret_cast<MINMAXINFO*>(lp);
     info->ptMinTrackSize = {rect.right-rect.left,rect.bottom-rect.top}; return 0;
-  }
-  if (message == kMediaAction) {
-    using Button = winrt::Windows::Media::SystemMediaTransportControlsButton;
-    switch (static_cast<Button>(wp)) {
-      case Button::Play: Action("play"); break;
-      case Button::Pause: case Button::Stop: Action("pause"); break;
-      case Button::Next: Action("next"); break;
-      case Button::Previous: Action("previous"); break;
-      default: break;
-    }
-    return 0;
   }
   if (message == kTray) {
     if (LOWORD(lp) == WM_LBUTTONUP || LOWORD(lp) == WM_LBUTTONDBLCLK) Show();

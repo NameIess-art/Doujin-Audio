@@ -6,6 +6,7 @@ import 'package:path/path.dart' as path;
 import '../domain/asmr_download.dart';
 import '../../../core/cache/app_cache_service.dart';
 import '../../../core/persistence/json_document_store.dart';
+import '../../../core/media/audio_detail_json_codec.dart';
 import '../../../core/media/path_matcher.dart';
 import '../../../core/logging/app_log_service.dart';
 import 'asmr_download_models.dart';
@@ -343,7 +344,7 @@ class AsmrDownloadTransferService {
     );
     // The task saves its own work metadata before transferring remote files.
     if (task.saveMetadata &&
-        normalizedRelativePath.toLowerCase() == 'doujin-audio.json') {
+        normalizedRelativePath.toLowerCase() == audioDetailDocumentName) {
       return DownloadWriteResult.skipped(bytesDownloaded: item.size);
     }
     final preserveExistingJson =

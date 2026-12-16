@@ -328,6 +328,18 @@ void main() {
     }
 
     try {
+      const channel = MethodChannel(WindowsDesktopChannel.name);
+      final invalidGeometry = throwsA(
+        isA<PlatformException>().having(
+          (e) => e.code,
+          'code',
+          'invalid_argument',
+        ),
+      );
+      await expectLater(
+        channel.invokeMethod<void>('setFloatingPlayer', {'enabled': true}),
+        invalidGeometry,
+      );
       for (final maximized in [initiallyMaximized, !initiallyMaximized]) {
         await setMaximized(maximized);
         await tester.pumpAndSettle();
@@ -335,6 +347,12 @@ void main() {
         await desktop.setFloatingPlayer(true);
         expect(desktop.floatingPlayer.value, isTrue);
         await waitForSize(const Size(320, 148));
+        for (final height in [55, 321]) {
+          await expectLater(
+            desktop.setFloatingPlayerHeight(height),
+            invalidGeometry,
+          );
+        }
         final idle = (await tester.runAsync(
           () => _readCaptionlessWindow(cornerRadius: 28),
         ))!;
@@ -399,6 +417,52 @@ void main() {
     } finally {
       if (desktop.floatingPlayer.value) await desktop.setFloatingPlayer(false);
       await setMaximized(initiallyMaximized);
+    }
+  });
+
+  testWidgets('Windows validates sessions after the focused notification', (
+    tester,
+  ) async {
+    const channel = MethodChannel(NotificationsChannel.name);
+    const session = {
+      'id': 'focused',
+      'playing': false,
+      'title': 'Focused session',
+      'hasNext': false,
+      'hasPrevious': false,
+    };
+    Future<Map<String, Object?>?> sync(List<Object?> items) =>
+        channel.invokeMapMethod<String, Object?>(
+          NotificationsMethod.syncUnifiedPlaybackNotifications,
+          {'mainSessionId': 'focused', 'items': items},
+        );
+    try {
+      final result = await sync([
+        session,
+        {...session, 'id': 'other', 'playing': true},
+      ]);
+      expect(result?['ok'], isTrue);
+      for (final invalid in [
+        null,
+        {'id': 'other'},
+        {'playing': 1},
+      ]) {
+        await expectLater(
+          sync([session, invalid]),
+          throwsA(
+            isA<PlatformException>().having(
+              (e) => e.code,
+              'code',
+              'invalid_argument',
+            ),
+          ),
+        );
+      }
+      expect((await sync([]))?['ok'], isTrue);
+    } finally {
+      await channel.invokeMethod<Object?>(
+        NotificationsMethod.clearUnifiedPlaybackNotifications,
+      );
     }
   });
 

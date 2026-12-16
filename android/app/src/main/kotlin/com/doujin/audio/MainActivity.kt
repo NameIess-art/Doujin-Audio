@@ -392,7 +392,7 @@ open class MainActivity : FlutterFragmentActivity() {
         }
         flutterEngine.platformViewsController.registry.registerViewFactory(
             NativeVideoPlatformViewFactory.viewType,
-            NativeVideoPlatformViewFactory()
+            NativeVideoPlatformViewFactory(NativePlaybackService.videoOutputSource)
         )
 
         disposeNativePlaybackBridge()

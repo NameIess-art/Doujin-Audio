@@ -18,6 +18,7 @@ import '../../../core/media/media_file_support.dart';
 import '../../../core/media/music_track.dart';
 import '../../../core/media/path_display.dart';
 import '../../../core/media/time_text_formatters.dart';
+import '../../../core/platform/windows_floating_player_geometry.dart';
 import '../../../core/widgets/app_buttons.dart';
 import '../../../core/widgets/app_feedback.dart';
 import '../../../core/widgets/app_transitions.dart';
@@ -188,8 +189,10 @@ class _FloatingPlaybackPanelState extends ConsumerState<FloatingPlaybackPanel>
   Timer? _collapse;
   bool _hasSession = false;
   int? _menuHeight;
-  int _requestedHeight = 56;
-  final _appliedHeight = ValueNotifier<int>(56);
+  int _requestedHeight = FloatingPlayerGeometry.collapsedHeight;
+  final _appliedHeight = ValueNotifier<int>(
+    FloatingPlayerGeometry.collapsedHeight,
+  );
   bool _resizing = false;
   late final _motion = AnimationController(
     vsync: this,
@@ -247,8 +250,10 @@ class _FloatingPlaybackPanelState extends ConsumerState<FloatingPlaybackPanel>
   }
 
   int _targetHeight() {
-    if (!_hasSession) return 56;
-    final base = (56 + 92 * _motion.value).round();
+    if (!_hasSession) return FloatingPlayerGeometry.collapsedHeight;
+    final base =
+        FloatingPlayerGeometry.collapsedHeight +
+        (FloatingPlayerGeometry.travel * _motion.value).round();
     final menuHeight = _menuHeight;
     return menuHeight == null ? base : math.max(base, menuHeight);
   }
@@ -274,7 +279,10 @@ class _FloatingPlaybackPanelState extends ConsumerState<FloatingPlaybackPanel>
   Future<void> _resize() async {
     final target = _targetHeight();
     final isEndpoint =
-        target == 56 || target == 148 || target == _menuHeight || !_motion.isAnimating;
+        target == FloatingPlayerGeometry.collapsedHeight ||
+        target == FloatingPlayerGeometry.expandedHeight ||
+        target == _menuHeight ||
+        !_motion.isAnimating;
     if (!isEndpoint && (target - _appliedHeight.value).abs() < 8) {
       return;
     }
@@ -579,7 +587,7 @@ class _FloatingPlaybackPanelState extends ConsumerState<FloatingPlaybackPanel>
                   top: 0,
                   left: 0,
                   right: 0,
-                  height: 148,
+                  height: FloatingPlayerGeometry.expandedHeight.toDouble(),
                   child: ListenableBuilder(
                     listenable: subtitles,
                     builder: (context, _) {
@@ -593,7 +601,8 @@ class _FloatingPlaybackPanelState extends ConsumerState<FloatingPlaybackPanel>
                         return Align(
                           alignment: Alignment.topCenter,
                           child: SizedBox(
-                            height: 56,
+                            height: FloatingPlayerGeometry.collapsedHeight
+                                .toDouble(),
                             child: _FloatingMotionCrossfade(
                               motion: _motion,
                               reverseMotion: _reverseMotion,
@@ -694,10 +703,16 @@ class _FloatingPlaybackPanelState extends ConsumerState<FloatingPlaybackPanel>
                   ),
                   builder: (context, appliedHeight, child) {
                     final height = appliedHeight.toDouble();
-                    final t = ((height - 56) / 92).clamp(0.0, 1.0);
-                    final radius = BorderRadius.circular(28 - 10 * t);
+                    final t =
+                        ((height - FloatingPlayerGeometry.collapsedHeight) /
+                                FloatingPlayerGeometry.travel)
+                            .clamp(0.0, 1.0);
+                    final radius = BorderRadius.circular(
+                      FloatingPlayerGeometry.collapsedRadius * (1 - t) +
+                          FloatingPlayerGeometry.expandedRadius * t,
+                    );
                     return SizedBox(
-                      width: 320,
+                      width: FloatingPlayerGeometry.width.toDouble(),
                       height: height,
                       child: ClipRRect(
                         borderRadius: radius,
@@ -718,7 +733,8 @@ class _FloatingPlaybackPanelState extends ConsumerState<FloatingPlaybackPanel>
                             child: LayoutBuilder(
                               builder: (context, constraints) {
                                 final contentHeight = math.max(
-                                  148.0,
+                                  FloatingPlayerGeometry.expandedHeight
+                                      .toDouble(),
                                   constraints.maxHeight,
                                 );
                                 return OverflowBox(
@@ -1358,7 +1374,7 @@ class _FloatingTrackState extends ConsumerState<_FloatingTrack> {
   Widget _compact(ColorScheme colors) {
     final isDark = colors.brightness == Brightness.dark;
     return SizedBox(
-      height: 56,
+      height: FloatingPlayerGeometry.collapsedHeight.toDouble(),
       child: IgnorePointer(
         child: Stack(
           fit: StackFit.expand,

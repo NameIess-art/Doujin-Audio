@@ -1,7 +1,7 @@
 name: doujin_audio
 description: Local audio player for multi-session ASMR and voice library playback.
 publish_to: 'none'
-version: 0.38.1+3801
+version: 0.39.0+3900
 
 environment:
   sdk: ^3.11.1

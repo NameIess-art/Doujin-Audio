@@ -997,21 +997,6 @@ class WindowsPlaybackBridge
     }
   }
 
-  Uri? _firstRemoteQueueUri(_WindowsPlaybackSession session) {
-    final items = session.stopAfterCurrentTrack
-        ? [session.queue[session.index]]
-        : session.queue;
-    for (final item in items) {
-      final raw = item['uri'] as String? ?? item['path'] as String?;
-      if (raw == null || raw.isEmpty) continue;
-      final uri = Uri.tryParse(raw);
-      if (uri != null && (uri.scheme == 'http' || uri.scheme == 'https')) {
-        return uri;
-      }
-    }
-    return null;
-  }
-
   Future<void> _open(_WindowsPlaybackSession session) async {
     session.cancelIdleRelease();
     final player = session.player ??= _createPlayer();
@@ -1026,6 +1011,54 @@ class WindowsPlaybackBridge
         : null;
     try {
       final platform = player.platform;
+      // The logical queue has already changed. A superseding prepare must
+      // not jump into the old decoder while this conversion is yielding.
+      session.nativeQueueIndices.clear();
+      session.nativeOrderMatchesLogical = false;
+      final native = platform is NativePlayer;
+      final items = session.stopAfterCurrentTrack
+          ? [session.queue[session.index]]
+          : session.queue;
+      final medias = <Media>[];
+      final headerKey = _WindowsPlaybackSession._batchHeaderKey();
+      Uri? sampleRemoteUri;
+      var hasVideo = false;
+      // media_kit and the credential registry are isolate-local. Slice the
+      // conversion so opening a large playlist can yield to input and frames.
+      final slice = Stopwatch()..start();
+      for (final item in items) {
+        final raw = item['uri'] as String;
+        if (native) {
+          if (sampleRemoteUri == null &&
+              raw.length >= 7 &&
+              raw.substring(0, 4).toLowerCase() == 'http') {
+            final uri = Uri.tryParse(raw);
+            if (uri != null &&
+                (uri.isScheme('http') || uri.isScheme('https'))) {
+              sampleRemoteUri = uri;
+            }
+          }
+          if (!hasVideo && session.videoController == null) {
+            hasVideo = isVideoMediaFile(
+              item['path'] as String? ?? Uri.parse(raw).path,
+            );
+          }
+        }
+        medias.add(
+          _WindowsPlaybackSession.mediaFor(
+            item,
+            useNativeHttpCacheKey: native,
+            headerKey: headerKey,
+          ),
+        );
+        if (medias.length < items.length && slice.elapsedMicroseconds >= 2000) {
+          await Future<void>.delayed(Duration.zero);
+          if (!_isCurrent(session) || generation != session.generation) {
+            throw ArgumentError('Playback preparation was superseded');
+          }
+          slice.reset();
+        }
+      }
       if (platform is NativePlayer) {
         if (_configuredBufferTuning[platform] != true) {
           _configuredBufferTuning[platform] = true;
@@ -1035,7 +1068,6 @@ class WindowsPlaybackBridge
           await platform.setProperty('demuxer-readahead-secs', '30');
           await platform.setProperty('network-timeout', '15');
         }
-        final sampleRemoteUri = _firstRemoteQueueUri(session);
         if (sampleRemoteUri != null) {
           final bypassProxy = await AppNetwork.instance
               .canBypassLoopbackProxyForMedia(sampleRemoteUri);
@@ -1071,33 +1103,18 @@ class WindowsPlaybackBridge
         }
       }
       if (platform is NativePlayer && session.videoController == null) {
-        final items = session.stopAfterCurrentTrack
-            ? [session.queue[session.index]]
-            : session.queue;
-        final hasVideo = items.any(
-          (item) => isVideoMediaFile(
-            item['path'] as String? ?? Uri.parse(item['uri'] as String).path,
-          ),
-        );
         // libmpv output needs an attached render context. Keep background video
         // loaded with null output until VideoController installs that context.
         await platform.setProperty('vo', 'null');
         await platform.setProperty('vid', hasVideo ? 'auto' : 'no');
       }
-      final useNativeHttpCacheKey = platform is NativePlayer;
-      final playlist = Playlist([
-        if (session.stopAfterCurrentTrack)
-          _WindowsPlaybackSession.mediaFor(
-            session.queue[session.index],
-            useNativeHttpCacheKey: useNativeHttpCacheKey,
-          )
-        else
-          for (final item in session.queue)
-            _WindowsPlaybackSession.mediaFor(
-              item,
-              useNativeHttpCacheKey: useNativeHttpCacheKey,
-            ),
-      ], index: session.stopAfterCurrentTrack ? 0 : session.index);
+      if (!_isCurrent(session) || generation != session.generation) {
+        throw ArgumentError('Playback preparation was superseded');
+      }
+      final playlist = Playlist(
+        medias,
+        index: session.stopAfterCurrentTrack ? 0 : session.index,
+      );
       await player.open(playlist, play: false);
       session.nativeQueueLimited = session.stopAfterCurrentTrack;
       session.nativeOrderMatchesLogical = !session.stopAfterCurrentTrack;

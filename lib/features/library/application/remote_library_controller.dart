@@ -968,6 +968,7 @@ class RemoteLibraryController extends ChangeNotifier {
         }
       }
       if (!isCurrent()) return worksFor(sourceId);
+      final fetched = works;
       works = await _overlayLocalSyncWorkStates(works);
       if (!isCurrent()) return worksFor(sourceId);
       final current = worksFor(sourceId);
@@ -979,6 +980,7 @@ class RemoteLibraryController extends ChangeNotifier {
           works,
           baseline: directory,
           current: current,
+          beforeOverlay: fetched,
         );
       }
       if (!_worksBySourceId.containsKey(sourceId) ||
@@ -1016,29 +1018,51 @@ class RemoteLibraryController extends ChangeNotifier {
     List<RemoteLibraryWork> incoming, {
     required List<RemoteLibraryWork> baseline,
     required List<RemoteLibraryWork> current,
+    List<RemoteLibraryWork>? beforeOverlay,
   }) {
     final before = {for (final work in baseline) work.workId: work};
-    final latest = {for (final work in current) work.workId: work};
+    final latest = identical(baseline, current)
+        ? before
+        : {for (final work in current) work.workId: work};
     final pinned = source.pinnedWorkIds.toSet();
     final excluded = source.excludedWorkIds.toSet();
     final merged = <String, RemoteLibraryWork>{};
-    for (final work in incoming) {
+    // The adapter already orders both snapshots. Only a local title edit,
+    // duplicate replacement or concurrent insertion can change that order.
+    var reorder = false;
+    for (final (index, work) in incoming.indexed) {
       final id = work.workId;
       if (excluded.contains(id)) continue;
       final previous = before[id];
       final local = latest[id];
       // A concurrent folder rename removes the old ID and creates a new one.
       if (previous != null && local == null) continue;
-      merged[id] = _mergeWebDavWork(work, previous, local, pinned.contains(id));
+      final resolved = _mergeWebDavWork(
+        work,
+        previous,
+        local,
+        pinned.contains(id),
+      );
+      if (resolved.title != (beforeOverlay ?? incoming)[index].title ||
+          merged.containsKey(id)) {
+        reorder = true;
+      }
+      merged[id] = resolved;
     }
-    for (final local in current) {
-      final id = local.workId;
-      if (!excluded.contains(id) && !before.containsKey(id)) {
-        merged.putIfAbsent(id, () => local);
+    if (!identical(before, latest)) {
+      for (final local in current) {
+        final id = local.workId;
+        if (!excluded.contains(id) &&
+            !before.containsKey(id) &&
+            !merged.containsKey(id)) {
+          merged[id] = local;
+          reorder = true;
+        }
       }
     }
-    return merged.values.toList()
-      ..sort((a, b) => compareNatural(a.title, b.title));
+    final result = merged.values.toList();
+    if (reorder) result.sort((a, b) => compareNatural(a.title, b.title));
+    return result;
   }
 
   static RemoteLibraryWork _mergeWebDavWork(

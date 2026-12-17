@@ -62,6 +62,7 @@ class LibraryEditTreeList extends ConsumerStatefulWidget {
     super.key,
     required this.libraryPath,
     required this.nodes,
+    this.includedCounts,
     required this.initiallyExpanded,
     required this.onRememberFolder,
     this.padding,
@@ -71,6 +72,7 @@ class LibraryEditTreeList extends ConsumerStatefulWidget {
 
   final String libraryPath;
   final List<LibraryEditTreeNode> nodes;
+  final Map<String, int>? includedCounts;
   final bool initiallyExpanded;
   final void Function(String, LibraryEditFolderTreeNode) onRememberFolder;
   final EdgeInsetsGeometry? padding;
@@ -252,8 +254,7 @@ class _LibraryEditTreeListState extends ConsumerState<LibraryEditTreeList>
     super.dispose();
   }
 
-  @override
-  Widget build(BuildContext context) {
+  Map<String, int> _countsForUnprojectedNodes() {
     final library = ref.read(libraryFacadeProvider);
     final contentRevision = ref.watch(
       libraryStateProvider.select(
@@ -287,6 +288,12 @@ class _LibraryEditTreeListState extends ConsumerState<LibraryEditTreeList>
       _countedNodes = widget.nodes;
       _countedContentRevision = contentRevision;
     }
+    return _includedTrackCounts;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final counts = widget.includedCounts ?? _countsForUnprojectedNodes();
     final rows = _motion.project(
       context,
       _rows,
@@ -322,7 +329,7 @@ class _LibraryEditTreeListState extends ConsumerState<LibraryEditTreeList>
               ? _LibraryEditFolderTreeTile(
                   libraryPath: widget.libraryPath,
                   folder: node,
-                  includedCount: _includedTrackCounts[node.folderPath]!,
+                  includedCount: counts[node.folderPath]!,
                   expanded: _isFolderExpanded(node.pathValue),
                   onToggle: () => _toggleFolder(node),
                   onRememberFolder: widget.onRememberFolder,

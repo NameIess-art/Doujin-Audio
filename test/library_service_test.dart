@@ -5,6 +5,39 @@ import 'package:doujin_audio/features/library/domain/library_entry.dart';
 import 'package:path/path.dart' as path;
 
 void main() {
+  test('indexed deletion keeps order, Windows keys and staged positions', () {
+    final service = LibraryService();
+    addTearDown(service.dispose);
+    final tracks = [
+      for (final n in [3, 2, 10, 1])
+        MusicTrack(
+          path: 'C:/Audio/Disc/$n.mp3',
+          displayName: '$n',
+          groupKey: 'C:/Audio/Disc',
+          groupTitle: 'Disc',
+          groupSubtitle: '',
+          isSingle: false,
+        ),
+    ];
+    service.addTracks(tracks, persist: false);
+    final prior = service.tracksByGroup.values.single;
+    final removal = service.removeTrackByPath(r'c:\audio\disc\2.MP3');
+    expect(removal.tracks.single, same(tracks[1]));
+    expect(service.library, [tracks[0], tracks[2], tracks[3]]);
+    expect(service.libraryIndexByPath[tracks[2].path], 1);
+    expect(
+      service.tracksByGroup.values.single,
+      prior.where((t) => t != tracks[1]),
+    );
+    service.libraryBatchDepth++;
+    service.removeTrackByPath(tracks[0].path);
+    expect(
+      service.removeTrackByPath(tracks[2].path).tracks.single,
+      same(tracks[2]),
+    );
+    expect(service.library.single, same(tracks[3]));
+  });
+
   test(
     'watched folder snapshots are ordered and update after root changes',
     () {

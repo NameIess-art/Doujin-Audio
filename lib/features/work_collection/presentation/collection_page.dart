@@ -12,8 +12,7 @@ import '../../../app/presentation/app_presentation_providers.dart';
 import '../../../app/state/app_runtime_providers.dart';
 import '../../../app/theme/app_design_tokens.dart';
 import '../../../app/theme/app_styles.dart';
-import '../../../core/media/audio_detail.dart';
-import '../../../core/media/natural_sort.dart';
+import '../../../core/logging/app_log_service.dart';
 import '../../../core/media/search_query_utils.dart';
 import '../../../core/ui/undoable_removal_service.dart';
 import '../../../core/ui/visual_settings_providers.dart';
@@ -44,6 +43,7 @@ import '../../player/application/playback_subtitle_service.dart';
 import '../../player/presentation/playback_providers.dart';
 import '../../settings/presentation/settings_providers.dart';
 import '../application/collection_controller.dart';
+import '../application/collection_search_index.dart';
 import 'collection_actions.dart';
 import 'collection_play_actions.dart';
 import 'collection_providers.dart';
@@ -108,6 +108,55 @@ String? _memberWorkIdFromKey(UndoableRemovalKey key, String groupId) {
   if (key.namespace != _collectionMemberRemovalNamespace) return null;
   final prefix = '$groupId:';
   return key.id.startsWith(prefix) ? key.id.substring(prefix.length) : null;
+}
+
+List<T> _stageCollectionRemoval<T>(
+  BuildContext context,
+  WidgetRef ref,
+  Iterable<T> items, {
+  required UndoableRemovalKey Function(T) keyOf,
+  required Future<void> Function(List<T>) commit,
+  required String messageKey,
+}) {
+  final service = ref.read(undoableRemovalServiceProvider);
+  final lang = ref.read(appLanguageProviderInstanceProvider);
+  final staged = service.stageTransaction(items, keyOf: keyOf, commit: commit);
+  if (staged.isEmpty) {
+    showAppSnackBar(
+      context,
+      lang.tr('removal_failed'),
+      tone: AppFeedbackTone.destructive,
+      icon: Icons.error_outline_rounded,
+    );
+  } else {
+    showPendingUndoableRemovalFeedback(
+      context,
+      service: service,
+      message: lang.tr(messageKey),
+      batchMessage: (count) => lang.tr('items_removed_count', {'count': count}),
+      undoLabel: lang.tr('undo'),
+      failureMessage: lang.tr('removal_failed'),
+    );
+  }
+  return staged;
+}
+
+Iterable<String> _removeMembers(
+  BuildContext context,
+  WidgetRef ref,
+  String groupId,
+  List<CollectionWork> works,
+) {
+  final controller = ref.read(collectionControllerProvider);
+  if (controller == null || works.isEmpty) return const [];
+  return _stageCollectionRemoval(
+    context,
+    ref,
+    works,
+    keyOf: (work) => _memberRemovalKey(groupId, work.id),
+    commit: (batch) => controller.setMembership(batch, {groupId: false}),
+    messageKey: 'collection_removed',
+  ).map((work) => work.id);
 }
 
 class _CollectionEntryMotion extends StatefulWidget {
@@ -333,61 +382,17 @@ class _CollectionPageState extends ConsumerState<CollectionPage> {
     if (changed && mounted) setState(() {});
   }
 
-  Future<void> _delete(List<WorkGroup> groups) async {
+  void _delete(List<WorkGroup> groups) {
     if (groups.isEmpty) return;
-    final service = ref.read(undoableRemovalServiceProvider);
-    UndoableRemovalAction buildAction(WorkGroup group) => UndoableRemovalAction(
-      key: _groupRemovalKey(group.id),
-      commit: () => controller.deleteGroup(group.id),
-      undo: () {},
-    );
-    if (groups.length == 1) {
-      final group = groups.single;
-      final staged = await showUndoableRemovalFeedback(
-        context,
-        service: service,
-        action: buildAction(group),
-        message: lang.tr('collection_deleted'),
-        batchMessage: (count) =>
-            lang.tr('items_removed_count', {'count': count}),
-        undoLabel: lang.tr('undo'),
-        failureMessage: lang.tr('removal_failed'),
-      );
-      if (staged && mounted) {
-        setState(() => _selectedGroups.remove(group.id));
-      }
-      return;
-    }
-    final stagedIds = <String>{};
-    for (final group in groups) {
-      if (await service.stage(buildAction(group))) {
-        stagedIds.add(group.id);
-      }
-    }
-    if (!mounted) {
-      if (stagedIds.isNotEmpty) {
-        unawaited(service.commitPending());
-      }
-      return;
-    }
-    if (stagedIds.isEmpty) {
-      showAppSnackBar(
-        context,
-        lang.tr('removal_failed'),
-        tone: AppFeedbackTone.destructive,
-        icon: Icons.error_outline_rounded,
-      );
-      return;
-    }
-    setState(() => _selectedGroups.removeAll(stagedIds));
-    showPendingUndoableRemovalFeedback(
+    final staged = _stageCollectionRemoval(
       context,
-      service: service,
-      message: lang.tr('collection_deleted'),
-      batchMessage: (count) => lang.tr('items_removed_count', {'count': count}),
-      undoLabel: lang.tr('undo'),
-      failureMessage: lang.tr('removal_failed'),
+      ref,
+      groups.map((group) => group.id),
+      keyOf: _groupRemovalKey,
+      commit: controller.deleteGroups,
+      messageKey: 'collection_deleted',
     );
+    if (staged.isNotEmpty) setState(() => _selectedGroups.removeAll(staged));
   }
 
   List<ItemCommand> _groupActions(
@@ -761,8 +766,12 @@ class _CollectionPageState extends ConsumerState<CollectionPage> {
         AppSpacing.md;
     final sourceGroups = state?.groups;
     final List<WorkGroup> groups;
-    if (sourceGroups == null) {
+    if (sourceGroups == null || widget.groupId != null) {
       groups = const <WorkGroup>[];
+    } else if (_query.isEmpty &&
+        _sort.criterion == 'collection_recent' &&
+        !_sort.ascending) {
+      groups = sourceGroups;
     } else if (identical(_sortedSourceGroups, sourceGroups) &&
         _sortedQuery == _query &&
         _sortedGroupSort == _sort) {
@@ -788,13 +797,17 @@ class _CollectionPageState extends ConsumerState<CollectionPage> {
       _cachedGroups = next;
       groups = next;
     }
-    final activeGroups = [
-      for (final g in groups)
-        if (!_removingGroupIds.contains(g.id)) g,
-    ];
+    final activeGroups = _removingGroupIds.isEmpty
+        ? groups
+        : [
+            for (final g in groups)
+              if (!_removingGroupIds.contains(g.id)) g,
+          ];
     final current = state?.group(widget.groupId ?? '');
     final detail = widget.groupId != null;
-    _selectedGroups.removeWhere((id) => !activeGroups.any((g) => g.id == id));
+    if (_selectedGroups.isNotEmpty) {
+      _selectedGroups.retainAll(activeGroups.map((group) => group.id));
+    }
     void exitGroups() => setState(_selectedGroups.clear);
 
     Widget scaffold(Widget body, Widget header, VoidCallback? exitOverlay) {

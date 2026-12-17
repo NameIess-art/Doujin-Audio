@@ -1836,7 +1836,7 @@ void main() {
       final beforeResize = state.debugMeasuredCueCount as int;
       tester.view.physicalSize = const Size(1200, 2400);
       await tester.pumpAndSettle();
-      expect(state.debugMeasuredCueCount - beforeResize, expandedCount);
+      expect(state.debugMeasuredCueCount - beforeResize, 0);
       expect(
         find
             .byWidgetPredicate(

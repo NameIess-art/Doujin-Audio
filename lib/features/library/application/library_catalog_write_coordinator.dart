@@ -364,11 +364,26 @@ final class LibraryCatalogWriteCoordinator {
     _syncStateSlice();
   }
 
+  void syncGroupOrderAfterRemoval() {
+    // Batch commits publish the rebuilt group buckets after persisting rows.
+    if (_batchCommitTail != null || _service.libraryBatchDepth > 0) {
+      _service.syncGroupOrderFromLibrary();
+    } else {
+      _service.syncGroupOrderFromTrackedGroups();
+    }
+  }
+
   List<String> removeTracksMatching(
     bool Function(MusicTrack track) test, {
     bool persist = true,
   }) {
-    final mutation = _service.removeTracksWhere(test);
+    return _publishRemoval(_service.removeTracksWhere(test), persist);
+  }
+
+  List<String> _publishRemoval(
+    ({List<MusicTrack> tracks, bool batched}) mutation,
+    bool persist,
+  ) {
     final removedPaths = mutation.tracks
         .map((track) => track.path)
         .toList(growable: false);
@@ -390,10 +405,19 @@ final class LibraryCatalogWriteCoordinator {
     return removedPaths;
   }
 
-  void removeTracksByPath(Iterable<String> trackPaths) {
+  List<String> removeTracksByPath(
+    Iterable<String> trackPaths, {
+    bool persist = true,
+  }) {
     final paths = LibraryService.createPathSet(trackPaths);
-    if (paths.isEmpty) return;
-    removeTracksMatching((track) => paths.contains(track.path));
+    if (paths.isEmpty) return const [];
+    if (paths.length == 1) {
+      return _publishRemoval(_service.removeTrackByPath(paths.single), persist);
+    }
+    return removeTracksMatching(
+      (track) => paths.contains(track.path),
+      persist: persist,
+    );
   }
 
   void removeTracksDeletedFromFolder(

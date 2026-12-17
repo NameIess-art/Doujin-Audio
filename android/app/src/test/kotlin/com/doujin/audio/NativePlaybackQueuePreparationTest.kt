@@ -6,6 +6,22 @@ import org.junit.Test
 
 class NativePlaybackQueuePreparationTest {
     @Test
+    fun `artwork updates preserve snapshots and patch every duplicate without forcing media creation`() {
+        val a = NativeMediaItemDescriptor("/a", "file:///a", "A", null, null)
+        val b = a.copy(path = "/b")
+        val queue = NativePlaybackQueue(listOf(a, b, a))
+        assertSame(queue, queue.withUpdatedArtwork("/a", null))
+        val previous = queue.storedItems
+        val changed = queue.withUpdatedArtwork("/a", "file:///art")
+        assertSame(changed, changed.withUpdatedArtwork("/a", "file:///art"))
+        assertEquals(listOf("file:///art", null, "file:///art"), changed.storedItems.map { it.artUri })
+        assertSame(previous[1], changed.storedItems[1])
+        assertSame(b, changed.descriptors[1])
+        assertNull(previous.first().artUri)
+        assertNull(queue.descriptors.last().artUri)
+    }
+
+    @Test
     fun `a single deletion in ten thousand entries requires an empty one-item replacement`() {
         val queue = List(10_000) { index ->
             NativeMediaItemDescriptor("/$index", "file:///$index", "Track $index", null, null)

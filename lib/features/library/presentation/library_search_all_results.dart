@@ -277,6 +277,7 @@ class _LibrarySearchAllResultsState
           if (!isCurrentRequest()) return;
           UiInteractionCoordinator.instance.scheduleCommit(
             key: _searchCommitKey,
+            structural: true,
             priority: 5,
             commit: () {
               if (!isCurrentRequest()) return;

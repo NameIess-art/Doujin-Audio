@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart';
+import 'package:flutter/foundation.dart' show compute;
 import 'package:path/path.dart' as path;
 
 import '../../../core/media/audio_detail.dart';
@@ -61,6 +62,24 @@ class WebDavMediaSourceAdapter {
 
   static const AudioDetailJsonCodec _jsonCodec = AudioDetailJsonCodec();
 
+  static List<int> _titleOrder(List<String> titles) =>
+      List.generate(titles.length, (i) => i)
+        ..sort((a, b) => compareNatural(titles[a], titles[b]));
+
+  static Future<List<RemoteLibraryWork>> _ordered(
+    List<RemoteLibraryWork> works,
+  ) async {
+    if (works.length < 512) {
+      return works..sort((a, b) => compareNatural(a.title, b.title));
+    }
+    // Only titles cross the isolate boundary. Retain the hydrated objects,
+    // including reviews and artwork, in the caller.
+    final order = await compute(_titleOrder, [
+      for (final work in works) work.title,
+    ]);
+    return [for (final index in order) works[index]];
+  }
+
   Future<List<RemoteLibraryWork>> fetchWorks({
     required RemoteMediaSource source,
     required WebDavClient client,
@@ -92,18 +111,17 @@ class WebDavMediaSourceAdapter {
     }
 
     final nonRjDirs = <WebDavEntry>[];
+    final slice = Stopwatch()..start();
 
     for (final dir in directories) {
+      if (slice.elapsedMicroseconds >= 2000) {
+        await Future<void>.delayed(Duration.zero);
+        if (isActive?.call() == false) return const [];
+        slice.reset();
+      }
       final parsed = parseFolderWorkMetadata(dir.name);
       if (parsed.rjCode.isNotEmpty) {
-        works.add(
-          _workFromEntry(
-            source.id,
-            dir,
-            parsed,
-            isPinned: pinnedSet.contains(_stableWorkId(dir.uri.toString())),
-          ),
-        );
+        works.add(_workFromEntry(source.id, dir, parsed, pinnedIds: pinnedSet));
       } else {
         nonRjDirs.add(dir);
       }
@@ -116,24 +134,32 @@ class WebDavMediaSourceAdapter {
       for (var i = 0; i < nonRjDirs.length; i++) {
         if (isActive?.call() == false) return const [];
         final dir = nonRjDirs[i];
+        if (slice.elapsedMicroseconds >= 2000) {
+          await Future<void>.delayed(Duration.zero);
+          if (isActive?.call() == false) return const [];
+          slice.reset();
+        }
         if (i < inspectLimit) {
           try {
             final children = await client.listDirectory(dir.uri);
             final childDirs = children
                 .where((c) => c.isDirectory && !c.name.startsWith('.'))
                 .toList(growable: false);
-            final rjChildDirs = childDirs
-                .where((c) => AudioDetail.findRjCodeInText(c.name) != null)
-                .toList(growable: false);
-            if (rjChildDirs.isNotEmpty) {
+            if (childDirs.any(
+              (c) => AudioDetail.findRjCodeInText(c.name) != null,
+            )) {
               for (final child in childDirs) {
-                final childId = _stableWorkId(child.uri.toString());
+                if (slice.elapsedMicroseconds >= 2000) {
+                  await Future<void>.delayed(Duration.zero);
+                  if (isActive?.call() == false) return const [];
+                  slice.reset();
+                }
                 works.add(
                   _workFromEntry(
                     source.id,
                     child,
                     parseFolderWorkMetadata(child.name),
-                    isPinned: pinnedSet.contains(childId),
+                    pinnedIds: pinnedSet,
                   ),
                 );
               }
@@ -147,30 +173,27 @@ class WebDavMediaSourceAdapter {
                     path.posix.extension(c.name).toLowerCase(),
                   ),
             );
-            final dirId = _stableWorkId(dir.uri.toString());
-            recordListing(dirId, children);
-            works.add(
-              _workFromEntry(
-                source.id,
-                dir,
-                parseFolderWorkMetadata(dir.name),
-                coverUrl: coverCandidate,
-                hasSubtitle: hasSub,
-                isPinned: pinnedSet.contains(dirId),
-              ),
+            final work = _workFromEntry(
+              source.id,
+              dir,
+              parseFolderWorkMetadata(dir.name),
+              coverUrl: coverCandidate,
+              hasSubtitle: hasSub,
+              pinnedIds: pinnedSet,
             );
+            recordListing(work.workId, children);
+            works.add(work);
             continue;
           } on Object {
             // Fall through and keep the top-level folder entry.
           }
         }
-        final dirId = _stableWorkId(dir.uri.toString());
         works.add(
           _workFromEntry(
             source.id,
             dir,
             parseFolderWorkMetadata(dir.name),
-            isPinned: pinnedSet.contains(dirId),
+            pinnedIds: pinnedSet,
           ),
         );
       }
@@ -216,14 +239,15 @@ class WebDavMediaSourceAdapter {
       sidecars.removeWhere((id, _) => !visibleIds.contains(id));
     }
     if (onDirectory != null) {
-      final directory = [
+      final directory = await _ordered([
         for (final work in visibleWorks)
           cachedById[work.workId]?.copyWith(
                 isPinned: work.isPinned,
                 addedAtMs: work.addedAtMs,
               ) ??
               work,
-      ]..sort((a, b) => compareNatural(a.title, b.title));
+      ]);
+      if (isActive?.call() == false) return const [];
       onDirectory(directory);
     }
     var nextIndex = 0;
@@ -252,8 +276,8 @@ class WebDavMediaSourceAdapter {
       for (var i = 0; i < concurrency && i < visibleWorks.length; i++)
         hydrateWorks(),
     ]);
-    visibleWorks.sort((a, b) => compareNatural(a.title, b.title));
-    return visibleWorks;
+    if (isActive?.call() == false) return const [];
+    return _ordered(visibleWorks);
   }
 
   Future<RemoteLibraryWork> _hydrateFromFolderJson(
@@ -832,20 +856,24 @@ class WebDavMediaSourceAdapter {
     ({String rjCode, String circleName, String title}) meta, {
     String? coverUrl,
     bool hasSubtitle = false,
-    bool isPinned = false,
-  }) => RemoteLibraryWork(
-    sourceId: sourceId,
-    workId: _stableWorkId(dir.uri.toString()),
-    rjCode: meta.rjCode,
-    title: meta.title,
-    folderName: dir.name,
-    circleName: meta.circleName,
-    isPinned: isPinned,
-    coverUrl: coverUrl,
-    hasSubtitle: hasSubtitle,
-    directoryUri: dir.uri.toString(),
-    updatedAtMs: dir.lastModified?.millisecondsSinceEpoch ?? 0,
-  );
+    required Set<String> pinnedIds,
+  }) {
+    final uri = dir.uri.toString();
+    final id = _stableWorkId(uri);
+    return RemoteLibraryWork(
+      sourceId: sourceId,
+      workId: id,
+      rjCode: meta.rjCode,
+      title: meta.title,
+      folderName: dir.name,
+      circleName: meta.circleName,
+      isPinned: pinnedIds.contains(id),
+      coverUrl: coverUrl,
+      hasSubtitle: hasSubtitle,
+      directoryUri: uri,
+      updatedAtMs: dir.lastModified?.millisecondsSinceEpoch ?? 0,
+    );
+  }
 
   static String? _pickPreferredCoverUrl(List<WebDavEntry> entries) {
     final images = entries

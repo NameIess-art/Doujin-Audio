@@ -200,6 +200,7 @@ void SubtitleWindow::Show(bool visible) {
   } else {
     entries_.clear();
     has_cues_ = false;
+    mask_ready_ = false;
     has_fitted_cue_ = false;
     measured_text_width_ = 0;
     measured_source_width_ = 0;
@@ -225,6 +226,7 @@ void SubtitleWindow::Update(std::vector<Entry> entries) {
   }
   if (entries_ == entries) return;
   entries_ = std::move(entries);
+  mask_ready_ = false;
   has_cues_ = std::any_of(entries_.begin(), entries_.end(),
       [](const Entry& entry) { return !entry.text.empty(); });
   measured_text_width_ = 0;
@@ -269,6 +271,7 @@ void SubtitleWindow::Style(const flutter::EncodableMap& style) {
       || old_background != background_ || old_opacity != opacity_;
   if (!layout_changed && !background_changed && old_text == text_color_) return;
   if (layout_changed) {
+    mask_ready_ = false;
     has_fitted_cue_ = false;
     measured_text_width_ = 0;
     measured_source_width_ = 0;
@@ -313,6 +316,7 @@ void SubtitleWindow::FitText() {
   const LONG current_width = bounds.right - bounds.left;
   const LONG clamped_width = std::clamp<LONG>(current_width, min_width, work_width);
   if (clamped_width != current_width) {
+    mask_ready_ = false;
     has_fitted_cue_ = false;
     measured_text_width_ = 0;
     measured_source_width_ = 0;
@@ -365,6 +369,7 @@ void SubtitleWindow::FitText() {
 
 int SubtitleWindow::MeasureText(HDC dc, int width, int source_width, UINT dpi) {
   if (width != measured_text_width_ || source_width != measured_source_width_) {
+    mask_ready_ = false;
     auto previous = SelectObject(dc, font_);
     measured_entries_.clear();
     measured_entries_.reserve(entries_.size());
@@ -418,6 +423,7 @@ bool SubtitleWindow::EnsureFont(UINT dpi) {
   return true;
 }
 void SubtitleWindow::ReleaseMaskSurface() {
+  mask_ready_ = false;
   if (previous_mask_bitmap_) SelectObject(mask_dc_, previous_mask_bitmap_);
   if (mask_bitmap_) DeleteObject(mask_bitmap_);
   if (mask_dc_) DeleteDC(mask_dc_);
@@ -495,6 +501,7 @@ bool SubtitleWindow::EnsureSurface(HDC screen, int width, int rows) {
     surface_capacity_width_ = capacity_width;
     surface_capacity_rows_ = capacity_rows;
   }
+  mask_ready_ = false;
   surface_width_ = width;
   surface_rows_ = rows;
   background_dirty_ = content_dirty_ = true;
@@ -696,6 +703,7 @@ void SubtitleWindow::Paint(HDC screen) {
   if (width <= 0 || rows <= 0 || !EnsureFont(dpi)
       || !EnsureSurface(screen, width, rows)) return;
   if (surface_dpi_ != dpi) {
+    mask_ready_ = false;
     surface_dpi_ = dpi;
     background_dirty_ = content_dirty_ = true;
   }
@@ -757,58 +765,65 @@ void SubtitleWindow::Paint(HDC screen) {
         // The separate grayscale mask is sized to the clipped text box, keeping
         // text opacity independent from the translucent background.
         const size_t mask_stride = mask_capacity_width_;
-        for (int y = 0; y < text_h; ++y) {
-          std::fill_n(coverage_ + static_cast<size_t>(y) * mask_stride, text_w, 0);
-        }
-        auto previous = SelectObject(mask_dc_, font_);
-        SetBkMode(mask_dc_, TRANSPARENT);
-        SetTextColor(mask_dc_, RGB(255, 255, 255));
-        TEXTMETRICW main_metrics{};
-        const LONG main_line_h = GetTextMetricsW(mask_dc_, &main_metrics)
-            ? std::max<LONG>(1, main_metrics.tmHeight + main_metrics.tmExternalLeading)
-            : 0;
-        RECT local_rect{0, 0, text_w, 0};
-        const auto draw = [&](const std::wstring& value, LONG height, HFONT font, UINT flags,
-                              LONG inset_x, LONG line_h) {
-          if (height <= 0 || local_rect.top >= text_h) return;
-          const LONG remaining = text_h - local_rect.top;
-          LONG draw_h = std::min<LONG>(height, remaining);
-          if (draw_h < height && line_h > 0) {
-            // Avoid slicing a partially visible line in half when clamped to screen height.
-            draw_h = (draw_h / line_h) * line_h;
-            if (draw_h <= 0) {
-              local_rect.top = text_h;
-              return;
-            }
+        // Background, hover and text color updates reuse the last grayscale
+        // mask and shadow. Geometry changes invalidate both together.
+        const bool reuse_mask = mask_ready_ && !resizing_;
+        if (!reuse_mask) {
+          for (int y = 0; y < text_h; ++y) {
+            std::fill_n(coverage_ + static_cast<size_t>(y) * mask_stride, text_w, 0);
           }
-          RECT box{inset_x, local_rect.top, std::max<LONG>(inset_x + 1, text_w - inset_x),
-              local_rect.top + draw_h};
-          SelectObject(mask_dc_, font);
-          DrawTextW(mask_dc_, value.c_str(), -1, &box, flags);
-          local_rect.top = box.bottom;
-        };
-        for (size_t i = 0; i < entries_.size() && local_rect.top < text_h; ++i) {
-          const auto& height = measured_entries_[i];
-          local_rect.top += height.gap;
-          draw(entries_[i].source, height.source, source_font_, kSourceFlags, source_inset, height.source);
-          draw(entries_[i].text, height.text, font_, kTextFlags, 0, main_line_h);
+          auto previous = SelectObject(mask_dc_, font_);
+          SetBkMode(mask_dc_, TRANSPARENT);
+          SetTextColor(mask_dc_, RGB(255, 255, 255));
+          TEXTMETRICW main_metrics{};
+          const LONG main_line_h = GetTextMetricsW(mask_dc_, &main_metrics)
+              ? std::max<LONG>(1, main_metrics.tmHeight + main_metrics.tmExternalLeading)
+              : 0;
+          RECT local_rect{0, 0, text_w, 0};
+          const auto draw = [&](const std::wstring& value, LONG height, HFONT font, UINT flags,
+                                LONG inset_x, LONG line_h) {
+            if (height <= 0 || local_rect.top >= text_h) return;
+            const LONG remaining = text_h - local_rect.top;
+            LONG draw_h = std::min<LONG>(height, remaining);
+            if (draw_h < height && line_h > 0) {
+              // Avoid slicing a partially visible line in half when clamped to screen height.
+              draw_h = (draw_h / line_h) * line_h;
+              if (draw_h <= 0) {
+                local_rect.top = text_h;
+                return;
+              }
+            }
+            RECT box{inset_x, local_rect.top, std::max<LONG>(inset_x + 1, text_w - inset_x),
+                local_rect.top + draw_h};
+            SelectObject(mask_dc_, font);
+            DrawTextW(mask_dc_, value.c_str(), -1, &box, flags);
+            local_rect.top = box.bottom;
+          };
+          for (size_t i = 0; i < entries_.size() && local_rect.top < text_h; ++i) {
+            const auto& height = measured_entries_[i];
+            local_rect.top += height.gap;
+            draw(entries_[i].source, height.source, source_font_, kSourceFlags, source_inset, height.source);
+            draw(entries_[i].text, height.text, font_, kTextFlags, 0, main_line_h);
+          }
+          GdiFlush();
+          // DrawText lays out across the window, but only pixels touched by the
+          // glyphs and their shadow need compositing.
+          glyph_bounds_ = {text_w, text_h, 0, 0};
+          for (int y = 0; y < text_h; ++y) {
+            const auto* row = coverage_ + static_cast<size_t>(y) * mask_stride;
+            const auto* first = std::find_if(row, row + text_w,
+                [](DWORD pixel) { return (pixel & 255) != 0; });
+            if (first == row + text_w) continue;
+            const auto* last = row + text_w;
+            while ((last[-1] & 255) == 0) --last;
+            glyph_bounds_.left = std::min(glyph_bounds_.left, static_cast<LONG>(first - row));
+            glyph_bounds_.right = std::max(glyph_bounds_.right, static_cast<LONG>(last - row));
+            glyph_bounds_.top = std::min(glyph_bounds_.top, static_cast<LONG>(y));
+            glyph_bounds_.bottom = y + 1;
+          }
+          SelectObject(mask_dc_, previous);
         }
-        GdiFlush();
-        // DrawText lays out across the window, but only pixels touched by the
-        // glyphs and their shadow need compositing.
-        RECT glyph_bounds{text_w, text_h, 0, 0};
-        for (int y = 0; y < text_h; ++y) {
-          const auto* row = coverage_ + static_cast<size_t>(y) * mask_stride;
-          const auto* first = std::find_if(row, row + text_w,
-              [](DWORD pixel) { return (pixel & 255) != 0; });
-          if (first == row + text_w) continue;
-          const auto* last = row + text_w;
-          while ((last[-1] & 255) == 0) --last;
-          glyph_bounds.left = std::min(glyph_bounds.left, static_cast<LONG>(first - row));
-          glyph_bounds.right = std::max(glyph_bounds.right, static_cast<LONG>(last - row));
-          glyph_bounds.top = std::min(glyph_bounds.top, static_cast<LONG>(y));
-          glyph_bounds.bottom = y + 1;
-        }
+        const auto& glyph_bounds = glyph_bounds_;
         const DWORD red = GetRValue(text_color_), green = GetGValue(text_color_);
         const DWORD blue = GetBValue(text_color_);
         const int shadow_dy = std::max(1, static_cast<int>(std::lround(2.0 * scale)));
@@ -836,11 +851,20 @@ void SubtitleWindow::Paint(HDC screen) {
           // During live horizontal drag-resize, use a direct offset shadow so
           // the main UI thread skips the 4-pass CPU blur until WM_EXITSIZEMOVE.
           const bool fast_resize_shadow = resizing_;
-          if (!fast_resize_shadow && h_rows > 0) {
+          if (!reuse_mask && !fast_resize_shadow && h_rows > 0) {
+            // A box sum is bounded by 255 * win. Reuse the exact rounded
+            // quotient for all four passes instead of dividing per pixel.
+            const size_t sum_count = static_cast<size_t>(255) * win + 1;
+            if (box_average_.size() != sum_count) {
+              box_average_.resize(sum_count);
+              for (size_t sum = 0; sum < sum_count; ++sum) {
+                box_average_[sum] = static_cast<uint8_t>((sum + blur_r) / win);
+              }
+            }
             const LONG mid_w = bw + blur_r * 2;
             const LONG lx_base = (bx0 - text_rect.left) - blur_r;
             shadow_blur_h1_.resize(static_cast<size_t>(mid_w));
-            shadow_blur_a_.resize(static_cast<size_t>(h_rows) * bw);
+            shadow_blur_a_.resize(static_cast<size_t>(std::max(h_rows, bh)) * bw);
             for (LONG r = 0; r < h_rows; ++r) {
               const auto* mask_row =
                   coverage_ + static_cast<size_t>(sy_min + r) * mask_stride;
@@ -852,7 +876,7 @@ void SubtitleWindow::Paint(HDC screen) {
                 sum += sample_mask(lx_base + k);
               }
               for (LONG j = 0; j < mid_w; ++j) {
-                shadow_blur_h1_[j] = static_cast<uint8_t>((sum + blur_r) / win);
+                shadow_blur_h1_[j] = box_average_[sum];
                 if (j + 1 < mid_w) {
                   sum += sample_mask(lx_base + j + blur_r + 1)
                       - sample_mask(lx_base + j - blur_r);
@@ -864,7 +888,7 @@ void SubtitleWindow::Paint(HDC screen) {
                 sum += shadow_blur_h1_[k];
               }
               for (LONG col = 0; col < bw; ++col) {
-                dst[col] = static_cast<uint8_t>((sum + blur_r) / win);
+                dst[col] = box_average_[sum];
                 if (col + 1 < bw) {
                   sum += shadow_blur_h1_[col + win] - shadow_blur_h1_[col];
                 }
@@ -873,7 +897,7 @@ void SubtitleWindow::Paint(HDC screen) {
           }
           const LONG vy0 = (by0 - text_rect.top) - shadow_dy - blur_r;
           const LONG v1_rows = bh + blur_r * 2;
-          if (!fast_resize_shadow && h_rows > 0) {
+          if (!reuse_mask && !fast_resize_shadow && h_rows > 0) {
             shadow_blur_b_.resize(static_cast<size_t>(v1_rows) * bw);
             shadow_col_sums_.assign(static_cast<size_t>(bw), 0);
             const auto a_row = [&](LONG sy) -> const uint8_t* {
@@ -889,7 +913,7 @@ void SubtitleWindow::Paint(HDC screen) {
             for (LONG i = 0; i < v1_rows; ++i) {
               uint8_t* dst = shadow_blur_b_.data() + static_cast<size_t>(i) * bw;
               for (LONG col = 0; col < bw; ++col) {
-                dst[col] = static_cast<uint8_t>((shadow_col_sums_[col] + blur_r) / win);
+                dst[col] = box_average_[shadow_col_sums_[col]];
               }
               if (i + 1 < v1_rows) {
                 const LONG sy = vy0 + i;
@@ -919,18 +943,26 @@ void SubtitleWindow::Paint(HDC screen) {
                 (fast_resize_shadow && shadow_y >= 0 && shadow_y < text_h)
                     ? (coverage_ + static_cast<size_t>(shadow_y) * mask_stride)
                     : nullptr;
+            // The horizontal intermediate is dead after the first vertical
+            // pass. Reuse its storage for the final per-pixel shadow alpha.
+            auto* shadow = !fast_resize_shadow && h_rows > 0
+                ? shadow_blur_a_.data() + static_cast<size_t>(r_out) * bw
+                : nullptr;
             for (LONG col = 0; col < bw; ++col) {
               const LONG x = bx0 + col;
               const LONG local_x = x - text_rect.left;
               const DWORD a = (glyph_row && local_x >= 0 && local_x < text_w)
                   ? (glyph_row[local_x] & 255)
                   : 0;
-              const DWORD blurred_shadow = fast_resize_shadow
-                  ? ((fast_shadow_row && local_x >= 0 && local_x < text_w)
-                         ? (fast_shadow_row[local_x] & 255u)
-                         : 0u)
-                  : (h_rows > 0 ? ((shadow_col_sums_[col] + blur_r) / win) : 0u);
-              const DWORD alpha_s = Div255(blurred_shadow * 128);
+              DWORD alpha_s = 0;
+              if (shadow) {
+                if (!reuse_mask) {
+                  shadow[col] = static_cast<uint8_t>(Div255(box_average_[shadow_col_sums_[col]] * 128));
+                }
+                alpha_s = shadow[col];
+              } else if (fast_shadow_row && local_x >= 0 && local_x < text_w) {
+                alpha_s = Div255((fast_shadow_row[local_x] & 255u) * 128);
+              }
               if (a == 0 && alpha_s == 0) continue;
               DWORD destination = output_row[x];
               if (alpha_s > 0) {
@@ -951,7 +983,7 @@ void SubtitleWindow::Paint(HDC screen) {
                 | (Div255(green * a + ((destination >> 8) & 255) * inverse) << 8)
                 | (Div255(blue * a + (destination & 255) * inverse));
             }
-            if (!fast_resize_shadow && h_rows > 0 && r_out + 1 < bh) {
+            if (!reuse_mask && shadow && r_out + 1 < bh) {
               const auto* add_row =
                   shadow_blur_b_.data() + static_cast<size_t>(r_out + win) * bw;
               const auto* sub_row =
@@ -962,7 +994,7 @@ void SubtitleWindow::Paint(HDC screen) {
             }
           }
         }
-        SelectObject(mask_dc_, previous);
+        mask_ready_ = !resizing_;
       }
     }
     content_dirty_ = false;

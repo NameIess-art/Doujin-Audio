@@ -4,6 +4,69 @@ import 'package:doujin_audio/core/ui/undoable_removal_service.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  test(
+    'transaction stages one snapshot and restores all failed keys',
+    () async {
+      final service = UndoableRemovalService();
+      addTearDown(service.dispose);
+      final states = <UndoableRemovalState>[];
+      final subscription = service.changes.listen(states.add);
+      addTearDown(subscription.cancel);
+      UndoableRemovalKey key(int id) => UndoableRemovalKey('test', '$id');
+      final committed = <List<int>>[];
+      final ids = List.generate(1000, (index) => index);
+      final staged = service.stageTransaction(
+        [...ids, 1],
+        keyOf: key,
+        commit: (items) async => committed.add(items),
+      );
+      expect(staged, ids);
+      expect(states, hasLength(1));
+      expect(states.single.pendingCount, 1000);
+      expect(
+        service.stageTransaction(
+          [1, 1000, 1001],
+          keyOf: key,
+          commit: (items) async => throw StateError('failed'),
+        ),
+        [1000, 1001],
+      );
+      expect(await service.commitPending(), 2);
+      expect(committed, [ids]);
+      expect(states, hasLength(4));
+      expect(states.last.restoredKeys, {key(1000), key(1001)});
+      expect(states.last.hiddenKeys, isEmpty);
+      expect(states.first.hiddenKeys, hasLength(1000));
+    },
+  );
+
+  test(
+    'batch undo during preparation restores prepared and reserved entries',
+    () async {
+      final service = UndoableRemovalService();
+      addTearDown(service.dispose);
+      final ready = Completer<bool>();
+      final calls = <int>[];
+      final staging = service.stageAll([
+        for (final id in [1, 2, 3])
+          UndoableRemovalAction(
+            key: UndoableRemovalKey('session', '$id'),
+            prepare: () => id == 2 ? ready.future : true,
+            commit: () => fail('cancelled'),
+            undo: () => calls.add(id),
+          ),
+      ]);
+      await Future<void>.delayed(Duration.zero);
+      expect(service.state.hiddenKeys, hasLength(3));
+      await service.undoPending();
+      ready.complete(true);
+      expect(await staging, 0);
+      expect(calls, [2, 1]);
+      expect(service.state.restoredKeys, hasLength(3));
+      expect(service.state.hiddenKeys, isEmpty);
+    },
+  );
+
   test('stage hides immediately and rejects a duplicate key', () async {
     final service = UndoableRemovalService();
     addTearDown(service.dispose);

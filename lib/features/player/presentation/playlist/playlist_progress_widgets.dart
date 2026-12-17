@@ -372,11 +372,13 @@ class _ProgressSliderAndTimecodesState
         ? box.size.width
         : 0.0;
     if (width <= 0 || next.maxMillis <= 0) return true;
-    final trackWidth = _progressTrackWidth(width);
+    final physicalWidth = _progressTrackWidth(width) * _devicePixelRatio;
+    if (_animatePosition && physicalWidth > 0) {
+      _positionGate.animationStepResolution = physicalWidth.ceil();
+    }
     final physicalPixelsDelta =
         ((next.sliderValue - current.sliderValue).abs() / next.maxMillis) *
-        trackWidth *
-        _devicePixelRatio;
+        physicalWidth;
     return physicalPixelsDelta >= 1.0;
   }
 

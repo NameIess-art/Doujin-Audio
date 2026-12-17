@@ -73,6 +73,7 @@ class _LibraryEditTreeState extends ConsumerState<LibraryEditTree>
   Object? _projectedBaseKey;
   LibraryEditTreeSnapshot? _treeSnapshot;
   List<LibraryEditTreeNode> _editTree = const [];
+  Map<String, int> _includedCounts = const {};
   bool _treeUpdateRunning = false;
   bool _treeUpdateScheduled = false;
   bool _treeReady = false;
@@ -102,6 +103,7 @@ class _LibraryEditTreeState extends ConsumerState<LibraryEditTree>
     _treeProjectionError = false;
     _treeReady = false;
     _editTree = const [];
+    _includedCounts = const {};
     _requestedTreeKey = null;
     _projectedBaseKey = null;
     _treeSnapshot = null;
@@ -307,6 +309,7 @@ class _LibraryEditTreeState extends ConsumerState<LibraryEditTree>
                     content: LibraryEditTreeList(
                       libraryPath: widget.libraryPath,
                       nodes: editTree,
+                      includedCounts: _includedCounts,
                       initiallyExpanded: _searchQuery.isNotEmpty,
                       onRememberFolder: rememberFolderStructureSnapshot,
                       padding: listPadding,
@@ -593,12 +596,13 @@ class _LibraryEditTreeState extends ConsumerState<LibraryEditTree>
             _projectedBaseKey = baseKey;
           }
           if (_requestedTreeKey != key) continue;
-          final nodes = await _treeSnapshot!.filter(query);
+          final visible = await _treeSnapshot!.visibleTree(query);
           if (!mounted) return;
           _refreshTreeRequest();
           if (_requestedTreeKey != key) continue;
           setState(() {
-            _editTree = nodes;
+            _editTree = visible.nodes;
+            _includedCounts = visible.counts;
             _treeReady = true;
             _treeProjectionError = false;
           });

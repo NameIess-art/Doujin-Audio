@@ -46,7 +46,10 @@ void main() {
       expect(disc.children, hasLength(2000));
       expect(disc.children.first.name, '1');
       expect(disc.children.last.name, '2000');
-      final filtered = await snapshot.filter('SPECIAL VOICE');
+      expect(snapshot.includedCounts.values, everyElement(2000));
+      final result = await snapshot.visibleTree('SPECIAL VOICE');
+      expect(result.counts.values, everyElement(1));
+      final filtered = result.nodes;
       final filteredWork = filtered.single as LibraryEditFolderTreeNode;
       final filteredDisc =
           filteredWork.children.single as LibraryEditFolderTreeNode;
@@ -91,6 +94,13 @@ void main() {
       final disc = work.children.single as LibraryEditFolderTreeNode;
       expect(disc.children.single.pathValue, nested);
       expect(await snapshot.filter('123'), hasLength(1));
+      expect(snapshot.includedCounts, {
+        '$root::Empty': 0,
+        '$root::Work': 0,
+        '$root::Work/Disc': 0,
+      });
+      final filtered = await snapshot.visibleTree('123');
+      expect(filtered.counts, {'$root::Work': 0, '$root::Work/Disc': 0});
     },
   );
 

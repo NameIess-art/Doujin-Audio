@@ -103,46 +103,21 @@ internal class NativePlaybackQueue private constructor(
     }
 
     fun withUpdatedArtwork(targetPath: String, artUri: String?): NativePlaybackQueue {
-        var changed = false
-        val updatedDescriptors = ArrayList<NativeMediaItemDescriptor>(descriptors.size)
-        for (item in descriptors) {
-            if (item.path == targetPath && item.artUri != artUri) {
-                changed = true
-                updatedDescriptors.add(item.copy(artUri = artUri))
-            } else {
-                updatedDescriptors.add(item)
+        val first = descriptors.indexOfFirst { it.path == targetPath && it.artUri != artUri }
+        if (first < 0) return this
+        // Keep lazy queues lazy and patch every occurrence of a repeated track.
+        val updatedDescriptors = descriptors.toMutableList()
+        val updatedMediaItems = if (mediaItemsLazy.isInitialized()) mediaItems.toMutableList() else null
+        val updatedStoredItems = if (storedItemsLazy.isInitialized()) storedItems.toMutableList() else null
+        for (index in first until descriptors.size) {
+            val item = descriptors[index]
+            if (item.path != targetPath || item.artUri == artUri) continue
+            val updated = item.copy(artUri = artUri)
+            updatedDescriptors[index] = updated
+            if (updatedMediaItems != null) updatedMediaItems[index] = buildQueueMediaItem(updated)
+            if (updatedStoredItems != null) {
+                updatedStoredItems[index] = updatedStoredItems[index].copy(artUri = artUri)
             }
-        }
-        if (!changed) return this
-        val updatedMediaItems = if (mediaItemsLazy.isInitialized()) {
-            val current = mediaItems
-            ArrayList<MediaItem>(current.size).apply {
-                for (index in descriptors.indices) {
-                    val descriptor = updatedDescriptors[index]
-                    if (descriptor !== descriptors[index]) {
-                        add(buildQueueMediaItem(descriptor))
-                    } else {
-                        add(current[index])
-                    }
-                }
-            }
-        } else {
-            null
-        }
-        val updatedStoredItems = if (storedItemsLazy.isInitialized()) {
-            val current = storedItems
-            ArrayList<StoredNativePlaybackQueueItem>(current.size).apply {
-                for (index in descriptors.indices) {
-                    val descriptor = updatedDescriptors[index]
-                    if (descriptor !== descriptors[index]) {
-                        add(current[index].copy(artUri = artUri))
-                    } else {
-                        add(current[index])
-                    }
-                }
-            }
-        } else {
-            null
         }
         return NativePlaybackQueue(
             descriptors = updatedDescriptors,

@@ -1,3 +1,6 @@
+import 'dart:async';
+
+import 'package:doujin_audio/features/player/application/playback_subtitle_service.dart';
 import 'package:doujin_audio/core/widgets/animated_reorder.dart';
 import 'package:doujin_audio/core/widgets/app_search_page.dart';
 import 'package:doujin_audio/core/widgets/app_transitions.dart';
@@ -22,6 +25,19 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'support/app_runtime_test_fixture.dart';
 import 'support/test_collection_store.dart';
+
+class _DelayedCollectionSubtitles extends PlaybackSubtitleService {
+  _DelayedCollectionSubtitles() : super(trackResolver: (_) => null);
+
+  final paths = Completer<List<String>>();
+  int probes = 0;
+
+  @override
+  Future<List<String>> localTracksWithCustomSubtitles() {
+    probes++;
+    return paths.future;
+  }
+}
 
 void main() {
   final first = CollectionWork.local(
@@ -887,6 +903,63 @@ void main() {
     debugDefaultTargetPlatformOverride = null;
   });
 
+  testWidgets('collection search publishes the completed subtitle probe', (
+    tester,
+  ) async {
+    final fixture = AppRuntimeWidgetTestFixture();
+    final store = TestCollectionStore();
+    final subtitles = _DelayedCollectionSubtitles();
+    const path = '/collection/custom.mp3';
+    final work = CollectionWork.local(
+      AudioDetailTarget.singleAudioFile(path),
+      title: 'Custom subtitle',
+    );
+    final controller = CollectionController(store, catalog: () => [work]);
+    addTearDown(fixture.dispose);
+    addTearDown(store.dispose);
+    addTearDown(subtitles.dispose);
+    final groupId = await controller.saveGroup('Custom');
+    await controller.setMembership([work], {groupId: true});
+    await tester.pumpWidget(
+      fixture.build(
+        CollectionSearchPage(groupId: groupId),
+        subtitleService: subtitles,
+        overrides: [
+          collectionControllerProvider.overrideWith((_) => controller),
+        ],
+      ),
+    );
+    await tester.pumpAndSettle();
+    tester
+        .widget<AppSearchElementTabs>(find.byType(AppSearchElementTabs))
+        .onFiltersChanged((
+          hasSubtitle: true,
+          minimumRating: null,
+          minimumUserRating: null,
+          listenStatus: null,
+          minimumDuration: null,
+          maximumDuration: null,
+          firstReleaseDate: null,
+          lastReleaseDate: null,
+        ));
+    await tester.pump();
+    await tester.enterText(
+      find.byKey(const ValueKey('app_search_field')),
+      'Custom',
+    );
+    await tester.testTextInput.receiveAction(TextInputAction.search);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(subtitles.probes, 1);
+    expect(find.byType(CollectionWorkTile), findsNothing);
+    subtitles.paths.complete([path]);
+    await tester.pumpAndSettle();
+    expect(find.byType(CollectionWorkTile), findsOneWidget);
+    expect(subtitles.probes, 1);
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pumpAndSettle();
+  });
+
   testWidgets(
     'CollectionSearchPage scopes suggestions and search results strictly to the target collection',
     (tester) async {
@@ -1157,8 +1230,11 @@ void main() {
         await tester.pumpAndSettle();
         await tester.tap(batchDeleteButton);
         await tester.pump();
+        var reloads = 0;
+        controller.addListener(() => reloads++);
         await removalService.commitPending();
         await tester.pumpAndSettle();
+        expect(reloads, 1);
 
         expect(controller.group(groupA), isNull);
         expect(controller.group(groupB), isNotNull);

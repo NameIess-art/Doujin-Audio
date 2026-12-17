@@ -78,6 +78,73 @@ Future<List<Color>> _pixels(
 
 void main() {
   testWidgets(
+    'selection and browse headers fade glass with their controls in both directions',
+    (tester) async {
+      final selected = ValueNotifier(false);
+      addTearDown(selected.dispose);
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: ThemeData(
+            extensions: [AppDesignTokens.light.copyWith(barGlassEnabled: true)],
+          ),
+          home: Scaffold(
+            body: ValueListenableBuilder<bool>(
+              valueListenable: selected,
+              builder: (_, selecting, _) => AppHeaderTransition(
+                child: TopPageHeader(
+                  key: ValueKey(selecting),
+                  topCapsuleTitle: selecting ? 'Select' : 'Browse',
+                  title: 'Actions',
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+
+      void checkGlass(bool mode, double progress) {
+        final header = find.byKey(ValueKey(mode));
+        final opacity = kAppFadeCurve.transform(progress);
+        final expected = (2 * opacity - 1).clamp(0.0, 1.0);
+        final glass = tester.widgetList<AppGlassSurface>(
+          find.descendant(of: header, matching: find.byType(AppGlassSurface)),
+        );
+        expect(glass, isNotEmpty);
+        for (final surface in glass) {
+          expect(surface.blurProgress, closeTo(expected, 0.001));
+        }
+        for (final filter in tester.widgetList<BackdropFilter>(
+          find.descendant(of: header, matching: find.byType(BackdropFilter)),
+        )) {
+          expect(filter.enabled, expected > 0);
+        }
+      }
+
+      await tester.pumpAndSettle();
+      for (final mode in [true, false]) {
+        selected.value = mode;
+        await tester.pump();
+        for (var tick = 1; tick <= 3; tick++) {
+          await tester.pump(kAppFadeDuration ~/ 4);
+          checkGlass(!mode, 1 - tick / 4);
+          checkGlass(mode, tick / 4);
+        }
+        await tester.pumpAndSettle();
+        expect(find.byKey(ValueKey(!mode)), findsNothing);
+        checkGlass(mode, 1);
+      }
+      selected.value = true;
+      await tester.pump();
+      await tester.pump(kAppFadeDuration ~/ 4);
+      selected.value = false;
+      await tester.pumpAndSettle();
+      expect(find.byType(TopPageHeader), findsOneWidget);
+      checkGlass(false, 1);
+    },
+    variant: kBothPlatforms,
+  );
+
+  testWidgets(
     'Windows selection header fades at its own paint origin',
     (tester) async {
       final selected = ValueNotifier(false);

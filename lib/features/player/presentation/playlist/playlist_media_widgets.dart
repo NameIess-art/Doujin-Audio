@@ -457,6 +457,7 @@ class _SessionCoverProgressRingState
     final nextResolution = (circumference * dpr).round().clamp(180, 360);
     if (_stepResolution != nextResolution) {
       _stepResolution = nextResolution;
+      _positionGate?.animationStepResolution = nextResolution;
       _quantizedStep.value = _computeQuantizedStep();
     }
     final insets = 2 * (widget.strokeWidth + widget.gap);

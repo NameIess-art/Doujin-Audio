@@ -754,11 +754,7 @@ class _AppPageMotionScope extends InheritedWidget {
   final _PageTransitionBuilder headerBuilder;
   final Listenable headerAnimation;
   final Animation<double> slidingHeaderOpacity;
-  // A translucent incoming backdrop would blur the outgoing title as well
-  // as the moving page. Only the dominant header samples the backdrop.
-  late final glassProgress = slidingHeaderOpacity.drive(
-    CurveTween(curve: const Interval(0.5, 1)),
-  );
+  late final glassProgress = _headerGlassProgress(slidingHeaderOpacity);
   final GlobalKey headerViewport;
   final bool Function() isTransitioning;
   final Object? configuration;
@@ -992,13 +988,32 @@ class _AppDeferredContentState extends State<AppDeferredContent> {
   }
 }
 
+// A translucent incoming backdrop would also blur the outgoing controls.
+// Only the dominant header samples the backdrop, including during selection.
+Animation<double> _headerGlassProgress(Animation<double> opacity) =>
+    opacity.drive(CurveTween(curve: const Interval(0.5, 1)));
+
+class _HeaderSwitchGlass extends InheritedWidget {
+  const _HeaderSwitchGlass({required this.progress, required super.child});
+
+  final Animation<double> progress;
+
+  @override
+  bool updateShouldNotify(_HeaderSwitchGlass oldWidget) =>
+      progress != oldWidget.progress;
+}
+
 class AppPageHeaderTransition extends StatelessWidget {
   const AppPageHeaderTransition({super.key, required this.child});
   final Widget child;
 
-  static Animation<double>? glassProgressOf(BuildContext context) => context
-      .dependOnInheritedWidgetOfExactType<_AppPageMotionScope>()
-      ?.glassProgress;
+  static Animation<double>? glassProgressOf(BuildContext context) {
+    final switching = context
+        .dependOnInheritedWidgetOfExactType<_HeaderSwitchGlass>();
+    return switching?.progress ??
+        context.dependOnInheritedWidgetOfExactType<_AppPageMotionScope>()
+            ?.glassProgress;
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -2082,6 +2097,33 @@ class AppHeaderTransition extends StatefulWidget {
 
 class _AppHeaderTransitionState extends State<AppHeaderTransition>
     with SingleTickerProviderStateMixin {
+  static Widget _fadeHeader(Widget child, Animation<double> animation) {
+    final windows = defaultTargetPlatform == TargetPlatform.windows;
+    // Keep the Windows fade at the header's pixel-aligned paint origin.
+    final header = windows
+        ? AppPageHeaderTransition(
+            child: AppPreparedFadeTransition(opacity: animation, child: child),
+          )
+        : FadeTransition(
+            opacity: animation,
+            child: AppPageHeaderTransition(child: child),
+          );
+    return Builder(
+      builder: (context) {
+        final page = context
+            .dependOnInheritedWidgetOfExactType<_AppPageMotionScope>()
+            ?.slidingHeaderOpacity;
+        final opacity = page == null
+            ? animation
+            : _MultiplyAnimation(page, animation);
+        return _HeaderSwitchGlass(
+          progress: _headerGlassProgress(opacity),
+          child: header,
+        );
+      },
+    );
+  }
+
   AnimationController? _heightController;
   _RenderHeaderSwitchHeightBox? _heightBox;
   double? _fromHeight;
@@ -2142,23 +2184,7 @@ class _AppHeaderTransitionState extends State<AppHeaderTransition>
       duration: duration,
       switchInCurve: kAppFadeCurve,
       switchOutCurve: kAppFadeCurve,
-      transitionBuilder: (child, animation) {
-        if (defaultTargetPlatform == TargetPlatform.windows) {
-          // Keep the fade at the header's paint origin. Skia rounds opacity
-          // layers to physical pixels while fading, so use the same alignment
-          // when the header is fully opaque.
-          return AppPageHeaderTransition(
-            child: AppPreparedFadeTransition(
-              opacity: animation,
-              child: child,
-            ),
-          );
-        }
-        return FadeTransition(
-          opacity: animation,
-          child: AppPageHeaderTransition(child: child),
-        );
-      },
+      transitionBuilder: _fadeHeader,
       // Only the current header sets the target height. A taller outgoing
       // header must not postpone shrinking until its fade completes.
       layoutBuilder: (currentChild, previousChildren) => Stack(
@@ -5704,8 +5730,11 @@ class _AppThemeRevealHostState extends State<AppThemeRevealHost>
         !boundary.size.isEmpty) {
       try {
         final dpr = View.maybeOf(context)?.devicePixelRatio ?? 1.0;
+        // Bound the temporary texture even on large Android displays.
+        final size = boundary.size;
+        final pixelLimit = math.sqrt(1920 * 1080 / (size.width * size.height));
         captured = boundary.captureLastPaintedImage(
-          pixelRatio: dpr.clamp(1.0, 2.5),
+          pixelRatio: math.min(dpr.clamp(1.0, 2.5), pixelLimit),
         );
         localOrigin = globalOrigin != null
             ? boundary.globalToLocal(globalOrigin)

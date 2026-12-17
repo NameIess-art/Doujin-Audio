@@ -20,9 +20,10 @@ class PlaybackPositionUiGate extends ChangeNotifier {
     this.includeBufferedPosition = true,
     this.alignToFrame = false,
     bool animatePosition = false,
-    this.animationStepResolution,
+    int? animationStepResolution,
     this.maxAnimationInterval,
-  }) : _session = session,
+  }) : _animationStepResolution = animationStepResolution,
+       _session = session,
        _interactionCoordinator =
            interactionCoordinator ?? UiInteractionCoordinator.instance,
        _value = session.progress {
@@ -41,7 +42,19 @@ class PlaybackPositionUiGate extends ChangeNotifier {
   final bool deferDuringInteraction;
   final bool includeBufferedPosition;
   final bool alignToFrame;
-  final int? animationStepResolution;
+  int? _animationStepResolution;
+  int? get animationStepResolution => _animationStepResolution;
+  set animationStepResolution(int? resolution) {
+    if (resolution == _animationStepResolution) return;
+    _animationStepResolution = resolution;
+    final ticker = _positionTicker;
+    if (ticker == null || (!ticker.isActive && _positionTimer == null)) return;
+    // A resize changes sampling cadence, not the age of the native position.
+    final age = ticker.isActive
+        ? _tickerElapsed - _sampleAt
+        : Duration(milliseconds: _clock.elapsedMilliseconds - _sampleWallMs);
+    _restartPositionAnimation(reanchor: false, sampleAge: age);
+  }
   final Duration? maxAnimationInterval;
   final Stopwatch _clock = Stopwatch();
   PlaybackSessionSnapshot _session;
@@ -274,7 +287,10 @@ class PlaybackPositionUiGate extends ChangeNotifier {
     return Duration(milliseconds: capped);
   }
 
-  void _restartPositionAnimation({required bool reanchor}) {
+  void _restartPositionAnimation({
+    required bool reanchor,
+    Duration sampleAge = Duration.zero,
+  }) {
     final ticker = _positionTicker;
     if (ticker == null) return;
     final duration = _value.duration;
@@ -295,7 +311,7 @@ class PlaybackPositionUiGate extends ChangeNotifier {
     final timerStep = _timerStepInterval(duration);
     if (timerStep != null) {
       ticker.stop();
-      _sampleWallMs = _clock.elapsedMilliseconds;
+      _sampleWallMs = _clock.elapsedMilliseconds - sampleAge.inMilliseconds;
       if (!reanchor && _positionTimerInterval == timerStep) return;
       _positionTimer?.cancel();
       _positionTimerInterval = timerStep;
@@ -311,7 +327,7 @@ class PlaybackPositionUiGate extends ChangeNotifier {
       _tickerElapsed = Duration.zero;
       ticker.start();
     }
-    _sampleAt = _tickerElapsed;
+    _sampleAt = _tickerElapsed - sampleAge;
   }
 
   void _tickTimerPosition() {

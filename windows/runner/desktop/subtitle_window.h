@@ -70,10 +70,12 @@ class SubtitleWindow {
     LONG text;
   };
   std::vector<EntryHeight> measured_entries_;
-  RECT painted_text_bounds_{};
+  RECT painted_text_bounds_{}, glyph_bounds_{};
+  bool mask_ready_ = false;
   std::vector<DWORD> background_pixels_;
   std::vector<DWORD> cached_top_strip_;
   std::vector<DWORD> cached_middle_row_;
+  std::vector<uint8_t> box_average_;
   std::vector<uint8_t> shadow_blur_h1_;
   std::vector<uint8_t> shadow_blur_a_;
   std::vector<uint8_t> shadow_blur_b_;

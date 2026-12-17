@@ -59,13 +59,16 @@ Future<void> main() async {
       Future<void> loadStartupState() async {
         final lifecycleService = AppLifecyclePlatformService();
         final systemAccentFuture = lifecycleService.getSystemAccentColor();
-        await Future.wait<void>([
-          if (windowsRuntime != null) windowsRuntime.attach(),
-          initializePlatformRuntime(),
-          AppPreferences.init(),
-        ]);
-        startupRestoreOutcome =
-            await _initializeAudioPlayerApp() ?? startupRestoreOutcome;
+        // Platform chrome is independent of disk setup. Restore still waits
+        // for preferences, the database path and the desktop lifecycle.
+        startupRestoreOutcome = await initializeAudioPlayerStartup(
+          uiInitialization: _initializePlatformUi(),
+          platformReady: Future.wait<void>([
+            if (windowsRuntime != null) windowsRuntime.attach(),
+            initializePlatformRuntime(),
+            AppPreferences.init(),
+          ]),
+        ) ?? startupRestoreOutcome;
         await themeProvider.reloadPersistedState();
         if (themeProvider.useSystemAccentColor) {
           final systemAccent = await systemAccentFuture;
@@ -157,7 +160,7 @@ Future<void> main() async {
   );
 }
 
-Future<StartupRestoreOutcome?> _initializeAudioPlayerApp() async {
+Future<void> _initializePlatformUi() async {
   applyCoverImageCachePolicy(CoverImageResolution.balanced);
 
   // Initialize platform UI policy alongside the startup services.
@@ -180,5 +183,5 @@ Future<StartupRestoreOutcome?> _initializeAudioPlayerApp() async {
     ),
   );
 
-  return initializeAudioPlayerStartup(uiInitialization: initFutures);
+  await initFutures;
 }

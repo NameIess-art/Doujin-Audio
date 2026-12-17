@@ -86,6 +86,26 @@ void main() {
     expect(gate.displayPosition, Duration.zero);
   });
 
+  testWidgets('resizing a progress track preserves sample age and expiry', (tester) async {
+    final session = _session('resized')..duration = const Duration(seconds: 15);
+    final gate = PlaybackPositionUiGate(
+      session: PlaybackSessionSnapshot.fromRuntime(session),
+      animatePosition: true,
+      animationStepResolution: 1000,
+    );
+    addTearDown(session.shutdown);
+    addTearDown(gate.dispose);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    gate.animationStepResolution = 800;
+    await tester.pump(const Duration(milliseconds: 200));
+    expect(gate.displayPosition, const Duration(milliseconds: 600));
+    await tester.pump(const Duration(milliseconds: 200));
+    gate.animationStepResolution = 1200;
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(gate.displayPosition, const Duration(milliseconds: 600));
+  });
+
   testWidgets('ordinary progress keeps the long-track prediction timer', (
     tester,
   ) async {

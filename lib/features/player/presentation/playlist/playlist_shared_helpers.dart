@@ -128,19 +128,18 @@ Future<bool> stagePlaybackSessionRemovals(
   final playback = ref.read(playbackFacadeProvider);
   final subtitles = ref.read(subtitleSettingsProvider.notifier);
   final settings = ref.read(settingsRepositoryProvider);
-  var stagedAny = false;
-  for (final sessionId in sessionIds.toSet()) {
-    stagedAny =
-        await service.stage(
-          _buildPlaybackSessionRemovalAction(
+  final stagedAny =
+      await service.stageAll(
+        sessionIds.toSet().map(
+          (sessionId) => _buildPlaybackSessionRemovalAction(
             playback: playback,
             subtitles: subtitles,
             settings: settings,
             sessionId: sessionId,
           ),
-        ) ||
-        stagedAny;
-  }
+        ),
+      ) >
+      0;
   if (stagedAny && context.mounted) {
     showPlaybackRemovalFeedback(context, service, icon: icon);
   } else if (stagedAny) {

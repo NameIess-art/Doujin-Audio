@@ -582,6 +582,36 @@ void main() {
   );
 
   test(
+    'large WebDAV previews stay ordered and cancellation stops hydration',
+    () async {
+      final client = _CatalogWebDav()..count = 600;
+      addTearDown(client.close);
+      final source = RemoteMediaSource(
+        id: 'dav',
+        type: RemoteMediaSourceType.webDav,
+        name: 'NAS',
+        baseUrl: client.baseUri.toString(),
+        createdAtMs: 0,
+      );
+      var active = true;
+      final result = await const WebDavMediaSourceAdapter().fetchWorks(
+        source: source,
+        client: client,
+        isActive: () => active,
+        onDirectory: (directory) {
+          expect(directory.map((work) => work.title), [
+            for (var i = 100000; i < 100600; i++) 'RJ$i',
+          ]);
+          active = false;
+        },
+      );
+      expect(active, isFalse);
+      expect(result, isEmpty);
+      expect(client.sidecarReads, 0);
+    },
+  );
+
+  test(
     'WebDAV publishes the work directory while sidecars are pending',
     () async {
       final releaseDetails = Completer<void>();

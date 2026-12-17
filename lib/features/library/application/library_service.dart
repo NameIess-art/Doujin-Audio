@@ -618,7 +618,7 @@ class LibraryService {
       oldLibraryRoot: oldLibraryRoot,
       newLibraryRoot: newLibraryRoot,
     );
-    _syncGroupOrderFromTrackedGroups();
+    syncGroupOrderFromTrackedGroups();
     markStructureChanged();
     return (
       retargetedTracks: retargetedTracks,
@@ -627,12 +627,12 @@ class LibraryService {
     );
   }
 
-  void _syncGroupOrderFromTrackedGroups() {
-    final activeGroupKeys = tracksByGroup.keys.toSet();
+  void syncGroupOrderFromTrackedGroups() {
+    final activeGroupKeys = tracksByGroup.keys;
     final nextOrder = <String>[];
     final seen = <String>{};
     for (final groupKey in groupOrder) {
-      if (activeGroupKeys.contains(groupKey) && seen.add(groupKey)) {
+      if (tracksByGroup.containsKey(groupKey) && seen.add(groupKey)) {
         nextOrder.add(groupKey);
       }
     }
@@ -1338,7 +1338,7 @@ class LibraryService {
       if (nextBucket.isEmpty) {
         tracksByGroup.remove(groupKey);
       } else {
-        nextBucket.sort(compareTracks);
+        if (upserted != null) nextBucket.sort(compareTracks);
         tracksByGroup[groupKey] = List<MusicTrack>.unmodifiable(nextBucket);
       }
     }
@@ -1521,6 +1521,21 @@ class LibraryService {
     );
   }
 
+  ({List<MusicTrack> tracks, bool batched}) removeTrackByPath(String path) {
+    final target = libraryByPath[path];
+    if (target == null) return (tracks: const <MusicTrack>[], batched: false);
+    final index = libraryIndexByPath[path];
+    // A staged removal leaves following indices stale until the batch closes.
+    final position =
+        index != null &&
+            index < library.length &&
+            identical(library[index], target)
+        ? index
+        : library.indexWhere((track) => track.path == target.path);
+    if (position < 0) throw StateError('Track is missing from the catalog');
+    return _finishRemoval([library.removeAt(position)], position);
+  }
+
   ({List<MusicTrack> tracks, bool batched}) removeTracksWhere(
     bool Function(MusicTrack track) test,
   ) {
@@ -1537,30 +1552,32 @@ class LibraryService {
     if (removedTracks.isEmpty) {
       return (tracks: const <MusicTrack>[], batched: false);
     }
-    final removedPaths = createPathSet(
-      removedTracks.map((track) => track.path),
-    );
-    final affectedGroups = <String>{
-      for (final track in removedTracks) track.groupKey,
-    };
-    for (final trackPath in removedPaths) {
-      rememberStagedTrack(trackPath, libraryByPath[trackPath]);
-      libraryByPath.remove(trackPath);
-      libraryIndexByPath.remove(trackPath);
+    return _finishRemoval(removedTracks, firstRemovedIndex);
+  }
+
+  ({List<MusicTrack> tracks, bool batched}) _finishRemoval(
+    List<MusicTrack> removedTracks,
+    int firstRemovedIndex,
+  ) {
+    for (final track in removedTracks) {
+      rememberStagedTrack(track.path, track);
+      libraryByPath.remove(track.path);
+      libraryIndexByPath.remove(track.path);
     }
     if (libraryBatchDepth > 0) {
       markStructureChanged();
       return (tracks: removedTracks, batched: true);
     }
-    if (tracksByGroup.isEmpty || removedTracks.length * 4 >= library.length) {
+    if (tracksByGroup.isEmpty && library.isNotEmpty) {
       rebuildLibraryIndexes();
     } else {
       for (var i = firstRemovedIndex; i < library.length; i++) {
         libraryIndexByPath[library[i].path] = i;
       }
+      // Removing entries preserves the relative order of every group.
       _updateTracksByGroupIncremental(
-        affectedGroups: affectedGroups,
-        excludedPaths: removedPaths,
+        affectedGroups: {for (final track in removedTracks) track.groupKey},
+        excludedPaths: {for (final track in removedTracks) track.path},
       );
     }
     return (tracks: removedTracks, batched: false);

@@ -129,9 +129,19 @@ final class FileTreeExpansionMotion<Branch extends Object, Entry> {
     }
 
     var projected = rows;
-    List<Entry> mutableRows() => identical(projected, rows)
-        ? projected = List<Entry>.of(rows)
-        : projected;
+    // Copy only retained rows on the first edit. A newly opened branch can
+    // contain thousands of descendants beyond the animated viewport.
+    void splice(int start, int end, Iterable<Entry> insert) {
+      if (identical(projected, rows)) {
+        projected = [
+          ...rows.getRange(0, start),
+          ...insert,
+          ...rows.getRange(end, rows.length),
+        ];
+      } else {
+        projected.replaceRange(start, end, insert);
+      }
+    }
 
     final closing =
         <({Branch branch, List<Entry> rows, int parent, int depth})>[];
@@ -158,7 +168,7 @@ final class FileTreeExpansionMotion<Branch extends Object, Entry> {
         // A queue root owns its own projection until its close callback.
         projected = branch.rows.sublist(first, end);
       } else if (end > first) {
-        mutableRows().insertAll(parent + 1, branch.rows.getRange(first, end));
+        splice(parent + 1, parent + 1, branch.rows.getRange(first, end));
       }
     }
 
@@ -169,7 +179,7 @@ final class FileTreeExpansionMotion<Branch extends Object, Entry> {
       if (firstHidden >= projected.length) continue;
       final end = childEnd(projected, parent);
       // Near-zero heights must not make the sliver mount a large subtree.
-      if (end > firstHidden) mutableRows().removeRange(firstHidden, end);
+      if (end > firstHidden) splice(firstHidden, end, const []);
     }
 
     final rowMotions = <int, List<_BranchMotion<Entry>>>{};

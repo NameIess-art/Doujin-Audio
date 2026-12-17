@@ -60,27 +60,16 @@ class _CollectionSearchPageState extends ConsumerState<CollectionSearchPage> {
 
   PlaybackSubtitleService? _observedSubtitleService;
   int? _observedAvailabilityRevision;
-  int _subtitleRevision = 0;
-  Object? _subtitleProbeKey;
-  Map<String, bool>? _subtitleResults;
-
-  WorkGroup? _suggestionsGroup;
-  Set<String> _suggestionsHiddenIds = const <String>{};
-  int? _suggestionsStructureRevision;
-  int? _suggestionsDetailRevision;
-  ({List<String> voices, List<String> tags}) _cachedSuggestions = (
-    voices: const <String>[],
-    tags: const <String>[],
-  );
-
-  WorkGroup? _filteredGroup;
-  Set<String> _filteredHiddenIds = const <String>{};
-  String? _filteredQuery;
-  SearchFilters? _filteredFilters;
-  int? _filteredStructureRevision;
-  int? _filteredDetailRevision;
-  int? _filteredSubtitleRevision;
-  List<CollectionWork> _cachedFiltered = const <CollectionWork>[];
+  Object? _scope;
+  CollectionSearchIndex? _index;
+  Object? _request;
+  Object? _activeToken;
+  CollectionSuggestions? _suggestions;
+  bool _suggestionsReady = false;
+  String? _visibleQuery;
+  SearchFilters? _visibleFilters;
+  List<CollectionWork>? _filtered;
+  bool _failed = false;
   int _filteredRevision = 0;
 
   AppLanguageProvider get _i18n =>
@@ -155,10 +144,8 @@ class _CollectionSearchPageState extends ConsumerState<CollectionSearchPage> {
     final availabilityRevision = _observedSubtitleService?.availabilityRevision;
     if (availabilityRevision == _observedAvailabilityRevision) return;
     _observedAvailabilityRevision = availabilityRevision;
-    _subtitleProbeKey = null;
-    _subtitleResults = null;
     if (mounted && _submittedQuery != null && _filters.hasSubtitle != null) {
-      setState(() => _subtitleRevision++);
+      setState(() => _request = null);
     }
   }
 
@@ -167,8 +154,6 @@ class _CollectionSearchPageState extends ConsumerState<CollectionSearchPage> {
     _observedSubtitleService?.removeListener(_handleSubtitlesChanged);
     _observedSubtitleService = subtitles;
     _observedAvailabilityRevision = subtitles.availabilityRevision;
-    _subtitleProbeKey = null;
-    _subtitleResults = null;
     subtitles.addListener(_handleSubtitlesChanged);
   }
 
@@ -334,263 +319,118 @@ class _CollectionSearchPageState extends ConsumerState<CollectionSearchPage> {
     if (mounted && found != null) await openCollectionWork(context, ref, found);
   }
 
-  Future<void> _remove(WorkGroup group, List<CollectionWork> works) async {
-    final controller = _collectionController;
-    if (controller == null || works.isEmpty) return;
-    final id = group.id;
-    final service = ref.read(undoableRemovalServiceProvider);
-    if (works.length == 1) {
-      final work = works.single;
-      final staged = await showUndoableRemovalFeedback(
-        context,
-        service: service,
-        action: UndoableRemovalAction(
-          key: _memberRemovalKey(id, work.id),
-          commit: () => controller.setMembership([work], {id: false}),
-          undo: () {},
-        ),
-        message: _i18n.tr('collection_removed'),
-        batchMessage: (count) =>
-            _i18n.tr('items_removed_count', {'count': count}),
-        undoLabel: _i18n.tr('undo'),
-        failureMessage: _i18n.tr('removal_failed'),
-      );
-      if (staged && mounted) {
-        setState(() {
-          _selectedWorkIds.remove(work.id);
-          if (_selectedWorkIds.isEmpty) _isSelectionMode = false;
-        });
-      }
-      return;
-    }
-    final stagedIds = <String>{};
-    for (final work in works) {
-      final staged = await service.stage(
-        UndoableRemovalAction(
-          key: _memberRemovalKey(id, work.id),
-          commit: () => controller.setMembership([work], {id: false}),
-          undo: () {},
-        ),
-      );
-      if (staged) stagedIds.add(work.id);
-    }
-    if (!mounted) return;
-    if (stagedIds.isEmpty) {
-      showAppSnackBar(
-        context,
-        _i18n.tr('removal_failed'),
-        tone: AppFeedbackTone.destructive,
-        icon: Icons.error_outline_rounded,
-      );
-      return;
-    }
+  void _remove(WorkGroup group, List<CollectionWork> works) {
+    final staged = _removeMembers(context, ref, group.id, works);
+    if (staged.isEmpty) return;
     setState(() {
-      _selectedWorkIds.removeAll(stagedIds);
+      _selectedWorkIds.removeAll(staged);
       if (_selectedWorkIds.isEmpty) _isSelectionMode = false;
     });
-    showPendingUndoableRemovalFeedback(
-      context,
-      service: service,
-      message: _i18n.tr('collection_removed'),
-      batchMessage: (count) =>
-          _i18n.tr('items_removed_count', {'count': count}),
-      undoLabel: _i18n.tr('undo'),
-      failureMessage: _i18n.tr('removal_failed'),
-    );
   }
 
-  ({List<String> voices, List<String> tags}) _rankSuggestions(
-    List<CollectionWork> works,
-    LibraryFacade library,
-  ) {
-    final voiceCounts = <String, int>{};
-    final tagCounts = <String, int>{};
-    void addTerms(Map<String, int> counts, Iterable<String> terms) {
-      for (final raw in terms) {
-        final term = raw.trim();
-        if (term.isEmpty) continue;
-        counts[term] = (counts[term] ?? 0) + 1;
-      }
-    }
-
-    for (final work in works) {
-      if (work.online case final online?) {
-        addTerms(voiceCounts, online.voiceActors);
-        addTerms(tagCounts, online.tags);
-      } else if (work.lan case final peer?) {
-        addTerms(voiceCounts, peer.voiceActors);
-        addTerms(tagCounts, peer.tags);
-      } else if (work.target case final target?) {
-        final prepared = library.resolvedPreparedWork(target);
-        final detail = prepared?.detail ?? library.resolvedAudioDetail(target);
-        if (detail != null) {
-          addTerms(voiceCounts, detail.voiceActors);
-          addTerms(tagCounts, detail.tags);
-        }
-      }
-    }
-    List<String> sortTerms(Map<String, int> counts) =>
-        counts.keys.toList(growable: false)..sort((a, b) {
-          final byCount = counts[b]!.compareTo(counts[a]!);
-          return byCount == 0 ? compareNatural(a, b) : byCount;
-        });
-    return (voices: sortTerms(voiceCounts), tags: sortTerms(tagCounts));
-  }
-
-  void _ensureSubtitleProbe(
-    List<CollectionWork> works,
+  void _prepareSearch(
+    WorkGroup? group,
+    _CollectionHiddenIds hidden,
     LibraryFacade library,
     PlaybackSubtitleService subtitles,
   ) {
-    final key = (
-      widget.groupId,
-      works.length,
+    final scope = (
+      group,
+      hidden,
+      library,
       library.structureRevision,
-      _subtitleRevision,
+      library.detailCacheService.revision,
     );
-    if (_subtitleProbeKey == key) return;
-    _subtitleProbeKey = key;
-    unawaited(_runSubtitleProbe(key, works, library, subtitles));
-  }
-
-  Future<void> _runSubtitleProbe(
-    Object key,
-    List<CollectionWork> works,
-    LibraryFacade library,
-    PlaybackSubtitleService subtitles,
-  ) async {
-    final customTargets = (await subtitles.localTracksWithCustomSubtitles())
-        .map(library.audioDetailTargetForPath)
-        .toSet();
-    final probe = library.hasPreparedWorkIndex
-        ? null
-        : subtitles.localSubtitleAvailabilityProbe();
-    final results = <String, bool>{};
-    for (final work in works) {
-      if (work.online case final online?) {
-        results[work.id] = online.hasSubtitle;
-      } else if (work.target case final target?) {
-        final prepared = library.resolvedPreparedWork(target);
-        if (prepared?.hasSubtitle == true || customTargets.contains(target)) {
-          results[work.id] = true;
-        } else if (prepared != null || probe == null) {
-          results[work.id] = false;
-        } else {
-          final tracks = target.isLibraryRootFolder
-              ? (await library.loadLibraryFolderTree(
-                      target.targetPath,
-                    ))?.allTracks ??
-                    const []
-              : [?library.trackByPath(target.targetPath)];
-          results[work.id] = (await probe([
-            for (final track in tracks) track.path,
-          ])).isNotEmpty;
-        }
-      } else {
-        results[work.id] = false;
+    if (_scope != scope) {
+      _scope = scope;
+      _suggestionsReady = false;
+      if (!identical(_index?.group, group) ||
+          !setEquals(_index?.hiddenIds, hidden.ids)) {
+        _suggestions = null;
+        _filtered = null;
       }
-    }
-    if (!mounted || _subtitleProbeKey != key) return;
-    setState(() => _subtitleResults = results);
-  }
-
-  bool _matchesWork(
-    CollectionWork work,
-    SearchElements lowerTerms,
-    LibraryFacade library,
-  ) {
-    final List<String> texts;
-    double? rating;
-    int? userRating;
-    WorkListenStatus? listenStatus;
-    Duration? duration;
-    DateTime? releaseDate;
-    bool hasSubtitle;
-
-    if (work.online case final online?) {
-      texts = [
-        online.title,
-        online.workCode,
-        online.circleName,
-        ...online.voiceActors,
-        ...online.tags,
-        online.reviewText,
-      ];
-      rating = online.rating;
-      userRating = online.userRating;
-      listenStatus = online.listenStatus;
-      duration = online.duration;
-      releaseDate = online.releaseDate;
-      hasSubtitle = online.hasSubtitle;
-    } else if (work.lan case final peer?) {
-      texts = [
-        peer.title,
-        peer.folderName,
-        peer.rjCode,
-        peer.circleName,
-        ...peer.voiceActors,
-        ...peer.tags,
-        peer.reviewText,
-      ];
-      rating = peer.rating;
-      userRating = peer.userRating;
-      listenStatus = WorkListenStatus.tryFromWireValue(peer.listenStatus);
-      duration = Duration(milliseconds: peer.durationMs);
-      if (peer.releaseDateMs case final date?) {
-        releaseDate = DateTime.fromMillisecondsSinceEpoch(date);
-      }
-      hasSubtitle = peer.hasSubtitle;
-    } else if (work.target case final target?) {
-      final prepared = library.resolvedPreparedWork(target);
-      final detail = prepared?.detail ?? library.resolvedAudioDetail(target);
-      final track = target.isLibraryRootFolder
+      _index = group == null
           ? null
-          : library.trackByPath(target.targetPath);
-      texts = [
-        work.title,
-        work.folderName,
-        work.code,
-        if (detail != null) ...[
-          detail.workTitle,
-          detail.rjCode,
-          detail.circleName,
-          ...detail.voiceActors,
-          ...detail.tags,
-          detail.reviewText,
-        ],
-      ];
-      rating = detail?.rating;
-      userRating = detail?.userRating;
-      listenStatus = detail?.listenStatus;
-      duration =
-          detail?.duration ??
-          (prepared != null
-              ? Duration(milliseconds: prepared.durationMs)
-              : track?.duration);
-      releaseDate = detail?.releaseDate;
-      hasSubtitle =
-          _subtitleResults?[work.id] ?? prepared?.hasSubtitle ?? false;
-    } else {
-      texts = [work.title, work.code];
-      hasSubtitle = false;
+          : CollectionSearchIndex(library, group, hidden.ids);
+      _request = null;
     }
-
-    if ((lowerTerms.all.isNotEmpty || lowerTerms.any.isNotEmpty) &&
-        !matchesNormalizedSearchText(normalizeSearchText(texts), lowerTerms)) {
-      return false;
+    final index = _index;
+    if (index == null) return;
+    final query = _submittedQuery;
+    final filters = _filters;
+    final checkSubtitles = query != null && filters.hasSubtitle != null;
+    final key = (
+      index,
+      query,
+      query == null ? null : filters,
+      checkSubtitles ? subtitles : null,
+      checkSubtitles ? _observedAvailabilityRevision : null,
+    );
+    if (_request == key) return;
+    _request = key;
+    _failed = false;
+    if (query == null || _visibleQuery != query || _visibleFilters != filters) {
+      _filtered = null;
     }
-    if (_filters.hasSubtitle != null && hasSubtitle != _filters.hasSubtitle) {
-      return false;
-    }
-    return matchesSearchMetadata(
-      _filters,
-      rating: rating,
-      userRating: userRating,
-      listenStatus: listenStatus,
-      duration: duration,
-      releaseDate: releaseDate,
+    if (query == null && _suggestionsReady) return;
+    final terms = _parsedSubmittedElements ?? emptySearchElements;
+    // Identity distinguishes an older A request after an A -> B -> A edit.
+    final token = _activeToken = Object();
+    bool isCurrent() =>
+        mounted && identical(token, _activeToken) && _request == key;
+    unawaited(
+      Future<void>(() async {
+        if (!isCurrent()) return;
+        try {
+          if (query == null) {
+            final suggestions = await index.suggestions(isCurrent);
+            if (isCurrent()) {
+              setState(() {
+                _suggestions = suggestions;
+                _suggestionsReady = true;
+              });
+            }
+          } else {
+            final results = await index.search(
+              terms,
+              filters,
+              subtitles,
+              isCurrent,
+            );
+            if (!isCurrent() || results == null) return;
+            if (_selectedWorkIds.isNotEmpty) {
+              _selectedWorkIds.retainAll(
+                results
+                    .where((work) => !work.remoteOffline)
+                    .map((work) => work.id),
+              );
+            }
+            setState(() {
+              _filtered = results;
+              _visibleQuery = query;
+              _visibleFilters = filters;
+              _filteredRevision++;
+              _isSelectionMode = _selectedWorkIds.isNotEmpty;
+            });
+          }
+        } catch (error, stackTrace) {
+          if (!isCurrent()) return;
+          AppLogService.error(
+            'collection_search_failed',
+            error: error,
+            stackTrace: stackTrace,
+          );
+          setState(() => _failed = true);
+        }
+      }),
     );
   }
+
+  Widget _searchError() => AppOperationFeedback(
+    message: _i18n.tr('operation_failed_retry'),
+    actionLabel: _i18n.tr('retry'),
+    onAction: () => setState(() => _request = null),
+  );
 
   Widget _buildTile(WorkGroup group, CollectionWork work, double? width) {
     final selecting = _isSelectionMode;
@@ -685,32 +525,15 @@ class _CollectionSearchPageState extends ConsumerState<CollectionSearchPage> {
     );
   }
 
-  Widget _buildSuggestions(
-    WorkGroup? group,
-    Set<String> hiddenIds,
-    List<CollectionWork> scopedWorks,
-    LibraryFacade library,
-    double topInset,
-  ) {
+  Widget _buildSuggestions(double topInset) {
     final i18n = _i18n;
     final history = ref.watch(
       settingsStateProvider.select(
         (state) => state.value?.librarySearchHistory ?? const <String>[],
       ),
     );
-    final structureRevision = library.structureRevision;
-    final detailRevision = library.detailCacheService.revision;
-    if (!identical(_suggestionsGroup, group) ||
-        !setEquals(_suggestionsHiddenIds, hiddenIds) ||
-        _suggestionsStructureRevision != structureRevision ||
-        _suggestionsDetailRevision != detailRevision) {
-      _suggestionsGroup = group;
-      _suggestionsHiddenIds = hiddenIds;
-      _suggestionsStructureRevision = structureRevision;
-      _suggestionsDetailRevision = detailRevision;
-      _cachedSuggestions = _rankSuggestions(scopedWorks, library);
-    }
-    final (:voices, :tags) = _cachedSuggestions;
+    final (:voices, :tags) =
+        _suggestions ?? (voices: const <String>[], tags: const <String>[]);
     return CustomScrollView(
       key: const ValueKey('collection_search_suggestions'),
       controller: _suggestionsScrollController,
@@ -732,6 +555,8 @@ class _CollectionSearchPageState extends ConsumerState<CollectionSearchPage> {
             ),
           ),
         ),
+        if (_failed && _submittedQuery == null)
+          SliverToBoxAdapter(child: _searchError()),
         ValueListenableBuilder<_CollectionSuggestionSelection>(
           valueListenable: _suggestionSelection,
           builder: (context, selection, _) {
@@ -1004,64 +829,16 @@ class _CollectionSearchPageState extends ConsumerState<CollectionSearchPage> {
             ?_memberWorkIdFromKey(key, widget.groupId),
         }),
       ),
-    ).ids;
-    final scopedWorks = group == null
-        ? const <CollectionWork>[]
-        : [
-            for (final item in group.items)
-              if (!hiddenIds.contains(item.work.id)) item.work,
-          ];
+    );
+    _prepareSearch(group, hiddenIds, library, subtitles);
     final topInset = AppSearchPageScaffold.controlsTopInset(
       context,
       hasSecondRow: false,
     );
     final query = _submittedQuery;
-    if (query != null && _filters.hasSubtitle != null) {
-      _ensureSubtitleProbe(scopedWorks, library, subtitles);
-    }
-    final structureRevision = library.structureRevision;
-    final detailRevision = library.detailCacheService.revision;
-    final List<CollectionWork> filtered;
-    if (query == null) {
-      filtered = const <CollectionWork>[];
-    } else if (identical(_filteredGroup, group) &&
-        setEquals(_filteredHiddenIds, hiddenIds) &&
-        _filteredQuery == query &&
-        _filteredFilters == _filters &&
-        _filteredStructureRevision == structureRevision &&
-        _filteredDetailRevision == detailRevision &&
-        _filteredSubtitleRevision == _subtitleRevision) {
-      filtered = _cachedFiltered;
-    } else {
-      final parsed = _parsedSubmittedElements ?? emptySearchElements;
-      final lowerTerms = (
-        all: [for (final term in parsed.all) term.toLowerCase()],
-        any: [for (final term in parsed.any) term.toLowerCase()],
-      );
-      final nextFiltered = <CollectionWork>[
-        for (final work in scopedWorks)
-          if (_matchesWork(work, lowerTerms, library)) work,
-      ];
-      if (!listEquals(_cachedFiltered, nextFiltered)) {
-        _filteredRevision++;
-      }
-      _filteredGroup = group;
-      _filteredHiddenIds = hiddenIds;
-      _filteredQuery = query;
-      _filteredFilters = _filters;
-      _filteredStructureRevision = structureRevision;
-      _filteredDetailRevision = detailRevision;
-      _filteredSubtitleRevision = _subtitleRevision;
-      _cachedFiltered = nextFiltered;
-      filtered = nextFiltered;
-    }
-    final visibleResultIds = {
-      for (final work in filtered)
-        if (!work.remoteOffline) work.id,
-    };
-    _selectedWorkIds.removeWhere((id) => !visibleResultIds.contains(id));
-    if (_selectedWorkIds.isEmpty) _isSelectionMode = false;
-    final effectiveSelectionMode = _isSelectionMode && group != null;
+    final filtered = _filtered;
+    final effectiveSelectionMode =
+        _isSelectionMode && group != null && filtered != null;
     final resultsTopInset = effectiveSelectionMode
         ? topInset + AppPageHeaderMetrics.secondRowOffset
         : topInset;
@@ -1088,13 +865,7 @@ class _CollectionSearchPageState extends ConsumerState<CollectionSearchPage> {
           : null,
       body: PageHeaderInset(
         topInset: topInset,
-        child: _buildSuggestions(
-          group,
-          hiddenIds,
-          scopedWorks,
-          library,
-          topInset,
-        ),
+        child: _buildSuggestions(topInset),
       ),
       resultsBody: query == null || group == null
           ? null
@@ -1103,7 +874,11 @@ class _CollectionSearchPageState extends ConsumerState<CollectionSearchPage> {
               child: HeroMode(
                 key: const ValueKey('collection_search_hero_mode'),
                 enabled: false,
-                child: _buildResults(group, filtered, query, resultsTopInset),
+                child: _failed
+                    ? _searchError()
+                    : filtered == null
+                    ? const Center(child: CircularProgressIndicator())
+                    : _buildResults(group, filtered, query, resultsTopInset),
               ),
             ),
     );

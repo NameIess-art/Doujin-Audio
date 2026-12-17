@@ -124,7 +124,8 @@ class CollectionController extends ChangeNotifier {
 
   String identity(CollectionWork work) => _localIds[work.id] ?? work.id;
   bool contains(CollectionWork work) => _bound.containsKey(identity(work));
-  WorkGroup? group(String id) => groups.where((g) => g.id == id).firstOrNull;
+  Map<String, WorkGroup> _groupsById = const {};
+  WorkGroup? group(String id) => _groupsById[id];
 
   Future<void> _reload({bool readStore = true}) async {
     final rows = readStore || _cachedRows == null
@@ -229,6 +230,7 @@ class CollectionController extends ChangeNotifier {
     }
     result.sort((a, b) => compareByTime(a.id, b.id, a.updated, b.updated));
     groups = List.unmodifiable(result);
+    _groupsById = {for (final group in result) group.id: group};
     _localIds = localIds;
     _bound = resolved;
     ready = true;
@@ -287,17 +289,24 @@ class CollectionController extends ChangeNotifier {
     return key;
   }
 
-  Future<void> deleteGroup(String id) => _edit((_, deleted) {
-    final current = group(id);
-    if (current == null) return;
-    deleted.addAll([(kind: 'group', id: id), (kind: 'groupOrder', id: id)]);
-    for (final item in current.items) {
-      deleted.addAll([
-        (kind: 'item', id: item.id),
-        (kind: 'itemOrder', id: item.id),
-      ]);
-    }
-  });
+  Future<void> deleteGroup(String id) => deleteGroups([id]);
+
+  Future<void> deleteGroups(Iterable<String> ids) {
+    final selected = ids.toSet();
+    return _edit((_, deleted) {
+      for (final id in selected) {
+        final current = group(id);
+        if (current == null) continue;
+        deleted.addAll([(kind: 'group', id: id), (kind: 'groupOrder', id: id)]);
+        for (final item in current.items) {
+          deleted.addAll([
+            (kind: 'item', id: item.id),
+            (kind: 'itemOrder', id: item.id),
+          ]);
+        }
+      }
+    });
+  }
 
   Future<void> bind(CollectionWork placeholder, CollectionWork local) => _edit((
     rows,

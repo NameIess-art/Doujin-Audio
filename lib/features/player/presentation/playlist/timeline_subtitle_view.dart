@@ -129,7 +129,7 @@ class _TimelineSubtitleViewState extends State<TimelineSubtitleView> {
   Rect? _cachedEdgeFadeBounds;
   bool? _cachedEdgeFadeTop;
   ui.Shader? _cachedEdgeFadeShader;
-  final Map<int, double> _measuredCueExtents = <int, double>{};
+  final _measuredCueExtents = <int, ({double extent, double unwrappedWidth})>{};
 
   int get _lastIndex => max(0, widget.cues.length - 1);
   int get _windowLength => _windowEnd - _windowStart;
@@ -581,7 +581,7 @@ class _TimelineSubtitleViewState extends State<TimelineSubtitleView> {
     overflow: style.overflow,
   );
 
-  double _measureCueExtent(
+  ({double extent, double unwrappedWidth}) _measureCueExtent(
     SubtitleCue cue, {
     required TextPainter painter,
     required double textWidth,
@@ -594,9 +594,9 @@ class _TimelineSubtitleViewState extends State<TimelineSubtitleView> {
     painter
       ..text = TextSpan(text: cue.text, style: textStyle)
       ..layout(maxWidth: textWidth);
-    return max(
-      _minimumItemExtent,
-      (painter.height * 1.03) + (_textVerticalPadding * 2),
+    return (
+      extent: max(_minimumItemExtent, (painter.height * 1.03) + (_textVerticalPadding * 2)),
+      unwrappedWidth: painter.maxIntrinsicWidth.ceilToDouble(),
     );
   }
 
@@ -804,15 +804,19 @@ class _TimelineSubtitleViewState extends State<TimelineSubtitleView> {
         );
         if (_layoutSignature != layoutSignature) {
           final previous = _layoutSignature;
-          final canReuse =
+          final sameText =
               previous != null &&
               identical(previous.$1, widget.cues) &&
-              previous.$4 == textWidth &&
               previous.$6 == textScaler &&
               previous.$7 == textDirection &&
               previous.$8 == metricsStyle;
-          if (!canReuse) {
+          final canReuse = sameText && previous.$4 == textWidth;
+          if (!sameText) {
             _measuredCueExtents.clear();
+          } else if (!canReuse) {
+            // An unwrapped paragraph has the same height at either width.
+            final narrower = min(previous.$4, textWidth);
+            _measuredCueExtents.removeWhere((_, metrics) => metrics.unwrappedWidth > narrower);
           }
           final previousCenter =
               canReuse &&
@@ -826,7 +830,7 @@ class _TimelineSubtitleViewState extends State<TimelineSubtitleView> {
           try {
             itemExtents = <double>[
               for (var index = _windowStart; index < _windowEnd; index++)
-                _measuredCueExtents[index] ??= _measureCueExtent(
+                (_measuredCueExtents[index] ??= _measureCueExtent(
                   widget.cues[index],
                   painter: sharedPainter ??= TextPainter(
                     textAlign: TextAlign.center,
@@ -835,7 +839,7 @@ class _TimelineSubtitleViewState extends State<TimelineSubtitleView> {
                   ),
                   textWidth: textWidth,
                   textStyle: metricsStyle,
-                ),
+                )).extent,
             ];
           } finally {
             sharedPainter?.dispose();

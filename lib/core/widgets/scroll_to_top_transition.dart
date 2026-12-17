@@ -67,8 +67,10 @@ class ScrollToTopTransitionState extends State<ScrollToTopTransition> {
     try {
       if (position.pixels > _animationStart(position)) {
         // Stop any fling before capturing the last painted viewport.
-        position.jumpTo(position.pixels);
-        await WidgetsBinding.instance.endOfFrame;
+        if (position.isScrollingNotifier.value) {
+          position.jumpTo(position.pixels);
+          await WidgetsBinding.instance.endOfFrame;
+        }
         if (!mounted ||
             generation != _generation ||
             !controller.hasClients ||

@@ -17,6 +17,7 @@ Future<void> initializePlatformRuntime() async {
 
 Future<StartupRestoreOutcome?> initializeAudioPlayerStartup({
   required Future<void> uiInitialization,
+  Future<void>? platformReady,
 }) async {
   StartupRestoreOutcome? pendingOutcome;
   await Future.wait<void>([
@@ -24,8 +25,9 @@ Future<StartupRestoreOutcome?> initializeAudioPlayerStartup({
       'app_bootstrap_pre_run_app',
       () => uiInitialization,
     ),
-    DataBackupService().applyAtStartup().then((outcome) {
-      pendingOutcome = outcome;
+    Future<void>.sync(() async {
+      if (platformReady != null) await platformReady;
+      pendingOutcome = await DataBackupService().applyAtStartup();
     }),
   ]);
   final restoreOutcome = pendingOutcome;

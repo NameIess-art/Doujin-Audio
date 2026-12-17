@@ -250,11 +250,14 @@ class UiInteractionCoordinator extends ChangeNotifier {
   }
 
   void _flushCommitFrame() {
+    final stopwatch = Stopwatch()..start();
     _dropStaleCommits();
     if (_pendingCommits.isEmpty) return;
-    final commits = _pendingCommits.values.toList(growable: false)
-      ..sort((a, b) => a.priority.compareTo(b.priority));
-    final stopwatch = Stopwatch()..start();
+    // Keep blocked work out of the sort and charge preparation to this frame.
+    final commits = _pendingCommits.values.where(_allowedByInteraction).toList(growable: false);
+    if (commits.length > 1) {
+      commits.sort((a, b) => a.priority.compareTo(b.priority));
+    }
     final budget = isInteracting ? interactionFrameBudget : frameBudget;
     var committedAny = false;
     var committedStructure = false;
@@ -273,11 +276,13 @@ class UiInteractionCoordinator extends ChangeNotifier {
     scheduleCommitFrame();
   }
 
+  bool _allowedByInteraction(_PendingCommit commit) =>
+      !isInteracting ||
+      commit.allowDuringInteraction ||
+      (commit.allowDuringScroll && !isVisualUpdateDeferred);
+
   bool _canRunCommit(_PendingCommit commit) =>
-      (!isInteracting ||
-          commit.allowDuringInteraction ||
-          (commit.allowDuringScroll && !isVisualUpdateDeferred)) &&
-      (commit.canRun?.call() ?? true);
+      _allowedByInteraction(commit) && (commit.canRun?.call() ?? true);
 
   bool get _hasRunnableCommits => _pendingCommits.values.any(_canRunCommit);
 

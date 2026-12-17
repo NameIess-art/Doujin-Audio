@@ -35,10 +35,11 @@ class AppGlassSurface extends StatelessWidget {
 
   static final Map<double, ui.ImageFilter> _blurFilters =
       <double, ui.ImageFilter>{};
-  static final Map<double, List<ui.ImageFilter>> _fadeFilters =
-      <double, List<ui.ImageFilter>>{};
+  static final _fadeFilters = <(double, int), ui.ImageFilter>{};
 
-  static ui.ImageFilter _blurFilterFor(double sigma, double progress) {
+  // Modal backdrops and bar surfaces share the same quantized kernels. Only
+  // materialize steps actually painted, including after a reversed transition.
+  static ui.ImageFilter blurFilterFor(double sigma, double progress) {
     final base = _blurFilters.putIfAbsent(
       sigma,
       () => ui.ImageFilter.blur(
@@ -47,24 +48,18 @@ class AppGlassSurface extends StatelessWidget {
         tileMode: ui.TileMode.clamp,
       ),
     );
-    if (progress >= 1) return base;
+    if (progress >= 1 || progress <= 0) return base;
     final step = (_fadeSteps * progress).round().clamp(1, _fadeSteps);
-    if (step >= _fadeSteps) return base;
-    final steps = _fadeFilters.putIfAbsent(sigma, () {
-      return List<ui.ImageFilter>.generate(_fadeSteps - 1, (index) {
-        final alpha = (index + 1) / _fadeSteps;
-        return ui.ImageFilter.compose(
-          outer: ui.ColorFilter.matrix(<double>[
-            1, 0, 0, 0, 0,
-            0, 1, 0, 0, 0,
-            0, 0, 1, 0, 0,
-            0, 0, 0, alpha, 0,
-          ]),
-          inner: base,
-        );
-      }, growable: false);
-    });
-    return steps[step - 1];
+    if (step == _fadeSteps) return base;
+    return _fadeFilters.putIfAbsent((sigma, step), () => ui.ImageFilter.compose(
+      outer: ui.ColorFilter.matrix(<double>[
+        1, 0, 0, 0, 0,
+        0, 1, 0, 0, 0,
+        0, 0, 1, 0, 0,
+        0, 0, 0, step / _fadeSteps, 0,
+      ]),
+      inner: base,
+    ));
   }
 
   final Widget child;
@@ -98,7 +93,7 @@ class AppGlassSurface extends StatelessWidget {
               blendMode: blendMode,
               // Reuse the static blur kernel with cached alpha steps instead of
               // allocating a new ImageFilter.blur on every animation frame.
-              filter: _blurFilterFor(blurSigma, blurProgress),
+              filter: blurFilterFor(blurSigma, blurProgress),
               child: content,
             )
           : content,

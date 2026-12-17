@@ -5,6 +5,7 @@ import '../../../core/media/music_track.dart';
 import '../../../core/media/natural_sort.dart';
 import '../../../core/media/path_matcher.dart';
 import '../../../core/media/path_display.dart';
+import '../application/library_state_models.dart' show LibraryExclusionMatcher;
 import '../domain/library_entry.dart';
 
 // Only immutable models and disk snapshots cross the isolate boundary. Never
@@ -47,27 +48,51 @@ class LibraryEditTreeRequest {
 }
 
 class LibraryEditTreeSnapshot {
-  const LibraryEditTreeSnapshot(this.libraryPath, this.nodes, this.searchText);
+  const LibraryEditTreeSnapshot(
+    this.libraryPath,
+    this.nodes,
+    this.searchText, {
+    this.includedCounts = const {},
+    Set<String> excluded = const {},
+  }) : _excluded = excluded;
 
   final String libraryPath;
   final List<LibraryEditTreeNode> nodes;
   final Map<String, String> searchText;
 
-  Future<List<LibraryEditTreeNode>> filter(String query) {
-    if (query.isEmpty) return Future.value(nodes);
-    if (searchText.length < 512) {
-      return Future.value(_filter(query));
+  final Map<String, int> includedCounts;
+  final Set<String> _excluded;
+
+  Future<List<LibraryEditTreeNode>> filter(String query) async =>
+      (await visibleTree(query)).nodes;
+
+  Future<({List<LibraryEditTreeNode> nodes, Map<String, int> counts})>
+  visibleTree(String query) {
+    if (query.isEmpty) {
+      return Future.value((nodes: nodes, counts: includedCounts));
     }
+    if (searchText.length < 512) return Future.value(_filter(query));
     return Isolate.run(() => _filter(query));
   }
 
-  List<LibraryEditTreeNode> _filter(String query) =>
-      LibraryEditTreeProjection(libraryPath).filterEditTree(
-        nodes,
-        query,
-        (track, normalizedQuery) =>
-            (searchText[track] ?? '').contains(normalizedQuery),
-      );
+  ({List<LibraryEditTreeNode> nodes, Map<String, int> counts}) _filter(
+    String query,
+  ) {
+    final projection = LibraryEditTreeProjection(libraryPath);
+    final filtered = projection.filterEditTree(
+      nodes,
+      query,
+      (track, normalizedQuery) =>
+          (searchText[track] ?? '').contains(normalizedQuery),
+    );
+    return (
+      nodes: filtered,
+      counts: projection.includedTrackCounts(
+        filtered,
+        (track) => !_excluded.contains(track),
+      ),
+    );
+  }
 }
 
 LibraryEditTreeSnapshot _projectLibraryEditTree(
@@ -159,12 +184,41 @@ LibraryEditTreeSnapshot _projectLibraryEditTree(
     },
   );
   final searchText = <String, String>{};
-  void index(List<LibraryEditTreeNode> nodes) {
+  final exclusions = LibraryExclusionMatcher(
+    libraryPath: request.libraryPath,
+    excludedTrackPaths: request.excludedTracks,
+    excludedFolderPaths: request.excludedFolders,
+  );
+  final excluded = <String>{};
+  final counts = <String, int>{};
+  final safParents =
+      PathMatcher.isContentUri(request.libraryPath) &&
+          exclusions.hasExcludedFolders
+      ? {
+          for (final entry in entries)
+            if (entry.isTrack)
+              PathMatcher.equivalenceKey(entry.path): entry.parentPath,
+        }
+      : const <String, String?>{};
+  int index(List<LibraryEditTreeNode> nodes) {
+    var count = 0;
     for (final node in nodes) {
       if (node is LibraryEditFolderTreeNode) {
-        index(node.children);
+        final total = index(node.children);
+        counts[node.folderPath] = total;
+        count += total;
       } else {
-        final track = tracksByPath[PathMatcher.equivalenceKey(node.pathValue)];
+        final key = PathMatcher.equivalenceKey(node.pathValue);
+        final track = tracksByPath[key];
+        if (exclusions.hasExclusions &&
+            exclusions.isTrackPathExcluded(
+              node.pathValue,
+              parentPath: diskTrackParentsByKey[key] ?? safParents[key],
+            )) {
+          excluded.add(node.pathValue);
+        } else {
+          count++;
+        }
         searchText[node.pathValue] = <String>[
           path.basenameWithoutExtension(node.pathValue),
           node.pathValue,
@@ -176,10 +230,17 @@ LibraryEditTreeSnapshot _projectLibraryEditTree(
         ].join('\u0000').toLowerCase();
       }
     }
+    return count;
   }
 
   index(nodes);
-  return LibraryEditTreeSnapshot(request.libraryPath, nodes, searchText);
+  return LibraryEditTreeSnapshot(
+    request.libraryPath,
+    nodes,
+    searchText,
+    includedCounts: counts,
+    excluded: excluded,
+  );
 }
 
 abstract class LibraryEditTreeNode {

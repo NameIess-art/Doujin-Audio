@@ -81,7 +81,7 @@ typedef _InterestCatalogStatus = (bool loading, bool complete, Object? error);
 typedef _InterestCatalogView = ({
   List<String> items,
   Map<String, String> labels,
-  List<List<String>> lowerAliases,
+  Map<String, List<String>> lowerAliases,
   Map<String, double> automatic,
   Set<String> selected,
 });
@@ -124,10 +124,10 @@ class _MyTagManagementPageState extends ConsumerState<MyTagManagementPage> {
   }
 
   void _handleSearchChanged() {
+    if (!_search.value.composing.isCollapsed) return;
     final nextQuery = _search.text.trim().toLowerCase();
     if (nextQuery == _activeQuery) return;
     _activeQuery = nextQuery;
-    _matchingItems = null;
     _catalogRevision.value++;
   }
 
@@ -330,10 +330,10 @@ class _MyTagManagementPageState extends ConsumerState<MyTagManagementPage> {
     return (
       items: [for (final tag in tags) tag.key],
       labels: {for (final tag in tags) tag.key: tag.name},
-      lowerAliases: [
+      lowerAliases: {
         for (final tag in tags)
-          [for (final alias in tag.aliases) alias.toLowerCase()],
-      ],
+          tag.key: [for (final alias in tag.aliases) alias.toLowerCase()],
+      },
       automatic: weights,
       selected: inputs.selected,
     );
@@ -341,25 +341,17 @@ class _MyTagManagementPageState extends ConsumerState<MyTagManagementPage> {
 
   List<String> _visibleItems(_InterestCatalogView view) {
     final query = _activeQuery;
-    if (_matchingItems == null || _matchedQuery != query) {
-      _matchedQuery = query;
-      if (query.isEmpty) {
-        _matchingItems = view.items;
-      } else {
-        final matched = <String>[];
-        final items = view.items;
-        final lowerAliases = view.lowerAliases;
-        for (var i = 0; i < items.length; i++) {
-          for (final alias in lowerAliases[i]) {
-            if (alias.contains(query)) {
-              matched.add(items[i]);
-              break;
-            }
-          }
-        }
-        _matchingItems = matched;
-      }
-    }
+    final previous = _matchedQuery;
+    if (previous == query) return _matchingItems!;
+    // Adding characters cannot introduce matches outside the previous result.
+    final candidates = previous != null && query.contains(previous)
+        ? _matchingItems!
+        : view.items;
+    _matchedQuery = query;
+    _matchingItems = query.isEmpty ? view.items : [
+      for (final key in candidates)
+        if (view.lowerAliases[key]!.any((alias) => alias.contains(query))) key,
+    ];
     return _matchingItems!;
   }
 

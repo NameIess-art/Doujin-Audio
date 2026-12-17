@@ -137,9 +137,24 @@ class _WindowsPlaybackSession {
         .toString();
   }
 
+  // Adjacent entries from a single remote source usually share credentials.
+  // Keep only a per-operation snapshot so rotated credentials are never reused.
+  static String Function(Map<String, String>) _batchHeaderKey() {
+    Map<String, String>? previous;
+    late String digest;
+    return (headers) {
+      if (!WindowsPlaybackBridge._sameHttpHeaders(headers, previous)) {
+        previous = Map.of(headers);
+        digest = _httpCacheKey(headers);
+      }
+      return digest;
+    };
+  }
+
   static Media mediaFor(
     Map<String, Object?> item, {
     required bool useNativeHttpCacheKey,
+    String Function(Map<String, String>) headerKey = _httpCacheKey,
   }) {
     final reference = referenceFor(item);
     var resource = reference.streamUrl;
@@ -150,7 +165,7 @@ class _WindowsPlaybackSession {
         // mpv's load event. Keep the key stable across rebuilt entries with
         // the same request headers and separate differing header sets.
         // HTTP drops the fragment, so signed URL paths and queries stay intact.
-        final key = _httpCacheKey(reference.httpHeaders);
+        final key = headerKey(reference.httpHeaders);
         resource = uri
             .replace(
               fragment:
@@ -268,7 +283,10 @@ class _WindowsPlaybackSession {
   static String _queueKey(Map<String, Object?> item) =>
       (item['path'] ?? item['uri']) as String;
 
-  static _WindowsQueueEntryKey _queueEntryKey(Map<String, Object?> item) {
+  static _WindowsQueueEntryKey _queueEntryKey(
+    Map<String, Object?> item,
+    String Function(Map<String, String>) headerKey,
+  ) {
     final headers = item['httpHeaders'] as Map?;
     return (
       _queueKey(item),
@@ -278,7 +296,7 @@ class _WindowsPlaybackSession {
           ? null
           : headers.isEmpty
           ? ''
-          : _httpCacheKey(headers.cast<String, String>()),
+          : headerKey(headers.cast<String, String>()),
     );
   }
 
@@ -387,17 +405,23 @@ class _WindowsPlaybackSession {
   static Future<bool> _appendNativePlaylist(
     NativePlayer native,
     Iterable<String> paths,
-    bool Function() isCurrent,
-  ) async {
+    bool Function() isCurrent, {
+    Future<void> Function()? beforeAppend,
+  }) async {
     final playlist = StringBuffer('#EXTM3U\n');
+    final slice = Stopwatch()..start();
     for (final path in paths) {
-      final scheme = Uri.tryParse(path)?.scheme;
+      if (slice.elapsedMicroseconds >= 2000) {
+        await Future<void>.delayed(Duration.zero);
+        if (!isCurrent()) return false;
+        slice.reset();
+      }
+      final local = p.windows.isAbsolute(path);
+      final scheme = local ? null : Uri.tryParse(path)?.scheme;
       if (path.trim() != path ||
           path.contains('\r') ||
           path.contains('\n') ||
-          !(p.windows.isAbsolute(path) ||
-              scheme == 'http' ||
-              scheme == 'https')) {
+          !(local || scheme == 'http' || scheme == 'https')) {
         // The line-oriented playlist format cannot represent every URI.
         return false;
       }
@@ -416,7 +440,10 @@ class _WindowsPlaybackSession {
       } on FileSystemException {
         return false;
       }
-      if (isCurrent()) await native.command(['loadlist', file.path, 'append']);
+      if (!isCurrent()) return false;
+      if (beforeAppend != null) await beforeAppend();
+      if (!isCurrent()) return false;
+      await native.command(['loadlist', file.path, 'append']);
       return true;
     } finally {
       try {
@@ -432,30 +459,67 @@ class _WindowsPlaybackSession {
     }
   }
 
+  static Set<int> _stationaryTokens(List<int?> desired) {
+    // Keep the longest subsequence already in physical order. A
+    // queue-head drag to the tail then moves that entry only once.
+    final tails = <int>[];
+    final predecessors = <int, int?>{};
+    for (final token in desired) {
+      if (token == null) continue;
+      var low = 0, high = tails.length;
+      while (low < high) {
+        final middle = (low + high) ~/ 2;
+        if (tails[middle] < token) {
+          low = middle + 1;
+        } else {
+          high = middle;
+        }
+      }
+      predecessors[token] = low == 0 ? null : tails[low - 1];
+      if (low == tails.length) {
+        tails.add(token);
+      } else {
+        tails[low] = token;
+      }
+    }
+    final stationary = <int>{};
+    int? token = tails.lastOrNull;
+    while (token != null) {
+      stationary.add(token);
+      token = predecessors[token];
+    }
+    return stationary;
+  }
+
   Future<void> updateQueue(
     List<Map<String, Object?>> queue, {
     int? queueStartIndex,
     required bool Function() isCurrent,
     bool restoreNativeQueue = false,
   }) async {
+    final editGeneration = generation;
     final previousQueue = this.queue;
     final previous = previousQueue[this.index];
     final items = List<Map<String, Object?>>.of(queue);
-    final previousKey = _queueEntryKey(previous);
-    final itemKeys = items.map(_queueEntryKey).toList(growable: true);
-    var occurrence = previousQueue
-        .take(this.index)
-        .where((item) => _queueEntryKey(item) == previousKey)
-        .length;
+    final headerKey = _batchHeaderKey();
+    _WindowsQueueEntryKey keyOf(Map<String, Object?> item) =>
+        _queueEntryKey(item, headerKey);
+    final previousKey = keyOf(previous);
+    final itemKeys = items.map(keyOf).toList(growable: true);
     var index = -1;
-    for (var i = 0; i < items.length; i++) {
-      if (itemKeys[i] == previousKey && occurrence-- == 0) {
-        index = i;
-        break;
-      }
-    }
     if (queueStartIndex != null && itemKeys[queueStartIndex] == previousKey) {
       index = queueStartIndex;
+    } else {
+      var occurrence = previousQueue
+          .take(this.index)
+          .where((item) => keyOf(item) == previousKey)
+          .length;
+      for (var i = 0; i < items.length; i++) {
+        if (itemKeys[i] == previousKey && occurrence-- == 0) {
+          index = i;
+          break;
+        }
+      }
     }
     final retainCurrent = index < 0;
     if (index < 0) {
@@ -485,7 +549,7 @@ class _WindowsPlaybackSession {
       if (currentToken < 0) throw StateError('Current native entry is missing');
       final order = List.generate(physicalQueue.length, (i) => i);
       final addedItems = <Map<String, Object?>>[];
-      opening = true;
+      var replacing = false;
       try {
         final available = <(_WindowsQueueEntryKey, Object?), List<int>>{};
         final tokensByLogicalIndex = List<int?>.filled(
@@ -499,7 +563,7 @@ class _WindowsPlaybackSession {
           if (token == null || token == currentToken) continue;
           final item = physicalQueue[token];
           available
-              .putIfAbsent((_queueEntryKey(item), item['uri']), () => [])
+              .putIfAbsent((keyOf(item), item['uri']), () => [])
               .add(token);
         }
         final cursors = <(_WindowsQueueEntryKey, Object?), int>{};
@@ -520,6 +584,9 @@ class _WindowsPlaybackSession {
           }
         }
         final retained = desired.whereType<int>().toSet();
+        final stationary = preserveShuffleOrder
+            ? const <int>{}
+            : _stationaryTokens(desired);
         final platform = player.platform;
         final native = platform is NativePlayer ? platform : null;
         // Batch media_kit's Dart playlist state update once across removals,
@@ -527,7 +594,52 @@ class _WindowsPlaybackSession {
         List<Media>? nativeMedias;
         var nativeMediasMutated = false;
         try {
-          for (var i = order.length - 1; i >= 0; i--) {
+          // Removals plus the minimum moves give a lower bound on mpv
+          // commands. Keep isolated edits and shuffled physical IDs intact.
+          final replaceTail =
+              native != null &&
+              !preserveShuffleOrder &&
+              !restoreNativeQueue &&
+              !player.state.completed &&
+              native.current.length == ids.length &&
+              order.length - stationary.length >= max(32, desired.length ~/ 8);
+          // Leave native transitions observable while staging a replacement.
+          // The session lane will process them if the entry advances first.
+          opening = !replaceTail;
+          if (replaceTail) {
+            nativeMedias = [native.current[currentToken]];
+            desired.fillRange(0, desired.length, null);
+            desired[index] = currentToken;
+          }
+          Future<void> retainDecoder() async {
+            if (!replaceTail || replacing) return;
+            // Prepare the playlist first. A track may have advanced while
+            // generating the file, so verify the decoder just before clearing.
+            if (await currentNativeEntryId(player) != ids[currentToken] ||
+                editGeneration != generation ||
+                player.state.completed) {
+              throw const _WindowsBridgeFailure(
+                NativeErrorCode.playerError,
+                'The playing entry changed during the queue update',
+              );
+            }
+            if (!isCurrent()) return;
+            opening = true;
+            replacing = true;
+            await native.command(['playlist-clear']);
+            if (!isCurrent()) return;
+            if (await native.getProperty('playlist-count') != '1' ||
+                await native.getProperty('playlist/0/id') !=
+                    '${ids[currentToken]}') {
+              throw StateError('Current native entry was not retained');
+            }
+            order
+              ..clear()
+              ..add(currentToken);
+            nativeMediasMutated = true;
+          }
+
+          for (var i = order.length - 1; !replaceTail && i >= 0; i--) {
             if (!retained.contains(order[i])) {
               if (native != null) {
                 await native.command(['playlist-remove', '$i']);
@@ -548,14 +660,32 @@ class _WindowsPlaybackSession {
           ];
           var nextAddition = 0;
           if (native != null && additions.length >= 32) {
-            final medias = [
-              for (final i in additions)
-                mediaFor(items[i], useNativeHttpCacheKey: true),
-            ];
+            final medias = <Media>[];
+            final slice = Stopwatch()..start();
+            for (final i in additions) {
+              medias.add(
+                mediaFor(
+                  items[i],
+                  useNativeHttpCacheKey: true,
+                  headerKey: headerKey,
+                ),
+              );
+              if (slice.elapsedMicroseconds >= 2000) {
+                await Future<void>.delayed(Duration.zero);
+                if (!isCurrent()) return;
+                slice.reset();
+              }
+            }
             final paths = medias.map((media) => _nativeMediaPath(media.uri));
-            final initialCount = order.length;
-            if (await _appendNativePlaylist(native, paths, isCurrent)) {
-              if (!isCurrent()) return;
+            final initialCount = replaceTail ? 1 : order.length;
+            final appended = await _appendNativePlaylist(
+              native,
+              paths,
+              isCurrent,
+              beforeAppend: replaceTail ? retainDecoder : null,
+            );
+            if (!isCurrent()) return;
+            if (appended) {
               final count = await native.getProperty('playlist-count');
               if (!isCurrent()) return;
               if (count != '$initialCount') {
@@ -577,11 +707,16 @@ class _WindowsPlaybackSession {
               }
             }
           }
+          if (replaceTail && !replacing) {
+            await retainDecoder();
+            if (!isCurrent()) return;
+          }
           for (; nextAddition < additions.length; nextAddition++) {
             final i = additions[nextAddition];
             final media = mediaFor(
               items[i],
               useNativeHttpCacheKey: native != null,
+              headerKey: headerKey,
             );
             if (native != null) {
               await native.command([
@@ -602,7 +737,7 @@ class _WindowsPlaybackSession {
             order.add(token);
             addedItems.add(items[i]);
           }
-          if (restoreNativeQueue && ids.length == 1) {
+          if (replaceTail || (restoreNativeQueue && ids.length == 1)) {
             // Appended entries are already in order. Move the retained decoder
             // once instead of moving every entry that preceded it.
             if (index > 0) {
@@ -653,34 +788,6 @@ class _WindowsPlaybackSession {
               }
             }
           } else if (!preserveShuffleOrder) {
-            // Keep the longest subsequence already in physical order. A
-            // queue-head drag to the tail then moves that entry only once.
-            final tails = <int>[];
-            final predecessors = <int, int?>{};
-            for (final token in desired) {
-              if (token! < 0) continue;
-              var low = 0, high = tails.length;
-              while (low < high) {
-                final middle = (low + high) ~/ 2;
-                if (tails[middle] < token) {
-                  low = middle + 1;
-                } else {
-                  high = middle;
-                }
-              }
-              predecessors[token] = low == 0 ? null : tails[low - 1];
-              if (low == tails.length) {
-                tails.add(token);
-              } else {
-                tails[low] = token;
-              }
-            }
-            final stationary = <int>{};
-            int? token = tails.lastOrNull;
-            while (token != null) {
-              stationary.add(token);
-              token = predecessors[token];
-            }
             final positions = <int, int>{
               for (var i = 0; i < order.length; i++) order[i]: i,
             };
@@ -761,7 +868,12 @@ class _WindowsPlaybackSession {
           _setNativeEntryOrder(editedIds);
         }
       } catch (_) {
-        if (isCurrent() && !restoreNativeQueue) {
+        if (isCurrent() && replacing) {
+          // The bulk replacement deliberately dropped entries that were not
+          // removed by the user. Never publish its temporary partial queue.
+          if (editGeneration == generation) wantsPlay = false;
+          await releasePlayer();
+        } else if (isCurrent() && opening && !restoreNativeQueue) {
           // Earlier successful edits remain applied when a later command fails.
           lastQueueInput = null;
           nativeOrderMatchesLogical = false;

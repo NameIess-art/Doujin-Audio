@@ -168,61 +168,9 @@ class _MembersState extends ConsumerState<_Members> {
     if (changed && mounted) setState(() {});
   }
 
-  Future<void> _remove(List<CollectionWork> works) async {
-    if (works.isEmpty) return;
-    final id = group.id;
-    final service = ref.read(undoableRemovalServiceProvider);
-    if (works.length == 1) {
-      final work = works.single;
-      final staged = await showUndoableRemovalFeedback(
-        context,
-        service: service,
-        action: UndoableRemovalAction(
-          key: _memberRemovalKey(id, work.id),
-          commit: () => controller.setMembership([work], {id: false}),
-          undo: () {},
-        ),
-        message: lang.tr('collection_removed'),
-        batchMessage: (count) =>
-            lang.tr('items_removed_count', {'count': count}),
-        undoLabel: lang.tr('undo'),
-        failureMessage: lang.tr('removal_failed'),
-      );
-      if (staged && mounted) {
-        setState(() => _selected.remove(work.id));
-      }
-      return;
-    }
-    final stagedIds = <String>{};
-    for (final work in works) {
-      final staged = await service.stage(
-        UndoableRemovalAction(
-          key: _memberRemovalKey(id, work.id),
-          commit: () => controller.setMembership([work], {id: false}),
-          undo: () {},
-        ),
-      );
-      if (staged) stagedIds.add(work.id);
-    }
-    if (!mounted) return;
-    if (stagedIds.isEmpty) {
-      showAppSnackBar(
-        context,
-        lang.tr('removal_failed'),
-        tone: AppFeedbackTone.destructive,
-        icon: Icons.error_outline_rounded,
-      );
-      return;
-    }
-    setState(() => _selected.removeAll(stagedIds));
-    showPendingUndoableRemovalFeedback(
-      context,
-      service: service,
-      message: lang.tr('collection_removed'),
-      batchMessage: (count) => lang.tr('items_removed_count', {'count': count}),
-      undoLabel: lang.tr('undo'),
-      failureMessage: lang.tr('removal_failed'),
-    );
+  void _remove(List<CollectionWork> works) {
+    final staged = _removeMembers(context, ref, group.id, works);
+    if (staged.isNotEmpty) setState(() => _selected.removeAll(staged));
   }
 
   Widget _tile(
@@ -317,21 +265,25 @@ class _MembersState extends ConsumerState<_Members> {
           .whereType<String>(),
     );
     _removingMemberIds.retainWhere(allWorkIds.contains);
-    if (_knownMemberIds case final known?) {
+    final known = _knownMemberIds;
+    if (known != null && !identical(known, allWorkIds)) {
       for (final id in allWorkIds) {
         if (!known.contains(id) && !_removingMemberIds.contains(id)) {
           _appearingMemberIds.add(id);
         }
       }
     }
-    _knownMemberIds = Set<String>.of(allWorkIds);
+    _knownMemberIds = allWorkIds;
     _appearingMemberIds.retainWhere(allWorkIds.contains);
     if (disableAnimations) _appearingMemberIds.clear();
     final display = _sort.criterion == 'collection_by_name'
         ? ref.watch(workNameDisplayProvider)
         : null;
     final List<Member> items;
-    if (identical(_sortedSourceItems, all) &&
+    if (_filter == 'all' && _sort.criterion == 'collection_added' && !_sort.ascending) {
+      // The controller already publishes newest first, with ID tie-breaking.
+      items = all;
+    } else if (identical(_sortedSourceItems, all) &&
         _sortedFilter == _filter &&
         _sortedSort == _sort &&
         _sortedDisplay == display) {
@@ -366,21 +318,28 @@ class _MembersState extends ConsumerState<_Members> {
       _cachedItems = next;
       items = next;
     }
-    final activeItems = [
-      for (final item in items)
-        if (!_removingMemberIds.contains(item.work.id)) item,
-    ];
-    final visibleIds = {
+    final activeItems = _removingMemberIds.isEmpty
+        ? items
+        : [
+            for (final item in items)
+              if (!_removingMemberIds.contains(item.work.id)) item,
+          ];
+    late final visibleIds = {
       for (final item in activeItems)
         if (!item.work.remoteOffline) item.work.id,
     };
-    _selected.removeWhere((id) => !visibleIds.contains(id));
+    if (_selected.isNotEmpty) {
+      _selected.removeWhere((id) => !visibleIds.contains(id));
+    }
     final selecting = _selected.isNotEmpty;
-    final works = [
+    late final works = [
       for (final item in activeItems)
         if (!selecting || _selected.contains(item.work.id)) item.work,
     ];
-    VoidCallback? play({bool queue = false}) => !works.any((w) => w.available)
+    final canPlay = selecting
+        ? works.any((work) => work.available)
+        : activeItems.any((item) => item.work.available);
+    VoidCallback? play({bool queue = false}) => !canPlay
         ? null
         : () => playCollection(
             context,

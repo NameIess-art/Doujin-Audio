@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:collection';
 
 typedef UndoableRemovalPrepare = FutureOr<bool> Function();
 typedef UndoableRemovalCallback = FutureOr<void> Function();
@@ -52,12 +53,19 @@ final class UndoableRemovalState {
   bool get hasPending => pendingCount > 0;
 }
 
+typedef _PendingRemoval = ({
+  List<UndoableRemovalKey> keys,
+  UndoableRemovalCallback commit,
+  UndoableRemovalCallback? undo,
+});
+
 final class UndoableRemovalService {
   UndoableRemovalService();
 
   static final UndoableRemovalService instance = UndoableRemovalService();
 
-  final Map<UndoableRemovalKey, UndoableRemovalAction> _pending = {};
+  final _pending = <_PendingRemoval>[];
+  final _pendingKeys = <UndoableRemovalKey>{};
   final Set<UndoableRemovalKey> _preparing = {};
   final Set<UndoableRemovalKey> _committing = {};
   final StreamController<UndoableRemovalState> _changes =
@@ -79,57 +87,100 @@ final class UndoableRemovalService {
         .distinct();
   }
 
-  Future<bool> stage(UndoableRemovalAction action) async {
-    if (_disposed || _state.isHidden(action.key)) return false;
-    final stageGeneration = _generation;
-    _preparing.add(action.key);
-    _emit();
-    try {
-      if (await action.prepare?.call() == false) {
-        _preparing.remove(action.key);
-        _emit(restoredKeys: <UndoableRemovalKey>[action.key]);
-        return false;
-      }
-    } catch (_) {
-      _preparing.remove(action.key);
-      _emit(restoredKeys: <UndoableRemovalKey>[action.key]);
-      return false;
+  Future<bool> stage(UndoableRemovalAction action) async =>
+      await stageAll([action]) != 0;
+
+  /// Publish one snapshot for a transaction. Duplicate and already hidden
+  /// items must never reach its commit callback.
+  List<T> stageTransaction<T>(
+    Iterable<T> items, {
+    required UndoableRemovalKey Function(T) keyOf,
+    required Future<void> Function(List<T>) commit,
+  }) {
+    if (_disposed) return <T>[];
+    final accepted = <UndoableRemovalKey, T>{};
+    for (final item in items) {
+      final key = keyOf(item);
+      if (!_state.isHidden(key)) accepted.putIfAbsent(key, () => item);
     }
-    _preparing.remove(action.key);
-    if (_disposed || stageGeneration != _generation) {
-      try {
-        await action.undo();
-      } catch (_) {
-        // Best-effort rollback when staging was cancelled by undo or disposal.
-      }
-      if (!_disposed) {
-        _emit(restoredKeys: <UndoableRemovalKey>[action.key]);
-      }
-      return false;
-    }
-    _pending[action.key] = action;
+    if (accepted.isEmpty) return <T>[];
+    final batch = List<T>.unmodifiable(accepted.values);
+    final keys = accepted.keys.toList(growable: false);
+    _pendingKeys.addAll(keys);
+    _pending.add((keys: keys, commit: () => commit(batch), undo: null));
     _emit(batchChanged: true);
-    return true;
+    return batch;
+  }
+
+  /// Session preparation can pause playback. Reserve all keys before awaiting
+  /// it, and roll back prepared sessions if undo interrupts the batch.
+  Future<int> stageAll(Iterable<UndoableRemovalAction> actions) async {
+    if (_disposed) return 0;
+    final generation = _generation;
+    final candidates = <UndoableRemovalKey, UndoableRemovalAction>{};
+    for (final action in actions) {
+      if (!_state.isHidden(action.key)) {
+        candidates.putIfAbsent(action.key, () => action);
+      }
+    }
+    if (candidates.isEmpty) return 0;
+    _preparing.addAll(candidates.keys);
+    _emit();
+    final prepared = <UndoableRemovalAction>[];
+    final rejected = <UndoableRemovalKey>[];
+    for (final action in candidates.values) {
+      if (_disposed || generation != _generation) break;
+      try {
+        if (action.prepare != null && !await action.prepare!()) {
+          rejected.add(action.key);
+          continue;
+        }
+        prepared.add(action);
+      } catch (_) {
+        rejected.add(action.key);
+      }
+    }
+    if (_disposed || generation != _generation) {
+      for (final action in prepared.reversed) {
+        try {
+          await action.undo();
+        } catch (_) {
+          // Best-effort rollback after undo or disposal.
+        }
+      }
+      _preparing.removeAll(candidates.keys);
+      _emit(restoredKeys: candidates.keys);
+      return 0;
+    }
+    _preparing.removeAll(candidates.keys);
+    for (final action in prepared) {
+      _pendingKeys.add(action.key);
+      _pending.add((
+        keys: [action.key],
+        commit: action.commit,
+        undo: action.undo,
+      ));
+    }
+    _emit(batchChanged: prepared.isNotEmpty, restoredKeys: rejected);
+    return prepared.length;
   }
 
   Future<int> undoPending() {
     _generation++;
-    final actions = _pending.values.toList(growable: false).reversed.toList();
+    final actions = _pending.reversed.toList(growable: false);
     if (actions.isNotEmpty) {
       _pending.clear();
-      _emit(
-        batchChanged: true,
-        restoredKeys: actions.map((action) => action.key),
-      );
+      final restored = _pendingKeys.toList(growable: false);
+      _pendingKeys.clear();
+      _emit(batchChanged: true, restoredKeys: restored);
     }
     return _serialize(() async {
-      if (actions.isEmpty) return 0;
       var failures = 0;
       for (final action in actions) {
         try {
-          await action.undo();
+          if (action.undo != null) await action.undo!();
         } catch (_) {
-          failures++;
+          failures += action.keys.length;
         }
       }
       return failures;
@@ -138,32 +189,29 @@ final class UndoableRemovalService {
 
   Future<int> commitPending() => _serialize(() async {
     if (_pending.isEmpty) return 0;
-    final actions = _pending.values.toList(growable: false);
+    final actions = _pending.toList(growable: false);
     _pending.clear();
-    _committing.addAll(actions.map((action) => action.key));
+    _committing.addAll(_pendingKeys);
+    _pendingKeys.clear();
     _emit(batchChanged: true);
-    var failures = 0;
+    final failed = <UndoableRemovalKey>[];
     for (final action in actions) {
-      var failed = false;
       try {
         await action.commit();
       } catch (_) {
-        failed = true;
-        failures++;
+        failed.addAll(action.keys);
         try {
-          await action.undo();
+          if (action.undo != null) await action.undo!();
         } catch (_) {
           // The original failure remains authoritative.
         }
-      } finally {
-        _committing.remove(action.key);
-        // Successful commits must not restore rows held by an older UI snapshot.
-        _emit(
-          restoredKeys: failed ? <UndoableRemovalKey>[action.key] : const [],
-        );
       }
     }
-    return failures;
+    // Commits run serially. Keep the entire batch hidden until the last
+    // operation settles so consumers never observe partial snapshots.
+    _committing.clear();
+    _emit(restoredKeys: failed);
+    return failed.length;
   });
 
   Future<T> _serialize<T>(Future<T> Function() operation) {
@@ -184,13 +232,13 @@ final class UndoableRemovalService {
   }) {
     if (_disposed) return;
     _state = UndoableRemovalState(
-      hiddenKeys: Set<UndoableRemovalKey>.unmodifiable(<UndoableRemovalKey>{
+      hiddenKeys: UnmodifiableSetView(<UndoableRemovalKey>{
         ..._preparing,
-        ..._pending.keys,
+        ..._pendingKeys,
         ..._committing,
       }),
       restoredKeys: Set<UndoableRemovalKey>.unmodifiable(restoredKeys),
-      pendingCount: _pending.length,
+      pendingCount: _pendingKeys.length,
       committingCount: _committing.length,
       batchRevision: _state.batchRevision + (batchChanged ? 1 : 0),
     );
@@ -199,6 +247,7 @@ final class UndoableRemovalService {
 
   void resetForTest() {
     _pending.clear();
+    _pendingKeys.clear();
     _preparing.clear();
     _committing.clear();
     _generation = 0;
@@ -209,6 +258,7 @@ final class UndoableRemovalService {
     if (_disposed) return;
     _disposed = true;
     _pending.clear();
+    _pendingKeys.clear();
     _preparing.clear();
     _committing.clear();
     await _changes.close();

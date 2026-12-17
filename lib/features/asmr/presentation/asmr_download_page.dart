@@ -88,6 +88,7 @@ class _AsmrDownloadPageState extends ConsumerState<AsmrDownloadPage> {
     }
     UiInteractionCoordinator.instance.scheduleCommit(
       key: _bootstrapCommitKey,
+            structural: true,
       allowDuringScroll: true,
       commit: () {
         if (!mounted ||

@@ -1,6 +1,5 @@
 import 'dart:async';
 import 'dart:math' as math;
-import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 
@@ -36,30 +35,7 @@ class AppModalBackground extends StatefulWidget {
 
 class _AppModalBackgroundState extends State<AppModalBackground> {
   static const double _blurSigma = 8.0;
-  static const int _blurSteps = 8;
-  static final ui.ImageFilter _staticBlurFilter = ui.ImageFilter.blur(
-    sigmaX: _blurSigma,
-    sigmaY: _blurSigma,
-    tileMode: ui.TileMode.clamp,
-  );
-  // Reuse a single static Gaussian kernel and fade its alpha via composed
-  // ColorFilter steps so BackdropFilter stays un-isolated from the page behind
-  // it while never recalculating varying blur radii.
-  static final _blurFilters = List<ui.ImageFilter>.generate(_blurSteps, (
-    index,
-  ) {
-    if (index == _blurSteps - 1) return _staticBlurFilter;
-    final alpha = (index + 1) / _blurSteps;
-    return ui.ImageFilter.compose(
-      outer: ui.ColorFilter.matrix(<double>[
-        1, 0, 0, 0, 0,
-        0, 1, 0, 0, 0,
-        0, 0, 1, 0, 0,
-        0, 0, 0, alpha, 0,
-      ]),
-      inner: _staticBlurFilter,
-    );
-  }, growable: false);
+  static const int _blurSteps = 16;
 
   CurvedAnimation? _scrimCurved;
   CurvedAnimation? _blurCurved;
@@ -187,7 +163,7 @@ class _AppModalBackgroundState extends State<AppModalBackground> {
                 return RepaintBoundary(
                   child: ClipRect(
                     child: BackdropFilter(
-                      filter: _blurFilters[blurStep - 1],
+                      filter: AppGlassSurface.blurFilterFor(_blurSigma, blurStep / _blurSteps),
                       child: const SizedBox.expand(),
                     ),
                   ),

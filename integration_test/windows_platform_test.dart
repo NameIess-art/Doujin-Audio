@@ -1008,6 +1008,23 @@ void main() {
             entryBefore,
           );
           expect(await nativePlayer.getProperty('playlist-pos'), '999');
+          nativePlayer.queueLoadCommands.clear();
+          final reversed = await bridge.updateQueue(
+            'one',
+            queue: queue.reversed.toList(),
+            queueStartIndex: 999,
+            queueRevision: 3,
+            repeatOne: true,
+          );
+          expect(reversed.isOk, isTrue, reason: reversed.errorOrNull);
+          expect(nativePlayer.queueLoadCommands, ['loadlist']);
+          expect(await nativePlayer.getProperty('playlist-count'), '1000');
+          expect(
+            await nativePlayer.getProperty('playlist/999/id'),
+            entryBefore,
+          );
+          expect(await nativePlayer.getProperty('playlist-pos'), '999');
+          expect(bridge.playerForSession('one'), same(player));
           await bridge.setRepeatOne(
             'one',
             true,

@@ -205,12 +205,11 @@ final class LibraryMutationCoordinator {
   }
 
   Future<bool> _removeTrackPermanently(String trackPath) async {
-    final removedPaths = _catalogWrites.removeTracksMatching(
-      (track) => PathMatcher.equalsNormalized(track.path, trackPath),
-      persist: false,
-    );
+    final removedPaths = _catalogWrites.removeTracksByPath([
+      trackPath,
+    ], persist: false);
     if (removedPaths.isEmpty) return false;
-    _service.syncGroupOrderFromLibrary();
+    _catalogWrites.syncGroupOrderAfterRemoval();
     if (_persistenceCoordinator.enabled) {
       await Future.wait(<Future<void>>[
         databaseRepository.deleteTracks(removedPaths),
@@ -290,7 +289,7 @@ final class LibraryMutationCoordinator {
     }
     _service.removeWatchedFolder(normalizedFolderPath);
     _service.libraryEntriesByLibrary.remove(normalizedFolderPath);
-    _service.syncGroupOrderFromLibrary();
+    _catalogWrites.syncGroupOrderAfterRemoval();
     _service.markStructureChanged();
     _coverArtwork().invalidateFolder(normalizedFolderPath);
     snapshotCacheService.markStructureChanged();
@@ -508,15 +507,19 @@ final class LibraryMutationCoordinator {
       await _catalogWrites.endLibraryBatch();
       return;
     }
-    _catalogWrites.removeTracksMatching(
-      (track) => isFolder
-          ? PathMatcher.isWithinOrEqual(track.path, entityPath) ||
-                PathMatcher.isWithinOrEqual(track.groupKey, entityPath)
-          : PathMatcher.equalsNormalized(track.path, entityPath),
-      persist: !_service.watchedLibraries.any(
-        (root) => PathMatcher.equalsNormalized(root, libraryPath),
-      ),
+    final persist = !_service.watchedLibraries.any(
+      (root) => PathMatcher.equalsNormalized(root, libraryPath),
     );
+    if (isFolder) {
+      _catalogWrites.removeTracksMatching(
+        (track) =>
+            PathMatcher.isWithinOrEqual(track.path, entityPath) ||
+            PathMatcher.isWithinOrEqual(track.groupKey, entityPath),
+        persist: persist,
+      );
+    } else {
+      _catalogWrites.removeTracksByPath([entityPath], persist: persist);
+    }
     await _catalogWrites.endLibraryBatch();
   }
 

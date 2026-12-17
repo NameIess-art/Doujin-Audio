@@ -162,9 +162,37 @@ class _AsmrCategoryListState extends ConsumerState<_AsmrCategoryList>
     return widget.onRefresh();
   }
 
+  ({bool order, bool layout}) _appendCompatibility(
+    List<AsmrWork> works,
+    AsmrCategoryViewState state,
+  ) {
+    const reset = (order: false, layout: false);
+    final append = state.appendedTo;
+    if (_visibleCollapsing.isNotEmpty ||
+        _collapsingWorks.isNotEmpty ||
+        append == null ||
+        !identical(append.token, _visiblePaginationToken) ||
+        append.length != _visibleWorksCache.length ||
+        works.length < append.length) {
+      return reset;
+    }
+    var layout = true;
+    for (final index in AsmrWorkSnapshot.changedPrefixIndices(
+      _visibleWorksCache,
+      works,
+    )) {
+      final before = _visibleWorksCache[index];
+      final after = works[index];
+      if (before.workKey != after.workKey) return reset;
+      layout = layout && _hasSameGridMetadata(before, after);
+    }
+    return (order: true, layout: layout);
+  }
+
   List<AsmrWork> _prepareVisibleWorks(
     List<AsmrWork> works,
     AsmrCategoryViewState state,
+    ({bool order, bool layout}) append,
   ) {
     if (identical(_visibleWorksSource, works) &&
         _visibleCollapsing.length == _collapsingWorks.length &&
@@ -174,31 +202,8 @@ class _AsmrCategoryListState extends ConsumerState<_AsmrCategoryList>
       _visiblePaginationToken = state.paginationToken;
       return _visibleWorksCache;
     }
-    final append = state.appendedTo;
-    var extendsVisibleOrder =
-        _visibleCollapsing.isEmpty &&
-        _collapsingWorks.isEmpty &&
-        append != null &&
-        identical(append.token, _visiblePaginationToken) &&
-        append.length == _visibleWorksCache.length &&
-        works.length >= append.length;
-    var preservesGridLayout = extendsVisibleOrder;
-    if (extendsVisibleOrder) {
-      for (final index in AsmrWorkSnapshot.changedPrefixIndices(
-        _visibleWorksCache,
-        works,
-      )) {
-        final before = _visibleWorksCache[index];
-        final after = works[index];
-        if (before.workKey != after.workKey) {
-          extendsVisibleOrder = false;
-          preservesGridLayout = false;
-          break;
-        }
-        preservesGridLayout =
-            preservesGridLayout && _hasSameGridMetadata(before, after);
-      }
-    }
+    final extendsVisibleOrder = append.order && _collapsingWorks.isEmpty;
+    final preservesGridLayout = extendsVisibleOrder && append.layout;
     final visible = _collapsingWorks.isEmpty ? works : <AsmrWork>[...works];
     if (_collapsingWorks.isNotEmpty) {
       final collapsing = _collapsingWorks.values.toList()
@@ -576,6 +581,9 @@ class _AsmrCategoryListState extends ConsumerState<_AsmrCategoryList>
       _updateLoadAnimations(state, works, reduceMotion: reduceMotion);
     }
 
+    final append = identical(_visibleWorksSource, works)
+        ? (order: false, layout: false)
+        : _appendCompatibility(works, state);
     if (isFavorites) {
       final filterChanged =
           _lastFavoritesFilter != null &&
@@ -586,11 +594,13 @@ class _AsmrCategoryListState extends ConsumerState<_AsmrCategoryList>
         }
         _collapsingWorks.clear();
       } else if (_lastFavoritesRevision != state.revision &&
+          !identical(works, _lastFavoritesWorks) &&
           _lastFavoritesQuery == normalizedSearchQuery &&
           _lastFavoritesWorks != null &&
           !state.isLoading &&
           !state.isRefreshing &&
-          !reduceMotion) {
+          !reduceMotion &&
+          !(append.order && identical(_lastFavoritesWorks, _visibleWorksSource))) {
         final currentWorkIds = <String>{for (final w in works) w.workKey};
         _collapsingWorks.removeWhere((id, entry) {
           if (currentWorkIds.contains(id)) {
@@ -634,7 +644,7 @@ class _AsmrCategoryListState extends ConsumerState<_AsmrCategoryList>
       _lastFavoritesFilter = activeFavoritesFilter;
     }
 
-    final visibleWorks = _prepareVisibleWorks(works, state);
+    final visibleWorks = _prepareVisibleWorks(works, state, append);
     // Outgoing placeholder transitions can still build the previous list.
     // Keep each delegate's indices with the projection it renders.
     final workIndexById = _workIndexById;

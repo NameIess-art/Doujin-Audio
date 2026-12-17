@@ -167,7 +167,8 @@ class UiInteractionCoordinator extends ChangeNotifier {
     bool Function()? canRun,
     required VoidCallback commit,
   }) {
-    _pendingCommits[key] = _PendingCommit(
+    if (_disposed || (generation != null && generation != _generation)) return;
+    final pending = _PendingCommit(
       key: key,
       generation: generation,
       priority: priority,
@@ -177,7 +178,10 @@ class UiInteractionCoordinator extends ChangeNotifier {
       canRun: canRun,
       commit: commit,
     );
-    scheduleCommitFrame();
+    _pendingCommits[key] = pending;
+    // Visibility and interaction changes wake the queue separately. Checking
+    // every hidden cover for each new result makes a burst quadratic.
+    if (!_frameScheduled && _canRunCommit(pending)) _requestCommitFrame();
   }
 
   void cancelCommit(String key) {
@@ -231,6 +235,10 @@ class UiInteractionCoordinator extends ChangeNotifier {
   // a retained provider resuming after its page becomes visible.
   void scheduleCommitFrame() {
     if (_frameScheduled || !_hasRunnableCommits) return;
+    _requestCommitFrame();
+  }
+
+  void _requestCommitFrame() {
     _frameScheduled = true;
     final scheduler = SchedulerBinding.instance;
     scheduler.scheduleFrameCallback((_) {
@@ -251,10 +259,11 @@ class UiInteractionCoordinator extends ChangeNotifier {
 
   void _flushCommitFrame() {
     final stopwatch = Stopwatch()..start();
-    _dropStaleCommits();
     if (_pendingCommits.isEmpty) return;
     // Keep blocked work out of the sort and charge preparation to this frame.
-    final commits = _pendingCommits.values.where(_allowedByInteraction).toList(growable: false);
+    final commits = _pendingCommits.values
+        .where(_allowedByInteraction)
+        .toList(growable: false);
     if (commits.length > 1) {
       commits.sort((a, b) => a.priority.compareTo(b.priority));
     }

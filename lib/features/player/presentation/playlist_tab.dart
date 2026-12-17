@@ -1040,7 +1040,7 @@ class _PlaylistTabState extends ConsumerState<PlaylistTab>
                 .entries
                 .where((entry) => entry.queueName != null)
                 .length;
-            ref
+            final session = ref
                 .read(playbackFacadeProvider)
                 .createPlaybackQueue(
                   i18n.tr('default_playback_queue_name', {
@@ -1048,6 +1048,13 @@ class _PlaylistTabState extends ConsumerState<PlaylistTab>
                   }),
                 );
             _scrollToTopOnQueueAdded();
+            unawaited(
+              showPlaybackQueueEditPanel(
+                context,
+                session.id,
+                mode: QueueEditMode.created,
+              ),
+            );
           },
           icon: const Icon(Icons.playlist_add_rounded),
           tooltip: i18n.tr('add_playback_queue'),

@@ -21,142 +21,79 @@ void main() {
     (tester) async {
       final language = AppLanguageProvider();
       addTearDown(language.dispose);
-      Future<void> check(
-        double width,
-        List<ItemAction> expected, {
-        bool queueAvailable = true,
-        bool removable = true,
-        bool libraryActions = false,
-        int count = 2,
-      }) async {
-        final actions = resolveItemActions(language, {
-          ItemAction.play: () {},
-          ItemAction.playlist: () {},
-          ItemAction.queue: queueAvailable ? () {} : null,
-          ItemAction.collect: () {},
-          if (libraryActions) ItemAction.download: () {},
-          if (libraryActions) ItemAction.pin: () {},
-          if (removable) ItemAction.remove: () {},
-        }, selecting: true, count: count);
-        await tester.pumpWidget(
-          MaterialApp(
-            home: Scaffold(
-              body: SizedBox(
-                width: width,
-                child: ItemActionBar(
-                  actions: actions,
-                  prefix: 'test_',
-                  selectedCount: count,
-                ),
-              ),
-            ),
-          ),
-        );
-        final bar = find.byType(ItemActionBar);
-        final buttons = find.descendant(
-          of: bar,
-          matching: find.byType(IconButton),
-        );
-        expect(
-          tester
-              .widgetList<IconButton>(buttons)
-              .map((button) => button.tooltip),
-          expected.map((action) => language.tr(action.label)),
-        );
-        expect(
-          find.descendant(of: bar, matching: find.byType(Scrollable)),
-          findsNothing,
-        );
-        final dividers = find.descendant(
-          of: bar,
-          matching: find.byType(VerticalDivider),
-        );
-        expect(
-          dividers,
-          findsNWidgets(
-            (expected.contains(ItemAction.collect) ||
-                        expected.contains(ItemAction.pin)
-                    ? 1
-                    : 0) +
-                (expected.contains(ItemAction.download) ? 1 : 0) +
-                (expected.contains(ItemAction.remove) && expected.length > 1
-                    ? 1
-                    : 0),
-          ),
-        );
-        if (expected.length > 1) {
-          for (var i = 1; i < expected.length; i++) {
-            expect(
-              tester.getCenter(buttons.at(i)).dx -
-                  tester.getCenter(buttons.at(i - 1)).dx,
-              greaterThanOrEqualTo(44),
-            );
-          }
-        }
-        expect(find.byIcon(Icons.more_horiz_rounded), findsNothing);
-        expect(tester.takeException(), isNull);
-      }
-
-      await check(31.9, []);
-      await check(32, [ItemAction.play], count: 1);
-      await check(32, [ItemAction.queue]);
-      await check(87.9, [ItemAction.queue]);
-      await check(88, [ItemAction.play, ItemAction.remove], count: 1);
-      await check(88, [ItemAction.queue, ItemAction.remove]);
-      await check(96, [
-        ItemAction.playlist,
-        ItemAction.queue,
-      ], removable: false);
-      await check(144, [
-        ItemAction.playlist,
-        ItemAction.collect,
-        ItemAction.remove,
-      ], queueAvailable: false);
-      await check(175.9, [
-        ItemAction.playlist,
-        ItemAction.queue,
-        ItemAction.remove,
-      ]);
-      await check(176, [
+      final invoked = <ItemAction>[];
+      const commands = [
         ItemAction.play,
-        ItemAction.playlist,
-        ItemAction.collect,
-        ItemAction.remove,
-      ], count: 1);
-      await check(176, [
-        ItemAction.playlist,
-        ItemAction.queue,
-        ItemAction.collect,
-        ItemAction.remove,
-      ]);
-      await check(219.9, [
-        ItemAction.playlist,
-        ItemAction.queue,
-        ItemAction.pin,
-        ItemAction.remove,
-      ], libraryActions: true);
-      await check(220, [
-        ItemAction.playlist,
-        ItemAction.queue,
-        ItemAction.collect,
-        ItemAction.pin,
-        ItemAction.remove,
-      ], libraryActions: true);
-      await check(288, [
         ItemAction.playlist,
         ItemAction.queue,
         ItemAction.collect,
         ItemAction.pin,
         ItemAction.download,
         ItemAction.remove,
-      ], libraryActions: true);
-      await check(320, [
-        ItemAction.play,
-        ItemAction.playlist,
-        ItemAction.queue,
-        ItemAction.collect,
-        ItemAction.remove,
-      ]);
+      ];
+      final actions = resolveItemActions(
+        language,
+        {for (final command in commands) command: () => invoked.add(command)},
+        selecting: true,
+        count: 2,
+      );
+      for (final width in [
+        32.0,
+        87.9,
+        88.0,
+        132.0,
+        176.0,
+        220.0,
+        264.0,
+        308.0,
+      ]) {
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: ThemeData(platform: TargetPlatform.android),
+            home: Scaffold(
+              body: SizedBox(
+                width: width,
+                child: ItemActionBar(
+                  actions: actions,
+                  prefix: 'test_',
+                  selectedCount: 2,
+                ),
+              ),
+            ),
+          ),
+        );
+        final bar = find.byType(ItemActionBar);
+        final more = find.byKey(const ValueKey('test_batch_more_button'));
+        final overflow = width < 308;
+        expect(more, overflow ? findsOneWidget : findsNothing);
+        final direct = tester
+            .widgetList<IconButton>(
+              find.descendant(of: bar, matching: find.byType(IconButton)),
+            )
+            .map((button) => button.tooltip)
+            .toList();
+        if (width >= 88) expect(direct, contains(language.tr('play')));
+        if (width >= 132) {
+          expect(direct, contains(language.tr(ItemAction.playlist.label)));
+        }
+        if (overflow) {
+          expect(direct, isNot(contains(language.tr('remove'))));
+          await tester.tap(more);
+          await tester.pumpAndSettle();
+          for (final item in actions) {
+            expect(
+              find.text(item.label),
+              direct.contains(item.label) ? findsNothing : findsOneWidget,
+            );
+          }
+          await tester.tap(find.text(language.tr('remove')));
+          await tester.pumpAndSettle();
+          expect(invoked.removeLast(), ItemAction.remove);
+        } else {
+          expect(direct, actions.map((item) => item.label));
+        }
+        expect(tester.takeException(), isNull);
+      }
     },
   );
 
@@ -327,7 +264,7 @@ void main() {
       await playback.addTrackToPlaybackQueue(second.id, audio);
       await tester.pumpAndSettle();
       expect(visible, contains(ItemAction.queue));
-      expect(visible, isNot(contains(ItemAction.pin)));
+      expect(visible, contains(ItemAction.pin));
       expect(visible, isNot(contains(ItemAction.unpin)));
       expect(visible, isNot(contains(ItemAction.edit)));
     },
@@ -678,7 +615,10 @@ void main() {
           // Enter selection mode by long-pressing the large queue card.
           await tester.longPress(find.text('Large Queue'));
           await tester.pumpAndSettle();
-          expect(find.byKey(const ValueKey('batch_edit_button')), findsOneWidget);
+          expect(
+            find.byKey(const ValueKey('batch_edit_button')),
+            findsOneWidget,
+          );
           expect(cardLabelRebuilds, 0);
           expect(cardRebuilds, 0);
           expect(headerTransitionRebuilds, 0);

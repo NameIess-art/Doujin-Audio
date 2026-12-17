@@ -1193,8 +1193,14 @@ List<ItemCommand> remoteItemActions(
     ref.read(appLanguageProviderInstanceProvider),
     {
       if (ready) ...{
-        if (works.length == 1)
-          ItemAction.play: () => controller.playWork(first),
+        ItemAction.play: works.length == 1
+            ? () => controller.playWork(first)
+            : () => playCollection(
+                context,
+                ref,
+                works.map(CollectionWork.remote).toList(),
+                name: first.title,
+              ),
         ItemAction.playlist: () => addRemoteBatchWorksToPlaylist(
           context: context,
           ref: ref,
@@ -1222,15 +1228,15 @@ List<ItemCommand> remoteItemActions(
       if (ref.read(asmrDownloadManagerProvider) != null)
         ItemAction.downloadLocal: () =>
             _downloadRemoteWork(context, ref, first),
-      if (works.every((w) => w.isPinned == first.isPinned))
-        (first.isPinned ? ItemAction.unpin : ItemAction.pin): () =>
-            toggleRemoteBatchWorksPinned(
-              context: context,
-              ref: ref,
-              sourceId: first.sourceId,
-              workIds: ids,
-              exitSelectionMode: done,
-            ),
+      (works.every((w) => w.isPinned)
+          ? ItemAction.unpin
+          : ItemAction.pin): () => toggleRemoteBatchWorksPinned(
+        context: context,
+        ref: ref,
+        sourceId: first.sourceId,
+        workIds: ids,
+        exitSelectionMode: done,
+      ),
       if (source.allowEdit)
         ItemAction.review: () =>
             openRemoteWorkReviewEditor(context, ref, first),

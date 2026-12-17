@@ -574,6 +574,18 @@ class _AsmrSearchPageState extends ConsumerState<AsmrSearchPage>
     final resultsBottomInset = AppSearchPageScaffold.resultsBottomInset(
       context,
     );
+    final loaded = _isSelectionMode
+        ? ref.watch(asmrCategoryStateProvider((
+            category: _category,
+            searchQuery: _query,
+            searchSession: true,
+          )).select((state) => state.value?.works))
+        : null;
+    final visible = loaded == null
+        ? const <AsmrWork>[]
+        : _filters == emptySearchFilters
+        ? loaded
+        : loaded.where((work) => work.matchesFilters(_filters)).toList(growable: false);
     final resultsBody = _submittedQuery == null
         ? null
         : AppFadeThroughIndexedStack.lazy(
@@ -607,7 +619,6 @@ class _AsmrSearchPageState extends ConsumerState<AsmrSearchPage>
                     ? null
                     : _clearFilters,
                 selectionListenable: _selectionListenable,
-                onEnterSelectionMode: _enterSelectionMode,
                 onToggleSelection: _toggleWorkSelection,
               );
             },
@@ -652,6 +663,10 @@ class _AsmrSearchPageState extends ConsumerState<AsmrSearchPage>
                       keyPrefix: 'asmr_search',
                       i18n: i18n,
                       selectedWorks: selectedWorks,
+                      allSelected:
+                          visible.isNotEmpty &&
+                          selectedWorks.length == visible.length,
+                      onSelectAll: () => _selectLoadedWorks(visible),
                       onAddToPlaylist: !coreReady || selectedWorks.isEmpty
                           ? null
                           : _addSelectedWorksToPlaylist,

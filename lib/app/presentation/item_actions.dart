@@ -141,39 +141,52 @@ enum ItemAction {
     removeMember => _MenuGroup.removal,
   };
 
-  int selectionPriority(int selectedCount) => switch (this) {
-    play || pause => selectedCount == 1 ? 0 : 15,
-    queue => selectedCount > 1 ? 0 : 15,
-    remove ||
-    removeLibrary ||
-    removeDownload ||
-    deleteCue ||
-    deleteGroup ||
-    removeMember => 1,
-    collected || link || edit || rename => 2,
-    lookup => 3,
-    pin || unpin => 4,
-    playlist => 5,
-    collect => 7,
-    download || downloadLocal => 8,
-    resume => 9,
-    metadata => 10,
-    review => 11,
-    openFolder || openFile || folder => 12,
-    details || copyName || cover => 13,
-    retry ||
-    reviewMetadata ||
-    restoreMetadata ||
-    excludeMetadata ||
-    editSegment ||
-    loop ||
-    stopLoop ||
-    insertBelow ||
-    insertAbove ||
-    renameFile ||
-    editInfo ||
-    select => 14,
-  };
+  int selectionPriority(int selectedCount, {required bool isWindows}) {
+    if (!isWindows) {
+      return switch (this) {
+        play || pause => 0,
+        playlist => 1,
+        download || downloadLocal => 2,
+        queue => 3,
+        collect || collected => 4,
+        pin || unpin => 5,
+        _ => destructive ? 20 : 6,
+      };
+    }
+    return switch (this) {
+      play || pause => selectedCount == 1 ? 0 : 15,
+      queue => selectedCount > 1 ? 0 : 15,
+      remove ||
+      removeLibrary ||
+      removeDownload ||
+      deleteCue ||
+      deleteGroup ||
+      removeMember => 1,
+      collected || link || edit || rename => 2,
+      lookup => 3,
+      pin || unpin => 4,
+      playlist => 5,
+      collect => 7,
+      download || downloadLocal => 8,
+      resume => 9,
+      metadata => 10,
+      review => 11,
+      openFolder || openFile || folder => 12,
+      details || copyName || cover => 13,
+      retry ||
+      reviewMetadata ||
+      restoreMetadata ||
+      excludeMetadata ||
+      editSegment ||
+      loop ||
+      stopLoop ||
+      insertBelow ||
+      insertAbove ||
+      renameFile ||
+      editInfo ||
+      select => 14,
+    };
+  }
 
   bool supports({required bool selecting, required int count}) {
     if (count < 1 || (contextOnly && selecting)) return false;
@@ -264,7 +277,7 @@ class ItemActionBar extends StatelessWidget {
         var visible = actions;
         var overflow = const <ItemCommand>[];
         if (capacity < actions.length) {
-          final visibleSlots = isWindows ? capacity - 1 : capacity;
+          final visibleSlots = capacity - 1;
           if (visibleSlots <= 0) {
             visible = const <ItemCommand>[];
             overflow = actions;
@@ -273,8 +286,13 @@ class ItemActionBar extends StatelessWidget {
             final ranked = actions.indexed.toList()
               ..sort((a, b) {
                 final priority = a.$2.action
-                    .selectionPriority(selectedCount)
-                    .compareTo(b.$2.action.selectionPriority(selectedCount));
+                    .selectionPriority(selectedCount, isWindows: isWindows)
+                    .compareTo(
+                      b.$2.action.selectionPriority(
+                        selectedCount,
+                        isWindows: isWindows,
+                      ),
+                    );
                 return priority != 0 ? priority : a.$1.compareTo(b.$1);
               });
             final kept = ranked
@@ -282,11 +300,9 @@ class ItemActionBar extends StatelessWidget {
                 .map((entry) => entry.$2)
                 .toSet();
             visible = actions.where(kept.contains).toList(growable: false);
-            if (isWindows) {
-              overflow = actions
-                  .where((action) => !kept.contains(action))
-                  .toList(growable: false);
-            }
+            overflow = actions
+                .where((action) => !kept.contains(action))
+                .toList(growable: false);
           }
         }
         final dividers = <int>{

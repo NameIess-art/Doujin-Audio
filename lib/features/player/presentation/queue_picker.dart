@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -12,6 +14,7 @@ import '../../../core/widgets/destination_picker.dart';
 import '../../../core/widgets/app_feedback.dart';
 import '../domain/playback_queue.dart';
 import 'playback_providers.dart';
+import 'playlist/playback_queue_edit_page.dart';
 import 'playlist/playlist_shared_helpers.dart';
 
 typedef QueueAddition = ({List<PlaybackQueueEntry> entries, int skipped});
@@ -33,7 +36,7 @@ Future<void> choosePlaybackQueue(
   WidgetRef ref,
   Future<QueueAddition?> Function() prepare, {
   Set<String> exclude = const {},
-  Future<void> Function()? create,
+  String? queueName,
   VoidCallback? onCreated,
   VoidCallback? onAdded,
 }) async {
@@ -49,6 +52,7 @@ Future<void> choosePlaybackQueue(
   };
   final targets = queues.entries.toList(growable: false);
   String? selected;
+  ModalRoute<dynamic>? closingPicker;
   final choice = await showDestinationPicker<({String? id})>(
     context,
     (dialog) => StatefulBuilder(
@@ -60,7 +64,10 @@ Future<void> choosePlaybackQueue(
           key: const ValueKey('queue_target_new'),
           icon: const Icon(Icons.playlist_add_rounded),
           label: Text(lang.tr('new_playback_queue')),
-          onPressed: () => Navigator.pop(dialog, (id: null)),
+          onPressed: () {
+            closingPicker = ModalRoute.of(dialog);
+            Navigator.pop(dialog, (id: null));
+          },
         ),
         list: RadioGroup<String>(
           groupValue: selected,
@@ -100,9 +107,11 @@ Future<void> choosePlaybackQueue(
     ),
   );
   if (!context.mounted || choice == null) return;
-  if (choice.id == null && create != null) {
-    await create();
-    return;
+  // Nested menus pop local history and keep their owning route active.
+  final route = closingPicker;
+  if (route != null && !route.isActive) {
+    await route.completed;
+    if (!context.mounted) return;
   }
   try {
     final batch = await prepare();
@@ -115,9 +124,10 @@ Future<void> choosePlaybackQueue(
             ? null
             : playback
                   .createPlaybackQueue(
-                    lang.tr('default_playback_queue_name', {
-                      'number': queueCount.length + 1,
-                    }),
+                    queueName ??
+                        lang.tr('default_playback_queue_name', {
+                          'number': queueCount.length + 1,
+                        }),
                   )
                   .id);
     final queue = playback.sessions[id]?.playbackQueue;
@@ -142,7 +152,16 @@ Future<void> choosePlaybackQueue(
             ? AppFeedbackTone.success
             : AppFeedbackTone.warning,
       );
-      if (existing == null) onCreated?.call();
+      if (existing == null) {
+        unawaited(
+          showPlaybackQueueEditPanel(
+            context,
+            id,
+            mode: QueueEditMode.createdFromSelection,
+          ),
+        );
+        onCreated?.call();
+      }
       onAdded?.call();
       return;
     }

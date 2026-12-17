@@ -8,6 +8,7 @@ import '../../../app/localization/app_language_provider.dart';
 import '../../../app/presentation/app_presentation_providers.dart';
 import '../../../app/state/app_runtime_providers.dart';
 import '../../../core/logging/app_log_service.dart';
+import '../../../core/ui/ui_operation_service.dart';
 import '../../../core/media/audio_detail.dart';
 import '../../../core/widgets/app_dialog.dart';
 import '../../../core/widgets/app_edit_panel.dart';
@@ -24,7 +25,6 @@ import '../../settings/presentation/settings_providers.dart';
 import '../application/collection_playback.dart';
 import '../domain/collection_work.dart';
 
-
 Future<void> openCollectionWork(
   BuildContext context,
   WidgetRef ref,
@@ -39,64 +39,57 @@ Future<void> openCollectionWork(
   }
 }
 
-Future<void> addCollectionWorkToPlaylist(
+Future<void> addCollectionWorksToPlaylist(
   BuildContext context,
   WidgetRef ref,
-  CollectionWork work,
-) async {
+  List<CollectionWork> works, {
+  VoidCallback? onAdded,
+}) async {
+  if (works.isEmpty || !ref.read(coreRuntimeReadyProvider)) return;
+  const scope = UiOperationScope('collection:add-playlist');
+  final operations = ref.read(uiOperationServiceProvider);
+  if (operations.isBusy(scope)) return;
   final language = ref.read(appLanguageProviderInstanceProvider);
-  if (!ref.read(coreRuntimeReadyProvider)) return;
-  try {
-    if (work.lan case final peer?) {
-      await ref.read(remoteLibraryControllerProvider).launchWorkQueue(peer);
-      return;
-    }
-    var succeeded = false;
-    var label = work.title;
-    if (work.online case final online?) {
-      final coordinator = ref.read(asmrPlaybackCoordinatorProvider);
-      if (coordinator != null) {
-        await coordinator.playWork(online, autoPlay: false);
-        succeeded = true;
-      }
-    } else {
-      final tracks = await collectionTracks(
-        work,
-        ref.read(libraryFacadeProvider),
-        null,
-        ref.read(undoableRemovalServiceProvider).state,
-      );
-      if (tracks.isNotEmpty) {
-        label = tracks.first.displayName;
-        succeeded = await ref
-            .read(playbackFacadeProvider)
-            .spawnSession(tracks.first);
-      }
-    }
-    if (!context.mounted) return;
-    showAppSnackBar(
-      context,
-      succeeded
-          ? language.tr('session_created', {'name': label})
-          : language.tr('operation_failed_retry'),
-      tone: succeeded ? AppFeedbackTone.success : AppFeedbackTone.destructive,
-      icon: succeeded ? Icons.queue_music_rounded : Icons.error_outline_rounded,
-    );
-  } catch (error, stack) {
-    AppLogService.warning(
-      'collection_add_playlist_failed',
-      error: error,
-      stackTrace: stack,
-    );
-    if (context.mounted) {
-      showAppSnackBar(
-        context,
-        language.tr('operation_failed_retry'),
-        tone: AppFeedbackTone.destructive,
-        icon: Icons.error_outline_rounded,
-      );
-    }
+  final library = ref.read(libraryFacadeProvider);
+  final removals = ref.read(undoableRemovalServiceProvider);
+  final playback = ref.read(playbackFacadeProvider);
+  final remote = ref.read(remoteLibraryControllerProvider);
+  final online = ref.read(asmrPlaybackCoordinatorProvider);
+  final (:added, :label) = await operations.run(
+    scope: scope,
+    labelKey: 'loading_dot',
+    cancelPrevious: false,
+    task: (_) => addCollectionSessions(
+      works,
+      library: library,
+      removals: removals,
+      playback: playback,
+      remote: remote,
+      online: online,
+    ),
+  );
+  if (!context.mounted) return;
+  final failed = works.length - added;
+  if (added > 0) onAdded?.call();
+  final String message;
+  if (added == 0) {
+    message = language.tr('operation_failed_retry');
+  } else if (failed > 0) {
+    message = language.tr('playlist_partial_add', {
+      'success': added,
+      'failed': failed,
+    });
+  } else if (works.length == 1) {
+    message = language.tr('session_created', {'name': label});
+  } else {
+    message = language.tr('batch_added_to_playlist', {'count': added});
   }
+  showAppSnackBar(
+    context,
+    message,
+    tone: failed == 0 ? AppFeedbackTone.success : AppFeedbackTone.warning,
+    icon: failed == 0 ? Icons.queue_music_rounded : Icons.error_outline_rounded,
+  );
 }
 
 Future<CollectionWork?> lookupCollectionWork(
@@ -151,7 +144,6 @@ Future<void> playCollection(
   List<CollectionWork> works, {
   required String name,
   bool createQueue = false,
-  VoidCallback? onAdded,
 }) async {
   final language = ref.read(appLanguageProviderInstanceProvider);
   if (works.isEmpty) {
@@ -173,7 +165,6 @@ Future<void> playCollection(
     final started = await launchCollection(playback, pending, queue: queue);
     final entries = await pending;
     if (!context.mounted || entries == null) return;
-    if (queue != null && entries.isNotEmpty) onAdded?.call();
     final skipped = works.length - entries.length;
     if (entries.isEmpty || !started || skipped > 0) {
       final message = entries.isEmpty
@@ -308,15 +299,6 @@ Future<void> addWorksToQueue(
     if (entries == null) return null;
     return (entries: entries, skipped: works.length - entries.length);
   },
-  create: queueName == null
-      ? null
-      : () => playCollection(
-          context,
-          ref,
-          works,
-          name: queueName,
-          createQueue: true,
-          onAdded: onAdded,
-        ),
+  queueName: queueName,
   onAdded: onAdded,
 );

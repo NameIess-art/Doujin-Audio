@@ -1,3 +1,5 @@
+import '../../library/presentation/library_tab_ui_helpers.dart'
+    show LibrarySelectionHeader;
 import '../../../app/presentation/work_page_translation_host.dart';
 import '../../../app/presentation/item_actions.dart';
 import '../../work_collection/presentation/collection_play_actions.dart';
@@ -271,9 +273,14 @@ List<ItemCommand> _asmrActions(
       if (add != null &&
           playback != null &&
           ref.read(coreRuntimeReadyProvider)) ...{
-        if (works.length == 1)
-          ItemAction.play:
-              play ?? () => _playSelectedAsmrWork(context, ref, first),
+        ItemAction.play: works.length == 1
+            ? play ?? () => _playSelectedAsmrWork(context, ref, first)
+            : () => playCollection(
+                context,
+                ref,
+                works.map(CollectionWork.online).toList(),
+                name: first.title,
+              ),
         ItemAction.playlist: add,
         ItemAction.queue: () => addWorksToQueue(
           context,
@@ -299,6 +306,8 @@ class _AsmrBatchSelectionHeader extends ConsumerWidget {
     required this.keyPrefix,
     required this.i18n,
     required this.selectedWorks,
+    required this.onSelectAll,
+    required this.allSelected,
     required this.onAddToPlaylist,
     required this.onDownload,
     required this.onCollect,
@@ -308,6 +317,8 @@ class _AsmrBatchSelectionHeader extends ConsumerWidget {
   final String keyPrefix;
   final AppLanguageProvider i18n;
   final List<AsmrWork> selectedWorks;
+  final VoidCallback onSelectAll;
+  final bool allSelected;
   final VoidCallback? onAddToPlaylist;
   final VoidCallback? onDownload;
   final VoidCallback? onCollect;
@@ -318,14 +329,15 @@ class _AsmrBatchSelectionHeader extends ConsumerWidget {
     final adding = ref
         .watch(uiOperationForScopeProvider(_asmrBatchAddScope))
         .isBusy;
-    return TopPageHeader(
-      key: ValueKey<String>('${keyPrefix}_batch_selection_header'),
+    return LibrarySelectionHeader(
+      keyPrefix: keyPrefix,
+      i18n: i18n,
       icon: Icons.cloud_rounded,
-      iconColor: Theme.of(context).colorScheme.primary,
-      topCapsuleTitle: i18n.tr('multi_select'),
-      topCapsuleData: i18n.tr('selected_count'),
-      topCapsuleDataCount: selectedWorks.length,
-      titleWidget: const SizedBox.shrink(),
+      selectedCount: selectedWorks.length,
+      onSelectAll: onSelectAll,
+      allSelected: allSelected,
+      selectAllLabel: 'select_loaded_works',
+      onExit: onExit,
       leading: ItemActionBar(
         selectedCount: selectedWorks.length,
         prefix: '${keyPrefix}_',
@@ -337,14 +349,6 @@ class _AsmrBatchSelectionHeader extends ConsumerWidget {
           add: adding ? null : onAddToPlaylist,
           collect: onCollect,
           download: onDownload,
-        ),
-      ),
-      trailing: HeaderFloatingButton(
-        child: IconButton(
-          key: ValueKey<String>('${keyPrefix}_exit_selection_button'),
-          onPressed: onExit,
-          icon: const Icon(Icons.close_rounded),
-          tooltip: i18n.tr('cancel'),
         ),
       ),
     );
@@ -375,15 +379,12 @@ mixin _AsmrWorkSelectionMixin<T extends ConsumerStatefulWidget>
     _syncSelectionListenable();
   }
 
-  void _enterSelectionMode(AsmrWork work) {
-    AppInteractionFeedback.trigger(AppInteractionFeedbackType.selection);
-    final wasActive = _isSelectionMode;
-    _isSelectionMode = true;
+  void _selectLoadedWorks(Iterable<AsmrWork> works) {
     _selectedWorkIds
       ..clear()
-      ..add(work.workKey);
+      ..addAll(works.map((work) => work.workKey));
+    if (_selectedWorkIds.isEmpty) return _exitSelectionMode();
     _syncSelectionListenable();
-    if (_rebuildOnSelectionChange && !wasActive) setState(() {});
   }
 
   void _exitSelectionMode() {
@@ -409,8 +410,8 @@ mixin _AsmrWorkSelectionMixin<T extends ConsumerStatefulWidget>
     final wasActive = _isSelectionMode;
     if (!_selectedWorkIds.add(work.workKey)) {
       _selectedWorkIds.remove(work.workKey);
-      if (_selectedWorkIds.isEmpty) _isSelectionMode = false;
     }
+    _isSelectionMode = _selectedWorkIds.isNotEmpty;
     _syncSelectionListenable();
     if (_rebuildOnSelectionChange && wasActive != _isSelectionMode) {
       setState(() {});
@@ -1134,7 +1135,6 @@ class _AsmrTabState extends ConsumerState<AsmrTab>
                         bottomInset: bottomInset,
                         onRefresh: _refreshCategoryWithFeedback,
                         selectionListenable: _selectionListenable,
-                        onEnterSelectionMode: _enterSelectionMode,
                         onToggleSelection: _toggleWorkSelection,
                       );
                     },
@@ -1206,6 +1206,12 @@ class _AsmrTabState extends ConsumerState<AsmrTab>
                                 keyPrefix: 'asmr',
                                 i18n: i18n,
                                 selectedWorks: selectedWorks,
+                                allSelected: selectedWorks.isNotEmpty &&
+                                    selectedWorks.length == stats?.worksLength,
+                                onSelectAll: () => _selectLoadedWorks(
+                                  ref.read(asmrLibraryControllerProvider)
+                                      ?.filteredWorksFor(_selectedCategory) ?? const [],
+                                ),
                                 onAddToPlaylist:
                                     selectedWorks.isEmpty || !coreRuntimeReady
                                     ? null

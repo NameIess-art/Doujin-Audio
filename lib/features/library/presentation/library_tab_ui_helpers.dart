@@ -152,46 +152,6 @@ Future<void> runLibraryCardAction({
   }
 }
 
-Future<void> addLibraryBatchSelectionsToPlaylist({
-  required BuildContext context,
-  required WidgetRef ref,
-  required List<LibraryBatchSelection> selections,
-  required VoidCallback exitSelectionMode,
-}) async {
-  if (selections.any((selection) => selection.firstTrack != null)) {
-    unawaited(
-      AppInteractionFeedback.trigger(AppInteractionFeedbackType.selection),
-    );
-  }
-  final playback = ref.read(playbackFacadeProvider);
-  final library = ref.read(libraryFacadeProvider);
-  var addedCount = 0;
-  for (final selection in selections) {
-    final first = selection.firstTrack;
-    final track = first == null
-        ? null
-        : library.trackByPath(first.path) ?? first;
-    if (track != null && await playback.spawnSession(track)) {
-      addedCount += 1;
-    }
-  }
-  if (!context.mounted) return;
-  final i18n = ref.read(appLanguageProviderInstanceProvider);
-  exitSelectionMode();
-  showAppSnackBar(
-    context,
-    addedCount > 0
-        ? i18n.tr('batch_added_to_playlist', {'count': addedCount.toString()})
-        : i18n.tr('operation_failed_retry'),
-    tone: addedCount > 0
-        ? AppFeedbackTone.success
-        : AppFeedbackTone.destructive,
-    icon: addedCount > 0
-        ? Icons.playlist_add_check_rounded
-        : Icons.error_outline_rounded,
-  );
-}
-
 Future<void> completeLibraryBatchSelectionsMetadata({
   required BuildContext context,
   required WidgetRef ref,
@@ -286,8 +246,8 @@ List<ItemCommand> libraryItemActions(
   final ready = selecting
       ? ref.watch(coreRuntimeReadyProvider)
       : ref.read(coreRuntimeReadyProvider);
-  final playable = ready && items.every((item) => item.playable);
-  final isPinned = pinned(first);
+  final playable = ready && items.any((item) => item.playable);
+  final isPinned = items.every(pinned);
   late final work = first.collectionWork(ref);
   final collected =
       items.length == 1 && isWorkCollected(ref, work, watch: selecting);
@@ -298,31 +258,30 @@ List<ItemCommand> libraryItemActions(
     language,
     {
       if (playable) ...{
-        if (items.length == 1)
-          ItemAction.play: () => runLibraryCardAction(
+        ItemAction.play: items.length > 1
+            ? () => playCollection(context, ref, [
+                for (final item in items) item.collectionWork(ref),
+              ], name: work.title)
+            : () => runLibraryCardAction(
+                context: context,
+                ref: ref,
+                selection: first,
+                temporary: true,
+              ),
+        ItemAction.playlist: () async {
+          if (items.length > 1 || first.firstTrack == null) {
+            return addCollectionWorksToPlaylist(context, ref, [
+              for (final item in items) item.collectionWork(ref),
+            ], onAdded: done);
+          }
+          await runLibraryCardAction(
             context: context,
             ref: ref,
             selection: first,
-            temporary: true,
-          ),
-        if (items.every((item) => item.firstTrack != null))
-          ItemAction.playlist: () async {
-            if (items.length > 1) {
-              return addLibraryBatchSelectionsToPlaylist(
-                context: context,
-                ref: ref,
-                selections: items,
-                exitSelectionMode: done,
-              );
-            }
-            await runLibraryCardAction(
-              context: context,
-              ref: ref,
-              selection: first,
-              temporary: false,
-            );
-            if (context.mounted) done();
-          },
+            temporary: false,
+          );
+          if (context.mounted) done();
+        },
         ItemAction.queue: () => addWorksToQueue(context, ref, [
           for (final item in items) item.collectionWork(ref),
         ], onAdded: exit),
@@ -348,14 +307,13 @@ List<ItemCommand> libraryItemActions(
         selections: items,
         exitSelectionMode: done,
       ),
-      if (items.every((item) => pinned(item) == isPinned))
-        (isPinned ? ItemAction.unpin : ItemAction.pin): () =>
-            toggleLibraryBatchSelectionsPinned(
-              context: context,
-              ref: ref,
-              selections: items,
-              exitSelectionMode: done,
-            ),
+      (isPinned ? ItemAction.unpin : ItemAction.pin): () =>
+          toggleLibraryBatchSelectionsPinned(
+            context: context,
+            ref: ref,
+            selections: items,
+            exitSelectionMode: done,
+          ),
       if (windows)
         ItemAction.folder: () =>
             openLocalContainingFolder(context, ref, first.path),
@@ -425,6 +383,8 @@ class LibrarySelectionHeader extends StatelessWidget {
     required this.leading,
     this.onSelectAll,
     this.allSelected = false,
+    this.icon = Icons.library_music_rounded,
+    this.selectAllLabel = 'select_all',
   });
   final String keyPrefix;
   final AppLanguageProvider i18n;
@@ -432,6 +392,8 @@ class LibrarySelectionHeader extends StatelessWidget {
   final VoidCallback onExit;
   final Widget leading;
   final bool allSelected;
+  final IconData icon;
+  final String selectAllLabel;
   final VoidCallback? onSelectAll;
 
   @override
@@ -459,11 +421,11 @@ class LibrarySelectionHeader extends StatelessWidget {
             icon: Icon(
               allSelected ? Icons.deselect_rounded : Icons.select_all_rounded,
             ),
-            tooltip: i18n.tr(allSelected ? 'deselect_all' : 'select_all'),
+            tooltip: i18n.tr(allSelected ? 'deselect_all' : selectAllLabel),
           );
     return TopPageHeader(
       key: ValueKey<String>('${keyPrefix}_batch_selection_header'),
-      icon: Icons.library_music_rounded,
+      icon: icon,
       topCapsuleTitle: i18n.tr('multi_select'),
       topCapsuleData: i18n.tr('selected_count'),
       topCapsuleDataCount: selectedCount,

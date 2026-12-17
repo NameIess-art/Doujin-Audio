@@ -85,7 +85,6 @@ class _AsmrCategoryList extends ConsumerStatefulWidget {
     required this.onRefresh,
     this.onClearFilters,
     required this.selectionListenable,
-    required this.onEnterSelectionMode,
     required this.onToggleSelection,
   });
 
@@ -102,7 +101,6 @@ class _AsmrCategoryList extends ConsumerStatefulWidget {
   final Future<void> Function() onRefresh;
   final VoidCallback? onClearFilters;
   final ValueListenable<({bool active, Set<String> ids})> selectionListenable;
-  final ValueChanged<AsmrWork> onEnterSelectionMode;
   final ValueChanged<AsmrWork> onToggleSelection;
 
   @override
@@ -676,7 +674,7 @@ class _AsmrCategoryListState extends ConsumerState<_AsmrCategoryList>
           searchQuery: widget.searchQuery,
           actionsAvailable: playbackAvailable,
           selectionListenable: widget.selectionListenable,
-          onLongPress: () => widget.onEnterSelectionMode(work),
+          onLongPress: () => widget.onToggleSelection(work),
           onToggleSelect: () => widget.onToggleSelection(work),
         );
         _workCardCache[work.workKey] = card;

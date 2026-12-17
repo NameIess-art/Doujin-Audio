@@ -27,7 +27,7 @@ import 'playlist_shared_helpers.dart';
 import 'playback_queue_cover.dart';
 import 'session_cover_transition.dart';
 export 'playback_queue_edit_page.dart'
-    show PlaybackQueueEditPage, showPlaybackQueueEditPanel;
+    show PlaybackQueueEditPage, QueueEditMode, showPlaybackQueueEditPanel;
 export 'playback_queue_audio_edit_page.dart' show PlaybackQueueAudioEditPage;
 
 class PlaybackQueueCard extends ConsumerStatefulWidget {

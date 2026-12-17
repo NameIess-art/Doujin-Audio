@@ -1,3 +1,4 @@
+import 'package:doujin_audio/features/work_collection/presentation/collection_play_actions.dart';
 import 'package:doujin_audio/features/player/presentation/queue_picker.dart';
 import 'dart:async';
 
@@ -17,6 +18,66 @@ import 'support/runtime_test_models.dart';
 
 void main() {
   AppRuntimeTestFixture.initialize(inMemoryDatabase: true);
+
+  testWidgets(
+    'collection batch adds separate paused sessions and reports skipped works',
+    (tester) async {
+      final fixture = AppRuntimeWidgetTestFixture();
+      addTearDown(fixture.dispose);
+      final tracks = [
+        for (final name in ['one', 'two'])
+          testMusicTrack(
+            name: name,
+            path: 'content://library/$name.mp3',
+            groupKey: name,
+            groupTitle: name,
+            isSingle: true,
+          ),
+      ];
+      fixture.library.addTracks(tracks, persist: false);
+      final works = [
+        for (final name in ['one', 'missing', 'two'])
+          CollectionWork.local(
+            AudioDetailTarget.singleAudioFile('content://library/$name.mp3'),
+            title: name,
+          ),
+      ];
+      var finished = false;
+      await tester.pumpWidget(
+        fixture.build(
+          Consumer(
+            builder: (context, ref, _) => TextButton(
+              onPressed: () => addCollectionWorksToPlaylist(
+                context,
+                ref,
+                works,
+                onAdded: () => finished = true,
+              ),
+              child: const Text('add works'),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.text('add works'));
+      await tester.pumpAndSettle();
+      expect(finished, isTrue);
+      final sessions = fixture.playback.sessions.values;
+      expect(
+        sessions.map((s) => s.currentTrackPath),
+        tracks.map((t) => t.path),
+      );
+      expect(sessions.every((s) => !s.playbackRequested), isTrue);
+      expect(
+        find.text(
+          fixture.languageProvider.tr('playlist_partial_add', {
+            'success': 2,
+            'failed': 1,
+          }),
+        ),
+        findsOneWidget,
+      );
+    },
+  );
 
   testWidgets('local picker keeps selections across searches', (tester) async {
     final fixture = AppRuntimeWidgetTestFixture();
@@ -314,6 +375,8 @@ void main() {
       expect(second.state.playing, isFalse);
       await open();
       await tester.tap(find.byKey(const ValueKey('queue_target_new')));
+      await tester.pump();
+      expect(find.byKey(const ValueKey('playback_queue_edit_panel')), findsNothing);
       await tester.pumpAndSettle();
       final created = playback.sessions.values.singleWhere(
         (session) => session.id != first.id && session.id != second.id,
@@ -321,6 +384,38 @@ void main() {
       expect(created.playbackQueue!.expandedTracks, [audio]);
       expect(created.state.playing, isFalse);
       expect(loads, 3);
+      final lang = fixture.languageProvider;
+      expect(find.byKey(const ValueKey('queue_target_new')), findsNothing);
+      expect(find.text(lang.tr('edit_queue_audio')), findsNothing);
+      expect(find.text(lang.tr('remove_queue')), findsNothing);
+      expect(find.text(lang.tr('edit_queue_color')), findsOneWidget);
+      await tester.tap(find.text(lang.tr('edit_queue_name')));
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.byKey(const ValueKey('playback_queue_name_input')),
+        'New mix',
+      );
+      await tester.tap(find.text(lang.tr('save')));
+      await tester.pumpAndSettle();
+      expect(created.playbackQueue!.name, 'New mix');
+      await tester.tap(find.text(lang.tr('edit_queue_color')));
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.byWidgetPredicate(
+          (widget) => widget is Material &&
+              widget.shape is CircleBorder &&
+              widget.color == const Color(0xFF2563EB),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(created.playbackQueue!.colorValue, 0xFF2563EB);
+      await tester.tap(find.byKey(const ValueKey('playback_queue_color_back')));
+      await tester.pumpAndSettle();
+      expect(find.text(lang.tr('edit_queue_audio')), findsNothing);
+      expect(created.playbackQueue!.expandedTracks, [audio]);
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('queue_target_new')), findsNothing);
       // Allow the focused-session notification refresh to finish on Windows.
       await tester.pump(const Duration(seconds: 1));
       expect(

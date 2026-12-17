@@ -406,6 +406,7 @@ class _LibraryTabState extends ConsumerState<LibraryTab>
   }
 
   void _enterSelectionMode(LibraryNode node) {
+    if (_isSelectionMode) return _toggleLibrarySelection(node);
     if (!isSelectableLibraryNode(node)) return;
     AppInteractionFeedback.trigger(AppInteractionFeedbackType.selection);
     setState(() {
@@ -419,6 +420,7 @@ class _LibraryTabState extends ConsumerState<LibraryTab>
   }
 
   void _enterRemoteSelectionMode(RemoteLibraryWork work) {
+    if (_isSelectionMode) return _toggleRemoteSelection(work);
     AppInteractionFeedback.trigger(AppInteractionFeedbackType.selection);
     setState(() {
       _isSelectionMode = true;

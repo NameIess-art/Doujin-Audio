@@ -188,7 +188,7 @@ class _MembersState extends ConsumerState<_Members> {
             playLabel: lang.tr('play'),
             onAdd: canPlay
                 ? () =>
-                      unawaited(addCollectionWorkToPlaylist(context, ref, work))
+                      unawaited(addCollectionWorksToPlaylist(context, ref, [work]))
                 : null,
             onPlay: canPlay
                 ? () => unawaited(

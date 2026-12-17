@@ -405,7 +405,7 @@ class _CollectionPageState extends ConsumerState<CollectionPage> {
       for (final group in groups)
         for (final item in group.items) item.work,
     ];
-    final playable = groups.every(
+    final playable = groups.any(
       (group) => group.items.any((item) => item.work.available),
     );
     return resolveItemActions(
@@ -414,6 +414,12 @@ class _CollectionPageState extends ConsumerState<CollectionPage> {
         if (playable) ...{
           ItemAction.play: () =>
               playCollection(context, ref, works, name: first.name),
+          ItemAction.playlist: () => addCollectionWorksToPlaylist(
+            context,
+            ref,
+            {for (final work in works) work.id: work}.values.toList(),
+            onAdded: selecting ? () => setState(_selectedGroups.clear) : null,
+          ),
           ItemAction.queue: () => addWorksToQueue(
             context,
             ref,
@@ -959,12 +965,11 @@ List<ItemCommand> _memberActions(
   return resolveItemActions(
     ref.read(appLanguageProviderInstanceProvider),
     {
-      if (works.every((work) => work.available)) ...{
+      if (works.any((work) => work.available)) ...{
         ItemAction.play: () =>
             playCollection(context, ref, works, name: group.name),
-        if (works.length == 1)
-          ItemAction.playlist: () =>
-              addCollectionWorkToPlaylist(context, ref, first),
+        ItemAction.playlist: () =>
+            addCollectionWorksToPlaylist(context, ref, works, onAdded: exit),
         ItemAction.queue: () => addWorksToQueue(
           context,
           ref,

@@ -1064,6 +1064,8 @@ const Map<String, String> appLanguageEn = {
       'Exit sleep mode? Playback and timers will stay unchanged.',
   'bedtime_controls_hint': 'Double-tap to play/pause · Hold to exit',
   'bedtime_back_blocked_hint': 'Press and hold for 2 s to exit bedtime mode',
+  'select_loaded_works': 'Select all loaded works',
+  'playlist_partial_add': 'Added {success} works. {failed} failed.',
   'select_all': 'Select all',
   'deselect_all': 'Deselect all',
   'clear_filters': 'Clear filters',

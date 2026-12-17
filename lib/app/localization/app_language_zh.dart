@@ -988,6 +988,8 @@ const Map<String, String> appLanguageZh = {
   'bedtime_exit_confirm': '要退出睡前模式吗？播放和定时设置会保持不变。',
   'bedtime_controls_hint': '双击暂停/播放 · 长按退出',
   'bedtime_back_blocked_hint': '请长按屏幕 2 秒以退出睡前模式',
+  'select_loaded_works': '全选已加载作品',
+  'playlist_partial_add': '已添加 {success} 个作品，{failed} 个失败。',
   'select_all': '全选',
   'deselect_all': '取消全选',
   'clear_filters': '清除筛选',

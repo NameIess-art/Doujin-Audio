@@ -994,6 +994,8 @@ const Map<String, String> appLanguageJa = {
   'bedtime_exit_confirm': 'おやすみモードを終了しますか？再生とタイマーはそのままです。',
   'bedtime_controls_hint': 'ダブルタップで再生/一時停止・長押しで終了',
   'bedtime_back_blocked_hint': '画面を2秒長押ししておやすみモード終了',
+  'select_loaded_works': '読み込み済みの作品を全選択',
+  'playlist_partial_add': '{success} 件を追加、{failed} 件が失敗しました。',
   'select_all': 'すべて選択',
   'deselect_all': 'すべて選択解除',
   'clear_filters': 'フィルターをクリア',

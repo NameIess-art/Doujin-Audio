@@ -62,6 +62,7 @@ class WarmupScheduler {
       });
     }
     _pump();
+    _completeIdleIfNeeded();
   }
 
   bool schedule({

@@ -54,28 +54,28 @@ abstract final class PlaylistBatchActions {
       paths: paths,
       selectedSessionIds: ids,
     );
-    final isPinned = pinned(ids.first);
-    final pinnable = sessions.every(
-      (s) => !s.isTemporary && pinned(s.id) == isPinned,
-    );
+    final isPinned = ids.every(pinned);
+    final pinnable = sessions.every((s) => !s.isTemporary);
     final language = ref.read(appLanguageProviderInstanceProvider);
     return resolveItemActions(
       language,
       {
-        if (playable) ...{
-          if (sessions.every(
-            (s) => !s.playbackRequested || s.playbackError != null,
-          ))
-            ItemAction.play: () =>
-                playSelected(ref: ref, selectedSessionIds: ids),
-          if (sessions.every(
-            (s) =>
-                s.playbackRequested &&
-                s.playbackError == null &&
-                s.currentTrackPath.isNotEmpty,
-          ))
-            ItemAction.pause: () =>
-                pauseSelected(ref: ref, selectedSessionIds: ids),
+        if (playable &&
+            sessions.any(
+              (s) => !s.playbackRequested || s.playbackError != null,
+            ))
+          ItemAction.play: () =>
+              playSelected(ref: ref, selectedSessionIds: ids),
+        if (playable &&
+            sessions.any(
+              (s) =>
+                  s.playbackRequested &&
+                  s.playbackError == null &&
+                  s.currentTrackPath.isNotEmpty,
+            ))
+          ItemAction.pause: () =>
+              pauseSelected(ref: ref, selectedSessionIds: ids),
+        if (playable)
           ItemAction.queue: () {
             final ordered = [
               for (final entry in ref.read(playlistSortedEntriesUiProvider))
@@ -88,7 +88,6 @@ abstract final class PlaylistBatchActions {
               unawaited(appendToQueue(ref, ordered, onAdded: exit));
             }
           },
-        },
         if (pinnable) (isPinned ? ItemAction.unpin : ItemAction.pin): pin,
         if (sessions.length == 1 && sessions.single.isPlaybackQueue)
           ItemAction.edit: edit,

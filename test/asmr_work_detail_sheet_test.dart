@@ -35,6 +35,7 @@ import 'package:doujin_audio/features/asmr/presentation/asmr_work_detail_sheet.d
 import 'package:doujin_audio/features/library/presentation/work_detail_page.dart';
 import 'package:doujin_audio/features/library/application/cover_artwork_cache_service.dart';
 import 'package:doujin_audio/features/library/application/library_service.dart';
+import 'package:doujin_audio/features/player/application/playback_session.dart' show PlaybackSession;
 import 'package:doujin_audio/features/player/application/playback_session_snapshot.dart';
 import 'package:doujin_audio/features/player/presentation/active_session_carousel.dart';
 import 'package:doujin_audio/features/player/presentation/playlist_tab.dart';
@@ -1937,6 +1938,68 @@ void main() {
     final page = inSearch ? 'search' : 'main';
     final keyPrefix = inSearch ? 'asmr_search' : 'asmr';
 
+    testWidgets('$page batch play uses one ordered temporary session', (
+      tester,
+    ) async {
+      SharedPreferences.setMockInitialValues(const <String, Object>{});
+      final fixture = AppRuntimeWidgetTestFixture();
+      addTearDown(fixture.dispose);
+      await fixture.languageProvider.setLanguage(AppLanguage.zh);
+      final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(
+        nativePlaybackChannel,
+        (_) async => <String, Object?>{'ok': true, 'value': null},
+      );
+      addTearDown(() => messenger.setMockMethodCallHandler(nativePlaybackChannel, null));
+      final works = [
+        _work(id: 321, title: 'Batch one'),
+        _work(id: 322, title: 'Batch two'),
+      ];
+      final controller = _BatchAsmrLibraryController(
+        createTestAsmrServices(),
+        works,
+      );
+      addTearDown(controller.dispose);
+      await tester.pumpWidget(
+        fixture.build(
+          const AsmrTab(),
+          overrides: [
+            asmrLibraryControllerProvider.overrideWithValue(controller),
+            asmrPlaybackCoordinatorProvider.overrideWithValue(
+              AsmrPlaybackCoordinator(source: controller, launcher: fixture.playback),
+            ),
+          ],
+        ),
+      );
+      await tester.pumpAndSettle();
+      if (inSearch) {
+        await tester.tap(find.byKey(const ValueKey('asmr_search_button')));
+        await tester.pumpAndSettle();
+      }
+      await tester.tap(find.text('收听状态'));
+      await tester.pumpAndSettle();
+      if (inSearch) {
+        await tester.enterText(find.byType(TextField), 'Batch');
+        await tester.testTextInput.receiveAction(TextInputAction.search);
+        await tester.pumpAndSettle();
+      }
+      await tester.longPress(find.byKey(ValueKey('asmr-work-${works.last.workKey}')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(ValueKey('asmr-work-${works.first.workKey}')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(ValueKey('${keyPrefix}_batch_play_button')));
+      await pumpAndSettleWithAsync(tester);
+      final session = fixture.playback.sessions.values.single;
+      expect(session.isTemporary, isTrue);
+      expect(session.playbackError, isNull);
+      expect(session.playbackRequested, isTrue);
+      expect(session.customQueueTracks?.map((track) => track.path), [
+        '/asmr/321.mp3',
+        '/asmr/322.mp3',
+      ]);
+      await tester.pump(PlaybackSession.loadingIndicatorThreshold);
+    });
+
     testWidgets('$page batch add shows feedback and exits selection', (
       tester,
     ) async {
@@ -2046,9 +2109,19 @@ void main() {
           find.byKey(ValueKey('asmr-work-${first.workKey}')),
         );
         await tester.pumpAndSettle();
-        await tester.tap(find.byKey(ValueKey('asmr-work-${failed.workKey}')));
+        await tester.longPress(
+          find.byKey(ValueKey('asmr-work-${failed.workKey}')),
+        );
         await tester.pumpAndSettle();
-        await tester.tap(find.byKey(ValueKey('asmr-work-${empty.workKey}')));
+        expect(
+          find.bySemanticsLabel(
+            fixture.languageProvider.tr('selected_count', {'count': '2'}),
+          ),
+          findsOneWidget,
+        );
+        await tester.tap(
+          find.byKey(ValueKey('${keyPrefix}_batch_select_all_button')),
+        );
         await tester.pumpAndSettle();
         await tester.tap(find.byKey(ValueKey('${keyPrefix}_batch_add_button')));
         await tester.pumpAndSettle();

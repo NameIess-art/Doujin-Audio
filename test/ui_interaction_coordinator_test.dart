@@ -537,6 +537,51 @@ void main() {
     );
   }
 
+  testWidgets('hidden covers are checked once per enqueue until resumed', (
+    tester,
+  ) async {
+    final coordinator = UiInteractionCoordinator();
+    addTearDown(coordinator.dispose);
+    var checks = 0;
+    var visible = false;
+    var applied = 0;
+    for (var index = 0; index < 256; index++) {
+      coordinator.scheduleCommit(
+        key: 'cover:$index',
+        canRun: () {
+          checks++;
+          return visible;
+        },
+        commit: () => applied++,
+      );
+    }
+    expect(checks, 256);
+    expect(applied, 0);
+    visible = true;
+    coordinator.scheduleCommitFrame();
+    await tester.pumpAndSettle();
+    expect(applied, 256);
+  });
+
+  testWidgets('a late stale result cannot replace the current commit', (
+    tester,
+  ) async {
+    final coordinator = UiInteractionCoordinator();
+    addTearDown(coordinator.dispose);
+    final previous = coordinator.beginGeneration();
+    final current = coordinator.beginGeneration();
+    var applied = 0;
+    for (final generation in [current, previous]) {
+      coordinator.scheduleCommit(
+        key: 'snapshot',
+        generation: generation,
+        commit: () => applied = generation,
+      );
+    }
+    await tester.pump();
+    expect(applied, current);
+  });
+
   testWidgets('drops commits from stale generations', (tester) async {
     final coordinator = UiInteractionCoordinator();
     final generation = coordinator.beginGeneration();

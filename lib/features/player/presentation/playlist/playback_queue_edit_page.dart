@@ -18,10 +18,13 @@ import 'playlist_shared_helpers.dart';
 import 'playback_queue_audio_edit_page.dart';
 import 'playback_queue_color_panel.dart';
 
+enum QueueEditMode { existing, created, createdFromSelection }
+
 Future<void> showPlaybackQueueEditPanel(
   BuildContext context,
-  String sessionId,
-) {
+  String sessionId, {
+  QueueEditMode mode = QueueEditMode.existing,
+}) {
   final i18n = ProviderScope.containerOf(
     context,
     listen: false,
@@ -32,6 +35,7 @@ Future<void> showPlaybackQueueEditPanel(
     avoidViewInsets: false,
     builder: (_) => PlaybackQueueEditPage(
       sessionId: sessionId,
+      mode: mode,
       returnContext: context,
     ),
   );
@@ -41,10 +45,12 @@ class PlaybackQueueEditPage extends ConsumerStatefulWidget {
   const PlaybackQueueEditPage({
     super.key,
     required this.sessionId,
+    this.mode = QueueEditMode.existing,
     this.returnContext,
   });
 
   final String sessionId;
+  final QueueEditMode mode;
   final BuildContext? returnContext;
 
   @override
@@ -78,6 +84,8 @@ class _PlaybackQueueEditPageState extends ConsumerState<PlaybackQueueEditPage> {
       listen: false,
     ).read(appLanguageProviderInstanceProvider);
     if (queue == null) return const SizedBox.shrink();
+    final showAudio = widget.mode != QueueEditMode.createdFromSelection;
+    final showRemove = widget.mode == QueueEditMode.existing;
     final cs = Theme.of(context).colorScheme;
     final queueColor = queue.colorValue != null
         ? Color(queue.colorValue!)
@@ -111,40 +119,42 @@ class _PlaybackQueueEditPageState extends ConsumerState<PlaybackQueueEditPage> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    _queueEditTile(
-                      context,
-                      Icons.edit_note_rounded,
-                      i18n.tr('edit_queue_audio'),
-                      () => Navigator.of(context).push(
-                        buildAppPageRoute<void>(
-                          context: context,
-                          separateHeader: true,
-                          child: PlaybackQueueAudioEditPage(
-                            sessionId: sessionId,
-                            returnContext: context,
+                    if (showAudio) ...[
+                      _queueEditTile(
+                        context,
+                        Icons.edit_note_rounded,
+                        i18n.tr('edit_queue_audio'),
+                        () => Navigator.of(context).push(
+                          buildAppPageRoute<void>(
+                            context: context,
+                            separateHeader: true,
+                            child: PlaybackQueueAudioEditPage(
+                              sessionId: sessionId,
+                              returnContext: context,
+                            ),
+                          ),
+                        ),
+                        trailing: Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 8,
+                            vertical: 2,
+                          ),
+                          decoration: BoxDecoration(
+                            color: cs.surfaceContainerHighest,
+                            borderRadius: BorderRadius.circular(10),
+                          ),
+                          child: Text(
+                            '${queue.trackCount}',
+                            style: Theme.of(context).textTheme.labelSmall
+                                ?.copyWith(
+                                  color: cs.onSurfaceVariant,
+                                  fontWeight: FontWeight.w700,
+                                ),
                           ),
                         ),
                       ),
-                      trailing: Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 8,
-                          vertical: 2,
-                        ),
-                        decoration: BoxDecoration(
-                          color: cs.surfaceContainerHighest,
-                          borderRadius: BorderRadius.circular(10),
-                        ),
-                        child: Text(
-                          '${queue.trackCount}',
-                          style: Theme.of(context).textTheme.labelSmall
-                              ?.copyWith(
-                                color: cs.onSurfaceVariant,
-                                fontWeight: FontWeight.w700,
-                              ),
-                        ),
-                      ),
-                    ),
-                    const SizedBox(height: 12),
+                      const SizedBox(height: 12),
+                    ],
                     _queueEditTile(
                       context,
                       Icons.drive_file_rename_outline_rounded,
@@ -181,14 +191,15 @@ class _PlaybackQueueEditPageState extends ConsumerState<PlaybackQueueEditPage> {
                 ),
               ).withWindowsSmoothScroll(),
             ),
-            Align(
-              alignment: Alignment.centerRight,
-              child: TextButton(
-                style: appEditPanelActionStyle(foregroundColor: cs.error),
-                onPressed: () => _removeQueue(context, ref),
-                child: Text(i18n.tr('remove_queue')),
+            if (showRemove)
+              Align(
+                alignment: Alignment.centerRight,
+                child: TextButton(
+                  style: appEditPanelActionStyle(foregroundColor: cs.error),
+                  onPressed: () => _removeQueue(context, ref),
+                  child: Text(i18n.tr('remove_queue')),
+                ),
               ),
-            ),
           ],
         ),
       );
@@ -207,6 +218,12 @@ class _PlaybackQueueEditPageState extends ConsumerState<PlaybackQueueEditPage> {
       child: AppEditPanel(
         surfaceKey: const ValueKey('playback_queue_panel_surface'),
         editingInput: _editingName,
+        preferredHeight: switch (widget.mode) {
+          _ when _editingColor => 350,
+          QueueEditMode.existing => 350,
+          QueueEditMode.created => 300,
+          QueueEditMode.createdFromSelection => 232,
+        },
         builder: (context, editHeight, nameHeight) {
           final duration = MediaQuery.disableAnimationsOf(context)
               ? Duration.zero

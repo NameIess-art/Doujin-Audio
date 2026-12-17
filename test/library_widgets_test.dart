@@ -3365,9 +3365,14 @@ void main() {
       of: batchHeader,
       matching: find.byTooltip(fixture.languageProvider.tr(label)),
     );
-    expect(headerAction('more_actions'), findsNothing);
-    expect(headerAction('remove').hitTestable(), findsOneWidget);
-    expect(headerAction('work_review_action'), findsNothing);
+    final more = find.byKey(const ValueKey('library_search_batch_more_button'));
+    expect(more.hitTestable(), findsOneWidget);
+    await tester.tap(more);
+    await pumpAndSettleWithAsync(tester);
+    expect(find.text(fixture.languageProvider.tr('remove')), findsOneWidget);
+    expect(find.text(fixture.languageProvider.tr('work_review_action')), findsOneWidget);
+    await tester.tapAt(const Offset(4, 4));
+    await pumpAndSettleWithAsync(tester);
     tester.view.physicalSize = const Size(640, 700);
     await pumpAndSettleWithAsync(tester);
     Future<void> choosePin(String label) async {

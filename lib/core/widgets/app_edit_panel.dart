@@ -81,11 +81,13 @@ class AppEditPanel extends StatelessWidget {
     super.key,
     this.surfaceKey,
     required this.editingInput,
+    this.preferredHeight = 350,
     required this.builder,
   });
 
   final Key? surfaceKey;
   final bool editingInput;
+  final double preferredHeight;
   final Widget Function(
     BuildContext context,
     double editHeight,
@@ -103,7 +105,7 @@ class AppEditPanel extends StatelessWidget {
         final anchorHeight = (height - MediaQuery.viewPaddingOf(context).bottom)
             .clamp(0.0, height);
         final usableHeight = (height - keyboardHeight).clamp(0.0, anchorHeight);
-        final editHeight = anchorHeight.clamp(0.0, 350.0);
+        final editHeight = anchorHeight.clamp(0.0, preferredHeight);
         final inputHeight = usableHeight.clamp(0.0, _singleFieldPanelHeight);
         final editTop = (anchorHeight - editHeight) / 2;
         final top = editingInput

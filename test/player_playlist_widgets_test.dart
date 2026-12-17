@@ -7399,6 +7399,8 @@ void main() {
         expect(opacityOf(created.id), 1);
 
         // Selection rebuilds the row without replaying its appearance.
+        await tester.binding.handlePopRoute();
+        await tester.pumpAndSettle();
         tester.widget<PlaybackQueueCard>(card).onLongPress!();
         await tester.pump();
         expect(opacityOf(created.id), 1);
@@ -7572,6 +7574,9 @@ void main() {
     );
 
     await tester.tap(find.byTooltip(languageProvider.tr('add_playback_queue')));
+    await tester.pumpAndSettle();
+    expect(find.byType(PlaybackQueueEditPage), findsOneWidget);
+    await tester.binding.handlePopRoute();
     await tester.pumpAndSettle();
 
     expect(
@@ -9222,6 +9227,7 @@ void main() {
             .where((session) => session.isPlaybackQueue)
             .single;
         if (fail) {
+          expect(find.byType(PlaybackQueueEditPage), findsNothing);
           expect(
             find.byKey(const ValueKey('playlist_batch_selection_header')),
             findsOneWidget,
@@ -14673,8 +14679,8 @@ void main() {
         fixture.languageProvider.tr('pin_to_top'),
       );
       expect(tester.widget<IconButton>(pinIconButton).onPressed, isNotNull);
-      expect(playIconButton, findsNothing);
-      expect(pauseIconButton, findsNothing);
+      expect(playIconButton, findsOneWidget);
+      expect(pauseIconButton, findsOneWidget);
       await tester.tap(queueTitle);
       await pumpFiniteTransitions(tester);
       expect(playIconButton, findsOneWidget);
@@ -15115,6 +15121,12 @@ void main() {
           .where((session) => session.isPlaybackQueue)
           .toList();
       expect(queueSessions, hasLength(1));
+      final lang = fixture.languageProvider;
+      expect(find.byType(PlaybackQueueEditPage), findsOneWidget);
+      expect(find.text(lang.tr('edit_queue_audio')), findsOneWidget);
+      expect(find.text(lang.tr('edit_queue_name')), findsOneWidget);
+      expect(find.text(lang.tr('edit_queue_color')), findsOneWidget);
+      expect(find.text(lang.tr('remove_queue')), findsNothing);
       expect(
         find.byWidgetPredicate(
           (widget) =>
@@ -15124,6 +15136,14 @@ void main() {
         findsOneWidget,
       );
       await tester.pumpAndSettle();
+      await tester.tap(find.text(lang.tr('edit_queue_audio')));
+      await tester.pumpAndSettle();
+      expect(
+        tester.widget<PlaybackQueueAudioEditPage>(
+          find.byType(PlaybackQueueAudioEditPage),
+        ).sessionId,
+        queueSessions.single.id,
+      );
     },
   );
 

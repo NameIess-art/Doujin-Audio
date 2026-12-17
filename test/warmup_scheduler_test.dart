@@ -598,7 +598,9 @@ void main() {
       task: () async {},
     );
 
+    final idle = scheduler.idle;
     scheduler.beginGeneration(13);
+    await idle;
     expect(discarded, <String>['stale-a', 'stale-b']);
     expect(scheduler.pendingCount, 0);
   });

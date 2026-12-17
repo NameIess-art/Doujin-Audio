@@ -11,6 +11,7 @@ import '../../../core/media/path_matcher.dart';
 import '../../../core/ui/undoable_removal_service.dart';
 import '../../asmr/application/asmr_playback_coordinator.dart';
 import '../../library/application/library_facade.dart';
+import '../../library/application/remote_library_controller.dart';
 import '../../library/domain/library_node.dart';
 import '../../player/application/playback_facade.dart';
 import '../../player/domain/playback_mode.dart';
@@ -77,8 +78,9 @@ Future<List<MusicTrack>> collectionTracks(
   CollectionWork work,
   LibraryFacade library,
   AsmrPlaybackSource? online,
-  UndoableRemovalState removals,
-) async {
+  UndoableRemovalState removals, {
+  bool firstOnly = false,
+}) async {
   if (work.online case final remote?) {
     return online == null ? const [] : await online.loadPlayableTracks(remote);
   }
@@ -109,8 +111,51 @@ Future<List<MusicTrack>> collectionTracks(
       continue;
     }
     available.add(track);
+    if (firstOnly) break;
   }
   return available;
+}
+
+Future<({int added, String label})> addCollectionSessions(
+  List<CollectionWork> works, {
+  required LibraryFacade library,
+  required UndoableRemovalService removals,
+  required PlaybackFacade playback,
+  required RemoteLibraryController remote,
+  required AsmrPlaybackCoordinator? online,
+}) async {
+  var added = 0;
+  var label = works.first.title;
+  for (final work in works) {
+    if (!work.available) continue;
+    try {
+      if (work.lan case final peer?) {
+        added += await remote.launchBatchWorksQueue([peer]);
+      } else if (work.online case final entry?) {
+        if (online == null) continue;
+        await online.playWork(entry, autoPlay: false);
+        added++;
+      } else {
+        final tracks = await collectionTracks(
+          work,
+          library,
+          null,
+          removals.state,
+          firstOnly: true,
+        );
+        if (tracks.isEmpty) continue;
+        label = tracks.first.displayName;
+        if (await playback.spawnSession(tracks.first)) added++;
+      }
+    } catch (error, stack) {
+      AppLogService.warning(
+        'collection_add_playlist_failed',
+        error: error,
+        stackTrace: stack,
+      );
+    }
+  }
+  return (added: added, label: label);
 }
 
 /// Each worker fills the original position, regardless of network completion order.

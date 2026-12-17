@@ -729,6 +729,14 @@ void main() {
         isTrue,
       );
 
+      await tester.tap(workTiles.last);
+      await tester.pumpAndSettle();
+      for (final action in ['play', 'add', 'queue']) {
+        expect(
+          find.byKey(ValueKey('collection_works_batch_${action}_button')).hitTestable(),
+          findsOneWidget,
+        );
+      }
       await tester.tap(
         find.byKey(const ValueKey('collection_works_exit_selection_button')),
       );

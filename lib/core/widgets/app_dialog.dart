@@ -213,6 +213,18 @@ class _MenuPage {
 }
 
 class _AppDialogRoute<T> extends RawDialogRoute<T> {
+  // Callbacks may retain the underlying page context instead of the menu's.
+  static final _routes = Expando<List<_AppDialogRoute<dynamic>>>();
+
+  static _AppDialogRoute<dynamic>? current(NavigatorState navigator) =>
+      _routes[navigator]?.where((route) => route.isCurrent).lastOrNull;
+
+  @override
+  void install() {
+    super.install();
+    (_routes[navigator!] ??= []).add(this);
+  }
+
   _AppDialogRoute({
     required super.pageBuilder,
     required super.barrierLabel,
@@ -264,6 +276,7 @@ class _AppDialogRoute<T> extends RawDialogRoute<T> {
 
   @override
   void dispose() {
+    _routes[navigator!]?.remove(this);
     for (final page in menus.value) {
       page.result.complete(null);
     }
@@ -393,6 +406,13 @@ class _AppModalLayoutDelegate extends SingleChildLayoutDelegate {
       alignment != oldDelegate.alignment;
 }
 
+/// A popped menu can still be painting its reverse animation over the page.
+Future<void>? appMenuDismissal(BuildContext context) {
+  final navigator = Navigator.of(context, rootNavigator: true);
+  final route = _AppDialogRoute._routes[navigator]?.lastOrNull;
+  return route != null && !route.isActive ? route.completed : null;
+}
+
 Future<T?> showAppOverlayPanel<T>({
   required BuildContext context,
   required WidgetBuilder builder,
@@ -467,11 +487,7 @@ Future<T?> _showMenu<T>({
     to: navigator.context,
   );
   final panel = desktopMaxWidth != null;
-  final parent = ModalRoute.of(context);
-  final nested =
-      parent is _AppDialogRoute &&
-      parent.isCurrent &&
-      parent.navigator == navigator;
+  final parent = _AppDialogRoute.current(navigator);
   final content = Builder(
     builder: (context) {
       final widget = builder(context);
@@ -492,9 +508,9 @@ Future<T?> _showMenu<T>({
     alignment: alignment,
     avoidViewInsets: avoidViewInsets,
     dismissible: barrierDismissible,
-    content: nested ? themes.wrap(content) : content,
+    content: parent != null ? themes.wrap(content) : content,
   );
-  if (nested) {
+  if (parent != null) {
     return parent.openMenu<T>(page);
   }
   final effects = AppInteractionEffects.of(context);

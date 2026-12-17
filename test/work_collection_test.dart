@@ -323,10 +323,28 @@ void main() {
       }
 
       await tap('choose');
-      await tap(tr('collection_new'));
+      final desktop = defaultTargetPlatform == TargetPlatform.windows;
+      final pickerRoute = ModalRoute.of(
+        tester.element(find.text(tr('collection_choose'))),
+      );
+      await tester.tap(find.text(tr('collection_new')));
+      await tester.pump();
+      if (!desktop) expect(find.byType(TextField), findsNothing);
+      await tester.pumpAndSettle();
+      expect(find.text(tr('collection_choose')), findsNothing);
+      expect(find.byType(BottomSheet), findsNothing);
+      final editorRoute = ModalRoute.of(tester.element(find.byType(TextField)));
+      if (desktop) {
+        expect(editorRoute, same(pickerRoute));
+      } else {
+        expect(pickerRoute!.isActive, isFalse);
+      }
       await tester.enterText(find.byType(TextField), 'First');
       await tester.pumpAndSettle();
-      await tap(tr('confirm'));
+      await tester.tap(find.text(tr('confirm')));
+      await tester.pump();
+      if (!desktop) expect(find.byType(BottomSheet), findsNothing);
+      await tester.pumpAndSettle();
       expect(c.groups.single.name, 'First');
       expect(c.contains(first), isFalse);
       expect(
@@ -360,6 +378,12 @@ void main() {
 
       await checkGroups(true, false);
       await tap('Second');
+      await tap(tr('collection_new'));
+      await tap(tr('cancel'));
+      expect(
+        tester.widget<CheckboxListTile>(find.byKey(ValueKey(other))).value,
+        isTrue,
+      );
       await tap(tr('confirm'));
       await checkGroups(true, true);
       await tap('First');
@@ -376,6 +400,7 @@ void main() {
       await tester.pumpWidget(const SizedBox.shrink());
       await tester.pumpAndSettle();
     },
+    variant: kBothPlatforms,
   );
 
   testWidgets(

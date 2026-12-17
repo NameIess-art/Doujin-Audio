@@ -52,7 +52,6 @@ Future<void> choosePlaybackQueue(
   };
   final targets = queues.entries.toList(growable: false);
   String? selected;
-  ModalRoute<dynamic>? closingPicker;
   final choice = await showDestinationPicker<({String? id})>(
     context,
     (dialog) => StatefulBuilder(
@@ -64,10 +63,7 @@ Future<void> choosePlaybackQueue(
           key: const ValueKey('queue_target_new'),
           icon: const Icon(Icons.playlist_add_rounded),
           label: Text(lang.tr('new_playback_queue')),
-          onPressed: () {
-            closingPicker = ModalRoute.of(dialog);
-            Navigator.pop(dialog, (id: null));
-          },
+          onPressed: () => Navigator.pop(dialog, (id: null)),
         ),
         list: RadioGroup<String>(
           groupValue: selected,
@@ -107,12 +103,6 @@ Future<void> choosePlaybackQueue(
     ),
   );
   if (!context.mounted || choice == null) return;
-  // Nested menus pop local history and keep their owning route active.
-  final route = closingPicker;
-  if (route != null && !route.isActive) {
-    await route.completed;
-    if (!context.mounted) return;
-  }
   try {
     final batch = await prepare();
     if (!context.mounted || batch == null) return;

@@ -25,6 +25,7 @@ void main() {
   ) async {
     int? picked;
     String? result;
+    var actionFromPage = false;
     await tester.pumpWidget(
       MaterialApp(
         home: Scaffold(
@@ -41,7 +42,7 @@ void main() {
                       TextButton(
                         onPressed: () async {
                           picked = await showAppDialog<int>(
-                            context: parent,
+                            context: actionFromPage ? context : parent,
                             builder: (child) => TextButton(
                               onPressed: () => Navigator.pop(child, 7),
                               child: const Text('Choose'),
@@ -70,6 +71,7 @@ void main() {
     final route = ModalRoute.of(tester.element(find.text('Edit')));
     final background = tester.state(find.byType(AppModalBackground));
     for (final action in ['immediate', 'back', 'outside', 'choose']) {
+      actionFromPage = action == 'outside' || action == 'choose';
       await tester.tap(find.text('Edit'));
       await tester.pump();
       if (action == 'immediate') {

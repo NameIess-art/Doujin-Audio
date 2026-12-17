@@ -5,6 +5,7 @@ import 'package:doujin_audio/features/asmr/presentation/asmr_providers.dart';
 import 'package:doujin_audio/features/asmr/application/asmr_download_manager.dart';
 import 'package:doujin_audio/app/presentation/work_detail_navigation.dart';
 import 'package:doujin_audio/app/state/app_runtime_providers.dart';
+import 'package:doujin_audio/app/theme/app_styles.dart';
 import 'package:doujin_audio/core/ui/ui_operation_service.dart';
 import 'package:doujin_audio/core/persistence/json_document_store.dart';
 import 'package:doujin_audio/features/library/application/audio_detail_repository.dart';
@@ -2312,7 +2313,7 @@ void main() {
       expect(
         tester.getRect(editFetchCircle).left -
             tester.getRect(editTitleSurface).right,
-        8.0,
+        AppPageHeaderMetrics.buttonSpacing,
       );
 
       // 2. Fetch mode: without extra candidates, trailing is absent and must also align

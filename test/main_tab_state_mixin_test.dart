@@ -95,8 +95,7 @@ void main() {
       state.controller.jumpTo(40000);
       await tester.pump();
       state.scrollToTop();
-      expect(state.controller.offset, 40000);
-      await tester.pump();
+      expect(state.controller.offset, inExclusiveRange(0, 40000));
       await tester.pump();
 
       final snapshot = find.byType(RawImage);
@@ -220,9 +219,17 @@ void main() {
     final state = await _pumpTab(tester);
     state.controller.jumpTo(40000);
     await tester.pump();
+    // Only an active scroll defers capture until the viewport has repainted.
+    final scrolling = state.controller.animateTo(
+      41000,
+      duration: const Duration(seconds: 1),
+      curve: Curves.linear,
+    );
+    expect(state.controller.position.isScrollingNotifier.value, isTrue);
     state.scrollToTop();
     state.signals.requestStopScroll(0);
     await tester.pumpAndSettle();
+    await scrolling;
     expect(state.controller.offset, 40000);
     expect(find.byType(RawImage), findsNothing);
   });
@@ -259,8 +266,6 @@ void main() {
           state.builtIndices.clear();
 
           state.signals.requestScrollToTop(0);
-          expect(controller.offset, offset);
-          await tester.pump();
           final start = controller.offset;
           expect(start, greaterThan(0));
           expect(

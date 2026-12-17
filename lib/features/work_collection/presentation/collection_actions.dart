@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -106,36 +107,46 @@ Future<bool> chooseWorkGroups(
     showAppSnackBar(context, i18n.tr('operation_failed_retry'));
     return false;
   }
-  final result = await showDestinationPicker<bool>(
-    context,
-    (_) => _GroupPicker(works: works, preselected: preselected),
-  );
-  if (result == true && context.mounted) {
+  final changes = <String, bool>{?preselected: true};
+  while (context.mounted) {
+    final result = await showDestinationPicker<_GroupChoice>(
+      context,
+      (_) => _GroupPicker(works: works, changes: changes),
+    );
+    if (!context.mounted || result == null) return false;
+    if (result == _GroupChoice.create) {
+      final id = await editGroupName(context, ref);
+      if (id != null) changes[id] = true;
+      continue;
+    }
     showAppSnackBar(
       context,
       i18n.tr('collection_saved'),
       icon: Icons.star_rounded,
     );
+    return true;
   }
-  return result == true;
+  return false;
 }
 
+enum _GroupChoice { create, saved }
+
 class _GroupPicker extends ConsumerStatefulWidget {
-  const _GroupPicker({required this.works, this.preselected});
+  const _GroupPicker({required this.works, required this.changes});
   final List<CollectionWork> works;
-  final String? preselected;
+  final Map<String, bool> changes;
   @override
   ConsumerState<_GroupPicker> createState() => _GroupPickerState();
 }
 
 class _GroupPickerState extends ConsumerState<_GroupPicker> {
-  late final Map<String, bool> changes = {?widget.preselected: true};
   bool saving = false;
   @override
   Widget build(BuildContext context) {
     final i18n = ref.watch(appLanguageProviderInstanceProvider);
     final controller = ref.watch(collectionControllerProvider)!;
     final groups = controller.groups;
+    final changes = widget.changes;
     final ids = widget.works.map(controller.identity).toSet();
     bool? initial(WorkGroup g) {
       final count = ids.where(g.workIds.contains).length;
@@ -161,7 +172,7 @@ class _GroupPickerState extends ConsumerState<_GroupPicker> {
       });
       if (!context.mounted) return;
       if (success == true) {
-        Navigator.pop(context, true);
+        Navigator.pop(context, _GroupChoice.saved);
       } else {
         setState(() => saving = false);
       }
@@ -177,6 +188,10 @@ class _GroupPickerState extends ConsumerState<_GroupPicker> {
         onPressed: saving
             ? null
             : () async {
+                if (defaultTargetPlatform != TargetPlatform.windows) {
+                  Navigator.pop(context, _GroupChoice.create);
+                  return;
+                }
                 final id = await editGroupName(context, ref);
                 if (mounted && id != null) {
                   setState(() => changes[id] = true);

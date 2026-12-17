@@ -8,9 +8,28 @@ import 'app_dialog.dart';
 Future<T?> showDestinationPicker<T>(
   BuildContext context,
   WidgetBuilder builder,
-) => defaultTargetPlatform == TargetPlatform.windows
-    ? showAppDialog<T>(context: context, builder: builder)
-    : AppBottomSheet.show<T>(context: context, builder: builder);
+) async {
+  final dismissal = appMenuDismissal(context);
+  if (dismissal != null) {
+    await dismissal;
+    if (!context.mounted) return null;
+  }
+  ModalRoute<dynamic>? picker;
+  Widget buildPicker(BuildContext context) {
+    picker = ModalRoute.of(context);
+    return builder(context);
+  }
+
+  final result = await (defaultTargetPlatform == TargetPlatform.windows
+      ? showAppDialog<T>(context: context, builder: buildPicker)
+      : AppBottomSheet.show<T>(context: context, builder: buildPicker));
+  // A nested desktop picker only pops local history on its owner's route.
+  final route = picker;
+  if (result != null && route != null && !route.isActive) {
+    await route.completed;
+  }
+  return result;
+}
 
 class DestinationPicker extends StatelessWidget {
   const DestinationPicker({

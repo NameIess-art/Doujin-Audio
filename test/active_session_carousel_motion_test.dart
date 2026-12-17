@@ -28,7 +28,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'support/app_runtime_test_fixture.dart';
 
 void main() {
-  AppRuntimeTestFixture.initialize();
+  AppRuntimeTestFixture.initialize(inMemoryDatabase: true);
   final interaction = UiInteractionCoordinator.instance;
   setUp(interaction.resetForTest);
   tearDown(interaction.resetForTest);

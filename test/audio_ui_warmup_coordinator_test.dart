@@ -50,7 +50,7 @@ PlaybackSession _addPlayingSession(AppRuntimeWidgetTestFixture fixture) {
 }
 
 void main() {
-  AppRuntimeTestFixture.initialize();
+  AppRuntimeTestFixture.initialize(inMemoryDatabase: true);
 
   setUp(UiInteractionCoordinator.instance.resetForTest);
   tearDown(UiInteractionCoordinator.instance.resetForTest);
@@ -139,10 +139,17 @@ void main() {
             expect(UiInteractionCoordinator.instance.isInteracting, isTrue);
             expect(scheduler.isPaused, isTrue);
             expect(subtitles.loads, isEmpty);
+            // Keep a second interaction active after navigation completes.
+            final interaction = Object();
+            final coordinator = UiInteractionCoordinator.instance;
+            coordinator.beginInteraction(interaction);
             await tester.pump(kAppMotionSlow);
-            await tester.pump(const Duration(milliseconds: 100));
+            coordinator.endInteraction(interaction);
+            await tester.pump(
+              coordinator.idleDelay - const Duration(milliseconds: 1),
+            );
             expect(subtitles.loads, isEmpty);
-            await tester.pump(const Duration(milliseconds: 80));
+            await tester.pump(const Duration(milliseconds: 1));
             await tester.pump();
             expect(subtitles.loads, [session.currentTrackPath]);
             expect(UiInteractionCoordinator.instance.isInteracting, isFalse);

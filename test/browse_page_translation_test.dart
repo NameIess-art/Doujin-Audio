@@ -21,7 +21,6 @@ import 'package:doujin_audio/features/library/presentation/library_card_artwork.
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:doujin_audio/core/persistence/sqlite_database.dart';
 
 import 'support/app_runtime_test_fixture.dart';
 import 'support/asmr_controller_test_fixture.dart';
@@ -210,9 +209,9 @@ void _expectHeader(WidgetTester tester, String page) {
     );
     expect(pill('${page}_translation'), same(pill('${page}_search_button')));
     expect(translation.left, search.right);
-    expect(translation.size, const Size(48, 38));
+    expect(translation.size, const Size(44, 38));
   } else {
-    expect(translation.left - search.right, 8);
+    expect(translation.left - search.right, 6);
     expect(translation.size, const Size(38, 38));
   }
   expect(translation.center.dy, search.center.dy);
@@ -225,7 +224,7 @@ void _expectHeader(WidgetTester tester, String page) {
         );
   final leftRect = tester.getRect(left);
   expect(leftRect.center.dy, search.center.dy);
-  expect(leftRect.right, lessThanOrEqualTo(search.left - 8));
+  expect(leftRect.right, lessThanOrEqualTo(search.left - 6));
   if (page == 'library' &&
       tester.view.physicalSize.height > tester.view.physicalSize.width) {
     final capsule = tester.getRect(
@@ -233,9 +232,9 @@ void _expectHeader(WidgetTester tester, String page) {
     );
     final sort = surface('library_sort_button');
     expect(sort.right, tester.view.physicalSize.width - 16);
-    expect(sort.left - translation.right, 8);
-    expect(search.left, tester.view.physicalSize.width - 146);
-    expect(search.left - capsule.right, greaterThanOrEqualTo(8));
+    expect(sort.left - translation.right, 6);
+    expect(search.left, tester.view.physicalSize.width - 142);
+    expect(search.left - capsule.right, greaterThanOrEqualTo(6));
     expect(capsule.left, 16);
   }
   if (page == 'asmr') {
@@ -258,12 +257,7 @@ void _expectHeader(WidgetTester tester, String page) {
 }
 
 void main() {
-  AppRuntimeTestFixture.initialize();
-  late Database database;
-  setUpAll(
-    () async => database = await AppRuntimeTestFixture.installSharedDatabase(),
-  );
-  tearDownAll(() => AppRuntimeTestFixture.disposeSharedDatabase(database));
+  AppRuntimeTestFixture.initialize(inMemoryDatabase: true);
   setUp(() {
     SharedPreferences.setMockInitialValues({});
     UiInteractionCoordinator.instance.resetForTest();

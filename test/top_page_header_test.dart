@@ -900,7 +900,7 @@ void main() {
             mainAxisSize: MainAxisSize.min,
             children: [
               for (var index = 0; index < trailingButtons; index++) ...[
-                if (index != 0) const SizedBox(width: 8),
+                if (index != 0) TopPageHeader.buttonGap,
                 HeaderFloatingButton(
                   child: IconButton(
                     onPressed: () {},
@@ -932,7 +932,7 @@ void main() {
     final trailing = tester.getSize(find.byType(HeaderFloatingButton).first);
     expect(trailing, const Size.square(38));
     expect(first.height, trailing.height);
-    expect(first.size, const Size(48, 38));
+    expect(first.size, const Size(44, 38));
     expect(second.left - first.right, 0);
     expect(last.left - second.right, 0);
     final surface = find.descendant(
@@ -940,7 +940,7 @@ void main() {
       matching: find.byType(HeaderFloatingSurface),
     );
     final surfaceRect = tester.getRect(surface);
-    expect(surfaceRect.size, const Size(3 * 48, 38));
+    expect(surfaceRect.size, const Size(3 * 44, 38));
     expect(first.left, surfaceRect.left);
     expect(first.top, surfaceRect.top);
     expect(first.bottom, surfaceRect.bottom);
@@ -964,7 +964,7 @@ void main() {
         expect(tester.takeException(), isNull);
         expect(
           tester.getSize(find.byKey(const ValueKey('action_0'))),
-          const Size(48, 38),
+          const Size(44, 38),
         );
         final viewport = find.descendant(
           of: find.byType(HeaderActionPill),
@@ -979,14 +979,14 @@ void main() {
           find.byType(HeaderFloatingButton).first,
         );
         expect(lastAction.right, lessThan(firstTrailing.left));
-        expect(firstTrailing.left - lastAction.right, closeTo(8, 0.01));
+        expect(firstTrailing.left - lastAction.right, closeTo(6, 0.01));
 
         await tester.binding.setSurfaceSize(const Size(510, 600));
         await tester.pump();
         expect(tester.takeException(), isNull);
         expect(
           tester.getSize(find.byKey(const ValueKey('action_0'))),
-          const Size(48, 38),
+          const Size(44, 38),
         );
         expect(viewport, findsNothing);
       },
@@ -1011,12 +1011,12 @@ void main() {
         ),
       );
       final trailing = tester.getRect(find.byType(HeaderFloatingButton).first);
-      expect(first.width, 48);
+      expect(first.width, 44);
       expect(second.width, closeTo(first.width, 0.01));
       expect(last.width, closeTo(first.width, 0.01));
       expect(second.left - first.right, closeTo(0, 0.01));
       expect(last.left - second.right, closeTo(0, 0.01));
-      expect(trailing.left - surface.right, greaterThanOrEqualTo(8));
+      expect(trailing.left - surface.right, greaterThanOrEqualTo(6));
     },
     variant: kBothPlatforms,
   );
@@ -1217,7 +1217,7 @@ void main() {
 
       final buttonFinder = find.byKey(const ValueKey('pill_btn_1'));
       final buttonRect = tester.getRect(buttonFinder);
-      expect(buttonRect.size, const Size(48, 38));
+      expect(buttonRect.size, const Size(44, 38));
 
       final ink = tester.widget<InkWell>(
         find.descendant(of: buttonFinder, matching: find.byType(InkWell)),

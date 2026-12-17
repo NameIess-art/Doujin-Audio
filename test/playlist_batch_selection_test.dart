@@ -27,6 +27,7 @@ void main() {
         bool queueAvailable = true,
         bool removable = true,
         bool libraryActions = false,
+        int count = 2,
       }) async {
         final actions = resolveItemActions(language, {
           ItemAction.play: () {},
@@ -36,13 +37,17 @@ void main() {
           if (libraryActions) ItemAction.download: () {},
           if (libraryActions) ItemAction.pin: () {},
           if (removable) ItemAction.remove: () {},
-        }, selecting: true);
+        }, selecting: true, count: count);
         await tester.pumpWidget(
           MaterialApp(
             home: Scaffold(
               body: SizedBox(
                 width: width,
-                child: ItemActionBar(actions: actions, prefix: 'test_'),
+                child: ItemActionBar(
+                  actions: actions,
+                  prefix: 'test_',
+                  selectedCount: count,
+                ),
               ),
             ),
           ),
@@ -84,7 +89,7 @@ void main() {
             expect(
               tester.getCenter(buttons.at(i)).dx -
                   tester.getCenter(buttons.at(i - 1)).dx,
-              greaterThanOrEqualTo(48),
+              greaterThanOrEqualTo(44),
             );
           }
         }
@@ -93,9 +98,11 @@ void main() {
       }
 
       await check(31.9, []);
-      await check(32, [ItemAction.remove]);
-      await check(95.9, [ItemAction.remove]);
-      await check(96, [ItemAction.playlist, ItemAction.remove]);
+      await check(32, [ItemAction.play], count: 1);
+      await check(32, [ItemAction.queue]);
+      await check(87.9, [ItemAction.queue]);
+      await check(88, [ItemAction.play, ItemAction.remove], count: 1);
+      await check(88, [ItemAction.queue, ItemAction.remove]);
       await check(96, [
         ItemAction.playlist,
         ItemAction.queue,
@@ -105,20 +112,33 @@ void main() {
         ItemAction.collect,
         ItemAction.remove,
       ], queueAvailable: false);
-      await check(191.9, [
+      await check(175.9, [
         ItemAction.playlist,
         ItemAction.queue,
         ItemAction.remove,
       ]);
-      await check(192, [
+      await check(176, [
+        ItemAction.play,
+        ItemAction.playlist,
+        ItemAction.collect,
+        ItemAction.remove,
+      ], count: 1);
+      await check(176, [
         ItemAction.playlist,
         ItemAction.queue,
         ItemAction.collect,
         ItemAction.remove,
       ]);
-      await check(228, [
+      await check(219.9, [
         ItemAction.playlist,
         ItemAction.queue,
+        ItemAction.pin,
+        ItemAction.remove,
+      ], libraryActions: true);
+      await check(220, [
+        ItemAction.playlist,
+        ItemAction.queue,
+        ItemAction.collect,
         ItemAction.pin,
         ItemAction.remove,
       ], libraryActions: true);
@@ -158,17 +178,21 @@ void main() {
           theme: ThemeData(platform: TargetPlatform.windows),
           home: Scaffold(
             body: SizedBox(
-              width: 144,
-              child: ItemActionBar(actions: actions, prefix: 'win_'),
+              width: 132,
+              child: ItemActionBar(
+                actions: actions,
+                prefix: 'win_',
+                selectedCount: 1,
+              ),
             ),
           ),
         ),
       );
       final moreButton = find.byKey(const ValueKey('win_batch_more_button'));
       expect(moreButton, findsOneWidget);
-      // 3 slots = 2 direct priority actions (playlist, remove) + More menu.
+      // 3 slots = 2 direct priority actions (play, remove) + More menu.
       expect(
-        find.byKey(const ValueKey('win_batch_add_button')),
+        find.byKey(const ValueKey('win_batch_play_button')),
         findsOneWidget,
       );
       expect(
@@ -178,7 +202,7 @@ void main() {
       await tester.tap(moreButton);
       await tester.pumpAndSettle();
       // All overflowing commands are accessible in the More menu.
-      expect(find.text(language.tr(ItemAction.play.label)), findsOneWidget);
+      expect(find.text(language.tr(ItemAction.playlist.label)), findsOneWidget);
       expect(find.text(language.tr(ItemAction.queue.label)), findsOneWidget);
       expect(find.text(language.tr(ItemAction.collect.label)), findsOneWidget);
       await tester.tap(find.text(language.tr(ItemAction.collect.label)));
@@ -901,7 +925,7 @@ void main() {
         expect(exitFloating, findsOneWidget);
         final selectAllRect = tester.getRect(selectAllFloating);
         final exitRect = tester.getRect(exitFloating);
-        expect(exitRect.left - selectAllRect.right, closeTo(8, 0.01));
+        expect(exitRect.left - selectAllRect.right, closeTo(6, 0.01));
 
         expect(
           find.descendant(
@@ -919,7 +943,7 @@ void main() {
         final rects = [
           for (final key in buttonKeys) tester.getRect(find.byKey(key)),
         ];
-        expect(rects.first.width, 48);
+        expect(rects.first.width, 44);
         final step = rects[1].center.dx - rects[0].center.dx;
         for (var i = 1; i < rects.length; i++) {
           expect(rects[i].width, closeTo(rects[0].width, 0.01));
@@ -934,7 +958,7 @@ void main() {
             matching: find.byType(HeaderFloatingSurface),
           ),
         );
-        expect(selectAllRect.left - pillSurface.right, greaterThanOrEqualTo(8));
+        expect(selectAllRect.left - pillSurface.right, greaterThanOrEqualTo(6));
       },
     );
   });

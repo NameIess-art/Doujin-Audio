@@ -27,6 +27,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 typedef _Device = ({
   LanMediaServerService server,
   RemoteLibraryController remote,
+  CrossPlatformSyncService sync,
   AppDatabase db,
   Map<String, String> secrets,
 });
@@ -135,7 +136,7 @@ void main() {
     );
     addTearDown(remote.dispose);
     await remote.initialize();
-    return (server: server, remote: remote, db: db, secrets: secrets);
+    return (server: server, remote: remote, sync: sync, db: db, secrets: secrets);
   }
 
   String url(_Device d) => 'http://127.0.0.1:${d.server.boundPort}';
@@ -197,6 +198,8 @@ void main() {
           a.remote.syncWithLanSource(source.id),
           throwsStateError,
         );
+        // Finish the public catalog request before revoking public access.
+        await a.remote.refreshSource(source.id);
         await b.server.updateSettings(
           b.server.settings.copyWith(requireAccessCode: true),
         );
@@ -249,7 +252,7 @@ void main() {
     }
     Future<void> waitForSync(bool Function() done) async {
       final deadline = DateTime.now().add(const Duration(seconds: 6));
-      while (!done()) {
+      while (!done() || phone.sync.isSyncing || pc.sync.isSyncing) {
         if (DateTime.now().isAfter(deadline)) fail('Collection did not sync');
         await Future<void>.delayed(const Duration(milliseconds: 30));
       }

@@ -327,6 +327,7 @@ class _AsmrBatchSelectionHeader extends ConsumerWidget {
       topCapsuleDataCount: selectedWorks.length,
       titleWidget: const SizedBox.shrink(),
       leading: ItemActionBar(
+        selectedCount: selectedWorks.length,
         prefix: '${keyPrefix}_',
         actions: _asmrActions(
           context,
@@ -1298,19 +1299,19 @@ class _AsmrTabState extends ConsumerState<AsmrTab>
                                           HeaderFloatingButton(
                                             child: refreshButton,
                                           ),
-                                          const SizedBox(width: 8),
+                                          TopPageHeader.buttonGap,
                                         ],
                                         HeaderFloatingButton(
                                           child: searchButton,
                                         ),
-                                        const SizedBox(width: 8),
+                                        TopPageHeader.buttonGap,
                                         const WorkPageTranslationButton(
                                           buttonKey: 'asmr_translation',
                                           compact: true,
                                         ),
                                         if (hasDownloadManager)
                                           const _AsmrDownloadProgressInlineButton(),
-                                        const SizedBox(width: 8),
+                                        TopPageHeader.buttonGap,
                                         HeaderFloatingButton(
                                           child: accountButton,
                                         ),

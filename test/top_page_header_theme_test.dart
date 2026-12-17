@@ -440,8 +440,13 @@ void main() {
         final ink = tester.widget<InkWell>(
           find.ancestor(of: find.text('Tab 1'), matching: find.byType(InkWell)),
         );
-        expect(ink.splashFactory, AppTapHighlightFactory.button);
-        expect(ink.hoverColor!.a, greaterThan(0));
+        expect(ink.splashFactory, NoSplash.splashFactory);
+        expect(ink.hoverColor, Colors.transparent);
+        final selectedInk = tester.widget<InkWell>(
+          find.ancestor(of: find.text('Tab 0'), matching: find.byType(InkWell)),
+        );
+        expect(selectedInk.splashFactory, AppTapHighlightFactory.button);
+        expect(selectedInk.hoverColor!.a, greaterThan(0));
         expect(ink.borderRadius, BorderRadius.circular(15));
         expect(ink.highlightColor, Colors.transparent);
 

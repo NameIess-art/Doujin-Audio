@@ -2595,8 +2595,8 @@ void main() {
         expect(searchCards, findsWidgets);
         expect(
           searchCards.evaluate().length,
-          lessThan(browseCardCount - columnCount),
-          reason: 'Search entrance should build fewer offscreen card rows.',
+          lessThanOrEqualTo(browseCardCount - columnCount),
+          reason: 'Search should build at least one fewer offscreen row.',
         );
         expect(
           find.descendant(

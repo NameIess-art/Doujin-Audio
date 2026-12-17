@@ -25,6 +25,8 @@ import 'windows_horizontal_wheel_scroll.dart';
 const _titleCapsulePadding = EdgeInsets.symmetric(horizontal: 14);
 
 class TopPageHeader extends StatefulWidget {
+  static const buttonGap = SizedBox(width: AppPageHeaderMetrics.buttonSpacing);
+
   const TopPageHeader({
     super.key,
     this.icon,
@@ -336,11 +338,11 @@ class _TopPageHeaderState extends State<TopPageHeader> {
               child: Align(alignment: Alignment.centerLeft, child: leading!),
             )
           else ...[
-            if (widget.leading != null) ...[leading!, const SizedBox(width: 8)],
+            if (widget.leading != null) ...[leading!, TopPageHeader.buttonGap],
             Expanded(child: titleContent),
           ],
           if (trailingContent != null) ...[
-            const SizedBox(width: 8),
+            TopPageHeader.buttonGap,
             trailingContent,
           ],
         ],
@@ -365,7 +367,7 @@ class _TopPageHeaderState extends State<TopPageHeader> {
             Row(
               children: [
                 Expanded(child: baseTopCapsuleWidget),
-                const SizedBox(width: 8),
+                TopPageHeader.buttonGap,
                 wrapButton(widget.topRowTrailing!),
               ],
             ),
@@ -944,7 +946,8 @@ class HeaderActionPill extends StatelessWidget {
     this.forceStandardButtons = false,
   });
 
-  static const double _buttonWidth = 48;
+  static const double _buttonWidth =
+      AppPageHeaderMetrics.buttonSize + AppPageHeaderMetrics.buttonSpacing;
   static const double minCompactButtonWidth = 32;
   static const double _buttonHeight = AppPageHeaderMetrics.buttonSize;
   static const double highlightInset = HeaderFloatingButton.highlightInset;

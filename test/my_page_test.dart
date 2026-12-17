@@ -20,6 +20,7 @@ import 'package:doujin_audio/core/platform/file_cache_platform_gateway.dart';
 import 'package:doujin_audio/features/library/application/cover_artwork_cache_service.dart';
 import 'package:doujin_audio/features/library/application/library_service.dart';
 import 'package:doujin_audio/core/media/path_display.dart';
+import 'package:doujin_audio/core/ui/cover_image_retention.dart';
 import 'package:doujin_audio/core/ui/ui_interaction_coordinator.dart';
 import 'package:doujin_audio/core/ui/interaction_deferred_stream.dart';
 import 'package:doujin_audio/features/player/application/listening_activity_service.dart';
@@ -690,13 +691,15 @@ void main() {
 
   for (final platform in [TargetPlatform.android, TargetPlatform.windows]) {
     testWidgets(
-      'history displays downloaded work folder artwork without embedded audio art on $platform',
+      'history defers cold folder artwork until scrolling stops on $platform',
       (tester) async {
         final directory = (await tester.runAsync(
           () => Directory.systemTemp.createTemp('my_history_download_cover_'),
         ))!;
         // Decoded files may remain mapped while the Windows test engine lives.
         final cover = File('assets/icons/app_mark_light.png').absolute;
+        releaseRetainedCoverImagesForPath(cover.path);
+        addTearDown(() => releaseRetainedCoverImagesForPath(cover.path));
         final work = cover.parent;
         final track = MusicTrack(
           path: '${work.path}/chapter.m4a',
@@ -732,7 +735,7 @@ void main() {
         addTearDown(fixture.dispose);
         fixture.libraryService.addWatchedFolder(work.path);
         fixture.libraryService.library.add(track);
-        setTestViewport(tester, const Size(960, 1400));
+        setTestViewport(tester, const Size(960, 400));
         await tester.pumpWidget(
           fixture.build(
             Theme(
@@ -758,14 +761,53 @@ void main() {
         await pumpAndSettleWithAsync(tester);
         final card = find.byKey(const ValueKey('my-history-card-rj:RJ123456'));
         expect(card, findsOneWidget);
-        await tester.ensureVisible(card);
-        await pumpAndSettleWithAsync(tester);
+        expect(tester.getTopLeft(card).dy, greaterThan(400));
         final artwork = find.descendant(
           of: card,
           matching: find.byType(LocalCoverImage),
         );
         expect(artwork, findsOneWidget);
-        expect(tester.widget<LocalCoverImage>(artwork).path, cover.path);
+        final image = tester.widget<LocalCoverImage>(artwork);
+        expect(image.path, cover.path);
+        final provider = resizeFileImageIfNeeded(
+          path: cover.path,
+          cacheWidth: image.cacheWidth,
+        );
+        final key = await provider.obtainKey(ImageConfiguration.empty);
+        addTearDown(provider.evict);
+        final images = PaintingBinding.instance.imageCache;
+        expect(images.statusForKey(key).untracked, isTrue);
+        final position = Scrollable.of(tester.element(card)).position;
+        unawaited(
+          position.animateTo(
+            position.maxScrollExtent,
+            duration: const Duration(milliseconds: 600),
+            curve: Curves.linear,
+          ),
+        );
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 550));
+        await tester.pump();
+        expect(tester.getBottomLeft(card).dy, lessThan(400));
+        expect(position.isScrollingNotifier.value, isTrue);
+        expect(images.statusForKey(key).untracked, isTrue);
+        expect(cache.cachedFutureForPlaybackTrack(track), isNull);
+        await tester.pumpAndSettle();
+        await pumpUntilUiIdle(tester);
+        await pumpAndSettleWithAsync(tester);
+        await pumpUntilFound(
+          tester,
+          find.descendant(
+            of: find.byWidgetPredicate(
+              (widget) => widget is Image && widget.image == provider,
+            ),
+            matching: find.byWidgetPredicate(
+              (widget) => widget is RawImage && widget.image != null,
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(await cache.cachedFutureForPlaybackTrack(track), cover.path);
         expect(tester.takeException(), isNull);
         await tester.pumpWidget(const SizedBox.shrink());
         await tester.runAsync(cache.dispose);

@@ -19,12 +19,16 @@ class ScrollActivityGate extends StatefulWidget {
   const ScrollActivityGate({
     super.key,
     required this.child,
+    this.axis = Axis.vertical,
+    this.deferVisualUpdates = false,
     this.idleDelay = const Duration(milliseconds: 160),
     this.maxNotificationDepth = 0,
     this.onMetricsChanged,
   }) : assert(maxNotificationDepth >= 0);
 
   final Widget child;
+  final Axis axis;
+  final bool deferVisualUpdates;
   final Duration idleDelay;
   final int maxNotificationDepth;
   final VoidCallback? onMetricsChanged;
@@ -100,7 +104,7 @@ class _ScrollActivityGateState extends State<ScrollActivityGate> {
   bool _handleScrollNotification(ScrollNotification notification) {
     if (!_tickerModeEnabled ||
         notification.depth > widget.maxNotificationDepth ||
-        notification.metrics.axis != Axis.vertical) {
+        notification.metrics.axis != widget.axis) {
       return false;
     }
 
@@ -201,7 +205,10 @@ class _ScrollActivityGateState extends State<ScrollActivityGate> {
     if (_scrolling == value) return;
     _scrolling = value;
     if (value) {
-      UiInteractionCoordinator.instance.beginInteraction(_interactionSource);
+      UiInteractionCoordinator.instance.beginInteraction(
+        _interactionSource,
+        deferVisualUpdates: widget.deferVisualUpdates,
+      );
     } else {
       // _scheduleIdle already waited widget.idleDelay; avoid stacking a second
       // coordinator idleDelay tail on top of it.

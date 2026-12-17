@@ -555,7 +555,7 @@ class _WorkTextViewerPageState extends ConsumerState<WorkTextViewerPage> {
                             buttonKey: 'work_text_translation',
                             enabled: canTranslate,
                           ),
-                          const SizedBox(width: 6),
+                          TopPageHeader.buttonGap,
                           HeaderFloatingButton(
                             child: IconButton(
                               key: const ValueKey<String>(

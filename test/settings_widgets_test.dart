@@ -47,25 +47,14 @@ import 'package:doujin_audio/app/presentation/app_settings_group_card.dart';
 import 'package:doujin_audio/core/widgets/app_feedback.dart';
 import 'package:doujin_audio/core/persistence/app_preferences.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:doujin_audio/core/persistence/sqlite_database.dart';
 
 import 'support/app_runtime_test_fixture.dart';
 
 void main() {
-  AppRuntimeTestFixture.initialize();
-
-  late Database testDatabase;
+  AppRuntimeTestFixture.initialize(inMemoryDatabase: true);
 
   setUp(() {
     SharedPreferences.setMockInitialValues(const <String, Object>{});
-  });
-
-  setUpAll(() async {
-    testDatabase = await AppRuntimeTestFixture.installSharedDatabase();
-  });
-
-  tearDownAll(() async {
-    await AppRuntimeTestFixture.disposeSharedDatabase(testDatabase);
   });
 
   testWidgets(

@@ -91,16 +91,20 @@ void main() {
             type == 1 ? [127, 0, 0, 1] : [...List.filled(15, 0), 1],
       );
       addTearDown(dns.close);
-      final resolver = dns.resolver(cacheCapacity: 4);
+      final resolver = dns.resolver(
+        cacheCapacity: 4,
+        now: () => DateTime.utc(2026),
+      );
       addTearDown(resolver.close);
       for (var i = 0; i < 3; i++) {
-        await resolver.lookup('host-$i.invalid');
+        expect(await resolver.lookup('host-$i.invalid'), hasLength(2));
       }
-      await resolver.lookup('host-0.invalid');
+      expect(await resolver.lookup('host-0.invalid'), hasLength(2));
       expect(dns.queries['host-0.invalid/1'], 2);
       expect(dns.queries['host-0.invalid/28'], 2);
-      await resolver.lookup('host-2.invalid');
+      expect(await resolver.lookup('host-2.invalid'), hasLength(2));
       expect(dns.queries['host-2.invalid/1'], 1);
+      expect(dns.queries['host-2.invalid/28'], 1);
     },
   );
 

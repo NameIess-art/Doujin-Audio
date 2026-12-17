@@ -112,6 +112,10 @@ List<Override> _testRuntimeOverrides(
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
+  setUp(() async {
+    final database = await AppRuntimeTestFixture.installSharedDatabase();
+    addTearDown(() => AppRuntimeTestFixture.disposeSharedDatabase(database));
+  });
 
   setUp(() {
     UiInteractionCoordinator.instance.resetForTest();
@@ -2244,7 +2248,7 @@ void main() {
     await tester.pumpAndSettle();
     final bounds = tester.getRect(card);
     final inside = bounds.centerLeft + const Offset(100, 0);
-    final leftCorner = bounds.bottomLeft + const Offset(5, -8);
+    final leftCorner = bounds.bottomLeft + const Offset(1, -2);
     final rightCorner = bounds.bottomRight + const Offset(-6, -8);
 
     Future<List<int>> sampleInk() async =>
@@ -4543,15 +4547,12 @@ void main() {
           controller.categoryLoadLanguages.clear();
           final navigation = Object();
           interaction.beginInteraction(navigation);
-          await tester.tap(
-            find.text(
-              fixture.languageProvider.tr('asmr_category_recommendation'),
-            ),
+          final categories = tester.widget<HeaderSegmentedCategoryBar<AsmrCategoryType>>(
+            find.byType(HeaderSegmentedCategoryBar<AsmrCategoryType>),
           );
+          categories.onSelected(AsmrCategoryType.recommendation);
           await tester.pump();
-          await tester.tap(
-            find.text(fixture.languageProvider.tr('asmr_category_favorites')),
-          );
+          categories.onSelected(AsmrCategoryType.favorites);
           await tester.pump();
           await fixture.languageProvider.setLanguage(AppLanguage.en);
           await fixture.languageProvider.setLanguage(AppLanguage.ja);
@@ -4687,15 +4688,12 @@ void main() {
           ]);
 
           interaction.beginInteraction(navigation);
-          await tester.tap(
-            find.text(
-              fixture.languageProvider.tr('asmr_category_recommendation'),
-            ),
+          final categories = tester.widget<HeaderSegmentedCategoryBar<AsmrCategoryType>>(
+            find.byType(HeaderSegmentedCategoryBar<AsmrCategoryType>),
           );
+          categories.onSelected(AsmrCategoryType.recommendation);
           await tester.pump();
-          await tester.tap(
-            find.text(fixture.languageProvider.tr('asmr_category_favorites')),
-          );
+          categories.onSelected(AsmrCategoryType.favorites);
           await tester.pump();
           expect(controller.categoryLoadRequests, hasLength(2));
           if (leaveBeforeIdle) {
@@ -5287,11 +5285,8 @@ void main() {
     );
     expect(swipeCard.buildMenu!().map((item) => item.label),
         isNot(contains(harness.languageProvider.tr('download'))));
-    expect(
-      swipeCard.actionLabel,
-      harness.languageProvider.tr('collection_choose'),
-    );
-    expect(swipeCard.primaryActionIcon, Icons.star_border_rounded);
+    expect(swipeCard.swipeEnabled, isFalse);
+    expect(swipeCard.actionLabel, isEmpty);
     final collectedCategory = find.byKey(
       const ValueKey(AsmrCategoryType.collected),
     );

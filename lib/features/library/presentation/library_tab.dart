@@ -1265,15 +1265,15 @@ class _LibraryTabState extends ConsumerState<LibraryTab>
                                       HeaderFloatingButton(
                                         child: refreshButton,
                                       ),
-                                      const SizedBox(width: 8),
+                                      TopPageHeader.buttonGap,
                                     ],
                                     HeaderFloatingButton(child: searchButton),
-                                    const SizedBox(width: 8),
+                                    TopPageHeader.buttonGap,
                                     const WorkPageTranslationButton(
                                       buttonKey: 'library_translation',
                                       compact: true,
                                     ),
-                                    const SizedBox(width: 8),
+                                    TopPageHeader.buttonGap,
                                     HeaderFloatingButton(child: sortButton),
                                   ],
                                 ),

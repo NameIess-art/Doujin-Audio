@@ -809,9 +809,10 @@ void main() {
       );
       expect(position.pixels, 0);
       await tester.pump();
+      final previous = position.pixels;
       await tester.pump(const Duration(milliseconds: 10));
       expect(
-        position.pixels,
+        position.pixels - previous,
         inExclusiveRange(0, position.physics.maxFlingVelocity / 100),
       );
       await tester.pumpAndSettle();

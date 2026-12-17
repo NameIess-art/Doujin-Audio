@@ -511,6 +511,7 @@ class _PlaylistTabState extends ConsumerState<PlaylistTab>
                                   leading: ItemActionBar(
                                     prefix: '',
                                     actions: commands,
+                                    selectedCount: count,
                                   ),
                                   trailing: isWindows
                                       ? HeaderActionPill(
@@ -524,7 +525,7 @@ class _PlaylistTabState extends ConsumerState<PlaylistTab>
                                             HeaderFloatingButton(
                                               child: selectAllIcon,
                                             ),
-                                            const SizedBox(width: 8),
+                                            TopPageHeader.buttonGap,
                                             HeaderFloatingButton(
                                               child: closeIcon,
                                             ),
@@ -586,7 +587,7 @@ class _PlaylistTabState extends ConsumerState<PlaylistTab>
                                         ),
                                         if (defaultTargetPlatform !=
                                             TargetPlatform.windows) ...[
-                                          const SizedBox(width: 8),
+                                          TopPageHeader.buttonGap,
                                           HeaderFloatingButton(
                                             child: IconButton(
                                               key: const ValueKey<String>(
@@ -624,7 +625,7 @@ class _PlaylistTabState extends ConsumerState<PlaylistTab>
                                             ),
                                           ),
                                         ],
-                                        const SizedBox(width: 8),
+                                        TopPageHeader.buttonGap,
                                         HeaderFloatingButton(
                                           child: IconButton(
                                             key: const ValueKey<String>(

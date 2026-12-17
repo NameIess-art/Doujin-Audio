@@ -50,7 +50,7 @@ class _LoadedSnapshotEditorService extends LibraryEntryEditorService {
 }
 
 void main() {
-  AppRuntimeTestFixture.initialize();
+  AppRuntimeTestFixture.initialize(inMemoryDatabase: true);
 
   testWidgets(
     'failed current projection exposes retry without an automatic loop',

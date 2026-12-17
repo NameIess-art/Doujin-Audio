@@ -296,6 +296,8 @@ class _AppSearchPageScaffoldState<T> extends State<AppSearchPageScaffold<T>>
         : cs.onSurface.withValues(alpha: 0.38);
     final mobile = theme.platform == TargetPlatform.android;
     final inset = mobile ? 5.0 : 0.0;
+    const gap = AppPageHeaderMetrics.buttonSpacing;
+    final horizontalInset = mobile ? gap / 2 : 0.0;
     Widget action({
       required String key,
       required String tooltip,
@@ -305,8 +307,9 @@ class _AppSearchPageScaffoldState<T> extends State<AppSearchPageScaffold<T>>
       Color? fill,
     }) {
       const size = AppPageHeaderMetrics.buttonSize;
-      return SizedBox.square(
-        dimension: size + inset * 2,
+      return SizedBox(
+        width: size + horizontalInset * 2,
+        height: size + inset * 2,
         child: Stack(
           alignment: Alignment.center,
           children: [
@@ -348,7 +351,7 @@ class _AppSearchPageScaffoldState<T> extends State<AppSearchPageScaffold<T>>
     final confirmButton = AppDeferredFade(
       visible: widget.showConfirmButton || _editingElements,
       child: Padding(
-        padding: EdgeInsets.only(left: 8 - inset),
+        padding: EdgeInsets.only(left: gap - horizontalInset),
         child: action(
           key: 'app_search_confirm',
           tooltip: widget.confirmLabel,
@@ -476,9 +479,9 @@ class _AppSearchPageScaffoldState<T> extends State<AppSearchPageScaffold<T>>
             alignment: Alignment.centerRight,
             child: confirmButton,
           ),
-        SizedBox(width: mobile ? 0 : 8),
+        SizedBox(width: mobile ? 0 : gap),
         if (mobile && !widget.showConfirmButton && !_editingElements)
-          const SizedBox(width: 3),
+          const SizedBox(width: gap / 2),
         action(
           key: 'app_search_close',
           tooltip:
@@ -556,7 +559,7 @@ class _AppSearchPageScaffoldState<T> extends State<AppSearchPageScaffold<T>>
                         padding: EdgeInsets.fromLTRB(
                           16 + MediaQuery.paddingOf(context).left,
                           MediaQuery.paddingOf(context).top + 6 - inset,
-                          16 + MediaQuery.paddingOf(context).right - inset,
+                          16 + MediaQuery.paddingOf(context).right - horizontalInset,
                           0,
                         ),
                         // The mask paints in a separate header layer. Keep these

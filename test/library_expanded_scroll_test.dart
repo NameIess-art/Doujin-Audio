@@ -17,7 +17,7 @@ import 'support/app_runtime_test_fixture.dart';
 import 'support/runtime_test_models.dart';
 
 void main() {
-  AppRuntimeTestFixture.initialize();
+  AppRuntimeTestFixture.initialize(inMemoryDatabase: true);
   setUp(UiInteractionCoordinator.instance.resetForTest);
   tearDown(UiInteractionCoordinator.instance.resetForTest);
 

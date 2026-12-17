@@ -384,7 +384,7 @@ class _DlsiteMetadataBatchResultsPageState
                 child: TopPageHeader(
                   key: const ValueKey<String>('batch_metadata_results_header'),
                   topCapsuleChild: Row(
-                    spacing: AppSpacing.xs,
+                    spacing: AppPageHeaderMetrics.buttonSpacing,
                     children: [
                       HeaderFloatingButton(
                         child: AppHeaderBackButton(
@@ -422,7 +422,7 @@ class _DlsiteMetadataBatchResultsPageState
                       ),
                   trailing: Row(
                     mainAxisSize: MainAxisSize.min,
-                    spacing: AppSpacing.xs,
+                    spacing: AppPageHeaderMetrics.buttonSpacing,
                     children: [
                       HeaderFloatingButton(
                         child: IconButton(

@@ -41,9 +41,6 @@ internal fun Bundle.rawExtra(key: String): Any? = get(key)
 internal fun nativePlaybackStartDecision(
     intent: Intent?,
     expectedToken: String,
-    tokenExtra: String,
-    bootstrapExtra: String,
-    transportCommandExtra: String? = null,
     onUnreadableExtras: () -> Unit
 ): NativePlaybackStartDecision {
     if (intent == null) {
@@ -61,11 +58,11 @@ internal fun nativePlaybackStartDecision(
         evaluateNativePlaybackStart(
             intentPresent = true,
             action = intent.action,
-            presentedToken = extras?.rawExtra(tokenExtra) as? String,
+            presentedToken = extras?.rawExtra(EXTRA_INTERNAL_START_TOKEN) as? String,
             expectedToken = expectedToken,
-            bootstrapExtraPresent = extras?.containsKey(bootstrapExtra) == true,
-            bootstrapExtra = extras?.rawExtra(bootstrapExtra),
-            transportCommand = transportCommandExtra?.let { extras?.rawExtra(it) }
+            bootstrapExtraPresent = extras?.containsKey(EXTRA_REQUIRE_FOREGROUND_BOOTSTRAP) == true,
+            bootstrapExtra = extras?.rawExtra(EXTRA_REQUIRE_FOREGROUND_BOOTSTRAP),
+            transportCommand = extras?.rawExtra(EXTRA_TRANSPORT_COMMAND)
         )
     } catch (_: RuntimeException) {
         onUnreadableExtras()

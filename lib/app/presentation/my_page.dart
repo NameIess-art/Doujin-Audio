@@ -719,6 +719,9 @@ class _MyPageState extends ConsumerState<MyPage>
       ),
     );
     return ScrollActivityGate(
+      // History rows are already mounted. Keep cold artwork discovery and
+      // decoding out of the scroll frames as they first enter the viewport.
+      deferVisualUpdates: true,
       child: PageHeaderInset(
         topInset: top,
         child: Stack(

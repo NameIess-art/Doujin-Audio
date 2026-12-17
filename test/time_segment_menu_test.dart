@@ -5,18 +5,11 @@ import 'package:doujin_audio/features/player/presentation/playlist/session_detai
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:doujin_audio/core/persistence/sqlite_database.dart';
 
 import 'support/app_runtime_test_fixture.dart';
 
 void main() {
-  AppRuntimeTestFixture.initialize();
-  late Database database;
-  setUpAll(() async {
-    database = await AppRuntimeTestFixture.installSharedDatabase();
-  });
-  tearDownAll(() => AppRuntimeTestFixture.disposeSharedDatabase(database));
-
+  AppRuntimeTestFixture.initialize(inMemoryDatabase: true);
   for (final platform in [TargetPlatform.android, TargetPlatform.windows]) {
     testWidgets(
       'segment menu targets an unselected label and ignores a stale track on $platform',

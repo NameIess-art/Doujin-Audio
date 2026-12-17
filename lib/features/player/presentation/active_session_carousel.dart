@@ -573,6 +573,7 @@ class _ActiveSessionCarouselState extends ConsumerState<ActiveSessionCarousel> {
         });
       },
       child: ScrollActivityGate(
+        axis: Axis.horizontal,
         child: PageView.custom(
           controller: _pageController,
           scrollBehavior: ScrollConfiguration.of(context).copyWith(
@@ -675,8 +676,7 @@ class _ActiveSessionPageTransform extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final animateScale =
-        enabled && AppInteractionEffects.of(context).animateDecorativeScale;
+    final animateScale = AppInteractionEffects.of(context).animateDecorativeScale;
     final padding = enabled
         ? const EdgeInsets.symmetric(horizontal: 2)
         : EdgeInsets.zero;
@@ -687,7 +687,8 @@ class _ActiveSessionPageTransform extends StatelessWidget {
       animation: pageListenable,
       child: child,
       builder: (context, child) {
-        final pageDelta = index - pageListenable.value;
+        // Keep the focused card mounted when only one session remains.
+        final pageDelta = enabled ? index - pageListenable.value : 0.0;
         final selectedness = (1 - pageDelta.abs()).clamp(0.0, 1.0);
         final scale = lerpDouble(0.972, 1.0, selectedness)!;
         final translateY = lerpDouble(2.5, 0, selectedness)!;

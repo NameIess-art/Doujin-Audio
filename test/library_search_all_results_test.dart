@@ -2,7 +2,6 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:doujin_audio/core/persistence/sqlite_database.dart';
 import 'package:doujin_audio/core/media/path_matcher.dart';
 import 'package:doujin_audio/core/media/search_query_utils.dart';
 import 'package:doujin_audio/core/ui/ui_interaction_coordinator.dart';
@@ -32,13 +31,7 @@ class _ReadCountingTrackNode extends TrackNode {
 }
 
 void main() {
-  AppRuntimeTestFixture.initialize();
-  late Database database;
-
-  setUpAll(() async {
-    database = await AppRuntimeTestFixture.installSharedDatabase();
-  });
-  tearDownAll(() => AppRuntimeTestFixture.disposeSharedDatabase(database));
+  AppRuntimeTestFixture.initialize(inMemoryDatabase: true);
   setUp(UiInteractionCoordinator.instance.resetForTest);
   tearDown(UiInteractionCoordinator.instance.resetForTest);
 

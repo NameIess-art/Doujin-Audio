@@ -431,7 +431,7 @@ class _MembersState extends ConsumerState<_Members> {
       topCapsuleChild: Row(
         children: [
           const HeaderFloatingButton(child: AppHeaderBackButton()),
-          const SizedBox(width: 8),
+          TopPageHeader.buttonGap,
           Expanded(
             child: HeaderTopCapsule(
               title: group.name,
@@ -505,9 +505,9 @@ class _MembersState extends ConsumerState<_Members> {
               onPressed: _openSearchPage,
             ),
           ),
-          const SizedBox(width: 8),
+          TopPageHeader.buttonGap,
           addButton,
-          const SizedBox(width: 8),
+          TopPageHeader.buttonGap,
           HeaderFloatingButton(
             child: IconButton(
               key: const ValueKey('collection_member_sort_button'),

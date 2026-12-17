@@ -19,6 +19,40 @@ internal fun shouldRetainPausedVideoPlayer(
         } == true
 }
 
+internal fun playbackVideoOutputs(playerForSession: (String) -> Player?) =
+    NativeVideoOutputRegistry(playerForSession) { player ->
+        player.playWhenReady && player.playbackState != Player.STATE_IDLE &&
+            player.playbackState != Player.STATE_ENDED
+    }
+
+internal class PlaybackVideoOutputHost(
+    private val outputs: NativeVideoOutputRegistry<Player>,
+    private val addListener: (String, (Map<String, Any?>) -> Unit) -> Unit,
+    private val removeListener: (String) -> Unit
+) : NativeVideoOutputHost {
+    override fun attach(
+        sessionId: String,
+        ownerId: String,
+        output: NativeVideoOutputBinding<Player>,
+        onChanged: () -> Unit
+    ) {
+        outputs.register(sessionId, ownerId, output)
+        // A visible video counts as a UI observer for heartbeat and idle retirement.
+        addListener("$ownerId-state") { snapshot ->
+            if (snapshot["sessionId"] == sessionId) onChanged()
+        }
+    }
+
+    override fun refresh(sessionId: String, ownerId: String) {
+        outputs.refresh(sessionId, ownerId)
+    }
+
+    override fun detach(sessionId: String, ownerId: String) {
+        removeListener("$ownerId-state")
+        outputs.unregister(sessionId, ownerId)
+    }
+}
+
 internal interface NativeVideoOutputBinding<P : Any> {
     val isViewVisible: Boolean get() = true
     fun bindPlayer(player: P?)

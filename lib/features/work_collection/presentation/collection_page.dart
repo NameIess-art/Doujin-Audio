@@ -697,7 +697,7 @@ class _CollectionPageState extends ConsumerState<CollectionPage> {
     final topRow = Row(
       children: [
         const HeaderFloatingButton(child: AppHeaderBackButton()),
-        const SizedBox(width: 8),
+        TopPageHeader.buttonGap,
         Expanded(
           child: HeaderTopCapsule(
             title: lang.tr('collection_title'),
@@ -711,7 +711,7 @@ class _CollectionPageState extends ConsumerState<CollectionPage> {
             compactData: '${groups.length}',
           ),
         ),
-        const SizedBox(width: 8),
+        TopPageHeader.buttonGap,
         addGroupButton,
       ],
     );
@@ -837,7 +837,7 @@ class _CollectionPageState extends ConsumerState<CollectionPage> {
             topCapsuleChild: Row(
               children: [
                 const HeaderFloatingButton(child: AppHeaderBackButton()),
-                const SizedBox(width: 8),
+                TopPageHeader.buttonGap,
                 Expanded(
                   child: HeaderTopCapsule(
                     title: current?.name ?? '',
@@ -916,7 +916,11 @@ Widget _selectionHeader(
     onExit: exit,
     allSelected: count == total,
     onSelectAll: selectAll,
-    leading: ItemActionBar(actions: actions, prefix: '${key}_'),
+    leading: ItemActionBar(
+      actions: actions,
+      prefix: '${key}_',
+      selectedCount: count,
+    ),
   );
 }
 

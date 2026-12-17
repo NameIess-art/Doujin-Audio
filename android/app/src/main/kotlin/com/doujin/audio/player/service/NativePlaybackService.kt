@@ -17,12 +17,9 @@ import com.doujin.audio.storage.*
 import android.content.Context
 import android.content.Intent
 import android.media.AudioManager
-import android.net.Uri
-import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
-import androidx.media3.common.C
 import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.session.MediaSession
@@ -35,10 +32,6 @@ import java.util.concurrent.atomic.AtomicInteger
 
 class NativePlaybackService : MediaSessionService() {
     companion object {
-        private const val EXTRA_REQUIRE_FOREGROUND_BOOTSTRAP =
-            "require_foreground_bootstrap"
-        private const val EXTRA_INTERNAL_START_TOKEN = "internal_start_token"
-        private const val EXTRA_TRANSPORT_COMMAND = "transport_command"
         private const val FOREGROUND_WATCHDOG_INTERVAL_MS = 4 * 60 * 1000L
         private const val FOREGROUND_IDLE_GRACE_PERIOD_MS = 15_000L
         private const val STATE_PERSISTENCE_INTERVAL_MS = 15 * 1000L
@@ -113,23 +106,9 @@ class NativePlaybackService : MediaSessionService() {
         fun ensureStarted(
             context: Context,
             requireForegroundBootstrap: Boolean = false
-        ): NativePlaybackService? {
-            controller()?.let { return it }
-            val intent = Intent(context.applicationContext, NativePlaybackService::class.java).apply {
-                action = nativePlaybackStartAction
-                putExtra(EXTRA_INTERNAL_START_TOKEN, internalStartToken)
-                putExtra(EXTRA_REQUIRE_FOREGROUND_BOOTSTRAP, requireForegroundBootstrap)
-            }
-            return startNativePlaybackService(
-                context = context,
-                intent = intent,
-                requireForegroundBootstrap = requireForegroundBootstrap,
-                prepareForegroundFallback = {
-                    it.putExtra(EXTRA_REQUIRE_FOREGROUND_BOOTSTRAP, true)
-                },
-                controller = ::controller
-            )
-        }
+        ): NativePlaybackService? = startNativePlaybackService(
+            context, internalStartToken, requireForegroundBootstrap, ::controller
+        )
     }
 
     private val usage by lazy {
@@ -141,26 +120,12 @@ class NativePlaybackService : MediaSessionService() {
             hasPlayback = ::hasPlaybackToKeepAlive
         )
     }
-    fun readUsageAsync(complete: (Map<String, Any?>) -> Unit) {
-        usage.readAsync { result ->
-            complete(
-                result.fold(
-                    onSuccess = ::okResult,
-                    onFailure = { errorResult(it.message ?: "Failed to read playback usage.") }
-                )
-            )
-        }
-    }
-    fun acknowledgeUsageAsync(ids: Set<String>, complete: (Map<String, Any?>) -> Unit) {
-        usage.acknowledgeAsync(ids) { result ->
-            complete(
-                result.fold(
-                    onSuccess = { okResult(null) },
-                    onFailure = { errorResult(it.message ?: "Failed to acknowledge playback usage.") }
-                )
-            )
-        }
-    }
+    fun readUsageAsync(complete: (Map<String, Any?>) -> Unit) =
+        usage.readAsync { complete(it.toPlaybackResult("Failed to read playback usage.")) }
+
+    fun acknowledgeUsageAsync(ids: Set<String>, complete: (Map<String, Any?>) -> Unit) =
+        usage.acknowledgeAsync(ids) { complete(it.toPlaybackResult("Failed to acknowledge playback usage.")) }
+
     fun resetUsage(): Map<String, Any?> {
         usage.reset()
         return okResult(null)
@@ -187,14 +152,7 @@ class NativePlaybackService : MediaSessionService() {
         }
     }
     private val documentPathResolver by lazy { DocumentPathResolver(applicationContext) }
-    private val videoOutputs = NativeVideoOutputRegistry<Player>(
-        playerForSession = { sessionId -> sessionManager.playerForSession(sessionId) },
-        shouldKeepScreenOn = { player ->
-            player.playWhenReady &&
-                player.playbackState != Player.STATE_IDLE &&
-                player.playbackState != Player.STATE_ENDED
-        }
-    )
+    private val videoOutputs = playbackVideoOutputs { sessionManager.playerForSession(it) }
     private val mainHandler = Handler(Looper.getMainLooper())
     private val retiredVideoSessions = NativeRetiredVideoSessions(mainHandler, videoOutputs) { session, error ->
         logWarn("retired_video_release_failed", session, error)
@@ -235,12 +193,7 @@ class NativePlaybackService : MediaSessionService() {
             privatePlayback = { playbackBehavior.privatePlayback },
             service = this,
             transportIntent = { command, sessionId ->
-                Intent(applicationContext, NativePlaybackService::class.java).apply {
-                    action = nativePlaybackTransportAction
-                    data = Uri.Builder().scheme("doujin-playback").appendPath(command).appendPath(sessionId).build()
-                    putExtra(EXTRA_INTERNAL_START_TOKEN, internalStartToken)
-                    putExtra(EXTRA_TRANSPORT_COMMAND, command)
-                }
+                playbackTransportIntent(applicationContext, internalStartToken, command, sessionId)
             },
             onArtworkLoaded = ::onNotificationArtworkLoaded,
             mediaSessionHost = { mediaSessionHost },
@@ -576,9 +529,6 @@ class NativePlaybackService : MediaSessionService() {
         val startDecision = nativePlaybackStartDecision(
             intent = intent,
             expectedToken = internalStartToken,
-            tokenExtra = EXTRA_INTERNAL_START_TOKEN,
-            bootstrapExtra = EXTRA_REQUIRE_FOREGROUND_BOOTSTRAP,
-            transportCommandExtra = EXTRA_TRANSPORT_COMMAND,
             onUnreadableExtras = {
                 logSecurityEvent("playback_service_start_extras_unreadable", null)
             }
@@ -775,29 +725,7 @@ class NativePlaybackService : MediaSessionService() {
         output: NativeVideoOutputBinding<Player>
     ) = videoOutputs.register(sessionId, ownerId, output)
 
-    private val videoHost = object : NativeVideoOutputHost {
-        override fun attach(
-            sessionId: String,
-            ownerId: String,
-            output: NativeVideoOutputBinding<Player>,
-            onChanged: () -> Unit
-        ) {
-            registerVideoOutput(sessionId, ownerId, output)
-            // A visible video counts as a UI observer for heartbeat and idle retirement.
-            addStateListener("$ownerId-state") { snapshot ->
-                if (snapshot["sessionId"] == sessionId) onChanged()
-            }
-        }
-
-        override fun refresh(sessionId: String, ownerId: String) {
-            videoOutputs.refresh(sessionId, ownerId)
-        }
-
-        override fun detach(sessionId: String, ownerId: String) {
-            removeStateListener("$ownerId-state")
-            unregisterVideoOutput(sessionId, ownerId)
-        }
-    }
+    private val videoHost = PlaybackVideoOutputHost(videoOutputs, ::addStateListener, ::removeStateListener)
 
     internal fun unregisterVideoOutput(sessionId: String, ownerId: String) {
         videoOutputs.unregister(sessionId, ownerId)
@@ -1783,12 +1711,7 @@ class NativePlaybackService : MediaSessionService() {
 
     private fun okResult(value: Any?): Map<String, Any?> = channelSuccess(value)
 
-    private fun errorResult(message: String): Map<String, Any?> {
-        return channelFailure(
-            code = ChannelErrorCodes.PLAYER_ERROR,
-            message = message
-        )
-    }
+    private fun errorResult(message: String) = channelFailure(ChannelErrorCodes.PLAYER_ERROR, message)
 
 
 }

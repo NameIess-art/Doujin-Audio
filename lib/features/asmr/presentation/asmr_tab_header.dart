@@ -22,7 +22,7 @@ class _AsmrDownloadProgressInlineButton extends ConsumerWidget {
         fadeInDuration: kAppMotionFast,
         fadeOutDuration: const Duration(milliseconds: 160),
         child: Padding(
-          padding: const EdgeInsets.only(left: 8),
+          padding: const EdgeInsets.only(left: AppPageHeaderMetrics.buttonSpacing),
           child: HeaderFloatingButton(
             child: IconButton(
               icon: RepaintBoundary(

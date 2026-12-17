@@ -136,6 +136,7 @@ void main() {
       findsOneWidget,
     );
 
+    await tester.pumpAndSettle();
     await tester.tap(find.text(language.tr('subtitle_download_in_background')));
     await tester.pumpAndSettle();
     expect(find.byType(SubtitleModelDownloadDialog), findsNothing);

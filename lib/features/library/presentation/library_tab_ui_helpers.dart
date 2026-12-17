@@ -407,7 +407,11 @@ class LibraryBatchSelectionHeader extends StatelessWidget {
     onExit: onExit,
     allSelected: allSelected,
     onSelectAll: onSelectAll,
-    leading: ItemActionBar(actions: actions, prefix: '${keyPrefix}_'),
+    leading: ItemActionBar(
+      actions: actions,
+      prefix: '${keyPrefix}_',
+      selectedCount: selectedCount,
+    ),
   );
 }
 
@@ -477,7 +481,7 @@ class LibrarySelectionHeader extends StatelessWidget {
               mainAxisSize: MainAxisSize.min,
               children: [
                 HeaderFloatingButton(child: selectAllIcon),
-                const SizedBox(width: 8),
+                TopPageHeader.buttonGap,
                 HeaderFloatingButton(child: closeIcon),
               ],
             ),

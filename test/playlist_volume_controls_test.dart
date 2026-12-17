@@ -33,7 +33,7 @@ class _VolumeRepository extends NativePlaybackRepository {
 }
 
 void main() {
-  AppRuntimeTestFixture.initialize();
+  AppRuntimeTestFixture.initialize(inMemoryDatabase: true);
 
   for (final action in ['drag', 'input', 'mute', 'unmute']) {
     for (final failVolume in [false, true]) {

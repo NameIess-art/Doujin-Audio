@@ -64,6 +64,23 @@ void main() {
     return service;
   }
 
+  test('disposing during sync finishes active work and rejects queued work', () async {
+    final db = await makeDatabase('dispose');
+    final service = CrossPlatformSyncService(
+      repository: SqliteCrossPlatformSyncRepository(database: db),
+    );
+    final started = Completer<void>();
+    service.addListener(() {
+      if (service.isSyncing && !started.isCompleted) started.complete();
+    });
+    final active = service.exportSyncBytes();
+    final queued = expectLater(service.exportSyncBytes(), throwsStateError);
+    await started.future;
+    service.dispose();
+    expect(await active, isNotEmpty);
+    await queued;
+  });
+
   final track = MusicTrack(
     path: 'D:/voice/RJ123456/01.wav',
     displayName: '01',

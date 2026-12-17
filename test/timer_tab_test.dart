@@ -23,7 +23,7 @@ import 'package:doujin_audio/features/settings/application/permission_status_ser
 import 'support/app_runtime_test_fixture.dart';
 
 void main() {
-  AppRuntimeTestFixture.initialize();
+  AppRuntimeTestFixture.initialize(inMemoryDatabase: true);
 
   setUp(() {
     UiInteractionCoordinator.instance.resetForTest();

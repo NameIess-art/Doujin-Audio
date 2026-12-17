@@ -70,7 +70,7 @@ import 'package:doujin_audio/features/asmr/application/asmr_library_controller.d
 import 'package:doujin_audio/features/asmr/application/japanese_asmr_api_service.dart';
 import 'package:doujin_audio/features/asmr/presentation/asmr_download_page.dart';
 import 'package:doujin_audio/features/asmr/presentation/asmr_providers.dart';
-import 'package:doujin_audio/core/persistence/sqlite_database.dart';
+import 'package:doujin_audio/core/persistence/app_database.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'support/app_runtime_test_fixture.dart';
@@ -212,8 +212,11 @@ Future<void> _waitForLibraryProjection(
 }
 
 void main() {
-  AppRuntimeTestFixture.initialize();
+  AppRuntimeTestFixture.initialize(inMemoryDatabase: true);
   late Database testDatabase;
+  setUp(() async {
+    testDatabase = await AppDatabase.instance.databaseForTest;
+  });
 
   Future<void> finishLibraryTest(
     WidgetTester tester,
@@ -368,14 +371,6 @@ void main() {
       );
     }
   }
-
-  setUpAll(() async {
-    testDatabase = await AppRuntimeTestFixture.installSharedDatabase();
-  });
-
-  tearDownAll(() async {
-    await AppRuntimeTestFixture.disposeSharedDatabase(testDatabase);
-  });
 
   for (final platform in [TargetPlatform.android, TargetPlatform.windows]) {
     testWidgets(
@@ -1612,7 +1607,8 @@ void main() {
         );
         addTearDown(fixture.dispose);
         fixture.library.addTracks([
-          for (var i = 0; i < 90; i++)
+          // Keep the compact six-column grid scrollable after layout settles.
+          for (var i = 0; i < 150; i++)
             testMusicTrack(
               name: 'Hover track ${i.toString().padLeft(2, '0')}',
               path: '/library/hover-$i.mp3',
@@ -1628,7 +1624,7 @@ void main() {
         await pumpUntilNotFound(tester, find.byType(LibraryLikeSkeletonCard));
         final cards = find.byType(LibraryTreeItem);
         await pumpUntilFound(tester, cards);
-        await tester.pump(const Duration(milliseconds: 350));
+        await tester.pumpAndSettle();
 
         final first = cards.first;
         final firstRect = tester.getRect(first);
@@ -4603,9 +4599,12 @@ void main() {
         const ValueKey('library_edit_entries_skeleton'),
       );
       expect(skeleton, findsOneWidget);
-      final skeletonRow = find
-          .descendant(of: skeleton, matching: find.byType(ShimmerLoader))
-          .first;
+      final skeletonRow = find.descendant(
+        of: skeleton,
+        matching: find.byWidgetPredicate(
+          (widget) => widget is SizedBox && widget.child is Padding,
+        ),
+      ).first;
       expect(tester.getSize(skeletonRow).height, 64.0);
       final skeletonBounds = tester.getRect(skeleton);
       expect(skeletonBounds.bottom, greaterThanOrEqualTo(1000 - 24));

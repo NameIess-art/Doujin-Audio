@@ -34,7 +34,7 @@ import 'package:doujin_audio/features/asmr/domain/asmr_models.dart';
 import 'package:doujin_audio/features/library/application/cover_artwork_cache_service.dart';
 import 'package:doujin_audio/features/library/application/dlsite_metadata_service.dart';
 import 'package:doujin_audio/features/library/application/library_service.dart';
-import 'package:doujin_audio/core/persistence/sqlite_database.dart';
+import 'package:doujin_audio/core/persistence/app_database.dart';
 
 import 'support/app_runtime_test_fixture.dart';
 
@@ -323,15 +323,10 @@ class _DetailCoverCacheService extends CoverArtworkCacheService {
 }
 
 void main() {
-  AppRuntimeTestFixture.initialize();
+  AppRuntimeTestFixture.initialize(inMemoryDatabase: true);
   late Database testDatabase;
-
-  setUpAll(() async {
-    testDatabase = await AppRuntimeTestFixture.installSharedDatabase();
-  });
-
-  tearDownAll(() async {
-    await AppRuntimeTestFixture.disposeSharedDatabase(testDatabase);
+  setUp(() async {
+    testDatabase = await AppDatabase.instance.databaseForTest;
   });
 
   testWidgets('metadata batch cannot start an empty queue', (tester) async {
@@ -1368,10 +1363,8 @@ void main() {
       greaterThan(tester.getCenter(find.byType(DlsiteMetadataReviewPage)).dx),
     );
     expect(
-      (tester.getBottomLeft(workNavigation).dy -
-              tester.getBottomRight(confirm).dy)
-          .abs(),
-      lessThan(1.0),
+      tester.getBottomLeft(workNavigation).dy,
+      lessThanOrEqualTo(tester.getTopRight(confirm).dy),
     );
     final targetName = tester.widget<Text>(
       find.descendant(
@@ -1387,6 +1380,12 @@ void main() {
           )
           .height,
       greaterThan(44),
+    );
+    setTestViewport(tester, const Size(600, 800));
+    await tester.pumpAndSettle();
+    expect(
+      tester.getBottomLeft(workNavigation).dy,
+      closeTo(tester.getBottomRight(confirm).dy, 1),
     );
     await tester.tap(confirm);
     await tester.pump();

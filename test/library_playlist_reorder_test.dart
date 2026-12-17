@@ -7,21 +7,19 @@ import 'package:doujin_audio/features/library/presentation/library_tab.dart';
 import 'package:doujin_audio/features/player/presentation/playlist_tab.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:doujin_audio/core/persistence/sqlite_database.dart';
+import 'package:doujin_audio/core/persistence/app_database.dart';
 
 import 'support/app_runtime_test_fixture.dart';
 import 'support/runtime_test_models.dart';
 
 void main() {
-  AppRuntimeTestFixture.initialize();
+  AppRuntimeTestFixture.initialize(inMemoryDatabase: true);
   setUp(UiInteractionCoordinator.instance.resetForTest);
   tearDown(UiInteractionCoordinator.instance.resetForTest);
   late Database database;
-  setUpAll(() async {
-    database = await AppRuntimeTestFixture.installSharedDatabase();
+  setUp(() async {
+    database = await AppDatabase.instance.databaseForTest;
   });
-  tearDownAll(() => AppRuntimeTestFixture.disposeSharedDatabase(database));
-
   for (final platform in [TargetPlatform.android, TargetPlatform.windows]) {
     for (final libraryPage in [true, false]) {
       for (final pin in [true, false]) {

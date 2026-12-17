@@ -141,8 +141,9 @@ enum ItemAction {
     removeMember => _MenuGroup.removal,
   };
 
-  int get selectionPriority => switch (this) {
-    // Keep actions with no equivalent in the regular toolbar accessible first.
+  int selectionPriority(int selectedCount) => switch (this) {
+    play || pause => selectedCount == 1 ? 0 : 15,
+    queue => selectedCount > 1 ? 0 : 15,
     remove ||
     removeLibrary ||
     removeDownload ||
@@ -153,10 +154,9 @@ enum ItemAction {
     lookup => 3,
     pin || unpin => 4,
     playlist => 5,
-    queue => 6,
     collect => 7,
     download || downloadLocal => 8,
-    play || pause || resume => 9,
+    resume => 9,
     metadata => 10,
     review => 11,
     openFolder || openFile || folder => 12,
@@ -236,9 +236,15 @@ List<ResolvedItemAction<T>> resolveItemValues<T>(
 ];
 
 class ItemActionBar extends StatelessWidget {
-  const ItemActionBar({super.key, required this.actions, required this.prefix});
+  const ItemActionBar({
+    super.key,
+    required this.actions,
+    required this.prefix,
+    required this.selectedCount,
+  });
   final List<ItemCommand> actions;
   final String prefix;
+  final int selectedCount;
 
   @override
   Widget build(BuildContext context) {
@@ -250,7 +256,6 @@ class ItemActionBar extends StatelessWidget {
           return const SizedBox.shrink();
         }
         final isWindows = Theme.of(context).platform == TargetPlatform.windows;
-        // Only a single remaining action can use a compact touch target.
         final capacity = constraints.hasBoundedWidth
             ? (width / HeaderActionPill.buttonConstraints.maxWidth)
                   .floor()
@@ -267,9 +272,9 @@ class ItemActionBar extends StatelessWidget {
             // Rank by priority, then restore the original menu order for display.
             final ranked = actions.indexed.toList()
               ..sort((a, b) {
-                final priority = a.$2.action.selectionPriority.compareTo(
-                  b.$2.action.selectionPriority,
-                );
+                final priority = a.$2.action
+                    .selectionPriority(selectedCount)
+                    .compareTo(b.$2.action.selectionPriority(selectedCount));
                 return priority != 0 ? priority : a.$1.compareTo(b.$1);
               });
             final kept = ranked

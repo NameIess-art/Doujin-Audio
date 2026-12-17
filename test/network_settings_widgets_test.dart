@@ -13,17 +13,11 @@ import 'package:flutter/services.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:doujin_audio/core/persistence/sqlite_database.dart';
 
 import 'support/app_runtime_test_fixture.dart';
 
 void main() {
-  AppRuntimeTestFixture.initialize();
-  late Database database;
-  setUpAll(
-    () async => database = await AppRuntimeTestFixture.installSharedDatabase(),
-  );
-  tearDownAll(() => AppRuntimeTestFixture.disposeSharedDatabase(database));
+  AppRuntimeTestFixture.initialize(inMemoryDatabase: true);
   setUp(() {
     SharedPreferences.setMockInitialValues({});
     FlutterSecureStorage.setMockInitialValues({});

@@ -3,7 +3,6 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:doujin_audio/core/persistence/sqlite_database.dart';
 
 import 'package:doujin_audio/core/media/audio_detail.dart';
 import 'package:doujin_audio/core/media/music_track.dart';
@@ -95,14 +94,9 @@ Future<void> _rightClick(WidgetTester tester, Finder target) async {
 }
 
 void main() {
-  AppRuntimeTestFixture.initialize();
-  late Database database;
+  AppRuntimeTestFixture.initialize(inMemoryDatabase: true);
   late List<MethodCall> calls;
   var succeeds = true;
-  setUpAll(() async {
-    database = await AppRuntimeTestFixture.installSharedDatabase();
-  });
-  tearDownAll(() => AppRuntimeTestFixture.disposeSharedDatabase(database));
   setUp(() {
     UiInteractionCoordinator.instance.resetForTest();
     calls = [];

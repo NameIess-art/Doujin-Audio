@@ -5,17 +5,11 @@ import 'package:doujin_audio/features/library/presentation/dlsite_metadata_revie
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as path;
-import 'package:doujin_audio/core/persistence/sqlite_database.dart';
 
 import 'support/app_runtime_test_fixture.dart';
 
 void main() {
-  AppRuntimeTestFixture.initialize();
-  late Database database;
-  setUpAll(() async {
-    database = await AppRuntimeTestFixture.installSharedDatabase();
-  });
-  tearDownAll(() => AppRuntimeTestFixture.disposeSharedDatabase(database));
+  AppRuntimeTestFixture.initialize(inMemoryDatabase: true);
   for (final directory in [false, true]) {
     for (final rename in [false, true]) {
       testWidgets(

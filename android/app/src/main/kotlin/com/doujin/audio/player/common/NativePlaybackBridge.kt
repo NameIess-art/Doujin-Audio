@@ -404,6 +404,11 @@ internal class ParsedPlaybackCommand(
     }
 }
 
+internal fun Result<*>.toPlaybackResult(fallback: String): Map<String, Any?> = fold(
+    onSuccess = { channelSuccess(if (it === Unit) null else it) },
+    onFailure = { channelFailure(ChannelErrorCodes.PLAYER_ERROR, it.message ?: fallback) }
+)
+
 internal fun parsePlaybackCommand(call: MethodCall): ParsedPlaybackCommand {
     val arguments = call.argumentReader()
     fun finiteFloatInRange(key: String, range: ClosedRange<Double>): Float {

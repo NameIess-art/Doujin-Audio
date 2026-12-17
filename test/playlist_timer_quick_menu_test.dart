@@ -16,7 +16,7 @@ import 'support/app_runtime_test_fixture.dart';
 import 'support/test_playback_commands.dart';
 
 void main() {
-  AppRuntimeTestFixture.initialize();
+  AppRuntimeTestFixture.initialize(inMemoryDatabase: true);
 
   testWidgets('header pauses and resumes the last playback batch', (
     tester,

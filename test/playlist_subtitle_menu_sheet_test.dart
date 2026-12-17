@@ -680,7 +680,7 @@ void main() {
         ..createSync();
       final audioFile = File(p.join(audioDirectory.path, 'voice.mp3'))
         ..writeAsBytesSync([0]);
-      final existing = File(p.join(audioDirectory.path, 'voice.ja.lrc'));
+      final existing = File(p.join(audioDirectory.path, 'voice.lrc'));
       const original = '[00:01.00]原字幕\n[00:03.00]\n';
       if (hasExisting) existing.writeAsStringSync(original);
       final selected = File(p.join(root.path, 'selected.srt'))

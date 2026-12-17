@@ -147,7 +147,7 @@ class CrossPlatformSyncService extends ChangeNotifier {
         );
       }
     }
-    notifyListeners();
+    if (!_playbackTimesChanged.isClosed) notifyListeners();
   }
 
   Future<void> setWebDavSyncEnabled(bool enabled) => _runSerialized(() async {
@@ -659,6 +659,10 @@ class CrossPlatformSyncService extends ChangeNotifier {
   Future<T> _runSerialized<T>(Future<T> Function() action) {
     final completer = Completer<T>();
     _serialTail = _serialTail.then((_) async {
+      if (_playbackTimesChanged.isClosed) {
+        completer.completeError(StateError('Sync service closed'));
+        return;
+      }
       _syncing = true;
       notifyListeners();
       try {
@@ -667,7 +671,7 @@ class CrossPlatformSyncService extends ChangeNotifier {
         completer.completeError(error, stackTrace);
       } finally {
         _syncing = false;
-        notifyListeners();
+        if (!_playbackTimesChanged.isClosed) notifyListeners();
       }
     });
     return completer.future;

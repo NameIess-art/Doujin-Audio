@@ -15,7 +15,7 @@ import 'support/app_runtime_test_fixture.dart';
 import 'support/runtime_test_models.dart';
 
 void main() {
-  AppRuntimeTestFixture.initialize();
+  AppRuntimeTestFixture.initialize(inMemoryDatabase: true);
 
   group('Windows mouse wheel single-line scrolling', () {
     testWidgets(

@@ -124,15 +124,15 @@ void main() {
         final mobile =
             Theme.of(tester.element(confirm)).platform ==
             TargetPlatform.android;
-        final target = Size.square(mobile ? 48 : 38);
+        final target = mobile ? const Size(44, 48) : const Size.square(38);
         expect(tester.getSize(confirm), target);
         expect(tester.getSize(clear), target);
         expect(
-          tester.getRect(field).right + (mobile ? 3 : 8),
+          tester.getRect(field).right + (mobile ? 3 : 6),
           tester.getRect(confirm).left,
         );
         expect(
-          tester.getRect(confirm).right + (mobile ? 0 : 8),
+          tester.getRect(confirm).right + (mobile ? 0 : 6),
           tester.getRect(clear).left,
         );
         expect(tester.getCenter(confirm).dy, tester.getCenter(field).dy);

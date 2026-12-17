@@ -42,7 +42,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../../../support/app_runtime_test_fixture.dart';
 
 void main() {
-  AppRuntimeTestFixture.initialize();
+  AppRuntimeTestFixture.initialize(inMemoryDatabase: true);
 
   setUp(() {
     SharedPreferences.setMockInitialValues(const <String, Object>{});

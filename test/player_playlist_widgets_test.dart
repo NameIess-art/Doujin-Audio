@@ -74,7 +74,6 @@ import 'package:doujin_audio/core/widgets/top_page_header.dart';
 import 'package:doujin_audio/app/theme/app_styles.dart';
 import 'package:doujin_audio/app/theme/theme_provider.dart';
 import 'package:doujin_audio/app/presentation/windows_window_title_bar.dart';
-import 'package:doujin_audio/core/persistence/sqlite_database.dart';
 
 import 'support/app_runtime_test_fixture.dart';
 import 'support/asmr_controller_test_fixture.dart';
@@ -460,9 +459,7 @@ Future<List<int>> _subtitleEdgeAlpha(WidgetTester tester) async {
 }
 
 void main() {
-  AppRuntimeTestFixture.initialize();
-  late Database testDatabase;
-
+  AppRuntimeTestFixture.initialize(inMemoryDatabase: true);
   // Playing waveforms keep ticking while finite UI transitions finish.
   Future<void> pumpFiniteTransitions(WidgetTester tester) async {
     await tester.pump();
@@ -495,14 +492,6 @@ void main() {
     );
     ref.onDispose(service.dispose);
     return service;
-  });
-
-  setUpAll(() async {
-    testDatabase = await AppRuntimeTestFixture.installSharedDatabase();
-  });
-
-  tearDownAll(() async {
-    await AppRuntimeTestFixture.disposeSharedDatabase(testDatabase);
   });
 
   testWidgets('detail repeated close only pops its own route', (tester) async {
@@ -14295,6 +14284,70 @@ void main() {
         await pumpFiniteTransitions(tester);
         expect(tester.getCenter(normalButton).dy, closeTo(normalY, 0.01));
       }
+    },
+    variant: kBothPlatforms,
+  );
+
+  testWidgets(
+    'queue selection keeps playback and edit accessible together',
+    (tester) async {
+      final windows = defaultTargetPlatform == TargetPlatform.windows;
+      setTestViewport(
+        tester,
+        windows ? const Size(960, 600) : const Size(340, 800),
+      );
+      final fixture = AppRuntimeWidgetTestFixture();
+      addTearDown(fixture.dispose);
+      final calls = <MethodCall>[];
+      mockMethodChannel(nativePlaybackChannel, (call) async {
+        calls.add(call);
+        return <String, Object?>{'ok': true, 'value': null};
+      });
+      final track = testMusicTrack(
+        name: 'Clip',
+        path: PathMatcher.normalize('/work/clip.mp3'),
+        groupKey: PathMatcher.normalize('/work'),
+        groupTitle: 'Work',
+      );
+      fixture.library.addTracks([track], persist: false);
+      final queue = fixture.playback.createPlaybackQueue('Selected queue');
+      await fixture.playback.addTrackToPlaybackQueue(queue.id, track);
+      fixture.playbackService.syncSlice(
+        activeSessions: [queue],
+        playingSessionCount: 0,
+        focusedSessionId: queue.id,
+        coverGeneration: 0,
+        isInitialized: true,
+      );
+      await tester.pumpWidget(fixture.build(const PlaylistTab()));
+      await tester.pumpAndSettle();
+      await tester.longPress(find.text('Selected queue'));
+      await tester.pumpAndSettle();
+      final play = find.byKey(const ValueKey('batch_play_button'));
+      expect(tester.widget<IconButton>(play).onPressed, isNotNull);
+      expect(find.byKey(const ValueKey('batch_edit_button')), findsOneWidget);
+      expect(find.byKey(const ValueKey('batch_pin_button')), findsOneWidget);
+      expect(find.byKey(const ValueKey('batch_remove_button')), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('batch_append_queue_button')),
+        findsOneWidget,
+      );
+      if (windows) return;
+      calls.clear();
+      await tester.tap(play);
+      await tester.pump();
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 20)),
+      );
+      await tester.pump(const Duration(milliseconds: 500));
+      expect(
+        calls.where(
+          (call) =>
+              call.method == NativePlaybackMethod.play &&
+              (call.arguments as Map<Object?, Object?>)['sessionId'] == queue.id,
+        ),
+        hasLength(1),
+      );
     },
     variant: kBothPlatforms,
   );
